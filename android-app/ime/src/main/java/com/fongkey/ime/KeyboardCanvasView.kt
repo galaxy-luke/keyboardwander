@@ -160,10 +160,10 @@ class KeyboardCanvasView(context: Context) : View(context) {
         }
     }
 
-    // Metrics — tighter gaps maximize physical clickable key surface area (reduces typos!)
+    // Metrics — ChaoZhuyin / SwiftKey balanced gaps & comfortable tactile targets
     private val density = resources.displayMetrics.density
-    private val keyGap = 2.5f * density
-    private val rowGap = 4.5f * density
+    private val keyGap = 3.0f * density
+    private val rowGap = 5.0f * density
     private var cornerRadius = 8.0f * density
     private val shadowOffsetPx = 1.2f * density
     private val spaceDeadzonePx = 16f * density
@@ -335,11 +335,11 @@ class KeyboardCanvasView(context: Context) : View(context) {
     fun desiredHeightPx(): Int {
         val rowCount = rows.size.coerceAtLeast(4)
         val scale = prefs.heightPercent / 100f
-        // Keep 4-row Numpad extra tall and 6-row layouts comfortable without overflowing
+        // ChaoZhuyin / SwiftKey comfortable row heights (5-row Zhuyin ~265dp, 4-row QWERTY ~234dp)
         val baseRowDp = when {
-            rowCount <= 4 -> 58f
-            rowCount >= 6 -> 43f
-            else -> 48f
+            rowCount <= 4 -> 56f
+            rowCount >= 6 -> 44.5f
+            else -> 51f
         }
         val rowHeightPx = (baseRowDp * scale * density).toInt()
         return rowCount * rowHeightPx + (10f * density).toInt()
@@ -492,9 +492,9 @@ class KeyboardCanvasView(context: Context) : View(context) {
             }
             var targetSize = when {
                 isNumpadDigit -> 23f * fontScale * density
-                isBackspace -> 23.5f * fontScale * density
+                isBackspace -> 21f * fontScale * density
                 isEnter -> 16.5f * fontScale * density
-                isShort -> 18.5f * fontScale * density
+                isShort -> 19f * fontScale * density
                 else -> 13.5f * fontScale * density
             }
             // Safe-zone bounding-box clamp: even at 140% font scale, main glyphs NEVER collide

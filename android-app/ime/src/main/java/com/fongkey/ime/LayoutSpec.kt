@@ -186,7 +186,7 @@ object LayoutSpec {
         if (withNumberRow) {
             rows.add(numberRow())
         }
-        // Row 1: 11 keys (ㄅㄉˇˋㄓˊ˙ㄚㄞㄢㄦ) — 100% WYSIWYG top-right subLabel == flickLiteral
+        // Row 1: 10 equal columns (ㄅㄉˇˋㄓˊ˙ㄚㄞㄢ) — aligned 4x10 ChaoZhuyin/SwiftKey grid!
         rows.add(
             listOf(
                 k("ㄅ", if (withNumberRow) "" else "1", '1', if (withNumberRow) "" else "1"),
@@ -199,10 +199,9 @@ object LayoutSpec {
                 k("ㄚ", if (withNumberRow) "" else "8", '8', if (withNumberRow) "" else "8"),
                 k("ㄞ", if (withNumberRow) "" else "9", '9', if (withNumberRow) "" else "9"),
                 k("ㄢ", if (withNumberRow) "" else "0", '0', if (withNumberRow) "" else "0"),
-                k("ㄦ", "-", '-', "-"),
             )
         )
-        // Row 2: 10 keys — Top-right = WYSIWYG long-press symbol; Bottom-right = optional QWERTY mixed-EN hint
+        // Row 2: 10 equal columns — Top-right = WYSIWYG long-press symbol; Bottom-right = optional QWERTY mixed-EN hint
         rows.add(
             listOf(
                 k("ㄆ", "@", 'q', enHint = eh("q")), k("ㄊ", "#", 'w', enHint = eh("w")), k("ㄍ", "$", 'e', enHint = eh("e")),
@@ -211,7 +210,7 @@ object LayoutSpec {
                 k("ㄣ", "」", 'p', enHint = eh("p")),
             )
         )
-        // Row 3: 10 keys — Top-right = WYSIWYG symbol; Bottom-right = optional QWERTY mixed-EN hint
+        // Row 3: 10 equal columns — Top-right = WYSIWYG symbol; Bottom-right = optional QWERTY mixed-EN hint
         rows.add(
             listOf(
                 k("ㄇ", "！", 'a', enHint = eh("a")), k("ㄋ", "？", 's', enHint = eh("s")), k("ㄎ", "：", 'd', enHint = eh("d")),
@@ -220,42 +219,44 @@ object LayoutSpec {
                 k("ㄤ", "_", ';'),
             )
         )
-        // Row 4: 10 keys + wide Backspace
+        // Row 4: 10 equal columns (ㄈㄌㄏㄒㄖㄙㄩㄝㄡㄥ) — aligned cleanly with Rows 1-3!
         rows.add(
             listOf(
                 k("ㄈ", "\"", 'z', enHint = eh("z")), k("ㄌ", "'", 'x', enHint = eh("x")), k("ㄏ", "[", 'c', enHint = eh("c")),
                 k("ㄒ", "]", 'v', enHint = eh("v")), k("ㄖ", "<", 'b', enHint = eh("b")), k("ㄙ", ">", 'n', enHint = eh("n")),
                 k("ㄩ", ":", 'm', enHint = eh("m")), k("ㄝ", "，", ','), k("ㄡ", "。", '.'),
-                k("ㄥ", "？", '/'), fn("⌫", KeyAction.BACKSPACE, 1.75f),
+                k("ㄥ", "？", '/'),
             )
         )
-        // Row 5: Streamlined ergonomic bottom row with vector icon hints (Settings on 123, Mic on comma, Pen on period)
+        // Row 5: ChaoZhuyin / SwiftKey ergonomic bottom row ([123] [中/En] [，] [空白/一聲] [。] [ㄦ] [⌫] [↵/🔍])
         rows.add(
             buildList {
-                add(fn("123", KeyAction.MODE_SYMBOLS, 1.32f, longPressAction = KeyAction.OPEN_SETTINGS))
+                add(fn("123", KeyAction.MODE_SYMBOLS, 1.08f, longPressAction = KeyAction.OPEN_SETTINGS))
                 add(
                     fn(
                         label = "中/En",
                         action = KeyAction.MODE_TOGGLE_ZH_EN,
-                        w = 1.42f,
+                        w = 1.22f,
                         sub = if (simplifiedMode) "简" else "繁",
                         longPressAction = KeyAction.TOGGLE_TRAD_SIMP,
                     )
                 )
-                add(lit("，", "，", 1.12f, longPressAction = KeyAction.START_VOICE))
+                add(lit("，", "，", 0.88f, longPressAction = KeyAction.START_VOICE))
                 add(
                     KeySpec(
                         label = "空白 / 一聲",
                         action = KeyAction.SPACE,
-                        weight = if (showGlobeKey) 2.95f else 3.75f,
+                        weight = if (showGlobeKey) 1.52f else 2.22f,
                         isFunctional = false,
                     )
                 )
-                add(lit("。", "。", 1.12f, longPressAction = KeyAction.TOGGLE_HANDWRITING))
+                add(lit("。", "。", 0.88f, longPressAction = KeyAction.TOGGLE_HANDWRITING))
+                add(k("ㄦ", "-", '-', "-", w = 0.96f))
+                add(fn("⌫", KeyAction.BACKSPACE, 1.30f))
                 if (showGlobeKey) {
-                    add(fn("", KeyAction.MODE_IME_SWITCH, 0.95f))
+                    add(fn("", KeyAction.MODE_IME_SWITCH, 0.70f))
                 }
-                add(enterKey(enterLabel, enterSubLabel, 2.15f))
+                add(enterKey(enterLabel, enterSubLabel, 1.46f))
             }
         )
         return rows
@@ -305,48 +306,48 @@ object LayoutSpec {
                     fn(
                         label = shiftLabel,
                         action = KeyAction.SHIFT,
-                        w = 1.42f,
+                        w = 1.50f,
                         sub = shiftSub,
                         longPressAction = KeyAction.CAPS_LOCK_TOGGLE,
                     )
                 )
                 addAll("zxcvbnm".mapIndexed { i, ch -> qKey(ch, row3Flicks[i].toString()) })
-                add(fn("⌫", KeyAction.BACKSPACE, 1.80f))
+                add(fn("⌫", KeyAction.BACKSPACE, 1.50f))
             }
         )
         rows.add(
             buildList {
                 add(
                     if (isPasswordMode) {
-                        fn("123", KeyAction.MODE_SYMBOLS, 1.32f)
+                        fn("123", KeyAction.MODE_SYMBOLS, 1.20f)
                     } else {
-                        fn("123", KeyAction.MODE_SYMBOLS, 1.32f, longPressAction = KeyAction.OPEN_SETTINGS)
+                        fn("123", KeyAction.MODE_SYMBOLS, 1.20f, longPressAction = KeyAction.OPEN_SETTINGS)
                     }
                 )
                 if (isPasswordMode) {
                     // Never allow escaping QWERTY_PASSWORD into Zhuyin/QWERTY_EN; offer handy password symbols instead!
-                    add(lit("_", "_", 1.42f, sub = "-", flick = "-"))
-                    add(lit(",", ",", 1.12f))
+                    add(lit("_", "_", 1.30f, sub = "-", flick = "-"))
+                    add(lit(",", ",", 0.95f))
                 } else {
-                    add(fn("En/中", KeyAction.MODE_TOGGLE_ZH_EN, 1.42f))
-                    add(lit(",", ",", 1.12f, longPressAction = KeyAction.START_VOICE))
+                    add(fn("En/中", KeyAction.MODE_TOGGLE_ZH_EN, 1.30f))
+                    add(lit(",", ",", 0.95f, longPressAction = KeyAction.START_VOICE))
                 }
                 add(
                     KeySpec(
                         label = if (isPasswordMode) "裝甲 Space" else "Space",
                         action = KeyAction.SPACE,
-                        weight = if (showGlobeKey) 2.95f else 3.75f,
+                        weight = if (showGlobeKey) 3.05f else 3.85f,
                     )
                 )
                 if (isPasswordMode) {
-                    add(lit(".", ".", 1.12f))
+                    add(lit(".", ".", 0.95f))
                 } else {
-                    add(lit(".", ".", 1.12f, longPressAction = KeyAction.TOGGLE_HANDWRITING))
+                    add(lit(".", ".", 0.95f, longPressAction = KeyAction.TOGGLE_HANDWRITING))
                 }
                 if (showGlobeKey) {
-                    add(fn("", KeyAction.MODE_IME_SWITCH, 0.95f))
+                    add(fn("", KeyAction.MODE_IME_SWITCH, 0.80f))
                 }
-                add(enterKey(enterLabel, enterSubLabel, 2.15f))
+                add(enterKey(enterLabel, enterSubLabel, 1.75f))
             }
         )
         return rows

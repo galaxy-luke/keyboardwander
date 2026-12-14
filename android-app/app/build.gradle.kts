@@ -15,8 +15,8 @@ android {
         applicationId = "com.fongkey.ime"
         minSdk = 28
         targetSdk = 35
-        versionCode = 24
-        versionName = "0.7.0-stage1-clipboard-translate"
+        versionCode = 25
+        versionName = "0.7.1-ergonomic-grid"
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }
