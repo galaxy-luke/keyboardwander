@@ -319,8 +319,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
         invalidate()
     }
 
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val w = MeasureSpec.getSize(widthMeasureSpec)
+    fun desiredHeightPx(): Int {
         val rowCount = rows.size.coerceAtLeast(4)
         val scale = prefs.heightPercent / 100f
         // Keep 4-row Numpad extra tall and 6-row layouts comfortable without overflowing
@@ -330,8 +329,12 @@ class KeyboardCanvasView(context: Context) : View(context) {
             else -> 48f
         }
         val rowHeightPx = (baseRowDp * scale * density).toInt()
-        val desiredH = rowCount * rowHeightPx + (10f * density).toInt()
-        setMeasuredDimension(w, desiredH)
+        return rowCount * rowHeightPx + (10f * density).toInt()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val w = MeasureSpec.getSize(widthMeasureSpec)
+        setMeasuredDimension(w, desiredHeightPx())
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {

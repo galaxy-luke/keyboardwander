@@ -25,6 +25,7 @@ import android.os.SystemClock
 import com.fongkey.ipc.FongKeyPrefs
 import com.fongkey.ipc.IVoiceCallback
 import com.fongkey.ipc.IVoiceService
+import com.fongkey.ipc.OfflineModelRegistry
 import com.k2fsa.sherpa.onnx.EndpointConfig
 import com.k2fsa.sherpa.onnx.EndpointRule
 import com.k2fsa.sherpa.onnx.OfflineModelConfig
@@ -986,39 +987,11 @@ class OfflineVoiceService : Service() {
         mainHandler.postDelayed(idleShutdownRunnable, IDLE_TTL_MS)
     }
 
-    private fun isDebuggableBuild(): Boolean =
-        (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+    private fun resolveWhisperModelDir(): File? =
+        OfflineModelRegistry.resolveWhisperDir(this)
 
-    private fun resolveWhisperModelDir(): File? {
-        val candidates = buildList {
-            add(File(filesDir, "models/whisper-base-int8"))
-            // Only allow external storage sideloading in debuggable development builds!
-            if (isDebuggableBuild()) {
-                getExternalFilesDir(null)?.let { add(File(it, "models/whisper-base-int8")) }
-            }
-        }
-        return candidates.firstOrNull { dir ->
-            File(dir, "base-encoder.int8.onnx").isFile &&
-                File(dir, "base-decoder.int8.onnx").isFile &&
-                File(dir, "base-tokens.txt").isFile
-        }
-    }
-
-    private fun resolveZipformerModelDir(): File? {
-        val candidates = buildList {
-            add(File(filesDir, "models/zipformer-small-zh-en"))
-            if (isDebuggableBuild()) {
-                getExternalFilesDir(null)?.let { add(File(it, "models/zipformer-small-zh-en")) }
-            }
-        }
-        return candidates.firstOrNull { dir ->
-            if (!dir.isDirectory || !File(dir, "tokens.txt").isFile) return@firstOrNull false
-            val files = dir.listFiles().orEmpty()
-            files.any { it.name.contains("encoder") && it.name.endsWith(".onnx") } &&
-                files.any { it.name.contains("decoder") && it.name.endsWith(".onnx") } &&
-                files.any { it.name.contains("joiner") && it.name.endsWith(".onnx") }
-        }
-    }
+    private fun resolveZipformerModelDir(): File? =
+        OfflineModelRegistry.resolveZipformerDir(this)
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

@@ -289,6 +289,11 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
         }
     }
 
+    fun setVoiceModelReady(ready: Boolean) {
+        voiceBtn.alpha = if (ready) 1.0f else 0.42f
+        voiceBtn.contentDescription = if (ready) "離線語音" else "離線語音（尚未下載語音包）"
+    }
+
     fun setArmorActive(active: Boolean) {
         armorBadge.visibility = if (active) View.VISIBLE else View.GONE
     }

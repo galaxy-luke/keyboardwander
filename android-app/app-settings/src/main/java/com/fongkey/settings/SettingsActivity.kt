@@ -2,6 +2,7 @@ package com.fongkey.settings
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
@@ -36,6 +37,7 @@ import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.ScrollView
@@ -48,6 +50,7 @@ import com.fongkey.ipc.FongKeyPrefs
 import com.fongkey.ipc.IHandwritingCallback
 import com.fongkey.ipc.IHandwritingService
 import com.fongkey.ipc.ImeThemePalette
+import com.fongkey.ipc.OfflineModelRegistry
 import com.fongkey.ipc.ThemeCatalog
 import com.fongkey.ipc.ThemeCategory
 import java.io.File
@@ -61,6 +64,7 @@ class SettingsActivity : Activity() {
 
     companion object {
         const val EXTRA_SCROLL_TO_HANDWRITING = "scroll_to_handwriting"
+        const val EXTRA_SCROLL_TO_VOICE = "scroll_to_voice"
     }
 
     private val themeAppliers = ArrayList<(ImeThemePalette) -> Unit>()
@@ -99,9 +103,15 @@ class SettingsActivity : Activity() {
     private var selectedCategory: ThemeCategory? = null
 
     // Offline AI & Model status views
+    private lateinit var voiceSectionView: View
     private lateinit var whisperStatusPill: TextView
     private lateinit var zipformerStatusPill: TextView
     private lateinit var hwStatusPill: TextView
+    private lateinit var voiceDownloadStatusTv: TextView
+    private lateinit var voiceProgressBar: ProgressBar
+    private lateinit var voiceCancelBtn: TextView
+    private lateinit var whisperActionBtn: TextView
+    private lateinit var zipformerActionBtn: TextView
     private lateinit var hwStatusDetail: TextView
     private lateinit var hwSectionView: View
 
@@ -281,7 +291,7 @@ class SettingsActivity : Activity() {
         setContentView(mainFrame)
         applyThemeToActivity(activePalette)
         bindHandwritingService()
-        maybeScrollToHandwriting(intent)
+        maybeScrollToTargetSection(intent)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -1113,12 +1123,110 @@ class SettingsActivity : Activity() {
     // Section 6: Offline AI Models (Voice & Handwriting)
     // -------------------------------------------------------------------------
     private fun buildOfflineAiSection(parent: LinearLayout) {
-        parent.addView(makeSectionTitle("本機離線 AI 模型（零上傳）", SettingsIcon.MIC))
+        voiceSectionView = makeSectionTitle("本機離線 AI 模型（零上傳）", SettingsIcon.MIC)
+        parent.addView(voiceSectionView)
+
+        // Provenance, SHA-512 & Hardware Encryption Trust Assurance Card
+        val trustShield = SettingsIconDrawable(SettingsIcon.SHIELD_CHECK, dp(16f), activePalette.candPrimaryText, strokePx)
+        val trustHeader = TextView(this).apply {
+            text = "離線模型來源安全與加密安心聲明"
+            setCompoundDrawables(trustShield, null, null, null)
+            compoundDrawablePadding = dp(7f)
+            gravity = Gravity.CENTER_VERTICAL
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val trustDetails = TextView(this).apply {
+            text = buildString {
+                append("• 官方開源來源：HuggingFace k2-fsa / sherpa-onnx（MIT OpenAI Whisper、Apache-2.0 Zipformer），非不明第三方二進位。\n")
+                append("• 加密下載＋SHA-512 鎖定：強制 HTTPS 加密連線，下載完成逐檔校驗 512-bit SHA-512 雜湊，竄改 1 bit 即自動銷毀拒絕安裝。\n")
+                append("• 下載後 100% 實體斷網離線：鍵盤進程 (:ime) 實體 0 網路權限與 0 網路函式庫，飛航模式也能精準語音辨識，聲音絕不上傳雲端。\n")
+                append("• 即時記憶體抹除＋硬體加密：音訊辨識完立即原生 C++ 歸零抹除不落盤；個人紀錄採 Android KeyStore AES-256-GCM 加密，密碼欄自動停用語音。")
+            }
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setLineSpacing(dp(2.5f).toFloat(), 1.0f)
+            setPadding(0, dp(6f), 0, 0)
+        }
+        val trustCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(13f), dp(11f), dp(13f), dp(11f))
+            background = GradientDrawable().apply { cornerRadius = dp(13f).toFloat() }
+            addView(trustHeader)
+            addView(trustDetails)
+        }
+        themeAppliers.add { p ->
+            trustShield.setIconColor(p.candPrimaryText)
+            trustHeader.setTextColor(p.candPrimaryText)
+            trustDetails.setTextColor(p.appTextPrimary)
+            (trustCard.background as? GradientDrawable)?.apply {
+                setColor(p.candPrimaryBg)
+                setStroke(dp(1f), p.appBorder)
+            }
+        }
+        parent.addView(
+            trustCard,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(10f)
+            },
+        )
 
         // Clean status rows for Whisper / Zipformer / Handwriting
-        whisperStatusPill = addModelStatusRow(parent, "Whisper-base 語音模型", "MIT 開源 · 高精準自動標點與台灣繁體")
-        zipformerStatusPill = addModelStatusRow(parent, "Zipformer-small 流式語音", "Apache-2.0 · 極速邊講邊出字")
-        hwStatusPill = addModelStatusRow(parent, "繁體草書離線手寫模型", "zh-Hant-TW · 約 18 MB（長壓句號啟用）")
+        whisperStatusPill = addModelStatusRow(parent, "Whisper-base 語音模型 (~153 MB)", "MIT 開源 · 高精準自動標點與台灣繁體")
+        zipformerStatusPill = addModelStatusRow(parent, "Zipformer-small 流式語音 (~190 MB)", "Apache-2.0 · 極速邊講邊出字")
+        hwStatusPill = addModelStatusRow(parent, "繁體草書離線手寫模型 (~18 MB)", "zh-Hant-TW · 長壓句號啟用")
+
+        // Live download status + progress bar + cancel button
+        voiceDownloadStatusTv = TextView(this).apply {
+            text = "語音包未下載前，鍵盤會強制鎖定語音功能，確保零誤錄、零雲端傳輸。"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setPadding(0, dp(6f), 0, dp(4f))
+        }
+        voiceProgressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 1000
+            progress = 0
+            visibility = View.GONE
+        }
+        voiceCancelBtn = TextView(this).apply {
+            text = "取消下載"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(12f), dp(6f), dp(12f), dp(6f))
+            visibility = View.GONE
+            background = GradientDrawable().apply { cornerRadius = dp(9f).toFloat() }
+            setOnClickListener {
+                VoiceModelDownloader.cancelActiveDownload()
+                voiceDownloadStatusTv.text = "正在取消下載並清理暫存檔…"
+            }
+        }
+        themeAppliers.add { p ->
+            voiceDownloadStatusTv.setTextColor(p.appTextSecondary)
+            voiceProgressBar.progressTintList = ColorStateList.valueOf(p.accentBg)
+            voiceCancelBtn.setTextColor(p.warnText)
+            (voiceCancelBtn.background as? GradientDrawable)?.setColor(p.warnBg)
+        }
+        parent.addView(voiceDownloadStatusTv)
+        parent.addView(
+            voiceProgressBar,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(8f)).apply {
+                bottomMargin = dp(6f)
+            },
+        )
+        parent.addView(
+            voiceCancelBtn,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(8f)
+            },
+        )
+
+        whisperActionBtn = makePrimaryButton("安全下載 Whisper-base int8 語音包 (~153 MB)") {
+            handleVoicePackAction(VoiceModelDownloader.Pack.WHISPER_BASE_INT8)
+        }
+        zipformerActionBtn = makeSecondaryButton("安全下載 Zipformer-small 流式語音包 (~190 MB)", null) {
+            handleVoicePackAction(VoiceModelDownloader.Pack.ZIPFORMER_SMALL_ZH_EN)
+        }
+        parent.addView(whisperActionBtn)
+        parent.addView(zipformerActionBtn)
 
         addThemedRadioGroup(
             parent = parent,
@@ -1437,14 +1545,21 @@ class SettingsActivity : Activity() {
     // -------------------------------------------------------------------------
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
-        maybeScrollToHandwriting(intent)
+        maybeScrollToTargetSection(intent)
     }
 
-    private fun maybeScrollToHandwriting(intent: Intent?) {
-        if (intent?.getBooleanExtra(EXTRA_SCROLL_TO_HANDWRITING, false) == true) {
+    private fun maybeScrollToTargetSection(intent: Intent?) {
+        val scrollVoice = intent?.getBooleanExtra(EXTRA_SCROLL_TO_VOICE, false) == true
+        val scrollHw = intent?.getBooleanExtra(EXTRA_SCROLL_TO_HANDWRITING, false) == true
+        if (scrollVoice || scrollHw) {
             mainScrollView.post {
-                if (::hwSectionView.isInitialized) {
-                    mainScrollView.smoothScrollTo(0, (hwSectionView.top - dp(12f)).coerceAtLeast(0))
+                val target = when {
+                    scrollVoice && ::voiceSectionView.isInitialized -> voiceSectionView
+                    scrollHw && ::hwSectionView.isInitialized -> hwSectionView
+                    else -> null
+                }
+                if (target != null) {
+                    mainScrollView.smoothScrollTo(0, (target.top - dp(12f)).coerceAtLeast(0))
                 }
             }
         }
@@ -1537,32 +1652,178 @@ class SettingsActivity : Activity() {
         styleWizardStepCircles(activePalette)
         updateWizardVisibility()
 
-        val whisperDir = listOfNotNull(
-            File(filesDir, "models/whisper-base-int8"),
-            getExternalFilesDir(null)?.let { File(it, "models/whisper-base-int8") },
-        ).firstOrNull { d ->
-            File(d, "base-encoder.int8.onnx").isFile &&
-                File(d, "base-decoder.int8.onnx").isFile &&
-                File(d, "base-tokens.txt").isFile
-        }
-        val zipDir = listOfNotNull(
-            File(filesDir, "models/zipformer-small-zh-en"),
-            getExternalFilesDir(null)?.let { File(it, "models/zipformer-small-zh-en") },
-        ).firstOrNull { d ->
-            if (!d.isDirectory || !File(d, "tokens.txt").isFile) return@firstOrNull false
-            val files = d.listFiles().orEmpty()
-            files.any { it.name.contains("encoder") && it.name.endsWith(".onnx") } &&
-                files.any { it.name.contains("decoder") && it.name.endsWith(".onnx") } &&
-                files.any { it.name.contains("joiner") && it.name.endsWith(".onnx") }
-        }
+        val whisperReady = OfflineModelRegistry.isWhisperReady(this)
+        val zipReady = OfflineModelRegistry.isZipformerReady(this)
         if (::whisperStatusPill.isInitialized) {
-            styleStatusPill(whisperStatusPill, whisperDir != null, "就緒", "未推入")
+            styleStatusPill(whisperStatusPill, whisperReady, "已驗證就緒", "未下載")
         }
         if (::zipformerStatusPill.isInitialized) {
-            styleStatusPill(zipformerStatusPill, zipDir != null, "就緒", "選配")
+            styleStatusPill(zipformerStatusPill, zipReady, "已驗證就緒", "未下載")
         }
         if (::hwStatusPill.isInitialized) {
             styleStatusPill(hwStatusPill, hwModelDownloaded, "就緒", "未下載")
+        }
+        refreshVoicePackActionButtons(whisperReady, zipReady)
+    }
+
+    private fun refreshVoicePackActionButtons(whisperReady: Boolean, zipReady: Boolean) {
+        val activePack = VoiceModelDownloader.activeDownloadPack()
+        val busy = (activePack != null)
+        if (::whisperActionBtn.isInitialized) {
+            whisperActionBtn.isEnabled = !busy
+            whisperActionBtn.alpha = if (busy) 0.55f else 1.0f
+            whisperActionBtn.text = when {
+                activePack == VoiceModelDownloader.Pack.WHISPER_BASE_INT8 -> "正在 HTTPS 下載並校驗 Whisper-base…"
+                whisperReady -> "Whisper-base 已就緒（點擊可移除釋放 ~153 MB）"
+                else -> "安全下載 Whisper-base int8 語音包 (~153 MB)"
+            }
+        }
+        if (::zipformerActionBtn.isInitialized) {
+            zipformerActionBtn.isEnabled = !busy
+            zipformerActionBtn.alpha = if (busy) 0.55f else 1.0f
+            zipformerActionBtn.text = when {
+                activePack == VoiceModelDownloader.Pack.ZIPFORMER_SMALL_ZH_EN -> "正在 HTTPS 下載並校驗 Zipformer-small…"
+                zipReady -> "Zipformer-small 已就緒（點擊可移除釋放 ~190 MB）"
+                else -> "安全下載 Zipformer-small 流式語音包 (~190 MB)"
+            }
+        }
+        if (::voiceCancelBtn.isInitialized) {
+            voiceCancelBtn.visibility = if (busy) View.VISIBLE else View.GONE
+        }
+        if (::voiceProgressBar.isInitialized && !busy) {
+            voiceProgressBar.visibility = View.GONE
+        }
+        if (::voiceDownloadStatusTv.isInitialized && !busy) {
+            voiceDownloadStatusTv.text = when {
+                whisperReady && zipReady -> "兩款離線語音包均已通過 SHA-512 驗證，飛航模式也能隨時離線語音輸入。"
+                whisperReady || zipReady -> "離線語音包已就緒！在鍵盤長壓逗號鍵即可開始 100% 離線語音輸入。"
+                else -> "語音包未下載前，鍵盤會強制鎖定語音功能，確保零誤錄、零雲端傳輸。"
+            }
+        }
+    }
+
+    private fun handleVoicePackAction(pack: VoiceModelDownloader.Pack) {
+        if (VoiceModelDownloader.isDownloading()) {
+            Toast.makeText(this, "目前已有語音包正在下載中，請稍候或先取消", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val alreadyReady = when (pack) {
+            VoiceModelDownloader.Pack.WHISPER_BASE_INT8 -> OfflineModelRegistry.isWhisperReady(this)
+            VoiceModelDownloader.Pack.ZIPFORMER_SMALL_ZH_EN -> OfflineModelRegistry.isZipformerReady(this)
+        }
+        if (alreadyReady) {
+            AlertDialog.Builder(this)
+                .setTitle("移除離線語音包？")
+                .setMessage("確定要移除「${pack.displayName}」嗎？移除後若無其他語音包，鍵盤將鎖定語音功能直到重新下載。")
+                .setPositiveButton("確定移除") { _, _ ->
+                    VoiceModelDownloader.deletePack(this, pack)
+                    Toast.makeText(this, "已移除 ${pack.displayName}", Toast.LENGTH_SHORT).show()
+                    refreshChecklistStatusText()
+                }
+                .setNegativeButton("取消", null)
+                .show()
+            return
+        }
+
+        val sizeMb = pack.totalBytes / (1024.0 * 1024.0)
+        AlertDialog.Builder(this)
+            .setTitle("確認安全下載離線語音包")
+            .setMessage(
+                "即將下載：${pack.displayName}（約 %.0f MB，${pack.licenseLabel}）\n\n".format(sizeMb) +
+                    "• 來源：HuggingFace k2-fsa / sherpa-onnx 官方開源庫\n" +
+                    "• 驗證：HTTPS 加密傳輸 ＋ 強制 512-bit SHA-512 完整性雜湊校驗\n" +
+                    "• 隱私：下載完成後鍵盤進程實體斷網，聲音全程本機辨識、辨識完立即原生 C++ 歸零抹除，絕不上傳雲端。\n\n" +
+                    "建議於 Wi-Fi 環境下進行下載，是否開始？"
+            )
+            .setPositiveButton("同意並開始下載") { _, _ -> startVoicePackDownload(pack) }
+            .setNegativeButton("稍後再說", null)
+            .show()
+    }
+
+    private fun startVoicePackDownload(pack: VoiceModelDownloader.Pack) {
+        voiceProgressBar.progress = 0
+        voiceProgressBar.visibility = View.VISIBLE
+        voiceCancelBtn.visibility = View.VISIBLE
+        voiceDownloadStatusTv.text = "正在建立 HTTPS 加密連線…"
+        voiceDownloadStatusTv.setTextColor(activePalette.accentBg)
+
+        val started = VoiceModelDownloader.startDownload(
+            context = this,
+            pack = pack,
+            callback = object : VoiceModelDownloader.Callback {
+                override fun onProgress(
+                    pack: VoiceModelDownloader.Pack,
+                    downloadedBytes: Long,
+                    totalBytes: Long,
+                    statusLine: String,
+                ) {
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        val pct = if (totalBytes > 0) ((downloadedBytes * 1000L) / totalBytes).toInt().coerceIn(0, 1000) else 0
+                        voiceProgressBar.visibility = View.VISIBLE
+                        voiceProgressBar.progress = pct
+                        val doneMb = downloadedBytes / (1024.0 * 1024.0)
+                        val totMb = totalBytes / (1024.0 * 1024.0)
+                        voiceDownloadStatusTv.text = "%s (%.1f / %.1f MB · %d%%)".format(
+                            statusLine,
+                            doneMb,
+                            totMb,
+                            pct / 10,
+                        )
+                        voiceDownloadStatusTv.setTextColor(activePalette.accentBg)
+                    }
+                }
+
+                override fun onSuccess(pack: VoiceModelDownloader.Pack) {
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        // Auto-select the newly downloaded engine if the previously selected engine isn't ready
+                        if (!OfflineModelRegistry.isEngineReady(this@SettingsActivity, prefs.voiceEngineMode)) {
+                            val newMode = if (pack == VoiceModelDownloader.Pack.ZIPFORMER_SMALL_ZH_EN) {
+                                FongKeyPrefs.VOICE_ZIPFORMER
+                            } else {
+                                FongKeyPrefs.VOICE_WHISPER
+                            }
+                            updatePrefs(prefs.copy(voiceEngineMode = newMode), persistNow = true)
+                        }
+                        voiceProgressBar.visibility = View.GONE
+                        voiceCancelBtn.visibility = View.GONE
+                        voiceDownloadStatusTv.setTextColor(activePalette.candPrimaryText)
+                        Toast.makeText(
+                            this@SettingsActivity,
+                            "${pack.displayName} 下載並通過 SHA-512 驗證完成！已可離線語音輸入",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                        refreshChecklistStatusText()
+                    }
+                }
+
+                override fun onCancelled(pack: VoiceModelDownloader.Pack) {
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        voiceProgressBar.visibility = View.GONE
+                        voiceCancelBtn.visibility = View.GONE
+                        voiceDownloadStatusTv.text = "已取消下載並清除所有暫存檔案。"
+                        voiceDownloadStatusTv.setTextColor(activePalette.appTextSecondary)
+                        refreshChecklistStatusText()
+                    }
+                }
+
+                override fun onError(pack: VoiceModelDownloader.Pack, message: String) {
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        voiceProgressBar.visibility = View.GONE
+                        voiceCancelBtn.visibility = View.GONE
+                        voiceDownloadStatusTv.text = "下載中止：$message"
+                        voiceDownloadStatusTv.setTextColor(activePalette.warnText)
+                        Toast.makeText(this@SettingsActivity, "語音包下載失敗：$message", Toast.LENGTH_LONG).show()
+                        refreshChecklistStatusText()
+                    }
+                }
+            },
+        )
+        if (started) {
+            refreshChecklistStatusText()
         }
     }
 

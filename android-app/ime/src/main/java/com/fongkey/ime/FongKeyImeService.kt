@@ -32,6 +32,7 @@ import com.fongkey.ipc.IHandwritingService
 import com.fongkey.ipc.IVoiceCallback
 import com.fongkey.ipc.IVoiceService
 import com.fongkey.ipc.ImeThemePalette
+import com.fongkey.ipc.OfflineModelRegistry
 import com.fongkey.ipc.ThemeCatalog
 import java.io.File
 import java.util.concurrent.Executors
@@ -58,6 +59,7 @@ class FongKeyImeService : InputMethodService() {
     private lateinit var keyboardView: KeyboardCanvasView
     private lateinit var clipboardPanel: ClipboardPanelView
     private lateinit var handwritingPad: HandwritingPadView
+    private lateinit var voicePromptPanel: VoiceModelPromptPanelView
     private lateinit var compactVoiceStrip: CompactVoiceStripView
     private lateinit var bottomSpacer: View
 
@@ -84,6 +86,7 @@ class FongKeyImeService : InputMethodService() {
     private var systemNavBottomPx: Int = 0
     private var clipboardPanelOpen: Boolean = false
     private var handwritingOpen: Boolean = false
+    private var voicePromptOpen: Boolean = false
     private var showingHandwritingCandidates: Boolean = false
     private var currentHandwritingCandidates: List<String> = emptyList()
     private var currentHandwritingReadings: List<String> = emptyList()
@@ -352,11 +355,16 @@ class FongKeyImeService : InputMethodService() {
             runOnUiThreadSafe {
                 if (sessionNonce != activeVoiceNonce) return@runOnUiThreadSafe
                 diag.record(DiagnosticsRingBuffer.EVT_VOICE_ERROR, sessionNonce, errorCode)
-                voiceState = 4
                 hasVoicePartialComposing = false
+                if (errorCode == 2) {
+                    // Model missing: hard-exit voice UI and show download + security trust prompt!
+                    killVoiceSession("model_missing_ipc")
+                    openVoiceModelPromptPanel()
+                    return@runOnUiThreadSafe
+                }
+                voiceState = 4
                 val msg = when (errorCode) {
                     1 -> "請先至 FongKey 設定授予麥克風權限"
-                    2 -> "尚未推入離線模型（請見設定頁）"
                     3 -> "偵測到靜音幀（HyperOS 麥克風受限）"
                     4 -> "系統拒絕背景錄音，請點設定頁重試"
                     else -> "語音引擎錯誤 ($errorCode)"
@@ -698,6 +706,21 @@ class FongKeyImeService : InputMethodService() {
             }
         }
 
+        voicePromptPanel = VoiceModelPromptPanelView(this).apply {
+            visibility = View.GONE
+            listener = object : VoiceModelPromptPanelView.Listener {
+                override fun onGoDownloadClick() {
+                    closeVoiceModelPromptPanel()
+                    openSettingsFromKeyboard(scrollToVoice = true)
+                }
+
+                override fun onDismissClick() {
+                    closeVoiceModelPromptPanel()
+                }
+            }
+        }
+
+        val initialPanelH = resolveBodyPanelHeightPx()
         bodyStack = FrameLayout(this).apply {
             addView(
                 keyboardView,
@@ -710,16 +733,29 @@ class FongKeyImeService : InputMethodService() {
                 clipboardPanel,
                 FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT,
-                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    initialPanelH,
                 ),
             )
             addView(
                 handwritingPad,
                 FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT,
-                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    initialPanelH,
                 ),
             )
+            addView(
+                voicePromptPanel,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    initialPanelH,
+                ),
+            )
+        }
+        keyboardView.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+            val newH = bottom - top
+            if (newH > 0 && newH != (oldBottom - oldTop)) {
+                syncBodyPanelHeights(newH)
+            }
         }
 
         compactVoiceStrip = CompactVoiceStripView(this).apply {
@@ -833,6 +869,7 @@ class FongKeyImeService : InputMethodService() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         applyCurrentTheme()
+        syncBodyPanelHeights(resolveBodyPanelHeightPx())
     }
 
     private fun isSystemDarkMode(): Boolean =
@@ -850,6 +887,7 @@ class FongKeyImeService : InputMethodService() {
         compactVoiceStrip.applyTheme(palette)
         handwritingPad.applyTheme(palette)
         clipboardPanel.applyTheme(palette)
+        voicePromptPanel.applyTheme(palette)
     }
 
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
@@ -878,9 +916,11 @@ class FongKeyImeService : InputMethodService() {
             clipEnabled = prefs.clipboardHistoryEnabled,
             showVoiceIcon = prefs.showToolbarVoiceIcon,
         )
+        topToolbar.setVoiceModelReady(OfflineModelRegistry.isEngineReady(this, prefs.voiceEngineMode))
         topToolbar.setSimplifiedMode(simplifiedMode)
         topToolbar.showStatus(null)
         voiceTempShowKeyboard = false
+        closeVoiceModelPromptPanel()
         closeHandwritingPad()
         closeClipboardPanel()
         candidateBar.showClearAllConfirm(false)
@@ -957,10 +997,12 @@ class FongKeyImeService : InputMethodService() {
         }
 
         syncKeyboardLayout()
+        syncBodyPanelHeights(resolveBodyPanelHeightPx())
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
         if (::perfHud.isInitialized) perfHud.setHudActive(false)
+        closeVoiceModelPromptPanel()
         closeHandwritingPad()
         maybeRecordEmailBeforeCursor()
         super.onFinishInputView(finishingInput)
@@ -1105,7 +1147,10 @@ class FongKeyImeService : InputMethodService() {
         }
     }
 
-    private fun openSettingsFromKeyboard(scrollToHandwriting: Boolean = false) {
+    private fun openSettingsFromKeyboard(
+        scrollToHandwriting: Boolean = false,
+        scrollToVoice: Boolean = false,
+    ) {
         if (!isUserUnlockedSafe() || isDeviceLockedSafe()) {
             topToolbar.showStatus("解鎖螢幕後才能開啟設定")
             return
@@ -1119,6 +1164,9 @@ class FongKeyImeService : InputMethodService() {
                 if (scrollToHandwriting) {
                     putExtra("scroll_to_handwriting", true)
                 }
+                if (scrollToVoice) {
+                    putExtra("scroll_to_voice", true)
+                }
                 addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK or
                         Intent.FLAG_ACTIVITY_SINGLE_TOP or
@@ -1129,6 +1177,57 @@ class FongKeyImeService : InputMethodService() {
             requestHideSelf(0)
         }.onFailure {
             topToolbar.showStatus("無法開啟設定頁")
+        }
+    }
+
+    private fun resolveBodyPanelHeightPx(): Int {
+        val minPx = (220f * resources.displayMetrics.density).toInt()
+        if (!::keyboardView.isInitialized) return minPx
+        val measured = keyboardView.height.takeIf { it > 0 } ?: keyboardView.desiredHeightPx()
+        return measured.coerceAtLeast(minPx)
+    }
+
+    private fun syncBodyPanelHeights(panelH: Int) {
+        val safeH = panelH.coerceAtLeast((220f * resources.displayMetrics.density).toInt())
+        fun applyH(v: View) {
+            val lp = v.layoutParams
+            if (lp == null || lp.height != safeH) {
+                v.layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, safeH)
+            }
+        }
+        if (::handwritingPad.isInitialized) applyH(handwritingPad)
+        if (::clipboardPanel.isInitialized) applyH(clipboardPanel)
+        if (::voicePromptPanel.isInitialized) applyH(voicePromptPanel)
+    }
+
+    private fun openVoiceModelPromptPanel() {
+        closeHandwritingPad()
+        closeClipboardPanel()
+        commitActiveComposingIfAny()
+        val selectedName = OfflineModelRegistry.engineDisplayName(prefs.voiceEngineMode)
+        val altEngine = if (prefs.voiceEngineMode == FongKeyPrefs.VOICE_ZIPFORMER) {
+            FongKeyPrefs.VOICE_WHISPER
+        } else {
+            FongKeyPrefs.VOICE_ZIPFORMER
+        }
+        val altName = if (OfflineModelRegistry.isEngineReady(this, altEngine)) {
+            OfflineModelRegistry.engineDisplayName(altEngine)
+        } else {
+            null
+        }
+        voicePromptOpen = true
+        syncBodyPanelHeights(resolveBodyPanelHeightPx())
+        voicePromptPanel.setMissingModelInfo(selectedName, altName)
+        keyboardView.visibility = View.INVISIBLE
+        voicePromptPanel.visibility = View.VISIBLE
+    }
+
+    private fun closeVoiceModelPromptPanel() {
+        if (!voicePromptOpen) return
+        voicePromptOpen = false
+        if (::voicePromptPanel.isInitialized) voicePromptPanel.visibility = View.GONE
+        if (::keyboardView.isInitialized && !handwritingOpen && !clipboardPanelOpen) {
+            keyboardView.visibility = View.VISIBLE
         }
     }
 
@@ -1155,14 +1254,12 @@ class FongKeyImeService : InputMethodService() {
         if (voiceState != 0) {
             killVoiceSession("open_handwriting")
         }
+        closeVoiceModelPromptPanel()
         closeClipboardPanel()
         commitActiveComposingIfAny()
 
         handwritingOpen = true
-        handwritingPad.layoutParams = FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT,
-            FrameLayout.LayoutParams.MATCH_PARENT,
-        )
+        syncBodyPanelHeights(resolveBodyPanelHeightPx())
         handwritingPad.setInkColorMode(prefs.handwritingInkColor)
         handwritingPad.configureTiming(prefs.handwritingAutoCommitMs, prefs.handwritingAdaptiveSpeed)
         handwritingPad.setSimplifiedMode(simplifiedMode)
@@ -1256,12 +1353,10 @@ class FongKeyImeService : InputMethodService() {
         if (clipboardPanelOpen) {
             closeClipboardPanel()
         } else {
+            closeVoiceModelPromptPanel()
             closeHandwritingPad()
             clipboardPanelOpen = true
-            clipboardPanel.layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT,
-            )
+            syncBodyPanelHeights(resolveBodyPanelHeightPx())
             clipboardPanel.renderEntries(clipboardMgr.getHistory(), prefs.clipboardTtlMinutes)
             keyboardView.visibility = View.INVISIBLE
             clipboardPanel.visibility = View.VISIBLE
@@ -1849,7 +1944,19 @@ class FongKeyImeService : InputMethodService() {
             return
         }
 
+        // HARD BLOCK: NEVER open recording bar / mic if the offline voice pack is not downloaded!
+        val modelReady = OfflineModelRegistry.isEngineReady(this, prefs.voiceEngineMode)
+        topToolbar.setVoiceModelReady(modelReady)
+        if (!modelReady) {
+            if (voiceState != 0) {
+                killVoiceSession("model_missing")
+            }
+            openVoiceModelPromptPanel()
+            return
+        }
+
         // Start or resume continuous listening (from state 0 IDLE or state 4 PAUSED_TIMEOUT)
+        closeVoiceModelPromptPanel()
         closeHandwritingPad()
         closeClipboardPanel()
         commitActiveComposingIfAny()
