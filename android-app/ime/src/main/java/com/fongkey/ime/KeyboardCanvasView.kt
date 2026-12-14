@@ -55,6 +55,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
     private var simplifiedMode: Boolean = false
     private var enterLabel: String = "換行 ↵"
     private var enterSubLabel: String = ""
+    private var enterVisual: EnterKeyVisual = EnterKeyVisual.NEWLINE
     private var enterIsNewlineVisual: Boolean = true
     private var prefs: FongKeyPrefs = FongKeyPrefs()
     private var rows: List<List<KeySpec>> = rebuildRows()
@@ -220,6 +221,12 @@ class KeyboardCanvasView(context: Context) : View(context) {
     private val stampMic = CanvasIconStamp(ImeIcon.MIC)
     private val stampPen = CanvasIconStamp(ImeIcon.PEN)
     private val stampGlobe = CanvasIconStamp(ImeIcon.GLOBE)
+    private val stampNewline = CanvasIconStamp(ImeIcon.NEWLINE)
+    private val stampSearch = CanvasIconStamp(ImeIcon.SEARCH)
+    private val stampSend = CanvasIconStamp(ImeIcon.SEND)
+    private val stampGo = CanvasIconStamp(ImeIcon.GO_ARROW)
+    private val stampDone = CanvasIconStamp(ImeIcon.DONE_CHECK)
+    private val stampNext = CanvasIconStamp(ImeIcon.NEXT_TAB)
     private var colBackspaceFg = palette.keyMainText
     private var colSymNavFg = palette.accentBg
     private var colKeyFg = palette.keyMainText
@@ -306,13 +313,15 @@ class KeyboardCanvasView(context: Context) : View(context) {
         newEnterSubLabel: String = "",
         isNewlineMode: Boolean = false,
         isSimplified: Boolean = false,
+        newEnterVisual: EnterKeyVisual = if (isNewlineMode) EnterKeyVisual.NEWLINE else EnterKeyVisual.GO,
     ) {
         mode = newMode
         shiftState = newShiftState
         simplifiedMode = isSimplified
         enterLabel = newEnterLabel
         enterSubLabel = newEnterSubLabel
-        enterIsNewlineVisual = isNewlineMode
+        enterVisual = newEnterVisual
+        enterIsNewlineVisual = (newEnterVisual == EnterKeyVisual.NEWLINE)
         val newRows = rebuildRows()
         val rowCountChanged = rows.size != newRows.size
         rows = newRows
@@ -443,6 +452,31 @@ class KeyboardCanvasView(context: Context) : View(context) {
             if (box.spec.action == KeyAction.MODE_IME_SWITCH) {
                 iconStrokePaint.color = colKeyFg
                 stampGlobe.draw(canvas, box.rect.centerX(), box.rect.centerY(), 17f * density, iconStrokePaint)
+                continue
+            }
+
+            if (isEnter) {
+                val enterStamp = when (enterVisual) {
+                    EnterKeyVisual.NEWLINE -> stampNewline
+                    EnterKeyVisual.SEARCH -> stampSearch
+                    EnterKeyVisual.SEND -> stampSend
+                    EnterKeyVisual.GO -> stampGo
+                    EnterKeyVisual.DONE -> stampDone
+                    EnterKeyVisual.NEXT -> stampNext
+                }
+                iconStrokePaint.color = colEnterFg
+                val iconSz = (22f * fontScale).coerceIn(19f, 26f) * density
+                enterStamp.draw(canvas, box.rect.centerX(), box.rect.centerY(), iconSz, iconStrokePaint)
+                if (box.spec.subLabel.isNotEmpty()) {
+                    subLabelPaint.color = colSubEnterFg
+                    subLabelPaint.textSize = 9.2f * density
+                    canvas.drawText(
+                        box.spec.subLabel,
+                        box.rect.right - 3.2f * density,
+                        box.rect.top + subLabelPaint.textSize + 1.5f * density,
+                        subLabelPaint,
+                    )
+                }
                 continue
             }
 

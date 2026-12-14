@@ -990,14 +990,22 @@ class FongKeyImeService : InputMethodService() {
 
         val imeOpts = info?.imeOptions ?: 0
         val noEnterAction = (imeOpts and EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0
-        val isMultiLine = ((info?.inputType ?: 0) and InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0
-        appImeAction = imeOpts and EditorInfo.IME_MASK_ACTION
+        val inputType = info?.inputType ?: 0
+        val isUriField = (inputType and InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_TEXT &&
+            (inputType and InputType.TYPE_MASK_VARIATION) == InputType.TYPE_TEXT_VARIATION_URI
+        val rawAction = imeOpts and EditorInfo.IME_MASK_ACTION
+        appImeAction = when {
+            rawAction != EditorInfo.IME_ACTION_NONE && rawAction != EditorInfo.IME_ACTION_UNSPECIFIED -> rawAction
+            isUriField -> EditorInfo.IME_ACTION_GO
+            else -> EditorInfo.IME_ACTION_NONE
+        }
         val hasAppAction = appImeAction != EditorInfo.IME_ACTION_NONE &&
             appImeAction != EditorInfo.IME_ACTION_UNSPECIFIED
-        // Stable bottom-right Enter key (NEVER auto-morphs!).
-        // When Enter is an app action (搜尋/傳送/完成), TopToolbar auto-shows a 1-tap [↵ 換行] button
-        // AND long-pressing Enter for 0.45s also inserts a newline directly!
-        enterIsNewlineMode = !hasAppAction || (noEnterAction && isMultiLine)
+        // SwiftKey-style context-aware Enter key:
+        // - General text inputs / multi-line chat (NO_ENTER_ACTION or no action): always Newline (↵)
+        // - Search bar (SEARCH): Magnifying glass (🔍) when idle; flips to Newline/Confirm (↵) while composing!
+        // - URL bar / Form (GO / SEND / DONE / NEXT): Submit/Go icon when idle; flips to Newline (↵) while composing!
+        enterIsNewlineMode = !hasAppAction || noEnterAction
         topToolbar.setNewlineButtonVisible(!enterIsNewlineMode)
         val actionText = if (enterIsNewlineMode) "換行 ↵" else actionDisplayName(appImeAction)
         compactVoiceStrip.setEnterActionLabel(actionText, enterIsNewlineMode)
@@ -1634,6 +1642,7 @@ class FongKeyImeService : InputMethodService() {
                 engine?.reset()
                 hasActiveComposing = false
                 ic.setComposingText("", 1)
+                syncKeyboardLayout()
             }
             if (emailCommittedPrefixLen > 0) {
                 ic.deleteSurroundingText(emailCommittedPrefixLen, 0)
@@ -1671,16 +1680,22 @@ class FongKeyImeService : InputMethodService() {
 
     private fun syncKeyboardLayout() {
         if (!::keyboardView.isInitialized) return
-        val label: String
-        val sub: String
-        if (enterIsNewlineMode) {
-            label = "換行 ↵"
-            sub = ""
+        val showNewlineNow = enterIsNewlineMode || hasActiveComposing
+        val visual: EnterKeyVisual = if (showNewlineNow) {
+            EnterKeyVisual.NEWLINE
         } else {
-            label = actionDisplayName(appImeAction)
-            sub = "↵"
+            when (appImeAction) {
+                EditorInfo.IME_ACTION_SEARCH -> EnterKeyVisual.SEARCH
+                EditorInfo.IME_ACTION_SEND -> EnterKeyVisual.SEND
+                EditorInfo.IME_ACTION_GO -> EnterKeyVisual.GO
+                EditorInfo.IME_ACTION_DONE -> EnterKeyVisual.DONE
+                EditorInfo.IME_ACTION_NEXT -> EnterKeyVisual.NEXT
+                else -> EnterKeyVisual.NEWLINE
+            }
         }
-        keyboardView.setLayoutState(mode, shiftState, label, sub, enterIsNewlineMode, simplifiedMode)
+        val label = if (showNewlineNow) "換行 ↵" else actionDisplayName(appImeAction)
+        val sub = if (showNewlineNow) "" else "↵"
+        keyboardView.setLayoutState(mode, shiftState, label, sub, showNewlineNow, simplifiedMode, visual)
     }
 
     private fun insertDirectNewline() {
@@ -1693,6 +1708,7 @@ class FongKeyImeService : InputMethodService() {
 
     private fun applyEngineResponse(resp: NativeCoreEngine.KeyResponse) {
         val ic = currentInputConnection ?: return
+        val prevComposing = hasActiveComposing
         if (resp.committedText.isNotEmpty()) {
             ic.commitText(resp.committedText, 1)
         }
@@ -1703,6 +1719,9 @@ class FongKeyImeService : InputMethodService() {
                 null
             }
             hasActiveComposing = true
+            if (!prevComposing && !enterIsNewlineMode) {
+                syncKeyboardLayout()
+            }
             showingNextPredictions = false
             ic.setComposingText(resp.composingText, 1)
             if (!tryRefreshEmailSuggestions(resp.composingText, preBefore)) {
@@ -1716,6 +1735,9 @@ class FongKeyImeService : InputMethodService() {
                 ic.setComposingText("", 1)
             }
             hasActiveComposing = false
+            if (prevComposing && !enterIsNewlineMode) {
+                syncKeyboardLayout()
+            }
             if (tryRefreshEmailSuggestions("")) {
                 return
             }
@@ -1801,11 +1823,15 @@ class FongKeyImeService : InputMethodService() {
     }
 
     private fun resetComposition() {
+        val wasComposing = hasActiveComposing
         engine?.reset()
         hasActiveComposing = false
         showingEmailSuggestions = false
         currentEmailSuggestions = emptyList()
         emailCommittedPrefixLen = 0
+        if (wasComposing && !enterIsNewlineMode) {
+            syncKeyboardLayout()
+        }
         if (::candidateBar.isInitialized) {
             candidateBar.setCandidates(emptyList())
         }

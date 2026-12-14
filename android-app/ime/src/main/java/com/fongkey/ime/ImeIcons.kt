@@ -29,6 +29,11 @@ enum class ImeIcon {
     GLOBE,
     KEY,
     NEWLINE,
+    SEARCH,
+    SEND,
+    GO_ARROW,
+    DONE_CHECK,
+    NEXT_TAB,
     MOVE_ARROWS,
 }
 
@@ -168,6 +173,41 @@ internal object ImeIconPaths {
                 out.moveTo(10f, 9.5f)
                 out.lineTo(5.8f, 13.5f)
                 out.lineTo(10f, 17.5f)
+            }
+            ImeIcon.SEARCH -> {
+                out.addCircle(10.5f, 10.5f, 6.2f, Path.Direction.CW)
+                out.moveTo(15.2f, 15.2f)
+                out.lineTo(20.5f, 20.5f)
+            }
+            ImeIcon.SEND -> {
+                out.moveTo(3.5f, 5f)
+                out.lineTo(20.8f, 12f)
+                out.lineTo(3.5f, 19f)
+                out.lineTo(6.6f, 12f)
+                out.close()
+                out.moveTo(6.6f, 12f)
+                out.lineTo(14.5f, 12f)
+            }
+            ImeIcon.GO_ARROW -> {
+                out.moveTo(4.5f, 12f)
+                out.lineTo(19.5f, 12f)
+                out.moveTo(13.5f, 6.2f)
+                out.lineTo(19.5f, 12f)
+                out.lineTo(13.5f, 17.8f)
+            }
+            ImeIcon.DONE_CHECK -> {
+                out.moveTo(4.8f, 12.5f)
+                out.lineTo(9.8f, 17.5f)
+                out.lineTo(19.5f, 6.8f)
+            }
+            ImeIcon.NEXT_TAB -> {
+                out.moveTo(4f, 12f)
+                out.lineTo(15.5f, 12f)
+                out.moveTo(10.5f, 7f)
+                out.lineTo(15.5f, 12f)
+                out.lineTo(10.5f, 17f)
+                out.moveTo(19.2f, 6.5f)
+                out.lineTo(19.2f, 17.5f)
             }
             ImeIcon.MOVE_ARROWS -> {
                 out.moveTo(12f, 3.5f); out.lineTo(12f, 20.5f)

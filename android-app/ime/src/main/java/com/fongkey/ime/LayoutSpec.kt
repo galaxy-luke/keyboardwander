@@ -23,6 +23,15 @@ enum class ShiftState {
     CAPS_LOCK,
 }
 
+enum class EnterKeyVisual {
+    NEWLINE,
+    SEARCH,
+    SEND,
+    GO,
+    DONE,
+    NEXT,
+}
+
 enum class KeyAction {
     CHAR,
     SPACE,
