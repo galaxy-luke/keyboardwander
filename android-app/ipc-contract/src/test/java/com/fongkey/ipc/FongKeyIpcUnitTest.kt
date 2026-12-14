@@ -97,6 +97,51 @@ class FongKeyIpcUnitTest {
         }
     }
 
+    @Test
+    fun pinnedClipboardSerializationRoundTripAndDeduplication() {
+        val items = listOf(
+            "台北市信義區市府路 1 號\n收件人：Luke",
+            "統一編號：12345678",
+            "path\\to\\file\\nliteral",
+            "統一編號：12345678",
+        )
+        val encoded = PinnedClipboardStore.serializeList(items)
+        val decoded = PinnedClipboardStore.parseList(encoded)
+        assertEquals(3, decoded.size)
+        assertEquals("台北市信義區市府路 1 號\n收件人：Luke", decoded[0])
+        assertEquals("統一編號：12345678", decoded[1])
+        assertEquals("path\\to\\file\\nliteral", decoded[2])
+    }
+
+    @Test
+    fun translateCatalogAndPrefsSchemaV3Defaults() {
+        assertTrue(TranslateLanguageCatalog.SUPPORTED.size >= 10)
+        assertTrue(TranslateLanguageCatalog.isValidCode("zh"))
+        assertTrue(TranslateLanguageCatalog.isValidCode("en"))
+        assertTrue(TranslateLanguageCatalog.isValidCode("ja"))
+        assertFalse(TranslateLanguageCatalog.isValidCode("xx"))
+
+        val tmp = File.createTempFile("fk_tx_prefs_test", ".properties")
+        try {
+            val props = FongKeyPrefs.toProperties(
+                FongKeyPrefs(
+                    clipboardHistoryEnabled = false,
+                    showToolbarTranslateIcon = false,
+                    translateSourceLang = "ja",
+                    translateTargetLang = "zh",
+                )
+            )
+            tmp.outputStream().use { props.store(it, null) }
+            val loaded = FongKeyPrefs.loadFromFile(tmp)
+            assertFalse(loaded.clipboardHistoryEnabled)
+            assertFalse(loaded.showToolbarTranslateIcon)
+            assertEquals("ja", loaded.translateSourceLang)
+            assertEquals("zh", loaded.translateTargetLang)
+        } finally {
+            tmp.delete()
+        }
+    }
+
     private fun contrastRatio(fg: Int, bg: Int): Double {
         val l1 = relativeLuminance(fg)
         val l2 = relativeLuminance(bg)

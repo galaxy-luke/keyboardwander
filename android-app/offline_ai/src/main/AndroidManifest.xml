@@ -21,6 +21,13 @@
             android:directBootAware="false"
             android:exported="false" />
 
+        <!-- Isolated offline real-time translation process (ML Kit On-Device Translation): NEVER exported, NEVER in :ime -->
+        <service
+            android:name=".OfflineTranslateService"
+            android:process=":offline_ai"
+            android:directBootAware="false"
+            android:exported="false" />
+
         <!-- Zero-flicker 1px translucent trampoline fallback for Android 15 while-in-use FGS -->
         <activity
             android:name=".VoiceTrampolineActivity"

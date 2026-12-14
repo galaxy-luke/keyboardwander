@@ -28,8 +28,11 @@ data class FongKeyPrefs(
     val numberRowEnglish: Boolean = false,    // Permanent 1-0 row above English QWERTY
     val zhuyinMixedEnglish: Boolean = true,   // Auto CN/EN mixed typing in Zhuyin + bottom-right QWERTY legends
     val showCursorArrows: Boolean = true,     // Precision [◄] [►] nudge buttons on candidate bar
-    val clipboardHistoryEnabled: Boolean = false, // Opt-in RAM-only armored clipboard (default OFF)
+    val clipboardHistoryEnabled: Boolean = true,  // Armored RAM-only clipboard + AES-GCM pinned snippets
     val clipboardTtlMinutes: Int = 15,        // 5 / 15 / 30 minutes auto-burn
+    val showToolbarTranslateIcon: Boolean = true, // Show [a文] 100% offline live translate button on TopToolbar
+    val translateSourceLang: String = "zh",   // Source language code (TranslateLanguageCatalog)
+    val translateTargetLang: String = "en",   // Target language code (TranslateLanguageCatalog)
     val emailHistoryEnabled: Boolean = true,  // Remember used emails/domains locally for priority '@' suggestions
     val openccRegionalIdioms: Boolean = true, // true: tw2sp/s2twp (軟體↔软件), false: char-only
     val voiceEngineMode: Int = VOICE_WHISPER, // 1 = MIT Whisper-base, 2 = Apache-2.0 Zipformer-small
@@ -109,6 +112,16 @@ data class FongKeyPrefs(
             // Schema v2 de-duplicates toolbar mic icon since bottom comma [，🎤] handles voice cleanly
             val toolbarVoiceDefault =
                 if (schema < 2) false else (p.getProperty("showToolbarVoiceIcon")?.toBooleanStrictOrNull() ?: false)
+            // Schema v3 enables the upgraded 2-column armored clipboard + offline translate toolbar button by default
+            val clipboardDefault =
+                if (schema < 3) true else (p.getProperty("clipboardHistoryEnabled")?.toBooleanStrictOrNull() ?: true)
+            val translateIconDefault =
+                if (schema < 3) true else (p.getProperty("showToolbarTranslateIcon")?.toBooleanStrictOrNull() ?: true)
+            val srcLang = p.getProperty("translateSourceLang")
+                ?.takeIf { TranslateLanguageCatalog.isValidCode(it) } ?: "zh"
+            val dstLang = p.getProperty("translateTargetLang")
+                ?.takeIf { TranslateLanguageCatalog.isValidCode(it) && it != srcLang }
+                ?: if (srcLang == "en") "zh" else "en"
             return FongKeyPrefs(
                 heightPercent = p.getProperty("heightPercent")?.toIntOrNull()?.coerceIn(80, 130) ?: 100,
                 fontScalePercent = p.getProperty("fontScalePercent")?.toIntOrNull()?.coerceIn(80, 140) ?: 100,
@@ -125,8 +138,11 @@ data class FongKeyPrefs(
                 numberRowEnglish = p.getProperty("numberRowEnglish")?.toBooleanStrictOrNull() ?: false,
                 zhuyinMixedEnglish = p.getProperty("zhuyinMixedEnglish")?.toBooleanStrictOrNull() ?: true,
                 showCursorArrows = p.getProperty("showCursorArrows")?.toBooleanStrictOrNull() ?: true,
-                clipboardHistoryEnabled = p.getProperty("clipboardHistoryEnabled")?.toBooleanStrictOrNull() ?: false,
+                clipboardHistoryEnabled = clipboardDefault,
                 clipboardTtlMinutes = p.getProperty("clipboardTtlMinutes")?.toIntOrNull()?.coerceIn(5, 30) ?: 15,
+                showToolbarTranslateIcon = translateIconDefault,
+                translateSourceLang = srcLang,
+                translateTargetLang = dstLang,
                 emailHistoryEnabled = p.getProperty("emailHistoryEnabled")?.toBooleanStrictOrNull() ?: true,
                 openccRegionalIdioms = p.getProperty("openccRegionalIdioms")?.toBooleanStrictOrNull() ?: true,
                 voiceEngineMode = p.getProperty("voiceEngineMode")?.toIntOrNull()?.coerceIn(1, 2) ?: VOICE_WHISPER,
@@ -144,7 +160,7 @@ data class FongKeyPrefs(
         }
 
         internal fun toProperties(prefs: FongKeyPrefs): Properties = Properties().apply {
-            setProperty("schemaVersion", "2")
+            setProperty("schemaVersion", "3")
             setProperty("heightPercent", prefs.heightPercent.toString())
             setProperty("fontScalePercent", prefs.fontScalePercent.toString())
             setProperty("candidateFontSp", prefs.candidateFontSp.toString())
@@ -162,6 +178,9 @@ data class FongKeyPrefs(
             setProperty("showCursorArrows", prefs.showCursorArrows.toString())
             setProperty("clipboardHistoryEnabled", prefs.clipboardHistoryEnabled.toString())
             setProperty("clipboardTtlMinutes", prefs.clipboardTtlMinutes.toString())
+            setProperty("showToolbarTranslateIcon", prefs.showToolbarTranslateIcon.toString())
+            setProperty("translateSourceLang", prefs.translateSourceLang)
+            setProperty("translateTargetLang", prefs.translateTargetLang)
             setProperty("emailHistoryEnabled", prefs.emailHistoryEnabled.toString())
             setProperty("openccRegionalIdioms", prefs.openccRegionalIdioms.toString())
             setProperty("voiceEngineMode", prefs.voiceEngineMode.toString())

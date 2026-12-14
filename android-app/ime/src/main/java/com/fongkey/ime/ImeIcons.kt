@@ -34,6 +34,9 @@ enum class ImeIcon {
     GO_ARROW,
     DONE_CHECK,
     NEXT_TAB,
+    PIN,
+    TRANSLATE,
+    SWAP_HORIZ,
     MOVE_ARROWS,
 }
 
@@ -208,6 +211,33 @@ internal object ImeIconPaths {
                 out.lineTo(10.5f, 17f)
                 out.moveTo(19.2f, 6.5f)
                 out.lineTo(19.2f, 17.5f)
+            }
+            ImeIcon.PIN -> {
+                // Clean pushpin silhouette
+                out.moveTo(8f, 4.5f)
+                out.lineTo(16f, 4.5f)
+                out.lineTo(14.8f, 10.5f)
+                out.lineTo(17.5f, 13.5f)
+                out.lineTo(6.5f, 13.5f)
+                out.lineTo(9.2f, 10.5f)
+                out.close()
+                out.moveTo(12f, 13.5f)
+                out.lineTo(12f, 20.5f)
+            }
+            ImeIcon.TRANSLATE -> {
+                // Clean 'A' + '文' bilingual translate glyph
+                out.moveTo(3.5f, 13.5f); out.lineTo(6.8f, 4.5f); out.lineTo(10.1f, 13.5f)
+                out.moveTo(4.7f, 10.8f); out.lineTo(8.9f, 10.8f)
+                out.moveTo(13.2f, 8.8f); out.lineTo(20.5f, 8.8f)
+                out.moveTo(16.8f, 6.2f); out.lineTo(16.8f, 8.8f)
+                out.moveTo(19.2f, 8.8f); out.quadTo(17.6f, 15.2f, 12.6f, 19.2f)
+                out.moveTo(14.2f, 11.4f); out.quadTo(16.4f, 15.6f, 20.4f, 19.2f)
+            }
+            ImeIcon.SWAP_HORIZ -> {
+                out.moveTo(4.5f, 8.5f); out.lineTo(19.5f, 8.5f)
+                out.moveTo(15.5f, 5f); out.lineTo(19.5f, 8.5f); out.lineTo(15.5f, 12f)
+                out.moveTo(19.5f, 15.5f); out.lineTo(4.5f, 15.5f)
+                out.moveTo(8.5f, 12f); out.lineTo(4.5f, 15.5f); out.lineTo(8.5f, 19f)
             }
             ImeIcon.MOVE_ARROWS -> {
                 out.moveTo(12f, 3.5f); out.lineTo(12f, 20.5f)

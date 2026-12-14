@@ -7,6 +7,8 @@ import android.os.SystemClock
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.View
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -14,32 +16,48 @@ import com.fongkey.ipc.ImeThemePalette
 import com.fongkey.ipc.ThemeCatalog
 
 /**
- * Pure native Android View RAM-only clipboard panel (zero Compose, zero Emoji, full ImeThemePalette theming).
- * Tap item to paste; long-press item to delete; one-tap Clear All.
+ * SwiftKey-inspired 2-column Armored Clipboard Panel (pure native Android View, zero Compose, zero Emoji).
+ *
+ * Privacy & UX design:
+ *  - Pinned items: user-explicitly pinned, persisted with Android KeyStore AES-256-GCM hardware encryption.
+ *  - Ephemeral items: RAM-only with live TTL auto-burn (passwords, credit cards, JWTs, API keys filtered).
+ *  - 2-column card grid for high visibility; 1-tap paste, 1-tap Pin/Unpin, 1-tap Delete, filter tabs.
  */
 class ClipboardPanelView(context: Context) : LinearLayout(context) {
 
     interface Listener {
         fun onPasteItem(text: String)
-        fun onDeleteItem(id: Long)
-        fun onClearAll()
+        fun onTogglePin(text: String, currentlyPinned: Boolean)
+        fun onDeleteItem(entry: ArmoredClipboardManager.ClipEntry)
+        fun onClearEphemeralAll()
+        fun onManagePinnedInSettings()
         fun onClosePanel()
     }
 
     var listener: Listener? = null
 
+    private enum class FilterTab { ALL, PINNED, RECENT }
+
     private val density = resources.displayMetrics.density
     private val strokePx = 1.85f * density
     private var palette: ImeThemePalette = ThemeCatalog.resolve(ThemeCatalog.SYSTEM_AUTO_ID, isSystemDark = false)
 
+    private val backIcon: VectorIconDrawable
     private val clipIcon: VectorIconDrawable
     private val trashIcon: VectorIconDrawable
-    private val closeIcon: VectorIconDrawable
+    private val settingsIcon: VectorIconDrawable
+
+    private val backBtn: ImageView
     private val headerTitle: TextView
     private val clearBtn: TextView
-    private val closeBtn: TextView
-    private val listContainer: LinearLayout
+    private val settingsBtn: ImageView
+    private val filterRow: LinearLayout
+    private val tabAllBtn: TextView
+    private val tabPinnedBtn: TextView
+    private val tabRecentBtn: TextView
+    private val gridContainer: LinearLayout
 
+    private var activeTab: FilterTab = FilterTab.ALL
     private var lastEntries: List<ArmoredClipboardManager.ClipEntry> = emptyList()
     private var lastTtlMinutes: Int = 15
 
@@ -50,51 +68,135 @@ class ClipboardPanelView(context: Context) : LinearLayout(context) {
         orientation = VERTICAL
         setPadding(dp(8f), dp(6f), dp(8f), dp(6f))
 
+        backIcon = VectorIconDrawable(ImeIcon.CHEVRON_LEFT, dp(18f), palette.keyMainText, strokePx)
         clipIcon = VectorIconDrawable(ImeIcon.CLIPBOARD, dp(15f), palette.accentBg, strokePx)
-        trashIcon = VectorIconDrawable(ImeIcon.TRASH, dp(14f), palette.warnText, strokePx)
-        closeIcon = VectorIconDrawable(ImeIcon.CLOSE, dp(14f), palette.keyMainText, strokePx)
+        trashIcon = VectorIconDrawable(ImeIcon.TRASH, dp(13.5f), palette.warnText, strokePx)
+        settingsIcon = VectorIconDrawable(ImeIcon.SETTINGS, dp(16f), palette.keyMainText, strokePx)
 
         val header = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
 
+        backBtn = ImageView(context).apply {
+            setImageDrawable(backIcon)
+            scaleType = ImageView.ScaleType.CENTER
+            contentDescription = "返回鍵盤"
+            background = GradientDrawable().apply { cornerRadius = dp(8f).toFloat() }
+            setOnClickListener { listener?.onClosePanel() }
+        }
         headerTitle = TextView(context).apply {
-            text = "純記憶體剪貼簿（已過濾密碼/卡號）"
+            text = "裝甲剪貼簿"
             setCompoundDrawables(clipIcon, null, null, null)
-            compoundDrawablePadding = dp(6f)
+            compoundDrawablePadding = dp(5f)
             gravity = Gravity.CENTER_VERTICAL
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             typeface = Typeface.DEFAULT_BOLD
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(dp(8f), 0, dp(4f), 0)
         }
-        clearBtn = makeHeaderBtn("清空", trashIcon) {
-            listener?.onClearAll()
+        clearBtn = TextView(context).apply {
+            text = "清空暫存"
+            setCompoundDrawables(trashIcon, null, null, null)
+            compoundDrawablePadding = dp(4f)
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(8f), dp(2f), dp(8f), dp(2f))
+            background = GradientDrawable().apply { cornerRadius = dp(8f).toFloat() }
+            setOnClickListener { listener?.onClearEphemeralAll() }
         }
-        closeBtn = makeHeaderBtn("返回", closeIcon) {
-            listener?.onClosePanel()
+        settingsBtn = ImageView(context).apply {
+            setImageDrawable(settingsIcon)
+            scaleType = ImageView.ScaleType.CENTER
+            contentDescription = "管理釘選與剪貼簿設定"
+            background = GradientDrawable().apply { cornerRadius = dp(8f).toFloat() }
+            setOnClickListener { listener?.onManagePinnedInSettings() }
         }
 
+        header.addView(backBtn, LayoutParams(dp(32f), dp(30f)))
         header.addView(headerTitle, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-        header.addView(clearBtn, LayoutParams(LayoutParams.WRAP_CONTENT, dp(30f)).apply { marginEnd = dp(6f) })
-        header.addView(closeBtn, LayoutParams(LayoutParams.WRAP_CONTENT, dp(30f)))
-        addView(header, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = dp(6f)
-        })
+        header.addView(clearBtn, LayoutParams(LayoutParams.WRAP_CONTENT, dp(30f)).apply { marginEnd = dp(5f) })
+        header.addView(settingsBtn, LayoutParams(dp(32f), dp(30f)))
+        addView(
+            header,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(6f)
+            },
+        )
 
-        listContainer = LinearLayout(context).apply {
+        // Filter pills row: [全部] [已釘選] [暫存]
+        filterRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        tabAllBtn = makeFilterPill("全部") { setTab(FilterTab.ALL) }
+        tabPinnedBtn = makeFilterPill("已釘選") { setTab(FilterTab.PINNED) }
+        tabRecentBtn = makeFilterPill("最近複製") { setTab(FilterTab.RECENT) }
+        filterRow.addView(tabAllBtn, LayoutParams(LayoutParams.WRAP_CONTENT, dp(26f)).apply { marginEnd = dp(6f) })
+        filterRow.addView(tabPinnedBtn, LayoutParams(LayoutParams.WRAP_CONTENT, dp(26f)).apply { marginEnd = dp(6f) })
+        filterRow.addView(tabRecentBtn, LayoutParams(LayoutParams.WRAP_CONTENT, dp(26f)))
+        addView(
+            filterRow,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(6f)
+            },
+        )
+
+        gridContainer = LinearLayout(context).apply {
             orientation = VERTICAL
         }
         val scroll = ScrollView(context).apply {
-            addView(listContainer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            isVerticalScrollBarEnabled = true
+            addView(gridContainer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         }
         addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
 
         applyTheme(palette)
     }
 
+    private fun setTab(tab: FilterTab) {
+        if (activeTab == tab) return
+        activeTab = tab
+        styleFilterTabs()
+        renderGrid()
+    }
+
+    private fun makeFilterPill(label: String, onClick: () -> Unit): TextView = TextView(context).apply {
+        text = label
+        gravity = Gravity.CENTER
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+        typeface = Typeface.DEFAULT_BOLD
+        setPadding(dp(10f), 0, dp(10f), 0)
+        background = GradientDrawable().apply { cornerRadius = dp(999f).toFloat() }
+        setOnClickListener { onClick() }
+    }
+
+    private fun styleFilterTabs() {
+        val pinnedCount = lastEntries.count { it.isPinned }
+        val recentCount = lastEntries.count { !it.isPinned }
+        tabAllBtn.text = "全部 (${lastEntries.size})"
+        tabPinnedBtn.text = "已釘選 ($pinnedCount)"
+        tabRecentBtn.text = "暫存 ($recentCount)"
+
+        fun style(btn: TextView, selected: Boolean) {
+            btn.setTextColor(if (selected) palette.accentText else palette.keySubText)
+            (btn.background as? GradientDrawable)?.setColor(
+                if (selected) palette.accentBg else palette.fnKeyBg
+            )
+        }
+        style(tabAllBtn, activeTab == FilterTab.ALL)
+        style(tabPinnedBtn, activeTab == FilterTab.PINNED)
+        style(tabRecentBtn, activeTab == FilterTab.RECENT)
+    }
+
     fun applyTheme(newPalette: ImeThemePalette) {
         palette = newPalette
         setBackgroundColor(newPalette.imeBg)
+
+        backIcon.setIconColor(newPalette.keyMainText)
+        (backBtn.background as? GradientDrawable)?.setColor(newPalette.fnKeyBg)
 
         val titleColor = if (newPalette.isDark) newPalette.candPrimaryText else newPalette.accentBg
         headerTitle.setTextColor(titleColor)
@@ -104,88 +206,193 @@ class ClipboardPanelView(context: Context) : LinearLayout(context) {
         trashIcon.setIconColor(newPalette.warnText)
         (clearBtn.background as? GradientDrawable)?.setColor(newPalette.warnBg)
 
-        closeBtn.setTextColor(newPalette.keyMainText)
-        closeIcon.setIconColor(newPalette.keyMainText)
-        (closeBtn.background as? GradientDrawable)?.setColor(newPalette.fnKeyBg)
+        settingsIcon.setIconColor(newPalette.keyMainText)
+        (settingsBtn.background as? GradientDrawable)?.setColor(newPalette.fnKeyBg)
 
-        renderEntries(lastEntries, lastTtlMinutes)
+        styleFilterTabs()
+        renderGrid()
     }
 
     fun renderEntries(entries: List<ArmoredClipboardManager.ClipEntry>, ttlMinutes: Int) {
         lastEntries = entries
         lastTtlMinutes = ttlMinutes
-        headerTitle.text = "純記憶體剪貼簿（${ttlMinutes} 分鐘焚毀 · 已跳過密碼/卡號）"
-        listContainer.removeAllViews()
+        headerTitle.text = "裝甲剪貼簿（暫存 ${ttlMinutes}m 焚毀）"
+        styleFilterTabs()
+        renderGrid()
+    }
 
-        if (entries.isEmpty()) {
-            val empty = TextView(context).apply {
-                text = "目前無暫存項目。\n（所有複製文字僅存於 RAM，長按單筆可刪除）"
-                gravity = Gravity.CENTER
-                setTextColor(palette.keySubText)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                setPadding(dp(12f), dp(28f), dp(12f), dp(28f))
-            }
-            listContainer.addView(empty, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+    private fun renderGrid() {
+        gridContainer.removeAllViews()
+        val filtered = when (activeTab) {
+            FilterTab.ALL -> lastEntries
+            FilterTab.PINNED -> lastEntries.filter { it.isPinned }
+            FilterTab.RECENT -> lastEntries.filter { !it.isPinned }
+        }
+
+        if (filtered.isEmpty()) {
+            renderEmptyTipCards()
             return
         }
 
         val now = SystemClock.elapsedRealtime()
-        for (item in entries) {
-            val remMin = (((item.expiresAtMs - now).coerceAtLeast(0L) + 59_999L) / 60_000L).toInt()
+        val gap = dp(6f)
+        var i = 0
+        while (i < filtered.size) {
             val row = LinearLayout(context).apply {
                 orientation = HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
-                background = GradientDrawable().apply {
-                    setColor(palette.keyBg)
-                    cornerRadius = dp(8f).toFloat()
-                    setStroke(dp(1f), palette.appBorder)
-                }
-                setOnClickListener { listener?.onPasteItem(item.text) }
-                setOnLongClickListener {
-                    listener?.onDeleteItem(item.id)
-                    true
-                }
             }
+            val left = filtered[i]
+            val right = filtered.getOrNull(i + 1)
 
-            val textTv = TextView(context).apply {
-                text = item.text.replace('\n', ' ')
-                maxLines = 2
-                ellipsize = TextUtils.TruncateAt.END
-                setTextColor(palette.keyMainText)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            }
-            val ttlTv = TextView(context).apply {
-                text = "${remMin}m"
-                setTextColor(palette.keySubText)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                setPadding(dp(8f), 0, 0, 0)
-            }
-
-            row.addView(textTv, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-            row.addView(ttlTv, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
-            listContainer.addView(
-                row,
-                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                    bottomMargin = dp(6f)
+            row.addView(
+                makeClipCard(left, now),
+                LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply {
+                    marginEnd = gap / 2
                 },
             )
+            if (right != null) {
+                row.addView(
+                    makeClipCard(right, now),
+                    LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply {
+                        marginStart = gap / 2
+                    },
+                )
+            } else {
+                row.addView(
+                    View(context),
+                    LayoutParams(0, 1, 1f).apply { marginStart = gap / 2 },
+                )
+            }
+
+            gridContainer.addView(
+                row,
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = gap
+                },
+            )
+            i += 2
         }
     }
 
-    private fun makeHeaderBtn(text: String, icon: VectorIconDrawable, onClick: () -> Unit): TextView {
-        return TextView(context).apply {
-            this.text = text
-            setCompoundDrawables(icon, null, null, null)
-            compoundDrawablePadding = dp(4f)
-            gravity = Gravity.CENTER
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(dp(9f), dp(2f), dp(9f), dp(2f))
+    private fun makeClipCard(item: ArmoredClipboardManager.ClipEntry, nowMs: Long): LinearLayout {
+        val card = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setPadding(dp(9f), dp(7f), dp(8f), dp(8f))
             background = GradientDrawable().apply {
-                cornerRadius = dp(7f).toFloat()
+                setColor(if (item.isPinned) palette.candPrimaryBg else palette.keyBg)
+                cornerRadius = dp(10f).toFloat()
+                setStroke(
+                    dp(1f),
+                    if (item.isPinned) palette.accentBg else palette.appBorder,
+                )
             }
-            setOnClickListener { onClick() }
+            setOnClickListener { listener?.onPasteItem(item.text) }
         }
+
+        // Top metadata & action bar inside card: [status badge] ... [Pin] [×]
+        val topMeta = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val metaTv = TextView(context).apply {
+            if (item.isPinned) {
+                text = "已釘選 · AES加密"
+                setTextColor(palette.candPrimaryText)
+            } else {
+                val remMin = (((item.expiresAtMs - nowMs).coerceAtLeast(0L) + 59_999L) / 60_000L).toInt()
+                text = "暫存 ${remMin}m"
+                setTextColor(palette.keySubText)
+            }
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            typeface = Typeface.DEFAULT_BOLD
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+
+        val pinIcon = VectorIconDrawable(
+            ImeIcon.PIN,
+            dp(13f),
+            if (item.isPinned) palette.accentBg else palette.keySubText,
+            strokePx,
+        )
+        val pinBtn = ImageView(context).apply {
+            setImageDrawable(pinIcon)
+            scaleType = ImageView.ScaleType.CENTER
+            contentDescription = if (item.isPinned) "取消釘選" else "釘選常駐"
+            setPadding(dp(4f), dp(2f), dp(4f), dp(2f))
+            setOnClickListener { listener?.onTogglePin(item.text, item.isPinned) }
+        }
+
+        val delIcon = VectorIconDrawable(ImeIcon.CLOSE, dp(12f), palette.keySubText, strokePx)
+        val delBtn = ImageView(context).apply {
+            setImageDrawable(delIcon)
+            scaleType = ImageView.ScaleType.CENTER
+            contentDescription = "刪除此則"
+            setPadding(dp(4f), dp(2f), dp(2f), dp(2f))
+            setOnClickListener { listener?.onDeleteItem(item) }
+        }
+
+        topMeta.addView(metaTv, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        topMeta.addView(pinBtn, LayoutParams(dp(24f), dp(22f)))
+        topMeta.addView(delBtn, LayoutParams(dp(22f), dp(22f)))
+        card.addView(
+            topMeta,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(4f)
+            },
+        )
+
+        val bodyTv = TextView(context).apply {
+            text = item.text.replace('\n', ' ')
+            maxLines = 3
+            ellipsize = TextUtils.TruncateAt.END
+            setTextColor(if (item.isPinned) palette.candPrimaryText else palette.keyMainText)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setLineSpacing(dp(1.5f).toFloat(), 1.0f)
+        }
+        card.addView(bodyTv, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        return card
+    }
+
+    private fun renderEmptyTipCards() {
+        val gap = dp(6f)
+        fun makeTipCard(tag: String, body: String): LinearLayout = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setPadding(dp(10f), dp(9f), dp(10f), dp(9f))
+            background = GradientDrawable().apply {
+                setColor(palette.keyBg)
+                cornerRadius = dp(10f).toFloat()
+                setStroke(dp(1f), palette.appBorder)
+            }
+            addView(
+                TextView(context).apply {
+                    text = tag
+                    setTextColor(palette.accentBg)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                    typeface = Typeface.DEFAULT_BOLD
+                }
+            )
+            addView(
+                TextView(context).apply {
+                    text = body
+                    setTextColor(palette.keyMainText)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    setPadding(0, dp(3f), 0, 0)
+                }
+            )
+        }
+
+        val row = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            addView(
+                makeTipCard("純記憶體防洩漏", "複製文字自動顯示於此，自動過濾密碼／卡號，${lastTtlMinutes} 分鐘後自動焚毀。"),
+                LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply { marginEnd = gap / 2 },
+            )
+            addView(
+                makeTipCard("硬體加密釘選", "點擊卡片釘選圖示（或按右上角齒輪新增）可透過 KeyStore AES-256-GCM 永久保存。"),
+                LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply { marginStart = gap / 2 },
+            )
+        }
+        gridContainer.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
     }
 }

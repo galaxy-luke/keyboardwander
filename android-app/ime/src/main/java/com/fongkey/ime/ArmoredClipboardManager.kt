@@ -34,6 +34,7 @@ class ArmoredClipboardManager(private val context: Context) {
         val createdAtMs: Long,
         val expiresAtMs: Long,
         val isOtp: Boolean,
+        val isPinned: Boolean = false,
     )
 
     interface Listener {
@@ -142,10 +143,31 @@ class ArmoredClipboardManager(private val context: Context) {
         return pill.text
     }
 
-    fun getHistory(): List<ClipEntry> {
+    fun getHistory(pinnedTexts: List<String> = emptyList()): List<ClipEntry> {
         if (!enabled || armorPaused) return emptyList()
         if (pruneExpired()) listener?.onClipboardUpdated()
-        return history.toList()
+        if (pinnedTexts.isEmpty()) return history.toList()
+        val pinnedSet = pinnedTexts.toHashSet()
+        val out = ArrayList<ClipEntry>(pinnedTexts.size + history.size)
+        var pinId = -1L
+        for (p in pinnedTexts) {
+            out.add(
+                ClipEntry(
+                    id = pinId--,
+                    text = p,
+                    createdAtMs = 0L,
+                    expiresAtMs = Long.MAX_VALUE,
+                    isOtp = false,
+                    isPinned = true,
+                )
+            )
+        }
+        for (e in history) {
+            if (e.text !in pinnedSet) {
+                out.add(e)
+            }
+        }
+        return out
     }
 
     fun deleteEntry(id: Long) {

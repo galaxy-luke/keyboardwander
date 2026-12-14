@@ -49,10 +49,14 @@ import com.fongkey.ipc.EmailHistoryStore
 import com.fongkey.ipc.FongKeyPrefs
 import com.fongkey.ipc.IHandwritingCallback
 import com.fongkey.ipc.IHandwritingService
+import com.fongkey.ipc.ITranslateCallback
+import com.fongkey.ipc.ITranslateService
 import com.fongkey.ipc.ImeThemePalette
 import com.fongkey.ipc.OfflineModelRegistry
+import com.fongkey.ipc.PinnedClipboardStore
 import com.fongkey.ipc.ThemeCatalog
 import com.fongkey.ipc.ThemeCategory
+import com.fongkey.ipc.TranslateLanguageCatalog
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -65,6 +69,8 @@ class SettingsActivity : Activity() {
     companion object {
         const val EXTRA_SCROLL_TO_HANDWRITING = "scroll_to_handwriting"
         const val EXTRA_SCROLL_TO_VOICE = "scroll_to_voice"
+        const val EXTRA_SCROLL_TO_TRANSLATE = "scroll_to_translate"
+        const val EXTRA_SCROLL_TO_CLIPBOARD = "scroll_to_clipboard"
     }
 
     private val themeAppliers = ArrayList<(ImeThemePalette) -> Unit>()
@@ -114,6 +120,78 @@ class SettingsActivity : Activity() {
     private lateinit var zipformerActionBtn: TextView
     private lateinit var hwStatusDetail: TextView
     private lateinit var hwSectionView: View
+    private lateinit var clipboardSectionView: View
+    private lateinit var pinnedClipsContainer: LinearLayout
+    private lateinit var translateSectionView: View
+    private lateinit var translateStatusDetail: TextView
+    private lateinit var translateLangListContainer: LinearLayout
+
+    // Offline Translation AIDL state
+    private var txService: ITranslateService? = null
+    private var txBound: Boolean = false
+    private val txDownloadedLangs = LinkedHashSet<String>()
+    private val txDownloadingLangs = LinkedHashSet<String>()
+    private val pendingTxDownloadQueue = ArrayDeque<String>()
+
+    private val txCallback = object : ITranslateCallback.Stub() {
+        override fun onTranslated(requestId: Long, sourceLang: String?, targetLang: String?, translatedText: String?) {}
+        override fun onPairStatus(sourceLang: String?, targetLang: String?, ready: Boolean, missingLangs: Array<out String>?) {}
+
+        override fun onDownloadedModels(langCodes: Array<out String>?) {
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                txDownloadedLangs.clear()
+                langCodes?.forEach { txDownloadedLangs.add(it) }
+                refreshTranslateLangList()
+            }
+        }
+
+        override fun onDownloadStatus(langCode: String?, downloaded: Boolean, detail: String?) {
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                val code = langCode.orEmpty()
+                txDownloadingLangs.remove(code)
+                if (downloaded) {
+                    txDownloadedLangs.add(code)
+                    Toast.makeText(
+                        this@SettingsActivity,
+                        "離線翻譯包「${TranslateLanguageCatalog.shortName(code)}」下載完成，飛航模式也能翻譯",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                } else {
+                    txDownloadedLangs.remove(code)
+                }
+                refreshTranslateLangList()
+                pumpPendingTranslateDownloads()
+            }
+        }
+
+        override fun onError(requestId: Long, errorCode: Int, detail: String?) {
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                txDownloadingLangs.clear()
+                pendingTxDownloadQueue.clear()
+                if (::translateStatusDetail.isInitialized) {
+                    translateStatusDetail.text = "操作失敗：${detail ?: "請確認網路連線後重試"}"
+                    translateStatusDetail.setTextColor(activePalette.warnText)
+                }
+                Toast.makeText(this@SettingsActivity, "翻譯語言包操作失敗：${detail ?: "請確認網路"}", Toast.LENGTH_LONG).show()
+                refreshTranslateLangList()
+            }
+        }
+    }
+
+    private val txConn = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            txService = ITranslateService.Stub.asInterface(service)
+            runCatching { txService?.listDownloadedModels(txCallback) }
+            pumpPendingTranslateDownloads()
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            txService = null
+        }
+    }
 
     // Email & Diagnostics views
     private lateinit var emailListContainer: LinearLayout
@@ -291,6 +369,7 @@ class SettingsActivity : Activity() {
         setContentView(mainFrame)
         applyThemeToActivity(activePalette)
         bindHandwritingService()
+        bindTranslateService()
         maybeScrollToTargetSection(intent)
     }
 
@@ -913,6 +992,13 @@ class SettingsActivity : Activity() {
 
         addHairlineSwitchRow(
             parent,
+            "工具列顯示離線即時翻譯按鈕（a文）",
+            "點擊即可開啟 100% 離線邊打邊譯功能，密碼框自動鎖定停用",
+            prefs.showToolbarTranslateIcon,
+        ) { on -> updatePrefs(prefs.copy(showToolbarTranslateIcon = on)) }
+
+        addHairlineSwitchRow(
+            parent,
             "注音鍵盤常駐頂部數字列（1–0）",
             "於大千 41 鍵最上方額外保留獨立數字排",
             prefs.numberRowZhuyin,
@@ -1024,12 +1110,13 @@ class SettingsActivity : Activity() {
         ) { on -> updatePrefs(prefs.copy(openccRegionalIdioms = on)) }
 
         // Armored Clipboard
-        parent.addView(makeSectionTitle("裝甲型純記憶體剪貼簿與信箱記憶", SettingsIcon.LOCK))
+        clipboardSectionView = makeSectionTitle("裝甲型剪貼簿、加密釘選與信箱記憶", SettingsIcon.LOCK)
+        parent.addView(clipboardSectionView)
 
         addHairlineSwitchRow(
             parent,
-            "啟用純記憶體剪貼簿歷史（預設關閉）",
-            "絕不寫入磁碟，自動跳過密碼、卡號與敏感內容",
+            "啟用裝甲型剪貼簿（含雙欄面板與加密釘選）",
+            "一般複製僅存於記憶體到期焚毀，自動過濾密碼／卡號；手動釘選項目以 KeyStore AES-256-GCM 加密保存",
             prefs.clipboardHistoryEnabled,
         ) { on -> updatePrefs(prefs.copy(clipboardHistoryEnabled = on)) }
 
@@ -1039,6 +1126,76 @@ class SettingsActivity : Activity() {
             options = listOf(5 to "5 分鐘焚毀", 15 to "15 分鐘焚毀", 30 to "30 分鐘焚毀"),
             selectedId = prefs.clipboardTtlMinutes,
         ) { mins -> updatePrefs(prefs.copy(clipboardTtlMinutes = mins)) }
+
+        // Hardware-encrypted Pinned Clipboard Snippets Manager
+        val addPinRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(8f), 0, dp(8f))
+        }
+        val addPinInput = EditText(this).apply {
+            hint = "新增釘選常用片語（地址、統編、常用回覆…）"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+            isSingleLine = true
+            background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat() }
+        }
+        val addPinBtn = TextView(this).apply {
+            text = "釘選"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(14f), dp(10f), dp(14f), dp(10f))
+            background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat() }
+            setOnClickListener {
+                val raw = addPinInput.text.toString().trim()
+                if (raw.isNotEmpty()) {
+                    PinnedClipboardStore.pinItem(this@SettingsActivity, raw)
+                    addPinInput.setText("")
+                    refreshPinnedClipsList()
+                    Toast.makeText(this@SettingsActivity, "已以 AES-256-GCM 硬體加密釘選", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        themeAppliers.add { p ->
+            addPinInput.setTextColor(p.appTextPrimary)
+            addPinInput.setHintTextColor(p.appTextSecondary)
+            (addPinInput.background as? GradientDrawable)?.apply {
+                setColor(p.appSurface)
+                setStroke(dp(1f), p.appBorder)
+            }
+            addPinBtn.setTextColor(p.accentText)
+            (addPinBtn.background as? GradientDrawable)?.setColor(p.accentBg)
+        }
+        addPinRow.addView(
+            addPinInput,
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8f) },
+        )
+        addPinRow.addView(addPinBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        parent.addView(addPinRow)
+
+        pinnedClipsContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12f), dp(8f), dp(12f), dp(8f))
+            background = GradientDrawable().apply { cornerRadius = dp(12f).toFloat() }
+        }
+        themeAppliers.add { p ->
+            (pinnedClipsContainer.background as? GradientDrawable)?.apply {
+                setColor(p.appSurface)
+                setStroke(dp(1f), p.appBorder)
+            }
+        }
+        parent.addView(
+            pinnedClipsContainer,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(8f)
+            },
+        )
+        parent.addView(makeSecondaryButton("清空全部已釘選片語（安全覆寫刪除）", SettingsIcon.TRASH) {
+            PinnedClipboardStore.clearAllPinned(this)
+            refreshPinnedClipsList()
+            Toast.makeText(this, "已安全清空全部釘選片語", Toast.LENGTH_SHORT).show()
+        })
 
         addHairlineSwitchRow(
             parent,
@@ -1299,6 +1456,70 @@ class SettingsActivity : Activity() {
             options = listOf(1 to "紫紅筆跡", 2 to "主題亮色", 3 to "高對比原色"),
             selectedId = prefs.handwritingInkColor,
         ) { v -> updatePrefs(prefs.copy(handwritingInkColor = v)) }
+
+        // Offline Real-Time Translation Language Packs sub-section
+        translateSectionView = makeSectionTitle("100% 離線即時翻譯語言包（a文）", SettingsIcon.SHIELD_CHECK)
+        parent.addView(translateSectionView)
+
+        val txTrustCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+            background = GradientDrawable().apply { cornerRadius = dp(12f).toFloat() }
+        }
+        val txTrustText = TextView(this).apply {
+            text = buildString {
+                append("離線翻譯隱私與安全說明：\n")
+                append("• 官方 Google ML Kit On-Device Translation 離線神經翻譯模型（本 App 已於編譯期移除全部 Clearcut 遙測元件）。\n")
+                append("• 每個語言包約 30 MB，下載一次後飛航模式也能即時邊打邊譯，對話文字絕不上傳雲端。\n")
+                append("• 外語翻中文時自動經內建 OpenCC 轉為道地台灣繁體用詞，密碼欄自動停用翻譯。")
+            }
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setLineSpacing(dp(2f).toFloat(), 1.0f)
+        }
+        txTrustCard.addView(txTrustText)
+        themeAppliers.add { p ->
+            txTrustText.setTextColor(p.appTextPrimary)
+            (txTrustCard.background as? GradientDrawable)?.apply {
+                setColor(p.candPrimaryBg)
+                setStroke(dp(1f), p.appBorder)
+            }
+        }
+        parent.addView(
+            txTrustCard,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(8f)
+            },
+        )
+
+        translateStatusDetail = TextView(this).apply {
+            text = "正在檢查已下載的離線翻譯語言包…"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setPadding(0, dp(2f), 0, dp(8f))
+        }
+        themeAppliers.add { p -> translateStatusDetail.setTextColor(p.appTextSecondary) }
+        parent.addView(translateStatusDetail)
+
+        parent.addView(makePrimaryButton("一鍵下載 繁中 ＋ 英文 基礎離線翻譯包 (~60 MB)") {
+            queueTranslateLanguageDownloads(listOf("zh", "en"))
+        })
+
+        translateLangListContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12f), dp(6f), dp(12f), dp(6f))
+            background = GradientDrawable().apply { cornerRadius = dp(12f).toFloat() }
+        }
+        themeAppliers.add { p ->
+            (translateLangListContainer.background as? GradientDrawable)?.apply {
+                setColor(p.appSurface)
+                setStroke(dp(1f), p.appBorder)
+            }
+        }
+        parent.addView(
+            translateLangListContainer,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(12f)
+            },
+        )
     }
 
     private fun addModelStatusRow(parent: LinearLayout, title: String, subtitle: String): TextView {
@@ -1538,6 +1759,8 @@ class SettingsActivity : Activity() {
         renderCandPreview(prefs.candidateFontSp)
         refreshChecklistStatusText()
         refreshEmailHistoryList()
+        refreshPinnedClipsList()
+        refreshTranslateLangList()
     }
 
     // -------------------------------------------------------------------------
@@ -1551,17 +1774,179 @@ class SettingsActivity : Activity() {
     private fun maybeScrollToTargetSection(intent: Intent?) {
         val scrollVoice = intent?.getBooleanExtra(EXTRA_SCROLL_TO_VOICE, false) == true
         val scrollHw = intent?.getBooleanExtra(EXTRA_SCROLL_TO_HANDWRITING, false) == true
-        if (scrollVoice || scrollHw) {
+        val scrollTx = intent?.getBooleanExtra(EXTRA_SCROLL_TO_TRANSLATE, false) == true
+        val scrollClip = intent?.getBooleanExtra(EXTRA_SCROLL_TO_CLIPBOARD, false) == true
+        if (scrollVoice || scrollHw || scrollTx || scrollClip) {
             mainScrollView.post {
                 val target = when {
                     scrollVoice && ::voiceSectionView.isInitialized -> voiceSectionView
                     scrollHw && ::hwSectionView.isInitialized -> hwSectionView
+                    scrollTx && ::translateSectionView.isInitialized -> translateSectionView
+                    scrollClip && ::clipboardSectionView.isInitialized -> clipboardSectionView
                     else -> null
                 }
                 if (target != null) {
                     mainScrollView.smoothScrollTo(0, (target.top - dp(12f)).coerceAtLeast(0))
                 }
             }
+        }
+    }
+
+    private fun bindTranslateService() {
+        if (txService != null || txBound) return
+        val intent = Intent().setClassName(packageName, "com.fongkey.offlineai.OfflineTranslateService")
+        txBound = runCatching {
+            bindService(intent, txConn, Context.BIND_AUTO_CREATE)
+        }.getOrDefault(false)
+    }
+
+    private fun queueTranslateLanguageDownloads(codes: List<String>) {
+        val needed = codes.filter { it !in txDownloadedLangs && it !in txDownloadingLangs }
+        if (needed.isEmpty()) {
+            Toast.makeText(this, "所選語言包均已就緒，可直接離線翻譯！", Toast.LENGTH_SHORT).show()
+            return
+        }
+        needed.forEach {
+            if (!pendingTxDownloadQueue.contains(it)) pendingTxDownloadQueue.addLast(it)
+        }
+        bindTranslateService()
+        pumpPendingTranslateDownloads()
+    }
+
+    private fun pumpPendingTranslateDownloads() {
+        val svc = txService ?: return
+        if (txDownloadingLangs.isNotEmpty()) return
+        val next = pendingTxDownloadQueue.removeFirstOrNull() ?: return
+        txDownloadingLangs.add(next)
+        if (::translateStatusDetail.isInitialized) {
+            translateStatusDetail.text = "正在下載離線翻譯語言包：${TranslateLanguageCatalog.displayName(next)} (~30 MB)…"
+            translateStatusDetail.setTextColor(activePalette.accentBg)
+        }
+        refreshTranslateLangList()
+        runCatching { svc.downloadLanguage(next, txCallback) }.onFailure { e ->
+            txDownloadingLangs.remove(next)
+            Toast.makeText(this, "呼叫下載失敗：${e.message}", Toast.LENGTH_LONG).show()
+            refreshTranslateLangList()
+        }
+    }
+
+    private fun refreshTranslateLangList() {
+        if (!::translateLangListContainer.isInitialized) return
+        translateLangListContainer.removeAllViews()
+        val p = activePalette
+        if (::translateStatusDetail.isInitialized && txDownloadingLangs.isEmpty()) {
+            translateStatusDetail.text = if (txDownloadedLangs.isEmpty()) {
+                "尚未下載任何離線翻譯語言包（點上方一鍵下載「繁中＋英文」即可開始體驗）。"
+            } else {
+                val names = txDownloadedLangs.joinToString("、") { TranslateLanguageCatalog.shortName(it) }
+                "已就緒離線語言（${txDownloadedLangs.size} 種）：$names"
+            }
+            translateStatusDetail.setTextColor(
+                if (txDownloadedLangs.isNotEmpty()) p.candPrimaryText else p.appTextSecondary
+            )
+        }
+        for (lang in TranslateLanguageCatalog.SUPPORTED) {
+            val isReady = lang.code in txDownloadedLangs
+            val isBusy = lang.code in txDownloadingLangs
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(2f), dp(7f), dp(2f), dp(7f))
+            }
+            val titleTv = TextView(this).apply {
+                text = "${lang.displayName}  (~${lang.approxMb} MB)"
+                setTextColor(p.appTextPrimary)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                typeface = if (isReady) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            }
+            val btn = TextView(this).apply {
+                text = when {
+                    isBusy -> "下載中…"
+                    isReady -> "已就緒 · 移除"
+                    else -> "下載"
+                }
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(11f), dp(5f), dp(11f), dp(5f))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(8f).toFloat()
+                    setColor(
+                        when {
+                            isBusy -> p.fnKeyBg
+                            isReady -> p.candPrimaryBg
+                            else -> p.accentBg
+                        }
+                    )
+                }
+                setTextColor(
+                    when {
+                        isBusy -> p.appTextSecondary
+                        isReady -> p.candPrimaryText
+                        else -> p.accentText
+                    }
+                )
+                isEnabled = !isBusy
+                setOnClickListener {
+                    if (isReady) {
+                        bindTranslateService()
+                        runCatching { txService?.deleteLanguage(lang.code, txCallback) }
+                    } else {
+                        queueTranslateLanguageDownloads(listOf(lang.code))
+                    }
+                }
+            }
+            row.addView(titleTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(btn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            translateLangListContainer.addView(row)
+        }
+    }
+
+    private fun refreshPinnedClipsList() {
+        if (!::pinnedClipsContainer.isInitialized) return
+        pinnedClipsContainer.removeAllViews()
+        val p = activePalette
+        val items = PinnedClipboardStore.loadPinned(this)
+        if (items.isEmpty()) {
+            val emptyTv = TextView(this).apply {
+                text = "尚無已釘選片語。可於上方新增，或在鍵盤剪貼簿面板中點擊卡片右上角釘選圖示（以 KeyStore AES-256-GCM 加密）。"
+                setTextColor(p.appTextSecondary)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            }
+            pinnedClipsContainer.addView(emptyTv)
+            return
+        }
+        items.forEachIndexed { idx, entry ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(2f), dp(6f), dp(2f), dp(6f))
+            }
+            val tv = TextView(this).apply {
+                text = "${idx + 1}. ${entry.replace('\n', ' ')}"
+                maxLines = 2
+                setTextColor(p.appTextPrimary)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            }
+            val delBtn = TextView(this).apply {
+                text = "刪除"
+                gravity = Gravity.CENTER
+                setTextColor(p.warnText)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(10f), dp(4f), dp(10f), dp(4f))
+                background = GradientDrawable().apply {
+                    setColor(p.warnBg)
+                    cornerRadius = dp(8f).toFloat()
+                }
+                setOnClickListener {
+                    PinnedClipboardStore.unpinItem(this@SettingsActivity, entry)
+                    refreshPinnedClipsList()
+                }
+            }
+            row.addView(tv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(delBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            pinnedClipsContainer.addView(row)
         }
     }
 
@@ -1580,6 +1965,11 @@ class SettingsActivity : Activity() {
             hwBound = false
             hwService = null
         }
+        if (txBound) {
+            runCatching { unbindService(txConn) }
+            txBound = false
+            txService = null
+        }
         super.onDestroy()
     }
 
@@ -1590,6 +1980,8 @@ class SettingsActivity : Activity() {
         applyThemeToActivity(resolved)
         refreshChecklist()
         refreshEmailHistoryList()
+        refreshPinnedClipsList()
+        runCatching { txService?.listDownloadedModels(txCallback) }
     }
 
     override fun onRequestPermissionsResult(

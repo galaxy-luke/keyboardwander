@@ -29,10 +29,13 @@ import com.fongkey.ipc.EmailHistoryStore
 import com.fongkey.ipc.FongKeyPrefs
 import com.fongkey.ipc.IHandwritingCallback
 import com.fongkey.ipc.IHandwritingService
+import com.fongkey.ipc.ITranslateCallback
+import com.fongkey.ipc.ITranslateService
 import com.fongkey.ipc.IVoiceCallback
 import com.fongkey.ipc.IVoiceService
 import com.fongkey.ipc.ImeThemePalette
 import com.fongkey.ipc.OfflineModelRegistry
+import com.fongkey.ipc.PinnedClipboardStore
 import com.fongkey.ipc.ThemeCatalog
 import java.io.File
 import java.util.concurrent.Executors
@@ -54,6 +57,7 @@ class FongKeyImeService : InputMethodService() {
     private lateinit var topHeaderStack: FrameLayout
     private lateinit var topToolbar: TopToolbarView
     private lateinit var voiceBar: VoiceBarView
+    private lateinit var translateBar: TranslateBarView
     private lateinit var candidateBar: CandidateBarView
     private lateinit var bodyStack: FrameLayout
     private lateinit var keyboardView: KeyboardCanvasView
@@ -83,11 +87,92 @@ class FongKeyImeService : InputMethodService() {
     private var isEmailInput: Boolean = false
     private var typedAtInCurrentField: Boolean = false
     private var cachedEmailHistory: List<String> = emptyList()
+    private var cachedPinnedClips: List<String> = emptyList()
     private var lastEmptySpaceMs: Long = 0L
     private var systemNavBottomPx: Int = 0
     private var clipboardPanelOpen: Boolean = false
     private var handwritingOpen: Boolean = false
     private var voicePromptOpen: Boolean = false
+
+    // Offline real-time translation state (strictly isolated :offline_ai ML Kit Translation + local OpenCC)
+    private var translateModeActive: Boolean = false
+    private var hasTranslateComposing: Boolean = false
+    private val translateSourceBuf = StringBuilder()
+    private var currentComposingPreview: String = ""
+    private val txReqIdGen = AtomicLong(1L)
+    @Volatile private var txLastAppliedReqId: Long = 0L
+    private var txService: ITranslateService? = null
+    private var txBound: Boolean = false
+    private val txDebounceRunnable = Runnable { dispatchLiveTranslationNow() }
+
+    private val txCallback = object : ITranslateCallback.Stub() {
+        override fun onTranslated(requestId: Long, sourceLang: String?, targetLang: String?, translatedText: String?) {
+            runOnUiThreadSafe {
+                if (!translateModeActive || armorActive || isPasswordField || isDeviceLockedSafe()) return@runOnUiThreadSafe
+                if (requestId < txLastAppliedReqId) return@runOnUiThreadSafe
+                txLastAppliedReqId = requestId
+                translateBar.hideMissingBanner()
+                val raw = translatedText.orEmpty()
+                val finalOut = if (targetLang == "zh") convertTranslatedChinese(raw) else raw
+                translateBar.setSourceDisplay(translateSourceBuf.toString(), currentComposingPreview, translating = false)
+                val ic = currentInputConnection ?: return@runOnUiThreadSafe
+                if (translateSourceBuf.isEmpty()) {
+                    if (hasTranslateComposing) {
+                        ic.setComposingText("", 1)
+                        hasTranslateComposing = false
+                    }
+                } else {
+                    hasTranslateComposing = true
+                    ic.setComposingText(finalOut, 1)
+                }
+            }
+        }
+
+        override fun onPairStatus(sourceLang: String?, targetLang: String?, ready: Boolean, missingLangs: Array<out String>?) {
+            runOnUiThreadSafe {
+                if (!translateModeActive) return@runOnUiThreadSafe
+                if (ready) {
+                    translateBar.hideMissingBanner()
+                    if (translateSourceBuf.isNotEmpty()) {
+                        dispatchLiveTranslationNow()
+                    }
+                } else {
+                    translateBar.showMissingModels(missingLangs?.toList().orEmpty())
+                }
+            }
+        }
+
+        override fun onDownloadedModels(langCodes: Array<out String>?) {}
+        override fun onDownloadStatus(langCode: String?, downloaded: Boolean, detail: String?) {}
+
+        override fun onError(requestId: Long, errorCode: Int, detail: String?) {
+            runOnUiThreadSafe {
+                if (!translateModeActive) return@runOnUiThreadSafe
+                translateBar.setSourceDisplay(translateSourceBuf.toString(), currentComposingPreview, translating = false)
+                if (errorCode == 2) {
+                    val missing = detail.orEmpty().split(",").filter { it.isNotBlank() }
+                    translateBar.showMissingModels(missing)
+                } else {
+                    translateBar.showStatusError(detail ?: "離線翻譯暫時無法使用")
+                }
+            }
+        }
+    }
+
+    private val txConn = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            txService = ITranslateService.Stub.asInterface(service)
+            if (translateModeActive) {
+                runCatching {
+                    txService?.checkPairReady(prefs.translateSourceLang, prefs.translateTargetLang, txCallback)
+                }
+            }
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            txService = null
+        }
+    }
     private var showingHandwritingCandidates: Boolean = false
     private var currentHandwritingCandidates: List<String> = emptyList()
     private var currentHandwritingReadings: List<String> = emptyList()
@@ -313,6 +398,16 @@ class FongKeyImeService : InputMethodService() {
                 }
                 val ic = currentInputConnection ?: return@runOnUiThreadSafe
                 val converted = convertVoiceOutput(text)
+                if (translateModeActive) {
+                    if (phase == 0) {
+                        hasVoicePartialComposing = true
+                        translateBar.setSourceDisplay(translateSourceBuf.toString(), converted, translating = false)
+                    } else {
+                        hasVoicePartialComposing = false
+                        appendToTranslateSource(converted, immediate = true)
+                    }
+                    return@runOnUiThreadSafe
+                }
                 if (phase == 0) {
                     hasVoicePartialComposing = true
                     ic.setComposingText(converted, 1)
@@ -413,12 +508,32 @@ class FongKeyImeService : InputMethodService() {
             listener = object : TopToolbarView.Listener {
                 override fun onToggleTradSimp() = toggleTradSimp()
                 override fun onVoiceButtonClick() = toggleOfflineVoice()
-                override fun onNewlineButtonClick() = insertDirectNewline()
                 override fun onClipboardToggleClick() = toggleClipboardPanel()
+                override fun onTranslateToggleClick() = toggleTranslateMode()
                 override fun onQuickPasteClick() = pasteQuickPill()
                 override fun onUndoSwipeDelete() = undoLastSwipeDelete()
                 override fun onCursorArrowStep(deltaX: Int) = handleCursorMove(deltaX, 0)
                 override fun onOpenSettingsClick() = openSettingsFromKeyboard()
+            }
+        }
+
+        translateBar = TranslateBarView(this).apply {
+            listener = object : TranslateBarView.Listener {
+                override fun onCloseTranslate() = closeTranslateMode(commitPending = true)
+                override fun onLanguagesChanged(sourceCode: String, targetCode: String) {
+                    prefs = prefs.copy(translateSourceLang = sourceCode, translateTargetLang = targetCode)
+                    ioExecutor.execute {
+                        FongKeyPrefs.updateAtomic(this@FongKeyImeService) { cur ->
+                            cur.copy(translateSourceLang = sourceCode, translateTargetLang = targetCode)
+                        }
+                    }
+                    checkTranslatePairAndRefresh()
+                }
+                override fun onClearSourceText() = clearTranslateSourceBuffer()
+                override fun onGoDownloadModelsClick() {
+                    closeTranslateMode(commitPending = true)
+                    openSettingsFromKeyboard(scrollToTranslate = true)
+                }
             }
         }
 
@@ -471,6 +586,10 @@ class FongKeyImeService : InputMethodService() {
                     topToolbar.showStatus(null)
                     interruptVoicePartialIfNeeded()
                     commitActiveComposingIfAny()
+                    if (translateModeActive) {
+                        appendToTranslateSource(literal, immediate = true)
+                        return
+                    }
                     if (literal == "@") typedAtInCurrentField = true
                     currentInputConnection?.commitText(literal, 1)
                     if (!tryRefreshEmailSuggestions("")) {
@@ -532,16 +651,50 @@ class FongKeyImeService : InputMethodService() {
                 override fun onPasteItem(text: String) {
                     commitActiveComposingIfAny()
                     clearEmailSuggestionsAndBar()
-                    currentInputConnection?.commitText(text, 1)
+                    if (translateModeActive) {
+                        appendToTranslateSource(text, immediate = true)
+                    } else {
+                        currentInputConnection?.commitText(text, 1)
+                    }
                     closeClipboardPanel()
                 }
 
-                override fun onDeleteItem(id: Long) {
-                    clipboardMgr.deleteEntry(id)
+                override fun onTogglePin(text: String, currentlyPinned: Boolean) {
+                    if (armorActive || isPasswordField || isDeviceLockedSafe() || !isUserUnlockedSafe()) return
+                    ioExecutor.execute {
+                        val updated = if (currentlyPinned) {
+                            PinnedClipboardStore.unpinItem(this@FongKeyImeService, text)
+                        } else {
+                            PinnedClipboardStore.pinItem(this@FongKeyImeService, text)
+                        }
+                        mainHandler.post {
+                            cachedPinnedClips = updated
+                            refreshClipboardUi()
+                        }
+                    }
                 }
 
-                override fun onClearAll() {
+                override fun onDeleteItem(entry: ArmoredClipboardManager.ClipEntry) {
+                    if (entry.isPinned) {
+                        ioExecutor.execute {
+                            val updated = PinnedClipboardStore.unpinItem(this@FongKeyImeService, entry.text)
+                            mainHandler.post {
+                                cachedPinnedClips = updated
+                                refreshClipboardUi()
+                            }
+                        }
+                    } else {
+                        clipboardMgr.deleteEntry(entry.id)
+                    }
+                }
+
+                override fun onClearEphemeralAll() {
                     clipboardMgr.clearAll()
+                }
+
+                override fun onManagePinnedInSettings() {
+                    closeClipboardPanel()
+                    openSettingsFromKeyboard(scrollToClipboard = true)
                 }
 
                 override fun onClosePanel() = closeClipboardPanel()
@@ -837,6 +990,13 @@ class FongKeyImeService : InputMethodService() {
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, headerH),
         )
         rootContainer.addView(
+            translateBar,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+        rootContainer.addView(
             candidateBar,
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -892,6 +1052,7 @@ class FongKeyImeService : InputMethodService() {
         bottomSpacer.setBackgroundColor(palette.imeBg)
         topToolbar.applyTheme(palette)
         voiceBar.applyTheme(palette)
+        translateBar.applyTheme(palette)
         candidateBar.applyTheme(palette)
         keyboardView.applyTheme(palette)
         compactVoiceStrip.applyTheme(palette)
@@ -913,6 +1074,9 @@ class FongKeyImeService : InputMethodService() {
         if (sensitive && voiceState != 0) {
             killVoiceSession("start_input_sensitive")
         }
+        if (sensitive && translateModeActive) {
+            closeTranslateMode(commitPending = false)
+        }
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
@@ -927,10 +1091,12 @@ class FongKeyImeService : InputMethodService() {
             clipEnabled = prefs.clipboardHistoryEnabled,
             showVoiceIcon = prefs.showToolbarVoiceIcon,
             voiceReady = voiceReadyNow,
+            showTranslateIcon = prefs.showToolbarTranslateIcon,
         )
         topToolbar.setSimplifiedMode(simplifiedMode)
         topToolbar.showStatus(null)
         voiceTempShowKeyboard = false
+        closeTranslateMode(commitPending = false)
         closeVoiceModelPromptPanel()
         closeHandwritingPad()
         closeClipboardPanel()
@@ -975,6 +1141,11 @@ class FongKeyImeService : InputMethodService() {
         } else {
             emptyList()
         }
+        cachedPinnedClips = if (!sensitive && prefs.clipboardHistoryEnabled) {
+            PinnedClipboardStore.loadPinned(this)
+        } else {
+            emptyList()
+        }
         engine?.setArmorMode(sensitive)
         topToolbar.setArmorActive(sensitive)
         clipboardMgr.configure(prefs.clipboardHistoryEnabled, prefs.clipboardTtlMinutes)
@@ -1006,7 +1177,6 @@ class FongKeyImeService : InputMethodService() {
         // - Search bar (SEARCH): Magnifying glass (🔍) when idle; flips to Newline/Confirm (↵) while composing!
         // - URL bar / Form (GO / SEND / DONE / NEXT): Submit/Go icon when idle; flips to Newline (↵) while composing!
         enterIsNewlineMode = !hasAppAction || noEnterAction
-        topToolbar.setNewlineButtonVisible(!enterIsNewlineMode)
         val actionText = if (enterIsNewlineMode) "換行 ↵" else actionDisplayName(appImeAction)
         compactVoiceStrip.setEnterActionLabel(actionText, enterIsNewlineMode)
         if (::handwritingPad.isInitialized) {
@@ -1022,6 +1192,7 @@ class FongKeyImeService : InputMethodService() {
 
     override fun onFinishInputView(finishingInput: Boolean) {
         if (::perfHud.isInitialized) perfHud.setHudActive(false)
+        closeTranslateMode(commitPending = true)
         closeVoiceModelPromptPanel()
         closeHandwritingPad()
         maybeRecordEmailBeforeCursor()
@@ -1098,6 +1269,12 @@ class FongKeyImeService : InputMethodService() {
             hwBound = false
             hwService = null
         }
+        if (txBound) {
+            runCatching { txService?.releaseTranslators() }
+            runCatching { unbindService(txConn) }
+            txBound = false
+            txService = null
+        }
         if (::clipboardMgr.isInitialized) {
             clipboardMgr.destroy()
         }
@@ -1170,6 +1347,8 @@ class FongKeyImeService : InputMethodService() {
     private fun openSettingsFromKeyboard(
         scrollToHandwriting: Boolean = false,
         scrollToVoice: Boolean = false,
+        scrollToTranslate: Boolean = false,
+        scrollToClipboard: Boolean = false,
     ) {
         if (!isUserUnlockedSafe() || isDeviceLockedSafe()) {
             topToolbar.showStatus("解鎖螢幕後才能開啟設定")
@@ -1181,12 +1360,10 @@ class FongKeyImeService : InputMethodService() {
         runCatching {
             val intent = Intent().apply {
                 component = ComponentName(packageName, "com.fongkey.settings.SettingsActivity")
-                if (scrollToHandwriting) {
-                    putExtra("scroll_to_handwriting", true)
-                }
-                if (scrollToVoice) {
-                    putExtra("scroll_to_voice", true)
-                }
+                if (scrollToHandwriting) putExtra("scroll_to_handwriting", true)
+                if (scrollToVoice) putExtra("scroll_to_voice", true)
+                if (scrollToTranslate) putExtra("scroll_to_translate", true)
+                if (scrollToClipboard) putExtra("scroll_to_clipboard", true)
                 addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK or
                         Intent.FLAG_ACTIVITY_SINGLE_TOP or
@@ -1198,6 +1375,137 @@ class FongKeyImeService : InputMethodService() {
         }.onFailure {
             topToolbar.showStatus("無法開啟設定頁")
         }
+    }
+
+    private fun toggleTranslateMode() {
+        if (translateModeActive) {
+            closeTranslateMode(commitPending = true)
+            return
+        }
+        if (armorActive || isPasswordField || isDeviceLockedSafe() || !isUserUnlockedSafe()) {
+            topToolbar.showStatus("密碼框／鎖屏狀態停用翻譯")
+            return
+        }
+        closeVoiceModelPromptPanel()
+        closeClipboardPanel()
+        commitActiveComposingIfAny()
+        translateModeActive = true
+        hasTranslateComposing = false
+        translateSourceBuf.setLength(0)
+        currentComposingPreview = ""
+        translateBar.setLanguages(prefs.translateSourceLang, prefs.translateTargetLang)
+        translateBar.setSourceDisplay("", "", translating = false)
+        translateBar.hideMissingBanner()
+        translateBar.visibility = View.VISIBLE
+        topToolbar.setTranslateActive(true)
+        syncKeyboardLayout()
+        checkTranslatePairAndRefresh()
+    }
+
+    private fun closeTranslateMode(commitPending: Boolean) {
+        if (!translateModeActive) return
+        mainHandler.removeCallbacks(txDebounceRunnable)
+        if (commitPending && hasTranslateComposing) {
+            currentInputConnection?.finishComposingText()
+        } else if (!commitPending && hasTranslateComposing) {
+            currentInputConnection?.setComposingText("", 1)
+        }
+        hasTranslateComposing = false
+        translateModeActive = false
+        translateSourceBuf.setLength(0)
+        currentComposingPreview = ""
+        if (::translateBar.isInitialized) {
+            translateBar.visibility = View.GONE
+        }
+        if (::topToolbar.isInitialized) {
+            topToolbar.setTranslateActive(false)
+        }
+        runCatching { txService?.releaseTranslators() }
+        syncKeyboardLayout()
+    }
+
+    private fun bindTranslateService() {
+        if (txService != null || txBound) return
+        val intent = Intent().setClassName(packageName, "com.fongkey.offlineai.OfflineTranslateService")
+        txBound = runCatching {
+            bindService(intent, txConn, Context.BIND_AUTO_CREATE)
+        }.getOrDefault(false)
+    }
+
+    private fun checkTranslatePairAndRefresh() {
+        bindTranslateService()
+        val svc = txService
+        if (svc != null) {
+            runCatching {
+                svc.checkPairReady(prefs.translateSourceLang, prefs.translateTargetLang, txCallback)
+            }
+        }
+    }
+
+    private fun clearTranslateSourceBuffer() {
+        mainHandler.removeCallbacks(txDebounceRunnable)
+        translateSourceBuf.setLength(0)
+        currentComposingPreview = ""
+        resetComposition()
+        if (hasTranslateComposing) {
+            currentInputConnection?.setComposingText("", 1)
+            hasTranslateComposing = false
+        }
+        if (::translateBar.isInitialized) {
+            translateBar.setSourceDisplay("", "", translating = false)
+        }
+    }
+
+    private fun appendToTranslateSource(text: String, immediate: Boolean) {
+        if (text.isEmpty()) return
+        translateSourceBuf.append(text)
+        if (::translateBar.isInitialized) {
+            translateBar.setSourceDisplay(translateSourceBuf.toString(), currentComposingPreview, translating = true)
+        }
+        scheduleLiveTranslate(immediate)
+    }
+
+    private fun scheduleLiveTranslate(immediate: Boolean) {
+        mainHandler.removeCallbacks(txDebounceRunnable)
+        if (translateSourceBuf.isEmpty()) {
+            if (hasTranslateComposing) {
+                currentInputConnection?.setComposingText("", 1)
+                hasTranslateComposing = false
+            }
+            if (::translateBar.isInitialized) {
+                translateBar.setSourceDisplay("", currentComposingPreview, translating = false)
+            }
+            return
+        }
+        if (immediate) {
+            dispatchLiveTranslationNow()
+        } else {
+            mainHandler.postDelayed(txDebounceRunnable, 140L)
+        }
+    }
+
+    private fun dispatchLiveTranslationNow() {
+        if (!translateModeActive) return
+        val srcText = translateSourceBuf.toString()
+        if (srcText.isEmpty()) return
+        bindTranslateService()
+        val svc = txService ?: return
+        val reqId = txReqIdGen.incrementAndGet()
+        runCatching {
+            svc.translate(reqId, prefs.translateSourceLang, prefs.translateTargetLang, srcText, txCallback)
+        }.onFailure {
+            translateBar.showStatusError("離線翻譯服務重連中…")
+            txService = null
+            txBound = false
+            bindTranslateService()
+        }
+    }
+
+    private fun convertTranslatedChinese(rawText: String): String {
+        if (rawText.isEmpty() || simplifiedMode) return rawText
+        val eng = engine ?: return rawText
+        val modeId = if (prefs.openccRegionalIdioms) NativeCoreEngine.OPENCC_S_TO_TWP else NativeCoreEngine.OPENCC_S_TO_TW
+        return eng.convertText(modeId, rawText)
     }
 
     private fun resolveBodyPanelHeightPx(): Int {
@@ -1338,8 +1646,12 @@ class FongKeyImeService : InputMethodService() {
         currentHandwritingCandidates = emptyList()
         currentHandwritingReadings = emptyList()
         handwritingPad.clearCanvas()
-        ic?.commitText(text, 1)
-        refreshNextWordPredictions(text)
+        if (translateModeActive) {
+            appendToTranslateSource(text, immediate = true)
+        } else {
+            ic?.commitText(text, 1)
+            refreshNextWordPredictions(text)
+        }
     }
 
     private fun commitHandwritingPreviewIfAny() {
@@ -1377,16 +1689,20 @@ class FongKeyImeService : InputMethodService() {
             closeHandwritingPad()
             clipboardPanelOpen = true
             syncBodyPanelHeights(resolveBodyPanelHeightPx())
-            clipboardPanel.renderEntries(clipboardMgr.getHistory(), prefs.clipboardTtlMinutes)
+            clipboardPanel.renderEntries(clipboardMgr.getHistory(cachedPinnedClips), prefs.clipboardTtlMinutes)
             keyboardView.visibility = View.INVISIBLE
             clipboardPanel.visibility = View.VISIBLE
+            topToolbar.setClipboardActive(true)
         }
     }
 
     private fun closeClipboardPanel() {
         clipboardPanelOpen = false
         if (::clipboardPanel.isInitialized) clipboardPanel.visibility = View.GONE
-        if (::keyboardView.isInitialized) keyboardView.visibility = View.VISIBLE
+        if (::keyboardView.isInitialized && !handwritingOpen && !voicePromptOpen) {
+            keyboardView.visibility = View.VISIBLE
+        }
+        if (::topToolbar.isInitialized) topToolbar.setClipboardActive(false)
     }
 
     private fun pasteQuickPill() {
@@ -1394,14 +1710,18 @@ class FongKeyImeService : InputMethodService() {
         val text = clipboardMgr.consumeQuickPastePill() ?: return
         commitActiveComposingIfAny()
         clearEmailSuggestionsAndBar()
-        currentInputConnection?.commitText(text, 1)
+        if (translateModeActive) {
+            appendToTranslateSource(text, immediate = true)
+        } else {
+            currentInputConnection?.commitText(text, 1)
+        }
     }
 
     private fun refreshClipboardUi() {
         if (!::topToolbar.isInitialized) return
         topToolbar.setQuickPasteEntry(clipboardMgr.getQuickPastePill())
         if (clipboardPanelOpen && ::clipboardPanel.isInitialized) {
-            clipboardPanel.renderEntries(clipboardMgr.getHistory(), prefs.clipboardTtlMinutes)
+            clipboardPanel.renderEntries(clipboardMgr.getHistory(cachedPinnedClips), prefs.clipboardTtlMinutes)
         }
     }
 
@@ -1522,6 +1842,10 @@ class FongKeyImeService : InputMethodService() {
             KeyAction.LITERAL_TEXT -> {
                 commitActiveComposingIfAny()
                 lastEmptySpaceMs = 0L
+                if (translateModeActive) {
+                    appendToTranslateSource(key.literal, immediate = true)
+                    return
+                }
                 if (key.literal == "@") typedAtInCurrentField = true
                 if (key.literal in setOf(",", ";", "，", "。", "；", "、")) {
                     maybeRecordEmailBeforeCursor()
@@ -1537,6 +1861,11 @@ class FongKeyImeService : InputMethodService() {
                 if (hasActiveComposing) {
                     val resp = engine?.processKey(NativeCoreEngine.KEY_BACKSPACE, 0, normX, normY, tsMs)
                     if (resp != null) applyEngineResponse(resp)
+                } else if (translateModeActive && translateSourceBuf.isNotEmpty()) {
+                    val newLen = Character.offsetByCodePoints(translateSourceBuf, translateSourceBuf.length, -1)
+                    translateSourceBuf.setLength(newLen)
+                    translateBar.setSourceDisplay(translateSourceBuf.toString(), currentComposingPreview, translating = translateSourceBuf.isNotEmpty())
+                    scheduleLiveTranslate(immediate = false)
                 } else {
                     val selected = ic.getSelectedText(0)
                     if (!selected.isNullOrEmpty()) {
@@ -1556,6 +1885,19 @@ class FongKeyImeService : InputMethodService() {
                     val resp = engine?.processKey(NativeCoreEngine.KEY_ENTER, 0, normX, normY, tsMs)
                     if (resp != null) applyEngineResponse(resp)
                     maybeRecordEmailBeforeCursor()
+                } else if (translateModeActive && translateSourceBuf.isNotEmpty()) {
+                    mainHandler.removeCallbacks(txDebounceRunnable)
+                    if (hasTranslateComposing) {
+                        ic.finishComposingText()
+                        hasTranslateComposing = false
+                    }
+                    translateSourceBuf.setLength(0)
+                    currentComposingPreview = ""
+                    translateBar.setSourceDisplay("", "", translating = false)
+                    if (enterIsNewlineMode) {
+                        ic.commitText("\n", 1)
+                    }
+                    syncKeyboardLayout()
                 } else {
                     maybeRecordEmailBeforeCursor()
                     if (enterIsNewlineMode) {
@@ -1576,15 +1918,13 @@ class FongKeyImeService : InputMethodService() {
                     ic.commitText(" ", 1)
                     return
                 }
-                if (mode == KeyboardMode.QWERTY_PASSWORD) {
-                    ic.commitText(" ", 1)
-                    return
-                }
                 val flags = if (mode == KeyboardMode.QWERTY_EN) NativeCoreEngine.FLAG_ENGLISH_MODE else 0
                 val resp = engine?.processKey(NativeCoreEngine.KEY_SPACE, ' '.code, normX, normY, tsMs, flags)
                 if (resp != null && resp.consumed) {
                     lastEmptySpaceMs = 0L
                     applyEngineResponse(resp)
+                } else if (translateModeActive) {
+                    appendToTranslateSource(" ", immediate = true)
                 } else {
                     val now = SystemClock.elapsedRealtime()
                     if (prefs.doubleSpacePeriod && now - lastEmptySpaceMs in 1..320L) {
@@ -1661,8 +2001,13 @@ class FongKeyImeService : InputMethodService() {
                 }
                 runCatching { voiceService?.interruptCurrentUtterance(activeVoiceNonce) }
             }
-            currentInputConnection?.commitText(picked, 1)
-            refreshNextWordPredictions(picked)
+            if (translateModeActive) {
+                appendToTranslateSource(picked, immediate = true)
+                refreshNextWordPredictions(picked)
+            } else {
+                currentInputConnection?.commitText(picked, 1)
+                refreshNextWordPredictions(picked)
+            }
             return
         }
         val resp = engine?.processKey(NativeCoreEngine.KEY_SELECT_CANDIDATE, index) ?: return
@@ -1680,7 +2025,7 @@ class FongKeyImeService : InputMethodService() {
 
     private fun syncKeyboardLayout() {
         if (!::keyboardView.isInitialized) return
-        val showNewlineNow = enterIsNewlineMode || hasActiveComposing
+        val showNewlineNow = enterIsNewlineMode || hasActiveComposing || (translateModeActive && translateSourceBuf.isNotEmpty())
         val visual: EnterKeyVisual = if (showNewlineNow) {
             EnterKeyVisual.NEWLINE
         } else {
@@ -1709,6 +2054,35 @@ class FongKeyImeService : InputMethodService() {
     private fun applyEngineResponse(resp: NativeCoreEngine.KeyResponse) {
         val ic = currentInputConnection ?: return
         val prevComposing = hasActiveComposing
+        if (translateModeActive) {
+            currentComposingPreview = resp.composingText
+            if (resp.committedText.isNotEmpty()) {
+                translateSourceBuf.append(resp.committedText)
+            }
+            hasActiveComposing = resp.composingText.isNotEmpty()
+            translateBar.setSourceDisplay(
+                translateSourceBuf.toString(),
+                resp.composingText,
+                translating = resp.committedText.isNotEmpty(),
+            )
+            if (hasActiveComposing) {
+                showingNextPredictions = false
+                candidateBar.setCandidates(resp.candidates, highlightFirstAsDefault = true)
+            } else {
+                if (resp.committedText.isNotEmpty() && !armorActive) {
+                    refreshNextWordPredictions(resp.committedText)
+                } else {
+                    candidateBar.setCandidates(emptyList())
+                }
+            }
+            if (resp.committedText.isNotEmpty()) {
+                scheduleLiveTranslate(immediate = true)
+            }
+            if (hasActiveComposing != prevComposing && !enterIsNewlineMode) {
+                syncKeyboardLayout()
+            }
+            return
+        }
         if (resp.committedText.isNotEmpty()) {
             ic.commitText(resp.committedText, 1)
         }
