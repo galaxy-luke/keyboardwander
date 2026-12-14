@@ -899,15 +899,15 @@ class SettingsActivity : Activity() {
 
         addHairlineSwitchRow(
             parent,
-            "顯示頂部快捷工具列",
-            "關閉可省螢幕空間；長壓 123 開設定、長壓逗號開語音、長壓句號開手寫",
+            "強制顯示頂部工具列（左右游標鍵與快速設定）",
+            "關閉可隱藏上方橫條省空間（長壓 中/En 切繁簡、長壓 123 開設定、長壓逗號開語音、長壓句號開手寫）；開啟時若無語音按鈕將自動加寬左右游標鍵",
             prefs.showTopToolbar,
         ) { on -> updatePrefs(prefs.copy(showTopToolbar = on)) }
 
         addHairlineSwitchRow(
             parent,
-            "工具列顯示常駐語音按鈕",
-            "關閉後仍可長壓逗號鍵快速啟動離線語音",
+            "工具列顯示常駐語音按鈕（已下載語音包時）",
+            "未下載語音包時會自動隱藏並加寬左右游標鍵；關閉後仍可長壓逗號鍵啟動離線語音",
             prefs.showToolbarVoiceIcon,
         ) { on -> updatePrefs(prefs.copy(showToolbarVoiceIcon = on)) }
 

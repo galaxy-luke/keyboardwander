@@ -264,12 +264,27 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
         }
     }
 
-    fun configureToolbar(showArrows: Boolean, clipEnabled: Boolean, showVoiceIcon: Boolean = true) {
-        voiceBtn.visibility = if (showVoiceIcon) View.VISIBLE else View.GONE
+    private var voiceButtonVisible: Boolean = true
+    private var voiceModelReady: Boolean = true
+    private var showVoiceIconPref: Boolean = true
+
+    fun configureToolbar(
+        showArrows: Boolean,
+        clipEnabled: Boolean,
+        showVoiceIcon: Boolean = true,
+        voiceReady: Boolean = voiceModelReady,
+    ) {
+        showVoiceIconPref = showVoiceIcon
+        voiceModelReady = voiceReady
+        // Only show the toolbar voice button when BOTH pref is on AND voice pack is installed
+        // (users can still long-press comma to see the download & security trust prompt)
+        voiceButtonVisible = showVoiceIcon && voiceReady
+        voiceBtn.visibility = if (voiceButtonVisible) View.VISIBLE else View.GONE
         clipboardBtn.visibility = if (clipEnabled) View.VISIBLE else View.GONE
         val arrowVis = if (showArrows) View.VISIBLE else View.GONE
         cursorLeftBtn.visibility = arrowVis
         cursorRightBtn.visibility = arrowVis
+        refreshArrowWidths()
     }
 
     fun setQuickPasteEntry(entry: ArmoredClipboardManager.ClipEntry?) {
@@ -287,19 +302,26 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
             }
             quickPasteChip.visibility = View.VISIBLE
         }
+        refreshArrowWidths()
     }
 
     fun setVoiceModelReady(ready: Boolean) {
+        voiceModelReady = ready
+        voiceButtonVisible = showVoiceIconPref && ready
+        voiceBtn.visibility = if (voiceButtonVisible) View.VISIBLE else View.GONE
         voiceBtn.alpha = if (ready) 1.0f else 0.42f
         voiceBtn.contentDescription = if (ready) "離線語音" else "離線語音（尚未下載語音包）"
+        refreshArrowWidths()
     }
 
     fun setArmorActive(active: Boolean) {
         armorBadge.visibility = if (active) View.VISIBLE else View.GONE
+        refreshArrowWidths()
     }
 
     fun setNewlineButtonVisible(visible: Boolean) {
         newlineBtn.visibility = if (visible) View.VISIBLE else View.GONE
+        refreshArrowWidths()
     }
 
     fun setSimplifiedMode(simplified: Boolean) {
@@ -313,10 +335,39 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
         } else {
             statusBanner.visibility = View.GONE
         }
+        refreshArrowWidths()
     }
 
     fun showUndoChip(show: Boolean) {
         undoChip.visibility = if (show) View.VISIBLE else View.GONE
+        refreshArrowWidths()
+    }
+
+    /**
+     * When voice button is hidden & no middle chip is crowding the toolbar, widen [<] and [>]
+     * cursor buttons to a generous 72dp (2.1x wider!) so cursor nudging is effortless!
+     */
+    private fun refreshArrowWidths() {
+        if (cursorLeftBtn.visibility != View.VISIBLE) return
+        val crowded = quickPasteChip.visibility == View.VISIBLE ||
+            undoChip.visibility == View.VISIBLE ||
+            statusBanner.visibility == View.VISIBLE
+        val targetDp = when {
+            !voiceButtonVisible && !crowded -> 72f
+            !voiceButtonVisible -> 44f
+            !crowded -> 42f
+            else -> 34f
+        }
+        val targetW = dp(targetDp)
+        fun updateW(btn: ImageView) {
+            val lp = btn.layoutParams as? LayoutParams ?: return
+            if (lp.width != targetW) {
+                lp.width = targetW
+                btn.layoutParams = lp
+            }
+        }
+        updateW(cursorLeftBtn)
+        updateW(cursorRightBtn)
     }
 
     override fun onVisibilityChanged(changedView: View, visibility: Int) {

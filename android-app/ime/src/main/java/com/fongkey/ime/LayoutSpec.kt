@@ -17,13 +17,21 @@ enum class KeyboardMode {
     SYMBOLS_MORE,
 }
 
+enum class ShiftState {
+    OFF,
+    SINGLE,
+    CAPS_LOCK,
+}
+
 enum class KeyAction {
     CHAR,
     SPACE,
     BACKSPACE,
     ENTER,
     SHIFT,
+    CAPS_LOCK_TOGGLE,
     MODE_TOGGLE_ZH_EN,
+    TOGGLE_TRAD_SIMP,
     MODE_SYMBOLS,
     MODE_SYMBOLS_MORE,
     MODE_RETURN_ALPHA,
@@ -51,18 +59,40 @@ data class KeySpec(
 object LayoutSpec {
     fun buildRows(
         mode: KeyboardMode,
-        shifted: Boolean,
+        shiftState: ShiftState,
         enterLabel: String,
         enterSubLabel: String = "",
         showGlobeKey: Boolean = false,
         numberRowZhuyin: Boolean = false,
         numberRowEnglish: Boolean = false,
         showMixedEnHints: Boolean = true,
+        simplifiedMode: Boolean = false,
     ): List<List<KeySpec>> {
         return when (mode) {
-            KeyboardMode.DAQIAN_41 -> buildDaqianRows(enterLabel, enterSubLabel, showGlobeKey, numberRowZhuyin, showMixedEnHints)
-            KeyboardMode.QWERTY_EN -> buildQwertyRows(shifted, enterLabel, enterSubLabel, numberRowEnglish, showGlobeKey, isPasswordMode = false)
-            KeyboardMode.QWERTY_PASSWORD -> buildQwertyRows(shifted, enterLabel, enterSubLabel, withNumberRow = true, showGlobeKey = showGlobeKey, isPasswordMode = true)
+            KeyboardMode.DAQIAN_41 -> buildDaqianRows(
+                enterLabel,
+                enterSubLabel,
+                showGlobeKey,
+                numberRowZhuyin,
+                showMixedEnHints,
+                simplifiedMode,
+            )
+            KeyboardMode.QWERTY_EN -> buildQwertyRows(
+                shiftState,
+                enterLabel,
+                enterSubLabel,
+                numberRowEnglish,
+                showGlobeKey,
+                isPasswordMode = false,
+            )
+            KeyboardMode.QWERTY_PASSWORD -> buildQwertyRows(
+                shiftState,
+                enterLabel,
+                enterSubLabel,
+                withNumberRow = true,
+                showGlobeKey = showGlobeKey,
+                isPasswordMode = true,
+            )
             KeyboardMode.SYMBOLS_123 -> buildSymbolsNumpadRows(enterLabel, enterSubLabel)
             KeyboardMode.SYMBOLS_MORE -> buildSymbolsMoreRows(enterLabel, enterSubLabel)
         }
@@ -140,6 +170,7 @@ object LayoutSpec {
         showGlobeKey: Boolean,
         withNumberRow: Boolean,
         showMixedEnHints: Boolean,
+        simplifiedMode: Boolean,
     ): List<List<KeySpec>> {
         fun eh(letter: String) = if (showMixedEnHints) letter else ""
         val rows = mutableListOf<List<KeySpec>>()
@@ -193,7 +224,15 @@ object LayoutSpec {
         rows.add(
             buildList {
                 add(fn("123", KeyAction.MODE_SYMBOLS, 1.32f, longPressAction = KeyAction.OPEN_SETTINGS))
-                add(fn("中/En", KeyAction.MODE_TOGGLE_ZH_EN, 1.42f))
+                add(
+                    fn(
+                        label = "中/En",
+                        action = KeyAction.MODE_TOGGLE_ZH_EN,
+                        w = 1.42f,
+                        sub = if (simplifiedMode) "简" else "繁",
+                        longPressAction = KeyAction.TOGGLE_TRAD_SIMP,
+                    )
+                )
                 add(lit("，", "，", 1.12f, longPressAction = KeyAction.START_VOICE))
                 add(
                     KeySpec(
@@ -214,19 +253,20 @@ object LayoutSpec {
     }
 
     private fun buildQwertyRows(
-        shifted: Boolean,
+        shiftState: ShiftState,
         enterLabel: String,
         enterSubLabel: String,
         withNumberRow: Boolean,
         showGlobeKey: Boolean,
         isPasswordMode: Boolean = false,
     ): List<List<KeySpec>> {
+        val uppercase = (shiftState != ShiftState.OFF)
         val row1Flicks = if (withNumberRow) "%^~|[]<>{}" else "1234567890"
         val row2Flicks = "@#&*-+=()"
         val row3Flicks = "_\$\"':;/"
 
         fun qKey(ch: Char, flick: String = ""): KeySpec {
-            val c = if (shifted) ch.uppercaseChar() else ch
+            val c = if (uppercase) ch.uppercaseChar() else ch
             return KeySpec(
                 label = c.toString(),
                 subLabel = flick,
@@ -237,6 +277,13 @@ object LayoutSpec {
             )
         }
 
+        val shiftLabel = when (shiftState) {
+            ShiftState.OFF -> "⇧"
+            ShiftState.SINGLE -> "⬆"
+            ShiftState.CAPS_LOCK -> "⇪"
+        }
+        val shiftSub = if (shiftState == ShiftState.CAPS_LOCK) "LOCK" else ""
+
         val rows = mutableListOf<List<KeySpec>>()
         if (withNumberRow) {
             rows.add(numberRow())
@@ -245,7 +292,15 @@ object LayoutSpec {
         rows.add("asdfghjkl".mapIndexed { i, ch -> qKey(ch, row2Flicks[i].toString()) })
         rows.add(
             buildList {
-                add(fn(if (shifted) "⬆" else "⇧", KeyAction.SHIFT, 1.42f))
+                add(
+                    fn(
+                        label = shiftLabel,
+                        action = KeyAction.SHIFT,
+                        w = 1.42f,
+                        sub = shiftSub,
+                        longPressAction = KeyAction.CAPS_LOCK_TOGGLE,
+                    )
+                )
                 addAll("zxcvbnm".mapIndexed { i, ch -> qKey(ch, row3Flicks[i].toString()) })
                 add(fn("⌫", KeyAction.BACKSPACE, 1.80f))
             }

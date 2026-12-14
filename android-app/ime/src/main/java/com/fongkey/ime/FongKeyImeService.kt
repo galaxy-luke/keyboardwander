@@ -66,7 +66,8 @@ class FongKeyImeService : InputMethodService() {
     private var mode: KeyboardMode = KeyboardMode.DAQIAN_41
     private var lastAlphaMode: KeyboardMode = KeyboardMode.DAQIAN_41
     private var prefs: FongKeyPrefs = FongKeyPrefs()
-    private var shifted: Boolean = false
+    private var shiftState: ShiftState = ShiftState.OFF
+    private var lastShiftTapMs: Long = 0L
     private var simplifiedMode: Boolean = false
     private var armorActive: Boolean = false
     private var isPasswordField: Boolean = false
@@ -482,6 +483,15 @@ class FongKeyImeService : InputMethodService() {
                         KeyAction.OPEN_SETTINGS -> openSettingsFromKeyboard()
                         KeyAction.START_VOICE -> toggleOfflineVoice()
                         KeyAction.TOGGLE_HANDWRITING -> toggleHandwritingPad()
+                        KeyAction.TOGGLE_TRAD_SIMP -> toggleTradSimp()
+                        KeyAction.CAPS_LOCK_TOGGLE -> {
+                            shiftState = if (shiftState == ShiftState.CAPS_LOCK) {
+                                ShiftState.OFF
+                            } else {
+                                ShiftState.CAPS_LOCK
+                            }
+                            syncKeyboardLayout()
+                        }
                         else -> {}
                     }
                 }
@@ -911,12 +921,13 @@ class FongKeyImeService : InputMethodService() {
         applyCurrentTheme()
         keyboardView.applyPrefs(prefs)
         perfHud.setHudActive(prefs.debugPerfHudEnabled)
+        val voiceReadyNow = OfflineModelRegistry.isEngineReady(this, prefs.voiceEngineMode)
         topToolbar.configureToolbar(
             showArrows = prefs.showCursorArrows,
             clipEnabled = prefs.clipboardHistoryEnabled,
             showVoiceIcon = prefs.showToolbarVoiceIcon,
+            voiceReady = voiceReadyNow,
         )
-        topToolbar.setVoiceModelReady(OfflineModelRegistry.isEngineReady(this, prefs.voiceEngineMode))
         topToolbar.setSimplifiedMode(simplifiedMode)
         topToolbar.showStatus(null)
         voiceTempShowKeyboard = false
@@ -941,7 +952,8 @@ class FongKeyImeService : InputMethodService() {
         if (mode == KeyboardMode.DAQIAN_41 || mode == KeyboardMode.QWERTY_EN || mode == KeyboardMode.QWERTY_PASSWORD) {
             lastAlphaMode = mode
         }
-        shifted = false
+        shiftState = ShiftState.OFF
+        lastShiftTapMs = 0L
 
         val sensitive = isSensitiveInputField(info) || !isUserUnlockedSafe() || isDeviceLockedSafe()
         armorActive = sensitive
@@ -1411,7 +1423,8 @@ class FongKeyImeService : InputMethodService() {
                     else -> KeyboardMode.DAQIAN_41
                 }
                 lastAlphaMode = mode
-                shifted = false
+                shiftState = ShiftState.OFF
+                lastShiftTapMs = 0L
                 syncKeyboardLayout()
                 return
             }
@@ -1456,8 +1469,39 @@ class FongKeyImeService : InputMethodService() {
             }
 
             KeyAction.SHIFT -> {
-                shifted = !shifted
+                val now = SystemClock.elapsedRealtime()
+                shiftState = when (shiftState) {
+                    ShiftState.OFF -> {
+                        lastShiftTapMs = now
+                        ShiftState.SINGLE
+                    }
+                    ShiftState.SINGLE -> {
+                        if (now - lastShiftTapMs in 1..380L) {
+                            lastShiftTapMs = 0L
+                            ShiftState.CAPS_LOCK
+                        } else {
+                            lastShiftTapMs = 0L
+                            ShiftState.OFF
+                        }
+                    }
+                    ShiftState.CAPS_LOCK -> {
+                        lastShiftTapMs = 0L
+                        ShiftState.OFF
+                    }
+                }
                 syncKeyboardLayout()
+                return
+            }
+
+            KeyAction.CAPS_LOCK_TOGGLE -> {
+                shiftState = if (shiftState == ShiftState.CAPS_LOCK) ShiftState.OFF else ShiftState.CAPS_LOCK
+                lastShiftTapMs = 0L
+                syncKeyboardLayout()
+                return
+            }
+
+            KeyAction.TOGGLE_TRAD_SIMP -> {
+                toggleTradSimp()
                 return
             }
 
@@ -1555,22 +1599,22 @@ class FongKeyImeService : InputMethodService() {
             KeyAction.CHAR -> {
                 if (isPasswordField || mode == KeyboardMode.QWERTY_PASSWORD) {
                     ic.commitText(key.code.toChar().toString(), 1)
-                    if (shifted) {
-                        shifted = false
+                    if (shiftState == ShiftState.SINGLE) {
+                        shiftState = ShiftState.OFF
                         syncKeyboardLayout()
                     }
                     return
                 }
                 val flags = (if (mode == KeyboardMode.QWERTY_EN) NativeCoreEngine.FLAG_ENGLISH_MODE else 0) or
                     (if (mode == KeyboardMode.DAQIAN_41 && !prefs.zhuyinMixedEnglish) NativeCoreEngine.FLAG_NO_MIXED_ENGLISH else 0) or
-                    (if (shifted) NativeCoreEngine.FLAG_SHIFT else 0) or
+                    (if (shiftState != ShiftState.OFF) NativeCoreEngine.FLAG_SHIFT else 0) or
                     NativeCoreEngine.FLAG_HAS_COORDS
                 val resp = engine?.processKey(NativeCoreEngine.KEY_CHAR, key.code, normX, normY, tsMs, flags)
                 if (resp != null) {
                     applyEngineResponse(resp)
                 }
-                if (shifted && mode == KeyboardMode.QWERTY_EN) {
-                    shifted = false
+                if (shiftState == ShiftState.SINGLE && mode == KeyboardMode.QWERTY_EN) {
+                    shiftState = ShiftState.OFF
                     syncKeyboardLayout()
                 }
             }
@@ -1636,7 +1680,7 @@ class FongKeyImeService : InputMethodService() {
             label = actionDisplayName(appImeAction)
             sub = "↵"
         }
-        keyboardView.setLayoutState(mode, shifted, label, sub, enterIsNewlineMode)
+        keyboardView.setLayoutState(mode, shiftState, label, sub, enterIsNewlineMode, simplifiedMode)
     }
 
     private fun insertDirectNewline() {
@@ -1920,6 +1964,7 @@ class FongKeyImeService : InputMethodService() {
         topToolbar.setSimplifiedMode(simplifiedMode)
         if (::voiceBar.isInitialized) voiceBar.setSimplifiedMode(simplifiedMode)
         if (::handwritingPad.isInitialized) handwritingPad.setSimplifiedMode(simplifiedMode)
+        syncKeyboardLayout()
         diag.record(DiagnosticsRingBuffer.EVT_OPENCC_TOGGLED, arg0 = modeId)
     }
 

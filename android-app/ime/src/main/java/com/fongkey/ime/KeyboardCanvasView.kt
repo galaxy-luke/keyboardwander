@@ -51,7 +51,8 @@ class KeyboardCanvasView(context: Context) : View(context) {
     private data class KeyBox(val spec: KeySpec, val rect: RectF)
 
     private var mode: KeyboardMode = KeyboardMode.DAQIAN_41
-    private var shifted: Boolean = false
+    private var shiftState: ShiftState = ShiftState.OFF
+    private var simplifiedMode: Boolean = false
     private var enterLabel: String = "換行 ↵"
     private var enterSubLabel: String = ""
     private var enterIsNewlineVisual: Boolean = true
@@ -273,13 +274,14 @@ class KeyboardCanvasView(context: Context) : View(context) {
 
     private fun rebuildRows(): List<List<KeySpec>> = LayoutSpec.buildRows(
         mode = mode,
-        shifted = shifted,
+        shiftState = shiftState,
         enterLabel = enterLabel,
         enterSubLabel = enterSubLabel,
         showGlobeKey = prefs.showGlobeKey,
         numberRowZhuyin = prefs.numberRowZhuyin,
         numberRowEnglish = prefs.numberRowEnglish,
         showMixedEnHints = prefs.zhuyinMixedEnglish,
+        simplifiedMode = simplifiedMode,
     )
 
     fun applyPrefs(newPrefs: FongKeyPrefs) {
@@ -299,13 +301,15 @@ class KeyboardCanvasView(context: Context) : View(context) {
 
     fun setLayoutState(
         newMode: KeyboardMode,
-        newShifted: Boolean,
+        newShiftState: ShiftState,
         newEnterLabel: String,
         newEnterSubLabel: String = "",
         isNewlineMode: Boolean = false,
+        isSimplified: Boolean = false,
     ) {
         mode = newMode
-        shifted = newShifted
+        shiftState = newShiftState
+        simplifiedMode = isSimplified
         enterLabel = newEnterLabel
         enterSubLabel = newEnterSubLabel
         enterIsNewlineVisual = isNewlineMode
@@ -414,20 +418,23 @@ class KeyboardCanvasView(context: Context) : View(context) {
             val isPressed = (box === pressedBox)
             val isEnter = (box.spec.action == KeyAction.ENTER)
             val isBackspace = (box.spec.action == KeyAction.BACKSPACE)
+            val isCapsLock = (box.spec.action == KeyAction.SHIFT && shiftState == ShiftState.CAPS_LOCK)
+            val isSingleShift = (box.spec.action == KeyAction.SHIFT && shiftState == ShiftState.SINGLE)
             val isNumpadDigit = box.spec.isNumericHighlight
             val isSymNav = (box.spec.action == KeyAction.MODE_SYMBOLS_MORE || box.spec.action == KeyAction.MODE_RETURN_ALPHA)
             val paint = when {
                 isPressed && flickDownActive -> flickPaint
-                isPressed && isEnter -> enterPressedPaint
+                isPressed && (isEnter || isCapsLock) -> enterPressedPaint
                 isPressed -> pressedPaint
                 isEnter && enterIsNewlineVisual -> enterNewlineKeyPaint
-                isEnter -> enterKeyPaint
+                isEnter || isCapsLock -> enterKeyPaint
+                isSingleShift -> flickPaint
                 isBackspace -> backspaceKeyPaint
                 isNumpadDigit -> numpadKeyPaint
                 box.spec.isFunctional -> fnKeyPaint
                 else -> keyPaint
             }
-            if (!isPressed && !isEnter) {
+            if (!isPressed && !isEnter && !isCapsLock) {
                 shadowRect.set(box.rect.left, box.rect.top + shadowOffsetPx, box.rect.right, box.rect.bottom + shadowOffsetPx)
                 canvas.drawRoundRect(shadowRect, cornerRadius, cornerRadius, keyShadowPaint)
             }
@@ -443,7 +450,8 @@ class KeyboardCanvasView(context: Context) : View(context) {
             val hasCornerSub = box.spec.subLabel.isNotEmpty()
             val hasBottomRight = box.spec.bottomRightLabel.isNotEmpty()
             labelPaint.color = when {
-                isEnter -> colEnterFg
+                isEnter || isCapsLock -> colEnterFg
+                isSingleShift -> colSymNavFg
                 isBackspace -> colBackspaceFg
                 isSymNav -> colSymNavFg
                 else -> colKeyFg
@@ -492,8 +500,8 @@ class KeyboardCanvasView(context: Context) : View(context) {
             canvas.drawText(box.spec.label, mainX, textY, labelPaint)
 
             if (hasCornerSub) {
-                subLabelPaint.color = if (isEnter) colSubEnterFg else colSubKeyFg
-                subLabelPaint.textSize = if (isEnter) 9.2f * density else subSize
+                subLabelPaint.color = if (isEnter || isCapsLock) colSubEnterFg else colSubKeyFg
+                subLabelPaint.textSize = if (isEnter || isCapsLock) 8.8f * density else subSize
                 canvas.drawText(
                     box.spec.subLabel,
                     box.rect.right - 2.6f * density,
