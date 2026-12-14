@@ -1,0 +1,1905 @@
+package com.fongkey.settings
+
+import android.Manifest
+import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.os.Bundle
+import android.os.IBinder
+import android.provider.Settings
+import android.text.InputType
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.Window
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.Switch
+import android.widget.TextView
+import android.widget.Toast
+import com.fongkey.ipc.EmailHistoryStore
+import com.fongkey.ipc.FongKeyPrefs
+import com.fongkey.ipc.IHandwritingCallback
+import com.fongkey.ipc.IHandwritingService
+import com.fongkey.ipc.ImeThemePalette
+import com.fongkey.ipc.ThemeCatalog
+import com.fongkey.ipc.ThemeCategory
+import java.io.File
+import java.util.concurrent.Executors
+
+/**
+ * Main Container Settings, 22-Theme Live Gallery, Visual Ergonomics & Zero-PII Diagnostics Center
+ * (runs in default process, physically separated from :ime and :offline_ai).
+ */
+class SettingsActivity : Activity() {
+
+    companion object {
+        const val EXTRA_SCROLL_TO_HANDWRITING = "scroll_to_handwriting"
+    }
+
+    private val themeAppliers = ArrayList<(ImeThemePalette) -> Unit>()
+    private var activePalette: ImeThemePalette = ThemeCatalog.resolve(ThemeCatalog.SYSTEM_AUTO_ID, false)
+
+    private lateinit var mainFrame: FrameLayout
+    private lateinit var mainScrollView: ScrollView
+    private lateinit var rootContainer: LinearLayout
+    private lateinit var previewOverlay: KeyboardPreviewOverlayView
+    private lateinit var candPreviewScroll: HorizontalScrollView
+    private lateinit var candPreviewRow: LinearLayout
+
+    // Onboarding wizard views (auto-collapses when 3/3 complete)
+    private lateinit var wizardCard: LinearLayout
+    private lateinit var wizardCollapsedBar: LinearLayout
+    private lateinit var wizardCollapsedLabel: TextView
+    private lateinit var wizardExpandedBody: LinearLayout
+    private lateinit var wizardProgressPill: TextView
+    private lateinit var step1Circle: TextView
+    private lateinit var step1Sub: TextView
+    private lateinit var step2Circle: TextView
+    private lateinit var step2Sub: TextView
+    private lateinit var step3Circle: TextView
+    private lateinit var step3Sub: TextView
+    private lateinit var wizardCtaBtn: TextView
+    private var wizardManualExpand: Boolean = false
+    private var wizardStep1Ok: Boolean = false
+    private var wizardStep2Ok: Boolean = false
+    private var wizardStep3Ok: Boolean = false
+
+    // Theme Gallery views
+    private lateinit var followSystemSwitch: Switch
+    private lateinit var activeThemeBadge: TextView
+    private lateinit var categoryPillsRow: LinearLayout
+    private lateinit var themeGridContainer: LinearLayout
+    private var selectedCategory: ThemeCategory? = null
+
+    // Offline AI & Model status views
+    private lateinit var whisperStatusPill: TextView
+    private lateinit var zipformerStatusPill: TextView
+    private lateinit var hwStatusPill: TextView
+    private lateinit var hwStatusDetail: TextView
+    private lateinit var hwSectionView: View
+
+    // Email & Diagnostics views
+    private lateinit var emailListContainer: LinearLayout
+    private lateinit var metricsView: TextView
+    private lateinit var devBodyContainer: LinearLayout
+    private lateinit var devChevronView: ImageView
+    private var devExpanded: Boolean = false
+
+    private var hwModelDownloaded: Boolean = false
+    private var hwDownloadInFlight: Boolean = false
+    private var pendingHwDownloadAfterBind: Boolean = false
+    private var hwService: IHandwritingService? = null
+    private var hwBound: Boolean = false
+    private var previewOverlayEnabled: Boolean = false
+    private var imeVisibleNow: Boolean = false
+    private var prefs: FongKeyPrefs = FongKeyPrefs()
+    private val saveExecutor = Executors.newSingleThreadExecutor()
+
+    private val density: Float get() = resources.displayMetrics.density
+    private val strokePx: Float get() = 1.85f * density
+
+    private val hwCallback = object : IHandwritingCallback.Stub() {
+        override fun onCandidates(requestId: Long, candidates: Array<out String>?) {}
+
+        override fun onModelStatus(downloaded: Boolean, detail: String?) {
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                val wasDownloading = hwDownloadInFlight
+                hwDownloadInFlight = false
+                val changed = (hwModelDownloaded != downloaded)
+                hwModelDownloaded = downloaded
+                updateHandwritingStatusUi(downloaded, errorMsg = null)
+                if (wasDownloading && downloaded) {
+                    Toast.makeText(
+                        this@SettingsActivity,
+                        "離線手寫模型下載完成，長壓句號即可隨時離線手寫",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
+                if (changed) refreshChecklistStatusText()
+            }
+        }
+
+        override fun onError(requestId: Long, errorCode: Int, detail: String?) {
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                hwDownloadInFlight = false
+                updateHandwritingStatusUi(downloaded = false, errorMsg = detail ?: "請確認目前手機有連線")
+                Toast.makeText(
+                    this@SettingsActivity,
+                    "手寫模型下載失敗：${detail ?: "請確認網路連線"}",
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+        }
+    }
+
+    private val hwConn = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            hwService = IHandwritingService.Stub.asInterface(service)
+            if (pendingHwDownloadAfterBind) {
+                pendingHwDownloadAfterBind = false
+                downloadHandwritingModel()
+            } else {
+                checkHandwritingModelStatus()
+            }
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            hwService = null
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val isDebuggable = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        if (!isDebuggable) {
+            window.setFlags(
+                WindowManager.LayoutParams.FLAG_SECURE,
+                WindowManager.LayoutParams.FLAG_SECURE,
+            )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                window.setHideOverlayWindows(true)
+            }
+        }
+        prefs = FongKeyPrefs.load(this)
+        activePalette = ThemeCatalog.resolve(prefs.themeId, isSystemDarkMode())
+
+        val padH = dp(20f)
+        rootContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(padH, dp(14f), padH, dp(56f))
+        }
+
+        // ==================== 1. Top Brand Header ====================
+        buildBrandHeader(rootContainer)
+
+        // ==================== 2. 3-Step Quick Onboarding Wizard ====================
+        buildOnboardingWizard(rootContainer)
+
+        // ==================== 3. Live 22-Theme Gallery ====================
+        buildThemeGallerySection(rootContainer)
+
+        // ==================== 4. Ergonomics, Preview & Senior Large Text ====================
+        buildErgonomicsSection(rootContainer)
+
+        // ==================== 5. Gestures, OpenCC, Armored Clipboard & Email ====================
+        buildGesturesAndPrivacySection(rootContainer)
+
+        // ==================== 6. Offline AI Models (Voice & Handwriting) ====================
+        buildOfflineAiSection(rootContainer)
+
+        // ==================== 7. Live Typing & Password Armor Sandbox ====================
+        buildSandboxSection(rootContainer)
+
+        // ==================== 8. Collapsible Advanced / Developer Diagnostics ====================
+        buildDeveloperDiagnosticsSection(rootContainer, isDebuggable)
+
+        mainScrollView = ScrollView(this).apply {
+            isFillViewport = true
+            clipToPadding = false
+            addView(rootContainer)
+        }
+
+        previewOverlay = KeyboardPreviewOverlayView(this).apply {
+            visibility = View.GONE
+            updatePreview(prefs, activePalette)
+        }
+
+        mainFrame = FrameLayout(this).apply {
+            addView(
+                mainScrollView,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                ),
+            )
+            addView(
+                previewOverlay,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.BOTTOM,
+                ),
+            )
+        }
+
+        themeAppliers.add { p ->
+            mainFrame.setBackgroundColor(p.appBg)
+            mainScrollView.setBackgroundColor(p.appBg)
+            rootContainer.setBackgroundColor(p.appBg)
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            mainFrame.setOnApplyWindowInsetsListener { _, insets ->
+                val sys = insets.getInsets(WindowInsets.Type.systemBars())
+                val ime = insets.getInsets(WindowInsets.Type.ime())
+                imeVisibleNow = ime.bottom > 0
+                mainScrollView.setPadding(sys.left, sys.top, sys.right, maxOf(sys.bottom, ime.bottom))
+                previewOverlay.setSystemNavBottomPx(sys.bottom)
+                refreshPreviewOverlayVisibility()
+                if (imeVisibleNow) {
+                    mainScrollView.post {
+                        val focused = currentFocus ?: return@post
+                        val r = android.graphics.Rect(0, 0, focused.width, focused.height + dp(28f))
+                        focused.requestRectangleOnScreen(r, false)
+                    }
+                }
+                insets
+            }
+        }
+
+        mainFrame.filterTouchesWhenObscured = true
+        setContentView(mainFrame)
+        applyThemeToActivity(activePalette)
+        bindHandwritingService()
+        maybeScrollToHandwriting(intent)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (prefs.themeId == ThemeCatalog.SYSTEM_AUTO_ID) {
+            applyThemeToActivity(ThemeCatalog.resolve(prefs.themeId, isSystemDarkMode()))
+        }
+    }
+
+    private fun isSystemDarkMode(): Boolean =
+        (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+
+    // -------------------------------------------------------------------------
+    // Section 1: Top Brand Bar (Geometric Logo + Offline Armor Pill)
+    // -------------------------------------------------------------------------
+    private fun buildBrandHeader(parent: LinearLayout) {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(4f), 0, dp(16f))
+        }
+
+        val logoDrawable = FongKeyLogoDrawable(dp(34f), activePalette.accentBg, activePalette.accentText)
+        val logoView = ImageView(this).apply {
+            setImageDrawable(logoDrawable)
+            contentDescription = "FongKey"
+        }
+
+        val wordmark = TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(10f), 0, 0, 0)
+        }
+
+        val shieldIcon = SettingsIconDrawable(SettingsIcon.SHIELD_CHECK, dp(14f), activePalette.candPrimaryText, strokePx)
+        val armorPill = TextView(this).apply {
+            text = "離線裝甲運作中"
+            setCompoundDrawables(shieldIcon, null, null, null)
+            compoundDrawablePadding = dp(5f)
+            gravity = Gravity.CENTER_VERTICAL
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(10f), dp(6f), dp(11f), dp(6f))
+            background = GradientDrawable().apply { cornerRadius = dp(999f).toFloat() }
+        }
+
+        themeAppliers.add { p ->
+            logoDrawable.setPaletteColors(p.accentBg, p.accentText)
+            val ss = SpannableString("FongKey")
+            ss.setSpan(ForegroundColorSpan(p.appTextPrimary), 0, 4, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            ss.setSpan(ForegroundColorSpan(p.accentBg), 4, 7, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            wordmark.text = ss
+
+            shieldIcon.setIconColor(p.candPrimaryText)
+            armorPill.setTextColor(p.candPrimaryText)
+            (armorPill.background as? GradientDrawable)?.setColor(p.candPrimaryBg)
+        }
+
+        bar.addView(logoView, LinearLayout.LayoutParams(dp(34f), dp(34f)))
+        bar.addView(wordmark, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        bar.addView(armorPill, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        parent.addView(bar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+    }
+
+    // -------------------------------------------------------------------------
+    // Section 2: 3-Step Quick Onboarding Wizard (auto-collapses when 3/3 done)
+    // -------------------------------------------------------------------------
+    private fun buildOnboardingWizard(parent: LinearLayout) {
+        wizardCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16f), dp(14f), dp(16f), dp(14f))
+            background = GradientDrawable().apply { cornerRadius = dp(18f).toFloat() }
+        }
+
+        // Compact collapsed bar shown automatically once all 3 steps are done
+        val checkReadyIcon = SettingsIconDrawable(SettingsIcon.SHIELD_CHECK, dp(16f), activePalette.candPrimaryText, strokePx)
+        val expandHint = TextView(this).apply {
+            text = "展開"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        wizardCollapsedLabel = TextView(this).apply {
+            text = "FongKey 已完整就緒（3/3）"
+            setCompoundDrawables(checkReadyIcon, null, null, null)
+            compoundDrawablePadding = dp(8f)
+            gravity = Gravity.CENTER_VERTICAL
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        wizardCollapsedBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+            setOnClickListener {
+                wizardManualExpand = !wizardManualExpand
+                updateWizardVisibility()
+            }
+            addView(wizardCollapsedLabel, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(expandHint, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
+
+        // Expanded 3-step checklist
+        wizardExpandedBody = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        val headerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(10f))
+        }
+        val wizTitle = TextView(this).apply {
+            text = "快速啟用設定"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        wizardProgressPill = TextView(this).apply {
+            text = "進度 0/3"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(9f), dp(3f), dp(9f), dp(3f))
+            background = GradientDrawable().apply { cornerRadius = dp(999f).toFloat() }
+        }
+        headerRow.addView(wizTitle, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        headerRow.addView(wizardProgressPill, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        wizardExpandedBody.addView(headerRow)
+
+        fun buildStepRow(num: String, title: String, defaultSub: String, onClick: () -> Unit): Triple<LinearLayout, TextView, TextView> {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(2f), dp(10f), dp(2f), dp(10f))
+                setOnClickListener { onClick() }
+            }
+            val circle = TextView(this).apply {
+                text = num
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                typeface = Typeface.DEFAULT_BOLD
+                background = GradientDrawable().apply { shape = GradientDrawable.OVAL }
+            }
+            val textCol = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12f), 0, 0, 0)
+            }
+            val tView = TextView(this).apply {
+                text = title
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+                typeface = Typeface.DEFAULT_BOLD
+            }
+            val sView = TextView(this).apply {
+                text = defaultSub
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setPadding(0, dp(2f), 0, 0)
+            }
+            textCol.addView(tView)
+            textCol.addView(sView)
+            row.addView(circle, LinearLayout.LayoutParams(dp(28f), dp(28f)))
+            row.addView(textCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            themeAppliers.add { p ->
+                tView.setTextColor(p.appTextPrimary)
+                sView.setTextColor(p.appTextSecondary)
+            }
+            return Triple(row, circle, sView)
+        }
+
+        val (r1, c1, s1) = buildStepRow("1", "啟用 FongKey 輸入法", "前往系統輸入法清單開啟 FongKey") {
+            startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+        }
+        val (r2, c2, s2) = buildStepRow("2", "切換為預設鍵盤", "點選彈出系統輸入法選單") {
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+            imm.showInputMethodPicker()
+        }
+        val (r3, c3, s3) = buildStepRow("3", "麥克風權限與防殺進程", "離線語音必備，全程本機運算不上傳") {
+            requestVoiceAndNotifyPermissions()
+        }
+        step1Circle = c1; step1Sub = s1
+        step2Circle = c2; step2Sub = s2
+        step3Circle = c3; step3Sub = s3
+
+        wizardExpandedBody.addView(r1)
+        wizardExpandedBody.addView(makeHairline())
+        wizardExpandedBody.addView(r2)
+        wizardExpandedBody.addView(makeHairline())
+        wizardExpandedBody.addView(r3)
+
+        val batteryLink = TextView(this).apply {
+            text = "電池無限制設定（HyperOS / MIUI 防語音進程被殺）"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(40f), dp(2f), 0, dp(10f))
+            setOnClickListener {
+                runCatching {
+                    startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                }.onFailure {
+                    startActivity(Intent(Settings.ACTION_SETTINGS))
+                }
+            }
+        }
+        wizardExpandedBody.addView(batteryLink)
+
+        wizardCtaBtn = TextView(this).apply {
+            text = "立即啟用 FongKey"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = Typeface.DEFAULT_BOLD
+            minimumHeight = dp(46f)
+            setPadding(dp(16f), dp(11f), dp(16f), dp(11f))
+            background = GradientDrawable().apply { cornerRadius = dp(13f).toFloat() }
+            setOnClickListener {
+                when {
+                    !wizardStep1Ok -> startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+                    !wizardStep2Ok -> {
+                        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+                        imm.showInputMethodPicker()
+                    }
+                    !wizardStep3Ok -> requestVoiceAndNotifyPermissions()
+                    else -> {
+                        wizardManualExpand = false
+                        updateWizardVisibility()
+                    }
+                }
+            }
+        }
+        wizardExpandedBody.addView(
+            wizardCtaBtn,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(4f)
+            },
+        )
+
+        wizardCard.addView(wizardCollapsedBar)
+        wizardCard.addView(wizardExpandedBody)
+
+        themeAppliers.add { p ->
+            (wizardCard.background as? GradientDrawable)?.apply {
+                setColor(p.appSurface)
+                setStroke(dp(1f), p.appBorder)
+            }
+            checkReadyIcon.setIconColor(p.accentBg)
+            wizardCollapsedLabel.setTextColor(p.appTextPrimary)
+            expandHint.setTextColor(p.accentBg)
+            wizTitle.setTextColor(p.appTextPrimary)
+            wizardProgressPill.setTextColor(p.candPrimaryText)
+            (wizardProgressPill.background as? GradientDrawable)?.setColor(p.candPrimaryBg)
+            batteryLink.setTextColor(p.accentBg)
+            wizardCtaBtn.setTextColor(p.accentText)
+            (wizardCtaBtn.background as? GradientDrawable)?.setColor(p.accentBg)
+            styleWizardStepCircles(p)
+        }
+
+        parent.addView(
+            wizardCard,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(18f)
+            },
+        )
+    }
+
+    private fun requestVoiceAndNotifyPermissions() {
+        val perms = buildList {
+            add(Manifest.permission.RECORD_AUDIO)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+        requestPermissions(perms.toTypedArray(), 1001)
+    }
+
+    private fun styleWizardStepCircles(p: ImeThemePalette) {
+        fun styleCircle(circle: TextView, done: Boolean, current: Boolean, num: String) {
+            val gd = (circle.background as? GradientDrawable) ?: GradientDrawable().apply { shape = GradientDrawable.OVAL }
+            circle.background = gd
+            when {
+                done -> {
+                    circle.text = "✓"
+                    circle.setTextColor(p.accentText)
+                    gd.setColor(p.accentBg)
+                    gd.setStroke(0, Color.TRANSPARENT)
+                }
+                current -> {
+                    circle.text = num
+                    circle.setTextColor(p.accentBg)
+                    gd.setColor(p.candPrimaryBg)
+                    gd.setStroke(dp(1.5f), p.accentBg)
+                }
+                else -> {
+                    circle.text = num
+                    circle.setTextColor(p.appTextSecondary)
+                    gd.setColor(Color.TRANSPARENT)
+                    gd.setStroke(dp(1.5f), p.appBorder)
+                }
+            }
+        }
+        styleCircle(step1Circle, wizardStep1Ok, !wizardStep1Ok, "1")
+        styleCircle(step2Circle, wizardStep2Ok, wizardStep1Ok && !wizardStep2Ok, "2")
+        styleCircle(step3Circle, wizardStep3Ok, wizardStep1Ok && wizardStep2Ok && !wizardStep3Ok, "3")
+    }
+
+    private fun updateWizardVisibility() {
+        val allDone = wizardStep1Ok && wizardStep2Ok && wizardStep3Ok
+        if (allDone && !wizardManualExpand) {
+            wizardCollapsedBar.visibility = View.VISIBLE
+            wizardExpandedBody.visibility = View.GONE
+        } else {
+            wizardCollapsedBar.visibility = if (allDone) View.VISIBLE else View.GONE
+            wizardExpandedBody.visibility = View.VISIBLE
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Section 3: 22-Theme Instant Live Gallery
+    // -------------------------------------------------------------------------
+    private fun buildThemeGallerySection(parent: LinearLayout) {
+        val headerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(6f), 0, dp(8f))
+        }
+        val title = makeSectionTitle("主題色系（22 款即時換膚）", SettingsIcon.PALETTE)
+        activeThemeBadge = TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(10f), dp(4f), dp(10f), dp(4f))
+            background = GradientDrawable().apply { cornerRadius = dp(999f).toFloat() }
+        }
+        themeAppliers.add { p ->
+            activeThemeBadge.text = if (prefs.themeId == ThemeCatalog.SYSTEM_AUTO_ID) {
+                "跟隨系統 · ${p.displayName}"
+            } else {
+                p.displayName
+            }
+            activeThemeBadge.setTextColor(p.candPrimaryText)
+            (activeThemeBadge.background as? GradientDrawable)?.setColor(p.candPrimaryBg)
+        }
+        headerRow.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        headerRow.addView(activeThemeBadge, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        parent.addView(headerRow)
+
+        // Follow system light/dark switch
+        followSystemSwitch = addHairlineSwitchRow(
+            parent = parent,
+            title = "跟隨系統深淺模式自動切換",
+            subtitle = "淺色預設「海鹽薄荷」、深色預設「深海靜青」",
+            initial = prefs.themeId == ThemeCatalog.SYSTEM_AUTO_ID,
+        ) { on ->
+            val targetId = if (on) ThemeCatalog.SYSTEM_AUTO_ID else activePalette.id
+            selectThemeId(targetId, updateSwitch = false)
+        }
+
+        // Category filter pills (scrollable)
+        categoryPillsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(10f), 0, dp(10f))
+        }
+        val catScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(categoryPillsRow)
+        }
+        parent.addView(catScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+
+        // 2-column theme swatch grid
+        themeGridContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        parent.addView(
+            themeGridContainer,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(12f)
+            },
+        )
+
+        rebuildCategoryPills()
+        rebuildThemeGrid()
+    }
+
+    private fun rebuildCategoryPills() {
+        categoryPillsRow.removeAllViews()
+        val categories: List<Pair<ThemeCategory?, String>> = buildList {
+            add(null to "全部 (22)")
+            ThemeCategory.values().forEach { add(it to it.displayName) }
+        }
+        categories.forEach { (cat, label) ->
+            val selected = (cat == selectedCategory)
+            val pill = TextView(this).apply {
+                text = label
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                typeface = if (selected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                setTextColor(if (selected) activePalette.accentText else activePalette.appTextSecondary)
+                setPadding(dp(12f), dp(6f), dp(12f), dp(6f))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(999f).toFloat()
+                    setColor(if (selected) activePalette.accentBg else activePalette.appSurface)
+                    if (!selected) setStroke(dp(1f), activePalette.appBorder)
+                }
+                setOnClickListener {
+                    selectedCategory = cat
+                    rebuildCategoryPills()
+                    rebuildThemeGrid()
+                }
+            }
+            categoryPillsRow.addView(
+                pill,
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    marginEnd = dp(7f)
+                },
+            )
+        }
+    }
+
+    private fun rebuildThemeGrid() {
+        themeGridContainer.removeAllViews()
+        val themes = ThemeCatalog.byCategory(selectedCategory)
+        val gap = dp(8f)
+        var idx = 0
+        while (idx < themes.size) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+            }
+            val leftTheme = themes[idx]
+            val rightTheme = themes.getOrNull(idx + 1)
+            row.addView(
+                makeThemeCard(leftTheme),
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = gap / 2
+                },
+            )
+            if (rightTheme != null) {
+                row.addView(
+                    makeThemeCard(rightTheme),
+                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        marginStart = gap / 2
+                    },
+                )
+            } else {
+                row.addView(
+                    View(this),
+                    LinearLayout.LayoutParams(0, 1, 1f).apply { marginStart = gap / 2 },
+                )
+            }
+            themeGridContainer.addView(
+                row,
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = gap
+                },
+            )
+            idx += 2
+        }
+    }
+
+    private fun makeThemeCard(theme: ImeThemePalette): LinearLayout {
+        val isSelected = (activePalette.id == theme.id)
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(14f).toFloat()
+                setColor(activePalette.appSurface)
+                setStroke(
+                    if (isSelected) dp(2f) else dp(1f),
+                    if (isSelected) activePalette.accentBg else activePalette.appBorder,
+                )
+            }
+            setOnClickListener {
+                selectThemeId(theme.id, updateSwitch = true)
+            }
+        }
+
+        // 4 color preview dots: imeBg, keyBg, accentBg, keyMainText
+        val swatchRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(8f))
+        }
+        val swatches = intArrayOf(theme.imeBg, theme.keyBg, theme.accentBg, theme.keyMainText)
+        swatches.forEachIndexed { sIdx, colorInt ->
+            val dot = View(this).apply {
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(6f).toFloat()
+                    setColor(colorInt)
+                    setStroke(dp(1f), Color.argb(38, 128, 128, 128))
+                }
+            }
+            swatchRow.addView(
+                dot,
+                LinearLayout.LayoutParams(0, dp(20f), 1f).apply {
+                    if (sIdx < swatches.lastIndex) marginEnd = dp(4f)
+                },
+            )
+        }
+
+        val footerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val nameTv = TextView(this).apply {
+            text = theme.displayName
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(activePalette.appTextPrimary)
+            maxLines = 1
+        }
+        val modeTag = TextView(this).apply {
+            text = if (theme.isDark) "深" else "淺"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(if (isSelected) activePalette.candPrimaryText else activePalette.appTextSecondary)
+            setPadding(dp(6f), dp(1f), dp(6f), dp(1f))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(6f).toFloat()
+                setColor(if (isSelected) activePalette.candPrimaryBg else activePalette.appBg)
+            }
+        }
+        footerRow.addView(nameTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        footerRow.addView(modeTag, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+
+        card.addView(swatchRow)
+        card.addView(footerRow)
+        return card
+    }
+
+    private fun selectThemeId(newThemeId: String, updateSwitch: Boolean) {
+        if (updateSwitch && ::followSystemSwitch.isInitialized) {
+            val shouldBeAuto = (newThemeId == ThemeCatalog.SYSTEM_AUTO_ID)
+            if (followSystemSwitch.isChecked != shouldBeAuto) {
+                followSystemSwitch.isChecked = shouldBeAuto
+            }
+        }
+        val resolved = ThemeCatalog.resolve(newThemeId, isSystemDarkMode())
+        updatePrefs(prefs.copy(themeId = newThemeId), persistNow = true)
+        applyThemeToActivity(resolved)
+    }
+
+    // -------------------------------------------------------------------------
+    // Section 4: Ergonomics, Preview Overlay & Senior Large Text
+    // -------------------------------------------------------------------------
+    private fun buildErgonomicsSection(parent: LinearLayout) {
+        parent.addView(makeSectionTitle("鍵盤手感與長輩大字", SettingsIcon.SLIDERS))
+
+        val previewSwitch = addHairlineSwitchRow(
+            parent = parent,
+            title = "底部即時鍵盤預覽疊層",
+            subtitle = "半透明穿透預覽，調整高度、字級與主題立即看見變化",
+            initial = previewOverlayEnabled,
+        ) { on ->
+            previewOverlayEnabled = on
+            refreshPreviewOverlayVisibility()
+        }
+
+        addHairlineSliderRow(parent, "預覽疊層透明度", 15, 95, 72, "%") { pct ->
+            previewOverlay.alpha = pct / 100f
+            if (!previewOverlayEnabled) {
+                previewOverlayEnabled = true
+                previewSwitch.isChecked = true
+                refreshPreviewOverlayVisibility()
+            }
+        }
+
+        addHairlineSliderRow(parent, "底部抬高間距（避開系統導覽列）", 0, 80, prefs.bottomOffsetDp, " dp") { v ->
+            updatePrefs(prefs.copy(bottomOffsetDp = v))
+        }
+        addHairlineSliderRow(parent, "鍵盤高度比例", 80, 130, prefs.heightPercent, "%") { v ->
+            updatePrefs(prefs.copy(heightPercent = v))
+        }
+        addHairlineSliderRow(parent, "按鍵字體比例", 80, 140, prefs.fontScalePercent, "%") { v ->
+            updatePrefs(prefs.copy(fontScalePercent = v))
+        }
+
+        // Senior-friendly candidate font size + live preview strip
+        addHairlineSliderRow(parent, "長輩友善大字候選詞（選字列字級）", 14, 32, prefs.candidateFontSp, " sp") { v ->
+            updatePrefs(prefs.copy(candidateFontSp = v))
+            renderCandPreview(v)
+        }
+
+        candPreviewRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        candPreviewScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            setPadding(dp(8f), dp(6f), dp(8f), dp(6f))
+            background = GradientDrawable().apply { cornerRadius = dp(12f).toFloat() }
+            addView(
+                candPreviewRow,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                ),
+            )
+        }
+        themeAppliers.add { p ->
+            (candPreviewScroll.background as? GradientDrawable)?.apply {
+                setColor(p.imeCandidateBg)
+                setStroke(dp(1f), p.appBorder)
+            }
+        }
+        parent.addView(candPreviewScroll)
+        renderCandPreview(prefs.candidateFontSp)
+
+        addHairlineSliderRow(parent, "長按輸入副符號毫秒", 150, 650, prefs.longPressMs, " ms") { v ->
+            updatePrefs(prefs.copy(longPressMs = v))
+        }
+
+        addHairlineSwitchRow(
+            parent,
+            "顯示頂部快捷工具列",
+            "關閉可省螢幕空間；長壓 123 開設定、長壓逗號開語音、長壓句號開手寫",
+            prefs.showTopToolbar,
+        ) { on -> updatePrefs(prefs.copy(showTopToolbar = on)) }
+
+        addHairlineSwitchRow(
+            parent,
+            "工具列顯示常駐語音按鈕",
+            "關閉後仍可長壓逗號鍵快速啟動離線語音",
+            prefs.showToolbarVoiceIcon,
+        ) { on -> updatePrefs(prefs.copy(showToolbarVoiceIcon = on)) }
+
+        addHairlineSwitchRow(
+            parent,
+            "注音鍵盤常駐頂部數字列（1–0）",
+            "於大千 41 鍵最上方額外保留獨立數字排",
+            prefs.numberRowZhuyin,
+        ) { on -> updatePrefs(prefs.copy(numberRowZhuyin = on)) }
+
+        addHairlineSwitchRow(
+            parent,
+            "英文鍵盤常駐頂部數字列（1–0）",
+            "於 QWERTY 鍵盤最上方額外保留獨立數字排",
+            prefs.numberRowEnglish,
+        ) { on -> updatePrefs(prefs.copy(numberRowEnglish = on)) }
+
+        addHairlineSwitchRow(
+            parent,
+            "中英混打鍵帽提示",
+            "鍵帽右下顯示小號 QWERTY 字母並啟用免切換混輸",
+            prefs.zhuyinMixedEnglish,
+        ) { on -> updatePrefs(prefs.copy(zhuyinMixedEnglish = on)) }
+
+        addHairlineSwitchRow(
+            parent,
+            "鍵盤內顯示地球輸入法切換鍵",
+            "預設關閉以避免與系統導覽列地球鍵重複",
+            prefs.showGlobeKey,
+        ) { on -> updatePrefs(prefs.copy(showGlobeKey = on)) }
+    }
+
+    private fun renderCandPreview(fontSp: Int) {
+        if (!::candPreviewRow.isInitialized) return
+        candPreviewRow.removeAllViews()
+        val barH = dp((fontSp * 2.0f + 16f).coerceIn(46f, 84f))
+        candPreviewScroll.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            barH,
+        ).apply {
+            topMargin = dp(4f)
+            bottomMargin = dp(10f)
+        }
+        val samples = listOf("今天", "天氣", "真好", "FongKey", "謝謝")
+        val hPad = dp((fontSp * 0.65f).coerceIn(10f, 22f))
+        val minW = dp((fontSp * 2.55f).coerceIn(46f, 88f))
+        val p = activePalette
+        val normalBg = if (p.isDark) p.keyBg else p.appBg
+        samples.forEachIndexed { i, word ->
+            val isTop = i == 0
+            val tv = TextView(this).apply {
+                text = word
+                gravity = Gravity.CENTER
+                minWidth = minW
+                maxLines = 1
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isTop) (fontSp + 1f).coerceAtMost(33f) else fontSp.toFloat())
+                typeface = if (isTop) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                setTextColor(if (isTop) p.candPrimaryText else p.keyMainText)
+                setPadding(hPad, dp(2f), hPad, dp(2f))
+                background = GradientDrawable().apply {
+                    setColor(if (isTop) p.candPrimaryBg else normalBg)
+                    cornerRadius = dp(999f).toFloat()
+                }
+            }
+            candPreviewRow.addView(
+                tv,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                ).apply { marginEnd = dp(6f) },
+            )
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Section 5: Gestures, OpenCC, Armored Clipboard & Email History
+    // -------------------------------------------------------------------------
+    private fun buildGesturesAndPrivacySection(parent: LinearLayout) {
+        parent.addView(makeSectionTitle("手勢、游標與兩岸詞彙", SettingsIcon.KEYBOARD))
+
+        addHairlineSwitchRow(
+            parent,
+            "工具列游標左右微調鈕",
+            "支援長按連發逐字微調游標位置",
+            prefs.showCursorArrows,
+        ) { on -> updatePrefs(prefs.copy(showCursorArrows = on)) }
+
+        addHairlineSwitchRow(
+            parent,
+            "按鍵震動回饋",
+            "打字與長按手勢提供輕快觸覺反饋",
+            prefs.hapticEnabled,
+        ) { on -> updatePrefs(prefs.copy(hapticEnabled = on)) }
+
+        addHairlineSwitchRow(
+            parent,
+            "連點兩下空白鍵插入句號",
+            "中文插入「。」，英文插入「. 」",
+            prefs.doubleSpacePeriod,
+        ) { on -> updatePrefs(prefs.copy(doubleSpacePeriod = on)) }
+
+        addHairlineSwitchRow(
+            parent,
+            "向下撥動（下拉 Flick）輸入符號",
+            "單指向下滑動鍵帽直接輸入右上角數字或標點",
+            prefs.flickDownSymbols,
+        ) { on -> updatePrefs(prefs.copy(flickDownSymbols = on)) }
+
+        addHairlineSwitchRow(
+            parent,
+            "OpenCC 兩岸慣用詞彙自動互轉",
+            "繁簡切換時自動轉換慣用詞（例如：軟體 ↔ 软件）",
+            prefs.openccRegionalIdioms,
+        ) { on -> updatePrefs(prefs.copy(openccRegionalIdioms = on)) }
+
+        // Armored Clipboard
+        parent.addView(makeSectionTitle("裝甲型純記憶體剪貼簿與信箱記憶", SettingsIcon.LOCK))
+
+        addHairlineSwitchRow(
+            parent,
+            "啟用純記憶體剪貼簿歷史（預設關閉）",
+            "絕不寫入磁碟，自動跳過密碼、卡號與敏感內容",
+            prefs.clipboardHistoryEnabled,
+        ) { on -> updatePrefs(prefs.copy(clipboardHistoryEnabled = on)) }
+
+        addThemedRadioGroup(
+            parent = parent,
+            horizontal = true,
+            options = listOf(5 to "5 分鐘焚毀", 15 to "15 分鐘焚毀", 30 to "30 分鐘焚毀"),
+            selectedId = prefs.clipboardTtlMinutes,
+        ) { mins -> updatePrefs(prefs.copy(clipboardTtlMinutes = mins)) }
+
+        addHairlineSwitchRow(
+            parent,
+            "自動記憶常用信箱與網域",
+            "僅存於本機加密區，密碼與無痕框絕不紀錄",
+            prefs.emailHistoryEnabled,
+        ) { on -> updatePrefs(prefs.copy(emailHistoryEnabled = on)) }
+
+        val addEmailRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(8f), 0, dp(8f))
+        }
+        val addEmailInput = EditText(this).apply {
+            hint = "新增信箱或網域（例：name@gmail.com）"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+            isSingleLine = true
+            background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat() }
+        }
+        val addEmailBtn = TextView(this).apply {
+            text = "新增"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(14f), dp(10f), dp(14f), dp(10f))
+            background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat() }
+            setOnClickListener {
+                val raw = addEmailInput.text.toString().trim()
+                if (EmailHistoryStore.recordEntry(this@SettingsActivity, raw)) {
+                    addEmailInput.setText("")
+                    refreshEmailHistoryList()
+                    Toast.makeText(this@SettingsActivity, "已加入信箱優先清單：$raw", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(this@SettingsActivity, "請輸入有效的信箱或網域", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        themeAppliers.add { p ->
+            addEmailInput.setTextColor(p.appTextPrimary)
+            addEmailInput.setHintTextColor(p.appTextSecondary)
+            (addEmailInput.background as? GradientDrawable)?.apply {
+                setColor(p.appSurface)
+                setStroke(dp(1f), p.appBorder)
+            }
+            addEmailBtn.setTextColor(p.accentText)
+            (addEmailBtn.background as? GradientDrawable)?.setColor(p.accentBg)
+        }
+        addEmailRow.addView(
+            addEmailInput,
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8f) },
+        )
+        addEmailRow.addView(addEmailBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        parent.addView(addEmailRow)
+
+        emailListContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12f), dp(8f), dp(12f), dp(8f))
+            background = GradientDrawable().apply { cornerRadius = dp(12f).toFloat() }
+        }
+        themeAppliers.add { p ->
+            (emailListContainer.background as? GradientDrawable)?.apply {
+                setColor(p.appSurface)
+                setStroke(dp(1f), p.appBorder)
+            }
+        }
+        parent.addView(
+            emailListContainer,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(8f)
+            },
+        )
+        parent.addView(makeSecondaryButton("清空全部信箱歷史紀錄", SettingsIcon.TRASH) {
+            EmailHistoryStore.clearAll(this)
+            refreshEmailHistoryList()
+            Toast.makeText(this, "已清空全部信箱歷史紀錄", Toast.LENGTH_SHORT).show()
+        })
+    }
+
+    // -------------------------------------------------------------------------
+    // Section 6: Offline AI Models (Voice & Handwriting)
+    // -------------------------------------------------------------------------
+    private fun buildOfflineAiSection(parent: LinearLayout) {
+        parent.addView(makeSectionTitle("本機離線 AI 模型（零上傳）", SettingsIcon.MIC))
+
+        // Clean status rows for Whisper / Zipformer / Handwriting
+        whisperStatusPill = addModelStatusRow(parent, "Whisper-base 語音模型", "MIT 開源 · 高精準自動標點與台灣繁體")
+        zipformerStatusPill = addModelStatusRow(parent, "Zipformer-small 流式語音", "Apache-2.0 · 極速邊講邊出字")
+        hwStatusPill = addModelStatusRow(parent, "繁體草書離線手寫模型", "zh-Hant-TW · 約 18 MB（長壓句號啟用）")
+
+        addThemedRadioGroup(
+            parent = parent,
+            horizontal = false,
+            options = listOf(
+                FongKeyPrefs.VOICE_WHISPER to "使用 MIT Whisper-base（高精準標點）",
+                FongKeyPrefs.VOICE_ZIPFORMER to "使用 Apache-2.0 Zipformer-small（極速即時跳字）",
+            ),
+            selectedId = prefs.voiceEngineMode,
+        ) { mode -> updatePrefs(prefs.copy(voiceEngineMode = mode)) }
+
+        addThemedRadioGroup(
+            parent = parent,
+            horizontal = false,
+            options = listOf(
+                1 to "精簡純語音模式（隱藏鍵盤＋雙排大量字卡，最大可視空間）",
+                0 to "鍵盤常駐語音列（保留完整注音／英文鍵盤，邊講邊打）",
+            ),
+            selectedId = if (prefs.voiceCompactMode) 1 else 0,
+        ) { v -> updatePrefs(prefs.copy(voiceCompactMode = (v == 1))) }
+
+        addHairlineSliderRow(parent, "連續無人聲自動中斷秒數", 5, 15, prefs.voiceSilenceTimeoutSec, " 秒") { v ->
+            updatePrefs(prefs.copy(voiceSilenceTimeoutSec = v))
+        }
+
+        addThemedRadioGroup(
+            parent = parent,
+            horizontal = true,
+            options = listOf(1 to "寬鬆收音", 2 to "標準抗噪", 3 to "強效濾雜音"),
+            selectedId = prefs.voiceNoiseFilterLevel,
+        ) { lvl -> updatePrefs(prefs.copy(voiceNoiseFilterLevel = lvl)) }
+
+        // Handwriting sub-section
+        hwSectionView = makeSectionTitle("離線草書手寫設定", SettingsIcon.PEN)
+        parent.addView(hwSectionView)
+
+        hwStatusDetail = TextView(this).apply {
+            text = "正在檢查離線手寫模型狀態…"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setPadding(0, dp(2f), 0, dp(8f))
+        }
+        themeAppliers.add { p -> hwStatusDetail.setTextColor(p.appTextSecondary) }
+        parent.addView(hwStatusDetail)
+
+        parent.addView(makePrimaryButton("下載／更新離線繁體手寫模型 (~18 MB)") {
+            downloadHandwritingModel()
+        })
+
+        addHairlineSwitchRow(
+            parent,
+            "手寫候選字自動標註注音讀音",
+            "遇到不會念的生僻字，一寫即顯示注音讀音",
+            prefs.handwritingShowBopomofo,
+        ) { on -> updatePrefs(prefs.copy(handwritingShowBopomofo = on)) }
+
+        addHairlineSwitchRow(
+            parent,
+            "自動適應個人寫字停筆速度",
+            "依實際筆劃間隔平滑微調自動上字節奏",
+            prefs.handwritingAdaptiveSpeed,
+        ) { on -> updatePrefs(prefs.copy(handwritingAdaptiveSpeed = on)) }
+
+        addHairlineSliderRow(parent, "停筆自動上字並清畫布間隔", 400, 1600, prefs.handwritingAutoCommitMs, " ms") { v ->
+            updatePrefs(prefs.copy(handwritingAutoCommitMs = v))
+        }
+
+        addThemedRadioGroup(
+            parent = parent,
+            horizontal = true,
+            options = listOf(1 to "紫紅筆跡", 2 to "主題亮色", 3 to "高對比原色"),
+            selectedId = prefs.handwritingInkColor,
+        ) { v -> updatePrefs(prefs.copy(handwritingInkColor = v)) }
+    }
+
+    private fun addModelStatusRow(parent: LinearLayout, title: String, subtitle: String): TextView {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(11f), 0, dp(11f))
+        }
+        val textCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        val tView = TextView(this).apply {
+            text = title
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val sView = TextView(this).apply {
+            text = subtitle
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(0, dp(2f), 0, 0)
+        }
+        val pill = TextView(this).apply {
+            text = "檢查中"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(10f), dp(4f), dp(10f), dp(4f))
+            background = GradientDrawable().apply { cornerRadius = dp(999f).toFloat() }
+        }
+        themeAppliers.add { p ->
+            tView.setTextColor(p.appTextPrimary)
+            sView.setTextColor(p.appTextSecondary)
+        }
+        textCol.addView(tView)
+        textCol.addView(sView)
+        row.addView(textCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(pill, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        parent.addView(row)
+        parent.addView(makeHairline())
+        return pill
+    }
+
+    private fun styleStatusPill(pill: TextView, ready: Boolean, readyText: String = "就緒", pendingText: String = "未安裝") {
+        val p = activePalette
+        pill.text = if (ready) readyText else pendingText
+        pill.setTextColor(if (ready) p.candPrimaryText else p.warnText)
+        (pill.background as? GradientDrawable)?.setColor(if (ready) p.candPrimaryBg else p.warnBg)
+    }
+
+    // -------------------------------------------------------------------------
+    // Section 7: Live Typing & Password Armor Sandbox
+    // -------------------------------------------------------------------------
+    private fun buildSandboxSection(parent: LinearLayout) {
+        parent.addView(makeSectionTitle("即時試打與密碼框裝甲測試", SettingsIcon.KEYBOARD))
+
+        val normalInput = EditText(this).apply {
+            hint = "試打：首碼簡拼 (ㄋㄕㄅㄕ)、中英混打 (meetign)、長按空白鍵四向觸控板移游標"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+            setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
+            minLines = 3
+            gravity = Gravity.TOP or Gravity.START
+            background = GradientDrawable().apply { cornerRadius = dp(12f).toFloat() }
+        }
+        val passwordInput = EditText(this).apply {
+            hint = "密碼框測試（自動顯示 1–0 數字列、裝甲徽章、停學詞與禁語音）"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+            setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
+            background = GradientDrawable().apply { cornerRadius = dp(12f).toFloat() }
+        }
+
+        themeAppliers.add { p ->
+            normalInput.setTextColor(p.appTextPrimary)
+            normalInput.setHintTextColor(p.appTextSecondary)
+            (normalInput.background as? GradientDrawable)?.apply {
+                setColor(p.appSurface)
+                setStroke(dp(1f), p.appBorder)
+            }
+            passwordInput.setTextColor(p.appTextPrimary)
+            passwordInput.setHintTextColor(p.warnText)
+            (passwordInput.background as? GradientDrawable)?.apply {
+                setColor(p.appSurface)
+                setStroke(dp(1f), p.warnText)
+            }
+        }
+
+        parent.addView(
+            normalInput,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(10f)
+            },
+        )
+        parent.addView(
+            passwordInput,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(18f)
+            },
+        )
+    }
+
+    // -------------------------------------------------------------------------
+    // Section 8: Collapsible Advanced / Developer Diagnostics (collapsed by default)
+    // -------------------------------------------------------------------------
+    private fun buildDeveloperDiagnosticsSection(parent: LinearLayout, isDebuggable: Boolean) {
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
+            background = GradientDrawable().apply { cornerRadius = dp(14f).toFloat() }
+        }
+
+        val wrenchIcon = SettingsIconDrawable(SettingsIcon.WRENCH, dp(16f), activePalette.appTextSecondary, strokePx)
+        val chevronRight = SettingsIconDrawable(SettingsIcon.CHEVRON_RIGHT, dp(16f), activePalette.appTextSecondary, strokePx)
+        val chevronDown = SettingsIconDrawable(SettingsIcon.CHEVRON_DOWN, dp(16f), activePalette.appTextSecondary, strokePx)
+
+        val headerTitle = TextView(this).apply {
+            text = "進階 / 開發者診斷"
+            setCompoundDrawables(wrenchIcon, null, null, null)
+            compoundDrawablePadding = dp(8f)
+            gravity = Gravity.CENTER_VERTICAL
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        devChevronView = ImageView(this).apply {
+            setImageDrawable(chevronRight)
+            scaleType = ImageView.ScaleType.CENTER
+        }
+        val headerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setOnClickListener {
+                devExpanded = !devExpanded
+                devBodyContainer.visibility = if (devExpanded) View.VISIBLE else View.GONE
+                devChevronView.setImageDrawable(if (devExpanded) chevronDown else chevronRight)
+            }
+            addView(headerTitle, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(devChevronView, LinearLayout.LayoutParams(dp(24f), dp(24f)))
+        }
+
+        devBodyContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            setPadding(0, dp(10f), 0, 0)
+        }
+
+        val airgapNote = TextView(this).apply {
+            text = "鍵盤核心 (:ime)：實體 0 網路庫／0 網路符號（獨立進程隔離，零個資遙測）"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(0, 0, 0, dp(8f))
+        }
+        devBodyContainer.addView(airgapNote)
+
+        if (isDebuggable) {
+            devBodyContainer.addView(makeSecondaryButton("複製離線 Whisper 模型 adb 推入指令（開發版）", null) {
+                val cmd = "powershell -File scripts/push_whisper_model.ps1"
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("adb_cmd", cmd))
+                Toast.makeText(this, "已複製：$cmd", Toast.LENGTH_SHORT).show()
+            })
+        }
+
+        addHairlineSwitchRow(
+            devBodyContainer,
+            "Debug 即時效能監測列",
+            "於鍵盤最上方即時顯示 RAM 與 CPU 佔用（僅數字，零打字紀錄）",
+            prefs.debugPerfHudEnabled,
+        ) { on -> updatePrefs(prefs.copy(debugPerfHudEnabled = on)) }
+
+        metricsView = TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.MONOSPACE
+            setPadding(dp(10f), dp(10f), dp(10f), dp(10f))
+            background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat() }
+        }
+        devBodyContainer.addView(
+            metricsView,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(8f)
+            },
+        )
+
+        themeAppliers.add { p ->
+            (container.background as? GradientDrawable)?.apply {
+                setColor(p.appSurface)
+                setStroke(dp(1f), p.appBorder)
+            }
+            wrenchIcon.setIconColor(p.appTextSecondary)
+            chevronRight.setIconColor(p.appTextSecondary)
+            chevronDown.setIconColor(p.appTextSecondary)
+            headerTitle.setTextColor(p.appTextSecondary)
+            airgapNote.setTextColor(p.appTextSecondary)
+            metricsView.setTextColor(p.appTextPrimary)
+            (metricsView.background as? GradientDrawable)?.apply {
+                setColor(p.appBg)
+                setStroke(dp(1f), p.appBorder)
+            }
+        }
+
+        container.addView(headerRow)
+        container.addView(devBodyContainer)
+        parent.addView(container)
+    }
+
+    // -------------------------------------------------------------------------
+    // Live Theme Application
+    // -------------------------------------------------------------------------
+    private fun applyThemeToActivity(palette: ImeThemePalette) {
+        activePalette = palette
+        @Suppress("DEPRECATION")
+        runCatching {
+            window.statusBarColor = palette.appBg
+            window.navigationBarColor = palette.appBg
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val ctrl = window.insetsController
+                val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                    WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+                ctrl?.setSystemBarsAppearance(if (palette.isDark) 0 else mask, mask)
+            } else {
+                var flags = window.decorView.systemUiVisibility
+                flags = if (palette.isDark) {
+                    flags and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
+                } else {
+                    flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+                }
+                window.decorView.systemUiVisibility = flags
+            }
+        }
+
+        for (applier in themeAppliers) {
+            applier(palette)
+        }
+        if (::previewOverlay.isInitialized) {
+            previewOverlay.updatePreview(prefs, palette)
+        }
+        if (::categoryPillsRow.isInitialized) {
+            rebuildCategoryPills()
+            rebuildThemeGrid()
+        }
+        renderCandPreview(prefs.candidateFontSp)
+        refreshChecklistStatusText()
+        refreshEmailHistoryList()
+    }
+
+    // -------------------------------------------------------------------------
+    // Lifecycle, IPC & Status Refresh
+    // -------------------------------------------------------------------------
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        maybeScrollToHandwriting(intent)
+    }
+
+    private fun maybeScrollToHandwriting(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_SCROLL_TO_HANDWRITING, false) == true) {
+            mainScrollView.post {
+                if (::hwSectionView.isInitialized) {
+                    mainScrollView.smoothScrollTo(0, (hwSectionView.top - dp(12f)).coerceAtLeast(0))
+                }
+            }
+        }
+    }
+
+    private fun bindHandwritingService() {
+        if (hwService != null || hwBound) return
+        val intent = Intent().setClassName(packageName, "com.fongkey.offlineai.OfflineHandwritingService")
+        hwBound = runCatching {
+            bindService(intent, hwConn, Context.BIND_AUTO_CREATE)
+        }.getOrDefault(false)
+    }
+
+    override fun onDestroy() {
+        saveExecutor.shutdown()
+        if (hwBound) {
+            runCatching { unbindService(hwConn) }
+            hwBound = false
+            hwService = null
+        }
+        super.onDestroy()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        prefs = FongKeyPrefs.load(this)
+        val resolved = ThemeCatalog.resolve(prefs.themeId, isSystemDarkMode())
+        applyThemeToActivity(resolved)
+        refreshChecklist()
+        refreshEmailHistoryList()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        refreshChecklist()
+    }
+
+    private fun updatePrefs(newPrefs: FongKeyPrefs, persistNow: Boolean = true) {
+        prefs = newPrefs
+        if (::previewOverlay.isInitialized) {
+            previewOverlay.updatePreview(newPrefs, activePalette)
+        }
+        if (persistNow) {
+            val snap = newPrefs
+            saveExecutor.execute { FongKeyPrefs.save(this@SettingsActivity, snap) }
+        }
+    }
+
+    private fun refreshPreviewOverlayVisibility() {
+        if (!::previewOverlay.isInitialized) return
+        previewOverlay.visibility = if (previewOverlayEnabled && !imeVisibleNow) View.VISIBLE else View.GONE
+    }
+
+    private fun refreshChecklist() {
+        refreshChecklistStatusText()
+        checkHandwritingModelStatus()
+        if (::metricsView.isInitialized) {
+            val m = FongKeyPrefs.readImeMetricsSnapshot(this)
+            metricsView.text = if (m == "{}") "尚未收起鍵盤，請於上方試打區輸入並收起鍵盤後更新效能指標。" else m
+        }
+    }
+
+    private fun refreshChecklistStatusText() {
+        if (!::wizardCard.isInitialized) return
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        val enabled = imm.enabledInputMethodList.any { it.packageName == packageName }
+        val defaultIme = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+        val selected = defaultIme?.startsWith("$packageName/") == true
+        val micOk = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+        wizardStep1Ok = enabled
+        wizardStep2Ok = selected
+        wizardStep3Ok = micOk
+
+        val doneCount = listOf(enabled, selected, micOk).count { it }
+        wizardProgressPill.text = "進度 $doneCount/3"
+        step1Sub.text = if (enabled) "已在系統輸入法清單開啟" else "點擊前往系統設定開啟 FongKey"
+        step2Sub.text = if (selected) "已設為目前預設輸入法" else "點擊彈出系統輸入法選單切換"
+        step3Sub.text = if (micOk) "已授權麥克風（純離線本機辨識）" else "點擊授予麥克風權限（全程不上傳）"
+        wizardCtaBtn.text = when {
+            !enabled -> "1. 立即啟用 FongKey 輸入法"
+            !selected -> "2. 立即切換為預設鍵盤"
+            !micOk -> "3. 授予離線語音麥克風權限"
+            else -> "收合精靈"
+        }
+        styleWizardStepCircles(activePalette)
+        updateWizardVisibility()
+
+        val whisperDir = listOfNotNull(
+            File(filesDir, "models/whisper-base-int8"),
+            getExternalFilesDir(null)?.let { File(it, "models/whisper-base-int8") },
+        ).firstOrNull { d ->
+            File(d, "base-encoder.int8.onnx").isFile &&
+                File(d, "base-decoder.int8.onnx").isFile &&
+                File(d, "base-tokens.txt").isFile
+        }
+        val zipDir = listOfNotNull(
+            File(filesDir, "models/zipformer-small-zh-en"),
+            getExternalFilesDir(null)?.let { File(it, "models/zipformer-small-zh-en") },
+        ).firstOrNull { d ->
+            if (!d.isDirectory || !File(d, "tokens.txt").isFile) return@firstOrNull false
+            val files = d.listFiles().orEmpty()
+            files.any { it.name.contains("encoder") && it.name.endsWith(".onnx") } &&
+                files.any { it.name.contains("decoder") && it.name.endsWith(".onnx") } &&
+                files.any { it.name.contains("joiner") && it.name.endsWith(".onnx") }
+        }
+        if (::whisperStatusPill.isInitialized) {
+            styleStatusPill(whisperStatusPill, whisperDir != null, "就緒", "未推入")
+        }
+        if (::zipformerStatusPill.isInitialized) {
+            styleStatusPill(zipformerStatusPill, zipDir != null, "就緒", "選配")
+        }
+        if (::hwStatusPill.isInitialized) {
+            styleStatusPill(hwStatusPill, hwModelDownloaded, "就緒", "未下載")
+        }
+    }
+
+    private fun updateHandwritingStatusUi(downloaded: Boolean, errorMsg: String?) {
+        if (::hwStatusPill.isInitialized) {
+            styleStatusPill(hwStatusPill, downloaded, "就緒", if (errorMsg != null) "失敗" else "未下載")
+        }
+        if (::hwStatusDetail.isInitialized) {
+            hwStatusDetail.text = when {
+                errorMsg != null -> "下載失敗：$errorMsg（再點一次重試）"
+                downloaded -> "繁體中文草書手寫模型 (zh-Hant-TW) 已就緒，飛航模式也能 100% 離線手寫。"
+                else -> "尚未下載繁體中文手寫模型（約 18 MB，僅需於設定頁下載一次即可永久離線）。"
+            }
+            hwStatusDetail.setTextColor(
+                when {
+                    errorMsg != null -> activePalette.warnText
+                    downloaded -> activePalette.candPrimaryText
+                    else -> activePalette.appTextSecondary
+                }
+            )
+        }
+    }
+
+    private fun checkHandwritingModelStatus() {
+        val svc = hwService
+        if (svc == null) {
+            bindHandwritingService()
+            return
+        }
+        runCatching { svc.checkModelReady(hwCallback) }
+    }
+
+    private fun downloadHandwritingModel() {
+        if (hwDownloadInFlight) {
+            Toast.makeText(this, "正在下載中，請稍候…", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val svc = hwService
+        if (svc == null) {
+            pendingHwDownloadAfterBind = true
+            bindHandwritingService()
+            hwStatusDetail.text = "正在連線離線 AI 服務並準備下載 (~18 MB)…"
+            hwStatusDetail.setTextColor(activePalette.accentBg)
+            return
+        }
+        hwDownloadInFlight = true
+        hwStatusDetail.text = "正在下載繁體中文離線手寫模型 (~18 MB)…"
+        hwStatusDetail.setTextColor(activePalette.accentBg)
+        Toast.makeText(this, "開始下載繁體中文離線手寫模型 (~18 MB)…", Toast.LENGTH_SHORT).show()
+        runCatching { svc.downloadModel(hwCallback) }.onFailure { e ->
+            hwDownloadInFlight = false
+            updateHandwritingStatusUi(false, e.message ?: "呼叫失敗")
+        }
+    }
+
+    private fun refreshEmailHistoryList() {
+        if (!::emailListContainer.isInitialized) return
+        emailListContainer.removeAllViews()
+        val p = activePalette
+        val entries = EmailHistoryStore.loadEntries(this)
+        if (entries.isEmpty()) {
+            val emptyTv = TextView(this).apply {
+                text = "目前尚無記憶的信箱。在一般輸入框打完完整信箱，或於上方手動新增，即會列於此並優先推薦。"
+                setTextColor(p.appTextSecondary)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            }
+            emailListContainer.addView(emptyTv)
+            return
+        }
+        entries.forEachIndexed { idx, entry ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(2f), dp(6f), dp(2f), dp(6f))
+            }
+            val tv = TextView(this).apply {
+                text = "${idx + 1}. $entry"
+                setTextColor(p.appTextPrimary)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            }
+            val delBtn = TextView(this).apply {
+                text = "刪除"
+                gravity = Gravity.CENTER
+                setTextColor(p.warnText)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(10f), dp(4f), dp(10f), dp(4f))
+                background = GradientDrawable().apply {
+                    setColor(p.warnBg)
+                    cornerRadius = dp(8f).toFloat()
+                }
+                setOnClickListener {
+                    EmailHistoryStore.deleteEntry(this@SettingsActivity, entry)
+                    refreshEmailHistoryList()
+                }
+            }
+            row.addView(tv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(delBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            emailListContainer.addView(row)
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Hairline Zen UI Builders (dir-2.html Breeze Mint & Paper style)
+    // -------------------------------------------------------------------------
+    private fun makeSectionTitle(title: String, icon: SettingsIcon): TextView {
+        val drawable = SettingsIconDrawable(icon, dp(16f), activePalette.accentBg, strokePx)
+        return TextView(this).apply {
+            text = title
+            setCompoundDrawables(drawable, null, null, null)
+            compoundDrawablePadding = dp(7f)
+            gravity = Gravity.CENTER_VERTICAL
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, dp(20f), 0, dp(8f))
+            themeAppliers.add { p ->
+                setTextColor(p.accentBg)
+                drawable.setIconColor(p.accentBg)
+            }
+        }
+    }
+
+    private fun makeHairline(): View {
+        return View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1f))
+            themeAppliers.add { p -> setBackgroundColor(p.appBorder) }
+        }
+    }
+
+    private fun addHairlineSwitchRow(
+        parent: LinearLayout,
+        title: String,
+        subtitle: String,
+        initial: Boolean,
+        onChange: (Boolean) -> Unit,
+    ): Switch {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(12f), 0, dp(12f))
+        }
+        val textCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 0, dp(12f), 0)
+        }
+        val tView = TextView(this).apply {
+            text = title
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val sView = TextView(this).apply {
+            text = subtitle
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(0, dp(2f), 0, 0)
+        }
+        val sw = Switch(this).apply {
+            isChecked = initial
+            setOnCheckedChangeListener { _, isChecked -> onChange(isChecked) }
+        }
+        row.setOnClickListener { sw.toggle() }
+
+        themeAppliers.add { p ->
+            tView.setTextColor(p.appTextPrimary)
+            sView.setTextColor(p.appTextSecondary)
+            val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+            sw.thumbTintList = ColorStateList(states, intArrayOf(p.accentBg, p.appSurface))
+            sw.trackTintList = ColorStateList(states, intArrayOf(p.candPrimaryBg, p.appBorder))
+        }
+
+        textCol.addView(tView)
+        textCol.addView(sView)
+        row.addView(textCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(sw, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        parent.addView(row)
+        parent.addView(makeHairline())
+        return sw
+    }
+
+    private fun addHairlineSliderRow(
+        parent: LinearLayout,
+        label: String,
+        minVal: Int,
+        maxVal: Int,
+        initial: Int,
+        unit: String,
+        onChange: (Int) -> Unit,
+    ) {
+        val block = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(11f), 0, dp(10f))
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val labelTv = TextView(this).apply {
+            text = label
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val valueTv = TextView(this).apply {
+            text = "$initial$unit"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(8f), dp(2f), dp(8f), dp(2f))
+            background = GradientDrawable().apply { cornerRadius = dp(999f).toFloat() }
+        }
+        header.addView(labelTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        header.addView(valueTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+
+        val sb = SeekBar(this).apply {
+            max = maxVal - minVal
+            progress = (initial - minVal).coerceIn(0, max)
+            setPadding(dp(4f), dp(10f), dp(4f), dp(4f))
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
+                    val v = minVal + p
+                    valueTv.text = "$v$unit"
+                    if (fromUser) onChange(v)
+                }
+                override fun onStartTrackingTouch(s: SeekBar?) {}
+                override fun onStopTrackingTouch(s: SeekBar?) {
+                    val snap = prefs
+                    saveExecutor.execute { FongKeyPrefs.save(this@SettingsActivity, snap) }
+                }
+            })
+        }
+
+        themeAppliers.add { p ->
+            labelTv.setTextColor(p.appTextPrimary)
+            valueTv.setTextColor(p.candPrimaryText)
+            (valueTv.background as? GradientDrawable)?.setColor(p.candPrimaryBg)
+            sb.progressTintList = ColorStateList.valueOf(p.accentBg)
+            sb.thumbTintList = ColorStateList.valueOf(p.accentBg)
+            sb.progressBackgroundTintList = ColorStateList.valueOf(p.appBorder)
+        }
+
+        block.addView(header)
+        block.addView(sb)
+        parent.addView(block)
+        parent.addView(makeHairline())
+    }
+
+    private fun addThemedRadioGroup(
+        parent: LinearLayout,
+        horizontal: Boolean,
+        options: List<Pair<Int, String>>,
+        selectedId: Int,
+        onSelected: (Int) -> Unit,
+    ) {
+        val group = RadioGroup(this).apply {
+            orientation = if (horizontal) RadioGroup.HORIZONTAL else RadioGroup.VERTICAL
+            setPadding(0, dp(6f), 0, dp(8f))
+        }
+        val baseId = View.generateViewId()
+        val idMap = HashMap<Int, Int>()
+        options.forEachIndexed { idx, (value, label) ->
+            val vid = baseId + idx + 1
+            idMap[vid] = value
+            val rb = RadioButton(this).apply {
+                id = vid
+                text = label
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                isChecked = (value == selectedId)
+                setPadding(dp(4f), dp(6f), dp(10f), dp(6f))
+            }
+            themeAppliers.add { p ->
+                rb.setTextColor(p.appTextPrimary)
+                val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+                rb.buttonTintList = ColorStateList(states, intArrayOf(p.accentBg, p.appTextSecondary))
+            }
+            group.addView(rb)
+        }
+        group.setOnCheckedChangeListener { _, checkedId ->
+            idMap[checkedId]?.let(onSelected)
+        }
+        parent.addView(group)
+        parent.addView(makeHairline())
+    }
+
+    private fun makePrimaryButton(label: String, onClick: () -> Unit): TextView {
+        return TextView(this).apply {
+            text = label
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            minimumHeight = dp(46f)
+            setPadding(dp(16f), dp(11f), dp(16f), dp(11f))
+            background = GradientDrawable().apply { cornerRadius = dp(12f).toFloat() }
+            setOnClickListener { onClick() }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = dp(4f)
+                bottomMargin = dp(10f)
+            }
+            themeAppliers.add { p ->
+                setTextColor(p.accentText)
+                (background as? GradientDrawable)?.setColor(p.accentBg)
+            }
+        }
+    }
+
+    private fun makeSecondaryButton(label: String, icon: SettingsIcon?, onClick: () -> Unit): TextView {
+        val drawable = icon?.let { SettingsIconDrawable(it, dp(15f), activePalette.appTextPrimary, strokePx) }
+        return TextView(this).apply {
+            text = label
+            if (drawable != null) {
+                setCompoundDrawables(drawable, null, null, null)
+                compoundDrawablePadding = dp(6f)
+            }
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            minimumHeight = dp(44f)
+            setPadding(dp(14f), dp(10f), dp(14f), dp(10f))
+            background = GradientDrawable().apply { cornerRadius = dp(12f).toFloat() }
+            setOnClickListener { onClick() }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = dp(4f)
+                bottomMargin = dp(10f)
+            }
+            themeAppliers.add { p ->
+                setTextColor(p.appTextPrimary)
+                drawable?.setIconColor(p.appTextPrimary)
+                (background as? GradientDrawable)?.apply {
+                    setColor(p.appSurface)
+                    setStroke(dp(1f), p.appBorder)
+                }
+            }
+        }
+    }
+
+    private fun dp(v: Float): Int =
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, resources.displayMetrics).toInt()
+}

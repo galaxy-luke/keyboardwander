@@ -1,0 +1,22 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="64dp"
+    android:height="64dp"
+    android:viewportWidth="64"
+    android:viewportHeight="64">
+    <!-- Breeze Mint rounded square base (dir-2.html) -->
+    <path
+        android:fillColor="#0D9488"
+        android:pathData="M20,2 L44,2 C53.94,2 62,10.06 62,20 L62,44 C62,53.94 53.94,62 44,62 L20,62 C10.06,62 2,53.94 2,44 L2,20 C2,10.06 10.06,2 20,2 Z" />
+    <!-- Top floating keycap bar -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M22,15 L42,15 C45.31,15 48,17.69 48,21 C48,24.31 45.31,27 42,27 L22,27 C18.69,27 16,24.31 16,21 C16,17.69 18.69,15 22,15 Z" />
+    <!-- Middle breeze keycap bar -->
+    <path
+        android:fillColor="#B2F0E8"
+        android:pathData="M21.5,31 L33.5,31 C36.54,31 39,33.46 39,36.5 C39,39.54 36.54,42 33.5,42 L21.5,42 C18.46,42 16,39.54 16,36.5 C16,33.46 18.46,31 21.5,31 Z" />
+    <!-- Left vertical keycap stem forming clean F -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M22,15 C25.31,15 28,17.69 28,21 L28,43 C28,46.31 25.31,49 22,49 C18.69,49 16,46.31 16,43 L16,21 C16,17.69 18.69,15 22,15 Z" />
+</vector>

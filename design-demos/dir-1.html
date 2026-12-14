@@ -1,0 +1,1226 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FongKey 方向一：晴空石鍵 · Clear Slate &amp; Sky</title>
+<style>
+  :root {
+    --board-bg: #EEF2F6;
+    --board-surface: #FFFFFF;
+    --board-border: #D9E2EC;
+    --ink: #141B24;
+    --ink-muted: #526071;
+    --accent: #0066E0;
+    --accent-soft: #E8F3FF;
+    --accent-text: #0050B3;
+    /* Phone & IME Light Tokens */
+    --p-bg: #F7F9FB;
+    --p-surface: #FFFFFF;
+    --p-border: #E2E9F0;
+    --p-ink: #141B24;
+    --p-muted: #4A5968;
+    --ime-bg: #E7EEF4;
+    --ime-toolbar: #F1F5F9;
+    --ime-cand: #F7FAFC;
+    --ime-key: #FFFFFF;
+    --ime-key-shadow: #C7D3DF;
+    --ime-fn: #D6E1EC;
+    --ime-fn-shadow: #B5C5D6;
+    --ime-sub: #5B6B7C;
+    --ime-en: #7A8B9C;
+    --ime-accent: #0066E0;
+    --ime-accent-ink: #FFFFFF;
+    --shield-bg: #E8F3FF;
+    --shield-ink: #0050B3;
+  }
+
+  [data-theme="dark"] {
+    --p-bg: #10151C;
+    --p-surface: #171F29;
+    --p-border: #253140;
+    --p-ink: #F0F4F8;
+    --p-muted: #8FA0B5;
+    --ime-bg: #0D1218;
+    --ime-toolbar: #141B24;
+    --ime-cand: #171F29;
+    --ime-key: #222C38;
+    --ime-key-shadow: #090D12;
+    --ime-fn: #1A232E;
+    --ime-fn-shadow: #090D12;
+    --ime-sub: #8FA0B5;
+    --ime-en: #65768A;
+    --ime-accent: #3B95FF;
+    --ime-accent-ink: #08121E;
+    --shield-bg: #14263B;
+    --shield-ink: #6BB4FF;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei UI', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background: var(--board-bg);
+    color: var(--ink);
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    padding: 20px 32px 32px;
+  }
+
+  .board {
+    max-width: 1360px;
+    margin: 0 auto;
+  }
+
+  /* Board Header */
+  .board-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 24px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--board-border);
+    margin-bottom: 20px;
+  }
+  .board-head h1 {
+    font-size: 26px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--ink);
+    margin-bottom: 4px;
+  }
+  .board-head p {
+    font-size: 15px;
+    color: var(--ink-muted);
+    max-width: 640px;
+  }
+  .mode-switch {
+    display: inline-flex;
+    background: #DFE7F0;
+    padding: 4px;
+    border-radius: 12px;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+  .mode-btn {
+    border: none;
+    background: transparent;
+    color: var(--ink-muted);
+    font-size: 14px;
+    font-weight: 600;
+    padding: 8px 16px;
+    border-radius: 9px;
+    cursor: pointer;
+    font-family: inherit;
+    transition: background 0.15s, color 0.15s;
+  }
+  .mode-btn.active {
+    background: #FFFFFF;
+    color: var(--ink);
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.1);
+  }
+
+  /* Hero + Side Spec + Closeup 3-Column Showboard */
+  .stage-grid {
+    display: grid;
+    grid-template-columns: 320px 1fr 330px;
+    gap: 28px;
+    align-items: start;
+  }
+
+  .panel {
+    background: var(--board-surface);
+    border: 1px solid var(--board-border);
+    border-radius: 20px;
+    padding: 22px;
+  }
+  .panel-title {
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--ink);
+    margin-bottom: 4px;
+  }
+  .panel-desc {
+    font-size: 14px;
+    color: var(--ink-muted);
+    margin-bottom: 14px;
+  }
+
+  /* Logo Specimen */
+  .logo-hero-box {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 18px;
+    background: #F7F9FB;
+    border: 1px solid #E2E9F0;
+    border-radius: 16px;
+    margin-bottom: 14px;
+  }
+  .wordmark-text {
+    font-size: 24px;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    color: #141B24;
+  }
+  .wordmark-text span {
+    color: #0A7AFF;
+    font-weight: 600;
+  }
+  .logo-sizes {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 14px 16px;
+    background: #F7F9FB;
+    border-radius: 14px;
+    margin-bottom: 12px;
+  }
+  .size-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--ink-muted);
+    font-family: 'Cascadia Code', Consolas, monospace;
+  }
+  .logo-dark-strip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 16px;
+    background: #10151C;
+    border-radius: 14px;
+    margin-bottom: 20px;
+  }
+  .logo-dark-strip .wordmark-dark {
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: #F0F4F8;
+  }
+  .logo-dark-strip .wordmark-dark span { color: #4DA3FF; }
+
+  /* Swatch Ruler */
+  .swatch-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .swatch-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: #F8FAFC;
+    border: 1px solid #E8EEF4;
+  }
+  .swatch-dot {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    border: 1px solid rgba(15, 23, 42, 0.12);
+    flex-shrink: 0;
+  }
+  .swatch-meta {
+    flex: 1;
+    min-width: 0;
+  }
+  .swatch-name {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .swatch-role {
+    font-size: 12px;
+    color: var(--ink-muted);
+  }
+  .swatch-hex {
+    font-size: 12px;
+    font-family: 'Cascadia Code', Consolas, monospace;
+    color: var(--ink);
+    font-weight: 600;
+  }
+
+  /* Center Hero Android Phone */
+  .hero-col {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .phone-caption {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--ink-muted);
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .phone-tabs {
+    display: inline-flex;
+    background: #DFE7F0;
+    padding: 3px;
+    border-radius: 10px;
+    gap: 3px;
+  }
+  .phone-tab {
+    border: none;
+    background: transparent;
+    padding: 5px 12px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink-muted);
+    border-radius: 7px;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .phone-tab.active {
+    background: #FFFFFF;
+    color: var(--ink);
+    box-shadow: 0 1px 2px rgba(0,0,0,0.08);
+  }
+
+  .android-shell {
+    background: #1B2027;
+    padding: 11px;
+    border-radius: 44px;
+    box-shadow: 0 0 0 2px #2D3642, 0 28px 64px rgba(15, 23, 42, 0.22);
+    width: 414px;
+  }
+  .android-screen {
+    background: var(--p-bg);
+    color: var(--p-ink);
+    border-radius: 34px;
+    overflow: hidden;
+    height: 726px;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    transition: background 0.2s, color 0.2s;
+  }
+  .status-bar {
+    height: 32px;
+    padding: 0 22px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--p-ink);
+    position: relative;
+    flex-shrink: 0;
+  }
+  .punch-hole {
+    width: 12px;
+    height: 12px;
+    background: #0F141A;
+    border-radius: 50%;
+    position: absolute;
+    left: 50%;
+    top: 10px;
+    transform: translateX(-50%);
+  }
+  .screen-body {
+    flex: 1;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* App Top Header */
+  .app-header {
+    padding: 10px 18px 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--p-border);
+    background: var(--p-surface);
+  }
+  .app-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .app-brand-name {
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--p-ink);
+  }
+  .shield-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    background: var(--shield-bg);
+    color: var(--shield-ink);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 5px 10px;
+    border-radius: 999px;
+  }
+
+  /* Instrument Control Deck inside Phone */
+  .phone-pad {
+    padding: 10px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    flex: 1;
+  }
+  .status-strip {
+    background: var(--p-surface);
+    border: 1px solid var(--p-border);
+    border-radius: 14px;
+    padding: 12px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .step-dots {
+    display: flex;
+    gap: 6px;
+    margin-top: 4px;
+  }
+  .step-pill {
+    font-size: 12px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: var(--p-bg);
+    color: var(--p-muted);
+    border: 1px solid var(--p-border);
+  }
+  .step-pill.done {
+    background: var(--shield-bg);
+    color: var(--shield-ink);
+    border-color: transparent;
+  }
+  .cta-mini {
+    background: var(--ime-accent);
+    color: var(--ime-accent-ink);
+    border: none;
+    border-radius: 10px;
+    padding: 8px 12px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+    white-space: nowrap;
+  }
+
+  .ctrl-card {
+    background: var(--p-surface);
+    border: 1px solid var(--p-border);
+    border-radius: 14px;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .ctrl-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .ctrl-label {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--p-ink);
+  }
+  .ctrl-val {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--shield-ink);
+    background: var(--shield-bg);
+    padding: 2px 8px;
+    border-radius: 6px;
+    font-variant-numeric: tabular-nums;
+  }
+  .range-input {
+    width: 100%;
+    accent-color: var(--ime-accent);
+    cursor: pointer;
+    height: 4px;
+  }
+  .toggle-btn {
+    width: 44px;
+    height: 24px;
+    border-radius: 999px;
+    border: none;
+    background: #CBD5E1;
+    position: relative;
+    cursor: pointer;
+    transition: background 0.15s;
+    flex-shrink: 0;
+  }
+  .toggle-btn.on { background: var(--ime-accent); }
+  .toggle-btn::after {
+    content: '';
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 18px;
+    height: 18px;
+    background: #FFFFFF;
+    border-radius: 50%;
+    transition: transform 0.15s;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.18);
+  }
+  .toggle-btn.on::after { transform: translateX(20px); }
+
+  /* Live typing box above keyboard */
+  .compose-box {
+    background: var(--p-surface);
+    border: 1.5px solid var(--ime-accent);
+    border-radius: 12px;
+    padding: 10px 12px;
+    min-height: 46px;
+    font-size: 15px;
+    color: var(--p-ink);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .compose-text {
+    flex: 1;
+    word-break: break-all;
+  }
+  .composing-bpmf {
+    color: var(--ime-accent);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    font-weight: 600;
+  }
+  .clear-text-btn {
+    border: none;
+    background: var(--p-bg);
+    color: var(--p-muted);
+    font-size: 12px;
+    padding: 4px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-family: inherit;
+  }
+
+  /* Native Android IME Container */
+  .ime-dock {
+    margin-top: auto;
+    background: var(--ime-bg);
+    border-top: 1px solid var(--p-border);
+    user-select: none;
+    transition: background 0.2s;
+  }
+  .ime-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 8px;
+    background: var(--ime-toolbar);
+    border-bottom: 1px solid var(--p-border);
+  }
+  .tb-group {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .tb-btn {
+    height: 28px;
+    min-width: 30px;
+    padding: 0 8px;
+    border-radius: 8px;
+    border: none;
+    background: transparent;
+    color: var(--p-ink);
+    font-size: 13px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .tb-btn:hover { background: var(--ime-fn); }
+  .tb-btn.active-pill {
+    background: var(--shield-bg);
+    color: var(--shield-ink);
+  }
+
+  .ime-cand-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 8px;
+    background: var(--ime-cand);
+    overflow-x: auto;
+    scrollbar-width: none;
+    border-bottom: 1px solid var(--p-border);
+  }
+  .ime-cand-bar::-webkit-scrollbar { display: none; }
+  .cand-chip {
+    border: 1px solid var(--p-border);
+    background: var(--ime-key);
+    color: var(--p-ink);
+    border-radius: 8px;
+    padding: 4px 12px;
+    font-size: 15px;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+    font-family: inherit;
+    transition: font-size 0.15s;
+  }
+  .cand-chip.primary {
+    background: var(--shield-bg);
+    color: var(--shield-ink);
+    border-color: transparent;
+    font-weight: 700;
+  }
+  .ime-cand-bar.senior .cand-chip {
+    font-size: 21px;
+    padding: 5px 14px;
+  }
+
+  .kbd-rows {
+    padding: 6px 4px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .kbd-row {
+    display: flex;
+    gap: 3px;
+    width: 100%;
+  }
+  .key-btn {
+    flex: 1;
+    height: var(--key-h, 39px);
+    background: var(--ime-key);
+    color: var(--p-ink);
+    border: none;
+    border-radius: 7px;
+    box-shadow: 0 1px 0 var(--ime-key-shadow);
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font-family: inherit;
+    padding: 0;
+    transition: transform 0.05s, background 0.1s;
+  }
+  .key-btn:active {
+    transform: translateY(1px);
+    background: var(--shield-bg);
+  }
+  .key-btn.fn {
+    background: var(--ime-fn);
+    box-shadow: 0 1px 0 var(--ime-fn-shadow);
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .key-btn.enter-key {
+    background: var(--ime-accent);
+    color: var(--ime-accent-ink);
+    box-shadow: none;
+    font-weight: 700;
+    font-size: 13px;
+  }
+  .key-main {
+    font-size: var(--key-fs, 16px);
+    font-weight: 600;
+    line-height: 1;
+  }
+  .key-sub {
+    position: absolute;
+    top: 2px;
+    right: 3px;
+    font-size: 9px;
+    color: var(--ime-sub);
+    line-height: 1;
+    font-weight: 500;
+  }
+  .key-en {
+    position: absolute;
+    bottom: 2px;
+    right: 3px;
+    font-size: 8.5px;
+    color: var(--ime-en);
+    line-height: 1;
+    font-weight: 500;
+  }
+  .nav-pill-bar {
+    height: 18px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--ime-bg);
+  }
+  .nav-pill {
+    width: 96px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--p-muted);
+    opacity: 0.35;
+  }
+
+  /* Right Column: 2.5x Tactile Keycap Anatomy Closeup */
+  .closeup-stage {
+    background: #E7EEF4;
+    border-radius: 16px;
+    padding: 22px 18px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+    margin-bottom: 18px;
+  }
+  .macro-key-row {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+  }
+  .macro-key {
+    width: 82px;
+    height: 96px;
+    background: #FFFFFF;
+    border-radius: 15px;
+    box-shadow: 0 3px 0 #C1CFDD, 0 10px 22px rgba(15, 23, 42, 0.08);
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid #EDF2F7;
+  }
+  .macro-key.accent-macro {
+    background: #0A7AFF;
+    border-color: #0A7AFF;
+    box-shadow: 0 3px 0 #0058C7, 0 10px 20px rgba(10, 122, 255, 0.25);
+    width: 112px;
+  }
+  .macro-main { font-size: 34px; font-weight: 700; color: #141B24; }
+  .macro-sub { position: absolute; top: 9px; right: 11px; font-size: 14px; font-weight: 600; color: #0A7AFF; }
+  .macro-en { position: absolute; bottom: 9px; right: 11px; font-size: 13px; font-weight: 600; color: #8A99A8; }
+  .anatomy-notes {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .note-item {
+    display: flex;
+    justify-content: space-between;
+    font-size: 13px;
+    padding: 7px 10px;
+    background: #F8FAFC;
+    border-radius: 9px;
+    border: 1px solid #E5ECF3;
+  }
+  .note-item strong { color: var(--ink); }
+  .note-item span { color: var(--ink-muted); font-family: 'Cascadia Code', Consolas, monospace; font-size: 12px; }
+
+  .model-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--p-border);
+  }
+  .model-row:last-child { border-bottom: none; padding-bottom: 0; }
+  .model-title { font-size: 14px; font-weight: 600; color: var(--p-ink); }
+  .model-sub { font-size: 12px; color: var(--p-muted); }
+  .ready-tag {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--shield-ink);
+    background: var(--shield-bg);
+    padding: 3px 9px;
+    border-radius: 999px;
+  }
+
+  .hidden { display: none !important; }
+
+  @media (max-width: 1200px) {
+    .stage-grid { grid-template-columns: 1fr; justify-items: center; }
+    .panel { width: 100%; max-width: 520px; }
+  }
+</style>
+</head>
+<body>
+<div class="board">
+  <header class="board-head">
+    <div>
+      <h1>方向一：晴空石鍵（Clear Slate &amp; Sky）</h1>
+      <p>精密器具思維：把設定主屏直接做成可即時微調手感的活體試打台。冷調雪白霧紙底配晴空藍單一主強調色，乾淨、輕巧、久打不刺眼。</p>
+    </div>
+    <div class="mode-switch" role="group" aria-label="預覽深淺模式">
+      <button class="mode-btn active" id="btnLight" onclick="setTheme('light')">日間晴空</button>
+      <button class="mode-btn" id="btnDark" onclick="setTheme('dark')">深夜靜藍</button>
+    </div>
+  </header>
+
+  <main class="stage-grid">
+    <!-- Left Column: Logo System + Color Spec -->
+    <section class="panel">
+      <h2 class="panel-title">Logo 方案 A：方鍵切角 F</h2>
+      <p class="panel-desc">單顆圓角鍵帽輪廓內嵌俐落 F 筆畫與右上注音輕聲圓點，縮到 24px 仍清晰辨識。</p>
+
+      <div class="logo-hero-box">
+        <svg width="56" height="56" viewBox="0 0 64 64" fill="none" aria-label="FongKey Logo A">
+          <rect x="2" y="2" width="60" height="60" rx="16" fill="#0A7AFF"/>
+          <rect x="7" y="6" width="50" height="47" rx="12" fill="#2388FF"/>
+          <path d="M21 19H43V26.2H29.2V31.2H39.5V38.2H29.2V47H21V19Z" fill="#FFFFFF"/>
+          <circle cx="44.5" cy="43" r="4.2" fill="#B8DCFF"/>
+        </svg>
+        <div>
+          <div class="wordmark-text">Fong<span>Key</span></div>
+          <div style="font-size:12px;color:#5C6B7A;margin-top:2px;">純離線注音輸入法</div>
+        </div>
+      </div>
+
+      <div class="logo-sizes">
+        <div class="size-item">
+          <svg width="48" height="48" viewBox="0 0 64 64" fill="none">
+            <rect x="2" y="2" width="60" height="60" rx="16" fill="#0A7AFF"/>
+            <rect x="7" y="6" width="50" height="47" rx="12" fill="#2388FF"/>
+            <path d="M21 19H43V26.2H29.2V31.2H39.5V38.2H29.2V47H21V19Z" fill="#FFFFFF"/>
+            <circle cx="44.5" cy="43" r="4.2" fill="#B8DCFF"/>
+          </svg>
+          <span>48px</span>
+        </div>
+        <div class="size-item">
+          <svg width="36" height="36" viewBox="0 0 64 64" fill="none">
+            <rect x="2" y="2" width="60" height="60" rx="16" fill="#0A7AFF"/>
+            <path d="M21 19H43V26.2H29.2V31.2H39.5V38.2H29.2V47H21V19Z" fill="#FFFFFF"/>
+            <circle cx="44.5" cy="43" r="4.2" fill="#B8DCFF"/>
+          </svg>
+          <span>36px</span>
+        </div>
+        <div class="size-item">
+          <svg width="24" height="24" viewBox="0 0 64 64" fill="none">
+            <rect x="2" y="2" width="60" height="60" rx="16" fill="#0A7AFF"/>
+            <path d="M20 18H44V26H29V31.5H40V39H29V48H20V18Z" fill="#FFFFFF"/>
+            <circle cx="45" cy="43.5" r="4.5" fill="#B8DCFF"/>
+          </svg>
+          <span>24px</span>
+        </div>
+        <div class="size-item">
+          <svg width="36" height="36" viewBox="0 0 64 64" fill="none">
+            <rect x="3" y="3" width="58" height="58" rx="15" stroke="#141B24" stroke-width="4"/>
+            <path d="M21 19H43V26H29V31.5H39.5V38.5H29V47H21V19Z" fill="#141B24"/>
+            <circle cx="44.5" cy="43" r="4" fill="#141B24"/>
+          </svg>
+          <span>單色</span>
+        </div>
+      </div>
+
+      <div class="logo-dark-strip">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <svg width="30" height="30" viewBox="0 0 64 64" fill="none">
+            <rect x="2" y="2" width="60" height="60" rx="16" fill="#3B95FF"/>
+            <path d="M21 19H43V26.2H29.2V31.2H39.5V38.2H29.2V47H21V19Z" fill="#08121E"/>
+            <circle cx="44.5" cy="43" r="4.2" fill="#D4E9FF"/>
+          </svg>
+          <span class="wordmark-dark">Fong<span>Key</span></span>
+        </div>
+        <span style="font-size:12px;color:#8FA0B5;">深色底反白測試</span>
+      </div>
+
+      <h3 class="panel-title" style="margin-bottom:10px;">晴空石鍵色系樣本</h3>
+      <div class="swatch-list">
+        <div class="swatch-row">
+          <div class="swatch-dot" style="background:#F7F9FB;"></div>
+          <div class="swatch-meta">
+            <div class="swatch-name">雪白霧紙</div>
+            <div class="swatch-role">設定頁基底背景</div>
+          </div>
+          <span class="swatch-hex">#F7F9FB</span>
+        </div>
+        <div class="swatch-row">
+          <div class="swatch-dot" style="background:#E7EEF4;"></div>
+          <div class="swatch-meta">
+            <div class="swatch-name">輕石板灰</div>
+            <div class="swatch-role">鍵盤底板 / 區隔層</div>
+          </div>
+          <span class="swatch-hex">#E7EEF4</span>
+        </div>
+        <div class="swatch-row">
+          <div class="swatch-dot" style="background:#FFFFFF;"></div>
+          <div class="swatch-meta">
+            <div class="swatch-name">純白鍵帽</div>
+            <div class="swatch-role">一般按鍵與卡片面</div>
+          </div>
+          <span class="swatch-hex">#FFFFFF</span>
+        </div>
+        <div class="swatch-row">
+          <div class="swatch-dot" style="background:#0066E0;"></div>
+          <div class="swatch-meta">
+            <div class="swatch-name">晴空藍</div>
+            <div class="swatch-role">主動作 / 確認鍵 / 狀態</div>
+          </div>
+          <span class="swatch-hex">#0066E0</span>
+        </div>
+        <div class="swatch-row">
+          <div class="swatch-dot" style="background:#141B24;"></div>
+          <div class="swatch-meta">
+            <div class="swatch-name">深炭墨字</div>
+            <div class="swatch-role">注音主字（對比 16.4:1）</div>
+          </div>
+          <span class="swatch-hex">#141B24</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Center Column: Interactive Hero Android Phone -->
+    <section class="hero-col">
+      <div class="phone-caption">
+        <span>即時互動實機（鍵盤可直接點擊組字）</span>
+        <div class="phone-tabs">
+          <button class="phone-tab active" id="tabLive" onclick="switchPhoneView('live')">手感試打台</button>
+          <button class="phone-tab" id="tabModels" onclick="switchPhoneView('models')">離線模型</button>
+        </div>
+      </div>
+
+      <div class="android-shell">
+        <div class="android-screen" id="phoneScreen">
+          <div class="status-bar">
+            <span>9:41</span>
+            <div class="punch-hole"></div>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <svg width="14" height="10" viewBox="0 0 14 10" fill="currentColor"><rect x="0" y="6" width="2.2" height="4" rx="0.5"/><rect x="3.8" y="4" width="2.2" height="6" rx="0.5"/><rect x="7.6" y="2" width="2.2" height="8" rx="0.5"/><rect x="11.4" y="0" width="2.2" height="10" rx="0.5"/></svg>
+              <svg width="18" height="10" viewBox="0 0 18 10" fill="none"><rect x="0.7" y="0.7" width="14.6" height="8.6" rx="2" stroke="currentColor" stroke-width="1.4"/><rect x="2.5" y="2.5" width="10" height="5" rx="1" fill="currentColor"/><rect x="16.2" y="3.2" width="1.5" height="3.6" rx="0.6" fill="currentColor"/></svg>
+            </div>
+          </div>
+
+          <div class="app-header">
+            <div class="app-brand">
+              <svg width="30" height="30" viewBox="0 0 64 64" fill="none">
+                <rect x="2" y="2" width="60" height="60" rx="16" fill="#0A7AFF"/>
+                <path d="M21 19H43V26.2H29.2V31.2H39.5V38.2H29.2V47H21V19Z" fill="#FFFFFF"/>
+                <circle cx="44.5" cy="43" r="4.2" fill="#B8DCFF"/>
+              </svg>
+              <span class="app-brand-name">FongKey</span>
+            </div>
+            <div class="shield-pill">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+              <span>離線裝甲已鎖</span>
+            </div>
+          </div>
+
+          <div class="screen-body">
+            <!-- View 1: Live Ergonomics & Typing Stage -->
+            <div class="phone-pad" id="viewLive">
+              <div class="status-strip">
+                <div>
+                  <div style="font-size:14px;font-weight:700;">啟用進度 2 / 3</div>
+                  <div class="step-dots">
+                    <span class="step-pill done">已啟用</span>
+                    <span class="step-pill done">預設鍵盤</span>
+                    <span class="step-pill">語音權限</span>
+                  </div>
+                </div>
+                <button class="cta-mini" onclick="this.textContent='已授權';this.style.opacity='0.75'">授予麥克風</button>
+              </div>
+
+              <div class="ctrl-card">
+                <div>
+                  <div class="ctrl-row" style="margin-bottom:6px;">
+                    <span class="ctrl-label">鍵盤高度</span>
+                    <span class="ctrl-val" id="valH">100%</span>
+                  </div>
+                  <input class="range-input" type="range" min="85" max="120" value="100" oninput="setKeyHeight(this.value)">
+                </div>
+                <div>
+                  <div class="ctrl-row" style="margin-bottom:6px;">
+                    <span class="ctrl-label">注音字體比例</span>
+                    <span class="ctrl-val" id="valF">100%</span>
+                  </div>
+                  <input class="range-input" type="range" min="85" max="125" value="100" oninput="setKeyFont(this.value)">
+                </div>
+                <div class="ctrl-row" style="padding-top:4px;border-top:1px solid var(--p-border);">
+                  <div>
+                    <div class="ctrl-label">長輩大字候選條</div>
+                    <div style="font-size:12px;color:var(--p-muted);">放大選字列至 22sp，減少誤觸</div>
+                  </div>
+                  <button class="toggle-btn" id="togSenior" onclick="toggleSenior()" aria-label="切換長輩大字候選條"></button>
+                </div>
+              </div>
+
+              <div class="compose-box">
+                <div class="compose-text" id="composeText">點下方大千注音鍵直接試打<span class="composing-bpmf" id="bpmfSpan"></span></div>
+                <button class="clear-text-btn" onclick="clearCompose()">清除</button>
+              </div>
+            </div>
+
+            <!-- View 2: Offline Models -->
+            <div class="phone-pad hidden" id="viewModels">
+              <div class="ctrl-card">
+                <div style="font-size:15px;font-weight:700;margin-bottom:2px;">本機離線 AI 模型</div>
+                <div style="font-size:12px;color:var(--p-muted);margin-bottom:4px;">所有語音與手寫辨識皆於裝置端運算，鍵盤模組零連網權限。</div>
+                <div class="model-row">
+                  <div>
+                    <div class="model-title">Zipformer 雙語語音</div>
+                    <div class="model-sub">即時串流辨識，零雲端上傳</div>
+                  </div>
+                  <span class="ready-tag">已就緒</span>
+                </div>
+                <div class="model-row">
+                  <div>
+                    <div class="model-title">繁體草書手寫模型</div>
+                    <div class="model-sub">zh-Hant-TW（18 MB）</div>
+                  </div>
+                  <span class="ready-tag">已就緒</span>
+                </div>
+                <div class="model-row">
+                  <div>
+                    <div class="model-title">Silero VAD 語音端點</div>
+                    <div class="model-sub">自動偵測停頓與去噪</div>
+                  </div>
+                  <span class="ready-tag">內建</span>
+                </div>
+              </div>
+              <div class="ctrl-card">
+                <div style="font-size:15px;font-weight:700;">開源零追蹤保證</div>
+                <div style="font-size:13px;color:var(--p-muted);line-height:1.6;">
+                  詞庫更新皆經 BLAKE3 與抗量子 ML-DSA-65 雙簽章驗證；個人學習詞庫採 SQLCipher AES-256 加密存放。
+                </div>
+              </div>
+            </div>
+
+            <!-- Live 41-Key Daqian Zhuyin Keyboard (matches LayoutSpec.kt) -->
+            <div class="ime-dock">
+              <div class="ime-toolbar">
+                <div class="tb-group">
+                  <button class="tb-btn active-pill" id="btnTrad" onclick="toggleTrad()">繁</button>
+                  <button class="tb-btn" title="離線語音" aria-label="離線語音">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
+                  </button>
+                  <button class="tb-btn" title="手寫面板" aria-label="手寫面板">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                  </button>
+                  <button class="tb-btn" title="剪貼簿" aria-label="剪貼簿">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="8" height="4" x="8" y="2" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>
+                  </button>
+                </div>
+                <div class="tb-group">
+                  <button class="tb-btn" aria-label="游標左移">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+                  </button>
+                  <button class="tb-btn" aria-label="游標右移">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+                  </button>
+                  <button class="tb-btn" aria-label="鍵盤設定">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                  </button>
+                </div>
+              </div>
+
+              <div class="ime-cand-bar" id="candBar"></div>
+              <div class="kbd-rows" id="kbdRows"></div>
+              <div class="nav-pill-bar"><div class="nav-pill"></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right Column: Keycap Anatomy Closeup -->
+    <section class="panel">
+      <h2 class="panel-title">41 鍵大千鍵帽特寫</h2>
+      <p class="panel-desc">純 Android Canvas 零分配繪製規格，確保三層資訊在清爽淺底上仍互不干擾。</p>
+
+      <div class="closeup-stage">
+        <div class="macro-key-row">
+          <div class="macro-key">
+            <span class="macro-sub">@</span>
+            <span class="macro-main">ㄆ</span>
+            <span class="macro-en">q</span>
+          </div>
+          <div class="macro-key accent-macro">
+            <span style="font-size:20px;font-weight:700;color:#FFFFFF;">傳送</span>
+          </div>
+        </div>
+        <div style="font-size:13px;color:#4A5968;text-align:center;">
+          主字置中加粗，右上藍字為下滑符號，右下淡灰為中英混打提示
+        </div>
+      </div>
+
+      <div class="anatomy-notes">
+        <div class="note-item">
+          <strong>鍵帽圓角</strong>
+          <span>7dp / 0.5dp 底部陰影</span>
+        </div>
+        <div class="note-item">
+          <strong>主字與副標對比</strong>
+          <span>16.4:1 / 5.4:1</span>
+        </div>
+        <div class="note-item">
+          <strong>功能鍵與字符區分</strong>
+          <span>#D6E1EC / #FFFFFF</span>
+        </div>
+        <div class="note-item">
+          <strong>工具列圖示升級</strong>
+          <span>全 SVG 1.75dp 零 Emoji</span>
+        </div>
+        <div class="note-item">
+          <strong>暗黑切換對應</strong>
+          <span>#10151C / #222C38</span>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+const ROWS_ZH = [
+  [['ㄅ','1',''],['ㄉ','2',''],['ˇ','3',''],['ˋ','4',''],['ㄓ','5',''],['ˊ','6',''],['˙','7',''],['ㄚ','8',''],['ㄞ','9',''],['ㄢ','0',''],['ㄦ','-','']],
+  [['ㄆ','@','q'],['ㄊ','#','w'],['ㄍ','$','e'],['ㄐ','%','r'],['ㄔ','&','t'],['ㄗ','*','y'],['ㄧ','(','u'],['ㄛ',')','i'],['ㄟ','「','o'],['ㄣ','」','p']],
+  [['ㄇ','！','a'],['ㄋ','？','s'],['ㄎ','：','d'],['ㄑ','；','f'],['ㄕ','、','g'],['ㄘ','～','h'],['ㄨ','/','j'],['ㄜ','+','k'],['ㄠ','=','l'],['ㄤ','_','']],
+  [['ㄈ','"','z'],['ㄌ',"'",'x'],['ㄏ','[','c'],['ㄒ',']','v'],['ㄖ','<','b'],['ㄙ','>','n'],['ㄩ',':','m'],['ㄝ','，',''],['ㄡ','。',''],['ㄥ','？',''],['⌫','','',1.75,'fn']],
+  [['123','','',1.3,'fn'],['中/En','','',1.45,'fn'],['，','','',1.05,''],['空白 / 一聲','','',3.3,''],['換行','','',1.9,'enter-key']]
+];
+const ROWS_EN = [
+  [['q','1',''],['w','2',''],['e','3',''],['r','4',''],['t','5',''],['y','6',''],['u','7',''],['i','8',''],['o','9',''],['p','0','']],
+  [['a','@',''],['s','#',''],['d','$',''],['f','%',''],['g','&',''],['h','*',''],['j','-',''],['k','+',''],['l','=','']],
+  [['⇧','','',1.4,'fn'],['z','',''],['x','',''],['c','',''],['v','',''],['b','',''],['n','',''],['m','',''],['⌫','','',1.5,'fn']],
+  [['123','','',1.3,'fn'],['En/中','','',1.45,'fn'],[',','','',1.0,''],['Space','','',3.4,''],['Enter','','',1.9,'enter-key']]
+];
+const DEFAULT_CANDS = ['今天','天氣','真好','清爽','輸入法','謝謝','沒問題'];
+const BPMF_CANDS = {
+  'ㄅ':['不','把','本','比較','辦法'],
+  'ㄈ':['風','鳳','非常','方便','方法'],
+  'ㄐ':['今','今天','就','進','簡單'],
+  'ㄊ':['天','天氣','他','台灣','特別'],
+  'ㄋ':['你','你好','年','能','內'],
+  'ㄏ':['好','很','和','會','好用'],
+  'ㄉ':['的','大','都','到','打字']
+};
+
+let isEn = false;
+let committed = '';
+let composing = '';
+
+function renderCandidates() {
+  const bar = document.getElementById('candBar');
+  const firstChar = composing ? composing[0] : '';
+  const list = (firstChar && BPMF_CANDS[firstChar]) ? BPMF_CANDS[firstChar] : DEFAULT_CANDS;
+  bar.innerHTML = list.map((w, i) => `<button class="cand-chip ${i===0?'primary':''}" onclick="commitWord('${w}')">${w}</button>`).join('');
+}
+
+function updateCompose() {
+  const el = document.getElementById('composeText');
+  if (!committed && !composing) {
+    el.innerHTML = '點下方大千注音鍵直接試打<span class="composing-bpmf"></span>';
+  } else {
+    el.innerHTML = `${committed}<span class="composing-bpmf">${composing}</span>`;
+  }
+  renderCandidates();
+}
+
+function commitWord(w) {
+  committed += w;
+  composing = '';
+  updateCompose();
+}
+
+function clearCompose() {
+  committed = '';
+  composing = '';
+  updateCompose();
+}
+
+function pressKey(label) {
+  if (label === '中/En' || label === 'En/中') {
+    isEn = !isEn;
+    renderKeyboard();
+    return;
+  }
+  if (label === '⌫') {
+    if (composing) composing = composing.slice(0, -1);
+    else committed = committed.slice(0, -1);
+    updateCompose();
+    return;
+  }
+  if (label === '空白 / 一聲' || label === 'Space') {
+    if (composing) {
+      const firstChar = composing[0];
+      const list = BPMF_CANDS[firstChar] || DEFAULT_CANDS;
+      committed += list[0];
+      composing = '';
+    } else {
+      committed += ' ';
+    }
+    updateCompose();
+    return;
+  }
+  if (label === '換行' || label === 'Enter' || label === '123' || label === '⇧') return;
+  if (isEn) {
+    committed += label;
+  } else {
+    composing += label;
+  }
+  updateCompose();
+}
+
+function renderKeyboard() {
+  const container = document.getElementById('kbdRows');
+  const rows = isEn ? ROWS_EN : ROWS_ZH;
+  container.innerHTML = rows.map(row => `
+    <div class="kbd-row">
+      ${row.map(([main, sub, en, flex=1, cls='']) => `
+        <button class="key-btn ${cls}" style="flex:${flex}" onclick="pressKey('${main}')">
+          ${sub ? `<span class="key-sub">${sub}</span>` : ''}
+          <span class="key-main" style="${cls ? 'font-size:12px;' : ''}">${main}</span>
+          ${en ? `<span class="key-en">${en}</span>` : ''}
+        </button>
+      `).join('')}
+    </div>
+  `).join('');
+}
+
+function setTheme(mode) {
+  const screen = document.getElementById('phoneScreen');
+  screen.setAttribute('data-theme', mode);
+  document.getElementById('btnLight').classList.toggle('active', mode === 'light');
+  document.getElementById('btnDark').classList.toggle('active', mode === 'dark');
+}
+
+function switchPhoneView(v) {
+  document.getElementById('viewLive').classList.toggle('hidden', v !== 'live');
+  document.getElementById('viewModels').classList.toggle('hidden', v !== 'models');
+  document.getElementById('tabLive').classList.toggle('active', v === 'live');
+  document.getElementById('tabModels').classList.toggle('active', v === 'models');
+}
+
+function setKeyHeight(v) {
+  document.getElementById('valH').textContent = v + '%';
+  document.getElementById('phoneScreen').style.setProperty('--key-h', Math.round(42 * v / 100) + 'px');
+}
+
+function setKeyFont(v) {
+  document.getElementById('valF').textContent = v + '%';
+  document.getElementById('phoneScreen').style.setProperty('--key-fs', Math.round(16 * v / 100) + 'px');
+}
+
+function toggleSenior() {
+  const btn = document.getElementById('togSenior');
+  btn.classList.toggle('on');
+  document.getElementById('candBar').classList.toggle('senior', btn.classList.contains('on'));
+}
+
+function toggleTrad() {
+  const b = document.getElementById('btnTrad');
+  b.textContent = b.textContent === '繁' ? '簡' : '繁';
+}
+
+renderKeyboard();
+renderCandidates();
+</script>
+</body>
+</html>

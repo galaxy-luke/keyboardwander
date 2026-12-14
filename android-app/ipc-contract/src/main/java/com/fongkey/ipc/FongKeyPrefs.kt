@@ -1,0 +1,219 @@
+package com.fongkey.ipc
+
+import android.content.Context
+import android.os.Process
+import java.io.File
+import java.io.FileOutputStream
+import java.io.RandomAccessFile
+import java.util.Properties
+
+/**
+ * Cross-process, Direct-Boot (DE) safe configuration store.
+ * Uses FileChannel cross-process locking + PID/nanotime unique temp file + fsync + atomic rename
+ * so concurrent writes from :ime and :app-settings never truncate or corrupt preferences.
+ */
+data class FongKeyPrefs(
+    val heightPercent: Int = 100,             // 80..130
+    val fontScalePercent: Int = 100,          // 80..140
+    val candidateFontSp: Int = 20,            // 14..32 sp (senior-friendly candidate/recommendation cards)
+    val bottomOffsetDp: Int = 46,             // 0..80 dp (clears HyperOS v / globe system bar by default)
+    val longPressMs: Int = 340,               // 150..650
+    val hapticEnabled: Boolean = true,
+    val doubleSpacePeriod: Boolean = true,
+    val flickDownSymbols: Boolean = true,
+    val showGlobeKey: Boolean = false,        // Off by default (system bar already shows globe)
+    val showTopToolbar: Boolean = true,       // Show 44dp top utility bar (can hide for max screen space)
+    val showToolbarVoiceIcon: Boolean = false, // Off by default (long-press comma [，🎤] already triggers voice; no duplicate!)
+    val numberRowZhuyin: Boolean = false,     // Permanent 1-0 row above Daqian 41-key
+    val numberRowEnglish: Boolean = false,    // Permanent 1-0 row above English QWERTY
+    val zhuyinMixedEnglish: Boolean = true,   // Auto CN/EN mixed typing in Zhuyin + bottom-right QWERTY legends
+    val showCursorArrows: Boolean = true,     // Precision [◄] [►] nudge buttons on candidate bar
+    val clipboardHistoryEnabled: Boolean = false, // Opt-in RAM-only armored clipboard (default OFF)
+    val clipboardTtlMinutes: Int = 15,        // 5 / 15 / 30 minutes auto-burn
+    val emailHistoryEnabled: Boolean = true,  // Remember used emails/domains locally for priority '@' suggestions
+    val openccRegionalIdioms: Boolean = true, // true: tw2sp/s2twp (軟體↔软件), false: char-only
+    val voiceEngineMode: Int = VOICE_WHISPER, // 1 = MIT Whisper-base, 2 = Apache-2.0 Zipformer-small
+    val voiceCompactMode: Boolean = true,     // Default: hide full keyboard during voice + 2-row candidates for max screen visibility
+    val voiceSilenceTimeoutSec: Int = 8,      // 5..15s continuous no-human-speech auto-stop
+    val voiceNoiseFilterLevel: Int = 2,       // 1 = relaxed (0.40), 2 = standard (0.55), 3 = strong (0.70)
+    val handwritingInkColor: Int = 1,         // 1 = SwiftKey Magenta (#E040FB), 2 = Cyan (#4FC3F7), 3 = White (#FFFFFF)
+    val handwritingShowBopomofo: Boolean = true, // Annotate single-char handwriting candidates with Zhuyin reading
+    val handwritingAutoCommitMs: Int = 700,   // 400..1600ms pause after last stroke -> auto-commit & clear canvas
+    val handwritingAdaptiveSpeed: Boolean = true, // Auto-learn & adapt auto-commit pause to user's writing rhythm
+    val debugPerfHudEnabled: Boolean = false, // Live RAM & CPU telemetry strip above keyboard
+    val themeId: String = ThemeCatalog.SYSTEM_AUTO_ID, // "system_auto" or one of 22 ThemeCatalog IDs
+) {
+    fun vadThresholdX100(): Int = when (voiceNoiseFilterLevel) {
+        1 -> 40
+        3 -> 70
+        else -> 55
+    }
+
+    companion object {
+        const val VOICE_WHISPER = 1
+        const val VOICE_ZIPFORMER = 2
+        private const val FILE_NAME = "fk_prefs.properties"
+        private const val LOCK_NAME = "fk_prefs.lock"
+        private const val METRICS_FILE_NAME = "fk_ime_metrics.json"
+        private const val METRICS_LOCK_NAME = "fk_ime_metrics.lock"
+
+        private val inProcessLock = Any()
+
+        private fun deFilesDir(context: Context): File =
+            context.createDeviceProtectedStorageContext().filesDir
+
+        private fun prefsFile(context: Context): File = File(deFilesDir(context), FILE_NAME)
+        private fun metricsFile(context: Context): File = File(deFilesDir(context), METRICS_FILE_NAME)
+
+        private inline fun <T> withCrossProcessLock(dir: File, lockName: String, block: () -> T): T {
+            synchronized(inProcessLock) {
+                dir.mkdirs()
+                val lockFile = File(dir, lockName)
+                RandomAccessFile(lockFile, "rw").use { raf ->
+                    raf.channel.lock().use {
+                        return block()
+                    }
+                }
+            }
+        }
+
+        private fun writeAtomicLocked(target: File, writeBody: (FileOutputStream) -> Unit): Boolean {
+            val dir = target.parentFile ?: return false
+            dir.mkdirs()
+            val tmp = File(dir, "${target.name}.${Process.myPid()}.${System.nanoTime()}.tmp")
+            return try {
+                FileOutputStream(tmp).use { fos ->
+                    writeBody(fos)
+                    fos.flush()
+                    runCatching { fos.fd.sync() }
+                }
+                if (!tmp.renameTo(target)) {
+                    tmp.delete()
+                    false
+                } else {
+                    true
+                }
+            } catch (_: Throwable) {
+                runCatching { tmp.delete() }
+                false
+            }
+        }
+
+        fun load(context: Context): FongKeyPrefs = loadFromFile(prefsFile(context))
+
+        internal fun loadFromFile(f: File): FongKeyPrefs {
+            if (!f.isFile) return FongKeyPrefs()
+            val p = Properties()
+            runCatching { f.inputStream().use { p.load(it) } }
+            val schema = p.getProperty("schemaVersion")?.toIntOrNull() ?: 1
+            // Schema v2 de-duplicates toolbar mic icon since bottom comma [，🎤] handles voice cleanly
+            val toolbarVoiceDefault =
+                if (schema < 2) false else (p.getProperty("showToolbarVoiceIcon")?.toBooleanStrictOrNull() ?: false)
+            return FongKeyPrefs(
+                heightPercent = p.getProperty("heightPercent")?.toIntOrNull()?.coerceIn(80, 130) ?: 100,
+                fontScalePercent = p.getProperty("fontScalePercent")?.toIntOrNull()?.coerceIn(80, 140) ?: 100,
+                candidateFontSp = p.getProperty("candidateFontSp")?.toIntOrNull()?.coerceIn(14, 32) ?: 20,
+                bottomOffsetDp = p.getProperty("bottomOffsetDp")?.toIntOrNull()?.coerceIn(0, 80) ?: 46,
+                longPressMs = p.getProperty("longPressMs")?.toIntOrNull()?.coerceIn(150, 650) ?: 340,
+                hapticEnabled = p.getProperty("hapticEnabled")?.toBooleanStrictOrNull() ?: true,
+                doubleSpacePeriod = p.getProperty("doubleSpacePeriod")?.toBooleanStrictOrNull() ?: true,
+                flickDownSymbols = p.getProperty("flickDownSymbols")?.toBooleanStrictOrNull() ?: true,
+                showGlobeKey = p.getProperty("showGlobeKey")?.toBooleanStrictOrNull() ?: false,
+                showTopToolbar = p.getProperty("showTopToolbar")?.toBooleanStrictOrNull() ?: true,
+                showToolbarVoiceIcon = toolbarVoiceDefault,
+                numberRowZhuyin = p.getProperty("numberRowZhuyin")?.toBooleanStrictOrNull() ?: false,
+                numberRowEnglish = p.getProperty("numberRowEnglish")?.toBooleanStrictOrNull() ?: false,
+                zhuyinMixedEnglish = p.getProperty("zhuyinMixedEnglish")?.toBooleanStrictOrNull() ?: true,
+                showCursorArrows = p.getProperty("showCursorArrows")?.toBooleanStrictOrNull() ?: true,
+                clipboardHistoryEnabled = p.getProperty("clipboardHistoryEnabled")?.toBooleanStrictOrNull() ?: false,
+                clipboardTtlMinutes = p.getProperty("clipboardTtlMinutes")?.toIntOrNull()?.coerceIn(5, 30) ?: 15,
+                emailHistoryEnabled = p.getProperty("emailHistoryEnabled")?.toBooleanStrictOrNull() ?: true,
+                openccRegionalIdioms = p.getProperty("openccRegionalIdioms")?.toBooleanStrictOrNull() ?: true,
+                voiceEngineMode = p.getProperty("voiceEngineMode")?.toIntOrNull()?.coerceIn(1, 2) ?: VOICE_WHISPER,
+                voiceCompactMode = p.getProperty("voiceCompactMode")?.toBooleanStrictOrNull() ?: true,
+                voiceSilenceTimeoutSec = p.getProperty("voiceSilenceTimeoutSec")?.toIntOrNull()?.coerceIn(5, 15) ?: 8,
+                voiceNoiseFilterLevel = p.getProperty("voiceNoiseFilterLevel")?.toIntOrNull()?.coerceIn(1, 3) ?: 2,
+                handwritingInkColor = p.getProperty("handwritingInkColor")?.toIntOrNull()?.coerceIn(1, 3) ?: 1,
+                handwritingShowBopomofo = p.getProperty("handwritingShowBopomofo")?.toBooleanStrictOrNull() ?: true,
+                handwritingAutoCommitMs = p.getProperty("handwritingAutoCommitMs")?.toIntOrNull()?.coerceIn(400, 1600) ?: 700,
+                handwritingAdaptiveSpeed = p.getProperty("handwritingAdaptiveSpeed")?.toBooleanStrictOrNull() ?: true,
+                debugPerfHudEnabled = p.getProperty("debugPerfHudEnabled")?.toBooleanStrictOrNull() ?: false,
+                themeId = p.getProperty("themeId")?.takeIf { ThemeCatalog.isValidThemeSelection(it) }
+                    ?: ThemeCatalog.SYSTEM_AUTO_ID,
+            )
+        }
+
+        internal fun toProperties(prefs: FongKeyPrefs): Properties = Properties().apply {
+            setProperty("schemaVersion", "2")
+            setProperty("heightPercent", prefs.heightPercent.toString())
+            setProperty("fontScalePercent", prefs.fontScalePercent.toString())
+            setProperty("candidateFontSp", prefs.candidateFontSp.toString())
+            setProperty("bottomOffsetDp", prefs.bottomOffsetDp.toString())
+            setProperty("longPressMs", prefs.longPressMs.toString())
+            setProperty("hapticEnabled", prefs.hapticEnabled.toString())
+            setProperty("doubleSpacePeriod", prefs.doubleSpacePeriod.toString())
+            setProperty("flickDownSymbols", prefs.flickDownSymbols.toString())
+            setProperty("showGlobeKey", prefs.showGlobeKey.toString())
+            setProperty("showTopToolbar", prefs.showTopToolbar.toString())
+            setProperty("showToolbarVoiceIcon", prefs.showToolbarVoiceIcon.toString())
+            setProperty("numberRowZhuyin", prefs.numberRowZhuyin.toString())
+            setProperty("numberRowEnglish", prefs.numberRowEnglish.toString())
+            setProperty("zhuyinMixedEnglish", prefs.zhuyinMixedEnglish.toString())
+            setProperty("showCursorArrows", prefs.showCursorArrows.toString())
+            setProperty("clipboardHistoryEnabled", prefs.clipboardHistoryEnabled.toString())
+            setProperty("clipboardTtlMinutes", prefs.clipboardTtlMinutes.toString())
+            setProperty("emailHistoryEnabled", prefs.emailHistoryEnabled.toString())
+            setProperty("openccRegionalIdioms", prefs.openccRegionalIdioms.toString())
+            setProperty("voiceEngineMode", prefs.voiceEngineMode.toString())
+            setProperty("voiceCompactMode", prefs.voiceCompactMode.toString())
+            setProperty("voiceSilenceTimeoutSec", prefs.voiceSilenceTimeoutSec.toString())
+            setProperty("voiceNoiseFilterLevel", prefs.voiceNoiseFilterLevel.toString())
+            setProperty("handwritingInkColor", prefs.handwritingInkColor.toString())
+            setProperty("handwritingShowBopomofo", prefs.handwritingShowBopomofo.toString())
+            setProperty("handwritingAutoCommitMs", prefs.handwritingAutoCommitMs.toString())
+            setProperty("handwritingAdaptiveSpeed", prefs.handwritingAdaptiveSpeed.toString())
+            setProperty("debugPerfHudEnabled", prefs.debugPerfHudEnabled.toString())
+            setProperty("themeId", prefs.themeId)
+        }
+
+        fun save(context: Context, prefs: FongKeyPrefs) {
+            val dir = deFilesDir(context)
+            val target = File(dir, FILE_NAME)
+            val p = toProperties(prefs)
+            runCatching {
+                withCrossProcessLock(dir, LOCK_NAME) {
+                    writeAtomicLocked(target) { fos -> p.store(fos, "FongKey DE Prefs") }
+                }
+            }
+        }
+
+        /** Atomic cross-process read-modify-write so :ime adaptive learning never clobbers Settings changes. */
+        fun updateAtomic(context: Context, transform: (FongKeyPrefs) -> FongKeyPrefs): FongKeyPrefs {
+            val dir = deFilesDir(context)
+            val target = File(dir, FILE_NAME)
+            return runCatching {
+                withCrossProcessLock(dir, LOCK_NAME) {
+                    val updated = transform(loadFromFile(target))
+                    val p = toProperties(updated)
+                    writeAtomicLocked(target) { fos -> p.store(fos, "FongKey DE Prefs") }
+                    updated
+                }
+            }.getOrElse { load(context) }
+        }
+
+        fun writeImeMetricsSnapshot(context: Context, json: String) {
+            val dir = deFilesDir(context)
+            val target = File(dir, METRICS_FILE_NAME)
+            runCatching {
+                withCrossProcessLock(dir, METRICS_LOCK_NAME) {
+                    writeAtomicLocked(target) { fos -> fos.write(json.toByteArray(Charsets.UTF_8)) }
+                }
+            }
+        }
+
+        fun readImeMetricsSnapshot(context: Context): String {
+            val f = metricsFile(context)
+            return if (f.isFile) runCatching { f.readText() }.getOrDefault("{}") else "{}"
+        }
+    }
+}

@@ -1,0 +1,330 @@
+package com.fongkey.ime
+
+import android.content.Context
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Handler
+import android.os.Looper
+import android.text.TextUtils
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import com.fongkey.ipc.ImeThemePalette
+import com.fongkey.ipc.ThemeCatalog
+
+/**
+ * Pure native Android top utility toolbar with clean vector icons (zero Emoji) and full ImeThemePalette support.
+ *
+ * Left: [Shield] Armor badge · [繁/簡] OpenCC · [Mic] Offline Voice · [↵ 換行] · [Clipboard] · [貼上/復原] chips
+ * Right: [<] [>] Cursor nudge arrows · [Gear] Direct shortcut to FongKey SettingsActivity
+ */
+class TopToolbarView(context: Context) : LinearLayout(context) {
+
+    interface Listener {
+        fun onToggleTradSimp()
+        fun onVoiceButtonClick()
+        fun onNewlineButtonClick()
+        fun onClipboardToggleClick()
+        fun onQuickPasteClick()
+        fun onUndoSwipeDelete()
+        fun onCursorArrowStep(deltaX: Int)
+        fun onOpenSettingsClick()
+    }
+
+    var listener: Listener? = null
+
+    private val density = resources.displayMetrics.density
+    private val strokePx = 1.85f * density
+    private var palette: ImeThemePalette = ThemeCatalog.resolve(ThemeCatalog.SYSTEM_AUTO_ID, isSystemDark = false)
+
+    private val armorIcon: VectorIconDrawable
+    private val voiceIcon: VectorIconDrawable
+    private val clipboardIcon: VectorIconDrawable
+    private val quickPasteKeyIcon: VectorIconDrawable
+    private val undoIcon: VectorIconDrawable
+    private val newlineIcon: VectorIconDrawable
+    private val leftArrowIcon: VectorIconDrawable
+    private val rightArrowIcon: VectorIconDrawable
+    private val settingsIcon: VectorIconDrawable
+
+    private val armorBadge: ImageView
+    private val tradSimpBtn: TextView
+    private val voiceBtn: ImageView
+    private val newlineBtn: TextView
+    private val clipboardBtn: ImageView
+    private val quickPasteChip: TextView
+    private val undoChip: TextView
+    private val statusBanner: TextView
+    private val cursorLeftBtn: ImageView
+    private val cursorRightBtn: ImageView
+    private val settingsBtn: ImageView
+
+    private val handler = Handler(Looper.getMainLooper())
+    private var activeArrowDelta = 0
+    private val arrowRepeater = object : Runnable {
+        override fun run() {
+            if (activeArrowDelta != 0) {
+                listener?.onCursorArrowStep(activeArrowDelta)
+                handler.postDelayed(this, 75L)
+            }
+        }
+    }
+
+    private fun dp(v: Float): Int =
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, resources.displayMetrics).toInt()
+
+    init {
+        orientation = HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(6f), dp(4f), dp(6f), dp(4f))
+
+        val iconSz = dp(17f)
+        val miniIconSz = dp(14f)
+        armorIcon = VectorIconDrawable(ImeIcon.SHIELD_LOCK, iconSz, palette.warnText, strokePx)
+        voiceIcon = VectorIconDrawable(ImeIcon.MIC, iconSz, palette.keyMainText, strokePx)
+        clipboardIcon = VectorIconDrawable(ImeIcon.CLIPBOARD, iconSz, palette.keyMainText, strokePx)
+        quickPasteKeyIcon = VectorIconDrawable(ImeIcon.KEY, miniIconSz, palette.candPrimaryText, strokePx)
+        undoIcon = VectorIconDrawable(ImeIcon.UNDO, miniIconSz, palette.candPrimaryText, strokePx)
+        newlineIcon = VectorIconDrawable(ImeIcon.NEWLINE, miniIconSz, palette.candPrimaryText, strokePx)
+        leftArrowIcon = VectorIconDrawable(ImeIcon.CHEVRON_LEFT, dp(16f), palette.keyMainText, strokePx)
+        rightArrowIcon = VectorIconDrawable(ImeIcon.CHEVRON_RIGHT, dp(16f), palette.keyMainText, strokePx)
+        settingsIcon = VectorIconDrawable(ImeIcon.SETTINGS, iconSz, palette.keyMainText, strokePx)
+
+        armorBadge = makeIconPill(armorIcon, "離線裝甲").apply {
+            visibility = View.GONE
+        }
+        tradSimpBtn = makeTextPill("繁").apply {
+            setOnClickListener { listener?.onToggleTradSimp() }
+        }
+        voiceBtn = makeIconPill(voiceIcon, "離線語音").apply {
+            setOnClickListener { listener?.onVoiceButtonClick() }
+        }
+        newlineBtn = makeTextPill("換行").apply {
+            setCompoundDrawables(newlineIcon, null, null, null)
+            compoundDrawablePadding = dp(4f)
+            visibility = View.GONE
+            setOnClickListener { listener?.onNewlineButtonClick() }
+        }
+        clipboardBtn = makeIconPill(clipboardIcon, "剪貼簿").apply {
+            visibility = View.GONE
+            setOnClickListener { listener?.onClipboardToggleClick() }
+        }
+        quickPasteChip = makeTextPill("").apply {
+            maxWidth = dp(155f)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            compoundDrawablePadding = dp(4f)
+            visibility = View.GONE
+            setOnClickListener { listener?.onQuickPasteClick() }
+        }
+        undoChip = makeTextPill("復原").apply {
+            setCompoundDrawables(undoIcon, null, null, null)
+            compoundDrawablePadding = dp(4f)
+            visibility = View.GONE
+            setOnClickListener {
+                visibility = View.GONE
+                listener?.onUndoSwipeDelete()
+            }
+        }
+        statusBanner = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(dp(6f), 0, dp(6f), 0)
+            visibility = View.GONE
+        }
+
+        val spacer = View(context)
+
+        cursorLeftBtn = makeArrowBtn(leftArrowIcon, "游標左移", -1)
+        cursorRightBtn = makeArrowBtn(rightArrowIcon, "游標右移", +1)
+        settingsBtn = makeIconPill(settingsIcon, "FongKey 設定").apply {
+            setOnClickListener { listener?.onOpenSettingsClick() }
+        }
+
+        addView(armorBadge, iconPillLp())
+        addView(tradSimpBtn, pillLp())
+        addView(voiceBtn, iconPillLp())
+        addView(newlineBtn, pillLp())
+        addView(clipboardBtn, iconPillLp())
+        addView(quickPasteChip, pillLp())
+        addView(undoChip, pillLp())
+        addView(statusBanner, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+        addView(spacer, LayoutParams(0, 1, 1f))
+        addView(cursorLeftBtn, arrowLp())
+        addView(cursorRightBtn, arrowLp())
+        addView(settingsBtn, LayoutParams(dp(36f), dp(32f)).apply { marginStart = dp(5f) })
+
+        applyTheme(palette)
+    }
+
+    fun applyTheme(newPalette: ImeThemePalette) {
+        palette = newPalette
+        setBackgroundColor(newPalette.imeToolbarBg)
+
+        setPillBg(armorBadge, newPalette.warnBg)
+        armorIcon.setIconColor(newPalette.warnText)
+
+        setPillBg(tradSimpBtn, newPalette.candPrimaryBg)
+        tradSimpBtn.setTextColor(newPalette.candPrimaryText)
+
+        setPillBg(voiceBtn, newPalette.fnKeyBg)
+        voiceIcon.setIconColor(newPalette.keyMainText)
+
+        setPillBg(newlineBtn, newPalette.candPrimaryBg)
+        newlineBtn.setTextColor(newPalette.candPrimaryText)
+        newlineIcon.setIconColor(newPalette.candPrimaryText)
+
+        setPillBg(clipboardBtn, newPalette.fnKeyBg)
+        clipboardIcon.setIconColor(newPalette.keyMainText)
+
+        setPillBg(quickPasteChip, newPalette.candPrimaryBg)
+        quickPasteChip.setTextColor(newPalette.candPrimaryText)
+        quickPasteKeyIcon.setIconColor(newPalette.candPrimaryText)
+
+        setPillBg(undoChip, newPalette.candPrimaryBg)
+        undoChip.setTextColor(newPalette.candPrimaryText)
+        undoIcon.setIconColor(newPalette.candPrimaryText)
+
+        statusBanner.setTextColor(newPalette.warnText)
+
+        setPillBg(cursorLeftBtn, newPalette.fnKeyBg)
+        leftArrowIcon.setIconColor(newPalette.keyMainText)
+        setPillBg(cursorRightBtn, newPalette.fnKeyBg)
+        rightArrowIcon.setIconColor(newPalette.keyMainText)
+
+        setPillBg(settingsBtn, newPalette.fnKeyBg)
+        settingsIcon.setIconColor(newPalette.keyMainText)
+    }
+
+    private fun setPillBg(view: View, bgColor: Int) {
+        val gd = (view.background as? GradientDrawable) ?: GradientDrawable().also { view.background = it }
+        gd.setColor(bgColor)
+        gd.cornerRadius = dp(8f).toFloat()
+    }
+
+    private fun pillLp(): LayoutParams =
+        LayoutParams(LayoutParams.WRAP_CONTENT, dp(32f)).apply {
+            marginEnd = dp(5f)
+        }
+
+    private fun iconPillLp(): LayoutParams =
+        LayoutParams(dp(34f), dp(32f)).apply {
+            marginEnd = dp(5f)
+        }
+
+    private fun arrowLp(): LayoutParams =
+        LayoutParams(dp(34f), dp(32f)).apply {
+            marginStart = dp(4f)
+        }
+
+    private fun makeTextPill(text: String): TextView {
+        return TextView(context).apply {
+            this.text = text
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(9f), dp(2f), dp(9f), dp(2f))
+            background = GradientDrawable().apply { cornerRadius = dp(8f).toFloat() }
+        }
+    }
+
+    private fun makeIconPill(icon: VectorIconDrawable, desc: String): ImageView {
+        return ImageView(context).apply {
+            setImageDrawable(icon)
+            scaleType = ImageView.ScaleType.CENTER
+            contentDescription = desc
+            background = GradientDrawable().apply { cornerRadius = dp(8f).toFloat() }
+        }
+    }
+
+    private fun makeArrowBtn(icon: VectorIconDrawable, desc: String, delta: Int): ImageView {
+        return makeIconPill(icon, desc).apply {
+            setOnTouchListener { _, ev ->
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        activeArrowDelta = delta
+                        listener?.onCursorArrowStep(delta)
+                        handler.removeCallbacks(arrowRepeater)
+                        handler.postDelayed(arrowRepeater, 320L)
+                        true
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        activeArrowDelta = 0
+                        handler.removeCallbacks(arrowRepeater)
+                        true
+                    }
+                    else -> true
+                }
+            }
+        }
+    }
+
+    fun configureToolbar(showArrows: Boolean, clipEnabled: Boolean, showVoiceIcon: Boolean = true) {
+        voiceBtn.visibility = if (showVoiceIcon) View.VISIBLE else View.GONE
+        clipboardBtn.visibility = if (clipEnabled) View.VISIBLE else View.GONE
+        val arrowVis = if (showArrows) View.VISIBLE else View.GONE
+        cursorLeftBtn.visibility = arrowVis
+        cursorRightBtn.visibility = arrowVis
+    }
+
+    fun setQuickPasteEntry(entry: ArmoredClipboardManager.ClipEntry?) {
+        if (entry == null) {
+            quickPasteChip.visibility = View.GONE
+        } else {
+            val clean = entry.text.replace('\n', ' ')
+            val preview = if (clean.length > 9) clean.take(9) + "…" else clean
+            if (entry.isOtp) {
+                quickPasteChip.setCompoundDrawables(quickPasteKeyIcon, null, null, null)
+                quickPasteChip.text = preview
+            } else {
+                quickPasteChip.setCompoundDrawables(null, null, null, null)
+                quickPasteChip.text = "貼上 $preview"
+            }
+            quickPasteChip.visibility = View.VISIBLE
+        }
+    }
+
+    fun setArmorActive(active: Boolean) {
+        armorBadge.visibility = if (active) View.VISIBLE else View.GONE
+    }
+
+    fun setNewlineButtonVisible(visible: Boolean) {
+        newlineBtn.visibility = if (visible) View.VISIBLE else View.GONE
+    }
+
+    fun setSimplifiedMode(simplified: Boolean) {
+        tradSimpBtn.text = if (simplified) "简" else "繁"
+    }
+
+    fun showStatus(msg: String?) {
+        if (!msg.isNullOrEmpty()) {
+            statusBanner.text = msg
+            statusBanner.visibility = View.VISIBLE
+        } else {
+            statusBanner.visibility = View.GONE
+        }
+    }
+
+    fun showUndoChip(show: Boolean) {
+        undoChip.visibility = if (show) View.VISIBLE else View.GONE
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (visibility != View.VISIBLE) {
+            activeArrowDelta = 0
+            handler.removeCallbacks(arrowRepeater)
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        activeArrowDelta = 0
+        handler.removeCallbacks(arrowRepeater)
+        super.onDetachedFromWindow()
+    }
+}

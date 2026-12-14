@@ -1,0 +1,56 @@
+#include <jni.h>
+#include <cstddef>
+#include <cstdint>
+
+namespace {
+
+inline void volatileZeroBytes(void* p, size_t n) {
+  auto* ptr = static_cast<volatile uint8_t*>(p);
+  for (size_t i = 0; i < n; ++i) {
+    ptr[i] = 0u;
+  }
+}
+
+}  // namespace
+
+extern "C" {
+
+JNIEXPORT void JNICALL
+Java_com_fongkey_offlineai_NativePcmWipe_nativeScrubDirectBuffer(
+    JNIEnv* env, jclass /*clazz*/, jobject directBuf, jint byteCount) {
+  if (!directBuf || byteCount <= 0) return;
+  void* ptr = env->GetDirectBufferAddress(directBuf);
+  jlong cap = env->GetDirectBufferCapacity(directBuf);
+  if (!ptr || cap <= 0) return;
+  size_t n = static_cast<size_t>(byteCount);
+  if (static_cast<jlong>(n) > cap) n = static_cast<size_t>(cap);
+  volatileZeroBytes(ptr, n);
+}
+
+JNIEXPORT void JNICALL
+Java_com_fongkey_offlineai_NativePcmWipe_nativeScrubShortArray(
+    JNIEnv* env, jclass /*clazz*/, jshortArray arr, jint count) {
+  if (!arr || count <= 0) return;
+  jsize len = env->GetArrayLength(arr);
+  if (len <= 0) return;
+  size_t n = static_cast<size_t>(count < len ? count : len);
+  jshort* elems = env->GetShortArrayElements(arr, nullptr);
+  if (!elems) return;
+  volatileZeroBytes(elems, n * sizeof(jshort));
+  env->ReleaseShortArrayElements(arr, elems, 0);
+}
+
+JNIEXPORT void JNICALL
+Java_com_fongkey_offlineai_NativePcmWipe_nativeScrubFloatArray(
+    JNIEnv* env, jclass /*clazz*/, jfloatArray arr, jint count) {
+  if (!arr || count <= 0) return;
+  jsize len = env->GetArrayLength(arr);
+  if (len <= 0) return;
+  size_t n = static_cast<size_t>(count < len ? count : len);
+  jfloat* elems = env->GetFloatArrayElements(arr, nullptr);
+  if (!elems) return;
+  volatileZeroBytes(elems, n * sizeof(jfloat));
+  env->ReleaseFloatArrayElements(arr, elems, 0);
+}
+
+}  // extern "C"

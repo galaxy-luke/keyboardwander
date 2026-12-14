@@ -1,0 +1,346 @@
+#include <jni.h>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include "fongkey_core.h"
+
+namespace {
+
+// Standard UTF-8 -> UTF-16 (jchar) converter so 4-byte supplementary codepoints
+// (Emoji like 🇹🇼/💻/📱/😀 and CJK Ext-B Hanzi like 𠮷) NEVER hit JNI Modified-UTF-8 SIGABRT!
+jstring utf8ToJString(JNIEnv* env, const char* s, size_t len) {
+  if (!s || len == 0) {
+    static const jchar kEmpty = 0;
+    return env->NewString(&kEmpty, 0);
+  }
+  std::vector<jchar> out;
+  out.reserve(len);
+  const auto* p = reinterpret_cast<const uint8_t*>(s);
+  size_t i = 0;
+  while (i < len) {
+    uint32_t cp = 0xFFFDu;
+    uint8_t b0 = p[i];
+    if (b0 < 0x80u) {
+      cp = b0;
+      i += 1;
+    } else if ((b0 & 0xE0u) == 0xC0u && i + 1 < len && (p[i + 1] & 0xC0u) == 0x80u) {
+      cp = ((b0 & 0x1Fu) << 6) | (p[i + 1] & 0x3Fu);
+      if (cp < 0x80u) cp = 0xFFFDu;
+      i += 2;
+    } else if ((b0 & 0xF0u) == 0xE0u && i + 2 < len && (p[i + 1] & 0xC0u) == 0x80u &&
+               (p[i + 2] & 0xC0u) == 0x80u) {
+      cp = ((b0 & 0x0Fu) << 12) | ((p[i + 1] & 0x3Fu) << 6) | (p[i + 2] & 0x3Fu);
+      if (cp < 0x800u || (cp >= 0xD800u && cp <= 0xDFFFu)) cp = 0xFFFDu;
+      i += 3;
+    } else if ((b0 & 0xF8u) == 0xF0u && i + 3 < len && (p[i + 1] & 0xC0u) == 0x80u &&
+               (p[i + 2] & 0xC0u) == 0x80u && (p[i + 3] & 0xC0u) == 0x80u) {
+      cp = ((b0 & 0x07u) << 18) | ((p[i + 1] & 0x3Fu) << 12) | ((p[i + 2] & 0x3Fu) << 6) |
+           (p[i + 3] & 0x3Fu);
+      if (cp < 0x10000u || cp > 0x10FFFFu) cp = 0xFFFDu;
+      i += 4;
+    } else {
+      i += 1;
+    }
+
+    if (cp <= 0xFFFFu) {
+      out.push_back(static_cast<jchar>(cp));
+    } else {
+      cp -= 0x10000u;
+      out.push_back(static_cast<jchar>(0xD800u + (cp >> 10)));
+      out.push_back(static_cast<jchar>(0xDC00u + (cp & 0x3FFu)));
+    }
+  }
+  return env->NewString(out.data(), static_cast<jsize>(out.size()));
+}
+
+// Standard UTF-16 (jstring) -> UTF-8 converter (handles supplementary surrogate pairs cleanly
+// instead of JNI GetStringUTFChars's 6-byte CESU-8 encoding).
+std::string jStringToUtf8(JNIEnv* env, jstring jstr) {
+  if (!jstr) return {};
+  jsize len = env->GetStringLength(jstr);
+  if (len <= 0) return {};
+  const jchar* chars = env->GetStringChars(jstr, nullptr);
+  if (!chars) return {};
+
+  std::string out;
+  out.reserve(static_cast<size_t>(len) * 3u);
+  for (jsize i = 0; i < len; ++i) {
+    uint32_t cp = chars[i];
+    if (cp >= 0xD800u && cp <= 0xDBFFu) {
+      if (i + 1 < len && chars[i + 1] >= 0xDC00u && chars[i + 1] <= 0xDFFFu) {
+        uint32_t low = chars[++i];
+        cp = 0x10000u + (((cp - 0xD800u) << 10) | (low - 0xDC00u));
+      } else {
+        cp = 0xFFFDu;
+      }
+    } else if (cp >= 0xDC00u && cp <= 0xDFFFu) {
+      cp = 0xFFFDu;
+    }
+
+    if (cp < 0x80u) {
+      out.push_back(static_cast<char>(cp));
+    } else if (cp < 0x800u) {
+      out.push_back(static_cast<char>(0xC0u | (cp >> 6)));
+      out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+    } else if (cp < 0x10000u) {
+      out.push_back(static_cast<char>(0xE0u | (cp >> 12)));
+      out.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
+      out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+    } else {
+      out.push_back(static_cast<char>(0xF0u | (cp >> 18)));
+      out.push_back(static_cast<char>(0x80u | ((cp >> 12) & 0x3Fu)));
+      out.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
+      out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+    }
+  }
+  env->ReleaseStringChars(jstr, chars);
+  return out;
+}
+
+bool setStringElement(JNIEnv* env, jobjectArray arr, jsize idx, const char* s, size_t len) {
+  jstring js = utf8ToJString(env, s, len);
+  if (!js || env->ExceptionCheck()) {
+    if (js) env->DeleteLocalRef(js);
+    return false;
+  }
+  env->SetObjectArrayElement(arr, idx, js);
+  env->DeleteLocalRef(js);
+  return !env->ExceptionCheck();
+}
+
+}  // namespace
+
+extern "C" {
+
+JNIEXPORT jint JNICALL
+Java_com_fongkey_coreffi_NativeCoreEngine_nativeAbiVersion(JNIEnv* /*env*/, jclass /*clazz*/) {
+  return static_cast<jint>(fk_abi_version());
+}
+
+JNIEXPORT jlong JNICALL
+Java_com_fongkey_coreffi_NativeCoreEngine_nativeCreateFromFds(
+    JNIEnv* env, jclass /*clazz*/,
+    jint mcbFd, jlong mcbOff, jlong mcbLen,
+    jint shFd, jlong shOff, jlong shLen,
+    jint enFd, jlong enOff, jlong enLen,
+    jint assocFd, jlong assocOff, jlong assocLen,
+    jstring jOpenccDir,
+    jboolean armorInit) {
+  // Reject negative offsets / UNKNOWN_LENGTH (-1) before unsigned conversion (prevents mmap wrap UB)
+  if (mcbFd < 0 || mcbOff < 0 || mcbLen <= 0) return 0L;
+  if (shFd < 0 || shOff < 0 || shLen <= 0) return 0L;
+  if (enFd < 0 || enOff < 0 || enLen <= 0) return 0L;
+  const bool hasAssoc = (assocFd >= 0 && assocOff >= 0 && assocLen > 0);
+
+  std::string opencc_dir_str = jOpenccDir ? jStringToUtf8(env, jOpenccDir) : std::string();
+
+  fk_config_t cfg{};
+  cfg.struct_size = sizeof(fk_config_t);
+  cfg.abi_version = FK_ABI_VERSION;
+  cfg.mcb_data = fk_asset_ref_t{nullptr, static_cast<int>(mcbFd), static_cast<uint64_t>(mcbOff),
+                                static_cast<uint64_t>(mcbLen)};
+  cfg.shorthand_dict = fk_asset_ref_t{nullptr, static_cast<int>(shFd), static_cast<uint64_t>(shOff),
+                                      static_cast<uint64_t>(shLen)};
+  cfg.symspell_en_dict = fk_asset_ref_t{nullptr, static_cast<int>(enFd), static_cast<uint64_t>(enOff),
+                                        static_cast<uint64_t>(enLen)};
+  cfg.assoc_phrases = hasAssoc
+      ? fk_asset_ref_t{nullptr, static_cast<int>(assocFd), static_cast<uint64_t>(assocOff),
+                       static_cast<uint64_t>(assocLen)}
+      : fk_asset_ref_t{nullptr, -1, 0u, 0u};
+  cfg.opencc_data_dir = opencc_dir_str.empty() ? nullptr : opencc_dir_str.c_str();
+  cfg.armor_mode_init = armorInit ? 1u : 0u;
+
+  fk_engine_t* handle = nullptr;
+  fk_status_t st = fk_engine_create(&cfg, &handle);
+  return (st == FK_OK && handle) ? reinterpret_cast<jlong>(handle) : 0L;
+}
+
+JNIEXPORT void JNICALL
+Java_com_fongkey_coreffi_NativeCoreEngine_nativeDestroy(JNIEnv* /*env*/, jclass /*clazz*/,
+                                                        jlong handle) {
+  if (handle != 0L) {
+    fk_engine_destroy(reinterpret_cast<fk_engine_t*>(handle));
+  }
+}
+
+// Returns String[]:
+//   [0] = committedText
+//   [1] = composingText
+//   [2] = meta ("cursorUtf16,consumed,armorActive")
+//   [3..] = candidate strings (up to FK_MAX_CANDIDATES)
+JNIEXPORT jobjectArray JNICALL
+Java_com_fongkey_coreffi_NativeCoreEngine_nativeProcessKey(
+    JNIEnv* env, jclass /*clazz*/,
+    jlong handle, jint eventType, jint keycode,
+    jfloat normX, jfloat normY, jlong tsMs, jint flags) {
+  if (handle == 0L) return nullptr;
+  auto* eng = reinterpret_cast<fk_engine_t*>(handle);
+
+  fk_key_event_t ev{};
+  ev.struct_size = sizeof(fk_key_event_t);
+  ev.event_type = static_cast<uint32_t>(eventType);
+  ev.keycode = static_cast<uint32_t>(keycode);
+  ev.bpmf_symbol_id = 0u;
+  ev.norm_x = normX;
+  ev.norm_y = normY;
+  ev.ts_ms = static_cast<uint64_t>(tsMs);
+  ev.flags = static_cast<uint32_t>(flags);
+
+  fk_response_t resp{};
+  if (fk_engine_process_key(eng, &ev, &resp) != FK_OK) {
+    return nullptr;
+  }
+
+  jclass strClass = env->FindClass("java/lang/String");
+  if (!strClass || env->ExceptionCheck()) return nullptr;
+  jsize total = static_cast<jsize>(3u + resp.candidate_count);
+  jobjectArray arr = env->NewObjectArray(total, strClass, nullptr);
+  env->DeleteLocalRef(strClass);
+  if (!arr || env->ExceptionCheck()) return nullptr;
+
+  if (!setStringElement(env, arr, 0, resp.committed_text, resp.committed_len)) return nullptr;
+  if (!setStringElement(env, arr, 1, resp.composing_text, resp.composing_len)) return nullptr;
+
+  char meta[64];
+  int metaLen = std::snprintf(meta, sizeof(meta), "%u,%u,%u", resp.cursor_utf16, resp.consumed,
+                              resp.armor_active);
+  if (metaLen < 0) metaLen = 0;
+  if (!setStringElement(env, arr, 2, meta, static_cast<size_t>(metaLen))) return nullptr;
+
+  for (uint32_t i = 0; i < resp.candidate_count; ++i) {
+    if (!setStringElement(env, arr, static_cast<jsize>(3u + i), resp.candidates[i].text,
+                          resp.candidates[i].text_len)) {
+      return nullptr;
+    }
+  }
+  return arr;
+}
+
+JNIEXPORT void JNICALL
+Java_com_fongkey_coreffi_NativeCoreEngine_nativeReset(JNIEnv* /*env*/, jclass /*clazz*/,
+                                                      jlong handle) {
+  if (handle != 0L) fk_engine_reset(reinterpret_cast<fk_engine_t*>(handle));
+}
+
+JNIEXPORT void JNICALL
+Java_com_fongkey_coreffi_NativeCoreEngine_nativeSetArmorMode(JNIEnv* /*env*/, jclass /*clazz*/,
+                                                             jlong handle, jboolean enabled) {
+  if (handle != 0L) {
+    fk_engine_set_armor_mode(reinterpret_cast<fk_engine_t*>(handle), enabled ? 1 : 0);
+  }
+}
+
+JNIEXPORT jint JNICALL
+Java_com_fongkey_coreffi_NativeCoreEngine_nativeSetOpenCcMode(JNIEnv* /*env*/, jclass /*clazz*/,
+                                                              jlong handle, jint mode) {
+  if (handle == 0L) return FK_ERR_INVALID_ARG;
+  return static_cast<jint>(
+      fk_engine_set_opencc_mode(reinterpret_cast<fk_engine_t*>(handle),
+                                static_cast<fk_opencc_mode_t>(mode)));
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_fongkey_coreffi_NativeCoreEngine_nativeConvertText(JNIEnv* env, jclass /*clazz*/,
+                                                            jlong handle, jint mode,
+                                                            jstring jInput) {
+  if (handle == 0L || !jInput) return utf8ToJString(env, "", 0);
+  std::string in_utf8 = jStringToUtf8(env, jInput);
+  if (in_utf8.empty()) return utf8ToJString(env, "", 0);
+
+  // OpenCC regional idioms (e.g. "U盘" -> "隨身碟") can expand >2x; retry with 4x cap on FK_ERR_OOM.
+  size_t cap = in_utf8.size() * 2u + 64u;
+  for (int attempt = 0; attempt < 2; ++attempt) {
+    std::string out(cap, '\0');
+    int32_t written = fk_engine_convert_text(
+        reinterpret_cast<fk_engine_t*>(handle), static_cast<fk_opencc_mode_t>(mode),
+        in_utf8.data(), in_utf8.size(), out.data(), out.size());
+    if (written >= 0) {
+      return utf8ToJString(env, out.data(), static_cast<size_t>(written));
+    }
+    if (written == FK_ERR_OOM) {
+      cap = in_utf8.size() * 4u + 256u;
+      continue;
+    }
+    break;
+  }
+  return jInput;
+}
+
+JNIEXPORT void JNICALL
+Java_com_fongkey_coreffi_NativeCoreEngine_nativeTrimMemory(JNIEnv* /*env*/, jclass /*clazz*/,
+                                                           jlong handle, jint level) {
+  if (handle != 0L) {
+    fk_engine_trim_memory(reinterpret_cast<fk_engine_t*>(handle), static_cast<int>(level));
+  }
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_com_fongkey_coreffi_NativeCoreEngine_nativePredictNext(JNIEnv* env, jclass /*clazz*/,
+                                                            jlong handle, jstring jPreceding) {
+  if (handle == 0L) return nullptr;
+  std::string in_utf8 = jPreceding ? jStringToUtf8(env, jPreceding) : std::string();
+
+  fk_response_t resp{};
+  fk_status_t st = fk_engine_predict_next(reinterpret_cast<fk_engine_t*>(handle),
+                                          in_utf8.data(), in_utf8.size(), &resp);
+  if (st != FK_OK) return nullptr;
+
+  jclass strClass = env->FindClass("java/lang/String");
+  if (!strClass || env->ExceptionCheck()) return nullptr;
+  jobjectArray arr = env->NewObjectArray(static_cast<jsize>(resp.candidate_count), strClass, nullptr);
+  env->DeleteLocalRef(strClass);
+  if (!arr || env->ExceptionCheck()) return nullptr;
+  for (uint32_t i = 0; i < resp.candidate_count; ++i) {
+    if (!setStringElement(env, arr, static_cast<jsize>(i), resp.candidates[i].text,
+                          resp.candidates[i].text_len)) {
+      return nullptr;
+    }
+  }
+  return arr;
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_fongkey_coreffi_NativeCoreEngine_nativeLookupReading(JNIEnv* env, jclass /*clazz*/,
+                                                              jlong handle, jstring jChar) {
+  if (handle == 0L || !jChar) return utf8ToJString(env, "", 0);
+  std::string in_utf8 = jStringToUtf8(env, jChar);
+  if (in_utf8.empty()) return utf8ToJString(env, "", 0);
+
+  char buf[64];
+  int32_t written = fk_engine_lookup_reading(
+      reinterpret_cast<fk_engine_t*>(handle), in_utf8.data(), in_utf8.size(), buf, sizeof(buf));
+  if (written <= 0) return utf8ToJString(env, "", 0);
+  return utf8ToJString(env, buf, static_cast<size_t>(written));
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_fongkey_coreffi_NativeCoreEngine_nativeGetMetricsJson(JNIEnv* env, jclass /*clazz*/,
+                                                               jlong handle) {
+  if (handle == 0L) return utf8ToJString(env, "{}", 2);
+  fk_metrics_t m{};
+  m.struct_size = sizeof(fk_metrics_t);
+  if (fk_engine_get_metrics(reinterpret_cast<const fk_engine_t*>(handle), &m) != FK_OK) {
+    return utf8ToJString(env, "{}", 2);
+  }
+  char buf[512];
+  int n = std::snprintf(
+      buf, sizeof(buf),
+      "{\"abi\":%u,\"cold_start_us\":%llu,\"keystrokes\":%llu,\"p50_us\":%llu,"
+      "\"p95_us\":%llu,\"p99_us\":%llu,\"mapped_bytes\":%llu,\"arena_peak\":%llu,"
+      "\"opencc_loaded\":%u,\"armor_active\":%u,\"errors\":%u}",
+      m.abi_version,
+      static_cast<unsigned long long>(m.cold_start_us),
+      static_cast<unsigned long long>(m.total_keystrokes),
+      static_cast<unsigned long long>(m.decode_p50_us),
+      static_cast<unsigned long long>(m.decode_p95_us),
+      static_cast<unsigned long long>(m.decode_p99_us),
+      static_cast<unsigned long long>(m.mapped_dict_bytes),
+      static_cast<unsigned long long>(m.arena_peak_bytes),
+      m.opencc_loaded, m.armor_active, m.error_count);
+  if (n <= 0) return utf8ToJString(env, "{}", 2);
+  return utf8ToJString(env, buf, static_cast<size_t>(n));
+}
+
+}  // extern "C"

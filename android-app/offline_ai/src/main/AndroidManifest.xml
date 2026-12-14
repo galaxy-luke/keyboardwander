@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <application>
+        <!-- Isolated offline voice process: NEVER exported, NEVER directBootAware -->
+        <service
+            android:name=".OfflineVoiceService"
+            android:process=":offline_ai"
+            android:directBootAware="false"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+
+        <!-- Isolated offline handwriting process (ML Kit Digital Ink zh-Hant-TW): NEVER exported, NEVER in :ime -->
+        <service
+            android:name=".OfflineHandwritingService"
+            android:process=":offline_ai"
+            android:directBootAware="false"
+            android:exported="false" />
+
+        <!-- Zero-flicker 1px translucent trampoline fallback for Android 15 while-in-use FGS -->
+        <activity
+            android:name=".VoiceTrampolineActivity"
+            android:process=":offline_ai"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+    </application>
+</manifest>

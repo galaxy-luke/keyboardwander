@@ -1,0 +1,1236 @@
+#include "fongkey_engine.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <chrono>
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
+#include <unordered_map>
+#include <unordered_set>
+
+#include "ParselessPhraseDB.h"
+
+namespace fongkey {
+
+namespace {
+
+using SteadyClock = std::chrono::steady_clock;
+
+bool isAsciiAlphaString(const std::string& s) {
+  if (s.empty()) return false;
+  for (unsigned char c : s) {
+    if (!std::isalpha(c)) return false;
+  }
+  return true;
+}
+
+std::string applyShiftCase(const std::string& word, const std::string& raw) {
+  if (word.empty() || raw.empty()) return word;
+  bool all_upper = true;
+  for (unsigned char c : raw) {
+    if (std::isalpha(c) && !std::isupper(c)) {
+      all_upper = false;
+      break;
+    }
+  }
+  if (all_upper && raw.size() >= 2) {
+    std::string out = word;
+    for (char& c : out) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    return out;
+  }
+  if (std::isupper(static_cast<unsigned char>(raw[0]))) {
+    std::string out = word;
+    out[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(out[0])));
+    return out;
+  }
+  return word;
+}
+
+bool isStandaloneValidBopomofo(const Formosa::Mandarin::BPMF& syl) {
+  if (syl.isEmpty()) return false;
+  // In Mandarin phonology, bare consonants outside ㄓㄔㄕㄖㄗㄘㄙ cannot stand alone without a medial/vowel.
+  if (syl.hasMiddleVowel() || syl.hasVowel()) return true;
+  return syl.belongsToZCSRClass();
+}
+
+bool isRawBopomofoGlyph(const std::string& utf8) {
+  // UTF-8 range for U+3105 (E3 84 85) .. U+312F (E3 84 AF)
+  return utf8.size() == 3 &&
+         static_cast<unsigned char>(utf8[0]) == 0xE3 &&
+         static_cast<unsigned char>(utf8[1]) == 0x84 &&
+         static_cast<unsigned char>(utf8[2]) >= 0x85 &&
+         static_cast<unsigned char>(utf8[2]) <= 0xAF;
+}
+
+std::string daqianAsciiToBopomofo(const std::string& raw) {
+  std::string out;
+  out.reserve(raw.size() * 3);
+  for (char ch : raw) {
+    char c = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    switch (c) {
+      case '1': out += "ㄅ"; break;
+      case 'q': out += "ㄆ"; break;
+      case 'a': out += "ㄇ"; break;
+      case 'z': out += "ㄈ"; break;
+      case '2': out += "ㄉ"; break;
+      case 'w': out += "ㄊ"; break;
+      case 's': out += "ㄋ"; break;
+      case 'x': out += "ㄌ"; break;
+      case 'e': out += "ㄍ"; break;
+      case 'd': out += "ㄎ"; break;
+      case 'c': out += "ㄏ"; break;
+      case 'r': out += "ㄐ"; break;
+      case 'f': out += "ㄑ"; break;
+      case 'v': out += "ㄒ"; break;
+      case '5': out += "ㄓ"; break;
+      case 't': out += "ㄔ"; break;
+      case 'g': out += "ㄕ"; break;
+      case 'b': out += "ㄖ"; break;
+      case 'y': out += "ㄗ"; break;
+      case 'h': out += "ㄘ"; break;
+      case 'n': out += "ㄙ"; break;
+      case 'u': out += "ㄧ"; break;
+      case 'j': out += "ㄨ"; break;
+      case 'm': out += "ㄩ"; break;
+      case '8': out += "ㄚ"; break;
+      case 'i': out += "ㄛ"; break;
+      case 'k': out += "ㄜ"; break;
+      case ',': out += "ㄝ"; break;
+      case '9': out += "ㄞ"; break;
+      case 'o': out += "ㄟ"; break;
+      case 'l': out += "ㄠ"; break;
+      case '.': out += "ㄡ"; break;
+      case '0': out += "ㄢ"; break;
+      case 'p': out += "ㄣ"; break;
+      case ';': out += "ㄤ"; break;
+      case '/': out += "ㄥ"; break;
+      case '-': out += "ㄦ"; break;
+      case '3': out += "ˇ"; break;
+      case '4': out += "ˋ"; break;
+      case '6': out += "ˊ"; break;
+      case '7': out += "˙"; break;
+      default: out.push_back(ch); break;
+    }
+  }
+  return out;
+}
+
+bool hasRealMandarinUnigram(const std::shared_ptr<McBopomofo::McBopomofoLM>& lm,
+                            const Formosa::Mandarin::BPMF& syl,
+                            const std::string& reading) {
+  if (!isStandaloneValidBopomofo(syl)) return false;
+  auto unigrams = lm->getUnigrams(reading);
+  for (const auto& u : unigrams) {
+    if (!isRawBopomofoGlyph(u.value())) return true;
+  }
+  return false;
+}
+
+}  // namespace
+
+FongKeyEngine::FongKeyEngine()
+    : reading_buf_(Formosa::Mandarin::BopomofoKeyboardLayout::StandardLayout()),
+      toneless_buf_(Formosa::Mandarin::BopomofoKeyboardLayout::StandardLayout()),
+      user_db_(std::make_unique<InMemoryUserDb>()) {}
+
+FongKeyEngine::~FongKeyEngine() = default;
+
+bool FongKeyEngine::openAsset(const fk_asset_ref_t& ref, ReadOnlyMappedFile* out) {
+  if (ref.fd >= 0 && ref.length > 0) {
+    return out->openFdSlice(ref.fd, ref.offset, ref.length);
+  }
+  if (ref.path && ref.path[0] != '\0') {
+    return out->openPath(ref.path);
+  }
+  return false;
+}
+
+fk_status_t FongKeyEngine::init(const fk_config_t& config) {
+  auto t0 = SteadyClock::now();
+
+  if (config.struct_size != sizeof(fk_config_t) || config.abi_version != FK_ABI_VERSION) {
+    ++error_count_;
+    return FK_ERR_ABI_MISMATCH;
+  }
+
+  // 1. Load McBopomofo data.txt via zero-copy mmap
+  if (!openAsset(config.mcb_data, &mcb_mapped_)) {
+    ++error_count_;
+    return FK_ERR_LOAD_FAILED;
+  }
+  auto db = McBopomofo::ParselessPhraseDB::CreateValidatedDB(mcb_mapped_.chars(),
+                                                             mcb_mapped_.length());
+  if (!db) {
+    ++error_count_;
+    return FK_ERR_LOAD_FAILED;
+  }
+  lm_ = std::make_shared<McBopomofo::McBopomofoLM>();
+  lm_->loadLanguageModel(std::move(db));
+  grid_ = std::make_unique<Formosa::Gramambular2::ReadingGrid>(lm_);
+  grid_->setReadingSeparator("-");
+
+  // 2. Load pre-compiled shorthand .fkdict (optional but expected)
+  {
+    ReadOnlyMappedFile sh_map;
+    if (openAsset(config.shorthand_dict, &sh_map)) {
+      if (!shorthand_.load(std::move(sh_map))) {
+        ++error_count_;
+      }
+    }
+  }
+
+  // 3. Load pre-compiled SymSpell English .fkdict (optional but expected)
+  {
+    ReadOnlyMappedFile en_map;
+    if (openAsset(config.symspell_en_dict, &en_map)) {
+      if (!symspell_.load(std::move(en_map))) {
+        ++error_count_;
+      }
+    }
+  }
+
+  // 3b. Load optional associated-phrases-v2.txt via zero-copy mmap for next-word prediction
+  if (openAsset(config.assoc_phrases, &assoc_mapped_)) {
+    auto assoc_db = McBopomofo::ParselessPhraseDB::CreateValidatedDB(assoc_mapped_.chars(),
+                                                                     assoc_mapped_.length());
+    if (assoc_db) {
+      lm_->loadAssociatedPhrasesV2(std::move(assoc_db));
+    }
+  }
+
+  // 4. Configure OpenCC data directory (lazy-loaded only when mode != OFF)
+  if (config.opencc_data_dir && config.opencc_data_dir[0] != '\0') {
+    opencc_.setDataDir(config.opencc_data_dir);
+  }
+
+  // 5. Initial armor state (tracked separately from db_read_only_ so attachUserDb never clobbers Armor Mode!)
+  armor_mode_ = (config.armor_mode_init != 0);
+  db_read_only_ = false;
+  user_db_->setLearningFrozen(armor_mode_ || db_read_only_);
+
+  clearComposingState();
+
+  auto t1 = SteadyClock::now();
+  cold_start_us_ = static_cast<uint64_t>(
+      std::chrono::duration_cast<std::chrono::microseconds>(t1 - t0).count());
+  return FK_OK;
+}
+
+void FongKeyEngine::clearComposingState() {
+  key_history_.clear();
+  raw_ascii_.clear();
+  shorthand_syms_.clear();
+  toneless_initials_.clear();
+  reading_buf_.clear();
+  toneless_buf_.clear();
+  if (grid_) grid_->clear();
+  current_candidates_.clear();
+  english_mode_active_ = false;
+  no_mixed_english_ = false;
+  any_tone_typed_ = false;
+  shorthand_eligible_ = true;
+  track_a_broken_ = false;
+  toneless_broken_ = false;
+}
+
+void FongKeyEngine::reset() { clearComposingState(); }
+
+void FongKeyEngine::setArmorMode(bool enabled) {
+  armor_mode_ = enabled;
+  if (user_db_) user_db_->setLearningFrozen(armor_mode_ || db_read_only_);
+}
+
+fk_status_t FongKeyEngine::setOpenCcMode(fk_opencc_mode_t mode) {
+  return opencc_.setMode(mode) ? FK_OK : FK_ERR_LOAD_FAILED;
+}
+
+int32_t FongKeyEngine::convertText(fk_opencc_mode_t mode, const char* utf8_in, size_t in_len,
+                                   char* utf8_out, size_t out_capacity) {
+  if (!utf8_in || !utf8_out || out_capacity == 0) return FK_ERR_INVALID_ARG;
+  std::string out;
+  if (!opencc_.convertWithModeChecked(mode, std::string(utf8_in, in_len), &out)) {
+    ++error_count_;
+    return FK_ERR_LOAD_FAILED;
+  }
+  if (out.size() + 1 > out_capacity) return FK_ERR_OOM;
+  std::memcpy(utf8_out, out.data(), out.size());
+  utf8_out[out.size()] = '\0';
+  return static_cast<int32_t>(out.size());
+}
+
+fk_status_t FongKeyEngine::attachUserDb(const char* /*base_path*/, const char* /*delta_path*/,
+                                        bool read_only) {
+  // Stage 0 keeps InMemoryUserDb (zero plaintext disk writes). Stage 1 swaps SqlCipherUserDb here.
+  db_read_only_ = read_only;
+  if (user_db_) user_db_->setLearningFrozen(armor_mode_ || db_read_only_);
+  return FK_OK;
+}
+
+void FongKeyEngine::detachUserDb() {
+  db_read_only_ = true;
+  if (user_db_) user_db_->setLearningFrozen(true);
+}
+
+void FongKeyEngine::trimMemory(int level) {
+  if (level >= 1) {
+    opencc_.unload();
+    std::vector<CharReadingEntry>().swap(char_readings_);
+    reading_index_built_ = false;
+  }
+  if (level >= 2 && user_db_) {
+    user_db_->clearMemoryCache();
+  }
+}
+
+std::string FongKeyEngine::maybeConvertOutput(const std::string& text) {
+  if (opencc_.mode() == FK_OPENCC_OFF) return text;
+  return opencc_.convert(text);
+}
+
+void FongKeyEngine::applySingleCharToState(char ch, uint32_t flags) {
+  raw_ascii_.push_back(ch);
+
+  if (flags & FK_FLAG_ENGLISH_MODE) {
+    english_mode_active_ = true;
+    shorthand_eligible_ = false;
+    track_a_broken_ = true;
+    return;
+  }
+  if (flags & FK_FLAG_NO_MIXED_ENGLISH) {
+    no_mixed_english_ = true;
+  }
+
+  char lower_ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+  uint8_t sym_id = ShorthandEngine::daqianKeyToSymbolId(lower_ch);
+  bool is_tone = ShorthandEngine::isDaqianToneKey(lower_ch);
+
+  // Track B: Shorthand eligibility (all non-tone Bopomofo symbol keys)
+  if (sym_id > 0 && shorthand_eligible_ && shorthand_syms_.size() < ShorthandEngine::kMaxSyllables) {
+    shorthand_syms_.push_back(sym_id);
+  } else {
+    shorthand_eligible_ = false;
+  }
+  if (is_tone) {
+    any_tone_typed_ = true;
+    shorthand_eligible_ = false;
+    toneless_broken_ = true;
+    toneless_buf_.clear();
+    toneless_initials_.clear();
+  }
+
+  // Track B2-helper: Toneless multi-syllable initial segmentation (works even when a syllable like
+  // ㄋㄧ / ㄇㄟ / ㄉㄜ has 0 Tone-1 entries and breaks Track A!)
+  if (!any_tone_typed_ && !toneless_broken_) {
+    if (sym_id == 0 || !toneless_buf_.isValidKey(lower_ch)) {
+      toneless_broken_ = true;
+      toneless_buf_.clear();
+      toneless_initials_.clear();
+    } else {
+      auto t_comps = toneless_buf_.keyboardLayout()->keyToComponents(lower_ch);
+      if (!t_comps.empty() && !toneless_buf_.isEmpty()) {
+        Formosa::Mandarin::BPMF incoming(t_comps[0]);
+        Formosa::Mandarin::BPMF cur = toneless_buf_.syllable();
+        bool overlaps = cur.isOverlappingWith(incoming);
+        bool reverses =
+            (incoming.hasConsonant() && (cur.hasMiddleVowel() || cur.hasVowel())) ||
+            (incoming.hasMiddleVowel() && cur.hasVowel());
+        if (overlaps || reverses) {
+          std::string prev = toneless_buf_.composedString();
+          if (prev.size() >= 3 && toneless_initials_.size() < ShorthandEngine::kMaxSyllables) {
+            static const char* kSyms37[37] = {
+                "ㄅ","ㄆ","ㄇ","ㄈ","ㄉ","ㄊ","ㄋ","ㄌ","ㄍ","ㄎ","ㄏ",
+                "ㄐ","ㄑ","ㄒ","ㄓ","ㄔ","ㄕ","ㄖ","ㄗ","ㄘ","ㄙ",
+                "ㄧ","ㄨ","ㄩ","ㄚ","ㄛ","ㄜ","ㄝ","ㄞ","ㄟ","ㄠ","ㄡ",
+                "ㄢ","ㄣ","ㄤ","ㄥ","ㄦ"
+            };
+            std::string first_sym = prev.substr(0, 3);
+            for (uint8_t id = 1; id <= 37; ++id) {
+              if (first_sym == kSyms37[id - 1]) {
+                toneless_initials_.push_back(id);
+                break;
+              }
+            }
+          }
+          toneless_buf_.clear();
+        }
+      }
+      toneless_buf_.combineKey(lower_ch);
+    }
+  }
+
+  // Track A: Full-syllable McBopomofo DAG
+  if (!track_a_broken_) {
+    if (!reading_buf_.isValidKey(lower_ch)) {
+      track_a_broken_ = true;
+      reading_buf_.clear();
+      grid_->clear();
+    } else {
+      // Check if incoming component overlaps or reverses order inside current syllable.
+      auto comps = reading_buf_.keyboardLayout()->keyToComponents(lower_ch);
+      if (!comps.empty() && !reading_buf_.isEmpty()) {
+        Formosa::Mandarin::BPMF incoming(comps[0]);
+        Formosa::Mandarin::BPMF cur = reading_buf_.syllable();
+        bool overlaps = cur.isOverlappingWith(incoming);
+        bool reverses =
+            (incoming.hasConsonant() && (cur.hasMiddleVowel() || cur.hasVowel())) ||
+            (incoming.hasMiddleVowel() && cur.hasVowel());
+        if (overlaps || reverses) {
+          // If current syllable is already a REAL standalone Tone-1 Mandarin syllable, auto-commit!
+          std::string cur_reading = reading_buf_.composedString();
+          if (hasRealMandarinUnigram(lm_, cur, cur_reading)) {
+            grid_->insertReading(cur_reading);
+            reading_buf_.clear();
+          } else {
+            // Cannot form a valid full syllable (e.g. bare 'ㄋ' followed by 'ㄕ')
+            track_a_broken_ = true;
+            reading_buf_.clear();
+            grid_->clear();
+          }
+        }
+      }
+
+      if (!track_a_broken_) {
+        reading_buf_.combineKey(lower_ch);
+        if (reading_buf_.hasToneMarker()) {
+          if (reading_buf_.hasToneMarkerOnly()) {
+            track_a_broken_ = true;
+            reading_buf_.clear();
+            grid_->clear();
+          } else {
+            std::string reading = reading_buf_.composedString();
+            if (hasRealMandarinUnigram(lm_, reading_buf_.syllable(), reading)) {
+              grid_->insertReading(reading);
+              reading_buf_.clear();
+            } else {
+              track_a_broken_ = true;
+              reading_buf_.clear();
+              grid_->clear();
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+void FongKeyEngine::replayBuffer() {
+  std::vector<KeyRecord> saved = std::move(key_history_);
+  clearComposingState();
+  for (const auto& rec : saved) {
+    key_history_.push_back(rec);
+    if (rec.event_type == FK_KEY_CHAR) {
+      applySingleCharToState(static_cast<char>(rec.keycode), rec.flags);
+    } else if (rec.event_type == FK_KEY_SPACE) {
+      // Space as Tone-1 delimiter inside full-syllable Bopomofo stream
+      raw_ascii_.push_back(' ');
+      shorthand_eligible_ = false;
+      any_tone_typed_ = true;
+      if (!track_a_broken_ && !reading_buf_.isEmpty()) {
+        std::string r = reading_buf_.composedString();
+        if (hasRealMandarinUnigram(lm_, reading_buf_.syllable(), r)) {
+          grid_->insertReading(r);
+          reading_buf_.clear();
+        } else {
+          track_a_broken_ = true;
+          reading_buf_.clear();
+          grid_->clear();
+        }
+      }
+    }
+  }
+}
+
+void FongKeyEngine::rebuildCandidates() {
+  current_candidates_.clear();
+  if (raw_ascii_.empty()) return;
+
+  std::unordered_set<std::string> seen;
+  auto pushCand = [&](const std::string& text, uint32_t src, float score) {
+    if (text.empty() || current_candidates_.size() >= FK_MAX_CANDIDATES) return;
+    if (seen.insert(text).second) {
+      current_candidates_.push_back(CandItem{text, src, score});
+    }
+  };
+
+  // Explicit [EN] mode: SymSpell + raw fallback only
+  if (english_mode_active_) {
+    if (symspell_.isLoaded() && isAsciiAlphaString(raw_ascii_)) {
+      SymSpellMmapEngine::Suggestion sugs[12];
+      size_t n = symspell_.lookup(raw_ascii_, sugs, 12);
+      for (size_t i = 0; i < n; ++i) {
+        std::string w = applyShiftCase(std::string(sugs[i].word), raw_ascii_);
+        uint32_t src = (sugs[i].distance == 0) ? FK_CAND_ENGLISH_EXACT : FK_CAND_ENGLISH_FUZZY;
+        float sc = (sugs[i].distance == 0 ? 10.0f : 5.0f) +
+                   static_cast<float>(sugs[i].log_freq_x100) / 1000.0f;
+        pushCand(w, src, sc);
+      }
+    }
+    pushCand(raw_ascii_, FK_CAND_RAW_FALLBACK, 0.0f);
+    return;
+  }
+
+  // Track A: Full-syllable Zhuyin DAG
+  std::string track_a_sentence;
+  double track_a_total_score = -1e9;
+  bool track_a_has_full_valid = false;
+  bool track_a_has_multichar_node = false;
+  std::vector<std::string> full_tail_cands;
+
+  if (!track_a_broken_) {
+    bool pushed_temp = false;
+    if (!reading_buf_.isEmpty()) {
+      std::string cur = reading_buf_.composedString();
+      if (hasRealMandarinUnigram(lm_, reading_buf_.syllable(), cur)) {
+        grid_->insertReading(cur);
+        pushed_temp = true;
+      }
+    }
+    if (grid_->length() > 0 && (reading_buf_.isEmpty() || pushed_temp)) {
+      auto walk = grid_->walk();
+      if (!walk.nodes.empty()) {
+        track_a_has_full_valid = true;
+        track_a_total_score = 0.0;
+        std::vector<std::pair<size_t, std::string>> prefix_by_end;
+        prefix_by_end.emplace_back(0, "");
+        size_t pos_acc = 0;
+        for (const auto& node : walk.nodes) {
+          track_a_sentence += node->value();
+          track_a_total_score += node->score();
+          pos_acc += node->spanningLength();
+          prefix_by_end.emplace_back(pos_acc, track_a_sentence);
+          if (node->spanningLength() >= 2) {
+            track_a_has_multichar_node = true;
+          }
+        }
+        auto raw_tails = grid_->candidatesAt(grid_->length());
+        const size_t total_grid_len = grid_->length();
+        for (const auto& c : raw_tails) {
+          if (c.reading.empty()) continue;
+          const size_t span_len = 1u + static_cast<size_t>(std::count(c.reading.begin(), c.reading.end(), '-'));
+          if (span_len > total_grid_len) continue;
+          const size_t prefix_len = total_grid_len - span_len;
+          if (prefix_len == 0) {
+            full_tail_cands.push_back(c.value);
+          } else {
+            for (const auto& kv : prefix_by_end) {
+              if (kv.first == prefix_len) {
+                full_tail_cands.push_back(kv.second + c.value);
+                break;
+              }
+            }
+          }
+          if (full_tail_cands.size() >= 24) break;
+        }
+      }
+    }
+    if (pushed_temp) {
+      grid_->deleteReadingBeforeCursor();
+    }
+  }
+
+  // Track B: Shorthand initial-code matches (only when no tone typed and >= 2 symbols)
+  // Supports direct phrase lookup AND 2-part compositional fallback (e.g. ㄋ+ㄕㄅㄕ -> 你是不是, ㄧㄍ+ㄎㄧ -> 應該可以).
+  std::vector<CandItem> sh_cands;
+  if (shorthand_.isLoaded() && shorthand_eligible_ && !any_tone_typed_ &&
+      shorthand_syms_.size() >= 2) {
+    ShorthandEngine::Hit sh_hits[16];
+    size_t sh_count =
+        shorthand_.lookup(shorthand_syms_.data(), shorthand_syms_.size(), sh_hits, 16);
+    for (size_t i = 0; i < sh_count; ++i) {
+      sh_cands.push_back(
+          CandItem{std::string(sh_hits[i].phrase), FK_CAND_ZHUYIN_SHORTHAND, sh_hits[i].score});
+    }
+    // 2-part compositional shorthand when len >= 3 and direct hits are sparse
+    if (shorthand_syms_.size() >= 3 && sh_cands.size() < 6) {
+      size_t n = shorthand_syms_.size();
+      std::vector<CandItem> composed;
+      for (size_t split = 1; split < n; ++split) {
+        ShorthandEngine::Hit left[6], right[6];
+        size_t max_l = (split == 1) ? 5 : 2;
+        size_t max_r = (n - split == 1) ? 5 : 2;
+        size_t nl = shorthand_.lookup(shorthand_syms_.data(), split, left, max_l);
+        size_t nr = shorthand_.lookup(shorthand_syms_.data() + split, n - split, right, max_r);
+        if (nl == 0 || nr == 0) continue;
+        // Prefer splits containing at least one multi-char phrase (>=2 chars)
+        float split_bonus = (split >= 2 && (n - split) >= 2) ? 0.5f : 0.0f;
+        for (size_t i = 0; i < nl; ++i) {
+          for (size_t j = 0; j < nr; ++j) {
+            std::string merged;
+            merged.reserve(left[i].phrase.size() + right[j].phrase.size());
+            merged.append(left[i].phrase);
+            merged.append(right[j].phrase);
+            float sc = left[i].score + right[j].score + split_bonus - 0.5f;
+            composed.push_back(CandItem{std::move(merged), FK_CAND_ZHUYIN_SHORTHAND, sc});
+          }
+        }
+      }
+      std::sort(composed.begin(), composed.end(),
+                [](const CandItem& a, const CandItem& b) { return a.score > b.score; });
+      for (const auto& c : composed) {
+        sh_cands.push_back(c);
+        if (sh_cands.size() >= 12) break;
+      }
+    }
+  }
+
+  // Track B2: Toneless smart prediction BEFORE tone keys are typed!
+  // 1) Single syllable without tone yet (e.g. ㄨㄛ -> 我/喔/握/窩, ㄋㄧ -> 你/呢, ㄕ -> 是/時/事):
+  //    merge all 5 tones sorted by McBopomofo frequency so common words appear #1 immediately!
+  // 2) Multi-syllable toneless (e.g. ㄕㄜㄇㄛ / ㄕㄣㄇㄜ -> 什麼, ㄋㄧㄏㄠ -> 你好, ㄨㄛㄕ -> 我是):
+  //    project each syllable to its leading symbol and query ShorthandEngine when Track A has no multi-char match!
+  std::vector<CandItem> toneless_cands;
+  if (!any_tone_typed_) {
+    if (!track_a_broken_ && grid_->length() == 0 && !reading_buf_.isEmpty() && !reading_buf_.hasToneMarker()) {
+      std::string base = reading_buf_.composedString();
+      static const char* kTones[5] = {"", "ˊ", "ˇ", "ˋ", "˙"};
+      std::unordered_set<std::string> seen_tl;
+      for (int t = 0; t < 5; ++t) {
+        std::string r = base + kTones[t];
+        auto unis = lm_->getUnigrams(r);
+        for (const auto& u : unis) {
+          if (isRawBopomofoGlyph(u.value())) continue;
+          if (seen_tl.insert(u.value()).second) {
+            toneless_cands.push_back(
+                CandItem{u.value(), FK_CAND_ZHUYIN_FULL, static_cast<float>(u.score())});
+          }
+        }
+      }
+      if (shorthand_.isLoaded() && shorthand_syms_.size() == 1) {
+        ShorthandEngine::Hit s1[8];
+        size_t n1 = shorthand_.lookup(shorthand_syms_.data(), 1, s1, 8);
+        for (size_t i = 0; i < n1; ++i) {
+          std::string p(s1[i].phrase);
+          if (seen_tl.insert(p).second) {
+            toneless_cands.push_back(CandItem{std::move(p), FK_CAND_ZHUYIN_SHORTHAND, s1[i].score - 0.5f});
+          }
+        }
+      }
+      std::sort(toneless_cands.begin(), toneless_cands.end(),
+                [](const CandItem& a, const CandItem& b) { return a.score > b.score; });
+    } else if (shorthand_.isLoaded() && !toneless_broken_ && !track_a_has_multichar_node) {
+      std::vector<uint8_t> syl_initials = toneless_initials_;
+      if (!toneless_buf_.isEmpty()) {
+        std::string cur_tl = toneless_buf_.composedString();
+        if (cur_tl.size() >= 3) {
+          static const char* kSyms[37] = {
+              "ㄅ","ㄆ","ㄇ","ㄈ","ㄉ","ㄊ","ㄋ","ㄌ","ㄍ","ㄎ","ㄏ",
+              "ㄐ","ㄑ","ㄒ","ㄓ","ㄔ","ㄕ","ㄖ","ㄗ","ㄘ","ㄙ",
+              "ㄧ","ㄨ","ㄩ","ㄚ","ㄛ","ㄜ","ㄝ","ㄞ","ㄟ","ㄠ","ㄡ",
+              "ㄢ","ㄣ","ㄤ","ㄥ","ㄦ"
+          };
+          std::string first_sym = cur_tl.substr(0, 3);
+          for (uint8_t id = 1; id <= 37; ++id) {
+            if (first_sym == kSyms[id - 1]) {
+              syl_initials.push_back(id);
+              break;
+            }
+          }
+        }
+      }
+      if (syl_initials.size() >= 2 && syl_initials.size() <= ShorthandEngine::kMaxSyllables) {
+        ShorthandEngine::Hit proj_hits[12];
+        size_t pn = shorthand_.lookup(syl_initials.data(), syl_initials.size(), proj_hits, 12);
+        for (size_t i = 0; i < pn; ++i) {
+          toneless_cands.push_back(
+              CandItem{std::string(proj_hits[i].phrase), FK_CAND_ZHUYIN_SHORTHAND, proj_hits[i].score});
+        }
+      }
+    }
+  }
+
+  // Track C: Bilingual mixed English (SymSpell) — skipped when pure-Zhuyin mode is enabled
+  SymSpellMmapEngine::Suggestion en_sugs[8];
+  size_t en_count = 0;
+  bool has_exact_en = false;
+  if (!no_mixed_english_ && symspell_.isLoaded() && isAsciiAlphaString(raw_ascii_) &&
+      raw_ascii_.size() >= 2) {
+    en_count = symspell_.lookup(raw_ascii_, en_sugs, 8);
+    if (en_count > 0 && en_sugs[0].distance == 0) {
+      has_exact_en = true;
+    }
+  }
+
+  // Detect weak toneless 1-char Tone-1 fragmentation (e.g. "helo" -> "疵高ㄟ", "ok" -> "ㄟ婀")
+  bool track_a_is_weak_toneless_fragment =
+      track_a_has_full_valid && !any_tone_typed_ && !track_a_has_multichar_node &&
+      raw_ascii_.size() >= 2 &&
+      (track_a_total_score / static_cast<double>(std::max<size_t>(1, grid_->length() + 1)) < -3.5);
+
+  bool track_a_strong = track_a_has_full_valid && !track_a_is_weak_toneless_fragment;
+  bool sh_has_direct = !sh_cands.empty() && sh_cands[0].score > -6.0f;
+
+  bool high_freq_en_exact =
+      has_exact_en &&
+      ((raw_ascii_.size() >= 4 && en_sugs[0].word_id < 25000) ||
+       (raw_ascii_.size() == 3 && en_sugs[0].word_id < 12000) ||
+       (raw_ascii_.size() == 2 && en_sugs[0].word_id < 1500));
+
+  // Arbitration:
+  // 1. Strong English: no tones typed, Track A is NOT strong, and SymSpell found exact or 1-edit
+  //    English word (for 3+ letter words or ultra-common 2-letter words like "ok"/"go"/"hi")
+  //    without a stronger direct shorthand phrase.
+  bool english_leads =
+      (en_count > 0) && !any_tone_typed_ && !track_a_strong &&
+      ((high_freq_en_exact && (raw_ascii_.size() >= 4 || !sh_has_direct)) ||
+       (raw_ascii_.size() >= 4 && !sh_has_direct) ||
+       (raw_ascii_.size() >= 3 && sh_cands.empty()));
+
+  bool is_single_toneless_syl =
+      !toneless_cands.empty() && grid_->length() == 0 && !reading_buf_.isEmpty();
+  bool multi_toneless_beats_sh =
+      !toneless_cands.empty() && grid_->length() >= 1 &&
+      (sh_cands.empty() || toneless_cands[0].score > sh_cands[0].score + 1.0f);
+
+  bool shorthand_leads =
+      !english_leads && !sh_cands.empty() && !multi_toneless_beats_sh &&
+      (!track_a_strong || !any_tone_typed_);
+
+  if (english_leads) {
+    for (size_t i = 0; i < en_count && i < 6; ++i) {
+      std::string w = applyShiftCase(std::string(en_sugs[i].word), raw_ascii_);
+      uint32_t src = (en_sugs[i].distance == 0) ? FK_CAND_ENGLISH_EXACT : FK_CAND_ENGLISH_FUZZY;
+      pushCand(w, src, 8.0f - static_cast<float>(i));
+    }
+    for (size_t i = 0; i < toneless_cands.size() && i < 12; ++i) {
+      pushCand(toneless_cands[i].text, toneless_cands[i].source, toneless_cands[i].score);
+    }
+    for (size_t i = 0; i < sh_cands.size() && i < 6; ++i) {
+      pushCand(sh_cands[i].text, FK_CAND_ZHUYIN_SHORTHAND, sh_cands[i].score);
+    }
+    if (track_a_has_full_valid) {
+      pushCand(track_a_sentence, FK_CAND_ZHUYIN_FULL, static_cast<float>(track_a_total_score));
+    }
+  } else if (is_single_toneless_syl) {
+    // Single valid toneless syllable (e.g. ㄨㄛ -> 我, ㄋㄧ -> 你, ㄉㄜ -> 的, ㄕㄣ -> 什/身/神):
+    // surface top toneless character #1 immediately, while keeping high-freq 2-key shorthand in Top-3!
+    pushCand(toneless_cands[0].text, toneless_cands[0].source, toneless_cands[0].score);
+    if (!sh_cands.empty() && sh_cands[0].score > -5.5f) {
+      pushCand(sh_cands[0].text, FK_CAND_ZHUYIN_SHORTHAND, sh_cands[0].score);
+    }
+    if (sh_cands.size() >= 2 && sh_cands[1].score > -5.5f) {
+      pushCand(sh_cands[1].text, FK_CAND_ZHUYIN_SHORTHAND, sh_cands[1].score);
+    }
+    for (size_t i = 1; i < toneless_cands.size() && i < 16; ++i) {
+      pushCand(toneless_cands[i].text, toneless_cands[i].source, toneless_cands[i].score);
+    }
+    for (size_t i = 0; i < sh_cands.size() && i < 6; ++i) {
+      pushCand(sh_cands[i].text, FK_CAND_ZHUYIN_SHORTHAND, sh_cands[i].score);
+    }
+    if (en_count > 0 && high_freq_en_exact) {
+      uint32_t src = (en_sugs[0].distance == 0) ? FK_CAND_ENGLISH_EXACT : FK_CAND_ENGLISH_FUZZY;
+      pushCand(applyShiftCase(std::string(en_sugs[0].word), raw_ascii_), src, 4.0f);
+    }
+  } else if (shorthand_leads) {
+    pushCand(sh_cands[0].text, FK_CAND_ZHUYIN_SHORTHAND, sh_cands[0].score);
+    // Surface exact high-frequency or 4+-letter English collision in slot 2
+    if (en_count > 0 && (high_freq_en_exact || raw_ascii_.size() >= 4)) {
+      uint32_t src = (en_sugs[0].distance == 0) ? FK_CAND_ENGLISH_EXACT : FK_CAND_ENGLISH_FUZZY;
+      pushCand(applyShiftCase(std::string(en_sugs[0].word), raw_ascii_), src, 6.0f);
+    }
+    for (size_t i = 1; i < sh_cands.size() && i < 12; ++i) {
+      pushCand(sh_cands[i].text, FK_CAND_ZHUYIN_SHORTHAND, sh_cands[i].score);
+    }
+    if (track_a_has_full_valid) {
+      pushCand(track_a_sentence, FK_CAND_ZHUYIN_FULL, static_cast<float>(track_a_total_score));
+    }
+    for (size_t i = 0; i < en_count && i < 3; ++i) {
+      uint32_t src = (en_sugs[i].distance == 0) ? FK_CAND_ENGLISH_EXACT : FK_CAND_ENGLISH_FUZZY;
+      pushCand(applyShiftCase(std::string(en_sugs[i].word), raw_ascii_), src, 4.0f);
+    }
+  } else if (track_a_has_full_valid) {
+    // When user hasn't typed any tone yet (e.g. ㄨㄛ -> 我, ㄋㄧ -> 你, ㄕㄜㄇㄛ -> 什麼),
+    // promote high-frequency toneless matches ahead of Tone-1-only fragmentation!
+    if (!toneless_cands.empty() && !track_a_has_multichar_node) {
+      for (size_t i = 0; i < toneless_cands.size() && i < 16; ++i) {
+        pushCand(toneless_cands[i].text, toneless_cands[i].source, toneless_cands[i].score);
+      }
+    }
+    pushCand(track_a_sentence, FK_CAND_ZHUYIN_FULL, static_cast<float>(track_a_total_score));
+    if (en_count > 0 && !any_tone_typed_ && (has_exact_en || raw_ascii_.size() >= 4)) {
+      uint32_t src = (en_sugs[0].distance == 0) ? FK_CAND_ENGLISH_EXACT : FK_CAND_ENGLISH_FUZZY;
+      pushCand(applyShiftCase(std::string(en_sugs[0].word), raw_ascii_), src, 5.0f);
+    }
+    for (size_t i = 0; i < sh_cands.size() && i < 4; ++i) {
+      pushCand(sh_cands[i].text, FK_CAND_ZHUYIN_SHORTHAND, sh_cands[i].score);
+    }
+    for (const auto& full_val : full_tail_cands) {
+      pushCand(full_val, FK_CAND_ZHUYIN_FULL, -1.0f);
+      if (current_candidates_.size() >= 24) break;
+    }
+  } else {
+    for (size_t i = 0; i < toneless_cands.size() && i < 16; ++i) {
+      pushCand(toneless_cands[i].text, toneless_cands[i].source, toneless_cands[i].score);
+    }
+    for (size_t i = 0; i < en_count && i < 6; ++i) {
+      std::string w = applyShiftCase(std::string(en_sugs[i].word), raw_ascii_);
+      uint32_t src = (en_sugs[i].distance == 0) ? FK_CAND_ENGLISH_EXACT : FK_CAND_ENGLISH_FUZZY;
+      pushCand(w, src, 5.0f - static_cast<float>(i));
+    }
+  }
+
+  // Personal frequency learning boost (frozen in Armor Mode):
+  // Promote user-selected items cleanly to the front WITHOUT comparing heterogeneous raw scores
+  // across Track A (-15.0), tail (-1.0), and English (+6.0) — preserves exact arbitration order for unboosted items!
+  if (user_db_ && !user_db_->isLearningFrozen() && current_candidates_.size() > 1) {
+    struct RankedCand {
+      CandItem item;
+      uint32_t boost;
+      size_t orig_idx;
+    };
+    bool any_boost = false;
+    std::vector<RankedCand> ranked;
+    ranked.reserve(current_candidates_.size());
+    for (size_t i = 0; i < current_candidates_.size(); ++i) {
+      uint32_t cnt = user_db_->querySelectionBoost("zh", raw_ascii_, current_candidates_[i].text);
+      if (cnt > 0) any_boost = true;
+      ranked.push_back(RankedCand{std::move(current_candidates_[i]), cnt, i});
+    }
+    if (any_boost) {
+      std::stable_sort(ranked.begin(), ranked.end(),
+                       [](const RankedCand& a, const RankedCand& b) {
+                         if (a.boost != b.boost) return a.boost > b.boost;
+                         return a.orig_idx < b.orig_idx;
+                       });
+    }
+    current_candidates_.clear();
+    for (auto& r : ranked) {
+      current_candidates_.push_back(std::move(r.item));
+    }
+  }
+
+  // Pure Zhuyin mode: offer literal Bopomofo symbols (ㄅㄆㄇ...) so users can type Bopomofo directly!
+  // Mixed CN/EN mode: offer raw ASCII escape hatch at the end if alphabetical.
+  if (no_mixed_english_) {
+    std::string bpmf = daqianAsciiToBopomofo(raw_ascii_);
+    if (!bpmf.empty()) {
+      pushCand(bpmf, FK_CAND_RAW_FALLBACK, -50.0f);
+    }
+  } else if (isAsciiAlphaString(raw_ascii_) && raw_ascii_.size() >= 2) {
+    pushCand(raw_ascii_, FK_CAND_RAW_FALLBACK, -50.0f);
+  }
+}
+
+uint32_t FongKeyEngine::utf8ToUtf16Len(const std::string& s) {
+  uint32_t count = 0;
+  for (size_t i = 0; i < s.size();) {
+    unsigned char c = static_cast<unsigned char>(s[i]);
+    if (c < 0x80) {
+      ++count;
+      i += 1;
+    } else if ((c & 0xE0) == 0xC0) {
+      ++count;
+      i += 2;
+    } else if ((c & 0xF0) == 0xE0) {
+      ++count;
+      i += 3;
+    } else {
+      count += 2;  // Surrogate pair for >= U+10000
+      i += 4;
+    }
+  }
+  return count;
+}
+
+void FongKeyEngine::populateResponse(fk_response_t* out_resp, const std::string& committed,
+                                     uint32_t consumed) {
+  arena_.reset();
+  std::memset(out_resp, 0, sizeof(*out_resp));
+
+  std::string conv_committed = maybeConvertOutput(committed);
+  out_resp->committed_text = arena_.copyString(conv_committed, &out_resp->committed_len);
+
+  // Build composing preview string: top candidate if available, else current Bopomofo/raw
+  std::string composing;
+  if (!raw_ascii_.empty()) {
+    if (!current_candidates_.empty()) {
+      composing = maybeConvertOutput(current_candidates_[0].text);
+      // Append unfinished Bopomofo reading if Track A is mid-syllable and didn't include it
+      if (!track_a_broken_ && !reading_buf_.isEmpty() && !shorthand_eligible_) {
+        std::string cur = reading_buf_.composedString();
+        if (!hasRealMandarinUnigram(lm_, reading_buf_.syllable(), cur)) {
+          composing += cur;
+        }
+      }
+    } else if (!track_a_broken_ && !reading_buf_.isEmpty()) {
+      composing = reading_buf_.composedString();
+    } else if (no_mixed_english_) {
+      composing = daqianAsciiToBopomofo(raw_ascii_);
+    } else {
+      composing = raw_ascii_;
+    }
+  }
+
+  out_resp->composing_text = arena_.copyString(composing, &out_resp->composing_len);
+  out_resp->cursor_utf16 = utf8ToUtf16Len(composing);
+  out_resp->consumed = consumed;
+  out_resp->armor_active = (user_db_ && user_db_->isLearningFrozen()) ? 1u : 0u;
+
+  uint32_t n = static_cast<uint32_t>(
+      std::min<size_t>(current_candidates_.size(), FK_MAX_CANDIDATES));
+  out_resp->candidate_count = n;
+  for (uint32_t i = 0; i < n; ++i) {
+    std::string disp = maybeConvertOutput(current_candidates_[i].text);
+    out_resp->candidates[i].text = arena_.copyString(disp, &out_resp->candidates[i].text_len);
+    out_resp->candidates[i].source = current_candidates_[i].source;
+    out_resp->candidates[i].score = current_candidates_[i].score;
+  }
+}
+
+void FongKeyEngine::recordLatencyUs(uint64_t us) {
+  latency_ring_[latency_cursor_] = us;
+  latency_cursor_ = (latency_cursor_ + 1) % kLatencyWindow;
+  if (latency_count_ < kLatencyWindow) ++latency_count_;
+}
+
+fk_status_t FongKeyEngine::processKey(const fk_key_event_t& ev, fk_response_t* out_resp) {
+  if (!out_resp || ev.struct_size != sizeof(fk_key_event_t)) {
+    ++error_count_;
+    return FK_ERR_INVALID_ARG;
+  }
+  if (!lm_ || !grid_) {
+    ++error_count_;
+    return FK_ERR_NOT_READY;
+  }
+
+  auto t0 = SteadyClock::now();
+  ++total_keystrokes_;
+
+  std::string committed;
+  uint32_t consumed = 1u;
+
+  switch (ev.event_type) {
+    case FK_KEY_CLEAR: {
+      clearComposingState();
+      break;
+    }
+    case FK_KEY_COMMIT_RAW: {
+      if (!raw_ascii_.empty()) {
+        committed = raw_ascii_;
+        clearComposingState();
+      } else {
+        consumed = 0u;
+      }
+      break;
+    }
+    case FK_KEY_SELECT_CANDIDATE: {
+      uint32_t idx = ev.keycode;
+      if (idx < current_candidates_.size()) {
+        committed = current_candidates_[idx].text;
+        if (user_db_ && !user_db_->isLearningFrozen()) {
+          user_db_->recordSelection("zh", raw_ascii_, committed);
+        }
+        clearComposingState();
+      } else {
+        consumed = 0u;
+      }
+      break;
+    }
+    case FK_KEY_ENTER: {
+      if (!raw_ascii_.empty()) {
+        if (!current_candidates_.empty()) {
+          committed = current_candidates_[0].text;
+        } else if (no_mixed_english_) {
+          committed = daqianAsciiToBopomofo(raw_ascii_);
+        } else {
+          committed = raw_ascii_;
+        }
+        if (user_db_ && !user_db_->isLearningFrozen()) {
+          user_db_->recordSelection("zh", raw_ascii_, committed);
+        }
+        clearComposingState();
+      } else {
+        consumed = 0u;
+      }
+      break;
+    }
+    case FK_KEY_BACKSPACE: {
+      if (!key_history_.empty()) {
+        key_history_.pop_back();
+        replayBuffer();
+        rebuildCandidates();
+      } else {
+        consumed = 0u;
+      }
+      break;
+    }
+    case FK_KEY_SPACE: {
+      if (raw_ascii_.empty()) {
+        consumed = 0u;
+        break;
+      }
+      if (english_mode_active_) {
+        committed = (!current_candidates_.empty() ? current_candidates_[0].text : raw_ascii_) + " ";
+        clearComposingState();
+        break;
+      }
+      // Deterministic Spacebar rule in Zhuyin mode:
+      // 1. If Track A has a single uncommitted valid Tone-1 syllable (grid empty, reading_buf valid),
+      //    Spacebar ALWAYS inputs Tone-1 (never accidentally commits 2-char shorthand on e.g. ㄅㄤ=幫).
+      // 2. If Track A already has committed syllables in grid AND reading_buf has a valid Tone-1
+      //    syllable (and we are not in pure multi-initial shorthand), Spacebar inputs Tone-1.
+      bool is_single_valid_syllable =
+          !track_a_broken_ && grid_->length() == 0 && !reading_buf_.isEmpty() &&
+          hasRealMandarinUnigram(lm_, reading_buf_.syllable(), reading_buf_.composedString());
+      bool is_multi_valid_tone1 =
+          !track_a_broken_ && grid_->length() > 0 && !reading_buf_.isEmpty() &&
+          hasRealMandarinUnigram(lm_, reading_buf_.syllable(), reading_buf_.composedString()) &&
+          !(shorthand_eligible_ && !any_tone_typed_ && shorthand_syms_.size() >= 2 &&
+            !current_candidates_.empty() &&
+            current_candidates_[0].source == FK_CAND_ZHUYIN_SHORTHAND);
+      bool can_be_tone1 = is_single_valid_syllable || is_multi_valid_tone1;
+      if (can_be_tone1) {
+        key_history_.push_back(KeyRecord{FK_KEY_SPACE, ' ', ev.flags});
+        raw_ascii_.push_back(' ');
+        shorthand_eligible_ = false;
+        any_tone_typed_ = true;
+        grid_->insertReading(reading_buf_.composedString());
+        reading_buf_.clear();
+        rebuildCandidates();
+      } else {
+        // Commit Top-1 candidate (full sentence, shorthand, mixed English, or literal Bopomofo)
+        committed = !current_candidates_.empty()
+                        ? current_candidates_[0].text
+                        : (no_mixed_english_ ? daqianAsciiToBopomofo(raw_ascii_) : raw_ascii_);
+        if (user_db_ && !user_db_->isLearningFrozen()) {
+          user_db_->recordSelection("zh", raw_ascii_, committed);
+        }
+        clearComposingState();
+      }
+      break;
+    }
+    case FK_KEY_CHAR: {
+      if (ev.keycode == 0u || ev.keycode > 0x7Fu) {
+        consumed = 0u;
+        break;
+      }
+      constexpr size_t kMaxComposingKeys = 128;
+      if (key_history_.size() >= kMaxComposingKeys) {
+        committed = !current_candidates_.empty()
+                        ? current_candidates_[0].text
+                        : (no_mixed_english_ ? daqianAsciiToBopomofo(raw_ascii_) : raw_ascii_);
+        clearComposingState();
+      }
+      char ch = static_cast<char>(ev.keycode & 0x7Fu);
+      key_history_.push_back(KeyRecord{FK_KEY_CHAR, static_cast<uint32_t>(ch), ev.flags});
+      applySingleCharToState(ch, ev.flags);
+      rebuildCandidates();
+      break;
+    }
+    default:
+      ++error_count_;
+      return FK_ERR_INVALID_ARG;
+  }
+
+  populateResponse(out_resp, committed, consumed);
+
+  auto t1 = SteadyClock::now();
+  uint64_t us = static_cast<uint64_t>(
+      std::chrono::duration_cast<std::chrono::microseconds>(t1 - t0).count());
+  recordLatencyUs(us);
+  return FK_OK;
+}
+
+fk_status_t FongKeyEngine::predictNext(const char* preceding_utf8, size_t in_len,
+                                       fk_response_t* out_resp) {
+  if (!out_resp || !lm_) return FK_ERR_INVALID_ARG;
+  arena_.reset();
+  std::memset(out_resp, 0, sizeof(*out_resp));
+  out_resp->armor_active = (user_db_ && user_db_->isLearningFrozen()) ? 1u : 0u;
+
+  std::vector<std::string> results;
+  std::unordered_set<std::string> seen;
+  auto addPred = [&](const std::string& s) {
+    if (s.empty() || results.size() >= 20) return;
+    if (seen.insert(s).second) results.push_back(s);
+  };
+
+  // Extract last non-whitespace UTF-8 codepoint from preceding text
+  std::string last_char;
+  if (preceding_utf8 && in_len > 0) {
+    size_t end = in_len;
+    while (end > 0 && (preceding_utf8[end - 1] == ' ' || preceding_utf8[end - 1] == '\n' ||
+                       preceding_utf8[end - 1] == '\t')) {
+      --end;
+    }
+    if (end > 0) {
+      size_t start = end - 1;
+      while (start > 0 && (static_cast<unsigned char>(preceding_utf8[start]) & 0xC0) == 0x80) {
+        --start;
+      }
+      last_char.assign(preceding_utf8 + start, end - start);
+    }
+  }
+
+  // 1. Query zero-copy mmap AssociatedPhrasesV2 for Taiwan next-word continuations
+  if (!last_char.empty() && lm_->isAssociatedPhrasesV2Loaded()) {
+    std::string query_char = last_char;
+    auto phrases = lm_->findAssociatedPhrasesV2(query_char, {});
+    if (phrases.empty() &&
+        (opencc_.mode() == FK_OPENCC_TW_TO_S || opencc_.mode() == FK_OPENCC_TW_TO_SP)) {
+      std::string trad_char;
+      if (opencc_.convertWithModeChecked(FK_OPENCC_S_TO_TW, last_char, &trad_char) &&
+          trad_char != last_char) {
+        query_char = std::move(trad_char);
+        phrases = lm_->findAssociatedPhrasesV2(query_char, {});
+      }
+    }
+    for (const auto& p : phrases) {
+      if (p.value.size() > query_char.size() && p.value.rfind(query_char, 0) == 0) {
+        std::string suffix = p.value.substr(query_char.size());
+        addPred(suffix);
+        if (results.size() >= 8) break;
+      }
+    }
+  }
+
+  // 2. High-frequency Taiwan conversational follow-up particles/pronouns
+  static const char* kCommonFollowUps[] = {
+      "的", "了", "是", "我", "在", "都", "嗎", "呢", "吧", "喔", "好", "對", "也", "就"};
+  for (const char* w : kCommonFollowUps) {
+    if (last_char != w) addPred(w);
+    if (results.size() >= 12) break;
+  }
+
+  uint32_t n = static_cast<uint32_t>(std::min<size_t>(results.size(), FK_MAX_CANDIDATES));
+  out_resp->candidate_count = n;
+  for (uint32_t i = 0; i < n; ++i) {
+    std::string disp = maybeConvertOutput(results[i]);
+    out_resp->candidates[i].text = arena_.copyString(disp, &out_resp->candidates[i].text_len);
+    out_resp->candidates[i].source = FK_CAND_ZHUYIN_FULL;
+    out_resp->candidates[i].score = 1.0f - static_cast<float>(i) * 0.05f;
+  }
+  return FK_OK;
+}
+
+static bool decodeSingleUtf8Codepoint(const char* s, size_t len, uint32_t* out_cp) {
+  if (!s || len == 0 || !out_cp) return false;
+  const auto* p = reinterpret_cast<const uint8_t*>(s);
+  if (len == 3 && (p[0] & 0xF0u) == 0xE0u && (p[1] & 0xC0u) == 0x80u && (p[2] & 0xC0u) == 0x80u) {
+    uint32_t cp = ((p[0] & 0x0Fu) << 12) | ((p[1] & 0x3Fu) << 6) | (p[2] & 0x3Fu);
+    if (cp >= 0x800u && !(cp >= 0xD800u && cp <= 0xDFFFu)) {
+      *out_cp = cp;
+      return true;
+    }
+  } else if (len == 4 && (p[0] & 0xF8u) == 0xF0u && (p[1] & 0xC0u) == 0x80u &&
+             (p[2] & 0xC0u) == 0x80u && (p[3] & 0xC0u) == 0x80u) {
+    uint32_t cp =
+        ((p[0] & 0x07u) << 18) | ((p[1] & 0x3Fu) << 12) | ((p[2] & 0x3Fu) << 6) | (p[3] & 0x3Fu);
+    if (cp >= 0x10000u && cp <= 0x10FFFFu) {
+      *out_cp = cp;
+      return true;
+    }
+  }
+  return false;
+}
+
+int32_t FongKeyEngine::lookupReading(const char* utf8_char, size_t in_len, char* utf8_out,
+                                     size_t out_capacity) {
+  if (!utf8_char || !utf8_out || out_capacity == 0) return FK_ERR_INVALID_ARG;
+  utf8_out[0] = '\0';
+  uint32_t target_cp = 0;
+  if (!decodeSingleUtf8Codepoint(utf8_char, in_len, &target_cp)) return 0;
+
+  if (!reading_index_built_ && mcb_mapped_.chars() && mcb_mapped_.length() > 0) {
+    reading_index_built_ = true;
+    struct TempRec {
+      uint32_t cp;
+      uint32_t off;
+      uint16_t len;
+      float score;
+    };
+    std::vector<TempRec> tmp;
+    tmp.reserve(26000);
+    const char* base = mcb_mapped_.chars();
+    const char* p = base;
+    const char* end = base + mcb_mapped_.length();
+    while (p < end) {
+      const char* nl = static_cast<const char*>(std::memchr(p, '\n', static_cast<size_t>(end - p)));
+      const char* line_end = nl ? nl : end;
+      if (line_end > p && p[0] != '#' && p[0] != '_') {
+        const char* sp1 = static_cast<const char*>(std::memchr(p, ' ', static_cast<size_t>(line_end - p)));
+        if (sp1 && sp1 > p && !std::memchr(p, '-', static_cast<size_t>(sp1 - p))) {
+          const char* w_start = sp1 + 1;
+          const char* sp2 = static_cast<const char*>(std::memchr(w_start, ' ', static_cast<size_t>(line_end - w_start)));
+          if (sp2 && sp2 > w_start) {
+            size_t w_len = static_cast<size_t>(sp2 - w_start);
+            uint32_t cp = 0;
+            if (decodeSingleUtf8Codepoint(w_start, w_len, &cp) &&
+                !(cp >= 0x3105u && cp <= 0x312Fu) && !(cp >= 0x02C7u && cp <= 0x02D9u)) {
+              float sc = -100.0f;
+              const char* s_start = sp2 + 1;
+              if (s_start < line_end) {
+                size_t slen = std::min<size_t>(static_cast<size_t>(line_end - s_start), 31u);
+                char num_buf[32];
+                std::memcpy(num_buf, s_start, slen);
+                num_buf[slen] = '\0';
+                sc = std::strtof(num_buf, nullptr);
+              }
+              size_t r_len = static_cast<size_t>(sp1 - p);
+              if (r_len > 0 && r_len <= 64u) {
+                tmp.push_back(TempRec{cp, static_cast<uint32_t>(p - base), static_cast<uint16_t>(r_len), sc});
+              }
+            }
+          }
+        }
+      }
+      p = nl ? (nl + 1) : end;
+    }
+    std::sort(tmp.begin(), tmp.end(), [](const TempRec& a, const TempRec& b) {
+      if (a.cp != b.cp) return a.cp < b.cp;
+      return a.score > b.score;
+    });
+    char_readings_.clear();
+    char_readings_.reserve(24000);
+    for (const auto& rec : tmp) {
+      if (char_readings_.empty() || char_readings_.back().codepoint != rec.cp) {
+        char_readings_.push_back(CharReadingEntry{rec.cp, rec.off, rec.len});
+      }
+    }
+    char_readings_.shrink_to_fit();
+  }
+
+  auto it = std::lower_bound(
+      char_readings_.begin(), char_readings_.end(), target_cp,
+      [](const CharReadingEntry& e, uint32_t cp) { return e.codepoint < cp; });
+  if (it == char_readings_.end() || it->codepoint != target_cp) return 0;
+  if (static_cast<size_t>(it->reading_len) + 1u > out_capacity) return FK_ERR_OOM;
+  std::memcpy(utf8_out, mcb_mapped_.chars() + it->reading_off, it->reading_len);
+  utf8_out[it->reading_len] = '\0';
+  return static_cast<int32_t>(it->reading_len);
+}
+
+void FongKeyEngine::getMetrics(fk_metrics_t* out) const {
+  if (!out || out->struct_size != sizeof(fk_metrics_t)) return;
+  out->abi_version = FK_ABI_VERSION;
+  out->cold_start_us = cold_start_us_;
+  out->total_keystrokes = total_keystrokes_;
+
+  if (latency_count_ > 0) {
+    std::vector<uint64_t> sorted(latency_ring_, latency_ring_ + latency_count_);
+    std::sort(sorted.begin(), sorted.end());
+    auto pct = [&](double p) -> uint64_t {
+      size_t idx = static_cast<size_t>(std::ceil(p * static_cast<double>(sorted.size()))) - 1;
+      if (idx >= sorted.size()) idx = sorted.size() - 1;
+      return sorted[idx];
+    };
+    out->decode_p50_us = pct(0.50);
+    out->decode_p95_us = pct(0.95);
+    out->decode_p99_us = pct(0.99);
+  } else {
+    out->decode_p50_us = 0;
+    out->decode_p95_us = 0;
+    out->decode_p99_us = 0;
+  }
+
+  out->mapped_dict_bytes = mcb_mapped_.length() + assoc_mapped_.length() +
+                           shorthand_.mappedBytes() + symspell_.mappedBytes();
+  out->arena_capacity_bytes = arena_.capacity();
+  out->arena_peak_bytes = arena_.peak();
+  out->opencc_loaded = opencc_.isLoaded() ? 1u : 0u;
+  out->armor_active = (user_db_ && user_db_->isLearningFrozen()) ? 1u : 0u;
+  out->user_db_mode = user_db_ ? static_cast<uint32_t>(user_db_->mode()) : 0u;
+  out->error_count = error_count_;
+}
+
+}  // namespace fongkey

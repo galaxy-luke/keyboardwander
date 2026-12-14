@@ -1,0 +1,1991 @@
+package com.fongkey.ime
+
+import android.app.KeyguardManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.content.res.Configuration
+import android.graphics.Color
+import android.inputmethodservice.InputMethodService
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.SystemClock
+import android.os.UserManager
+import android.text.InputType
+import android.util.Log
+import android.view.KeyEvent
+import android.view.View
+import android.view.WindowInsets
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.ExtractedTextRequest
+import android.view.inputmethod.InputMethodManager
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import com.fongkey.coreffi.NativeCoreEngine
+import com.fongkey.ipc.EmailHistoryStore
+import com.fongkey.ipc.FongKeyPrefs
+import com.fongkey.ipc.IHandwritingCallback
+import com.fongkey.ipc.IHandwritingService
+import com.fongkey.ipc.IVoiceCallback
+import com.fongkey.ipc.IVoiceService
+import com.fongkey.ipc.ImeThemePalette
+import com.fongkey.ipc.ThemeCatalog
+import java.io.File
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * FongKey Air-Gapped Android InputMethodService (dedicated android:process=":ime", directBootAware=true).
+ */
+class FongKeyImeService : InputMethodService() {
+
+    private var engine: NativeCoreEngine? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val ioExecutor = Executors.newSingleThreadExecutor()
+    private val diag = DiagnosticsRingBuffer()
+    private lateinit var clipboardMgr: ArmoredClipboardManager
+
+    private lateinit var rootContainer: LinearLayout
+    private lateinit var perfHud: PerfHudView
+    private lateinit var topHeaderStack: FrameLayout
+    private lateinit var topToolbar: TopToolbarView
+    private lateinit var voiceBar: VoiceBarView
+    private lateinit var candidateBar: CandidateBarView
+    private lateinit var bodyStack: FrameLayout
+    private lateinit var keyboardView: KeyboardCanvasView
+    private lateinit var clipboardPanel: ClipboardPanelView
+    private lateinit var handwritingPad: HandwritingPadView
+    private lateinit var compactVoiceStrip: CompactVoiceStripView
+    private lateinit var bottomSpacer: View
+
+    private var mode: KeyboardMode = KeyboardMode.DAQIAN_41
+    private var lastAlphaMode: KeyboardMode = KeyboardMode.DAQIAN_41
+    private var prefs: FongKeyPrefs = FongKeyPrefs()
+    private var shifted: Boolean = false
+    private var simplifiedMode: Boolean = false
+    private var armorActive: Boolean = false
+    private var isPasswordField: Boolean = false
+    private var appImeAction: Int = EditorInfo.IME_ACTION_NONE
+    private var enterIsNewlineMode: Boolean = true
+    private var hasActiveComposing: Boolean = false
+    private var hasVoicePartialComposing: Boolean = false
+    private var showingNextPredictions: Boolean = false
+    private var currentNextPredictions: List<String> = emptyList()
+    private var showingEmailSuggestions: Boolean = false
+    private var currentEmailSuggestions: List<String> = emptyList()
+    private var emailCommittedPrefixLen: Int = 0
+    private var isEmailInput: Boolean = false
+    private var typedAtInCurrentField: Boolean = false
+    private var cachedEmailHistory: List<String> = emptyList()
+    private var lastEmptySpaceMs: Long = 0L
+    private var systemNavBottomPx: Int = 0
+    private var clipboardPanelOpen: Boolean = false
+    private var handwritingOpen: Boolean = false
+    private var showingHandwritingCandidates: Boolean = false
+    private var currentHandwritingCandidates: List<String> = emptyList()
+    private var currentHandwritingReadings: List<String> = emptyList()
+    private var hasHandwritingComposing: Boolean = false
+    private var hwLastAutoCommittedLen: Int = 0
+    private var hwPendingAutoCommit: Boolean = false
+    private var hwCurrentCharPreContext: String = ""
+    private var pendingHwRecognize: (() -> Unit)? = null
+
+    // Isolated :offline_ai Handwriting AIDL client
+    private val hwReqIdGen = AtomicLong(1L)
+    @Volatile private var hwCharStartReqId: Long = 0L
+    @Volatile private var hwLastAppliedReqId: Long = 0L
+    private var hwService: IHandwritingService? = null
+    private var hwBound: Boolean = false
+    private val hwAutoCommitWatchdog = Runnable {
+        if (hwPendingAutoCommit && handwritingOpen) {
+            hwPendingAutoCommit = false
+            hwCharStartReqId = hwReqIdGen.incrementAndGet()
+            if (hasHandwritingComposing && currentHandwritingCandidates.isNotEmpty()) {
+                val top = currentHandwritingCandidates[0]
+                hasHandwritingComposing = false
+                currentInputConnection?.commitText(top, 1)
+                hwLastAutoCommittedLen = top.length
+                candidateBar.setCandidates(
+                    currentHandwritingCandidates,
+                    highlightFirstAsDefault = false,
+                    subLabels = currentHandwritingReadings,
+                )
+            }
+            if (::handwritingPad.isInitialized) {
+                handwritingPad.clearCanvas()
+            }
+        }
+    }
+
+    private val hwConn = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            hwService = IHandwritingService.Stub.asInterface(service)
+            if (handwritingOpen) {
+                runCatching { hwService?.checkModelReady(hwCallback) }
+                    .onFailure { Log.e("FongKeyImeHW", "checkModelReady IPC failed: ${it.message}") }
+                pendingHwRecognize?.let { task ->
+                    pendingHwRecognize = null
+                    task.invoke()
+                }
+            }
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            // Keep hwBound=true because Android holds the binding and auto-reconnects; only unbindService() clears hwBound!
+            hwService = null
+        }
+    }
+
+    private val hwCallback = object : IHandwritingCallback.Stub() {
+        override fun onCandidates(requestId: Long, candidates: Array<out String>?) {
+            if (!handwritingOpen) return
+            val raw = candidates?.toList().orEmpty()
+            runOnUiThreadSafe {
+                // Monotonic filter: allows EVERY progressive stroke result (丨 -> 冂 -> 日 -> 是)
+                // to update the input box live, while discarding stale or post-clear responses!
+                if (!handwritingOpen || requestId <= hwLastAppliedReqId || requestId < hwCharStartReqId) {
+                    return@runOnUiThreadSafe
+                }
+                hwLastAppliedReqId = requestId
+                mainHandler.removeCallbacks(hwAutoCommitWatchdog)
+
+                if (raw.isEmpty()) {
+                    if (hwPendingAutoCommit) {
+                        hwPendingAutoCommit = false
+                        hwCharStartReqId = hwReqIdGen.incrementAndGet()
+                        handwritingPad.clearCanvas()
+                    }
+                    return@runOnUiThreadSafe
+                }
+                val converted = raw.map { convertHandwritingOutput(it) }.distinct()
+                showingHandwritingCandidates = true
+                showingNextPredictions = false
+                showingEmailSuggestions = false
+                hwLastAutoCommittedLen = 0
+                currentHandwritingCandidates = converted
+                hasHandwritingComposing = true
+                currentInputConnection?.setComposingText(converted[0], 1)
+
+                val readings = if (prefs.handwritingShowBopomofo) {
+                    converted.map { word ->
+                        if (word.codePointCount(0, word.length) == 1) {
+                            engine?.lookupReading(word).orEmpty()
+                        } else {
+                            ""
+                        }
+                    }
+                } else {
+                    emptyList()
+                }
+                currentHandwritingReadings = readings
+                if (hwPendingAutoCommit) {
+                    // Auto-commit timer expired while final stroke RPC was still in-flight -> commit cleanly now!
+                    hwPendingAutoCommit = false
+                    hwCharStartReqId = hwReqIdGen.incrementAndGet()
+                    hasHandwritingComposing = false
+                    val top = converted[0]
+                    currentInputConnection?.commitText(top, 1)
+                    handwritingPad.clearCanvas()
+                    hwLastAutoCommittedLen = top.length
+                    candidateBar.setCandidates(converted, highlightFirstAsDefault = false, subLabels = readings)
+                } else {
+                    candidateBar.setCandidates(converted, highlightFirstAsDefault = true, subLabels = readings)
+                }
+            }
+        }
+
+        override fun onModelStatus(downloaded: Boolean, detail: String?) {
+            runOnUiThreadSafe {
+                if (!::handwritingPad.isInitialized) return@runOnUiThreadSafe
+                handwritingPad.setModelDownloaded(downloaded)
+                if (downloaded) {
+                    handwritingPad.setHintMessage("在此手寫繁體中文／英文／數字（停筆自動上字清畫布）")
+                    topToolbar.showStatus(null)
+                } else {
+                    handwritingPad.setHintMessage("尚未下載離線手寫模型 (~18 MB)")
+                    topToolbar.showStatus("尚未下載手寫模型，點畫布中央或右上設定下載 (~18 MB)")
+                }
+            }
+        }
+
+        override fun onError(requestId: Long, errorCode: Int, detail: String?) {
+            runOnUiThreadSafe {
+                if (!handwritingOpen || (requestId > 0L && requestId < hwCharStartReqId)) return@runOnUiThreadSafe
+                mainHandler.removeCallbacks(hwAutoCommitWatchdog)
+                hwPendingAutoCommit = false
+                if (errorCode == 2) {
+                    handwritingPad.setModelDownloaded(false)
+                    handwritingPad.clearCanvas()
+                    topToolbar.showStatus("請先下載離線手寫模型 (~18 MB)")
+                } else {
+                    if (handwritingPad.hasStrokes() && !hasHandwritingComposing) {
+                        handwritingPad.clearCanvas()
+                    }
+                    topToolbar.showStatus("手寫辨識失敗：${detail ?: "請重試"}")
+                }
+            }
+        }
+    }
+
+    // Backspace swipe-left delete state & 1-tap Undo
+    private var swipeSelectedLen: Int = 0
+    private var lastUndoDeletedText: String? = null
+
+    // Isolated :offline_ai AIDL client
+    private val sessionNonceGen = AtomicLong(1L)
+    private var activeVoiceNonce: Long = 0L
+    private var voiceState: Int = 0
+    private var voiceTempShowKeyboard: Boolean = false
+    private var voiceService: IVoiceService? = null
+    private var voiceBinder: IBinder? = null
+    private var voiceBound: Boolean = false
+
+    private val voiceDeathRecipient = IBinder.DeathRecipient {
+        runOnUiThreadSafe {
+            diag.record(DiagnosticsRingBuffer.EVT_OFFLINE_AI_DIED, activeVoiceNonce)
+            unlinkVoiceDeathRecipient()
+            voiceService = null
+            voiceState = 0
+            activeVoiceNonce = 0L
+            hasVoicePartialComposing = false
+            updateVoiceBarState(0)
+            topToolbar.showStatus("語音服務已重啟，請再按一次")
+        }
+    }
+
+    private fun unlinkVoiceDeathRecipient() {
+        val b = voiceBinder
+        voiceBinder = null
+        if (b != null) {
+            runCatching { b.unlinkToDeath(voiceDeathRecipient, 0) }
+        }
+    }
+
+    private val voiceConn = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            unlinkVoiceDeathRecipient()
+            val svc = IVoiceService.Stub.asInterface(service)
+            voiceService = svc
+            voiceBinder = service
+            runCatching { service?.linkToDeath(voiceDeathRecipient, 0) }
+            if (voiceState == 1 && activeVoiceNonce > 0L) {
+                launchVoiceOnBoundService(activeVoiceNonce)
+            }
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            // Keep voiceBound=true because Android retains the connection until unbindService()
+            unlinkVoiceDeathRecipient()
+            voiceService = null
+            voiceState = 0
+            hasVoicePartialComposing = false
+            runOnUiThreadSafe { updateVoiceBarState(0) }
+        }
+    }
+
+    private val voiceCallback = object : IVoiceCallback.Stub() {
+        override fun onTranscript(
+            sessionNonce: Long,
+            utteranceId: Int,
+            revisionSeq: Int,
+            phase: Int,
+            engineMode: Int,
+            displayText: String?,
+            rawText: String?,
+            ttftMs: Long,
+        ) {
+            val text = displayText.orEmpty()
+            if (text.isEmpty()) return
+            runOnUiThreadSafe {
+                // Re-verify nonce, Armor Mode & lock-screen state STRICTLY on the main thread!
+                if (sessionNonce != activeVoiceNonce || armorActive || isPasswordField || isDeviceLockedSafe()) {
+                    return@runOnUiThreadSafe
+                }
+                if (ttftMs > 0L) {
+                    diag.record(DiagnosticsRingBuffer.EVT_VOICE_TTFT_MS, sessionNonce, ttftMs.toInt())
+                }
+                val ic = currentInputConnection ?: return@runOnUiThreadSafe
+                val converted = convertVoiceOutput(text)
+                if (phase == 0) {
+                    hasVoicePartialComposing = true
+                    ic.setComposingText(converted, 1)
+                    refreshNextWordPredictions(converted)
+                } else {
+                    hasVoicePartialComposing = false
+                    ic.commitText(converted, 1)
+                    refreshNextWordPredictions(converted)
+                }
+            }
+        }
+
+        override fun onStateChanged(sessionNonce: Long, state: Int) {
+            runOnUiThreadSafe {
+                if (sessionNonce != activeVoiceNonce || armorActive || isPasswordField || isDeviceLockedSafe()) {
+                    return@runOnUiThreadSafe
+                }
+                voiceState = state
+                if (state == 4) {
+                    hasVoicePartialComposing = false
+                    updateVoiceBarState(4)
+                } else {
+                    updateVoiceBarState(state)
+                }
+            }
+        }
+
+        override fun onAudioLevel(
+            sessionNonce: Long,
+            level0To100: Int,
+            speechDetected: Boolean,
+            silenceRemainingSec: Int,
+        ) {
+            runOnUiThreadSafe {
+                if (sessionNonce != activeVoiceNonce) return@runOnUiThreadSafe
+                voiceBar.updateAudioLevel(level0To100, speechDetected, silenceRemainingSec)
+            }
+        }
+
+        override fun onError(sessionNonce: Long, errorCode: Int, detail: String?) {
+            runOnUiThreadSafe {
+                if (sessionNonce != activeVoiceNonce) return@runOnUiThreadSafe
+                diag.record(DiagnosticsRingBuffer.EVT_VOICE_ERROR, sessionNonce, errorCode)
+                voiceState = 4
+                hasVoicePartialComposing = false
+                val msg = when (errorCode) {
+                    1 -> "請先至 FongKey 設定授予麥克風權限"
+                    2 -> "尚未推入離線模型（請見設定頁）"
+                    3 -> "偵測到靜音幀（HyperOS 麥克風受限）"
+                    4 -> "系統拒絕背景錄音，請點設定頁重試"
+                    else -> "語音引擎錯誤 ($errorCode)"
+                }
+                updateVoiceBarState(4, msg)
+            }
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        val t0 = SystemClock.elapsedRealtime()
+        val unlocked = isUserUnlockedSafe()
+        val openccDeDir = ensureOpenCcDeDir()
+        engine = runCatching {
+            NativeCoreEngine.createFromApkAssets(
+                assets = assets,
+                openccDataDir = openccDeDir,
+                armorModeInit = !unlocked,
+            )
+        }.getOrNull()
+        clipboardMgr = ArmoredClipboardManager(this).apply {
+            listener = object : ArmoredClipboardManager.Listener {
+                override fun onClipboardUpdated() {
+                    runOnUiThreadSafe { refreshClipboardUi() }
+                }
+            }
+        }
+        diag.record(
+            DiagnosticsRingBuffer.EVT_ENGINE_INIT_MS,
+            arg0 = (SystemClock.elapsedRealtime() - t0).toInt(),
+            arg1 = if (engine != null) 1 else 0,
+        )
+    }
+
+    override fun onCreateInputView(): View {
+        rootContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#15171C"))
+        }
+
+        perfHud = PerfHudView(this)
+
+        topToolbar = TopToolbarView(this).apply {
+            listener = object : TopToolbarView.Listener {
+                override fun onToggleTradSimp() = toggleTradSimp()
+                override fun onVoiceButtonClick() = toggleOfflineVoice()
+                override fun onNewlineButtonClick() = insertDirectNewline()
+                override fun onClipboardToggleClick() = toggleClipboardPanel()
+                override fun onQuickPasteClick() = pasteQuickPill()
+                override fun onUndoSwipeDelete() = undoLastSwipeDelete()
+                override fun onCursorArrowStep(deltaX: Int) = handleCursorMove(deltaX, 0)
+                override fun onOpenSettingsClick() = openSettingsFromKeyboard()
+            }
+        }
+
+        voiceBar = VoiceBarView(this).apply {
+            listener = object : VoiceBarView.Listener {
+                override fun onCloseVoiceBar() = closeVoiceBarAndKill()
+                override fun onToggleLanguageClick() = toggleTradSimp()
+                override fun onOpenSettingsClick() = openSettingsFromKeyboard()
+                override fun onMicCircleClick() = toggleOfflineVoice()
+            }
+        }
+
+        topHeaderStack = FrameLayout(this).apply {
+            addView(
+                topToolbar,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                ),
+            )
+            addView(
+                voiceBar,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                ),
+            )
+        }
+
+        candidateBar = CandidateBarView(this).apply {
+            listener = object : CandidateBarView.Listener {
+                override fun onCandidateClick(index: Int) = handleCandidateSelected(index)
+                override fun onConfirmClearAll() = performClearAllText()
+                override fun onCancelClearAll() {
+                    topToolbar.showStatus(null)
+                }
+            }
+        }
+
+        keyboardView = KeyboardCanvasView(this).apply {
+            listener = object : KeyboardCanvasView.Listener {
+                override fun onKeyTap(key: KeySpec, normX: Float, normY: Float, tsMs: Long) =
+                    handleKeyTap(key, normX, normY, tsMs)
+
+                override fun onSecondarySymbol(literal: String) {
+                    if (candidateBar.isClearAllConfirmShowing()) {
+                        candidateBar.showClearAllConfirm(false)
+                    }
+                    topToolbar.showUndoChip(false)
+                    topToolbar.showStatus(null)
+                    interruptVoicePartialIfNeeded()
+                    commitActiveComposingIfAny()
+                    if (literal == "@") typedAtInCurrentField = true
+                    currentInputConnection?.commitText(literal, 1)
+                    if (!tryRefreshEmailSuggestions("")) {
+                        clearEmailSuggestionsAndBar()
+                    }
+                }
+
+                override fun onLongPressAction(action: KeyAction) {
+                    when (action) {
+                        KeyAction.OPEN_SETTINGS -> openSettingsFromKeyboard()
+                        KeyAction.START_VOICE -> toggleOfflineVoice()
+                        KeyAction.TOGGLE_HANDWRITING -> toggleHandwritingPad()
+                        else -> {}
+                    }
+                }
+
+                override fun onEnterLongPress() = insertDirectNewline()
+
+                override fun onCursorMove(deltaX: Int, deltaY: Int) =
+                    handleCursorMove(deltaX, deltaY)
+
+                override fun onTrackpadModeChanged(active: Boolean) {
+                    if (active) commitActiveComposingIfAny()
+                    candidateBar.setTrackpadMode(active)
+                }
+
+                override fun onBackspaceSwipePreview(wordSteps: Int) =
+                    handleBackspaceSwipePreview(wordSteps)
+
+                override fun onBackspaceSwipeCommit() = handleBackspaceSwipeCommit()
+                override fun onBackspaceSwipeCancel() = handleBackspaceSwipeCancel()
+                override fun onBackspaceClearAllCountdown(secondsRemaining: Int) {
+                    if (secondsRemaining > 0) {
+                        topToolbar.showStatus("長壓刪除 ${secondsRemaining} 秒後詢問全文清空")
+                    } else {
+                        topToolbar.showStatus(null)
+                    }
+                }
+
+                override fun onBackspaceClearAllPrompt() {
+                    topToolbar.showStatus(null)
+                    candidateBar.showClearAllConfirm(true)
+                }
+            }
+        }
+
+        clipboardPanel = ClipboardPanelView(this).apply {
+            visibility = View.GONE
+            listener = object : ClipboardPanelView.Listener {
+                override fun onPasteItem(text: String) {
+                    commitActiveComposingIfAny()
+                    clearEmailSuggestionsAndBar()
+                    currentInputConnection?.commitText(text, 1)
+                    closeClipboardPanel()
+                }
+
+                override fun onDeleteItem(id: Long) {
+                    clipboardMgr.deleteEntry(id)
+                }
+
+                override fun onClearAll() {
+                    clipboardMgr.clearAll()
+                }
+
+                override fun onClosePanel() = closeClipboardPanel()
+            }
+        }
+
+        handwritingPad = HandwritingPadView(this).apply {
+            listener = object : HandwritingPadView.Listener {
+                override fun onAnyStrokeDown() {
+                    mainHandler.removeCallbacks(hwAutoCommitWatchdog)
+                    hwPendingAutoCommit = false
+                }
+
+                override fun onStrokeStarted() {
+                    mainHandler.removeCallbacks(hwAutoCommitWatchdog)
+                    hwPendingAutoCommit = false
+                    // Starting a new character closes the previous auto-committed replacement window
+                    if (!hasHandwritingComposing && hwLastAutoCommittedLen > 0) {
+                        hwLastAutoCommittedLen = 0
+                        showingHandwritingCandidates = false
+                    }
+                    // Capture clean committed pre-context ONCE per character so live per-stroke
+                    // composing guesses (e.g. 丨 -> 冂 -> 日) never pollute ML Kit's preContext!
+                    hwCurrentCharPreContext =
+                        currentInputConnection?.getTextBeforeCursor(16, 0)?.toString().orEmpty()
+                }
+
+                override fun onRecognizeStrokes(
+                    xs: FloatArray,
+                    ys: FloatArray,
+                    ts: LongArray,
+                    strokeLens: IntArray,
+                    canvasWidth: Int,
+                    canvasHeight: Int,
+                ) {
+                    val reqId = hwReqIdGen.incrementAndGet()
+                    val preCtx = hwCurrentCharPreContext
+                    val dispatch = {
+                        runCatching {
+                            hwService?.recognize(reqId, xs, ys, ts, strokeLens, preCtx, canvasWidth, canvasHeight, hwCallback)
+                        }.onFailure { e ->
+                            Log.e("FongKeyImeHW", "recognize IPC failed req=$reqId: ${e.message}")
+                            topToolbar.showStatus("手寫連線異常，正在重連…")
+                            hwService = null
+                            hwBound = false
+                            bindHandwritingService()
+                        }
+                        Unit
+                    }
+                    if (hwService != null) {
+                        dispatch()
+                    } else {
+                        pendingHwRecognize = dispatch
+                        bindHandwritingService()
+                    }
+                }
+
+                override fun onAutoCommitTimeout() {
+                    // Auto-commit Top-1 and clear canvas for rapid continuous writing, while keeping
+                    // alternate candidates tappable as 1-tap replacements!
+                    mainHandler.removeCallbacks(hwAutoCommitWatchdog)
+                    if (showingHandwritingCandidates && currentHandwritingCandidates.isNotEmpty() && hasHandwritingComposing) {
+                        hwPendingAutoCommit = false
+                        hwCharStartReqId = hwReqIdGen.incrementAndGet()
+                        val top = currentHandwritingCandidates[0]
+                        hasHandwritingComposing = false
+                        currentInputConnection?.commitText(top, 1)
+                        handwritingPad.clearCanvas()
+                        hwLastAutoCommittedLen = top.length
+                        // Keep candidates visible without Top-1 composing highlight so user can 1-tap replace if needed
+                        candidateBar.setCandidates(
+                            currentHandwritingCandidates,
+                            highlightFirstAsDefault = false,
+                            subLabels = currentHandwritingReadings,
+                        )
+                    } else if (handwritingPad.hasStrokes()) {
+                        // Recognition RPC is still returning (~15ms) -> auto-commit as soon as it arrives!
+                        hwPendingAutoCommit = true
+                        mainHandler.postDelayed(hwAutoCommitWatchdog, 1200L)
+                    }
+                }
+
+                override fun onAdaptiveCommitMsLearned(newAutoCommitMs: Int) {
+                    if (!armorActive && prefs.handwritingAdaptiveSpeed) {
+                        prefs = prefs.copy(handwritingAutoCommitMs = newAutoCommitMs)
+                        ioExecutor.execute {
+                            FongKeyPrefs.updateAtomic(this@FongKeyImeService) { cur ->
+                                cur.copy(handwritingAutoCommitMs = newAutoCommitMs)
+                            }
+                        }
+                    }
+                }
+
+                override fun onCanvasCleared() {
+                    mainHandler.removeCallbacks(hwAutoCommitWatchdog)
+                    hwPendingAutoCommit = false
+                    hwCharStartReqId = hwReqIdGen.incrementAndGet()
+                    if (hasHandwritingComposing) {
+                        currentInputConnection?.setComposingText("", 1)
+                        hasHandwritingComposing = false
+                    }
+                    hwLastAutoCommittedLen = 0
+                    showingHandwritingCandidates = false
+                    currentHandwritingCandidates = emptyList()
+                    currentHandwritingReadings = emptyList()
+                    candidateBar.setCandidates(emptyList())
+                }
+
+                override fun onQuickPunctuation(literal: String) {
+                    commitHandwritingPreviewIfAny()
+                    currentInputConnection?.commitText(literal, 1)
+                    refreshNextWordPredictions(literal)
+                }
+
+                override fun onSpaceClick(hasStrokes: Boolean) {
+                    if (hasStrokes && showingHandwritingCandidates && currentHandwritingCandidates.isNotEmpty()) {
+                        commitHandwritingCandidate(currentHandwritingCandidates[0])
+                    } else {
+                        commitHandwritingPreviewIfAny()
+                        currentInputConnection?.commitText(" ", 1)
+                    }
+                }
+
+                override fun onBackspaceClick(hadStrokes: Boolean) {
+                    if (hadStrokes) return
+                    hwLastAutoCommittedLen = 0
+                    showingHandwritingCandidates = false
+                    val ic = currentInputConnection ?: return
+                    val sel = ic.getSelectedText(0)
+                    if (!sel.isNullOrEmpty()) {
+                        ic.commitText("", 1)
+                    } else {
+                        ic.deleteSurroundingTextInCodePoints(1, 0)
+                    }
+                }
+
+                override fun onEnterActionClick(hasStrokes: Boolean) {
+                    if (hasStrokes && showingHandwritingCandidates && currentHandwritingCandidates.isNotEmpty()) {
+                        commitHandwritingCandidate(currentHandwritingCandidates[0])
+                        return
+                    }
+                    commitHandwritingPreviewIfAny()
+                    val ic = currentInputConnection ?: return
+                    if (enterIsNewlineMode) {
+                        ic.commitText("\n", 1)
+                    } else if (appImeAction != EditorInfo.IME_ACTION_NONE &&
+                        appImeAction != EditorInfo.IME_ACTION_UNSPECIFIED
+                    ) {
+                        ic.performEditorAction(appImeAction)
+                    } else {
+                        ic.commitText("\n", 1)
+                    }
+                }
+
+                override fun onReturnKeyboardClick() = closeHandwritingPad()
+
+                override fun onOpenSymbolsClick() {
+                    closeHandwritingPad()
+                    mode = KeyboardMode.SYMBOLS_123
+                    syncKeyboardLayout()
+                }
+
+                override fun onStartVoiceClick() {
+                    closeHandwritingPad()
+                    toggleOfflineVoice()
+                }
+
+                override fun onOpenHandwritingDownloadClick() {
+                    closeHandwritingPad()
+                    openSettingsFromKeyboard(scrollToHandwriting = true)
+                }
+            }
+        }
+
+        bodyStack = FrameLayout(this).apply {
+            addView(
+                keyboardView,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                ),
+            )
+            addView(
+                clipboardPanel,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                ),
+            )
+            addView(
+                handwritingPad,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                ),
+            )
+        }
+
+        compactVoiceStrip = CompactVoiceStripView(this).apply {
+            listener = object : CompactVoiceStripView.Listener {
+                override fun onExpandKeyboardClick() {
+                    voiceTempShowKeyboard = true
+                    applyVoiceLayoutMode(voiceOpen = true)
+                }
+
+                override fun onQuickLiteralClick(literal: String) {
+                    interruptVoicePartialIfNeeded()
+                    commitActiveComposingIfAny()
+                    currentInputConnection?.commitText(literal, 1)
+                }
+
+                override fun onQuickSpaceClick() {
+                    interruptVoicePartialIfNeeded()
+                    commitActiveComposingIfAny()
+                    currentInputConnection?.commitText(" ", 1)
+                }
+
+                override fun onQuickNewlineClick() {
+                    interruptVoicePartialIfNeeded()
+                    insertDirectNewline()
+                }
+
+                override fun onQuickBackspaceStep() {
+                    interruptVoicePartialIfNeeded()
+                    val ic = currentInputConnection ?: return
+                    val sel = ic.getSelectedText(0)
+                    if (!sel.isNullOrEmpty()) {
+                        ic.commitText("", 1)
+                    } else {
+                        ic.deleteSurroundingTextInCodePoints(1, 0)
+                    }
+                }
+
+                override fun onQuickEnterActionClick() {
+                    interruptVoicePartialIfNeeded()
+                    val ic = currentInputConnection ?: return
+                    commitActiveComposingIfAny()
+                    maybeRecordEmailBeforeCursor()
+                    if (enterIsNewlineMode) {
+                        ic.commitText("\n", 1)
+                    } else if (appImeAction != EditorInfo.IME_ACTION_NONE &&
+                        appImeAction != EditorInfo.IME_ACTION_UNSPECIFIED
+                    ) {
+                        ic.performEditorAction(appImeAction)
+                    } else {
+                        ic.commitText("\n", 1)
+                    }
+                }
+            }
+        }
+
+        // Clean black bottom spacer that keeps Row 5 safely above HyperOS system v / globe buttons
+        bottomSpacer = View(this).apply {
+            setBackgroundColor(Color.parseColor("#0D0F13"))
+        }
+
+        val hudH = (22f * resources.displayMetrics.density).toInt()
+        val headerH = (44f * resources.displayMetrics.density).toInt()
+        rootContainer.addView(
+            perfHud,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, hudH),
+        )
+        rootContainer.addView(
+            topHeaderStack,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, headerH),
+        )
+        rootContainer.addView(
+            candidateBar,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                candidateBar.recommendedHeightPx(),
+            ),
+        )
+        rootContainer.addView(
+            bodyStack,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+        rootContainer.addView(
+            compactVoiceStrip,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+        rootContainer.addView(
+            bottomSpacer,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0),
+        )
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            rootContainer.setOnApplyWindowInsetsListener { v, insets ->
+                val nav = insets.getInsets(WindowInsets.Type.navigationBars())
+                v.setPadding(nav.left, 0, nav.right, 0)
+                systemNavBottomPx = nav.bottom
+                applyBottomSpacerHeight()
+                insets
+            }
+        }
+
+        applyCurrentTheme()
+        return rootContainer
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyCurrentTheme()
+    }
+
+    private fun isSystemDarkMode(): Boolean =
+        (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+
+    private fun applyCurrentTheme() {
+        val palette: ImeThemePalette = ThemeCatalog.resolve(prefs.themeId, isSystemDarkMode())
+        if (!::rootContainer.isInitialized) return
+        rootContainer.setBackgroundColor(palette.imeBg)
+        bottomSpacer.setBackgroundColor(palette.imeBg)
+        topToolbar.applyTheme(palette)
+        voiceBar.applyTheme(palette)
+        candidateBar.applyTheme(palette)
+        keyboardView.applyTheme(palette)
+        compactVoiceStrip.applyTheme(palette)
+        handwritingPad.applyTheme(palette)
+        clipboardPanel.applyTheme(palette)
+    }
+
+    override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
+        super.onStartInput(attribute, restarting)
+        // Immediately enforce Armor Mode & pause clipboard even before the soft keyboard pops up!
+        isPasswordField = isPasswordInputField(attribute)
+        val sensitive = isSensitiveInputField(attribute) || !isUserUnlockedSafe() || isDeviceLockedSafe()
+        armorActive = sensitive
+        engine?.setArmorMode(sensitive)
+        if (::clipboardMgr.isInitialized) {
+            clipboardMgr.setArmorPaused(sensitive)
+        }
+        if (sensitive && voiceState != 0) {
+            killVoiceSession("start_input_sensitive")
+        }
+    }
+
+    override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
+        super.onStartInputView(info, restarting)
+        prefs = FongKeyPrefs.load(this)
+        applyCurrentTheme()
+        keyboardView.applyPrefs(prefs)
+        perfHud.setHudActive(prefs.debugPerfHudEnabled)
+        topToolbar.configureToolbar(
+            showArrows = prefs.showCursorArrows,
+            clipEnabled = prefs.clipboardHistoryEnabled,
+            showVoiceIcon = prefs.showToolbarVoiceIcon,
+        )
+        topToolbar.setSimplifiedMode(simplifiedMode)
+        topToolbar.showStatus(null)
+        voiceTempShowKeyboard = false
+        closeHandwritingPad()
+        closeClipboardPanel()
+        candidateBar.showClearAllConfirm(false)
+        candidateBar.setTrackpadMode(false)
+
+        resetComposition()
+        swipeSelectedLen = 0
+        lastUndoDeletedText = null
+        lastEmptySpaceMs = 0L
+        topToolbar.showUndoChip(false)
+
+        isPasswordField = isPasswordInputField(info)
+        mode = when {
+            isPasswordField -> KeyboardMode.QWERTY_PASSWORD
+            isAsciiOnlyField(info) -> KeyboardMode.QWERTY_EN
+            else -> KeyboardMode.DAQIAN_41
+        }
+        if (mode == KeyboardMode.DAQIAN_41 || mode == KeyboardMode.QWERTY_EN || mode == KeyboardMode.QWERTY_PASSWORD) {
+            lastAlphaMode = mode
+        }
+        shifted = false
+
+        val sensitive = isSensitiveInputField(info) || !isUserUnlockedSafe() || isDeviceLockedSafe()
+        armorActive = sensitive
+        if (sensitive && voiceState != 0) {
+            killVoiceSession("password_or_locked")
+        }
+        // Apply voice layout mode AFTER sensitive check kills voice (eliminates 1-frame flicker in password box)
+        applyVoiceLayoutMode(voiceOpen = (voiceState != 0))
+        applyCandidateBarSizing()
+        applyBottomSpacerHeight()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            rootContainer.requestApplyInsets()
+        }
+
+        isEmailInput = !sensitive && isEmailInputField(info)
+        typedAtInCurrentField = false
+        cachedEmailHistory = if (!sensitive && prefs.emailHistoryEnabled) {
+            EmailHistoryStore.loadEntries(this)
+        } else {
+            emptyList()
+        }
+        engine?.setArmorMode(sensitive)
+        topToolbar.setArmorActive(sensitive)
+        clipboardMgr.configure(prefs.clipboardHistoryEnabled, prefs.clipboardTtlMinutes)
+        clipboardMgr.setArmorPaused(sensitive)
+        if (!sensitive) {
+            clipboardMgr.pollOnInputStart()
+            if (!tryRefreshEmailSuggestions("")) {
+                refreshNextWordPredictions()
+            }
+        }
+        refreshClipboardUi()
+        diag.record(DiagnosticsRingBuffer.EVT_ARMOR_TOGGLED, arg0 = if (sensitive) 1 else 0)
+
+        val imeOpts = info?.imeOptions ?: 0
+        val noEnterAction = (imeOpts and EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0
+        val isMultiLine = ((info?.inputType ?: 0) and InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0
+        appImeAction = imeOpts and EditorInfo.IME_MASK_ACTION
+        val hasAppAction = appImeAction != EditorInfo.IME_ACTION_NONE &&
+            appImeAction != EditorInfo.IME_ACTION_UNSPECIFIED
+        // Stable bottom-right Enter key (NEVER auto-morphs!).
+        // When Enter is an app action (搜尋/傳送/完成), TopToolbar auto-shows a 1-tap [↵ 換行] button
+        // AND long-pressing Enter for 0.45s also inserts a newline directly!
+        enterIsNewlineMode = !hasAppAction || (noEnterAction && isMultiLine)
+        topToolbar.setNewlineButtonVisible(!enterIsNewlineMode)
+        val actionText = if (enterIsNewlineMode) "換行 ↵" else actionDisplayName(appImeAction)
+        compactVoiceStrip.setEnterActionLabel(actionText, enterIsNewlineMode)
+        if (::handwritingPad.isInitialized) {
+            handwritingPad.setEnterActionLabel(actionText, enterIsNewlineMode)
+            handwritingPad.setInkColorMode(prefs.handwritingInkColor)
+            handwritingPad.configureTiming(prefs.handwritingAutoCommitMs, prefs.handwritingAdaptiveSpeed)
+            handwritingPad.setSimplifiedMode(simplifiedMode)
+        }
+
+        syncKeyboardLayout()
+    }
+
+    override fun onFinishInputView(finishingInput: Boolean) {
+        if (::perfHud.isInitialized) perfHud.setHudActive(false)
+        closeHandwritingPad()
+        maybeRecordEmailBeforeCursor()
+        super.onFinishInputView(finishingInput)
+        resetComposition()
+        closeClipboardPanel()
+        engine?.let { eng ->
+            val snapshotJson = eng.getMetricsJson()
+            ioExecutor.execute { FongKeyPrefs.writeImeMetricsSnapshot(this, snapshotJson) }
+        }
+        if (voiceState != 0) {
+            killVoiceSession("finish_input_view")
+        }
+        if (!simplifiedMode) {
+            engine?.trimMemory(1)
+        }
+    }
+
+    override fun onUpdateSelection(
+        oldSelStart: Int,
+        oldSelEnd: Int,
+        newSelStart: Int,
+        newSelEnd: Int,
+        candidatesStart: Int,
+        candidatesEnd: Int,
+    ) {
+        super.onUpdateSelection(
+            oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd,
+        )
+        if (hasActiveComposing && (newSelStart != candidatesEnd || newSelEnd != candidatesEnd)) {
+            currentInputConnection?.finishComposingText()
+            resetComposition()
+        }
+        val moved = (oldSelStart != newSelStart || oldSelEnd != newSelEnd)
+        if (moved) {
+            if (!hasHandwritingComposing && hwLastAutoCommittedLen > 0) {
+                hwLastAutoCommittedLen = 0
+                showingHandwritingCandidates = false
+                currentHandwritingCandidates = emptyList()
+                currentHandwritingReadings = emptyList()
+                candidateBar.setCandidates(emptyList())
+            } else if (hasHandwritingComposing && (newSelStart != candidatesEnd || newSelEnd != candidatesEnd)) {
+                commitHandwritingPreviewIfAny()
+            }
+            if (hasVoicePartialComposing && (newSelStart != candidatesEnd || newSelEnd != candidatesEnd)) {
+                interruptVoicePartialIfNeeded()
+            }
+            if (showingEmailSuggestions && !hasActiveComposing) {
+                clearEmailSuggestionsAndBar()
+            }
+        }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        diag.record(DiagnosticsRingBuffer.EVT_TRIM_MEMORY, arg0 = level)
+        if (level >= TRIM_MEMORY_BACKGROUND) {
+            engine?.trimMemory(1)
+        }
+    }
+
+    override fun onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null)
+        if (voiceState != 0) killVoiceSession("service_destroy")
+        unlinkVoiceDeathRecipient()
+        if (voiceBound) {
+            runCatching { unbindService(voiceConn) }
+            voiceBound = false
+            voiceService = null
+        }
+        if (hwBound) {
+            runCatching { hwService?.releaseModel() }
+            runCatching { unbindService(hwConn) }
+            hwBound = false
+            hwService = null
+        }
+        if (::clipboardMgr.isInitialized) {
+            clipboardMgr.destroy()
+        }
+        engine?.close()
+        engine = null
+        ioExecutor.shutdown()
+        super.onDestroy()
+    }
+
+    private fun applyCandidateBarSizing() {
+        if (!::candidateBar.isInitialized) return
+        candidateBar.applyCandidateFontSp(prefs.candidateFontSp)
+        val targetH = candidateBar.recommendedHeightPx()
+        val lp = candidateBar.layoutParams
+        if (lp != null && lp.height != targetH) {
+            lp.height = targetH
+            candidateBar.layoutParams = lp
+        }
+    }
+
+    private fun updateVoiceBarState(state: Int, customMessage: String? = null) {
+        if (!::voiceBar.isInitialized || !::topToolbar.isInitialized) return
+        voiceBar.updateState(state, customMessage)
+        val voiceOpen = (state != 0 || !customMessage.isNullOrEmpty())
+        if (!voiceOpen) {
+            voiceTempShowKeyboard = false
+        }
+        if (::perfHud.isInitialized) {
+            val tag = when (state) {
+                1 -> "載入中"
+                2 -> "聆聽中"
+                3 -> "轉寫中"
+                4 -> "已暫停"
+                else -> "待機"
+            }
+            perfHud.setVoiceStateTag(tag)
+        }
+        applyVoiceLayoutMode(voiceOpen)
+    }
+
+    private fun applyVoiceLayoutMode(voiceOpen: Boolean) {
+        if (!::topHeaderStack.isInitialized || !::bodyStack.isInitialized) return
+        // Header stack: show when VoiceBar is open OR when user enables TopToolbar
+        topHeaderStack.visibility = if (voiceOpen || prefs.showTopToolbar) View.VISIBLE else View.GONE
+        topToolbar.visibility = if (!voiceOpen && prefs.showTopToolbar) View.VISIBLE else View.GONE
+
+        // Compact Voice Mode (default ON): hides full 5-row keyboard during voice,
+        // expands CandidateBar to 2 full rows of large cards, and shows sleek 42dp quick strip!
+        val useCompactVoice = voiceOpen && prefs.voiceCompactMode && !voiceTempShowKeyboard
+        bodyStack.visibility = if (useCompactVoice) View.GONE else View.VISIBLE
+        if (::compactVoiceStrip.isInitialized) {
+            compactVoiceStrip.visibility = if (useCompactVoice) View.VISIBLE else View.GONE
+        }
+        if (::candidateBar.isInitialized) {
+            candidateBar.setTwoRowMode(useCompactVoice)
+            applyCandidateBarSizing()
+        }
+    }
+
+    private fun interruptVoicePartialIfNeeded() {
+        if (voiceState == 2 || voiceState == 3) {
+            if (hasVoicePartialComposing) {
+                currentInputConnection?.finishComposingText()
+                hasVoicePartialComposing = false
+            }
+            runCatching { voiceService?.interruptCurrentUtterance(activeVoiceNonce) }
+        }
+    }
+
+    private fun openSettingsFromKeyboard(scrollToHandwriting: Boolean = false) {
+        if (!isUserUnlockedSafe() || isDeviceLockedSafe()) {
+            topToolbar.showStatus("解鎖螢幕後才能開啟設定")
+            return
+        }
+        if (voiceState != 0) {
+            killVoiceSession("open_settings")
+        }
+        runCatching {
+            val intent = Intent().apply {
+                component = ComponentName(packageName, "com.fongkey.settings.SettingsActivity")
+                if (scrollToHandwriting) {
+                    putExtra("scroll_to_handwriting", true)
+                }
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP,
+                )
+            }
+            startActivity(intent)
+            requestHideSelf(0)
+        }.onFailure {
+            topToolbar.showStatus("無法開啟設定頁")
+        }
+    }
+
+    private fun applyBottomSpacerHeight() {
+        if (!::bottomSpacer.isInitialized) return
+        val userLiftPx = (prefs.bottomOffsetDp * resources.displayMetrics.density).toInt()
+        val effectivePx = maxOf(systemNavBottomPx, userLiftPx)
+        val lp = bottomSpacer.layoutParams
+        if (lp != null && lp.height != effectivePx) {
+            lp.height = effectivePx
+            bottomSpacer.layoutParams = lp
+        }
+    }
+
+    private fun toggleHandwritingPad() {
+        if (handwritingOpen) {
+            closeHandwritingPad()
+            return
+        }
+        if (!isUserUnlockedSafe() || isDeviceLockedSafe() || armorActive || isPasswordField) {
+            topToolbar.showStatus("密碼框／鎖屏狀態停用手寫")
+            return
+        }
+        if (voiceState != 0) {
+            killVoiceSession("open_handwriting")
+        }
+        closeClipboardPanel()
+        commitActiveComposingIfAny()
+
+        handwritingOpen = true
+        handwritingPad.layoutParams = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT,
+        )
+        handwritingPad.setInkColorMode(prefs.handwritingInkColor)
+        handwritingPad.configureTiming(prefs.handwritingAutoCommitMs, prefs.handwritingAdaptiveSpeed)
+        handwritingPad.setSimplifiedMode(simplifiedMode)
+        handwritingPad.clearCanvas()
+        keyboardView.visibility = View.INVISIBLE
+        handwritingPad.visibility = View.VISIBLE
+        bindHandwritingService()
+        if (hwService != null) {
+            runCatching { hwService?.checkModelReady(hwCallback) }
+                .onFailure { Log.e("FongKeyImeHW", "checkModelReady IPC failed: ${it.message}") }
+        }
+    }
+
+    private fun closeHandwritingPad() {
+        if (!handwritingOpen) return
+        mainHandler.removeCallbacks(hwAutoCommitWatchdog)
+        hwPendingAutoCommit = false
+        hwCharStartReqId = hwReqIdGen.incrementAndGet()
+        commitHandwritingPreviewIfAny()
+        handwritingOpen = false
+        showingHandwritingCandidates = false
+        currentHandwritingCandidates = emptyList()
+        if (::handwritingPad.isInitialized) {
+            handwritingPad.clearCanvas()
+            handwritingPad.visibility = View.GONE
+        }
+        if (::keyboardView.isInitialized) {
+            keyboardView.visibility = View.VISIBLE
+        }
+        runCatching { hwService?.releaseModel() }
+        if (!simplifiedMode) {
+            engine?.trimMemory(1)
+        }
+    }
+
+    private fun bindHandwritingService() {
+        if (hwService != null || hwBound) return
+        val intent = Intent().setClassName(packageName, "com.fongkey.offlineai.OfflineHandwritingService")
+        hwBound = runCatching {
+            bindService(intent, hwConn, Context.BIND_AUTO_CREATE)
+        }.getOrDefault(false)
+    }
+
+    private fun commitHandwritingCandidate(text: String) {
+        mainHandler.removeCallbacks(hwAutoCommitWatchdog)
+        hwPendingAutoCommit = false
+        hwCharStartReqId = hwReqIdGen.incrementAndGet()
+        val ic = currentInputConnection
+        if (hwLastAutoCommittedLen > 0 && !hasHandwritingComposing) {
+            // User tapped an alternate candidate right after auto-commit -> replace the auto-committed word!
+            ic?.deleteSurroundingText(hwLastAutoCommittedLen, 0)
+            hwLastAutoCommittedLen = 0
+        }
+        hasHandwritingComposing = false
+        showingHandwritingCandidates = false
+        currentHandwritingCandidates = emptyList()
+        currentHandwritingReadings = emptyList()
+        handwritingPad.clearCanvas()
+        ic?.commitText(text, 1)
+        refreshNextWordPredictions(text)
+    }
+
+    private fun commitHandwritingPreviewIfAny() {
+        if (hasHandwritingComposing) {
+            currentInputConnection?.finishComposingText()
+            hasHandwritingComposing = false
+        }
+        hwLastAutoCommittedLen = 0
+        showingHandwritingCandidates = false
+        currentHandwritingCandidates = emptyList()
+        currentHandwritingReadings = emptyList()
+        pendingHwRecognize = null
+        if (::handwritingPad.isInitialized) {
+            handwritingPad.clearCanvas()
+        }
+    }
+
+    private fun convertHandwritingOutput(text: String): String {
+        if (text.isEmpty() || !simplifiedMode) return text
+        val eng = engine ?: return text
+        val modeId = if (prefs.openccRegionalIdioms) NativeCoreEngine.OPENCC_TW_TO_SP else NativeCoreEngine.OPENCC_TW_TO_S
+        return eng.convertText(modeId, text)
+    }
+
+    private fun toggleClipboardPanel() {
+        if (!prefs.clipboardHistoryEnabled) return
+        if (armorActive || isPasswordField || isDeviceLockedSafe() || !isUserUnlockedSafe()) {
+            topToolbar.showStatus("密碼框／鎖屏狀態停用剪貼簿")
+            return
+        }
+        if (clipboardPanelOpen) {
+            closeClipboardPanel()
+        } else {
+            closeHandwritingPad()
+            clipboardPanelOpen = true
+            clipboardPanel.layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            )
+            clipboardPanel.renderEntries(clipboardMgr.getHistory(), prefs.clipboardTtlMinutes)
+            keyboardView.visibility = View.INVISIBLE
+            clipboardPanel.visibility = View.VISIBLE
+        }
+    }
+
+    private fun closeClipboardPanel() {
+        clipboardPanelOpen = false
+        if (::clipboardPanel.isInitialized) clipboardPanel.visibility = View.GONE
+        if (::keyboardView.isInitialized) keyboardView.visibility = View.VISIBLE
+    }
+
+    private fun pasteQuickPill() {
+        if (armorActive || isPasswordField || isDeviceLockedSafe()) return
+        val text = clipboardMgr.consumeQuickPastePill() ?: return
+        commitActiveComposingIfAny()
+        clearEmailSuggestionsAndBar()
+        currentInputConnection?.commitText(text, 1)
+    }
+
+    private fun refreshClipboardUi() {
+        if (!::topToolbar.isInitialized) return
+        topToolbar.setQuickPasteEntry(clipboardMgr.getQuickPastePill())
+        if (clipboardPanelOpen && ::clipboardPanel.isInitialized) {
+            clipboardPanel.renderEntries(clipboardMgr.getHistory(), prefs.clipboardTtlMinutes)
+        }
+    }
+
+    private fun handleKeyTap(key: KeySpec, normX: Float, normY: Float, tsMs: Long) {
+        if (candidateBar.isClearAllConfirmShowing()) {
+            candidateBar.showClearAllConfirm(false)
+        }
+        topToolbar.showUndoChip(false)
+        topToolbar.showStatus(null)
+        // Instant manual intervention during active voice listening:
+        // finalize any live underlined voice draft and reset voice chunk cleanly without stopping mic!
+        if (voiceState == 2 || voiceState == 3) {
+            if (hasVoicePartialComposing) {
+                currentInputConnection?.finishComposingText()
+                hasVoicePartialComposing = false
+            }
+            runCatching { voiceService?.interruptCurrentUtterance(activeVoiceNonce) }
+        }
+        val ic = currentInputConnection ?: return
+
+        when (key.action) {
+            KeyAction.MODE_TOGGLE_ZH_EN -> {
+                if (isPasswordField || mode == KeyboardMode.QWERTY_PASSWORD) return
+                commitActiveComposingIfAny()
+                mode = when (mode) {
+                    KeyboardMode.DAQIAN_41 -> KeyboardMode.QWERTY_EN
+                    else -> KeyboardMode.DAQIAN_41
+                }
+                lastAlphaMode = mode
+                shifted = false
+                syncKeyboardLayout()
+                return
+            }
+
+            KeyAction.MODE_SYMBOLS -> {
+                commitActiveComposingIfAny()
+                if (mode == KeyboardMode.DAQIAN_41 || mode == KeyboardMode.QWERTY_EN || mode == KeyboardMode.QWERTY_PASSWORD) {
+                    lastAlphaMode = mode
+                }
+                mode = if (mode == KeyboardMode.SYMBOLS_123) lastAlphaMode else KeyboardMode.SYMBOLS_123
+                syncKeyboardLayout()
+                return
+            }
+
+            KeyAction.MODE_SYMBOLS_MORE -> {
+                commitActiveComposingIfAny()
+                mode = KeyboardMode.SYMBOLS_MORE
+                syncKeyboardLayout()
+                return
+            }
+
+            KeyAction.MODE_RETURN_ALPHA -> {
+                commitActiveComposingIfAny()
+                mode = lastAlphaMode
+                syncKeyboardLayout()
+                return
+            }
+
+            KeyAction.OPEN_SETTINGS -> {
+                openSettingsFromKeyboard()
+                return
+            }
+
+            KeyAction.START_VOICE -> {
+                toggleOfflineVoice()
+                return
+            }
+
+            KeyAction.TOGGLE_HANDWRITING -> {
+                toggleHandwritingPad()
+                return
+            }
+
+            KeyAction.SHIFT -> {
+                shifted = !shifted
+                syncKeyboardLayout()
+                return
+            }
+
+            KeyAction.MODE_IME_SWITCH -> {
+                val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                imm?.showInputMethodPicker()
+                return
+            }
+
+            KeyAction.LITERAL_TEXT -> {
+                commitActiveComposingIfAny()
+                lastEmptySpaceMs = 0L
+                if (key.literal == "@") typedAtInCurrentField = true
+                if (key.literal in setOf(",", ";", "，", "。", "；", "、")) {
+                    maybeRecordEmailBeforeCursor()
+                }
+                ic.commitText(key.literal, 1)
+                if (!tryRefreshEmailSuggestions("")) {
+                    clearEmailSuggestionsAndBar()
+                }
+                return
+            }
+
+            KeyAction.BACKSPACE -> {
+                if (hasActiveComposing) {
+                    val resp = engine?.processKey(NativeCoreEngine.KEY_BACKSPACE, 0, normX, normY, tsMs)
+                    if (resp != null) applyEngineResponse(resp)
+                } else {
+                    val selected = ic.getSelectedText(0)
+                    if (!selected.isNullOrEmpty()) {
+                        ic.commitText("", 1)
+                    } else {
+                        ic.deleteSurroundingTextInCodePoints(1, 0)
+                    }
+                    if (!tryRefreshEmailSuggestions("")) {
+                        clearEmailSuggestionsAndBar()
+                    }
+                }
+                return
+            }
+
+            KeyAction.ENTER -> {
+                if (hasActiveComposing) {
+                    val resp = engine?.processKey(NativeCoreEngine.KEY_ENTER, 0, normX, normY, tsMs)
+                    if (resp != null) applyEngineResponse(resp)
+                    maybeRecordEmailBeforeCursor()
+                } else {
+                    maybeRecordEmailBeforeCursor()
+                    if (enterIsNewlineMode) {
+                        ic.commitText("\n", 1)
+                    } else if (appImeAction != EditorInfo.IME_ACTION_NONE &&
+                        appImeAction != EditorInfo.IME_ACTION_UNSPECIFIED
+                    ) {
+                        ic.performEditorAction(appImeAction)
+                    } else {
+                        ic.commitText("\n", 1)
+                    }
+                }
+                return
+            }
+
+            KeyAction.SPACE -> {
+                if (isPasswordField || mode == KeyboardMode.QWERTY_PASSWORD) {
+                    ic.commitText(" ", 1)
+                    return
+                }
+                if (mode == KeyboardMode.QWERTY_PASSWORD) {
+                    ic.commitText(" ", 1)
+                    return
+                }
+                val flags = if (mode == KeyboardMode.QWERTY_EN) NativeCoreEngine.FLAG_ENGLISH_MODE else 0
+                val resp = engine?.processKey(NativeCoreEngine.KEY_SPACE, ' '.code, normX, normY, tsMs, flags)
+                if (resp != null && resp.consumed) {
+                    lastEmptySpaceMs = 0L
+                    applyEngineResponse(resp)
+                } else {
+                    val now = SystemClock.elapsedRealtime()
+                    if (prefs.doubleSpacePeriod && now - lastEmptySpaceMs in 1..320L) {
+                        val before = ic.getTextBeforeCursor(2, 0)?.toString().orEmpty()
+                        if (before.endsWith(" ") && before.length >= 2 && !before[0].isWhitespace()) {
+                            ic.deleteSurroundingText(1, 0)
+                            ic.commitText(if (mode == KeyboardMode.QWERTY_EN) ". " else "。", 1)
+                            lastEmptySpaceMs = 0L
+                            return
+                        }
+                    }
+                    lastEmptySpaceMs = now
+                    maybeRecordEmailBeforeCursor()
+                    ic.commitText(" ", 1)
+                    clearEmailSuggestionsAndBar()
+                }
+                return
+            }
+
+            KeyAction.CHAR -> {
+                if (isPasswordField || mode == KeyboardMode.QWERTY_PASSWORD) {
+                    ic.commitText(key.code.toChar().toString(), 1)
+                    if (shifted) {
+                        shifted = false
+                        syncKeyboardLayout()
+                    }
+                    return
+                }
+                val flags = (if (mode == KeyboardMode.QWERTY_EN) NativeCoreEngine.FLAG_ENGLISH_MODE else 0) or
+                    (if (mode == KeyboardMode.DAQIAN_41 && !prefs.zhuyinMixedEnglish) NativeCoreEngine.FLAG_NO_MIXED_ENGLISH else 0) or
+                    (if (shifted) NativeCoreEngine.FLAG_SHIFT else 0) or
+                    NativeCoreEngine.FLAG_HAS_COORDS
+                val resp = engine?.processKey(NativeCoreEngine.KEY_CHAR, key.code, normX, normY, tsMs, flags)
+                if (resp != null) {
+                    applyEngineResponse(resp)
+                }
+                if (shifted && mode == KeyboardMode.QWERTY_EN) {
+                    shifted = false
+                    syncKeyboardLayout()
+                }
+            }
+        }
+    }
+
+    private fun handleCandidateSelected(index: Int) {
+        if (showingHandwritingCandidates) {
+            val picked = currentHandwritingCandidates.getOrNull(index) ?: return
+            commitHandwritingCandidate(picked)
+            return
+        }
+        if (showingEmailSuggestions) {
+            val domain = currentEmailSuggestions.getOrNull(index) ?: return
+            val ic = currentInputConnection ?: return
+            if (hasActiveComposing) {
+                engine?.reset()
+                hasActiveComposing = false
+                ic.setComposingText("", 1)
+            }
+            if (emailCommittedPrefixLen > 0) {
+                ic.deleteSurroundingText(emailCommittedPrefixLen, 0)
+            }
+            ic.commitText(domain, 1)
+            maybeRecordEmailBeforeCursor()
+            clearEmailSuggestionsAndBar()
+            return
+        }
+        if (showingNextPredictions && !hasActiveComposing) {
+            val picked = currentNextPredictions.getOrNull(index) ?: return
+            if (voiceState == 2 || voiceState == 3) {
+                if (hasVoicePartialComposing) {
+                    currentInputConnection?.finishComposingText()
+                    hasVoicePartialComposing = false
+                }
+                runCatching { voiceService?.interruptCurrentUtterance(activeVoiceNonce) }
+            }
+            currentInputConnection?.commitText(picked, 1)
+            refreshNextWordPredictions(picked)
+            return
+        }
+        val resp = engine?.processKey(NativeCoreEngine.KEY_SELECT_CANDIDATE, index) ?: return
+        applyEngineResponse(resp)
+    }
+
+    private fun actionDisplayName(action: Int): String = when (action) {
+        EditorInfo.IME_ACTION_SEND -> "傳送"
+        EditorInfo.IME_ACTION_SEARCH -> "搜尋"
+        EditorInfo.IME_ACTION_GO -> "前往"
+        EditorInfo.IME_ACTION_DONE -> "完成"
+        EditorInfo.IME_ACTION_NEXT -> "下一格"
+        else -> "換行 ↵"
+    }
+
+    private fun syncKeyboardLayout() {
+        if (!::keyboardView.isInitialized) return
+        val label: String
+        val sub: String
+        if (enterIsNewlineMode) {
+            label = "換行 ↵"
+            sub = ""
+        } else {
+            label = actionDisplayName(appImeAction)
+            sub = "↵"
+        }
+        keyboardView.setLayoutState(mode, shifted, label, sub, enterIsNewlineMode)
+    }
+
+    private fun insertDirectNewline() {
+        val ic = currentInputConnection ?: return
+        commitActiveComposingIfAny()
+        maybeRecordEmailBeforeCursor()
+        ic.commitText("\n", 1)
+        clearEmailSuggestionsAndBar()
+    }
+
+    private fun applyEngineResponse(resp: NativeCoreEngine.KeyResponse) {
+        val ic = currentInputConnection ?: return
+        if (resp.committedText.isNotEmpty()) {
+            ic.commitText(resp.committedText, 1)
+        }
+        if (resp.composingText.isNotEmpty()) {
+            val preBefore = if (!hasActiveComposing && (isEmailInput || typedAtInCurrentField)) {
+                ic.getTextBeforeCursor(48, 0)?.toString()
+            } else {
+                null
+            }
+            hasActiveComposing = true
+            showingNextPredictions = false
+            ic.setComposingText(resp.composingText, 1)
+            if (!tryRefreshEmailSuggestions(resp.composingText, preBefore)) {
+                showingEmailSuggestions = false
+                currentEmailSuggestions = emptyList()
+                emailCommittedPrefixLen = 0
+                candidateBar.setCandidates(resp.candidates, highlightFirstAsDefault = true)
+            }
+        } else {
+            if (hasActiveComposing && resp.committedText.isEmpty()) {
+                ic.setComposingText("", 1)
+            }
+            hasActiveComposing = false
+            if (tryRefreshEmailSuggestions("")) {
+                return
+            }
+            showingEmailSuggestions = false
+            currentEmailSuggestions = emptyList()
+            emailCommittedPrefixLen = 0
+            if (resp.committedText.isNotEmpty() && !armorActive) {
+                refreshNextWordPredictions(resp.committedText)
+            } else {
+                showingNextPredictions = false
+                currentNextPredictions = emptyList()
+                candidateBar.setCandidates(emptyList())
+                refreshClipboardUi()
+            }
+        }
+    }
+
+    private fun tryRefreshEmailSuggestions(activeComposing: String, preComposingBefore: String? = null): Boolean {
+        if (armorActive || isPasswordField || mode == KeyboardMode.QWERTY_PASSWORD) return false
+        if (!isEmailInput && !typedAtInCurrentField && !activeComposing.contains('@')) return false
+        val before = preComposingBefore ?: currentInputConnection?.getTextBeforeCursor(48, 0)?.toString().orEmpty()
+        val match = EmailDomainSuggester.match(
+            textBeforeCursor = before,
+            activeComposing = activeComposing,
+            userHistory = if (prefs.emailHistoryEnabled) cachedEmailHistory else emptyList(),
+            isEmailField = isEmailInput,
+        ) ?: return false
+        showingEmailSuggestions = true
+        showingNextPredictions = false
+        currentEmailSuggestions = match.suggestions
+        emailCommittedPrefixLen = match.committedPrefixLen
+        candidateBar.setCandidates(match.suggestions)
+        return true
+    }
+
+    private fun maybeRecordEmailBeforeCursor() {
+        if (armorActive || isPasswordField || !prefs.emailHistoryEnabled || !isUserUnlockedSafe() || isDeviceLockedSafe()) return
+        if (!isEmailInput && !typedAtInCurrentField) return
+        val before = currentInputConnection?.getTextBeforeCursor(80, 0)?.toString().orEmpty()
+        val email = EmailHistoryStore.extractTrailingEmail(before) ?: return
+        ioExecutor.execute {
+            if (EmailHistoryStore.recordEntry(this, email)) {
+                val refreshed = EmailHistoryStore.loadEntries(this)
+                mainHandler.post { cachedEmailHistory = refreshed }
+            }
+        }
+    }
+
+    private fun clearEmailSuggestionsAndBar() {
+        if (!showingEmailSuggestions) return
+        showingEmailSuggestions = false
+        currentEmailSuggestions = emptyList()
+        emailCommittedPrefixLen = 0
+        if (!hasActiveComposing) {
+            candidateBar.setCandidates(emptyList())
+        }
+    }
+
+    private fun refreshNextWordPredictions(justCommitted: String? = null) {
+        if (armorActive || hasActiveComposing) return
+        val preceding = justCommitted?.takeIf { it.isNotEmpty() }
+            ?: currentInputConnection?.getTextBeforeCursor(8, 0)?.toString().orEmpty()
+        val preds = engine?.predictNext(preceding).orEmpty()
+        if (preds.isNotEmpty()) {
+            showingNextPredictions = true
+            currentNextPredictions = preds
+            candidateBar.setCandidates(preds)
+        } else {
+            showingNextPredictions = false
+            currentNextPredictions = emptyList()
+            candidateBar.setCandidates(emptyList())
+        }
+    }
+
+    private fun commitActiveComposingIfAny() {
+        if (!hasActiveComposing) return
+        val resp = engine?.processKey(NativeCoreEngine.KEY_ENTER, 0)
+        if (resp != null) {
+            applyEngineResponse(resp)
+        } else {
+            resetComposition()
+        }
+    }
+
+    private fun resetComposition() {
+        engine?.reset()
+        hasActiveComposing = false
+        showingEmailSuggestions = false
+        currentEmailSuggestions = emptyList()
+        emailCommittedPrefixLen = 0
+        if (::candidateBar.isInitialized) {
+            candidateBar.setCandidates(emptyList())
+        }
+    }
+
+    private fun handleCursorMove(deltaX: Int, deltaY: Int) {
+        if (hasActiveComposing) return
+        if (deltaX != 0) {
+            val code = if (deltaX > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT
+            repeat(kotlin.math.abs(deltaX).coerceAtMost(6)) { sendDownUpKeyEvents(code) }
+        }
+        if (deltaY != 0) {
+            val code = if (deltaY > 0) KeyEvent.KEYCODE_DPAD_DOWN else KeyEvent.KEYCODE_DPAD_UP
+            repeat(kotlin.math.abs(deltaY).coerceAtMost(4)) { sendDownUpKeyEvents(code) }
+        }
+    }
+
+    private fun handleBackspaceSwipePreview(wordSteps: Int) {
+        if (hasActiveComposing) {
+            resetComposition()
+            currentInputConnection?.setComposingText("", 1)
+            return
+        }
+        val ic = currentInputConnection ?: return
+        val et = ic.getExtractedText(ExtractedTextRequest(), 0) ?: return
+        val text = et.text ?: return
+        if (et.selectionEnd <= 0 || text.isEmpty()) return
+        val baseOffset = et.startOffset.coerceAtLeast(0)
+        val selEnd = et.selectionEnd.coerceIn(0, text.length)
+        if (selEnd == 0) return
+
+        var pos = selEnd
+        var remaining = wordSteps
+        while (remaining > 0 && pos > 0) {
+            while (pos > 0 && text[pos - 1] == ' ') pos--
+            if (pos == 0) break
+            if (text[pos - 1].code < 128 && text[pos - 1].isLetterOrDigit()) {
+                while (pos > 0 && text[pos - 1].code < 128 && text[pos - 1].isLetterOrDigit()) pos--
+            } else {
+                var taken = 0
+                while (pos > 0 && taken < 3 && text[pos - 1].code >= 128 &&
+                    text[pos - 1] !in "，。、？！：；（）"
+                ) {
+                    pos = Character.offsetByCodePoints(text, pos, -1)
+                    taken++
+                }
+                if (taken == 0 && pos > 0) {
+                    pos = Character.offsetByCodePoints(text, pos, -1)
+                }
+            }
+            remaining--
+        }
+        swipeSelectedLen = selEnd - pos
+        ic.setSelection(baseOffset + pos, baseOffset + selEnd)
+    }
+
+    private fun handleBackspaceSwipeCommit() {
+        val ic = currentInputConnection ?: return
+        if (swipeSelectedLen > 0) {
+            val selected = ic.getSelectedText(0)?.toString()
+            if (!selected.isNullOrEmpty()) {
+                ic.commitText("", 1)
+                if (!armorActive && !isPasswordField) {
+                    lastUndoDeletedText = selected
+                    topToolbar.showUndoChip(true)
+                }
+            }
+        }
+        swipeSelectedLen = 0
+        clearEmailSuggestionsAndBar()
+    }
+
+    private fun handleBackspaceSwipeCancel() {
+        val ic = currentInputConnection ?: return
+        val et = ic.getExtractedText(ExtractedTextRequest(), 0)
+        if (et != null && et.selectionEnd >= 0) {
+            val baseOffset = et.startOffset.coerceAtLeast(0)
+            val clampedEnd = et.selectionEnd.coerceIn(0, et.text?.length ?: 0)
+            ic.setSelection(baseOffset + clampedEnd, baseOffset + clampedEnd)
+        }
+        swipeSelectedLen = 0
+    }
+
+    private fun undoLastSwipeDelete() {
+        if (armorActive || isPasswordField) {
+            lastUndoDeletedText = null
+            return
+        }
+        val text = lastUndoDeletedText ?: return
+        currentInputConnection?.commitText(text, 1)
+        lastUndoDeletedText = null
+    }
+
+    private fun performClearAllText() {
+        val ic = currentInputConnection ?: return
+        resetComposition()
+        ic.finishComposingText()
+
+        val saveUndo = !armorActive && !isPasswordField
+        if (saveUndo) {
+            val extracted = ic.getExtractedText(ExtractedTextRequest(), 0)?.text?.toString()
+            val fullText = if (!extracted.isNullOrEmpty()) {
+                extracted
+            } else {
+                val before = ic.getTextBeforeCursor(50_000, 0)?.toString().orEmpty()
+                val after = ic.getTextAfterCursor(50_000, 0)?.toString().orEmpty()
+                before + after
+            }
+            if (fullText.isEmpty()) {
+                topToolbar.showStatus("目前輸入框已是空的")
+                return
+            }
+            lastUndoDeletedText = fullText
+        } else {
+            lastUndoDeletedText = null
+        }
+
+        val selected = ic.performContextMenuAction(android.R.id.selectAll)
+        if (selected) {
+            ic.commitText("", 1)
+        } else {
+            val beforeLen = ic.getTextBeforeCursor(50_000, 0)?.length ?: 0
+            val afterLen = ic.getTextAfterCursor(50_000, 0)?.length ?: 0
+            ic.deleteSurroundingText(beforeLen, afterLen)
+        }
+        clearEmailSuggestionsAndBar()
+        if (saveUndo) {
+            topToolbar.showUndoChip(true)
+            topToolbar.showStatus("已清空全文（點 ↺ 復原可救回）")
+        } else {
+            topToolbar.showUndoChip(false)
+            topToolbar.showStatus("🔒 已清空密碼欄（裝甲模式不保留復原紀錄）")
+        }
+    }
+
+    private fun convertVoiceOutput(text: String): String {
+        if (text.isEmpty()) return text
+        val eng = engine ?: return text
+        return if (simplifiedMode) {
+            val modeId = if (prefs.openccRegionalIdioms) NativeCoreEngine.OPENCC_TW_TO_SP else NativeCoreEngine.OPENCC_TW_TO_S
+            eng.convertText(modeId, text)
+        } else {
+            val modeId = if (prefs.openccRegionalIdioms) NativeCoreEngine.OPENCC_S_TO_TWP else NativeCoreEngine.OPENCC_S_TO_TW
+            eng.convertText(modeId, text)
+        }
+    }
+
+    private fun toggleTradSimp() {
+        simplifiedMode = !simplifiedMode
+        val modeId = if (simplifiedMode) {
+            if (prefs.openccRegionalIdioms) NativeCoreEngine.OPENCC_TW_TO_SP else NativeCoreEngine.OPENCC_TW_TO_S
+        } else {
+            NativeCoreEngine.OPENCC_OFF
+        }
+        engine?.setOpenCcMode(modeId)
+        topToolbar.setSimplifiedMode(simplifiedMode)
+        if (::voiceBar.isInitialized) voiceBar.setSimplifiedMode(simplifiedMode)
+        if (::handwritingPad.isInitialized) handwritingPad.setSimplifiedMode(simplifiedMode)
+        diag.record(DiagnosticsRingBuffer.EVT_OPENCC_TOGGLED, arg0 = modeId)
+    }
+
+    private fun toggleOfflineVoice() {
+        if (!isUserUnlockedSafe() || isDeviceLockedSafe()) {
+            updateVoiceBarState(4, "鎖屏狀態停用語音")
+            return
+        }
+        if (armorActive || isPasswordField) {
+            updateVoiceBarState(4, "密碼框已鎖定停用語音")
+            return
+        }
+        if (voiceState == 2) {
+            // Manually pause listening (flushes current speech & switches to "點選麥克風以聽寫")
+            voiceState = 3
+            updateVoiceBarState(3)
+            runCatching { voiceService?.finishSession(activeVoiceNonce) }
+            return
+        }
+        if (voiceState == 1 || voiceState == 3) {
+            closeVoiceBarAndKill()
+            return
+        }
+
+        // Start or resume continuous listening (from state 0 IDLE or state 4 PAUSED_TIMEOUT)
+        closeHandwritingPad()
+        closeClipboardPanel()
+        commitActiveComposingIfAny()
+        val nonce = sessionNonceGen.incrementAndGet()
+        activeVoiceNonce = nonce
+        voiceState = 1
+        voiceBar.setSimplifiedMode(simplifiedMode)
+        updateVoiceBarState(1)
+        refreshNextWordPredictions()
+        diag.record(DiagnosticsRingBuffer.EVT_VOICE_START, nonce)
+
+        if (voiceService != null) {
+            launchVoiceOnBoundService(nonce)
+        } else {
+            val intent = Intent().setClassName(packageName, "com.fongkey.offlineai.OfflineVoiceService")
+            var bindFlags = Context.BIND_AUTO_CREATE or Context.BIND_IMPORTANT
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                bindFlags = bindFlags or Context.BIND_INCLUDE_CAPABILITIES
+            }
+            voiceBound = bindService(intent, voiceConn, bindFlags)
+            if (!voiceBound) {
+                voiceState = 4
+                updateVoiceBarState(4, "無法連接離線語音進程")
+            }
+        }
+    }
+
+    private fun launchVoiceOnBoundService(nonce: Long) {
+        val ok = runCatching {
+            voiceService?.startSession(
+                nonce,
+                prefs.voiceEngineMode,
+                !simplifiedMode,
+                prefs.voiceSilenceTimeoutSec,
+                prefs.vadThresholdX100(),
+                voiceCallback,
+            ) ?: false
+        }.getOrDefault(false)
+        if (!ok) {
+            voiceState = 4
+            updateVoiceBarState(4, "語音啟動失敗，請確認權限與模型")
+        }
+    }
+
+    private fun closeVoiceBarAndKill() {
+        killVoiceSession("user_closed_bar")
+    }
+
+    private fun killVoiceSession(reason: String) {
+        val nonce = activeVoiceNonce
+        diag.record(DiagnosticsRingBuffer.EVT_VOICE_STOP, nonce)
+        activeVoiceNonce = 0L
+        voiceState = 0
+        hasVoicePartialComposing = false
+        runCatching { voiceService?.killAudioSession(nonce, reason) }
+        if (!simplifiedMode) {
+            engine?.trimMemory(1)
+        }
+        runOnUiThreadSafe {
+            updateVoiceBarState(0)
+        }
+    }
+
+    private fun isPasswordInputField(info: EditorInfo?): Boolean {
+        if (info == null) return false
+        val cls = info.inputType and InputType.TYPE_MASK_CLASS
+        val variation = info.inputType and InputType.TYPE_MASK_VARIATION
+        return (cls == InputType.TYPE_CLASS_TEXT && (
+            variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
+                variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD ||
+                variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+            )) || (cls == InputType.TYPE_CLASS_NUMBER && variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD)
+    }
+
+    private fun isSensitiveInputField(info: EditorInfo?): Boolean {
+        if (info == null) return false
+        if (isPasswordInputField(info)) return true
+        return (info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0
+    }
+
+    private fun isEmailInputField(info: EditorInfo?): Boolean {
+        if (info == null) return false
+        val cls = info.inputType and InputType.TYPE_MASK_CLASS
+        val variation = info.inputType and InputType.TYPE_MASK_VARIATION
+        return cls == InputType.TYPE_CLASS_TEXT && (
+            variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
+                variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS
+            )
+    }
+
+    private fun isAsciiOnlyField(info: EditorInfo?): Boolean {
+        if (info == null) return false
+        val cls = info.inputType and InputType.TYPE_MASK_CLASS
+        val variation = info.inputType and InputType.TYPE_MASK_VARIATION
+        return cls == InputType.TYPE_CLASS_TEXT && (
+            variation == InputType.TYPE_TEXT_VARIATION_URI ||
+                variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
+                variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS
+            )
+    }
+
+    private fun isUserUnlockedSafe(): Boolean {
+        val um = getSystemService(Context.USER_SERVICE) as? UserManager ?: return false
+        return um.isUserUnlocked
+    }
+
+    private fun isDeviceLockedSafe(): Boolean {
+        val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager ?: return false
+        return km.isDeviceLocked
+    }
+
+    private fun ensureOpenCcDeDir(): String? {
+        return runCatching {
+            val deCtx = createDeviceProtectedStorageContext()
+            // Clean up legacy opencc_v1 (which lacked OpenCC 1.4.2 CJK_Compatibility_Ideographs & STPhrases_Generated)
+            val legacy = File(deCtx.filesDir, "opencc_v1")
+            if (legacy.exists()) runCatching { legacy.deleteRecursively() }
+            val dir = File(deCtx.filesDir, "opencc_v2")
+            val stamp = File(dir, ".ready")
+            if (!stamp.exists()) {
+                dir.mkdirs()
+                val files = assets.list("opencc") ?: emptyArray()
+                for (name in files) {
+                    val tmp = File(dir, "$name.tmp")
+                    assets.open("opencc/$name").use { input ->
+                        tmp.outputStream().use { output -> input.copyTo(output) }
+                    }
+                    tmp.renameTo(File(dir, name))
+                }
+                stamp.writeText("2")
+            }
+            dir.absolutePath
+        }.getOrNull()
+    }
+
+    private fun runOnUiThreadSafe(block: () -> Unit) {
+        mainHandler.post(block)
+    }
+}

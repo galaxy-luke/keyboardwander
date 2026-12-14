@@ -1,0 +1,806 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FongKey 方向三：晨霧鈷墨 · 注音 ㄈ×F 識別＋4 色系即時試色板</title>
+<style>
+  :root {
+    --page-bg: #F2F4F8;
+    --card-bg: #FFFFFF;
+    --line: #DDE3EC;
+    --ink: #0F172A;
+    --muted: #475569;
+    /* Dynamic Palette (Defaults to Palette 1: 陶瓷鈷藍) */
+    --p-bg: #FAFAFA;
+    --p-surface: #FFFFFF;
+    --p-border: #E2E8F0;
+    --p-ink: #0F172A;
+    --p-muted: #475569;
+    --ime-bg: #EDF0F5;
+    --ime-tb: #F6F8FB;
+    --ime-key: #FFFFFF;
+    --ime-key-b: #CBD5E1;
+    --ime-fn: #DCE3ED;
+    --accent: #2563EB;
+    --accent-soft: #EBF2FF;
+    --accent-ink: #FFFFFF;
+    --warn-bg: #FEF3C7;
+    --warn-ink: #B45309;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei UI', -apple-system, BlinkMacSystemFont, sans-serif;
+    background: var(--page-bg);
+    color: var(--ink);
+    padding: 34px 38px 56px;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .wrap {
+    max-width: 1380px;
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: 450px 1fr;
+    gap: 32px;
+    align-items: start;
+  }
+
+  /* Left Spec & Interactive Palette Picker Column */
+  .spec-col {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+  .spec-card {
+    background: var(--card-bg);
+    border: 1px solid var(--line);
+    border-radius: 22px;
+    padding: 24px;
+  }
+  .spec-h1 {
+    font-size: 27px;
+    font-weight: 800;
+    letter-spacing: -0.025em;
+    line-height: 1.25;
+    margin-bottom: 8px;
+  }
+  .spec-lead {
+    font-size: 14.5px;
+    color: var(--muted);
+    line-height: 1.55;
+  }
+
+  /* Signature Logo Showcase: 注音 ㄈ × 英文 F */
+  .logo-grid-box {
+    margin-top: 20px;
+    background: #F8FAFC;
+    border: 1px solid #E2E8F0;
+    border-radius: 18px;
+    padding: 20px;
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    position: relative;
+  }
+  .logo-construction {
+    position: relative;
+    width: 92px;
+    height: 92px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background-image:
+      linear-gradient(to right, rgba(37,99,235,0.08) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(37,99,235,0.08) 1px, transparent 1px);
+    background-size: 16px 16px;
+    border-radius: 14px;
+    border: 1px dashed rgba(37,99,235,0.28);
+    flex-shrink: 0;
+  }
+  .logo-explain h3 {
+    font-size: 16px;
+    font-weight: 700;
+    margin-bottom: 4px;
+  }
+  .logo-explain p {
+    font-size: 13px;
+    color: var(--muted);
+    line-height: 1.5;
+  }
+
+  .icon-scale-row {
+    margin-top: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 16px;
+    border-radius: 14px;
+    background: #F8FAFC;
+    border: 1px solid #E2E8F0;
+  }
+  .sc-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--muted);
+    font-family: 'Cascadia Code', Consolas, monospace;
+  }
+
+  /* Interactive 4 Clean Color Palette Switcher */
+  .pal-title {
+    font-size: 16px;
+    font-weight: 700;
+    margin-bottom: 4px;
+  }
+  .pal-sub {
+    font-size: 13px;
+    color: var(--muted);
+    margin-bottom: 14px;
+  }
+  .pal-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .pal-card {
+    text-align: left;
+    border: 1.5px solid var(--line);
+    background: #FFFFFF;
+    border-radius: 14px;
+    padding: 12px;
+    cursor: pointer;
+    font-family: inherit;
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  .pal-card:hover { border-color: #94A3B8; }
+  .pal-card.active {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+  }
+  .pal-swatches {
+    display: flex;
+    gap: 5px;
+    margin-bottom: 10px;
+  }
+  .pal-swatches i {
+    display: block;
+    height: 22px;
+    flex: 1;
+    border-radius: 6px;
+    border: 1px solid rgba(15, 23, 42, 0.12);
+  }
+  .pal-name { font-size: 14px; font-weight: 700; color: #0F172A; }
+  .pal-note { font-size: 12px; color: #475569; margin-top: 2px; }
+
+  .token-readout {
+    margin-top: 14px;
+    background: #F8FAFC;
+    border: 1px solid #E2E8F0;
+    border-radius: 12px;
+    padding: 12px 14px;
+    font-family: 'Cascadia Code', Consolas, monospace;
+    font-size: 12px;
+    color: #1E293B;
+    line-height: 1.7;
+  }
+
+  /* Right Asymmetric Staggered Dual-Phone Board */
+  .phones-col {
+    display: grid;
+    grid-template-columns: 404px 360px;
+    gap: 24px;
+    align-items: start;
+    justify-content: center;
+  }
+  .phone-unit {
+    display: flex;
+    flex-direction: column;
+  }
+  .phone-unit.offset { margin-top: 46px; }
+  .p-label {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--ink);
+    margin-bottom: 10px;
+    display: flex;
+    justify-content: space-between;
+    padding: 0 6px;
+  }
+  .p-label span { font-size: 12px; font-weight: 500; color: var(--muted); }
+
+  .dev-shell {
+    background: #141A23;
+    padding: 10px;
+    border-radius: 40px;
+    box-shadow: 0 24px 56px rgba(15, 23, 42, 0.18);
+  }
+  .dev-screen {
+    background: var(--p-bg);
+    color: var(--p-ink);
+    border-radius: 31px;
+    overflow: hidden;
+    height: 778px;
+    display: flex;
+    flex-direction: column;
+    transition: background 0.2s, color 0.2s;
+  }
+  .dev-status {
+    height: 30px;
+    padding: 0 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12.5px;
+    font-weight: 700;
+    position: relative;
+    flex-shrink: 0;
+  }
+  .dev-hole {
+    width: 11px; height: 11px; border-radius: 50%; background: #0B0F15;
+    position: absolute; left: 50%; top: 10px; transform: translateX(-50%);
+  }
+
+  /* Accessibility-First Phone 1: Large Text Dual-Row Candidate + Keyboard */
+  .a11y-top {
+    padding: 10px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--p-surface);
+    border-bottom: 1px solid var(--p-border);
+  }
+  .a11y-mode-pill {
+    display: inline-flex;
+    background: var(--ime-bg);
+    padding: 3px;
+    border-radius: 9px;
+    gap: 3px;
+  }
+  .am-btn {
+    border: none;
+    background: transparent;
+    color: var(--p-muted);
+    font-size: 12px;
+    font-weight: 700;
+    padding: 5px 10px;
+    border-radius: 7px;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .am-btn.active { background: var(--accent); color: var(--accent-ink); }
+
+  .note-editor {
+    flex: 1;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .note-heading {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--p-muted);
+  }
+  .note-body {
+    font-size: 20px;
+    font-weight: 600;
+    line-height: 1.55;
+    color: var(--p-ink);
+  }
+  .note-comp {
+    color: var(--accent);
+    background: var(--accent-soft);
+    padding: 0 4px;
+    border-radius: 4px;
+  }
+
+  /* High-Contrast Keyboard */
+  .c-ime {
+    background: var(--ime-bg);
+    border-top: 1px solid var(--p-border);
+    user-select: none;
+  }
+  .c-tb {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 6px 8px;
+    background: var(--ime-tb);
+    border-bottom: 1px solid var(--p-border);
+  }
+  .c-tb-btn {
+    height: 28px;
+    padding: 0 8px;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--p-ink);
+    font-size: 13px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .c-tb-btn.accent-tag { background: var(--accent-soft); color: var(--accent); }
+  .c-cands {
+    padding: 7px 8px;
+    background: var(--p-surface);
+    border-bottom: 1px solid var(--p-border);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .c-cand-row {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .c-cand-row::-webkit-scrollbar { display: none; }
+  .cc-btn {
+    border: 1.5px solid var(--p-border);
+    background: var(--ime-key);
+    color: var(--p-ink);
+    border-radius: 10px;
+    padding: 5px 13px;
+    font-size: 20px;
+    font-weight: 700;
+    white-space: nowrap;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .cc-btn.top {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .c-cands.compact .cc-btn { font-size: 15px; padding: 4px 11px; font-weight: 600; }
+  .c-cands.compact .second-row { display: none; }
+
+  .c-rows { padding: 6px 4px 10px; display: flex; flex-direction: column; gap: 5px; }
+  .c-row { display: flex; gap: 3.5px; }
+  .ck {
+    flex: 1;
+    height: 43px;
+    border: none;
+    border-radius: 8px;
+    background: var(--ime-key);
+    color: var(--p-ink);
+    box-shadow: 0 1.5px 0 var(--ime-key-b);
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .ck:active { transform: translateY(1px); background: var(--accent-soft); }
+  .ck.fn { background: var(--ime-fn); font-size: 12px; font-weight: 700; }
+  .ck.go { background: var(--accent); color: var(--accent-ink); box-shadow: none; font-size: 13px; font-weight: 700; }
+  .ck-m { font-size: 17px; font-weight: 700; }
+  .ck-s { position: absolute; top: 2px; right: 3px; font-size: 9px; color: var(--p-muted); font-weight: 600; }
+
+  /* Phone 2: High-Legibility One-Task Settings */
+  .set-pad {
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    overflow-y: auto;
+    flex: 1;
+  }
+  .big-hero-card {
+    background: var(--p-surface);
+    border: 1.5px solid var(--p-border);
+    border-radius: 18px;
+    padding: 18px;
+  }
+  .armor-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 12.5px;
+    font-weight: 700;
+    padding: 5px 11px;
+    border-radius: 999px;
+    margin-bottom: 12px;
+  }
+  .big-action {
+    width: 100%;
+    height: 50px;
+    border: none;
+    border-radius: 13px;
+    background: var(--accent);
+    color: var(--accent-ink);
+    font-size: 16px;
+    font-weight: 700;
+    cursor: pointer;
+    font-family: inherit;
+    margin-top: 14px;
+  }
+  .set-tile {
+    background: var(--p-surface);
+    border: 1px solid var(--p-border);
+    border-radius: 16px;
+    padding: 14px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .tile-t { font-size: 15.5px; font-weight: 700; color: var(--p-ink); }
+  .tile-s { font-size: 12.5px; color: var(--p-muted); margin-top: 2px; }
+  .warn-chip {
+    background: var(--warn-bg);
+    color: var(--warn-ink);
+    font-size: 12px;
+    font-weight: 700;
+    padding: 4px 9px;
+    border-radius: 8px;
+    white-space: nowrap;
+  }
+  .ok-chip {
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 12px;
+    font-weight: 700;
+    padding: 4px 9px;
+    border-radius: 8px;
+    white-space: nowrap;
+  }
+
+  .dev-nav { height: 18px; display: flex; align-items: center; justify-content: center; background: var(--ime-bg); }
+  .dev-nav i { display: block; width: 92px; height: 4px; border-radius: 99px; background: var(--p-muted); opacity: 0.35; }
+
+  @media (max-width: 1280px) {
+    .wrap { grid-template-columns: 1fr; }
+    .phones-col { grid-template-columns: 1fr; justify-items: center; }
+    .phone-unit.offset { margin-top: 0; }
+    .phone-unit { max-width: 404px; width: 100%; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <!-- Left Column: Brand Concept + 注音ㄈ×F Logo + 4-Palette Live Picker -->
+  <aside class="spec-col">
+    <section class="spec-card">
+      <h1 class="spec-h1">方向三：晨霧鈷墨<br>注音 ㄈ×F 高對比清晰版</h1>
+      <p class="spec-lead">以可達性為出發點：先讓戶外強光與長輩都看得毫無壓力，介面自然乾淨俐落。右側兩台實機可由下方 4 組清爽色系一鍵即時換色比較。</p>
+
+      <div class="logo-grid-box">
+        <div class="logo-construction">
+          <!-- Signature Logo C: Unmistakable bold F + subtle lower ㄈ (Bopomofo F) keycap return -->
+          <svg id="heroLogoSvg" width="66" height="66" viewBox="0 0 64 64" fill="none" aria-label="FongKey Logo C">
+            <rect x="2" y="2" width="60" height="60" rx="16" fill="var(--accent)"/>
+            <!-- Bold primary F -->
+            <path d="M44 17H21V46" stroke="#FFFFFF" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M21 31.5H38" stroke="#FFFFFF" stroke-width="7" stroke-linecap="round"/>
+            <!-- Subtle Bopomofo ㄈ base accent (shorter & soft tint so it reads F first, ㄈ second, never E) -->
+            <path d="M28 46H43" stroke="rgba(255,255,255,0.45)" stroke-width="5" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div class="logo-explain">
+          <h3>Logo 方案 C：注音 ㄈ × 英文 F</h3>
+          <p>實心主筆劃一眼讀出 <strong>「F」</strong>，底部半透承托線補成台灣注音 <strong>「ㄈ」</strong>（Fong 起音），絕不誤看成 E，縮小至 24px 仍清晰可辨。</p>
+        </div>
+      </div>
+
+      <div class="icon-scale-row">
+        <div class="sc-item">
+          <svg width="36" height="36" viewBox="0 0 64 64" fill="none"><rect x="2" y="2" width="60" height="60" rx="16" fill="var(--accent)"/><path d="M44 17H21V46" stroke="#FFFFFF" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><path d="M21 31.5H38" stroke="#FFFFFF" stroke-width="7" stroke-linecap="round"/><path d="M28 46H43" stroke="rgba(255,255,255,0.45)" stroke-width="5" stroke-linecap="round"/></svg>
+          <span>36px</span>
+        </div>
+        <div class="sc-item">
+          <svg width="24" height="24" viewBox="0 0 64 64" fill="none"><rect x="2" y="2" width="60" height="60" rx="16" fill="var(--accent)"/><path d="M44 17H21V46" stroke="#FFFFFF" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M21 31.5H38" stroke="#FFFFFF" stroke-width="7.5" stroke-linecap="round"/><path d="M28 46H43" stroke="rgba(255,255,255,0.45)" stroke-width="5.5" stroke-linecap="round"/></svg>
+          <span>24px</span>
+        </div>
+        <div class="sc-item" style="font-weight:800;font-size:17px;color:#0F172A;font-family:inherit;letter-spacing:-0.02em;">
+          Fong<span style="color:var(--accent);">Key</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4 Clean Palette Selector -->
+    <section class="spec-card">
+      <div class="pal-title">四套乾淨清爽色系樣本（點擊即時套用右側實機）</div>
+      <div class="pal-sub">可直接轉成 Android 原生 <code>ImeThemePalette</code> 常數表</div>
+
+      <div class="pal-grid">
+        <button class="pal-card active" id="pal0" onclick="applyPalette(0)">
+          <div class="pal-swatches">
+            <i style="background:#FAFAFA;"></i>
+            <i style="background:#EDF0F5;"></i>
+            <i style="background:#2563EB;"></i>
+            <i style="background:#0F172A;"></i>
+          </div>
+          <div class="pal-name">1. 陶瓷鈷藍</div>
+          <div class="pal-note">最清晰銳利（AAA 高對比）</div>
+        </button>
+
+        <button class="pal-card" id="pal1" onclick="applyPalette(1)">
+          <div class="pal-swatches">
+            <i style="background:#F5FAFC;"></i>
+            <i style="background:#E6F0F5;"></i>
+            <i style="background:#0284C7;"></i>
+            <i style="background:#0C2233;"></i>
+          </div>
+          <div class="pal-name">2. 冰川天青</div>
+          <div class="pal-note">清涼通透（輕盈科技感）</div>
+        </button>
+
+        <button class="pal-card" id="pal2" onclick="applyPalette(2)">
+          <div class="pal-swatches">
+            <i style="background:#F7F6F2;"></i>
+            <i style="background:#EAE7DF;"></i>
+            <i style="background:#1D4ED8;"></i>
+            <i style="background:#1C1917;"></i>
+          </div>
+          <div class="pal-name">3. 柔白護眼</div>
+          <div class="pal-note">低藍光微暖白（久看不累）</div>
+        </button>
+
+        <button class="pal-card" id="pal3" onclick="applyPalette(3)">
+          <div class="pal-swatches">
+            <i style="background:#0B0E14;"></i>
+            <i style="background:#151B26;"></i>
+            <i style="background:#60A5FA;"></i>
+            <i style="background:#F8FAFC;"></i>
+          </div>
+          <div class="pal-name">4. OLED 純黑</div>
+          <div class="pal-note">夜間省電（乾淨不發光）</div>
+        </button>
+      </div>
+
+      <div class="token-readout" id="tokenReadout">
+        bg: #FAFAFA | imeBg: #EDF0F5 | key: #FFFFFF<br>
+        fnKey: #DCE3ED | accent: #2563EB | ink: #0F172A
+      </div>
+    </section>
+  </aside>
+
+  <!-- Right Column: Staggered Dual Android Phones -->
+  <main class="phones-col" id="phonesRoot">
+    <!-- Phone 1: Large Text Dual-Row Candidate + 41-Key Keyboard -->
+    <div class="phone-unit">
+      <div class="p-label">
+        <strong>全齡高對比鍵盤實測</strong>
+        <span>可切換雙列大字 / 標準</span>
+      </div>
+      <div class="dev-shell">
+        <div class="dev-screen">
+          <div class="dev-status"><span>9:41</span><div class="dev-hole"></div><span>92%</span></div>
+          <div class="a11y-top">
+            <div style="display:flex;align-items:center;gap:8px;">
+              <svg width="24" height="24" viewBox="0 0 64 64" fill="none"><rect x="2" y="2" width="60" height="60" rx="16" fill="var(--accent)"/><path d="M44 17H21V46" stroke="#FFFFFF" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M21 31.5H38" stroke="#FFFFFF" stroke-width="7.5" stroke-linecap="round"/><path d="M28 46H43" stroke="rgba(255,255,255,0.45)" stroke-width="5.5" stroke-linecap="round"/></svg>
+              <strong style="font-size:15px;">即時試打區</strong>
+            </div>
+            <div class="a11y-mode-pill">
+              <button class="am-btn active" id="amBig" onclick="setCandMode(true)">雙列大字</button>
+              <button class="am-btn" id="amStd" onclick="setCandMode(false)">標準單列</button>
+            </div>
+          </div>
+
+          <div class="note-editor">
+            <div class="note-heading">記事備忘 · 直接點鍵盤注音輸入</div>
+            <div class="note-body" id="cNoteBody">明天上午十點醫院回診，記得帶健保卡<span class="note-comp"></span></div>
+          </div>
+
+          <div class="c-ime">
+            <div class="c-tb">
+              <div style="display:flex;gap:4px;">
+                <button class="c-tb-btn accent-tag" onclick="this.textContent=this.textContent==='繁'?'簡':'繁'">繁</button>
+                <button class="c-tb-btn" aria-label="語音">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
+                  語音
+                </button>
+                <button class="c-tb-btn" aria-label="手寫">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                  手寫
+                </button>
+              </div>
+              <div style="display:flex;gap:2px;">
+                <button class="c-tb-btn" aria-label="游標左移"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="m15 18-6-6 6-6"/></svg></button>
+                <button class="c-tb-btn" aria-label="游標右移"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="m9 18 6-6-6-6"/></svg></button>
+              </div>
+            </div>
+
+            <div class="c-cands" id="cCands">
+              <div class="c-cand-row">
+                <button class="cc-btn top" onclick="cPick('和身分證')">和身分證</button>
+                <button class="cc-btn" onclick="cPick('跟處方箋')">跟處方箋</button>
+                <button class="cc-btn" onclick="cPick('出門')">出門</button>
+                <button class="cc-btn" onclick="cPick('小心')">小心</button>
+              </div>
+              <div class="c-cand-row second-row">
+                <button class="cc-btn" onclick="cPick('謝謝')">謝謝</button>
+                <button class="cc-btn" onclick="cPick('好的')">好的</button>
+                <button class="cc-btn" onclick="cPick('知道了')">知道了</button>
+                <button class="cc-btn" onclick="cPick('平安')">平安</button>
+              </div>
+            </div>
+
+            <div class="c-rows" id="cRows"></div>
+            <div class="dev-nav"><i></i></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Phone 2: Staggered High-Clarity Settings Screen -->
+    <div class="phone-unit offset">
+      <div class="p-label">
+        <strong>一屏一事設定主頁</strong>
+        <span>大目標 50dp 易點不誤觸</span>
+      </div>
+      <div class="dev-shell">
+        <div class="dev-screen">
+          <div class="dev-status"><span>9:41</span><div class="dev-hole"></div><span>92%</span></div>
+          <div class="set-pad">
+            <div style="display:flex;align-items:center;justify-content:space-between;">
+              <div style="display:flex;align-items:center;gap:10px;">
+                <svg width="34" height="34" viewBox="0 0 64 64" fill="none"><rect x="2" y="2" width="60" height="60" rx="16" fill="var(--accent)"/><path d="M44 17H21V46" stroke="#FFFFFF" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><path d="M21 31.5H38" stroke="#FFFFFF" stroke-width="7" stroke-linecap="round"/><path d="M28 46H43" stroke="rgba(255,255,255,0.45)" stroke-width="5" stroke-linecap="round"/></svg>
+                <strong style="font-size:20px;letter-spacing:-0.02em;">FongKey</strong>
+              </div>
+              <span style="font-size:12px;color:var(--p-muted);font-weight:600;">v0.5.3</span>
+            </div>
+
+            <div class="big-hero-card">
+              <div class="armor-badge">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+                純離線裝甲 · 零連網權限
+              </div>
+              <div style="font-size:19px;font-weight:800;line-height:1.35;">還差一步，立即啟用 FongKey</div>
+              <div style="font-size:13.5px;color:var(--p-muted);margin-top:6px;">已開啟系統輸入法，按下按鈕切換成預設鍵盤即可開始打字。</div>
+              <button class="big-action" onclick="this.textContent='已切換為 FongKey'">切換為預設鍵盤</button>
+            </div>
+
+            <div class="set-tile">
+              <div>
+                <div class="tile-t">雙列大字候選詞</div>
+                <div class="tile-s">選字放大至 24sp · 減少看錯行</div>
+              </div>
+              <span class="ok-chip">已開啟</span>
+            </div>
+
+            <div class="set-tile">
+              <div>
+                <div class="tile-t">繁體草書離線手寫</div>
+                <div class="tile-s">長壓句號即可手寫 · 18 MB</div>
+              </div>
+              <span class="ok-chip">已就緒</span>
+            </div>
+
+            <div class="set-tile">
+              <div>
+                <div class="tile-t">離線語音辨識</div>
+                <div class="tile-s">需允許麥克風權限（不上傳）</div>
+              </div>
+              <span class="warn-chip">待授權</span>
+            </div>
+
+            <div class="set-tile">
+              <div>
+                <div class="tile-t">外觀主題</div>
+                <div class="tile-s" id="activeThemeName">陶瓷鈷藍（高對比）</div>
+              </div>
+              <span style="font-size:13px;font-weight:700;color:var(--accent);">切換</span>
+            </div>
+          </div>
+          <div class="dev-nav" style="background:var(--p-bg);"><i></i></div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>
+const PALETTES = [
+  {
+    name: '陶瓷鈷藍（高對比）',
+    vars: {
+      '--p-bg': '#FAFAFA', '--p-surface': '#FFFFFF', '--p-border': '#E2E8F0',
+      '--p-ink': '#0F172A', '--p-muted': '#475569',
+      '--ime-bg': '#EDF0F5', '--ime-tb': '#F6F8FB', '--ime-key': '#FFFFFF', '--ime-key-b': '#CBD5E1', '--ime-fn': '#DCE3ED',
+      '--accent': '#2563EB', '--accent-soft': '#EBF2FF', '--accent-ink': '#FFFFFF',
+      '--warn-bg': '#FEF3C7', '--warn-ink': '#B45309'
+    },
+    readout: 'bg: #FAFAFA · imeBg: #EDF0F5 · key: #FFFFFF<br>fnKey: #DCE3ED · accent: #2563EB · ink: #0F172A'
+  },
+  {
+    name: '冰川天青（輕盈清爽）',
+    vars: {
+      '--p-bg': '#F5FAFC', '--p-surface': '#FFFFFF', '--p-border': '#D9E8F0',
+      '--p-ink': '#0C2233', '--p-muted': '#4B677A',
+      '--ime-bg': '#E6F0F5', '--ime-tb': '#F0F7FA', '--ime-key': '#FFFFFF', '--ime-key-b': '#C1D6E2', '--ime-fn': '#D5E5EE',
+      '--accent': '#0284C7', '--accent-soft': '#E0F2FE', '--accent-ink': '#FFFFFF',
+      '--warn-bg': '#FEF3C7', '--warn-ink': '#B45309'
+    },
+    readout: 'bg: #F5FAFC · imeBg: #E6F0F5 · key: #FFFFFF<br>fnKey: #D5E5EE · accent: #0284C7 · ink: #0C2233'
+  },
+  {
+    name: '柔白護眼（低藍光）',
+    vars: {
+      '--p-bg': '#F7F6F2', '--p-surface': '#FFFFFF', '--p-border': '#E4E0D6',
+      '--p-ink': '#1C1917', '--p-muted': '#57534E',
+      '--ime-bg': '#EAE7DF', '--ime-tb': '#F3F1EB', '--ime-key': '#FFFFFF', '--ime-key-b': '#CFCAC0', '--ime-fn': '#DDD8CE',
+      '--accent': '#1D4ED8', '--accent-soft': '#E8EEFC', '--accent-ink': '#FFFFFF',
+      '--warn-bg': '#FEF3C7', '--warn-ink': '#B45309'
+    },
+    readout: 'bg: #F7F6F2 · imeBg: #EAE7DF · key: #FFFFFF<br>fnKey: #DDD8CE · accent: #1D4ED8 · ink: #1C1917'
+  },
+  {
+    name: 'OLED 純黑（夜間省電）',
+    vars: {
+      '--p-bg': '#0B0E14', '--p-surface': '#131922', '--p-border': '#222C3C',
+      '--p-ink': '#F8FAFC', '--p-muted': '#94A3B8',
+      '--ime-bg': '#080B10', '--ime-tb': '#10151E', '--ime-key': '#1C2432', '--ime-key-b': '#05070A', '--ime-fn': '#141B26',
+      '--accent': '#60A5FA', '--accent-soft': '#172842', '--accent-ink': '#091322',
+      '--warn-bg': '#3B2A12', '--warn-ink': '#FCD34D'
+    },
+    readout: 'bg: #0B0E14 · imeBg: #080B10 · key: #1C2432<br>fnKey: #141B26 · accent: #60A5FA · ink: #F8FAFC'
+  }
+];
+
+function applyPalette(idx) {
+  const p = PALETTES[idx];
+  const root = document.documentElement;
+  Object.entries(p.vars).forEach(([k, v]) => root.style.setProperty(k, v));
+  document.getElementById('tokenReadout').innerHTML = p.readout;
+  document.getElementById('activeThemeName').textContent = p.name;
+  for (let i = 0; i < 4; i++) {
+    document.getElementById('pal' + i).classList.toggle('active', i === idx);
+  }
+}
+
+const C_ROWS = [
+  [['ㄅ','1'],['ㄉ','2'],['ˇ','3'],['ˋ','4'],['ㄓ','5'],['ˊ','6'],['˙','7'],['ㄚ','8'],['ㄞ','9'],['ㄢ','0'],['ㄦ','-']],
+  [['ㄆ','@'],['ㄊ','#'],['ㄍ','$'],['ㄐ','%'],['ㄔ','&'],['ㄗ','*'],['ㄧ','('],['ㄛ',')'],['ㄟ','「'],['ㄣ','」']],
+  [['ㄇ','！'],['ㄋ','？'],['ㄎ','：'],['ㄑ','；'],['ㄕ','、'],['ㄘ','～'],['ㄨ','/'],['ㄜ','+'],['ㄠ','='],['ㄤ','_']],
+  [['ㄈ','"'],['ㄌ',"'"],['ㄏ','['],['ㄒ',']'],['ㄖ','<'],['ㄙ','>'],['ㄩ',':'],['ㄝ','，'],['ㄡ','。'],['ㄥ','？'],['⌫','',1.7,'fn']],
+  [['123','',1.3,'fn'],['中/En','',1.45,'fn'],['，','',1.0,''],['空白 / 一聲','',3.35,''],['換行','',1.9,'go']]
+];
+
+let cCommitted = '明天上午十點醫院回診，記得帶健保卡';
+let cComp = '';
+
+function updateCNote() {
+  document.getElementById('cNoteBody').innerHTML = `${cCommitted}<span class="note-comp">${cComp}</span>`;
+}
+function cPick(w) { cCommitted += w; cComp = ''; updateCNote(); }
+function cPress(k) {
+  if (k === '⌫') {
+    if (cComp) cComp = cComp.slice(0, -1); else cCommitted = cCommitted.slice(0, -1);
+    updateCNote(); return;
+  }
+  if (k === '空白 / 一聲') { if (cComp) { cCommitted += '，'; cComp = ''; } else cCommitted += ' '; updateCNote(); return; }
+  if (k === '123' || k === '中/En' || k === '換行') return;
+  cComp += k;
+  updateCNote();
+}
+function setCandMode(big) {
+  document.getElementById('cCands').classList.toggle('compact', !big);
+  document.getElementById('amBig').classList.toggle('active', big);
+  document.getElementById('amStd').classList.toggle('active', !big);
+}
+
+document.getElementById('cRows').innerHTML = C_ROWS.map(r => `
+  <div class="c-row">
+    ${r.map(([m,s,f=1,c='']) => `
+      <button class="ck ${c}" style="flex:${f}" onclick="cPress('${m}')">
+        ${s ? `<span class="ck-s">${s}</span>` : ''}
+        <span class="ck-m" style="${c?'font-size:12px;':''}">${m}</span>
+      </button>
+    `).join('')}
+  </div>
+`).join('');
+</script>
+</body>
+</html>

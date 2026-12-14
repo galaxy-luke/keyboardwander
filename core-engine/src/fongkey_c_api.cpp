@@ -1,0 +1,158 @@
+#include "fongkey_core.h"
+
+#include <exception>
+#include <new>
+
+#include "fongkey_engine.hpp"
+
+struct fk_engine {
+  fongkey::FongKeyEngine impl;
+};
+
+extern "C" {
+
+uint32_t fk_abi_version(void) { return FK_ABI_VERSION; }
+
+fk_status_t fk_engine_create(const fk_config_t* config, fk_engine_t** out_engine) {
+  if (!config || !out_engine) return FK_ERR_INVALID_ARG;
+  *out_engine = nullptr;
+
+  try {
+    fk_engine_t* handle = new fk_engine();
+    fk_status_t st = handle->impl.init(*config);
+    if (st != FK_OK) {
+      delete handle;
+      return st;
+    }
+    *out_engine = handle;
+    return FK_OK;
+  } catch (const std::bad_alloc&) {
+    return FK_ERR_OOM;
+  } catch (...) {
+    return FK_ERR_LOAD_FAILED;
+  }
+}
+
+void fk_engine_destroy(fk_engine_t* engine) {
+  try {
+    delete engine;
+  } catch (...) {
+  }
+}
+
+fk_status_t fk_engine_process_key(fk_engine_t* engine, const fk_key_event_t* event,
+                                  fk_response_t* out_resp) {
+  if (!engine || !event || !out_resp) return FK_ERR_INVALID_ARG;
+  try {
+    return engine->impl.processKey(*event, out_resp);
+  } catch (const std::bad_alloc&) {
+    return FK_ERR_OOM;
+  } catch (...) {
+    return FK_ERR_LOAD_FAILED;
+  }
+}
+
+void fk_engine_reset(fk_engine_t* engine) {
+  if (!engine) return;
+  try {
+    engine->impl.reset();
+  } catch (...) {
+  }
+}
+
+void fk_engine_set_armor_mode(fk_engine_t* engine, int enabled) {
+  if (!engine) return;
+  try {
+    engine->impl.setArmorMode(enabled != 0);
+  } catch (...) {
+  }
+}
+
+fk_status_t fk_engine_set_opencc_mode(fk_engine_t* engine, fk_opencc_mode_t mode) {
+  if (!engine) return FK_ERR_INVALID_ARG;
+  try {
+    return engine->impl.setOpenCcMode(mode);
+  } catch (const std::bad_alloc&) {
+    return FK_ERR_OOM;
+  } catch (...) {
+    return FK_ERR_LOAD_FAILED;
+  }
+}
+
+int32_t fk_engine_convert_text(fk_engine_t* engine, fk_opencc_mode_t mode, const char* utf8_in,
+                               size_t in_len, char* utf8_out, size_t out_capacity) {
+  if (!engine) return FK_ERR_INVALID_ARG;
+  try {
+    return engine->impl.convertText(mode, utf8_in, in_len, utf8_out, out_capacity);
+  } catch (const std::bad_alloc&) {
+    return FK_ERR_OOM;
+  } catch (...) {
+    return FK_ERR_LOAD_FAILED;
+  }
+}
+
+fk_status_t fk_engine_attach_user_db(fk_engine_t* engine, const char* base_path,
+                                     const char* delta_path, int read_only) {
+  if (!engine) return FK_ERR_INVALID_ARG;
+  try {
+    return engine->impl.attachUserDb(base_path, delta_path, read_only != 0);
+  } catch (const std::bad_alloc&) {
+    return FK_ERR_OOM;
+  } catch (...) {
+    return FK_ERR_LOAD_FAILED;
+  }
+}
+
+void fk_engine_detach_user_db(fk_engine_t* engine) {
+  if (!engine) return;
+  try {
+    engine->impl.detachUserDb();
+  } catch (...) {
+  }
+}
+
+void fk_engine_trim_memory(fk_engine_t* engine, int level) {
+  if (!engine) return;
+  try {
+    engine->impl.trimMemory(level);
+  } catch (...) {
+  }
+}
+
+fk_status_t fk_engine_predict_next(fk_engine_t* engine, const char* preceding_utf8, size_t in_len,
+                                   fk_response_t* out_resp) {
+  if (!engine || !out_resp) return FK_ERR_INVALID_ARG;
+  try {
+    return engine->impl.predictNext(preceding_utf8, in_len, out_resp);
+  } catch (const std::bad_alloc&) {
+    return FK_ERR_OOM;
+  } catch (...) {
+    return FK_ERR_LOAD_FAILED;
+  }
+}
+
+int32_t fk_engine_lookup_reading(fk_engine_t* engine, const char* utf8_char, size_t in_len,
+                                 char* utf8_out, size_t out_capacity) {
+  if (!engine) return FK_ERR_INVALID_ARG;
+  try {
+    return engine->impl.lookupReading(utf8_char, in_len, utf8_out, out_capacity);
+  } catch (const std::bad_alloc&) {
+    return FK_ERR_OOM;
+  } catch (...) {
+    return FK_ERR_LOAD_FAILED;
+  }
+}
+
+fk_status_t fk_engine_get_metrics(const fk_engine_t* engine, fk_metrics_t* out_metrics) {
+  if (!engine || !out_metrics || out_metrics->struct_size != sizeof(fk_metrics_t)) {
+    return FK_ERR_INVALID_ARG;
+  }
+  try {
+    engine->impl.getMetrics(out_metrics);
+    return FK_OK;
+  } catch (...) {
+    return FK_ERR_LOAD_FAILED;
+  }
+}
+
+}  // extern "C"
