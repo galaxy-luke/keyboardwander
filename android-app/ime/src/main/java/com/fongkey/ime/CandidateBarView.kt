@@ -45,6 +45,26 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
     private val candRowTop: LinearLayout
     private val candRowBottom: LinearLayout
 
+    private data class CardSlot(
+        val container: LinearLayout,
+        val mainTv: TextView,
+        val subTv: TextView,
+        val bg: GradientDrawable,
+    )
+
+    private val topSlots = ArrayList<CardSlot>(24)
+    private val bottomSlots = ArrayList<CardSlot>(16)
+    private var colCardDefaultBg = palette.candPrimaryBg
+    private var colCardNormalBg = palette.appBg
+    private var colCardDefaultFg = palette.candPrimaryText
+    private var colCardNormalFg = palette.keyMainText
+    private var colCardSubFg = palette.keySubText
+
+    private val sharedCardClick = OnClickListener { v ->
+        val idx = (v.tag as? Int) ?: return@OnClickListener
+        listener?.onCandidateClick(idx)
+    }
+
     private var candidateFontSp: Int = 20
     private var twoRowMode: Boolean = false
     private var lastCandidates: List<String> = emptyList()
@@ -241,26 +261,6 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
         lastHighlightFirst = highlightFirstAsDefault
         candScroll.scrollTo(0, 0)
         renderCandidateCards(candidates, highlightFirstAsDefault, subLabels)
-    }
-
-    private data class CardSlot(
-        val container: LinearLayout,
-        val mainTv: TextView,
-        val subTv: TextView,
-        val bg: GradientDrawable,
-    )
-
-    private val topSlots = ArrayList<CardSlot>(24)
-    private val bottomSlots = ArrayList<CardSlot>(16)
-    private var colCardDefaultBg = palette.candPrimaryBg
-    private var colCardNormalBg = palette.appBg
-    private var colCardDefaultFg = palette.candPrimaryText
-    private var colCardNormalFg = palette.keyMainText
-    private var colCardSubFg = palette.keySubText
-
-    private val sharedCardClick = OnClickListener { v ->
-        val idx = (v.tag as? Int) ?: return@OnClickListener
-        listener?.onCandidateClick(idx)
     }
 
     private fun obtainSlot(row: LinearLayout, pool: ArrayList<CardSlot>, slotIdx: Int, corner: Float): CardSlot {
