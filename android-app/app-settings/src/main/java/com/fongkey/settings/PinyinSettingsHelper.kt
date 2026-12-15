@@ -44,7 +44,7 @@ object PinyinSettingsHelper {
         paletteProvider: () -> ImeThemePalette,
         prefsProvider: () -> FongKeyPrefs,
         onPrefsChanged: (FongKeyPrefs) -> Unit,
-    ) {
+    ): () -> Unit {
         fun dp(v: Float): Int =
             TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, context.resources.displayMetrics).toInt()
 
@@ -54,13 +54,16 @@ object PinyinSettingsHelper {
             background = GradientDrawable().apply { cornerRadius = dp(12f).toFloat() }
         }
 
+        val schemeContainer = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+        }
         val schemeLabel = TextView(context).apply {
-            text = "雙拼方案（選擇雙拼模式時生效，鍵帽右下自動顯示韻母提示）"
+            text = "雙拼方案（鍵帽右下自動顯示韻母提示）"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(0, 0, 0, dp(6f))
         }
-        card.addView(schemeLabel)
+        schemeContainer.addView(schemeLabel)
 
         val schemeBtns = ArrayList<Pair<Int, TextView>>()
         val schemeRow = LinearLayout(context).apply {
@@ -98,12 +101,13 @@ object PinyinSettingsHelper {
                 LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(5f) },
             )
         }
-        card.addView(
+        schemeContainer.addView(
             schemeRow,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 bottomMargin = dp(10f)
             },
         )
+        card.addView(schemeContainer)
 
         val fuzzyLabel = TextView(context).apply {
             text = "拼音模糊音開關（全拼／雙拼通用，點擊獨立啟用）"
@@ -164,6 +168,14 @@ object PinyinSettingsHelper {
             )
         }
 
+        fun syncVisibility() {
+            val m = prefsProvider().zhInputMode
+            val isPy = (m == FongKeyPrefs.ZH_MODE_PINYIN_FULL || m == FongKeyPrefs.ZH_MODE_PINYIN_DOUBLE)
+            card.visibility = if (isPy) android.view.View.VISIBLE else android.view.View.GONE
+            schemeContainer.visibility =
+                if (m == FongKeyPrefs.ZH_MODE_PINYIN_DOUBLE) android.view.View.VISIBLE else android.view.View.GONE
+        }
+
         themeAppliers.add { p ->
             (card.background as? GradientDrawable)?.apply {
                 setColor(p.appSurface)
@@ -173,6 +185,7 @@ object PinyinSettingsHelper {
             fuzzyLabel.setTextColor(p.appTextPrimary)
             styleSchemes()
             styleFuzzy()
+            syncVisibility()
         }
 
         parent.addView(
@@ -182,5 +195,7 @@ object PinyinSettingsHelper {
                 bottomMargin = dp(10f)
             },
         )
+        syncVisibility()
+        return ::syncVisibility
     }
 }

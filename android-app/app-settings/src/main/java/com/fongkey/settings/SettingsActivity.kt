@@ -87,9 +87,10 @@ class SettingsActivity : Activity() {
     private var selectedTabIndex: Int = 0
     private lateinit var flickPreviewCanvas: FlickCrossPreviewCanvas
     private val flickSlotValueViews = LinkedHashMap<String, TextView>()
-    private lateinit var visualResizeCard: VisualKeyboardResizeCard
     private lateinit var visualResizeWrapper: LinearLayout
     private lateinit var numericResizeContainer: LinearLayout
+    private var refreshInputModeCarousel: (() -> Unit)? = null
+    private var refreshPinyinSettingsVisibility: (() -> Unit)? = null
     private lateinit var sandboxNormalInput: EditText
     private val resizeModeBtns = ArrayList<TextView>(2)
     private lateinit var previewOverlay: KeyboardPreviewOverlayView
@@ -132,11 +133,15 @@ class SettingsActivity : Activity() {
     private lateinit var whisperActionBtn: TextView
     private lateinit var zipformerActionBtn: TextView
     private lateinit var hwStatusDetail: TextView
+    private lateinit var hwProgressBar: ProgressBar
+    private lateinit var hwActionBtn: TextView
     private lateinit var hwSectionView: View
     private lateinit var clipboardSectionView: View
     private lateinit var pinnedClipsContainer: LinearLayout
     private lateinit var translateSectionView: View
     private lateinit var translateStatusDetail: TextView
+    private lateinit var translateProgressBar: ProgressBar
+    private lateinit var translateQuickBtn: TextView
     private lateinit var translateLangListContainer: LinearLayout
     private lateinit var vaultSection: EncryptedVaultSection
     private val categoryExpanders = LinkedHashMap<String, (Boolean) -> Unit>()
@@ -1015,30 +1020,27 @@ class SettingsActivity : Activity() {
     private fun buildErgonomicsSection(parent: LinearLayout) {
         parent.addView(makeSectionTitle("中文輸入模式與鍵盤手感", SettingsIcon.SLIDERS))
 
-        // Chinese Input Keyboard Mode selector (Daqian 41 / Zhuyin 3x4 / 5-Stroke)
-        val zhModeSub = TextView(this).apply {
-            text = "中文輸入鍵盤配置（亦可透過十字快捷「中排」一鍵輪換）"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            setPadding(0, dp(2f), 0, dp(2f))
-        }
-        themeAppliers.add { p -> zhModeSub.setTextColor(p.appTextSecondary) }
-        parent.addView(zhModeSub)
-        addThemedRadioGroup(
+        // Visual swipeable Chinese Input Mode carousel (Daqian 41 / Zhuyin 3x4 / 5-Stroke / Full Pinyin / Double Pinyin)
+        refreshInputModeCarousel = InputModeCarouselHelper.buildInto(
+            context = this,
             parent = parent,
-            horizontal = false,
-            options = listOf(
-                FongKeyPrefs.ZH_MODE_DAQIAN_41 to "標準大千 41 鍵注音（4×10 對齊格線＋首碼簡拼）",
-                FongKeyPrefs.ZH_MODE_ZHUYIN_3X4 to "注音 3×4 九宮格（單手大鍵帽，左右滑選或連點輪換）",
-                FongKeyPrefs.ZH_MODE_STROKE to "五筆畫輸入法（一 丨 丿 丶 ┐ ＋ 通配，CC0 2.7 萬字庫）",
-                FongKeyPrefs.ZH_MODE_PINYIN_FULL to "漢語全拼 26 鍵（整句選字＋聲母簡拼＋中英混打，純 MIT 詞庫）",
-                FongKeyPrefs.ZH_MODE_PINYIN_DOUBLE to "雙拼 26 鍵（支援小鶴／自然碼／微軟／國標雙拼＋鍵帽韻母提示）",
-            ),
-            selectedId = prefs.zhInputMode,
+            themeAppliers = themeAppliers,
+            paletteProvider = { activePalette },
+            prefsProvider = { prefs },
         ) { selectedMode ->
             updatePrefs(prefs.copy(zhInputMode = selectedMode))
+            refreshPinyinSettingsVisibility?.invoke()
+            val label = when (selectedMode) {
+                FongKeyPrefs.ZH_MODE_ZHUYIN_3X4 -> "注音 3×4 九宮格"
+                FongKeyPrefs.ZH_MODE_STROKE -> "五筆畫輸入法"
+                FongKeyPrefs.ZH_MODE_PINYIN_FULL -> "漢語全拼 26 鍵"
+                FongKeyPrefs.ZH_MODE_PINYIN_DOUBLE -> "雙拼 26 鍵"
+                else -> "標準大千 41 鍵注音"
+            }
+            Toast.makeText(this, "已啟用：$label", Toast.LENGTH_SHORT).show()
         }
 
-        PinyinSettingsHelper.buildInto(
+        refreshPinyinSettingsVisibility = PinyinSettingsHelper.buildInto(
             context = this,
             parent = parent,
             themeAppliers = themeAppliers,
@@ -1121,38 +1123,17 @@ class SettingsActivity : Activity() {
             orientation = LinearLayout.VERTICAL
         }
         visualResizeWrapper.addView(
-            makePrimaryButton("立即叫出真實鍵盤現場拖拉調整（SwiftKey 風格）") {
+            makePrimaryButton("前往調整高度尺寸") {
                 launchLiveKeyboardResize()
             },
         )
-        visualResizeCard = VisualKeyboardResizeCard(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { bottomMargin = dp(8f) }
-            listener = object : VisualKeyboardResizeCard.Listener {
-                override fun onLiveChanged(heightPercent: Int, bottomOffsetDp: Int) {
-                    updatePrefs(prefs.copy(heightPercent = heightPercent, bottomOffsetDp = bottomOffsetDp), persistNow = false)
-                }
-
-                override fun onCommitChanged(heightPercent: Int, bottomOffsetDp: Int) {
-                    updatePrefs(prefs.copy(heightPercent = heightPercent, bottomOffsetDp = bottomOffsetDp), persistNow = true)
-                }
-
-                override fun onResetDefaults() {
-                    updatePrefs(
-                        prefs.copy(
-                            heightPercent = 100,
-                            bottomOffsetDp = 46,
-                            sideMarginLeftDp = 0,
-                            sideMarginRightDp = 0,
-                        ),
-                        persistNow = true,
-                    )
-                }
-            }
+        val liveResizeTip = TextView(this).apply {
+            text = "點擊立即叫出真實鍵盤，直接拖拉上下左右拉桿與中央移動鍵即時調整高度與位置。"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(dp(2f), 0, dp(2f), dp(8f))
         }
-        visualResizeWrapper.addView(visualResizeCard)
+        themeAppliers.add { p -> liveResizeTip.setTextColor(p.appTextSecondary) }
+        visualResizeWrapper.addView(liveResizeTip)
         parent.addView(visualResizeWrapper)
         refreshResizeEditorMode()
 
@@ -1235,8 +1216,8 @@ class SettingsActivity : Activity() {
 
         addHairlineSwitchRow(
             parent,
-            "中英混打鍵帽提示",
-            "鍵帽右下顯示小號 QWERTY 字母並啟用免切換混輸",
+            "中文模式自動混打英文（預設關閉）",
+            "關閉時保留純正注音（可打出純注音符號）；開啟後免切換即可在中文盤直接混打英文並於鍵帽右下顯示 QWERTY",
             prefs.zhuyinMixedEnglish,
         ) { on -> updatePrefs(prefs.copy(zhuyinMixedEnglish = on)) }
 
@@ -1577,8 +1558,8 @@ class SettingsActivity : Activity() {
         hwStatusPill = addModelStatusRow(
             parent,
             "繁體草書離線手寫模型 (~18 MB)",
-            "zh-Hant-TW · 長壓句號啟用（點擊下載）",
-        ) { downloadHandwritingModel() }
+            "zh-Hant-TW · 長壓句號啟用（點擊下載／管理）",
+        ) { handleHandwritingPackAction() }
 
         // Live download status + progress bar + cancel button
         voiceDownloadStatusTv = TextView(this).apply {
@@ -1682,14 +1663,28 @@ class SettingsActivity : Activity() {
         hwStatusDetail = TextView(this).apply {
             text = "正在檢查離線手寫模型狀態…"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            setPadding(0, dp(2f), 0, dp(8f))
+            setPadding(0, dp(2f), 0, dp(6f))
         }
-        themeAppliers.add { p -> hwStatusDetail.setTextColor(p.appTextSecondary) }
+        hwProgressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            isIndeterminate = true
+            visibility = View.GONE
+        }
+        themeAppliers.add { p ->
+            hwStatusDetail.setTextColor(p.appTextSecondary)
+            hwProgressBar.indeterminateTintList = ColorStateList.valueOf(p.accentBg)
+        }
         parent.addView(hwStatusDetail)
+        parent.addView(
+            hwProgressBar,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(8f)).apply {
+                bottomMargin = dp(6f)
+            },
+        )
 
-        parent.addView(makePrimaryButton("下載／更新離線繁體手寫模型 (~18 MB)") {
-            downloadHandwritingModel()
-        })
+        hwActionBtn = makePrimaryButton("下載離線繁體手寫模型 (~18 MB)") {
+            handleHandwritingPackAction()
+        }
+        parent.addView(hwActionBtn)
 
         addHairlineSwitchRow(
             parent,
@@ -1753,14 +1748,28 @@ class SettingsActivity : Activity() {
         translateStatusDetail = TextView(this).apply {
             text = "正在檢查已下載的離線翻譯語言包…"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            setPadding(0, dp(2f), 0, dp(8f))
+            setPadding(0, dp(2f), 0, dp(6f))
         }
-        themeAppliers.add { p -> translateStatusDetail.setTextColor(p.appTextSecondary) }
+        translateProgressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            isIndeterminate = true
+            visibility = View.GONE
+        }
+        themeAppliers.add { p ->
+            translateStatusDetail.setTextColor(p.appTextSecondary)
+            translateProgressBar.indeterminateTintList = ColorStateList.valueOf(p.accentBg)
+        }
         parent.addView(translateStatusDetail)
+        parent.addView(
+            translateProgressBar,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(8f)).apply {
+                bottomMargin = dp(6f)
+            },
+        )
 
-        parent.addView(makePrimaryButton("一鍵下載 繁中 ＋ 英文 基礎離線翻譯包 (~60 MB)") {
+        translateQuickBtn = makePrimaryButton("一鍵下載 繁中 ＋ 英文 基礎離線翻譯包 (~60 MB)") {
             queueTranslateLanguageDownloads(listOf("zh", "en"))
-        })
+        }
+        parent.addView(translateQuickBtn)
 
         translateLangListContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -2024,10 +2033,8 @@ class SettingsActivity : Activity() {
         if (::flickPreviewCanvas.isInitialized) {
             flickPreviewCanvas.updateState(prefs, palette)
         }
-        if (::visualResizeCard.isInitialized) {
-            visualResizeCard.updateState(prefs, palette)
-        }
         refreshTabBarStyles()
+        updateHandwritingStatusUi(hwModelDownloaded, errorMsg = null)
         refreshResizeEditorMode()
         if (::categoryPillsRow.isInitialized) {
             rebuildCategoryPills()
@@ -2274,6 +2281,15 @@ class SettingsActivity : Activity() {
         if (!::translateLangListContainer.isInitialized) return
         translateLangListContainer.removeAllViews()
         val p = activePalette
+        if (::translateProgressBar.isInitialized) {
+            translateProgressBar.visibility = if (txDownloadingLangs.isNotEmpty()) View.VISIBLE else View.GONE
+        }
+        if (::translateQuickBtn.isInitialized) {
+            val baseReady = ("zh" in txDownloadedLangs && "en" in txDownloadedLangs)
+            translateQuickBtn.visibility = if (baseReady) View.GONE else View.VISIBLE
+            translateQuickBtn.isEnabled = txDownloadingLangs.isEmpty()
+            translateQuickBtn.alpha = if (txDownloadingLangs.isEmpty()) 1.0f else 0.55f
+        }
         if (::translateStatusDetail.isInitialized && txDownloadingLangs.isEmpty()) {
             translateStatusDetail.text = if (txDownloadedLangs.isEmpty()) {
                 "尚未下載任何離線翻譯語言包（點上方一鍵下載「繁中＋英文」即可開始體驗）。"
@@ -2294,7 +2310,7 @@ class SettingsActivity : Activity() {
                 setPadding(dp(2f), dp(7f), dp(2f), dp(7f))
             }
             val titleTv = TextView(this).apply {
-                text = "${lang.displayName}  (~${lang.approxMb} MB)"
+                text = "${lang.displayName}  (~${lang.approxMb} MB)" + if (isReady) "  · 已下載" else ""
                 setTextColor(p.appTextPrimary)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                 typeface = if (isReady) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
@@ -2302,7 +2318,7 @@ class SettingsActivity : Activity() {
             val btn = TextView(this).apply {
                 text = when {
                     isBusy -> "下載中…"
-                    isReady -> "已就緒 · 移除"
+                    isReady -> "刪除檔案"
                     else -> "下載"
                 }
                 gravity = Gravity.CENTER
@@ -2314,7 +2330,7 @@ class SettingsActivity : Activity() {
                     setColor(
                         when {
                             isBusy -> p.fnKeyBg
-                            isReady -> p.candPrimaryBg
+                            isReady -> p.warnBg
                             else -> p.accentBg
                         }
                     )
@@ -2322,15 +2338,25 @@ class SettingsActivity : Activity() {
                 setTextColor(
                     when {
                         isBusy -> p.appTextSecondary
-                        isReady -> p.candPrimaryText
+                        isReady -> p.warnText
                         else -> p.accentText
                     }
                 )
                 isEnabled = !isBusy
                 setOnClickListener {
                     if (isReady) {
-                        bindTranslateService()
-                        runCatching { txService?.deleteLanguage(lang.code, txCallback) }
+                        AlertDialog.Builder(this@SettingsActivity)
+                            .setTitle("刪除離線翻譯語言包？")
+                            .setMessage(
+                                "即將刪除「${lang.displayName}」（約 ${lang.approxMb} MB）。\n\n" +
+                                    "刪除後將釋放約 ${lang.approxMb} MB 儲存空間，但該語言將暫時無法進行離線翻譯，日後需要時可隨時重新下載。\n\n確定要刪除嗎？"
+                            )
+                            .setPositiveButton("確定刪除") { _, _ ->
+                                bindTranslateService()
+                                runCatching { txService?.deleteLanguage(lang.code, txCallback) }
+                            }
+                            .setNegativeButton("取消", null)
+                            .show()
                     } else {
                         queueTranslateLanguageDownloads(listOf(lang.code))
                     }
@@ -2451,9 +2477,8 @@ class SettingsActivity : Activity() {
         if (::flickPreviewCanvas.isInitialized) {
             flickPreviewCanvas.updateState(newPrefs, activePalette)
         }
-        if (::visualResizeCard.isInitialized) {
-            visualResizeCard.updateState(newPrefs, activePalette)
-        }
+        refreshInputModeCarousel?.invoke()
+        refreshPinyinSettingsVisibility?.invoke()
         refreshFlickSlotLabels()
         if (persistNow) {
             val snap = newPrefs
@@ -2518,13 +2543,19 @@ class SettingsActivity : Activity() {
     private fun refreshVoicePackActionButtons(whisperReady: Boolean, zipReady: Boolean) {
         val activePack = VoiceModelDownloader.activeDownloadPack()
         val busy = (activePack != null)
+        val p = activePalette
         if (::whisperActionBtn.isInitialized) {
             whisperActionBtn.isEnabled = !busy
             whisperActionBtn.alpha = if (busy) 0.55f else 1.0f
             whisperActionBtn.text = when {
                 activePack == VoiceModelDownloader.Pack.WHISPER_BASE_INT8 -> "正在 HTTPS 下載並校驗 Whisper-base…"
-                whisperReady -> "Whisper-base 已就緒（點擊可移除釋放 ~153 MB）"
+                whisperReady -> "刪除 Whisper-base 已下載檔案 (~153 MB)"
                 else -> "安全下載 Whisper-base int8 語音包 (~153 MB)"
+            }
+            whisperActionBtn.setTextColor(if (whisperReady && !busy) p.warnText else p.accentText)
+            (whisperActionBtn.background as? GradientDrawable)?.apply {
+                setColor(if (whisperReady && !busy) p.warnBg else p.accentBg)
+                setStroke(if (whisperReady && !busy) dp(1f) else 0, p.warnText)
             }
         }
         if (::zipformerActionBtn.isInitialized) {
@@ -2532,8 +2563,13 @@ class SettingsActivity : Activity() {
             zipformerActionBtn.alpha = if (busy) 0.55f else 1.0f
             zipformerActionBtn.text = when {
                 activePack == VoiceModelDownloader.Pack.ZIPFORMER_SMALL_ZH_EN -> "正在 HTTPS 下載並校驗 Zipformer-small…"
-                zipReady -> "Zipformer-small 已就緒（點擊可移除釋放 ~190 MB）"
+                zipReady -> "刪除 Zipformer-small 已下載檔案 (~190 MB)"
                 else -> "安全下載 Zipformer-small 流式語音包 (~190 MB)"
+            }
+            zipformerActionBtn.setTextColor(if (zipReady && !busy) p.warnText else p.appTextPrimary)
+            (zipformerActionBtn.background as? GradientDrawable)?.apply {
+                setColor(if (zipReady && !busy) p.warnBg else p.appSurface)
+                setStroke(dp(1f), if (zipReady && !busy) p.warnText else p.appBorder)
             }
         }
         if (::voiceCancelBtn.isInitialized) {
@@ -2568,12 +2604,16 @@ class SettingsActivity : Activity() {
             VoiceModelDownloader.Pack.ZIPFORMER_SMALL_ZH_EN -> OfflineModelRegistry.isZipformerReady(this)
         }
         if (alreadyReady) {
+            val sizeMb = (pack.totalBytes / (1024.0 * 1024.0)).toInt()
             AlertDialog.Builder(this)
-                .setTitle("移除離線語音包？")
-                .setMessage("確定要移除「${pack.displayName}」嗎？移除後若無其他語音包，鍵盤將鎖定語音功能直到重新下載。")
-                .setPositiveButton("確定移除") { _, _ ->
+                .setTitle("刪除離線語音包檔案？")
+                .setMessage(
+                    "即將刪除「${pack.displayName}」（約 $sizeMb MB）。\n\n" +
+                        "刪除後將釋放約 $sizeMb MB 儲存空間；若本機已無其他離線語音包，鍵盤將自動鎖定離線語音功能直到您重新下載。\n\n確定要刪除嗎？"
+                )
+                .setPositiveButton("確定刪除") { _, _ ->
                     VoiceModelDownloader.deletePack(this, pack)
-                    Toast.makeText(this, "已移除 ${pack.displayName}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "已刪除 ${pack.displayName} 檔案", Toast.LENGTH_SHORT).show()
                     refreshChecklistStatusText()
                 }
                 .setNegativeButton("取消", null)
@@ -2684,22 +2724,76 @@ class SettingsActivity : Activity() {
     }
 
     private fun updateHandwritingStatusUi(downloaded: Boolean, errorMsg: String?) {
+        val p = activePalette
         if (::hwStatusPill.isInitialized) {
-            styleStatusPill(hwStatusPill, downloaded, "就緒", if (errorMsg != null) "失敗" else "未下載")
+            styleStatusPill(hwStatusPill, downloaded, "已下載", if (errorMsg != null) "失敗" else "未下載")
+        }
+        if (::hwProgressBar.isInitialized) {
+            hwProgressBar.visibility = if (hwDownloadInFlight) View.VISIBLE else View.GONE
+        }
+        if (::hwActionBtn.isInitialized) {
+            hwActionBtn.isEnabled = !hwDownloadInFlight
+            hwActionBtn.alpha = if (hwDownloadInFlight) 0.55f else 1.0f
+            hwActionBtn.text = when {
+                hwDownloadInFlight -> "正在下載離線繁體手寫模型 (~18 MB)…"
+                downloaded -> "刪除離線手寫模型檔案 (~18 MB)"
+                else -> "下載離線繁體手寫模型 (~18 MB)"
+            }
+            hwActionBtn.setTextColor(if (downloaded && !hwDownloadInFlight) p.warnText else p.accentText)
+            (hwActionBtn.background as? GradientDrawable)?.apply {
+                setColor(if (downloaded && !hwDownloadInFlight) p.warnBg else p.accentBg)
+                setStroke(if (downloaded && !hwDownloadInFlight) dp(1f) else 0, p.warnText)
+            }
         }
         if (::hwStatusDetail.isInitialized) {
             hwStatusDetail.text = when {
                 errorMsg != null -> "下載失敗：$errorMsg（再點一次重試）"
+                hwDownloadInFlight -> "正在下載繁體中文離線手寫模型 (~18 MB)…"
                 downloaded -> "繁體中文草書手寫模型 (zh-Hant-TW) 已就緒，飛航模式也能 100% 離線手寫。"
                 else -> "尚未下載繁體中文手寫模型（約 18 MB，僅需於設定頁下載一次即可永久離線）。"
             }
             hwStatusDetail.setTextColor(
                 when {
-                    errorMsg != null -> activePalette.warnText
-                    downloaded -> activePalette.candPrimaryText
-                    else -> activePalette.appTextSecondary
+                    errorMsg != null -> p.warnText
+                    hwDownloadInFlight -> p.accentBg
+                    downloaded -> p.candPrimaryText
+                    else -> p.appTextSecondary
                 }
             )
+        }
+    }
+
+    private fun handleHandwritingPackAction() {
+        if (hwDownloadInFlight) {
+            Toast.makeText(this, "正在下載中，請稍候…", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (hwModelDownloaded) {
+            AlertDialog.Builder(this)
+                .setTitle("刪除離線手寫模型檔案？")
+                .setMessage(
+                    "即將刪除繁體中文離線草書手寫模型（zh-Hant-TW，約 18 MB）。\n\n" +
+                        "刪除後將釋放約 18 MB 儲存空間，但鍵盤將暫時無法使用離線手寫與全螢幕手寫，日後需重新下載。\n\n確定要刪除嗎？"
+                )
+                .setPositiveButton("確定刪除") { _, _ ->
+                    deleteHandwritingModel()
+                }
+                .setNegativeButton("取消", null)
+                .show()
+        } else {
+            downloadHandwritingModel()
+        }
+    }
+
+    private fun deleteHandwritingModel() {
+        val svc = hwService
+        if (svc == null) {
+            bindHandwritingService()
+            Toast.makeText(this, "正在連線服務，請稍後再試", Toast.LENGTH_SHORT).show()
+            return
+        }
+        runCatching { svc.deleteModel(hwCallback) }.onFailure { e ->
+            Toast.makeText(this, "刪除手寫模型失敗：${e.message}", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -2721,13 +2815,13 @@ class SettingsActivity : Activity() {
         if (svc == null) {
             pendingHwDownloadAfterBind = true
             bindHandwritingService()
+            hwDownloadInFlight = true
+            updateHandwritingStatusUi(downloaded = false, errorMsg = null)
             hwStatusDetail.text = "正在連線離線 AI 服務並準備下載 (~18 MB)…"
-            hwStatusDetail.setTextColor(activePalette.accentBg)
             return
         }
         hwDownloadInFlight = true
-        hwStatusDetail.text = "正在下載繁體中文離線手寫模型 (~18 MB)…"
-        hwStatusDetail.setTextColor(activePalette.accentBg)
+        updateHandwritingStatusUi(downloaded = false, errorMsg = null)
         Toast.makeText(this, "開始下載繁體中文離線手寫模型 (~18 MB)…", Toast.LENGTH_SHORT).show()
         runCatching { svc.downloadModel(hwCallback) }.onFailure { e ->
             hwDownloadInFlight = false
@@ -3095,9 +3189,6 @@ class SettingsActivity : Activity() {
         }
         if (::visualResizeWrapper.isInitialized) {
             visualResizeWrapper.visibility = if (visualMode) View.VISIBLE else View.GONE
-        }
-        if (::visualResizeCard.isInitialized) {
-            visualResizeCard.updateState(prefs, activePalette)
         }
         val p = activePalette
         resizeModeBtns.forEachIndexed { idx, btn ->

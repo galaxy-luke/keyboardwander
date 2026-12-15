@@ -171,8 +171,8 @@ class FongKeyIpcUnitTest {
         val tmp = File.createTempFile("fk_prefs_v6_", ".properties")
         try {
             val props = FongKeyPrefs.toProperties(custom)
-            assertEquals("6", props.getProperty("schemaVersion"))
-            tmp.outputStream().use { props.store(it, "test v6") }
+            assertEquals("7", props.getProperty("schemaVersion"))
+            tmp.outputStream().use { props.store(it, "test v7") }
             val loaded = FongKeyPrefs.loadFromFile(tmp)
             assertEquals(11, loaded.keyCornerRadiusDp)
             assertEquals(1, loaded.resizeEditorMode)

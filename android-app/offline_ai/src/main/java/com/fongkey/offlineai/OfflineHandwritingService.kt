@@ -291,6 +291,37 @@ class OfflineHandwritingService : Service() {
             }
         }
 
+        override fun deleteModel(callback: IHandwritingCallback?) {
+            assertSameUid()
+            hwExecutor.execute {
+                try {
+                    closeRecognizer()
+                    if (!ensureMlKitInit()) {
+                        runCatching { callback?.onError(0L, ERR_DOWNLOAD_FAILED, "ML Kit 初始化失敗") }
+                        return@execute
+                    }
+                    val m = ensureModel()
+                    if (m == null) {
+                        runCatching { callback?.onModelStatus(false, "已刪除離線手寫模型") }
+                        return@execute
+                    }
+                    RemoteModelManager.getInstance().deleteDownloadedModel(m)
+                        .addOnSuccessListener {
+                            modelVerifiedReady = false
+                            Log.i(TAG, "deleteModel success zh-Hant-TW")
+                            runCatching { callback?.onModelStatus(false, "已刪除離線手寫模型") }
+                        }
+                        .addOnFailureListener { e ->
+                            Log.e(TAG, "deleteModel fail: ${e.message}")
+                            runCatching { callback?.onError(0L, ERR_DOWNLOAD_FAILED, e.message ?: "刪除失敗") }
+                        }
+                } catch (t: Throwable) {
+                    Log.e(TAG, "deleteModel exception: ${t.javaClass.simpleName}: ${t.message}")
+                    runCatching { callback?.onError(0L, ERR_DOWNLOAD_FAILED, t.message ?: "刪除異常") }
+                }
+            }
+        }
+
         override fun recognize(
             requestId: Long,
             xs: FloatArray?,

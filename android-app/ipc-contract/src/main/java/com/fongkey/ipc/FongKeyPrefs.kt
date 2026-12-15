@@ -35,7 +35,7 @@ data class FongKeyPrefs(
     val showToolbarVoiceIcon: Boolean = false, // Off by default (long-press comma [，🎤] already triggers voice; no duplicate!)
     val numberRowZhuyin: Boolean = false,     // Permanent 1-0 row above Daqian 41-key
     val numberRowEnglish: Boolean = false,    // Permanent 1-0 row above English QWERTY
-    val zhuyinMixedEnglish: Boolean = true,   // Auto CN/EN mixed typing in Zhuyin + bottom-right QWERTY legends
+    val zhuyinMixedEnglish: Boolean = false,  // Off by default: pure Zhuyin output; opt-in for CN/EN mixed typing + QWERTY legends
     val showCursorArrows: Boolean = true,     // Precision [◄] [►] nudge buttons on candidate bar
     val clipboardHistoryEnabled: Boolean = true,  // Armored RAM-only clipboard + AES-GCM pinned snippets
     val clipboardTtlMinutes: Int = 15,        // 5 / 15 / 30 minutes auto-burn
@@ -148,6 +148,9 @@ data class FongKeyPrefs(
                 if (schema < 4) true else (p.getProperty("toolbarAutoCollapse")?.toBooleanStrictOrNull() ?: true)
             val candidateAutoCollapseDefault =
                 if (schema < 4) true else (p.getProperty("candidateAutoCollapse")?.toBooleanStrictOrNull() ?: true)
+            // Schema v7 defaults auto CN/EN mixed typing in Chinese mode to OFF so pure Bopomofo/Zhuyin works cleanly out of the box
+            val zhuyinMixedEnglishDefault =
+                if (schema < 7) false else (p.getProperty("zhuyinMixedEnglish")?.toBooleanStrictOrNull() ?: false)
             fun loadFlick(key: String, def: String): String =
                 p.getProperty(key)?.takeIf { QuickFlickCatalog.isValidAction(it) } ?: def
             val srcLang = p.getProperty("translateSourceLang")
@@ -178,7 +181,7 @@ data class FongKeyPrefs(
                 showToolbarVoiceIcon = toolbarVoiceDefault,
                 numberRowZhuyin = p.getProperty("numberRowZhuyin")?.toBooleanStrictOrNull() ?: false,
                 numberRowEnglish = p.getProperty("numberRowEnglish")?.toBooleanStrictOrNull() ?: false,
-                zhuyinMixedEnglish = p.getProperty("zhuyinMixedEnglish")?.toBooleanStrictOrNull() ?: true,
+                zhuyinMixedEnglish = zhuyinMixedEnglishDefault,
                 showCursorArrows = p.getProperty("showCursorArrows")?.toBooleanStrictOrNull() ?: true,
                 clipboardHistoryEnabled = clipboardDefault,
                 clipboardTtlMinutes = p.getProperty("clipboardTtlMinutes")?.toIntOrNull()?.coerceIn(5, 30) ?: 15,
@@ -210,7 +213,7 @@ data class FongKeyPrefs(
         }
 
         internal fun toProperties(prefs: FongKeyPrefs): Properties = Properties().apply {
-            setProperty("schemaVersion", "6")
+            setProperty("schemaVersion", "7")
             setProperty("heightPercent", prefs.heightPercent.toString())
             setProperty("fontScalePercent", prefs.fontScalePercent.toString())
             setProperty("keyCornerRadiusDp", prefs.keyCornerRadiusDp.toString())

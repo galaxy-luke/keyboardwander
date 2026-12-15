@@ -25,5 +25,6 @@ interface IHandwritingService {
     );
     void checkModelReady(IHandwritingCallback callback);
     void downloadModel(IHandwritingCallback callback);
+    void deleteModel(IHandwritingCallback callback);
     void releaseModel();
 }
