@@ -15,8 +15,8 @@ android {
         applicationId = "com.fongkey.ime"
         minSdk = 28
         targetSdk = 35
-        versionCode = 35
-        versionName = "1.0.0-stage1a"
+        versionCode = 36
+        versionName = "1.0.1-stage1a-ux"
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }

@@ -153,11 +153,19 @@ object VoiceModelDownloader {
                         totalBytes,
                         "HTTPS 下載中 (${idx + 1}/${pack.files.size})：${spec.name}",
                     )
-                    val target = File(stagingDir, spec.name)
-                    val gotBytes = downloadAndVerifySha512(
+            val target = File(stagingDir, spec.name)
+                    val gotBytes = downloadWithRetryAndVerifySha512(
                         spec = spec,
                         destFile = target,
                         cancelFlag = cancelFlag,
+                        onStatus = { msg, fileRead ->
+                            callback.onProgress(
+                                pack,
+                                (cumulativeBytes + fileRead).coerceAtMost(totalBytes),
+                                totalBytes,
+                                msg,
+                            )
+                        },
                     ) { fileRead ->
                         val now = System.currentTimeMillis()
                         if (now - lastReportMs >= 160L) {
@@ -218,16 +226,61 @@ object VoiceModelDownloader {
 
     private class CancelledException : Exception()
 
-    private fun downloadAndVerifySha512(
+    private fun downloadWithRetryAndVerifySha512(
+        spec: VerifiedFile,
+        destFile: File,
+        cancelFlag: AtomicBoolean,
+        onStatus: (String, Long) -> Unit,
+        onBytesRead: (Long) -> Unit,
+    ): Long {
+        val maxAttempts = 3
+        var lastErr: Exception? = null
+        for (attempt in 1..maxAttempts) {
+            if (cancelFlag.get()) throw CancelledException()
+            try {
+                if (attempt > 1) {
+                    val existing = if (destFile.isFile) destFile.length() else 0L
+                    onStatus("網路波動，自動續傳重試 ($attempt/$maxAttempts)：${spec.name}", existing)
+                    Thread.sleep(900L * attempt)
+                }
+                val totalBytes = downloadSingleAttemptResumable(spec, destFile, cancelFlag, onBytesRead)
+                onStatus("正在校驗 512-bit SHA-512：${spec.name}", totalBytes)
+                verifyFileSha512(destFile, spec.sha512Hex)
+                return totalBytes
+            } catch (ce: CancelledException) {
+                throw ce
+            } catch (se: SecurityException) {
+                destFile.delete()
+                throw se
+            } catch (e: Exception) {
+                lastErr = e
+                if (attempt == maxAttempts) break
+            }
+        }
+        destFile.delete()
+        throw lastErr ?: IllegalStateException("下載失敗，請確認網路連線")
+    }
+
+    private fun downloadSingleAttemptResumable(
         spec: VerifiedFile,
         destFile: File,
         cancelFlag: AtomicBoolean,
         onBytesRead: (Long) -> Unit,
     ): Long {
+        var existingBytes = if (destFile.isFile) destFile.length() else 0L
+        if (existingBytes > spec.expectedBytes) {
+            destFile.delete()
+            existingBytes = 0L
+        }
+        if (existingBytes == spec.expectedBytes && spec.expectedBytes > 0L) {
+            return existingBytes
+        }
+
         var currentUrl = spec.url
         var conn: HttpsURLConnection? = null
         try {
             var redirects = 0
+            var appendMode = false
             while (true) {
                 val u = URL(currentUrl)
                 if (!u.protocol.equals("https", ignoreCase = true)) {
@@ -236,9 +289,12 @@ object VoiceModelDownloader {
                 val c = (u.openConnection() as? HttpsURLConnection)
                     ?: throw SecurityException("無法建立 HTTPS 加密連線")
                 c.instanceFollowRedirects = false
-                c.connectTimeout = 20_000
-                c.readTimeout = 30_000
+                c.connectTimeout = 25_000
+                c.readTimeout = 45_000
                 c.setRequestProperty("User-Agent", "FongKey-OfflineInstaller/1.0")
+                if (existingBytes > 0L) {
+                    c.setRequestProperty("Range", "bytes=$existingBytes-")
+                }
                 c.connect()
                 val code = c.responseCode
                 if (code in 300..399) {
@@ -253,24 +309,29 @@ object VoiceModelDownloader {
                     currentUrl = resolved
                     continue
                 }
-                if (code != HttpURLConnection.HTTP_OK) {
-                    c.disconnect()
-                    throw IllegalStateException("伺服器回應異常 (HTTP $code)")
+                if (code == HttpURLConnection.HTTP_PARTIAL && existingBytes > 0L) {
+                    appendMode = true
+                    conn = c
+                    break
                 }
-                conn = c
-                break
+                if (code == HttpURLConnection.HTTP_OK) {
+                    appendMode = false
+                    existingBytes = 0L
+                    conn = c
+                    break
+                }
+                c.disconnect()
+                throw IllegalStateException("伺服器回應異常 (HTTP $code)")
             }
 
-            val digest = MessageDigest.getInstance("SHA-512")
-            val buf = ByteArray(32 * 1024)
-            var totalRead = 0L
+            val buf = ByteArray(64 * 1024)
+            var totalRead = if (appendMode) existingBytes else 0L
             conn!!.inputStream.use { input ->
-                FileOutputStream(destFile).use { out ->
+                FileOutputStream(destFile, appendMode).use { out ->
                     while (true) {
                         if (cancelFlag.get()) throw CancelledException()
                         val n = input.read(buf)
                         if (n <= 0) break
-                        digest.update(buf, 0, n)
                         out.write(buf, 0, n)
                         totalRead += n
                         onBytesRead(totalRead)
@@ -279,15 +340,26 @@ object VoiceModelDownloader {
                     out.fd.sync()
                 }
             }
-
-            val actualHex = digest.digest().joinToString("") { "%02x".format(it) }
-            if (!actualHex.equals(spec.sha512Hex, ignoreCase = true)) {
-                destFile.delete()
-                throw SecurityException("SHA-512 雜湊校驗失敗（檔案可能已損毀或遭竄改），已中止並刪除！")
-            }
             return totalRead
         } finally {
             conn?.disconnect()
+        }
+    }
+
+    private fun verifyFileSha512(file: File, expectedSha512Hex: String) {
+        val digest = MessageDigest.getInstance("SHA-512")
+        val buf = ByteArray(64 * 1024)
+        file.inputStream().use { input ->
+            while (true) {
+                val n = input.read(buf)
+                if (n <= 0) break
+                digest.update(buf, 0, n)
+            }
+        }
+        val actualHex = digest.digest().joinToString("") { "%02x".format(it) }
+        if (!actualHex.equals(expectedSha512Hex, ignoreCase = true)) {
+            file.delete()
+            throw SecurityException("SHA-512 雜湊校驗失敗（檔案可能已損毀或遭竄改），已中止並刪除！")
         }
     }
 }

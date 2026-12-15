@@ -139,6 +139,8 @@ class SettingsActivity : Activity() {
     private lateinit var translateStatusDetail: TextView
     private lateinit var translateLangListContainer: LinearLayout
     private lateinit var vaultSection: EncryptedVaultSection
+    private val categoryExpanders = LinkedHashMap<String, (Boolean) -> Unit>()
+    private var lastVoiceErrorMsg: String? = null
 
     // Offline Translation AIDL state
     private var txService: ITranslateService? = null
@@ -323,38 +325,85 @@ class SettingsActivity : Activity() {
         // ==================== 2. 3-Step Quick Onboarding Wizard ====================
         buildOnboardingWizard(tabGeneralContainer)
 
+        // ==================== Category Quick Expand/Collapse Bar ====================
+        buildCategoryQuickControls(tabGeneralContainer)
+
         // ==================== 3. Live 22-Theme Gallery ====================
-        buildThemeGallerySection(tabGeneralContainer)
+        addCollapsibleCategory(
+            parent = tabGeneralContainer,
+            id = "theme",
+            icon = SettingsIcon.PALETTE,
+            title = "外觀與 22 款主題色系",
+            subtitle = "跟隨系統深淺模式 · 22 款精選配色即時換膚",
+            defaultExpanded = false,
+        ) { body -> buildThemeGallerySection(body) }
 
         // ==================== 4. Ergonomics, Preview & Senior Large Text ====================
-        buildErgonomicsSection(tabGeneralContainer)
+        addCollapsibleCategory(
+            parent = tabGeneralContainer,
+            id = "ergonomics",
+            icon = SettingsIcon.SLIDERS,
+            title = "中文輸入法、鍵盤尺寸與手感",
+            subtitle = "大千注音 / 九宮格 / 筆畫 / 全拼 / 雙拼 · 高度、圓角與長輩大字",
+            defaultExpanded = true,
+        ) { body -> buildErgonomicsSection(body) }
 
         // ==================== 5. Gestures, OpenCC, Armored Clipboard & Email ====================
-        buildGesturesAndPrivacySection(tabGeneralContainer)
+        addCollapsibleCategory(
+            parent = tabGeneralContainer,
+            id = "gestures",
+            icon = SettingsIcon.KEYBOARD,
+            title = "手勢操作、繁簡詞彙、剪貼簿與信箱",
+            subtitle = "游標微調 · OpenCC 兩岸轉換 · 裝甲剪貼簿 · 常用信箱",
+            defaultExpanded = false,
+        ) { body -> buildGesturesAndPrivacySection(body) }
 
         // ==================== 5b. SQLCipher Personal Vault & .fongkeybak Backup ====================
-        vaultSection = EncryptedVaultSection(
-            activity = this,
-            ioExecutor = saveExecutor,
-            themeAppliers = themeAppliers,
-            paletteProvider = { activePalette },
-            onRestoredCallback = {
-                prefs = FongKeyPrefs.load(this)
-                applyThemeToActivity(ThemeCatalog.resolve(prefs.themeId, isSystemDarkMode()))
-                refreshEmailHistoryList()
-                refreshPinnedClipsList()
-            },
-        )
-        vaultSection.buildInto(tabGeneralContainer)
+        addCollapsibleCategory(
+            parent = tabGeneralContainer,
+            id = "vault",
+            icon = SettingsIcon.SHIELD_CHECK,
+            title = "加密個人字典 ＆ 換機備份 (.fongkeybak)",
+            subtitle = "SQLCipher AES-256 · StrongBox/TEE · 零帳號端對端備份",
+            defaultExpanded = false,
+        ) { body ->
+            vaultSection = EncryptedVaultSection(
+                activity = this,
+                ioExecutor = saveExecutor,
+                themeAppliers = themeAppliers,
+                paletteProvider = { activePalette },
+                onRestoredCallback = {
+                    prefs = FongKeyPrefs.load(this)
+                    applyThemeToActivity(ThemeCatalog.resolve(prefs.themeId, isSystemDarkMode()))
+                    refreshEmailHistoryList()
+                    refreshPinnedClipsList()
+                },
+            )
+            vaultSection.buildInto(body)
+        }
 
-        // ==================== 6. Offline AI Models (Voice & Handwriting) ====================
-        buildOfflineAiSection(tabGeneralContainer)
+        // ==================== 6. Offline AI Models (Voice, Handwriting & Translation) ====================
+        addCollapsibleCategory(
+            parent = tabGeneralContainer,
+            id = "offline_ai",
+            icon = SettingsIcon.MIC,
+            title = "本機離線 AI 模型（語音 ＆ 手寫 ＆ 翻譯）",
+            subtitle = "Whisper / Zipformer 離線語音 · 草書手寫 · 離線即時翻譯",
+            defaultExpanded = false,
+        ) { body -> buildOfflineAiSection(body) }
 
-        // ==================== 7. Live Typing & Password Armor Sandbox ====================
-        buildSandboxSection(tabGeneralContainer)
-
-        // ==================== 8. Collapsible Advanced / Developer Diagnostics ====================
-        buildDeveloperDiagnosticsSection(tabGeneralContainer, isDebuggable)
+        // ==================== 7 & 8. Live Typing Sandbox & Developer Diagnostics ====================
+        addCollapsibleCategory(
+            parent = tabGeneralContainer,
+            id = "sandbox",
+            icon = SettingsIcon.WRENCH,
+            title = "即時打字試煉場 ＆ 開發者診斷",
+            subtitle = "實測打字手感、密碼框裝甲驗證與零個資效能統計",
+            defaultExpanded = false,
+        ) { body ->
+            buildSandboxSection(body)
+            buildDeveloperDiagnosticsSection(body, isDebuggable)
+        }
 
         // ==================== Tab 2: 5-Way Flick Cross Customizer ====================
         buildFlickCustomizerTab(tabFlickContainer)
@@ -1514,10 +1563,22 @@ class SettingsActivity : Activity() {
             },
         )
 
-        // Clean status rows for Whisper / Zipformer / Handwriting
-        whisperStatusPill = addModelStatusRow(parent, "Whisper-base 語音模型 (~153 MB)", "MIT 開源 · 高精準自動標點與台灣繁體")
-        zipformerStatusPill = addModelStatusRow(parent, "Zipformer-small 流式語音 (~190 MB)", "Apache-2.0 · 極速邊講邊出字")
-        hwStatusPill = addModelStatusRow(parent, "繁體草書離線手寫模型 (~18 MB)", "zh-Hant-TW · 長壓句號啟用")
+        // Clean clickable status rows for Whisper / Zipformer / Handwriting (tap directly to download/manage)
+        whisperStatusPill = addModelStatusRow(
+            parent,
+            "Whisper-base 語音模型 (~153 MB)",
+            "MIT 開源 · 整句精準辨識＋自動標點（說完停頓一次出字，最推薦）",
+        ) { handleVoicePackAction(VoiceModelDownloader.Pack.WHISPER_BASE_INT8) }
+        zipformerStatusPill = addModelStatusRow(
+            parent,
+            "Zipformer-small 流式語音 (~190 MB)",
+            "Apache-2.0 · 邊講邊即時跳字（超低延遲中英流式引擎，點擊此列或下方按鈕下載）",
+        ) { handleVoicePackAction(VoiceModelDownloader.Pack.ZIPFORMER_SMALL_ZH_EN) }
+        hwStatusPill = addModelStatusRow(
+            parent,
+            "繁體草書離線手寫模型 (~18 MB)",
+            "zh-Hant-TW · 長壓句號啟用（點擊下載）",
+        ) { downloadHandwritingModel() }
 
         // Live download status + progress bar + cancel button
         voiceDownloadStatusTv = TextView(this).apply {
@@ -1580,7 +1641,18 @@ class SettingsActivity : Activity() {
                 FongKeyPrefs.VOICE_ZIPFORMER to "使用 Apache-2.0 Zipformer-small（極速即時跳字）",
             ),
             selectedId = prefs.voiceEngineMode,
-        ) { mode -> updatePrefs(prefs.copy(voiceEngineMode = mode)) }
+        ) { mode ->
+            updatePrefs(prefs.copy(voiceEngineMode = mode))
+            val ready = OfflineModelRegistry.isEngineReady(this, mode)
+            if (!ready && !VoiceModelDownloader.isDownloading()) {
+                val pack = if (mode == FongKeyPrefs.VOICE_ZIPFORMER) {
+                    VoiceModelDownloader.Pack.ZIPFORMER_SMALL_ZH_EN
+                } else {
+                    VoiceModelDownloader.Pack.WHISPER_BASE_INT8
+                }
+                handleVoicePackAction(pack)
+            }
+        }
 
         addThemedRadioGroup(
             parent = parent,
@@ -1709,11 +1781,20 @@ class SettingsActivity : Activity() {
         )
     }
 
-    private fun addModelStatusRow(parent: LinearLayout, title: String, subtitle: String): TextView {
+    private fun addModelStatusRow(
+        parent: LinearLayout,
+        title: String,
+        subtitle: String,
+        onClick: (() -> Unit)? = null,
+    ): TextView {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, dp(11f), 0, dp(11f))
+            if (onClick != null) {
+                isClickable = true
+                setOnClickListener { onClick() }
+            }
         }
         val textCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1973,6 +2054,12 @@ class SettingsActivity : Activity() {
         val scrollTx = intent?.getBooleanExtra(EXTRA_SCROLL_TO_TRANSLATE, false) == true
         val scrollClip = intent?.getBooleanExtra(EXTRA_SCROLL_TO_CLIPBOARD, false) == true
         if (scrollVoice || scrollHw || scrollTx || scrollClip) {
+            selectSettingsTab(0)
+            if (scrollVoice || scrollHw || scrollTx) {
+                categoryExpanders["offline_ai"]?.invoke(true)
+            } else if (scrollClip) {
+                categoryExpanders["gestures"]?.invoke(true)
+            }
             mainScrollView.post {
                 val target = when {
                     scrollVoice && ::voiceSectionView.isInitialized -> voiceSectionView
@@ -1982,10 +2069,167 @@ class SettingsActivity : Activity() {
                     else -> null
                 }
                 if (target != null) {
-                    mainScrollView.smoothScrollTo(0, (target.top - dp(12f)).coerceAtLeast(0))
+                    val y = computeOffsetYInRoot(target)
+                    mainScrollView.smoothScrollTo(0, (y - dp(12f)).coerceAtLeast(0))
                 }
             }
         }
+    }
+
+    private fun computeOffsetYInRoot(view: View): Int {
+        var y = 0
+        var cur: View? = view
+        while (cur != null && cur != rootContainer) {
+            y += cur.top
+            cur = cur.parent as? View
+        }
+        return y
+    }
+
+    private fun buildCategoryQuickControls(parent: LinearLayout) {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2f), dp(2f), dp(2f), dp(8f))
+        }
+        val hintTv = TextView(this).apply {
+            text = "設定類別（點擊標題可各自展開／收合）"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        }
+        val expandAllBtn = TextView(this).apply {
+            text = "全部展開"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(10f), dp(5f), dp(10f), dp(5f))
+            background = GradientDrawable().apply { cornerRadius = dp(999f).toFloat() }
+            setOnClickListener { categoryExpanders.values.forEach { it(true) } }
+        }
+        val collapseAllBtn = TextView(this).apply {
+            text = "全部收合"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(10f), dp(5f), dp(10f), dp(5f))
+            background = GradientDrawable().apply { cornerRadius = dp(999f).toFloat() }
+            setOnClickListener { categoryExpanders.values.forEach { it(false) } }
+        }
+        themeAppliers.add { p ->
+            hintTv.setTextColor(p.appTextSecondary)
+            for (btn in listOf(expandAllBtn, collapseAllBtn)) {
+                btn.setTextColor(p.appTextPrimary)
+                (btn.background as? GradientDrawable)?.apply {
+                    setColor(p.appSurface)
+                    setStroke(dp(1f), p.appBorder)
+                }
+            }
+        }
+        bar.addView(hintTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        bar.addView(
+            expandAllBtn,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = dp(6f)
+            },
+        )
+        bar.addView(collapseAllBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        parent.addView(bar)
+    }
+
+    private fun addCollapsibleCategory(
+        parent: LinearLayout,
+        id: String,
+        icon: SettingsIcon,
+        title: String,
+        subtitle: String,
+        defaultExpanded: Boolean,
+        buildBody: (LinearLayout) -> Unit,
+    ) {
+        var expanded = defaultExpanded
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply { cornerRadius = dp(16f).toFloat() }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = dp(10f) }
+        }
+
+        val catIcon = SettingsIconDrawable(icon, dp(18f), activePalette.accentBg, strokePx)
+        val chevRight = SettingsIconDrawable(SettingsIcon.CHEVRON_RIGHT, dp(16f), activePalette.appTextSecondary, strokePx)
+        val chevDown = SettingsIconDrawable(SettingsIcon.CHEVRON_DOWN, dp(16f), activePalette.accentBg, strokePx)
+
+        val iconView = ImageView(this).apply {
+            setImageDrawable(catIcon)
+            scaleType = ImageView.ScaleType.CENTER
+        }
+        val titleTv = TextView(this).apply {
+            text = title
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val subTv = TextView(this).apply {
+            text = subtitle
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(0, dp(2f), 0, 0)
+        }
+        val textCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10f), 0, dp(8f), 0)
+            addView(titleTv)
+            addView(subTv)
+        }
+        val chevView = ImageView(this).apply {
+            setImageDrawable(if (expanded) chevDown else chevRight)
+            scaleType = ImageView.ScaleType.CENTER
+        }
+
+        val divider = View(this).apply {
+            visibility = if (expanded) View.VISIBLE else View.GONE
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1f))
+        }
+        val bodyContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14f), dp(4f), dp(14f), dp(12f))
+            visibility = if (expanded) View.VISIBLE else View.GONE
+        }
+
+        fun setExpanded(open: Boolean) {
+            expanded = open
+            bodyContainer.visibility = if (open) View.VISIBLE else View.GONE
+            divider.visibility = if (open) View.VISIBLE else View.GONE
+            chevView.setImageDrawable(if (open) chevDown else chevRight)
+        }
+        categoryExpanders[id] = ::setExpanded
+
+        val headerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14f), dp(13f), dp(14f), dp(13f))
+            isClickable = true
+            setOnClickListener { setExpanded(!expanded) }
+            addView(iconView, LinearLayout.LayoutParams(dp(24f), dp(24f)))
+            addView(textCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(chevView, LinearLayout.LayoutParams(dp(22f), dp(22f)))
+        }
+
+        buildBody(bodyContainer)
+
+        card.addView(headerRow)
+        card.addView(divider)
+        card.addView(bodyContainer)
+
+        themeAppliers.add { p ->
+            (card.background as? GradientDrawable)?.apply {
+                setColor(p.appSurface)
+                setStroke(dp(1f), p.appBorder)
+            }
+            catIcon.setIconColor(p.accentBg)
+            chevRight.setIconColor(p.appTextSecondary)
+            chevDown.setIconColor(p.accentBg)
+            titleTv.setTextColor(p.appTextPrimary)
+            subTv.setTextColor(p.appTextSecondary)
+            divider.setBackgroundColor(p.appBorder)
+        }
+
+        parent.addView(card)
     }
 
     private fun bindTranslateService() {
@@ -2299,10 +2543,17 @@ class SettingsActivity : Activity() {
             voiceProgressBar.visibility = View.GONE
         }
         if (::voiceDownloadStatusTv.isInitialized && !busy) {
-            voiceDownloadStatusTv.text = when {
-                whisperReady && zipReady -> "兩款離線語音包均已通過 SHA-512 驗證，飛航模式也能隨時離線語音輸入。"
-                whisperReady || zipReady -> "離線語音包已就緒！在鍵盤長壓逗號鍵即可開始 100% 離線語音輸入。"
-                else -> "語音包未下載前，鍵盤會強制鎖定語音功能，確保零誤錄、零雲端傳輸。"
+            val err = lastVoiceErrorMsg
+            if (!err.isNullOrEmpty()) {
+                voiceDownloadStatusTv.text = "下載中止：$err（點擊按鈕即可自動續傳重試）"
+                voiceDownloadStatusTv.setTextColor(activePalette.warnText)
+            } else {
+                voiceDownloadStatusTv.text = when {
+                    whisperReady && zipReady -> "兩款離線語音包均已通過 SHA-512 驗證，飛航模式也能隨時離線語音輸入。"
+                    whisperReady || zipReady -> "離線語音包已就緒！在鍵盤長壓逗號鍵即可開始 100% 離線語音輸入。"
+                    else -> "語音包未下載前，鍵盤會強制鎖定語音功能，確保零誤錄、零雲端傳輸。"
+                }
+                voiceDownloadStatusTv.setTextColor(activePalette.appTextSecondary)
             }
         }
     }
@@ -2346,6 +2597,7 @@ class SettingsActivity : Activity() {
     }
 
     private fun startVoicePackDownload(pack: VoiceModelDownloader.Pack) {
+        lastVoiceErrorMsg = null
         voiceProgressBar.progress = 0
         voiceProgressBar.visibility = View.VISIBLE
         voiceCancelBtn.visibility = View.VISIBLE
@@ -2417,10 +2669,9 @@ class SettingsActivity : Activity() {
                 override fun onError(pack: VoiceModelDownloader.Pack, message: String) {
                     runOnUiThread {
                         if (isFinishing || isDestroyed) return@runOnUiThread
+                        lastVoiceErrorMsg = message
                         voiceProgressBar.visibility = View.GONE
                         voiceCancelBtn.visibility = View.GONE
-                        voiceDownloadStatusTv.text = "下載中止：$message"
-                        voiceDownloadStatusTv.setTextColor(activePalette.warnText)
                         Toast.makeText(this@SettingsActivity, "語音包下載失敗：$message", Toast.LENGTH_LONG).show()
                         refreshChecklistStatusText()
                     }
