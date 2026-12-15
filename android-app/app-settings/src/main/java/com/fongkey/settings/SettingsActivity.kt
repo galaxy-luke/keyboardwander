@@ -42,7 +42,6 @@ import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.SeekBar
-import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import com.fongkey.ipc.EmailHistoryStore
@@ -116,7 +115,7 @@ class SettingsActivity : Activity() {
     private var wizardStep3Ok: Boolean = false
 
     // Theme Gallery views
-    private lateinit var followSystemSwitch: Switch
+    private lateinit var followSystemSwitch: FongKeyToggleSwitch
     private lateinit var activeThemeBadge: TextView
     private lateinit var categoryPillsRow: LinearLayout
     private lateinit var themeGridContainer: LinearLayout
@@ -2909,7 +2908,7 @@ class SettingsActivity : Activity() {
         subtitle: String,
         initial: Boolean,
         onChange: (Boolean) -> Unit,
-    ): Switch {
+    ): FongKeyToggleSwitch {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -2929,7 +2928,7 @@ class SettingsActivity : Activity() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setPadding(0, dp(2f), 0, 0)
         }
-        val sw = Switch(this).apply {
+        val sw = FongKeyToggleSwitch(this).apply {
             isChecked = initial
             setOnCheckedChangeListener { _, isChecked -> onChange(isChecked) }
         }
@@ -2938,17 +2937,7 @@ class SettingsActivity : Activity() {
         themeAppliers.add { p ->
             tView.setTextColor(p.appTextPrimary)
             sView.setTextColor(p.appTextSecondary)
-            val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
-            // High-contrast Switch styling for BOTH Dark & Light themes so OFF toggles are always clearly visible:
-            // - Dark themes: lighter slate OFF track + crisp light OFF thumb; vivid accent ON track + pure white ON thumb
-            // - Light themes: darker slate OFF track + crisp white OFF thumb; vivid accent ON track + pure white ON thumb
-            val offTrack = if (p.isDark) 0xFF4B5563.toInt() else 0xFF94A3B8.toInt()
-            val offThumb = if (p.isDark) 0xFFD1D5DB.toInt() else Color.WHITE
-            val onTrack = p.accentBg
-            val accentLum = (0.299 * Color.red(p.accentBg) + 0.587 * Color.green(p.accentBg) + 0.114 * Color.blue(p.accentBg)) / 255.0
-            val onThumb = if (accentLum > 0.78) 0xFF111827.toInt() else Color.WHITE
-            sw.trackTintList = ColorStateList(states, intArrayOf(onTrack, offTrack))
-            sw.thumbTintList = ColorStateList(states, intArrayOf(onThumb, offThumb))
+            sw.applyTheme(p)
         }
 
         textCol.addView(tView)
