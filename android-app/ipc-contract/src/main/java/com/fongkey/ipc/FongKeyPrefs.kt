@@ -15,6 +15,9 @@ import java.util.Properties
 data class FongKeyPrefs(
     val heightPercent: Int = 100,             // 80..130
     val fontScalePercent: Int = 100,          // 80..140
+    val keyCornerRadiusDp: Int = 5,           // 0..14 dp customizable keycap corner radius
+    val resizeEditorMode: Int = 0,            // 0 = numeric sliders, 1 = SwiftKey-style visual block drag
+    val zhInputMode: Int = ZH_MODE_DAQIAN_41, // 0 = Daqian 41, 1 = Zhuyin 3x4, 2 = 5-Stroke
     val candidateFontSp: Int = 20,            // 14..32 sp (senior-friendly candidate/recommendation cards)
     val bottomOffsetDp: Int = 46,             // 0..80 dp (clears HyperOS v / globe system bar by default)
     val longPressMs: Int = 340,               // 150..650
@@ -62,6 +65,9 @@ data class FongKeyPrefs(
     companion object {
         const val VOICE_WHISPER = 1
         const val VOICE_ZIPFORMER = 2
+        const val ZH_MODE_DAQIAN_41 = 0
+        const val ZH_MODE_ZHUYIN_3X4 = 1
+        const val ZH_MODE_STROKE = 2
         private const val FILE_NAME = "fk_prefs.properties"
         private const val LOCK_NAME = "fk_prefs.lock"
         private const val METRICS_FILE_NAME = "fk_ime_metrics.json"
@@ -138,6 +144,9 @@ data class FongKeyPrefs(
             return FongKeyPrefs(
                 heightPercent = p.getProperty("heightPercent")?.toIntOrNull()?.coerceIn(80, 130) ?: 100,
                 fontScalePercent = p.getProperty("fontScalePercent")?.toIntOrNull()?.coerceIn(80, 140) ?: 100,
+                keyCornerRadiusDp = p.getProperty("keyCornerRadiusDp")?.toIntOrNull()?.coerceIn(0, 14) ?: 5,
+                resizeEditorMode = p.getProperty("resizeEditorMode")?.toIntOrNull()?.coerceIn(0, 1) ?: 0,
+                zhInputMode = p.getProperty("zhInputMode")?.toIntOrNull()?.coerceIn(0, 2) ?: ZH_MODE_DAQIAN_41,
                 candidateFontSp = p.getProperty("candidateFontSp")?.toIntOrNull()?.coerceIn(14, 32) ?: 20,
                 bottomOffsetDp = p.getProperty("bottomOffsetDp")?.toIntOrNull()?.coerceIn(0, 80) ?: 46,
                 longPressMs = p.getProperty("longPressMs")?.toIntOrNull()?.coerceIn(150, 650) ?: 340,
@@ -180,9 +189,12 @@ data class FongKeyPrefs(
         }
 
         internal fun toProperties(prefs: FongKeyPrefs): Properties = Properties().apply {
-            setProperty("schemaVersion", "4")
+            setProperty("schemaVersion", "5")
             setProperty("heightPercent", prefs.heightPercent.toString())
             setProperty("fontScalePercent", prefs.fontScalePercent.toString())
+            setProperty("keyCornerRadiusDp", prefs.keyCornerRadiusDp.toString())
+            setProperty("resizeEditorMode", prefs.resizeEditorMode.toString())
+            setProperty("zhInputMode", prefs.zhInputMode.toString())
             setProperty("candidateFontSp", prefs.candidateFontSp.toString())
             setProperty("bottomOffsetDp", prefs.bottomOffsetDp.toString())
             setProperty("longPressMs", prefs.longPressMs.toString())

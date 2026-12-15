@@ -205,7 +205,7 @@ class KeyboardPreviewOverlayView(context: Context) : View(context) {
         val rGap = 4.5f * density
         val rowH = (kbH - padY * 2f - rGap * (rows.size - 1)) / rows.size
         val fontScale = prefs.fontScalePercent / 100f
-        val corner = palette.keyCornerRadiusDp * density
+        val corner = prefs.keyCornerRadiusDp.coerceIn(0, 14) * density
 
         rows.forEachIndexed { rIdx, row ->
             val weights = if (rIdx == rows.lastIndex) {

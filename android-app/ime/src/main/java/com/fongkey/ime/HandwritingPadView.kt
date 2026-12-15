@@ -68,6 +68,7 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
     private val strokePx = 1.85f * density
     private var palette: ImeThemePalette = ThemeCatalog.resolve(ThemeCatalog.SYSTEM_AUTO_ID, isSystemDark = false)
     private var inkColorMode: Int = 1
+    private var keyCornerRadiusDp: Int = 5
 
     private val kbIcon: VectorIconDrawable
     private val micIcon: VectorIconDrawable
@@ -348,9 +349,14 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
         applyTheme(palette)
     }
 
+    fun setKeyCornerRadiusDp(radiusDp: Int) {
+        keyCornerRadiusDp = radiusDp.coerceIn(0, 14)
+        applyTheme(palette)
+    }
+
     fun applyTheme(newPalette: ImeThemePalette) {
         palette = newPalette
-        val radius = (newPalette.keyCornerRadiusDp * 0.68f).coerceIn(3.5f, 6.0f) * density
+        val radius = keyCornerRadiusDp * density
         setBackgroundColor(newPalette.imeBg)
         rightCol.setBackgroundColor(newPalette.imeBg)
         compactPunctRow.setBackgroundColor(newPalette.imeToolbarBg)
@@ -422,7 +428,7 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
         }
     }
 
-    private fun applyExpandButtonStyle(radius: Float = (palette.keyCornerRadiusDp * 0.68f).coerceIn(3.5f, 6.0f) * density) {
+    private fun applyExpandButtonStyle(radius: Float = keyCornerRadiusDp * density) {
         expandBtn.setImageDrawable(if (fullScreenMode) collapseIcon else expandIcon)
         (expandBtn.background as? GradientDrawable)?.apply {
             setColor(if (fullScreenMode) palette.accentBg else palette.fnKeyBg)
@@ -513,6 +519,8 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
         var onTriggerAutoCommit: (() -> Unit)? = null
         var onAdaptiveMsChanged: ((Int) -> Unit)? = null
         var onEmptyStateChanged: ((Boolean) -> Unit)? = null
+        /** In full-screen transparent overlay mode, touches starting at y >= bottomStripTop pass through to controls! */
+        var bottomStripTopProvider: (() -> Int)? = null
 
         private data class StrokeBuf(
             val xs: ArrayList<Float> = ArrayList(64),
@@ -561,6 +569,7 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
 
         private var bgColor = 0xFFFFFFFF.toInt()
         private var transparentOverlayMode = false
+        private val overlayTintPaint = Paint().apply { color = Color.argb(18, 0, 0, 0) }
         private val overlayBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = 2f * density
@@ -652,15 +661,16 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
             val w = width.toFloat()
             val h = height.toFloat()
             if (transparentOverlayMode) {
-                // Ultra-light translucent full-screen writing overlay (underlying app stays 100% readable!)
-                canvas.drawColor(Color.argb(22, 0, 0, 0))
+                val stripTop = (bottomStripTopProvider?.invoke() ?: height).toFloat().coerceIn(80f * density, h)
+                // Ultra-light translucent writing tint ONLY above the bottom strip; ink strokes draw ON TOP of everything!
+                canvas.drawRect(0f, 0f, w, stripTop, overlayTintPaint)
                 val inset = 1.5f * density
-                canvas.drawRect(inset, inset, w - inset, h - inset, overlayBorderPaint)
+                canvas.drawRect(inset, inset, w - inset, stripTop - inset, overlayBorderPaint)
                 if (strokes.isEmpty()) {
                     val label = "全螢幕手寫中 · 直接在螢幕任意處書寫（點右下縮放鈕恢復）"
                     val tw = overlayBadgeTextPaint.measureText(label) + 22f * density
                     val th = 26f * density
-                    val top = (h - th - 12f * density).coerceAtLeast(10f * density)
+                    val top = (stripTop - th - 10f * density).coerceAtLeast(10f * density)
                     overlayBadgeRect.set((w - tw) * 0.5f, top, (w + tw) * 0.5f, top + th)
                     canvas.drawRoundRect(overlayBadgeRect, 13f * density, 13f * density, overlayBadgePaint)
                     val ty = overlayBadgeRect.centerY() - (overlayBadgeTextPaint.descent() + overlayBadgeTextPaint.ascent()) * 0.5f
@@ -693,6 +703,11 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
             val wallNow = SystemClock.elapsedRealtime()
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    if (transparentOverlayMode) {
+                        val stripTop = bottomStripTopProvider?.invoke() ?: height
+                        // Let taps on the bottom toolbar / candidates / buttons pass cleanly underneath!
+                        if (event.y >= stripTop) return false
+                    }
                     handler.removeCallbacks(autoCommitTicker)
                     countdownProgress = 0f
                     onAnyTouchDown?.invoke()

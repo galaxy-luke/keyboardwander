@@ -11,6 +11,8 @@ package com.fongkey.ime
  */
 enum class KeyboardMode {
     DAQIAN_41,
+    ZHUYIN_3X4,
+    STROKE_5,
     QWERTY_EN,
     QWERTY_PASSWORD,
     SYMBOLS_123,
@@ -34,6 +36,10 @@ enum class EnterKeyVisual {
 
 enum class KeyAction {
     CHAR,
+    GROUP_ZHUYIN,
+    STROKE_INPUT,
+    CLEAR_COMPOSING,
+    CYCLE_ZH_MODE,
     SPACE,
     BACKSPACE,
     ENTER,
@@ -68,6 +74,8 @@ data class KeySpec(
     val literal: String = "",
     val isFunctional: Boolean = false,
     val isNumericHighlight: Boolean = false,
+    val groupLabels: List<String> = emptyList(),
+    val groupCodes: IntArray = IntArray(0),
 )
 
 object LayoutSpec {
@@ -89,6 +97,18 @@ object LayoutSpec {
                 showGlobeKey,
                 numberRowZhuyin,
                 showMixedEnHints,
+                simplifiedMode,
+            )
+            KeyboardMode.ZHUYIN_3X4 -> buildZhuyin3x4Rows(
+                enterLabel,
+                enterSubLabel,
+                showGlobeKey,
+                simplifiedMode,
+            )
+            KeyboardMode.STROKE_5 -> buildStrokeRows(
+                enterLabel,
+                enterSubLabel,
+                showGlobeKey,
                 simplifiedMode,
             )
             KeyboardMode.QWERTY_EN -> buildQwertyRows(
@@ -268,6 +288,155 @@ object LayoutSpec {
         )
         return rows
     }
+
+    private fun groupKey(
+        symbols: List<String>,
+        daqianChars: String,
+        w: Float = 1.38f,
+    ): KeySpec = KeySpec(
+        label = symbols.joinToString(""),
+        action = KeyAction.GROUP_ZHUYIN,
+        weight = w,
+        groupLabels = symbols,
+        groupCodes = IntArray(daqianChars.length) { daqianChars[it].code },
+    )
+
+    private fun strokeKey(
+        label: String,
+        digit: String,
+        sub: String = "",
+        w: Float = 1.38f,
+    ): KeySpec = KeySpec(
+        label = label,
+        subLabel = sub,
+        action = KeyAction.STROKE_INPUT,
+        literal = digit,
+        weight = w,
+    )
+
+    /**
+     * One-handed 3x4 Zhuyin (T9) layout covering all 37 Bopomofo symbols + 4 tones in canonical
+     * Taiwanese order; supports both 0.1s horizontal slide-pick ribbon and multi-tap cycling.
+     */
+    private fun buildZhuyin3x4Rows(
+        enterLabel: String,
+        enterSubLabel: String,
+        showGlobeKey: Boolean,
+        simplifiedMode: Boolean,
+    ): List<List<KeySpec>> = listOf(
+        listOf(
+            lit("？", "？", 0.88f),
+            groupKey(listOf("ㄅ", "ㄆ", "ㄇ", "ㄈ"), "1qaz"),
+            groupKey(listOf("ㄉ", "ㄊ", "ㄋ", "ㄌ"), "2wsx"),
+            groupKey(listOf("ㄍ", "ㄎ", "ㄏ"), "edc"),
+            fn("⌫", KeyAction.BACKSPACE, 1.18f),
+        ),
+        listOf(
+            lit("！", "！", 0.88f),
+            groupKey(listOf("ㄐ", "ㄑ", "ㄒ"), "rfv"),
+            groupKey(listOf("ㄓ", "ㄔ", "ㄕ", "ㄖ"), "5tgb"),
+            groupKey(listOf("ㄗ", "ㄘ", "ㄙ"), "yhn"),
+            fn("清空", KeyAction.CLEAR_COMPOSING, 1.18f),
+        ),
+        listOf(
+            lit("…", "…", 0.88f),
+            groupKey(listOf("ㄧ", "ㄨ", "ㄩ"), "ujm"),
+            groupKey(listOf("ㄚ", "ㄛ", "ㄜ", "ㄝ"), "8ik,"),
+            groupKey(listOf("ㄞ", "ㄟ", "ㄠ", "ㄡ"), "9ol."),
+            lit("@", "@", 1.18f),
+        ),
+        listOf(
+            lit("：", "：", 0.88f),
+            groupKey(listOf("ㄢ", "ㄣ", "ㄤ", "ㄥ"), "0p;/"),
+            groupKey(listOf("ˇ", "ˋ", "ˊ", "˙"), "3467"),
+            k("ㄦ", "-", '-', "-", w = 1.38f),
+            fn("中排", KeyAction.CYCLE_ZH_MODE, 1.18f),
+        ),
+        buildList {
+            add(
+                fn(
+                    label = "中/En",
+                    action = KeyAction.MODE_TOGGLE_ZH_EN,
+                    w = 1.18f,
+                    sub = if (simplifiedMode) "簡" else "繁",
+                    longPressAction = KeyAction.TOGGLE_TRAD_SIMP,
+                )
+            )
+            add(fn("123", KeyAction.QUICK_FLICK_123, 1.12f))
+            add(lit("，", "，", 0.88f, longPressAction = KeyAction.START_VOICE))
+            add(
+                KeySpec(
+                    label = "空白 / 一聲",
+                    action = KeyAction.SPACE,
+                    weight = if (showGlobeKey) 1.72f else 2.42f,
+                )
+            )
+            add(lit("。", "。", 0.88f, longPressAction = KeyAction.TOGGLE_HANDWRITING))
+            if (showGlobeKey) {
+                add(fn("", KeyAction.MODE_IME_SWITCH, 0.70f))
+            }
+            add(enterKey(enterLabel, enterSubLabel, 1.62f))
+        },
+    )
+
+    /**
+     * 5-Stroke Chinese Input layout (一 丨 丿 丶 ┐ + 通配 wildcard), backed by CC0-1.0 stroke table
+     * ranked with Taiwan frequencies.
+     */
+    private fun buildStrokeRows(
+        enterLabel: String,
+        enterSubLabel: String,
+        showGlobeKey: Boolean,
+        simplifiedMode: Boolean,
+    ): List<List<KeySpec>> = listOf(
+        listOf(
+            lit("？", "？", 0.90f),
+            strokeKey("一", "1", "橫"),
+            strokeKey("丨", "2", "豎"),
+            strokeKey("丿", "3", "撇"),
+            fn("⌫", KeyAction.BACKSPACE, 1.18f),
+        ),
+        listOf(
+            lit("！", "！", 0.90f),
+            strokeKey("丶", "4", "捺"),
+            strokeKey("┐", "5", "折"),
+            strokeKey("通配", "*", "萬用"),
+            fn("清空", KeyAction.CLEAR_COMPOSING, 1.18f),
+        ),
+        listOf(
+            lit("…", "…", 0.90f),
+            fn("分詞", KeyAction.SPACE, 1.38f),
+            lit("，", "，", 1.38f),
+            lit("；", "；", 1.38f),
+            lit("@", "@", 1.18f),
+        ),
+        buildList {
+            add(
+                fn(
+                    label = "中/En",
+                    action = KeyAction.MODE_TOGGLE_ZH_EN,
+                    w = 1.16f,
+                    sub = if (simplifiedMode) "簡" else "繁",
+                    longPressAction = KeyAction.TOGGLE_TRAD_SIMP,
+                )
+            )
+            add(fn("123", KeyAction.QUICK_FLICK_123, 1.10f))
+            add(lit("：", "：", 0.82f, longPressAction = KeyAction.START_VOICE))
+            add(
+                KeySpec(
+                    label = "筆畫 · 空白",
+                    action = KeyAction.SPACE,
+                    weight = if (showGlobeKey) 1.50f else 2.15f,
+                )
+            )
+            add(lit("。", "。", 0.82f, longPressAction = KeyAction.TOGGLE_HANDWRITING))
+            add(fn("中排", KeyAction.CYCLE_ZH_MODE, 0.95f))
+            if (showGlobeKey) {
+                add(fn("", KeyAction.MODE_IME_SWITCH, 0.65f))
+            }
+            add(enterKey(enterLabel, enterSubLabel, 1.45f))
+        },
+    )
 
     private fun buildQwertyRows(
         shiftState: ShiftState,

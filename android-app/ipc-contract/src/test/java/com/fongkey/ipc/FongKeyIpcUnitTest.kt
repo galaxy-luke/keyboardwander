@@ -143,31 +143,38 @@ class FongKeyIpcUnitTest {
     }
 
     @Test
-    fun quickFlickCatalogAndSchemaV4PrefsRoundTrip() {
-        assertTrue(QuickFlickCatalog.ALL.size >= 9)
+    fun quickFlickCatalogAndSchemaV5PrefsRoundTrip() {
+        assertTrue(QuickFlickCatalog.ALL.size >= 10)
         assertTrue(QuickFlickCatalog.isValidAction(QuickFlickCatalog.ACTION_INCOGNITO))
         assertTrue(QuickFlickCatalog.isValidAction(QuickFlickCatalog.ACTION_RESIZE))
+        assertTrue(QuickFlickCatalog.isValidAction(QuickFlickCatalog.ACTION_ZH_LAYOUT))
         assertFalse(QuickFlickCatalog.isValidAction("nonexistent_action"))
 
         val custom = FongKeyPrefs(
+            keyCornerRadiusDp = 11,
+            resizeEditorMode = 1,
+            zhInputMode = FongKeyPrefs.ZH_MODE_STROKE,
             toolbarAutoCollapse = false,
             candidateAutoCollapse = false,
             flickLeft = QuickFlickCatalog.ACTION_INCOGNITO,
-            flickUpLeft = QuickFlickCatalog.ACTION_TRAD_SIMP,
+            flickUpLeft = QuickFlickCatalog.ACTION_ZH_LAYOUT,
             flickUp = QuickFlickCatalog.ACTION_VOICE,
             flickUpRight = QuickFlickCatalog.ACTION_RESIZE,
             flickRight = QuickFlickCatalog.ACTION_NONE,
         )
-        val tmp = File.createTempFile("fk_prefs_v4_", ".properties")
+        val tmp = File.createTempFile("fk_prefs_v5_", ".properties")
         try {
             val props = FongKeyPrefs.toProperties(custom)
-            assertEquals("4", props.getProperty("schemaVersion"))
-            tmp.outputStream().use { props.store(it, "test v4") }
+            assertEquals("5", props.getProperty("schemaVersion"))
+            tmp.outputStream().use { props.store(it, "test v5") }
             val loaded = FongKeyPrefs.loadFromFile(tmp)
+            assertEquals(11, loaded.keyCornerRadiusDp)
+            assertEquals(1, loaded.resizeEditorMode)
+            assertEquals(FongKeyPrefs.ZH_MODE_STROKE, loaded.zhInputMode)
             assertEquals(false, loaded.toolbarAutoCollapse)
             assertEquals(false, loaded.candidateAutoCollapse)
             assertEquals(QuickFlickCatalog.ACTION_INCOGNITO, loaded.flickLeft)
-            assertEquals(QuickFlickCatalog.ACTION_TRAD_SIMP, loaded.flickUpLeft)
+            assertEquals(QuickFlickCatalog.ACTION_ZH_LAYOUT, loaded.flickUpLeft)
             assertEquals(QuickFlickCatalog.ACTION_RESIZE, loaded.flickUpRight)
             assertEquals(QuickFlickCatalog.ACTION_NONE, loaded.flickRight)
         } finally {

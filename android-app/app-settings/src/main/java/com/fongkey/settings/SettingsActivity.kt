@@ -87,6 +87,9 @@ class SettingsActivity : Activity() {
     private var selectedTabIndex: Int = 0
     private lateinit var flickPreviewCanvas: FlickCrossPreviewCanvas
     private val flickSlotValueViews = LinkedHashMap<String, TextView>()
+    private lateinit var visualResizeCard: VisualKeyboardResizeCard
+    private lateinit var numericResizeContainer: LinearLayout
+    private val resizeModeBtns = ArrayList<TextView>(2)
     private lateinit var previewOverlay: KeyboardPreviewOverlayView
     private lateinit var candPreviewScroll: HorizontalScrollView
     private lateinit var candPreviewRow: LinearLayout
@@ -940,12 +943,33 @@ class SettingsActivity : Activity() {
     // Section 4: Ergonomics, Preview Overlay & Senior Large Text
     // -------------------------------------------------------------------------
     private fun buildErgonomicsSection(parent: LinearLayout) {
-        parent.addView(makeSectionTitle("鍵盤手感與長輩大字", SettingsIcon.SLIDERS))
+        parent.addView(makeSectionTitle("中文輸入模式與鍵盤手感", SettingsIcon.SLIDERS))
+
+        // Chinese Input Keyboard Mode selector (Daqian 41 / Zhuyin 3x4 / 5-Stroke)
+        val zhModeSub = TextView(this).apply {
+            text = "中文輸入鍵盤配置（亦可透過十字快捷「中排」一鍵輪換）"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setPadding(0, dp(2f), 0, dp(2f))
+        }
+        themeAppliers.add { p -> zhModeSub.setTextColor(p.appTextSecondary) }
+        parent.addView(zhModeSub)
+        addThemedRadioGroup(
+            parent = parent,
+            horizontal = false,
+            options = listOf(
+                FongKeyPrefs.ZH_MODE_DAQIAN_41 to "標準大千 41 鍵注音（4×10 對齊格線＋首碼簡拼）",
+                FongKeyPrefs.ZH_MODE_ZHUYIN_3X4 to "注音 3×4 九宮格（單手大鍵帽，左右滑選或連點輪換）",
+                FongKeyPrefs.ZH_MODE_STROKE to "五筆畫輸入法（一 丨 丿 丶 ┐ ＋ 通配，CC0 2.7 萬字庫）",
+            ),
+            selectedId = prefs.zhInputMode,
+        ) { selectedMode ->
+            updatePrefs(prefs.copy(zhInputMode = selectedMode))
+        }
 
         val previewSwitch = addHairlineSwitchRow(
             parent = parent,
             title = "底部即時鍵盤預覽疊層",
-            subtitle = "半透明穿透預覽，調整高度、字級與主題立即看見變化",
+            subtitle = "半透明穿透預覽，調整高度、圓角、字級與主題立即看見變化",
             initial = previewOverlayEnabled,
         ) { on ->
             previewOverlayEnabled = on
@@ -961,11 +985,81 @@ class SettingsActivity : Activity() {
             }
         }
 
-        addHairlineSliderRow(parent, "底部抬高間距（避開系統導覽列）", 0, 80, prefs.bottomOffsetDp, " dp") { v ->
+        // Dual Resize Mode Switcher: [數值滑桿調整] vs [視覺區塊拖拉調整]
+        val modeBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(3f), dp(3f), dp(3f), dp(3f))
+            background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat() }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = dp(8f)
+                bottomMargin = dp(8f)
+            }
+        }
+        resizeModeBtns.clear()
+        listOf("數值滑桿調整", "視覺區塊拖拉調整").forEachIndexed { idx, label ->
+            val btn = TextView(this).apply {
+                text = label
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(8f), dp(7f), dp(8f), dp(7f))
+                background = GradientDrawable().apply { cornerRadius = dp(8f).toFloat() }
+                setOnClickListener {
+                    updatePrefs(prefs.copy(resizeEditorMode = idx), persistNow = true)
+                    refreshResizeEditorMode()
+                }
+            }
+            resizeModeBtns.add(btn)
+            modeBar.addView(btn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        themeAppliers.add { p ->
+            (modeBar.background as? GradientDrawable)?.apply {
+                setColor(p.appSurface)
+                setStroke(dp(1f), p.appBorder)
+            }
+            refreshResizeEditorMode()
+        }
+        parent.addView(modeBar)
+
+        numericResizeContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        addHairlineSliderRow(numericResizeContainer, "底部抬高間距（避開系統導覽列）", 0, 80, prefs.bottomOffsetDp, " dp") { v ->
             updatePrefs(prefs.copy(bottomOffsetDp = v))
         }
-        addHairlineSliderRow(parent, "鍵盤高度比例", 80, 130, prefs.heightPercent, "%") { v ->
+        addHairlineSliderRow(numericResizeContainer, "鍵盤高度比例", 80, 130, prefs.heightPercent, "%") { v ->
             updatePrefs(prefs.copy(heightPercent = v))
+        }
+        parent.addView(numericResizeContainer)
+
+        visualResizeCard = VisualKeyboardResizeCard(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = dp(8f) }
+            listener = object : VisualKeyboardResizeCard.Listener {
+                override fun onLiveChanged(heightPercent: Int, bottomOffsetDp: Int) {
+                    updatePrefs(prefs.copy(heightPercent = heightPercent, bottomOffsetDp = bottomOffsetDp), persistNow = false)
+                }
+
+                override fun onCommitChanged(heightPercent: Int, bottomOffsetDp: Int) {
+                    updatePrefs(prefs.copy(heightPercent = heightPercent, bottomOffsetDp = bottomOffsetDp), persistNow = true)
+                }
+
+                override fun onResetDefaults() {
+                    updatePrefs(prefs.copy(heightPercent = 100, bottomOffsetDp = 46), persistNow = true)
+                }
+            }
+        }
+        parent.addView(visualResizeCard)
+        refreshResizeEditorMode()
+
+        addHairlineSliderRow(parent, "按鍵圓角半徑（數值自訂）", 0, 14, prefs.keyCornerRadiusDp, " dp") { v ->
+            updatePrefs(prefs.copy(keyCornerRadiusDp = v))
         }
         addHairlineSliderRow(parent, "按鍵字體比例", 80, 140, prefs.fontScalePercent, "%") { v ->
             updatePrefs(prefs.copy(fontScalePercent = v))
@@ -1799,7 +1893,11 @@ class SettingsActivity : Activity() {
         if (::flickPreviewCanvas.isInitialized) {
             flickPreviewCanvas.updateState(prefs, palette)
         }
+        if (::visualResizeCard.isInitialized) {
+            visualResizeCard.updateState(prefs, palette)
+        }
         refreshTabBarStyles()
+        refreshResizeEditorMode()
         if (::categoryPillsRow.isInitialized) {
             rebuildCategoryPills()
             rebuildThemeGrid()
@@ -2048,6 +2146,9 @@ class SettingsActivity : Activity() {
         }
         if (::flickPreviewCanvas.isInitialized) {
             flickPreviewCanvas.updateState(newPrefs, activePalette)
+        }
+        if (::visualResizeCard.isInitialized) {
+            visualResizeCard.updateState(newPrefs, activePalette)
         }
         refreshFlickSlotLabels()
         if (persistNow) {
@@ -2654,6 +2755,23 @@ class SettingsActivity : Activity() {
         refreshTabBarStyles()
         if (::mainScrollView.isInitialized) {
             mainScrollView.scrollTo(0, 0)
+        }
+    }
+
+    private fun refreshResizeEditorMode() {
+        val visualMode = (prefs.resizeEditorMode == 1)
+        if (::numericResizeContainer.isInitialized) {
+            numericResizeContainer.visibility = if (visualMode) View.GONE else View.VISIBLE
+        }
+        if (::visualResizeCard.isInitialized) {
+            visualResizeCard.visibility = if (visualMode) View.VISIBLE else View.GONE
+            visualResizeCard.updateState(prefs, activePalette)
+        }
+        val p = activePalette
+        resizeModeBtns.forEachIndexed { idx, btn ->
+            val active = (idx == prefs.resizeEditorMode)
+            btn.setTextColor(if (active) p.accentText else p.appTextSecondary)
+            (btn.background as? GradientDrawable)?.setColor(if (active) p.accentBg else Color.TRANSPARENT)
         }
     }
 

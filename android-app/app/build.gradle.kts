@@ -15,8 +15,8 @@ android {
         applicationId = "com.fongkey.ime"
         minSdk = 28
         targetSdk = 35
-        versionCode = 27
-        versionName = "0.8.0-power-ux"
+        versionCode = 28
+        versionName = "0.9.0-zhuyin34-stroke"
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }
@@ -60,7 +60,7 @@ val stageLexiconAssets by tasks.registering(Copy::class) {
     val pipelineOut = rootProject.file("../lexicon-pipeline/out")
     into(layout.projectDirectory.dir("src/main/assets"))
     from(pipelineOut) {
-        include("data.txt", "associated-phrases-v2.txt", "fk_shorthand.fkdict", "fk_symspell_en.fkdict")
+        include("data.txt", "associated-phrases-v2.txt", "fk_shorthand.fkdict", "fk_symspell_en.fkdict", "fk_stroke.txt")
         into("dicts")
     }
     from(File(pipelineOut, "vad")) {

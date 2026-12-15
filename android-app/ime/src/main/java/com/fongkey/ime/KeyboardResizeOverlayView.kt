@@ -42,6 +42,7 @@ class KeyboardResizeOverlayView(context: Context) : FrameLayout(context) {
 
     private val frameOverlay: ResizeFrameCanvas
     private val topHandle: TextView
+    private val centerMoveHandle: TextView
     private val bottomHandle: TextView
     private val readoutPill: TextView
     private val resetBtn: TextView
@@ -102,13 +103,49 @@ class KeyboardResizeOverlayView(context: Context) : FrameLayout(context) {
 
         readoutPill = TextView(context).apply {
             gravity = Gravity.CENTER
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(dp(14f), dp(6f), dp(14f), dp(6f))
+            setPadding(dp(12f), dp(5f), dp(12f), dp(5f))
             background = GradientDrawable().apply { cornerRadius = dp(999f).toFloat() }
         }
         addView(
             readoutPill,
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+                topMargin = dp(38f)
+            },
+        )
+
+        // SwiftKey-style center circular drag handle: drags the ENTIRE keyboard block up/down!
+        centerMoveHandle = TextView(context).apply {
+            text = "↕ 移動整塊"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(14f), dp(8f), dp(14f), dp(8f))
+            background = GradientDrawable().apply { cornerRadius = dp(999f).toFloat() }
+            setOnTouchListener { _, ev ->
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        dragStartRawY = ev.rawY
+                        dragStartBottomDp = currentBottomOffsetDp
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val deltaDp = (dragStartRawY - ev.rawY) / density
+                        val nextOff = (dragStartBottomDp + deltaDp.toInt()).coerceIn(0, 80)
+                        if (nextOff != currentBottomOffsetDp) {
+                            currentBottomOffsetDp = nextOff
+                            updateReadout()
+                            listener?.onLiveResizeChanged(currentHeightPct, currentBottomOffsetDp)
+                        }
+                        true
+                    }
+                    else -> true
+                }
+            }
+        }
+        addView(
+            centerMoveHandle,
             LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER),
         )
 
@@ -207,6 +244,9 @@ class KeyboardResizeOverlayView(context: Context) : FrameLayout(context) {
 
         (topHandle.background as? GradientDrawable)?.setColor(newPalette.accentBg)
         topHandle.setTextColor(newPalette.accentText)
+
+        (centerMoveHandle.background as? GradientDrawable)?.setColor(newPalette.accentBg)
+        centerMoveHandle.setTextColor(newPalette.accentText)
 
         (bottomHandle.background as? GradientDrawable)?.setColor(newPalette.fnKeyBg)
         bottomHandle.setTextColor(newPalette.keyMainText)

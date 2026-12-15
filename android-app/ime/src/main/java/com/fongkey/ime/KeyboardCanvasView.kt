@@ -37,6 +37,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
 
     interface Listener {
         fun onKeyTap(key: KeySpec, normX: Float, normY: Float, tsMs: Long)
+        fun onGroupZhuyinPick(key: KeySpec, symbolIndex: Int, wasDragged: Boolean)
         fun onSecondarySymbol(literal: String)
         fun onLongPressAction(action: KeyAction)
         fun onEnterLongPress()
@@ -91,6 +92,9 @@ class KeyboardCanvasView(context: Context) : View(context) {
     private var quickFlickPeeking = false
     private var quickFlickEverLeftCenter = false
     private var quickFlickDir: FlickDir = FlickDir.NONE
+    private var groupPickActive = false
+    private var groupPickIndex = 0
+    private var groupPickDragged = false
 
     // Timers
     private val handler = Handler(Looper.getMainLooper())
@@ -285,6 +289,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
     private val stampSwap = CanvasIconStamp(ImeIcon.SWAP_HORIZ)
     private val stampIncognito = CanvasIconStamp(ImeIcon.INCOGNITO)
     private val stampResize = CanvasIconStamp(ImeIcon.RESIZE)
+    private val stampKeyboard = CanvasIconStamp(ImeIcon.KEYBOARD)
     private val stampClose = CanvasIconStamp(ImeIcon.CLOSE)
     private val stampFlickCross = CanvasIconStamp(ImeIcon.FLICK_CROSS)
     private val stampGlobe = CanvasIconStamp(ImeIcon.GLOBE)
@@ -307,8 +312,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
 
     fun applyTheme(newPalette: ImeThemePalette) {
         palette = newPalette
-        // Crisp, tighter modern keycap corner radius across all 22 themes
-        cornerRadius = (newPalette.keyCornerRadiusDp * 0.68f).coerceIn(3.5f, 6.0f) * density
+        cornerRadius = prefs.keyCornerRadiusDp.coerceIn(0, 14) * density
         bgColor = newPalette.imeBg
         keyShadowPaint.color = newPalette.keyShadow
         keyPaint.color = newPalette.keyBg
@@ -383,6 +387,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
             prefs.numberRowEnglish != newPrefs.numberRowEnglish ||
             prefs.zhuyinMixedEnglish != newPrefs.zhuyinMixedEnglish
         prefs = newPrefs
+        cornerRadius = newPrefs.keyCornerRadiusDp.coerceIn(0, 14) * density
         if (layoutChanged) {
             rows = rebuildRows()
             requestLayout()
@@ -579,6 +584,8 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 isNumpadDigit -> 23f * fontScale * density
                 isBackspace -> 21f * fontScale * density
                 isEnter -> 16.5f * fontScale * density
+                box.spec.action == KeyAction.GROUP_ZHUYIN -> 16.5f * fontScale * density
+                box.spec.action == KeyAction.STROKE_INPUT && isShort -> 23f * fontScale * density
                 isShort -> 19f * fontScale * density
                 else -> 13.5f * fontScale * density
             }
@@ -709,7 +716,49 @@ class KeyboardCanvasView(context: Context) : View(context) {
 
         if (active != null && quickFlickActive && (quickFlickPeeking || quickFlickDir != FlickDir.NONE)) {
             drawQuickFlickHud(canvas, active)
+        } else if (active != null && groupPickActive && active.spec.groupLabels.isNotEmpty()) {
+            drawGroupZhuyinRibbon(canvas, active)
         }
+    }
+
+    private fun drawGroupZhuyinRibbon(canvas: Canvas, activeBox: KeyBox) {
+        val labels = activeBox.spec.groupLabels
+        val count = labels.size
+        if (count == 0) return
+        val cellW = 38f * density
+        val pillH = 42f * density
+        val pad = 4f * density
+        val totalW = count * cellW + pad * 2f
+        val margin = 6f * density
+        val cx = if (width > totalW + margin * 2f) {
+            activeBox.rect.centerX().coerceIn(totalW * 0.5f + margin, width - totalW * 0.5f - margin)
+        } else {
+            width * 0.5f
+        }
+        val bottom = (activeBox.rect.top - 8f * density).coerceAtLeast(pillH + margin)
+        val top = bottom - pillH
+        val left = cx - totalW * 0.5f
+
+        flickShadowRect.set(left, top + 2.2f * density, left + totalW, bottom + 2.2f * density)
+        canvas.drawRoundRect(flickShadowRect, 12f * density, 12f * density, flickHudShadowPaint)
+        flickChipRect.set(left, top, left + totalW, bottom)
+        canvas.drawRoundRect(flickChipRect, 12f * density, 12f * density, flickHudBgPaint)
+        canvas.drawRoundRect(flickChipRect, 12f * density, 12f * density, flickHudBorderPaint)
+
+        for (i in 0 until count) {
+            val cLeft = left + pad + i * cellW
+            val cRight = cLeft + cellW
+            val selected = (i == groupPickIndex)
+            if (selected) {
+                popupRect.set(cLeft + 1f * density, top + pad, cRight - 1f * density, bottom - pad)
+                canvas.drawRoundRect(popupRect, 8f * density, 8f * density, popupPaint)
+            }
+            popupTextPaint.color = if (selected) palette.accentText else palette.keyMainText
+            popupTextPaint.textSize = 20f * density
+            val ty = (top + bottom) * 0.5f - (popupTextPaint.descent() + popupTextPaint.ascent()) * 0.5f
+            canvas.drawText(labels[i], (cLeft + cRight) * 0.5f, ty, popupTextPaint)
+        }
+        popupTextPaint.textSize = 24f * density
     }
 
     private fun flickActionIdFor(dir: FlickDir): String = when (dir) {
@@ -730,6 +779,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
         QuickFlickCatalog.ACTION_TRAD_SIMP -> KeyAction.TOGGLE_TRAD_SIMP
         QuickFlickCatalog.ACTION_INCOGNITO -> KeyAction.TOGGLE_INCOGNITO
         QuickFlickCatalog.ACTION_RESIZE -> KeyAction.OPEN_RESIZE_OVERLAY
+        QuickFlickCatalog.ACTION_ZH_LAYOUT -> KeyAction.CYCLE_ZH_MODE
         else -> null
     }
 
@@ -742,6 +792,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
         QuickFlickCatalog.ACTION_TRAD_SIMP -> stampSwap
         QuickFlickCatalog.ACTION_INCOGNITO -> stampIncognito
         QuickFlickCatalog.ACTION_RESIZE -> stampResize
+        QuickFlickCatalog.ACTION_ZH_LAYOUT -> stampKeyboard
         else -> stampClose
     }
 
@@ -919,13 +970,13 @@ class KeyboardCanvasView(context: Context) : View(context) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 // Ignore accidental second finger while in active swipe-delete, space-slide, trackpad, or quick-flick mode
                 if (action == MotionEvent.ACTION_POINTER_DOWN &&
-                    (backspaceSwipeActive || trackpadModeActive || spaceSlideActive || quickFlickActive)
+                    (backspaceSwipeActive || trackpadModeActive || spaceSlideActive || quickFlickActive || groupPickActive)
                 ) {
                     return true
                 }
                 if (activePointerId != MotionEvent.INVALID_POINTER_ID && pressedBox != null &&
                     !spaceSlideActive && !trackpadModeActive && !backspaceSwipeActive &&
-                    !quickFlickActive && !repeatFired && !longPressFired
+                    !quickFlickActive && !groupPickActive && !repeatFired && !longPressFired
                 ) {
                     val prev = pressedBox!!
                     if (flickDownActive && prev.spec.flickLiteral.isNotEmpty()) {
@@ -969,6 +1020,11 @@ class KeyboardCanvasView(context: Context) : View(context) {
                             quickFlickDir = FlickDir.NONE
                             handler.postDelayed(quickFlickPeekRunnable, 340L)
                         }
+                        KeyAction.GROUP_ZHUYIN -> {
+                            groupPickActive = true
+                            groupPickIndex = 0
+                            groupPickDragged = false
+                        }
                         else -> if (box.spec.longPressAction != null || box.spec.flickLiteral.isNotEmpty()) {
                             handler.postDelayed(longPressRunnable, prefs.longPressMs.toLong())
                         }
@@ -997,8 +1053,33 @@ class KeyboardCanvasView(context: Context) : View(context) {
                     return true
                 }
 
+                // 3x4 Zhuyin grouped key: horizontal slide-pick across floating symbol ribbon
+                if (groupPickActive && box.spec.groupLabels.isNotEmpty()) {
+                    val count = box.spec.groupLabels.size
+                    val dx = curX - downX
+                    val stepPx = 26f * density
+                    if (abs(dx) >= 14f * density) {
+                        groupPickDragged = true
+                    }
+                    val nextIdx = if (!groupPickDragged) {
+                        0
+                    } else {
+                        ((dx / stepPx).toInt()).coerceIn(0, count - 1)
+                    }
+                    if (nextIdx != groupPickIndex) {
+                        groupPickIndex = nextIdx
+                        if (prefs.hapticEnabled) {
+                            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        }
+                        invalidate()
+                    }
+                    return true
+                }
+
                 // FongKey 5-Way Quick-Flick Cross (zero-occlusion blind flick + optional hold-to-peek, Center = Cancel)
-                if (quickFlickActive) {
+                if (groupPickActive && box != null && box.spec.groupLabels.isNotEmpty()) {
+                    listener?.onGroupZhuyinPick(box.spec, groupPickIndex, groupPickDragged)
+                } else if (quickFlickActive) {
                     val dx = curX - downX
                     val dy = curY - downY
                     val dist = hypot(dx, dy)
@@ -1114,7 +1195,9 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 handler.removeCallbacks(enterLongPressRunnable)
                 handler.removeCallbacks(quickFlickPeekRunnable)
 
-                if (quickFlickActive) {
+                if (groupPickActive && box != null && box.spec.groupLabels.isNotEmpty()) {
+                    listener?.onGroupZhuyinPick(box.spec, groupPickIndex, groupPickDragged)
+                } else if (quickFlickActive) {
                     val mappedAction = flickKeyActionFor(flickActionIdFor(quickFlickDir))
                     if (mappedAction != null) {
                         listener?.onLongPressAction(mappedAction)
@@ -1197,5 +1280,8 @@ class KeyboardCanvasView(context: Context) : View(context) {
         quickFlickPeeking = false
         quickFlickEverLeftCenter = false
         quickFlickDir = FlickDir.NONE
+        groupPickActive = false
+        groupPickIndex = 0
+        groupPickDragged = false
     }
 }

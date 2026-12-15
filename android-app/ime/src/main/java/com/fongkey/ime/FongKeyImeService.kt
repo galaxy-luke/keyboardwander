@@ -48,12 +48,19 @@ import java.util.concurrent.atomic.AtomicLong
 class FongKeyImeService : InputMethodService() {
 
     private var engine: NativeCoreEngine? = null
+    private lateinit var strokeEngine: StrokeInputEngine
+    private val strokeBuf = StringBuilder()
+    private var showingStrokeCandidates: Boolean = false
+    private var currentStrokeCandidates: List<String> = emptyList()
+    private var lastGroupKeyLabel: String = ""
+    private var lastGroupKeyIdx: Int = 0
+    private var lastGroupKeyMs: Long = 0L
     private val mainHandler = Handler(Looper.getMainLooper())
     private val ioExecutor = Executors.newSingleThreadExecutor()
     private val diag = DiagnosticsRingBuffer()
     private lateinit var clipboardMgr: ArmoredClipboardManager
 
-    private lateinit var imeWindowRoot: LinearLayout
+    private lateinit var imeWindowRoot: FrameLayout
     private lateinit var fullScreenInkCanvas: HandwritingPadView.InkCanvasView
     private lateinit var rootContainer: LinearLayout
     private lateinit var perfHud: PerfHudView
@@ -492,6 +499,7 @@ class FongKeyImeService : InputMethodService() {
                 armorModeInit = !unlocked,
             )
         }.getOrNull()
+        strokeEngine = StrokeInputEngine(assets)
         clipboardMgr = ArmoredClipboardManager(this).apply {
             listener = object : ArmoredClipboardManager.Listener {
                 override fun onClipboardUpdated() {
@@ -507,12 +515,12 @@ class FongKeyImeService : InputMethodService() {
     }
 
     override fun onCreateInputView(): View {
-        imeWindowRoot = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+        imeWindowRoot = FrameLayout(this).apply {
             setBackgroundColor(Color.TRANSPARENT)
         }
         fullScreenInkCanvas = HandwritingPadView.InkCanvasView(this).apply {
             setTransparentOverlayMode(true)
+            bottomStripTopProvider = { if (::rootContainer.isInitialized) rootContainer.top else height }
             visibility = View.GONE
             onAnyTouchDown = {
                 mainHandler.removeCallbacks(hwAutoCommitWatchdog)
@@ -619,6 +627,9 @@ class FongKeyImeService : InputMethodService() {
                 override fun onKeyTap(key: KeySpec, normX: Float, normY: Float, tsMs: Long) =
                     handleKeyTap(key, normX, normY, tsMs)
 
+                override fun onGroupZhuyinPick(key: KeySpec, symbolIndex: Int, wasDragged: Boolean) =
+                    handleGroupZhuyinPick(key, symbolIndex, wasDragged)
+
                 override fun onSecondarySymbol(literal: String) {
                     markTypedInSession()
                     if (candidateBar.isClearAllConfirmShowing()) {
@@ -649,6 +660,7 @@ class FongKeyImeService : InputMethodService() {
                         KeyAction.TOGGLE_TRAD_SIMP -> toggleTradSimp()
                         KeyAction.TOGGLE_INCOGNITO -> toggleIncognitoMode()
                         KeyAction.OPEN_RESIZE_OVERLAY -> openResizeOverlay()
+                        KeyAction.CYCLE_ZH_MODE -> cycleChineseInputMode()
                         KeyAction.CAPS_LOCK_TOGGLE -> {
                             shiftState = if (shiftState == ShiftState.CAPS_LOCK) {
                                 ShiftState.OFF
@@ -1071,14 +1083,19 @@ class FongKeyImeService : InputMethodService() {
         )
 
         imeWindowRoot.addView(
-            fullScreenInkCanvas,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0),
-        )
-        imeWindowRoot.addView(
             rootContainer,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                android.view.Gravity.BOTTOM,
+            ),
+        )
+        // Layer 1 ON TOP of rootContainer: when writing full-screen, ink sweeps unclipped above bottom strip!
+        imeWindowRoot.addView(
+            fullScreenInkCanvas,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
             ),
         )
 
@@ -1210,9 +1227,11 @@ class FongKeyImeService : InputMethodService() {
         mode = when {
             isPasswordField -> KeyboardMode.QWERTY_PASSWORD
             isAsciiOnlyField(info) -> KeyboardMode.QWERTY_EN
-            else -> KeyboardMode.DAQIAN_41
+            else -> preferredChineseMode()
         }
-        if (mode == KeyboardMode.DAQIAN_41 || mode == KeyboardMode.QWERTY_EN || mode == KeyboardMode.QWERTY_PASSWORD) {
+        if (mode == KeyboardMode.DAQIAN_41 || mode == KeyboardMode.ZHUYIN_3X4 ||
+            mode == KeyboardMode.STROKE_5 || mode == KeyboardMode.QWERTY_EN || mode == KeyboardMode.QWERTY_PASSWORD
+        ) {
             lastAlphaMode = mode
         }
         shiftState = ShiftState.OFF
@@ -1280,6 +1299,7 @@ class FongKeyImeService : InputMethodService() {
         val actionText = if (enterIsNewlineMode) "換行 ↵" else actionDisplayName(appImeAction)
         compactVoiceStrip.setEnterActionLabel(actionText, enterIsNewlineMode)
         if (::handwritingPad.isInitialized) {
+            handwritingPad.setKeyCornerRadiusDp(prefs.keyCornerRadiusDp)
             handwritingPad.setEnterActionLabel(actionText, enterIsNewlineMode)
             handwritingPad.setInkColorMode(prefs.handwritingInkColor)
             handwritingPad.configureTiming(prefs.handwritingAutoCommitMs, prefs.handwritingAdaptiveSpeed)
@@ -1811,12 +1831,10 @@ class FongKeyImeService : InputMethodService() {
             applyFullScreenInkSettings()
             val dm = resources.displayMetrics
             val compactH = handwritingPad.compactControlsHeightPx()
-            val headerReserve = (120f * dm.density).toInt()
-            val overlayH = (dm.heightPixels - compactH - headerReserve - systemNavBottomPx)
-                .coerceAtLeast((260f * dm.density).toInt())
-            fullScreenInkCanvas.layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                overlayH,
+            // Full-screen ink layer sits ON TOP of rootContainer so strokes sweep unclipped over the bottom strip!
+            fullScreenInkCanvas.layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                dm.heightPixels,
             )
             fullScreenInkCanvas.visibility = View.VISIBLE
             keyboardView.visibility = View.GONE
@@ -1826,8 +1844,8 @@ class FongKeyImeService : InputMethodService() {
             )
         } else {
             fullScreenInkCanvas.visibility = View.GONE
-            fullScreenInkCanvas.layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
+            fullScreenInkCanvas.layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
                 0,
             )
             keyboardView.visibility = View.INVISIBLE
@@ -1937,8 +1955,8 @@ class FongKeyImeService : InputMethodService() {
         if (::fullScreenInkCanvas.isInitialized) {
             fullScreenInkCanvas.clearStrokes()
             fullScreenInkCanvas.visibility = View.GONE
-            fullScreenInkCanvas.layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
+            fullScreenInkCanvas.layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
                 0,
             )
         }
@@ -2084,9 +2102,10 @@ class FongKeyImeService : InputMethodService() {
             KeyAction.MODE_TOGGLE_ZH_EN -> {
                 if (isPasswordField || mode == KeyboardMode.QWERTY_PASSWORD) return
                 commitActiveComposingIfAny()
+                clearStrokeComposing(commitTop = true)
                 mode = when (mode) {
-                    KeyboardMode.DAQIAN_41 -> KeyboardMode.QWERTY_EN
-                    else -> KeyboardMode.DAQIAN_41
+                    KeyboardMode.DAQIAN_41, KeyboardMode.ZHUYIN_3X4, KeyboardMode.STROKE_5 -> KeyboardMode.QWERTY_EN
+                    else -> preferredChineseMode()
                 }
                 lastAlphaMode = mode
                 shiftState = ShiftState.OFF
@@ -2095,9 +2114,41 @@ class FongKeyImeService : InputMethodService() {
                 return
             }
 
+            KeyAction.CYCLE_ZH_MODE -> {
+                cycleChineseInputMode()
+                return
+            }
+
+            KeyAction.CLEAR_COMPOSING -> {
+                clearStrokeComposing(commitTop = false)
+                if (hasActiveComposing) {
+                    resetComposition()
+                    currentInputConnection?.setComposingText("", 1)
+                }
+                lastGroupKeyLabel = ""
+                return
+            }
+
+            KeyAction.STROKE_INPUT -> {
+                markTypedInSession()
+                if (key.literal.isNotEmpty() && strokeBuf.length < 24) {
+                    strokeBuf.append(key.literal)
+                    updateStrokeCandidates()
+                }
+                return
+            }
+
+            KeyAction.GROUP_ZHUYIN -> {
+                handleGroupZhuyinPick(key, 0, wasDragged = false)
+                return
+            }
+
             KeyAction.MODE_SYMBOLS, KeyAction.QUICK_FLICK_123 -> {
                 commitActiveComposingIfAny()
-                if (mode == KeyboardMode.DAQIAN_41 || mode == KeyboardMode.QWERTY_EN || mode == KeyboardMode.QWERTY_PASSWORD) {
+                clearStrokeComposing(commitTop = true)
+                if (mode == KeyboardMode.DAQIAN_41 || mode == KeyboardMode.ZHUYIN_3X4 ||
+                    mode == KeyboardMode.STROKE_5 || mode == KeyboardMode.QWERTY_EN || mode == KeyboardMode.QWERTY_PASSWORD
+                ) {
                     lastAlphaMode = mode
                 }
                 mode = if (mode == KeyboardMode.SYMBOLS_123) lastAlphaMode else KeyboardMode.SYMBOLS_123
@@ -2218,6 +2269,12 @@ class FongKeyImeService : InputMethodService() {
 
             KeyAction.BACKSPACE -> {
                 markTypedInSession()
+                lastGroupKeyLabel = ""
+                if (strokeBuf.isNotEmpty()) {
+                    strokeBuf.setLength(strokeBuf.length - 1)
+                    updateStrokeCandidates()
+                    return
+                }
                 if (hasActiveComposing) {
                     val resp = engine?.processKey(NativeCoreEngine.KEY_BACKSPACE, 0, normX, normY, tsMs)
                     if (resp != null) applyEngineResponse(resp)
@@ -2241,6 +2298,10 @@ class FongKeyImeService : InputMethodService() {
             }
 
             KeyAction.ENTER -> {
+                if (strokeBuf.isNotEmpty()) {
+                    clearStrokeComposing(commitTop = true)
+                    return
+                }
                 if (hasActiveComposing) {
                     val resp = engine?.processKey(NativeCoreEngine.KEY_ENTER, 0, normX, normY, tsMs)
                     if (resp != null) applyEngineResponse(resp)
@@ -2275,6 +2336,11 @@ class FongKeyImeService : InputMethodService() {
 
             KeyAction.SPACE -> {
                 markTypedInSession()
+                lastGroupKeyLabel = ""
+                if (strokeBuf.isNotEmpty()) {
+                    clearStrokeComposing(commitTop = true)
+                    return
+                }
                 if (isPasswordField || mode == KeyboardMode.QWERTY_PASSWORD) {
                     ic.commitText(" ", 1)
                     return
@@ -2332,6 +2398,11 @@ class FongKeyImeService : InputMethodService() {
     }
 
     private fun handleCandidateSelected(index: Int) {
+        if (showingStrokeCandidates) {
+            val picked = currentStrokeCandidates.getOrNull(index) ?: return
+            commitStrokeCandidate(picked)
+            return
+        }
         if (showingHandwritingCandidates) {
             val picked = currentHandwritingCandidates.getOrNull(index) ?: return
             commitHandwritingCandidate(picked)
@@ -2387,7 +2458,7 @@ class FongKeyImeService : InputMethodService() {
 
     private fun syncKeyboardLayout() {
         if (!::keyboardView.isInitialized) return
-        val showNewlineNow = enterIsNewlineMode || hasActiveComposing || (translateModeActive && translateSourceBuf.isNotEmpty())
+        val showNewlineNow = enterIsNewlineMode || hasActiveComposing || strokeBuf.isNotEmpty() || (translateModeActive && translateSourceBuf.isNotEmpty())
         val visual: EnterKeyVisual = if (showNewlineNow) {
             EnterKeyVisual.NEWLINE
         } else {
@@ -2558,10 +2629,125 @@ class FongKeyImeService : InputMethodService() {
         }
     }
 
+    private fun preferredChineseMode(): KeyboardMode = when (prefs.zhInputMode) {
+        FongKeyPrefs.ZH_MODE_ZHUYIN_3X4 -> KeyboardMode.ZHUYIN_3X4
+        FongKeyPrefs.ZH_MODE_STROKE -> KeyboardMode.STROKE_5
+        else -> KeyboardMode.DAQIAN_41
+    }
+
+    private fun cycleChineseInputMode() {
+        if (isPasswordField || mode == KeyboardMode.QWERTY_PASSWORD) return
+        commitActiveComposingIfAny()
+        clearStrokeComposing(commitTop = true)
+        val nextZhPref = (prefs.zhInputMode + 1) % 3
+        prefs = prefs.copy(zhInputMode = nextZhPref)
+        mode = preferredChineseMode()
+        lastAlphaMode = mode
+        ioExecutor.execute {
+            FongKeyPrefs.updateAtomic(this@FongKeyImeService) { cur -> cur.copy(zhInputMode = nextZhPref) }
+        }
+        val modeName = when (nextZhPref) {
+            FongKeyPrefs.ZH_MODE_ZHUYIN_3X4 -> "中文模式：注音 3×4 九宮格（左右滑選字或連點輪換）"
+            FongKeyPrefs.ZH_MODE_STROKE -> "中文模式：五筆畫輸入法（一 丨 丿 丶 ┐ ＋ 通配）"
+            else -> "中文模式：大千 41 鍵注音"
+        }
+        topToolbar.showStatus(modeName)
+        syncKeyboardLayout()
+    }
+
+    private fun handleGroupZhuyinPick(key: KeySpec, symbolIndex: Int, wasDragged: Boolean) {
+        if (key.groupCodes.isEmpty()) return
+        markTypedInSession()
+        val now = SystemClock.elapsedRealtime()
+        var chosenIdx = symbolIndex.coerceIn(0, key.groupCodes.lastIndex)
+        if (!wasDragged && key.label == lastGroupKeyLabel && (now - lastGroupKeyMs) in 1..650L && hasActiveComposing) {
+            // Multi-tap cycle on the same 3x4 group key (e.g. ㄅ -> ㄆ -> ㄇ -> ㄈ)
+            chosenIdx = (lastGroupKeyIdx + 1) % key.groupCodes.size
+            val bsResp = engine?.processKey(NativeCoreEngine.KEY_BACKSPACE, 0)
+            if (bsResp != null) applyEngineResponse(bsResp)
+        }
+        lastGroupKeyLabel = key.label
+        lastGroupKeyIdx = chosenIdx
+        lastGroupKeyMs = now
+
+        val code = key.groupCodes[chosenIdx]
+        val resp = engine?.processKey(
+            NativeCoreEngine.KEY_CHAR,
+            code,
+            0f,
+            0f,
+            now,
+            NativeCoreEngine.FLAG_NO_MIXED_ENGLISH,
+        )
+        if (resp != null) {
+            applyEngineResponse(resp)
+        }
+    }
+
+    private fun updateStrokeCandidates() {
+        val ic = currentInputConnection ?: return
+        val pattern = strokeBuf.toString()
+        if (pattern.isEmpty()) {
+            showingStrokeCandidates = false
+            currentStrokeCandidates = emptyList()
+            ic.setComposingText("", 1)
+            candidateBar.setCandidates(emptyList())
+            syncKeyboardLayout()
+            return
+        }
+        val raw = strokeEngine.lookup(pattern, limit = 24)
+        val cands = if (simplifiedMode) raw.map { convertHandwritingOutput(it) }.distinct() else raw
+        showingStrokeCandidates = true
+        currentStrokeCandidates = cands
+        val preview = StrokeInputEngine.formatStrokePreview(pattern)
+        ic.setComposingText(preview, 1)
+        candidateBar.setCandidates(cands, highlightFirstAsDefault = true)
+        syncKeyboardLayout()
+    }
+
+    private fun commitStrokeCandidate(picked: String) {
+        strokeBuf.setLength(0)
+        showingStrokeCandidates = false
+        currentStrokeCandidates = emptyList()
+        if (translateModeActive) {
+            currentInputConnection?.setComposingText("", 1)
+            appendToTranslateSource(picked, immediate = true)
+        } else {
+            currentInputConnection?.commitText(picked, 1)
+            refreshNextWordPredictions(picked)
+        }
+        syncKeyboardLayout()
+    }
+
+    private fun clearStrokeComposing(commitTop: Boolean) {
+        if (strokeBuf.isEmpty()) return
+        val top = if (commitTop) currentStrokeCandidates.firstOrNull() else null
+        strokeBuf.setLength(0)
+        showingStrokeCandidates = false
+        currentStrokeCandidates = emptyList()
+        if (top != null) {
+            if (translateModeActive) {
+                currentInputConnection?.setComposingText("", 1)
+                appendToTranslateSource(top, immediate = true)
+            } else {
+                currentInputConnection?.commitText(top, 1)
+                refreshNextWordPredictions(top)
+            }
+        } else {
+            currentInputConnection?.setComposingText("", 1)
+            candidateBar.setCandidates(emptyList())
+        }
+        syncKeyboardLayout()
+    }
+
     private fun resetComposition() {
         val wasComposing = hasActiveComposing
         engine?.reset()
         hasActiveComposing = false
+        strokeBuf.setLength(0)
+        showingStrokeCandidates = false
+        currentStrokeCandidates = emptyList()
+        lastGroupKeyLabel = ""
         showingEmailSuggestions = false
         currentEmailSuggestions = emptyList()
         emailCommittedPrefixLen = 0
