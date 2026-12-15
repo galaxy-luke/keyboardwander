@@ -18,6 +18,7 @@ rootProject.name = "FongKey"
 include(":ipc-contract")
 include(":core-ffi")
 include(":ime")
+include(":sherpa-onnx-prebuilt")
 include(":offline_ai")
 include(":app-settings")
 include(":app")

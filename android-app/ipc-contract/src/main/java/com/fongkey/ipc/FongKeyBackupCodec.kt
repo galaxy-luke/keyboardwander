@@ -44,19 +44,20 @@ object FongKeyBackupCodec {
         if (snapshot.prefsProperties.isNotBlank()) {
             FongKeyPrefs.importPropertiesString(context, snapshot.prefsProperties)
         }
-        EncryptedUserDb.importPayload(
+        val dbOk = EncryptedUserDb.importPayload(
             context = context,
             boosts = snapshot.boosts,
             shortcuts = snapshot.shortcuts,
             replaceExisting = replaceExisting,
         )
-        if (replaceExisting && snapshot.pinnedClips.isNotEmpty()) {
+        if (!dbOk) return false
+        if (replaceExisting) {
             PinnedClipboardStore.clearAllPinned(context)
         }
         for (clip in snapshot.pinnedClips.asReversed()) {
             PinnedClipboardStore.pinItem(context, clip)
         }
-        if (replaceExisting && snapshot.emailHistory.isNotEmpty()) {
+        if (replaceExisting) {
             EmailHistoryStore.clearAll(context)
         }
         for (email in snapshot.emailHistory.asReversed()) {

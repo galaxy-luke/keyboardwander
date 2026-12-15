@@ -131,8 +131,11 @@ int main(int argc, char** argv) {
       return 1;
     }
     std::string out_json =
-        "{\n  \"signature_ed25519\": \"" + toBase64(ed_sig, sizeof(ed_sig)) +
+        "{\n  \"payload_b64\": \"" + toBase64(msg.data(), msg.size()) +
+        "\",\n  \"signature_ed25519\": \"" + toBase64(ed_sig, sizeof(ed_sig)) +
         "\",\n  \"signature_mldsa65\": \"" + toBase64(pq_sig.data(), pq_sig_len) + "\"\n}\n";
+    fk_secure_zero(ed_sk.data(), ed_sk.size());
+    fk_secure_zero(pq_sk.data(), pq_sk.size());
     if (!writeFile(argv[5], reinterpret_cast<const uint8_t*>(out_json.data()), out_json.size())) {
       std::fprintf(stderr, "Failed writing %s\n", argv[5]);
       return 1;

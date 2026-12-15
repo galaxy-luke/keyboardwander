@@ -1379,7 +1379,8 @@ class FongKeyImeService : InputMethodService() {
         syncPinyinEngineConfig()
         applyCurrentTheme()
         keyboardView.applyPrefs(prefs)
-        perfHud.setHudActive(prefs.debugPerfHudEnabled)
+        val isDebuggable = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        perfHud.setHudActive(isDebuggable && prefs.debugPerfHudEnabled)
         val voiceReadyNow = if (isUserUnlockedSafe()) {
             OfflineModelRegistry.isEngineReady(this, prefs.voiceEngineMode)
         } else {

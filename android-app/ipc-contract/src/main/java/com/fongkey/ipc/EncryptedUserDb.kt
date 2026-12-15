@@ -210,44 +210,55 @@ object EncryptedUserDb {
     private fun getOrCreateDbPassphraseLocked(context: Context, dir: File): Pair<ByteArray, String> {
         val (wrapKey, tier) = resolveOrCreateWrappingKey(context)
         val keyFile = File(dir, KEY_WRAP_FILE_NAME)
+        val dbFile = File(dir, DB_FILE_NAME)
         if (keyFile.isFile) {
             val blob = keyFile.readBytes()
-            if (blob.size > GCM_IV_BYTES + 16) {
-                val iv = blob.copyOfRange(0, GCM_IV_BYTES)
-                val ct = blob.copyOfRange(GCM_IV_BYTES, blob.size)
-                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-                cipher.init(Cipher.DECRYPT_MODE, wrapKey, GCMParameterSpec(GCM_TAG_BITS, iv))
-                val rawKey = cipher.doFinal(ct)
-                return rawKey to tier
+            if (blob.size <= GCM_IV_BYTES + 16) {
+                throw IllegalStateException("Wrapped SQLCipher key file corrupted (${blob.size}B); refusing destructive rotation")
             }
+            val iv = blob.copyOfRange(0, GCM_IV_BYTES)
+            val ct = blob.copyOfRange(GCM_IV_BYTES, blob.size)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, wrapKey, GCMParameterSpec(GCM_TAG_BITS, iv))
+            val rawKey = cipher.doFinal(ct)
+            return rawKey to tier
+        }
+        if (dbFile.isFile && dbFile.length() > 0L) {
+            throw IllegalStateException("Existing encrypted DB present without key wrapper; refusing destructive key regeneration")
         }
 
         // Generate 32-byte cryptographically strong random key -> 64 hex ASCII bytes for SQLCipher
         val randomBytes = ByteArray(32)
         SecureRandom().nextBytes(randomBytes)
         val hexKey = ByteArray(64)
-        val hexChars = "0123456789abcdef".toByteArray(Charsets.US_ASCII)
-        for (i in 0 until 32) {
-            val v = randomBytes[i].toInt() and 0xFF
-            hexKey[i * 2] = hexChars[v ushr 4]
-            hexKey[i * 2 + 1] = hexChars[v and 0x0F]
-        }
-        randomBytes.fill(0)
+        var persistSucceeded = false
+        try {
+            val hexChars = "0123456789abcdef".toByteArray(Charsets.US_ASCII)
+            for (i in 0 until 32) {
+                val v = randomBytes[i].toInt() and 0xFF
+                hexKey[i * 2] = hexChars[v ushr 4]
+                hexKey[i * 2 + 1] = hexChars[v and 0x0F]
+            }
+            randomBytes.fill(0)
 
-        val (blob, actualTier) = wrapPassphraseWithFallback(context, wrapKey, tier, hexKey)
+            val (blob, actualTier) = wrapPassphraseWithFallback(context, wrapKey, tier, hexKey)
 
-        val tmp = File(dir, "$KEY_WRAP_FILE_NAME.${Process.myPid()}.${System.nanoTime()}.tmp")
-        FileOutputStream(tmp).use { fos ->
-            fos.write(blob)
-            fos.flush()
-            runCatching { fos.fd.sync() }
+            val tmp = File(dir, "$KEY_WRAP_FILE_NAME.${Process.myPid()}.${System.nanoTime()}.tmp")
+            FileOutputStream(tmp).use { fos ->
+                fos.write(blob)
+                fos.flush()
+                runCatching { fos.fd.sync() }
+            }
+            if (!tmp.renameTo(keyFile)) {
+                tmp.delete()
+                throw IllegalStateException("Failed to persist wrapped SQLCipher key")
+            }
+            persistSucceeded = true
+            return hexKey to actualTier
+        } finally {
+            randomBytes.fill(0)
+            if (!persistSucceeded) hexKey.fill(0)
         }
-        if (!tmp.renameTo(keyFile)) {
-            tmp.delete()
-            hexKey.fill(0)
-            throw IllegalStateException("Failed to persist wrapped SQLCipher key")
-        }
-        return hexKey to actualTier
     }
 
     private inline fun <T> withCrossProcessLock(dir: File, block: () -> T): T {
@@ -505,6 +516,15 @@ object EncryptedUserDb {
                 put("updated_at", now)
             }
             db.insertWithOnConflict("personal_shortcut", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+            db.execSQL(
+                """
+                DELETE FROM personal_shortcut
+                WHERE rowid NOT IN (
+                    SELECT rowid FROM personal_shortcut ORDER BY updated_at DESC LIMIT ?
+                )
+                """.trimIndent(),
+                arrayOf(MAX_SHORTCUTS),
+            )
             true
         } ?: false
     }
@@ -559,6 +579,7 @@ object EncryptedUserDb {
                 }
                 for (b in boosts.take(MAX_BOOST_ROWS)) {
                     if (b.ns.isEmpty() || b.key.isEmpty() || b.phrase.isEmpty()) continue
+                    if (b.ns.length > 16 || b.key.length > 128 || b.phrase.length > 256) continue
                     db.execSQL(
                         """
                         INSERT INTO selection_boost(ns, reading_key, phrase, boost_count, updated_at)
@@ -583,6 +604,24 @@ object EncryptedUserDb {
                     }
                     db.insertWithOnConflict("personal_shortcut", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
                 }
+                db.execSQL(
+                    """
+                    DELETE FROM selection_boost
+                    WHERE rowid NOT IN (
+                        SELECT rowid FROM selection_boost ORDER BY boost_count DESC, updated_at DESC LIMIT ?
+                    )
+                    """.trimIndent(),
+                    arrayOf(MAX_BOOST_ROWS),
+                )
+                db.execSQL(
+                    """
+                    DELETE FROM personal_shortcut
+                    WHERE rowid NOT IN (
+                        SELECT rowid FROM personal_shortcut ORDER BY updated_at DESC LIMIT ?
+                    )
+                    """.trimIndent(),
+                    arrayOf(MAX_SHORTCUTS),
+                )
                 db.setTransactionSuccessful()
                 true
             } finally {

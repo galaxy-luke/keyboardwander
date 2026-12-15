@@ -17,11 +17,21 @@ function todayUtc() {
   return new Date().toISOString().slice(0, 10);
 }
 
-function isAdminAuthorized(request, env) {
+async function isAdminAuthorized(request, env) {
   const token = env.ADMIN_API_TOKEN;
   if (!token) return false;
   const auth = request.headers.get("authorization") || "";
-  return auth === `Bearer ${token}`;
+  const expected = `Bearer ${token}`;
+  const enc = new TextEncoder();
+  const [hAuth, hExp] = await Promise.all([
+    crypto.subtle.digest("SHA-256", enc.encode(auth)),
+    crypto.subtle.digest("SHA-256", enc.encode(expected)),
+  ]);
+  const a = new Uint8Array(hAuth);
+  const b = new Uint8Array(hExp);
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  return diff === 0;
 }
 
 export default {
@@ -100,7 +110,20 @@ export default {
           headers: JSON_HEADERS,
         });
       }
-      // Whitelist strictly non-PII technical fields
+      // Whitelist strictly non-PII numeric metrics (prevent arbitrary JSON injection)
+      const rawMetrics = (data.ime_numeric_metrics && typeof data.ime_numeric_metrics === "object")
+        ? data.ime_numeric_metrics
+        : {};
+      const allowedMetricKeys = [
+        "abi", "cold_start_us", "keystrokes", "p50_us", "p95_us", "p99_us",
+        "mapped_bytes", "arena_peak", "opencc_loaded", "armor_active", "user_db_mode", "errors",
+      ];
+      const cleanMetrics = {};
+      for (const k of allowedMetricKeys) {
+        if (typeof rawMetrics[k] === "number" && Number.isFinite(rawMetrics[k])) {
+          cleanMetrics[k] = rawMetrics[k];
+        }
+      }
       const sanitized = {
         report_schema: "fongkey-zero-pii-v1",
         app_version: String(data.app_version || "unknown").slice(0, 48),
@@ -113,7 +136,7 @@ export default {
         zipformer_installed: Boolean(data.zipformer_installed),
         vault_mounted: Boolean(data.vault_mounted),
         vault_hw_tier: String(data.vault_hw_tier || "").slice(0, 32),
-        ime_numeric_metrics: data.ime_numeric_metrics || {},
+        ime_numeric_metrics: cleanMetrics,
       };
       if (env.DB) {
         await env.DB.prepare(
@@ -134,7 +157,7 @@ export default {
 
     // 4. Maintainer-only anonymous analytics & ticket listing
     if (request.method === "GET" && path === "/api/admin/overview") {
-      if (!isAdminAuthorized(request, env)) {
+      if (!(await isAdminAuthorized(request, env))) {
         return new Response(JSON.stringify({ error: "unauthorized" }), {
           status: 401,
           headers: JSON_HEADERS,

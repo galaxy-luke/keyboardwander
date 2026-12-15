@@ -511,7 +511,8 @@ Java_com_fongkey_coreffi_NativeCoreEngine_nativeGetMetricsJson(JNIEnv* env, jcla
       static_cast<unsigned long long>(m.arena_peak_bytes),
       m.opencc_loaded, m.armor_active, m.user_db_mode, m.error_count);
   if (n <= 0) return utf8ToJString(env, "{}", 2);
-  return utf8ToJString(env, buf, static_cast<size_t>(n));
+  size_t out_n = (static_cast<size_t>(n) < sizeof(buf)) ? static_cast<size_t>(n) : (sizeof(buf) - 1u);
+  return utf8ToJString(env, buf, out_n);
 }
 
 JNIEXPORT jbyteArray JNICALL
@@ -521,24 +522,37 @@ Java_com_fongkey_coreffi_NativeCrypto_nativeEncryptBackup(JNIEnv* env, jclass /*
   std::string pass = jStringToUtf8(env, jPassword);
   if (pass.empty()) return nullptr;
   jsize plainLen = env->GetArrayLength(jPlain);
-  if (plainLen < 0) return nullptr;
-
-  std::vector<uint8_t> plain(static_cast<size_t>(plainLen));
-  if (plainLen > 0) {
-    env->GetByteArrayRegion(jPlain, 0, plainLen, reinterpret_cast<jbyte*>(plain.data()));
+  if (plainLen < 0 || static_cast<size_t>(plainLen) > 32u * 1024u * 1024u) {
+    fk_secure_zero(pass.data(), pass.size());
+    return nullptr;
   }
-  std::vector<uint8_t> out(plain.size() + FK_BACKUP_OVERHEAD_BYTES);
-  size_t outLen = 0;
-  fk_status_t st = fk_backup_encrypt(plain.data(), plain.size(), pass.data(), pass.size(),
-                                     out.data(), out.size(), &outLen);
-  std::fill(plain.begin(), plain.end(), 0u);
-  std::fill(pass.begin(), pass.end(), '\0');
-  if (st != FK_OK || outLen == 0) return nullptr;
 
-  jbyteArray res = env->NewByteArray(static_cast<jsize>(outLen));
-  if (!res) return nullptr;
-  env->SetByteArrayRegion(res, 0, static_cast<jsize>(outLen), reinterpret_cast<const jbyte*>(out.data()));
-  return res;
+  try {
+    std::vector<uint8_t> plain(static_cast<size_t>(plainLen));
+    if (plainLen > 0) {
+      env->GetByteArrayRegion(jPlain, 0, plainLen, reinterpret_cast<jbyte*>(plain.data()));
+      if (env->ExceptionCheck()) {
+        fk_secure_zero(plain.data(), plain.size());
+        fk_secure_zero(pass.data(), pass.size());
+        return nullptr;
+      }
+    }
+    std::vector<uint8_t> out(plain.size() + FK_BACKUP_OVERHEAD_BYTES);
+    size_t outLen = 0;
+    fk_status_t st = fk_backup_encrypt(plain.data(), plain.size(), pass.data(), pass.size(),
+                                       out.data(), out.size(), &outLen);
+    fk_secure_zero(plain.data(), plain.size());
+    fk_secure_zero(pass.data(), pass.size());
+    if (st != FK_OK || outLen == 0) return nullptr;
+
+    jbyteArray res = env->NewByteArray(static_cast<jsize>(outLen));
+    if (!res) return nullptr;
+    env->SetByteArrayRegion(res, 0, static_cast<jsize>(outLen), reinterpret_cast<const jbyte*>(out.data()));
+    return res;
+  } catch (...) {
+    fk_secure_zero(pass.data(), pass.size());
+    return nullptr;
+  }
 }
 
 JNIEXPORT jbyteArray JNICALL
@@ -548,30 +562,40 @@ Java_com_fongkey_coreffi_NativeCrypto_nativeDecryptBackup(JNIEnv* env, jclass /*
   std::string pass = jStringToUtf8(env, jPassword);
   if (pass.empty()) return nullptr;
   jsize blobLen = env->GetArrayLength(jBlob);
-  if (blobLen < static_cast<jsize>(FK_BACKUP_OVERHEAD_BYTES)) {
-    std::fill(pass.begin(), pass.end(), '\0');
+  if (blobLen < static_cast<jsize>(FK_BACKUP_OVERHEAD_BYTES) ||
+      static_cast<size_t>(blobLen) > 33u * 1024u * 1024u) {
+    fk_secure_zero(pass.data(), pass.size());
     return nullptr;
   }
 
-  std::vector<uint8_t> blob(static_cast<size_t>(blobLen));
-  env->GetByteArrayRegion(jBlob, 0, blobLen, reinterpret_cast<jbyte*>(blob.data()));
-  size_t cap = static_cast<size_t>(blobLen) - FK_BACKUP_OVERHEAD_BYTES;
-  std::vector<uint8_t> out(cap > 0 ? cap : 1u);
-  size_t outLen = 0;
-  fk_status_t st = fk_backup_decrypt(blob.data(), blob.size(), pass.data(), pass.size(),
-                                     out.data(), out.size(), &outLen);
-  std::fill(pass.begin(), pass.end(), '\0');
-  if (st != FK_OK) {
-    std::fill(out.begin(), out.end(), 0u);
+  try {
+    std::vector<uint8_t> blob(static_cast<size_t>(blobLen));
+    env->GetByteArrayRegion(jBlob, 0, blobLen, reinterpret_cast<jbyte*>(blob.data()));
+    if (env->ExceptionCheck()) {
+      fk_secure_zero(pass.data(), pass.size());
+      return nullptr;
+    }
+    size_t cap = static_cast<size_t>(blobLen) - FK_BACKUP_OVERHEAD_BYTES;
+    std::vector<uint8_t> out(cap > 0 ? cap : 1u);
+    size_t outLen = 0;
+    fk_status_t st = fk_backup_decrypt(blob.data(), blob.size(), pass.data(), pass.size(),
+                                       out.data(), out.size(), &outLen);
+    fk_secure_zero(pass.data(), pass.size());
+    if (st != FK_OK) {
+      fk_secure_zero(out.data(), out.size());
+      return nullptr;
+    }
+
+    jbyteArray res = env->NewByteArray(static_cast<jsize>(outLen));
+    if (res && outLen > 0) {
+      env->SetByteArrayRegion(res, 0, static_cast<jsize>(outLen), reinterpret_cast<const jbyte*>(out.data()));
+    }
+    fk_secure_zero(out.data(), out.size());
+    return res;
+  } catch (...) {
+    fk_secure_zero(pass.data(), pass.size());
     return nullptr;
   }
-
-  jbyteArray res = env->NewByteArray(static_cast<jsize>(outLen));
-  if (res && outLen > 0) {
-    env->SetByteArrayRegion(res, 0, static_cast<jsize>(outLen), reinterpret_cast<const jbyte*>(out.data()));
-  }
-  std::fill(out.begin(), out.end(), 0u);
-  return res;
 }
 
 JNIEXPORT jboolean JNICALL
@@ -581,16 +605,22 @@ Java_com_fongkey_coreffi_NativeCrypto_nativeVerifyEd25519(JNIEnv* env, jclass /*
   if (!jMsg || !jSig || !jPk) return JNI_FALSE;
   if (env->GetArrayLength(jSig) != 64 || env->GetArrayLength(jPk) != 32) return JNI_FALSE;
   jsize msgLen = env->GetArrayLength(jMsg);
-  if (msgLen < 0) return JNI_FALSE;
-  std::vector<uint8_t> msg(static_cast<size_t>(msgLen));
-  if (msgLen > 0) {
-    env->GetByteArrayRegion(jMsg, 0, msgLen, reinterpret_cast<jbyte*>(msg.data()));
+  if (msgLen < 0 || static_cast<size_t>(msgLen) > 32u * 1024u * 1024u) return JNI_FALSE;
+  try {
+    std::vector<uint8_t> msg(static_cast<size_t>(msgLen));
+    if (msgLen > 0) {
+      env->GetByteArrayRegion(jMsg, 0, msgLen, reinterpret_cast<jbyte*>(msg.data()));
+      if (env->ExceptionCheck()) return JNI_FALSE;
+    }
+    uint8_t sig[64];
+    uint8_t pk[32];
+    env->GetByteArrayRegion(jSig, 0, 64, reinterpret_cast<jbyte*>(sig));
+    env->GetByteArrayRegion(jPk, 0, 32, reinterpret_cast<jbyte*>(pk));
+    if (env->ExceptionCheck()) return JNI_FALSE;
+    return (fk_ed25519_verify(msg.data(), msg.size(), sig, pk) == FK_OK) ? JNI_TRUE : JNI_FALSE;
+  } catch (...) {
+    return JNI_FALSE;
   }
-  uint8_t sig[64];
-  uint8_t pk[32];
-  env->GetByteArrayRegion(jSig, 0, 64, reinterpret_cast<jbyte*>(sig));
-  env->GetByteArrayRegion(jPk, 0, 32, reinterpret_cast<jbyte*>(pk));
-  return (fk_ed25519_verify(msg.data(), msg.size(), sig, pk) == FK_OK) ? JNI_TRUE : JNI_FALSE;
 }
 
 static jstring bytes64ToHexJString(JNIEnv* env, const uint8_t digest[64]) {
@@ -608,12 +638,19 @@ Java_com_fongkey_coreffi_NativeCrypto_nativeBlake3Hex512(JNIEnv* env, jclass /*c
                                                          jbyteArray jData) {
   if (!jData) return nullptr;
   jsize len = env->GetArrayLength(jData);
-  if (len < 0) return nullptr;
-  std::vector<uint8_t> data(static_cast<size_t>(len));
-  if (len > 0) env->GetByteArrayRegion(jData, 0, len, reinterpret_cast<jbyte*>(data.data()));
-  uint8_t digest[64];
-  if (fk_blake3_512(data.data(), data.size(), digest) != FK_OK) return nullptr;
-  return bytes64ToHexJString(env, digest);
+  if (len < 0 || static_cast<size_t>(len) > 32u * 1024u * 1024u) return nullptr;
+  try {
+    std::vector<uint8_t> data(static_cast<size_t>(len));
+    if (len > 0) {
+      env->GetByteArrayRegion(jData, 0, len, reinterpret_cast<jbyte*>(data.data()));
+      if (env->ExceptionCheck()) return nullptr;
+    }
+    uint8_t digest[64];
+    if (fk_blake3_512(data.data(), data.size(), digest) != FK_OK) return nullptr;
+    return bytes64ToHexJString(env, digest);
+  } catch (...) {
+    return nullptr;
+  }
 }
 
 JNIEXPORT jstring JNICALL
@@ -652,22 +689,30 @@ Java_com_fongkey_coreffi_NativeCrypto_nativeVerifyHybrid(JNIEnv* env, jclass /*c
     return JNI_FALSE;
   }
   jsize msgLen = env->GetArrayLength(jMsg);
-  if (msgLen < 0) return JNI_FALSE;
+  if (msgLen < 0 || static_cast<size_t>(msgLen) > 32u * 1024u * 1024u) return JNI_FALSE;
 
-  std::vector<uint8_t> msg(static_cast<size_t>(msgLen));
-  if (msgLen > 0) env->GetByteArrayRegion(jMsg, 0, msgLen, reinterpret_cast<jbyte*>(msg.data()));
-  uint8_t edSig[64], edPk[32];
-  env->GetByteArrayRegion(jEdSig, 0, 64, reinterpret_cast<jbyte*>(edSig));
-  env->GetByteArrayRegion(jEdPk, 0, 32, reinterpret_cast<jbyte*>(edPk));
-  std::vector<uint8_t> pqSig(static_cast<size_t>(pqSigLen));
-  std::vector<uint8_t> pqPk(static_cast<size_t>(pqPkLen));
-  env->GetByteArrayRegion(jPqSig, 0, pqSigLen, reinterpret_cast<jbyte*>(pqSig.data()));
-  env->GetByteArrayRegion(jPqPk, 0, pqPkLen, reinterpret_cast<jbyte*>(pqPk.data()));
+  try {
+    std::vector<uint8_t> msg(static_cast<size_t>(msgLen));
+    if (msgLen > 0) {
+      env->GetByteArrayRegion(jMsg, 0, msgLen, reinterpret_cast<jbyte*>(msg.data()));
+      if (env->ExceptionCheck()) return JNI_FALSE;
+    }
+    uint8_t edSig[64], edPk[32];
+    env->GetByteArrayRegion(jEdSig, 0, 64, reinterpret_cast<jbyte*>(edSig));
+    env->GetByteArrayRegion(jEdPk, 0, 32, reinterpret_cast<jbyte*>(edPk));
+    std::vector<uint8_t> pqSig(static_cast<size_t>(pqSigLen));
+    std::vector<uint8_t> pqPk(static_cast<size_t>(pqPkLen));
+    env->GetByteArrayRegion(jPqSig, 0, pqSigLen, reinterpret_cast<jbyte*>(pqSig.data()));
+    env->GetByteArrayRegion(jPqPk, 0, pqPkLen, reinterpret_cast<jbyte*>(pqPk.data()));
+    if (env->ExceptionCheck()) return JNI_FALSE;
 
-  return (fk_hybrid_verify(msg.data(), msg.size(), edSig, edPk, pqSig.data(), pqSig.size(),
-                           pqPk.data(), pqPk.size()) == FK_OK)
-             ? JNI_TRUE
-             : JNI_FALSE;
+    return (fk_hybrid_verify(msg.data(), msg.size(), edSig, edPk, pqSig.data(), pqSig.size(),
+                             pqPk.data(), pqPk.size()) == FK_OK)
+               ? JNI_TRUE
+               : JNI_FALSE;
+  } catch (...) {
+    return JNI_FALSE;
+  }
 }
 
 }  // extern "C"

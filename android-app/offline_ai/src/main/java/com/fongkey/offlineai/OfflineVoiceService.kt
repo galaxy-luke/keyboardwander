@@ -72,7 +72,7 @@ class OfflineVoiceService : Service() {
         private const val NOTIF_ID = 7001
         private const val SAMPLE_RATE = 16000
         private const val VAD_WINDOW = 512 // 32ms at 16kHz (required by Silero VAD)
-        private const val MAX_LIVE_SAMPLES = SAMPLE_RATE * 12 // 12s rolling utterance cap
+        private const val MAX_LIVE_SAMPLES = SAMPLE_RATE * 15 // 15s rolling utterance cap (aligned with Zipformer rule3)
         private const val PREVIEW_INTERVAL_MS = 1100L
         private const val MIN_PREVIEW_SAMPLES = (SAMPLE_RATE * 0.65f).toInt()
         private const val IDLE_TTL_MS = 75_000L
@@ -115,6 +115,8 @@ class OfflineVoiceService : Service() {
     @Volatile private var lastTtftMs: Long = 0L
     @Volatile private var lastRtfX100: Int = 0
     @Volatile private var errorCount: Int = 0
+    @Volatile private var fgsPromoteNonce: Long = 0L
+    @Volatile private var fgsPromoteLatch: java.util.concurrent.CountDownLatch? = null
 
     private val idleShutdownRunnable = Runnable {
         if (!recording.get() && activeNonce.get() == 0L && !serviceDestroyed.get()) {
@@ -202,13 +204,19 @@ class OfflineVoiceService : Service() {
                 interruptRequested.set(false)
             }
 
+            var waitForTrampolineLatch: java.util.concurrent.CountDownLatch? = null
             if (!tryPromoteMicrophoneFgs()) {
+                val latch = java.util.concurrent.CountDownLatch(1)
+                fgsPromoteNonce = sessionNonce
+                fgsPromoteLatch = latch
+                waitForTrampolineLatch = latch
                 val tramp = Intent(this@OfflineVoiceService, VoiceTrampolineActivity::class.java).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
                     putExtra(EXTRA_NONCE, sessionNonce)
                 }
                 val trampOk = runCatching { startActivity(tramp); true }.getOrDefault(false)
                 if (!trampOk) {
+                    fgsPromoteLatch = null
                     errorCount++
                     synchronized(sessionLock) {
                         if (activeNonce.get() == sessionNonce) activeNonce.set(0L)
@@ -223,6 +231,10 @@ class OfflineVoiceService : Service() {
 
             val queued = runCatching {
                 captureWorker.execute {
+                    if (waitForTrampolineLatch != null) {
+                        runCatching { waitForTrampolineLatch.await(1200L, TimeUnit.MILLISECONDS) }
+                        if (isSessionKilled(sessionNonce) || activeNonce.get() != sessionNonce) return@execute
+                    }
                     if (isHybrid && zipDir != null && whispDir != null) {
                         runZipformerContinuousSession(sessionNonce, zipDir, timeoutMs, vadThresh, callback, whisperDirForHybrid = whispDir)
                     } else if (useZipformer && zipDir != null) {
@@ -301,6 +313,9 @@ class OfflineVoiceService : Service() {
                     tryPromoteMicrophoneFgs()
                 }
             }
+            if (nonce == fgsPromoteNonce) {
+                fgsPromoteLatch?.countDown()
+            }
         }
         return START_NOT_STICKY
     }
@@ -374,14 +389,21 @@ class OfflineVoiceService : Service() {
         }
     }
 
-    private fun ensureWhisperRecognizer(sessionNonce: Long, modelDir: File, callback: IVoiceCallback): Boolean {
+    private fun ensureWhisperRecognizer(
+        sessionNonce: Long,
+        modelDir: File,
+        callback: IVoiceCallback,
+        keepZipformer: Boolean = false,
+    ): Boolean {
         synchronized(whisperLock) {
             if (whisperRecognizer != null) return true
         }
-        // Release Zipformer cleanly under its own lock before loading Whisper
-        synchronized(zipformerLock) {
-            runCatching { zipformerRecognizer?.release() }
-            zipformerRecognizer = null
+        if (!keepZipformer) {
+            // Release Zipformer cleanly under its own lock before loading Whisper
+            synchronized(zipformerLock) {
+                runCatching { zipformerRecognizer?.release() }
+                zipformerRecognizer = null
+            }
         }
         runCatching { callback.onStateChanged(sessionNonce, 1) } // LOADING
         synchronized(whisperLock) {
@@ -409,13 +431,20 @@ class OfflineVoiceService : Service() {
         }
     }
 
-    private fun ensureZipformerRecognizer(sessionNonce: Long, modelDir: File, callback: IVoiceCallback): OnlineRecognizer? {
+    private fun ensureZipformerRecognizer(
+        sessionNonce: Long,
+        modelDir: File,
+        callback: IVoiceCallback,
+        keepWhisper: Boolean = false,
+    ): OnlineRecognizer? {
         synchronized(zipformerLock) {
             zipformerRecognizer?.let { return it }
         }
-        synchronized(whisperLock) {
-            runCatching { whisperRecognizer?.release() }
-            whisperRecognizer = null
+        if (!keepWhisper) {
+            synchronized(whisperLock) {
+                runCatching { whisperRecognizer?.release() }
+                whisperRecognizer = null
+            }
         }
         runCatching { callback.onStateChanged(sessionNonce, 1) } // LOADING
         synchronized(zipformerLock) {
@@ -754,16 +783,20 @@ class OfflineVoiceService : Service() {
         var stream: com.k2fsa.sherpa.onnx.OnlineStream? = null
 
         try {
-            val recog = ensureZipformerRecognizer(sessionNonce, modelDir, callback) ?: run {
-                errorCount++
-                runCatching { callback.onError(sessionNonce, 2, "Zipformer model incomplete") }
+            val recog = ensureZipformerRecognizer(sessionNonce, modelDir, callback, keepWhisper = isHybrid) ?: run {
+                if (!isSessionKilled(sessionNonce)) {
+                    errorCount++
+                    runCatching { callback.onError(sessionNonce, 2, "Zipformer model incomplete") }
+                }
                 return
             }
             if (whisperDirForHybrid != null) {
-                val whisp = ensureWhisperRecognizer(sessionNonce, whisperDirForHybrid, callback)
-                if (whisp == null) {
-                    errorCount++
-                    runCatching { callback.onError(sessionNonce, 2, "Whisper model incomplete for Hybrid Pass 2") }
+                val whispReady = ensureWhisperRecognizer(sessionNonce, whisperDirForHybrid, callback, keepZipformer = true)
+                if (!whispReady) {
+                    if (!isSessionKilled(sessionNonce)) {
+                        errorCount++
+                        runCatching { callback.onError(sessionNonce, 2, "Whisper model incomplete for Hybrid Pass 2") }
+                    }
                     return
                 }
             }
@@ -837,6 +870,12 @@ class OfflineVoiceService : Service() {
                     speechDetected = if (vadInst != null) {
                         synchronized(vadLock) {
                             vadInst.acceptWaveform(slice)
+                            // Drain completed VAD segments immediately so native PCM never accumulates in heap (P0-2)
+                            while (!vadInst.empty()) {
+                                val seg = vadInst.front()
+                                vadInst.pop()
+                                NativePcmWipe.scrub(seg.samples)
+                            }
                             vadInst.isSpeechDetected()
                         }
                     } else {
@@ -846,6 +885,10 @@ class OfflineVoiceService : Service() {
                     val now = SystemClock.elapsedRealtime()
                     if (speechDetected) {
                         lastHumanSpeechMs = now
+                    } else if (lastText.isEmpty() && hybridLiveBuf != null && hybridLiveLen > 0) {
+                        // Scrub stale non-speech PCM so it never prepends to the next utterance
+                        NativePcmWipe.scrub(hybridLiveBuf, hybridLiveLen)
+                        hybridLiveLen = 0
                     }
                     if (speechDetected || lastText.isNotEmpty()) {
                         if (hybridLiveBuf != null) {

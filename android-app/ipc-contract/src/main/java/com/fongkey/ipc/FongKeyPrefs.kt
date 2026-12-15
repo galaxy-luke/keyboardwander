@@ -151,6 +151,10 @@ data class FongKeyPrefs(
             if (!f.isFile) return FongKeyPrefs()
             val p = Properties()
             runCatching { f.inputStream().use { p.load(it) } }
+            return fromProperties(p)
+        }
+
+        internal fun fromProperties(p: Properties): FongKeyPrefs {
             val schema = p.getProperty("schemaVersion")?.toIntOrNull() ?: 1
             // Schema v2 de-duplicates toolbar mic icon since bottom comma [，🎤] handles voice cleanly
             val toolbarVoiceDefault =
@@ -327,16 +331,12 @@ data class FongKeyPrefs(
         }
 
         fun importPropertiesString(context: Context, rawProps: String): FongKeyPrefs {
-            val tmp = File(deFilesDir(context), "fk_import_${Process.myPid()}_${System.nanoTime()}.tmp")
-            return try {
-                tmp.parentFile?.mkdirs()
-                tmp.writeText(rawProps, Charsets.UTF_8)
-                val parsed = loadFromFile(tmp)
-                save(context, parsed)
-                parsed
-            } finally {
-                runCatching { tmp.delete() }
-            }
+            // Parse strictly in RAM via StringReader (ZERO plaintext temp file in DE storage, full UTF-8 support!)
+            val p = Properties()
+            runCatching { java.io.StringReader(rawProps).use { p.load(it) } }
+            val parsed = fromProperties(p)
+            save(context, parsed)
+            return parsed
         }
 
         /** Atomic cross-process read-modify-write so :ime adaptive learning never clobbers Settings changes. */

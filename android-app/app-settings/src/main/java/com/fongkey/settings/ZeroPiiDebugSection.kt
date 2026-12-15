@@ -22,7 +22,9 @@ import com.fongkey.ipc.ImeThemePalette
 import com.fongkey.ipc.OfflineModelRegistry
 import org.json.JSONObject
 import java.io.File
-import java.util.concurrent.ExecutorService
+import java.util.Locale
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Stage 1C Modular Settings Section:
@@ -32,12 +34,16 @@ import java.util.concurrent.ExecutorService
  */
 class ZeroPiiDebugSection(
     private val activity: Activity,
-    private val ioExecutor: ExecutorService,
     private val themeAppliers: MutableList<(ImeThemePalette) -> Unit>,
-    private val paletteProvider: () -> ImeThemePalette,
 ) {
+    private val auditExecutor = Executors.newSingleThreadExecutor()
+    private val busy = AtomicBoolean(false)
     private lateinit var statusTv: TextView
     private lateinit var hashOutputTv: TextView
+
+    fun shutdown() {
+        runCatching { auditExecutor.shutdownNow() }
+    }
 
     private fun dp(v: Float): Int =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, activity.resources.displayMetrics).toInt()
@@ -133,61 +139,82 @@ class ZeroPiiDebugSection(
     }
 
     private fun runManifestCheck() {
+        if (!busy.compareAndSet(false, true)) return
         statusTv.text = "正在透過 HTTPS 檢查官方簽章清單與聲明式熱修…"
-        ioExecutor.execute {
-            val res = ManifestUpdater.fetchAndInspectManifest(activity)
-            activity.runOnUiThread {
-                val sb = StringBuilder(res.message)
-                if (res.hotfix != null) {
-                    sb.append("\n聲明式熱修 ID：${res.hotfix.hotfixId}")
-                    if (res.hotfix.androidLatestVersion.isNotEmpty()) {
-                        sb.append(" · 最新版本：${res.hotfix.androidLatestVersion}")
+        runCatching {
+            auditExecutor.execute {
+                try {
+                    val res = ManifestUpdater.fetchAndInspectManifest(activity)
+                    activity.runOnUiThread {
+                        if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                        val sb = StringBuilder(res.message)
+                        if (res.signatureVerified && res.hotfix != null) {
+                            sb.append("\n聲明式熱修 ID：${res.hotfix.hotfixId}")
+                            if (res.hotfix.androidLatestVersion.isNotEmpty()) {
+                                sb.append(" · 最新版本：${res.hotfix.androidLatestVersion}")
+                            }
+                        }
+                        if (res.signatureVerified && res.announcements.isNotEmpty()) {
+                            sb.append("\n最新公告：${res.announcements.first().title}")
+                        }
+                        statusTv.text = sb.toString()
                     }
+                } finally {
+                    busy.set(false)
                 }
-                if (res.announcements.isNotEmpty()) {
-                    sb.append("\n最新公告：${res.announcements.first().title}")
-                }
-                statusTv.text = sb.toString()
             }
-        }
+        }.onFailure { busy.set(false) }
     }
 
     private fun runLocalModelAudit() {
+        if (!busy.compareAndSet(false, true)) return
         statusTv.text = "正在使用原生 BLAKE3-512 (ARM64 NEON) 與 SHA-512 掃描本機已下載離線模型…"
-        ioExecutor.execute {
-            val targets = ArrayList<File>()
-            OfflineModelRegistry.resolveWhisperDir(activity)?.let { dir ->
-                File(dir, "base-encoder.int8.onnx").takeIf { it.isFile }?.let { targets.add(it) }
-            }
-            OfflineModelRegistry.resolveZipformerDir(activity)?.listFiles()
-                ?.firstOrNull { it.isFile && it.name.contains("encoder") && it.name.endsWith(".onnx") }
-                ?.let { targets.add(it) }
+        runCatching {
+            auditExecutor.execute {
+                try {
+                    val targets = ArrayList<File>()
+                    OfflineModelRegistry.resolveWhisperDir(activity)?.let { dir ->
+                        listOf("base-encoder.int8.onnx", "base-decoder.int8.onnx", "base-tokens.txt").forEach { name ->
+                            File(dir, name).takeIf { it.isFile }?.let { targets.add(it) }
+                        }
+                    }
+                    OfflineModelRegistry.resolveZipformerDir(activity)?.listFiles()
+                        ?.filter { it.isFile && (it.name.endsWith(".onnx") || it.name == "tokens.txt") }
+                        ?.sortedBy { it.name }
+                        ?.forEach { targets.add(it) }
 
-            if (targets.isEmpty()) {
-                activity.runOnUiThread {
-                    statusTv.text = "尚未下載離線語音模型包（Whisper / Zipformer），可於「離線語音、手寫與即時翻譯」下載後執行 512-bit 完整性核驗。"
-                    hashOutputTv.visibility = android.view.View.GONE
-                }
-                return@execute
-            }
+                    if (targets.isEmpty()) {
+                        activity.runOnUiThread {
+                            if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                            statusTv.text = "尚未下載離線語音模型包（Whisper / Zipformer），可於「離線語音、手寫與即時翻譯」下載後執行 512-bit 完整性核驗。"
+                            hashOutputTv.visibility = android.view.View.GONE
+                        }
+                        return@execute
+                    }
 
-            val audits = targets.mapNotNull { ManifestUpdater.auditLocalFile(it) }
-            activity.runOnUiThread {
-                if (audits.isEmpty()) {
-                    statusTv.text = "本機雜湊運算失敗。"
-                    return@runOnUiThread
+                    val audits = targets.mapNotNull { ManifestUpdater.auditLocalFile(it) }
+                    activity.runOnUiThread {
+                        if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                        if (audits.isEmpty()) {
+                            statusTv.text = "本機雜湊運算失敗。"
+                            return@runOnUiThread
+                        }
+                        val summary = audits.joinToString("\n\n") { a ->
+                            val mb = String.format(Locale.US, "%.1f MB", a.sizeBytes / (1024.0 * 1024.0))
+                            "檔案：${a.fileName} ($mb · 雙核驗耗時 ${a.elapsedMs} ms)\n" +
+                                "BLAKE3-512: ${a.blake3Hex512}\n" +
+                                "SHA-512:    ${a.sha512Hex}"
+                        }
+                        statusTv.text = "已完成 ${audits.size} 個本機模型檔的完整 512-bit 雙雜湊實測（零全檔載入記憶體）："
+                        hashOutputTv.text = summary
+                        hashOutputTv.setTextIsSelectable(true)
+                        hashOutputTv.visibility = android.view.View.VISIBLE
+                    }
+                } finally {
+                    busy.set(false)
                 }
-                val summary = audits.joinToString("\n\n") { a ->
-                    val mb = String.format("%.1f MB", a.sizeBytes / (1024.0 * 1024.0))
-                    "檔案：${a.fileName} ($mb · 雙核驗耗時 ${a.elapsedMs} ms)\n" +
-                        "BLAKE3-512: ${a.blake3Hex512.take(48)}...\n" +
-                        "SHA-512:    ${a.sha512Hex.take(48)}..."
-                }
-                statusTv.text = "已完成 ${audits.size} 個本機大型模型檔的 512-bit 雙雜湊實測（零全檔載入記憶體）："
-                hashOutputTv.text = summary
-                hashOutputTv.visibility = android.view.View.VISIBLE
             }
-        }
+        }.onFailure { busy.set(false) }
     }
 
     private fun buildZeroPiiJson(): String {
@@ -222,42 +249,50 @@ class ZeroPiiDebugSection(
     }
 
     private fun showInspectableDebugReportDialog() {
-        ioExecutor.execute {
-            val jsonText = buildZeroPiiJson()
-            activity.runOnUiThread {
-                val sv = ScrollView(activity).apply {
-                    setPadding(dp(18f), dp(10f), dp(18f), dp(6f))
-                }
-                val tv = TextView(activity).apply {
-                    text = jsonText
-                    typeface = Typeface.MONOSPACE
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                    setTextIsSelectable(true)
-                }
-                sv.addView(tv)
-
-                AlertDialog.Builder(activity)
-                    .setTitle("零個資診斷報告（請先親眼確認）")
-                    .setMessage("以下即為完整技術資料，絕無任何打字內容、個人字典、剪貼簿或帳號資訊：")
-                    .setView(sv)
-                    .setPositiveButton("複製並開 GitHub 回報") { _, _ ->
-                        copyText("FongKey Zero-PII Debug", jsonText)
-                        Toast.makeText(activity, "已複製零個資診斷 JSON，可直接貼入 GitHub Issue", Toast.LENGTH_LONG).show()
-                        val issueUrl = "https://github.com/galaxy-luke/FongKey/issues/new?title=" +
-                            Uri.encode("[Bug Report] FongKey Diagnostic") +
-                            "&body=" + Uri.encode("```json\n$jsonText\n```\n\n請補充重現步驟：")
-                        runCatching {
-                            activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(issueUrl)))
+        if (!busy.compareAndSet(false, true)) return
+        runCatching {
+            auditExecutor.execute {
+                try {
+                    val jsonText = buildZeroPiiJson()
+                    activity.runOnUiThread {
+                        if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                        val sv = ScrollView(activity).apply {
+                            setPadding(dp(18f), dp(10f), dp(18f), dp(6f))
                         }
+                        val tv = TextView(activity).apply {
+                            text = jsonText
+                            typeface = Typeface.MONOSPACE
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                            setTextIsSelectable(true)
+                        }
+                        sv.addView(tv)
+
+                        AlertDialog.Builder(activity)
+                            .setTitle("零個資診斷報告（請先親眼確認）")
+                            .setMessage("以下即為完整技術資料，絕無任何打字內容、個人字典、剪貼簿或帳號資訊：")
+                            .setView(sv)
+                            .setPositiveButton("複製並開 GitHub 回報") { _, _ ->
+                                copyText("FongKey Zero-PII Debug", jsonText)
+                                Toast.makeText(activity, "已複製零個資診斷 JSON，可直接貼入 GitHub Issue", Toast.LENGTH_LONG).show()
+                                val issueUrl = "https://github.com/galaxy-luke/FongKey/issues/new?title=" +
+                                    Uri.encode("[Bug Report] FongKey Diagnostic") +
+                                    "&body=" + Uri.encode("```json\n$jsonText\n```\n\n請補充重現步驟：")
+                                runCatching {
+                                    activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(issueUrl)))
+                                }
+                            }
+                            .setNeutralButton("僅複製 JSON") { _, _ ->
+                                copyText("FongKey Zero-PII Debug", jsonText)
+                                Toast.makeText(activity, "已複製診斷 JSON", Toast.LENGTH_SHORT).show()
+                            }
+                            .setNegativeButton("關閉", null)
+                            .show()
                     }
-                    .setNeutralButton("僅複製 JSON") { _, _ ->
-                        copyText("FongKey Zero-PII Debug", jsonText)
-                        Toast.makeText(activity, "已複製診斷 JSON", Toast.LENGTH_SHORT).show()
-                    }
-                    .setNegativeButton("關閉", null)
-                    .show()
+                } finally {
+                    busy.set(false)
+                }
             }
-        }
+        }.onFailure { busy.set(false) }
     }
 
     private fun copyText(label: String, text: String) {

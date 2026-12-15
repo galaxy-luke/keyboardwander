@@ -44,6 +44,20 @@ std::string applyShiftCase(const std::string& word, const std::string& raw) {
     out[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(out[0])));
     return out;
   }
+  // Preserve explicit CamelCase (e.g. "iPhone", "eBay", "macOS") on exact case-insensitive match
+  if (word.size() == raw.size()) {
+    bool has_internal_upper = false;
+    bool eq_ci = true;
+    for (size_t i = 0; i < raw.size(); ++i) {
+      if (i > 0 && std::isupper(static_cast<unsigned char>(raw[i]))) has_internal_upper = true;
+      if (std::tolower(static_cast<unsigned char>(raw[i])) !=
+          std::tolower(static_cast<unsigned char>(word[i]))) {
+        eq_ci = false;
+        break;
+      }
+    }
+    if (eq_ci && has_internal_upper) return raw;
+  }
   return word;
 }
 
@@ -469,6 +483,7 @@ void FongKeyEngine::applySingleCharToState(char ch, uint32_t flags) {
           } else {
             std::string reading = reading_buf_.composedString();
             if (hasRealMandarinUnigram(lm_, reading_buf_.syllable(), reading)) {
+              any_tone_typed_ = true;
               grid_->insertReading(reading);
               reading_buf_.clear();
             } else {
@@ -1072,7 +1087,7 @@ fk_status_t FongKeyEngine::processKey(const fk_key_event_t& ev, fk_response_t* o
       uint32_t idx = ev.keycode;
       if (idx < current_candidates_.size()) {
         committed = current_candidates_[idx].text;
-        if (user_db_ && !user_db_->isLearningFrozen()) {
+        if (user_db_ && !user_db_->isLearningFrozen() && !english_mode_active_) {
           user_db_->recordSelection(pinyin_mode_active_ ? "py" : "zh", raw_ascii_, committed);
         }
         clearComposingState();
@@ -1090,7 +1105,7 @@ fk_status_t FongKeyEngine::processKey(const fk_key_event_t& ev, fk_response_t* o
         } else {
           committed = raw_ascii_;
         }
-        if (user_db_ && !user_db_->isLearningFrozen()) {
+        if (user_db_ && !user_db_->isLearningFrozen() && !english_mode_active_) {
           user_db_->recordSelection(pinyin_mode_active_ ? "py" : "zh", raw_ascii_, committed);
         }
         clearComposingState();
@@ -1155,7 +1170,7 @@ fk_status_t FongKeyEngine::processKey(const fk_key_event_t& ev, fk_response_t* o
         committed = !current_candidates_.empty()
                         ? current_candidates_[0].text
                         : (no_mixed_english_ ? rawToBopomofoFallback(raw_ascii_) : raw_ascii_);
-        if (user_db_ && !user_db_->isLearningFrozen()) {
+        if (user_db_ && !user_db_->isLearningFrozen() && !english_mode_active_) {
           user_db_->recordSelection(pinyin_mode_active_ ? "py" : "zh", raw_ascii_, committed);
         }
         clearComposingState();
@@ -1494,7 +1509,11 @@ void FongKeyEngine::ensureZhuyinSyllableIndex() {
               while (s_start < len && (line[s_start] == ' ' || line[s_start] == '\t')) ++s_start;
               float score = -8.0f;
               if (s_start < len) {
-                score = std::strtof(line + s_start, nullptr);
+                char num_buf[32];
+                size_t slen = std::min<size_t>(len - s_start, sizeof(num_buf) - 1u);
+                std::memcpy(num_buf, line + s_start, slen);
+                num_buf[slen] = '\0';
+                score = std::strtof(num_buf, nullptr);
               }
               std::string reading_key(line, sp1);
               auto syl = Formosa::Mandarin::BPMF::FromComposedString(reading_key);
@@ -1734,6 +1753,30 @@ fk_status_t FongKeyEngine::decodeZhuyinGlide(const float* xs, const float* ys, s
   }
 
   // Feed the decoded syllable's keys into the live McBopomofo sentence composing engine!
+  if (english_mode_active_ || pinyin_mode_active_ || track_a_broken_) {
+    clearComposingState();
+  }
+  constexpr size_t kMaxGlideComposingKeys = 128u;
+  if (key_history_.size() + best_keys.size() + 1u > kMaxGlideComposingKeys) {
+    populateResponse(out_resp, "", 0u);
+    return FK_OK;
+  }
+  // If an incomplete tap fragment sits in reading_buf_, finalize if valid or clear it cleanly
+  // so the glided syllable never smashes into a partial tap or wipes grid_.
+  if (!reading_buf_.isEmpty()) {
+    std::string partial_r = reading_buf_.composedString();
+    if (hasRealMandarinUnigram(lm_, reading_buf_.syllable(), partial_r)) {
+      uint32_t safe_sp = (flags & ~FK_FLAG_ENGLISH_MODE & ~FK_FLAG_PINYIN_MODE) | FK_FLAG_NO_MIXED_ENGLISH;
+      key_history_.push_back(KeyRecord{FK_KEY_SPACE, ' ', safe_sp});
+      raw_ascii_.push_back(' ');
+      shorthand_eligible_ = false;
+      any_tone_typed_ = true;
+      grid_->insertReading(partial_r);
+      reading_buf_.clear();
+    } else {
+      reading_buf_.clear();
+    }
+  }
   uint32_t safe_flags = (flags & ~FK_FLAG_ENGLISH_MODE & ~FK_FLAG_PINYIN_MODE) | FK_FLAG_NO_MIXED_ENGLISH;
   for (char c : best_keys) {
     key_history_.push_back(KeyRecord{FK_KEY_CHAR, static_cast<uint32_t>(c), safe_flags});

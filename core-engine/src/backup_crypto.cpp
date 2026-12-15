@@ -2,6 +2,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <vector>
 
 #ifdef FONGKEY_ENABLE_SODIUM
 #include <sodium.h>
@@ -132,8 +133,8 @@ fk_status_t fk_backup_decrypt(const uint8_t* blob, size_t blob_len, const char* 
   if (std::memcmp(blob, kBackupMagic, 8u) != 0) return FK_ERR_LOAD_FAILED;
   uint32_t ops = readLe32(blob + 8u);
   uint32_t mem = readLe32(blob + 12u);
-  // Guard against maliciously crafted files demanding huge Argon2id RAM/CPU
-  if (ops < 1u || ops > 10u || mem < 8u * 1024u * 1024u || mem > 256u * 1024u * 1024u) {
+  // Guard against maliciously crafted files demanding huge Argon2id RAM/CPU (hard 128 MiB / ops<=4 cap)
+  if (ops < 1u || ops > 4u || mem < 8u * 1024u * 1024u || mem > 128u * 1024u * 1024u) {
     return FK_ERR_LOAD_FAILED;
   }
 
@@ -208,10 +209,10 @@ fk_status_t fk_blake3_512_file(const char* path, uint8_t out64[64]) {
   if (!fp) return FK_ERR_LOAD_FAILED;
   blake3_hasher hasher;
   blake3_hasher_init(&hasher);
-  uint8_t buf[65536];
+  std::vector<uint8_t> buf(65536u);
   size_t n = 0;
-  while ((n = std::fread(buf, 1u, sizeof(buf), fp)) > 0u) {
-    blake3_hasher_update(&hasher, buf, n);
+  while ((n = std::fread(buf.data(), 1u, buf.size(), fp)) > 0u) {
+    blake3_hasher_update(&hasher, buf.data(), n);
   }
   bool err = (std::ferror(fp) != 0);
   std::fclose(fp);
@@ -244,10 +245,10 @@ fk_status_t fk_sha512_file(const char* path, uint8_t out64[64]) {
   if (!fp) return FK_ERR_LOAD_FAILED;
   crypto_hash_sha512_state st;
   crypto_hash_sha512_init(&st);
-  uint8_t buf[65536];
+  std::vector<uint8_t> buf(65536u);
   size_t n = 0;
-  while ((n = std::fread(buf, 1u, sizeof(buf), fp)) > 0u) {
-    crypto_hash_sha512_update(&st, buf, static_cast<unsigned long long>(n));
+  while ((n = std::fread(buf.data(), 1u, buf.size(), fp)) > 0u) {
+    crypto_hash_sha512_update(&st, buf.data(), static_cast<unsigned long long>(n));
   }
   bool err = (std::ferror(fp) != 0);
   std::fclose(fp);
@@ -325,6 +326,18 @@ fk_status_t fk_mldsa65_verify(const uint8_t* msg, size_t msg_len, const uint8_t*
   int rc = pqcrystals_ml_dsa_65_ref_verify(
       sig, sig_len, msg, msg_len, kMlDsaContext, sizeof(kMlDsaContext), pk);
   return (rc == 0) ? FK_OK : FK_ERR_LOAD_FAILED;
+#endif
+}
+
+void fk_secure_zero(void* ptr, size_t len) {
+  if (!ptr || len == 0u) return;
+#ifdef FONGKEY_ENABLE_SODIUM
+  sodium_memzero(ptr, len);
+#else
+  volatile uint8_t* p = static_cast<volatile uint8_t*>(ptr);
+  while (len--) {
+    *p++ = 0u;
+  }
 #endif
 }
 

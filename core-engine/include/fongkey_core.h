@@ -364,6 +364,9 @@ fk_status_t fk_mldsa65_verify(
     const uint8_t* pk,
     size_t pk_len);
 
+/* Compiler-barrier-safe zeroization backed by sodium_memzero (prevents -O2 DSE on keys/passwords). */
+void fk_secure_zero(void* ptr, size_t len);
+
 /* Hybrid Post-Quantum Dual Verification: returns FK_OK ONLY when BOTH Ed25519 AND ML-DSA-65 pass. */
 fk_status_t fk_hybrid_verify(
     const uint8_t* msg,

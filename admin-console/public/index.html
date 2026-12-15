@@ -149,15 +149,52 @@
         });
         if (!res.ok) throw new Error("HTTP " + res.status);
         const data = await res.json();
-        const dlRows = (data.downloads || []).map(
-          r => `<tr><td>${r.pack_id}</td><td>${r.version}</td><td>${r.total_downloads}</td></tr>`
-        ).join("");
-        const tkRows = (data.tickets || []).map(
-          t => `<tr><td>#${t.id}</td><td>${t.created_at_utc}</td><td>${t.app_version}</td><td>API ${t.android_sdk} / ${t.device_model}</td></tr>`
-        ).join("");
-        area.innerHTML =
-          `<h3>匿名資源包下載總量</h3><table><tr><th>資源包</th><th>版本</th><th>下載次數</th></tr>${dlRows || "<tr><td colspan=3>尚無紀錄</td></tr>"}</table>` +
-          `<h3 style="margin-top:14px;">零個資診斷工單</h3><table><tr><th>ID</th><th>時間 (UTC)</th><th>版本</th><th>裝置</th></tr>${tkRows || "<tr><td colspan=4>尚無工單</td></tr>"}</table>`;
+        area.textContent = "";
+        const makeTable = (heading, headers, rows, emptyMsg) => {
+          const h3 = document.createElement("h3");
+          h3.textContent = heading;
+          h3.style.marginTop = "12px";
+          area.appendChild(h3);
+          const tbl = document.createElement("table");
+          const trH = document.createElement("tr");
+          for (const h of headers) {
+            const th = document.createElement("th");
+            th.textContent = h;
+            trH.appendChild(th);
+          }
+          tbl.appendChild(trH);
+          if (!rows.length) {
+            const tr = document.createElement("tr");
+            const td = document.createElement("td");
+            td.colSpan = headers.length;
+            td.textContent = emptyMsg;
+            tr.appendChild(td);
+            tbl.appendChild(tr);
+          } else {
+            for (const cols of rows) {
+              const tr = document.createElement("tr");
+              for (const val of cols) {
+                const td = document.createElement("td");
+                td.textContent = String(val ?? "");
+                tr.appendChild(td);
+              }
+              tbl.appendChild(tr);
+            }
+          }
+          area.appendChild(tbl);
+        };
+        makeTable(
+          "匿名資源包下載總量",
+          ["資源包", "版本", "下載次數"],
+          (data.downloads || []).map(r => [r.pack_id, r.version, r.total_downloads]),
+          "尚無紀錄"
+        );
+        makeTable(
+          "零個資診斷工單",
+          ["ID", "時間 (UTC)", "版本", "裝置"],
+          (data.tickets || []).map(t => ["#" + t.id, t.created_at_utc, t.app_version, `API ${t.android_sdk} / ${t.device_model}`]),
+          "尚無工單"
+        );
       } catch (e) {
         area.textContent = "無法載入：" + e.message;
       }

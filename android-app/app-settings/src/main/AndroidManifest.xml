@@ -1,11 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Explicitly declared for opt-in HTTPS model downloads & verified manifest checks (strictly Main App :app-settings; :ime remains air-gapped) -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <!-- Required for Window.setHideOverlayWindows(true) on Android 12+ Release builds (anti-tapjacking) -->
     <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
 
     <application>
         <activity
             android:name=".SettingsActivity"
+            android:configChanges="uiMode"
             android:exported="true"
             android:label="FongKey"
             android:windowSoftInputMode="adjustResize|stateHidden">

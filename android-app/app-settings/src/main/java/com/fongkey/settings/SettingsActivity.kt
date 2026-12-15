@@ -143,6 +143,7 @@ class SettingsActivity : Activity() {
     private lateinit var translateQuickBtn: TextView
     private lateinit var translateLangListContainer: LinearLayout
     private lateinit var vaultSection: EncryptedVaultSection
+    private var zeroPiiSection: ZeroPiiDebugSection? = null
     private val categoryExpanders = LinkedHashMap<String, (Boolean) -> Unit>()
     private var lastVoiceErrorMsg: String? = null
 
@@ -401,12 +402,18 @@ class SettingsActivity : Activity() {
             parent = tabGeneralContainer,
             id = "sandbox",
             icon = SettingsIcon.WRENCH,
-            title = "即時打字試煉場 ＆ 開發者診斷",
-            subtitle = "實測打字手感、密碼框裝甲驗證與零個資效能統計",
+            title = if (isDebuggable) "即時打字試煉場 ＆ 開發者診斷" else "即時打字試煉場",
+            subtitle = if (isDebuggable) {
+                "實測打字手感、密碼框裝甲驗證與零個資效能統計"
+            } else {
+                "實測打字手感、主題外觀與密碼框裝甲驗證"
+            },
             defaultExpanded = false,
         ) { body ->
             buildSandboxSection(body)
-            buildDeveloperDiagnosticsSection(body, isDebuggable)
+            if (isDebuggable) {
+                buildDeveloperDiagnosticsSection(body, isDebuggable)
+            }
         }
 
         // ==================== 9. Post-Quantum Manifest Verification & Zero-PII Debug ====================
@@ -418,21 +425,23 @@ class SettingsActivity : Activity() {
             subtitle = "BLAKE3-512 / SHA-512 · Ed25519 + NIST ML-DSA-65 · 透明診斷",
             defaultExpanded = false,
         ) { body ->
-            ZeroPiiDebugSection(
+            zeroPiiSection = ZeroPiiDebugSection(
                 activity = this,
-                ioExecutor = saveExecutor,
                 themeAppliers = themeAppliers,
-                paletteProvider = { activePalette },
-            ).buildInto(body)
+            ).also { it.buildInto(body) }
         }
 
-        // ==================== 10. Ethical Tip Jar & Isolated Settings Banner ====================
+        // ==================== 10. Open-Source Privacy Pledge & Support ====================
         addCollapsibleCategory(
             parent = tabGeneralContainer,
             id = "support",
             icon = SettingsIcon.CHECK,
-            title = "贊助支持 FongKey（零追蹤開源護航）",
-            subtitle = "一次性小額贊助 · 零訂閱陷阱 · 鍵盤本體永遠 0 廣告",
+            title = if (isDebuggable) "贊助支持 FongKey（零追蹤開源護航）" else "關於 FongKey ＆ 零個資承諾",
+            subtitle = if (isDebuggable) {
+                "一次性小額贊助 · 零訂閱陷阱 · 鍵盤本體永遠 0 廣告"
+            } else {
+                "永久免費開源 · 鍵盤本體實體 0 聯網與 0 廣告"
+            },
             defaultExpanded = false,
         ) { body ->
             SupportAndSponsorSection(
@@ -2553,6 +2562,7 @@ class SettingsActivity : Activity() {
 
     override fun onDestroy() {
         saveExecutor.shutdown()
+        zeroPiiSection?.shutdown()
         if (hwBound) {
             runCatching { unbindService(hwConn) }
             hwBound = false

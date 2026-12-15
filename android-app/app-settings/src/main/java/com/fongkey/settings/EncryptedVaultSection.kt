@@ -542,8 +542,22 @@ class EncryptedVaultSection(
                 backupStatusTv.text = "正在執行 Argon2id 解密與驗證完整性…"
                 ioExecutor.execute {
                     val result = runCatching {
-                        val blob = activity.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                            ?: throw IllegalStateException("無法讀取備份檔")
+                        val maxBlobBytes = 33 * 1024 * 1024
+                        val blob = activity.contentResolver.openInputStream(uri)?.use { input ->
+                            val out = java.io.ByteArrayOutputStream()
+                            val buf = ByteArray(16 * 1024)
+                            var total = 0
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n <= 0) break
+                                total += n
+                                if (total > maxBlobBytes) {
+                                    throw IllegalStateException("備份檔超過安全大小上限 (33 MB)")
+                                }
+                                out.write(buf, 0, n)
+                            }
+                            out.toByteArray()
+                        } ?: throw IllegalStateException("無法讀取備份檔")
                         val plain = NativeCrypto.decryptBackup(blob, pw)
                             ?: throw IllegalStateException("密碼錯誤或檔案已損毀／遭竄改")
                         val snap = try {
@@ -551,10 +565,14 @@ class EncryptedVaultSection(
                         } finally {
                             plain.fill(0)
                         } ?: throw IllegalStateException("備份格式不相容")
-                        FongKeyBackupCodec.restoreToDevice(activity, snap, replaceExisting = false)
+                        val restored = FongKeyBackupCodec.restoreToDevice(activity, snap, replaceExisting = false)
+                        if (!restored) {
+                            throw IllegalStateException("加密個人資料庫寫入失敗（請確認裝置已解鎖）")
+                        }
                         "還原成功（詞頻 ${snap.boosts.size} 筆 · 個人字典 ${snap.shortcuts.size} 筆 · 釘選 ${snap.pinnedClips.size} 筆）"
                     }
                     activity.runOnUiThread {
+                        if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                         val msg = result.getOrElse { e -> "還原失敗：${e.message}" }
                         backupStatusTv.text = msg
                         Toast.makeText(activity, msg, Toast.LENGTH_LONG).show()

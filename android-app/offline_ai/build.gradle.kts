@@ -10,6 +10,7 @@ android {
 
     defaultConfig {
         minSdk = 28
+        consumerProguardFiles("consumer-rules.pro")
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }
@@ -39,9 +40,9 @@ android {
 
 dependencies {
     implementation(project(":ipc-contract"))
-    // Official prebuilt Apache-2.0 sherpa-onnx Android AAR (isolated strictly in :offline_ai)
-    implementation(files("libs/sherpa-onnx-2.0.4.aar"))
-    // Google ML Kit Digital Ink Recognition & On-Device Translation (isolated strictly in :offline_ai, Clearcut stripped)
-    implementation("com.google.mlkit:digital-ink-recognition:18.1.0")
+    // Official prebuilt Apache-2.0 sherpa-onnx Android AAR (wrapped for AGP 8+ Release AAR compliance, isolated strictly in :offline_ai)
+    implementation(project(":sherpa-onnx-prebuilt"))
+    // Google ML Kit Digital Ink Recognition 19.0.0 (16 KB ELF page-size aligned!) & On-Device Translation (isolated strictly in :offline_ai, Clearcut stripped)
+    implementation("com.google.mlkit:digital-ink-recognition:19.0.0")
     implementation("com.google.mlkit:translate:17.0.3")
 }

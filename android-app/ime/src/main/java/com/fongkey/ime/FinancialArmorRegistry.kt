@@ -52,7 +52,7 @@ object FinancialArmorRegistry {
         "com.google.android.apps.walletnfcrel" to "行動支付",
         "com.samsung.android.spay" to "行動支付",
         "com.paypal.android.p2pmobile" to "行動支付",
-        "com.eg.android.AlipayGphone" to "行動支付",
+        "com.eg.android.alipaygphone" to "行動支付",
 
         // Crypto Wallets & Exchanges
         "io.metamask" to "加密錢包",
@@ -109,7 +109,7 @@ object FinancialArmorRegistry {
      */
     fun matchCategory(packageName: String?): String? {
         if (packageName.isNullOrBlank()) return null
-        val pkg = packageName.trim().lowercase()
+        val pkg = packageName.trim().lowercase(java.util.Locale.ROOT)
         exactPackages[pkg]?.let { return it }
         for (rule in prefixRules) {
             if (pkg.startsWith(rule.prefix)) return rule.category
