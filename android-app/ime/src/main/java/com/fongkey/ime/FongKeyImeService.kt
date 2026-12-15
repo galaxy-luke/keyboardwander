@@ -19,6 +19,7 @@ import android.util.Log
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputMethodManager
@@ -52,6 +53,8 @@ class FongKeyImeService : InputMethodService() {
     private val diag = DiagnosticsRingBuffer()
     private lateinit var clipboardMgr: ArmoredClipboardManager
 
+    private lateinit var imeWindowRoot: LinearLayout
+    private lateinit var fullScreenInkCanvas: HandwritingPadView.InkCanvasView
     private lateinit var rootContainer: LinearLayout
     private lateinit var perfHud: PerfHudView
     private lateinit var topHeaderStack: FrameLayout
@@ -64,6 +67,7 @@ class FongKeyImeService : InputMethodService() {
     private lateinit var clipboardPanel: ClipboardPanelView
     private lateinit var handwritingPad: HandwritingPadView
     private lateinit var voicePromptPanel: VoiceModelPromptPanelView
+    private lateinit var resizeOverlay: KeyboardResizeOverlayView
     private lateinit var compactVoiceStrip: CompactVoiceStripView
     private lateinit var bottomSpacer: View
 
@@ -74,6 +78,8 @@ class FongKeyImeService : InputMethodService() {
     private var lastShiftTapMs: Long = 0L
     private var simplifiedMode: Boolean = false
     private var armorActive: Boolean = false
+    private var manualIncognito: Boolean = false
+    private var hasTypedInSession: Boolean = false
     private var isPasswordField: Boolean = false
     private var appImeAction: Int = EditorInfo.IME_ACTION_NONE
     private var enterIsNewlineMode: Boolean = true
@@ -92,7 +98,11 @@ class FongKeyImeService : InputMethodService() {
     private var systemNavBottomPx: Int = 0
     private var clipboardPanelOpen: Boolean = false
     private var handwritingOpen: Boolean = false
+    private var fullScreenHandwriting: Boolean = false
     private var voicePromptOpen: Boolean = false
+    private var resizeOverlayOpen: Boolean = false
+
+    private fun isLearningBlocked(): Boolean = armorActive || manualIncognito
 
     // Offline real-time translation state (strictly isolated :offline_ai ML Kit Translation + local OpenCC)
     private var translateModeActive: Boolean = false
@@ -277,7 +287,7 @@ class FongKeyImeService : InputMethodService() {
                     hasHandwritingComposing = false
                     val top = converted[0]
                     currentInputConnection?.commitText(top, 1)
-                    handwritingPad.clearCanvas()
+                    clearAllHandwritingStrokes()
                     hwLastAutoCommittedLen = top.length
                     candidateBar.setCandidates(converted, highlightFirstAsDefault = false, subLabels = readings)
                 } else {
@@ -310,8 +320,8 @@ class FongKeyImeService : InputMethodService() {
                     handwritingPad.clearCanvas()
                     topToolbar.showStatus("請先下載離線手寫模型 (~18 MB)")
                 } else {
-                    if (handwritingPad.hasStrokes() && !hasHandwritingComposing) {
-                        handwritingPad.clearCanvas()
+                    if (anyHandwritingStrokes() && !hasHandwritingComposing) {
+                        clearAllHandwritingStrokes()
                     }
                     topToolbar.showStatus("手寫辨識失敗：${detail ?: "請重試"}")
                 }
@@ -497,6 +507,34 @@ class FongKeyImeService : InputMethodService() {
     }
 
     override fun onCreateInputView(): View {
+        imeWindowRoot = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.TRANSPARENT)
+        }
+        fullScreenInkCanvas = HandwritingPadView.InkCanvasView(this).apply {
+            setTransparentOverlayMode(true)
+            visibility = View.GONE
+            onAnyTouchDown = {
+                mainHandler.removeCallbacks(hwAutoCommitWatchdog)
+                hwPendingAutoCommit = false
+            }
+            onStrokeBegan = {
+                mainHandler.removeCallbacks(hwAutoCommitWatchdog)
+                hwPendingAutoCommit = false
+                if (!hasHandwritingComposing && hwLastAutoCommittedLen > 0) {
+                    hwLastAutoCommittedLen = 0
+                    showingHandwritingCandidates = false
+                }
+                hwCurrentCharPreContext =
+                    currentInputConnection?.getTextBeforeCursor(16, 0)?.toString().orEmpty()
+            }
+            onTriggerRecognize = { xs, ys, ts, lens, w, h ->
+                dispatchHandwritingRecognition(xs, ys, ts, lens, w, h)
+            }
+            onTriggerAutoCommit = { handleHandwritingAutoCommitTimeout() }
+            onAdaptiveMsChanged = { adaptedMs -> handleHandwritingAdaptiveLearned(adaptedMs) }
+        }
+
         rootContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.parseColor("#15171C"))
@@ -505,8 +543,10 @@ class FongKeyImeService : InputMethodService() {
         perfHud = PerfHudView(this)
 
         topToolbar = TopToolbarView(this).apply {
+            onNoticeChanged = { syncChromeVisibility() }
             listener = object : TopToolbarView.Listener {
                 override fun onToggleTradSimp() = toggleTradSimp()
+                override fun onToggleIncognito() = toggleIncognitoMode()
                 override fun onVoiceButtonClick() = toggleOfflineVoice()
                 override fun onClipboardToggleClick() = toggleClipboardPanel()
                 override fun onTranslateToggleClick() = toggleTranslateMode()
@@ -564,6 +604,7 @@ class FongKeyImeService : InputMethodService() {
         }
 
         candidateBar = CandidateBarView(this).apply {
+            onContentChanged = { syncChromeVisibility() }
             listener = object : CandidateBarView.Listener {
                 override fun onCandidateClick(index: Int) = handleCandidateSelected(index)
                 override fun onConfirmClearAll() = performClearAllText()
@@ -579,6 +620,7 @@ class FongKeyImeService : InputMethodService() {
                     handleKeyTap(key, normX, normY, tsMs)
 
                 override fun onSecondarySymbol(literal: String) {
+                    markTypedInSession()
                     if (candidateBar.isClearAllConfirmShowing()) {
                         candidateBar.showClearAllConfirm(false)
                     }
@@ -605,6 +647,8 @@ class FongKeyImeService : InputMethodService() {
                         KeyAction.TOGGLE_CLIPBOARD -> toggleClipboardPanel(fromQuickFlick = true)
                         KeyAction.TOGGLE_TRANSLATE -> toggleTranslateMode()
                         KeyAction.TOGGLE_TRAD_SIMP -> toggleTradSimp()
+                        KeyAction.TOGGLE_INCOGNITO -> toggleIncognitoMode()
+                        KeyAction.OPEN_RESIZE_OVERLAY -> openResizeOverlay()
                         KeyAction.CAPS_LOCK_TOGGLE -> {
                             shiftState = if (shiftState == ShiftState.CAPS_LOCK) {
                                 ShiftState.OFF
@@ -731,64 +775,12 @@ class FongKeyImeService : InputMethodService() {
                     strokeLens: IntArray,
                     canvasWidth: Int,
                     canvasHeight: Int,
-                ) {
-                    val reqId = hwReqIdGen.incrementAndGet()
-                    val preCtx = hwCurrentCharPreContext
-                    val dispatch = {
-                        runCatching {
-                            hwService?.recognize(reqId, xs, ys, ts, strokeLens, preCtx, canvasWidth, canvasHeight, hwCallback)
-                        }.onFailure { e ->
-                            Log.e("FongKeyImeHW", "recognize IPC failed req=$reqId: ${e.message}")
-                            topToolbar.showStatus("手寫連線異常，正在重連…")
-                            hwService = null
-                            hwBound = false
-                            bindHandwritingService()
-                        }
-                        Unit
-                    }
-                    if (hwService != null) {
-                        dispatch()
-                    } else {
-                        pendingHwRecognize = dispatch
-                        bindHandwritingService()
-                    }
-                }
+                ) = dispatchHandwritingRecognition(xs, ys, ts, strokeLens, canvasWidth, canvasHeight)
 
-                override fun onAutoCommitTimeout() {
-                    // Auto-commit Top-1 and clear canvas for rapid continuous writing, while keeping
-                    // alternate candidates tappable as 1-tap replacements!
-                    mainHandler.removeCallbacks(hwAutoCommitWatchdog)
-                    if (showingHandwritingCandidates && currentHandwritingCandidates.isNotEmpty() && hasHandwritingComposing) {
-                        hwPendingAutoCommit = false
-                        hwCharStartReqId = hwReqIdGen.incrementAndGet()
-                        val top = currentHandwritingCandidates[0]
-                        hasHandwritingComposing = false
-                        currentInputConnection?.commitText(top, 1)
-                        handwritingPad.clearCanvas()
-                        hwLastAutoCommittedLen = top.length
-                        // Keep candidates visible without Top-1 composing highlight so user can 1-tap replace if needed
-                        candidateBar.setCandidates(
-                            currentHandwritingCandidates,
-                            highlightFirstAsDefault = false,
-                            subLabels = currentHandwritingReadings,
-                        )
-                    } else if (handwritingPad.hasStrokes()) {
-                        // Recognition RPC is still returning (~15ms) -> auto-commit as soon as it arrives!
-                        hwPendingAutoCommit = true
-                        mainHandler.postDelayed(hwAutoCommitWatchdog, 1200L)
-                    }
-                }
+                override fun onAutoCommitTimeout() = handleHandwritingAutoCommitTimeout()
 
-                override fun onAdaptiveCommitMsLearned(newAutoCommitMs: Int) {
-                    if (!armorActive && prefs.handwritingAdaptiveSpeed) {
-                        prefs = prefs.copy(handwritingAutoCommitMs = newAutoCommitMs)
-                        ioExecutor.execute {
-                            FongKeyPrefs.updateAtomic(this@FongKeyImeService) { cur ->
-                                cur.copy(handwritingAutoCommitMs = newAutoCommitMs)
-                            }
-                        }
-                    }
-                }
+                override fun onAdaptiveCommitMsLearned(newAutoCommitMs: Int) =
+                    handleHandwritingAdaptiveLearned(newAutoCommitMs)
 
                 override fun onCanvasCleared() {
                     mainHandler.removeCallbacks(hwAutoCommitWatchdog)
@@ -812,7 +804,8 @@ class FongKeyImeService : InputMethodService() {
                 }
 
                 override fun onSpaceClick(hasStrokes: Boolean) {
-                    if (hasStrokes && showingHandwritingCandidates && currentHandwritingCandidates.isNotEmpty()) {
+                    val activeStrokes = hasStrokes || fullScreenInkCanvas.hasStrokes()
+                    if (activeStrokes && showingHandwritingCandidates && currentHandwritingCandidates.isNotEmpty()) {
                         commitHandwritingCandidate(currentHandwritingCandidates[0])
                     } else {
                         commitHandwritingPreviewIfAny()
@@ -822,6 +815,18 @@ class FongKeyImeService : InputMethodService() {
 
                 override fun onBackspaceClick(hadStrokes: Boolean) {
                     if (hadStrokes) return
+                    if (fullScreenInkCanvas.hasStrokes()) {
+                        fullScreenInkCanvas.clearStrokes()
+                        mainHandler.removeCallbacks(hwAutoCommitWatchdog)
+                        hwPendingAutoCommit = false
+                        hwCharStartReqId = hwReqIdGen.incrementAndGet()
+                        if (hasHandwritingComposing) {
+                            currentInputConnection?.setComposingText("", 1)
+                            hasHandwritingComposing = false
+                        }
+                        candidateBar.setCandidates(emptyList())
+                        return
+                    }
                     hwLastAutoCommittedLen = 0
                     showingHandwritingCandidates = false
                     val ic = currentInputConnection ?: return
@@ -834,7 +839,8 @@ class FongKeyImeService : InputMethodService() {
                 }
 
                 override fun onEnterActionClick(hasStrokes: Boolean) {
-                    if (hasStrokes && showingHandwritingCandidates && currentHandwritingCandidates.isNotEmpty()) {
+                    val activeStrokes = hasStrokes || fullScreenInkCanvas.hasStrokes()
+                    if (activeStrokes && showingHandwritingCandidates && currentHandwritingCandidates.isNotEmpty()) {
                         commitHandwritingCandidate(currentHandwritingCandidates[0])
                         return
                     }
@@ -868,6 +874,10 @@ class FongKeyImeService : InputMethodService() {
                     closeHandwritingPad()
                     openSettingsFromKeyboard(scrollToHandwriting = true)
                 }
+
+                override fun onToggleFullScreenClick(enabled: Boolean) {
+                    setFullScreenHandwriting(enabled)
+                }
             }
         }
 
@@ -881,6 +891,35 @@ class FongKeyImeService : InputMethodService() {
 
                 override fun onDismissClick() {
                     closeVoiceModelPromptPanel()
+                }
+            }
+        }
+
+        resizeOverlay = KeyboardResizeOverlayView(this).apply {
+            visibility = View.GONE
+            listener = object : KeyboardResizeOverlayView.Listener {
+                override fun onLiveResizeChanged(heightPercent: Int, bottomOffsetDp: Int) {
+                    prefs = prefs.copy(heightPercent = heightPercent, bottomOffsetDp = bottomOffsetDp)
+                    keyboardView.applyPrefs(prefs)
+                    applyBottomSpacerHeight()
+                }
+
+                override fun onResizeReset() {
+                    prefs = prefs.copy(heightPercent = 100, bottomOffsetDp = 46)
+                    keyboardView.applyPrefs(prefs)
+                    applyBottomSpacerHeight()
+                }
+
+                override fun onResizeConfirm(heightPercent: Int, bottomOffsetDp: Int) {
+                    prefs = prefs.copy(heightPercent = heightPercent, bottomOffsetDp = bottomOffsetDp)
+                    keyboardView.applyPrefs(prefs)
+                    applyBottomSpacerHeight()
+                    ioExecutor.execute {
+                        FongKeyPrefs.updateAtomic(this@FongKeyImeService) { cur ->
+                            cur.copy(heightPercent = heightPercent, bottomOffsetDp = bottomOffsetDp)
+                        }
+                    }
+                    closeResizeOverlay()
                 }
             }
         }
@@ -910,6 +949,13 @@ class FongKeyImeService : InputMethodService() {
             )
             addView(
                 voicePromptPanel,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    initialPanelH,
+                ),
+            )
+            addView(
+                resizeOverlay,
                 FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT,
                     initialPanelH,
@@ -982,7 +1028,7 @@ class FongKeyImeService : InputMethodService() {
         }
 
         val hudH = (22f * resources.displayMetrics.density).toInt()
-        val headerH = (44f * resources.displayMetrics.density).toInt()
+        val headerH = (36f * resources.displayMetrics.density).toInt()
         rootContainer.addView(
             perfHud,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, hudH),
@@ -1024,10 +1070,22 @@ class FongKeyImeService : InputMethodService() {
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0),
         )
 
+        imeWindowRoot.addView(
+            fullScreenInkCanvas,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0),
+        )
+        imeWindowRoot.addView(
+            rootContainer,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            rootContainer.setOnApplyWindowInsetsListener { v, insets ->
+            imeWindowRoot.setOnApplyWindowInsetsListener { _, insets ->
                 val nav = insets.getInsets(WindowInsets.Type.navigationBars())
-                v.setPadding(nav.left, 0, nav.right, 0)
+                rootContainer.setPadding(nav.left, 0, nav.right, 0)
                 systemNavBottomPx = nav.bottom
                 applyBottomSpacerHeight()
                 insets
@@ -1035,7 +1093,19 @@ class FongKeyImeService : InputMethodService() {
         }
 
         applyCurrentTheme()
-        return rootContainer
+        syncChromeVisibility()
+        return imeWindowRoot
+    }
+
+    override fun onComputeInsets(outInsets: Insets) {
+        super.onComputeInsets(outInsets)
+        if (fullScreenHandwriting && handwritingOpen && ::rootContainer.isInitialized) {
+            val stripTop = rootContainer.top
+            outInsets.contentTopInsets = stripTop
+            outInsets.visibleTopInsets = stripTop
+            // Zero-permission full-screen transparent writing surface over live apps!
+            outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_FRAME
+        }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -1059,8 +1129,31 @@ class FongKeyImeService : InputMethodService() {
         keyboardView.applyTheme(palette)
         compactVoiceStrip.applyTheme(palette)
         handwritingPad.applyTheme(palette)
+        fullScreenInkCanvas.applyTheme(palette)
         clipboardPanel.applyTheme(palette)
         voicePromptPanel.applyTheme(palette)
+        resizeOverlay.applyTheme(palette)
+
+        // Ensure system bottom navigation icons (v collapse & globe IME switch) stay high-contrast in BOTH Light & Dark themes!
+        window?.window?.let { win ->
+            @Suppress("DEPRECATION")
+            win.navigationBarColor = palette.imeBg
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                win.insetsController?.setSystemBarsAppearance(
+                    if (!palette.isDark) WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS else 0,
+                    WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
+                )
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                @Suppress("DEPRECATION")
+                val flags = win.decorView.systemUiVisibility
+                @Suppress("DEPRECATION")
+                win.decorView.systemUiVisibility = if (!palette.isDark) {
+                    flags or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+                } else {
+                    flags and View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR.inv()
+                }
+            }
+        }
     }
 
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
@@ -1069,9 +1162,9 @@ class FongKeyImeService : InputMethodService() {
         isPasswordField = isPasswordInputField(attribute)
         val sensitive = isSensitiveInputField(attribute) || !isUserUnlockedSafe() || isDeviceLockedSafe()
         armorActive = sensitive
-        engine?.setArmorMode(sensitive)
+        engine?.setArmorMode(isLearningBlocked())
         if (::clipboardMgr.isInitialized) {
-            clipboardMgr.setArmorPaused(sensitive)
+            clipboardMgr.setArmorPaused(isLearningBlocked())
         }
         if (sensitive && voiceState != 0) {
             killVoiceSession("start_input_sensitive")
@@ -1098,6 +1191,8 @@ class FongKeyImeService : InputMethodService() {
         topToolbar.setSimplifiedMode(simplifiedMode)
         topToolbar.showStatus(null)
         voiceTempShowKeyboard = false
+        hasTypedInSession = false
+        closeResizeOverlay()
         closeTranslateMode(commitPending = false)
         closeVoiceModelPromptPanel()
         closeHandwritingPad()
@@ -1148,10 +1243,12 @@ class FongKeyImeService : InputMethodService() {
         } else {
             emptyList()
         }
-        engine?.setArmorMode(sensitive)
+        engine?.setArmorMode(isLearningBlocked())
         topToolbar.setArmorActive(sensitive)
+        topToolbar.setIncognitoActive(manualIncognito)
+        keyboardView.setIncognitoActive(manualIncognito)
         clipboardMgr.configure(prefs.clipboardHistoryEnabled, prefs.clipboardTtlMinutes)
-        clipboardMgr.setArmorPaused(sensitive)
+        clipboardMgr.setArmorPaused(isLearningBlocked())
         if (!sensitive) {
             clipboardMgr.pollOnInputStart()
             if (!tryRefreshEmailSuggestions("")) {
@@ -1159,6 +1256,7 @@ class FongKeyImeService : InputMethodService() {
             }
         }
         refreshClipboardUi()
+        syncChromeVisibility()
         diag.record(DiagnosticsRingBuffer.EVT_ARMOR_TOGGLED, arg0 = if (sensitive) 1 else 0)
 
         val imeOpts = info?.imeOptions ?: 0
@@ -1190,10 +1288,12 @@ class FongKeyImeService : InputMethodService() {
 
         syncKeyboardLayout()
         syncBodyPanelHeights(resolveBodyPanelHeightPx())
+        syncChromeVisibility()
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
         if (::perfHud.isInitialized) perfHud.setHudActive(false)
+        closeResizeOverlay()
         closeTranslateMode(commitPending = true)
         closeVoiceModelPromptPanel()
         closeHandwritingPad()
@@ -1319,10 +1419,6 @@ class FongKeyImeService : InputMethodService() {
 
     private fun applyVoiceLayoutMode(voiceOpen: Boolean) {
         if (!::topHeaderStack.isInitialized || !::bodyStack.isInitialized) return
-        // Header stack: show when VoiceBar is open OR when user enables TopToolbar
-        topHeaderStack.visibility = if (voiceOpen || prefs.showTopToolbar) View.VISIBLE else View.GONE
-        topToolbar.visibility = if (!voiceOpen && prefs.showTopToolbar) View.VISIBLE else View.GONE
-
         // Compact Voice Mode (default ON): hides full 5-row keyboard during voice,
         // expands CandidateBar to 2 full rows of large cards, and shows sleek 42dp quick strip!
         val useCompactVoice = voiceOpen && prefs.voiceCompactMode && !voiceTempShowKeyboard
@@ -1334,6 +1430,91 @@ class FongKeyImeService : InputMethodService() {
             candidateBar.setTwoRowMode(useCompactVoice)
             applyCandidateBarSizing()
         }
+        syncChromeVisibility()
+    }
+
+    /**
+     * Central Smart Auto-Collapse controller for CandidateBar and TopToolbar:
+     *  - CandidateBar collapses cleanly to GONE when empty (eliminating dead whitespace above Row 1)
+     *    and pops open automatically when candidates, predictions, trackpad, or clear-all appear.
+     *  - TopToolbar collapses cleanly on idle empty fields when toolbarAutoCollapse=true, and expands
+     *    immediately upon copied text, active typing, status/undo, or any active tool/security badge.
+     */
+    private fun syncChromeVisibility() {
+        if (!::topHeaderStack.isInitialized || !::candidateBar.isInitialized) return
+        val voiceOpen = (voiceState != 0 || (::voiceBar.isInitialized && voiceBar.visibility == View.VISIBLE))
+
+        val showToolbarNow = when {
+            voiceOpen -> false
+            !prefs.showTopToolbar -> false
+            !prefs.toolbarAutoCollapse -> true
+            else -> hasTypedInSession ||
+                hasActiveComposing ||
+                topToolbar.hasActiveNotice() ||
+                handwritingOpen ||
+                clipboardPanelOpen ||
+                translateModeActive ||
+                resizeOverlayOpen ||
+                manualIncognito ||
+                armorActive
+        }
+        topHeaderStack.visibility = if (voiceOpen || showToolbarNow) View.VISIBLE else View.GONE
+        topToolbar.visibility = if (showToolbarNow) View.VISIBLE else View.GONE
+
+        val useCompactVoice = voiceOpen && prefs.voiceCompactMode && !voiceTempShowKeyboard
+        val showCandidatesNow = when {
+            useCompactVoice -> true
+            !prefs.candidateAutoCollapse -> true
+            else -> candidateBar.hasDisplayContent()
+        }
+        candidateBar.visibility = if (showCandidatesNow) View.VISIBLE else View.GONE
+    }
+
+    private fun markTypedInSession() {
+        if (!hasTypedInSession) {
+            hasTypedInSession = true
+            syncChromeVisibility()
+        }
+    }
+
+    private fun toggleIncognitoMode() {
+        manualIncognito = !manualIncognito
+        val blocked = isLearningBlocked()
+        engine?.setArmorMode(blocked)
+        if (::clipboardMgr.isInitialized) {
+            clipboardMgr.setArmorPaused(blocked)
+        }
+        if (::keyboardView.isInitialized) {
+            keyboardView.setIncognitoActive(manualIncognito)
+        }
+        if (::topToolbar.isInitialized) {
+            topToolbar.setIncognitoActive(manualIncognito)
+            topToolbar.showStatus(
+                if (manualIncognito) "隱身模式已開啟：停止學習詞頻與剪貼紀錄" else "隱身模式已關閉",
+            )
+        }
+        syncChromeVisibility()
+    }
+
+    private fun openResizeOverlay() {
+        if (!::resizeOverlay.isInitialized) return
+        closeVoiceModelPromptPanel()
+        closeHandwritingPad()
+        closeClipboardPanel()
+        resizeOverlayOpen = true
+        syncBodyPanelHeights(resolveBodyPanelHeightPx())
+        resizeOverlay.startSession(prefs.heightPercent, prefs.bottomOffsetDp)
+        resizeOverlay.visibility = View.VISIBLE
+        syncChromeVisibility()
+    }
+
+    private fun closeResizeOverlay() {
+        if (!resizeOverlayOpen) return
+        resizeOverlayOpen = false
+        if (::resizeOverlay.isInitialized) {
+            resizeOverlay.visibility = View.GONE
+        }
+        syncChromeVisibility()
     }
 
     private fun interruptVoicePartialIfNeeded() {
@@ -1525,9 +1706,18 @@ class FongKeyImeService : InputMethodService() {
                 v.layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, safeH)
             }
         }
-        if (::handwritingPad.isInitialized) applyH(handwritingPad)
+        if (::handwritingPad.isInitialized) {
+            val hwH = if (fullScreenHandwriting) handwritingPad.compactControlsHeightPx() else safeH
+            applyH(handwritingPad.let { it }.also {
+                val lp = it.layoutParams
+                if (lp == null || lp.height != hwH) {
+                    it.layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, hwH)
+                }
+            })
+        }
         if (::clipboardPanel.isInitialized) applyH(clipboardPanel)
         if (::voicePromptPanel.isInitialized) applyH(voicePromptPanel)
+        if (::resizeOverlay.isInitialized) applyH(resizeOverlay)
     }
 
     private fun openVoiceModelPromptPanel() {
@@ -1584,22 +1774,153 @@ class FongKeyImeService : InputMethodService() {
         if (voiceState != 0) {
             killVoiceSession("open_handwriting")
         }
+        closeResizeOverlay()
         closeVoiceModelPromptPanel()
         closeClipboardPanel()
         commitActiveComposingIfAny()
 
         handwritingOpen = true
+        fullScreenHandwriting = false
+        handwritingPad.setFullScreenMode(false)
+        fullScreenInkCanvas.visibility = View.GONE
+        fullScreenInkCanvas.clearStrokes()
         syncBodyPanelHeights(resolveBodyPanelHeightPx())
         handwritingPad.setInkColorMode(prefs.handwritingInkColor)
         handwritingPad.configureTiming(prefs.handwritingAutoCommitMs, prefs.handwritingAdaptiveSpeed)
         handwritingPad.setSimplifiedMode(simplifiedMode)
+        applyFullScreenInkSettings()
         handwritingPad.clearCanvas()
         keyboardView.visibility = View.INVISIBLE
         handwritingPad.visibility = View.VISIBLE
+        syncChromeVisibility()
         bindHandwritingService()
         if (hwService != null) {
             runCatching { hwService?.checkModelReady(hwCallback) }
                 .onFailure { Log.e("FongKeyImeHW", "checkModelReady IPC failed: ${it.message}") }
+        }
+    }
+
+    private fun setFullScreenHandwriting(enabled: Boolean) {
+        if (!handwritingOpen) return
+        if (fullScreenHandwriting == enabled) return
+        commitHandwritingPreviewIfAny()
+        clearAllHandwritingStrokes()
+        fullScreenHandwriting = enabled
+        handwritingPad.setFullScreenMode(enabled)
+        if (enabled) {
+            applyFullScreenInkSettings()
+            val dm = resources.displayMetrics
+            val compactH = handwritingPad.compactControlsHeightPx()
+            val headerReserve = (120f * dm.density).toInt()
+            val overlayH = (dm.heightPixels - compactH - headerReserve - systemNavBottomPx)
+                .coerceAtLeast((260f * dm.density).toInt())
+            fullScreenInkCanvas.layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                overlayH,
+            )
+            fullScreenInkCanvas.visibility = View.VISIBLE
+            keyboardView.visibility = View.GONE
+            handwritingPad.layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                compactH,
+            )
+        } else {
+            fullScreenInkCanvas.visibility = View.GONE
+            fullScreenInkCanvas.layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+            )
+            keyboardView.visibility = View.INVISIBLE
+            val normalH = resolveBodyPanelHeightPx()
+            handwritingPad.layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                normalH,
+            )
+        }
+        imeWindowRoot.requestLayout()
+        syncChromeVisibility()
+    }
+
+    private fun applyFullScreenInkSettings() {
+        if (!::fullScreenInkCanvas.isInitialized) return
+        val palette = ThemeCatalog.resolve(prefs.themeId, isSystemDarkMode())
+        val inkColor = when (prefs.handwritingInkColor) {
+            2 -> if (palette.isDark) 0xFF4FC3F7.toInt() else palette.accentBg
+            3 -> palette.keyMainText
+            else -> if (palette.isDark) 0xFFE040FB.toInt() else 0xFFB81D9C.toInt()
+        }
+        fullScreenInkCanvas.setInkColor(inkColor)
+        fullScreenInkCanvas.configureTiming(prefs.handwritingAutoCommitMs, prefs.handwritingAdaptiveSpeed)
+    }
+
+    private fun clearAllHandwritingStrokes() {
+        if (::handwritingPad.isInitialized) handwritingPad.clearCanvas()
+        if (::fullScreenInkCanvas.isInitialized) fullScreenInkCanvas.clearStrokes()
+    }
+
+    private fun anyHandwritingStrokes(): Boolean =
+        (::handwritingPad.isInitialized && handwritingPad.hasStrokes()) ||
+            (::fullScreenInkCanvas.isInitialized && fullScreenInkCanvas.hasStrokes())
+
+    private fun dispatchHandwritingRecognition(
+        xs: FloatArray,
+        ys: FloatArray,
+        ts: LongArray,
+        strokeLens: IntArray,
+        canvasWidth: Int,
+        canvasHeight: Int,
+    ) {
+        val reqId = hwReqIdGen.incrementAndGet()
+        val preCtx = hwCurrentCharPreContext
+        val dispatch = {
+            runCatching {
+                hwService?.recognize(reqId, xs, ys, ts, strokeLens, preCtx, canvasWidth, canvasHeight, hwCallback)
+            }.onFailure { e ->
+                Log.e("FongKeyImeHW", "recognize IPC failed req=$reqId: ${e.message}")
+                topToolbar.showStatus("手寫連線異常，正在重連…")
+                hwService = null
+                hwBound = false
+                bindHandwritingService()
+            }
+            Unit
+        }
+        if (hwService != null) {
+            dispatch()
+        } else {
+            pendingHwRecognize = dispatch
+            bindHandwritingService()
+        }
+    }
+
+    private fun handleHandwritingAutoCommitTimeout() {
+        mainHandler.removeCallbacks(hwAutoCommitWatchdog)
+        if (showingHandwritingCandidates && currentHandwritingCandidates.isNotEmpty() && hasHandwritingComposing) {
+            hwPendingAutoCommit = false
+            hwCharStartReqId = hwReqIdGen.incrementAndGet()
+            val top = currentHandwritingCandidates[0]
+            hasHandwritingComposing = false
+            currentInputConnection?.commitText(top, 1)
+            clearAllHandwritingStrokes()
+            hwLastAutoCommittedLen = top.length
+            candidateBar.setCandidates(
+                currentHandwritingCandidates,
+                highlightFirstAsDefault = false,
+                subLabels = currentHandwritingReadings,
+            )
+        } else if (anyHandwritingStrokes()) {
+            hwPendingAutoCommit = true
+            mainHandler.postDelayed(hwAutoCommitWatchdog, 1200L)
+        }
+    }
+
+    private fun handleHandwritingAdaptiveLearned(newAutoCommitMs: Int) {
+        if (!isLearningBlocked() && prefs.handwritingAdaptiveSpeed) {
+            prefs = prefs.copy(handwritingAutoCommitMs = newAutoCommitMs)
+            ioExecutor.execute {
+                FongKeyPrefs.updateAtomic(this@FongKeyImeService) { cur ->
+                    cur.copy(handwritingAutoCommitMs = newAutoCommitMs)
+                }
+            }
         }
     }
 
@@ -1610,15 +1931,27 @@ class FongKeyImeService : InputMethodService() {
         hwCharStartReqId = hwReqIdGen.incrementAndGet()
         commitHandwritingPreviewIfAny()
         handwritingOpen = false
+        fullScreenHandwriting = false
         showingHandwritingCandidates = false
         currentHandwritingCandidates = emptyList()
+        if (::fullScreenInkCanvas.isInitialized) {
+            fullScreenInkCanvas.clearStrokes()
+            fullScreenInkCanvas.visibility = View.GONE
+            fullScreenInkCanvas.layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+            )
+        }
         if (::handwritingPad.isInitialized) {
+            handwritingPad.setFullScreenMode(false)
             handwritingPad.clearCanvas()
             handwritingPad.visibility = View.GONE
         }
         if (::keyboardView.isInitialized) {
             keyboardView.visibility = View.VISIBLE
         }
+        syncBodyPanelHeights(resolveBodyPanelHeightPx())
+        syncChromeVisibility()
         runCatching { hwService?.releaseModel() }
         if (!simplifiedMode) {
             engine?.trimMemory(1)
@@ -1647,7 +1980,7 @@ class FongKeyImeService : InputMethodService() {
         showingHandwritingCandidates = false
         currentHandwritingCandidates = emptyList()
         currentHandwritingReadings = emptyList()
-        handwritingPad.clearCanvas()
+        clearAllHandwritingStrokes()
         if (translateModeActive) {
             appendToTranslateSource(text, immediate = true)
         } else {
@@ -1666,9 +1999,7 @@ class FongKeyImeService : InputMethodService() {
         currentHandwritingCandidates = emptyList()
         currentHandwritingReadings = emptyList()
         pendingHwRecognize = null
-        if (::handwritingPad.isInitialized) {
-            handwritingPad.clearCanvas()
-        }
+        clearAllHandwritingStrokes()
     }
 
     private fun convertHandwritingOutput(text: String): String {
@@ -1681,7 +2012,7 @@ class FongKeyImeService : InputMethodService() {
     private fun toggleClipboardPanel(fromQuickFlick: Boolean = false) {
         if (!prefs.clipboardHistoryEnabled) {
             if (fromQuickFlick) {
-                topToolbar.showStatus("裝甲剪貼簿目前關閉，按住 123 放開可進設定開啟")
+                topToolbar.showStatus("裝甲剪貼簿目前關閉，往左滑 123 可進設定開啟")
             }
             return
         }
@@ -1813,6 +2144,16 @@ class FongKeyImeService : InputMethodService() {
                 return
             }
 
+            KeyAction.TOGGLE_INCOGNITO -> {
+                toggleIncognitoMode()
+                return
+            }
+
+            KeyAction.OPEN_RESIZE_OVERLAY -> {
+                openResizeOverlay()
+                return
+            }
+
             KeyAction.SHIFT -> {
                 val now = SystemClock.elapsedRealtime()
                 shiftState = when (shiftState) {
@@ -1857,6 +2198,7 @@ class FongKeyImeService : InputMethodService() {
             }
 
             KeyAction.LITERAL_TEXT -> {
+                markTypedInSession()
                 commitActiveComposingIfAny()
                 lastEmptySpaceMs = 0L
                 if (translateModeActive) {
@@ -1875,6 +2217,7 @@ class FongKeyImeService : InputMethodService() {
             }
 
             KeyAction.BACKSPACE -> {
+                markTypedInSession()
                 if (hasActiveComposing) {
                     val resp = engine?.processKey(NativeCoreEngine.KEY_BACKSPACE, 0, normX, normY, tsMs)
                     if (resp != null) applyEngineResponse(resp)
@@ -1931,6 +2274,7 @@ class FongKeyImeService : InputMethodService() {
             }
 
             KeyAction.SPACE -> {
+                markTypedInSession()
                 if (isPasswordField || mode == KeyboardMode.QWERTY_PASSWORD) {
                     ic.commitText(" ", 1)
                     return
@@ -1962,6 +2306,7 @@ class FongKeyImeService : InputMethodService() {
             }
 
             KeyAction.CHAR -> {
+                markTypedInSession()
                 if (isPasswordField || mode == KeyboardMode.QWERTY_PASSWORD) {
                     ic.commitText(key.code.toChar().toString(), 1)
                     if (shiftState == ShiftState.SINGLE) {

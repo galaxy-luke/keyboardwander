@@ -59,6 +59,7 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
         fun onOpenSymbolsClick()
         fun onStartVoiceClick()
         fun onOpenHandwritingDownloadClick()
+        fun onToggleFullScreenClick(enabled: Boolean)
     }
 
     var listener: Listener? = null
@@ -72,9 +73,14 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
     private val micIcon: VectorIconDrawable
     private val penIcon: VectorIconDrawable
     private val closeIcon: VectorIconDrawable
+    private val expandIcon: VectorIconDrawable
+    private val collapseIcon: VectorIconDrawable
 
+    private val middle: LinearLayout
     private val inkCanvas: InkCanvasView
     private val rightCol: LinearLayout
+    private val compactPunctRow: LinearLayout
+    private val compactPunctBtns = ArrayList<TextView>(7)
     private val bottomBar: LinearLayout
     private val missingModelBanner: TextView
     private val topRightBtn: TextView
@@ -85,8 +91,10 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
     private val numBtn: TextView
     private val commaBtn: TextView
     private val spaceBtn: TextView
+    private val expandBtn: android.widget.ImageView
     private val periodBtn: TextView
     private val enterBtn: TextView
+    private var fullScreenMode: Boolean = false
 
     private val handler = Handler(Looper.getMainLooper())
     private var bsHeld = false
@@ -110,8 +118,10 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
         micIcon = VectorIconDrawable(ImeIcon.MIC, dp(13f), palette.keySubText, strokePx)
         penIcon = VectorIconDrawable(ImeIcon.PEN, dp(13f), palette.keySubText, strokePx)
         closeIcon = VectorIconDrawable(ImeIcon.CLOSE, dp(13f), palette.warnText, strokePx)
+        expandIcon = VectorIconDrawable(ImeIcon.EXPAND_FULL, dp(17f), palette.keyMainText, strokePx)
+        collapseIcon = VectorIconDrawable(ImeIcon.COLLAPSE_FULL, dp(17f), palette.accentText, strokePx)
 
-        val middle = LinearLayout(context).apply {
+        middle = LinearLayout(context).apply {
             orientation = HORIZONTAL
         }
 
@@ -228,63 +238,111 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
         middle.addView(canvasHolder, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
         middle.addView(rightCol, LayoutParams(dp(58f), LayoutParams.MATCH_PARENT))
 
+        // Compact 1-row punctuation + Backspace bar shown ONLY during Full-Screen Handwriting Mode
+        compactPunctRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4f), dp(3f), dp(4f), dp(2f))
+            visibility = View.GONE
+        }
+        val punctItems = listOf("、", "；", "：", "！", "？", "～")
+        for (sym in punctItems) {
+            val tv = makeTile(sym, 16f).apply {
+                setOnClickListener { listener?.onQuickPunctuation(sym) }
+            }
+            compactPunctBtns.add(tv)
+            compactPunctRow.addView(tv, LayoutParams(0, dp(38f), 1f).apply { marginEnd = dp(4f) })
+        }
+        val compactBs = makeTile("⌫", 20f).apply {
+            setOnTouchListener { _, ev ->
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        bsHeld = true
+                        listener?.onBackspaceClick(hadStrokes = false)
+                        handler.removeCallbacks(bsRepeater)
+                        handler.postDelayed(bsRepeater, 340L)
+                        true
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        bsHeld = false
+                        handler.removeCallbacks(bsRepeater)
+                        true
+                    }
+                    else -> true
+                }
+            }
+        }
+        compactPunctBtns.add(compactBs)
+        compactPunctRow.addView(compactBs, LayoutParams(0, dp(38f), 1.35f))
+
         bottomBar = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(4f), dp(4f), dp(4f), dp(5f))
+            setPadding(dp(4f), dp(3f), dp(4f), dp(4f))
         }
         val bGap = dp(4f)
-        val bH = dp(42f)
+        val bH = dp(40f)
 
-        kbBtn = makeTile("鍵盤", 13.5f).apply {
+        kbBtn = makeTile("鍵盤", 13f).apply {
             setCompoundDrawables(kbIcon, null, null, null)
-            compoundDrawablePadding = dp(4f)
-            setPadding(dp(6f), 0, dp(6f), 0)
+            compoundDrawablePadding = dp(3f)
+            setPadding(dp(5f), 0, dp(5f), 0)
             setOnClickListener { listener?.onReturnKeyboardClick() }
         }
-        numBtn = makeTile("123", 14f).apply {
+        numBtn = makeTile("123", 13.5f).apply {
             setOnClickListener { listener?.onOpenSymbolsClick() }
         }
         commaBtn = makeTile("，", 15f).apply {
             setCompoundDrawables(null, null, micIcon, null)
             compoundDrawablePadding = dp(2f)
-            setPadding(dp(4f), 0, dp(4f), 0)
+            setPadding(dp(3f), 0, dp(3f), 0)
             setOnClickListener { listener?.onQuickPunctuation("，") }
             setOnLongClickListener {
                 listener?.onStartVoiceClick()
                 true
             }
         }
-        spaceBtn = makeTile("繁體台灣 · 空白", 13.5f).apply {
+        spaceBtn = makeTile("繁體台灣 · 空白", 13f).apply {
             setOnClickListener {
                 val had = inkCanvas.hasStrokes()
                 listener?.onSpaceClick(hasStrokes = had)
             }
         }
+        expandBtn = android.widget.ImageView(context).apply {
+            setImageDrawable(expandIcon)
+            scaleType = android.widget.ImageView.ScaleType.CENTER
+            contentDescription = "全螢幕書寫切換"
+            background = GradientDrawable().apply { cornerRadius = dp(6f).toFloat() }
+            setOnClickListener {
+                listener?.onToggleFullScreenClick(!fullScreenMode)
+            }
+        }
         periodBtn = makeTile("。", 15f).apply {
             setCompoundDrawables(null, null, penIcon, null)
             compoundDrawablePadding = dp(2f)
-            setPadding(dp(4f), 0, dp(4f), 0)
+            setPadding(dp(3f), 0, dp(3f), 0)
             setOnClickListener { listener?.onQuickPunctuation("。") }
             setOnLongClickListener {
                 listener?.onReturnKeyboardClick()
                 true
             }
         }
-        enterBtn = makeTile("搜尋", 15.5f).apply {
+        enterBtn = makeTile("搜尋", 15f).apply {
             setOnClickListener {
                 listener?.onEnterActionClick(hasStrokes = inkCanvas.hasStrokes())
             }
         }
 
-        bottomBar.addView(kbBtn, LayoutParams(0, bH, 1.50f).apply { marginEnd = bGap })
-        bottomBar.addView(numBtn, LayoutParams(0, bH, 0.98f).apply { marginEnd = bGap })
-        bottomBar.addView(commaBtn, LayoutParams(0, bH, 1.15f).apply { marginEnd = bGap })
-        bottomBar.addView(spaceBtn, LayoutParams(0, bH, 2.90f).apply { marginEnd = bGap })
-        bottomBar.addView(periodBtn, LayoutParams(0, bH, 1.15f).apply { marginEnd = bGap })
-        bottomBar.addView(enterBtn, LayoutParams(0, bH, 1.92f))
+        bottomBar.addView(kbBtn, LayoutParams(0, bH, 1.38f).apply { marginEnd = bGap })
+        bottomBar.addView(numBtn, LayoutParams(0, bH, 0.92f).apply { marginEnd = bGap })
+        bottomBar.addView(commaBtn, LayoutParams(0, bH, 1.02f).apply { marginEnd = bGap })
+        bottomBar.addView(spaceBtn, LayoutParams(0, bH, 2.38f).apply { marginEnd = bGap })
+        bottomBar.addView(expandBtn, LayoutParams(0, bH, 0.96f).apply { marginEnd = bGap })
+        bottomBar.addView(periodBtn, LayoutParams(0, bH, 1.02f).apply { marginEnd = bGap })
+        bottomBar.addView(enterBtn, LayoutParams(0, bH, 1.72f))
 
         addView(middle, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        addView(compactPunctRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         addView(bottomBar, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         applyTheme(palette)
@@ -292,9 +350,10 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
 
     fun applyTheme(newPalette: ImeThemePalette) {
         palette = newPalette
-        val radius = newPalette.keyCornerRadiusDp * density
+        val radius = (newPalette.keyCornerRadiusDp * 0.68f).coerceIn(3.5f, 6.0f) * density
         setBackgroundColor(newPalette.imeBg)
         rightCol.setBackgroundColor(newPalette.imeBg)
+        compactPunctRow.setBackgroundColor(newPalette.imeToolbarBg)
         bottomBar.setBackgroundColor(newPalette.imeToolbarBg)
         inkCanvas.applyTheme(newPalette)
 
@@ -302,6 +361,8 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
         micIcon.setIconColor(newPalette.keySubText)
         penIcon.setIconColor(newPalette.keySubText)
         closeIcon.setIconColor(newPalette.warnText)
+        expandIcon.setIconColor(newPalette.keyMainText)
+        collapseIcon.setIconColor(newPalette.accentText)
 
         fun styleTile(tv: TextView, bg: Int, fg: Int) {
             tv.setTextColor(fg)
@@ -314,12 +375,17 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
         styleTile(qMarkBtn, newPalette.fnKeyBg, newPalette.keyMainText)
         styleTile(exMarkBtn, newPalette.fnKeyBg, newPalette.keyMainText)
         styleTile(bsBtn, newPalette.fnKeyBg, newPalette.keyMainText)
+        for (idx in compactPunctBtns.indices) {
+            val isBs = idx == compactPunctBtns.lastIndex
+            styleTile(compactPunctBtns[idx], if (isBs) newPalette.fnKeyBg else newPalette.keyBg, newPalette.keyMainText)
+        }
         styleTile(kbBtn, newPalette.fnKeyBg, newPalette.keyMainText)
         styleTile(numBtn, newPalette.fnKeyBg, newPalette.keyMainText)
         styleTile(commaBtn, newPalette.keyBg, newPalette.keyMainText)
         styleTile(spaceBtn, newPalette.keyBg, newPalette.keyMainText)
         styleTile(periodBtn, newPalette.keyBg, newPalette.keyMainText)
         styleTile(enterBtn, newPalette.accentBg, newPalette.accentText)
+        applyExpandButtonStyle(radius)
 
         missingModelBanner.setTextColor(newPalette.warnText)
         (missingModelBanner.background as? GradientDrawable)?.apply {
@@ -355,6 +421,26 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
             }
         }
     }
+
+    private fun applyExpandButtonStyle(radius: Float = (palette.keyCornerRadiusDp * 0.68f).coerceIn(3.5f, 6.0f) * density) {
+        expandBtn.setImageDrawable(if (fullScreenMode) collapseIcon else expandIcon)
+        (expandBtn.background as? GradientDrawable)?.apply {
+            setColor(if (fullScreenMode) palette.accentBg else palette.fnKeyBg)
+            cornerRadius = radius
+        }
+    }
+
+    fun setFullScreenMode(enabled: Boolean) {
+        if (fullScreenMode == enabled) return
+        fullScreenMode = enabled
+        middle.visibility = if (enabled) View.GONE else View.VISIBLE
+        compactPunctRow.visibility = if (enabled) View.VISIBLE else View.GONE
+        applyExpandButtonStyle()
+    }
+
+    fun isFullScreenMode(): Boolean = fullScreenMode
+
+    fun compactControlsHeightPx(): Int = dp(88f)
 
     fun configureTiming(autoCommitMs: Int, adaptiveSpeed: Boolean) {
         inkCanvas.configureTiming(autoCommitMs, adaptiveSpeed)
@@ -419,8 +505,8 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
         super.onDetachedFromWindow()
     }
 
-    /** Inner smooth Bézier ink canvas with 0ms per-stroke live recognition + adaptive auto-commit & clear countdown. */
-    private class InkCanvasView(context: Context) : View(context) {
+    /** Smooth Bézier ink canvas with 0ms per-stroke live recognition + adaptive auto-commit & clear countdown. */
+    internal class InkCanvasView(context: Context) : View(context) {
         var onAnyTouchDown: (() -> Unit)? = null
         var onStrokeBegan: (() -> Unit)? = null
         var onTriggerRecognize: ((FloatArray, FloatArray, LongArray, IntArray, Int, Int) -> Unit)? = null
@@ -474,6 +560,18 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
         }
 
         private var bgColor = 0xFFFFFFFF.toInt()
+        private var transparentOverlayMode = false
+        private val overlayBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 2f * density
+        }
+        private val overlayBadgePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val overlayBadgeTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.CENTER
+            textSize = 11.5f * density
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        private val overlayBadgeRect = android.graphics.RectF()
         private val guidePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFFE0ECE8.toInt()
             strokeWidth = 1f * density
@@ -507,6 +605,14 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
             bgColor = p.appSurface
             guidePaint.color = p.appBorder
             hintPaint.color = p.keySubText
+            overlayBorderPaint.color = Color.argb(120, Color.red(p.accentBg), Color.green(p.accentBg), Color.blue(p.accentBg))
+            overlayBadgePaint.color = Color.argb(215, Color.red(p.accentBg), Color.green(p.accentBg), Color.blue(p.accentBg))
+            overlayBadgeTextPaint.color = p.accentText
+            invalidate()
+        }
+
+        fun setTransparentOverlayMode(enabled: Boolean) {
+            transparentOverlayMode = enabled
             invalidate()
         }
 
@@ -543,16 +649,34 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
         }
 
         override fun onDraw(canvas: Canvas) {
-            canvas.drawColor(bgColor)
             val w = width.toFloat()
             val h = height.toFloat()
-            canvas.drawLine(12f * density, h * 0.5f, w - 12f * density, h * 0.5f, guidePaint)
-            canvas.drawLine(w * 0.5f, 12f * density, w * 0.5f, h - 12f * density, guidePaint)
+            if (transparentOverlayMode) {
+                // Ultra-light translucent full-screen writing overlay (underlying app stays 100% readable!)
+                canvas.drawColor(Color.argb(22, 0, 0, 0))
+                val inset = 1.5f * density
+                canvas.drawRect(inset, inset, w - inset, h - inset, overlayBorderPaint)
+                if (strokes.isEmpty()) {
+                    val label = "全螢幕手寫中 · 直接在螢幕任意處書寫（點右下縮放鈕恢復）"
+                    val tw = overlayBadgeTextPaint.measureText(label) + 22f * density
+                    val th = 26f * density
+                    val top = (h - th - 12f * density).coerceAtLeast(10f * density)
+                    overlayBadgeRect.set((w - tw) * 0.5f, top, (w + tw) * 0.5f, top + th)
+                    canvas.drawRoundRect(overlayBadgeRect, 13f * density, 13f * density, overlayBadgePaint)
+                    val ty = overlayBadgeRect.centerY() - (overlayBadgeTextPaint.descent() + overlayBadgeTextPaint.ascent()) * 0.5f
+                    canvas.drawText(label, overlayBadgeRect.centerX(), ty, overlayBadgeTextPaint)
+                    return
+                }
+            } else {
+                canvas.drawColor(bgColor)
+                canvas.drawLine(12f * density, h * 0.5f, w - 12f * density, h * 0.5f, guidePaint)
+                canvas.drawLine(w * 0.5f, 12f * density, w * 0.5f, h - 12f * density, guidePaint)
 
-            if (strokes.isEmpty()) {
-                val ty = h * 0.5f - (hintPaint.descent() + hintPaint.ascent()) * 0.5f
-                canvas.drawText(hintText, w * 0.5f, ty, hintPaint)
-                return
+                if (strokes.isEmpty()) {
+                    val ty = h * 0.5f - (hintPaint.descent() + hintPaint.ascent()) * 0.5f
+                    canvas.drawText(hintText, w * 0.5f, ty, hintPaint)
+                    return
+                }
             }
             for (s in strokes) {
                 canvas.drawPath(s.path, glowPaint)

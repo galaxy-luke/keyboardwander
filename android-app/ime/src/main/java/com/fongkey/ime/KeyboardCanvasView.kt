@@ -16,6 +16,7 @@ import android.view.MotionEvent
 import android.view.View
 import com.fongkey.ipc.FongKeyPrefs
 import com.fongkey.ipc.ImeThemePalette
+import com.fongkey.ipc.QuickFlickCatalog
 import com.fongkey.ipc.ThemeCatalog
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -54,6 +55,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
 
     private enum class FlickDir {
         NONE,
+        LEFT,
         UP_LEFT,
         UP,
         UP_RIGHT,
@@ -63,6 +65,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
     private var mode: KeyboardMode = KeyboardMode.DAQIAN_41
     private var shiftState: ShiftState = ShiftState.OFF
     private var simplifiedMode: Boolean = false
+    private var incognitoActive: Boolean = false
     private var enterLabel: String = "換行 ↵"
     private var enterSubLabel: String = ""
     private var enterVisual: EnterKeyVisual = EnterKeyVisual.NEWLINE
@@ -258,8 +261,20 @@ class KeyboardCanvasView(context: Context) : View(context) {
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
+    private val subBadgePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val subBadgeTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        textSize = 9.0f * density
+        typeface = Typeface.DEFAULT_BOLD
+    }
+    private val watermarkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
     private val shadowRect = RectF()
     private val popupRect = RectF()
+    private val subBadgeRect = RectF()
     private val flickChipRect = RectF()
     private val flickShadowRect = RectF()
     private val stampSettings = CanvasIconStamp(ImeIcon.SETTINGS)
@@ -267,6 +282,9 @@ class KeyboardCanvasView(context: Context) : View(context) {
     private val stampPen = CanvasIconStamp(ImeIcon.PEN)
     private val stampClipboard = CanvasIconStamp(ImeIcon.CLIPBOARD)
     private val stampTranslate = CanvasIconStamp(ImeIcon.TRANSLATE)
+    private val stampSwap = CanvasIconStamp(ImeIcon.SWAP_HORIZ)
+    private val stampIncognito = CanvasIconStamp(ImeIcon.INCOGNITO)
+    private val stampResize = CanvasIconStamp(ImeIcon.RESIZE)
     private val stampClose = CanvasIconStamp(ImeIcon.CLOSE)
     private val stampFlickCross = CanvasIconStamp(ImeIcon.FLICK_CROSS)
     private val stampGlobe = CanvasIconStamp(ImeIcon.GLOBE)
@@ -289,7 +307,8 @@ class KeyboardCanvasView(context: Context) : View(context) {
 
     fun applyTheme(newPalette: ImeThemePalette) {
         palette = newPalette
-        cornerRadius = newPalette.keyCornerRadiusDp * density
+        // Crisp, tighter modern keycap corner radius across all 22 themes
+        cornerRadius = (newPalette.keyCornerRadiusDp * 0.68f).coerceIn(3.5f, 6.0f) * density
         bgColor = newPalette.imeBg
         keyShadowPaint.color = newPalette.keyShadow
         keyPaint.color = newPalette.keyBg
@@ -305,6 +324,14 @@ class KeyboardCanvasView(context: Context) : View(context) {
         flickPaint.color = newPalette.candPrimaryBg
         popupPaint.color = newPalette.accentBg
         popupTextPaint.color = newPalette.accentText
+        subBadgePaint.color = newPalette.accentBg
+        subBadgeTextPaint.color = newPalette.accentText
+        watermarkPaint.color = Color.argb(
+            if (newPalette.isDark) 34 else 24,
+            Color.red(newPalette.keyMainText),
+            Color.green(newPalette.keyMainText),
+            Color.blue(newPalette.keyMainText),
+        )
         flickHudBgPaint.color = newPalette.imeCandidateBg
         flickHudBorderPaint.color = newPalette.appBorder
         flickHudShadowPaint.color = if (newPalette.isDark) Color.argb(120, 0, 0, 0) else Color.argb(36, 0, 0, 0)
@@ -342,6 +369,12 @@ class KeyboardCanvasView(context: Context) : View(context) {
         showMixedEnHints = prefs.zhuyinMixedEnglish,
         simplifiedMode = simplifiedMode,
     )
+
+    fun setIncognitoActive(active: Boolean) {
+        if (incognitoActive == active) return
+        incognitoActive = active
+        invalidate()
+    }
 
     fun applyPrefs(newPrefs: FongKeyPrefs) {
         val layoutChanged = prefs.heightPercent != newPrefs.heightPercent ||
@@ -586,14 +619,26 @@ class KeyboardCanvasView(context: Context) : View(context) {
             canvas.drawText(box.spec.label, mainX, textY, labelPaint)
 
             if (hasCornerSub) {
-                subLabelPaint.color = if (isEnter || isCapsLock) colSubEnterFg else colSubKeyFg
-                subLabelPaint.textSize = if (isEnter || isCapsLock) 8.8f * density else subSize
-                canvas.drawText(
-                    box.spec.subLabel,
-                    box.rect.right - 2.6f * density,
-                    box.rect.top + subLabelPaint.textSize + 1.5f * density,
-                    subLabelPaint,
-                )
+                if (box.spec.action == KeyAction.MODE_TOGGLE_ZH_EN && simplifiedMode) {
+                    // High-contrast theme-matched highlight pill for Simplified mode ("簡") on [中/En]
+                    val badgeW = 15.5f * density
+                    val badgeH = 12.5f * density
+                    val bRight = box.rect.right - 2.0f * density
+                    val bTop = box.rect.top + 2.0f * density
+                    subBadgeRect.set(bRight - badgeW, bTop, bRight, bTop + badgeH)
+                    canvas.drawRoundRect(subBadgeRect, 3.5f * density, 3.5f * density, subBadgePaint)
+                    val by = subBadgeRect.centerY() - (subBadgeTextPaint.descent() + subBadgeTextPaint.ascent()) * 0.5f
+                    canvas.drawText(box.spec.subLabel, subBadgeRect.centerX(), by, subBadgeTextPaint)
+                } else {
+                    subLabelPaint.color = if (isEnter || isCapsLock) colSubEnterFg else colSubKeyFg
+                    subLabelPaint.textSize = if (isEnter || isCapsLock) 8.8f * density else subSize
+                    canvas.drawText(
+                        box.spec.subLabel,
+                        box.rect.right - 2.6f * density,
+                        box.rect.top + subLabelPaint.textSize + 1.5f * density,
+                        subLabelPaint,
+                    )
+                }
             } else {
                 val cornerStamp = when {
                     box.spec.action == KeyAction.QUICK_FLICK_123 -> stampFlickCross
@@ -624,6 +669,12 @@ class KeyboardCanvasView(context: Context) : View(context) {
                     bottomRightHintPaint,
                 )
             }
+        }
+
+        // Subtle Incognito watermark centered over keyboard (non-obstructive, unmistakable visual state)
+        if (incognitoActive) {
+            val wmSize = (height * 0.46f).coerceIn(72f * density, 124f * density)
+            stampIncognito.draw(canvas, width * 0.5f, height * 0.47f, wmSize, watermarkPaint)
         }
 
         val active = pressedBox
@@ -661,9 +712,42 @@ class KeyboardCanvasView(context: Context) : View(context) {
         }
     }
 
+    private fun flickActionIdFor(dir: FlickDir): String = when (dir) {
+        FlickDir.LEFT -> prefs.flickLeft
+        FlickDir.UP_LEFT -> prefs.flickUpLeft
+        FlickDir.UP -> prefs.flickUp
+        FlickDir.UP_RIGHT -> prefs.flickUpRight
+        FlickDir.RIGHT -> prefs.flickRight
+        FlickDir.NONE -> QuickFlickCatalog.ACTION_NONE
+    }
+
+    private fun flickKeyActionFor(actionId: String): KeyAction? = when (actionId) {
+        QuickFlickCatalog.ACTION_SETTINGS -> KeyAction.OPEN_SETTINGS
+        QuickFlickCatalog.ACTION_TRANSLATE -> KeyAction.TOGGLE_TRANSLATE
+        QuickFlickCatalog.ACTION_VOICE -> KeyAction.START_VOICE
+        QuickFlickCatalog.ACTION_HANDWRITING -> KeyAction.TOGGLE_HANDWRITING
+        QuickFlickCatalog.ACTION_CLIPBOARD -> KeyAction.TOGGLE_CLIPBOARD
+        QuickFlickCatalog.ACTION_TRAD_SIMP -> KeyAction.TOGGLE_TRAD_SIMP
+        QuickFlickCatalog.ACTION_INCOGNITO -> KeyAction.TOGGLE_INCOGNITO
+        QuickFlickCatalog.ACTION_RESIZE -> KeyAction.OPEN_RESIZE_OVERLAY
+        else -> null
+    }
+
+    private fun flickStampFor(actionId: String): CanvasIconStamp = when (actionId) {
+        QuickFlickCatalog.ACTION_SETTINGS -> stampSettings
+        QuickFlickCatalog.ACTION_TRANSLATE -> stampTranslate
+        QuickFlickCatalog.ACTION_VOICE -> stampMic
+        QuickFlickCatalog.ACTION_HANDWRITING -> stampPen
+        QuickFlickCatalog.ACTION_CLIPBOARD -> stampClipboard
+        QuickFlickCatalog.ACTION_TRAD_SIMP -> stampSwap
+        QuickFlickCatalog.ACTION_INCOGNITO -> stampIncognito
+        QuickFlickCatalog.ACTION_RESIZE -> stampResize
+        else -> stampClose
+    }
+
     private fun drawQuickFlickHud(canvas: Canvas, activeBox: KeyBox) {
         if (quickFlickPeeking) {
-            val chipW = 64f * density
+            val chipW = 66f * density
             val chipH = 32f * density
             val gap = 6f * density
             val chipR = 16f * density
@@ -672,68 +756,60 @@ class KeyboardCanvasView(context: Context) : View(context) {
             val maxAnchor = (width - minAnchor).coerceAtLeast(minAnchor)
             val anchorX = activeBox.rect.centerX().coerceIn(minAnchor, maxAnchor)
 
-            val upArchLift = 6f * density
+            val upArchLift = 5f * density
             val minRow2Bottom = chipH * 2f + gap + upArchLift + margin
             val row2Bottom = (activeBox.rect.top - 10f * density).coerceAtLeast(minRow2Bottom)
             val row2Top = row2Bottom - chipH
             val row1Bottom = row2Top - gap
             val row1Top = row1Bottom - chipH
 
-            // ↖ Translate
-            drawFlickChip(
-                canvas,
+            fun drawSlotChip(dir: FlickDir, l: Float, t: Float, r: Float, b: Float) {
+                val actId = flickActionIdFor(dir)
+                if (actId == QuickFlickCatalog.ACTION_NONE) return
+                drawFlickChip(
+                    canvas,
+                    l,
+                    t,
+                    r,
+                    b,
+                    chipR,
+                    flickStampFor(actId),
+                    QuickFlickCatalog.shortLabelFor(actId),
+                    selected = (quickFlickDir == dir),
+                    isSinglePill = false,
+                )
+            }
+
+            // Top row: ↖ | ↑ | ↗
+            drawSlotChip(
+                FlickDir.UP_LEFT,
                 anchorX - chipW * 1.5f - gap,
                 row1Top,
                 anchorX - chipW * 0.5f - gap,
                 row1Bottom,
-                chipR,
-                stampTranslate,
-                "翻譯",
-                selected = (quickFlickDir == FlickDir.UP_LEFT),
-                isSinglePill = false,
             )
-            // ↑ Voice (subtle arch lift)
-            drawFlickChip(
-                canvas,
+            drawSlotChip(
+                FlickDir.UP,
                 anchorX - chipW * 0.5f,
                 row1Top - upArchLift,
                 anchorX + chipW * 0.5f,
                 row1Bottom - upArchLift,
-                chipR,
-                stampMic,
-                "語音",
-                selected = (quickFlickDir == FlickDir.UP),
-                isSinglePill = false,
             )
-            // ↗ Handwriting
-            drawFlickChip(
-                canvas,
+            drawSlotChip(
+                FlickDir.UP_RIGHT,
                 anchorX + chipW * 0.5f + gap,
                 row1Top,
                 anchorX + chipW * 1.5f + gap,
                 row1Bottom,
-                chipR,
-                stampPen,
-                "手寫",
-                selected = (quickFlickDir == FlickDir.UP_RIGHT),
-                isSinglePill = false,
             )
-            // → Clipboard
-            drawFlickChip(
-                canvas,
-                anchorX + chipW * 0.5f + gap,
+            // Bottom row: ← | ✕ 取消 (always safe default center!) | →
+            drawSlotChip(
+                FlickDir.LEFT,
+                anchorX - chipW * 1.5f - gap,
                 row2Top,
-                anchorX + chipW * 1.5f + gap,
+                anchorX - chipW * 0.5f - gap,
                 row2Bottom,
-                chipR,
-                stampClipboard,
-                "剪貼",
-                selected = (quickFlickDir == FlickDir.RIGHT),
-                isSinglePill = false,
             )
-            // Center: Settings (until user leaves center, then becomes Cancel indicator)
-            val centerStamp = if (quickFlickEverLeftCenter) stampClose else stampSettings
-            val centerLabel = if (quickFlickEverLeftCenter) "取消" else "設定"
             drawFlickChip(
                 canvas,
                 anchorX - chipW * 0.5f,
@@ -741,13 +817,22 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 anchorX + chipW * 0.5f,
                 row2Bottom,
                 chipR,
-                centerStamp,
-                centerLabel,
+                stampClose,
+                "取消",
                 selected = (quickFlickDir == FlickDir.NONE),
                 isSinglePill = false,
             )
+            drawSlotChip(
+                FlickDir.RIGHT,
+                anchorX + chipW * 0.5f + gap,
+                row2Top,
+                anchorX + chipW * 1.5f + gap,
+                row2Bottom,
+            )
         } else {
             // Fast blind flick: zero-occlusion single floating pill above active key
+            val actId = flickActionIdFor(quickFlickDir)
+            if (quickFlickDir == FlickDir.NONE || actId == QuickFlickCatalog.ACTION_NONE) return
             val pillW = 104f * density
             val pillH = 38f * density
             val pillR = 19f * density
@@ -759,11 +844,12 @@ class KeyboardCanvasView(context: Context) : View(context) {
             }
             val bottom = (activeBox.rect.top - 12f * density).coerceAtLeast(pillH + margin)
             val top = bottom - pillH
-            val (stamp, label) = when (quickFlickDir) {
-                FlickDir.UP_LEFT -> stampTranslate to "↖ 翻譯"
-                FlickDir.UP -> stampMic to "↑ 語音"
-                FlickDir.UP_RIGHT -> stampPen to "↗ 手寫"
-                FlickDir.RIGHT -> stampClipboard to "→ 剪貼"
+            val arrowPrefix = when (quickFlickDir) {
+                FlickDir.LEFT -> "← "
+                FlickDir.UP_LEFT -> "↖ "
+                FlickDir.UP -> "↑ "
+                FlickDir.UP_RIGHT -> "↗ "
+                FlickDir.RIGHT -> "→ "
                 FlickDir.NONE -> return
             }
             drawFlickChip(
@@ -773,8 +859,8 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 cx + pillW * 0.5f,
                 bottom,
                 pillR,
-                stamp,
-                label,
+                flickStampFor(actId),
+                arrowPrefix + QuickFlickCatalog.shortLabelFor(actId),
                 selected = true,
                 isSinglePill = true,
             )
@@ -911,24 +997,32 @@ class KeyboardCanvasView(context: Context) : View(context) {
                     return true
                 }
 
-                // FongKey 4-Way Quick-Flick Cross (zero-occlusion blind flick + optional hold-to-peek)
+                // FongKey 5-Way Quick-Flick Cross (zero-occlusion blind flick + optional hold-to-peek, Center = Cancel)
                 if (quickFlickActive) {
                     val dx = curX - downX
                     val dy = curY - downY
                     val dist = hypot(dx, dy)
-                    val newDir = if (dist < flickCrossDeadzonePx) {
+                    val candidateDir = if (dist < flickCrossDeadzonePx) {
                         FlickDir.NONE
                     } else {
                         quickFlickEverLeftCenter = true
                         handler.removeCallbacks(quickFlickPeekRunnable)
                         val deg = Math.toDegrees(atan2((-dy).toDouble(), dx.toDouble()))
                         when {
-                            deg >= 118.0 || deg <= -155.0 -> FlickDir.UP_LEFT
-                            deg >= 62.0 -> FlickDir.UP
+                            deg >= 158.0 || deg <= -148.0 -> FlickDir.LEFT
+                            deg >= 114.0 -> FlickDir.UP_LEFT
+                            deg >= 66.0 -> FlickDir.UP
                             deg >= 22.0 -> FlickDir.UP_RIGHT
-                            deg >= -35.0 -> FlickDir.RIGHT
+                            deg >= -32.0 -> FlickDir.RIGHT
                             else -> FlickDir.NONE
                         }
+                    }
+                    val newDir = if (candidateDir != FlickDir.NONE &&
+                        flickActionIdFor(candidateDir) == QuickFlickCatalog.ACTION_NONE
+                    ) {
+                        FlickDir.NONE
+                    } else {
+                        candidateDir
                     }
                     if (newDir != quickFlickDir) {
                         quickFlickDir = newDir
@@ -1021,24 +1115,17 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 handler.removeCallbacks(quickFlickPeekRunnable)
 
                 if (quickFlickActive) {
-                    when (quickFlickDir) {
-                        FlickDir.UP_LEFT -> listener?.onLongPressAction(KeyAction.TOGGLE_TRANSLATE)
-                        FlickDir.UP -> listener?.onLongPressAction(KeyAction.START_VOICE)
-                        FlickDir.UP_RIGHT -> listener?.onLongPressAction(KeyAction.TOGGLE_HANDWRITING)
-                        FlickDir.RIGHT -> listener?.onLongPressAction(KeyAction.TOGGLE_CLIPBOARD)
-                        FlickDir.NONE -> {
-                            if (!quickFlickEverLeftCenter && box != null) {
-                                if (quickFlickPeeking) {
-                                    listener?.onLongPressAction(KeyAction.OPEN_SETTINGS)
-                                } else {
-                                    val upX = event.getX(idx)
-                                    val upY = event.getY(idx)
-                                    val nx = if (width > 0) (upX / width).coerceIn(0f, 1f) else 0f
-                                    val ny = if (height > 0) (upY / height).coerceIn(0f, 1f) else 0f
-                                    listener?.onKeyTap(box.spec, nx, ny, event.eventTime)
-                                }
-                            }
-                        }
+                    val mappedAction = flickKeyActionFor(flickActionIdFor(quickFlickDir))
+                    if (mappedAction != null) {
+                        listener?.onLongPressAction(mappedAction)
+                    } else if (quickFlickDir == FlickDir.NONE && !quickFlickEverLeftCenter && !quickFlickPeeking && box != null) {
+                        // Crisp short tap (< 340ms without leaving center) -> open 123 Symbols/Numpad
+                        // Holding to peek and releasing at center is ALWAYS safe Cancel!
+                        val upX = event.getX(idx)
+                        val upY = event.getY(idx)
+                        val nx = if (width > 0) (upX / width).coerceIn(0f, 1f) else 0f
+                        val ny = if (height > 0) (upY / height).coerceIn(0f, 1f) else 0f
+                        listener?.onKeyTap(box.spec, nx, ny, event.eventTime)
                     }
                 } else if (backspaceSwipeActive) {
                     listener?.onBackspaceSwipeCommit()

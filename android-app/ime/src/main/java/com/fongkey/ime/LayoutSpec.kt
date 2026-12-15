@@ -52,6 +52,8 @@ enum class KeyAction {
     TOGGLE_HANDWRITING,
     TOGGLE_CLIPBOARD,
     TOGGLE_TRANSLATE,
+    TOGGLE_INCOGNITO,
+    OPEN_RESIZE_OVERLAY,
 }
 
 data class KeySpec(
@@ -241,7 +243,7 @@ object LayoutSpec {
                         label = "中/En",
                         action = KeyAction.MODE_TOGGLE_ZH_EN,
                         w = 1.18f,
-                        sub = if (simplifiedMode) "简" else "繁",
+                        sub = if (simplifiedMode) "簡" else "繁",
                         longPressAction = KeyAction.TOGGLE_TRAD_SIMP,
                     )
                 )
@@ -334,7 +336,7 @@ object LayoutSpec {
                             label = "En/中",
                             action = KeyAction.MODE_TOGGLE_ZH_EN,
                             w = 1.28f,
-                            sub = if (simplifiedMode) "简" else "繁",
+                            sub = if (simplifiedMode) "簡" else "繁",
                             longPressAction = KeyAction.TOGGLE_TRAD_SIMP,
                         )
                     )

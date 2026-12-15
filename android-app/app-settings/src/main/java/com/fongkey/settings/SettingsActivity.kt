@@ -54,6 +54,7 @@ import com.fongkey.ipc.ITranslateService
 import com.fongkey.ipc.ImeThemePalette
 import com.fongkey.ipc.OfflineModelRegistry
 import com.fongkey.ipc.PinnedClipboardStore
+import com.fongkey.ipc.QuickFlickCatalog
 import com.fongkey.ipc.ThemeCatalog
 import com.fongkey.ipc.ThemeCategory
 import com.fongkey.ipc.TranslateLanguageCatalog
@@ -79,6 +80,13 @@ class SettingsActivity : Activity() {
     private lateinit var mainFrame: FrameLayout
     private lateinit var mainScrollView: ScrollView
     private lateinit var rootContainer: LinearLayout
+    private lateinit var tabGeneralContainer: LinearLayout
+    private lateinit var tabFlickContainer: LinearLayout
+    private lateinit var tabGuideContainer: LinearLayout
+    private val tabButtons = ArrayList<TextView>(3)
+    private var selectedTabIndex: Int = 0
+    private lateinit var flickPreviewCanvas: FlickCrossPreviewCanvas
+    private val flickSlotValueViews = LinkedHashMap<String, TextView>()
     private lateinit var previewOverlay: KeyboardPreviewOverlayView
     private lateinit var candPreviewScroll: HorizontalScrollView
     private lateinit var candPreviewRow: LinearLayout
@@ -290,26 +298,48 @@ class SettingsActivity : Activity() {
         // ==================== 1. Top Brand Header ====================
         buildBrandHeader(rootContainer)
 
+        // ==================== 1B. 3-Tab Segmented Navigation (一般設定 | 十字快捷 | 操作教學) ====================
+        buildSettingsTabBar(rootContainer)
+
+        tabGeneralContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        tabFlickContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        tabGuideContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        rootContainer.addView(tabGeneralContainer)
+        rootContainer.addView(tabFlickContainer)
+        rootContainer.addView(tabGuideContainer)
+
         // ==================== 2. 3-Step Quick Onboarding Wizard ====================
-        buildOnboardingWizard(rootContainer)
+        buildOnboardingWizard(tabGeneralContainer)
 
         // ==================== 3. Live 22-Theme Gallery ====================
-        buildThemeGallerySection(rootContainer)
+        buildThemeGallerySection(tabGeneralContainer)
 
         // ==================== 4. Ergonomics, Preview & Senior Large Text ====================
-        buildErgonomicsSection(rootContainer)
+        buildErgonomicsSection(tabGeneralContainer)
 
         // ==================== 5. Gestures, OpenCC, Armored Clipboard & Email ====================
-        buildGesturesAndPrivacySection(rootContainer)
+        buildGesturesAndPrivacySection(tabGeneralContainer)
 
         // ==================== 6. Offline AI Models (Voice & Handwriting) ====================
-        buildOfflineAiSection(rootContainer)
+        buildOfflineAiSection(tabGeneralContainer)
 
         // ==================== 7. Live Typing & Password Armor Sandbox ====================
-        buildSandboxSection(rootContainer)
+        buildSandboxSection(tabGeneralContainer)
 
         // ==================== 8. Collapsible Advanced / Developer Diagnostics ====================
-        buildDeveloperDiagnosticsSection(rootContainer, isDebuggable)
+        buildDeveloperDiagnosticsSection(tabGeneralContainer, isDebuggable)
+
+        // ==================== Tab 2: 5-Way Flick Cross Customizer ====================
+        buildFlickCustomizerTab(tabFlickContainer)
+
+        // ==================== Tab 3: Illustrated Gesture & Feature Guide ====================
+        buildGestureGuideTab(tabGuideContainer)
 
         mainScrollView = ScrollView(this).apply {
             isFillViewport = true
@@ -1017,6 +1047,20 @@ class SettingsActivity : Activity() {
             "鍵帽右下顯示小號 QWERTY 字母並啟用免切換混輸",
             prefs.zhuyinMixedEnglish,
         ) { on -> updatePrefs(prefs.copy(zhuyinMixedEnglish = on)) }
+
+        addHairlineSwitchRow(
+            parent,
+            "關聯字卡自動收合（無候選詞不佔空間）",
+            "預設收合，有輸入字或聯想詞時自動展開，清爽無大空格",
+            prefs.candidateAutoCollapse,
+        ) { on -> updatePrefs(prefs.copy(candidateAutoCollapse = on)) }
+
+        addHairlineSwitchRow(
+            parent,
+            "頂部工具列自動收合（有複製或輸入即展開）",
+            "空白框預設收合；複製文字、打字或啟用工具時立即展開",
+            prefs.toolbarAutoCollapse,
+        ) { on -> updatePrefs(prefs.copy(toolbarAutoCollapse = on)) }
 
         addHairlineSwitchRow(
             parent,
@@ -1752,6 +1796,10 @@ class SettingsActivity : Activity() {
         if (::previewOverlay.isInitialized) {
             previewOverlay.updatePreview(prefs, palette)
         }
+        if (::flickPreviewCanvas.isInitialized) {
+            flickPreviewCanvas.updateState(prefs, palette)
+        }
+        refreshTabBarStyles()
         if (::categoryPillsRow.isInitialized) {
             rebuildCategoryPills()
             rebuildThemeGrid()
@@ -1998,6 +2046,10 @@ class SettingsActivity : Activity() {
         if (::previewOverlay.isInitialized) {
             previewOverlay.updatePreview(newPrefs, activePalette)
         }
+        if (::flickPreviewCanvas.isInitialized) {
+            flickPreviewCanvas.updateState(newPrefs, activePalette)
+        }
+        refreshFlickSlotLabels()
         if (persistNow) {
             val snap = newPrefs
             saveExecutor.execute { FongKeyPrefs.save(this@SettingsActivity, snap) }
@@ -2550,6 +2602,287 @@ class SettingsActivity : Activity() {
                     setStroke(dp(1f), p.appBorder)
                 }
             }
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // 3-Tab Segmented Navigation, 5-Way Flick Customizer & Visual Gesture Guide
+    // -------------------------------------------------------------------------
+    private fun buildSettingsTabBar(parent: LinearLayout) {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4f), dp(4f), dp(4f), dp(4f))
+            background = GradientDrawable().apply { cornerRadius = dp(12f).toFloat() }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = dp(14f) }
+        }
+        tabButtons.clear()
+        val titles = listOf("一般設定", "十字快捷", "操作教學")
+        titles.forEachIndexed { idx, title ->
+            val btn = TextView(this).apply {
+                text = title
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
+                background = GradientDrawable().apply { cornerRadius = dp(9f).toFloat() }
+                setOnClickListener { selectSettingsTab(idx) }
+            }
+            tabButtons.add(btn)
+            bar.addView(btn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        themeAppliers.add { p ->
+            (bar.background as? GradientDrawable)?.apply {
+                setColor(p.appSurface)
+                setStroke(dp(1f), p.appBorder)
+            }
+            refreshTabBarStyles()
+        }
+        parent.addView(bar)
+    }
+
+    private fun selectSettingsTab(index: Int) {
+        selectedTabIndex = index.coerceIn(0, 2)
+        if (::tabGeneralContainer.isInitialized) {
+            tabGeneralContainer.visibility = if (selectedTabIndex == 0) View.VISIBLE else View.GONE
+            tabFlickContainer.visibility = if (selectedTabIndex == 1) View.VISIBLE else View.GONE
+            tabGuideContainer.visibility = if (selectedTabIndex == 2) View.VISIBLE else View.GONE
+        }
+        refreshTabBarStyles()
+        if (::mainScrollView.isInitialized) {
+            mainScrollView.scrollTo(0, 0)
+        }
+    }
+
+    private fun refreshTabBarStyles() {
+        val p = activePalette
+        tabButtons.forEachIndexed { idx, btn ->
+            val active = (idx == selectedTabIndex)
+            btn.setTextColor(if (active) p.accentText else p.appTextSecondary)
+            (btn.background as? GradientDrawable)?.setColor(if (active) p.accentBg else Color.TRANSPARENT)
+        }
+    }
+
+    private fun buildFlickCustomizerTab(parent: LinearLayout) {
+        parent.addView(makeSectionTitle("五向十字快捷鍵自訂（[123] 鍵）", SettingsIcon.SLIDERS))
+
+        val intro = TextView(this).apply {
+            text = "中央永遠固定為「取消」防誤觸；以下 5 個方向皆可自由指定功能（含隱身無痕模式、鍵盤現場拖拉調尺寸、繁簡切換等）。短按 [123] 依然秒開數字符號頁。"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setPadding(0, 0, 0, dp(10f))
+        }
+        themeAppliers.add { p -> intro.setTextColor(p.appTextSecondary) }
+        parent.addView(intro)
+
+        flickPreviewCanvas = FlickCrossPreviewCanvas(this).apply {
+            updateState(prefs, activePalette)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = dp(12f) }
+        }
+        parent.addView(flickPreviewCanvas)
+
+        data class SlotDef(val key: String, val arrow: String, val name: String)
+        val slots = listOf(
+            SlotDef("left", "←", "左撥（預設：設定）"),
+            SlotDef("up_left", "↖", "左上撥（預設：離線翻譯）"),
+            SlotDef("up", "↑", "上撥（預設：離線語音）"),
+            SlotDef("up_right", "↗", "右上撥（預設：離線手寫）"),
+            SlotDef("right", "→", "右撥（預設：裝甲剪貼簿）"),
+        )
+
+        flickSlotValueViews.clear()
+        for (slot in slots) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12f), dp(11f), dp(12f), dp(11f))
+                background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat() }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { bottomMargin = dp(8f) }
+                setOnClickListener { openFlickSlotPicker(slot.key, "${slot.arrow} ${slot.name}") }
+            }
+            val dirBadge = TextView(this).apply {
+                text = slot.arrow
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                typeface = Typeface.DEFAULT_BOLD
+                background = GradientDrawable().apply { cornerRadius = dp(8f).toFloat() }
+            }
+            val titleTv = TextView(this).apply {
+                text = slot.name
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(10f), 0, dp(8f), 0)
+            }
+            val valPill = TextView(this).apply {
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(10f), dp(5f), dp(10f), dp(5f))
+                background = GradientDrawable().apply { cornerRadius = dp(999f).toFloat() }
+            }
+            flickSlotValueViews[slot.key] = valPill
+            row.addView(dirBadge, LinearLayout.LayoutParams(dp(34f), dp(34f)))
+            row.addView(titleTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(valPill, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            themeAppliers.add { p ->
+                (row.background as? GradientDrawable)?.apply {
+                    setColor(p.appSurface)
+                    setStroke(dp(1f), p.appBorder)
+                }
+                (dirBadge.background as? GradientDrawable)?.setColor(p.candPrimaryBg)
+                dirBadge.setTextColor(p.candPrimaryText)
+                titleTv.setTextColor(p.appTextPrimary)
+                (valPill.background as? GradientDrawable)?.setColor(p.accentBg)
+                valPill.setTextColor(p.accentText)
+            }
+            parent.addView(row)
+        }
+        refreshFlickSlotLabels()
+
+        parent.addView(
+            makeSecondaryButton("恢復五向快捷鍵預設配置", null) {
+                updatePrefs(
+                    prefs.copy(
+                        flickLeft = QuickFlickCatalog.DEFAULT_LEFT,
+                        flickUpLeft = QuickFlickCatalog.DEFAULT_UP_LEFT,
+                        flickUp = QuickFlickCatalog.DEFAULT_UP,
+                        flickUpRight = QuickFlickCatalog.DEFAULT_UP_RIGHT,
+                        flickRight = QuickFlickCatalog.DEFAULT_RIGHT,
+                    ),
+                    persistNow = true,
+                )
+                Toast.makeText(this, "已恢復預設五向配置（← 設定｜↖ 翻譯｜↑ 語音｜↗ 手寫｜→ 剪貼）", Toast.LENGTH_SHORT).show()
+            },
+        )
+    }
+
+    private fun refreshFlickSlotLabels() {
+        flickSlotValueViews["left"]?.text = QuickFlickCatalog.titleFor(prefs.flickLeft)
+        flickSlotValueViews["up_left"]?.text = QuickFlickCatalog.titleFor(prefs.flickUpLeft)
+        flickSlotValueViews["up"]?.text = QuickFlickCatalog.titleFor(prefs.flickUp)
+        flickSlotValueViews["up_right"]?.text = QuickFlickCatalog.titleFor(prefs.flickUpRight)
+        flickSlotValueViews["right"]?.text = QuickFlickCatalog.titleFor(prefs.flickRight)
+    }
+
+    private fun openFlickSlotPicker(slotKey: String, slotTitle: String) {
+        val options = QuickFlickCatalog.ALL
+        val labels = options.map { "${it.title} — ${it.description}" }.toTypedArray()
+        val currentId = when (slotKey) {
+            "left" -> prefs.flickLeft
+            "up_left" -> prefs.flickUpLeft
+            "up" -> prefs.flickUp
+            "up_right" -> prefs.flickUpRight
+            "right" -> prefs.flickRight
+            else -> QuickFlickCatalog.ACTION_NONE
+        }
+        val checkedIdx = options.indexOfFirst { it.id == currentId }.coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle("選擇「$slotTitle」功能")
+            .setSingleChoiceItems(labels, checkedIdx) { dialog, which ->
+                val picked = options[which].id
+                val next = when (slotKey) {
+                    "left" -> prefs.copy(flickLeft = picked)
+                    "up_left" -> prefs.copy(flickUpLeft = picked)
+                    "up" -> prefs.copy(flickUp = picked)
+                    "up_right" -> prefs.copy(flickUpRight = picked)
+                    "right" -> prefs.copy(flickRight = picked)
+                    else -> prefs
+                }
+                updatePrefs(next, persistNow = true)
+                dialog.dismiss()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun buildGestureGuideTab(parent: LinearLayout) {
+        parent.addView(makeSectionTitle("FongKey 手勢與快捷操作圖解", SettingsIcon.KEYBOARD))
+
+        data class GuideItem(val kind: GestureGuideKind, val title: String, val desc: String)
+        val guides = listOf(
+            GuideItem(
+                GestureGuideKind.FLICK_CROSS,
+                "1. [123] 五向極速盲撥十字鍵",
+                "• 短按 [123]：立即開啟計算機數字與符號頁。\n• 0.1 秒盲撥：按住直接往 ←↖↑↗→ 滑開即觸發（零畫面遮擋）。\n• 按住 0.34 秒偷看：展開 6 格空間地圖，中央永遠為安全取消；五個方向皆可在「十字快捷」分頁自訂。",
+            ),
+            GuideItem(
+                GestureGuideKind.SPACE_TRACKPAD,
+                "2. 空白鍵：左右滑移游標 ＋ 長按 4 向觸控板",
+                "• 左右輕滑空白鍵：精準單行左右移動游標。\n• 長按空白鍵 0.34 秒：全鍵盤化為空白 4 向觸控板，手指上下左右滑動直接精細定位游標。",
+            ),
+            GuideItem(
+                GestureGuideKind.BACKSPACE_SWIPE,
+                "3. 退格鍵 [⌫]：左滑整詞刪除 ＋ 10 秒全文清空",
+                "• 從 [⌫] 向左滑動：即時高亮選取前幾個詞，放手整段刪除（工具列提供 1 鍵「復原」）。\n• 按住 [⌫] 連刪 10 秒：跳出「確定刪除／取消」安全確認防誤刪。",
+            ),
+            GuideItem(
+                GestureGuideKind.KEY_FLICK_TRAD_SIMP,
+                "4. 下拉副符號 ＆ [中/En] 長按繁簡高亮切換",
+                "• 任一注音／英文鍵向下微撥或長按：直接輸出右上角數字或符號。\n• 長按左下 [中/En]（或點工具列 繁/簡）：一鍵切換繁體／簡體，簡體模式下 [簡] 會以主題高亮色醒目標示。",
+            ),
+            GuideItem(
+                GestureGuideKind.FULLSCREEN_HANDWRITING,
+                "5. 免額外權限「全螢幕透明手寫」",
+                "• 開啟離線手寫板後，點擊空白鍵右側 [⤢] 縮放鈕：底列自動收斂為 2 排精簡工具，整個螢幕瞬間變身透明書寫區（可透視下方聊天或搜尋畫面連續書寫），再按一次縮放鈕即可恢復。",
+            ),
+            GuideItem(
+                GestureGuideKind.INCOGNITO_AND_RESIZE,
+                "6. 隱身無痕模式 ＆ 鍵盤現場拖拉調高度",
+                "• 在「十字快捷」分頁把任一方向綁定為「隱身模式」或「調整鍵盤尺寸」。\n• 隱身模式：鍵盤顯示半透明隱身浮水印，立即凍結詞頻學習與剪貼紀錄。\n• 調整尺寸：直接在鍵盤上拖拉頂部／底部拉桿即時調整高度與抬高間距。",
+            ),
+        )
+
+        for (item in guides) {
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12f), dp(12f), dp(12f), dp(12f))
+                background = GradientDrawable().apply { cornerRadius = dp(12f).toFloat() }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { bottomMargin = dp(10f) }
+            }
+            val diagram = GestureMiniDiagramView(this, item.kind).apply {
+                applyTheme(activePalette)
+            }
+            val textCol = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12f), 0, 0, 0)
+            }
+            val tTv = TextView(this).apply {
+                text = item.title
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                typeface = Typeface.DEFAULT_BOLD
+            }
+            val dTv = TextView(this).apply {
+                text = item.desc
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setLineSpacing(dp(2f).toFloat(), 1f)
+                setPadding(0, dp(4f), 0, 0)
+            }
+            textCol.addView(tTv)
+            textCol.addView(dTv)
+            card.addView(diagram)
+            card.addView(textCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            themeAppliers.add { p ->
+                (card.background as? GradientDrawable)?.apply {
+                    setColor(p.appSurface)
+                    setStroke(dp(1f), p.appBorder)
+                }
+                diagram.applyTheme(p)
+                tTv.setTextColor(p.appTextPrimary)
+                dTv.setTextColor(p.appTextSecondary)
+            }
+            parent.addView(card)
         }
     }
 

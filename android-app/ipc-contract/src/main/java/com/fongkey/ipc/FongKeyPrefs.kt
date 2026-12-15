@@ -22,7 +22,9 @@ data class FongKeyPrefs(
     val doubleSpacePeriod: Boolean = true,
     val flickDownSymbols: Boolean = true,
     val showGlobeKey: Boolean = false,        // Off by default (system bar already shows globe)
-    val showTopToolbar: Boolean = true,       // Show 44dp top utility bar (can hide for max screen space)
+    val showTopToolbar: Boolean = true,       // Show top utility bar (can hide completely)
+    val toolbarAutoCollapse: Boolean = true,  // Collapse top bar when idle; auto-expands on copy/typing/tools
+    val candidateAutoCollapse: Boolean = true, // Collapse candidate strip when empty; auto-expands when candidates exist
     val showToolbarVoiceIcon: Boolean = false, // Off by default (long-press comma [，🎤] already triggers voice; no duplicate!)
     val numberRowZhuyin: Boolean = false,     // Permanent 1-0 row above Daqian 41-key
     val numberRowEnglish: Boolean = false,    // Permanent 1-0 row above English QWERTY
@@ -45,6 +47,11 @@ data class FongKeyPrefs(
     val handwritingAdaptiveSpeed: Boolean = true, // Auto-learn & adapt auto-commit pause to user's writing rhythm
     val debugPerfHudEnabled: Boolean = false, // Live RAM & CPU telemetry strip above keyboard
     val themeId: String = ThemeCatalog.SYSTEM_AUTO_ID, // "system_auto" or one of 22 ThemeCatalog IDs
+    val flickLeft: String = QuickFlickCatalog.DEFAULT_LEFT,
+    val flickUpLeft: String = QuickFlickCatalog.DEFAULT_UP_LEFT,
+    val flickUp: String = QuickFlickCatalog.DEFAULT_UP,
+    val flickUpRight: String = QuickFlickCatalog.DEFAULT_UP_RIGHT,
+    val flickRight: String = QuickFlickCatalog.DEFAULT_RIGHT,
 ) {
     fun vadThresholdX100(): Int = when (voiceNoiseFilterLevel) {
         1 -> 40
@@ -117,6 +124,12 @@ data class FongKeyPrefs(
                 if (schema < 3) true else (p.getProperty("clipboardHistoryEnabled")?.toBooleanStrictOrNull() ?: true)
             val translateIconDefault =
                 if (schema < 3) true else (p.getProperty("showToolbarTranslateIcon")?.toBooleanStrictOrNull() ?: true)
+            val toolbarAutoCollapseDefault =
+                if (schema < 4) true else (p.getProperty("toolbarAutoCollapse")?.toBooleanStrictOrNull() ?: true)
+            val candidateAutoCollapseDefault =
+                if (schema < 4) true else (p.getProperty("candidateAutoCollapse")?.toBooleanStrictOrNull() ?: true)
+            fun loadFlick(key: String, def: String): String =
+                p.getProperty(key)?.takeIf { QuickFlickCatalog.isValidAction(it) } ?: def
             val srcLang = p.getProperty("translateSourceLang")
                 ?.takeIf { TranslateLanguageCatalog.isValidCode(it) } ?: "zh"
             val dstLang = p.getProperty("translateTargetLang")
@@ -133,6 +146,8 @@ data class FongKeyPrefs(
                 flickDownSymbols = p.getProperty("flickDownSymbols")?.toBooleanStrictOrNull() ?: true,
                 showGlobeKey = p.getProperty("showGlobeKey")?.toBooleanStrictOrNull() ?: false,
                 showTopToolbar = p.getProperty("showTopToolbar")?.toBooleanStrictOrNull() ?: true,
+                toolbarAutoCollapse = toolbarAutoCollapseDefault,
+                candidateAutoCollapse = candidateAutoCollapseDefault,
                 showToolbarVoiceIcon = toolbarVoiceDefault,
                 numberRowZhuyin = p.getProperty("numberRowZhuyin")?.toBooleanStrictOrNull() ?: false,
                 numberRowEnglish = p.getProperty("numberRowEnglish")?.toBooleanStrictOrNull() ?: false,
@@ -156,11 +171,16 @@ data class FongKeyPrefs(
                 debugPerfHudEnabled = p.getProperty("debugPerfHudEnabled")?.toBooleanStrictOrNull() ?: false,
                 themeId = p.getProperty("themeId")?.takeIf { ThemeCatalog.isValidThemeSelection(it) }
                     ?: ThemeCatalog.SYSTEM_AUTO_ID,
+                flickLeft = loadFlick("flickLeft", QuickFlickCatalog.DEFAULT_LEFT),
+                flickUpLeft = loadFlick("flickUpLeft", QuickFlickCatalog.DEFAULT_UP_LEFT),
+                flickUp = loadFlick("flickUp", QuickFlickCatalog.DEFAULT_UP),
+                flickUpRight = loadFlick("flickUpRight", QuickFlickCatalog.DEFAULT_UP_RIGHT),
+                flickRight = loadFlick("flickRight", QuickFlickCatalog.DEFAULT_RIGHT),
             )
         }
 
         internal fun toProperties(prefs: FongKeyPrefs): Properties = Properties().apply {
-            setProperty("schemaVersion", "3")
+            setProperty("schemaVersion", "4")
             setProperty("heightPercent", prefs.heightPercent.toString())
             setProperty("fontScalePercent", prefs.fontScalePercent.toString())
             setProperty("candidateFontSp", prefs.candidateFontSp.toString())
@@ -171,6 +191,8 @@ data class FongKeyPrefs(
             setProperty("flickDownSymbols", prefs.flickDownSymbols.toString())
             setProperty("showGlobeKey", prefs.showGlobeKey.toString())
             setProperty("showTopToolbar", prefs.showTopToolbar.toString())
+            setProperty("toolbarAutoCollapse", prefs.toolbarAutoCollapse.toString())
+            setProperty("candidateAutoCollapse", prefs.candidateAutoCollapse.toString())
             setProperty("showToolbarVoiceIcon", prefs.showToolbarVoiceIcon.toString())
             setProperty("numberRowZhuyin", prefs.numberRowZhuyin.toString())
             setProperty("numberRowEnglish", prefs.numberRowEnglish.toString())
@@ -193,6 +215,11 @@ data class FongKeyPrefs(
             setProperty("handwritingAdaptiveSpeed", prefs.handwritingAdaptiveSpeed.toString())
             setProperty("debugPerfHudEnabled", prefs.debugPerfHudEnabled.toString())
             setProperty("themeId", prefs.themeId)
+            setProperty("flickLeft", prefs.flickLeft)
+            setProperty("flickUpLeft", prefs.flickUpLeft)
+            setProperty("flickUp", prefs.flickUp)
+            setProperty("flickUpRight", prefs.flickUpRight)
+            setProperty("flickRight", prefs.flickRight)
         }
 
         fun save(context: Context, prefs: FongKeyPrefs) {

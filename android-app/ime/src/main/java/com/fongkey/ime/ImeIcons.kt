@@ -39,6 +39,10 @@ enum class ImeIcon {
     SWAP_HORIZ,
     MOVE_ARROWS,
     FLICK_CROSS,
+    INCOGNITO,
+    RESIZE,
+    EXPAND_FULL,
+    COLLAPSE_FULL,
 }
 
 internal object ImeIconPaths {
@@ -255,6 +259,39 @@ internal object ImeIconPaths {
                 out.moveTo(12f, 16.8f); out.lineTo(12f, 21.0f)
                 out.moveTo(3.0f, 12f); out.lineTo(7.2f, 12f)
                 out.moveTo(16.8f, 12f); out.lineTo(21.0f, 12f)
+            }
+            ImeIcon.INCOGNITO -> {
+                // Clean detective hat + round glasses silhouette
+                out.moveTo(3f, 11.2f); out.lineTo(21f, 11.2f)
+                out.moveTo(5.8f, 11.2f); out.lineTo(7.6f, 5.2f)
+                out.quadTo(8.3f, 3.8f, 9.8f, 4.3f)
+                out.lineTo(12f, 5.2f); out.lineTo(14.2f, 4.3f)
+                out.quadTo(15.7f, 3.8f, 16.4f, 5.2f)
+                out.lineTo(18.2f, 11.2f)
+                out.addCircle(8f, 16.8f, 3.1f, Path.Direction.CW)
+                out.addCircle(16f, 16.8f, 3.1f, Path.Direction.CW)
+                out.moveTo(11.1f, 16.6f); out.lineTo(12.9f, 16.6f)
+            }
+            ImeIcon.RESIZE -> {
+                // Clean keyboard height/bounds resize icon
+                out.addRoundRect(RectF(3.5f, 4.5f, 20.5f, 19.5f), 2.2f, 2.2f, Path.Direction.CW)
+                out.moveTo(12f, 7.5f); out.lineTo(12f, 16.5f)
+                out.moveTo(9.5f, 9.8f); out.lineTo(12f, 7.3f); out.lineTo(14.5f, 9.8f)
+                out.moveTo(9.5f, 14.2f); out.lineTo(12f, 16.7f); out.lineTo(14.5f, 14.2f)
+            }
+            ImeIcon.EXPAND_FULL -> {
+                // Diagonal outward arrows for Full-Screen Handwriting
+                out.moveTo(14.5f, 4.5f); out.lineTo(19.5f, 4.5f); out.lineTo(19.5f, 9.5f)
+                out.moveTo(19.5f, 4.5f); out.lineTo(13.8f, 10.2f)
+                out.moveTo(9.5f, 19.5f); out.lineTo(4.5f, 19.5f); out.lineTo(4.5f, 14.5f)
+                out.moveTo(4.5f, 19.5f); out.lineTo(10.2f, 13.8f)
+            }
+            ImeIcon.COLLAPSE_FULL -> {
+                // Diagonal inward arrows to restore normal Handwriting pad
+                out.moveTo(19.5f, 4.5f); out.lineTo(14f, 10f)
+                out.moveTo(18.5f, 10f); out.lineTo(14f, 10f); out.lineTo(14f, 5.5f)
+                out.moveTo(4.5f, 19.5f); out.lineTo(10f, 14f)
+                out.moveTo(5.5f, 14f); out.lineTo(10f, 14f); out.lineTo(10f, 18.5f)
             }
         }
     }

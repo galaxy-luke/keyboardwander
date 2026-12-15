@@ -142,6 +142,39 @@ class FongKeyIpcUnitTest {
         }
     }
 
+    @Test
+    fun quickFlickCatalogAndSchemaV4PrefsRoundTrip() {
+        assertTrue(QuickFlickCatalog.ALL.size >= 9)
+        assertTrue(QuickFlickCatalog.isValidAction(QuickFlickCatalog.ACTION_INCOGNITO))
+        assertTrue(QuickFlickCatalog.isValidAction(QuickFlickCatalog.ACTION_RESIZE))
+        assertFalse(QuickFlickCatalog.isValidAction("nonexistent_action"))
+
+        val custom = FongKeyPrefs(
+            toolbarAutoCollapse = false,
+            candidateAutoCollapse = false,
+            flickLeft = QuickFlickCatalog.ACTION_INCOGNITO,
+            flickUpLeft = QuickFlickCatalog.ACTION_TRAD_SIMP,
+            flickUp = QuickFlickCatalog.ACTION_VOICE,
+            flickUpRight = QuickFlickCatalog.ACTION_RESIZE,
+            flickRight = QuickFlickCatalog.ACTION_NONE,
+        )
+        val tmp = File.createTempFile("fk_prefs_v4_", ".properties")
+        try {
+            val props = FongKeyPrefs.toProperties(custom)
+            assertEquals("4", props.getProperty("schemaVersion"))
+            tmp.outputStream().use { props.store(it, "test v4") }
+            val loaded = FongKeyPrefs.loadFromFile(tmp)
+            assertEquals(false, loaded.toolbarAutoCollapse)
+            assertEquals(false, loaded.candidateAutoCollapse)
+            assertEquals(QuickFlickCatalog.ACTION_INCOGNITO, loaded.flickLeft)
+            assertEquals(QuickFlickCatalog.ACTION_TRAD_SIMP, loaded.flickUpLeft)
+            assertEquals(QuickFlickCatalog.ACTION_RESIZE, loaded.flickUpRight)
+            assertEquals(QuickFlickCatalog.ACTION_NONE, loaded.flickRight)
+        } finally {
+            tmp.delete()
+        }
+    }
+
     private fun contrastRatio(fg: Int, bg: Int): Double {
         val l1 = relativeLuminance(fg)
         val l2 = relativeLuminance(bg)

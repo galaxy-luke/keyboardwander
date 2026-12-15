@@ -1,6 +1,7 @@
 package com.fongkey.ime
 
 import android.content.Context
+import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
@@ -17,15 +18,15 @@ import com.fongkey.ipc.ImeThemePalette
 import com.fongkey.ipc.ThemeCatalog
 
 /**
- * Pure native Android top utility toolbar with clean vector icons (zero Emoji) and full ImeThemePalette support.
- *
- * Left: [Shield] Armor badge · [繁/簡] OpenCC · [Mic] Offline Voice · [Clipboard] · [a文] Offline Translate · [貼上/復原] chips
- * Right: [<] [>] Cursor nudge arrows (auto-widened when space allows) · [Gear] Direct shortcut to FongKey SettingsActivity
+ * Pure native Android top utility toolbar with clean vector icons (zero Emoji), compact vertical
+ * padding, high-contrast [簡] indicator, full-width quick-paste chip with inverted [貼上] badge,
+ * and Incognito indicator.
  */
 class TopToolbarView(context: Context) : LinearLayout(context) {
 
     interface Listener {
         fun onToggleTradSimp()
+        fun onToggleIncognito()
         fun onVoiceButtonClick()
         fun onClipboardToggleClick()
         fun onTranslateToggleClick()
@@ -36,12 +37,14 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
     }
 
     var listener: Listener? = null
+    var onNoticeChanged: (() -> Unit)? = null
 
     private val density = resources.displayMetrics.density
     private val strokePx = 1.85f * density
     private var palette: ImeThemePalette = ThemeCatalog.resolve(ThemeCatalog.SYSTEM_AUTO_ID, isSystemDark = false)
 
     private val armorIcon: VectorIconDrawable
+    private val incognitoIcon: VectorIconDrawable
     private val voiceIcon: VectorIconDrawable
     private val clipboardIcon: VectorIconDrawable
     private val translateIcon: VectorIconDrawable
@@ -52,16 +55,27 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
     private val settingsIcon: VectorIconDrawable
 
     private val armorBadge: ImageView
+    private val incognitoBadge: ImageView
     private val tradSimpBtn: TextView
     private val voiceBtn: ImageView
     private val clipboardBtn: ImageView
     private val translateBtn: ImageView
-    private val quickPasteChip: TextView
+    private val quickPasteChip: LinearLayout
+    private val quickPasteTag: TextView
+    private val quickPasteText: TextView
     private val undoChip: TextView
     private val statusBanner: TextView
+    private val spacer: View
     private val cursorLeftBtn: ImageView
     private val cursorRightBtn: ImageView
     private val settingsBtn: ImageView
+
+    private var simplifiedActive: Boolean = false
+    private var translateActive: Boolean = false
+    private var clipboardActive: Boolean = false
+    private var voiceButtonVisible: Boolean = true
+    private var voiceModelReady: Boolean = true
+    private var showVoiceIconPref: Boolean = true
 
     private val handler = Handler(Looper.getMainLooper())
     private var activeArrowDelta = 0
@@ -80,22 +94,27 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
     init {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(6f), dp(4f), dp(6f), dp(4f))
+        setPadding(dp(5f), dp(2f), dp(5f), dp(2f))
 
-        val iconSz = dp(17f)
-        val miniIconSz = dp(14f)
+        val iconSz = dp(16f)
+        val miniIconSz = dp(13f)
         armorIcon = VectorIconDrawable(ImeIcon.SHIELD_LOCK, iconSz, palette.warnText, strokePx)
+        incognitoIcon = VectorIconDrawable(ImeIcon.INCOGNITO, iconSz, palette.accentText, strokePx)
         voiceIcon = VectorIconDrawable(ImeIcon.MIC, iconSz, palette.keyMainText, strokePx)
         clipboardIcon = VectorIconDrawable(ImeIcon.CLIPBOARD, iconSz, palette.keyMainText, strokePx)
-        translateIcon = VectorIconDrawable(ImeIcon.TRANSLATE, dp(18f), palette.keyMainText, strokePx)
-        quickPasteKeyIcon = VectorIconDrawable(ImeIcon.KEY, miniIconSz, palette.candPrimaryText, strokePx)
+        translateIcon = VectorIconDrawable(ImeIcon.TRANSLATE, dp(17f), palette.keyMainText, strokePx)
+        quickPasteKeyIcon = VectorIconDrawable(ImeIcon.KEY, miniIconSz, palette.accentText, strokePx)
         undoIcon = VectorIconDrawable(ImeIcon.UNDO, miniIconSz, palette.candPrimaryText, strokePx)
-        leftArrowIcon = VectorIconDrawable(ImeIcon.CHEVRON_LEFT, dp(16f), palette.keyMainText, strokePx)
-        rightArrowIcon = VectorIconDrawable(ImeIcon.CHEVRON_RIGHT, dp(16f), palette.keyMainText, strokePx)
+        leftArrowIcon = VectorIconDrawable(ImeIcon.CHEVRON_LEFT, dp(15f), palette.keyMainText, strokePx)
+        rightArrowIcon = VectorIconDrawable(ImeIcon.CHEVRON_RIGHT, dp(15f), palette.keyMainText, strokePx)
         settingsIcon = VectorIconDrawable(ImeIcon.SETTINGS, iconSz, palette.keyMainText, strokePx)
 
         armorBadge = makeIconPill(armorIcon, "離線裝甲").apply {
             visibility = View.GONE
+        }
+        incognitoBadge = makeIconPill(incognitoIcon, "隱身模式（點擊關閉）").apply {
+            visibility = View.GONE
+            setOnClickListener { listener?.onToggleIncognito() }
         }
         tradSimpBtn = makeTextPill("繁").apply {
             setOnClickListener { listener?.onToggleTradSimp() }
@@ -110,14 +129,37 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
         translateBtn = makeIconPill(translateIcon, "離線即時翻譯").apply {
             setOnClickListener { listener?.onTranslateToggleClick() }
         }
-        quickPasteChip = makeTextPill("").apply {
-            maxWidth = dp(155f)
+
+        // Full-width Quick-Paste chip with inverted [貼上] badge so users immediately recognize it's a paste button!
+        quickPasteTag = TextView(context).apply {
+            text = "貼上"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            includeFontPadding = false
+            setPadding(dp(5f), dp(2f), dp(5f), dp(2f))
+            background = GradientDrawable().apply { cornerRadius = dp(4f).toFloat() }
+        }
+        quickPasteText = TextView(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.DEFAULT_BOLD
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            compoundDrawablePadding = dp(4f)
+            includeFontPadding = false
+            setPadding(dp(5f), 0, dp(2f), 0)
+        }
+        quickPasteChip = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4f), dp(2f), dp(6f), dp(2f))
+            background = GradientDrawable().apply { cornerRadius = dp(6f).toFloat() }
             visibility = View.GONE
+            addView(quickPasteTag, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+            addView(quickPasteText, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
             setOnClickListener { listener?.onQuickPasteClick() }
         }
+
         undoChip = makeTextPill("復原").apply {
             setCompoundDrawables(undoIcon, null, null, null)
             compoundDrawablePadding = dp(4f)
@@ -128,14 +170,14 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
             }
         }
         statusBanner = TextView(context).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            setPadding(dp(6f), 0, dp(6f), 0)
+            setPadding(dp(5f), 0, dp(5f), 0)
             visibility = View.GONE
         }
 
-        val spacer = View(context)
+        spacer = View(context)
 
         cursorLeftBtn = makeArrowBtn(leftArrowIcon, "游標左移", -1)
         cursorRightBtn = makeArrowBtn(rightArrowIcon, "游標右移", +1)
@@ -144,19 +186,24 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
         }
 
         addView(armorBadge, iconPillLp())
+        addView(incognitoBadge, iconPillLp())
         addView(tradSimpBtn, pillLp())
         addView(voiceBtn, iconPillLp())
         addView(clipboardBtn, iconPillLp())
         addView(translateBtn, iconPillLp())
-        addView(quickPasteChip, pillLp())
+        addView(
+            quickPasteChip,
+            LayoutParams(0, dp(28f), 1f).apply { marginEnd = dp(4f) },
+        )
         addView(undoChip, pillLp())
-        addView(statusBanner, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+        addView(statusBanner, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         addView(spacer, LayoutParams(0, 1, 1f))
         addView(cursorLeftBtn, arrowLp())
         addView(cursorRightBtn, arrowLp())
-        addView(settingsBtn, LayoutParams(dp(36f), dp(32f)).apply { marginStart = dp(5f) })
+        addView(settingsBtn, LayoutParams(dp(32f), dp(28f)).apply { marginStart = dp(4f) })
 
         applyTheme(palette)
+        refreshSpacerAndWidths()
     }
 
     fun applyTheme(newPalette: ImeThemePalette) {
@@ -166,21 +213,25 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
         setPillBg(armorBadge, newPalette.warnBg)
         armorIcon.setIconColor(newPalette.warnText)
 
-        setPillBg(tradSimpBtn, newPalette.candPrimaryBg)
-        tradSimpBtn.setTextColor(newPalette.candPrimaryText)
+        setPillBg(incognitoBadge, newPalette.accentBg)
+        incognitoIcon.setIconColor(newPalette.accentText)
+
+        applyTradSimpStyle()
 
         setPillBg(voiceBtn, newPalette.fnKeyBg)
         voiceIcon.setIconColor(newPalette.keyMainText)
 
-        setPillBg(clipboardBtn, newPalette.fnKeyBg)
-        clipboardIcon.setIconColor(newPalette.keyMainText)
+        setPillBg(clipboardBtn, if (clipboardActive) newPalette.accentBg else newPalette.fnKeyBg)
+        clipboardIcon.setIconColor(if (clipboardActive) newPalette.accentText else newPalette.keyMainText)
 
-        setPillBg(translateBtn, newPalette.fnKeyBg)
-        translateIcon.setIconColor(newPalette.keyMainText)
+        setPillBg(translateBtn, if (translateActive) newPalette.accentBg else newPalette.fnKeyBg)
+        translateIcon.setIconColor(if (translateActive) newPalette.accentText else newPalette.keyMainText)
 
         setPillBg(quickPasteChip, newPalette.candPrimaryBg)
-        quickPasteChip.setTextColor(newPalette.candPrimaryText)
-        quickPasteKeyIcon.setIconColor(newPalette.candPrimaryText)
+        (quickPasteTag.background as? GradientDrawable)?.setColor(newPalette.accentBg)
+        quickPasteTag.setTextColor(newPalette.accentText)
+        quickPasteKeyIcon.setIconColor(newPalette.accentText)
+        quickPasteText.setTextColor(newPalette.candPrimaryText)
 
         setPillBg(undoChip, newPalette.candPrimaryBg)
         undoChip.setTextColor(newPalette.candPrimaryText)
@@ -197,24 +248,35 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
         settingsIcon.setIconColor(newPalette.keyMainText)
     }
 
+    private fun applyTradSimpStyle() {
+        if (simplifiedActive) {
+            // Unmistakable theme-matched highlight when Simplified Chinese mode is active!
+            setPillBg(tradSimpBtn, palette.accentBg)
+            tradSimpBtn.setTextColor(palette.accentText)
+        } else {
+            setPillBg(tradSimpBtn, palette.fnKeyBg)
+            tradSimpBtn.setTextColor(palette.keyMainText)
+        }
+    }
+
     private fun setPillBg(view: View, bgColor: Int) {
         val gd = (view.background as? GradientDrawable) ?: GradientDrawable().also { view.background = it }
         gd.setColor(bgColor)
-        gd.cornerRadius = dp(8f).toFloat()
+        gd.cornerRadius = dp(6f).toFloat()
     }
 
     private fun pillLp(): LayoutParams =
-        LayoutParams(LayoutParams.WRAP_CONTENT, dp(32f)).apply {
-            marginEnd = dp(5f)
+        LayoutParams(LayoutParams.WRAP_CONTENT, dp(28f)).apply {
+            marginEnd = dp(4f)
         }
 
     private fun iconPillLp(): LayoutParams =
-        LayoutParams(dp(34f), dp(32f)).apply {
-            marginEnd = dp(5f)
+        LayoutParams(dp(31f), dp(28f)).apply {
+            marginEnd = dp(4f)
         }
 
     private fun arrowLp(): LayoutParams =
-        LayoutParams(dp(34f), dp(32f)).apply {
+        LayoutParams(dp(31f), dp(28f)).apply {
             marginStart = dp(4f)
         }
 
@@ -222,10 +284,11 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
         return TextView(context).apply {
             this.text = text
             gravity = Gravity.CENTER
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(dp(9f), dp(2f), dp(9f), dp(2f))
-            background = GradientDrawable().apply { cornerRadius = dp(8f).toFloat() }
+            includeFontPadding = false
+            setPadding(dp(8f), dp(1f), dp(8f), dp(1f))
+            background = GradientDrawable().apply { cornerRadius = dp(6f).toFloat() }
         }
     }
 
@@ -234,7 +297,7 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
             setImageDrawable(icon)
             scaleType = ImageView.ScaleType.CENTER
             contentDescription = desc
-            background = GradientDrawable().apply { cornerRadius = dp(8f).toFloat() }
+            background = GradientDrawable().apply { cornerRadius = dp(6f).toFloat() }
         }
     }
 
@@ -260,10 +323,6 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
         }
     }
 
-    private var voiceButtonVisible: Boolean = true
-    private var voiceModelReady: Boolean = true
-    private var showVoiceIconPref: Boolean = true
-
     fun configureToolbar(
         showArrows: Boolean,
         clipEnabled: Boolean,
@@ -273,8 +332,6 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
     ) {
         showVoiceIconPref = showVoiceIcon
         voiceModelReady = voiceReady
-        // Only show the toolbar voice button when BOTH pref is on AND voice pack is installed
-        // (users can still long-press comma to see the download & security trust prompt)
         voiceButtonVisible = showVoiceIcon && voiceReady
         voiceBtn.visibility = if (voiceButtonVisible) View.VISIBLE else View.GONE
         clipboardBtn.visibility = if (clipEnabled) View.VISIBLE else View.GONE
@@ -282,36 +339,53 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
         val arrowVis = if (showArrows) View.VISIBLE else View.GONE
         cursorLeftBtn.visibility = arrowVis
         cursorRightBtn.visibility = arrowVis
-        refreshArrowWidths()
+        refreshSpacerAndWidths()
     }
 
     fun setTranslateActive(active: Boolean) {
+        translateActive = active
         setPillBg(translateBtn, if (active) palette.accentBg else palette.fnKeyBg)
         translateIcon.setIconColor(if (active) palette.accentText else palette.keyMainText)
+        onNoticeChanged?.invoke()
     }
 
     fun setClipboardActive(active: Boolean) {
+        clipboardActive = active
         setPillBg(clipboardBtn, if (active) palette.accentBg else palette.fnKeyBg)
         clipboardIcon.setIconColor(if (active) palette.accentText else palette.keyMainText)
+        onNoticeChanged?.invoke()
     }
 
     fun setQuickPasteEntry(entry: ArmoredClipboardManager.ClipEntry?) {
         if (entry == null) {
             quickPasteChip.visibility = View.GONE
         } else {
-            val clean = entry.text.replace('\n', ' ')
-            val preview = if (clean.length > 9) clean.take(9) + "…" else clean
+            val clean = entry.text.replace('\n', ' ').trim()
             if (entry.isOtp) {
-                quickPasteChip.setCompoundDrawables(quickPasteKeyIcon, null, null, null)
-                quickPasteChip.text = preview
+                quickPasteTag.setCompoundDrawables(quickPasteKeyIcon, null, null, null)
+                quickPasteTag.compoundDrawablePadding = dp(2f)
+                quickPasteTag.text = "驗證碼"
             } else {
-                quickPasteChip.setCompoundDrawables(null, null, null, null)
-                quickPasteChip.text = "貼上 $preview"
+                quickPasteTag.setCompoundDrawables(null, null, null, null)
+                quickPasteTag.text = "貼上"
             }
+            quickPasteText.text = clean
             quickPasteChip.visibility = View.VISIBLE
         }
-        refreshArrowWidths()
+        refreshSpacerAndWidths()
+        onNoticeChanged?.invoke()
     }
+
+    fun hasQuickPaste(): Boolean = quickPasteChip.visibility == View.VISIBLE
+
+    fun hasActiveNotice(): Boolean =
+        quickPasteChip.visibility == View.VISIBLE ||
+            undoChip.visibility == View.VISIBLE ||
+            statusBanner.visibility == View.VISIBLE ||
+            armorBadge.visibility == View.VISIBLE ||
+            incognitoBadge.visibility == View.VISIBLE ||
+            translateActive ||
+            clipboardActive
 
     fun setVoiceModelReady(ready: Boolean) {
         voiceModelReady = ready
@@ -319,16 +393,25 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
         voiceBtn.visibility = if (voiceButtonVisible) View.VISIBLE else View.GONE
         voiceBtn.alpha = if (ready) 1.0f else 0.42f
         voiceBtn.contentDescription = if (ready) "離線語音" else "離線語音（尚未下載語音包）"
-        refreshArrowWidths()
+        refreshSpacerAndWidths()
     }
 
     fun setArmorActive(active: Boolean) {
         armorBadge.visibility = if (active) View.VISIBLE else View.GONE
-        refreshArrowWidths()
+        refreshSpacerAndWidths()
+        onNoticeChanged?.invoke()
+    }
+
+    fun setIncognitoActive(active: Boolean) {
+        incognitoBadge.visibility = if (active) View.VISIBLE else View.GONE
+        refreshSpacerAndWidths()
+        onNoticeChanged?.invoke()
     }
 
     fun setSimplifiedMode(simplified: Boolean) {
-        tradSimpBtn.text = if (simplified) "简" else "繁"
+        simplifiedActive = simplified
+        tradSimpBtn.text = if (simplified) "簡" else "繁"
+        applyTradSimpStyle()
     }
 
     fun showStatus(msg: String?) {
@@ -338,29 +421,33 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
         } else {
             statusBanner.visibility = View.GONE
         }
-        refreshArrowWidths()
+        refreshSpacerAndWidths()
+        onNoticeChanged?.invoke()
     }
 
     fun showUndoChip(show: Boolean) {
         undoChip.visibility = if (show) View.VISIBLE else View.GONE
-        refreshArrowWidths()
+        refreshSpacerAndWidths()
+        onNoticeChanged?.invoke()
     }
 
     /**
-     * When voice button is hidden & no middle chip is crowding the toolbar, widen [<] and [>]
-     * cursor buttons to a generous 72dp (2.1x wider!) so cursor nudging is effortless!
+     * When Quick-Paste or Status banner is visible, hide the empty spacer so Quick-Paste stretches
+     * seamlessly right up to [<] [>] with zero awkward gap regardless of copied text length!
      */
-    private fun refreshArrowWidths() {
+    private fun refreshSpacerAndWidths() {
+        val middleStretches = quickPasteChip.visibility == View.VISIBLE || statusBanner.visibility == View.VISIBLE
+        spacer.visibility = if (middleStretches) View.GONE else View.VISIBLE
+
         if (cursorLeftBtn.visibility != View.VISIBLE) return
-        val crowded = quickPasteChip.visibility == View.VISIBLE ||
-            undoChip.visibility == View.VISIBLE ||
-            statusBanner.visibility == View.VISIBLE
-        val leftCount = listOf(armorBadge, voiceBtn, clipboardBtn, translateBtn).count { it.visibility == View.VISIBLE }
+        val crowded = middleStretches || undoChip.visibility == View.VISIBLE
+        val leftCount = listOf(armorBadge, incognitoBadge, voiceBtn, clipboardBtn, translateBtn)
+            .count { it.visibility == View.VISIBLE }
         val targetDp = when {
-            crowded -> 34f
-            leftCount <= 1 -> 72f
-            leftCount == 2 -> 56f
-            else -> 44f
+            crowded -> 31f
+            leftCount <= 1 -> 68f
+            leftCount == 2 -> 52f
+            else -> 40f
         }
         val targetW = dp(targetDp)
         fun updateW(btn: ImageView) {

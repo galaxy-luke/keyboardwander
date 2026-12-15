@@ -26,6 +26,7 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
     }
 
     var listener: Listener? = null
+    var onContentChanged: (() -> Unit)? = null
 
     private val density = resources.displayMetrics.density
     private val strokePx = 1.85f * density
@@ -78,7 +79,7 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
     init {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(6f), dp(4f), dp(6f), dp(4f))
+        setPadding(dp(5f), dp(2f), dp(5f), dp(2f))
 
         moveIcon = VectorIconDrawable(ImeIcon.MOVE_ARROWS, dp(16f), palette.accentBg, strokePx)
         warnIcon = VectorIconDrawable(ImeIcon.WARNING, dp(16f), palette.warnText, strokePx)
@@ -207,10 +208,13 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
     }
 
     fun recommendedHeightPx(): Int {
-        val singleDp = (candidateFontSp * 2.0f + 14f).coerceIn(44f, 82f)
-        val totalDp = if (twoRowMode) (singleDp * 1.78f).coerceIn(82f, 134f) else singleDp
+        val singleDp = (candidateFontSp * 1.55f + 7f).coerceIn(34f, 64f)
+        val totalDp = if (twoRowMode) (singleDp * 1.82f).coerceIn(68f, 118f) else singleDp
         return dp(totalDp)
     }
+
+    fun hasDisplayContent(): Boolean =
+        lastCandidates.isNotEmpty() || trackpadBanner.visibility == View.VISIBLE || clearAllPromptVisible
 
     fun setTwoRowMode(enabled: Boolean) {
         if (twoRowMode == enabled) return
@@ -234,6 +238,7 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
         trackpadBanner.visibility = if (active) View.VISIBLE else View.GONE
         clearAllConfirmBar.visibility = View.GONE
         candScroll.visibility = if (active) View.GONE else View.VISIBLE
+        onContentChanged?.invoke()
     }
 
     fun showClearAllConfirm(show: Boolean) {
@@ -241,6 +246,7 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
         trackpadBanner.visibility = View.GONE
         clearAllConfirmBar.visibility = if (show) View.VISIBLE else View.GONE
         candScroll.visibility = if (show) View.GONE else View.VISIBLE
+        onContentChanged?.invoke()
     }
 
     fun isClearAllConfirmShowing(): Boolean = clearAllPromptVisible
@@ -261,6 +267,7 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
         lastHighlightFirst = highlightFirstAsDefault
         candScroll.scrollTo(0, 0)
         renderCandidateCards(candidates, highlightFirstAsDefault, subLabels)
+        onContentChanged?.invoke()
     }
 
     private fun obtainSlot(row: LinearLayout, pool: ArrayList<CardSlot>, slotIdx: Int, corner: Float): CardSlot {
@@ -344,7 +351,7 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
                 slot.subTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, (sp * 0.46f).coerceIn(9.5f, 12.5f))
                 slot.subTv.visibility = View.VISIBLE
             } else {
-                slot.container.setPadding(hPad, dp(2f), hPad, dp(2f))
+                slot.container.setPadding(hPad, dp(1f), hPad, dp(1f))
                 slot.mainTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
                 slot.subTv.visibility = View.GONE
             }
