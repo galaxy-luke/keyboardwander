@@ -1865,7 +1865,7 @@ class FongKeyImeService : InputMethodService() {
         handwritingPad.setSimplifiedMode(simplifiedMode)
         applyFullScreenInkSettings()
         handwritingPad.clearCanvas()
-        keyboardView.visibility = View.INVISIBLE
+        keyboardView.visibility = View.GONE
         handwritingPad.visibility = View.VISIBLE
         syncChromeVisibility()
         bindHandwritingService()
@@ -1903,12 +1903,13 @@ class FongKeyImeService : InputMethodService() {
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 0,
             )
-            keyboardView.visibility = View.INVISIBLE
+            keyboardView.visibility = View.GONE
             val normalH = resolveBodyPanelHeightPx()
             handwritingPad.layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 normalH,
             )
+            window?.window?.decorView?.requestLayout()
         }
         imeWindowRoot.requestLayout()
         syncChromeVisibility()
@@ -2024,11 +2025,11 @@ class FongKeyImeService : InputMethodService() {
             keyboardView.visibility = View.VISIBLE
         }
         syncBodyPanelHeights(resolveBodyPanelHeightPx())
+        imeWindowRoot.requestLayout()
+        window?.window?.decorView?.requestLayout()
         syncChromeVisibility()
         runCatching { hwService?.releaseModel() }
-        if (!simplifiedMode) {
-            engine?.trimMemory(1)
-        }
+        engine?.trimMemory(1)
     }
 
     private fun bindHandwritingService() {

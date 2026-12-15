@@ -54,6 +54,7 @@ class OfflineHandwritingService : Service() {
     private val hwExecutor = Executors.newSingleThreadExecutor()
     private val lock = Any()
     private val releaseGen = AtomicLong(0L)
+    private val latestRequestedId = AtomicLong(0L)
 
     @Volatile private var mlKitInitialized = false
     @Volatile private var modelVerifiedReady = false
@@ -142,6 +143,7 @@ class OfflineHandwritingService : Service() {
         callback: IHandwritingCallback,
     ) {
         val t0 = SystemClock.elapsedRealtime()
+        if (requestId < latestRequestedId.get()) return
         try {
             val inkBuilder = Ink.builder()
             var offset = 0
@@ -302,6 +304,7 @@ class OfflineHandwritingService : Service() {
         ) {
             assertSameUid()
             if (callback == null || xs == null || ys == null || ts == null || strokeLens == null) return
+            latestRequestedId.set(requestId)
             if (xs.isEmpty() || strokeLens.isEmpty()) {
                 runCatching { callback.onCandidates(requestId, emptyArray()) }
                 return

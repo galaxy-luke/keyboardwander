@@ -41,12 +41,13 @@ class PerfHudView(context: Context) : TextView(context) {
     private val memInfo = Debug.MemoryInfo()
     private var lastCpuTicks = -1L
     private var lastWallMs = 0L
+    private var lastFormatted = ""
 
     private val bgSampler = object : Runnable {
         override fun run() {
             if (!monitoring) return
             sampleOnBackgroundThread()
-            bgHandler?.postDelayed(this, 1000L)
+            bgHandler?.postDelayed(this, 1500L)
         }
     }
 
@@ -100,6 +101,7 @@ class PerfHudView(context: Context) : TextView(context) {
         Debug.getMemoryInfo(memInfo)
         val pssMb = memInfo.totalPss / 1024.0
         val dirtyMb = memInfo.totalPrivateDirty / 1024.0
+        val gfxMb = (memInfo.getMemoryStat("summary.graphics")?.toDoubleOrNull() ?: 0.0) / 1024.0
 
         val nowWall = SystemClock.elapsedRealtime()
         val nowTicks = readProcCpuTicks()
@@ -120,12 +122,15 @@ class PerfHudView(context: Context) : TextView(context) {
         }
         val formatted = String.format(
             Locale.US,
-            "📊 :ime Dirty %.1fMB (PSS %.1fMB) │ CPU %.1f%% │ 語音:%s",
+            ":ime Dirty %.1fM (Gfx %.1fM · PSS %.1fM) │ CPU %.1f%% │ 語音:%s",
             dirtyMb,
+            gfxMb,
             pssMb,
             cpuPct,
             voiceStateTag,
         )
+        if (formatted == lastFormatted) return
+        lastFormatted = formatted
         uiHandler.post {
             if (!monitoring) return@post
             setTextColor(color)
