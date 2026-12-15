@@ -541,7 +541,8 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
         // Pre-allocated flat segment buffer (x0,y0,x1,y1) rendered via a SINGLE canvas.drawLines() call:
         // Completely eliminates Skia GPU Path-Mask Atlas bloat (drops :ime GPU Dirty RAM by ~180MB!)
         // and eliminates per-frame CPU path tessellation on full-screen high-refresh displays.
-        private val maxPointsCap = 1024
+        private val maxPointsCap = 2560
+        private val maxStrokesCap = 64
         private val lineSegments = FloatArray(maxPointsCap * 4)
         private var lineFloatCount = 0
         private var redrawPending = false
@@ -702,7 +703,10 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
                     handler.removeCallbacks(autoCommitRunnable)
                     onAnyTouchDown?.invoke()
 
-                    if (strokes.size >= 40 || totalBufferedPoints >= maxPointsCap) {
+                    if (strokes.size >= maxStrokesCap || totalBufferedPoints >= maxPointsCap) {
+                        // Buffer full: still keep pointer tracked cleanly so ACTION_UP ALWAYS restarts auto-commit & clears!
+                        activePointerId = event.getPointerId(0)
+                        activeStroke = null
                         return true
                     }
                     activePointerId = event.getPointerId(0)
@@ -794,6 +798,10 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
                     val pIdx = event.findPointerIndex(activePointerId)
                     if (pIdx >= 0) {
                         finishActiveStroke(event.getX(pIdx), event.getY(pIdx), ptTime, wallNow)
+                    } else if (strokes.isNotEmpty() && activeStroke == null) {
+                        // Safety net: lifting any finger ALWAYS guarantees auto-commit & clear timer is active
+                        handler.removeCallbacks(autoCommitRunnable)
+                        handler.postDelayed(autoCommitRunnable, autoCommitMs)
                     }
                     return true
                 }
@@ -818,21 +826,24 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
         }
 
         private fun finishActiveStroke(x: Float, y: Float, ptTime: Long, wallNow: Long) {
+            val hadActive = activeStroke != null
             activeStroke?.let { sb ->
                 if (totalBufferedPoints < maxPointsCap) {
                     sb.xs.add(x)
                     sb.ys.add(y)
                     sb.ts.add(ptTime)
                     totalBufferedPoints++
+                    appendLineSegment(lastX, lastY, x, y)
                 }
-                appendLineSegment(lastX, lastY, x, y)
             }
             activeStroke = null
             activePointerId = MotionEvent.INVALID_POINTER_ID
             lastStrokeUpMs = wallNow
             scheduleRedraw()
             if (strokes.isNotEmpty()) {
-                dispatchRecognize()
+                if (hadActive) {
+                    dispatchRecognize()
+                }
                 handler.removeCallbacks(autoCommitRunnable)
                 handler.postDelayed(autoCommitRunnable, autoCommitMs)
             }

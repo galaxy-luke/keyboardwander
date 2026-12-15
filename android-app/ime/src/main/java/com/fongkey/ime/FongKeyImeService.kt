@@ -220,9 +220,7 @@ class FongKeyImeService : InputMethodService() {
                     subLabels = currentHandwritingReadings,
                 )
             }
-            if (::handwritingPad.isInitialized) {
-                handwritingPad.clearCanvas()
-            }
+            clearAllHandwritingStrokes()
         }
     }
 
@@ -262,7 +260,7 @@ class FongKeyImeService : InputMethodService() {
                     if (hwPendingAutoCommit) {
                         hwPendingAutoCommit = false
                         hwCharStartReqId = hwReqIdGen.incrementAndGet()
-                        handwritingPad.clearCanvas()
+                        clearAllHandwritingStrokes()
                     }
                     return@runOnUiThreadSafe
                 }
