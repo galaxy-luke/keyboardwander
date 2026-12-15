@@ -33,6 +33,7 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
         fun onQuickPasteClick()
         fun onUndoSwipeDelete()
         fun onCursorArrowStep(deltaX: Int)
+        fun onResizeButtonClick()
         fun onOpenSettingsClick()
     }
 
@@ -52,6 +53,7 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
     private val undoIcon: VectorIconDrawable
     private val leftArrowIcon: VectorIconDrawable
     private val rightArrowIcon: VectorIconDrawable
+    private val resizeIcon: VectorIconDrawable
     private val settingsIcon: VectorIconDrawable
 
     private val armorBadge: ImageView
@@ -68,6 +70,7 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
     private val spacer: View
     private val cursorLeftBtn: ImageView
     private val cursorRightBtn: ImageView
+    private val resizeBtn: ImageView
     private val settingsBtn: ImageView
 
     private var simplifiedActive: Boolean = false
@@ -107,6 +110,7 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
         undoIcon = VectorIconDrawable(ImeIcon.UNDO, miniIconSz, palette.candPrimaryText, strokePx)
         leftArrowIcon = VectorIconDrawable(ImeIcon.CHEVRON_LEFT, dp(15f), palette.keyMainText, strokePx)
         rightArrowIcon = VectorIconDrawable(ImeIcon.CHEVRON_RIGHT, dp(15f), palette.keyMainText, strokePx)
+        resizeIcon = VectorIconDrawable(ImeIcon.RESIZE, iconSz, palette.keyMainText, strokePx)
         settingsIcon = VectorIconDrawable(ImeIcon.SETTINGS, iconSz, palette.keyMainText, strokePx)
 
         armorBadge = makeIconPill(armorIcon, "離線裝甲").apply {
@@ -181,6 +185,9 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
 
         cursorLeftBtn = makeArrowBtn(leftArrowIcon, "游標左移", -1)
         cursorRightBtn = makeArrowBtn(rightArrowIcon, "游標右移", +1)
+        resizeBtn = makeIconPill(resizeIcon, "即時拖拉調整鍵盤尺寸").apply {
+            setOnClickListener { listener?.onResizeButtonClick() }
+        }
         settingsBtn = makeIconPill(settingsIcon, "FongKey 設定").apply {
             setOnClickListener { listener?.onOpenSettingsClick() }
         }
@@ -200,7 +207,8 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
         addView(spacer, LayoutParams(0, 1, 1f))
         addView(cursorLeftBtn, arrowLp())
         addView(cursorRightBtn, arrowLp())
-        addView(settingsBtn, LayoutParams(dp(32f), dp(28f)).apply { marginStart = dp(4f) })
+        addView(resizeBtn, LayoutParams(dp(31f), dp(28f)).apply { marginStart = dp(4f) })
+        addView(settingsBtn, LayoutParams(dp(31f), dp(28f)).apply { marginStart = dp(4f) })
 
         applyTheme(palette)
         refreshSpacerAndWidths()
@@ -243,6 +251,9 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
         leftArrowIcon.setIconColor(newPalette.keyMainText)
         setPillBg(cursorRightBtn, newPalette.fnKeyBg)
         rightArrowIcon.setIconColor(newPalette.keyMainText)
+
+        setPillBg(resizeBtn, newPalette.fnKeyBg)
+        resizeIcon.setIconColor(newPalette.keyMainText)
 
         setPillBg(settingsBtn, newPalette.fnKeyBg)
         settingsIcon.setIconColor(newPalette.keyMainText)

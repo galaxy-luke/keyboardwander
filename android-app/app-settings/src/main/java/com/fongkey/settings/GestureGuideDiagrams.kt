@@ -55,7 +55,7 @@ class FlickCrossPreviewCanvas(context: Context) : View(context) {
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
-        setMeasuredDimension(w, (162f * density).toInt())
+        setMeasuredDimension(w, (204f * density).toInt())
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -65,14 +65,15 @@ class FlickCrossPreviewCanvas(context: Context) : View(context) {
         canvas.drawRoundRect(rect, 14f * density, 14f * density, bgPaint)
 
         val chipW = ((w - 44f * density) / 3f).coerceIn(72f * density, 108f * density)
-        val chipH = 34f * density
-        val gap = 8f * density
+        val chipH = 32f * density
+        val gap = 7f * density
         val cx = w * 0.5f
-        val row1Top = 18f * density
+        val row1Top = 16f * density
         val row2Top = row1Top + chipH + gap
-        val r = 17f * density
+        val row3Top = row2Top + chipH + gap
+        val r = 16f * density
 
-        fun drawChip(left: Float, top: Float, arrow: String, actionId: String, isCenter: Boolean = false) {
+        fun drawChip(left: Float, top: Float, arrow: String, actionId: String, isCenter: Boolean = false, warnHint: Boolean = false) {
             val disabled = !isCenter && actionId == QuickFlickCatalog.ACTION_NONE
             rect.set(left, top, left + chipW, top + chipH)
             if (isCenter) {
@@ -84,27 +85,36 @@ class FlickCrossPreviewCanvas(context: Context) : View(context) {
                 chipBgPaint.alpha = if (disabled) 110 else 255
                 canvas.drawRoundRect(rect, r, r, chipBgPaint)
                 canvas.drawRoundRect(rect, r, r, chipBorderPaint)
-                labelPaint.color = if (disabled) palette.keySubText else palette.keyMainText
-                val txt = "$arrow ${QuickFlickCatalog.shortLabelFor(actionId)}"
+                labelPaint.color = when {
+                    warnHint -> palette.warnText
+                    disabled -> palette.keySubText
+                    else -> palette.keyMainText
+                }
+                val txt = if (warnHint && disabled) "$arrow 不建議" else "$arrow ${QuickFlickCatalog.shortLabelFor(actionId)}"
                 val ty = rect.centerY() - (labelPaint.descent() + labelPaint.ascent()) * 0.5f
                 canvas.drawText(txt, rect.centerX(), ty, labelPaint)
             }
         }
 
-        // Row 1: ↖ | ↑ (arch lift) | ↗
-        drawChip(cx - chipW * 1.5f - gap, row1Top + 4f * density, "↖", prefs.flickUpLeft)
+        // Row 1: ↖ | ↑ | ↗
+        drawChip(cx - chipW * 1.5f - gap, row1Top + 3f * density, "↖", prefs.flickUpLeft)
         drawChip(cx - chipW * 0.5f, row1Top - 2f * density, "↑", prefs.flickUp)
-        drawChip(cx + chipW * 0.5f + gap, row1Top + 4f * density, "↗", prefs.flickUpRight)
+        drawChip(cx + chipW * 0.5f + gap, row1Top + 3f * density, "↗", prefs.flickUpRight)
 
         // Row 2: ← | ✕ 取消 | →
-        drawChip(cx - chipW * 1.5f - gap, row2Top + 4f * density, "←", prefs.flickLeft)
-        drawChip(cx - chipW * 0.5f, row2Top + 4f * density, "", "", isCenter = true)
-        drawChip(cx + chipW * 0.5f + gap, row2Top + 4f * density, "→", prefs.flickRight)
+        drawChip(cx - chipW * 1.5f - gap, row2Top + 3f * density, "←", prefs.flickLeft)
+        drawChip(cx - chipW * 0.5f, row2Top + 3f * density, "", "", isCenter = true)
+        drawChip(cx + chipW * 0.5f + gap, row2Top + 3f * density, "→", prefs.flickRight)
 
-        // Anchor [123] keycap below center
+        // Row 3: ↙ (warning hint) | ↓ | ↘
+        drawChip(cx - chipW * 1.5f - gap, row3Top + 3f * density, "↙", prefs.flickDownLeft, warnHint = true)
+        drawChip(cx - chipW * 0.5f, row3Top + 3f * density, "↓", prefs.flickDown)
+        drawChip(cx + chipW * 0.5f + gap, row3Top + 3f * density, "↘", prefs.flickDownRight)
+
+        // Anchor [123] keycap below 3x3 grid
         val kw = 58f * density
-        val kh = 32f * density
-        val ky = row2Top + chipH + 14f * density
+        val kh = 30f * density
+        val ky = row3Top + chipH + 12f * density
         rect.set(cx - kw * 0.5f, ky, cx + kw * 0.5f, ky + kh)
         canvas.drawRoundRect(rect, 6f * density, 6f * density, keyBgPaint)
         canvas.drawRoundRect(rect, 6f * density, 6f * density, chipBorderPaint)
@@ -113,7 +123,7 @@ class FlickCrossPreviewCanvas(context: Context) : View(context) {
         canvas.drawText("123 +", rect.centerX(), kyText, labelPaint)
 
         subPaint.color = palette.keySubText
-        canvas.drawText("短按開數字 · 往外滑 0.1 秒盲撥 · 按住 0.34 秒展開", cx, h - 7f * density, subPaint)
+        canvas.drawText("8 方向皆可自訂（↙ 左下不建議但仍可設定）· 中央固定取消", cx, h - 7f * density, subPaint)
     }
 }
 

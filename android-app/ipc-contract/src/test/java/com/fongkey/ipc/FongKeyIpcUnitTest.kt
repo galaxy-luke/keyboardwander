@@ -25,7 +25,7 @@ class FongKeyIpcUnitTest {
                 """.trimIndent()
             )
             val p = FongKeyPrefs.loadFromFile(tmp)
-            assertEquals(130, p.heightPercent)
+            assertEquals(140, p.heightPercent)
             assertEquals(80, p.fontScalePercent)
             assertEquals(32, p.candidateFontSp)
             // Schema v1 -> v2 de-duplicates toolbar mic icon
@@ -161,6 +161,9 @@ class FongKeyIpcUnitTest {
             flickUp = QuickFlickCatalog.ACTION_VOICE,
             flickUpRight = QuickFlickCatalog.ACTION_RESIZE,
             flickRight = QuickFlickCatalog.ACTION_NONE,
+            flickDownRight = QuickFlickCatalog.ACTION_CLIPBOARD,
+            flickDown = QuickFlickCatalog.ACTION_INCOGNITO,
+            flickDownLeft = QuickFlickCatalog.ACTION_SETTINGS,
         )
         val tmp = File.createTempFile("fk_prefs_v5_", ".properties")
         try {
@@ -177,6 +180,9 @@ class FongKeyIpcUnitTest {
             assertEquals(QuickFlickCatalog.ACTION_ZH_LAYOUT, loaded.flickUpLeft)
             assertEquals(QuickFlickCatalog.ACTION_RESIZE, loaded.flickUpRight)
             assertEquals(QuickFlickCatalog.ACTION_NONE, loaded.flickRight)
+            assertEquals(QuickFlickCatalog.ACTION_CLIPBOARD, loaded.flickDownRight)
+            assertEquals(QuickFlickCatalog.ACTION_INCOGNITO, loaded.flickDown)
+            assertEquals(QuickFlickCatalog.ACTION_SETTINGS, loaded.flickDownLeft)
         } finally {
             tmp.delete()
         }

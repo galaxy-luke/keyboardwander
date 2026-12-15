@@ -561,6 +561,7 @@ class FongKeyImeService : InputMethodService() {
                 override fun onQuickPasteClick() = pasteQuickPill()
                 override fun onUndoSwipeDelete() = undoLastSwipeDelete()
                 override fun onCursorArrowStep(deltaX: Int) = handleCursorMove(deltaX, 0)
+                override fun onResizeButtonClick() = openResizeOverlay()
                 override fun onOpenSettingsClick() = openSettingsFromKeyboard()
             }
         }
@@ -910,25 +911,61 @@ class FongKeyImeService : InputMethodService() {
         resizeOverlay = KeyboardResizeOverlayView(this).apply {
             visibility = View.GONE
             listener = object : KeyboardResizeOverlayView.Listener {
-                override fun onLiveResizeChanged(heightPercent: Int, bottomOffsetDp: Int) {
-                    prefs = prefs.copy(heightPercent = heightPercent, bottomOffsetDp = bottomOffsetDp)
+                override fun onLiveResizeChanged(
+                    heightPercent: Int,
+                    bottomOffsetDp: Int,
+                    sideMarginLeftDp: Int,
+                    sideMarginRightDp: Int,
+                ) {
+                    prefs = prefs.copy(
+                        heightPercent = heightPercent,
+                        bottomOffsetDp = bottomOffsetDp,
+                        sideMarginLeftDp = sideMarginLeftDp,
+                        sideMarginRightDp = sideMarginRightDp,
+                    )
                     keyboardView.applyPrefs(prefs)
+                    applySideMargins()
                     applyBottomSpacerHeight()
+                    syncBodyPanelHeights(keyboardView.desiredHeightPx())
                 }
 
                 override fun onResizeReset() {
-                    prefs = prefs.copy(heightPercent = 100, bottomOffsetDp = 46)
+                    prefs = prefs.copy(
+                        heightPercent = 100,
+                        bottomOffsetDp = 46,
+                        sideMarginLeftDp = 0,
+                        sideMarginRightDp = 0,
+                    )
                     keyboardView.applyPrefs(prefs)
+                    applySideMargins()
                     applyBottomSpacerHeight()
+                    syncBodyPanelHeights(keyboardView.desiredHeightPx())
                 }
 
-                override fun onResizeConfirm(heightPercent: Int, bottomOffsetDp: Int) {
-                    prefs = prefs.copy(heightPercent = heightPercent, bottomOffsetDp = bottomOffsetDp)
+                override fun onResizeConfirm(
+                    heightPercent: Int,
+                    bottomOffsetDp: Int,
+                    sideMarginLeftDp: Int,
+                    sideMarginRightDp: Int,
+                ) {
+                    prefs = prefs.copy(
+                        heightPercent = heightPercent,
+                        bottomOffsetDp = bottomOffsetDp,
+                        sideMarginLeftDp = sideMarginLeftDp,
+                        sideMarginRightDp = sideMarginRightDp,
+                    )
                     keyboardView.applyPrefs(prefs)
+                    applySideMargins()
                     applyBottomSpacerHeight()
+                    syncBodyPanelHeights(keyboardView.desiredHeightPx())
                     ioExecutor.execute {
                         FongKeyPrefs.updateAtomic(this@FongKeyImeService) { cur ->
-                            cur.copy(heightPercent = heightPercent, bottomOffsetDp = bottomOffsetDp)
+                            cur.copy(
+                                heightPercent = heightPercent,
+                                bottomOffsetDp = bottomOffsetDp,
+                                sideMarginLeftDp = sideMarginLeftDp,
+                                sideMarginRightDp = sideMarginRightDp,
+                            )
                         }
                     }
                     closeResizeOverlay()
@@ -1245,6 +1282,7 @@ class FongKeyImeService : InputMethodService() {
         // Apply voice layout mode AFTER sensitive check kills voice (eliminates 1-frame flicker in password box)
         applyVoiceLayoutMode(voiceOpen = (voiceState != 0))
         applyCandidateBarSizing()
+        applySideMargins()
         applyBottomSpacerHeight()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             rootContainer.requestApplyInsets()
@@ -1309,6 +1347,9 @@ class FongKeyImeService : InputMethodService() {
         syncKeyboardLayout()
         syncBodyPanelHeights(resolveBodyPanelHeightPx())
         syncChromeVisibility()
+        if (FongKeyPrefs.consumeOpenResizeOverlayRequest(this)) {
+            mainHandler.post { openResizeOverlay() }
+        }
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
@@ -1522,10 +1563,25 @@ class FongKeyImeService : InputMethodService() {
         closeHandwritingPad()
         closeClipboardPanel()
         resizeOverlayOpen = true
-        syncBodyPanelHeights(resolveBodyPanelHeightPx())
-        resizeOverlay.startSession(prefs.heightPercent, prefs.bottomOffsetDp)
+        syncBodyPanelHeights(keyboardView.desiredHeightPx())
+        resizeOverlay.startSession(
+            prefs.heightPercent,
+            prefs.bottomOffsetDp,
+            prefs.sideMarginLeftDp,
+            prefs.sideMarginRightDp,
+        )
         resizeOverlay.visibility = View.VISIBLE
         syncChromeVisibility()
+    }
+
+    private fun applySideMargins() {
+        if (!::bodyStack.isInitialized) return
+        val density = resources.displayMetrics.density
+        val leftPx = (prefs.sideMarginLeftDp.coerceIn(0, 90) * density).toInt()
+        val rightPx = (prefs.sideMarginRightDp.coerceIn(0, 90) * density).toInt()
+        if (bodyStack.paddingLeft != leftPx || bodyStack.paddingRight != rightPx) {
+            bodyStack.setPadding(leftPx, 0, rightPx, 0)
+        }
     }
 
     private fun closeResizeOverlay() {

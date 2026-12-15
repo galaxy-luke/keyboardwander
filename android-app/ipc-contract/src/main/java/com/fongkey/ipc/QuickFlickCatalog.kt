@@ -28,6 +28,9 @@ object QuickFlickCatalog {
     const val DEFAULT_UP = ACTION_VOICE
     const val DEFAULT_UP_RIGHT = ACTION_HANDWRITING
     const val DEFAULT_RIGHT = ACTION_CLIPBOARD
+    const val DEFAULT_DOWN_RIGHT = ACTION_RESIZE
+    const val DEFAULT_DOWN = ACTION_INCOGNITO
+    const val DEFAULT_DOWN_LEFT = ACTION_NONE
 
     val ALL: List<QuickFlickOption> = listOf(
         QuickFlickOption(ACTION_SETTINGS, "FongKey 設定", "設定", "快速開啟主設定中心"),

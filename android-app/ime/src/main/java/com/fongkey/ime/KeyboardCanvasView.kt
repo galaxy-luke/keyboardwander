@@ -61,6 +61,9 @@ class KeyboardCanvasView(context: Context) : View(context) {
         UP,
         UP_RIGHT,
         RIGHT,
+        DOWN_RIGHT,
+        DOWN,
+        DOWN_LEFT,
     }
 
     private var mode: KeyboardMode = KeyboardMode.DAQIAN_41
@@ -767,6 +770,9 @@ class KeyboardCanvasView(context: Context) : View(context) {
         FlickDir.UP -> prefs.flickUp
         FlickDir.UP_RIGHT -> prefs.flickUpRight
         FlickDir.RIGHT -> prefs.flickRight
+        FlickDir.DOWN_RIGHT -> prefs.flickDownRight
+        FlickDir.DOWN -> prefs.flickDown
+        FlickDir.DOWN_LEFT -> prefs.flickDownLeft
         FlickDir.NONE -> QuickFlickCatalog.ACTION_NONE
     }
 
@@ -799,17 +805,25 @@ class KeyboardCanvasView(context: Context) : View(context) {
     private fun drawQuickFlickHud(canvas: Canvas, activeBox: KeyBox) {
         if (quickFlickPeeking) {
             val chipW = 66f * density
-            val chipH = 32f * density
-            val gap = 6f * density
-            val chipR = 16f * density
+            val chipH = 30f * density
+            val gap = 5.5f * density
+            val chipR = 15f * density
             val margin = 6f * density
             val minAnchor = chipW * 1.5f + gap + margin
             val maxAnchor = (width - minAnchor).coerceAtLeast(minAnchor)
             val anchorX = activeBox.rect.centerX().coerceIn(minAnchor, maxAnchor)
 
-            val upArchLift = 5f * density
-            val minRow2Bottom = chipH * 2f + gap + upArchLift + margin
-            val row2Bottom = (activeBox.rect.top - 10f * density).coerceAtLeast(minRow2Bottom)
+            val hasBottomRow = prefs.flickDownLeft != QuickFlickCatalog.ACTION_NONE ||
+                prefs.flickDown != QuickFlickCatalog.ACTION_NONE ||
+                prefs.flickDownRight != QuickFlickCatalog.ACTION_NONE
+            val rowCount = if (hasBottomRow) 3 else 2
+            val upArchLift = 4f * density
+            val totalHudH = chipH * rowCount + gap * (rowCount - 1) + upArchLift
+            val bottomEdge = (activeBox.rect.top - 8f * density).coerceAtLeast(totalHudH + margin)
+
+            val row3Bottom = bottomEdge
+            val row3Top = row3Bottom - chipH
+            val row2Bottom = if (hasBottomRow) row3Top - gap else bottomEdge
             val row2Top = row2Bottom - chipH
             val row1Bottom = row2Top - gap
             val row1Top = row1Bottom - chipH
@@ -831,7 +845,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 )
             }
 
-            // Top row: ↖ | ↑ | ↗
+            // Row 1: ↖ | ↑ | ↗
             drawSlotChip(
                 FlickDir.UP_LEFT,
                 anchorX - chipW * 1.5f - gap,
@@ -853,7 +867,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 anchorX + chipW * 1.5f + gap,
                 row1Bottom,
             )
-            // Bottom row: ← | ✕ 取消 (always safe default center!) | →
+            // Row 2: ← | ✕ 取消 (always safe default center!) | →
             drawSlotChip(
                 FlickDir.LEFT,
                 anchorX - chipW * 1.5f - gap,
@@ -880,6 +894,30 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 anchorX + chipW * 1.5f + gap,
                 row2Bottom,
             )
+            // Row 3 (when any lower slot is configured): ↙ | ↓ | ↘
+            if (hasBottomRow) {
+                drawSlotChip(
+                    FlickDir.DOWN_LEFT,
+                    anchorX - chipW * 1.5f - gap,
+                    row3Top,
+                    anchorX - chipW * 0.5f - gap,
+                    row3Bottom,
+                )
+                drawSlotChip(
+                    FlickDir.DOWN,
+                    anchorX - chipW * 0.5f,
+                    row3Top,
+                    anchorX + chipW * 0.5f,
+                    row3Bottom,
+                )
+                drawSlotChip(
+                    FlickDir.DOWN_RIGHT,
+                    anchorX + chipW * 0.5f + gap,
+                    row3Top,
+                    anchorX + chipW * 1.5f + gap,
+                    row3Bottom,
+                )
+            }
         } else {
             // Fast blind flick: zero-occlusion single floating pill above active key
             val actId = flickActionIdFor(quickFlickDir)
@@ -901,6 +939,9 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 FlickDir.UP -> "↑ "
                 FlickDir.UP_RIGHT -> "↗ "
                 FlickDir.RIGHT -> "→ "
+                FlickDir.DOWN_RIGHT -> "↘ "
+                FlickDir.DOWN -> "↓ "
+                FlickDir.DOWN_LEFT -> "↙ "
                 FlickDir.NONE -> return
             }
             drawFlickChip(
@@ -1076,10 +1117,8 @@ class KeyboardCanvasView(context: Context) : View(context) {
                     return true
                 }
 
-                // FongKey 5-Way Quick-Flick Cross (zero-occlusion blind flick + optional hold-to-peek, Center = Cancel)
-                if (groupPickActive && box != null && box.spec.groupLabels.isNotEmpty()) {
-                    listener?.onGroupZhuyinPick(box.spec, groupPickIndex, groupPickDragged)
-                } else if (quickFlickActive) {
+                // FongKey 8-Way Quick-Flick Cross (zero-occlusion blind flick + optional hold-to-peek, Center = Cancel)
+                if (quickFlickActive) {
                     val dx = curX - downX
                     val dy = curY - downY
                     val dist = hypot(dx, dy)
@@ -1090,12 +1129,14 @@ class KeyboardCanvasView(context: Context) : View(context) {
                         handler.removeCallbacks(quickFlickPeekRunnable)
                         val deg = Math.toDegrees(atan2((-dy).toDouble(), dx.toDouble()))
                         when {
-                            deg >= 158.0 || deg <= -148.0 -> FlickDir.LEFT
-                            deg >= 114.0 -> FlickDir.UP_LEFT
-                            deg >= 66.0 -> FlickDir.UP
-                            deg >= 22.0 -> FlickDir.UP_RIGHT
-                            deg >= -32.0 -> FlickDir.RIGHT
-                            else -> FlickDir.NONE
+                            deg >= -22.5 && deg < 22.5 -> FlickDir.RIGHT
+                            deg >= 22.5 && deg < 67.5 -> FlickDir.UP_RIGHT
+                            deg >= 67.5 && deg < 112.5 -> FlickDir.UP
+                            deg >= 112.5 && deg < 157.5 -> FlickDir.UP_LEFT
+                            deg >= 157.5 || deg < -157.5 -> FlickDir.LEFT
+                            deg >= -157.5 && deg < -112.5 -> FlickDir.DOWN_LEFT
+                            deg >= -112.5 && deg < -67.5 -> FlickDir.DOWN
+                            else -> FlickDir.DOWN_RIGHT
                         }
                     }
                     val newDir = if (candidateDir != FlickDir.NONE &&

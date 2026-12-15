@@ -88,7 +88,9 @@ class SettingsActivity : Activity() {
     private lateinit var flickPreviewCanvas: FlickCrossPreviewCanvas
     private val flickSlotValueViews = LinkedHashMap<String, TextView>()
     private lateinit var visualResizeCard: VisualKeyboardResizeCard
+    private lateinit var visualResizeWrapper: LinearLayout
     private lateinit var numericResizeContainer: LinearLayout
+    private lateinit var sandboxNormalInput: EditText
     private val resizeModeBtns = ArrayList<TextView>(2)
     private lateinit var previewOverlay: KeyboardPreviewOverlayView
     private lateinit var candPreviewScroll: HorizontalScrollView
@@ -1028,14 +1030,22 @@ class SettingsActivity : Activity() {
         numericResizeContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
-        addHairlineSliderRow(numericResizeContainer, "底部抬高間距（避開系統導覽列）", 0, 80, prefs.bottomOffsetDp, " dp") { v ->
+        addHairlineSliderRow(numericResizeContainer, "底部抬高間距（避開系統導覽列）", 0, 160, prefs.bottomOffsetDp, " dp") { v ->
             updatePrefs(prefs.copy(bottomOffsetDp = v))
         }
-        addHairlineSliderRow(numericResizeContainer, "鍵盤高度比例", 80, 130, prefs.heightPercent, "%") { v ->
+        addHairlineSliderRow(numericResizeContainer, "鍵盤高度比例", 75, 140, prefs.heightPercent, "%") { v ->
             updatePrefs(prefs.copy(heightPercent = v))
         }
         parent.addView(numericResizeContainer)
 
+        visualResizeWrapper = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        visualResizeWrapper.addView(
+            makePrimaryButton("立即叫出真實鍵盤現場拖拉調整（SwiftKey 風格）") {
+                launchLiveKeyboardResize()
+            },
+        )
         visualResizeCard = VisualKeyboardResizeCard(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -1051,11 +1061,20 @@ class SettingsActivity : Activity() {
                 }
 
                 override fun onResetDefaults() {
-                    updatePrefs(prefs.copy(heightPercent = 100, bottomOffsetDp = 46), persistNow = true)
+                    updatePrefs(
+                        prefs.copy(
+                            heightPercent = 100,
+                            bottomOffsetDp = 46,
+                            sideMarginLeftDp = 0,
+                            sideMarginRightDp = 0,
+                        ),
+                        persistNow = true,
+                    )
                 }
             }
         }
-        parent.addView(visualResizeCard)
+        visualResizeWrapper.addView(visualResizeCard)
+        parent.addView(visualResizeWrapper)
         refreshResizeEditorMode()
 
         addHairlineSliderRow(parent, "按鍵圓角半徑（數值自訂）", 0, 14, prefs.keyCornerRadiusDp, " dp") { v ->
@@ -1720,6 +1739,7 @@ class SettingsActivity : Activity() {
             gravity = Gravity.TOP or Gravity.START
             background = GradientDrawable().apply { cornerRadius = dp(12f).toFloat() }
         }
+        sandboxNormalInput = normalInput
         val passwordInput = EditText(this).apply {
             hint = "密碼框測試（自動顯示 1–0 數字列、裝甲徽章、停學詞與禁語音）"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -2758,13 +2778,34 @@ class SettingsActivity : Activity() {
         }
     }
 
+    private fun launchLiveKeyboardResize() {
+        FongKeyPrefs.requestOpenResizeOverlay(this)
+        if (::sandboxNormalInput.isInitialized) {
+            sandboxNormalInput.requestFocus()
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            sandboxNormalInput.postDelayed(
+                {
+                    imm?.showSoftInput(sandboxNormalInput, InputMethodManager.SHOW_FORCED)
+                },
+                80L,
+            )
+        }
+        Toast.makeText(
+            this,
+            "已啟動真實鍵盤即時調整！平時在任何 App 也能點工具列調整圖示直接拖拉。",
+            Toast.LENGTH_SHORT,
+        ).show()
+    }
+
     private fun refreshResizeEditorMode() {
         val visualMode = (prefs.resizeEditorMode == 1)
         if (::numericResizeContainer.isInitialized) {
             numericResizeContainer.visibility = if (visualMode) View.GONE else View.VISIBLE
         }
+        if (::visualResizeWrapper.isInitialized) {
+            visualResizeWrapper.visibility = if (visualMode) View.VISIBLE else View.GONE
+        }
         if (::visualResizeCard.isInitialized) {
-            visualResizeCard.visibility = if (visualMode) View.VISIBLE else View.GONE
             visualResizeCard.updateState(prefs, activePalette)
         }
         val p = activePalette
@@ -2785,10 +2826,10 @@ class SettingsActivity : Activity() {
     }
 
     private fun buildFlickCustomizerTab(parent: LinearLayout) {
-        parent.addView(makeSectionTitle("五向十字快捷鍵自訂（[123] 鍵）", SettingsIcon.SLIDERS))
+        parent.addView(makeSectionTitle("八方向十字快捷鍵自訂（[123] 鍵）", SettingsIcon.SLIDERS))
 
         val intro = TextView(this).apply {
-            text = "中央永遠固定為「取消」防誤觸；以下 5 個方向皆可自由指定功能（含隱身無痕模式、鍵盤現場拖拉調尺寸、繁簡切換等）。短按 [123] 依然秒開數字符號頁。"
+            text = "中央永遠固定為「取消」防誤觸；四周共 8 個方向（← ↖ ↑ ↗ → ↘ ↓ ↙）皆可自由指定功能（含隱身無痕模式、即時拖拉調尺寸、中排切換等）。短按 [123] 依然秒開數字符號頁。"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setPadding(0, 0, 0, dp(10f))
         }
@@ -2804,13 +2845,16 @@ class SettingsActivity : Activity() {
         }
         parent.addView(flickPreviewCanvas)
 
-        data class SlotDef(val key: String, val arrow: String, val name: String)
+        data class SlotDef(val key: String, val arrow: String, val name: String, val warnNote: String = "")
         val slots = listOf(
             SlotDef("left", "←", "左撥（預設：設定）"),
             SlotDef("up_left", "↖", "左上撥（預設：離線翻譯）"),
             SlotDef("up", "↑", "上撥（預設：離線語音）"),
             SlotDef("up_right", "↗", "右上撥（預設：離線手寫）"),
             SlotDef("right", "→", "右撥（預設：裝甲剪貼簿）"),
+            SlotDef("down_right", "↘", "右下撥（預設：調整鍵盤尺寸）"),
+            SlotDef("down", "↓", "下撥（預設：隱身無痕模式）"),
+            SlotDef("down_left", "↙", "左下撥（預設：停用）", "不建議設定：靠螢幕左下邊緣易被手掌遮擋，但仍可自由指定"),
         )
 
         flickSlotValueViews.clear()
@@ -2818,7 +2862,7 @@ class SettingsActivity : Activity() {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(12f), dp(11f), dp(12f), dp(11f))
+                setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
                 background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat() }
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
@@ -2833,11 +2877,24 @@ class SettingsActivity : Activity() {
                 typeface = Typeface.DEFAULT_BOLD
                 background = GradientDrawable().apply { cornerRadius = dp(8f).toFloat() }
             }
+            val textCol = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(10f), 0, dp(8f), 0)
+            }
             val titleTv = TextView(this).apply {
                 text = slot.name
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                 typeface = Typeface.DEFAULT_BOLD
-                setPadding(dp(10f), 0, dp(8f), 0)
+            }
+            textCol.addView(titleTv)
+            val warnTv = if (slot.warnNote.isNotEmpty()) {
+                TextView(this).apply {
+                    text = slot.warnNote
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                    setPadding(0, dp(2f), 0, 0)
+                }.also { textCol.addView(it) }
+            } else {
+                null
             }
             val valPill = TextView(this).apply {
                 gravity = Gravity.CENTER
@@ -2848,16 +2905,17 @@ class SettingsActivity : Activity() {
             }
             flickSlotValueViews[slot.key] = valPill
             row.addView(dirBadge, LinearLayout.LayoutParams(dp(34f), dp(34f)))
-            row.addView(titleTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(textCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             row.addView(valPill, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             themeAppliers.add { p ->
                 (row.background as? GradientDrawable)?.apply {
                     setColor(p.appSurface)
-                    setStroke(dp(1f), p.appBorder)
+                    setStroke(dp(1f), if (warnTv != null) p.warnText else p.appBorder)
                 }
-                (dirBadge.background as? GradientDrawable)?.setColor(p.candPrimaryBg)
-                dirBadge.setTextColor(p.candPrimaryText)
+                (dirBadge.background as? GradientDrawable)?.setColor(if (warnTv != null) p.warnBg else p.candPrimaryBg)
+                dirBadge.setTextColor(if (warnTv != null) p.warnText else p.candPrimaryText)
                 titleTv.setTextColor(p.appTextPrimary)
+                warnTv?.setTextColor(p.warnText)
                 (valPill.background as? GradientDrawable)?.setColor(p.accentBg)
                 valPill.setTextColor(p.accentText)
             }
@@ -2866,7 +2924,7 @@ class SettingsActivity : Activity() {
         refreshFlickSlotLabels()
 
         parent.addView(
-            makeSecondaryButton("恢復五向快捷鍵預設配置", null) {
+            makeSecondaryButton("恢復八方向快捷鍵預設配置", null) {
                 updatePrefs(
                     prefs.copy(
                         flickLeft = QuickFlickCatalog.DEFAULT_LEFT,
@@ -2874,10 +2932,13 @@ class SettingsActivity : Activity() {
                         flickUp = QuickFlickCatalog.DEFAULT_UP,
                         flickUpRight = QuickFlickCatalog.DEFAULT_UP_RIGHT,
                         flickRight = QuickFlickCatalog.DEFAULT_RIGHT,
+                        flickDownRight = QuickFlickCatalog.DEFAULT_DOWN_RIGHT,
+                        flickDown = QuickFlickCatalog.DEFAULT_DOWN,
+                        flickDownLeft = QuickFlickCatalog.DEFAULT_DOWN_LEFT,
                     ),
                     persistNow = true,
                 )
-                Toast.makeText(this, "已恢復預設五向配置（← 設定｜↖ 翻譯｜↑ 語音｜↗ 手寫｜→ 剪貼）", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "已恢復八方向預設配置（左下預設停用）", Toast.LENGTH_SHORT).show()
             },
         )
     }
@@ -2888,6 +2949,9 @@ class SettingsActivity : Activity() {
         flickSlotValueViews["up"]?.text = QuickFlickCatalog.titleFor(prefs.flickUp)
         flickSlotValueViews["up_right"]?.text = QuickFlickCatalog.titleFor(prefs.flickUpRight)
         flickSlotValueViews["right"]?.text = QuickFlickCatalog.titleFor(prefs.flickRight)
+        flickSlotValueViews["down_right"]?.text = QuickFlickCatalog.titleFor(prefs.flickDownRight)
+        flickSlotValueViews["down"]?.text = QuickFlickCatalog.titleFor(prefs.flickDown)
+        flickSlotValueViews["down_left"]?.text = QuickFlickCatalog.titleFor(prefs.flickDownLeft)
     }
 
     private fun openFlickSlotPicker(slotKey: String, slotTitle: String) {
@@ -2899,6 +2963,9 @@ class SettingsActivity : Activity() {
             "up" -> prefs.flickUp
             "up_right" -> prefs.flickUpRight
             "right" -> prefs.flickRight
+            "down_right" -> prefs.flickDownRight
+            "down" -> prefs.flickDown
+            "down_left" -> prefs.flickDownLeft
             else -> QuickFlickCatalog.ACTION_NONE
         }
         val checkedIdx = options.indexOfFirst { it.id == currentId }.coerceAtLeast(0)
@@ -2912,6 +2979,9 @@ class SettingsActivity : Activity() {
                     "up" -> prefs.copy(flickUp = picked)
                     "up_right" -> prefs.copy(flickUpRight = picked)
                     "right" -> prefs.copy(flickRight = picked)
+                    "down_right" -> prefs.copy(flickDownRight = picked)
+                    "down" -> prefs.copy(flickDown = picked)
+                    "down_left" -> prefs.copy(flickDownLeft = picked)
                     else -> prefs
                 }
                 updatePrefs(next, persistNow = true)
