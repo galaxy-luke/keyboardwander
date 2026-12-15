@@ -54,6 +54,7 @@ import com.fengkey.ipc.ImeThemePalette
 import com.fengkey.ipc.OfflineModelRegistry
 import com.fengkey.ipc.PinnedClipboardStore
 import com.fengkey.ipc.QuickFlickCatalog
+import com.fengkey.ipc.SystemVoiceImeHelper
 import com.fengkey.ipc.ThemeCatalog
 import com.fengkey.ipc.ThemeCategory
 import com.fengkey.ipc.TranslateLanguageCatalog
@@ -1643,7 +1644,7 @@ class SettingsActivity : Activity() {
         // Provenance, SHA-512 & Hardware Encryption Trust Assurance Card
         val trustShield = SettingsIconDrawable(SettingsIcon.SHIELD_CHECK, dp(16f), activePalette.candPrimaryText, strokePx)
         val trustHeader = TextView(this).apply {
-            text = "離線模型來源安全與加密安心聲明"
+            text = "資料安全第一性原則 · 預設完全離線與連線邊界"
             setCompoundDrawables(trustShield, null, null, null)
             compoundDrawablePadding = dp(7f)
             gravity = Gravity.CENTER_VERTICAL
@@ -1652,10 +1653,10 @@ class SettingsActivity : Activity() {
         }
         val trustDetails = TextView(this).apply {
             text = buildString {
-                append("• 官方開源來源：HuggingFace k2-fsa / sherpa-onnx（MIT OpenAI Whisper、Apache-2.0 Zipformer），非不明第三方二進位。\n")
-                append("• 加密下載＋SHA-512 鎖定：強制 HTTPS 加密連線，下載完成逐檔校驗 512-bit SHA-512 雜湊，竄改 1 bit 即自動銷毀拒絕安裝。\n")
-                append("• 下載後 100% 實體斷網離線：鍵盤進程 (:ime) 實體 0 網路權限與 0 網路函式庫，飛航模式也能精準語音辨識，聲音絕不上傳雲端。\n")
-                append("• 即時記憶體抹除＋硬體加密：音訊辨識完立即原生 C++ 歸零抹除不落盤；個人紀錄採 Android KeyStore AES-256-GCM 加密，密碼欄自動停用語音。")
+                append("• 資料安全第一性原則（預設完全離線）：App 預設不進行任何線上語音傳輸，您可以選擇下方 100% 完全離線語音，飛航模式也能隨時語音輸入。\n")
+                append("• 連線服務僅限 Google 系統語音：除您手動點擊下載離線模型包外，語音辨識連線服務僅限於您依個人需求「自主開啟系統／Google 線上語音辨識」時由 Google 系統服務處理，未開啟前絕不觸發連線。\n")
+                append("• 官方開源來源＋512-bit 驗證：離線語音取自 HuggingFace k2-fsa / sherpa-onnx（MIT Whisper / Apache-2.0 Zipformer），強制 HTTPS ＋ SHA-512 雜湊驗證，竄改 1 bit 即拒收。\n")
+                append("• 鍵盤實體斷網＋記憶體即時歸零：鍵盤進程 (:ime) 實體 0 網路權限，離線音訊辨識完立即原生 C++ 歸零抹除不落盤；密碼欄與金融裝甲自動停用所有語音。")
             }
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setLineSpacing(dp(2.5f).toFloat(), 1.0f)
@@ -1703,7 +1704,7 @@ class SettingsActivity : Activity() {
 
         // Live download status + progress bar + cancel button
         voiceDownloadStatusTv = TextView(this).apply {
-            text = "語音包未下載前，鍵盤會強制鎖定語音功能，確保零誤錄、零雲端傳輸。"
+            text = "預設採用完全離線語音；未下載離線語音包前將禁止本機錄音，亦可自主依需求開啟系統／Google 語音服務。"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setPadding(0, dp(6f), 0, dp(4f))
         }
@@ -1758,13 +1759,38 @@ class SettingsActivity : Activity() {
             parent = parent,
             horizontal = false,
             options = listOf(
-                FengKeyPrefs.VOICE_WHISPER to "使用 MIT Whisper-base（高精準標點）",
-                FengKeyPrefs.VOICE_ZIPFORMER to "使用 Apache-2.0 Zipformer-small（極速即時跳字）",
-                FengKeyPrefs.VOICE_HYBRID to "兩段式混合（Zipformer 即時草稿 → Whisper 精準標點覆寫）",
+                FengKeyPrefs.VOICE_WHISPER to "使用 MIT Whisper-base（100% 完全離線・高精準標點）",
+                FengKeyPrefs.VOICE_ZIPFORMER to "使用 Apache-2.0 Zipformer-small（100% 完全離線・極速即時跳字）",
+                FengKeyPrefs.VOICE_HYBRID to "兩段式混合（100% 完全離線・Zipformer 即時草稿 → Whisper 覆寫）",
+                FengKeyPrefs.VOICE_GOOGLE_SYSTEM to "系統／Google 線上語音辨識（須自主開啟；連線服務僅限 Google 系統語音使用）",
             ),
             selectedId = prefs.voiceEngineMode,
         ) { mode ->
             updatePrefs(prefs.copy(voiceEngineMode = mode))
+            if (mode == FengKeyPrefs.VOICE_GOOGLE_SYSTEM) {
+                refreshChecklistStatusText()
+                val enabledVoice = SystemVoiceImeHelper.findEnabledVoiceIme(this)
+                if (enabledVoice != null) {
+                    Toast.makeText(
+                        this,
+                        "已自主切換至 ${enabledVoice.label}（僅語音時交由系統語音服務；可隨時改回離線語音）",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                } else {
+                    AlertDialog.Builder(this)
+                        .setTitle("自主開啟系統／Google 語音辨識")
+                        .setMessage(
+                            "本 App 預設維持完全離線。切換至此模式後，點選鍵盤語音鍵會交棒給系統內建「Google 語音輸入」處理（連線僅限該系統語音服務）。\n\n" +
+                                "目前系統輸入法清單中尚未偵測到已啟用的語音輸入法；是否前往系統設定開啟「Google 語音輸入」？",
+                        )
+                        .setPositiveButton("前往系統設定開啟") { _, _ ->
+                            runCatching { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) }
+                        }
+                        .setNegativeButton("稍後手動切換", null)
+                        .show()
+                }
+                return@addThemedRadioGroup
+            }
             val ready = OfflineModelRegistry.isEngineReady(this, mode)
             if (!ready && !VoiceModelDownloader.isDownloading()) {
                 val pack = when {
@@ -2743,9 +2769,11 @@ class SettingsActivity : Activity() {
                 voiceDownloadStatusTv.setTextColor(activePalette.warnText)
             } else {
                 voiceDownloadStatusTv.text = when {
+                    prefs.voiceEngineMode == FengKeyPrefs.VOICE_GOOGLE_SYSTEM ->
+                        SystemVoiceImeHelper.describeAvailability(this)
                     whisperReady && zipReady -> "兩款離線語音包均已通過 SHA-512 驗證，飛航模式也能隨時離線語音輸入。"
                     whisperReady || zipReady -> "離線語音包已就緒！在鍵盤長壓逗號鍵即可開始 100% 離線語音輸入。"
-                    else -> "語音包未下載前，鍵盤會強制鎖定語音功能，確保零誤錄、零雲端傳輸。"
+                    else -> "預設採用完全離線語音；未下載離線語音包前將禁止本機錄音，亦可自主依需求開啟系統／Google 語音服務。"
                 }
                 voiceDownloadStatusTv.setTextColor(activePalette.appTextSecondary)
             }
@@ -2767,7 +2795,7 @@ class SettingsActivity : Activity() {
                 .setTitle("刪除離線語音包檔案？")
                 .setMessage(
                     "即將刪除「${pack.displayName}」（約 $sizeMb MB）。\n\n" +
-                        "刪除後將釋放約 $sizeMb MB 儲存空間；若本機已無其他離線語音包，鍵盤將自動鎖定離線語音功能直到您重新下載。\n\n確定要刪除嗎？"
+                        "刪除後將釋放約 $sizeMb MB 儲存空間；若本機已無其他離線語音包，鍵盤將鎖定本機錄音直到重新下載（或自主切換至系統／Google 語音服務）。\n\n確定要刪除嗎？"
                 )
                 .setPositiveButton("確定刪除") { _, _ ->
                     VoiceModelDownloader.deletePack(this, pack)

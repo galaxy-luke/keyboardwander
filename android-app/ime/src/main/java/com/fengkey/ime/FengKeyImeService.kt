@@ -40,6 +40,7 @@ import com.fengkey.ipc.IVoiceService
 import com.fengkey.ipc.ImeThemePalette
 import com.fengkey.ipc.OfflineModelRegistry
 import com.fengkey.ipc.PinnedClipboardStore
+import com.fengkey.ipc.SystemVoiceImeHelper
 import com.fengkey.ipc.ThemeCatalog
 import java.io.File
 import java.util.concurrent.Executors
@@ -403,7 +404,8 @@ class FengKeyImeService : InputMethodService() {
             runCatching { service?.linkToDeath(voiceDeathRecipient, 0) }
             if (voiceState == 1 && activeVoiceNonce > 0L) {
                 launchVoiceOnBoundService(activeVoiceNonce)
-            } else if (voiceState == 0 && !armorActive && !isPasswordField && isUserUnlockedSafe() &&
+            } else if (voiceState == 0 && prefs.voiceEngineMode != FengKeyPrefs.VOICE_GOOGLE_SYSTEM &&
+                !armorActive && !isPasswordField && isUserUnlockedSafe() &&
                 OfflineModelRegistry.isEngineReady(this@FengKeyImeService, prefs.voiceEngineMode)
             ) {
                 runCatching { svc.prewarm(prefs.voiceEngineMode, prefs.vadThresholdX100()) }
@@ -1035,6 +1037,11 @@ class FengKeyImeService : InputMethodService() {
                 override fun onGoDownloadClick() {
                     closeVoiceModelPromptPanel()
                     openSettingsFromKeyboard(scrollToVoice = true)
+                }
+
+                override fun onSwitchGoogleVoiceClick() {
+                    closeVoiceModelPromptPanel()
+                    switchToSystemGoogleVoice()
                 }
 
                 override fun onDismissClick() {
@@ -3404,6 +3411,12 @@ class FengKeyImeService : InputMethodService() {
             return
         }
 
+        // User explicitly opted into System / Google Voice IME (hand off only upon user tap)
+        if (prefs.voiceEngineMode == FengKeyPrefs.VOICE_GOOGLE_SYSTEM) {
+            switchToSystemGoogleVoice()
+            return
+        }
+
         // HARD BLOCK: NEVER open recording bar / mic if the offline voice pack is not downloaded!
         val modelReady = OfflineModelRegistry.isEngineReady(this, prefs.voiceEngineMode)
         topToolbar.setVoiceModelReady(modelReady)
@@ -3445,7 +3458,9 @@ class FengKeyImeService : InputMethodService() {
     }
 
     private fun prewarmOfflineVoiceIfReady(sensitive: Boolean, voiceReadyNow: Boolean) {
-        if (sensitive || !voiceReadyNow || voiceState != 0) return
+        if (sensitive || !voiceReadyNow || voiceState != 0 ||
+            prefs.voiceEngineMode == FengKeyPrefs.VOICE_GOOGLE_SYSTEM
+        ) return
         val existing = voiceService
         if (existing != null) {
             runCatching { existing.prewarm(prefs.voiceEngineMode, prefs.vadThresholdX100()) }
@@ -3455,6 +3470,43 @@ class FengKeyImeService : InputMethodService() {
             val intent = Intent().setClassName(packageName, "com.fengkey.offlineai.OfflineVoiceService")
             voiceBound = bindService(intent, voiceConn, Context.BIND_AUTO_CREATE)
         }
+    }
+
+    private fun switchToSystemGoogleVoice() {
+        if (!isUserUnlockedSafe() || isDeviceLockedSafe()) {
+            topToolbar.showStatus("鎖屏狀態停用語音")
+            return
+        }
+        if (armorActive || isPasswordField) {
+            topToolbar.showStatus("密碼框／裝甲狀態停用語音")
+            return
+        }
+        if (voiceState != 0) {
+            killVoiceSession("switch_system_voice")
+        }
+        closeVoiceModelPromptPanel()
+        closeHandwritingPad()
+        closeClipboardPanel()
+        closeEmojiPanel()
+        commitActiveComposingIfAny()
+
+        val match = SystemVoiceImeHelper.findEnabledVoiceIme(this)
+        if (match != null) {
+            val switched = runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && match.subtype != null) {
+                    switchInputMethod(match.id, match.subtype)
+                } else {
+                    @Suppress("DEPRECATION")
+                    switchInputMethod(match.id)
+                }
+                true
+            }.getOrDefault(false)
+            if (switched) return
+        }
+
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.showInputMethodPicker()
+        topToolbar.showStatus("請選擇「Google 語音輸入」（若未見請先於系統輸入法清單啟用）")
     }
 
     private fun launchVoiceOnBoundService(nonce: Long) {

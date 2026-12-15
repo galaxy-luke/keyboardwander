@@ -26,6 +26,7 @@ class VoiceModelPromptPanelView(context: Context) : LinearLayout(context) {
 
     interface Listener {
         fun onGoDownloadClick()
+        fun onSwitchGoogleVoiceClick()
         fun onDismissClick()
     }
 
@@ -42,6 +43,7 @@ class VoiceModelPromptPanelView(context: Context) : LinearLayout(context) {
     private val trustBodyTv: TextView
     private val dismissBtn: TextView
     private val downloadBtn: TextView
+    private val googleVoiceBtn: TextView
 
     private fun dp(v: Float): Int =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, resources.displayMetrics).toInt()
@@ -90,11 +92,10 @@ class VoiceModelPromptPanelView(context: Context) : LinearLayout(context) {
 
         trustBodyTv = TextView(context).apply {
             text = buildString {
-                append("安全與隱私保障（請放心下載）：\n")
-                append("• 官方開源來源：HuggingFace k2-fsa / sherpa-onnx（MIT OpenAI Whisper / Apache-2.0 Zipformer）。\n")
-                append("• 加密下載＋雜湊鎖定：全程 HTTPS 傳輸，每檔強制通過 512-bit SHA-512 完整性驗證，竄改 1 bit 即拒絕安裝。\n")
-                append("• 100% 離線零上傳：下載後鍵盤進程實體斷網（0 網路權限），語音僅於本機辨識，絕不傳送雲端。\n")
-                append("• 即時抹除＋硬體加密：音訊辨識完立即原生 C++ 歸零抹除不落盤；個人紀錄採 KeyStore AES-256-GCM 加密，密碼欄自動停用語音。")
+                append("資料安全第一性原則（App 預設完全離線）：\n")
+                append("• 您可以下載並選擇 100% 離線語音：來源為 HuggingFace k2-fsa / sherpa-onnx 官方開源庫（MIT Whisper / Apache-2.0 Zipformer），強制 HTTPS ＋ 512-bit SHA-512 驗證，下載後鍵盤進程實體 0 網路權限。\n")
+                append("• 即時抹除＋硬體加密：音訊辨識完立即原生 C++ 歸零抹除不落盤，密碼欄自動停用語音。\n")
+                append("• 連線服務邊界：若您沒有下載離線包，或有特殊需求，亦可自主點擊下方改用系統內建「Google 線上語音辨識」（僅此項目由 Google 系統語音服務處理）。")
             }
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setLineSpacing(dp(2f).toFloat(), 1.0f)
@@ -149,7 +150,23 @@ class VoiceModelPromptPanelView(context: Context) : LinearLayout(context) {
             downloadBtn,
             LayoutParams(0, LayoutParams.WRAP_CONTENT, 1.25f),
         )
-        addView(btnRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        addView(
+            btnRow,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(6f)
+            },
+        )
+
+        googleVoiceBtn = TextView(context).apply {
+            text = "依需求暫時切換至系統／Google 線上語音服務"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
+            background = GradientDrawable().apply { cornerRadius = dp(9f).toFloat() }
+            setOnClickListener { listener?.onSwitchGoogleVoiceClick() }
+        }
+        addView(googleVoiceBtn, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         applyTheme(palette)
     }
@@ -178,5 +195,10 @@ class VoiceModelPromptPanelView(context: Context) : LinearLayout(context) {
         (dismissBtn.background as? GradientDrawable)?.setColor(newPalette.fnKeyBg)
         downloadBtn.setTextColor(newPalette.accentText)
         (downloadBtn.background as? GradientDrawable)?.setColor(newPalette.accentBg)
+        googleVoiceBtn.setTextColor(newPalette.keyMainText)
+        (googleVoiceBtn.background as? GradientDrawable)?.apply {
+            setColor(newPalette.fnKeyBg)
+            setStroke(dp(1f), newPalette.appBorder)
+        }
     }
 }

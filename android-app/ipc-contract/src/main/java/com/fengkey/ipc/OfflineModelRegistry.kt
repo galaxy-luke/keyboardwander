@@ -81,6 +81,7 @@ object OfflineModelRegistry {
     fun isEngineReady(context: Context, engineMode: Int): Boolean = when (engineMode) {
         FengKeyPrefs.VOICE_ZIPFORMER -> isZipformerReady(context)
         FengKeyPrefs.VOICE_HYBRID -> isZipformerReady(context) && isWhisperReady(context)
+        FengKeyPrefs.VOICE_GOOGLE_SYSTEM -> true
         else -> isWhisperReady(context)
     }
 
@@ -90,6 +91,7 @@ object OfflineModelRegistry {
     fun engineDisplayName(engineMode: Int): String = when (engineMode) {
         FengKeyPrefs.VOICE_ZIPFORMER -> "Zipformer-small 流式語音包 (~190 MB)"
         FengKeyPrefs.VOICE_HYBRID -> "兩段式混合語音（需同時安裝 Zipformer 與 Whisper）"
+        FengKeyPrefs.VOICE_GOOGLE_SYSTEM -> "系統／Google 線上語音服務（由用戶自主開啟）"
         else -> "Whisper-base int8 離線語音包 (~153 MB)"
     }
 }

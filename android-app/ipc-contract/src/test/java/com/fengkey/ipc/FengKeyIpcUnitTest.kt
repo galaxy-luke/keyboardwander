@@ -39,6 +39,17 @@ class FengKeyIpcUnitTest {
     }
 
     @Test
+    fun voiceEngineMode_defaultsToOfflineWhisper_andSupportsOptInGoogleSystemMode() {
+        val defaultProps = java.util.Properties()
+        val defaultPrefs = FengKeyPrefs.fromProperties(defaultProps)
+        assertEquals(FengKeyPrefs.VOICE_WHISPER, defaultPrefs.voiceEngineMode)
+
+        val googleProps = FengKeyPrefs.toProperties(FengKeyPrefs(voiceEngineMode = FengKeyPrefs.VOICE_GOOGLE_SYSTEM))
+        val loadedGoogle = FengKeyPrefs.fromProperties(googleProps)
+        assertEquals(FengKeyPrefs.VOICE_GOOGLE_SYSTEM, loadedGoogle.voiceEngineMode)
+    }
+
+    @Test
     fun emailHistoryValidationAndExtraction() {
         assertTrue(EmailHistoryStore.isValidEntry("luke@gmail.com"))
         assertTrue(EmailHistoryStore.isValidEntry("company.com.tw"))

@@ -57,7 +57,7 @@ data class FengKeyPrefs(
     val translateTargetLang: String = "en",   // Target language code (TranslateLanguageCatalog)
     val emailHistoryEnabled: Boolean = true,  // Remember used emails/domains locally for priority '@' suggestions
     val openccRegionalIdioms: Boolean = true, // true: tw2sp/s2twp (軟體↔软件), false: char-only
-    val voiceEngineMode: Int = VOICE_WHISPER, // 1 = MIT Whisper-base, 2 = Apache-2.0 Zipformer-small
+    val voiceEngineMode: Int = VOICE_WHISPER, // 1 = MIT Whisper-base, 2 = Apache-2.0 Zipformer-small, 3 = Hybrid, 4 = Opt-in Google/System Voice IME
     val voiceCompactMode: Boolean = true,     // Default: hide full keyboard during voice + 2-row candidates for max screen visibility
     val voiceSilenceTimeoutSec: Int = 8,      // 5..15s continuous no-human-speech auto-stop
     val voiceNoiseFilterLevel: Int = 2,       // 1 = relaxed (0.40), 2 = standard (0.55), 3 = strong (0.70)
@@ -86,6 +86,7 @@ data class FengKeyPrefs(
         const val VOICE_WHISPER = 1
         const val VOICE_ZIPFORMER = 2
         const val VOICE_HYBRID = 3
+        const val VOICE_GOOGLE_SYSTEM = 4
         const val ZH_MODE_DAQIAN_41 = 0
         const val ZH_MODE_ZHUYIN_3X4 = 1
         const val ZH_MODE_STROKE = 2
@@ -223,7 +224,7 @@ data class FengKeyPrefs(
                 translateTargetLang = dstLang,
                 emailHistoryEnabled = p.getProperty("emailHistoryEnabled")?.toBooleanStrictOrNull() ?: true,
                 openccRegionalIdioms = p.getProperty("openccRegionalIdioms")?.toBooleanStrictOrNull() ?: true,
-                voiceEngineMode = p.getProperty("voiceEngineMode")?.toIntOrNull()?.coerceIn(1, 3) ?: VOICE_WHISPER,
+                voiceEngineMode = p.getProperty("voiceEngineMode")?.toIntOrNull()?.coerceIn(1, 4) ?: VOICE_WHISPER,
                 voiceCompactMode = p.getProperty("voiceCompactMode")?.toBooleanStrictOrNull() ?: true,
                 voiceSilenceTimeoutSec = p.getProperty("voiceSilenceTimeoutSec")?.toIntOrNull()?.coerceIn(5, 15) ?: 8,
                 voiceNoiseFilterLevel = p.getProperty("voiceNoiseFilterLevel")?.toIntOrNull()?.coerceIn(1, 3) ?: 2,

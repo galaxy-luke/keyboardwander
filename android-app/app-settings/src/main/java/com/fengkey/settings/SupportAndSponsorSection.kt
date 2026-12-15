@@ -193,13 +193,13 @@ class SupportAndSponsorSection(
             background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat() }
         }
         val pledgeTitle = TextView(activity).apply {
-            text = "認證來源驗證 · 100% 離線使用 · 絕不竊取個資"
+            text = "資料安全第一性原則 · 預設完全離線 · 絕不竊取個資"
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f)
             typeface = Typeface.DEFAULT_BOLD
         }
         val pledgeSub = TextView(activity).apply {
-            text = "本 App 所有檔案與離線模型均來自認證來源並通過完整性驗證，全程可離線使用、絕不上線外傳，100% 絕不竊取任何個資！"
+            text = "App 預設秉持資料安全第一性原則，所有離線模型與字典均來自認證來源並通過完整性驗證，可全程完全離線使用、絕不竊取任何個資；任何語音連線服務僅限於您依個人需求主動開啟「Google 系統語音辨識」時才會使用。"
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.2f)
             setLineSpacing(dp(2f).toFloat(), 1f)

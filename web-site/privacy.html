@@ -42,16 +42,18 @@
       <li><strong>換機加密備份（<code>.fengkeybak</code>）：</strong>由您主動匯出與自行保存，採 Argon2id + XChaCha20-Poly1305 端對端加密，開發者無法解密您的備份檔。</li>
     </ul>
 
-    <h2>3. 離線語音、草書手寫與即時翻譯</h2>
+    <h2>3. 語音、草書手寫與即時翻譯（資料安全第一性原則）</h2>
     <ul>
-      <li><strong>麥克風權限（選配）：</strong>僅在您主動開啟並使用離線語音時才申請 <code>RECORD_AUDIO</code> 權限。聲音辨識全程在您手機上的隔離進程（<code>:offline_ai</code>）離線完成，音訊緩衝於辨識完成瞬間即以原生記憶體歸零抹除，絕不錄音存檔、絕不上傳雲端。</li>
+      <li><strong>預設完全離線語音（100% 本機推論）：</strong>本 App 預設採用資料安全第一性原則，您可選配下載 MIT Whisper 或 Apache-2.0 Zipformer 離線語音包。僅在您主動開啟離線語音時才申請 <code>RECORD_AUDIO</code> 權限，辨識全程於隔離進程（<code>:offline_ai</code>）離線完成，音訊於辨識瞬間立即以原生記憶體歸零抹除，絕不錄音存檔、絕不上傳雲端。</li>
+      <li><strong>自主開啟 Google 系統線上語音辨識（預設關閉）：</strong>我們絕不預設或背景啟用線上語音。若您因特殊名詞或個人習慣需要，可於設定頁自主切換開啟「系統／Google 語音輸入」，切換後語音辨識才會交棒由您裝置內的 Google 系統語音服務處理，<strong>除該系統語音服務本身之外，本 App 本體不進行任何語音連線或蒐集</strong>。</li>
       <li><strong>離線手寫與翻譯（選配）：</strong>筆跡與待翻譯文字完全在裝置本地離線推論，不傳送至任何外部伺服器。</li>
     </ul>
 
     <h2>4. 僅在使用者主動點擊時才發起的必要網路連線</h2>
-    <p>主程式設定中心（<code>:app-settings</code>，與鍵盤本體物理隔離）僅在以下您主動操作的情況下透過 HTTPS 連線：</p>
+    <p>主程式設定中心（<code>:app-settings</code>，與鍵盤本體物理隔離）遵循資料安全第一性原則：在未經您主動操作或自主切換前維持完全離線。僅在以下由您主動觸發的情況下使用系統網路：</p>
     <ul>
-      <li><strong>下載離線語音／手寫／翻譯模型包：</strong>由您點擊同意後自認證來源下載，並即時校驗雜湊值。</li>
+      <li><strong>用戶自主開啟系統／Google 語音辨識：</strong>僅限於您明確選用「系統／Google 線上語音辨識」並點擊語音輸入時，交由 Android 系統內建之 Google 語音服務處理（隨時可一鍵切回 100% 完全離線語音）。</li>
+      <li><strong>下載離線語音／手寫／翻譯模型包：</strong>由您點擊同意後自認證來源 HTTPS 下載，並強制校驗 512-bit 雜湊值。</li>
       <li><strong>檢查官方簽章更新清單：</strong>僅在您手動點擊檢查時拉取雙簽章 <code>manifest.json</code>。</li>
       <li><strong>自願零個資診斷回報：</strong>先將僅含版本號、Android API 等級、裝置型號與純數字效能指標的 JSON 攤開於畫面讓您親眼確認，再由您決定是否複製送出。</li>
       <li><strong>官網聯絡我們表單：</strong>僅保留您主動輸入的稱呼、回覆信箱與訊息內容於 Cloudflare D1 資料庫以回覆您的詢問，不寫入 IP 位址或跨站追蹤 Cookie。</li>
@@ -64,7 +66,7 @@
 
     <h2>English Summary (Google Play Policy)</h2>
     <p>
-      <strong>Keyboard-Wander (<code>com.fengkey.ime</code>)</strong> is a 100% offline privacy-first keyboard. The keyboard process (<code>:ime</code>) contains zero networking libraries, zero advertising SDKs, and zero telemetry. We do not collect, transmit, or sell your keystrokes, passwords, voice audio, handwriting strokes, or personal dictionary. Optional offline voice, handwriting, and translation models are downloaded over HTTPS only upon explicit user action with cryptographic integrity verification, and run strictly on-device. Contact: <a href="mailto:support@feng543-workshop.com">support@feng543-workshop.com</a>.
+      <strong>Keyboard-Wander (<code>com.fengkey.ime</code>)</strong> follows a privacy-and-security-first offline default. The keyboard process (<code>:ime</code>) contains zero networking libraries, zero advertising SDKs, and zero telemetry. We do not collect, transmit, or sell your keystrokes, passwords, voice audio, handwriting strokes, or personal dictionary. Optional offline voice, handwriting, and translation models are downloaded over HTTPS only upon explicit user action with cryptographic integrity verification, and run strictly on-device. Any online speech recognition only occurs if the user explicitly opts in to hand off voice input to Android's built-in Google System Voice Service. Contact: <a href="mailto:support@feng543-workshop.com">support@feng543-workshop.com</a>.
     </p>
   </main>
 
