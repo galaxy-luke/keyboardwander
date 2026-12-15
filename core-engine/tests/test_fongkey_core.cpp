@@ -261,6 +261,40 @@ int main(int argc, char** argv) {
     check(st_tamper != FK_OK, "fk_backup_decrypt rejects 1-bit tampered blob");
   }
 
+  // 10. Stage 1B: ETen26 & Hsu 26-key Zhuyin layouts + Offline English Glide typing
+  {
+    // ETen26: ㄋㄧˇ ㄏㄠˇ -> n e j h z j -> 你好
+    fk_engine_set_zhuyin_layout(eng, FK_ZHUYIN_ETEN26);
+    fk_engine_reset(eng);
+    auto rEt = typeKeys(eng, "nejhzj", FK_FLAG_NO_MIXED_ENGLISH);
+    check(hasCandidate(rEt, "你好"), "ETen26 'nejhzj' contains 你好");
+
+    // Hsu 26-key: ㄋㄧˇ ㄏㄠˇ -> n e f h w f -> 你好
+    fk_engine_set_zhuyin_layout(eng, FK_ZHUYIN_HSU);
+    fk_engine_reset(eng);
+    auto rHsu = typeKeys(eng, "nefhwf", FK_FLAG_NO_MIXED_ENGLISH);
+    check(hasCandidate(rHsu, "你好"), "Hsu 26-key 'nefhwf' contains 你好");
+
+    // Restore standard Daqian 41
+    fk_engine_set_zhuyin_layout(eng, FK_ZHUYIN_STANDARD);
+
+    // Offline QWERTY Glide: "hello" (h->e->l->o)
+    const float hello_x[] = {0.60f, 0.45f, 0.25f, 0.55f, 0.90f, 0.88f, 0.85f};
+    const float hello_y[] = {0.50f, 0.35f, 0.17f, 0.35f, 0.50f, 0.35f, 0.17f};
+    fk_response_t rGlide{};
+    fk_status_t st_g = fk_engine_decode_glide(eng, hello_x, hello_y, 7, 1u, FK_FLAG_NONE, &rGlide);
+    check(st_g == FK_OK && rGlide.candidate_count > 0 && hasCandidate(rGlide, "hello"),
+          "Glide path h->e->l->o decodes 'hello'");
+
+    // Offline QWERTY Glide with Shift: "world" (w->o->r->l->d)
+    const float world_x[] = {0.15f, 0.50f, 0.85f, 0.60f, 0.35f, 0.62f, 0.90f, 0.60f, 0.30f};
+    const float world_y[] = {0.17f, 0.17f, 0.17f, 0.17f, 0.17f, 0.33f, 0.50f, 0.50f, 0.50f};
+    fk_response_t rGlide2{};
+    fk_status_t st_g2 = fk_engine_decode_glide(eng, world_x, world_y, 9, 1u, FK_FLAG_SHIFT, &rGlide2);
+    check(st_g2 == FK_OK && rGlide2.candidate_count > 0 && hasCandidate(rGlide2, "World"),
+          "Glide path w->o->r->l->d with SHIFT decodes 'World'");
+  }
+
   fk_engine_destroy(eng);
   std::printf("\n=== test_fongkey_core summary: %d failures ===\n", g_failures);
   return g_failures == 0 ? 0 : 1;

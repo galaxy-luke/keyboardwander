@@ -57,6 +57,12 @@ enum fk_pinyin_scheme {
   FK_PINYIN_GUOBIAO = 4u, /* 國標 / 智能ABC 雙拼 */
 };
 
+enum fk_zhuyin_layout {
+  FK_ZHUYIN_STANDARD = 0u, /* 大千標準 41 鍵 */
+  FK_ZHUYIN_ETEN26 = 1u,   /* 倚天 26 鍵 */
+  FK_ZHUYIN_HSU = 2u,      /* 許氏 26 鍵 */
+};
+
 enum fk_fuzzy_flags {
   FK_FUZZY_NONE = 0u,
   FK_FUZZY_Z_ZH = 1u << 0,
@@ -240,6 +246,22 @@ void fk_engine_set_pinyin_config(
     fk_engine_t* engine,
     uint32_t scheme,
     uint32_t fuzzy_mask);
+
+/* Configures active Zhuyin physical layout (0 = Standard Daqian 41, 1 = ETen 26, 2 = Hsu 26). */
+void fk_engine_set_zhuyin_layout(
+    fk_engine_t* engine,
+    uint32_t layout);
+
+/* Decodes an English QWERTY glide gesture over the 3-row letter grid (normalized [0,1] coords).
+   sensitivity: 0 = precise, 1 = standard, 2 = sensitive. */
+fk_status_t fk_engine_decode_glide(
+    fk_engine_t* engine,
+    const float* xs,
+    const float* ys,
+    size_t point_count,
+    uint32_t sensitivity,
+    uint32_t flags,
+    fk_response_t* out_resp);
 
 /* Looks up primary Hanyu Pinyin reading for a single UTF-8 Hanzi character. */
 int32_t fk_engine_lookup_pinyin(

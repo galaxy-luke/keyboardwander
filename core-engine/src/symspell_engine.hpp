@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <string_view>
@@ -217,6 +218,226 @@ class SymSpellMmapEngine {
     size_t to_copy = std::min(buf_count, max_out);
     for (size_t i = 0; i < to_copy; ++i) {
       out[i] = buf[i];
+    }
+    return to_copy;
+  }
+
+  // Zero-heap offline QWERTY glide/swipe word decoder over mmap'd fk_symspell_en.fkdict.
+  // xs/ys are normalized [0..1] coordinates relative to the 3-row QWERTY letter grid.
+  // sensitivity: 0 = precise (tighter radius), 1 = standard, 2 = sensitive (wider tolerance).
+  size_t decodeGlide(const float* xs, const float* ys, size_t point_count,
+                     uint32_t sensitivity, Suggestion* out, size_t max_out) const {
+    if (!hdr_ || !xs || !ys || point_count < 2 || !out || max_out == 0) return 0;
+
+    // Normalized QWERTY key centers on 3-row letter grid (matching LayoutSpec proportions)
+    static constexpr float kKeyX[26] = {
+        /* a */ 0.10f, /* b */ 0.60f, /* c */ 0.40f, /* d */ 0.30f, /* e */ 0.25f,
+        /* f */ 0.40f, /* g */ 0.50f, /* h */ 0.60f, /* i */ 0.75f, /* j */ 0.70f,
+        /* k */ 0.80f, /* l */ 0.90f, /* m */ 0.80f, /* n */ 0.70f, /* o */ 0.85f,
+        /* p */ 0.95f, /* q */ 0.05f, /* r */ 0.35f, /* s */ 0.20f, /* t */ 0.45f,
+        /* u */ 0.65f, /* v */ 0.50f, /* w */ 0.15f, /* x */ 0.30f, /* y */ 0.55f,
+        /* z */ 0.20f,
+    };
+    static constexpr float kKeyY[26] = {
+        /* a */ 0.50f, /* b */ 0.83f, /* c */ 0.83f, /* d */ 0.50f, /* e */ 0.17f,
+        /* f */ 0.50f, /* g */ 0.50f, /* h */ 0.50f, /* i */ 0.17f, /* j */ 0.50f,
+        /* k */ 0.50f, /* l */ 0.50f, /* m */ 0.83f, /* n */ 0.83f, /* o */ 0.17f,
+        /* p */ 0.17f, /* q */ 0.17f, /* r */ 0.17f, /* s */ 0.50f, /* t */ 0.17f,
+        /* u */ 0.17f, /* v */ 0.83f, /* w */ 0.17f, /* x */ 0.83f, /* y */ 0.17f,
+        /* z */ 0.83f,
+    };
+
+    // Downsample raw touch path to at most 48 evenly spaced points (zero heap alloc)
+    constexpr size_t kMaxPts = 48;
+    float px[kMaxPts];
+    float py[kMaxPts];
+    size_t npts = 0;
+    if (point_count <= kMaxPts) {
+      for (size_t i = 0; i < point_count; ++i) {
+        px[i] = std::clamp(xs[i], 0.0f, 1.0f);
+        py[i] = std::clamp(ys[i], 0.0f, 1.0f);
+      }
+      npts = point_count;
+    } else {
+      for (size_t i = 0; i < kMaxPts; ++i) {
+        size_t idx = (i * (point_count - 1)) / (kMaxPts - 1);
+        px[i] = std::clamp(xs[idx], 0.0f, 1.0f);
+        py[i] = std::clamp(ys[idx], 0.0f, 1.0f);
+      }
+      npts = kMaxPts;
+    }
+
+    // Weight Y slightly less than X? No, rows are taller in aspect ratio; keep isotropic in normalized
+    // key-width units (X spans 10 keys, Y spans 3 rows -> scale Y by 0.35 so 1 key-row ~= 1.15 key-width).
+    auto keyDistSq = [&](int letterIdx, float x, float y) -> float {
+      float dx = (kKeyX[letterIdx] - x) * 10.0f;
+      float dy = (kKeyY[letterIdx] - y) * 3.5f;
+      return dx * dx + dy * dy;
+    };
+
+    // Compute total gesture path length in key-width units
+    float total_len = 0.0f;
+    for (size_t i = 1; i < npts; ++i) {
+      float dx = (px[i] - px[i - 1]) * 10.0f;
+      float dy = (py[i] - py[i - 1]) * 3.5f;
+      total_len += std::sqrt(dx * dx + dy * dy);
+    }
+    if (total_len < 0.55f) return 0;
+
+    // Sensitivity tuning: tolerance in key-width units
+    const float end_tol_sq = (sensitivity == 0u) ? (1.25f * 1.25f)
+                             : (sensitivity == 2u) ? (1.85f * 1.85f)
+                                                   : (1.55f * 1.55f);
+    const float mid_tol_sq = (sensitivity == 0u) ? (1.60f * 1.60f)
+                             : (sensitivity == 2u) ? (2.35f * 2.35f)
+                                                   : (1.95f * 1.95f);
+
+    // Precompute start/end eligibility bitmasks over 'a'..'z' (O(26) -> ultra-fast O(1) word reject)
+    uint32_t start_mask = 0u;
+    uint32_t end_mask = 0u;
+    float start_dist_sq[26];
+    float end_dist_sq[26];
+    for (int c = 0; c < 26; ++c) {
+      start_dist_sq[c] = keyDistSq(c, px[0], py[0]);
+      end_dist_sq[c] = keyDistSq(c, px[npts - 1], py[npts - 1]);
+      if (start_dist_sq[c] <= end_tol_sq) start_mask |= (1u << c);
+      if (end_dist_sq[c] <= end_tol_sq) end_mask |= (1u << c);
+    }
+    if (start_mask == 0u || end_mask == 0u) return 0;
+
+    // Also identify salient corner/inflection points along path so short words don't hijack long paths
+    size_t corner_idx[12];
+    size_t corner_count = 0;
+    for (size_t i = 2; i + 2 < npts && corner_count < 12; ++i) {
+      float vx1 = (px[i] - px[i - 2]) * 10.0f;
+      float vy1 = (py[i] - py[i - 2]) * 3.5f;
+      float vx2 = (px[i + 2] - px[i]) * 10.0f;
+      float vy2 = (py[i + 2] - py[i]) * 3.5f;
+      float m1 = std::sqrt(vx1 * vx1 + vy1 * vy1);
+      float m2 = std::sqrt(vx2 * vx2 + vy2 * vy2);
+      if (m1 > 0.35f && m2 > 0.35f) {
+        float cos_a = (vx1 * vx2 + vy1 * vy2) / (m1 * m2);
+        if (cos_a < 0.35f) {
+          if (corner_count == 0 || i - corner_idx[corner_count - 1] >= 3) {
+            corner_idx[corner_count++] = i;
+          }
+        }
+      }
+    }
+
+    struct ScoredCand {
+      Suggestion sug;
+      float score;
+    };
+    constexpr size_t kTopCap = 12;
+    ScoredCand top[kTopCap];
+    size_t top_count = 0;
+
+    const uint32_t scan_limit = std::min<uint32_t>(word_count_, 25000u);
+    for (uint32_t wid = 0; wid < scan_limit; ++wid) {
+      const WordEntry& we = words_[wid];
+      if (we.str_len < 2 || we.str_len > 18) continue;
+      if (static_cast<uint64_t>(we.str_offset) + we.str_len > strpool_size_) continue;
+      const char* s = strpool_ + we.str_offset;
+      int first_c = static_cast<unsigned char>(s[0]) - 'a';
+      int last_c = static_cast<unsigned char>(s[we.str_len - 1]) - 'a';
+      if (first_c < 0 || first_c >= 26 || last_c < 0 || last_c >= 26) continue;
+      if ((start_mask & (1u << first_c)) == 0u) continue;
+      if ((end_mask & (1u << last_c)) == 0u) continue;
+
+      // Collapse consecutive duplicate letters in word (e.g. "hello" -> "helo") for path matching
+      int uniq_letters[18];
+      size_t ulen = 0;
+      bool valid_alpha = true;
+      for (uint16_t k = 0; k < we.str_len; ++k) {
+        int c = static_cast<unsigned char>(s[k]) - 'a';
+        if (c < 0 || c >= 26) {
+          valid_alpha = false;
+          break;
+        }
+        if (ulen == 0 || uniq_letters[ulen - 1] != c) {
+          uniq_letters[ulen++] = c;
+        }
+      }
+      if (!valid_alpha || ulen < 2) continue;
+
+      // Monotonic alignment of intermediate letters along path points [0..npts-1]
+      float err_sum = std::sqrt(start_dist_sq[first_c]) * 1.4f +
+                      std::sqrt(end_dist_sq[last_c]) * 1.4f;
+      size_t cursor = 0;
+      bool failed = false;
+      float word_path_len = 0.0f;
+      for (size_t u = 1; u < ulen; ++u) {
+        float dx = (kKeyX[uniq_letters[u]] - kKeyX[uniq_letters[u - 1]]) * 10.0f;
+        float dy = (kKeyY[uniq_letters[u]] - kKeyY[uniq_letters[u - 1]]) * 3.5f;
+        word_path_len += std::sqrt(dx * dx + dy * dy);
+      }
+
+      // Reject wild length mismatches (e.g. 2-letter word on huge multi-turn swipe)
+      if (word_path_len < total_len * 0.42f || word_path_len > total_len * 2.15f + 2.0f) {
+        continue;
+      }
+
+      for (size_t u = 1; u + 1 < ulen; ++u) {
+        int c = uniq_letters[u];
+        float best_d2 = 1e9f;
+        size_t best_p = cursor;
+        for (size_t p = cursor; p < npts; ++p) {
+          float d2 = keyDistSq(c, px[p], py[p]);
+          if (d2 < best_d2) {
+            best_d2 = d2;
+            best_p = p;
+          }
+        }
+        if (best_d2 > mid_tol_sq) {
+          failed = true;
+          break;
+        }
+        err_sum += std::sqrt(best_d2);
+        cursor = best_p;
+      }
+      if (failed) continue;
+
+      // Corner coverage penalty: each salient turning point should lie near at least one word letter
+      float corner_pen = 0.0f;
+      for (size_t ci = 0; ci < corner_count; ++ci) {
+        float cx = px[corner_idx[ci]];
+        float cy = py[corner_idx[ci]];
+        float min_cd2 = 1e9f;
+        for (size_t u = 0; u < ulen; ++u) {
+          float d2 = keyDistSq(uniq_letters[u], cx, cy);
+          if (d2 < min_cd2) min_cd2 = d2;
+        }
+        if (min_cd2 > 1.35f * 1.35f) {
+          corner_pen += std::sqrt(min_cd2) * 0.85f;
+        }
+      }
+
+      float avg_err = err_sum / static_cast<float>(ulen);
+      float len_ratio_pen = std::fabs(word_path_len - total_len) / std::max(total_len, 1.0f);
+      float freq_bonus = static_cast<float>(we.log_freq_x100) / 1400.0f;
+      float score = freq_bonus - avg_err * 1.85f - len_ratio_pen * 1.35f - corner_pen * 0.65f;
+
+      Suggestion sug{std::string_view(s, we.str_len), 0, we.log_freq_x100, wid};
+      if (top_count < kTopCap) {
+        top[top_count++] = ScoredCand{sug, score};
+      } else {
+        size_t worst = 0;
+        for (size_t j = 1; j < kTopCap; ++j) {
+          if (top[j].score < top[worst].score) worst = j;
+        }
+        if (score > top[worst].score) {
+          top[worst] = ScoredCand{sug, score};
+        }
+      }
+    }
+
+    std::sort(top, top + top_count, [](const ScoredCand& a, const ScoredCand& b) {
+      return a.score > b.score;
+    });
+    size_t to_copy = std::min(top_count, max_out);
+    for (size_t i = 0; i < to_copy; ++i) {
+      out[i] = top[i].sug;
     }
     return to_copy;
   }

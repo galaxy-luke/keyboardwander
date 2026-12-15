@@ -168,12 +168,23 @@ class OfflineVoiceService : Service() {
                 return false
             }
 
+            val isHybrid = (engineMode == FongKeyPrefs.VOICE_HYBRID)
             val useZipformer = (engineMode == FongKeyPrefs.VOICE_ZIPFORMER)
-            val modelDir = if (useZipformer) resolveZipformerModelDir() else resolveWhisperModelDir()
-            if (modelDir == null) {
+            val zipDir = if (useZipformer || isHybrid) resolveZipformerModelDir() else null
+            val whispDir = if (!useZipformer || isHybrid) resolveWhisperModelDir() else null
+            if (isHybrid && (zipDir == null || whispDir == null)) {
                 errorCount++
-                val name = if (useZipformer) "Zipformer-small" else "Whisper-base int8"
-                runCatching { callback.onError(sessionNonce, 2, "$name model missing") }
+                runCatching { callback.onError(sessionNonce, 2, "兩段式混合模式需同時安裝 Zipformer 與 Whisper 模型") }
+                return false
+            }
+            if (useZipformer && zipDir == null) {
+                errorCount++
+                runCatching { callback.onError(sessionNonce, 2, "Zipformer-small model missing") }
+                return false
+            }
+            if (!useZipformer && !isHybrid && whispDir == null) {
+                errorCount++
+                runCatching { callback.onError(sessionNonce, 2, "Whisper-base int8 model missing") }
                 return false
             }
 
@@ -212,10 +223,12 @@ class OfflineVoiceService : Service() {
 
             val queued = runCatching {
                 captureWorker.execute {
-                    if (useZipformer) {
-                        runZipformerContinuousSession(sessionNonce, modelDir, timeoutMs, vadThresh, callback)
-                    } else {
-                        runWhisperContinuousSession(sessionNonce, modelDir, timeoutMs, vadThresh, callback)
+                    if (isHybrid && zipDir != null && whispDir != null) {
+                        runZipformerContinuousSession(sessionNonce, zipDir, timeoutMs, vadThresh, callback, whisperDirForHybrid = whispDir)
+                    } else if (useZipformer && zipDir != null) {
+                        runZipformerContinuousSession(sessionNonce, zipDir, timeoutMs, vadThresh, callback, whisperDirForHybrid = null)
+                    } else if (whispDir != null) {
+                        runWhisperContinuousSession(sessionNonce, whispDir, timeoutMs, vadThresh, callback)
                     }
                 }
                 true
@@ -729,9 +742,15 @@ class OfflineVoiceService : Service() {
         silenceTimeoutMs: Long,
         vadThreshold: Float,
         callback: IVoiceCallback,
+        whisperDirForHybrid: File? = null,
     ) {
+        val isHybrid = whisperDirForHybrid != null
+        val emitMode = if (isHybrid) FongKeyPrefs.VOICE_HYBRID else FongKeyPrefs.VOICE_ZIPFORMER
         val chunkShorts = ShortArray(VAD_WINDOW)
         val chunkFloats = FloatArray(VAD_WINDOW)
+        val hybridLiveBuf = if (isHybrid) FloatArray(MAX_LIVE_SAMPLES) else null
+        var hybridLiveLen = 0
+        var tailTaskEnqueued = false
         var stream: com.k2fsa.sherpa.onnx.OnlineStream? = null
 
         try {
@@ -739,6 +758,14 @@ class OfflineVoiceService : Service() {
                 errorCount++
                 runCatching { callback.onError(sessionNonce, 2, "Zipformer model incomplete") }
                 return
+            }
+            if (whisperDirForHybrid != null) {
+                val whisp = ensureWhisperRecognizer(sessionNonce, whisperDirForHybrid, callback)
+                if (whisp == null) {
+                    errorCount++
+                    runCatching { callback.onError(sessionNonce, 2, "Whisper model incomplete for Hybrid Pass 2") }
+                    return
+                }
             }
             val vadInst = ensureSileroVad(vadThreshold)
 
@@ -773,6 +800,10 @@ class OfflineVoiceService : Service() {
                         if (zipformerRecognizer === recog) recog.reset(stream)
                     }
                     synchronized(vadLock) { vadInst?.reset() }
+                    if (hybridLiveBuf != null && hybridLiveLen > 0) {
+                        NativePcmWipe.scrub(hybridLiveBuf, hybridLiveLen)
+                        hybridLiveLen = 0
+                    }
                     lastText = ""
                     lastHumanSpeechMs = SystemClock.elapsedRealtime()
                 }
@@ -817,6 +848,13 @@ class OfflineVoiceService : Service() {
                         lastHumanSpeechMs = now
                     }
                     if (speechDetected || lastText.isNotEmpty()) {
+                        if (hybridLiveBuf != null) {
+                            val toCopy = minOf(slice.size, MAX_LIVE_SAMPLES - hybridLiveLen)
+                            if (toCopy > 0) {
+                                System.arraycopy(slice, 0, hybridLiveBuf, hybridLiveLen, toCopy)
+                                hybridLiveLen += toCopy
+                            }
+                        }
                         var partialToEmit: String? = null
                         var finalToEmit: String? = null
                         synchronized(zipformerLock) {
@@ -838,13 +876,48 @@ class OfflineVoiceService : Service() {
                         if (partialToEmit != null && !isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce) {
                             rev++
                             runCatching {
-                                callback.onTranscript(sessionNonce, utteranceEpoch.get(), rev, 0, FongKeyPrefs.VOICE_ZIPFORMER, partialToEmit, partialToEmit, 0L)
+                                callback.onTranscript(sessionNonce, utteranceEpoch.get(), rev, 0, emitMode, partialToEmit, partialToEmit, 0L)
                             }
                         }
                         if (finalToEmit != null && !isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce) {
                             val ep = utteranceEpoch.getAndIncrement()
-                            runCatching {
-                                callback.onTranscript(sessionNonce, ep, 999, 1, FongKeyPrefs.VOICE_ZIPFORMER, finalToEmit, finalToEmit, 0L)
+                            if (isHybrid && hybridLiveBuf != null && hybridLiveLen >= (SAMPLE_RATE * 0.25f).toInt()) {
+                                val snapshot = hybridLiveBuf.copyOf(hybridLiveLen)
+                                NativePcmWipe.scrub(hybridLiveBuf, hybridLiveLen)
+                                hybridLiveLen = 0
+                                val fallbackDraft = finalToEmit!!
+                                val submitted = runCatching {
+                                    decodeWorker.execute {
+                                        try {
+                                            val refined = decodeWhisperSamples(snapshot).ifEmpty { fallbackDraft }
+                                            if (refined.isNotEmpty() && isSessionStillDeliverable(sessionNonce)) {
+                                                runCatching {
+                                                    callback.onTranscript(
+                                                        sessionNonce, ep, 999, 1,
+                                                        FongKeyPrefs.VOICE_HYBRID, refined, refined, lastTtftMs,
+                                                    )
+                                                }
+                                            }
+                                        } finally {
+                                            NativePcmWipe.scrub(snapshot)
+                                        }
+                                    }
+                                    true
+                                }.getOrDefault(false)
+                                if (!submitted) {
+                                    NativePcmWipe.scrub(snapshot)
+                                    runCatching {
+                                        callback.onTranscript(sessionNonce, ep, 999, 1, emitMode, fallbackDraft, fallbackDraft, 0L)
+                                    }
+                                }
+                            } else {
+                                if (hybridLiveBuf != null && hybridLiveLen > 0) {
+                                    NativePcmWipe.scrub(hybridLiveBuf, hybridLiveLen)
+                                    hybridLiveLen = 0
+                                }
+                                runCatching {
+                                    callback.onTranscript(sessionNonce, ep, 999, 1, emitMode, finalToEmit, finalToEmit, 0L)
+                                }
                             }
                         }
                     }
@@ -866,11 +939,52 @@ class OfflineVoiceService : Service() {
                 if (activeNonce.get() == sessionNonce) demoteForegroundImmediate()
             }
             if (lastText.isNotEmpty() && !isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce) {
-                runCatching {
-                    callback.onTranscript(sessionNonce, utteranceEpoch.getAndIncrement(), 999, 1, FongKeyPrefs.VOICE_ZIPFORMER, lastText, lastText, 0L)
+                val ep = utteranceEpoch.getAndIncrement()
+                if (isHybrid && hybridLiveBuf != null && hybridLiveLen >= (SAMPLE_RATE * 0.25f).toInt()) {
+                    val tail = hybridLiveBuf.copyOf(hybridLiveLen)
+                    NativePcmWipe.scrub(hybridLiveBuf, hybridLiveLen)
+                    hybridLiveLen = 0
+                    val fallbackTail = lastText
+                    runCatching { callback.onStateChanged(sessionNonce, 3) }
+                    tailTaskEnqueued = runCatching {
+                        decodeWorker.execute {
+                            try {
+                                val refined = decodeWhisperSamples(tail).ifEmpty { fallbackTail }
+                                if (refined.isNotEmpty() && isSessionStillDeliverable(sessionNonce)) {
+                                    runCatching {
+                                        callback.onTranscript(
+                                            sessionNonce, ep, 999, 1,
+                                            FongKeyPrefs.VOICE_HYBRID, refined, refined, lastTtftMs,
+                                        )
+                                    }
+                                }
+                            } finally {
+                                NativePcmWipe.scrub(tail)
+                                if (!isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce) {
+                                    runCatching { callback.onStateChanged(sessionNonce, 4) }
+                                }
+                                synchronized(sessionLock) {
+                                    if (activeNonce.get() == sessionNonce) activeNonce.set(0L)
+                                }
+                                scheduleIdleShutdown()
+                            }
+                        }
+                        true
+                    }.getOrDefault(false)
+                    if (!tailTaskEnqueued) {
+                        NativePcmWipe.scrub(tail)
+                        runCatching {
+                            callback.onTranscript(sessionNonce, ep, 999, 1, emitMode, fallbackTail, fallbackTail, 0L)
+                            callback.onStateChanged(sessionNonce, 4)
+                        }
+                    }
+                } else {
+                    runCatching {
+                        callback.onTranscript(sessionNonce, ep, 999, 1, emitMode, lastText, lastText, 0L)
+                        callback.onStateChanged(sessionNonce, 4)
+                    }
                 }
-            }
-            if (!isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce) {
+            } else if (!isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce) {
                 runCatching { callback.onStateChanged(sessionNonce, 4) }
             }
         } catch (t: Throwable) {
@@ -882,6 +996,7 @@ class OfflineVoiceService : Service() {
             synchronized(zipformerLock) {
                 runCatching { stream?.release() }
             }
+            if (hybridLiveBuf != null) NativePcmWipe.scrub(hybridLiveBuf)
             NativePcmWipe.scrub(chunkShorts)
             NativePcmWipe.scrub(chunkFloats)
             synchronized(vadLock) { runCatching { vad?.reset() } }
@@ -889,10 +1004,12 @@ class OfflineVoiceService : Service() {
             synchronized(sessionLock) {
                 if (activeNonce.get() == sessionNonce) {
                     demoteForegroundImmediate()
-                    activeNonce.set(0L)
+                    if (!tailTaskEnqueued) activeNonce.set(0L)
                 }
             }
-            scheduleIdleShutdown()
+            if (!tailTaskEnqueued) {
+                scheduleIdleShutdown()
+            }
         }
     }
 

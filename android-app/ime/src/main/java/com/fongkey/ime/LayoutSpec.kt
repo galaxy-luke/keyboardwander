@@ -11,6 +11,8 @@ package com.fongkey.ime
  */
 enum class KeyboardMode {
     DAQIAN_41,
+    ZHUYIN_ETEN26,
+    ZHUYIN_HSU26,
     ZHUYIN_3X4,
     STROKE_5,
     PINYIN_26,
@@ -61,6 +63,7 @@ enum class KeyAction {
     TOGGLE_TRANSLATE,
     TOGGLE_INCOGNITO,
     OPEN_RESIZE_OVERLAY,
+    TOGGLE_EMOJI,
 }
 
 data class KeySpec(
@@ -100,6 +103,24 @@ object LayoutSpec {
                 numberRowZhuyin,
                 showMixedEnHints,
                 simplifiedMode,
+            )
+            KeyboardMode.ZHUYIN_ETEN26 -> buildZhuyin26Rows(
+                isHsu = false,
+                enterLabel = enterLabel,
+                enterSubLabel = enterSubLabel,
+                withNumberRow = numberRowZhuyin,
+                showGlobeKey = showGlobeKey,
+                simplifiedMode = simplifiedMode,
+                showMixedEnHints = showMixedEnHints,
+            )
+            KeyboardMode.ZHUYIN_HSU26 -> buildZhuyin26Rows(
+                isHsu = true,
+                enterLabel = enterLabel,
+                enterSubLabel = enterSubLabel,
+                withNumberRow = numberRowZhuyin,
+                showGlobeKey = showGlobeKey,
+                simplifiedMode = simplifiedMode,
+                showMixedEnHints = showMixedEnHints,
             )
             KeyboardMode.ZHUYIN_3X4 -> buildZhuyin3x4Rows(
                 enterLabel,
@@ -543,6 +564,99 @@ object LayoutSpec {
         return rows
     }
 
+    private fun buildZhuyin26Rows(
+        isHsu: Boolean,
+        enterLabel: String,
+        enterSubLabel: String,
+        withNumberRow: Boolean,
+        showGlobeKey: Boolean,
+        simplifiedMode: Boolean,
+        showMixedEnHints: Boolean,
+    ): List<List<KeySpec>> {
+        // 100% WYSIWYG mappings matching third_party/McBopomofo/Source/Engine/Mandarin/Mandarin.cpp
+        fun legendOf(ch: Char): Pair<String, String> = if (!isHsu) {
+            // ETen26 (倚天 26 鍵)
+            when (ch) {
+                'q' -> "ㄗ" to "ㄟ"; 'w' -> "ㄘ" to "ㄝ"; 'e' -> "ㄧ" to ""; 'r' -> "ㄜ" to ""
+                't' -> "ㄊ" to "ㄤ"; 'y' -> "ㄔ" to ""; 'u' -> "ㄩ" to ""; 'i' -> "ㄞ" to ""
+                'o' -> "ㄛ" to ""; 'p' -> "ㄆ" to "ㄡ"
+                'a' -> "ㄚ" to ""; 's' -> "ㄙ" to ""; 'd' -> "ㄉ" to "˙"; 'f' -> "ㄈ" to "ˊ"
+                'g' -> "ㄓ" to "ㄐ"; 'h' -> "ㄏ" to "ㄦ"; 'j' -> "ㄖ" to "ˇ"; 'k' -> "ㄎ" to "ˋ"
+                'l' -> "ㄌ" to "ㄥ"
+                'z' -> "ㄠ" to ""; 'x' -> "ㄨ" to ""; 'c' -> "ㄕ" to "ㄒ"; 'v' -> "ㄍ" to "ㄑ"
+                'b' -> "ㄅ" to ""; 'n' -> "ㄋ" to "ㄣ"; 'm' -> "ㄇ" to "ㄢ"
+                else -> ch.toString() to ""
+            }
+        } else {
+            // Hsu 26-key (許氏 26 鍵)
+            when (ch) {
+                'q' -> "q" to ""; 'w' -> "ㄠ" to ""; 'e' -> "ㄧ" to "ㄝ"; 'r' -> "ㄖ" to ""
+                't' -> "ㄊ" to ""; 'y' -> "ㄚ" to ""; 'u' -> "ㄩ" to ""; 'i' -> "ㄞ" to ""
+                'o' -> "ㄡ" to ""; 'p' -> "ㄆ" to ""
+                'a' -> "ㄘ" to "ㄟ"; 's' -> "ㄙ" to "˙"; 'd' -> "ㄉ" to "ˊ"; 'f' -> "ㄈ" to "ˇ"
+                'g' -> "ㄍ" to "ㄜ"; 'h' -> "ㄏ" to "ㄛ"; 'j' -> "ㄐㄓ" to "ˋ"; 'k' -> "ㄎ" to "ㄤ"
+                'l' -> "ㄌㄥ" to "ㄦ"
+                'z' -> "ㄗ" to ""; 'x' -> "ㄨ" to ""; 'c' -> "ㄒ" to "ㄕ"; 'v' -> "ㄑ" to "ㄔ"
+                'b' -> "ㄅ" to ""; 'n' -> "ㄋ" to "ㄣ"; 'm' -> "ㄇ" to "ㄢ"
+                else -> ch.toString() to ""
+            }
+        }
+
+        val row1Flicks = if (withNumberRow) "%^~|[]<>{}" else "1234567890"
+        fun z26Key(ch: Char, flick: String = ""): KeySpec {
+            val (mainLbl, secLbl) = legendOf(ch)
+            return KeySpec(
+                label = mainLbl,
+                subLabel = secLbl.ifEmpty { flick },
+                bottomRightLabel = if (showMixedEnHints) ch.toString() else ch.uppercaseChar().toString(),
+                flickLiteral = flick,
+                code = ch.code,
+                action = KeyAction.CHAR,
+                weight = 1f,
+            )
+        }
+
+        val rows = mutableListOf<List<KeySpec>>()
+        if (withNumberRow) rows.add(numberRow())
+        rows.add("qwertyuiop".mapIndexed { i, ch -> z26Key(ch, row1Flicks[i].toString()) })
+        rows.add("asdfghjkl".map { ch -> z26Key(ch) })
+        rows.add(
+            buildList {
+                add(fn("中排", KeyAction.CYCLE_ZH_MODE, 1.35f))
+                addAll("zxcvbnm".map { ch -> z26Key(ch) })
+                add(fn("⌫", KeyAction.BACKSPACE, 1.65f))
+            }
+        )
+        rows.add(
+            buildList {
+                add(
+                    fn(
+                        label = "中/En",
+                        action = KeyAction.MODE_TOGGLE_ZH_EN,
+                        w = 1.18f,
+                        sub = if (simplifiedMode) "簡" else "繁",
+                        longPressAction = KeyAction.TOGGLE_TRAD_SIMP,
+                    )
+                )
+                add(fn("123", KeyAction.QUICK_FLICK_123, 1.12f))
+                add(lit("，", "，", 0.85f, longPressAction = KeyAction.START_VOICE))
+                add(
+                    KeySpec(
+                        label = if (isHsu) "許氏 · 一聲" else "倚天 · 一聲",
+                        action = KeyAction.SPACE,
+                        weight = if (showGlobeKey) 2.50f else 3.25f,
+                    )
+                )
+                add(lit("。", "。", 0.85f, longPressAction = KeyAction.TOGGLE_HANDWRITING))
+                if (showGlobeKey) {
+                    add(fn("", KeyAction.MODE_IME_SWITCH, 0.75f))
+                }
+                add(enterKey(enterLabel, enterSubLabel, 1.65f))
+            }
+        )
+        return rows
+    }
+
     private fun doublePinyinLegend(scheme: Int, ch: Char): String = when (scheme) {
         1 -> when (ch) { // 小鶴雙拼
             'q' -> "iu"; 'w' -> "ei"; 'r' -> "uan"; 't' -> "ue"; 'y' -> "un"
@@ -700,8 +814,8 @@ object LayoutSpec {
         ),
         listOf(
             fn("返回", KeyAction.MODE_RETURN_ALPHA, 1.35f),
-            lit("。", "。", 0.7875f),
-            KeySpec(label = "空白", action = KeyAction.SPACE, weight = 1.575f),
+            fn("表情", KeyAction.TOGGLE_EMOJI, 0.90f),
+            KeySpec(label = "空白", action = KeyAction.SPACE, weight = 1.4625f),
             lit("*", "*", 0.7875f),
             lit(",", ",", 1.35f, sub = "，", flick = "，"),
             lit("0", "0", 1.35f, numericHighlight = true),

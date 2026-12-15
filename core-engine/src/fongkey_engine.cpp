@@ -359,17 +359,19 @@ void FongKeyEngine::applySingleCharToState(char ch, uint32_t flags) {
   }
 
   char lower_ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-  uint8_t sym_id = ShorthandEngine::daqianKeyToSymbolId(lower_ch);
-  bool is_tone = ShorthandEngine::isDaqianToneKey(lower_ch);
+  const bool is_standard_daqian = (zhuyin_layout_ == FK_ZHUYIN_STANDARD);
+  uint8_t sym_id = is_standard_daqian ? ShorthandEngine::daqianKeyToSymbolId(lower_ch) : 0u;
+  bool is_tone = is_standard_daqian ? ShorthandEngine::isDaqianToneKey(lower_ch) : false;
 
-  // Track B: Shorthand eligibility (all non-tone Bopomofo symbol keys)
-  if (sym_id > 0 && shorthand_eligible_ && shorthand_syms_.size() < ShorthandEngine::kMaxSyllables) {
+  // Track B: Shorthand eligibility (Daqian 41-key non-tone Bopomofo symbol keys)
+  if (is_standard_daqian && sym_id > 0 && shorthand_eligible_ &&
+      shorthand_syms_.size() < ShorthandEngine::kMaxSyllables) {
     shorthand_syms_.push_back(sym_id);
   } else {
     shorthand_eligible_ = false;
   }
-  if (is_tone) {
-    any_tone_typed_ = true;
+  if (!is_standard_daqian || is_tone) {
+    if (is_tone) any_tone_typed_ = true;
     shorthand_eligible_ = false;
     toneless_broken_ = true;
     toneless_buf_.clear();
@@ -378,7 +380,7 @@ void FongKeyEngine::applySingleCharToState(char ch, uint32_t flags) {
 
   // Track B2-helper: Toneless multi-syllable initial segmentation (works even when a syllable like
   // ㄋㄧ / ㄇㄟ / ㄉㄜ has 0 Tone-1 entries and breaks Track A!)
-  if (!any_tone_typed_ && !toneless_broken_) {
+  if (is_standard_daqian && !any_tone_typed_ && !toneless_broken_) {
     if (sym_id == 0 || !toneless_buf_.isValidKey(lower_ch)) {
       toneless_broken_ = true;
       toneless_buf_.clear();
@@ -423,9 +425,13 @@ void FongKeyEngine::applySingleCharToState(char ch, uint32_t flags) {
       reading_buf_.clear();
       grid_->clear();
     } else {
-      // Check if incoming component overlaps or reverses order inside current syllable.
+      // On Standard Daqian 41-key, every key maps to 1 unambiguous component, so overlapping/reversing
+      // components immediately signal a Tone-1 auto-commit of the previous syllable.
+      // On 26-key layouts (ETen26 / Hsu), a single key like 'n' (ㄋ/ㄣ) or 'h' (ㄏ/ㄛ) temporarily resolves
+      // to a vowel until the following key re-parses the syllable inside BopomofoReadingBuffer::combineKey(),
+      // and syllables terminate explicitly on tone keys or Space (1st tone).
       auto comps = reading_buf_.keyboardLayout()->keyToComponents(lower_ch);
-      if (!comps.empty() && !reading_buf_.isEmpty()) {
+      if (is_standard_daqian && !comps.empty() && !reading_buf_.isEmpty()) {
         Formosa::Mandarin::BPMF incoming(comps[0]);
         Formosa::Mandarin::BPMF cur = reading_buf_.syllable();
         bool overlaps = cur.isOverlappingWith(incoming);
@@ -931,7 +937,7 @@ void FongKeyEngine::rebuildCandidates() {
   // Pure Zhuyin mode: offer literal Bopomofo symbols (ㄅㄆㄇ...) so users can type Bopomofo directly!
   // Mixed CN/EN mode: offer raw ASCII escape hatch at the end if alphabetical.
   if (no_mixed_english_) {
-    std::string bpmf = daqianAsciiToBopomofo(raw_ascii_);
+    std::string bpmf = rawToBopomofoFallback(raw_ascii_);
     if (!bpmf.empty()) {
       pushCand(bpmf, FK_CAND_RAW_FALLBACK, -50.0f);
     }
@@ -990,7 +996,7 @@ void FongKeyEngine::populateResponse(fk_response_t* out_resp, const std::string&
     } else if (!track_a_broken_ && !reading_buf_.isEmpty()) {
       composing = reading_buf_.composedString();
     } else if (no_mixed_english_) {
-      composing = daqianAsciiToBopomofo(raw_ascii_);
+      composing = rawToBopomofoFallback(raw_ascii_);
     } else {
       composing = raw_ascii_;
     }
@@ -1066,7 +1072,7 @@ fk_status_t FongKeyEngine::processKey(const fk_key_event_t& ev, fk_response_t* o
         if (!current_candidates_.empty()) {
           committed = current_candidates_[0].text;
         } else if (no_mixed_english_) {
-          committed = daqianAsciiToBopomofo(raw_ascii_);
+          committed = rawToBopomofoFallback(raw_ascii_);
         } else {
           committed = raw_ascii_;
         }
@@ -1134,7 +1140,7 @@ fk_status_t FongKeyEngine::processKey(const fk_key_event_t& ev, fk_response_t* o
         // Commit Top-1 candidate (full sentence, shorthand, mixed English, or literal Bopomofo)
         committed = !current_candidates_.empty()
                         ? current_candidates_[0].text
-                        : (no_mixed_english_ ? daqianAsciiToBopomofo(raw_ascii_) : raw_ascii_);
+                        : (no_mixed_english_ ? rawToBopomofoFallback(raw_ascii_) : raw_ascii_);
         if (user_db_ && !user_db_->isLearningFrozen()) {
           user_db_->recordSelection(pinyin_mode_active_ ? "py" : "zh", raw_ascii_, committed);
         }
@@ -1151,7 +1157,7 @@ fk_status_t FongKeyEngine::processKey(const fk_key_event_t& ev, fk_response_t* o
       if (key_history_.size() >= kMaxComposingKeys) {
         committed = !current_candidates_.empty()
                         ? current_candidates_[0].text
-                        : (no_mixed_english_ ? daqianAsciiToBopomofo(raw_ascii_) : raw_ascii_);
+                        : (no_mixed_english_ ? rawToBopomofoFallback(raw_ascii_) : raw_ascii_);
         clearComposingState();
       }
       char ch = static_cast<char>(ev.keycode & 0x7Fu);
@@ -1362,6 +1368,76 @@ void FongKeyEngine::setPinyinConfig(uint32_t scheme, uint32_t fuzzy_mask) {
   if (pinyin_mode_active_ && !raw_ascii_.empty()) {
     rebuildCandidates();
   }
+}
+
+void FongKeyEngine::setZhuyinLayout(uint32_t layout) {
+  uint32_t norm = (layout <= FK_ZHUYIN_HSU) ? layout : FK_ZHUYIN_STANDARD;
+  if (norm == zhuyin_layout_) return;
+  zhuyin_layout_ = norm;
+  const Formosa::Mandarin::BopomofoKeyboardLayout* mcb_layout =
+      Formosa::Mandarin::BopomofoKeyboardLayout::StandardLayout();
+  if (zhuyin_layout_ == FK_ZHUYIN_ETEN26) {
+    mcb_layout = Formosa::Mandarin::BopomofoKeyboardLayout::ETen26Layout();
+  } else if (zhuyin_layout_ == FK_ZHUYIN_HSU) {
+    mcb_layout = Formosa::Mandarin::BopomofoKeyboardLayout::HsuLayout();
+  }
+  reading_buf_.setKeyboardLayout(mcb_layout);
+  toneless_buf_.setKeyboardLayout(mcb_layout);
+  clearComposingState();
+}
+
+std::string FongKeyEngine::rawToBopomofoFallback(const std::string& raw) const {
+  if (zhuyin_layout_ == FK_ZHUYIN_STANDARD) {
+    return daqianAsciiToBopomofo(raw);
+  }
+  if (!reading_buf_.isEmpty()) {
+    return reading_buf_.composedString();
+  }
+  return raw;
+}
+
+fk_status_t FongKeyEngine::decodeGlide(const float* xs, const float* ys, size_t point_count,
+                                       uint32_t sensitivity, uint32_t flags,
+                                       fk_response_t* out_resp) {
+  if (!xs || !ys || !out_resp) return FK_ERR_INVALID_ARG;
+  arena_.reset();
+  std::memset(out_resp, 0, sizeof(fk_response_t));
+  out_resp->armor_active = (user_db_ && user_db_->isLearningFrozen()) ? 1u : 0u;
+  if (!symspell_.isLoaded() || point_count < 2) {
+    out_resp->committed_text = arena_.copyString("", &out_resp->committed_len);
+    out_resp->composing_text = arena_.copyString("", &out_resp->composing_len);
+    return FK_OK;
+  }
+
+  auto t0 = SteadyClock::now();
+  SymSpellMmapEngine::Suggestion sugs[10];
+  size_t count = symspell_.decodeGlide(xs, ys, point_count, sensitivity, sugs, 10);
+  const bool shift = (flags & FK_FLAG_SHIFT) != 0u;
+  std::string raw_hint = shift ? "A" : "a";
+
+  uint32_t out_n = 0;
+  for (size_t i = 0; i < count && out_n < FK_MAX_CANDIDATES; ++i) {
+    std::string w = shift ? applyShiftCase(std::string(sugs[i].word), raw_hint)
+                          : std::string(sugs[i].word);
+    out_resp->candidates[out_n].text = arena_.copyString(w, &out_resp->candidates[out_n].text_len);
+    out_resp->candidates[out_n].source = FK_CAND_ENGLISH_FUZZY;
+    out_resp->candidates[out_n].score = static_cast<float>(sugs[i].log_freq_x100) / 1000.0f;
+    ++out_n;
+  }
+  out_resp->candidate_count = out_n;
+  out_resp->consumed = (out_n > 0) ? 1u : 0u;
+  if (out_n > 0) {
+    std::string top(out_resp->candidates[0].text, out_resp->candidates[0].text_len);
+    out_resp->committed_text = arena_.copyString(top, &out_resp->committed_len);
+  } else {
+    out_resp->committed_text = arena_.copyString("", &out_resp->committed_len);
+  }
+  out_resp->composing_text = arena_.copyString("", &out_resp->composing_len);
+
+  auto t1 = SteadyClock::now();
+  recordLatencyUs(static_cast<uint64_t>(
+      std::chrono::duration_cast<std::chrono::microseconds>(t1 - t0).count()));
+  return FK_OK;
 }
 
 int32_t FongKeyEngine::lookupPinyin(const char* utf8_char, size_t in_len, char* utf8_out,

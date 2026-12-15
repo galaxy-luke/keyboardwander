@@ -46,6 +46,10 @@ class NativeCoreEngine private constructor(
         const val PINYIN_MSPY = 3
         const val PINYIN_GUOBIAO = 4
 
+        const val ZHUYIN_LAYOUT_STANDARD = 0
+        const val ZHUYIN_LAYOUT_ETEN26 = 1
+        const val ZHUYIN_LAYOUT_HSU = 2
+
         const val FUZZY_Z_ZH = 1 shl 0
         const val FUZZY_C_CH = 1 shl 1
         const val FUZZY_S_SH = 1 shl 2
@@ -146,6 +150,14 @@ class NativeCoreEngine private constructor(
         @JvmStatic private external fun nativeLookupReading(handle: Long, utf8Char: String): String
         @JvmStatic private external fun nativeLoadPinyinDictFd(handle: Long, fd: Int, off: Long, len: Long): Int
         @JvmStatic private external fun nativeSetPinyinConfig(handle: Long, scheme: Int, fuzzyMask: Int)
+        @JvmStatic private external fun nativeSetZhuyinLayout(handle: Long, layout: Int)
+        @JvmStatic private external fun nativeDecodeGlide(
+            handle: Long,
+            xs: FloatArray,
+            ys: FloatArray,
+            sensitivity: Int,
+            flags: Int,
+        ): Array<String>?
         @JvmStatic private external fun nativeLookupPinyin(handle: Long, utf8Char: String): String
         @JvmStatic private external fun nativeSetUserDbMode(handle: Long, mode: Int)
         @JvmStatic private external fun nativeImportUserBoost(
@@ -222,6 +234,23 @@ class NativeCoreEngine private constructor(
     fun setPinyinConfig(scheme: Int, fuzzyMask: Int) = synchronized(lock) {
         val h = handle
         if (h != 0L) nativeSetPinyinConfig(h, scheme, fuzzyMask)
+    }
+
+    fun setZhuyinLayout(layout: Int) = synchronized(lock) {
+        val h = handle
+        if (h != 0L) nativeSetZhuyinLayout(h, layout)
+    }
+
+    fun decodeGlide(
+        xs: FloatArray,
+        ys: FloatArray,
+        sensitivity: Int,
+        shift: Boolean = false,
+    ): List<String> = synchronized(lock) {
+        val h = handle
+        if (h == 0L || xs.size < 2 || ys.size < 2) return emptyList()
+        val flags = if (shift) FLAG_SHIFT else FLAG_NONE
+        nativeDecodeGlide(h, xs, ys, sensitivity.coerceIn(0, 2), flags)?.toList() ?: emptyList()
     }
 
     fun lookupPinyin(singleChar: String): String = synchronized(lock) {

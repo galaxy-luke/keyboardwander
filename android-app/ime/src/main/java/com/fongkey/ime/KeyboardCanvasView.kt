@@ -48,9 +48,11 @@ class KeyboardCanvasView(context: Context) : View(context) {
         fun onBackspaceSwipeCancel()
         fun onBackspaceClearAllCountdown(secondsRemaining: Int)
         fun onBackspaceClearAllPrompt()
+        fun onGlideGesture(normXs: FloatArray, normYs: FloatArray)
     }
 
     var listener: Listener? = null
+    private val feedbackHelper = FeedbackHelper(context)
 
     private data class KeyBox(val spec: KeySpec, val rect: RectF)
 
@@ -98,6 +100,18 @@ class KeyboardCanvasView(context: Context) : View(context) {
     private var groupPickActive = false
     private var groupPickIndex = 0
     private var groupPickDragged = false
+
+    // Offline QWERTY Glide typing state (pre-allocated buffers -> zero allocations in onDraw)
+    private val maxGlidePoints = 160
+    private val glidePtsX = FloatArray(maxGlidePoints)
+    private val glidePtsY = FloatArray(maxGlidePoints)
+    private var glideCount = 0
+    private var glideActive = false
+    private var glideEligibleDown = false
+    private var glideLetterLeft = 0f
+    private var glideLetterTop = 0f
+    private var glideLetterRight = 1f
+    private var glideLetterBottom = 1f
 
     // Timers
     private val handler = Handler(Looper.getMainLooper())
@@ -279,6 +293,11 @@ class KeyboardCanvasView(context: Context) : View(context) {
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
+    private val glideTrailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
     private val shadowRect = RectF()
     private val popupRect = RectF()
     private val subBadgeRect = RectF()
@@ -293,6 +312,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
     private val stampIncognito = CanvasIconStamp(ImeIcon.INCOGNITO)
     private val stampResize = CanvasIconStamp(ImeIcon.RESIZE)
     private val stampKeyboard = CanvasIconStamp(ImeIcon.KEYBOARD)
+    private val stampSmile = CanvasIconStamp(ImeIcon.SMILE)
     private val stampClose = CanvasIconStamp(ImeIcon.CLOSE)
     private val stampFlickCross = CanvasIconStamp(ImeIcon.FLICK_CROSS)
     private val stampGlobe = CanvasIconStamp(ImeIcon.GLOBE)
@@ -489,6 +509,31 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 keyBoxes.add(KeyBox(k, RectF(cursorX, top, cursorX + kw, bottom)))
                 cursorX += kw + keyGap
             }
+        }
+        // Cache exact 3-row QWERTY letter grid bounds for normalized Glide coordinates
+        var minL = Float.MAX_VALUE
+        var minT = Float.MAX_VALUE
+        var maxR = 0f
+        var maxB = 0f
+        for (box in keyBoxes) {
+            val c = box.spec.code
+            if (box.spec.action == KeyAction.CHAR && (c in 'a'.code..'z'.code || c in 'A'.code..'Z'.code)) {
+                if (box.rect.left < minL) minL = box.rect.left
+                if (box.rect.top < minT) minT = box.rect.top
+                if (box.rect.right > maxR) maxR = box.rect.right
+                if (box.rect.bottom > maxB) maxB = box.rect.bottom
+            }
+        }
+        if (maxR > minL && maxB > minT) {
+            glideLetterLeft = minL
+            glideLetterTop = minT
+            glideLetterRight = maxR
+            glideLetterBottom = maxB
+        } else {
+            glideLetterLeft = 0f
+            glideLetterTop = 0f
+            glideLetterRight = w.coerceAtLeast(1f)
+            glideLetterBottom = h.coerceAtLeast(1f)
         }
     }
 
@@ -694,8 +739,23 @@ class KeyboardCanvasView(context: Context) : View(context) {
             stampIncognito.draw(canvas, width * 0.5f, height * 0.47f, wmSize, watermarkPaint)
         }
 
+        // Offline QWERTY Glide trail (zero per-frame allocations, tapered fading segments)
+        if (glideActive && prefs.glideTrailEnabled && glideCount >= 2) {
+            val baseColor = palette.accentBg and 0x00FFFFFF
+            val segs = glideCount - 1
+            val startIdx = (glideCount - 28).coerceAtLeast(0)
+            val span = (glideCount - 1 - startIdx).coerceAtLeast(1)
+            for (i in startIdx until segs) {
+                val frac = (i - startIdx + 1).toFloat() / span.toFloat()
+                val alpha = (40f + 195f * frac).toInt().coerceIn(0, 235)
+                glideTrailPaint.color = baseColor or (alpha shl 24)
+                glideTrailPaint.strokeWidth = (2.2f + 5.8f * frac) * density
+                canvas.drawLine(glidePtsX[i], glidePtsY[i], glidePtsX[i + 1], glidePtsY[i + 1], glideTrailPaint)
+            }
+        }
+
         val active = pressedBox
-        if (active != null && !active.spec.isFunctional &&
+        if (active != null && !active.spec.isFunctional && !glideActive &&
             (active.spec.action == KeyAction.CHAR || active.spec.action == KeyAction.LITERAL_TEXT) &&
             !spaceSlideActive && !backspaceSwipeActive
         ) {
@@ -793,6 +853,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
         QuickFlickCatalog.ACTION_INCOGNITO -> KeyAction.TOGGLE_INCOGNITO
         QuickFlickCatalog.ACTION_RESIZE -> KeyAction.OPEN_RESIZE_OVERLAY
         QuickFlickCatalog.ACTION_ZH_LAYOUT -> KeyAction.CYCLE_ZH_MODE
+        QuickFlickCatalog.ACTION_EMOJI -> KeyAction.TOGGLE_EMOJI
         else -> null
     }
 
@@ -806,6 +867,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
         QuickFlickCatalog.ACTION_INCOGNITO -> stampIncognito
         QuickFlickCatalog.ACTION_RESIZE -> stampResize
         QuickFlickCatalog.ACTION_ZH_LAYOUT -> stampKeyboard
+        QuickFlickCatalog.ACTION_EMOJI -> stampSmile
         else -> stampClose
     }
 
@@ -1046,9 +1108,20 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 flickDownActive = false
 
                 val box = pressedBox
+                glideActive = false
+                glideCount = 0
+                glideEligibleDown = false
                 if (box != null) {
-                    if (prefs.hapticEnabled) {
-                        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    feedbackHelper.triggerKeyFeedback(this, prefs, box.spec.action)
+                    val c = box.spec.code
+                    if (mode == KeyboardMode.QWERTY_EN && prefs.glideTypingEnabled &&
+                        box.spec.action == KeyAction.CHAR &&
+                        (c in 'a'.code..'z'.code || c in 'A'.code..'Z'.code)
+                    ) {
+                        glideEligibleDown = true
+                        glidePtsX[0] = downX
+                        glidePtsY[0] = downY
+                        glideCount = 1
                     }
                     when (box.spec.action) {
                         KeyAction.BACKSPACE -> {
@@ -1203,7 +1276,37 @@ class KeyboardCanvasView(context: Context) : View(context) {
                     return true
                 }
 
-                if (prefs.flickDownSymbols && !longPressFired &&
+                // Offline QWERTY Glide typing detection (3 sensitivity levels; ignores pure vertical symbol flicks)
+                if (glideEligibleDown && !longPressFired && !flickDownActive) {
+                    val moveDist = hypot(curX - downX, curY - downY)
+                    val startThresholdPx = when (prefs.glideSensitivity) {
+                        0 -> 30f * density
+                        2 -> 15f * density
+                        else -> 22f * density
+                    }
+                    val pureDownFlick = prefs.flickDownSymbols && box.spec.flickLiteral.isNotEmpty() &&
+                        (curY - downY) > abs(curX - downX) * 1.45f && (curY - downY) > 0f && !glideActive
+                    if (!glideActive && !pureDownFlick && moveDist >= startThresholdPx) {
+                        val hoveredNow = findKeyAt(curX, curY)
+                        if (hoveredNow != null && hoveredNow !== box) {
+                            handler.removeCallbacks(longPressRunnable)
+                            glideActive = true
+                        }
+                    }
+                    if (glideActive) {
+                        val lastX = glidePtsX[glideCount - 1]
+                        val lastY = glidePtsY[glideCount - 1]
+                        if (hypot(curX - lastX, curY - lastY) >= 4f * density && glideCount < maxGlidePoints) {
+                            glidePtsX[glideCount] = curX
+                            glidePtsY[glideCount] = curY
+                            glideCount++
+                        }
+                        invalidate()
+                        return true
+                    }
+                }
+
+                if (prefs.flickDownSymbols && !longPressFired && !glideActive &&
                     (box.spec.action == KeyAction.CHAR || box.spec.action == KeyAction.LITERAL_TEXT) &&
                     box.spec.flickLiteral.isNotEmpty()
                 ) {
@@ -1243,7 +1346,17 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 handler.removeCallbacks(enterLongPressRunnable)
                 handler.removeCallbacks(quickFlickPeekRunnable)
 
-                if (groupPickActive && box != null && box.spec.groupLabels.isNotEmpty()) {
+                if (glideActive && glideCount >= 2) {
+                    val gw = (glideLetterRight - glideLetterLeft).coerceAtLeast(1f)
+                    val gh = (glideLetterBottom - glideLetterTop).coerceAtLeast(1f)
+                    val nxs = FloatArray(glideCount)
+                    val nys = FloatArray(glideCount)
+                    for (i in 0 until glideCount) {
+                        nxs[i] = ((glidePtsX[i] - glideLetterLeft) / gw).coerceIn(0f, 1f)
+                        nys[i] = ((glidePtsY[i] - glideLetterTop) / gh).coerceIn(0f, 1f)
+                    }
+                    listener?.onGlideGesture(nxs, nys)
+                } else if (groupPickActive && box != null && box.spec.groupLabels.isNotEmpty()) {
                     listener?.onGroupZhuyinPick(box.spec, groupPickIndex, groupPickDragged)
                 } else if (quickFlickActive) {
                     val mappedAction = flickKeyActionFor(flickActionIdFor(quickFlickDir))
@@ -1331,5 +1444,8 @@ class KeyboardCanvasView(context: Context) : View(context) {
         groupPickActive = false
         groupPickIndex = 0
         groupPickDragged = false
+        glideActive = false
+        glideEligibleDown = false
+        glideCount = 0
     }
 }

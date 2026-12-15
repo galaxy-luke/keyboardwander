@@ -43,6 +43,7 @@ enum class ImeIcon {
     RESIZE,
     EXPAND_FULL,
     COLLAPSE_FULL,
+    SMILE,
 }
 
 internal object ImeIconPaths {
@@ -292,6 +293,14 @@ internal object ImeIconPaths {
                 out.moveTo(18.5f, 10f); out.lineTo(14f, 10f); out.lineTo(14f, 5.5f)
                 out.moveTo(4.5f, 19.5f); out.lineTo(10f, 14f)
                 out.moveTo(5.5f, 14f); out.lineTo(10f, 14f); out.lineTo(10f, 18.5f)
+            }
+            ImeIcon.SMILE -> {
+                // Clean vector smiley icon for offline Emoji/Kaomoji picker
+                out.addCircle(12f, 12f, 8.8f, Path.Direction.CW)
+                out.addCircle(9.0f, 9.8f, 0.9f, Path.Direction.CW)
+                out.addCircle(15.0f, 9.8f, 0.9f, Path.Direction.CW)
+                out.moveTo(8.3f, 14.3f)
+                out.quadTo(12f, 17.6f, 15.7f, 14.3f)
             }
         }
     }

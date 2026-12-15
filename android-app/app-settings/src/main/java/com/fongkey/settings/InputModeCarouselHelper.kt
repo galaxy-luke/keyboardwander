@@ -36,6 +36,18 @@ object InputModeCarouselHelper {
             desc = "4×10 完整注音對齊格線，支援整句選字與首碼聲母簡拼。",
         ),
         ModeCardSpec(
+            modeId = FongKeyPrefs.ZH_MODE_ZHUYIN_ETEN26,
+            title = "倚天 26 鍵注音",
+            tag = "諧音大鍵",
+            desc = "僅用 26 顆大鍵帽（B=ㄅ、P=ㄆ），手機單手極速防誤觸。",
+        ),
+        ModeCardSpec(
+            modeId = FongKeyPrefs.ZH_MODE_ZHUYIN_HSU26,
+            title = "許氏 26 鍵注音",
+            tag = "自然鍵位",
+            desc = "自然輸入法經典 26 鍵，依指頻最佳化，雙手交替更流暢。",
+        ),
+        ModeCardSpec(
             modeId = FongKeyPrefs.ZH_MODE_ZHUYIN_3X4,
             title = "注音 3×4 九宮格",
             tag = "單手大鍵",
@@ -268,6 +280,26 @@ object InputModeCarouselHelper {
                     ),
                     null,
                 )
+                FongKeyPrefs.ZH_MODE_ZHUYIN_ETEN26 -> drawGrid(
+                    canvas, pad, pad, innerW, innerH, gap, keyR,
+                    listOf(
+                        listOf("ㄗ", "ㄘ", "ㄧ", "ㄜ", "ㄊ", "ㄔ", "ㄩ", "ㄞ", "ㄛ", "ㄆ"),
+                        listOf("ㄚ", "ㄙ", "ㄉ", "ㄈ", "ㄓ", "ㄏ", "ㄖ", "ㄎ", "ㄌ"),
+                        listOf("中排", "ㄠ", "ㄨ", "ㄕ", "ㄍ", "ㄅ", "ㄋ", "ㄇ", "⌫"),
+                        listOf("中", "123", "，", "倚天 · 一聲", "。", "↵"),
+                    ),
+                    mapOf("ㄉ" to "˙", "ㄈ" to "ˊ", "ㄖ" to "ˇ", "ㄎ" to "ˋ", "ㄗ" to "ㄟ", "ㄆ" to "ㄡ"),
+                )
+                FongKeyPrefs.ZH_MODE_ZHUYIN_HSU26 -> drawGrid(
+                    canvas, pad, pad, innerW, innerH, gap, keyR,
+                    listOf(
+                        listOf("q", "ㄠ", "ㄧ", "ㄖ", "ㄊ", "ㄚ", "ㄩ", "ㄞ", "ㄡ", "ㄆ"),
+                        listOf("ㄘ", "ㄙ", "ㄉ", "ㄈ", "ㄍ", "ㄏ", "ㄐ", "ㄎ", "ㄌ"),
+                        listOf("中排", "ㄗ", "ㄨ", "ㄒ", "ㄑ", "ㄅ", "ㄋ", "ㄇ", "⌫"),
+                        listOf("中", "123", "，", "許氏 · 一聲", "。", "↵"),
+                    ),
+                    mapOf("ㄙ" to "˙", "ㄉ" to "ˊ", "ㄈ" to "ˇ", "ㄐ" to "ˋ", "ㄘ" to "ㄟ", "ㄌ" to "ㄦ"),
+                )
                 FongKeyPrefs.ZH_MODE_ZHUYIN_3X4 -> drawGrid(
                     canvas, pad, pad, innerW, innerH, gap, keyR,
                     listOf(
@@ -331,8 +363,8 @@ object InputModeCarouselHelper {
                 val y0 = top + rIdx * (rowH + gap)
                 val weights = row.map { lbl ->
                     when {
-                        lbl.contains("空白") || lbl.contains("全拼") || lbl.contains("雙拼") -> 2.6f
-                        lbl == "⌫" || lbl == "↵" || lbl == "清空" || lbl == "聲調" -> 1.25f
+                        lbl.contains("空白") || lbl.contains("全拼") || lbl.contains("雙拼") || lbl.contains("一聲") -> 2.6f
+                        lbl == "⌫" || lbl == "↵" || lbl == "清空" || lbl == "聲調" || lbl == "中排" -> 1.25f
                         else -> 1f
                     }
                 }

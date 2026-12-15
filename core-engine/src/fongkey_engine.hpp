@@ -44,6 +44,9 @@ class FongKeyEngine {
   int32_t lookupReading(const char* utf8_char, size_t in_len, char* utf8_out, size_t out_capacity);
   fk_status_t loadPinyinDict(const fk_asset_ref_t& ref);
   void setPinyinConfig(uint32_t scheme, uint32_t fuzzy_mask);
+  void setZhuyinLayout(uint32_t layout);
+  fk_status_t decodeGlide(const float* xs, const float* ys, size_t point_count,
+                          uint32_t sensitivity, uint32_t flags, fk_response_t* out_resp);
   int32_t lookupPinyin(const char* utf8_char, size_t in_len, char* utf8_out, size_t out_capacity);
   void getMetrics(fk_metrics_t* out) const;
 
@@ -68,6 +71,7 @@ class FongKeyEngine {
   void populateResponse(fk_response_t* out_resp, const std::string& committed, uint32_t consumed);
   void recordLatencyUs(uint64_t us);
   std::string maybeConvertOutput(const std::string& text);
+  std::string rawToBopomofoFallback(const std::string& raw) const;
   static uint32_t utf8ToUtf16Len(const std::string& s);
 
   struct CharReadingEntry {
@@ -90,6 +94,7 @@ class FongKeyEngine {
   OpenCcBridge opencc_;
   uint32_t pinyin_scheme_ = FK_PINYIN_FULL;
   uint32_t pinyin_fuzzy_mask_ = FK_FUZZY_NONE;
+  uint32_t zhuyin_layout_ = FK_ZHUYIN_STANDARD;
   std::unique_ptr<IUserDb> user_db_;
   ScratchArena arena_;
   // Flat sorted lookup table (~370 KB single allocation vs ~4 MB dual unordered_map)

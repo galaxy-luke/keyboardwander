@@ -1032,6 +1032,8 @@ class SettingsActivity : Activity() {
             val label = when (selectedMode) {
                 FongKeyPrefs.ZH_MODE_ZHUYIN_3X4 -> "注音 3×4 九宮格"
                 FongKeyPrefs.ZH_MODE_STROKE -> "五筆畫輸入法"
+                FongKeyPrefs.ZH_MODE_ZHUYIN_ETEN26 -> "倚天 26 鍵注音"
+                FongKeyPrefs.ZH_MODE_ZHUYIN_HSU26 -> "許氏 26 鍵注音"
                 FongKeyPrefs.ZH_MODE_PINYIN_FULL -> "漢語全拼 26 鍵"
                 FongKeyPrefs.ZH_MODE_PINYIN_DOUBLE -> "雙拼 26 鍵"
                 else -> "標準大千 41 鍵注音"
@@ -1303,6 +1305,63 @@ class SettingsActivity : Activity() {
             "打字與長按手勢提供輕快觸覺反饋",
             prefs.hapticEnabled,
         ) { on -> updatePrefs(prefs.copy(hapticEnabled = on)) }
+
+        addHairlineSliderRow(parent, "震動回饋時長（毫秒）", 5, 40, prefs.hapticDurationMs, " ms") { v ->
+            updatePrefs(prefs.copy(hapticDurationMs = v))
+        }
+
+        addHairlineSwitchRow(
+            parent,
+            "按鍵音效",
+            "使用低延遲系統原生按鍵音，會自動遵循手機靜音／震動模式",
+            prefs.keySoundEnabled,
+        ) { on -> updatePrefs(prefs.copy(keySoundEnabled = on)) }
+
+        addHairlineSliderRow(parent, "按鍵音效音量", 0, 100, prefs.keySoundVolume, "%") { v ->
+            updatePrefs(prefs.copy(keySoundVolume = v))
+        }
+
+        addHairlineSwitchRow(
+            parent,
+            "英文滑行輸入（Glide Typing）",
+            "在英文鍵盤手指連續滑過字母即可 100% 離線組字，上方候選列可即時改選",
+            prefs.glideTypingEnabled,
+        ) { on -> updatePrefs(prefs.copy(glideTypingEnabled = on)) }
+
+        addHairlineSwitchRow(
+            parent,
+            "顯示滑行軌跡線",
+            "滑行時於鍵盤上繪製流暢主題漸層軌跡（零額外記憶體配置）",
+            prefs.glideTrailEnabled,
+        ) { on -> updatePrefs(prefs.copy(glideTrailEnabled = on)) }
+
+        val glideSensTitle = TextView(this).apply {
+            text = "英文滑行靈敏度"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, dp(10f), 0, dp(4f))
+        }
+        themeAppliers.add { p -> glideSensTitle.setTextColor(p.appTextPrimary) }
+        parent.addView(glideSensTitle)
+        addThemedRadioGroup(
+            parent = parent,
+            horizontal = true,
+            options = listOf(
+                0 to "精準（低）",
+                1 to "標準（中）",
+                2 to "靈敏（高）",
+            ),
+            selectedId = prefs.glideSensitivity,
+        ) { sens ->
+            updatePrefs(prefs.copy(glideSensitivity = sens))
+        }
+
+        addHairlineSwitchRow(
+            parent,
+            "金融／支付／密碼管家自動裝甲",
+            "於台灣各大銀行、行動支付、加密錢包與密碼管家 App 自動凍結詞頻學習、剪貼簿與 AI 模組",
+            prefs.financialAutoArmorEnabled,
+        ) { on -> updatePrefs(prefs.copy(financialAutoArmorEnabled = on)) }
 
         addHairlineSwitchRow(
             parent,
@@ -1619,16 +1678,18 @@ class SettingsActivity : Activity() {
             options = listOf(
                 FongKeyPrefs.VOICE_WHISPER to "使用 MIT Whisper-base（高精準標點）",
                 FongKeyPrefs.VOICE_ZIPFORMER to "使用 Apache-2.0 Zipformer-small（極速即時跳字）",
+                FongKeyPrefs.VOICE_HYBRID to "兩段式混合（Zipformer 即時草稿 → Whisper 精準標點覆寫）",
             ),
             selectedId = prefs.voiceEngineMode,
         ) { mode ->
             updatePrefs(prefs.copy(voiceEngineMode = mode))
             val ready = OfflineModelRegistry.isEngineReady(this, mode)
             if (!ready && !VoiceModelDownloader.isDownloading()) {
-                val pack = if (mode == FongKeyPrefs.VOICE_ZIPFORMER) {
-                    VoiceModelDownloader.Pack.ZIPFORMER_SMALL_ZH_EN
-                } else {
-                    VoiceModelDownloader.Pack.WHISPER_BASE_INT8
+                val pack = when {
+                    mode == FongKeyPrefs.VOICE_ZIPFORMER -> VoiceModelDownloader.Pack.ZIPFORMER_SMALL_ZH_EN
+                    mode == FongKeyPrefs.VOICE_HYBRID && !OfflineModelRegistry.isZipformerReady(this) ->
+                        VoiceModelDownloader.Pack.ZIPFORMER_SMALL_ZH_EN
+                    else -> VoiceModelDownloader.Pack.WHISPER_BASE_INT8
                 }
                 handleVoicePackAction(pack)
             }

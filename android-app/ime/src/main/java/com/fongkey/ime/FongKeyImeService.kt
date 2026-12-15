@@ -75,6 +75,7 @@ class FongKeyImeService : InputMethodService() {
     private lateinit var bodyStack: FrameLayout
     private lateinit var keyboardView: KeyboardCanvasView
     private lateinit var clipboardPanel: ClipboardPanelView
+    private lateinit var emojiPanel: EmojiKaomojiPanelView
     private lateinit var handwritingPad: HandwritingPadView
     private lateinit var voicePromptPanel: VoiceModelPromptPanelView
     private lateinit var resizeOverlay: KeyboardResizeOverlayView
@@ -118,12 +119,17 @@ class FongKeyImeService : InputMethodService() {
     private var lastEmptySpaceMs: Long = 0L
     private var systemNavBottomPx: Int = 0
     private var clipboardPanelOpen: Boolean = false
+    private var emojiPanelOpen: Boolean = false
     private var handwritingOpen: Boolean = false
     private var fullScreenHandwriting: Boolean = false
     private var voicePromptOpen: Boolean = false
     private var resizeOverlayOpen: Boolean = false
+    private var financialArmorCategory: String? = null
+    private var showingGlideAlternatives: Boolean = false
+    private var lastGlideCommittedLen: Int = 0
+    private var lastGlideAlternatives: List<String> = emptyList()
 
-    private fun isLearningBlocked(): Boolean = armorActive || manualIncognito
+    private fun isLearningBlocked(): Boolean = armorActive || manualIncognito || financialArmorCategory != null
 
     // Offline real-time translation state (strictly isolated :offline_ai ML Kit Translation + local OpenCC)
     private var translateModeActive: Boolean = false
@@ -756,6 +762,7 @@ class FongKeyImeService : InputMethodService() {
                         KeyAction.TOGGLE_INCOGNITO -> toggleIncognitoMode()
                         KeyAction.OPEN_RESIZE_OVERLAY -> openResizeOverlay()
                         KeyAction.CYCLE_ZH_MODE -> cycleChineseInputMode()
+                        KeyAction.TOGGLE_EMOJI -> toggleEmojiPanel()
                         KeyAction.CAPS_LOCK_TOGGLE -> {
                             shiftState = if (shiftState == ShiftState.CAPS_LOCK) {
                                 ShiftState.OFF
@@ -795,7 +802,37 @@ class FongKeyImeService : InputMethodService() {
                     topToolbar.showStatus(null)
                     candidateBar.showClearAllConfirm(true)
                 }
+
+                override fun onGlideGesture(normXs: FloatArray, normYs: FloatArray) =
+                    handleGlideGesture(normXs, normYs)
             }
+        }
+
+        emojiPanel = EmojiKaomojiPanelView(this).apply {
+            visibility = View.GONE
+            onInsertText = { text ->
+                markTypedInSession()
+                commitActiveComposingIfAny()
+                clearGlideAlternatives()
+                if (translateModeActive) {
+                    appendToTranslateSource(text, immediate = true)
+                } else {
+                    currentInputConnection?.commitText(text, 1)
+                }
+                recordRecentEmojiIfAllowed(text)
+            }
+            onBackspace = {
+                val ic = currentInputConnection
+                if (ic != null) {
+                    val sel = ic.getSelectedText(0)
+                    if (!sel.isNullOrEmpty()) {
+                        ic.commitText("", 1)
+                    } else {
+                        ic.deleteSurroundingTextInCodePoints(1, 0)
+                    }
+                }
+            }
+            onClosePanel = { closeEmojiPanel() }
         }
 
         clipboardPanel = ClipboardPanelView(this).apply {
@@ -1084,6 +1121,13 @@ class FongKeyImeService : InputMethodService() {
                 ),
             )
             addView(
+                emojiPanel,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    initialPanelH,
+                ),
+            )
+            addView(
                 handwritingPad,
                 FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT,
@@ -1279,6 +1323,7 @@ class FongKeyImeService : InputMethodService() {
         handwritingPad.applyTheme(palette)
         fullScreenInkCanvas.applyTheme(palette)
         clipboardPanel.applyTheme(palette)
+        emojiPanel.applyTheme(palette)
         voicePromptPanel.applyTheme(palette)
         resizeOverlay.applyTheme(palette)
 
@@ -1308,7 +1353,13 @@ class FongKeyImeService : InputMethodService() {
         super.onStartInput(attribute, restarting)
         // Immediately enforce Armor Mode & pause clipboard even before the soft keyboard pops up!
         isPasswordField = isPasswordInputField(attribute)
-        val sensitive = isSensitiveInputField(attribute) || !isUserUnlockedSafe() || isDeviceLockedSafe()
+        financialArmorCategory = if (prefs.financialAutoArmorEnabled) {
+            FinancialArmorRegistry.matchCategory(attribute?.packageName)
+        } else {
+            null
+        }
+        val sensitive = isSensitiveInputField(attribute) || financialArmorCategory != null ||
+            !isUserUnlockedSafe() || isDeviceLockedSafe()
         armorActive = sensitive
         engine?.setArmorMode(isLearningBlocked())
         if (::clipboardMgr.isInitialized) {
@@ -1350,6 +1401,8 @@ class FongKeyImeService : InputMethodService() {
         closeVoiceModelPromptPanel()
         closeHandwritingPad()
         closeClipboardPanel()
+        closeEmojiPanel()
+        clearGlideAlternatives()
         candidateBar.showClearAllConfirm(false)
         candidateBar.setTrackpadMode(false)
 
@@ -1365,7 +1418,8 @@ class FongKeyImeService : InputMethodService() {
             isAsciiOnlyField(info) -> KeyboardMode.QWERTY_EN
             else -> preferredChineseMode()
         }
-        if (mode == KeyboardMode.DAQIAN_41 || mode == KeyboardMode.ZHUYIN_3X4 ||
+        if (mode == KeyboardMode.DAQIAN_41 || mode == KeyboardMode.ZHUYIN_ETEN26 ||
+            mode == KeyboardMode.ZHUYIN_HSU26 || mode == KeyboardMode.ZHUYIN_3X4 ||
             mode == KeyboardMode.STROKE_5 || mode == KeyboardMode.PINYIN_26 ||
             mode == KeyboardMode.QWERTY_EN || mode == KeyboardMode.QWERTY_PASSWORD
         ) {
@@ -1374,8 +1428,17 @@ class FongKeyImeService : InputMethodService() {
         shiftState = ShiftState.OFF
         lastShiftTapMs = 0L
 
-        val sensitive = isSensitiveInputField(info) || !isUserUnlockedSafe() || isDeviceLockedSafe()
+        financialArmorCategory = if (prefs.financialAutoArmorEnabled) {
+            FinancialArmorRegistry.matchCategory(info?.packageName)
+        } else {
+            null
+        }
+        val sensitive = isSensitiveInputField(info) || financialArmorCategory != null ||
+            !isUserUnlockedSafe() || isDeviceLockedSafe()
         armorActive = sensitive
+        if (financialArmorCategory != null && !isPasswordField) {
+            topToolbar.showStatus("金融裝甲已自動啟用（${financialArmorCategory}）")
+        }
         if (sensitive && voiceState != 0) {
             killVoiceSession("password_or_locked")
         }
@@ -1677,6 +1740,7 @@ class FongKeyImeService : InputMethodService() {
         closeVoiceModelPromptPanel()
         closeHandwritingPad()
         closeClipboardPanel()
+        closeEmojiPanel()
         resizeOverlayOpen = true
         syncBodyPanelHeights(keyboardView.desiredHeightPx())
         resizeOverlay.startSession(
@@ -1907,6 +1971,7 @@ class FongKeyImeService : InputMethodService() {
             })
         }
         if (::clipboardPanel.isInitialized) applyH(clipboardPanel)
+        if (::emojiPanel.isInitialized) applyH(emojiPanel)
         if (::voicePromptPanel.isInitialized) applyH(voicePromptPanel)
         if (::resizeOverlay.isInitialized) applyH(resizeOverlay)
     }
@@ -1914,12 +1979,16 @@ class FongKeyImeService : InputMethodService() {
     private fun openVoiceModelPromptPanel() {
         closeHandwritingPad()
         closeClipboardPanel()
+        closeEmojiPanel()
         commitActiveComposingIfAny()
         val selectedName = OfflineModelRegistry.engineDisplayName(prefs.voiceEngineMode)
-        val altEngine = if (prefs.voiceEngineMode == FongKeyPrefs.VOICE_ZIPFORMER) {
-            FongKeyPrefs.VOICE_WHISPER
-        } else {
-            FongKeyPrefs.VOICE_ZIPFORMER
+        val altEngine = when {
+            prefs.voiceEngineMode == FongKeyPrefs.VOICE_HYBRID && OfflineModelRegistry.isWhisperReady(this) ->
+                FongKeyPrefs.VOICE_WHISPER
+            prefs.voiceEngineMode == FongKeyPrefs.VOICE_HYBRID && OfflineModelRegistry.isZipformerReady(this) ->
+                FongKeyPrefs.VOICE_ZIPFORMER
+            prefs.voiceEngineMode == FongKeyPrefs.VOICE_ZIPFORMER -> FongKeyPrefs.VOICE_WHISPER
+            else -> FongKeyPrefs.VOICE_ZIPFORMER
         }
         val altName = if (OfflineModelRegistry.isEngineReady(this, altEngine)) {
             OfflineModelRegistry.engineDisplayName(altEngine)
@@ -1965,6 +2034,7 @@ class FongKeyImeService : InputMethodService() {
         if (voiceState != 0) {
             killVoiceSession("open_handwriting")
         }
+        closeEmojiPanel()
         closeResizeOverlay()
         closeVoiceModelPromptPanel()
         closeClipboardPanel()
@@ -2215,6 +2285,7 @@ class FongKeyImeService : InputMethodService() {
         } else {
             closeVoiceModelPromptPanel()
             closeHandwritingPad()
+            closeEmojiPanel()
             clipboardPanelOpen = true
             syncBodyPanelHeights(resolveBodyPanelHeightPx())
             clipboardPanel.renderEntries(clipboardMgr.getHistory(cachedPinnedClips), prefs.clipboardTtlMinutes)
@@ -2276,7 +2347,8 @@ class FongKeyImeService : InputMethodService() {
                 commitActiveComposingIfAny()
                 clearStrokeComposing(commitTop = true)
                 mode = when (mode) {
-                    KeyboardMode.DAQIAN_41, KeyboardMode.ZHUYIN_3X4, KeyboardMode.STROKE_5, KeyboardMode.PINYIN_26 -> KeyboardMode.QWERTY_EN
+                    KeyboardMode.DAQIAN_41, KeyboardMode.ZHUYIN_ETEN26, KeyboardMode.ZHUYIN_HSU26,
+                    KeyboardMode.ZHUYIN_3X4, KeyboardMode.STROKE_5, KeyboardMode.PINYIN_26 -> KeyboardMode.QWERTY_EN
                     else -> preferredChineseMode()
                 }
                 lastAlphaMode = mode
@@ -2318,7 +2390,8 @@ class FongKeyImeService : InputMethodService() {
             KeyAction.MODE_SYMBOLS, KeyAction.QUICK_FLICK_123 -> {
                 commitActiveComposingIfAny()
                 clearStrokeComposing(commitTop = true)
-                if (mode == KeyboardMode.DAQIAN_41 || mode == KeyboardMode.ZHUYIN_3X4 ||
+                if (mode == KeyboardMode.DAQIAN_41 || mode == KeyboardMode.ZHUYIN_ETEN26 ||
+                    mode == KeyboardMode.ZHUYIN_HSU26 || mode == KeyboardMode.ZHUYIN_3X4 ||
                     mode == KeyboardMode.STROKE_5 || mode == KeyboardMode.PINYIN_26 ||
                     mode == KeyboardMode.QWERTY_EN || mode == KeyboardMode.QWERTY_PASSWORD
                 ) {
@@ -2360,6 +2433,11 @@ class FongKeyImeService : InputMethodService() {
 
             KeyAction.TOGGLE_CLIPBOARD -> {
                 toggleClipboardPanel(fromQuickFlick = true)
+                return
+            }
+
+            KeyAction.TOGGLE_EMOJI -> {
+                toggleEmojiPanel()
                 return
             }
 
@@ -2554,9 +2632,12 @@ class FongKeyImeService : InputMethodService() {
                     }
                     return
                 }
+                clearGlideAlternatives()
+                val isZhuyinMode = (mode == KeyboardMode.DAQIAN_41 ||
+                    mode == KeyboardMode.ZHUYIN_ETEN26 || mode == KeyboardMode.ZHUYIN_HSU26)
                 val flags = (if (mode == KeyboardMode.QWERTY_EN) NativeCoreEngine.FLAG_ENGLISH_MODE else 0) or
                     (if (mode == KeyboardMode.PINYIN_26) NativeCoreEngine.FLAG_PINYIN_MODE else 0) or
-                    (if ((mode == KeyboardMode.DAQIAN_41 || mode == KeyboardMode.PINYIN_26) && !prefs.zhuyinMixedEnglish) NativeCoreEngine.FLAG_NO_MIXED_ENGLISH else 0) or
+                    (if ((isZhuyinMode || mode == KeyboardMode.PINYIN_26) && !prefs.zhuyinMixedEnglish) NativeCoreEngine.FLAG_NO_MIXED_ENGLISH else 0) or
                     (if (shiftState != ShiftState.OFF) NativeCoreEngine.FLAG_SHIFT else 0) or
                     NativeCoreEngine.FLAG_HAS_COORDS
                 val resp = engine?.processKey(NativeCoreEngine.KEY_CHAR, key.code, normX, normY, tsMs, flags)
@@ -2572,6 +2653,20 @@ class FongKeyImeService : InputMethodService() {
     }
 
     private fun handleCandidateSelected(index: Int) {
+        if (showingGlideAlternatives) {
+            val picked = lastGlideAlternatives.getOrNull(index) ?: return
+            val ic = currentInputConnection ?: return
+            if (lastGlideCommittedLen > 0) {
+                ic.deleteSurroundingText(lastGlideCommittedLen, 0)
+            }
+            if (translateModeActive) {
+                appendToTranslateSource(picked, immediate = true)
+            } else {
+                ic.commitText(picked, 1)
+            }
+            lastGlideCommittedLen = picked.length
+            return
+        }
         if (showingStrokeCandidates) {
             val picked = currentStrokeCandidates.getOrNull(index) ?: return
             commitStrokeCandidate(picked)
@@ -2848,9 +2943,17 @@ class FongKeyImeService : InputMethodService() {
             NativeCoreEngine.PINYIN_FULL
         }
         engine?.setPinyinConfig(scheme, prefs.fuzzyPinyinMask)
+        val zhLayout = when (prefs.zhInputMode) {
+            FongKeyPrefs.ZH_MODE_ZHUYIN_ETEN26 -> NativeCoreEngine.ZHUYIN_LAYOUT_ETEN26
+            FongKeyPrefs.ZH_MODE_ZHUYIN_HSU26 -> NativeCoreEngine.ZHUYIN_LAYOUT_HSU
+            else -> NativeCoreEngine.ZHUYIN_LAYOUT_STANDARD
+        }
+        engine?.setZhuyinLayout(zhLayout)
     }
 
     private fun preferredChineseMode(): KeyboardMode = when (prefs.zhInputMode) {
+        FongKeyPrefs.ZH_MODE_ZHUYIN_ETEN26 -> KeyboardMode.ZHUYIN_ETEN26
+        FongKeyPrefs.ZH_MODE_ZHUYIN_HSU26 -> KeyboardMode.ZHUYIN_HSU26
         FongKeyPrefs.ZH_MODE_ZHUYIN_3X4 -> KeyboardMode.ZHUYIN_3X4
         FongKeyPrefs.ZH_MODE_STROKE -> KeyboardMode.STROKE_5
         FongKeyPrefs.ZH_MODE_PINYIN_FULL, FongKeyPrefs.ZH_MODE_PINYIN_DOUBLE -> KeyboardMode.PINYIN_26
@@ -2861,7 +2964,17 @@ class FongKeyImeService : InputMethodService() {
         if (isPasswordField || mode == KeyboardMode.QWERTY_PASSWORD) return
         commitActiveComposingIfAny()
         clearStrokeComposing(commitTop = true)
-        val nextZhPref = (prefs.zhInputMode + 1) % 5
+        val order = intArrayOf(
+            FongKeyPrefs.ZH_MODE_DAQIAN_41,
+            FongKeyPrefs.ZH_MODE_ZHUYIN_ETEN26,
+            FongKeyPrefs.ZH_MODE_ZHUYIN_HSU26,
+            FongKeyPrefs.ZH_MODE_ZHUYIN_3X4,
+            FongKeyPrefs.ZH_MODE_STROKE,
+            FongKeyPrefs.ZH_MODE_PINYIN_FULL,
+            FongKeyPrefs.ZH_MODE_PINYIN_DOUBLE,
+        )
+        val curIdx = order.indexOf(prefs.zhInputMode).let { if (it < 0) 0 else it }
+        val nextZhPref = order[(curIdx + 1) % order.size]
         prefs = prefs.copy(zhInputMode = nextZhPref)
         syncPinyinEngineConfig()
         keyboardView.applyPrefs(prefs)
@@ -2871,6 +2984,8 @@ class FongKeyImeService : InputMethodService() {
             FongKeyPrefs.updateAtomic(this@FongKeyImeService) { cur -> cur.copy(zhInputMode = nextZhPref) }
         }
         val modeName = when (nextZhPref) {
+            FongKeyPrefs.ZH_MODE_ZHUYIN_ETEN26 -> "中文模式：倚天 26 鍵注音（大鍵帽諧音排列）"
+            FongKeyPrefs.ZH_MODE_ZHUYIN_HSU26 -> "中文模式：許氏 26 鍵注音（自然輸入法大鍵帽）"
             FongKeyPrefs.ZH_MODE_ZHUYIN_3X4 -> "中文模式：注音 3×4 九宮格（左右滑選字或連點輪換）"
             FongKeyPrefs.ZH_MODE_STROKE -> "中文模式：五筆畫輸入法（一 丨 丿 丶 ┐ ＋ 通配）"
             FongKeyPrefs.ZH_MODE_PINYIN_FULL -> "中文模式：漢語全拼（26 鍵 · 支援聲母簡拼與中英混打）"
@@ -2884,6 +2999,90 @@ class FongKeyImeService : InputMethodService() {
         }
         topToolbar.showStatus(modeName)
         syncKeyboardLayout()
+    }
+
+    private fun toggleEmojiPanel() {
+        if (!::emojiPanel.isInitialized) return
+        if (emojiPanelOpen) {
+            closeEmojiPanel()
+            return
+        }
+        commitActiveComposingIfAny()
+        clearStrokeComposing(commitTop = true)
+        closeResizeOverlay()
+        closeClipboardPanel()
+        closeHandwritingPad()
+        closeVoiceModelPromptPanel()
+        emojiPanelOpen = true
+        val recents = prefs.recentEmojisCsv.split('\u001f').filter { it.isNotBlank() }
+        emojiPanel.setRecentEmojis(recents)
+        val h = resolveBodyPanelHeightPx()
+        syncBodyPanelHeights(h)
+        emojiPanel.openPanel(h)
+        keyboardView.visibility = View.INVISIBLE
+        emojiPanel.visibility = View.VISIBLE
+    }
+
+    private fun closeEmojiPanel() {
+        if (!emojiPanelOpen) return
+        emojiPanelOpen = false
+        if (::emojiPanel.isInitialized) {
+            emojiPanel.visibility = View.GONE
+        }
+        if (::keyboardView.isInitialized && !clipboardPanelOpen && !handwritingOpen && !voicePromptOpen) {
+            keyboardView.visibility = View.VISIBLE
+        }
+    }
+
+    private fun recordRecentEmojiIfAllowed(item: String) {
+        if (isLearningBlocked() || isPasswordField || item.isBlank()) return
+        val existing = prefs.recentEmojisCsv.split('\u001f').filter { it.isNotBlank() && it != item }
+        val updated = (listOf(item) + existing).take(32)
+        val serialized = updated.joinToString("\u001f")
+        prefs = prefs.copy(recentEmojisCsv = serialized)
+        emojiPanel.setRecentEmojis(updated)
+        ioExecutor.execute {
+            FongKeyPrefs.updateAtomic(this@FongKeyImeService) { cur -> cur.copy(recentEmojisCsv = serialized) }
+        }
+    }
+
+    private fun clearGlideAlternatives() {
+        if (showingGlideAlternatives) {
+            showingGlideAlternatives = false
+            lastGlideCommittedLen = 0
+            lastGlideAlternatives = emptyList()
+        }
+    }
+
+    private fun handleGlideGesture(normXs: FloatArray, normYs: FloatArray) {
+        if (isPasswordField || mode != KeyboardMode.QWERTY_EN || !prefs.glideTypingEnabled) return
+        val ic = currentInputConnection ?: return
+        markTypedInSession()
+        commitActiveComposingIfAny()
+        val cands = engine?.decodeGlide(normXs, normYs, prefs.glideSensitivity, shift = shiftState != ShiftState.OFF)
+            .orEmpty()
+        if (cands.isEmpty()) return
+        val top = cands[0]
+        if (translateModeActive) {
+            appendToTranslateSource(top, immediate = true)
+        } else {
+            val before = ic.getTextBeforeCursor(2, 0)?.toString().orEmpty()
+            val needSpace = before.isNotEmpty() && !before.last().isWhitespace() &&
+                (before.last().isLetterOrDigit() || before.last() in ".,!?;:)")
+            val toCommit = if (needSpace) " $top" else top
+            ic.commitText(toCommit, 1)
+            lastGlideCommittedLen = top.length
+        }
+        if (shiftState == ShiftState.SINGLE) {
+            shiftState = ShiftState.OFF
+            syncKeyboardLayout()
+        }
+        lastGlideAlternatives = cands
+        showingGlideAlternatives = true
+        showingNextPredictions = false
+        showingEmailSuggestions = false
+        candidateBar.setCandidates(cands, highlightFirstAsDefault = true)
+        syncChromeVisibility()
     }
 
     private fun handleGroupZhuyinPick(key: KeySpec, symbolIndex: Int, wasDragged: Boolean) {

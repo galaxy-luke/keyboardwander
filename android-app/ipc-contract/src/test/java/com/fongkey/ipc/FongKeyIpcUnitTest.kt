@@ -154,37 +154,53 @@ class FongKeyIpcUnitTest {
         val custom = FongKeyPrefs(
             keyCornerRadiusDp = 11,
             resizeEditorMode = 1,
-            zhInputMode = FongKeyPrefs.ZH_MODE_PINYIN_DOUBLE,
+            zhInputMode = FongKeyPrefs.ZH_MODE_ZHUYIN_ETEN26,
             doublePinyinScheme = FongKeyPrefs.DOUBLE_PINYIN_MSPY,
             fuzzyPinyinMask = 0x055,
+            hapticDurationMs = 22,
+            keySoundEnabled = true,
+            keySoundVolume = 75,
+            glideTypingEnabled = true,
+            glideTrailEnabled = false,
+            glideSensitivity = 2,
+            financialAutoArmorEnabled = false,
+            voiceEngineMode = FongKeyPrefs.VOICE_HYBRID,
             toolbarAutoCollapse = false,
             candidateAutoCollapse = false,
             flickLeft = QuickFlickCatalog.ACTION_INCOGNITO,
             flickUpLeft = QuickFlickCatalog.ACTION_ZH_LAYOUT,
             flickUp = QuickFlickCatalog.ACTION_VOICE,
             flickUpRight = QuickFlickCatalog.ACTION_RESIZE,
-            flickRight = QuickFlickCatalog.ACTION_NONE,
+            flickRight = QuickFlickCatalog.ACTION_EMOJI,
             flickDownRight = QuickFlickCatalog.ACTION_CLIPBOARD,
             flickDown = QuickFlickCatalog.ACTION_INCOGNITO,
             flickDownLeft = QuickFlickCatalog.ACTION_SETTINGS,
         )
-        val tmp = File.createTempFile("fk_prefs_v6_", ".properties")
+        val tmp = File.createTempFile("fk_prefs_v8_", ".properties")
         try {
             val props = FongKeyPrefs.toProperties(custom)
-            assertEquals("7", props.getProperty("schemaVersion"))
-            tmp.outputStream().use { props.store(it, "test v7") }
+            assertEquals("8", props.getProperty("schemaVersion"))
+            tmp.outputStream().use { props.store(it, "test v8") }
             val loaded = FongKeyPrefs.loadFromFile(tmp)
             assertEquals(11, loaded.keyCornerRadiusDp)
             assertEquals(1, loaded.resizeEditorMode)
-            assertEquals(FongKeyPrefs.ZH_MODE_PINYIN_DOUBLE, loaded.zhInputMode)
+            assertEquals(FongKeyPrefs.ZH_MODE_ZHUYIN_ETEN26, loaded.zhInputMode)
             assertEquals(FongKeyPrefs.DOUBLE_PINYIN_MSPY, loaded.doublePinyinScheme)
             assertEquals(0x055, loaded.fuzzyPinyinMask)
+            assertEquals(22, loaded.hapticDurationMs)
+            assertEquals(true, loaded.keySoundEnabled)
+            assertEquals(75, loaded.keySoundVolume)
+            assertEquals(true, loaded.glideTypingEnabled)
+            assertEquals(false, loaded.glideTrailEnabled)
+            assertEquals(2, loaded.glideSensitivity)
+            assertEquals(false, loaded.financialAutoArmorEnabled)
+            assertEquals(FongKeyPrefs.VOICE_HYBRID, loaded.voiceEngineMode)
             assertEquals(false, loaded.toolbarAutoCollapse)
             assertEquals(false, loaded.candidateAutoCollapse)
             assertEquals(QuickFlickCatalog.ACTION_INCOGNITO, loaded.flickLeft)
             assertEquals(QuickFlickCatalog.ACTION_ZH_LAYOUT, loaded.flickUpLeft)
             assertEquals(QuickFlickCatalog.ACTION_RESIZE, loaded.flickUpRight)
-            assertEquals(QuickFlickCatalog.ACTION_NONE, loaded.flickRight)
+            assertEquals(QuickFlickCatalog.ACTION_EMOJI, loaded.flickRight)
             assertEquals(QuickFlickCatalog.ACTION_CLIPBOARD, loaded.flickDownRight)
             assertEquals(QuickFlickCatalog.ACTION_INCOGNITO, loaded.flickDown)
             assertEquals(QuickFlickCatalog.ACTION_SETTINGS, loaded.flickDownLeft)

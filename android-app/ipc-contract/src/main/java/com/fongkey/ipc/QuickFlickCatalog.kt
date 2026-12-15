@@ -21,6 +21,7 @@ object QuickFlickCatalog {
     const val ACTION_INCOGNITO = "incognito"
     const val ACTION_RESIZE = "resize"
     const val ACTION_ZH_LAYOUT = "zh_layout"
+    const val ACTION_EMOJI = "emoji"
     const val ACTION_NONE = "none"
 
     const val DEFAULT_LEFT = ACTION_SETTINGS
@@ -41,7 +42,8 @@ object QuickFlickCatalog {
         QuickFlickOption(ACTION_TRAD_SIMP, "繁／簡體切換", "繁簡", "OpenCC 台灣正體／大陸簡體即時互轉"),
         QuickFlickOption(ACTION_INCOGNITO, "隱身無痕模式", "隱身", "手動凍結詞頻學習與剪貼紀錄"),
         QuickFlickOption(ACTION_RESIZE, "調整鍵盤尺寸", "尺寸", "直接在鍵盤上拖拉調整高度與抬高"),
-        QuickFlickOption(ACTION_ZH_LAYOUT, "切換中文輸入模式", "中排", "快速切換大千注音／注音 3×4／筆畫"),
+        QuickFlickOption(ACTION_ZH_LAYOUT, "切換中文輸入模式", "中排", "快速切換大千／倚天 26／許氏 26／3×4／筆畫／拼音"),
+        QuickFlickOption(ACTION_EMOJI, "表情與顏文字", "表情", "開啟 100% 離線純 Unicode 表情與顏文字面板"),
         QuickFlickOption(ACTION_NONE, "停用此方向", "停用", "此方向不觸發任何動作"),
     )
 

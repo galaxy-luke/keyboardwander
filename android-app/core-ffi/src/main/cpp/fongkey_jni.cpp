@@ -336,6 +336,54 @@ Java_com_fongkey_coreffi_NativeCoreEngine_nativeSetPinyinConfig(JNIEnv* /*env*/,
   }
 }
 
+JNIEXPORT void JNICALL
+Java_com_fongkey_coreffi_NativeCoreEngine_nativeSetZhuyinLayout(JNIEnv* /*env*/, jclass /*clazz*/,
+                                                                jlong handle, jint layout) {
+  if (handle != 0L) {
+    fk_engine_set_zhuyin_layout(reinterpret_cast<fk_engine_t*>(handle),
+                                static_cast<uint32_t>(layout));
+  }
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_com_fongkey_coreffi_NativeCoreEngine_nativeDecodeGlide(JNIEnv* env, jclass /*clazz*/,
+                                                            jlong handle, jfloatArray jXs,
+                                                            jfloatArray jYs, jint sensitivity,
+                                                            jint flags) {
+  if (handle == 0L || !jXs || !jYs) return nullptr;
+  jsize nX = env->GetArrayLength(jXs);
+  jsize nY = env->GetArrayLength(jYs);
+  jsize n = (nX < nY) ? nX : nY;
+  if (n < 2) return nullptr;
+  if (n > 256) n = 256;
+
+  std::vector<float> xs(static_cast<size_t>(n));
+  std::vector<float> ys(static_cast<size_t>(n));
+  env->GetFloatArrayRegion(jXs, 0, n, xs.data());
+  env->GetFloatArrayRegion(jYs, 0, n, ys.data());
+  if (env->ExceptionCheck()) return nullptr;
+
+  fk_response_t resp{};
+  fk_status_t st = fk_engine_decode_glide(reinterpret_cast<fk_engine_t*>(handle), xs.data(),
+                                          ys.data(), static_cast<size_t>(n),
+                                          static_cast<uint32_t>(sensitivity),
+                                          static_cast<uint32_t>(flags), &resp);
+  if (st != FK_OK || resp.candidate_count == 0) return nullptr;
+
+  jclass strClass = env->FindClass("java/lang/String");
+  if (!strClass || env->ExceptionCheck()) return nullptr;
+  jobjectArray arr = env->NewObjectArray(static_cast<jsize>(resp.candidate_count), strClass, nullptr);
+  env->DeleteLocalRef(strClass);
+  if (!arr || env->ExceptionCheck()) return nullptr;
+  for (uint32_t i = 0; i < resp.candidate_count; ++i) {
+    if (!setStringElement(env, arr, static_cast<jsize>(i), resp.candidates[i].text,
+                          resp.candidates[i].text_len)) {
+      return nullptr;
+    }
+  }
+  return arr;
+}
+
 JNIEXPORT jstring JNICALL
 Java_com_fongkey_coreffi_NativeCoreEngine_nativeLookupPinyin(JNIEnv* env, jclass /*clazz*/,
                                                              jlong handle, jstring jChar) {

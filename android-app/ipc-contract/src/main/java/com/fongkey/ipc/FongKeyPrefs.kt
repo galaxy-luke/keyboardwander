@@ -17,7 +17,7 @@ data class FongKeyPrefs(
     val fontScalePercent: Int = 100,          // 80..140
     val keyCornerRadiusDp: Int = 5,           // 0..14 dp customizable keycap corner radius
     val resizeEditorMode: Int = 0,            // 0 = numeric sliders, 1 = SwiftKey-style live visual drag
-    val zhInputMode: Int = ZH_MODE_DAQIAN_41, // 0 = Daqian 41, 1 = Zhuyin 3x4, 2 = 5-Stroke, 3 = Full Pinyin, 4 = Double Pinyin
+    val zhInputMode: Int = ZH_MODE_DAQIAN_41, // 0=Daqian41, 1=Zhuyin3x4, 2=5-Stroke, 3=FullPinyin, 4=DoublePinyin, 5=ETen26, 6=Hsu26
     val doublePinyinScheme: Int = 1,          // 1 = 小鶴, 2 = 自然碼, 3 = 微軟, 4 = 國標/智能ABC
     val fuzzyPinyinMask: Int = 0,             // Bitmask of 11 Fuzzy Pinyin pairs (FK_FUZZY_*)
     val candidateFontSp: Int = 20,            // 14..32 sp (senior-friendly candidate/recommendation cards)
@@ -26,6 +26,14 @@ data class FongKeyPrefs(
     val sideMarginRightDp: Int = 0,           // 0..90 dp (SwiftKey right edge resize / one-handed left align)
     val longPressMs: Int = 340,               // 150..650
     val hapticEnabled: Boolean = true,
+    val hapticDurationMs: Int = 14,           // 5..40 ms tactile pulse duration
+    val keySoundEnabled: Boolean = false,     // Off by default; native low-latency key tap sound
+    val keySoundVolume: Int = 50,             // 0..100 % relative key tap sound volume
+    val glideTypingEnabled: Boolean = true,   // Offline English QWERTY swipe/glide typing
+    val glideTrailEnabled: Boolean = true,    // Show smooth fading trail while gliding
+    val glideSensitivity: Int = 1,            // 0 = 精準(低), 1 = 標準(中), 2 = 靈敏(高)
+    val financialAutoArmorEnabled: Boolean = true, // Auto-enable Offline Armor inside banking/wallet/password apps
+    val recentEmojisCsv: String = "",         // Local recent Unicode emojis (never updated in Armor/Incognito)
     val doubleSpacePeriod: Boolean = true,
     val flickDownSymbols: Boolean = true,
     val showGlobeKey: Boolean = false,        // Off by default (system bar already shows globe)
@@ -72,11 +80,14 @@ data class FongKeyPrefs(
     companion object {
         const val VOICE_WHISPER = 1
         const val VOICE_ZIPFORMER = 2
+        const val VOICE_HYBRID = 3
         const val ZH_MODE_DAQIAN_41 = 0
         const val ZH_MODE_ZHUYIN_3X4 = 1
         const val ZH_MODE_STROKE = 2
         const val ZH_MODE_PINYIN_FULL = 3
         const val ZH_MODE_PINYIN_DOUBLE = 4
+        const val ZH_MODE_ZHUYIN_ETEN26 = 5
+        const val ZH_MODE_ZHUYIN_HSU26 = 6
         const val DOUBLE_PINYIN_XIAOHE = 1
         const val DOUBLE_PINYIN_ZIRANMA = 2
         const val DOUBLE_PINYIN_MSPY = 3
@@ -163,7 +174,7 @@ data class FongKeyPrefs(
                 fontScalePercent = p.getProperty("fontScalePercent")?.toIntOrNull()?.coerceIn(80, 140) ?: 100,
                 keyCornerRadiusDp = p.getProperty("keyCornerRadiusDp")?.toIntOrNull()?.coerceIn(0, 14) ?: 5,
                 resizeEditorMode = p.getProperty("resizeEditorMode")?.toIntOrNull()?.coerceIn(0, 1) ?: 0,
-                zhInputMode = p.getProperty("zhInputMode")?.toIntOrNull()?.coerceIn(0, 4) ?: ZH_MODE_DAQIAN_41,
+                zhInputMode = p.getProperty("zhInputMode")?.toIntOrNull()?.coerceIn(0, 6) ?: ZH_MODE_DAQIAN_41,
                 doublePinyinScheme = p.getProperty("doublePinyinScheme")?.toIntOrNull()?.coerceIn(1, 4) ?: DOUBLE_PINYIN_XIAOHE,
                 fuzzyPinyinMask = p.getProperty("fuzzyPinyinMask")?.toIntOrNull()?.and(0x7FF) ?: 0,
                 candidateFontSp = p.getProperty("candidateFontSp")?.toIntOrNull()?.coerceIn(14, 32) ?: 20,
@@ -172,6 +183,14 @@ data class FongKeyPrefs(
                 sideMarginRightDp = p.getProperty("sideMarginRightDp")?.toIntOrNull()?.coerceIn(0, 90) ?: 0,
                 longPressMs = p.getProperty("longPressMs")?.toIntOrNull()?.coerceIn(150, 650) ?: 340,
                 hapticEnabled = p.getProperty("hapticEnabled")?.toBooleanStrictOrNull() ?: true,
+                hapticDurationMs = p.getProperty("hapticDurationMs")?.toIntOrNull()?.coerceIn(5, 40) ?: 14,
+                keySoundEnabled = p.getProperty("keySoundEnabled")?.toBooleanStrictOrNull() ?: false,
+                keySoundVolume = p.getProperty("keySoundVolume")?.toIntOrNull()?.coerceIn(0, 100) ?: 50,
+                glideTypingEnabled = p.getProperty("glideTypingEnabled")?.toBooleanStrictOrNull() ?: true,
+                glideTrailEnabled = p.getProperty("glideTrailEnabled")?.toBooleanStrictOrNull() ?: true,
+                glideSensitivity = p.getProperty("glideSensitivity")?.toIntOrNull()?.coerceIn(0, 2) ?: 1,
+                financialAutoArmorEnabled = p.getProperty("financialAutoArmorEnabled")?.toBooleanStrictOrNull() ?: true,
+                recentEmojisCsv = p.getProperty("recentEmojisCsv")?.take(256).orEmpty(),
                 doubleSpacePeriod = p.getProperty("doubleSpacePeriod")?.toBooleanStrictOrNull() ?: true,
                 flickDownSymbols = p.getProperty("flickDownSymbols")?.toBooleanStrictOrNull() ?: true,
                 showGlobeKey = p.getProperty("showGlobeKey")?.toBooleanStrictOrNull() ?: false,
@@ -190,7 +209,7 @@ data class FongKeyPrefs(
                 translateTargetLang = dstLang,
                 emailHistoryEnabled = p.getProperty("emailHistoryEnabled")?.toBooleanStrictOrNull() ?: true,
                 openccRegionalIdioms = p.getProperty("openccRegionalIdioms")?.toBooleanStrictOrNull() ?: true,
-                voiceEngineMode = p.getProperty("voiceEngineMode")?.toIntOrNull()?.coerceIn(1, 2) ?: VOICE_WHISPER,
+                voiceEngineMode = p.getProperty("voiceEngineMode")?.toIntOrNull()?.coerceIn(1, 3) ?: VOICE_WHISPER,
                 voiceCompactMode = p.getProperty("voiceCompactMode")?.toBooleanStrictOrNull() ?: true,
                 voiceSilenceTimeoutSec = p.getProperty("voiceSilenceTimeoutSec")?.toIntOrNull()?.coerceIn(5, 15) ?: 8,
                 voiceNoiseFilterLevel = p.getProperty("voiceNoiseFilterLevel")?.toIntOrNull()?.coerceIn(1, 3) ?: 2,
@@ -213,7 +232,7 @@ data class FongKeyPrefs(
         }
 
         internal fun toProperties(prefs: FongKeyPrefs): Properties = Properties().apply {
-            setProperty("schemaVersion", "7")
+            setProperty("schemaVersion", "8")
             setProperty("heightPercent", prefs.heightPercent.toString())
             setProperty("fontScalePercent", prefs.fontScalePercent.toString())
             setProperty("keyCornerRadiusDp", prefs.keyCornerRadiusDp.toString())
@@ -227,6 +246,14 @@ data class FongKeyPrefs(
             setProperty("sideMarginRightDp", prefs.sideMarginRightDp.toString())
             setProperty("longPressMs", prefs.longPressMs.toString())
             setProperty("hapticEnabled", prefs.hapticEnabled.toString())
+            setProperty("hapticDurationMs", prefs.hapticDurationMs.toString())
+            setProperty("keySoundEnabled", prefs.keySoundEnabled.toString())
+            setProperty("keySoundVolume", prefs.keySoundVolume.toString())
+            setProperty("glideTypingEnabled", prefs.glideTypingEnabled.toString())
+            setProperty("glideTrailEnabled", prefs.glideTrailEnabled.toString())
+            setProperty("glideSensitivity", prefs.glideSensitivity.toString())
+            setProperty("financialAutoArmorEnabled", prefs.financialAutoArmorEnabled.toString())
+            setProperty("recentEmojisCsv", prefs.recentEmojisCsv)
             setProperty("doubleSpacePeriod", prefs.doubleSpacePeriod.toString())
             setProperty("flickDownSymbols", prefs.flickDownSymbols.toString())
             setProperty("showGlobeKey", prefs.showGlobeKey.toString())

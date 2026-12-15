@@ -80,6 +80,7 @@ object OfflineModelRegistry {
 
     fun isEngineReady(context: Context, engineMode: Int): Boolean = when (engineMode) {
         FongKeyPrefs.VOICE_ZIPFORMER -> isZipformerReady(context)
+        FongKeyPrefs.VOICE_HYBRID -> isZipformerReady(context) && isWhisperReady(context)
         else -> isWhisperReady(context)
     }
 
@@ -88,6 +89,7 @@ object OfflineModelRegistry {
 
     fun engineDisplayName(engineMode: Int): String = when (engineMode) {
         FongKeyPrefs.VOICE_ZIPFORMER -> "Zipformer-small 流式語音包 (~190 MB)"
+        FongKeyPrefs.VOICE_HYBRID -> "兩段式混合語音（需同時安裝 Zipformer 與 Whisper）"
         else -> "Whisper-base int8 離線語音包 (~153 MB)"
     }
 }
