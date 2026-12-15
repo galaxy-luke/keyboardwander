@@ -13,6 +13,7 @@
 #include "gramambular2/reading_grid.h"
 #include "mapped_file.hpp"
 #include "opencc_bridge.hpp"
+#include "pinyin_engine.hpp"
 #include "scratch_arena.hpp"
 #include "shorthand_engine.hpp"
 #include "symspell_engine.hpp"
@@ -35,8 +36,15 @@ class FongKeyEngine {
                       char* utf8_out, size_t out_capacity);
   fk_status_t attachUserDb(const char* base_path, const char* delta_path, bool read_only);
   void detachUserDb();
+  void setUserDbMode(uint32_t mode);
+  fk_status_t importUserBoost(const char* ns, const char* key, const char* phrase, uint32_t count);
+  void clearUserBoosts();
+  int32_t popLearnedEvent(char* utf8_out, size_t out_capacity);
   void trimMemory(int level);
   int32_t lookupReading(const char* utf8_char, size_t in_len, char* utf8_out, size_t out_capacity);
+  fk_status_t loadPinyinDict(const fk_asset_ref_t& ref);
+  void setPinyinConfig(uint32_t scheme, uint32_t fuzzy_mask);
+  int32_t lookupPinyin(const char* utf8_char, size_t in_len, char* utf8_out, size_t out_capacity);
   void getMetrics(fk_metrics_t* out) const;
 
  private:
@@ -78,7 +86,10 @@ class FongKeyEngine {
 
   ShorthandEngine shorthand_;
   SymSpellMmapEngine symspell_;
+  PinyinEngine pinyin_;
   OpenCcBridge opencc_;
+  uint32_t pinyin_scheme_ = FK_PINYIN_FULL;
+  uint32_t pinyin_fuzzy_mask_ = FK_FUZZY_NONE;
   std::unique_ptr<IUserDb> user_db_;
   ScratchArena arena_;
   // Flat sorted lookup table (~370 KB single allocation vs ~4 MB dual unordered_map)
@@ -93,6 +104,8 @@ class FongKeyEngine {
   std::vector<uint8_t> shorthand_syms_;
   std::vector<uint8_t> toneless_initials_;
   bool english_mode_active_ = false;
+  bool pinyin_mode_active_ = false;
+  std::string pinyin_segmented_preview_;
   bool no_mixed_english_ = false;
   bool any_tone_typed_ = false;
   bool shorthand_eligible_ = true;

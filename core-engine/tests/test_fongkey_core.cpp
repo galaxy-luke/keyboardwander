@@ -180,6 +180,87 @@ int main(int argc, char** argv) {
           "Invalid event_type returns FK_ERR_INVALID_ARG (A3)");
   }
 
+  // 8. Stage 1A: Full Pinyin, Xiaohe Double-Pinyin, Fuzzy Pinyin, lookupPinyin & UserDb sync
+  {
+    std::string py_path = out_dir + "/fk_pinyin.fkdict";
+    fk_asset_ref_t py_ref{py_path.c_str(), -1, 0, 0};
+    check(fk_engine_load_pinyin_dict(eng, &py_ref) == FK_OK, "load fk_pinyin.fkdict");
+
+    fk_engine_set_pinyin_config(eng, FK_PINYIN_FULL, FK_FUZZY_NONE);
+    fk_engine_reset(eng);
+    auto rNiHao = typeKeys(eng, "nihao", FK_FLAG_PINYIN_MODE);
+    check(rNiHao.candidate_count > 0 && hasCandidate(rNiHao, "你好"),
+          "Full Pinyin 'nihao' contains 你好");
+    fk_engine_reset(eng);
+    auto rZg = typeKeys(eng, "zhongguo", FK_FLAG_PINYIN_MODE);
+    check(rZg.candidate_count > 0 && hasCandidate(rZg, "中國"),
+          "Full Pinyin 'zhongguo' contains 中國");
+    fk_engine_reset(eng);
+    auto rSh = typeKeys(eng, "tw", FK_FLAG_PINYIN_MODE);
+    check(hasCandidate(rSh, "台灣"), "Pinyin initial shorthand 'tw' contains 台灣");
+
+    // Xiaohe Double-Pinyin: ni(ni) + hc(hao) -> 你好; vs(zhong) + go(guo) -> 中國
+    fk_engine_set_pinyin_config(eng, FK_PINYIN_XIAOHE, FK_FUZZY_NONE);
+    fk_engine_reset(eng);
+    auto rXh = typeKeys(eng, "nihc", FK_FLAG_PINYIN_MODE);
+    check(hasCandidate(rXh, "你好"), "Xiaohe Double-Pinyin 'nihc' contains 你好");
+    fk_engine_reset(eng);
+    auto rXh2 = typeKeys(eng, "vsgo", FK_FLAG_PINYIN_MODE);
+    check(hasCandidate(rXh2, "中國"), "Xiaohe Double-Pinyin 'vsgo' contains 中國");
+
+    // Fuzzy Pinyin z<->zh: 'zongguo' -> 中國
+    fk_engine_set_pinyin_config(eng, FK_PINYIN_FULL, FK_FUZZY_Z_ZH);
+    fk_engine_reset(eng);
+    auto rFuz = typeKeys(eng, "zongguo", FK_FLAG_PINYIN_MODE);
+    check(hasCandidate(rFuz, "中國"), "Fuzzy Pinyin (z<->zh) 'zongguo' contains 中國");
+
+    // lookupPinyin
+    char py_buf[64] = {};
+    int32_t pyn = fk_engine_lookup_pinyin(eng, "好", std::strlen("好"), py_buf, sizeof(py_buf));
+    check(pyn > 0 && std::strcmp(py_buf, "hao") == 0, "lookupPinyin(好) == hao");
+
+    // UserDb encrypted write-through pop event
+    fk_engine_set_user_db_mode(eng, 2u);
+    fk_engine_reset(eng);
+    typeKeys(eng, "nihao", FK_FLAG_PINYIN_MODE);
+    sendKey(eng, FK_KEY_ENTER);
+    char ev_buf[256] = {};
+    int32_t evn = fk_engine_pop_learned_event(eng, ev_buf, sizeof(ev_buf));
+    check(evn > 0 && std::strstr(ev_buf, "py\x1f" "nihao\x1f") != nullptr,
+          "popLearnedEvent emits py\\x1fnihao\\x1f<phrase>");
+  }
+
+  // 9. Stage 1A: libsodium .fongkeybak Argon2id + XChaCha20-Poly1305 round-trip + tamper reject
+  {
+    const char* msg = "{\"schemaVersion\":1,\"hello\":\"FongKey台灣\"}";
+    const size_t msg_len = std::strlen(msg);
+    const char* pw = "SuperSecret2026!";
+    std::vector<uint8_t> enc(msg_len + FK_BACKUP_OVERHEAD_BYTES);
+    size_t enc_len = 0;
+    fk_status_t st_e = fk_backup_encrypt(reinterpret_cast<const uint8_t*>(msg), msg_len,
+                                         pw, std::strlen(pw), enc.data(), enc.size(), &enc_len);
+    check(st_e == FK_OK && enc_len == msg_len + FK_BACKUP_OVERHEAD_BYTES,
+          "fk_backup_encrypt Argon2id+XChaCha20-Poly1305 succeeds");
+
+    std::vector<uint8_t> dec(msg_len + 1, 0);
+    size_t dec_len = 0;
+    fk_status_t st_d = fk_backup_decrypt(enc.data(), enc_len, pw, std::strlen(pw),
+                                         dec.data(), dec.size(), &dec_len);
+    check(st_d == FK_OK && dec_len == msg_len && std::memcmp(dec.data(), msg, msg_len) == 0,
+          "fk_backup_decrypt round-trip matches plaintext");
+
+    // Wrong password rejected
+    fk_status_t st_bad_pw = fk_backup_decrypt(enc.data(), enc_len, "WrongPassword!", 14,
+                                              dec.data(), dec.size(), &dec_len);
+    check(st_bad_pw != FK_OK, "fk_backup_decrypt rejects wrong password");
+
+    // 1-bit tamper rejected
+    enc[enc_len - 1] ^= 0x01u;
+    fk_status_t st_tamper = fk_backup_decrypt(enc.data(), enc_len, pw, std::strlen(pw),
+                                              dec.data(), dec.size(), &dec_len);
+    check(st_tamper != FK_OK, "fk_backup_decrypt rejects 1-bit tampered blob");
+  }
+
   fk_engine_destroy(eng);
   std::printf("\n=== test_fongkey_core summary: %d failures ===\n", g_failures);
   return g_failures == 0 ? 0 : 1;

@@ -45,7 +45,31 @@ enum fk_key_flags {
   FK_FLAG_ENGLISH_MODE = 1u << 0,     /* Explicit [EN] layout active */
   FK_FLAG_SHIFT = 1u << 1,            /* Shift/Caps active */
   FK_FLAG_HAS_COORDS = 1u << 2,       /* norm_x / norm_y valid (Stage 0B 2D spatial) */
-  FK_FLAG_NO_MIXED_ENGLISH = 1u << 3, /* Pure Zhuyin: disable auto CN/EN fallback, output Bopomofo */
+  FK_FLAG_NO_MIXED_ENGLISH = 1u << 3, /* Pure Zhuyin/Pinyin: disable auto CN/EN fallback */
+  FK_FLAG_PINYIN_MODE = 1u << 4,      /* Full Pinyin / Double-Pinyin active */
+};
+
+enum fk_pinyin_scheme {
+  FK_PINYIN_FULL = 0u,    /* 26-key Full Pinyin */
+  FK_PINYIN_XIAOHE = 1u,  /* 小鶴雙拼 */
+  FK_PINYIN_ZIRANMA = 2u, /* 自然碼雙拼 */
+  FK_PINYIN_MSPY = 3u,    /* 微軟雙拼 */
+  FK_PINYIN_GUOBIAO = 4u, /* 國標 / 智能ABC 雙拼 */
+};
+
+enum fk_fuzzy_flags {
+  FK_FUZZY_NONE = 0u,
+  FK_FUZZY_Z_ZH = 1u << 0,
+  FK_FUZZY_C_CH = 1u << 1,
+  FK_FUZZY_S_SH = 1u << 2,
+  FK_FUZZY_N_L = 1u << 3,
+  FK_FUZZY_F_H = 1u << 4,
+  FK_FUZZY_R_L = 1u << 5,
+  FK_FUZZY_AN_ANG = 1u << 6,
+  FK_FUZZY_EN_ENG = 1u << 7,
+  FK_FUZZY_IN_ING = 1u << 8,
+  FK_FUZZY_IAN_IANG = 1u << 9,
+  FK_FUZZY_UAN_UANG = 1u << 10,
 };
 
 enum fk_candidate_source {
@@ -54,6 +78,7 @@ enum fk_candidate_source {
   FK_CAND_ENGLISH_EXACT = 2,
   FK_CAND_ENGLISH_FUZZY = 3,
   FK_CAND_RAW_FALLBACK = 4,
+  FK_CAND_PINYIN = 5,
 };
 
 /* Describes either a file path OR a pre-opened (fd, offset, length) slice (for APK asset mmap). */
@@ -163,6 +188,27 @@ fk_status_t fk_engine_attach_user_db(
     int read_only);
 void fk_engine_detach_user_db(fk_engine_t* engine);
 
+/* Updates reported user DB persistence mode (0=MEMORY, 1=READONLY, 2=READWRITE_ENCRYPTED). */
+void fk_engine_set_user_db_mode(fk_engine_t* engine, uint32_t mode);
+
+/* Hydrates one persisted encrypted user frequency entry into the in-memory boost index. */
+fk_status_t fk_engine_import_user_boost(
+    fk_engine_t* engine,
+    const char* ns,
+    const char* key,
+    const char* phrase,
+    uint32_t count);
+
+/* Clears all in-memory user frequency boosts (e.g. user cleared learned dictionary). */
+void fk_engine_clear_user_boosts(fk_engine_t* engine);
+
+/* Pops the last non-frozen learned (ns\x1fkey\x1fphrase) tuple for async encrypted SQLCipher persistence.
+   Returns bytes written (0 if none pending) or negative fk_status_t on error. */
+int32_t fk_engine_pop_learned_event(
+    fk_engine_t* engine,
+    char* utf8_out,
+    size_t out_capacity);
+
 /* Releases optional caches & lazy OpenCC tables under OS memory pressure (iOS Jetsam / Android onTrimMemory). */
 void fk_engine_trim_memory(fk_engine_t* engine, int level);
 
@@ -184,8 +230,62 @@ int32_t fk_engine_lookup_reading(
     char* utf8_out,
     size_t out_capacity);
 
+/* Loads optional fk_pinyin.fkdict via zero-copy mmap for Full Pinyin & Double-Pinyin decoding. */
+fk_status_t fk_engine_load_pinyin_dict(
+    fk_engine_t* engine,
+    const fk_asset_ref_t* pinyin_dict);
+
+/* Configures active Pinyin / Double-Pinyin scheme and Fuzzy Pinyin bitmask. */
+void fk_engine_set_pinyin_config(
+    fk_engine_t* engine,
+    uint32_t scheme,
+    uint32_t fuzzy_mask);
+
+/* Looks up primary Hanyu Pinyin reading for a single UTF-8 Hanzi character. */
+int32_t fk_engine_lookup_pinyin(
+    fk_engine_t* engine,
+    const char* utf8_char,
+    size_t in_len,
+    char* utf8_out,
+    size_t out_capacity);
+
 /* Retrieves zero-PII numeric performance and memory telemetry. */
 fk_status_t fk_engine_get_metrics(const fk_engine_t* engine, fk_metrics_t* out_metrics);
+
+/* =========================================================================
+   libsodium (ISC) Native Backup & Signature Primitives (Zero Network Symbols)
+   ========================================================================= */
+
+#define FK_BACKUP_OVERHEAD_BYTES 72u /* 56-byte FKBAK01 header (AAD) + 16-byte Poly1305 MAC */
+
+/* Encrypts a .fongkeybak payload with Argon2id (crypto_pwhash) + XChaCha20-Poly1305.
+   out_cap must be >= plain_len + FK_BACKUP_OVERHEAD_BYTES. */
+fk_status_t fk_backup_encrypt(
+    const uint8_t* plaintext,
+    size_t plain_len,
+    const char* password,
+    size_t pass_len,
+    uint8_t* out_buf,
+    size_t out_cap,
+    size_t* out_len);
+
+/* Decrypts & authenticates a .fongkeybak blob. Returns FK_ERR_LOAD_FAILED on wrong password or tamper. */
+fk_status_t fk_backup_decrypt(
+    const uint8_t* blob,
+    size_t blob_len,
+    const char* password,
+    size_t pass_len,
+    uint8_t* out_buf,
+    size_t out_cap,
+    size_t* out_len);
+
+/* Verifies a detached 64-byte Ed25519 signature over msg using a 32-byte public key.
+   Returns FK_OK if valid, FK_ERR_LOAD_FAILED if invalid. */
+fk_status_t fk_ed25519_verify(
+    const uint8_t* msg,
+    size_t msg_len,
+    const uint8_t sig64[64],
+    const uint8_t pk32[32]);
 
 #ifdef __cplusplus
 }

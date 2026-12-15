@@ -138,6 +138,7 @@ class SettingsActivity : Activity() {
     private lateinit var translateSectionView: View
     private lateinit var translateStatusDetail: TextView
     private lateinit var translateLangListContainer: LinearLayout
+    private lateinit var vaultSection: EncryptedVaultSection
 
     // Offline Translation AIDL state
     private var txService: ITranslateService? = null
@@ -330,6 +331,21 @@ class SettingsActivity : Activity() {
 
         // ==================== 5. Gestures, OpenCC, Armored Clipboard & Email ====================
         buildGesturesAndPrivacySection(tabGeneralContainer)
+
+        // ==================== 5b. SQLCipher Personal Vault & .fongkeybak Backup ====================
+        vaultSection = EncryptedVaultSection(
+            activity = this,
+            ioExecutor = saveExecutor,
+            themeAppliers = themeAppliers,
+            paletteProvider = { activePalette },
+            onRestoredCallback = {
+                prefs = FongKeyPrefs.load(this)
+                applyThemeToActivity(ThemeCatalog.resolve(prefs.themeId, isSystemDarkMode()))
+                refreshEmailHistoryList()
+                refreshPinnedClipsList()
+            },
+        )
+        vaultSection.buildInto(tabGeneralContainer)
 
         // ==================== 6. Offline AI Models (Voice & Handwriting) ====================
         buildOfflineAiSection(tabGeneralContainer)
@@ -965,11 +981,22 @@ class SettingsActivity : Activity() {
                 FongKeyPrefs.ZH_MODE_DAQIAN_41 to "標準大千 41 鍵注音（4×10 對齊格線＋首碼簡拼）",
                 FongKeyPrefs.ZH_MODE_ZHUYIN_3X4 to "注音 3×4 九宮格（單手大鍵帽，左右滑選或連點輪換）",
                 FongKeyPrefs.ZH_MODE_STROKE to "五筆畫輸入法（一 丨 丿 丶 ┐ ＋ 通配，CC0 2.7 萬字庫）",
+                FongKeyPrefs.ZH_MODE_PINYIN_FULL to "漢語全拼 26 鍵（整句選字＋聲母簡拼＋中英混打，純 MIT 詞庫）",
+                FongKeyPrefs.ZH_MODE_PINYIN_DOUBLE to "雙拼 26 鍵（支援小鶴／自然碼／微軟／國標雙拼＋鍵帽韻母提示）",
             ),
             selectedId = prefs.zhInputMode,
         ) { selectedMode ->
             updatePrefs(prefs.copy(zhInputMode = selectedMode))
         }
+
+        PinyinSettingsHelper.buildInto(
+            context = this,
+            parent = parent,
+            themeAppliers = themeAppliers,
+            paletteProvider = { activePalette },
+            prefsProvider = { prefs },
+            onPrefsChanged = { next -> updatePrefs(next) },
+        )
 
         val previewSwitch = addHairlineSwitchRow(
             parent = parent,
@@ -2150,7 +2177,17 @@ class SettingsActivity : Activity() {
         refreshChecklist()
         refreshEmailHistoryList()
         refreshPinnedClipsList()
+        if (::vaultSection.isInitialized) vaultSection.refresh()
         runCatching { txService?.listDownloadedModels(txCallback) }
+    }
+
+    @Deprecated("Deprecated in Activity")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (::vaultSection.isInitialized) {
+            vaultSection.handleActivityResult(requestCode, resultCode, data)
+        }
     }
 
     override fun onRequestPermissionsResult(

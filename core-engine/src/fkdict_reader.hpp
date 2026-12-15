@@ -12,6 +12,7 @@ constexpr char kFkDictMagic[8] = {'F', 'K', 'D', 'I', 'C', 'T', '0', '1'};
 constexpr uint32_t kFkDictFormatVersion = 1u;
 constexpr uint32_t kFkDictKindShorthand = 1u;
 constexpr uint32_t kFkDictKindSymSpellEn = 2u;
+constexpr uint32_t kFkDictKindPinyin = 3u;
 
 #pragma pack(push, 1)
 struct FkDictHeader {

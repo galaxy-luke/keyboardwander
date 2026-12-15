@@ -2,6 +2,7 @@ package com.fongkey.ipc
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -153,7 +154,9 @@ class FongKeyIpcUnitTest {
         val custom = FongKeyPrefs(
             keyCornerRadiusDp = 11,
             resizeEditorMode = 1,
-            zhInputMode = FongKeyPrefs.ZH_MODE_STROKE,
+            zhInputMode = FongKeyPrefs.ZH_MODE_PINYIN_DOUBLE,
+            doublePinyinScheme = FongKeyPrefs.DOUBLE_PINYIN_MSPY,
+            fuzzyPinyinMask = 0x055,
             toolbarAutoCollapse = false,
             candidateAutoCollapse = false,
             flickLeft = QuickFlickCatalog.ACTION_INCOGNITO,
@@ -165,15 +168,17 @@ class FongKeyIpcUnitTest {
             flickDown = QuickFlickCatalog.ACTION_INCOGNITO,
             flickDownLeft = QuickFlickCatalog.ACTION_SETTINGS,
         )
-        val tmp = File.createTempFile("fk_prefs_v5_", ".properties")
+        val tmp = File.createTempFile("fk_prefs_v6_", ".properties")
         try {
             val props = FongKeyPrefs.toProperties(custom)
-            assertEquals("5", props.getProperty("schemaVersion"))
-            tmp.outputStream().use { props.store(it, "test v5") }
+            assertEquals("6", props.getProperty("schemaVersion"))
+            tmp.outputStream().use { props.store(it, "test v6") }
             val loaded = FongKeyPrefs.loadFromFile(tmp)
             assertEquals(11, loaded.keyCornerRadiusDp)
             assertEquals(1, loaded.resizeEditorMode)
-            assertEquals(FongKeyPrefs.ZH_MODE_STROKE, loaded.zhInputMode)
+            assertEquals(FongKeyPrefs.ZH_MODE_PINYIN_DOUBLE, loaded.zhInputMode)
+            assertEquals(FongKeyPrefs.DOUBLE_PINYIN_MSPY, loaded.doublePinyinScheme)
+            assertEquals(0x055, loaded.fuzzyPinyinMask)
             assertEquals(false, loaded.toolbarAutoCollapse)
             assertEquals(false, loaded.candidateAutoCollapse)
             assertEquals(QuickFlickCatalog.ACTION_INCOGNITO, loaded.flickLeft)
@@ -186,6 +191,41 @@ class FongKeyIpcUnitTest {
         } finally {
             tmp.delete()
         }
+    }
+
+    @Test
+    fun backupCodecRoundTripAndValidation() {
+        val snap = FongKeyBackupCodec.BackupSnapshot(
+            schemaVersion = FongKeyBackupCodec.SCHEMA_VERSION,
+            exportedAtMs = 1_735_000_000_000L,
+            prefsProperties = "schemaVersion=5\nheightPercent=115\n",
+            boosts = listOf(
+                EncryptedUserDb.BoostEntry("zh", "su3cl3", "你好", 7),
+                EncryptedUserDb.BoostEntry("py", "nihao", "你好", 4),
+            ),
+            shortcuts = listOf(
+                EncryptedUserDb.ShortcutEntry(EncryptedUserDb.GROUP_ALL, "addr", "台北市信義區市府路1號"),
+                EncryptedUserDb.ShortcutEntry(EncryptedUserDb.GROUP_EN, "brb", "be right back"),
+            ),
+            pinnedClips = listOf("重要片語 A", "Line1\nLine2"),
+            emailHistory = listOf("luke@example.com"),
+        )
+        val encoded = FongKeyBackupCodec.encodeToUtf8(snap)
+        val decoded = FongKeyBackupCodec.decodeFromUtf8(encoded)
+        assertNotNull(decoded)
+        assertEquals(snap.exportedAtMs, decoded!!.exportedAtMs)
+        assertEquals(2, decoded.boosts.size)
+        assertEquals("你好", decoded.boosts[0].phrase)
+        assertEquals(7, decoded.boosts[0].count)
+        assertEquals(2, decoded.shortcuts.size)
+        assertEquals("addr", decoded.shortcuts[0].trigger)
+        assertEquals("台北市信義區市府路1號", decoded.shortcuts[0].expansion)
+        assertEquals(2, decoded.pinnedClips.size)
+        assertEquals(listOf("luke@example.com"), decoded.emailHistory)
+
+        // Reject corrupt or unsupported schema version
+        assertNull(FongKeyBackupCodec.decodeFromUtf8("{not-json".toByteArray()))
+        assertNull(FongKeyBackupCodec.decodeFromUtf8("""{"schemaVersion":999}""".toByteArray()))
     }
 
     private fun contrastRatio(fg: Int, bg: Int): Double {

@@ -7,10 +7,12 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 option(FONGKEY_BUILD_TESTS "Build PC benchmark & unit test harness" ON)
 option(FONGKEY_ENABLE_OPENCC "Link static OpenCC for lazy Trad/Simp conversion" ON)
+option(FONGKEY_ENABLE_SODIUM "Link static libsodium (ISC) for Argon2id + XChaCha20-Poly1305 + Ed25519" ON)
 
 set(FONGKEY_ROOT "${CMAKE_CURRENT_LIST_DIR}/..")
 set(MCB_ENGINE_DIR "${FONGKEY_ROOT}/third_party/McBopomofo/Source/Engine")
 set(OPENCC_DIR "${FONGKEY_ROOT}/third_party/OpenCC")
+set(SODIUM_DIR "${FONGKEY_ROOT}/third_party/libsodium/src/libsodium")
 
 # 1. McBopomofo Engine (MIT)
 set(ENABLE_TEST OFF CACHE BOOL "" FORCE)
@@ -31,10 +33,74 @@ if(FONGKEY_ENABLE_OPENCC)
   add_subdirectory("${OPENCC_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/opencc")
 endif()
 
+# 2b. libsodium static library (ISC, portable C, zero network symbols)
+if(FONGKEY_ENABLE_SODIUM AND EXISTS "${SODIUM_DIR}/sodium/core.c")
+  set(SODIUM_GEN_INC "${CMAKE_CURRENT_BINARY_DIR}/libsodium_gen/include")
+  file(MAKE_DIRECTORY "${SODIUM_GEN_INC}/sodium")
+  set(VERSION "1.0.20")
+  set(SODIUM_LIBRARY_VERSION_MAJOR 26)
+  set(SODIUM_LIBRARY_VERSION_MINOR 2)
+  set(SODIUM_LIBRARY_MINIMAL_DEF "")
+  configure_file(
+    "${SODIUM_DIR}/include/sodium/version.h.in"
+    "${SODIUM_GEN_INC}/sodium/version.h"
+    @ONLY
+  )
+  file(GLOB_RECURSE SODIUM_SOURCES CONFIGURE_DEPENDS "${SODIUM_DIR}/*.c")
+  add_library(fongkey_sodium STATIC ${SODIUM_SOURCES})
+  target_include_directories(fongkey_sodium
+    PUBLIC
+      "${SODIUM_GEN_INC}"
+      "${SODIUM_GEN_INC}/sodium"
+      "${SODIUM_DIR}/include"
+      "${SODIUM_DIR}/include/sodium"
+    PRIVATE
+      "${SODIUM_DIR}"
+  )
+  target_compile_definitions(fongkey_sodium
+    PUBLIC
+      SODIUM_STATIC=1
+    PRIVATE
+      CONFIGURED=1
+      NATIVE_LITTLE_ENDIAN=1
+      DEV_MODE=0
+      HAVE_STDINT_H=1
+      HAVE_INTTYPES_H=1
+      HAVE_UNISTD_H=1
+      HAVE_PTHREAD=1
+      HAVE_ATOMIC_OPS=1
+      HAVE_C11_MEMORY_FENCES=1
+      HAVE_GCC_MEMORY_FENCES=1
+      HAVE_INLINE_ASM=1
+      HAVE_TI_MODE=1
+      HAVE_POSIX_MEMALIGN=1
+      HAVE_MMAP=1
+      HAVE_MLOCK=1
+      HAVE_MADVISE=1
+      HAVE_MPROTECT=1
+      HAVE_NANOSLEEP=1
+      HAVE_SYS_MMAN_H=1
+      HAVE_SYS_RANDOM_H=1
+      HAVE_GETRANDOM=1
+      HAVE_GETPID=1
+      HAVE_WEAK_SYMBOLS=1
+  )
+  target_compile_options(fongkey_sodium PRIVATE
+    -O2
+    -ffunction-sections
+    -fdata-sections
+    -Wno-unused-function
+    -Wno-unused-parameter
+    -Wno-unknown-pragmas
+    -Wno-sign-compare
+  )
+endif()
+
 # 3. FongKey Core static library (pure C ABI public surface)
 add_library(fongkey_core STATIC
   src/fongkey_engine.cpp
   src/fongkey_c_api.cpp
+  src/backup_crypto.cpp
 )
 
 target_include_directories(fongkey_core
@@ -58,6 +124,11 @@ if(FONGKEY_ENABLE_OPENCC)
   target_compile_definitions(fongkey_core PRIVATE FONGKEY_ENABLE_OPENCC=1)
   target_link_libraries(fongkey_core PRIVATE OpenCC::OpenCC)
   target_include_directories(fongkey_core PRIVATE "${OPENCC_DIR}/src")
+endif()
+
+if(TARGET fongkey_sodium)
+  target_compile_definitions(fongkey_core PRIVATE FONGKEY_ENABLE_SODIUM=1)
+  target_link_libraries(fongkey_core PRIVATE fongkey_sodium)
 endif()
 
 # Enforce zero networking symbols & clean warnings

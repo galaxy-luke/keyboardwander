@@ -13,6 +13,7 @@ enum class KeyboardMode {
     DAQIAN_41,
     ZHUYIN_3X4,
     STROKE_5,
+    PINYIN_26,
     QWERTY_EN,
     QWERTY_PASSWORD,
     SYMBOLS_123,
@@ -89,6 +90,7 @@ object LayoutSpec {
         numberRowEnglish: Boolean = false,
         showMixedEnHints: Boolean = true,
         simplifiedMode: Boolean = false,
+        doublePinyinScheme: Int = 0, // 0 = Full Pinyin, 1..4 = Xiaohe/Ziranma/MSPY/Guobiao
     ): List<List<KeySpec>> {
         return when (mode) {
             KeyboardMode.DAQIAN_41 -> buildDaqianRows(
@@ -110,6 +112,14 @@ object LayoutSpec {
                 enterSubLabel,
                 showGlobeKey,
                 simplifiedMode,
+            )
+            KeyboardMode.PINYIN_26 -> buildPinyin26Rows(
+                enterLabel = enterLabel,
+                enterSubLabel = enterSubLabel,
+                withNumberRow = numberRowZhuyin,
+                showGlobeKey = showGlobeKey,
+                simplifiedMode = simplifiedMode,
+                doublePinyinScheme = doublePinyinScheme,
             )
             KeyboardMode.QWERTY_EN -> buildQwertyRows(
                 shiftState,
@@ -528,6 +538,132 @@ object LayoutSpec {
                     add(fn("", KeyAction.MODE_IME_SWITCH, 0.80f))
                 }
                 add(enterKey(enterLabel, enterSubLabel, 1.75f))
+            }
+        )
+        return rows
+    }
+
+    private fun doublePinyinLegend(scheme: Int, ch: Char): String = when (scheme) {
+        1 -> when (ch) { // 小鶴雙拼
+            'q' -> "iu"; 'w' -> "ei"; 'r' -> "uan"; 't' -> "ue"; 'y' -> "un"
+            'u' -> "sh"; 'i' -> "ch"; 'o' -> "uo"; 'p' -> "ie"
+            's' -> "ong"; 'd' -> "ai"; 'f' -> "en"; 'g' -> "eng"; 'h' -> "ang"
+            'j' -> "an"; 'k' -> "ing"; 'l' -> "iang"
+            'z' -> "ou"; 'x' -> "ia"; 'c' -> "ao"; 'v' -> "zh/ui"; 'b' -> "in"
+            'n' -> "iao"; 'm' -> "ian"; else -> ""
+        }
+        2 -> when (ch) { // 自然碼雙拼
+            'q' -> "iu"; 'w' -> "ia"; 'r' -> "uan"; 't' -> "ue"; 'y' -> "ing"
+            'u' -> "sh"; 'i' -> "ch"; 'o' -> "uo"; 'p' -> "un"
+            's' -> "ong"; 'd' -> "iang"; 'f' -> "en"; 'g' -> "eng"; 'h' -> "ang"
+            'j' -> "an"; 'k' -> "ao"; 'l' -> "ai"
+            'z' -> "ei"; 'x' -> "ie"; 'c' -> "iao"; 'v' -> "zh/ui"; 'b' -> "ou"
+            'n' -> "in"; 'm' -> "ian"; else -> ""
+        }
+        3 -> when (ch) { // 微軟雙拼
+            'q' -> "iu"; 'w' -> "ia"; 'r' -> "uan"; 't' -> "ue"; 'y' -> "uai"
+            'u' -> "sh"; 'i' -> "ch"; 'o' -> "uo"; 'p' -> "un"
+            's' -> "ong"; 'd' -> "iang"; 'f' -> "en"; 'g' -> "eng"; 'h' -> "ang"
+            'j' -> "an"; 'k' -> "ao"; 'l' -> "ai"; ';' -> "ing"
+            'z' -> "ei"; 'x' -> "ie"; 'c' -> "iao"; 'v' -> "zh/ui"; 'b' -> "ou"
+            'n' -> "in"; 'm' -> "ian"; else -> ""
+        }
+        4 -> when (ch) { // 國標 / 智能ABC
+            'q' -> "ei"; 'w' -> "ian"; 'e' -> "ch"; 'r' -> "iu"; 't' -> "iang"; 'y' -> "ing"
+            'o' -> "uo"; 'p' -> "uan"
+            'a' -> "zh"; 's' -> "ong"; 'd' -> "ia"; 'f' -> "en"; 'g' -> "eng"; 'h' -> "ang"
+            'j' -> "an"; 'k' -> "ao"; 'l' -> "ai"
+            'z' -> "iao"; 'x' -> "ie"; 'c' -> "in"; 'v' -> "sh/ü"; 'b' -> "ou"
+            'n' -> "un"; 'm' -> "ui"; else -> ""
+        }
+        else -> ""
+    }
+
+    private fun buildPinyin26Rows(
+        enterLabel: String,
+        enterSubLabel: String,
+        withNumberRow: Boolean,
+        showGlobeKey: Boolean,
+        simplifiedMode: Boolean,
+        doublePinyinScheme: Int,
+    ): List<List<KeySpec>> {
+        val row1Flicks = if (withNumberRow) "%^~|[]<>{}" else "1234567890"
+        val row2Flicks = "@#&*-+=()"
+        val row3Flicks = "_\$\"':;/"
+        val isMspy = (doublePinyinScheme == 3)
+
+        fun pyKey(ch: Char, flick: String): KeySpec = KeySpec(
+            label = ch.toString(),
+            subLabel = flick,
+            bottomRightLabel = doublePinyinLegend(doublePinyinScheme, ch),
+            flickLiteral = flick,
+            code = ch.code,
+            action = KeyAction.CHAR,
+            weight = 1f,
+        )
+
+        val spaceLabel = when (doublePinyinScheme) {
+            1 -> "小鶴雙拼"
+            2 -> "自然碼雙拼"
+            3 -> "微軟雙拼"
+            4 -> "國標雙拼"
+            else -> "漢語全拼"
+        }
+
+        val rows = mutableListOf<List<KeySpec>>()
+        if (withNumberRow) rows.add(numberRow())
+        rows.add("qwertyuiop".mapIndexed { i, ch -> pyKey(ch, row1Flicks[i].toString()) })
+        rows.add(
+            buildList {
+                addAll("asdfghjkl".mapIndexed { i, ch -> pyKey(ch, row2Flicks[i].toString()) })
+                if (isMspy) {
+                    add(pyKey(';', "；"))
+                }
+            }
+        )
+        rows.add(
+            buildList {
+                add(
+                    KeySpec(
+                        label = "'",
+                        subLabel = "分詞",
+                        flickLiteral = "'",
+                        code = '\''.code,
+                        action = KeyAction.CHAR,
+                        weight = 1.40f,
+                        isFunctional = true,
+                    )
+                )
+                addAll("zxcvbnm".mapIndexed { i, ch -> pyKey(ch, row3Flicks[i].toString()) })
+                add(fn("⌫", KeyAction.BACKSPACE, 1.60f))
+            }
+        )
+        rows.add(
+            buildList {
+                add(
+                    fn(
+                        label = "中/En",
+                        action = KeyAction.MODE_TOGGLE_ZH_EN,
+                        w = 1.18f,
+                        sub = if (simplifiedMode) "簡" else "繁",
+                        longPressAction = KeyAction.TOGGLE_TRAD_SIMP,
+                    )
+                )
+                add(fn("123", KeyAction.QUICK_FLICK_123, 1.10f))
+                add(lit("，", "，", 0.84f, longPressAction = KeyAction.START_VOICE))
+                add(
+                    KeySpec(
+                        label = spaceLabel,
+                        action = KeyAction.SPACE,
+                        weight = if (showGlobeKey) 2.35f else 3.00f,
+                    )
+                )
+                add(lit("。", "。", 0.84f, longPressAction = KeyAction.TOGGLE_HANDWRITING))
+                add(fn("中排", KeyAction.CYCLE_ZH_MODE, 0.92f))
+                if (showGlobeKey) {
+                    add(fn("", KeyAction.MODE_IME_SWITCH, 0.65f))
+                }
+                add(enterKey(enterLabel, enterSubLabel, 1.50f))
             }
         )
         return rows

@@ -38,6 +38,29 @@ class NativeCoreEngine private constructor(
         const val FLAG_SHIFT = 1 shl 1
         const val FLAG_HAS_COORDS = 1 shl 2
         const val FLAG_NO_MIXED_ENGLISH = 1 shl 3
+        const val FLAG_PINYIN_MODE = 1 shl 4
+
+        const val PINYIN_FULL = 0
+        const val PINYIN_XIAOHE = 1
+        const val PINYIN_ZIRANMA = 2
+        const val PINYIN_MSPY = 3
+        const val PINYIN_GUOBIAO = 4
+
+        const val FUZZY_Z_ZH = 1 shl 0
+        const val FUZZY_C_CH = 1 shl 1
+        const val FUZZY_S_SH = 1 shl 2
+        const val FUZZY_N_L = 1 shl 3
+        const val FUZZY_F_H = 1 shl 4
+        const val FUZZY_R_L = 1 shl 5
+        const val FUZZY_AN_ANG = 1 shl 6
+        const val FUZZY_EN_ENG = 1 shl 7
+        const val FUZZY_IN_ING = 1 shl 8
+        const val FUZZY_IAN_IANG = 1 shl 9
+        const val FUZZY_UAN_UANG = 1 shl 10
+
+        const val USER_DB_MEMORY = 0
+        const val USER_DB_READONLY = 1
+        const val USER_DB_ENCRYPTED_RW = 2
 
         const val OPENCC_OFF = 0
         const val OPENCC_TW_TO_S = 1
@@ -79,6 +102,16 @@ class NativeCoreEngine private constructor(
                 if (h == 0L) {
                     throw IllegalStateException("fk_engine_create failed on APK assets")
                 }
+                val pyAfd = runCatching { assets.openFd("dicts/fk_pinyin.fkdict") }
+                    .getOrNull()?.also { opened.add(it) }
+                if (pyAfd != null) {
+                    nativeLoadPinyinDictFd(
+                        h,
+                        pyAfd.parcelFileDescriptor.fd,
+                        pyAfd.startOffset,
+                        pyAfd.declaredLength,
+                    )
+                }
                 return NativeCoreEngine(h, opened.toList())
             } catch (t: Throwable) {
                 opened.forEach { runCatching { it.close() } }
@@ -111,6 +144,19 @@ class NativeCoreEngine private constructor(
         @JvmStatic private external fun nativeTrimMemory(handle: Long, level: Int)
         @JvmStatic private external fun nativePredictNext(handle: Long, preceding: String): Array<String>?
         @JvmStatic private external fun nativeLookupReading(handle: Long, utf8Char: String): String
+        @JvmStatic private external fun nativeLoadPinyinDictFd(handle: Long, fd: Int, off: Long, len: Long): Int
+        @JvmStatic private external fun nativeSetPinyinConfig(handle: Long, scheme: Int, fuzzyMask: Int)
+        @JvmStatic private external fun nativeLookupPinyin(handle: Long, utf8Char: String): String
+        @JvmStatic private external fun nativeSetUserDbMode(handle: Long, mode: Int)
+        @JvmStatic private external fun nativeImportUserBoost(
+            handle: Long,
+            ns: String,
+            key: String,
+            phrase: String,
+            count: Int,
+        )
+        @JvmStatic private external fun nativeClearUserBoosts(handle: Long)
+        @JvmStatic private external fun nativePopLearnedEvent(handle: Long): String?
         @JvmStatic private external fun nativeGetMetricsJson(handle: Long): String
     }
 
@@ -171,6 +217,40 @@ class NativeCoreEngine private constructor(
         val h = handle
         if (h == 0L || singleChar.isEmpty()) return ""
         nativeLookupReading(h, singleChar)
+    }
+
+    fun setPinyinConfig(scheme: Int, fuzzyMask: Int) = synchronized(lock) {
+        val h = handle
+        if (h != 0L) nativeSetPinyinConfig(h, scheme, fuzzyMask)
+    }
+
+    fun lookupPinyin(singleChar: String): String = synchronized(lock) {
+        val h = handle
+        if (h == 0L || singleChar.isEmpty()) return ""
+        nativeLookupPinyin(h, singleChar)
+    }
+
+    fun setUserDbMode(mode: Int) = synchronized(lock) {
+        val h = handle
+        if (h != 0L) nativeSetUserDbMode(h, mode)
+    }
+
+    fun importUserBoost(ns: String, key: String, phrase: String, count: Int) = synchronized(lock) {
+        val h = handle
+        if (h != 0L && count > 0) nativeImportUserBoost(h, ns, key, phrase, count)
+    }
+
+    fun clearUserBoosts() = synchronized(lock) {
+        val h = handle
+        if (h != 0L) nativeClearUserBoosts(h)
+    }
+
+    fun popLearnedEvent(): Triple<String, String, String>? = synchronized(lock) {
+        val h = handle
+        if (h == 0L) return null
+        val raw = nativePopLearnedEvent(h) ?: return null
+        val parts = raw.split('\u001f')
+        if (parts.size != 3) null else Triple(parts[0], parts[1], parts[2])
     }
 
     fun getMetricsJson(): String = synchronized(lock) {

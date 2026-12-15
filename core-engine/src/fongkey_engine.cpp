@@ -227,6 +227,8 @@ void FongKeyEngine::clearComposingState() {
   if (grid_) grid_->clear();
   current_candidates_.clear();
   english_mode_active_ = false;
+  pinyin_mode_active_ = false;
+  pinyin_segmented_preview_.clear();
   no_mixed_english_ = false;
   any_tone_typed_ = false;
   shorthand_eligible_ = true;
@@ -261,15 +263,63 @@ int32_t FongKeyEngine::convertText(fk_opencc_mode_t mode, const char* utf8_in, s
 
 fk_status_t FongKeyEngine::attachUserDb(const char* /*base_path*/, const char* /*delta_path*/,
                                         bool read_only) {
-  // Stage 0 keeps InMemoryUserDb (zero plaintext disk writes). Stage 1 swaps SqlCipherUserDb here.
   db_read_only_ = read_only;
-  if (user_db_) user_db_->setLearningFrozen(armor_mode_ || db_read_only_);
+  if (user_db_) {
+    user_db_->setMode(read_only ? UserDbMode::kReadOnly : UserDbMode::kReadWriteEncrypted);
+    user_db_->setLearningFrozen(armor_mode_ || db_read_only_);
+  }
   return FK_OK;
 }
 
 void FongKeyEngine::detachUserDb() {
   db_read_only_ = true;
-  if (user_db_) user_db_->setLearningFrozen(true);
+  if (user_db_) {
+    user_db_->setMode(UserDbMode::kReadOnly);
+    user_db_->setLearningFrozen(true);
+  }
+}
+
+void FongKeyEngine::setUserDbMode(uint32_t mode) {
+  if (!user_db_) return;
+  UserDbMode m = UserDbMode::kMemory;
+  if (mode == 1u) m = UserDbMode::kReadOnly;
+  else if (mode == 2u) m = UserDbMode::kReadWriteEncrypted;
+  user_db_->setMode(m);
+  db_read_only_ = (m == UserDbMode::kReadOnly);
+  user_db_->setLearningFrozen(armor_mode_ || db_read_only_);
+}
+
+fk_status_t FongKeyEngine::importUserBoost(const char* ns, const char* key, const char* phrase,
+                                           uint32_t count) {
+  if (!ns || !key || !phrase) return FK_ERR_INVALID_ARG;
+  if (!user_db_) return FK_ERR_NOT_READY;
+  user_db_->importSelection(ns, key, phrase, count);
+  return FK_OK;
+}
+
+void FongKeyEngine::clearUserBoosts() {
+  if (user_db_) user_db_->clearMemoryCache();
+}
+
+int32_t FongKeyEngine::popLearnedEvent(char* utf8_out, size_t out_capacity) {
+  if (!utf8_out || out_capacity == 0) return FK_ERR_INVALID_ARG;
+  utf8_out[0] = '\0';
+  if (!user_db_) return 0;
+  std::string ns, key, phrase;
+  if (!user_db_->popLastRecorded(&ns, &key, &phrase)) return 0;
+  size_t total = ns.size() + 1u + key.size() + 1u + phrase.size();
+  if (total + 1u > out_capacity) return FK_ERR_OOM;
+  char* p = utf8_out;
+  std::memcpy(p, ns.data(), ns.size());
+  p += ns.size();
+  *p++ = '\x1f';
+  std::memcpy(p, key.data(), key.size());
+  p += key.size();
+  *p++ = '\x1f';
+  std::memcpy(p, phrase.data(), phrase.size());
+  p += phrase.size();
+  *p = '\0';
+  return static_cast<int32_t>(total);
 }
 
 void FongKeyEngine::trimMemory(int level) {
@@ -293,6 +343,13 @@ void FongKeyEngine::applySingleCharToState(char ch, uint32_t flags) {
 
   if (flags & FK_FLAG_ENGLISH_MODE) {
     english_mode_active_ = true;
+    shorthand_eligible_ = false;
+    track_a_broken_ = true;
+    return;
+  }
+  if (flags & FK_FLAG_PINYIN_MODE) {
+    pinyin_mode_active_ = true;
+    if (flags & FK_FLAG_NO_MIXED_ENGLISH) no_mixed_english_ = true;
     shorthand_eligible_ = false;
     track_a_broken_ = true;
     return;
@@ -467,6 +524,78 @@ void FongKeyEngine::rebuildCandidates() {
       }
     }
     pushCand(raw_ascii_, FK_CAND_RAW_FALLBACK, 0.0f);
+    return;
+  }
+
+  // Pinyin / Double-Pinyin mode (Full Pinyin, Xiaohe, Ziranma, MSPY, Guobiao + Fuzzy Pinyin + Mixed EN)
+  if (pinyin_mode_active_) {
+    pinyin_segmented_preview_.clear();
+    PinyinEngine::DecodeResult py_res;
+    if (pinyin_.isLoaded()) {
+      py_res = pinyin_.decode(raw_ascii_, pinyin_scheme_, pinyin_fuzzy_mask_);
+      pinyin_segmented_preview_ = py_res.segmented_pinyin;
+    }
+
+    SymSpellMmapEngine::Suggestion en_sugs[6];
+    size_t en_count = 0;
+    bool has_exact_en = false;
+    if (!no_mixed_english_ && symspell_.isLoaded() && isAsciiAlphaString(raw_ascii_) &&
+        raw_ascii_.size() >= 2) {
+      en_count = symspell_.lookup(raw_ascii_, en_sugs, 6);
+      if (en_count > 0 && en_sugs[0].distance == 0) has_exact_en = true;
+    }
+
+    bool py_empty = py_res.candidates.empty();
+    bool en_leads = (en_count > 0) &&
+                    (py_empty || (!py_res.has_valid_full && has_exact_en && raw_ascii_.size() >= 4));
+    if (en_leads) {
+      for (size_t i = 0; i < en_count && i < 5; ++i) {
+        std::string w = applyShiftCase(std::string(en_sugs[i].word), raw_ascii_);
+        uint32_t src = (en_sugs[i].distance == 0) ? FK_CAND_ENGLISH_EXACT : FK_CAND_ENGLISH_FUZZY;
+        pushCand(w, src, 8.0f - static_cast<float>(i));
+      }
+      for (const auto& kv : py_res.candidates) {
+        pushCand(kv.first, FK_CAND_PINYIN, kv.second);
+      }
+    } else {
+      for (const auto& kv : py_res.candidates) {
+        pushCand(kv.first, FK_CAND_PINYIN, kv.second);
+      }
+      if (en_count > 0 && (has_exact_en || raw_ascii_.size() >= 3)) {
+        for (size_t i = 0; i < en_count && i < 3; ++i) {
+          std::string w = applyShiftCase(std::string(en_sugs[i].word), raw_ascii_);
+          uint32_t src = (en_sugs[i].distance == 0) ? FK_CAND_ENGLISH_EXACT : FK_CAND_ENGLISH_FUZZY;
+          pushCand(w, src, 3.0f - static_cast<float>(i));
+        }
+      }
+    }
+
+    // Apply SQLCipher-backed personal frequency boost ("py" namespace)
+    if (user_db_ && !user_db_->isLearningFrozen() && current_candidates_.size() > 1) {
+      struct RankedCand {
+        CandItem item;
+        uint32_t boost;
+        size_t orig_idx;
+      };
+      bool any_boost = false;
+      std::vector<RankedCand> ranked;
+      ranked.reserve(current_candidates_.size());
+      for (size_t i = 0; i < current_candidates_.size(); ++i) {
+        uint32_t cnt = user_db_->querySelectionBoost("py", raw_ascii_, current_candidates_[i].text);
+        if (cnt > 0) any_boost = true;
+        ranked.push_back(RankedCand{std::move(current_candidates_[i]), cnt, i});
+      }
+      if (any_boost) {
+        std::stable_sort(ranked.begin(), ranked.end(), [](const RankedCand& a, const RankedCand& b) {
+          if (a.boost != b.boost) return a.boost > b.boost;
+          return a.orig_idx < b.orig_idx;
+        });
+      }
+      current_candidates_.clear();
+      for (auto& r : ranked) current_candidates_.push_back(std::move(r.item));
+    }
+
+    pushCand(raw_ascii_, FK_CAND_RAW_FALLBACK, -50.0f);
     return;
   }
 
@@ -840,10 +969,16 @@ void FongKeyEngine::populateResponse(fk_response_t* out_resp, const std::string&
   std::string conv_committed = maybeConvertOutput(committed);
   out_resp->committed_text = arena_.copyString(conv_committed, &out_resp->committed_len);
 
-  // Build composing preview string: top candidate if available, else current Bopomofo/raw
+  // Build composing preview string: top candidate if available, else current Bopomofo/Pinyin/raw
   std::string composing;
   if (!raw_ascii_.empty()) {
-    if (!current_candidates_.empty()) {
+    if (pinyin_mode_active_) {
+      if (!pinyin_segmented_preview_.empty()) {
+        composing = pinyin_segmented_preview_;
+      } else {
+        composing = raw_ascii_;
+      }
+    } else if (!current_candidates_.empty()) {
       composing = maybeConvertOutput(current_candidates_[0].text);
       // Append unfinished Bopomofo reading if Track A is mid-syllable and didn't include it
       if (!track_a_broken_ && !reading_buf_.isEmpty() && !shorthand_eligible_) {
@@ -918,7 +1053,7 @@ fk_status_t FongKeyEngine::processKey(const fk_key_event_t& ev, fk_response_t* o
       if (idx < current_candidates_.size()) {
         committed = current_candidates_[idx].text;
         if (user_db_ && !user_db_->isLearningFrozen()) {
-          user_db_->recordSelection("zh", raw_ascii_, committed);
+          user_db_->recordSelection(pinyin_mode_active_ ? "py" : "zh", raw_ascii_, committed);
         }
         clearComposingState();
       } else {
@@ -936,7 +1071,7 @@ fk_status_t FongKeyEngine::processKey(const fk_key_event_t& ev, fk_response_t* o
           committed = raw_ascii_;
         }
         if (user_db_ && !user_db_->isLearningFrozen()) {
-          user_db_->recordSelection("zh", raw_ascii_, committed);
+          user_db_->recordSelection(pinyin_mode_active_ ? "py" : "zh", raw_ascii_, committed);
         }
         clearComposingState();
       } else {
@@ -961,6 +1096,14 @@ fk_status_t FongKeyEngine::processKey(const fk_key_event_t& ev, fk_response_t* o
       }
       if (english_mode_active_) {
         committed = (!current_candidates_.empty() ? current_candidates_[0].text : raw_ascii_) + " ";
+        clearComposingState();
+        break;
+      }
+      if (pinyin_mode_active_) {
+        committed = !current_candidates_.empty() ? current_candidates_[0].text : raw_ascii_;
+        if (user_db_ && !user_db_->isLearningFrozen()) {
+          user_db_->recordSelection("py", raw_ascii_, committed);
+        }
         clearComposingState();
         break;
       }
@@ -993,7 +1136,7 @@ fk_status_t FongKeyEngine::processKey(const fk_key_event_t& ev, fk_response_t* o
                         ? current_candidates_[0].text
                         : (no_mixed_english_ ? daqianAsciiToBopomofo(raw_ascii_) : raw_ascii_);
         if (user_db_ && !user_db_->isLearningFrozen()) {
-          user_db_->recordSelection("zh", raw_ascii_, committed);
+          user_db_->recordSelection(pinyin_mode_active_ ? "py" : "zh", raw_ascii_, committed);
         }
         clearComposingState();
       }
@@ -1200,6 +1343,44 @@ int32_t FongKeyEngine::lookupReading(const char* utf8_char, size_t in_len, char*
   return static_cast<int32_t>(it->reading_len);
 }
 
+fk_status_t FongKeyEngine::loadPinyinDict(const fk_asset_ref_t& ref) {
+  ReadOnlyMappedFile py_map;
+  if (!openAsset(ref, &py_map)) {
+    ++error_count_;
+    return FK_ERR_LOAD_FAILED;
+  }
+  if (!pinyin_.load(std::move(py_map))) {
+    ++error_count_;
+    return FK_ERR_LOAD_FAILED;
+  }
+  return FK_OK;
+}
+
+void FongKeyEngine::setPinyinConfig(uint32_t scheme, uint32_t fuzzy_mask) {
+  pinyin_scheme_ = (scheme <= FK_PINYIN_GUOBIAO) ? scheme : FK_PINYIN_FULL;
+  pinyin_fuzzy_mask_ = fuzzy_mask;
+  if (pinyin_mode_active_ && !raw_ascii_.empty()) {
+    rebuildCandidates();
+  }
+}
+
+int32_t FongKeyEngine::lookupPinyin(const char* utf8_char, size_t in_len, char* utf8_out,
+                                    size_t out_capacity) {
+  if (!utf8_char || !utf8_out || out_capacity == 0) return FK_ERR_INVALID_ARG;
+  utf8_out[0] = '\0';
+  char bpmf_buf[64];
+  int32_t n = lookupReading(utf8_char, in_len, bpmf_buf, sizeof(bpmf_buf));
+  if (n <= 0) return n;
+  auto syl = Formosa::Mandarin::BPMF::FromComposedString(std::string(bpmf_buf, static_cast<size_t>(n)));
+  if (syl.isEmpty()) return 0;
+  std::string py = syl.HanyuPinyinString(false, false);
+  if (py.empty()) return 0;
+  if (py.size() + 1u > out_capacity) return FK_ERR_OOM;
+  std::memcpy(utf8_out, py.data(), py.size());
+  utf8_out[py.size()] = '\0';
+  return static_cast<int32_t>(py.size());
+}
+
 void FongKeyEngine::getMetrics(fk_metrics_t* out) const {
   if (!out || out->struct_size != sizeof(fk_metrics_t)) return;
   out->abi_version = FK_ABI_VERSION;
@@ -1224,7 +1405,8 @@ void FongKeyEngine::getMetrics(fk_metrics_t* out) const {
   }
 
   out->mapped_dict_bytes = mcb_mapped_.length() + assoc_mapped_.length() +
-                           shorthand_.mappedBytes() + symspell_.mappedBytes();
+                           shorthand_.mappedBytes() + symspell_.mappedBytes() +
+                           pinyin_.mappedBytes();
   out->arena_capacity_bytes = arena_.capacity();
   out->arena_peak_bytes = arena_.peak();
   out->opencc_loaded = opencc_.isLoaded() ? 1u : 0u;

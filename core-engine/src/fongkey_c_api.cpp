@@ -111,6 +111,45 @@ void fk_engine_detach_user_db(fk_engine_t* engine) {
   }
 }
 
+void fk_engine_set_user_db_mode(fk_engine_t* engine, uint32_t mode) {
+  if (!engine) return;
+  try {
+    engine->impl.setUserDbMode(mode);
+  } catch (...) {
+  }
+}
+
+fk_status_t fk_engine_import_user_boost(fk_engine_t* engine, const char* ns, const char* key,
+                                        const char* phrase, uint32_t count) {
+  if (!engine) return FK_ERR_INVALID_ARG;
+  try {
+    return engine->impl.importUserBoost(ns, key, phrase, count);
+  } catch (const std::bad_alloc&) {
+    return FK_ERR_OOM;
+  } catch (...) {
+    return FK_ERR_LOAD_FAILED;
+  }
+}
+
+void fk_engine_clear_user_boosts(fk_engine_t* engine) {
+  if (!engine) return;
+  try {
+    engine->impl.clearUserBoosts();
+  } catch (...) {
+  }
+}
+
+int32_t fk_engine_pop_learned_event(fk_engine_t* engine, char* utf8_out, size_t out_capacity) {
+  if (!engine) return FK_ERR_INVALID_ARG;
+  try {
+    return engine->impl.popLearnedEvent(utf8_out, out_capacity);
+  } catch (const std::bad_alloc&) {
+    return FK_ERR_OOM;
+  } catch (...) {
+    return FK_ERR_LOAD_FAILED;
+  }
+}
+
 void fk_engine_trim_memory(fk_engine_t* engine, int level) {
   if (!engine) return;
   try {
@@ -136,6 +175,37 @@ int32_t fk_engine_lookup_reading(fk_engine_t* engine, const char* utf8_char, siz
   if (!engine) return FK_ERR_INVALID_ARG;
   try {
     return engine->impl.lookupReading(utf8_char, in_len, utf8_out, out_capacity);
+  } catch (const std::bad_alloc&) {
+    return FK_ERR_OOM;
+  } catch (...) {
+    return FK_ERR_LOAD_FAILED;
+  }
+}
+
+fk_status_t fk_engine_load_pinyin_dict(fk_engine_t* engine, const fk_asset_ref_t* pinyin_dict) {
+  if (!engine || !pinyin_dict) return FK_ERR_INVALID_ARG;
+  try {
+    return engine->impl.loadPinyinDict(*pinyin_dict);
+  } catch (const std::bad_alloc&) {
+    return FK_ERR_OOM;
+  } catch (...) {
+    return FK_ERR_LOAD_FAILED;
+  }
+}
+
+void fk_engine_set_pinyin_config(fk_engine_t* engine, uint32_t scheme, uint32_t fuzzy_mask) {
+  if (!engine) return;
+  try {
+    engine->impl.setPinyinConfig(scheme, fuzzy_mask);
+  } catch (...) {
+  }
+}
+
+int32_t fk_engine_lookup_pinyin(fk_engine_t* engine, const char* utf8_char, size_t in_len,
+                                char* utf8_out, size_t out_capacity) {
+  if (!engine) return FK_ERR_INVALID_ARG;
+  try {
+    return engine->impl.lookupPinyin(utf8_char, in_len, utf8_out, out_capacity);
   } catch (const std::bad_alloc&) {
     return FK_ERR_OOM;
   } catch (...) {

@@ -1,0 +1,541 @@
+package com.fongkey.ipc
+
+import android.app.KeyguardManager
+import android.content.ContentValues
+import android.content.Context
+import android.os.Build
+import android.os.Process
+import android.os.UserManager
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import net.zetetic.database.sqlcipher.SQLiteDatabase
+import java.io.File
+import java.io.FileOutputStream
+import java.io.RandomAccessFile
+import java.security.KeyStore
+import java.security.SecureRandom
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+/**
+ * Bank-grade SQLCipher (AES-256) encrypted UserDb stored strictly in Credential-Encrypted (CE) storage.
+ *
+ * Security & Compliance invariants (AGENTS.md §2.3, §3.3; MASTER-BLUEPRINT.md §4.2.5):
+ *  - SQLCipher Community Edition (BSD-style license), AES-256-CBC + HMAC-SHA512 + PBKDF2-HMAC-SHA512.
+ *  - 256-bit random DB passphrase wrapped by AndroidKeyStore AES-256-GCM:
+ *      * Prefers hardware StrongBox on API 28+, gracefully falls back to TEE if unavailable.
+ *      * Enables setUnlockedDeviceRequired(true) ONLY on API 35+ with secure lock screen
+ *        (explicitly avoiding Android 12-14 KeyStore bug).
+ *  - Strictly fail-closed during Direct Boot (BFU) and on Device-Protected (DE) contexts.
+ *  - Zero plaintext .userdb.txt snapshots ever written; PRAGMA secure_delete = ON; TRUNCATE journal.
+ *  - Cross-process FileChannel lock so :ime and :app-settings safely share fk_user.db without SQLITE_BUSY.
+ */
+object EncryptedUserDb {
+
+    const val GROUP_ALL = "all"
+    const val GROUP_EN = "en"
+    const val GROUP_ZH_TW = "zh_tw"
+    const val GROUP_ZH_CN = "zh_cn"
+
+    val ALL_GROUPS: List<Pair<String, String>> = listOf(
+        GROUP_ALL to "所有語言",
+        GROUP_EN to "英文",
+        GROUP_ZH_TW to "繁體中文",
+        GROUP_ZH_CN to "簡體中文",
+    )
+
+    private const val DB_FILE_NAME = "fk_user.db"
+    private const val KEY_WRAP_FILE_NAME = "fk_user_db.key.enc"
+    private const val LOCK_FILE_NAME = "fk_user_db.lock"
+    private const val KEYSTORE_PROVIDER = "AndroidKeyStore"
+    private const val KEY_ALIAS_STRONGBOX = "fongkey_sqlcipher_wrap_sb_v1"
+    private const val KEY_ALIAS_TEE = "fongkey_sqlcipher_wrap_tee_v1"
+    private const val GCM_IV_BYTES = 12
+    private const val GCM_TAG_BITS = 128
+    private const val SCHEMA_VERSION = 1
+    private const val MAX_BOOST_ROWS = 4096
+    private const val MAX_SHORTCUTS = 500
+    private const val MAX_TRIGGER_LEN = 32
+    private const val MAX_EXPANSION_LEN = 512
+
+    private val inProcessLock = Any()
+    @Volatile private var nativeLoaded = false
+
+    data class BoostEntry(
+        val ns: String,
+        val key: String,
+        val phrase: String,
+        val count: Int,
+    )
+
+    data class ShortcutEntry(
+        val group: String,
+        val trigger: String,
+        val expansion: String,
+    )
+
+    data class DbStatus(
+        val mounted: Boolean,
+        val hardwareTier: String,
+        val boostCount: Int,
+        val shortcutCount: Int,
+    )
+
+    fun isUserUnlocked(context: Context): Boolean {
+        val um = context.getSystemService(Context.USER_SERVICE) as? UserManager ?: return false
+        return um.isUserUnlocked
+    }
+
+    private fun ceFilesDir(context: Context): File? {
+        if (context.isDeviceProtectedStorage) return null
+        if (!isUserUnlocked(context)) return null
+        return runCatching { context.filesDir }.getOrNull()
+    }
+
+    private fun ensureSqlCipherLoaded() {
+        if (nativeLoaded) return
+        synchronized(inProcessLock) {
+            if (!nativeLoaded) {
+                System.loadLibrary("sqlcipher")
+                nativeLoaded = true
+            }
+        }
+    }
+
+    private fun isDeviceSecure(context: Context): Boolean {
+        val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager ?: return false
+        return km.isDeviceSecure
+    }
+
+    private fun resolveOrCreateWrappingKey(context: Context): Pair<SecretKey, String> {
+        val ks = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
+        (ks.getEntry(KEY_ALIAS_STRONGBOX, null) as? KeyStore.SecretKeyEntry)?.let {
+            return it.secretKey to "StrongBox"
+        }
+        (ks.getEntry(KEY_ALIAS_TEE, null) as? KeyStore.SecretKeyEntry)?.let {
+            return it.secretKey to "TEE"
+        }
+
+        // Only set setUnlockedDeviceRequired on Android 15+ (API 35+) when device has a secure lock screen
+        // to avoid known Android 12-14 KeyStore UserNotAuthenticatedException bug (MASTER-BLUEPRINT §4.2.5).
+        val requireUnlocked = Build.VERSION.SDK_INT >= 35 && isDeviceSecure(context)
+
+        // Try hardware StrongBox first (API 28+)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val sbKey = runCatching {
+                val kg = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE_PROVIDER)
+                val builder = KeyGenParameterSpec.Builder(
+                    KEY_ALIAS_STRONGBOX,
+                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+                )
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(256)
+                    .setIsStrongBoxBacked(true)
+                if (requireUnlocked) {
+                    builder.setUnlockedDeviceRequired(true)
+                }
+                kg.init(builder.build())
+                kg.generateKey()
+            }.getOrNull()
+            if (sbKey != null) return sbKey to "StrongBox"
+        }
+
+        // Fallback to TEE hardware-backed KeyStore
+        val kg = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE_PROVIDER)
+        val builder = KeyGenParameterSpec.Builder(
+            KEY_ALIAS_TEE,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+        )
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+        if (requireUnlocked && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            builder.setUnlockedDeviceRequired(true)
+        }
+        kg.init(builder.build())
+        return kg.generateKey() to "TEE"
+    }
+
+    private fun getOrCreateDbPassphraseLocked(context: Context, dir: File): Pair<ByteArray, String> {
+        val (wrapKey, tier) = resolveOrCreateWrappingKey(context)
+        val keyFile = File(dir, KEY_WRAP_FILE_NAME)
+        if (keyFile.isFile) {
+            val blob = keyFile.readBytes()
+            if (blob.size > GCM_IV_BYTES + 16) {
+                val iv = blob.copyOfRange(0, GCM_IV_BYTES)
+                val ct = blob.copyOfRange(GCM_IV_BYTES, blob.size)
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(Cipher.DECRYPT_MODE, wrapKey, GCMParameterSpec(GCM_TAG_BITS, iv))
+                val rawKey = cipher.doFinal(ct)
+                return rawKey to tier
+            }
+        }
+
+        // Generate 32-byte cryptographically strong random key -> 64 hex ASCII bytes for SQLCipher
+        val randomBytes = ByteArray(32)
+        SecureRandom().nextBytes(randomBytes)
+        val hexKey = ByteArray(64)
+        val hexChars = "0123456789abcdef".toByteArray(Charsets.US_ASCII)
+        for (i in 0 until 32) {
+            val v = randomBytes[i].toInt() and 0xFF
+            hexKey[i * 2] = hexChars[v ushr 4]
+            hexKey[i * 2 + 1] = hexChars[v and 0x0F]
+        }
+        randomBytes.fill(0)
+
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, wrapKey)
+        val iv = cipher.iv
+        val ct = cipher.doFinal(hexKey)
+        val blob = ByteArray(iv.size + ct.size)
+        System.arraycopy(iv, 0, blob, 0, iv.size)
+        System.arraycopy(ct, 0, blob, iv.size, ct.size)
+
+        val tmp = File(dir, "$KEY_WRAP_FILE_NAME.${Process.myPid()}.${System.nanoTime()}.tmp")
+        FileOutputStream(tmp).use { fos ->
+            fos.write(blob)
+            fos.flush()
+            runCatching { fos.fd.sync() }
+        }
+        if (!tmp.renameTo(keyFile)) {
+            tmp.delete()
+            hexKey.fill(0)
+            throw IllegalStateException("Failed to persist wrapped SQLCipher key")
+        }
+        return hexKey to tier
+    }
+
+    private inline fun <T> withCrossProcessLock(dir: File, block: () -> T): T {
+        synchronized(inProcessLock) {
+            dir.mkdirs()
+            val lockFile = File(dir, LOCK_FILE_NAME)
+            RandomAccessFile(lockFile, "rw").use { raf ->
+                raf.channel.lock().use {
+                    return block()
+                }
+            }
+        }
+    }
+
+    private inline fun <T> withEncryptedDb(
+        context: Context,
+        block: (db: SQLiteDatabase, hardwareTier: String) -> T,
+    ): T? {
+        val dir = ceFilesDir(context) ?: return null
+        ensureSqlCipherLoaded()
+        return runCatching {
+            withCrossProcessLock(dir) {
+                val (passphrase, tier) = getOrCreateDbPassphraseLocked(context, dir)
+                val dbFile = File(dir, DB_FILE_NAME)
+                var db: SQLiteDatabase? = null
+                try {
+                    db = SQLiteDatabase.openOrCreateDatabase(dbFile, passphrase, null, null, null)
+                    ensureSchemaLocked(db)
+                    block(db, tier)
+                } finally {
+                    passphrase.fill(0)
+                    runCatching { db?.close() }
+                }
+            }
+        }.getOrNull()
+    }
+
+    private fun ensureSchemaLocked(db: SQLiteDatabase) {
+        db.execSQL("PRAGMA secure_delete = ON;")
+        db.execSQL("PRAGMA journal_mode = TRUNCATE;")
+        if (db.version < SCHEMA_VERSION) {
+            db.beginTransaction()
+            try {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS selection_boost (
+                        ns TEXT NOT NULL,
+                        reading_key TEXT NOT NULL,
+                        phrase TEXT NOT NULL,
+                        boost_count INTEGER NOT NULL DEFAULT 1,
+                        updated_at INTEGER NOT NULL,
+                        PRIMARY KEY (ns, reading_key, phrase)
+                    );
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE INDEX IF NOT EXISTS idx_selection_boost_rank
+                    ON selection_boost(boost_count DESC, updated_at DESC);
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS personal_shortcut (
+                        group_code TEXT NOT NULL,
+                        trigger_key TEXT NOT NULL,
+                        expansion TEXT NOT NULL,
+                        updated_at INTEGER NOT NULL,
+                        PRIMARY KEY (group_code, trigger_key)
+                    );
+                    """.trimIndent(),
+                )
+                db.version = SCHEMA_VERSION
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+        }
+    }
+
+    private fun secureDelete(file: File) {
+        if (!file.isFile) return
+        runCatching {
+            val len = file.length()
+            if (len > 0L && len <= 16L * 1024L * 1024L) {
+                RandomAccessFile(file, "rws").use { raf ->
+                    raf.seek(0L)
+                    val zeroBuf = ByteArray(minOf(len, 65536L).toInt())
+                    var rem = len
+                    while (rem > 0L) {
+                        val n = minOf(rem, zeroBuf.size.toLong()).toInt()
+                        raf.write(zeroBuf, 0, n)
+                        rem -= n
+                    }
+                }
+            }
+            file.delete()
+        }
+    }
+
+    fun normalizeGroup(group: String): String = when (group.trim().lowercase()) {
+        GROUP_EN -> GROUP_EN
+        GROUP_ZH_TW -> GROUP_ZH_TW
+        GROUP_ZH_CN -> GROUP_ZH_CN
+        else -> GROUP_ALL
+    }
+
+    fun getStatus(context: Context): DbStatus {
+        return withEncryptedDb(context) { db, tier ->
+            var boosts = 0
+            var shortcuts = 0
+            db.rawQuery("SELECT COUNT(*) FROM selection_boost", null).use { c ->
+                if (c.moveToFirst()) boosts = c.getInt(0)
+            }
+            db.rawQuery("SELECT COUNT(*) FROM personal_shortcut", null).use { c ->
+                if (c.moveToFirst()) shortcuts = c.getInt(0)
+            }
+            DbStatus(mounted = true, hardwareTier = tier, boostCount = boosts, shortcutCount = shortcuts)
+        } ?: DbStatus(mounted = false, hardwareTier = "BFU/Locked", boostCount = 0, shortcutCount = 0)
+    }
+
+    fun loadTopBoosts(context: Context, limit: Int = 2048): List<BoostEntry> {
+        val capped = limit.coerceIn(1, MAX_BOOST_ROWS)
+        return withEncryptedDb(context) { db, _ ->
+            val out = ArrayList<BoostEntry>()
+            db.rawQuery(
+                "SELECT ns, reading_key, phrase, boost_count FROM selection_boost " +
+                    "ORDER BY boost_count DESC, updated_at DESC LIMIT ?",
+                arrayOf(capped.toString()),
+            ).use { c ->
+                while (c.moveToNext()) {
+                    out.add(
+                        BoostEntry(
+                            ns = c.getString(0),
+                            key = c.getString(1),
+                            phrase = c.getString(2),
+                            count = c.getInt(3).coerceAtLeast(1),
+                        ),
+                    )
+                }
+            }
+            out
+        } ?: emptyList()
+    }
+
+    fun recordBoost(context: Context, ns: String, key: String, phrase: String): Boolean {
+        if (ns.isEmpty() || key.isEmpty() || phrase.isEmpty()) return false
+        if (key.length > 128 || phrase.length > 256) return false
+        val now = System.currentTimeMillis()
+        return withEncryptedDb(context) { db, _ ->
+            db.execSQL(
+                """
+                INSERT INTO selection_boost(ns, reading_key, phrase, boost_count, updated_at)
+                VALUES (?, ?, ?, 1, ?)
+                ON CONFLICT(ns, reading_key, phrase) DO UPDATE SET
+                    boost_count = MIN(boost_count + 1, 1000000),
+                    updated_at = excluded.updated_at
+                """.trimIndent(),
+                arrayOf(ns, key, phrase, now),
+            )
+            // Keep DB bounded to MAX_BOOST_ROWS
+            db.execSQL(
+                """
+                DELETE FROM selection_boost WHERE rowid IN (
+                    SELECT rowid FROM selection_boost
+                    ORDER BY boost_count DESC, updated_at DESC
+                    LIMIT -1 OFFSET ?
+                )
+                """.trimIndent(),
+                arrayOf(MAX_BOOST_ROWS),
+            )
+            true
+        } ?: false
+    }
+
+    fun clearBoosts(context: Context): Boolean {
+        return withEncryptedDb(context) { db, _ ->
+            db.execSQL("DELETE FROM selection_boost")
+            db.execSQL("VACUUM")
+            true
+        } ?: false
+    }
+
+    fun loadShortcuts(context: Context, groupFilter: String? = null): List<ShortcutEntry> {
+        return withEncryptedDb(context) { db, _ ->
+            val out = ArrayList<ShortcutEntry>()
+            val cursor = if (groupFilter != null) {
+                db.rawQuery(
+                    "SELECT group_code, trigger_key, expansion FROM personal_shortcut " +
+                        "WHERE group_code = ? ORDER BY updated_at DESC LIMIT ?",
+                    arrayOf(normalizeGroup(groupFilter), MAX_SHORTCUTS.toString()),
+                )
+            } else {
+                db.rawQuery(
+                    "SELECT group_code, trigger_key, expansion FROM personal_shortcut " +
+                        "ORDER BY updated_at DESC LIMIT ?",
+                    arrayOf(MAX_SHORTCUTS.toString()),
+                )
+            }
+            cursor.use { c ->
+                while (c.moveToNext()) {
+                    out.add(
+                        ShortcutEntry(
+                            group = c.getString(0),
+                            trigger = c.getString(1),
+                            expansion = c.getString(2),
+                        ),
+                    )
+                }
+            }
+            out
+        } ?: emptyList()
+    }
+
+    fun upsertShortcut(
+        context: Context,
+        group: String,
+        rawTrigger: String,
+        rawExpansion: String,
+    ): Boolean {
+        val g = normalizeGroup(group)
+        val trigger = rawTrigger.trim().lowercase()
+        val expansion = rawExpansion.trim()
+        if (trigger.isEmpty() || trigger.length > MAX_TRIGGER_LEN) return false
+        if (expansion.isEmpty() || expansion.length > MAX_EXPANSION_LEN) return false
+        val now = System.currentTimeMillis()
+        return withEncryptedDb(context) { db, _ ->
+            val cv = ContentValues().apply {
+                put("group_code", g)
+                put("trigger_key", trigger)
+                put("expansion", expansion)
+                put("updated_at", now)
+            }
+            db.insertWithOnConflict("personal_shortcut", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+            true
+        } ?: false
+    }
+
+    fun deleteShortcut(context: Context, group: String, trigger: String): Boolean {
+        val g = normalizeGroup(group)
+        val t = trigger.trim().lowercase()
+        return withEncryptedDb(context) { db, _ ->
+            db.delete("personal_shortcut", "group_code = ? AND trigger_key = ?", arrayOf(g, t)) > 0
+        } ?: false
+    }
+
+    fun exportPayload(context: Context): Pair<List<BoostEntry>, List<ShortcutEntry>>? {
+        return withEncryptedDb(context) { db, _ ->
+            val boosts = ArrayList<BoostEntry>()
+            db.rawQuery(
+                "SELECT ns, reading_key, phrase, boost_count FROM selection_boost " +
+                    "ORDER BY boost_count DESC, updated_at DESC LIMIT ?",
+                arrayOf(MAX_BOOST_ROWS.toString()),
+            ).use { c ->
+                while (c.moveToNext()) {
+                    boosts.add(BoostEntry(c.getString(0), c.getString(1), c.getString(2), c.getInt(3)))
+                }
+            }
+            val shortcuts = ArrayList<ShortcutEntry>()
+            db.rawQuery(
+                "SELECT group_code, trigger_key, expansion FROM personal_shortcut " +
+                    "ORDER BY updated_at DESC LIMIT ?",
+                arrayOf(MAX_SHORTCUTS.toString()),
+            ).use { c ->
+                while (c.moveToNext()) {
+                    shortcuts.add(ShortcutEntry(c.getString(0), c.getString(1), c.getString(2)))
+                }
+            }
+            boosts to shortcuts
+        }
+    }
+
+    fun importPayload(
+        context: Context,
+        boosts: List<BoostEntry>,
+        shortcuts: List<ShortcutEntry>,
+        replaceExisting: Boolean = false,
+    ): Boolean {
+        val now = System.currentTimeMillis()
+        return withEncryptedDb(context) { db, _ ->
+            db.beginTransaction()
+            try {
+                if (replaceExisting) {
+                    db.execSQL("DELETE FROM selection_boost")
+                    db.execSQL("DELETE FROM personal_shortcut")
+                }
+                for (b in boosts.take(MAX_BOOST_ROWS)) {
+                    if (b.ns.isEmpty() || b.key.isEmpty() || b.phrase.isEmpty()) continue
+                    db.execSQL(
+                        """
+                        INSERT INTO selection_boost(ns, reading_key, phrase, boost_count, updated_at)
+                        VALUES (?, ?, ?, ?, ?)
+                        ON CONFLICT(ns, reading_key, phrase) DO UPDATE SET
+                            boost_count = MAX(boost_count, excluded.boost_count),
+                            updated_at = excluded.updated_at
+                        """.trimIndent(),
+                        arrayOf(b.ns, b.key, b.phrase, b.count.coerceIn(1, 1_000_000), now),
+                    )
+                }
+                for (s in shortcuts.take(MAX_SHORTCUTS)) {
+                    val g = normalizeGroup(s.group)
+                    val t = s.trigger.trim().lowercase()
+                    val e = s.expansion.trim()
+                    if (t.isEmpty() || e.isEmpty() || t.length > MAX_TRIGGER_LEN || e.length > MAX_EXPANSION_LEN) continue
+                    val cv = ContentValues().apply {
+                        put("group_code", g)
+                        put("trigger_key", t)
+                        put("expansion", e)
+                        put("updated_at", now)
+                    }
+                    db.insertWithOnConflict("personal_shortcut", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+                }
+                db.setTransactionSuccessful()
+                true
+            } finally {
+                db.endTransaction()
+            }
+        } ?: false
+    }
+
+    fun wipeAll(context: Context) {
+        val dir = ceFilesDir(context) ?: return
+        runCatching {
+            withCrossProcessLock(dir) {
+                secureDelete(File(dir, DB_FILE_NAME))
+                secureDelete(File(dir, "$DB_FILE_NAME-journal"))
+                secureDelete(File(dir, "$DB_FILE_NAME-wal"))
+                secureDelete(File(dir, "$DB_FILE_NAME-shm"))
+                secureDelete(File(dir, KEY_WRAP_FILE_NAME))
+            }
+        }
+    }
+}

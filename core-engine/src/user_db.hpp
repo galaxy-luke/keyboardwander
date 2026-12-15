@@ -30,6 +30,17 @@ class IUserDb {
   virtual void recordSelection(const std::string& ns, const std::string& key,
                                const std::string& phrase) = 0;
 
+  // Bulk-hydrates persisted encrypted boost entries on hot-mount (e.g. after ACTION_USER_UNLOCKED).
+  virtual void importSelection(const std::string& ns, const std::string& key,
+                               const std::string& phrase, uint32_t count) = 0;
+
+  // Updates reported persistence mode (kMemory / kReadOnly / kReadWriteEncrypted).
+  virtual void setMode(UserDbMode mode) = 0;
+
+  // Pops the most recently recorded non-frozen learning event for encrypted write-through.
+  virtual bool popLastRecorded(std::string* out_ns, std::string* out_key,
+                               std::string* out_phrase) = 0;
+
   // Returns boost count (0 if unseen).
   virtual uint32_t querySelectionBoost(const std::string& ns, const std::string& key,
                                        const std::string& phrase) const = 0;
@@ -39,16 +50,17 @@ class IUserDb {
 
 class InMemoryUserDb final : public IUserDb {
  public:
-  static constexpr size_t kMaxEntries = 2048;
+  static constexpr size_t kMaxEntries = 4096;
 
-  UserDbMode mode() const override { return UserDbMode::kMemory; }
+  UserDbMode mode() const override { return mode_; }
+  void setMode(UserDbMode mode) override { mode_ = mode; }
   uint32_t schemaVersion() const override { return 1u; }
   void setLearningFrozen(bool frozen) override { frozen_ = frozen; }
   bool isLearningFrozen() const override { return frozen_; }
 
   void recordSelection(const std::string& ns, const std::string& key,
                        const std::string& phrase) override {
-    if (frozen_) return;
+    if (frozen_ || ns.empty() || key.empty() || phrase.empty()) return;
     std::string k;
     k.reserve(ns.size() + key.size() + phrase.size() + 2);
     k.append(ns).push_back('\x1f');
@@ -57,27 +69,44 @@ class InMemoryUserDb final : public IUserDb {
     auto it = counts_.find(k);
     if (it != counts_.end()) {
       it->second += 1u;
+    } else {
+      evictIfNeeded();
+      counts_.emplace(std::move(k), 1u);
+    }
+    has_pending_ = true;
+    pending_ns_ = ns;
+    pending_key_ = key;
+    pending_phrase_ = phrase;
+  }
+
+  void importSelection(const std::string& ns, const std::string& key,
+                       const std::string& phrase, uint32_t count) override {
+    if (ns.empty() || key.empty() || phrase.empty() || count == 0u) return;
+    std::string k;
+    k.reserve(ns.size() + key.size() + phrase.size() + 2);
+    k.append(ns).push_back('\x1f');
+    k.append(key).push_back('\x1f');
+    k.append(phrase);
+    auto it = counts_.find(k);
+    if (it != counts_.end()) {
+      if (count > it->second) it->second = count;
       return;
     }
-    if (counts_.size() >= kMaxEntries) {
-      // Evict lowest-frequency entries (<=1) first instead of wiping 100% of learned history!
-      for (auto iter = counts_.begin(); iter != counts_.end(); ) {
-        if (iter->second <= 1u) {
-          iter = counts_.erase(iter);
-        } else {
-          ++iter;
-        }
-      }
-      if (counts_.size() >= kMaxEntries) {
-        // Decay all counts by half and drop zeros
-        for (auto iter = counts_.begin(); iter != counts_.end(); ) {
-          iter->second >>= 1u;
-          if (iter->second == 0u) iter = counts_.erase(iter);
-          else ++iter;
-        }
-      }
-    }
-    counts_.emplace(std::move(k), 1u);
+    if (counts_.size() >= kMaxEntries) evictIfNeeded();
+    counts_.emplace(std::move(k), count);
+  }
+
+  bool popLastRecorded(std::string* out_ns, std::string* out_key,
+                       std::string* out_phrase) override {
+    if (!has_pending_) return false;
+    has_pending_ = false;
+    if (out_ns) *out_ns = std::move(pending_ns_);
+    if (out_key) *out_key = std::move(pending_key_);
+    if (out_phrase) *out_phrase = std::move(pending_phrase_);
+    pending_ns_.clear();
+    pending_key_.clear();
+    pending_phrase_.clear();
+    return true;
   }
 
   uint32_t querySelectionBoost(const std::string& ns, const std::string& key,
@@ -92,11 +121,40 @@ class InMemoryUserDb final : public IUserDb {
     return (it == counts_.end()) ? 0u : it->second;
   }
 
-  void clearMemoryCache() override { counts_.clear(); }
+  void clearMemoryCache() override {
+    counts_.clear();
+    has_pending_ = false;
+    pending_ns_.clear();
+    pending_key_.clear();
+    pending_phrase_.clear();
+  }
 
  private:
+  void evictIfNeeded() {
+    if (counts_.size() < kMaxEntries) return;
+    for (auto iter = counts_.begin(); iter != counts_.end(); ) {
+      if (iter->second <= 1u) {
+        iter = counts_.erase(iter);
+      } else {
+        ++iter;
+      }
+    }
+    if (counts_.size() >= kMaxEntries) {
+      for (auto iter = counts_.begin(); iter != counts_.end(); ) {
+        iter->second >>= 1u;
+        if (iter->second == 0u) iter = counts_.erase(iter);
+        else ++iter;
+      }
+    }
+  }
+
+  UserDbMode mode_ = UserDbMode::kMemory;
   bool frozen_ = false;
   std::unordered_map<std::string, uint32_t> counts_;
+  bool has_pending_ = false;
+  std::string pending_ns_;
+  std::string pending_key_;
+  std::string pending_phrase_;
 };
 
 }  // namespace fongkey

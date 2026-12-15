@@ -23,4 +23,5 @@ android {
 
 dependencies {
     implementation(project(":ipc-contract"))
+    implementation(project(":core-ffi"))
 }

@@ -1,9 +1,11 @@
 package com.fongkey.ime
 
 import android.app.KeyguardManager
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.ServiceConnection
 import android.content.res.Configuration
 import android.graphics.Color
@@ -27,6 +29,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import com.fongkey.coreffi.NativeCoreEngine
 import com.fongkey.ipc.EmailHistoryStore
+import com.fongkey.ipc.EncryptedUserDb
 import com.fongkey.ipc.FongKeyPrefs
 import com.fongkey.ipc.IHandwritingCallback
 import com.fongkey.ipc.IHandwritingService
@@ -101,6 +104,17 @@ class FongKeyImeService : InputMethodService() {
     private var typedAtInCurrentField: Boolean = false
     private var cachedEmailHistory: List<String> = emptyList()
     private var cachedPinnedClips: List<String> = emptyList()
+    private var cachedPersonalShortcuts: List<EncryptedUserDb.ShortcutEntry> = emptyList()
+    private var activeShortcutMatches: List<String> = emptyList()
+    @Volatile private var userDbMounted: Boolean = false
+    private var userUnlockedReceiverRegistered: Boolean = false
+    private val userUnlockedReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == Intent.ACTION_USER_UNLOCKED) {
+                hotMountEncryptedUserDbAsync()
+            }
+        }
+    }
     private var lastEmptySpaceMs: Long = 0L
     private var systemNavBottomPx: Int = 0
     private var clipboardPanelOpen: Boolean = false
@@ -274,9 +288,15 @@ class FongKeyImeService : InputMethodService() {
                 currentInputConnection?.setComposingText(converted[0], 1)
 
                 val readings = if (prefs.handwritingShowBopomofo) {
+                    val usePinyin = prefs.zhInputMode == FongKeyPrefs.ZH_MODE_PINYIN_FULL ||
+                        prefs.zhInputMode == FongKeyPrefs.ZH_MODE_PINYIN_DOUBLE
                     converted.map { word ->
                         if (word.codePointCount(0, word.length) == 1) {
-                            engine?.lookupReading(word).orEmpty()
+                            if (usePinyin) {
+                                engine?.lookupPinyin(word).orEmpty().ifEmpty { engine?.lookupReading(word).orEmpty() }
+                            } else {
+                                engine?.lookupReading(word).orEmpty()
+                            }
                         } else {
                             ""
                         }
@@ -510,6 +530,75 @@ class FongKeyImeService : InputMethodService() {
             arg0 = (SystemClock.elapsedRealtime() - t0).toInt(),
             arg1 = if (engine != null) 1 else 0,
         )
+
+        // Direct Boot (BFU) -> CE SQLCipher AES-256 hot-mount lifecycle
+        val unlockFilter = IntentFilter(Intent.ACTION_USER_UNLOCKED)
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(userUnlockedReceiver, unlockFilter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                registerReceiver(userUnlockedReceiver, unlockFilter)
+            }
+            userUnlockedReceiverRegistered = true
+        }
+        if (unlocked) {
+            hotMountEncryptedUserDbAsync()
+        } else {
+            engine?.setUserDbMode(NativeCoreEngine.USER_DB_READONLY)
+        }
+    }
+
+    private fun hotMountEncryptedUserDbAsync() {
+        if (!isUserUnlockedSafe()) return
+        ioExecutor.execute {
+            if (!isUserUnlockedSafe()) return@execute
+            val eng = engine ?: return@execute
+            val boosts = EncryptedUserDb.loadTopBoosts(this, 2048)
+            for (b in boosts) {
+                eng.importUserBoost(b.ns, b.key, b.phrase, b.count)
+            }
+            eng.setUserDbMode(NativeCoreEngine.USER_DB_ENCRYPTED_RW)
+            val shortcuts = EncryptedUserDb.loadShortcuts(this)
+            userDbMounted = true
+            mainHandler.post {
+                cachedPersonalShortcuts = shortcuts
+                if (!isLearningBlocked() && !isPasswordField && !isDeviceLockedSafe()) {
+                    eng.setArmorMode(false)
+                }
+            }
+        }
+    }
+
+    private fun persistLearnedEventIfAny() {
+        val ev = engine?.popLearnedEvent() ?: return
+        if (isLearningBlocked() || isPasswordField || !isUserUnlockedSafe() || isDeviceLockedSafe()) return
+        ioExecutor.execute {
+            EncryptedUserDb.recordBoost(this, ev.first, ev.second, ev.third)
+        }
+    }
+
+    private fun matchPersonalShortcuts(rawCandidate: String, composingText: String): List<String> {
+        if (isLearningBlocked() || isPasswordField || cachedPersonalShortcuts.isEmpty()) return emptyList()
+        val key1 = rawCandidate.trim().lowercase()
+        val key2 = composingText.trim().lowercase()
+        if (key1.isEmpty() && key2.isEmpty()) return emptyList()
+        val activeLangGroup = when {
+            mode == KeyboardMode.QWERTY_EN -> EncryptedUserDb.GROUP_EN
+            simplifiedMode -> EncryptedUserDb.GROUP_ZH_CN
+            else -> EncryptedUserDb.GROUP_ZH_TW
+        }
+        val out = ArrayList<String>(2)
+        for (sc in cachedPersonalShortcuts) {
+            if (sc.group != EncryptedUserDb.GROUP_ALL && sc.group != activeLangGroup) continue
+            if ((key1.isNotEmpty() && sc.trigger == key1) || (key2.isNotEmpty() && sc.trigger == key2)) {
+                if (!out.contains(sc.expansion)) {
+                    out.add(sc.expansion)
+                    if (out.size >= 3) break
+                }
+            }
+        }
+        return out
     }
 
     override fun onCreateInputView(): View {
@@ -1228,6 +1317,7 @@ class FongKeyImeService : InputMethodService() {
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         prefs = FongKeyPrefs.load(this)
+        syncPinyinEngineConfig()
         applyCurrentTheme()
         keyboardView.applyPrefs(prefs)
         perfHud.setHudActive(prefs.debugPerfHudEnabled)
@@ -1268,7 +1358,8 @@ class FongKeyImeService : InputMethodService() {
             else -> preferredChineseMode()
         }
         if (mode == KeyboardMode.DAQIAN_41 || mode == KeyboardMode.ZHUYIN_3X4 ||
-            mode == KeyboardMode.STROKE_5 || mode == KeyboardMode.QWERTY_EN || mode == KeyboardMode.QWERTY_PASSWORD
+            mode == KeyboardMode.STROKE_5 || mode == KeyboardMode.PINYIN_26 ||
+            mode == KeyboardMode.QWERTY_EN || mode == KeyboardMode.QWERTY_PASSWORD
         ) {
             lastAlphaMode = mode
         }
@@ -1301,6 +1392,17 @@ class FongKeyImeService : InputMethodService() {
         } else {
             emptyList()
         }
+        if (!sensitive && isUserUnlockedSafe()) {
+            if (!userDbMounted) {
+                hotMountEncryptedUserDbAsync()
+            } else {
+                ioExecutor.execute {
+                    val fresh = EncryptedUserDb.loadShortcuts(this)
+                    mainHandler.post { cachedPersonalShortcuts = fresh }
+                }
+            }
+        }
+        activeShortcutMatches = emptyList()
         engine?.setArmorMode(isLearningBlocked())
         topToolbar.setArmorActive(sensitive)
         topToolbar.setIncognitoActive(manualIncognito)
@@ -1420,6 +1522,10 @@ class FongKeyImeService : InputMethodService() {
 
     override fun onDestroy() {
         mainHandler.removeCallbacksAndMessages(null)
+        if (userUnlockedReceiverRegistered) {
+            runCatching { unregisterReceiver(userUnlockedReceiver) }
+            userUnlockedReceiverRegistered = false
+        }
         if (voiceState != 0) killVoiceSession("service_destroy")
         unlinkVoiceDeathRecipient()
         if (voiceBound) {
@@ -2162,7 +2268,7 @@ class FongKeyImeService : InputMethodService() {
                 commitActiveComposingIfAny()
                 clearStrokeComposing(commitTop = true)
                 mode = when (mode) {
-                    KeyboardMode.DAQIAN_41, KeyboardMode.ZHUYIN_3X4, KeyboardMode.STROKE_5 -> KeyboardMode.QWERTY_EN
+                    KeyboardMode.DAQIAN_41, KeyboardMode.ZHUYIN_3X4, KeyboardMode.STROKE_5, KeyboardMode.PINYIN_26 -> KeyboardMode.QWERTY_EN
                     else -> preferredChineseMode()
                 }
                 lastAlphaMode = mode
@@ -2205,7 +2311,8 @@ class FongKeyImeService : InputMethodService() {
                 commitActiveComposingIfAny()
                 clearStrokeComposing(commitTop = true)
                 if (mode == KeyboardMode.DAQIAN_41 || mode == KeyboardMode.ZHUYIN_3X4 ||
-                    mode == KeyboardMode.STROKE_5 || mode == KeyboardMode.QWERTY_EN || mode == KeyboardMode.QWERTY_PASSWORD
+                    mode == KeyboardMode.STROKE_5 || mode == KeyboardMode.PINYIN_26 ||
+                    mode == KeyboardMode.QWERTY_EN || mode == KeyboardMode.QWERTY_PASSWORD
                 ) {
                     lastAlphaMode = mode
                 }
@@ -2440,7 +2547,8 @@ class FongKeyImeService : InputMethodService() {
                     return
                 }
                 val flags = (if (mode == KeyboardMode.QWERTY_EN) NativeCoreEngine.FLAG_ENGLISH_MODE else 0) or
-                    (if (mode == KeyboardMode.DAQIAN_41 && !prefs.zhuyinMixedEnglish) NativeCoreEngine.FLAG_NO_MIXED_ENGLISH else 0) or
+                    (if (mode == KeyboardMode.PINYIN_26) NativeCoreEngine.FLAG_PINYIN_MODE else 0) or
+                    (if ((mode == KeyboardMode.DAQIAN_41 || mode == KeyboardMode.PINYIN_26) && !prefs.zhuyinMixedEnglish) NativeCoreEngine.FLAG_NO_MIXED_ENGLISH else 0) or
                     (if (shiftState != ShiftState.OFF) NativeCoreEngine.FLAG_SHIFT else 0) or
                     NativeCoreEngine.FLAG_HAS_COORDS
                 val resp = engine?.processKey(NativeCoreEngine.KEY_CHAR, key.code, normX, normY, tsMs, flags)
@@ -2499,6 +2607,28 @@ class FongKeyImeService : InputMethodService() {
                 currentInputConnection?.commitText(picked, 1)
                 refreshNextWordPredictions(picked)
             }
+            return
+        }
+        if (activeShortcutMatches.isNotEmpty()) {
+            if (index < activeShortcutMatches.size) {
+                val expansion = activeShortcutMatches[index]
+                activeShortcutMatches = emptyList()
+                engine?.reset()
+                hasActiveComposing = false
+                if (translateModeActive) {
+                    currentComposingPreview = ""
+                    appendToTranslateSource(expansion, immediate = true)
+                } else {
+                    currentInputConnection?.commitText(expansion, 1)
+                    if (!armorActive) refreshNextWordPredictions(expansion)
+                }
+                if (!enterIsNewlineMode) syncKeyboardLayout()
+                return
+            }
+            val adjIndex = index - activeShortcutMatches.size
+            activeShortcutMatches = emptyList()
+            val resp = engine?.processKey(NativeCoreEngine.KEY_SELECT_CANDIDATE, adjIndex) ?: return
+            applyEngineResponse(resp)
             return
         }
         val resp = engine?.processKey(NativeCoreEngine.KEY_SELECT_CANDIDATE, index) ?: return
@@ -2578,6 +2708,7 @@ class FongKeyImeService : InputMethodService() {
             return
         }
         if (resp.committedText.isNotEmpty()) {
+            persistLearnedEventIfAny()
             ic.commitText(resp.committedText, 1)
         }
         if (resp.composingText.isNotEmpty()) {
@@ -2596,9 +2727,20 @@ class FongKeyImeService : InputMethodService() {
                 showingEmailSuggestions = false
                 currentEmailSuggestions = emptyList()
                 emailCommittedPrefixLen = 0
-                candidateBar.setCandidates(resp.candidates, highlightFirstAsDefault = true)
+                val rawKeyHint = resp.candidates.lastOrNull().orEmpty()
+                val scMatches = matchPersonalShortcuts(rawKeyHint, resp.composingText)
+                activeShortcutMatches = scMatches
+                val merged = if (scMatches.isNotEmpty()) {
+                    scMatches + resp.candidates.filterNot { it in scMatches }
+                } else {
+                    resp.candidates
+                }
+                candidateBar.setCandidates(merged, highlightFirstAsDefault = true)
+            } else {
+                activeShortcutMatches = emptyList()
             }
         } else {
+            activeShortcutMatches = emptyList()
             if (hasActiveComposing && resp.committedText.isEmpty()) {
                 ic.setComposingText("", 1)
             }
@@ -2690,9 +2832,19 @@ class FongKeyImeService : InputMethodService() {
         }
     }
 
+    private fun syncPinyinEngineConfig() {
+        val scheme = if (prefs.zhInputMode == FongKeyPrefs.ZH_MODE_PINYIN_DOUBLE) {
+            prefs.doublePinyinScheme.coerceIn(1, 4)
+        } else {
+            NativeCoreEngine.PINYIN_FULL
+        }
+        engine?.setPinyinConfig(scheme, prefs.fuzzyPinyinMask)
+    }
+
     private fun preferredChineseMode(): KeyboardMode = when (prefs.zhInputMode) {
         FongKeyPrefs.ZH_MODE_ZHUYIN_3X4 -> KeyboardMode.ZHUYIN_3X4
         FongKeyPrefs.ZH_MODE_STROKE -> KeyboardMode.STROKE_5
+        FongKeyPrefs.ZH_MODE_PINYIN_FULL, FongKeyPrefs.ZH_MODE_PINYIN_DOUBLE -> KeyboardMode.PINYIN_26
         else -> KeyboardMode.DAQIAN_41
     }
 
@@ -2700,8 +2852,10 @@ class FongKeyImeService : InputMethodService() {
         if (isPasswordField || mode == KeyboardMode.QWERTY_PASSWORD) return
         commitActiveComposingIfAny()
         clearStrokeComposing(commitTop = true)
-        val nextZhPref = (prefs.zhInputMode + 1) % 3
+        val nextZhPref = (prefs.zhInputMode + 1) % 5
         prefs = prefs.copy(zhInputMode = nextZhPref)
+        syncPinyinEngineConfig()
+        keyboardView.applyPrefs(prefs)
         mode = preferredChineseMode()
         lastAlphaMode = mode
         ioExecutor.execute {
@@ -2710,6 +2864,13 @@ class FongKeyImeService : InputMethodService() {
         val modeName = when (nextZhPref) {
             FongKeyPrefs.ZH_MODE_ZHUYIN_3X4 -> "中文模式：注音 3×4 九宮格（左右滑選字或連點輪換）"
             FongKeyPrefs.ZH_MODE_STROKE -> "中文模式：五筆畫輸入法（一 丨 丿 丶 ┐ ＋ 通配）"
+            FongKeyPrefs.ZH_MODE_PINYIN_FULL -> "中文模式：漢語全拼（26 鍵 · 支援聲母簡拼與中英混打）"
+            FongKeyPrefs.ZH_MODE_PINYIN_DOUBLE -> when (prefs.doublePinyinScheme) {
+                FongKeyPrefs.DOUBLE_PINYIN_ZIRANMA -> "中文模式：自然碼雙拼"
+                FongKeyPrefs.DOUBLE_PINYIN_MSPY -> "中文模式：微軟雙拼"
+                FongKeyPrefs.DOUBLE_PINYIN_GUOBIAO -> "中文模式：國標／智能ABC 雙拼"
+                else -> "中文模式：小鶴雙拼"
+            }
             else -> "中文模式：大千 41 鍵注音"
         }
         topToolbar.showStatus(modeName)

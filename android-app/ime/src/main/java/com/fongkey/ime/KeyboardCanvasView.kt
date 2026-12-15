@@ -375,6 +375,11 @@ class KeyboardCanvasView(context: Context) : View(context) {
         numberRowEnglish = prefs.numberRowEnglish,
         showMixedEnHints = prefs.zhuyinMixedEnglish,
         simplifiedMode = simplifiedMode,
+        doublePinyinScheme = if (prefs.zhInputMode == FongKeyPrefs.ZH_MODE_PINYIN_DOUBLE) {
+            prefs.doublePinyinScheme
+        } else {
+            0
+        },
     )
 
     fun setIncognitoActive(active: Boolean) {
@@ -388,7 +393,9 @@ class KeyboardCanvasView(context: Context) : View(context) {
             prefs.showGlobeKey != newPrefs.showGlobeKey ||
             prefs.numberRowZhuyin != newPrefs.numberRowZhuyin ||
             prefs.numberRowEnglish != newPrefs.numberRowEnglish ||
-            prefs.zhuyinMixedEnglish != newPrefs.zhuyinMixedEnglish
+            prefs.zhuyinMixedEnglish != newPrefs.zhuyinMixedEnglish ||
+            prefs.zhInputMode != newPrefs.zhInputMode ||
+            prefs.doublePinyinScheme != newPrefs.doublePinyinScheme
         prefs = newPrefs
         cornerRadius = newPrefs.keyCornerRadiusDp.coerceIn(0, 14) * density
         if (layoutChanged) {

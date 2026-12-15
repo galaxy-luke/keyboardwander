@@ -21,4 +21,5 @@ clone_pinned() {
 
 clone_pinned "McBopomofo" "https://github.com/openvanilla/McBopomofo.git" "f7e5c1c27daf02139879eea891d902d8b647d8b0"
 clone_pinned "OpenCC"     "https://github.com/BYVoid/OpenCC.git"          "4a864b33bb70ebd3254a05e332e8a8c64d3895b5"
+clone_pinned "libsodium"  "https://github.com/jedisct1/libsodium.git"     "9511c982fb1d046470a8b42aa36556cdb7da15de"
 echo "Done."
