@@ -3070,8 +3070,24 @@ class FongKeyImeService : InputMethodService() {
     }
 
     private fun handleGlideGesture(normXs: FloatArray, normYs: FloatArray) {
-        if (isPasswordField || mode != KeyboardMode.QWERTY_EN || !prefs.glideTypingEnabled) return
+        if (isPasswordField) return
         val ic = currentInputConnection ?: return
+
+        // Zhuyin Glide Typing (Daqian 41 / ETen 26 / Hsu 26): single-syllable glide -> live McBopomofo sentence!
+        val isZhuyinMode = (mode == KeyboardMode.DAQIAN_41 ||
+            mode == KeyboardMode.ZHUYIN_ETEN26 || mode == KeyboardMode.ZHUYIN_HSU26)
+        if (isZhuyinMode && prefs.zhuyinGlideEnabled) {
+            markTypedInSession()
+            clearGlideAlternatives()
+            val flags = if (!prefs.zhuyinMixedEnglish) NativeCoreEngine.FLAG_NO_MIXED_ENGLISH else 0
+            val resp = engine?.decodeZhuyinGlide(normXs, normYs, prefs.glideSensitivity, flags)
+            if (resp != null && resp.consumed) {
+                applyEngineResponse(resp)
+            }
+            return
+        }
+
+        if (mode != KeyboardMode.QWERTY_EN || !prefs.glideTypingEnabled) return
         markTypedInSession()
         commitActiveComposingIfAny()
         val cands = engine?.decodeGlide(normXs, normYs, prefs.glideSensitivity, shift = shiftState != ShiftState.OFF)

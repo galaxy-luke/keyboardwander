@@ -47,6 +47,8 @@ class FongKeyEngine {
   void setZhuyinLayout(uint32_t layout);
   fk_status_t decodeGlide(const float* xs, const float* ys, size_t point_count,
                           uint32_t sensitivity, uint32_t flags, fk_response_t* out_resp);
+  fk_status_t decodeZhuyinGlide(const float* xs, const float* ys, size_t point_count,
+                                uint32_t sensitivity, uint32_t flags, fk_response_t* out_resp);
   int32_t lookupPinyin(const char* utf8_char, size_t in_len, char* utf8_out, size_t out_capacity);
   void getMetrics(fk_metrics_t* out) const;
 
@@ -80,6 +82,13 @@ class FongKeyEngine {
     uint16_t reading_len;
   };
 
+  struct ZhuyinSyllableEntry {
+    Formosa::Mandarin::BPMF bpmf;
+    float best_score;
+    bool has_tone_key;
+  };
+  void ensureZhuyinSyllableIndex();
+
   // Mapped read-only dictionaries (0 KB private dirty RAM)
   ReadOnlyMappedFile mcb_mapped_;
   ReadOnlyMappedFile assoc_mapped_;
@@ -100,6 +109,8 @@ class FongKeyEngine {
   // Flat sorted lookup table (~370 KB single allocation vs ~4 MB dual unordered_map)
   std::vector<CharReadingEntry> char_readings_;
   bool reading_index_built_ = false;
+  std::vector<ZhuyinSyllableEntry> zhuyin_syllables_;
+  bool zhuyin_syllable_index_built_ = false;
   bool armor_mode_ = false;
   bool db_read_only_ = false;
 

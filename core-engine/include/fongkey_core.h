@@ -264,6 +264,17 @@ fk_status_t fk_engine_decode_glide(
     uint32_t flags,
     fk_response_t* out_resp);
 
+/* Decodes a Zhuyin single-syllable glide gesture over the active Zhuyin grid (4x10 Daqian or 3-row
+   ETen26/Hsu26) and appends the decoded syllable into the live McBopomofo sentence buffer. */
+fk_status_t fk_engine_decode_zhuyin_glide(
+    fk_engine_t* engine,
+    const float* xs,
+    const float* ys,
+    size_t point_count,
+    uint32_t sensitivity,
+    uint32_t flags,
+    fk_response_t* out_resp);
+
 /* Looks up primary Hanyu Pinyin reading for a single UTF-8 Hanzi character. */
 int32_t fk_engine_lookup_pinyin(
     fk_engine_t* engine,

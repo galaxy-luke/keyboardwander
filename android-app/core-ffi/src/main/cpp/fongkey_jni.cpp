@@ -384,6 +384,56 @@ Java_com_fongkey_coreffi_NativeCoreEngine_nativeDecodeGlide(JNIEnv* env, jclass 
   return arr;
 }
 
+JNIEXPORT jobjectArray JNICALL
+Java_com_fongkey_coreffi_NativeCoreEngine_nativeDecodeZhuyinGlide(JNIEnv* env, jclass /*clazz*/,
+                                                                  jlong handle, jfloatArray jXs,
+                                                                  jfloatArray jYs, jint sensitivity,
+                                                                  jint flags) {
+  if (handle == 0L || !jXs || !jYs) return nullptr;
+  jsize nX = env->GetArrayLength(jXs);
+  jsize nY = env->GetArrayLength(jYs);
+  jsize n = (nX < nY) ? nX : nY;
+  if (n < 2) return nullptr;
+  if (n > 256) n = 256;
+
+  std::vector<float> xs(static_cast<size_t>(n));
+  std::vector<float> ys(static_cast<size_t>(n));
+  env->GetFloatArrayRegion(jXs, 0, n, xs.data());
+  env->GetFloatArrayRegion(jYs, 0, n, ys.data());
+  if (env->ExceptionCheck()) return nullptr;
+
+  fk_response_t resp{};
+  fk_status_t st = fk_engine_decode_zhuyin_glide(reinterpret_cast<fk_engine_t*>(handle), xs.data(),
+                                                 ys.data(), static_cast<size_t>(n),
+                                                 static_cast<uint32_t>(sensitivity),
+                                                 static_cast<uint32_t>(flags), &resp);
+  if (st != FK_OK) return nullptr;
+
+  jclass strClass = env->FindClass("java/lang/String");
+  if (!strClass || env->ExceptionCheck()) return nullptr;
+  jsize total = static_cast<jsize>(3u + resp.candidate_count);
+  jobjectArray arr = env->NewObjectArray(total, strClass, nullptr);
+  env->DeleteLocalRef(strClass);
+  if (!arr || env->ExceptionCheck()) return nullptr;
+
+  if (!setStringElement(env, arr, 0, resp.committed_text, resp.committed_len)) return nullptr;
+  if (!setStringElement(env, arr, 1, resp.composing_text, resp.composing_len)) return nullptr;
+
+  char meta[64];
+  int metaLen = std::snprintf(meta, sizeof(meta), "%u,%u,%u", resp.cursor_utf16, resp.consumed,
+                              resp.armor_active);
+  if (metaLen < 0) metaLen = 0;
+  if (!setStringElement(env, arr, 2, meta, static_cast<size_t>(metaLen))) return nullptr;
+
+  for (uint32_t i = 0; i < resp.candidate_count; ++i) {
+    if (!setStringElement(env, arr, static_cast<jsize>(3u + i), resp.candidates[i].text,
+                          resp.candidates[i].text_len)) {
+      return nullptr;
+    }
+  }
+  return arr;
+}
+
 JNIEXPORT jstring JNICALL
 Java_com_fongkey_coreffi_NativeCoreEngine_nativeLookupPinyin(JNIEnv* env, jclass /*clazz*/,
                                                              jlong handle, jstring jChar) {

@@ -222,6 +222,19 @@ fk_status_t fk_engine_decode_glide(fk_engine_t* engine, const float* xs, const f
   }
 }
 
+fk_status_t fk_engine_decode_zhuyin_glide(fk_engine_t* engine, const float* xs, const float* ys,
+                                          size_t point_count, uint32_t sensitivity, uint32_t flags,
+                                          fk_response_t* out_resp) {
+  if (!engine || !xs || !ys || !out_resp) return FK_ERR_INVALID_ARG;
+  try {
+    return engine->impl.decodeZhuyinGlide(xs, ys, point_count, sensitivity, flags, out_resp);
+  } catch (const std::bad_alloc&) {
+    return FK_ERR_OOM;
+  } catch (...) {
+    return FK_ERR_LOAD_FAILED;
+  }
+}
+
 int32_t fk_engine_lookup_pinyin(fk_engine_t* engine, const char* utf8_char, size_t in_len,
                                 char* utf8_out, size_t out_capacity) {
   if (!engine) return FK_ERR_INVALID_ARG;

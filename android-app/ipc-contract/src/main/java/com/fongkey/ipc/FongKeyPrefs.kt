@@ -30,6 +30,7 @@ data class FongKeyPrefs(
     val keySoundEnabled: Boolean = false,     // Off by default; native low-latency key tap sound
     val keySoundVolume: Int = 50,             // 0..100 % relative key tap sound volume
     val glideTypingEnabled: Boolean = true,   // Offline English QWERTY swipe/glide typing
+    val zhuyinGlideEnabled: Boolean = true,   // Offline Zhuyin glide typing (Daqian 41 / ETen 26 / Hsu 26)
     val glideTrailEnabled: Boolean = true,    // Show smooth fading trail while gliding
     val glideSensitivity: Int = 1,            // 0 = 精準(低), 1 = 標準(中), 2 = 靈敏(高)
     val financialAutoArmorEnabled: Boolean = true, // Auto-enable Offline Armor inside banking/wallet/password apps
@@ -191,6 +192,7 @@ data class FongKeyPrefs(
                 keySoundEnabled = p.getProperty("keySoundEnabled")?.toBooleanStrictOrNull() ?: false,
                 keySoundVolume = p.getProperty("keySoundVolume")?.toIntOrNull()?.coerceIn(0, 100) ?: 50,
                 glideTypingEnabled = p.getProperty("glideTypingEnabled")?.toBooleanStrictOrNull() ?: true,
+                zhuyinGlideEnabled = p.getProperty("zhuyinGlideEnabled")?.toBooleanStrictOrNull() ?: true,
                 glideTrailEnabled = p.getProperty("glideTrailEnabled")?.toBooleanStrictOrNull() ?: true,
                 glideSensitivity = p.getProperty("glideSensitivity")?.toIntOrNull()?.coerceIn(0, 2) ?: 1,
                 financialAutoArmorEnabled = p.getProperty("financialAutoArmorEnabled")?.toBooleanStrictOrNull() ?: true,
@@ -258,6 +260,7 @@ data class FongKeyPrefs(
             setProperty("keySoundEnabled", prefs.keySoundEnabled.toString())
             setProperty("keySoundVolume", prefs.keySoundVolume.toString())
             setProperty("glideTypingEnabled", prefs.glideTypingEnabled.toString())
+            setProperty("zhuyinGlideEnabled", prefs.zhuyinGlideEnabled.toString())
             setProperty("glideTrailEnabled", prefs.glideTrailEnabled.toString())
             setProperty("glideSensitivity", prefs.glideSensitivity.toString())
             setProperty("financialAutoArmorEnabled", prefs.financialAutoArmorEnabled.toString())

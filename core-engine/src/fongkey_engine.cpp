@@ -332,6 +332,10 @@ void FongKeyEngine::trimMemory(int level) {
   if (level >= 2 && user_db_) {
     user_db_->clearMemoryCache();
   }
+  if (level >= 2 && zhuyin_syllable_index_built_) {
+    std::vector<ZhuyinSyllableEntry>().swap(zhuyin_syllables_);
+    zhuyin_syllable_index_built_ = false;
+  }
 }
 
 std::string FongKeyEngine::maybeConvertOutput(const std::string& text) {
@@ -1443,6 +1447,312 @@ fk_status_t FongKeyEngine::decodeGlide(const float* xs, const float* ys, size_t 
     out_resp->committed_text = arena_.copyString("", &out_resp->committed_len);
   }
   out_resp->composing_text = arena_.copyString("", &out_resp->composing_len);
+
+  auto t1 = SteadyClock::now();
+  recordLatencyUs(static_cast<uint64_t>(
+      std::chrono::duration_cast<std::chrono::microseconds>(t1 - t0).count()));
+  return FK_OK;
+}
+
+void FongKeyEngine::ensureZhuyinSyllableIndex() {
+  if (zhuyin_syllable_index_built_ || !mcb_mapped_.isOpen()) return;
+  zhuyin_syllable_index_built_ = true;
+
+  std::unordered_map<std::string, ZhuyinSyllableEntry> best_by_syl;
+  best_by_syl.reserve(1600);
+
+  const char* data = mcb_mapped_.chars();
+  const size_t total = mcb_mapped_.length();
+  size_t pos = 0;
+  while (pos < total) {
+    size_t line_end = pos;
+    while (line_end < total && data[line_end] != '\n') ++line_end;
+    size_t len = line_end - pos;
+    if (len > 0 && data[pos + len - 1] == '\r') --len;
+    if (len > 0 && data[pos] != '#' && data[pos] != '_') {
+      const char* line = data + pos;
+      size_t sp1 = 0;
+      while (sp1 < len && line[sp1] != ' ' && line[sp1] != '\t') ++sp1;
+      if (sp1 > 0 && sp1 < len) {
+        // Single-syllable entries have no '-' separator
+        bool has_dash = false;
+        for (size_t k = 0; k < sp1; ++k) {
+          if (line[k] == '-') {
+            has_dash = true;
+            break;
+          }
+        }
+        if (!has_dash) {
+          size_t v_start = sp1;
+          while (v_start < len && (line[v_start] == ' ' || line[v_start] == '\t')) ++v_start;
+          size_t v_end = v_start;
+          while (v_end < len && line[v_end] != ' ' && line[v_end] != '\t') ++v_end;
+          if (v_end > v_start) {
+            std::string val(line + v_start, v_end - v_start);
+            if (!isRawBopomofoGlyph(val)) {
+              size_t s_start = v_end;
+              while (s_start < len && (line[s_start] == ' ' || line[s_start] == '\t')) ++s_start;
+              float score = -8.0f;
+              if (s_start < len) {
+                score = std::strtof(line + s_start, nullptr);
+              }
+              std::string reading_key(line, sp1);
+              auto syl = Formosa::Mandarin::BPMF::FromComposedString(reading_key);
+              if (!syl.isEmpty() && isStandaloneValidBopomofo(syl)) {
+                auto it = best_by_syl.find(reading_key);
+                if (it == best_by_syl.end()) {
+                  best_by_syl.emplace(std::move(reading_key),
+                                      ZhuyinSyllableEntry{syl, score, syl.hasToneMarker()});
+                } else if (score > it->second.best_score) {
+                  it->second.best_score = score;
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    pos = (line_end < total) ? (line_end + 1) : total;
+  }
+
+  zhuyin_syllables_.clear();
+  zhuyin_syllables_.reserve(best_by_syl.size());
+  for (const auto& kv : best_by_syl) {
+    zhuyin_syllables_.push_back(kv.second);
+  }
+}
+
+fk_status_t FongKeyEngine::decodeZhuyinGlide(const float* xs, const float* ys, size_t point_count,
+                                             uint32_t sensitivity, uint32_t flags,
+                                             fk_response_t* out_resp) {
+  if (!xs || !ys || !out_resp) return FK_ERR_INVALID_ARG;
+  if (!lm_ || !grid_) return FK_ERR_NOT_READY;
+  if (point_count < 2) {
+    populateResponse(out_resp, "", 0u);
+    return FK_OK;
+  }
+
+  auto t0 = SteadyClock::now();
+  ensureZhuyinSyllableIndex();
+  if (zhuyin_syllables_.empty()) {
+    populateResponse(out_resp, "", 0u);
+    return FK_OK;
+  }
+
+  const bool is_standard = (zhuyin_layout_ == FK_ZHUYIN_STANDARD);
+  const Formosa::Mandarin::BopomofoKeyboardLayout* layout = reading_buf_.keyboardLayout();
+  if (!layout) {
+    populateResponse(out_resp, "", 0u);
+    return FK_OK;
+  }
+
+  // Normalized key center lookup for active Zhuyin grid (4x10 Daqian or 3-row QWERTY ETen26/Hsu26)
+  auto keyCenter = [&](char ch, float* ox, float* oy) -> bool {
+    char c = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    if (is_standard) {
+      static constexpr const char* kDaqianRows[4] = {
+          "1234567890",
+          "qwertyuiop",
+          "asdfghjkl;",
+          "zxcvbnm,./",
+      };
+      for (int r = 0; r < 4; ++r) {
+        for (int col = 0; col < 10; ++col) {
+          if (kDaqianRows[r][col] == c) {
+            *ox = (static_cast<float>(col) + 0.5f) / 10.0f;
+            *oy = (static_cast<float>(r) + 0.5f) / 4.0f;
+            return true;
+          }
+        }
+      }
+      if (c == '-') {
+        *ox = 0.65f;
+        *oy = 1.05f;
+        return true;
+      }
+      return false;
+    } else {
+      static constexpr float kQx[26] = {
+          0.10f, 0.60f, 0.40f, 0.30f, 0.25f, 0.40f, 0.50f, 0.60f, 0.75f, 0.70f,
+          0.80f, 0.90f, 0.80f, 0.70f, 0.85f, 0.95f, 0.05f, 0.35f, 0.20f, 0.45f,
+          0.65f, 0.50f, 0.15f, 0.30f, 0.55f, 0.20f,
+      };
+      static constexpr float kQy[26] = {
+          0.50f, 0.83f, 0.83f, 0.50f, 0.17f, 0.50f, 0.50f, 0.50f, 0.17f, 0.50f,
+          0.50f, 0.50f, 0.83f, 0.83f, 0.17f, 0.17f, 0.17f, 0.17f, 0.50f, 0.17f,
+          0.17f, 0.83f, 0.17f, 0.83f, 0.17f, 0.83f,
+      };
+      if (c >= 'a' && c <= 'z') {
+        *ox = kQx[c - 'a'];
+        *oy = kQy[c - 'a'];
+        return true;
+      }
+      return false;
+    }
+  };
+
+  const float y_scale = is_standard ? 4.4f : 3.5f;
+  auto distSqUnits = [&](float x1, float y1, float x2, float y2) -> float {
+    float dx = (x1 - x2) * 10.0f;
+    float dy = (y1 - y2) * y_scale;
+    return dx * dx + dy * dy;
+  };
+
+  // Downsample stroke to <= 40 evenly spaced points
+  constexpr size_t kMaxPts = 40;
+  float px[kMaxPts];
+  float py[kMaxPts];
+  size_t npts = 0;
+  if (point_count <= kMaxPts) {
+    for (size_t i = 0; i < point_count; ++i) {
+      px[i] = std::clamp(xs[i], 0.0f, 1.0f);
+      py[i] = std::clamp(ys[i], 0.0f, 1.05f);
+    }
+    npts = point_count;
+  } else {
+    for (size_t i = 0; i < kMaxPts; ++i) {
+      size_t idx = (i * (point_count - 1)) / (kMaxPts - 1);
+      px[i] = std::clamp(xs[idx], 0.0f, 1.0f);
+      py[i] = std::clamp(ys[idx], 0.0f, 1.05f);
+    }
+    npts = kMaxPts;
+  }
+
+  float total_len = 0.0f;
+  for (size_t i = 1; i < npts; ++i) {
+    total_len += std::sqrt(distSqUnits(px[i], py[i], px[i - 1], py[i - 1]));
+  }
+  if (total_len < 0.65f) {
+    populateResponse(out_resp, "", 0u);
+    return FK_OK;
+  }
+
+  // Salient corners so 3-key syllables (e.g. ㄋ->ㄧ->ˇ) beat 2-key shortcuts cleanly
+  size_t corners[8];
+  size_t corner_count = 0;
+  for (size_t i = 2; i + 2 < npts && corner_count < 8; ++i) {
+    float vx1 = (px[i] - px[i - 2]) * 10.0f;
+    float vy1 = (py[i] - py[i - 2]) * y_scale;
+    float vx2 = (px[i + 2] - px[i]) * 10.0f;
+    float vy2 = (py[i + 2] - py[i]) * y_scale;
+    float m1 = std::sqrt(vx1 * vx1 + vy1 * vy1);
+    float m2 = std::sqrt(vx2 * vx2 + vy2 * vy2);
+    if (m1 > 0.35f && m2 > 0.35f) {
+      float cos_a = (vx1 * vx2 + vy1 * vy2) / (m1 * m2);
+      if (cos_a < 0.45f && (corner_count == 0 || i - corners[corner_count - 1] >= 2)) {
+        corners[corner_count++] = i;
+      }
+    }
+  }
+
+  const float end_tol_sq = (sensitivity == 0u) ? (1.15f * 1.15f)
+                           : (sensitivity == 2u) ? (1.65f * 1.65f)
+                                                 : (1.40f * 1.40f);
+  const float mid_tol_sq = (sensitivity == 0u) ? (1.35f * 1.35f)
+                           : (sensitivity == 2u) ? (1.95f * 1.95f)
+                                                 : (1.65f * 1.65f);
+
+  const ZhuyinSyllableEntry* best_entry = nullptr;
+  std::string best_keys;
+  float best_rank = -1e9f;
+
+  for (const auto& entry : zhuyin_syllables_) {
+    std::string ks = layout->keySequenceFromSyllable(entry.bpmf);
+    if (ks.size() < 2 || ks.size() > 4) continue;
+
+    float kx[4];
+    float ky[4];
+    bool ok = true;
+    for (size_t i = 0; i < ks.size(); ++i) {
+      if (!keyCenter(ks[i], &kx[i], &ky[i])) {
+        ok = false;
+        break;
+      }
+    }
+    if (!ok) continue;
+
+    float d_start = distSqUnits(kx[0], ky[0], px[0], py[0]);
+    if (d_start > end_tol_sq) continue;
+    float d_end = distSqUnits(kx[ks.size() - 1], ky[ks.size() - 1], px[npts - 1], py[npts - 1]);
+    if (d_end > end_tol_sq) continue;
+
+    float syl_len = 0.0f;
+    for (size_t i = 1; i < ks.size(); ++i) {
+      syl_len += std::sqrt(distSqUnits(kx[i], ky[i], kx[i - 1], ky[i - 1]));
+    }
+    if (syl_len < total_len * 0.45f || syl_len > total_len * 1.85f + 1.4f) continue;
+
+    float err_sum = std::sqrt(d_start) * 1.45f + std::sqrt(d_end) * 1.45f;
+    size_t cursor = 0;
+    bool mid_fail = false;
+    for (size_t i = 1; i + 1 < ks.size(); ++i) {
+      float best_d2 = 1e9f;
+      size_t best_p = cursor;
+      for (size_t p = cursor; p < npts; ++p) {
+        float d2 = distSqUnits(kx[i], ky[i], px[p], py[p]);
+        if (d2 < best_d2) {
+          best_d2 = d2;
+          best_p = p;
+        }
+      }
+      if (best_d2 > mid_tol_sq) {
+        mid_fail = true;
+        break;
+      }
+      err_sum += std::sqrt(best_d2) * 1.1f;
+      cursor = best_p;
+    }
+    if (mid_fail) continue;
+
+    float corner_pen = 0.0f;
+    for (size_t ci = 0; ci < corner_count; ++ci) {
+      float min_cd2 = 1e9f;
+      for (size_t i = 0; i < ks.size(); ++i) {
+        float d2 = distSqUnits(kx[i], ky[i], px[corners[ci]], py[corners[ci]]);
+        if (d2 < min_cd2) min_cd2 = d2;
+      }
+      if (min_cd2 > 1.25f * 1.25f) {
+        corner_pen += std::sqrt(min_cd2) * 1.25f;
+      }
+    }
+
+    float avg_err = err_sum / static_cast<float>(ks.size());
+    float len_pen = std::fabs(syl_len - total_len) / std::max(total_len, 1.0f);
+    // entry.best_score is negative log10 probability (~ -1.5 for common, -7.0 for rare)
+    float freq_term = (entry.best_score + 8.0f) * 0.22f;
+    float rank = freq_term - avg_err * 2.1f - len_pen * 1.6f - corner_pen * 0.9f;
+    if (rank > best_rank) {
+      best_rank = rank;
+      best_entry = &entry;
+      best_keys = ks;
+    }
+  }
+
+  if (!best_entry || best_keys.empty()) {
+    populateResponse(out_resp, "", 0u);
+    return FK_OK;
+  }
+
+  // Feed the decoded syllable's keys into the live McBopomofo sentence composing engine!
+  uint32_t safe_flags = (flags & ~FK_FLAG_ENGLISH_MODE & ~FK_FLAG_PINYIN_MODE) | FK_FLAG_NO_MIXED_ENGLISH;
+  for (char c : best_keys) {
+    key_history_.push_back(KeyRecord{FK_KEY_CHAR, static_cast<uint32_t>(c), safe_flags});
+    applySingleCharToState(c, safe_flags);
+  }
+  // If decoded syllable is Tone-1 (no tone key), finalize it into ReadingGrid via Space (1st tone)
+  if (!best_entry->has_tone_key && !track_a_broken_ && !reading_buf_.isEmpty()) {
+    std::string r = reading_buf_.composedString();
+    if (hasRealMandarinUnigram(lm_, reading_buf_.syllable(), r)) {
+      key_history_.push_back(KeyRecord{FK_KEY_SPACE, ' ', safe_flags});
+      raw_ascii_.push_back(' ');
+      shorthand_eligible_ = false;
+      any_tone_typed_ = true;
+      grid_->insertReading(r);
+      reading_buf_.clear();
+    }
+  }
+  rebuildCandidates();
+  populateResponse(out_resp, "", 1u);
 
   auto t1 = SteadyClock::now();
   recordLatencyUs(static_cast<uint64_t>(

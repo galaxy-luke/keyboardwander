@@ -530,14 +530,21 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 cursorX += kw + keyGap
             }
         }
-        // Cache exact 3-row QWERTY letter grid bounds for normalized Glide coordinates
+        // Cache exact letter/symbol grid bounds for normalized Glide coordinates:
+        // - Daqian 41: 4x10 Zhuyin CHAR keys (excluding optional top number row LITERAL_TEXT & bottom '-')
+        // - QWERTY / ETen26 / Hsu26: 3-row A-Z CHAR keys
         var minL = Float.MAX_VALUE
         var minT = Float.MAX_VALUE
         var maxR = 0f
         var maxB = 0f
         for (box in keyBoxes) {
             val c = box.spec.code
-            if (box.spec.action == KeyAction.CHAR && (c in 'a'.code..'z'.code || c in 'A'.code..'Z'.code)) {
+            val inGrid = if (mode == KeyboardMode.DAQIAN_41) {
+                box.spec.action == KeyAction.CHAR && c != '-'.code
+            } else {
+                box.spec.action == KeyAction.CHAR && (c in 'a'.code..'z'.code || c in 'A'.code..'Z'.code)
+            }
+            if (inGrid) {
                 if (box.rect.left < minL) minL = box.rect.left
                 if (box.rect.top < minT) minT = box.rect.top
                 if (box.rect.right > maxR) maxR = box.rect.right
@@ -1134,10 +1141,16 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 if (box != null) {
                     feedbackHelper.triggerKeyFeedback(this, prefs, box.spec.action)
                     val c = box.spec.code
-                    if (mode == KeyboardMode.QWERTY_EN && prefs.glideTypingEnabled &&
+                    val enGlideOk = mode == KeyboardMode.QWERTY_EN && prefs.glideTypingEnabled &&
                         box.spec.action == KeyAction.CHAR &&
                         (c in 'a'.code..'z'.code || c in 'A'.code..'Z'.code)
-                    ) {
+                    val zhGlideOk = prefs.zhuyinGlideEnabled && box.spec.action == KeyAction.CHAR && when (mode) {
+                        KeyboardMode.DAQIAN_41 -> true
+                        KeyboardMode.ZHUYIN_ETEN26, KeyboardMode.ZHUYIN_HSU26 ->
+                            (c in 'a'.code..'z'.code || c in 'A'.code..'Z'.code)
+                        else -> false
+                    }
+                    if (enGlideOk || zhGlideOk) {
                         glideEligibleDown = true
                         glidePtsX[0] = downX
                         glidePtsY[0] = downY

@@ -301,6 +301,37 @@ int main(int argc, char** argv) {
           "English 'fo' composing preview stays literal 'fo' (not 'of')");
     check(rFo.candidate_count > 0 && std::strcmp(rFo.candidates[0].text, "fo") == 0,
           "English 'fo' Top-1 stays 'fo' when auto-correct is off");
+
+    // Zhuyin Daqian 41-key Glide: ㄋ(s:0.15,0.625)->ㄧ(u:0.65,0.375)->ˇ(3:0.25,0.125)
+    // followed by ㄏ(c:0.25,0.875)->ㄠ(l:0.85,0.625)->ˇ(3:0.25,0.125) => 你好!
+    fk_engine_set_zhuyin_layout(eng, FK_ZHUYIN_STANDARD);
+    fk_engine_reset(eng);
+    const float ni_x[] = {0.15f, 0.40f, 0.65f, 0.45f, 0.25f};
+    const float ni_y[] = {0.625f, 0.50f, 0.375f, 0.25f, 0.125f};
+    fk_response_t rZg1{};
+    check(fk_engine_decode_zhuyin_glide(eng, ni_x, ni_y, 5, 1u, FK_FLAG_NO_MIXED_ENGLISH, &rZg1) == FK_OK &&
+              hasCandidate(rZg1, "你"),
+          "Daqian Zhuyin Glide ㄋ->ㄧ->ˇ decodes 你");
+    const float hao_x[] = {0.25f, 0.55f, 0.85f, 0.55f, 0.25f};
+    const float hao_y[] = {0.875f, 0.75f, 0.625f, 0.375f, 0.125f};
+    fk_response_t rZg2{};
+    check(fk_engine_decode_zhuyin_glide(eng, hao_x, hao_y, 5, 1u, FK_FLAG_NO_MIXED_ENGLISH, &rZg2) == FK_OK &&
+              hasCandidate(rZg2, "你好"),
+          "Daqian Zhuyin Glide ㄋㄧˇ + ㄏㄠˇ composes 你好");
+
+    // Daqian Tone-1 Glide: ㄊ(w:0.15,0.375)->ㄧ(u:0.65,0.375)->ㄢ(0:0.95,0.125) = 天
+    // + ㄑ(f:0.35,0.625)->ㄧ(u:0.65,0.375)->ˋ(4:0.35,0.125) = 氣 => 天氣!
+    fk_engine_reset(eng);
+    const float tian_x[] = {0.15f, 0.40f, 0.65f, 0.80f, 0.95f};
+    const float tian_y[] = {0.375f, 0.375f, 0.375f, 0.25f, 0.125f};
+    fk_response_t rZg3{};
+    fk_engine_decode_zhuyin_glide(eng, tian_x, tian_y, 5, 1u, FK_FLAG_NO_MIXED_ENGLISH, &rZg3);
+    const float qi_x[] = {0.35f, 0.50f, 0.65f, 0.50f, 0.35f};
+    const float qi_y[] = {0.625f, 0.50f, 0.375f, 0.25f, 0.125f};
+    fk_response_t rZg4{};
+    check(fk_engine_decode_zhuyin_glide(eng, qi_x, qi_y, 5, 1u, FK_FLAG_NO_MIXED_ENGLISH, &rZg4) == FK_OK &&
+              hasCandidate(rZg4, "天氣"),
+          "Daqian Zhuyin Glide Tone-1 ㄊㄧㄢ + ㄑㄧˋ composes 天氣");
   }
 
   fk_engine_destroy(eng);

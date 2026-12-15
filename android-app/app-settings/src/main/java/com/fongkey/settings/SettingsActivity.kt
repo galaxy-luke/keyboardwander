@@ -1358,6 +1358,13 @@ class SettingsActivity : Activity() {
 
         addHairlineSwitchRow(
             parent,
+            "注音滑行輸入（大千 41／倚天 26／許氏 26）",
+            "在注音鍵盤一筆滑過「聲母→介音→韻母→聲調」即可連續整句組字，單鍵往下短滑仍保留副符號",
+            prefs.zhuyinGlideEnabled,
+        ) { on -> updatePrefs(prefs.copy(zhuyinGlideEnabled = on)) }
+
+        addHairlineSwitchRow(
+            parent,
             "顯示滑行軌跡線",
             "滑行時於鍵盤上繪製流暢主題漸層軌跡（零額外記憶體配置）",
             prefs.glideTrailEnabled,

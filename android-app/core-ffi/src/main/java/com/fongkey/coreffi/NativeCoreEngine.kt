@@ -159,6 +159,13 @@ class NativeCoreEngine private constructor(
             sensitivity: Int,
             flags: Int,
         ): Array<String>?
+        @JvmStatic private external fun nativeDecodeZhuyinGlide(
+            handle: Long,
+            xs: FloatArray,
+            ys: FloatArray,
+            sensitivity: Int,
+            flags: Int,
+        ): Array<String>?
         @JvmStatic private external fun nativeLookupPinyin(handle: Long, utf8Char: String): String
         @JvmStatic private external fun nativeSetUserDbMode(handle: Long, mode: Int)
         @JvmStatic private external fun nativeImportUserBoost(
@@ -252,6 +259,25 @@ class NativeCoreEngine private constructor(
         if (h == 0L || xs.size < 2 || ys.size < 2) return emptyList()
         val flags = if (shift) FLAG_SHIFT else FLAG_NONE
         nativeDecodeGlide(h, xs, ys, sensitivity.coerceIn(0, 2), flags)?.toList() ?: emptyList()
+    }
+
+    fun decodeZhuyinGlide(
+        xs: FloatArray,
+        ys: FloatArray,
+        sensitivity: Int,
+        flags: Int = FLAG_NO_MIXED_ENGLISH,
+    ): KeyResponse? = synchronized(lock) {
+        val h = handle
+        if (h == 0L || xs.size < 2 || ys.size < 2) return null
+        val raw = nativeDecodeZhuyinGlide(h, xs, ys, sensitivity.coerceIn(0, 2), flags) ?: return null
+        val committed = raw.getOrNull(0).orEmpty()
+        val composing = raw.getOrNull(1).orEmpty()
+        val metaParts = raw.getOrNull(2).orEmpty().split(',')
+        val cursorUtf16 = metaParts.getOrNull(0)?.toIntOrNull() ?: 0
+        val consumed = (metaParts.getOrNull(1)?.toIntOrNull() ?: 0) != 0
+        val armor = (metaParts.getOrNull(2)?.toIntOrNull() ?: 0) != 0
+        val candidates = if (raw.size > 3) raw.slice(3 until raw.size) else emptyList()
+        KeyResponse(committed, composing, cursorUtf16, consumed, armor, candidates)
     }
 
     fun lookupPinyin(singleChar: String): String = synchronized(lock) {
