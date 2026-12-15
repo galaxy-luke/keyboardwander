@@ -593,4 +593,81 @@ Java_com_fongkey_coreffi_NativeCrypto_nativeVerifyEd25519(JNIEnv* env, jclass /*
   return (fk_ed25519_verify(msg.data(), msg.size(), sig, pk) == FK_OK) ? JNI_TRUE : JNI_FALSE;
 }
 
+static jstring bytes64ToHexJString(JNIEnv* env, const uint8_t digest[64]) {
+  static constexpr char kHex[] = "0123456789abcdef";
+  char out[128];
+  for (size_t i = 0; i < 64; ++i) {
+    out[i * 2] = kHex[(digest[i] >> 4) & 0x0Fu];
+    out[i * 2 + 1] = kHex[digest[i] & 0x0Fu];
+  }
+  return utf8ToJString(env, out, 128u);
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_fongkey_coreffi_NativeCrypto_nativeBlake3Hex512(JNIEnv* env, jclass /*clazz*/,
+                                                         jbyteArray jData) {
+  if (!jData) return nullptr;
+  jsize len = env->GetArrayLength(jData);
+  if (len < 0) return nullptr;
+  std::vector<uint8_t> data(static_cast<size_t>(len));
+  if (len > 0) env->GetByteArrayRegion(jData, 0, len, reinterpret_cast<jbyte*>(data.data()));
+  uint8_t digest[64];
+  if (fk_blake3_512(data.data(), data.size(), digest) != FK_OK) return nullptr;
+  return bytes64ToHexJString(env, digest);
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_fongkey_coreffi_NativeCrypto_nativeBlake3File512(JNIEnv* env, jclass /*clazz*/,
+                                                          jstring jPath) {
+  if (!jPath) return nullptr;
+  std::string path = jStringToUtf8(env, jPath);
+  if (path.empty()) return nullptr;
+  uint8_t digest[64];
+  if (fk_blake3_512_file(path.c_str(), digest) != FK_OK) return nullptr;
+  return bytes64ToHexJString(env, digest);
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_fongkey_coreffi_NativeCrypto_nativeSha512File(JNIEnv* env, jclass /*clazz*/,
+                                                       jstring jPath) {
+  if (!jPath) return nullptr;
+  std::string path = jStringToUtf8(env, jPath);
+  if (path.empty()) return nullptr;
+  uint8_t digest[64];
+  if (fk_sha512_file(path.c_str(), digest) != FK_OK) return nullptr;
+  return bytes64ToHexJString(env, digest);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_fongkey_coreffi_NativeCrypto_nativeVerifyHybrid(JNIEnv* env, jclass /*clazz*/,
+                                                         jbyteArray jMsg,
+                                                         jbyteArray jEdSig, jbyteArray jEdPk,
+                                                         jbyteArray jPqSig, jbyteArray jPqPk) {
+  if (!jMsg || !jEdSig || !jEdPk || !jPqSig || !jPqPk) return JNI_FALSE;
+  if (env->GetArrayLength(jEdSig) != 64 || env->GetArrayLength(jEdPk) != 32) return JNI_FALSE;
+  jsize pqSigLen = env->GetArrayLength(jPqSig);
+  jsize pqPkLen = env->GetArrayLength(jPqPk);
+  if (pqSigLen != static_cast<jsize>(FK_MLDSA65_SIG_BYTES) ||
+      pqPkLen != static_cast<jsize>(FK_MLDSA65_PK_BYTES)) {
+    return JNI_FALSE;
+  }
+  jsize msgLen = env->GetArrayLength(jMsg);
+  if (msgLen < 0) return JNI_FALSE;
+
+  std::vector<uint8_t> msg(static_cast<size_t>(msgLen));
+  if (msgLen > 0) env->GetByteArrayRegion(jMsg, 0, msgLen, reinterpret_cast<jbyte*>(msg.data()));
+  uint8_t edSig[64], edPk[32];
+  env->GetByteArrayRegion(jEdSig, 0, 64, reinterpret_cast<jbyte*>(edSig));
+  env->GetByteArrayRegion(jEdPk, 0, 32, reinterpret_cast<jbyte*>(edPk));
+  std::vector<uint8_t> pqSig(static_cast<size_t>(pqSigLen));
+  std::vector<uint8_t> pqPk(static_cast<size_t>(pqPkLen));
+  env->GetByteArrayRegion(jPqSig, 0, pqSigLen, reinterpret_cast<jbyte*>(pqSig.data()));
+  env->GetByteArrayRegion(jPqPk, 0, pqPkLen, reinterpret_cast<jbyte*>(pqPk.data()));
+
+  return (fk_hybrid_verify(msg.data(), msg.size(), edSig, edPk, pqSig.data(), pqSig.size(),
+                           pqPk.data(), pqPk.size()) == FK_OK)
+             ? JNI_TRUE
+             : JNI_FALSE;
+}
+
 }  // extern "C"

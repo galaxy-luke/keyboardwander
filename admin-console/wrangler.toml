@@ -1,0 +1,15 @@
+name = "fongkey-ops-worker"
+main = "src/worker.js"
+compatibility_date = "2025-11-01"
+
+[assets]
+directory = "./public"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "fongkey-zero-pii-ops"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+
+[[r2_buckets]]
+binding = "PACKS_BUCKET"
+bucket_name = "fongkey-packs"

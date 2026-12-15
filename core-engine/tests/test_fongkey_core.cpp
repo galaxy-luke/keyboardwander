@@ -334,6 +334,52 @@ int main(int argc, char** argv) {
           "Daqian Zhuyin Glide Tone-1 ㄊㄧㄢ + ㄑㄧˋ composes 天氣");
   }
 
+  // 11. Stage 1C: 512-bit BLAKE3 + SHA-512 & Hybrid Post-Quantum (Ed25519 + NIST ML-DSA-65)
+  {
+    const char* sample = "{\"manifest_version\":2026121501,\"app\":\"FongKey\"}";
+    const auto* bytes = reinterpret_cast<const uint8_t*>(sample);
+    const size_t slen = std::strlen(sample);
+
+    uint8_t b3_a[64] = {}, b3_b[64] = {};
+    uint8_t s512[64] = {};
+    check(fk_blake3_512(bytes, slen, b3_a) == FK_OK &&
+              fk_blake3_512(bytes, slen, b3_b) == FK_OK &&
+              std::memcmp(b3_a, b3_b, 64) == 0,
+          "BLAKE3-512 deterministic 64-byte digest succeeds");
+    check(fk_sha512(bytes, slen, s512) == FK_OK && std::memcmp(b3_a, s512, 64) != 0,
+          "SHA-512 64-byte digest succeeds");
+
+    uint8_t ed_pk[FK_ED25519_PK_BYTES] = {}, ed_sk[FK_ED25519_SK_BYTES] = {};
+    uint8_t ed_sig[FK_ED25519_SIG_BYTES] = {};
+    std::vector<uint8_t> pq_pk(FK_MLDSA65_PK_BYTES), pq_sk(FK_MLDSA65_SK_BYTES);
+    std::vector<uint8_t> pq_sig(FK_MLDSA65_SIG_BYTES);
+    size_t pq_sig_len = 0;
+
+    check(fk_ed25519_keypair(ed_pk, ed_sk) == FK_OK &&
+              fk_ed25519_sign(bytes, slen, ed_sk, ed_sig) == FK_OK,
+          "Ed25519 keygen + sign succeeds");
+    check(fk_mldsa65_keypair(pq_pk.data(), pq_sk.data()) == FK_OK &&
+              fk_mldsa65_sign(bytes, slen, pq_sk.data(), pq_sig.data(), &pq_sig_len) == FK_OK &&
+              pq_sig_len == FK_MLDSA65_SIG_BYTES,
+          "NIST FIPS 204 ML-DSA-65 keygen + sign (3309B) succeeds");
+    check(fk_hybrid_verify(bytes, slen, ed_sig, ed_pk, pq_sig.data(), pq_sig_len, pq_pk.data(),
+                           pq_pk.size()) == FK_OK,
+          "Hybrid dual verification (Ed25519 + ML-DSA-65) PASSES valid manifest");
+
+    // 1-bit tamper in ML-DSA-65 signature MUST fail hybrid check even while Ed25519 is valid!
+    pq_sig[100] ^= 0x01u;
+    check(fk_hybrid_verify(bytes, slen, ed_sig, ed_pk, pq_sig.data(), pq_sig_len, pq_pk.data(),
+                           pq_pk.size()) != FK_OK,
+          "Hybrid verification REJECTS tampered ML-DSA-65 signature");
+    pq_sig[100] ^= 0x01u;
+
+    // 1-bit tamper in Ed25519 signature MUST fail hybrid check even while ML-DSA-65 is valid!
+    ed_sig[10] ^= 0x01u;
+    check(fk_hybrid_verify(bytes, slen, ed_sig, ed_pk, pq_sig.data(), pq_sig_len, pq_pk.data(),
+                           pq_pk.size()) != FK_OK,
+          "Hybrid verification REJECTS tampered Ed25519 signature");
+  }
+
   fk_engine_destroy(eng);
   std::printf("\n=== test_fongkey_core summary: %d failures ===\n", g_failures);
   return g_failures == 0 ? 0 : 1;

@@ -409,6 +409,38 @@ class SettingsActivity : Activity() {
             buildDeveloperDiagnosticsSection(body, isDebuggable)
         }
 
+        // ==================== 9. Post-Quantum Manifest Verification & Zero-PII Debug ====================
+        addCollapsibleCategory(
+            parent = tabGeneralContainer,
+            id = "pqc_updates",
+            icon = SettingsIcon.SHIELD_CHECK,
+            title = "抗量子雙簽章更新核驗 ＆ 零個資回報",
+            subtitle = "BLAKE3-512 / SHA-512 · Ed25519 + NIST ML-DSA-65 · 透明診斷",
+            defaultExpanded = false,
+        ) { body ->
+            ZeroPiiDebugSection(
+                activity = this,
+                ioExecutor = saveExecutor,
+                themeAppliers = themeAppliers,
+                paletteProvider = { activePalette },
+            ).buildInto(body)
+        }
+
+        // ==================== 10. Ethical Tip Jar & Isolated Settings Banner ====================
+        addCollapsibleCategory(
+            parent = tabGeneralContainer,
+            id = "support",
+            icon = SettingsIcon.CHECK,
+            title = "贊助支持 FongKey（零追蹤開源護航）",
+            subtitle = "一次性小額贊助 · 零訂閱陷阱 · 鍵盤本體永遠 0 廣告",
+            defaultExpanded = false,
+        ) { body ->
+            SupportAndSponsorSection(
+                activity = this,
+                themeAppliers = themeAppliers,
+            ).buildInto(body)
+        }
+
         // ==================== Tab 2: 5-Way Flick Cross Customizer ====================
         buildFlickCustomizerTab(tabFlickContainer)
 
@@ -1371,7 +1403,7 @@ class SettingsActivity : Activity() {
         ) { on -> updatePrefs(prefs.copy(glideTrailEnabled = on)) }
 
         val glideSensTitle = TextView(this).apply {
-            text = "英文滑行靈敏度"
+            text = "滑行輸入靈敏度（中／英文共用）"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(0, dp(10f), 0, dp(4f))
@@ -3117,8 +3149,73 @@ class SettingsActivity : Activity() {
         selectedId: Int,
         onSelected: (Int) -> Unit,
     ) {
+        if (horizontal && options.isNotEmpty()) {
+            // Equal-width single-line segmented pill control (zero awkward 2-line wrapping on narrow screens)
+            var currentSelected = selectedId
+            val bar = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(3f), dp(3f), dp(3f), dp(3f))
+                background = GradientDrawable().apply { cornerRadius = dp(11f).toFloat() }
+            }
+            val pills = ArrayList<Pair<Int, TextView>>(options.size)
+
+            fun restylePills(p: ImeThemePalette) {
+                (bar.background as? GradientDrawable)?.apply {
+                    setColor(p.appBg)
+                    setStroke(dp(1f), p.appBorder)
+                }
+                for ((value, tv) in pills) {
+                    val active = (value == currentSelected)
+                    tv.setTextColor(if (active) p.accentText else p.appTextPrimary)
+                    tv.typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                    (tv.background as? GradientDrawable)?.setColor(if (active) p.accentBg else Color.TRANSPARENT)
+                }
+            }
+
+            options.forEachIndexed { idx, (value, label) ->
+                val pill = TextView(this).apply {
+                    text = label
+                    gravity = Gravity.CENTER
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    setPadding(dp(4f), dp(8f), dp(4f), dp(8f))
+                    background = GradientDrawable().apply { cornerRadius = dp(8f).toFloat() }
+                    setOnClickListener {
+                        if (currentSelected != value) {
+                            currentSelected = value
+                            restylePills(activePalette)
+                            onSelected(value)
+                        }
+                    }
+                }
+                pills.add(value to pill)
+                bar.addView(
+                    pill,
+                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        if (idx > 0) marginStart = dp(3f)
+                    },
+                )
+            }
+            themeAppliers.add { p -> restylePills(p) }
+            restylePills(activePalette)
+            parent.addView(
+                bar,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply {
+                    topMargin = dp(4f)
+                    bottomMargin = dp(8f)
+                },
+            )
+            parent.addView(makeHairline())
+            return
+        }
+
         val group = RadioGroup(this).apply {
-            orientation = if (horizontal) RadioGroup.HORIZONTAL else RadioGroup.VERTICAL
+            orientation = RadioGroup.VERTICAL
             setPadding(0, dp(6f), 0, dp(8f))
         }
         val baseId = View.generateViewId()

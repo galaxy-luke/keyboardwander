@@ -1,9 +1,28 @@
 #include "fongkey_core.h"
 
+#include <cstdio>
 #include <cstring>
 
 #ifdef FONGKEY_ENABLE_SODIUM
 #include <sodium.h>
+#endif
+
+#ifdef FONGKEY_ENABLE_BLAKE3
+#include <blake3.h>
+#endif
+
+#ifdef FONGKEY_ENABLE_MLDSA65
+extern "C" {
+int pqcrystals_ml_dsa_65_ref_keypair(uint8_t* pk, uint8_t* sk);
+int pqcrystals_ml_dsa_65_ref_signature(uint8_t* sig, size_t* siglen,
+                                       const uint8_t* m, size_t mlen,
+                                       const uint8_t* ctx, size_t ctxlen,
+                                       const uint8_t* sk);
+int pqcrystals_ml_dsa_65_ref_verify(const uint8_t* sig, size_t siglen,
+                                    const uint8_t* m, size_t mlen,
+                                    const uint8_t* ctx, size_t ctxlen,
+                                    const uint8_t* pk);
+}
 #endif
 
 namespace {
@@ -163,6 +182,162 @@ fk_status_t fk_ed25519_verify(const uint8_t* msg, size_t msg_len, const uint8_t 
                                                pk32);
   return (rc == 0) ? FK_OK : FK_ERR_LOAD_FAILED;
 #endif
+}
+
+fk_status_t fk_blake3_512(const uint8_t* data, size_t len, uint8_t out64[64]) {
+#ifndef FONGKEY_ENABLE_BLAKE3
+  (void)data; (void)len; (void)out64;
+  return FK_ERR_NOT_READY;
+#else
+  if (!out64 || (len > 0u && !data)) return FK_ERR_INVALID_ARG;
+  blake3_hasher hasher;
+  blake3_hasher_init(&hasher);
+  if (len > 0u) blake3_hasher_update(&hasher, data, len);
+  blake3_hasher_finalize(&hasher, out64, 64u);
+  return FK_OK;
+#endif
+}
+
+fk_status_t fk_blake3_512_file(const char* path, uint8_t out64[64]) {
+#ifndef FONGKEY_ENABLE_BLAKE3
+  (void)path; (void)out64;
+  return FK_ERR_NOT_READY;
+#else
+  if (!path || !out64) return FK_ERR_INVALID_ARG;
+  std::FILE* fp = std::fopen(path, "rb");
+  if (!fp) return FK_ERR_LOAD_FAILED;
+  blake3_hasher hasher;
+  blake3_hasher_init(&hasher);
+  uint8_t buf[65536];
+  size_t n = 0;
+  while ((n = std::fread(buf, 1u, sizeof(buf), fp)) > 0u) {
+    blake3_hasher_update(&hasher, buf, n);
+  }
+  bool err = (std::ferror(fp) != 0);
+  std::fclose(fp);
+  if (err) return FK_ERR_LOAD_FAILED;
+  blake3_hasher_finalize(&hasher, out64, 64u);
+  return FK_OK;
+#endif
+}
+
+fk_status_t fk_sha512(const uint8_t* data, size_t len, uint8_t out64[64]) {
+#ifndef FONGKEY_ENABLE_SODIUM
+  (void)data; (void)len; (void)out64;
+  return FK_ERR_NOT_READY;
+#else
+  if (!out64 || (len > 0u && !data)) return FK_ERR_INVALID_ARG;
+  if (!ensureSodiumReady()) return FK_ERR_NOT_READY;
+  crypto_hash_sha512(out64, data, static_cast<unsigned long long>(len));
+  return FK_OK;
+#endif
+}
+
+fk_status_t fk_sha512_file(const char* path, uint8_t out64[64]) {
+#ifndef FONGKEY_ENABLE_SODIUM
+  (void)path; (void)out64;
+  return FK_ERR_NOT_READY;
+#else
+  if (!path || !out64) return FK_ERR_INVALID_ARG;
+  if (!ensureSodiumReady()) return FK_ERR_NOT_READY;
+  std::FILE* fp = std::fopen(path, "rb");
+  if (!fp) return FK_ERR_LOAD_FAILED;
+  crypto_hash_sha512_state st;
+  crypto_hash_sha512_init(&st);
+  uint8_t buf[65536];
+  size_t n = 0;
+  while ((n = std::fread(buf, 1u, sizeof(buf), fp)) > 0u) {
+    crypto_hash_sha512_update(&st, buf, static_cast<unsigned long long>(n));
+  }
+  bool err = (std::ferror(fp) != 0);
+  std::fclose(fp);
+  if (err) return FK_ERR_LOAD_FAILED;
+  crypto_hash_sha512_final(&st, out64);
+  return FK_OK;
+#endif
+}
+
+fk_status_t fk_ed25519_keypair(uint8_t pk32[32], uint8_t sk64[64]) {
+#ifndef FONGKEY_ENABLE_SODIUM
+  (void)pk32; (void)sk64;
+  return FK_ERR_NOT_READY;
+#else
+  if (!pk32 || !sk64) return FK_ERR_INVALID_ARG;
+  if (!ensureSodiumReady()) return FK_ERR_NOT_READY;
+  return (crypto_sign_ed25519_keypair(pk32, sk64) == 0) ? FK_OK : FK_ERR_LOAD_FAILED;
+#endif
+}
+
+fk_status_t fk_ed25519_sign(const uint8_t* msg, size_t msg_len, const uint8_t sk64[64],
+                            uint8_t sig64[64]) {
+#ifndef FONGKEY_ENABLE_SODIUM
+  (void)msg; (void)msg_len; (void)sk64; (void)sig64;
+  return FK_ERR_NOT_READY;
+#else
+  if (!sk64 || !sig64 || (msg_len > 0u && !msg)) return FK_ERR_INVALID_ARG;
+  if (!ensureSodiumReady()) return FK_ERR_NOT_READY;
+  unsigned long long siglen = 0ULL;
+  int rc = crypto_sign_ed25519_detached(sig64, &siglen, msg,
+                                        static_cast<unsigned long long>(msg_len), sk64);
+  return (rc == 0 && siglen == 64ULL) ? FK_OK : FK_ERR_LOAD_FAILED;
+#endif
+}
+
+static constexpr uint8_t kMlDsaContext[] = {'F', 'o', 'n', 'g', 'K', 'e', 'y', '-', 'v', '1'};
+
+fk_status_t fk_mldsa65_keypair(uint8_t pk[FK_MLDSA65_PK_BYTES], uint8_t sk[FK_MLDSA65_SK_BYTES]) {
+#ifndef FONGKEY_ENABLE_MLDSA65
+  (void)pk; (void)sk;
+  return FK_ERR_NOT_READY;
+#else
+  if (!pk || !sk) return FK_ERR_INVALID_ARG;
+  if (!ensureSodiumReady()) return FK_ERR_NOT_READY;
+  return (pqcrystals_ml_dsa_65_ref_keypair(pk, sk) == 0) ? FK_OK : FK_ERR_LOAD_FAILED;
+#endif
+}
+
+fk_status_t fk_mldsa65_sign(const uint8_t* msg, size_t msg_len,
+                            const uint8_t sk[FK_MLDSA65_SK_BYTES],
+                            uint8_t sig_out[FK_MLDSA65_SIG_BYTES], size_t* sig_len_out) {
+#ifndef FONGKEY_ENABLE_MLDSA65
+  (void)msg; (void)msg_len; (void)sk; (void)sig_out; (void)sig_len_out;
+  return FK_ERR_NOT_READY;
+#else
+  if (!sk || !sig_out || !sig_len_out || (msg_len > 0u && !msg)) return FK_ERR_INVALID_ARG;
+  if (!ensureSodiumReady()) return FK_ERR_NOT_READY;
+  size_t out_len = 0;
+  int rc = pqcrystals_ml_dsa_65_ref_signature(
+      sig_out, &out_len, msg, msg_len, kMlDsaContext, sizeof(kMlDsaContext), sk);
+  if (rc != 0 || out_len != FK_MLDSA65_SIG_BYTES) return FK_ERR_LOAD_FAILED;
+  *sig_len_out = out_len;
+  return FK_OK;
+#endif
+}
+
+fk_status_t fk_mldsa65_verify(const uint8_t* msg, size_t msg_len, const uint8_t* sig,
+                              size_t sig_len, const uint8_t* pk, size_t pk_len) {
+#ifndef FONGKEY_ENABLE_MLDSA65
+  (void)msg; (void)msg_len; (void)sig; (void)sig_len; (void)pk; (void)pk_len;
+  return FK_ERR_NOT_READY;
+#else
+  if (!sig || !pk || (msg_len > 0u && !msg)) return FK_ERR_INVALID_ARG;
+  if (sig_len != FK_MLDSA65_SIG_BYTES || pk_len != FK_MLDSA65_PK_BYTES) return FK_ERR_INVALID_ARG;
+  int rc = pqcrystals_ml_dsa_65_ref_verify(
+      sig, sig_len, msg, msg_len, kMlDsaContext, sizeof(kMlDsaContext), pk);
+  return (rc == 0) ? FK_OK : FK_ERR_LOAD_FAILED;
+#endif
+}
+
+fk_status_t fk_hybrid_verify(const uint8_t* msg, size_t msg_len, const uint8_t ed_sig64[64],
+                             const uint8_t ed_pk32[32], const uint8_t* pq_sig, size_t pq_sig_len,
+                             const uint8_t* pq_pk, size_t pq_pk_len) {
+  if (fk_ed25519_verify(msg, msg_len, ed_sig64, ed_pk32) != FK_OK) {
+    return FK_ERR_LOAD_FAILED;
+  }
+  if (fk_mldsa65_verify(msg, msg_len, pq_sig, pq_sig_len, pq_pk, pq_pk_len) != FK_OK) {
+    return FK_ERR_LOAD_FAILED;
+  }
+  return FK_OK;
 }
 
 }  // extern "C"

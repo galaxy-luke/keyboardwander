@@ -321,6 +321,60 @@ fk_status_t fk_ed25519_verify(
     const uint8_t sig64[64],
     const uint8_t pk32[32]);
 
+/* =========================================================================
+   Stage 1C: 512-bit BLAKE3 + SHA-512 & NIST FIPS 204 ML-DSA-65 Hybrid PQC
+   ========================================================================= */
+
+#define FK_ED25519_PK_BYTES 32u
+#define FK_ED25519_SK_BYTES 64u
+#define FK_ED25519_SIG_BYTES 64u
+#define FK_MLDSA65_PK_BYTES 1952u
+#define FK_MLDSA65_SK_BYTES 4032u
+#define FK_MLDSA65_SIG_BYTES 3309u
+
+/* Computes 512-bit (64-byte) BLAKE3 XOF digest of buffer or streaming file. */
+fk_status_t fk_blake3_512(const uint8_t* data, size_t len, uint8_t out64[64]);
+fk_status_t fk_blake3_512_file(const char* path, uint8_t out64[64]);
+
+/* Computes 512-bit (64-byte) SHA-512 digest of buffer or streaming file. */
+fk_status_t fk_sha512(const uint8_t* data, size_t len, uint8_t out64[64]);
+fk_status_t fk_sha512_file(const char* path, uint8_t out64[64]);
+
+/* Ed25519 keygen & sign (for offline maintainer fk_signer tool & self-tests). */
+fk_status_t fk_ed25519_keypair(uint8_t pk32[32], uint8_t sk64[64]);
+fk_status_t fk_ed25519_sign(
+    const uint8_t* msg,
+    size_t msg_len,
+    const uint8_t sk64[64],
+    uint8_t sig64[64]);
+
+/* NIST FIPS 204 ML-DSA-65 (liboqs MIT) keygen, sign, and verify. */
+fk_status_t fk_mldsa65_keypair(uint8_t pk[FK_MLDSA65_PK_BYTES], uint8_t sk[FK_MLDSA65_SK_BYTES]);
+fk_status_t fk_mldsa65_sign(
+    const uint8_t* msg,
+    size_t msg_len,
+    const uint8_t sk[FK_MLDSA65_SK_BYTES],
+    uint8_t sig_out[FK_MLDSA65_SIG_BYTES],
+    size_t* sig_len_out);
+fk_status_t fk_mldsa65_verify(
+    const uint8_t* msg,
+    size_t msg_len,
+    const uint8_t* sig,
+    size_t sig_len,
+    const uint8_t* pk,
+    size_t pk_len);
+
+/* Hybrid Post-Quantum Dual Verification: returns FK_OK ONLY when BOTH Ed25519 AND ML-DSA-65 pass. */
+fk_status_t fk_hybrid_verify(
+    const uint8_t* msg,
+    size_t msg_len,
+    const uint8_t ed_sig64[64],
+    const uint8_t ed_pk32[32],
+    const uint8_t* pq_sig,
+    size_t pq_sig_len,
+    const uint8_t* pq_pk,
+    size_t pq_pk_len);
+
 #ifdef __cplusplus
 }
 #endif
