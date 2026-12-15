@@ -38,6 +38,7 @@ enum class ImeIcon {
     TRANSLATE,
     SWAP_HORIZ,
     MOVE_ARROWS,
+    FLICK_CROSS,
 }
 
 internal object ImeIconPaths {
@@ -246,6 +247,14 @@ internal object ImeIconPaths {
                 out.moveTo(9.2f, 17.8f); out.lineTo(12f, 20.5f); out.lineTo(14.8f, 17.8f)
                 out.moveTo(6.2f, 9.2f); out.lineTo(3.5f, 12f); out.lineTo(6.2f, 14.8f)
                 out.moveTo(17.8f, 9.2f); out.lineTo(20.5f, 12f); out.lineTo(17.8f, 14.8f)
+            }
+            ImeIcon.FLICK_CROSS -> {
+                // Clean FongKey 4-way directional reticle (razor-sharp at 9.5dp corner legend)
+                out.addCircle(12f, 12f, 2.3f, Path.Direction.CW)
+                out.moveTo(12f, 3.0f); out.lineTo(12f, 7.2f)
+                out.moveTo(12f, 16.8f); out.lineTo(12f, 21.0f)
+                out.moveTo(3.0f, 12f); out.lineTo(7.2f, 12f)
+                out.moveTo(16.8f, 12f); out.lineTo(21.0f, 12f)
             }
         }
     }

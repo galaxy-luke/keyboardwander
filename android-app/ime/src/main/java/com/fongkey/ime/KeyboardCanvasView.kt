@@ -18,6 +18,8 @@ import com.fongkey.ipc.FongKeyPrefs
 import com.fongkey.ipc.ImeThemePalette
 import com.fongkey.ipc.ThemeCatalog
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.hypot
 
 /**
  * Pure native Android View + Canvas keyboard (zero Compose, zero per-frame allocations in onDraw).
@@ -50,6 +52,14 @@ class KeyboardCanvasView(context: Context) : View(context) {
 
     private data class KeyBox(val spec: KeySpec, val rect: RectF)
 
+    private enum class FlickDir {
+        NONE,
+        UP_LEFT,
+        UP,
+        UP_RIGHT,
+        RIGHT,
+    }
+
     private var mode: KeyboardMode = KeyboardMode.DAQIAN_41
     private var shiftState: ShiftState = ShiftState.OFF
     private var simplifiedMode: Boolean = false
@@ -74,6 +84,10 @@ class KeyboardCanvasView(context: Context) : View(context) {
     private var backspaceLastSteps = 0
     private var flickDownActive = false
     private var longPressFired = false
+    private var quickFlickActive = false
+    private var quickFlickPeeking = false
+    private var quickFlickEverLeftCenter = false
+    private var quickFlickDir: FlickDir = FlickDir.NONE
 
     // Timers
     private val handler = Handler(Looper.getMainLooper())
@@ -160,6 +174,18 @@ class KeyboardCanvasView(context: Context) : View(context) {
         }
     }
 
+    // FongKey 4-Way Quick-Flick hold-to-peek micro-compass (zero-occlusion blind flick when dragged immediately)
+    private val quickFlickPeekRunnable = Runnable {
+        val box = pressedBox ?: return@Runnable
+        if (box.spec.action == KeyAction.QUICK_FLICK_123 && quickFlickActive && !quickFlickEverLeftCenter) {
+            quickFlickPeeking = true
+            if (prefs.hapticEnabled) {
+                performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            }
+            invalidate()
+        }
+    }
+
     // Metrics — ChaoZhuyin / SwiftKey balanced gaps & comfortable tactile targets
     private val density = resources.displayMetrics.density
     private val keyGap = 3.0f * density
@@ -172,6 +198,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
     private val bsSwipeDeadzonePx = 24f * density
     private val bsSwipeStepPx = 28f * density
     private val flickDownPx = 24f * density
+    private val flickCrossDeadzonePx = 20f * density
     private val exclusionWidthPx = (28f * density).toInt()
 
     // Current semantic theme palette (updated via applyTheme -> zero per-frame allocations in onDraw)
@@ -192,6 +219,22 @@ class KeyboardCanvasView(context: Context) : View(context) {
     private val pressedPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val flickPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val popupPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val flickHudBgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val flickHudBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.2f * density
+    }
+    private val flickHudShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val flickHudTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.LEFT
+        textSize = 12.2f * density
+        typeface = Typeface.DEFAULT_BOLD
+    }
+    private val flickPillTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.LEFT
+        textSize = 14.5f * density
+        typeface = Typeface.DEFAULT_BOLD
+    }
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         textSize = 18.5f * density
@@ -217,9 +260,15 @@ class KeyboardCanvasView(context: Context) : View(context) {
     }
     private val shadowRect = RectF()
     private val popupRect = RectF()
+    private val flickChipRect = RectF()
+    private val flickShadowRect = RectF()
     private val stampSettings = CanvasIconStamp(ImeIcon.SETTINGS)
     private val stampMic = CanvasIconStamp(ImeIcon.MIC)
     private val stampPen = CanvasIconStamp(ImeIcon.PEN)
+    private val stampClipboard = CanvasIconStamp(ImeIcon.CLIPBOARD)
+    private val stampTranslate = CanvasIconStamp(ImeIcon.TRANSLATE)
+    private val stampClose = CanvasIconStamp(ImeIcon.CLOSE)
+    private val stampFlickCross = CanvasIconStamp(ImeIcon.FLICK_CROSS)
     private val stampGlobe = CanvasIconStamp(ImeIcon.GLOBE)
     private val stampNewline = CanvasIconStamp(ImeIcon.NEWLINE)
     private val stampSearch = CanvasIconStamp(ImeIcon.SEARCH)
@@ -256,6 +305,9 @@ class KeyboardCanvasView(context: Context) : View(context) {
         flickPaint.color = newPalette.candPrimaryBg
         popupPaint.color = newPalette.accentBg
         popupTextPaint.color = newPalette.accentText
+        flickHudBgPaint.color = newPalette.imeCandidateBg
+        flickHudBorderPaint.color = newPalette.appBorder
+        flickHudShadowPaint.color = if (newPalette.isDark) Color.argb(120, 0, 0, 0) else Color.argb(36, 0, 0, 0)
         bottomRightHintPaint.color = newPalette.keyEnHintText
         colBackspaceFg = newPalette.keyMainText
         colSymNavFg = if (newPalette.isDark) newPalette.candPrimaryText else newPalette.accentBg
@@ -432,7 +484,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
             val isNumpadDigit = box.spec.isNumericHighlight
             val isSymNav = (box.spec.action == KeyAction.MODE_SYMBOLS_MORE || box.spec.action == KeyAction.MODE_RETURN_ALPHA)
             val paint = when {
-                isPressed && flickDownActive -> flickPaint
+                isPressed && (flickDownActive || (quickFlickActive && (quickFlickDir != FlickDir.NONE || quickFlickPeeking))) -> flickPaint
                 isPressed && (isEnter || isCapsLock) -> enterPressedPaint
                 isPressed -> pressedPaint
                 isEnter && enterIsNewlineVisual -> enterNewlineKeyPaint
@@ -543,10 +595,11 @@ class KeyboardCanvasView(context: Context) : View(context) {
                     subLabelPaint,
                 )
             } else {
-                val cornerStamp = when (box.spec.longPressAction) {
-                    KeyAction.OPEN_SETTINGS -> stampSettings
-                    KeyAction.START_VOICE -> stampMic
-                    KeyAction.TOGGLE_HANDWRITING -> stampPen
+                val cornerStamp = when {
+                    box.spec.action == KeyAction.QUICK_FLICK_123 -> stampFlickCross
+                    box.spec.longPressAction == KeyAction.OPEN_SETTINGS -> stampSettings
+                    box.spec.longPressAction == KeyAction.START_VOICE -> stampMic
+                    box.spec.longPressAction == KeyAction.TOGGLE_HANDWRITING -> stampPen
                     else -> null
                 }
                 if (cornerStamp != null) {
@@ -602,6 +655,173 @@ class KeyboardCanvasView(context: Context) : View(context) {
             val py = popupRect.centerY() - (popupTextPaint.descent() + popupTextPaint.ascent()) * 0.5f
             canvas.drawText(displayText, popupRect.centerX(), py, popupTextPaint)
         }
+
+        if (active != null && quickFlickActive && (quickFlickPeeking || quickFlickDir != FlickDir.NONE)) {
+            drawQuickFlickHud(canvas, active)
+        }
+    }
+
+    private fun drawQuickFlickHud(canvas: Canvas, activeBox: KeyBox) {
+        if (quickFlickPeeking) {
+            val chipW = 64f * density
+            val chipH = 32f * density
+            val gap = 6f * density
+            val chipR = 16f * density
+            val margin = 6f * density
+            val minAnchor = chipW * 1.5f + gap + margin
+            val maxAnchor = (width - minAnchor).coerceAtLeast(minAnchor)
+            val anchorX = activeBox.rect.centerX().coerceIn(minAnchor, maxAnchor)
+
+            val upArchLift = 6f * density
+            val minRow2Bottom = chipH * 2f + gap + upArchLift + margin
+            val row2Bottom = (activeBox.rect.top - 10f * density).coerceAtLeast(minRow2Bottom)
+            val row2Top = row2Bottom - chipH
+            val row1Bottom = row2Top - gap
+            val row1Top = row1Bottom - chipH
+
+            // ↖ Translate
+            drawFlickChip(
+                canvas,
+                anchorX - chipW * 1.5f - gap,
+                row1Top,
+                anchorX - chipW * 0.5f - gap,
+                row1Bottom,
+                chipR,
+                stampTranslate,
+                "翻譯",
+                selected = (quickFlickDir == FlickDir.UP_LEFT),
+                isSinglePill = false,
+            )
+            // ↑ Voice (subtle arch lift)
+            drawFlickChip(
+                canvas,
+                anchorX - chipW * 0.5f,
+                row1Top - upArchLift,
+                anchorX + chipW * 0.5f,
+                row1Bottom - upArchLift,
+                chipR,
+                stampMic,
+                "語音",
+                selected = (quickFlickDir == FlickDir.UP),
+                isSinglePill = false,
+            )
+            // ↗ Handwriting
+            drawFlickChip(
+                canvas,
+                anchorX + chipW * 0.5f + gap,
+                row1Top,
+                anchorX + chipW * 1.5f + gap,
+                row1Bottom,
+                chipR,
+                stampPen,
+                "手寫",
+                selected = (quickFlickDir == FlickDir.UP_RIGHT),
+                isSinglePill = false,
+            )
+            // → Clipboard
+            drawFlickChip(
+                canvas,
+                anchorX + chipW * 0.5f + gap,
+                row2Top,
+                anchorX + chipW * 1.5f + gap,
+                row2Bottom,
+                chipR,
+                stampClipboard,
+                "剪貼",
+                selected = (quickFlickDir == FlickDir.RIGHT),
+                isSinglePill = false,
+            )
+            // Center: Settings (until user leaves center, then becomes Cancel indicator)
+            val centerStamp = if (quickFlickEverLeftCenter) stampClose else stampSettings
+            val centerLabel = if (quickFlickEverLeftCenter) "取消" else "設定"
+            drawFlickChip(
+                canvas,
+                anchorX - chipW * 0.5f,
+                row2Top,
+                anchorX + chipW * 0.5f,
+                row2Bottom,
+                chipR,
+                centerStamp,
+                centerLabel,
+                selected = (quickFlickDir == FlickDir.NONE),
+                isSinglePill = false,
+            )
+        } else {
+            // Fast blind flick: zero-occlusion single floating pill above active key
+            val pillW = 104f * density
+            val pillH = 38f * density
+            val pillR = 19f * density
+            val margin = 6f * density
+            val cx = if (width > pillW + margin * 2f) {
+                activeBox.rect.centerX().coerceIn(pillW * 0.5f + margin, width - pillW * 0.5f - margin)
+            } else {
+                width * 0.5f
+            }
+            val bottom = (activeBox.rect.top - 12f * density).coerceAtLeast(pillH + margin)
+            val top = bottom - pillH
+            val (stamp, label) = when (quickFlickDir) {
+                FlickDir.UP_LEFT -> stampTranslate to "↖ 翻譯"
+                FlickDir.UP -> stampMic to "↑ 語音"
+                FlickDir.UP_RIGHT -> stampPen to "↗ 手寫"
+                FlickDir.RIGHT -> stampClipboard to "→ 剪貼"
+                FlickDir.NONE -> return
+            }
+            drawFlickChip(
+                canvas,
+                cx - pillW * 0.5f,
+                top,
+                cx + pillW * 0.5f,
+                bottom,
+                pillR,
+                stamp,
+                label,
+                selected = true,
+                isSinglePill = true,
+            )
+        }
+    }
+
+    private fun drawFlickChip(
+        canvas: Canvas,
+        left: Float,
+        top: Float,
+        right: Float,
+        bottom: Float,
+        radius: Float,
+        stamp: CanvasIconStamp,
+        label: String,
+        selected: Boolean,
+        isSinglePill: Boolean,
+    ) {
+        val lift = if (selected && !isSinglePill) 1.5f * density else 0f
+        val t = top - lift
+        val b = bottom - lift
+        flickShadowRect.set(left, t + 2.2f * density, right, b + 2.2f * density)
+        canvas.drawRoundRect(flickShadowRect, radius, radius, flickHudShadowPaint)
+
+        flickChipRect.set(left, t, right, b)
+        if (selected) {
+            canvas.drawRoundRect(flickChipRect, radius, radius, popupPaint)
+        } else {
+            canvas.drawRoundRect(flickChipRect, radius, radius, flickHudBgPaint)
+            canvas.drawRoundRect(flickChipRect, radius, radius, flickHudBorderPaint)
+        }
+
+        val textPaint = if (isSinglePill) flickPillTextPaint else flickHudTextPaint
+        val fgColor = if (selected) palette.accentText else palette.keyMainText
+        textPaint.color = fgColor
+        iconStrokePaint.color = fgColor
+
+        val iconSz = if (isSinglePill) 16f * density else 13.5f * density
+        val iconGap = if (isSinglePill) 6f * density else 4.5f * density
+        val textW = textPaint.measureText(label)
+        val totalW = iconSz + iconGap + textW
+        val startX = (left + right - totalW) * 0.5f
+        val cy = (t + b) * 0.5f
+
+        stamp.draw(canvas, startX + iconSz * 0.5f, cy, iconSz, iconStrokePaint)
+        val textY = cy - (textPaint.descent() + textPaint.ascent()) * 0.5f
+        canvas.drawText(label, startX + iconSz + iconGap, textY, textPaint)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -611,15 +831,15 @@ class KeyboardCanvasView(context: Context) : View(context) {
 
         when (action) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
-                // Ignore accidental second finger while in active swipe-delete, space-slide, or trackpad mode
+                // Ignore accidental second finger while in active swipe-delete, space-slide, trackpad, or quick-flick mode
                 if (action == MotionEvent.ACTION_POINTER_DOWN &&
-                    (backspaceSwipeActive || trackpadModeActive || spaceSlideActive)
+                    (backspaceSwipeActive || trackpadModeActive || spaceSlideActive || quickFlickActive)
                 ) {
                     return true
                 }
                 if (activePointerId != MotionEvent.INVALID_POINTER_ID && pressedBox != null &&
                     !spaceSlideActive && !trackpadModeActive && !backspaceSwipeActive &&
-                    !repeatFired && !longPressFired
+                    !quickFlickActive && !repeatFired && !longPressFired
                 ) {
                     val prev = pressedBox!!
                     if (flickDownActive && prev.spec.flickLiteral.isNotEmpty()) {
@@ -656,6 +876,13 @@ class KeyboardCanvasView(context: Context) : View(context) {
                         KeyAction.ENTER -> if (box.spec.flickLiteral.isNotEmpty()) {
                             handler.postDelayed(enterLongPressRunnable, 450L)
                         }
+                        KeyAction.QUICK_FLICK_123 -> {
+                            quickFlickActive = true
+                            quickFlickPeeking = false
+                            quickFlickEverLeftCenter = false
+                            quickFlickDir = FlickDir.NONE
+                            handler.postDelayed(quickFlickPeekRunnable, 340L)
+                        }
                         else -> if (box.spec.longPressAction != null || box.spec.flickLiteral.isNotEmpty()) {
                             handler.postDelayed(longPressRunnable, prefs.longPressMs.toLong())
                         }
@@ -680,6 +907,35 @@ class KeyboardCanvasView(context: Context) : View(context) {
                         spaceLastStepX += stepX * spaceStepXPx
                         spaceLastStepY += stepY * spaceStepYPx
                         listener?.onCursorMove(stepX, stepY)
+                    }
+                    return true
+                }
+
+                // FongKey 4-Way Quick-Flick Cross (zero-occlusion blind flick + optional hold-to-peek)
+                if (quickFlickActive) {
+                    val dx = curX - downX
+                    val dy = curY - downY
+                    val dist = hypot(dx, dy)
+                    val newDir = if (dist < flickCrossDeadzonePx) {
+                        FlickDir.NONE
+                    } else {
+                        quickFlickEverLeftCenter = true
+                        handler.removeCallbacks(quickFlickPeekRunnable)
+                        val deg = Math.toDegrees(atan2((-dy).toDouble(), dx.toDouble()))
+                        when {
+                            deg >= 118.0 || deg <= -155.0 -> FlickDir.UP_LEFT
+                            deg >= 62.0 -> FlickDir.UP
+                            deg >= 22.0 -> FlickDir.UP_RIGHT
+                            deg >= -35.0 -> FlickDir.RIGHT
+                            else -> FlickDir.NONE
+                        }
+                    }
+                    if (newDir != quickFlickDir) {
+                        quickFlickDir = newDir
+                        if (newDir != FlickDir.NONE && prefs.hapticEnabled) {
+                            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        }
+                        invalidate()
                     }
                     return true
                 }
@@ -762,8 +1018,29 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 handler.removeCallbacks(longPressRunnable)
                 handler.removeCallbacks(spaceTrackpadRunnable)
                 handler.removeCallbacks(enterLongPressRunnable)
+                handler.removeCallbacks(quickFlickPeekRunnable)
 
-                if (backspaceSwipeActive) {
+                if (quickFlickActive) {
+                    when (quickFlickDir) {
+                        FlickDir.UP_LEFT -> listener?.onLongPressAction(KeyAction.TOGGLE_TRANSLATE)
+                        FlickDir.UP -> listener?.onLongPressAction(KeyAction.START_VOICE)
+                        FlickDir.UP_RIGHT -> listener?.onLongPressAction(KeyAction.TOGGLE_HANDWRITING)
+                        FlickDir.RIGHT -> listener?.onLongPressAction(KeyAction.TOGGLE_CLIPBOARD)
+                        FlickDir.NONE -> {
+                            if (!quickFlickEverLeftCenter && box != null) {
+                                if (quickFlickPeeking) {
+                                    listener?.onLongPressAction(KeyAction.OPEN_SETTINGS)
+                                } else {
+                                    val upX = event.getX(idx)
+                                    val upY = event.getY(idx)
+                                    val nx = if (width > 0) (upX / width).coerceIn(0f, 1f) else 0f
+                                    val ny = if (height > 0) (upY / height).coerceIn(0f, 1f) else 0f
+                                    listener?.onKeyTap(box.spec, nx, ny, event.eventTime)
+                                }
+                            }
+                        }
+                    }
+                } else if (backspaceSwipeActive) {
                     listener?.onBackspaceSwipeCommit()
                 } else if (trackpadModeActive) {
                     listener?.onTrackpadModeChanged(false)
@@ -808,6 +1085,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
         handler.removeCallbacks(longPressRunnable)
         handler.removeCallbacks(spaceTrackpadRunnable)
         handler.removeCallbacks(enterLongPressRunnable)
+        handler.removeCallbacks(quickFlickPeekRunnable)
         if (notifyCancel && backspaceSwipeActive) {
             listener?.onBackspaceSwipeCancel()
         }
@@ -828,5 +1106,9 @@ class KeyboardCanvasView(context: Context) : View(context) {
         flickDownActive = false
         longPressFired = false
         repeatFired = false
+        quickFlickActive = false
+        quickFlickPeeking = false
+        quickFlickEverLeftCenter = false
+        quickFlickDir = FlickDir.NONE
     }
 }

@@ -42,6 +42,7 @@ enum class KeyAction {
     MODE_TOGGLE_ZH_EN,
     TOGGLE_TRAD_SIMP,
     MODE_SYMBOLS,
+    QUICK_FLICK_123,
     MODE_SYMBOLS_MORE,
     MODE_RETURN_ALPHA,
     MODE_IME_SWITCH,
@@ -49,6 +50,8 @@ enum class KeyAction {
     OPEN_SETTINGS,
     START_VOICE,
     TOGGLE_HANDWRITING,
+    TOGGLE_CLIPBOARD,
+    TOGGLE_TRANSLATE,
 }
 
 data class KeySpec(
@@ -93,6 +96,7 @@ object LayoutSpec {
                 numberRowEnglish,
                 showGlobeKey,
                 isPasswordMode = false,
+                simplifiedMode = simplifiedMode,
             )
             KeyboardMode.QWERTY_PASSWORD -> buildQwertyRows(
                 shiftState,
@@ -101,6 +105,7 @@ object LayoutSpec {
                 withNumberRow = true,
                 showGlobeKey = showGlobeKey,
                 isPasswordMode = true,
+                simplifiedMode = simplifiedMode,
             )
             KeyboardMode.SYMBOLS_123 -> buildSymbolsNumpadRows(enterLabel, enterSubLabel)
             KeyboardMode.SYMBOLS_MORE -> buildSymbolsMoreRows(enterLabel, enterSubLabel)
@@ -228,19 +233,19 @@ object LayoutSpec {
                 k("ㄥ", "？", '/'),
             )
         )
-        // Row 5: ChaoZhuyin / SwiftKey ergonomic bottom row ([123] [中/En] [，] [空白/一聲] [。] [ㄦ] [⌫] [↵/🔍])
+        // Row 5: FongKey ergonomic bottom row ([中/En] [123 4-Way Flick] [，] [空白/一聲] [。] [ㄦ] [⌫] [↵/🔍])
         rows.add(
             buildList {
-                add(fn("123", KeyAction.MODE_SYMBOLS, 1.08f, longPressAction = KeyAction.OPEN_SETTINGS))
                 add(
                     fn(
                         label = "中/En",
                         action = KeyAction.MODE_TOGGLE_ZH_EN,
-                        w = 1.22f,
+                        w = 1.18f,
                         sub = if (simplifiedMode) "简" else "繁",
                         longPressAction = KeyAction.TOGGLE_TRAD_SIMP,
                     )
                 )
+                add(fn("123", KeyAction.QUICK_FLICK_123, 1.12f))
                 add(lit("，", "，", 0.88f, longPressAction = KeyAction.START_VOICE))
                 add(
                     KeySpec(
@@ -269,6 +274,7 @@ object LayoutSpec {
         withNumberRow: Boolean,
         showGlobeKey: Boolean,
         isPasswordMode: Boolean = false,
+        simplifiedMode: Boolean = false,
     ): List<List<KeySpec>> {
         val uppercase = (shiftState != ShiftState.OFF)
         val row1Flicks = if (withNumberRow) "%^~|[]<>{}" else "1234567890"
@@ -317,19 +323,22 @@ object LayoutSpec {
         )
         rows.add(
             buildList {
-                add(
-                    if (isPasswordMode) {
-                        fn("123", KeyAction.MODE_SYMBOLS, 1.20f)
-                    } else {
-                        fn("123", KeyAction.MODE_SYMBOLS, 1.20f, longPressAction = KeyAction.OPEN_SETTINGS)
-                    }
-                )
                 if (isPasswordMode) {
-                    // Never allow escaping QWERTY_PASSWORD into Zhuyin/QWERTY_EN; offer handy password symbols instead!
+                    // Password Armor Mode: strictly lock out Zhuyin/QWERTY_EN switch and 4-Way Flick shortcuts!
+                    add(fn("123", KeyAction.MODE_SYMBOLS, 1.20f))
                     add(lit("_", "_", 1.30f, sub = "-", flick = "-"))
                     add(lit(",", ",", 0.95f))
                 } else {
-                    add(fn("En/中", KeyAction.MODE_TOGGLE_ZH_EN, 1.30f))
+                    add(
+                        fn(
+                            label = "En/中",
+                            action = KeyAction.MODE_TOGGLE_ZH_EN,
+                            w = 1.28f,
+                            sub = if (simplifiedMode) "简" else "繁",
+                            longPressAction = KeyAction.TOGGLE_TRAD_SIMP,
+                        )
+                    )
+                    add(fn("123", KeyAction.QUICK_FLICK_123, 1.22f))
                     add(lit(",", ",", 0.95f, longPressAction = KeyAction.START_VOICE))
                 }
                 add(

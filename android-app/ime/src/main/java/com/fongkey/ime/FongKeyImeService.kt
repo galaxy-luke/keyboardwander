@@ -602,6 +602,8 @@ class FongKeyImeService : InputMethodService() {
                         KeyAction.OPEN_SETTINGS -> openSettingsFromKeyboard()
                         KeyAction.START_VOICE -> toggleOfflineVoice()
                         KeyAction.TOGGLE_HANDWRITING -> toggleHandwritingPad()
+                        KeyAction.TOGGLE_CLIPBOARD -> toggleClipboardPanel(fromQuickFlick = true)
+                        KeyAction.TOGGLE_TRANSLATE -> toggleTranslateMode()
                         KeyAction.TOGGLE_TRAD_SIMP -> toggleTradSimp()
                         KeyAction.CAPS_LOCK_TOGGLE -> {
                             shiftState = if (shiftState == ShiftState.CAPS_LOCK) {
@@ -1676,8 +1678,13 @@ class FongKeyImeService : InputMethodService() {
         return eng.convertText(modeId, text)
     }
 
-    private fun toggleClipboardPanel() {
-        if (!prefs.clipboardHistoryEnabled) return
+    private fun toggleClipboardPanel(fromQuickFlick: Boolean = false) {
+        if (!prefs.clipboardHistoryEnabled) {
+            if (fromQuickFlick) {
+                topToolbar.showStatus("裝甲剪貼簿目前關閉，按住 123 放開可進設定開啟")
+            }
+            return
+        }
         if (armorActive || isPasswordField || isDeviceLockedSafe() || !isUserUnlockedSafe()) {
             topToolbar.showStatus("密碼框／鎖屏狀態停用剪貼簿")
             return
@@ -1757,7 +1764,7 @@ class FongKeyImeService : InputMethodService() {
                 return
             }
 
-            KeyAction.MODE_SYMBOLS -> {
+            KeyAction.MODE_SYMBOLS, KeyAction.QUICK_FLICK_123 -> {
                 commitActiveComposingIfAny()
                 if (mode == KeyboardMode.DAQIAN_41 || mode == KeyboardMode.QWERTY_EN || mode == KeyboardMode.QWERTY_PASSWORD) {
                     lastAlphaMode = mode
@@ -1793,6 +1800,16 @@ class FongKeyImeService : InputMethodService() {
 
             KeyAction.TOGGLE_HANDWRITING -> {
                 toggleHandwritingPad()
+                return
+            }
+
+            KeyAction.TOGGLE_CLIPBOARD -> {
+                toggleClipboardPanel(fromQuickFlick = true)
+                return
+            }
+
+            KeyAction.TOGGLE_TRANSLATE -> {
+                toggleTranslateMode()
                 return
             }
 
