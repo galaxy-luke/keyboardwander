@@ -8,6 +8,7 @@ import android.os.Process
 import android.os.UserManager
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.util.Log
 import net.zetetic.database.sqlcipher.SQLiteDatabase
 import java.io.File
 import java.io.FileOutputStream
@@ -60,8 +61,10 @@ object EncryptedUserDb {
     private const val MAX_TRIGGER_LEN = 32
     private const val MAX_EXPANSION_LEN = 512
 
+    private const val TAG = "FongKeyUserDb"
     private val inProcessLock = Any()
     @Volatile private var nativeLoaded = false
+    @Volatile private var lastErrorDetail: String? = null
 
     data class BoostEntry(
         val ns: String,
@@ -81,7 +84,10 @@ object EncryptedUserDb {
         val hardwareTier: String,
         val boostCount: Int,
         val shortcutCount: Int,
+        val errorDetail: String? = null,
     )
+
+    fun lastError(): String? = lastErrorDetail
 
     fun isUserUnlocked(context: Context): Boolean {
         val um = context.getSystemService(Context.USER_SERVICE) as? UserManager ?: return false
@@ -109,14 +115,30 @@ object EncryptedUserDb {
         return km.isDeviceSecure
     }
 
+    private fun loadExistingKey(ks: KeyStore, alias: String): SecretKey? {
+        return runCatching { ks.getKey(alias, null) as? SecretKey }.getOrNull()
+    }
+
+    private fun generateTeeKey(requireUnlocked: Boolean): SecretKey {
+        val kg = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE_PROVIDER)
+        val builder = KeyGenParameterSpec.Builder(
+            KEY_ALIAS_TEE,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+        )
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+        if (requireUnlocked && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            builder.setUnlockedDeviceRequired(true)
+        }
+        kg.init(builder.build())
+        return kg.generateKey()
+    }
+
     private fun resolveOrCreateWrappingKey(context: Context): Pair<SecretKey, String> {
         val ks = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
-        (ks.getEntry(KEY_ALIAS_STRONGBOX, null) as? KeyStore.SecretKeyEntry)?.let {
-            return it.secretKey to "StrongBox"
-        }
-        (ks.getEntry(KEY_ALIAS_TEE, null) as? KeyStore.SecretKeyEntry)?.let {
-            return it.secretKey to "TEE"
-        }
+        loadExistingKey(ks, KEY_ALIAS_STRONGBOX)?.let { return it to "StrongBox" }
+        loadExistingKey(ks, KEY_ALIAS_TEE)?.let { return it to "TEE" }
 
         // Only set setUnlockedDeviceRequired on Android 15+ (API 35+) when device has a secure lock screen
         // to avoid known Android 12-14 KeyStore UserNotAuthenticatedException bug (MASTER-BLUEPRINT §4.2.5).
@@ -143,20 +165,46 @@ object EncryptedUserDb {
             if (sbKey != null) return sbKey to "StrongBox"
         }
 
-        // Fallback to TEE hardware-backed KeyStore
-        val kg = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE_PROVIDER)
-        val builder = KeyGenParameterSpec.Builder(
-            KEY_ALIAS_TEE,
-            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
-        )
-            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-            .setKeySize(256)
-        if (requireUnlocked && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            builder.setUnlockedDeviceRequired(true)
+        // Fallback to TEE hardware-backed KeyStore (gracefully drop setUnlockedDeviceRequired if OEM KeyStore rejects it)
+        val teeKey = runCatching { generateTeeKey(requireUnlocked) }
+            .getOrElse { generateTeeKey(requireUnlocked = false) }
+        return teeKey to "TEE"
+    }
+
+    private fun wrapPassphraseWithFallback(
+        context: Context,
+        initialKey: SecretKey,
+        initialTier: String,
+        hexKey: ByteArray,
+    ): Pair<ByteArray, String> {
+        fun encryptWith(key: SecretKey): ByteArray {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, key)
+            val iv = cipher.iv
+            val ct = cipher.doFinal(hexKey)
+            val blob = ByteArray(iv.size + ct.size)
+            System.arraycopy(iv, 0, blob, 0, iv.size)
+            System.arraycopy(ct, 0, blob, iv.size, ct.size)
+            return blob
         }
-        kg.init(builder.build())
-        return kg.generateKey() to "TEE"
+
+        // First attempt with resolved key (StrongBox or TEE)
+        val firstAttempt = runCatching { encryptWith(initialKey) to initialTier }
+        if (firstAttempt.isSuccess) return firstAttempt.getOrThrow()
+
+        // If StrongBox or API-35 unlockedDeviceRequired key failed at Cipher.init/doFinal on an OEM ROM,
+        // clean up the unusable alias and fall back cleanly to standard TEE hardware-backed AES-256-GCM.
+        runCatching {
+            val ks = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
+            if (initialTier == "StrongBox" && ks.containsAlias(KEY_ALIAS_STRONGBOX)) {
+                ks.deleteEntry(KEY_ALIAS_STRONGBOX)
+            }
+            if (ks.containsAlias(KEY_ALIAS_TEE)) {
+                ks.deleteEntry(KEY_ALIAS_TEE)
+            }
+        }
+        val fallbackTeeKey = generateTeeKey(requireUnlocked = false)
+        return encryptWith(fallbackTeeKey) to "TEE"
     }
 
     private fun getOrCreateDbPassphraseLocked(context: Context, dir: File): Pair<ByteArray, String> {
@@ -186,13 +234,7 @@ object EncryptedUserDb {
         }
         randomBytes.fill(0)
 
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, wrapKey)
-        val iv = cipher.iv
-        val ct = cipher.doFinal(hexKey)
-        val blob = ByteArray(iv.size + ct.size)
-        System.arraycopy(iv, 0, blob, 0, iv.size)
-        System.arraycopy(ct, 0, blob, iv.size, ct.size)
+        val (blob, actualTier) = wrapPassphraseWithFallback(context, wrapKey, tier, hexKey)
 
         val tmp = File(dir, "$KEY_WRAP_FILE_NAME.${Process.myPid()}.${System.nanoTime()}.tmp")
         FileOutputStream(tmp).use { fos ->
@@ -205,7 +247,7 @@ object EncryptedUserDb {
             hexKey.fill(0)
             throw IllegalStateException("Failed to persist wrapped SQLCipher key")
         }
-        return hexKey to tier
+        return hexKey to actualTier
     }
 
     private inline fun <T> withCrossProcessLock(dir: File, block: () -> T): T {
@@ -224,9 +266,13 @@ object EncryptedUserDb {
         context: Context,
         block: (db: SQLiteDatabase, hardwareTier: String) -> T,
     ): T? {
-        val dir = ceFilesDir(context) ?: return null
-        ensureSqlCipherLoaded()
+        val dir = ceFilesDir(context)
+        if (dir == null) {
+            lastErrorDetail = null
+            return null
+        }
         return runCatching {
+            ensureSqlCipherLoaded()
             withCrossProcessLock(dir) {
                 val (passphrase, tier) = getOrCreateDbPassphraseLocked(context, dir)
                 val dbFile = File(dir, DB_FILE_NAME)
@@ -234,18 +280,31 @@ object EncryptedUserDb {
                 try {
                     db = SQLiteDatabase.openOrCreateDatabase(dbFile, passphrase, null, null, null)
                     ensureSchemaLocked(db)
+                    lastErrorDetail = null
                     block(db, tier)
                 } finally {
-                    passphrase.fill(0)
                     runCatching { db?.close() }
+                    passphrase.fill(0)
                 }
             }
+        }.onFailure { err ->
+            val msg = "${err.javaClass.simpleName}: ${err.message.orEmpty().take(120)}"
+            lastErrorDetail = msg
+            runCatching { Log.w(TAG, "withEncryptedDb failed: $msg") }
         }.getOrNull()
     }
 
+    private fun execPragmaQuery(db: SQLiteDatabase, pragmaSql: String) {
+        // SQLite/SQLCipher PRAGMAs such as secure_delete and journal_mode return a result row.
+        // Using db.execSQL() throws SQLiteException ("Queries can be performed using rawQuery only").
+        db.rawQuery(pragmaSql, null).use { c ->
+            c.moveToFirst()
+        }
+    }
+
     private fun ensureSchemaLocked(db: SQLiteDatabase) {
-        db.execSQL("PRAGMA secure_delete = ON;")
-        db.execSQL("PRAGMA journal_mode = TRUNCATE;")
+        execPragmaQuery(db, "PRAGMA secure_delete = ON;")
+        execPragmaQuery(db, "PRAGMA journal_mode = TRUNCATE;")
         if (db.version < SCHEMA_VERSION) {
             db.beginTransaction()
             try {
@@ -324,7 +383,13 @@ object EncryptedUserDb {
                 if (c.moveToFirst()) shortcuts = c.getInt(0)
             }
             DbStatus(mounted = true, hardwareTier = tier, boostCount = boosts, shortcutCount = shortcuts)
-        } ?: DbStatus(mounted = false, hardwareTier = "BFU/Locked", boostCount = 0, shortcutCount = 0)
+        } ?: DbStatus(
+            mounted = false,
+            hardwareTier = if (isUserUnlocked(context) && !context.isDeviceProtectedStorage) "InitError" else "BFU/Locked",
+            boostCount = 0,
+            shortcutCount = 0,
+            errorDetail = lastErrorDetail,
+        )
     }
 
     fun loadTopBoosts(context: Context, limit: Int = 2048): List<BoostEntry> {

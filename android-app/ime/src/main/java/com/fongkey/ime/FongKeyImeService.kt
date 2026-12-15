@@ -578,11 +578,16 @@ class FongKeyImeService : InputMethodService() {
         }
     }
 
-    private fun matchPersonalShortcuts(rawCandidate: String, composingText: String): List<String> {
+    private fun matchPersonalShortcuts(
+        rawCandidate: String,
+        composingText: String,
+        firstCandidate: String = "",
+    ): List<String> {
         if (isLearningBlocked() || isPasswordField || cachedPersonalShortcuts.isEmpty()) return emptyList()
         val key1 = rawCandidate.trim().lowercase()
         val key2 = composingText.trim().lowercase()
-        if (key1.isEmpty() && key2.isEmpty()) return emptyList()
+        val key3 = firstCandidate.trim().lowercase()
+        if (key1.isEmpty() && key2.isEmpty() && key3.isEmpty()) return emptyList()
         val activeLangGroup = when {
             mode == KeyboardMode.QWERTY_EN -> EncryptedUserDb.GROUP_EN
             simplifiedMode -> EncryptedUserDb.GROUP_ZH_CN
@@ -591,7 +596,10 @@ class FongKeyImeService : InputMethodService() {
         val out = ArrayList<String>(2)
         for (sc in cachedPersonalShortcuts) {
             if (sc.group != EncryptedUserDb.GROUP_ALL && sc.group != activeLangGroup) continue
-            if ((key1.isNotEmpty() && sc.trigger == key1) || (key2.isNotEmpty() && sc.trigger == key2)) {
+            val matched = (key1.isNotEmpty() && sc.trigger == key1) ||
+                (key2.isNotEmpty() && sc.trigger == key2) ||
+                (key3.isNotEmpty() && sc.trigger == key3)
+            if (matched) {
                 if (!out.contains(sc.expansion)) {
                     out.add(sc.expansion)
                     if (out.size >= 3) break
@@ -2728,7 +2736,8 @@ class FongKeyImeService : InputMethodService() {
                 currentEmailSuggestions = emptyList()
                 emailCommittedPrefixLen = 0
                 val rawKeyHint = resp.candidates.lastOrNull().orEmpty()
-                val scMatches = matchPersonalShortcuts(rawKeyHint, resp.composingText)
+                val firstCandHint = resp.candidates.firstOrNull().orEmpty()
+                val scMatches = matchPersonalShortcuts(rawKeyHint, resp.composingText, firstCandHint)
                 activeShortcutMatches = scMatches
                 val merged = if (scMatches.isNotEmpty()) {
                     scMatches + resp.candidates.filterNot { it in scMatches }

@@ -180,7 +180,9 @@ class EncryptedVaultSection(
                             refresh()
                             Toast.makeText(activity, "已加密寫入：$trig → $exp", Toast.LENGTH_SHORT).show()
                         } else {
-                            Toast.makeText(activity, "寫入失敗（請確認裝置已解鎖）", Toast.LENGTH_SHORT).show()
+                            val err = EncryptedUserDb.lastError()
+                            val msg = if (err != null) "寫入失敗：$err" else "寫入失敗（請確認裝置已解鎖）"
+                            Toast.makeText(activity, msg, Toast.LENGTH_LONG).show()
                         }
                     }
                 }
@@ -336,10 +338,13 @@ class EncryptedVaultSection(
                 groupFilter = if (selectedGroup == EncryptedUserDb.GROUP_ALL) null else selectedGroup,
             )
             activity.runOnUiThread {
-                statusBadgeTv.text = if (status.mounted) {
-                    "SQLCipher AES-256 · ${status.hardwareTier} 已掛載 · 學習詞頻 ${status.boostCount} 筆 · 個人字典 ${status.shortcutCount} 筆"
-                } else {
-                    "裝置鎖定中（離線裝甲唯讀態）"
+                statusBadgeTv.text = when {
+                    status.mounted ->
+                        "SQLCipher AES-256 · ${status.hardwareTier} 已掛載 · 學習詞頻 ${status.boostCount} 筆 · 個人字典 ${status.shortcutCount} 筆"
+                    status.errorDetail != null ->
+                        "金庫初始化異常：${status.errorDetail}"
+                    else ->
+                        "裝置鎖定中（離線裝甲唯讀態）"
                 }
                 renderShortcutList(list)
             }
