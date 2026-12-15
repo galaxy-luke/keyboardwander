@@ -315,7 +315,7 @@ object ManifestUpdater {
                 manifestVersion = 0L,
                 announcements = emptyList(),
                 hotfix = null,
-                message = "離線模式或無法連線（${t.javaClass.simpleName}）；FengKey 所有輸入與語音皆 100% 離線可用。",
+                message = "離線模式或無法連線（${t.javaClass.simpleName}）；Keyboard-Wander 所有輸入與語音皆 100% 離線可用。",
             )
         } finally {
             runCatching { conn?.disconnect() }

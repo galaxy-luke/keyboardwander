@@ -34,7 +34,7 @@ object QuickFlickCatalog {
     const val DEFAULT_DOWN_LEFT = ACTION_NONE
 
     val ALL: List<QuickFlickOption> = listOf(
-        QuickFlickOption(ACTION_SETTINGS, "FengKey 設定", "設定", "快速開啟主設定中心"),
+        QuickFlickOption(ACTION_SETTINGS, "鍵盤漫遊 設定", "設定", "快速開啟主設定中心"),
         QuickFlickOption(ACTION_TRANSLATE, "離線即時翻譯", "翻譯", "100% 離線雙向即時翻譯列"),
         QuickFlickOption(ACTION_VOICE, "離線語音輸入", "語音", "啟動本機離線語音辨識"),
         QuickFlickOption(ACTION_HANDWRITING, "離線手寫輸入", "手寫", "開啟手寫板（支援全螢幕手寫）"),

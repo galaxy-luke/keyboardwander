@@ -181,7 +181,7 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
 
         cursorLeftBtn = makeArrowBtn(leftArrowIcon, "游標左移", -1)
         cursorRightBtn = makeArrowBtn(rightArrowIcon, "游標右移", +1)
-        settingsBtn = makeIconPill(settingsIcon, "FengKey 設定").apply {
+        settingsBtn = makeIconPill(settingsIcon, "鍵盤漫遊 設定").apply {
             setOnClickListener { listener?.onOpenSettingsClick() }
         }
 

@@ -102,7 +102,7 @@ class SupportAndSponsorSection(
 
     fun buildInto(parent: LinearLayout) {
         val descTv = TextView(activity).apply {
-            text = "FengKey 承諾所有輸入法核心功能永久免費、零帳號、零訂閱陷阱、鍵盤本體永遠 0 聯網與 0 廣告。"
+            text = "Keyboard-Wander 承諾所有輸入法核心功能永久免費、零帳號、零訂閱陷阱、鍵盤本體永遠 0 聯網與 0 廣告。"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setLineSpacing(dp(2f).toFloat(), 1f)
             setPadding(0, dp(2f), 0, dp(10f))
@@ -123,13 +123,13 @@ class SupportAndSponsorSection(
                 background = GradientDrawable().apply { cornerRadius = dp(12f).toFloat() }
                 setOnClickListener {
                     AlertDialog.Builder(activity)
-                        .setTitle("感謝支持 FengKey（${tier.title}）")
+                        .setTitle("感謝支持 Keyboard-Wander（${tier.title}）")
                         .setMessage(
                             "贊助方案：${tier.title}（${tier.priceLabel} · 一次性小額贊助，絕無自動續訂）\n\n" +
                                 "商店一次性贊助結帳將於正式上架 Google Play 後自動啟用；本鍵盤所有核心功能永久免費、絕不鎖功能，且鍵盤本體永遠保持 100% 離線零網路。",
                         )
                         .setPositiveButton("感謝支持") { _, _ ->
-                            Toast.makeText(activity, "非常感謝您對 FengKey 的支持！", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(activity, "非常感謝您對 Keyboard-Wander 的支持！", Toast.LENGTH_SHORT).show()
                         }
                         .show()
                 }

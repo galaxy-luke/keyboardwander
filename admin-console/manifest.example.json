@@ -14,7 +14,7 @@
       "id": "ann-2026-12-15-stage1c",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "FengKey Stage 1C：已啟用 BLAKE3-512 與 NIST ML-DSA-65 抗量子混合雙簽章",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊：已啟用 BLAKE3-512 與 NIST ML-DSA-65 抗量子混合雙簽章",
       "body_zh_hant": "鍵盤本體維持 0 聯網、0 廣告、0 追蹤；所有更新與離線語音包均可在設定頁實測 512-bit 雜湊完整性。",
       "action_url": "https://github.com/galaxy-luke/FengKey/releases",
       "expires_at": "2027-06-30T00:00:00Z"

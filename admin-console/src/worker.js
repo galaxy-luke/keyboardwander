@@ -1,5 +1,5 @@
 /**
- * FengKey (風之鍵盤) Unified Zero-PII Operations Worker (Cloudflare Workers + D1 + R2 + Static Assets)
+ * Keyboard-Wander (鍵盤漫遊) Unified Zero-PII Operations Worker (Cloudflare Workers + D1 + R2 + Static Assets)
  * Domain: feng543-workshop.com / update.feng543-workshop.com / admin.feng543-workshop.com
  *
  * Privacy Constitution:

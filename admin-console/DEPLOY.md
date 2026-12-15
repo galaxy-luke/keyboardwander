@@ -1,4 +1,4 @@
-# 風之鍵盤（FengKey）Cloudflare Workers + R2 + D1 零月租部署指南
+# 鍵盤漫遊（Keyboard-Wander）Cloudflare Workers + R2 + D1 零月租部署指南
 
 > **主網域**：`feng543-workshop.com`
 > **更新／R2 下載**：`update.feng543-workshop.com`

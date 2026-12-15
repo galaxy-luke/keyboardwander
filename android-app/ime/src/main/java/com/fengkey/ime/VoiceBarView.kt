@@ -86,7 +86,7 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
         settingsBtn = ImageView(context).apply {
             setImageDrawable(settingsIcon)
             scaleType = ImageView.ScaleType.CENTER
-            contentDescription = "FengKey 設定"
+            contentDescription = "鍵盤漫遊 設定"
             background = GradientDrawable().apply {
                 cornerRadius = dp(8f).toFloat()
             }
@@ -149,7 +149,7 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
         statusText.text = when {
             !customMessage.isNullOrEmpty() -> customMessage
             state == 1 -> "正在載入離線語音引擎…"
-            state == 2 -> "正在聆聽…"
+            state == 2 -> "全程收音中 · 即時轉譯"
             state == 3 -> "辨識轉寫中…"
             state == 4 -> "點選麥克風以聽寫"
             else -> "點選麥克風以聽寫"
@@ -163,9 +163,9 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
         waveButton.updateLevel(level0To100, speechDetected)
         if (currentState == 2) {
             statusText.text = when {
-                speechDetected -> "偵測人聲 · 正在聆聽…"
-                silenceRemainingSec in 1..3 -> "正在聆聽…（${silenceRemainingSec} 秒後暫停）"
-                else -> "正在聆聽…"
+                speechDetected -> "收音轉譯中…"
+                silenceRemainingSec in 1..3 -> "全程收音中…（${silenceRemainingSec} 秒後暫停）"
+                else -> "全程收音中 · 即時轉譯"
             }
         }
     }

@@ -403,6 +403,10 @@ class FengKeyImeService : InputMethodService() {
             runCatching { service?.linkToDeath(voiceDeathRecipient, 0) }
             if (voiceState == 1 && activeVoiceNonce > 0L) {
                 launchVoiceOnBoundService(activeVoiceNonce)
+            } else if (voiceState == 0 && !armorActive && !isPasswordField && isUserUnlockedSafe() &&
+                OfflineModelRegistry.isEngineReady(this@FengKeyImeService, prefs.voiceEngineMode)
+            ) {
+                runCatching { svc.prewarm(prefs.voiceEngineMode, prefs.vadThresholdX100()) }
             }
         }
 
@@ -501,7 +505,7 @@ class FengKeyImeService : InputMethodService() {
                 }
                 voiceState = 4
                 val msg = when (errorCode) {
-                    1 -> "請先至 FengKey 設定授予麥克風權限"
+                    1 -> "請先至 鍵盤漫遊 設定授予麥克風權限"
                     3 -> "偵測到靜音幀（HyperOS 麥克風受限）"
                     4 -> "系統拒絕背景錄音，請點設定頁重試"
                     else -> "語音引擎錯誤 ($errorCode)"
@@ -1445,6 +1449,7 @@ class FengKeyImeService : InputMethodService() {
         }
         // Apply voice layout mode AFTER sensitive check kills voice (eliminates 1-frame flicker in password box)
         applyVoiceLayoutMode(voiceOpen = (voiceState != 0))
+        prewarmOfflineVoiceIfReady(sensitive = sensitive, voiceReadyNow = voiceReadyNow)
         applyCandidateBarSizing()
         applySideMargins()
         applyBottomSpacerHeight()
@@ -3436,6 +3441,19 @@ class FengKeyImeService : InputMethodService() {
                 voiceState = 4
                 updateVoiceBarState(4, "無法連接離線語音進程")
             }
+        }
+    }
+
+    private fun prewarmOfflineVoiceIfReady(sensitive: Boolean, voiceReadyNow: Boolean) {
+        if (sensitive || !voiceReadyNow || voiceState != 0) return
+        val existing = voiceService
+        if (existing != null) {
+            runCatching { existing.prewarm(prefs.voiceEngineMode, prefs.vadThresholdX100()) }
+            return
+        }
+        if (!voiceBound) {
+            val intent = Intent().setClassName(packageName, "com.fengkey.offlineai.OfflineVoiceService")
+            voiceBound = bindService(intent, voiceConn, Context.BIND_AUTO_CREATE)
         }
     }
 

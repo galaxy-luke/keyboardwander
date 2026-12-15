@@ -272,17 +272,17 @@ class ZeroPiiDebugSection(
                             .setMessage("以下即為完整技術資料，絕無任何打字內容、個人字典、剪貼簿或帳號資訊：")
                             .setView(sv)
                             .setPositiveButton("複製並開 GitHub 回報") { _, _ ->
-                                copyText("FengKey Zero-PII Debug", jsonText)
+                                copyText("Keyboard-Wander Zero-PII Debug", jsonText)
                                 Toast.makeText(activity, "已複製零個資診斷 JSON，可直接貼入 GitHub Issue", Toast.LENGTH_LONG).show()
                                 val issueUrl = "https://github.com/galaxy-luke/FengKey/issues/new?title=" +
-                                    Uri.encode("[Bug Report] FengKey Diagnostic") +
+                                    Uri.encode("[Bug Report] Keyboard-Wander Diagnostic") +
                                     "&body=" + Uri.encode("```json\n$jsonText\n```\n\n請補充重現步驟：")
                                 runCatching {
                                     activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(issueUrl)))
                                 }
                             }
                             .setNeutralButton("僅複製 JSON") { _, _ ->
-                                copyText("FengKey Zero-PII Debug", jsonText)
+                                copyText("Keyboard-Wander Zero-PII Debug", jsonText)
                                 Toast.makeText(activity, "已複製診斷 JSON", Toast.LENGTH_SHORT).show()
                             }
                             .setNegativeButton("關閉", null)

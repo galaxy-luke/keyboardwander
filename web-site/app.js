@@ -64,8 +64,8 @@
       }
       statusEl.className = "form-status ok";
       statusEl.textContent = data.id
-        ? `已收到您的訊息（單號 #${data.id}），感謝您支持風之鍵盤！`
-        : "已收到您的訊息，感謝您支持風之鍵盤！";
+        ? `已收到您的訊息（單號 #${data.id}），感謝您支持鍵盤漫遊！`
+        : "已收到您的訊息，感謝您支持鍵盤漫遊！";
       form.reset();
     } catch (err) {
       statusEl.className = "form-status err";

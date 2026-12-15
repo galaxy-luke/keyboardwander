@@ -442,7 +442,7 @@ class SettingsActivity : Activity() {
             parent = tabGeneralContainer,
             id = "support",
             icon = SettingsIcon.SHIELD_CHECK,
-            title = "贊助支持 FengKey",
+            title = "贊助支持 Keyboard-Wander",
             subtitle = "一次性小額贊助 · 零訂閱陷阱 · 鍵盤本體永遠 0 廣告",
             defaultExpanded = true,
             sponsorAccent = true,
@@ -550,7 +550,7 @@ class SettingsActivity : Activity() {
         val logoDrawable = FengKeyLogoDrawable(dp(34f), activePalette.accentBg, activePalette.accentText)
         val logoView = ImageView(this).apply {
             setImageDrawable(logoDrawable)
-            contentDescription = "FengKey"
+            contentDescription = "鍵盤漫遊 Keyboard-Wander"
         }
 
         val wordmark = TextView(this).apply {
@@ -573,9 +573,9 @@ class SettingsActivity : Activity() {
 
         themeAppliers.add { p ->
             logoDrawable.setPaletteColors(p.accentBg, p.accentText)
-            val ss = SpannableString("FengKey")
-            ss.setSpan(ForegroundColorSpan(p.appTextPrimary), 0, 4, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            ss.setSpan(ForegroundColorSpan(p.accentBg), 4, 7, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            val ss = SpannableString("鍵盤漫遊")
+            ss.setSpan(ForegroundColorSpan(p.appTextPrimary), 0, 2, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            ss.setSpan(ForegroundColorSpan(p.accentBg), 2, 4, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             wordmark.text = ss
 
             shieldIcon.setIconColor(p.candPrimaryText)
@@ -607,7 +607,7 @@ class SettingsActivity : Activity() {
             typeface = Typeface.DEFAULT_BOLD
         }
         wizardCollapsedLabel = TextView(this).apply {
-            text = "FengKey 已完整就緒（3/3）"
+            text = "鍵盤漫遊 已完整就緒（3/3）"
             setCompoundDrawables(checkReadyIcon, null, null, null)
             compoundDrawablePadding = dp(8f)
             gravity = Gravity.CENTER_VERTICAL
@@ -691,7 +691,7 @@ class SettingsActivity : Activity() {
             return Triple(row, circle, sView)
         }
 
-        val (r1, c1, s1) = buildStepRow("1", "啟用 FengKey 輸入法", "前往系統輸入法清單開啟 FengKey") {
+        val (r1, c1, s1) = buildStepRow("1", "啟用 鍵盤漫遊 輸入法", "前往系統輸入法清單開啟 鍵盤漫遊") {
             startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
         }
         val (r2, c2, s2) = buildStepRow("2", "切換為預設鍵盤", "點選彈出系統輸入法選單") {
@@ -727,7 +727,7 @@ class SettingsActivity : Activity() {
         wizardExpandedBody.addView(batteryLink)
 
         wizardCtaBtn = TextView(this).apply {
-            text = "立即啟用 FengKey"
+            text = "立即啟用 鍵盤漫遊"
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             typeface = Typeface.DEFAULT_BOLD
@@ -1330,7 +1330,7 @@ class SettingsActivity : Activity() {
             topMargin = dp(4f)
             bottomMargin = dp(10f)
         }
-        val samples = listOf("今天", "天氣", "真好", "FengKey", "謝謝")
+        val samples = listOf("今天", "天氣", "真好", "漫遊", "謝謝")
         val hPad = dp((fontSp * 0.65f).coerceIn(10f, 22f))
         val minW = dp((fontSp * 2.55f).coerceIn(46f, 88f))
         val p = activePalette
@@ -2672,11 +2672,11 @@ class SettingsActivity : Activity() {
 
         val doneCount = listOf(enabled, selected, micOk).count { it }
         wizardProgressPill.text = "進度 $doneCount/3"
-        step1Sub.text = if (enabled) "已在系統輸入法清單開啟" else "點擊前往系統設定開啟 FengKey"
+        step1Sub.text = if (enabled) "已在系統輸入法清單開啟" else "點擊前往系統設定開啟 鍵盤漫遊"
         step2Sub.text = if (selected) "已設為目前預設輸入法" else "點擊彈出系統輸入法選單切換"
         step3Sub.text = if (micOk) "已授權麥克風（純離線本機辨識）" else "點擊授予麥克風權限（全程不上傳）"
         wizardCtaBtn.text = when {
-            !enabled -> "1. 立即啟用 FengKey 輸入法"
+            !enabled -> "1. 立即啟用 鍵盤漫遊 輸入法"
             !selected -> "2. 立即切換為預設鍵盤"
             !micOk -> "3. 授予離線語音麥克風權限"
             else -> "收合精靈"
@@ -3386,7 +3386,7 @@ class SettingsActivity : Activity() {
             background = GradientDrawable().apply { cornerRadius = dp(16f).toFloat() }
         }
         val titleTv = TextView(this).apply {
-            text = "贊助支持 FengKey"
+            text = "贊助支持 Keyboard-Wander"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
             typeface = Typeface.DEFAULT_BOLD
         }
@@ -3656,7 +3656,7 @@ class SettingsActivity : Activity() {
     }
 
     private fun buildGestureGuideTab(parent: LinearLayout) {
-        parent.addView(makeSectionTitle("FengKey 手勢與快捷操作圖解", SettingsIcon.KEYBOARD))
+        parent.addView(makeSectionTitle("鍵盤漫遊 手勢與快捷操作圖解", SettingsIcon.KEYBOARD))
 
         data class GuideItem(val kind: GestureGuideKind, val title: String, val desc: String)
         val guides = listOf(

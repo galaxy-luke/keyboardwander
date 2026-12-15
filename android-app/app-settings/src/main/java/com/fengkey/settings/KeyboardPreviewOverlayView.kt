@@ -164,7 +164,7 @@ class KeyboardPreviewOverlayView(context: Context) : View(context) {
 
         // 2. Candidate Card Strip (exact candidateFontSp height!)
         canvas.drawRect(0f, y, w, y + candH, candBarPaint)
-        val candSamples = listOf("繁體", "好", "用", "FengKey", "謝謝")
+        val candSamples = listOf("繁體", "好", "用", "漫遊", "謝謝")
         val hPad = dp((prefs.candidateFontSp * 0.65f).coerceIn(10f, 22f))
         val minCardW = dp((prefs.candidateFontSp * 2.55f).coerceIn(46f, 88f))
         val gap = dp(6f)

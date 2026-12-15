@@ -2,12 +2,15 @@ package com.fengkey.ipc;
 
 import com.fengkey.ipc.IVoiceCallback;
 
-// Protocol v2 IPC contract between :ime (air-gapped) and :offline_ai (isolated process).
+// Protocol v3 IPC contract between :ime (air-gapped) and :offline_ai (isolated process).
 interface IVoiceService {
     int getProtocolVersion();
 
+    // Quietly preloads VAD + recognizer into :offline_ai RAM so mic start has 0ms model-load lag.
+    oneway void prewarm(int engineMode, int vadThresholdX100);
+
     // Starts a continuous offline voice session with hardware noise suppression + Silero VAD + silence auto-stop.
-    // engineMode: 1 = WHISPER (MIT), 2 = ZIPFORMER (Apache-2.0)
+    // engineMode: 1 = WHISPER (MIT), 2 = ZIPFORMER (Apache-2.0), 3 = HYBRID
     // silenceTimeoutSec: auto-pause after N continuous seconds with zero human speech (default 8)
     // vadThresholdX100: 40 (relaxed) / 55 (standard) / 70 (strong noise filter)
     boolean startSession(

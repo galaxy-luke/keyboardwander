@@ -1,4 +1,4 @@
-# Google Play 上架資料包 — 風之鍵盤（FengKey）
+# Google Play 上架資料包 — 鍵盤漫遊（Keyboard-Wander）
 
 > **套件識別碼（上架後永久鎖定）**：`com.fengkey.ime`
 > **目標平台**：Android 9+（`minSdk = 28`, `targetSdk = 35`, 100% 16 KB ELF 頁面對齊）
@@ -8,11 +8,11 @@
 ## 1. 商店基本資訊（Store Listing）
 
 ### 繁體中文（台灣 `zh-TW`）
-- **應用程式名稱（30 字內）**：`風之鍵盤 FengKey — 離線隱私輸入法`
+- **應用程式名稱（30 字內）**：`鍵盤漫遊 Keyboard-Wander — 離線輸入法`
 - **簡短說明（80 字內）**：
   > 100% 離線防竊資注音／拼音／語音／手寫輸入法：鍵盤實體零聯網、零廣告、抗量子雙簽章驗證與本地 AES-256 加密。
 - **完整說明（4,000 字內）**：
-  > **風之鍵盤（FengKey）** 是一款為隱私與極致手感而生的純原生 Android 輸入法。我們堅持鍵盤打字本體 **物理零網路連線、零廣告、零帳號、零訂閱陷阱**——你的每一次打字、語音與個人字典，100% 留在你自己的手機裡。
+  > **鍵盤漫遊（Keyboard-Wander）** 是一款為隱私與極致手感而生的純原生 Android 輸入法。我們堅持鍵盤打字本體 **物理零網路連線、零廣告、零帳號、零訂閱陷阱**——你的每一次打字、語音與個人字典，100% 留在你自己的手機裡。
   >
   > **【全能中文與雙語輸入體驗】**
   > • **多元注音配置**：標準大千 41 鍵（支援首碼聲母簡拼快打，如 `ㄋㄕㄅㄕ` → 你是不是）、倚天 26 鍵、許氏 26 鍵、3×4 九宮格。
@@ -33,7 +33,7 @@
   > • **認證來源 ＋ 抗量子雙簽章核驗**：離線套件皆經 512-bit BLAKE3 / SHA-512 完整性雜湊與 Ed25519 ＋ NIST FIPS 204 ML-DSA-65 抗量子雙簽章驗證。
 
 ### English (`en-US`)
-- **App Name**: `FengKey — Offline Privacy Keyboard`
+- **App Name**: `Keyboard-Wander`
 - **Short Description**:
   > 100% offline privacy keyboard: Zhuyin, Pinyin, Glide, Offline Voice & Handwriting with zero keyboard networking, zero ads, and AES-256 local encryption.
 

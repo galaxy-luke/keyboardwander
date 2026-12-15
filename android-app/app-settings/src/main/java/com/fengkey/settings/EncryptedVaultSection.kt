@@ -448,7 +448,7 @@ class EncryptedVaultSection(
                 val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = "application/octet-stream"
-                    putExtra(Intent.EXTRA_TITLE, "FengKey_Backup_$stamp.fengkeybak")
+                    putExtra(Intent.EXTRA_TITLE, "Keyboard-Wander_Backup_$stamp.fengkeybak")
                 }
                 runCatching {
                     @Suppress("DEPRECATION")
