@@ -561,7 +561,6 @@ class FongKeyImeService : InputMethodService() {
                 override fun onQuickPasteClick() = pasteQuickPill()
                 override fun onUndoSwipeDelete() = undoLastSwipeDelete()
                 override fun onCursorArrowStep(deltaX: Int) = handleCursorMove(deltaX, 0)
-                override fun onResizeButtonClick() = openResizeOverlay()
                 override fun onOpenSettingsClick() = openSettingsFromKeyboard()
             }
         }
