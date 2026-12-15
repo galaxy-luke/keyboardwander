@@ -113,11 +113,12 @@ class SupportAndSponsorSection(
         val row = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            isBaselineAligned = false
         }
         tiers.forEachIndexed { idx, tier ->
             val card = LinearLayout(activity).apply {
                 orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER_HORIZONTAL
+                gravity = Gravity.CENTER
                 setPadding(dp(8f), dp(11f), dp(8f), dp(11f))
                 background = GradientDrawable().apply { cornerRadius = dp(12f).toFloat() }
                 setOnClickListener {
@@ -152,6 +153,7 @@ class SupportAndSponsorSection(
                 text = tier.subtitle
                 gravity = Gravity.CENTER
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                minLines = 2
                 maxLines = 2
             }
             card.addView(titleTv)
@@ -171,7 +173,7 @@ class SupportAndSponsorSection(
 
             row.addView(
                 card,
-                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
                     if (idx > 0) marginStart = dp(6f)
                 },
             )
