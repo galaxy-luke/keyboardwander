@@ -1,0 +1,442 @@
+package com.fengkey.ime
+
+import android.content.Context
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
+import android.widget.TextView
+import com.fengkey.ipc.ImeThemePalette
+import com.fengkey.ipc.ThemeCatalog
+
+/**
+ * Full-width candidate & next-word recommendation card strip (zero Jetpack Compose, zero Emoji).
+ * Supports single-row, two-row (Compact Voice Mode), trackpad banner, and clear-all confirm bar.
+ */
+class CandidateBarView(context: Context) : LinearLayout(context) {
+
+    interface Listener {
+        fun onCandidateClick(index: Int)
+        fun onConfirmClearAll()
+        fun onCancelClearAll()
+    }
+
+    var listener: Listener? = null
+    var onContentChanged: (() -> Unit)? = null
+
+    private val density = resources.displayMetrics.density
+    private val strokePx = 1.85f * density
+    private var palette: ImeThemePalette = ThemeCatalog.resolve(ThemeCatalog.SYSTEM_AUTO_ID, isSystemDark = false)
+
+    private val moveIcon: VectorIconDrawable
+    private val warnIcon: VectorIconDrawable
+    private val trashIcon: VectorIconDrawable
+
+    private val trackpadBanner: TextView
+    private val clearAllConfirmBar: LinearLayout
+    private val clearAllMsg: TextView
+    private val clearAllConfirmBtn: TextView
+    private val clearAllCancelBtn: TextView
+    private val candScroll: HorizontalScrollView
+    private val candStack: LinearLayout
+    private val candRowTop: LinearLayout
+    private val candRowBottom: LinearLayout
+
+    private data class CardSlot(
+        val container: LinearLayout,
+        val mainTv: TextView,
+        val subTv: TextView,
+        val bg: GradientDrawable,
+    )
+
+    private val topSlots = ArrayList<CardSlot>(24)
+    private val bottomSlots = ArrayList<CardSlot>(16)
+    private var colCardDefaultBg = palette.candPrimaryBg
+    private var colCardNormalBg = palette.appBg
+    private var colCardDefaultFg = palette.candPrimaryText
+    private var colCardNormalFg = palette.keyMainText
+    private var colCardSubFg = palette.keySubText
+
+    private val sharedCardClick = OnClickListener { v ->
+        val idx = (v.tag as? Int) ?: return@OnClickListener
+        listener?.onCandidateClick(idx)
+    }
+
+    private var candidateFontSp: Int = 20
+    private var twoRowMode: Boolean = false
+    private var lastCandidates: List<String> = emptyList()
+    private var lastSubLabels: List<String> = emptyList()
+    private var lastHighlightFirst: Boolean = false
+    private var clearAllPromptVisible: Boolean = false
+
+    private fun dp(v: Float): Int =
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, resources.displayMetrics).toInt()
+
+    init {
+        orientation = HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(5f), dp(2f), dp(5f), dp(2f))
+
+        moveIcon = VectorIconDrawable(ImeIcon.MOVE_ARROWS, dp(16f), palette.accentBg, strokePx)
+        warnIcon = VectorIconDrawable(ImeIcon.WARNING, dp(16f), palette.warnText, strokePx)
+        trashIcon = VectorIconDrawable(ImeIcon.TRASH, dp(14f), Color.WHITE, strokePx)
+
+        trackpadBanner = TextView(context).apply {
+            text = "拖曳手指可移動游標（支援上下左右）"
+            gravity = Gravity.CENTER
+            setCompoundDrawables(moveIcon, null, null, null)
+            compoundDrawablePadding = dp(6f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = Typeface.DEFAULT_BOLD
+            visibility = View.GONE
+        }
+
+        clearAllMsg = TextView(context).apply {
+            text = "確定要清空整篇文字？"
+            setCompoundDrawables(warnIcon, null, null, null)
+            compoundDrawablePadding = dp(6f)
+            gravity = Gravity.CENTER_VERTICAL
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(4f), 0, dp(8f), 0)
+        }
+        clearAllConfirmBtn = TextView(context).apply {
+            text = "確定刪除"
+            setCompoundDrawables(trashIcon, null, null, null)
+            compoundDrawablePadding = dp(4f)
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(12f), dp(4f), dp(12f), dp(4f))
+            background = GradientDrawable().apply {
+                setColor(0xFFC62828.toInt())
+                cornerRadius = dp(7f).toFloat()
+            }
+            setOnClickListener {
+                showClearAllConfirm(false)
+                listener?.onConfirmClearAll()
+            }
+        }
+        clearAllCancelBtn = TextView(context).apply {
+            text = "取消"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(12f), dp(4f), dp(12f), dp(4f))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(7f).toFloat()
+            }
+            setOnClickListener {
+                showClearAllConfirm(false)
+                listener?.onCancelClearAll()
+            }
+        }
+
+        clearAllConfirmBar = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+            addView(clearAllMsg, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+            addView(
+                clearAllConfirmBtn,
+                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT).apply { marginEnd = dp(6f) },
+            )
+            addView(clearAllCancelBtn, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT))
+        }
+
+        candRowTop = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        candRowBottom = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+        }
+        candStack = LinearLayout(context).apply {
+            orientation = VERTICAL
+            addView(candRowTop, LayoutParams(LayoutParams.WRAP_CONTENT, 0, 1f))
+            addView(
+                candRowBottom,
+                LayoutParams(LayoutParams.WRAP_CONTENT, 0, 1f).apply { topMargin = dp(4f) },
+            )
+        }
+        candScroll = ClampedHorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            isFillViewport = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(candStack, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT))
+        }
+
+        addView(trackpadBanner, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        addView(clearAllConfirmBar, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        addView(candScroll, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+
+        applyTheme(palette)
+    }
+
+    fun applyTheme(newPalette: ImeThemePalette) {
+        palette = newPalette
+        setBackgroundColor(newPalette.imeCandidateBg)
+
+        val bannerColor = if (newPalette.isDark) newPalette.candPrimaryText else newPalette.accentBg
+        trackpadBanner.setTextColor(bannerColor)
+        moveIcon.setIconColor(bannerColor)
+
+        clearAllMsg.setTextColor(newPalette.warnText)
+        warnIcon.setIconColor(newPalette.warnText)
+
+        clearAllCancelBtn.setTextColor(newPalette.keyMainText)
+        (clearAllCancelBtn.background as? GradientDrawable)?.setColor(newPalette.fnKeyBg)
+
+        colCardDefaultBg = newPalette.candPrimaryBg
+        colCardNormalBg = if (newPalette.isDark) newPalette.keyBg else newPalette.appBg
+        colCardDefaultFg = newPalette.candPrimaryText
+        colCardNormalFg = newPalette.keyMainText
+        colCardSubFg = newPalette.keySubText
+
+        for (slot in topSlots) slot.subTv.setTextColor(colCardSubFg)
+        for (slot in bottomSlots) slot.subTv.setTextColor(colCardSubFg)
+        if (lastCandidates.isNotEmpty()) {
+            renderCandidateCards(lastCandidates, lastHighlightFirst, lastSubLabels)
+        }
+    }
+
+    fun recommendedHeightPx(): Int {
+        val singleDp = (candidateFontSp * 1.55f + 7f).coerceIn(34f, 64f)
+        val totalDp = if (twoRowMode) (singleDp * 1.82f).coerceIn(68f, 118f) else singleDp
+        return dp(totalDp)
+    }
+
+    fun hasDisplayContent(): Boolean =
+        lastCandidates.isNotEmpty() || trackpadBanner.visibility == View.VISIBLE || clearAllPromptVisible
+
+    fun setTwoRowMode(enabled: Boolean) {
+        if (twoRowMode == enabled) return
+        twoRowMode = enabled
+        candRowBottom.visibility = if (enabled) View.VISIBLE else View.GONE
+        renderCandidateCards(lastCandidates, lastHighlightFirst, lastSubLabels)
+    }
+
+    fun applyCandidateFontSp(fontSp: Int) {
+        val clamped = fontSp.coerceIn(14, 32)
+        if (candidateFontSp == clamped) return
+        candidateFontSp = clamped
+        trackpadBanner.setTextSize(TypedValue.COMPLEX_UNIT_SP, (clamped * 0.78f).coerceIn(14f, 22f))
+        if (lastCandidates.isNotEmpty()) {
+            renderCandidateCards(lastCandidates, lastHighlightFirst, lastSubLabels)
+        }
+    }
+
+    fun setTrackpadMode(active: Boolean) {
+        if (active) clearAllPromptVisible = false
+        trackpadBanner.visibility = if (active) View.VISIBLE else View.GONE
+        clearAllConfirmBar.visibility = View.GONE
+        candScroll.visibility = if (active) View.GONE else View.VISIBLE
+        onContentChanged?.invoke()
+    }
+
+    fun showClearAllConfirm(show: Boolean) {
+        clearAllPromptVisible = show
+        trackpadBanner.visibility = View.GONE
+        clearAllConfirmBar.visibility = if (show) View.VISIBLE else View.GONE
+        candScroll.visibility = if (show) View.GONE else View.VISIBLE
+        onContentChanged?.invoke()
+    }
+
+    fun isClearAllConfirmShowing(): Boolean = clearAllPromptVisible
+
+    fun setCandidates(
+        candidates: List<String>,
+        highlightFirstAsDefault: Boolean = false,
+        subLabels: List<String> = emptyList(),
+    ) {
+        if (candidates == lastCandidates &&
+            highlightFirstAsDefault == lastHighlightFirst &&
+            subLabels == lastSubLabels
+        ) {
+            return
+        }
+        lastCandidates = candidates
+        lastSubLabels = subLabels
+        lastHighlightFirst = highlightFirstAsDefault
+        candScroll.scrollTo(0, 0)
+        renderCandidateCards(candidates, highlightFirstAsDefault, subLabels)
+        onContentChanged?.invoke()
+    }
+
+    private fun obtainSlot(row: LinearLayout, pool: ArrayList<CardSlot>, slotIdx: Int, corner: Float): CardSlot {
+        if (slotIdx < pool.size) return pool[slotIdx]
+        val bg = GradientDrawable().apply {
+            setColor(colCardNormalBg)
+            cornerRadius = corner
+        }
+        val mainTv = TextView(context).apply {
+            gravity = Gravity.CENTER
+            maxLines = 1
+            includeFontPadding = false
+        }
+        val subTv = TextView(context).apply {
+            gravity = Gravity.CENTER
+            maxLines = 1
+            includeFontPadding = false
+            setTextColor(colCardSubFg)
+            visibility = View.GONE
+        }
+        val container = LinearLayout(context).apply {
+            orientation = VERTICAL
+            gravity = Gravity.CENTER
+            background = bg
+            addView(mainTv)
+            addView(subTv)
+            setOnClickListener(sharedCardClick)
+        }
+        row.addView(container)
+        return CardSlot(container, mainTv, subTv, bg).also { pool.add(it) }
+    }
+
+    private fun renderCandidateCards(
+        candidates: List<String>,
+        highlightFirstAsDefault: Boolean,
+        subLabels: List<String>,
+    ) {
+        if (candidates.isEmpty()) {
+            for (s in topSlots) s.container.visibility = View.GONE
+            for (s in bottomSlots) s.container.visibility = View.GONE
+            return
+        }
+
+        val hPad = dp((candidateFontSp * 0.62f).coerceIn(10f, 20f))
+        val minCardW = dp((candidateFontSp * 2.45f).coerceIn(44f, 84f))
+        val corner = dp(999f).toFloat()
+        val gap = dp(6f)
+
+        val splitIdx = if (twoRowMode && candidates.size >= 4) (candidates.size + 1) / 2 else candidates.size
+        val topCount = splitIdx
+        val bottomCount = (candidates.size - splitIdx).coerceAtLeast(0)
+        val stretchTop = twoRowMode && topCount in 1..7
+        val stretchBottom = twoRowMode && bottomCount in 1..7
+        candScroll.isFillViewport = stretchTop || stretchBottom
+        (candRowTop.layoutParams as? LayoutParams)?.let { lp ->
+            val wantW = if (stretchTop) LayoutParams.MATCH_PARENT else LayoutParams.WRAP_CONTENT
+            if (lp.width != wantW) {
+                lp.width = wantW
+                candRowTop.layoutParams = lp
+            }
+        }
+        (candRowBottom.layoutParams as? LayoutParams)?.let { lp ->
+            val wantW = if (stretchBottom) LayoutParams.MATCH_PARENT else LayoutParams.WRAP_CONTENT
+            if (lp.width != wantW) {
+                lp.width = wantW
+                candRowBottom.layoutParams = lp
+            }
+        }
+
+        for (i in candidates.indices) {
+            val isDefaultTop = (i == 0 && highlightFirstAsDefault)
+            val sp = if (isDefaultTop) (candidateFontSp + 1f).coerceAtMost(33f) else candidateFontSp.toFloat()
+            val word = candidates[i]
+            val reading = subLabels.getOrNull(i).orEmpty()
+
+            val inTop = i < splitIdx
+            val targetRow = if (inTop) candRowTop else candRowBottom
+            val pool = if (inTop) topSlots else bottomSlots
+            val rowSlotIdx = if (inTop) i else (i - splitIdx)
+            val slot = obtainSlot(targetRow, pool, rowSlotIdx, corner)
+
+            slot.container.visibility = View.VISIBLE
+            slot.container.tag = i
+            slot.container.minimumWidth = minCardW
+            slot.bg.setColor(if (isDefaultTop) colCardDefaultBg else colCardNormalBg)
+            slot.bg.cornerRadius = if (reading.isNotEmpty() || twoRowMode) dp(10f).toFloat() else corner
+
+            slot.mainTv.text = word
+            slot.mainTv.typeface = if (isDefaultTop) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            slot.mainTv.setTextColor(if (isDefaultTop) colCardDefaultFg else colCardNormalFg)
+            if (reading.isNotEmpty()) {
+                slot.container.setPadding(hPad, dp(1f), hPad, dp(1f))
+                slot.mainTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, (sp * 0.88f).coerceAtLeast(15f))
+                slot.subTv.text = reading
+                slot.subTv.setTextColor(colCardSubFg)
+                slot.subTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, (sp * 0.46f).coerceIn(9.5f, 12.5f))
+                slot.subTv.visibility = View.VISIBLE
+            } else {
+                slot.container.setPadding(hPad, dp(1f), hPad, dp(1f))
+                slot.mainTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
+                slot.subTv.visibility = View.GONE
+            }
+
+            val stretch = if (inTop) stretchTop else stretchBottom
+            val isLastInRow = if (inTop) (i == splitIdx - 1) else (i == candidates.lastIndex)
+            val lp = (slot.container.layoutParams as? LayoutParams)
+                ?: LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT)
+            if (stretch) {
+                lp.width = 0
+                lp.height = LayoutParams.MATCH_PARENT
+                lp.weight = (word.length.coerceIn(1, 4) * 0.55f + 0.75f)
+            } else {
+                lp.width = LayoutParams.WRAP_CONTENT
+                lp.height = LayoutParams.MATCH_PARENT
+                lp.weight = 0f
+            }
+            lp.marginEnd = if (isLastInRow) 0 else gap
+            slot.container.layoutParams = lp
+        }
+
+        for (idx in topCount until topSlots.size) {
+            topSlots[idx].container.visibility = View.GONE
+        }
+        for (idx in bottomCount until bottomSlots.size) {
+            bottomSlots[idx].container.visibility = View.GONE
+        }
+        candRowTop.requestLayout()
+        candStack.requestLayout()
+        candScroll.scrollTo(0, 0)
+    }
+
+    /**
+     * Strictly clamps horizontal scroll to [0, maxScrollX] with zero overscroll/stretch,
+     * so dragging the candidate strip stops flush against the right edge of the last card.
+     */
+    private class ClampedHorizontalScrollView(context: Context) : HorizontalScrollView(context) {
+        private fun maxScrollX(): Int {
+            val child = getChildAt(0) ?: return 0
+            val avail = width - paddingLeft - paddingRight
+            return (child.width - avail).coerceAtLeast(0)
+        }
+
+        override fun scrollTo(x: Int, y: Int) {
+            super.scrollTo(x.coerceIn(0, maxScrollX()), y)
+        }
+
+        override fun overScrollBy(
+            deltaX: Int,
+            deltaY: Int,
+            scrollX: Int,
+            scrollY: Int,
+            scrollRangeX: Int,
+            scrollRangeY: Int,
+            maxOverScrollX: Int,
+            maxOverScrollY: Int,
+            isTouchEvent: Boolean,
+        ): Boolean {
+            val clampedRange = maxScrollX()
+            return super.overScrollBy(
+                deltaX,
+                deltaY,
+                scrollX,
+                scrollY,
+                clampedRange,
+                scrollRangeY,
+                0,
+                0,
+                isTouchEvent,
+            )
+        }
+    }
+}

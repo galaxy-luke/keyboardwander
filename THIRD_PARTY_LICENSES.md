@@ -1,6 +1,6 @@
 # Third-Party Open-Source Licenses & Provenance Audit
 
-All dependencies in FongKey are audited for **commercial use** (per `AGENTS.md` and `docs/02-Lexicon-Security-and-Compliance-Whitepaper.md`).
+All dependencies in FengKey are audited for **commercial use** (per `AGENTS.md` and `docs/02-Lexicon-Security-and-Compliance-Whitepaper.md`).
 No `GPL`, `LGPL`, `CC BY-ND`, or `NC`/Research-only code, dictionaries, or model weights are permitted.
 
 | Component | Source / Commit | License | Scope | Attribution / Notes |
@@ -16,6 +16,6 @@ No `GPL`, `LGPL`, `CC BY-ND`, or `NC`/Research-only code, dictionaries, or model
 | **Google ML Kit Digital Ink Recognition** | `com.google.mlkit:digital-ink-recognition:19.0.0` | **Google ML Kit Terms of Service** (free commercial offline SDK) | `android-app/:offline_ai` | 16 KB ELF page-size aligned; strictly isolated in `:offline_ai` process; all bundled Google Clearcut (`datatransport-cct`) telemetry components stripped via manifest `tools:node="remove"` and enforced by Gate 4A. |
 | **Google ML Kit On-Device Translation** | `com.google.mlkit:translate:17.0.3` | **Google ML Kit Terms of Service** (free commercial offline SDK) | `android-app/:offline_ai` | Strictly isolated in `:offline_ai` process for 100% offline live bilingual translation after user-triggered model download; zero Clearcut telemetry (enforced by Gate 4A). |
 | **SQLCipher Community Edition (Android)** | `net.zetetic:sqlcipher-android:4.6.1` | **BSD-style License** | `android-app/:ipc-contract` (`:ime`, `:app-settings`) | Copyright (c) 2008-2024, Zetetic LLC. AES-256-CBC + HMAC-SHA512 encrypted local `UserDb` (`fk_user.db`) in CE storage with StrongBox/TEE hardware-wrapped key. |
-| **libsodium** | `jedisct1/libsodium` (`1.0.20-RELEASE`, `9511c98`) | **ISC License** | `core-engine/`, `android-app/:core-ffi` | Copyright (c) 2013-2024 Frank Denis. Static native Argon2id + XChaCha20-Poly1305 (`.fongkeybak` zero-account encrypted backup), SHA-512, and Ed25519 signature verification. |
+| **libsodium** | `jedisct1/libsodium` (`1.0.20-RELEASE`, `9511c98`) | **ISC License** | `core-engine/`, `android-app/:core-ffi` | Copyright (c) 2013-2024 Frank Denis. Static native Argon2id + XChaCha20-Poly1305 (`.fengkeybak` zero-account encrypted backup), SHA-512, and Ed25519 signature verification. |
 | **BLAKE3** | `BLAKE3-team/BLAKE3` (`1.5.5`, `81f772a`) | **Apache-2.0 / CC0-1.0** | `core-engine/`, `android-app/:core-ffi` | Official portable C / ARM64 NEON 512-bit XOF streaming file integrity hashing for `.langpack` and offline AI models. |
 | **liboqs (NIST FIPS 204 ML-DSA-65)** | `open-quantum-safe/liboqs` (`0.12.0`, `f4b9622`) | **MIT License** | `core-engine/`, `android-app/:core-ffi`, `tools/fk_signer.cpp` | Post-quantum NIST FIPS 204 `ML-DSA-65` reference implementation paired with Ed25519 for hybrid dual-signed manifests and offline packages. |

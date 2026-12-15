@@ -1,16 +1,16 @@
-#ifndef FONGKEY_OPENCC_BRIDGE_HPP_
-#define FONGKEY_OPENCC_BRIDGE_HPP_
+#ifndef FENGKEY_OPENCC_BRIDGE_HPP_
+#define FENGKEY_OPENCC_BRIDGE_HPP_
 
 #include <memory>
 #include <string>
 
-#include "fongkey_core.h"
+#include "fengkey_core.h"
 
-#ifdef FONGKEY_ENABLE_OPENCC
+#ifdef FENGKEY_ENABLE_OPENCC
 #include "SimpleConverter.hpp"
 #endif
 
-namespace fongkey {
+namespace fengkey {
 
 // Lazy-loaded OpenCC wrapper.
 // Holds 0 bytes of OpenCC dictionary RAM while mode == FK_OPENCC_OFF.
@@ -57,7 +57,7 @@ class OpenCcBridge {
       *out = input;
       return true;
     }
-#ifdef FONGKEY_ENABLE_OPENCC
+#ifdef FENGKEY_ENABLE_OPENCC
     if (!ensureLoaded(mode)) return false;
     try {
       *out = converter_->Convert(input);
@@ -78,7 +78,7 @@ class OpenCcBridge {
   }
 
   void unload() {
-#ifdef FONGKEY_ENABLE_OPENCC
+#ifdef FENGKEY_ENABLE_OPENCC
     converter_.reset();
 #endif
     loaded_mode_ = FK_OPENCC_OFF;
@@ -98,7 +98,7 @@ class OpenCcBridge {
   bool ensureLoaded(fk_opencc_mode_t mode) {
     if (loaded_mode_ == mode) return true;
     unload();
-#ifdef FONGKEY_ENABLE_OPENCC
+#ifdef FENGKEY_ENABLE_OPENCC
     const char* cfg = configFilename(mode);
     if (!cfg || data_dir_.empty()) return false;
     try {
@@ -122,11 +122,11 @@ class OpenCcBridge {
   std::string data_dir_;
   fk_opencc_mode_t mode_ = FK_OPENCC_OFF;
   fk_opencc_mode_t loaded_mode_ = FK_OPENCC_OFF;
-#ifdef FONGKEY_ENABLE_OPENCC
+#ifdef FENGKEY_ENABLE_OPENCC
   std::unique_ptr<opencc::SimpleConverter> converter_;
 #endif
 };
 
-}  // namespace fongkey
+}  // namespace fengkey
 
-#endif  // FONGKEY_OPENCC_BRIDGE_HPP_
+#endif  // FENGKEY_OPENCC_BRIDGE_HPP_

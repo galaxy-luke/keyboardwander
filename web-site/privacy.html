@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>隱私權政策 — 風之鍵盤 FengKey</title>
+  <meta name="description" content="風之鍵盤（FengKey）零個資隱私權政策：鍵盤本體物理零聯網、零打字上傳、本地 AES-256 加密與認證來源驗證。" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a class="brand" href="/">
+        <svg width="28" height="28" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+          <rect width="36" height="36" rx="9" fill="var(--accent)" />
+          <path d="M11 9H25V13.8H16V17.4H23.5V22H16V27.5H11V9Z" fill="#06211E" />
+        </svg>
+        <span>風之鍵盤 <span class="brand-sub">FengKey</span></span>
+      </a>
+      <a href="/">← 返回官網首頁</a>
+    </div>
+  </header>
+
+  <main class="prose">
+    <h1>風之鍵盤（FengKey）隱私權政策</h1>
+    <p><strong>最後更新日期：</strong>2026 年 12 月 15 日 · <strong>適用套件：</strong><code>com.fengkey.ime</code>（Android）及 <code>feng543-workshop.com</code></p>
+
+    <h2>1. 核心承諾：鍵盤本體物理零聯網、100% 絕不竊取個資</h2>
+    <p>
+      <strong>風之鍵盤（FengKey）</strong> 將使用者隱私視為不可妥協的最高原則。我們的鍵盤輸入法核心（<code>:ime</code> 獨立進程）在程式碼與二進位層級皆<strong>完全不含任何網路連線函式庫、廣告 SDK、內購 SDK 或第三方分析追蹤碼</strong>。
+    </p>
+    <ul>
+      <li><strong>絕不收集打字內容：</strong>您的任何按鍵紀錄、聊天文字、密碼、搜尋關鍵字或剪貼簿內容，永遠只留在您的裝置本機，絕不上傳至任何伺服器。</li>
+      <li><strong>零帳號、零雲端同步：</strong>本軟體不需要註冊或登入任何帳號，也不會索取通訊錄、位置、相簿或簡訊權限。</li>
+      <li><strong>認證來源與完整性驗證：</strong>所有核心詞庫與選配離線模型皆來自認證來源，並於本機通過 512-bit 雜湊與抗量子雙簽章完整性核驗。</li>
+    </ul>
+
+    <h2>2. 本地加密儲存與敏感欄位保護</h2>
+    <ul>
+      <li><strong>個人字典與詞頻加密：</strong>您的個人快捷片語與學習詞頻全程以 <strong>SQLCipher AES-256</strong> 加密存放在裝置受保護區域，金鑰由 Android 硬體 KeyStore（StrongBox / TEE）保護，並強制停用系統雲端備份（<code>android:allowBackup="false"</code>）。</li>
+      <li><strong>密碼與金融自動裝甲：</strong>在密碼欄、OTP 驗證碼、無痕模式，或偵測到銀行／行動支付／加密錢包／密碼管家 App 時，自動凍結詞頻學習與剪貼紀錄。</li>
+      <li><strong>換機加密備份（<code>.fengkeybak</code>）：</strong>由您主動匯出與自行保存，採 Argon2id + XChaCha20-Poly1305 端對端加密，開發者無法解密您的備份檔。</li>
+    </ul>
+
+    <h2>3. 離線語音、草書手寫與即時翻譯</h2>
+    <ul>
+      <li><strong>麥克風權限（選配）：</strong>僅在您主動開啟並使用離線語音時才申請 <code>RECORD_AUDIO</code> 權限。聲音辨識全程在您手機上的隔離進程（<code>:offline_ai</code>）離線完成，音訊緩衝於辨識完成瞬間即以原生記憶體歸零抹除，絕不錄音存檔、絕不上傳雲端。</li>
+      <li><strong>離線手寫與翻譯（選配）：</strong>筆跡與待翻譯文字完全在裝置本地離線推論，不傳送至任何外部伺服器。</li>
+    </ul>
+
+    <h2>4. 僅在使用者主動點擊時才發起的必要網路連線</h2>
+    <p>主程式設定中心（<code>:app-settings</code>，與鍵盤本體物理隔離）僅在以下您主動操作的情況下透過 HTTPS 連線：</p>
+    <ul>
+      <li><strong>下載離線語音／手寫／翻譯模型包：</strong>由您點擊同意後自認證來源下載，並即時校驗雜湊值。</li>
+      <li><strong>檢查官方簽章更新清單：</strong>僅在您手動點擊檢查時拉取雙簽章 <code>manifest.json</code>。</li>
+      <li><strong>自願零個資診斷回報：</strong>先將僅含版本號、Android API 等級、裝置型號與純數字效能指標的 JSON 攤開於畫面讓您親眼確認，再由您決定是否複製送出。</li>
+      <li><strong>官網聯絡我們表單：</strong>僅保留您主動輸入的稱呼、回覆信箱與訊息內容於 Cloudflare D1 資料庫以回覆您的詢問，不寫入 IP 位址或跨站追蹤 Cookie。</li>
+    </ul>
+
+    <h2>5. 資料刪除與聯絡方式</h2>
+    <p>由於所有輸入法資料皆僅存於您的手機本機，您可隨時於設定頁清除個人字典／學習詞頻，或直接解除安裝風之鍵盤以徹底清除裝置內所有資料。若您曾透過官網聯絡表單留下訊息並希望刪除，請來信至 <a href="mailto:support@feng543-workshop.com">support@feng543-workshop.com</a>。</p>
+
+    <hr style="border:none;border-top:1px solid var(--border);margin:32px 0;" />
+
+    <h2>English Summary (Google Play Policy)</h2>
+    <p>
+      <strong>FengKey (<code>com.fengkey.ime</code>)</strong> is a 100% offline privacy-first keyboard. The keyboard process (<code>:ime</code>) contains zero networking libraries, zero advertising SDKs, and zero telemetry. We do not collect, transmit, or sell your keystrokes, passwords, voice audio, handwriting strokes, or personal dictionary. Optional offline voice, handwriting, and translation models are downloaded over HTTPS only upon explicit user action with cryptographic integrity verification, and run strictly on-device. Contact: <a href="mailto:support@feng543-workshop.com">support@feng543-workshop.com</a>.
+    </p>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>© 2026 風之鍵盤 FengKey · <code>feng543-workshop.com</code></div>
+      <div class="footer-links">
+        <a href="/">首頁</a>
+        <a href="/terms">使用條款與授權</a>
+        <a href="/#contact">聯絡我們</a>
+      </div>
+    </div>
+  </footer>
+  <script src="/app.js"></script>
+</body>
+</html>

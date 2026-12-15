@@ -1,5 +1,5 @@
-#ifndef FONGKEY_PINYIN_ENGINE_HPP_
-#define FONGKEY_PINYIN_ENGINE_HPP_
+#ifndef FENGKEY_PINYIN_ENGINE_HPP_
+#define FENGKEY_PINYIN_ENGINE_HPP_
 
 #include <algorithm>
 #include <cctype>
@@ -12,7 +12,7 @@
 #include "fkdict_reader.hpp"
 #include "mapped_file.hpp"
 
-namespace fongkey {
+namespace fengkey {
 
 // Zero-copy mmap Pinyin / Double-Pinyin / Fuzzy-Pinyin sentence decoder
 // backed by fk_pinyin.fkdict (compiled 100% from MIT McBopomofo data.txt, zero GPL).
@@ -689,6 +689,6 @@ class PinyinEngine {
   uint32_t strpool_size_ = 0;
 };
 
-}  // namespace fongkey
+}  // namespace fengkey
 
-#endif  // FONGKEY_PINYIN_ENGINE_HPP_
+#endif  // FENGKEY_PINYIN_ENGINE_HPP_

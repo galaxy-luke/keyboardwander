@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-FongKey Offline Pinyin Lexicon Compiler (100% MIT McBopomofo data.txt, ZERO GPL!)
+FengKey Offline Pinyin Lexicon Compiler (100% MIT McBopomofo data.txt, ZERO GPL!)
 Compiles fk_pinyin.fkdict (FKDICT01 kind=3) for zero-copy mmap Pinyin / Double-Pinyin / Fuzzy Pinyin decoding.
 
 Namespaces in sorted FNV-1a-64 key table:
@@ -276,7 +276,7 @@ def compile_pinyin(data_txt_path: str, out_path: str) -> dict:
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Compile FongKey MIT Pinyin mmap dict (fk_pinyin.fkdict)")
+    parser = argparse.ArgumentParser(description="Compile FengKey MIT Pinyin mmap dict (fk_pinyin.fkdict)")
     parser.add_argument("--mcb-data", default="lexicon-pipeline/out/data.txt")
     parser.add_argument("--out", default="lexicon-pipeline/out/fk_pinyin.fkdict")
     args = parser.parse_args()

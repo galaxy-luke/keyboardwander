@@ -1,4 +1,4 @@
-# FongKey 雙平台純離線開源底座 AI 輸入法（專案根目錄）
+# FengKey 雙平台純離線開源底座 AI 輸入法（專案根目錄）
 
 > 🌟 **新 Session 開工請先讀這兩份核心檔案**：
 > 1. **[MASTER-BLUEPRINT.md](./MASTER-BLUEPRINT.md)** —— **《終極完整企劃與工程總綱規劃書》（一檔全包最高施工藍圖）**
@@ -18,7 +18,7 @@
 ## 🏗️ 預留專案工程目錄結構
 
 ```text
-FongKey/
+FengKey/
 ├── MASTER-BLUEPRINT.md                     # 一檔全包終極完整企劃與工程總綱規劃書
 ├── AGENTS.md                               # AI 代理開發、開源合規與零個資最高憲法
 ├── README.md                               # 專案導航首頁

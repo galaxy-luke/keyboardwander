@@ -1,15 +1,33 @@
-name = "fongkey-ops-worker"
+name = "fengkey-ops-worker"
 main = "src/worker.js"
-compatibility_date = "2025-11-01"
+compatibility_date = "2026-01-01"
 
+# Serves the feng543-workshop.com product website static assets directly from Worker Assets
+# (or deploy ../web-site independently on Cloudflare Pages if preferred).
 [assets]
-directory = "./public"
+directory = "../web-site"
+binding = "ASSETS"
 
+[vars]
+PUBLIC_DOMAIN = "feng543-workshop.com"
+UPDATE_DOMAIN = "update.feng543-workshop.com"
+ADMIN_DOMAIN = "admin.feng543-workshop.com"
+GITHUB_REPO = "galaxy-luke/FengKey"
+
+# Bind your Cloudflare D1 database (create via: npx wrangler d1 create fengkey-zero-pii-ops)
 [[d1_databases]]
 binding = "DB"
-database_name = "fongkey-zero-pii-ops"
+database_name = "fengkey-zero-pii-ops"
 database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
 
+# Bind your Cloudflare R2 bucket (create via: npx wrangler r2 bucket create fengkey-packs)
 [[r2_buckets]]
 binding = "PACKS_BUCKET"
-bucket_name = "fongkey-packs"
+bucket_name = "fengkey-packs"
+
+# Configure secret token via: npx wrangler secret put ADMIN_API_TOKEN
+# Bind custom domains in Cloudflare Dashboard -> Workers -> Triggers -> Custom Domains:
+#   - feng543-workshop.com
+#   - www.feng543-workshop.com
+#   - update.feng543-workshop.com
+#   - admin.feng543-workshop.com (protect with Cloudflare Zero Trust Access!)

@@ -1,204 +1,493 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="zh-Hant">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FongKey 零個資維運管理後台</title>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>風之鍵盤 FengKey — 單人零個資維運後台</title>
   <style>
     :root {
-      --bg: #0f1419;
-      --surface: #182028;
-      --border: #2a3644;
-      --text: #eef2f6;
-      --muted: #9aa7b8;
-      --accent: #22c55e;
-      --accent-fg: #07190e;
+      --bg: #0b1215;
+      --surface: #121f25;
+      --surface2: #17272e;
+      --border: #243840;
+      --text: #eef6f6;
+      --muted: #93acb4;
+      --accent: #14b8a6;
+      --amber: #f59e0b;
+      --danger: #f87171;
     }
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      font-family: system-ui, -apple-system, "Noto Sans TC", sans-serif;
+      font-family: "Noto Sans TC", system-ui, -apple-system, sans-serif;
       background: var(--bg);
       color: var(--text);
-      line-height: 1.5;
+      line-height: 1.55;
     }
-    .wrap { max-width: 980px; margin: 0 auto; padding: 24px 16px 48px; }
-    header {
-      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
-      gap: 12px; border-bottom: 1px solid var(--border); padding-bottom: 16px; margin-bottom: 20px;
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 20px; }
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 18px;
     }
-    h1 { margin: 0; font-size: 20px; }
+    h1 { margin: 0; font-size: 1.35rem; }
     .badge {
-      display: inline-block; padding: 4px 10px; border-radius: 999px;
-      background: rgba(34, 197, 94, 0.14); color: var(--accent); font-size: 12px; font-weight: 700;
+      display: inline-block;
+      font-size: 0.78rem;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(20, 184, 166, 0.14);
+      border: 1px solid rgba(20, 184, 166, 0.4);
+      color: var(--accent);
     }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
     .card {
-      background: var(--surface); border: 1px solid var(--border);
-      border-radius: 14px; padding: 16px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      margin-bottom: 16px;
     }
-    .card h2 { margin: 0 0 10px; font-size: 15px; }
-    label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
+    .auth-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr auto;
+      gap: 10px;
+      align-items: end;
+    }
+    .tabs {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 5px;
+      margin-bottom: 16px;
+    }
+    .tab-btn {
+      flex: 1;
+      min-width: 120px;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font: inherit;
+      font-size: 0.9rem;
+      font-weight: 700;
+      padding: 9px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    .tab-btn.active { background: var(--accent); color: #05201d; }
+    .panel { display: none; }
+    .panel.active { display: block; }
+    label { display: block; font-size: 0.8rem; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
     input, textarea, select {
-      width: 100%; background: var(--bg); color: var(--text);
-      border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 13px;
+      width: 100%;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font: inherit;
+      font-size: 0.9rem;
     }
-    textarea { min-height: 74px; resize: vertical; font-family: inherit; }
-    button {
-      margin-top: 12px; padding: 9px 14px; border: 0; border-radius: 9px;
-      background: var(--accent); color: var(--accent-fg); font-weight: 700; cursor: pointer;
+    textarea { min-height: 92px; font-family: ui-monospace, monospace; font-size: 0.82rem; }
+    .btn {
+      border: none;
+      background: var(--accent);
+      color: #05201d;
+      font-weight: 700;
+      padding: 9px 14px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 0.88rem;
     }
+    .btn.sec {
+      background: var(--surface2);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .btn.sm { padding: 5px 10px; font-size: 0.78rem; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    .item-box {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      margin-bottom: 10px;
+    }
+    .item-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 6px;
+      font-size: 0.84rem;
+      color: var(--muted);
+    }
+    .status-pill {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      background: rgba(245, 158, 11, 0.16);
+      color: var(--amber);
+    }
+    .status-pill.done {
+      background: rgba(20, 184, 166, 0.16);
+      color: var(--accent);
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-size: 0.8rem; }
     pre {
-      background: var(--bg); border: 1px solid var(--border); border-radius: 10px;
-      padding: 12px; overflow: auto; font-size: 12px; max-height: 300px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      overflow-x: auto;
+      font-size: 0.8rem;
+      white-space: pre-wrap;
     }
-    table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th, td { text-align: left; padding: 7px 6px; border-bottom: 1px solid var(--border); }
-    th { color: var(--muted); font-weight: 600; }
+    @media (max-width: 760px) {
+      .auth-row, .grid-2 { grid-template-columns: 1fr; }
+    }
   </style>
 </head>
 <body>
   <div class="wrap">
-    <header>
+    <div class="topbar">
       <div>
-        <h1>FongKey 無伺服器維運管理後台</h1>
-        <div style="font-size:12px;color:var(--muted);margin-top:4px;">
-          Cloudflare Workers + D1 + R2 · 嚴守 0 IP / 0 裝置碼 / 聲明式熱修紅線
-        </div>
+        <h1>風之鍵盤 FengKey — 維運管理後台</h1>
+        <div style="color:var(--muted);font-size:0.84rem;">Cloudflare Workers + D1 + R2 · <code>feng543-workshop.com</code></div>
       </div>
-      <span class="badge">BLAKE3-512 + Ed25519 + NIST ML-DSA-65</span>
-    </header>
-
-    <div class="grid">
-      <section class="card">
-        <h2>1. 公告 ＆ 聲明式熱修清單產生器</h2>
-        <label>公告標題（繁體中文）</label>
-        <input id="annTitle" value="FongKey 詞庫與離線語音維護更新" />
-        <label>公告內文</label>
-        <textarea id="annBody">本次更新不含可執行碼，請至設定頁實測 BLAKE3-512 雜湊後自主更新。</textarea>
-        <label>Android 最新版本號</label>
-        <input id="androidVer" value="1.2.0-stage1c" />
-        <label>聲明式熱修 ID（如 hf-20261215-a）</label>
-        <input id="hotfixId" value="hf-20261215-a" />
-        <label>降級熔斷 SoC 名單（逗號分隔，例如 Exynos9820）</label>
-        <input id="socKill" placeholder="留空表示全部正常啟用" />
-        <button id="genBtn">產生待簽章 Canonical manifest.json</button>
-      </section>
-
-      <section class="card">
-        <h2>2. 離線抗量子雙簽章步驟（fk_signer）</h2>
-        <pre id="manifestOut">點擊左側按鈕產生規範化 JSON...</pre>
-        <div style="font-size:12px;color:var(--muted);">
-          本機離線簽章指令：<br />
-          <code>./fk_signer sign manifest.payload.json ed25519.sk mldsa65.sk sigs.json</code>
-        </div>
-      </section>
+      <span class="badge">零 IP · 抗量子 Ed25519 + ML-DSA-65</span>
     </div>
 
-    <section class="card" style="margin-top:16px;">
-      <h2>3. 零個資下載數 ＆ 透明診斷工單查詢</h2>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-        <input id="adminToken" type="password" placeholder="輸入 ADMIN_API_TOKEN 讀取匿名統計" style="flex:1;min-width:220px;" />
-        <button id="loadBtn" style="margin-top:0;">載入統計與工單</button>
+    <div class="card">
+      <div class="auth-row">
+        <div>
+          <label for="apiBase">Worker API 網域（同源留空即可）</label>
+          <input id="apiBase" placeholder="例如 https://update.feng543-workshop.com 或留空" />
+        </div>
+        <div>
+          <label for="adminToken">ADMIN_API_TOKEN（Bearer）</label>
+          <input id="adminToken" type="password" placeholder="輸入 Cloudflare Secret Token" />
+        </div>
+        <button id="loadBtn" class="btn" type="button">重新載入資料</button>
       </div>
-      <div id="statsArea" style="margin-top:12px;font-size:13px;color:var(--muted);">
-        尚未載入（需部署至 Cloudflare Workers 並設定 <code>ADMIN_API_TOKEN</code>）。
+      <div id="globalStatus" style="margin-top:8px;font-size:0.84rem;color:var(--muted);"></div>
+    </div>
+
+    <div class="tabs" role="tablist">
+      <button class="tab-btn active" data-tab="contacts" type="button">聯絡我們收件匣</button>
+      <button class="tab-btn" data-tab="downloads" type="button">匿名下載統計</button>
+      <button class="tab-btn" data-tab="tickets" type="button">零個資診斷單</button>
+      <button class="tab-btn" data-tab="manifest" type="button">抗量子清單發佈</button>
+    </div>
+
+    <!-- Tab 1: Contact Messages -->
+    <section id="panel-contacts" class="panel active card">
+      <h2 style="margin:0 0 10px;font-size:1.05rem;">官網聯絡表單工單（Cloudflare D1）</h2>
+      <div id="contactsArea" style="color:var(--muted);font-size:0.88rem;">請輸入 Token 並點「重新載入資料」。</div>
+    </section>
+
+    <!-- Tab 2: Anonymous Downloads -->
+    <section id="panel-downloads" class="panel card">
+      <h2 style="margin:0 0 10px;font-size:1.05rem;">R2 資源包匿名每日下載累計（0 IP / 0 設備 ID）</h2>
+      <div id="downloadsArea" style="color:var(--muted);font-size:0.88rem;">請輸入 Token 並點「重新載入資料」。</div>
+    </section>
+
+    <!-- Tab 3: Zero-PII Debug Tickets -->
+    <section id="panel-tickets" class="panel card">
+      <h2 style="margin:0 0 10px;font-size:1.05rem;">App 零個資診斷回報箱</h2>
+      <div id="ticketsArea" style="color:var(--muted);font-size:0.88rem;">請輸入 Token 並點「重新載入資料」。</div>
+    </section>
+
+    <!-- Tab 4: Hybrid Signed Manifest Generator & R2 Publisher -->
+    <section id="panel-manifest" class="panel card">
+      <div class="grid-2">
+        <div>
+          <h2 style="margin:0 0 10px;font-size:1.05rem;">1. 產生未簽章清單草稿（供離線 <code>fk_signer</code> 雙簽）</h2>
+          <label for="manifestVer">Manifest 版本號（單調遞增）</label>
+          <input id="manifestVer" type="number" value="2026121501" />
+          <label for="androidLatest" style="margin-top:8px;">Android 最新版本號</label>
+          <input id="androidLatest" value="1.3.0" />
+          <label for="annTitle" style="margin-top:8px;">公告標題（繁中）</label>
+          <input id="annTitle" value="風之鍵盤 FengKey 1.3.0 正式版發佈" />
+          <label for="annBody" style="margin-top:8px;">公告內容</label>
+          <textarea id="annBody">已完成 16 KB 頁面對齊、雙擎混合離線語音、全螢幕草書手寫與抗量子雙簽章核驗。</textarea>
+          <label for="hotfixId" style="margin-top:8px;">聲明式熱修 ID（僅旗標，絕不含可執行碼）</label>
+          <input id="hotfixId" value="hf-20261215-01" />
+          <label for="disableSocs" style="margin-top:8px;">停用硬體加速 SoC 清單（逗號分隔）</label>
+          <input id="disableSocs" placeholder="例如 SM6115,MT6765" />
+          <button id="genBtn" class="btn sec" type="button" style="margin-top:10px;">產生 payload JSON</button>
+          <pre id="manifestOut" style="margin-top:10px;"></pre>
+        </div>
+
+        <div>
+          <h2 style="margin:0 0 10px;font-size:1.05rem;">2. 發佈已簽章信封至 R2（<code>/manifest.json</code>）</h2>
+          <p style="font-size:0.82rem;color:var(--muted);margin-top:0;">
+            先於本機離線執行：<code>fk_signer sign manifest_payload.json ed25519.sk mldsa65.sk manifest_signed.json</code>，
+            再將產出的完整信封（含 <code>payload_b64</code>、<code>signature_ed25519</code>、<code>signature_mldsa65</code>）貼到下方發佈。
+          </p>
+          <label for="signedEnvelopeInput">已簽章 manifest_signed.json 內容</label>
+          <textarea id="signedEnvelopeInput" style="min-height:240px;" placeholder='{"payload_b64":"...","signature_ed25519":"...","signature_mldsa65":"..."}'></textarea>
+          <button id="publishManifestBtn" class="btn" type="button" style="margin-top:10px;">發佈簽章清單至 R2</button>
+          <div id="publishStatus" style="margin-top:8px;font-size:0.84rem;color:var(--muted);"></div>
+        </div>
       </div>
     </section>
   </div>
 
   <script>
+    const $ = (id) => document.getElementById(id);
+
+    // Tab switching
+    document.querySelectorAll(".tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+        document.querySelectorAll(".panel").forEach((p) => p.classList.remove("active"));
+        btn.classList.add("active");
+        $("panel-" + btn.dataset.tab).classList.add("active");
+      });
+    });
+
+    function apiUrl(path) {
+      const base = $("apiBase").value.trim().replace(/\/+$/, "");
+      return base ? base + path : path;
+    }
+
+    function authHeaders() {
+      return {
+        Authorization: "Bearer " + $("adminToken").value.trim(),
+        "content-type": "application/json",
+      };
+    }
+
     function generateManifest() {
-      const socs = document.getElementById("socKill").value
-        .split(",").map(s => s.trim()).filter(Boolean);
+      const socs = $("disableSocs").value.split(",").map((s) => s.trim()).filter(Boolean);
       const manifest = {
-        manifest_version: Number(new Date().toISOString().replace(/[-:TZ.]/g, "").slice(0, 10)),
-        published_at: new Date().toISOString(),
+        manifest_version: Number($("manifestVer").value) || 1,
+        generated_at_utc: new Date().toISOString(),
         app_release: {
-          android_latest: document.getElementById("androidVer").value.trim(),
-          android_min_recommended: "1.0.0",
-          store_urls: { android: "https://github.com/galaxy-luke/FongKey/releases" }
+          android_latest: $("androidLatest").value.trim(),
+          store_urls: { android: "https://feng543-workshop.com" },
         },
         announcements: [
           {
             id: "ann-" + new Date().toISOString().slice(0, 10),
             level: "info",
             target_platforms: ["android"],
-            title_zh_hant: document.getElementById("annTitle").value.trim(),
-            body_zh_hant: document.getElementById("annBody").value.trim(),
-            action_url: "https://github.com/galaxy-luke/FongKey/releases"
-          }
+            title_zh_hant: $("annTitle").value.trim(),
+            body_zh_hant: $("annBody").value.trim(),
+            action_url: "https://feng543-workshop.com",
+          },
         ],
         hotfix_config: {
-          hotfix_id: document.getElementById("hotfixId").value.trim() || "none",
-          disable_vulkan_on_android_socs: socs
+          hotfix_id: $("hotfixId").value.trim() || "none",
+          disable_vulkan_on_android_socs: socs,
         },
-        packages: []
+        packages: [],
       };
-      document.getElementById("manifestOut").textContent = JSON.stringify(manifest, null, 2);
+      $("manifestOut").textContent = JSON.stringify(manifest, null, 2);
     }
 
-    document.getElementById("genBtn").addEventListener("click", generateManifest);
-    document.getElementById("loadBtn").addEventListener("click", async () => {
-      const token = document.getElementById("adminToken").value.trim();
-      const area = document.getElementById("statsArea");
-      area.textContent = "載入中…";
-      try {
-        const res = await fetch("/api/admin/overview", {
-          headers: { Authorization: "Bearer " + token }
+    function renderContacts(contacts) {
+      const area = $("contactsArea");
+      area.textContent = "";
+      if (!contacts || !contacts.length) {
+        area.textContent = "目前尚無聯絡表單訊息。";
+        return;
+      }
+      for (const c of contacts) {
+        const box = document.createElement("div");
+        box.className = "item-box";
+
+        const head = document.createElement("div");
+        head.className = "item-head";
+        const meta = document.createElement("span");
+        meta.textContent = `#${c.id} · [${c.category}] · ${c.created_at_utc} · 稱呼：${c.sender_name || "未填"} · 信箱：${c.reply_email || "未填"}`;
+        const pill = document.createElement("span");
+        pill.className = "status-pill" + (c.status !== "new" ? " done" : "");
+        pill.textContent = c.status;
+        head.appendChild(meta);
+        head.appendChild(pill);
+        box.appendChild(head);
+
+        const body = document.createElement("div");
+        body.style.whiteSpace = "pre-wrap";
+        body.style.marginBottom = "10px";
+        body.textContent = c.message || "";
+        box.appendChild(body);
+
+        const ctrl = document.createElement("div");
+        ctrl.style.display = "flex";
+        ctrl.style.gap = "8px";
+        ctrl.style.flexWrap = "wrap";
+
+        const noteInput = document.createElement("input");
+        noteInput.placeholder = "管理員備註…";
+        noteInput.value = c.admin_note || "";
+        noteInput.style.flex = "1";
+        noteInput.style.minWidth = "180px";
+
+        const sel = document.createElement("select");
+        sel.style.width = "120px";
+        for (const st of ["new", "replied", "archived"]) {
+          const opt = document.createElement("option");
+          opt.value = st;
+          opt.textContent = st;
+          if (st === c.status) opt.selected = true;
+          sel.appendChild(opt);
+        }
+
+        const saveBtn = document.createElement("button");
+        saveBtn.className = "btn sm";
+        saveBtn.type = "button";
+        saveBtn.textContent = "儲存狀態";
+        saveBtn.addEventListener("click", async () => {
+          saveBtn.disabled = true;
+          try {
+            const r = await fetch(apiUrl(`/api/admin/contact/${c.id}`), {
+              method: "PATCH",
+              headers: authHeaders(),
+              body: JSON.stringify({ status: sel.value, admin_note: noteInput.value }),
+            });
+            if (!r.ok) throw new Error("HTTP " + r.status);
+            pill.textContent = sel.value;
+            pill.className = "status-pill" + (sel.value !== "new" ? " done" : "");
+            $("globalStatus").textContent = `已更新聯絡單 #${c.id} 狀態為 ${sel.value}`;
+          } catch (e) {
+            $("globalStatus").textContent = "更新失敗：" + e.message;
+          } finally {
+            saveBtn.disabled = false;
+          }
         });
+
+        ctrl.appendChild(noteInput);
+        ctrl.appendChild(sel);
+        ctrl.appendChild(saveBtn);
+        box.appendChild(ctrl);
+        area.appendChild(box);
+      }
+    }
+
+    function renderDownloads(downloads) {
+      const area = $("downloadsArea");
+      area.textContent = "";
+      const tbl = document.createElement("table");
+      const trH = document.createElement("tr");
+      for (const h of ["資源包", "版本", "匿名累計下載數"]) {
+        const th = document.createElement("th");
+        th.textContent = h;
+        trH.appendChild(th);
+      }
+      tbl.appendChild(trH);
+      if (!downloads || !downloads.length) {
+        const tr = document.createElement("tr");
+        const td = document.createElement("td");
+        td.colSpan = 3;
+        td.textContent = "尚無下載紀錄";
+        tr.appendChild(td);
+        tbl.appendChild(tr);
+      } else {
+        for (const r of downloads) {
+          const tr = document.createElement("tr");
+          for (const val of [r.pack_id, r.version, r.total_downloads]) {
+            const td = document.createElement("td");
+            td.textContent = String(val ?? "");
+            tr.appendChild(td);
+          }
+          tbl.appendChild(tr);
+        }
+      }
+      area.appendChild(tbl);
+    }
+
+    function renderTickets(tickets) {
+      const area = $("ticketsArea");
+      area.textContent = "";
+      if (!tickets || !tickets.length) {
+        area.textContent = "目前尚無零個資診斷工單。";
+        return;
+      }
+      for (const t of tickets) {
+        const box = document.createElement("div");
+        box.className = "item-box";
+        const head = document.createElement("div");
+        head.className = "item-head";
+        const meta = document.createElement("span");
+        meta.textContent = `#${t.id} · ${t.created_at_utc} · v${t.app_version} · API ${t.android_sdk} / ${t.device_model}`;
+        const btn = document.createElement("button");
+        btn.className = "btn sm sec";
+        btn.type = "button";
+        btn.textContent = t.status === "resolved" ? "已結案 (重開)" : "標記已解決";
+        btn.addEventListener("click", async () => {
+          const next = t.status === "resolved" ? "open" : "resolved";
+          const r = await fetch(apiUrl(`/api/admin/ticket/${t.id}`), {
+            method: "PATCH",
+            headers: authHeaders(),
+            body: JSON.stringify({ status: next }),
+          });
+          if (r.ok) {
+            t.status = next;
+            btn.textContent = next === "resolved" ? "已結案 (重開)" : "標記已解決";
+          }
+        });
+        head.appendChild(meta);
+        head.appendChild(btn);
+        box.appendChild(head);
+
+        const pre = document.createElement("pre");
+        pre.textContent = t.payload_json || "{}";
+        box.appendChild(pre);
+        area.appendChild(box);
+      }
+    }
+
+    $("genBtn").addEventListener("click", generateManifest);
+    $("loadBtn").addEventListener("click", async () => {
+      $("globalStatus").textContent = "載入中…";
+      try {
+        const res = await fetch(apiUrl("/api/admin/overview"), { headers: authHeaders() });
         if (!res.ok) throw new Error("HTTP " + res.status);
         const data = await res.json();
-        area.textContent = "";
-        const makeTable = (heading, headers, rows, emptyMsg) => {
-          const h3 = document.createElement("h3");
-          h3.textContent = heading;
-          h3.style.marginTop = "12px";
-          area.appendChild(h3);
-          const tbl = document.createElement("table");
-          const trH = document.createElement("tr");
-          for (const h of headers) {
-            const th = document.createElement("th");
-            th.textContent = h;
-            trH.appendChild(th);
-          }
-          tbl.appendChild(trH);
-          if (!rows.length) {
-            const tr = document.createElement("tr");
-            const td = document.createElement("td");
-            td.colSpan = headers.length;
-            td.textContent = emptyMsg;
-            tr.appendChild(td);
-            tbl.appendChild(tr);
-          } else {
-            for (const cols of rows) {
-              const tr = document.createElement("tr");
-              for (const val of cols) {
-                const td = document.createElement("td");
-                td.textContent = String(val ?? "");
-                tr.appendChild(td);
-              }
-              tbl.appendChild(tr);
-            }
-          }
-          area.appendChild(tbl);
-        };
-        makeTable(
-          "匿名資源包下載總量",
-          ["資源包", "版本", "下載次數"],
-          (data.downloads || []).map(r => [r.pack_id, r.version, r.total_downloads]),
-          "尚無紀錄"
-        );
-        makeTable(
-          "零個資診斷工單",
-          ["ID", "時間 (UTC)", "版本", "裝置"],
-          (data.tickets || []).map(t => ["#" + t.id, t.created_at_utc, t.app_version, `API ${t.android_sdk} / ${t.device_model}`]),
-          "尚無工單"
-        );
+        renderContacts(data.contacts);
+        renderDownloads(data.downloads);
+        renderTickets(data.tickets);
+        $("globalStatus").textContent = `載入完成：聯絡單 ${(data.contacts || []).length} 筆 · 診斷單 ${(data.tickets || []).length} 筆`;
       } catch (e) {
-        area.textContent = "無法載入：" + e.message;
+        $("globalStatus").textContent = "載入失敗：" + e.message;
       }
     });
+
+    $("publishManifestBtn").addEventListener("click", async () => {
+      const raw = $("signedEnvelopeInput").value.trim();
+      if (!raw) {
+        $("publishStatus").textContent = "請先貼上已雙簽章的 manifest_signed.json 內容。";
+        return;
+      }
+      $("publishStatus").textContent = "發佈至 R2 中…";
+      try {
+        const res = await fetch(apiUrl("/api/admin/manifest"), {
+          method: "PUT",
+          headers: authHeaders(),
+          body: raw,
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        $("publishStatus").textContent = `發佈成功！已寫入 R2 manifest.json（${data.bytes} bytes）。`;
+      } catch (e) {
+        $("publishStatus").textContent = "發佈失敗：" + e.message;
+      }
+    });
+
     generateManifest();
   </script>
 </body>

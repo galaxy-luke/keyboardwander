@@ -1,10 +1,10 @@
-# FongKey Release R8 / ProGuard Rules
+# FengKey Release R8 / ProGuard Rules
 -keepattributes Signature,InnerClasses,EnclosingMethod,RuntimeVisibleAnnotations
 
 # Keep Android entrypoints across modules
--keep class com.fongkey.app.FongKeyApplication { *; }
--keep class com.fongkey.ime.FongKeyImeService { *; }
--keep class com.fongkey.settings.SettingsActivity { *; }
+-keep class com.fengkey.app.FengKeyApplication { *; }
+-keep class com.fengkey.ime.FengKeyImeService { *; }
+-keep class com.fengkey.settings.SettingsActivity { *; }
 
 # Keep all JNI native method signatures everywhere
 -keepclasseswithmembernames,includedescriptorclasses class * {

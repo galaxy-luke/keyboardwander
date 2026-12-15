@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "com.fongkey.settings"
+    namespace = "com.fengkey.settings"
     compileSdk = 35
 
     defaultConfig {

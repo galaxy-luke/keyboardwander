@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "com.fongkey.ipc"
+    namespace = "com.fengkey.ipc"
     compileSdk = 35
 
     defaultConfig {

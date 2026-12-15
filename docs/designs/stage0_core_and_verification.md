@@ -1,11 +1,11 @@
-# FongKey Stage 0：跨平台核心骨架建立、四項硬性檢驗與 POCO F7 Pro 手機試打計畫
+# FengKey Stage 0：跨平台核心骨架建立、四項硬性檢驗與 POCO F7 Pro 手機試打計畫
 
 * **Author:** luke
 * **Date:** 2026-12-13
 
 ## Overview
 
-本方案定義 FongKey 專案第一階段（Stage 0）的工程範圍、檢驗基準與手機試打策略。目標是在 POCO F7 Pro（12GB RAM、Snapdragon 8 Gen 3、Android 15 / HyperOS）上交付一套**可直接延續至 Stage 1（Android 正式上架）與 Stage 2（iOS `< 40MB` 鍵盤擴充）的正式跨平台核心骨架**，而非一次性拋棄原型；同時透過四項自動化檢驗關卡（PC 台灣口語準確率、單鍵延遲、RAM 峰值、`:ime` 零外部封包）與 LINE 日常試打，客觀決定是否投入後續雙平台開發。
+本方案定義 FengKey 專案第一階段（Stage 0）的工程範圍、檢驗基準與手機試打策略。目標是在 POCO F7 Pro（12GB RAM、Snapdragon 8 Gen 3、Android 15 / HyperOS）上交付一套**可直接延續至 Stage 1（Android 正式上架）與 Stage 2（iOS `< 40MB` 鍵盤擴充）的正式跨平台核心骨架**，而非一次性拋棄原型；同時透過四項自動化檢驗關卡（PC 台灣口語準確率、單鍵延遲、RAM 峰值、`:ime` 零外部封包）與 LINE 日常試打，客觀決定是否投入後續雙平台開發。
 
 7 位獨立 Goldfish 審查員（設計與資安、開源套件與授權、極簡反方 YAGNI、使用者與可理解性、實作就緒度、結構與演進相容、TRIZ 矛盾消除）同步審查了初版提案（`stage0_proposal.md`），識別出 4 項會導致 Stage 0 失敗或違背 `AGENTS.md` 的致命阻塞點（Blockers）與多項實作缺口，已去重彙整於下方分析。
 
@@ -21,7 +21,7 @@
   2. 單掃 merged DEX 的 `java.net` 會誤報 `kotlin-stdlib`（`File.toURI()`），卻漏掉 `javax.net`、`SocketChannel` 與 C++ `.so` 內的原生 POSIX `socket()`/`connect()`。
 * **化解方案（進程分段 ＋ 四層靜態/核心隔離）**：
   * Day 2 起強制三進程架構：主進程（`:app-settings`）、`android:process=":ime"`（鍵盤）、`android:process=":offline_ai"`（語音），並在 `Application.onCreate()` 依進程名稱分流初始化。
-  * Gate 4 升級為四層防線：① APK Manifest 權限檢查（Stage 0 全包零 `INTERNET`，且設定 `android:allowBackup="false"` 與 `dataExtractionRules`）；② Gradle `:ime` 依賴圖守衛（禁止引入任何網路／廣告／內購／分析庫，且 `:ime` 不得依賴 `:app-settings` 或 `:offline_ai`）；③ 僅針對 `com.fongkey.ime.*` 自身類別做 bytecode 掃描，加上 `llvm-nm -u` / `readelf -Ws` 驗證 `libfongkey_core.so` 無任何 `socket`/`connect`/`getaddrinfo`/`SSL_*` 符號；④ Stage 1 於 `:ime` 釋出版的 `JNI_OnLoad` 加入 `seccomp-bpf` 過濾器，允許 Binder/logd 所需 `AF_UNIX`，直接以 `EPERM`/`EACCES` 阻斷 `AF_INET`/`AF_INET6`。
+  * Gate 4 升級為四層防線：① APK Manifest 權限檢查（Stage 0 全包零 `INTERNET`，且設定 `android:allowBackup="false"` 與 `dataExtractionRules`）；② Gradle `:ime` 依賴圖守衛（禁止引入任何網路／廣告／內購／分析庫，且 `:ime` 不得依賴 `:app-settings` 或 `:offline_ai`）；③ 僅針對 `com.fengkey.ime.*` 自身類別做 bytecode 掃描，加上 `llvm-nm -u` / `readelf -Ws` 驗證 `libfengkey_core.so` 無任何 `socket`/`connect`/`getaddrinfo`/`SSL_*` 符號；④ Stage 1 於 `:ime` 釋出版的 `JNI_OnLoad` 加入 `seccomp-bpf` 過濾器，允許 Binder/logd 所需 `AF_UNIX`，直接以 `EPERM`/`EACCES` 阻斷 `AF_INET`/`AF_INET6`。
 * **次要權衡**：新增獨立 `:ime` 進程會多出約 8–12 MB Zygote 共享乾淨頁，且設定變更需透過唯讀設定檔而非記憶體共享傳遞；`seccomp-bpf` 在除錯建置須停用以免擋住 JDWP 除錯器，並須在 HyperOS 實測確認 GPU/HAL 驅動不觸碰 `AF_INET`。
 
 ### 2. 開源套件上游現實落差：`LGPL-3.0` 授權地雷、執行期記憶體爆炸與 Windows 編譯斷裂
@@ -50,7 +50,7 @@
   4. **過早抽象 vs 前瞻相容的拉鋸**：`egm-zoom-out` 指出在只有單一引擎（`McBopomofo`）時抽象 `ILanguageEngine` 與自創 `IUserDb`（而 Stage 1 `SQLCipher` 實際綁定 `rime::Db`）可能造成過度設計；但 `egm-design` 與 `egm-structural` 指出若 C ABI 沒先預留 `struct_size`、觸控歸一化座標 `(norm_x, norm_y)`、`set_armor_mode`、`attach/detach_user_db` 與 `trim_memory`，Stage 0B/1/2 會被迫改寫介面。
 * **化解方案**：
   * **觸控與佈局雙向解耦**：採用宣告式 JSON 鍵盤佈局檔（供 Android Canvas 與未來 iOS UIKit 共用），參考 Apache-2.0 `FlorisBoard` / `AOSP LatinIME` 成熟觸控與 `InputConnection` 模式，並將關鍵指標事件與手勢狀態機下沉至 C++ `core-engine`（或保持極簡原生 `View` + `Canvas`，嚴禁在 `:ime` 使用 Jetpack Compose 以守住 40MB 上限）。
-  * **介面折衷**：保留極簡版本化 C ABI（含 `struct_size`、`norm_x/norm_y`、`set_armor_mode`、`trim_memory` 與引擎持有 arena 回傳指標），內部在 Stage 0 先以具體 `FongKeyEngine` 搭配記憶體內 `UserOverrideModel` / `IUserDb` 介面（具 `set_learning_frozen` 與 `mode = MEMORY | READONLY | READWRITE_ENCRYPTED`），等 Stage 1 引入 `librime` 時再提煉共同引擎層，由單一 `SQLCipher` 底座同時支撐兩者。
+  * **介面折衷**：保留極簡版本化 C ABI（含 `struct_size`、`norm_x/norm_y`、`set_armor_mode`、`trim_memory` 與引擎持有 arena 回傳指標），內部在 Stage 0 先以具體 `FengKeyEngine` 搭配記憶體內 `UserOverrideModel` / `IUserDb` 介面（具 `set_learning_frozen` 與 `mode = MEMORY | READONLY | READWRITE_ENCRYPTED`），等 Stage 1 引入 `librime` 時再提煉共同引擎層，由單一 `SQLCipher` 底座同時支撐兩者。
   * **正面面對工期二選一**（見下方待決策項）：要嘛 **把 Stage 0A 放寬為務實 5 天（不砍功能、不寫免洗碼）**，要嘛 **嚴守 3 天但把 Stage 0A 縮成最小垂直切片（先延後 `SymSpell` 中英混打糾錯、滑動手勢或進階 `Silero VAD` 到第 4–7 天）**。
 
 ### 4. 離線語音模型現實（`Zipformer` 簡體無標點）與 Android 15 / HyperOS 麥克風限制
@@ -72,7 +72,7 @@
 * **Gate 2（延遲）**：補齊總綱要求的**冷啟動 `<= 70 ms`**（除 PC 單鍵 p99 `<= 2 ms`、手機 JNI p99 `<= 5 ms` 外），並記錄語音首字延遲（TTFT）與即時率（RTF）。
 * **Gate 3（記憶體防旗艦遮蔽）**：拆分兩條硬線——① `core-engine` C++ 私有髒頁峰值 `<= 10–12 MB`（以 `/proc/<pid>/smaps` 驗明詞典 `Private_Dirty: 0 kB`，直接預測 Stage 2 iOS 40MB 安全度）；② POCO F7 Pro `:ime` 以 250ms 輪詢記錄 `Private Dirty + SwapPss Dirty`、`VmHWM` 與 `Graphics` 分項（避免把 Android 15 ART/HWUI 20–28MB 基線與原生記憶體混談）；`:offline_ai` 按模型分級（Zipformer `<= 250 MB`、Whisper `<= 450 MB`，停錄逾時退出歸 `0 MB`）。
 * **Gate 4（零外連與合規）**：上述四層靜態＋符號＋實機 UID 流量查核（並加上 BFU 重啟鎖屏打字、密碼框零學詞＋停錄自動化驗證、CI 授權紅名單守衛）。
-* **零個資本地可觀測性**：在 `fongkey_core.h` 暴露純數字 `fongkey_get_metrics()`，於 `:ime`／`:offline_ai` 加入 64 KB `DiagnosticsRingBuffer`（僅記時間戳、事件碼、延遲分佈與 `nonce`，零文字零音訊），並在 `:app-settings` 展示環境就緒清單與 `stage0_gate_report.json` 匯出，提前為 Stage 1 透明 Debug 報表鋪路。
+* **零個資本地可觀測性**：在 `fengkey_core.h` 暴露純數字 `fengkey_get_metrics()`，於 `:ime`／`:offline_ai` 加入 64 KB `DiagnosticsRingBuffer`（僅記時間戳、事件碼、延遲分佈與 `nonce`，零文字零音訊），並在 `:app-settings` 展示環境就緒清單與 `stage0_gate_report.json` 匯出，提前為 Stage 1 透明 Debug 報表鋪路。
 
 ### 6. Ideal Final Result（理想最終結果）
 
@@ -122,7 +122,7 @@ Stage 0 完成時，單一 C++20/POSIX 核心加上離線預編 `.fkdict` 在 PC
 
 1. **決策 1 — 工期與切面定案（務實 5 天完整 Stage 0A ＋ 第 6–12 天 Stage 0B 日常試打）**：
    * 放棄強塞 3 天而犧牲正式骨架的做法；Stage 0A 定為 **5 天**，不砍核心功能也不寫免洗碼：
-     * **Day 1**：補齊環境（Temurin JDK 17 供 AGP/Gradle 使用、Android Command-Line Tools SDK 35 + NDK r27 + `adb`，並在開工 30 分鐘內完成 POCO F7 Pro `adb install` 實測排除 HyperOS USB 限制）＋ 建立 `core-engine/`（版本化 C ABI `fongkey_core.h`、於既有 **WSL2 Ubuntu** 直接以 POSIX Clang 編譯與跑 `smaps` 檢查，免維護 Windows MSVC 分支）＋ `lexicon-pipeline/` 離線預編 `.fkdict`（64-byte 版本檔頭）。
+     * **Day 1**：補齊環境（Temurin JDK 17 供 AGP/Gradle 使用、Android Command-Line Tools SDK 35 + NDK r27 + `adb`，並在開工 30 分鐘內完成 POCO F7 Pro `adb install` 實測排除 HyperOS USB 限制）＋ 建立 `core-engine/`（版本化 C ABI `fengkey_core.h`、於既有 **WSL2 Ubuntu** 直接以 POSIX Clang 編譯與跑 `smaps` 檢查，免維護 Windows MSVC 分支）＋ `lexicon-pipeline/` 離線預編 `.fkdict`（64-byte 版本檔頭）。
      * **Day 2**：完成首碼簡拼 5-bit 封裝 Top-16 `mmap` 索引（含零聲母 `我要`/`因為`）、乾淨 MIT C++20 扁平 `mmap` `SymSpell`（`maxEditDistance=1`，`< 1 MB` 私有髒頁）、256 KB per-keystroke scratch arena、64-bit 主機預編 `OpenCC` `.ocd2`（延遲載入），並通過 PC 端 Dev/Holdout 盲測（Gate 1）、單鍵 p99 `<= 2 ms`（Gate 2）與 `core-engine` 髒頁 `<= 12 MB`（Gate 3）。
      * **Day 3（內部可試打檢查點）**：建立 Android 三進程多模組骨架（主進程 `:app-settings`、`android:process=":ime"` 零網路鍵盤、`:core-ffi` NDK `arm64-v8a`），完成 LINE 日常可打之原生 Kotlin `View`/`Canvas` 大千 41 鍵（含 QWERTY 副鍵、`[中/En]` 切換＋Shift 大寫、`?123`/台灣常用標點子層、Enter/Send 動作鍵、退格長按連刪與 UTF-16 Emoji 保護、候選列捲動、Android 15 Edge-to-Edge 導覽列避讓、16KB 對齊 `zipalign -P 16` 詞典掛載）。
      * **Day 4**：補齊 Gboard 手勢（空白鍵左右滑移游標含死區與輸入態規則、退格鍵左滑整詞刪含高亮預覽與一鍵復原、邊緣 `setSystemGestureExclusionRects`）、`directBootAware="true"`、密碼框裝甲態（自動切 ASCII＋數字列＋`🔒` 徽章＋停學詞）與 `allowBackup="false"`，上 POCO F7 Pro 驗證 Gate 2/3/4（含四層零外連查核與 BFU 鎖屏打字測試）。
@@ -134,4 +134,4 @@ Stage 0 完成時，單一 C++20/POSIX 核心加上離線預編 `.fkdict` 在 PC
    * 大千 41 鍵上標註 QWERTY 副鍵並於注音模式執行三軌並行評分（① `McBopomofo` 全碼注音 DAG、② 唯讀 `mmap` 首碼簡拼前綴表、③ 扁平 `mmap` `SymSpell` 英文容錯；全碼注音有完整合法讀音時壓抑 1-edit 英文猜測，但保留高頻精確英文於 Top-2/3 並附原字送出逃生口），同時提供顯式 `[中/En]` 切換鍵（含 Shift 大寫）應對長串英文、網址與密碼。
 4. **決策 4 — 本機工具鏈事實與跨文件對齊**：
    * 實測本機狀態：`javac` 目前為 **JDK 27.0.1.1**（AGP 8.x 不相容，Day 1 需額外安裝可攜式 **Temurin JDK 17** 供 Gradle 使用）；**WSL2 Ubuntu 已就緒**，可直接作為 `core-engine` POSIX/Clang 編譯與 `/proc/self/smaps` 檢驗主環境。
-   * 同步納入 64 KB 本地零個資 `DiagnosticsRingBuffer` 與純數字 `fongkey_get_metrics()` ABI；並排定於 Stage 1 啟動前修訂 `docs/01`–`03` 殘留的舊版 `SHA-256`／剪貼簿／單引擎描述，全面對齊 `AGENTS.md` 與 `MASTER-BLUEPRINT.md`。
+   * 同步納入 64 KB 本地零個資 `DiagnosticsRingBuffer` 與純數字 `fengkey_get_metrics()` ABI；並排定於 Stage 1 啟動前修訂 `docs/01`–`03` 殘留的舊版 `SHA-256`／剪貼簿／單引擎描述，全面對齊 `AGENTS.md` 與 `MASTER-BLUEPRINT.md`。

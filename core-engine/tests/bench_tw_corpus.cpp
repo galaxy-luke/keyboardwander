@@ -1,4 +1,4 @@
-#include "fongkey_core.h"
+#include "fengkey_core.h"
 
 #include <algorithm>
 #include <chrono>
@@ -363,7 +363,7 @@ int main(int argc, char** argv) {
   bool gate3_pass = (!mem.valid) ||
                     (mem.total_private_dirty_kb <= 12288 && mem.dict_private_dirty_kb == 0);
 
-  std::printf("=== FongKey Stage 0A PC Verification Report ===\n");
+  std::printf("=== FengKey Stage 0A PC Verification Report ===\n");
   std::printf("Cold start: %.2f ms (limit <= 70 ms)\n",
               metrics_before_occ.cold_start_us / 1000.0);
   std::printf("Mapped dicts: %.2f MB\n", metrics_before_occ.mapped_dict_bytes / (1024.0 * 1024.0));

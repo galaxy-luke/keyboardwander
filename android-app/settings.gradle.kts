@@ -14,7 +14,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "FongKey"
+rootProject.name = "FengKey"
 include(":ipc-contract")
 include(":core-ffi")
 include(":ime")

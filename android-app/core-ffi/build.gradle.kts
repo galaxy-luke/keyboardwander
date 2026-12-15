@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "com.fongkey.coreffi"
+    namespace = "com.fengkey.coreffi"
     compileSdk = 35
     ndkVersion = "27.2.12479018"
 
@@ -18,8 +18,8 @@ android {
             cmake {
                 arguments += listOf(
                     "-DANDROID_STL=c++_static",
-                    "-DFONGKEY_BUILD_TESTS=OFF",
-                    "-DFONGKEY_ENABLE_OPENCC=ON"
+                    "-DFENGKEY_BUILD_TESTS=OFF",
+                    "-DFENGKEY_ENABLE_OPENCC=ON"
                 )
             }
         }

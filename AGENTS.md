@@ -1,6 +1,6 @@
 # AGENTS.md — Project Architecture, Licensing & Zero-PII Security Constitution
 
-When working in this repository (`FongKey`), you MUST read `MASTER-BLUEPRINT.md` first and enforce the following non-negotiable rules across every file, script, dependency, and architectural decision:
+When working in this repository (`FengKey`), you MUST read `MASTER-BLUEPRINT.md` first and enforce the following non-negotiable rules across every file, script, dependency, and architectural decision:
 
 ## 1. Documentation Source of Truth
 - **`MASTER-BLUEPRINT.md`**: Single master blueprint consolidating product positioning, competitor benchmarks (ChaoZhuyin / Gboard / SwiftKey), approved open-source stack, full V1.0 feature checklist, post-quantum security architecture, admin console, and Stage 0–3 roadmap.

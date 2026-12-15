@@ -17,10 +17,10 @@ fun releaseProp(key: String): String? =
     System.getenv(key)?.takeIf { it.isNotBlank() }
         ?: localProps.getProperty(key)?.takeIf { it.isNotBlank() }
 
-val releaseKeystorePath = releaseProp("FONGKEY_KEYSTORE_PATH")
-val releaseKeystorePassword = releaseProp("FONGKEY_KEYSTORE_PASSWORD")
-val releaseKeyAlias = releaseProp("FONGKEY_KEY_ALIAS")
-val releaseKeyPassword = releaseProp("FONGKEY_KEY_PASSWORD")
+val releaseKeystorePath = releaseProp("FENGKEY_KEYSTORE_PATH")
+val releaseKeystorePassword = releaseProp("FENGKEY_KEYSTORE_PASSWORD")
+val releaseKeyAlias = releaseProp("FENGKEY_KEY_ALIAS")
+val releaseKeyPassword = releaseProp("FENGKEY_KEY_PASSWORD")
 val hasReleaseSigning = !releaseKeystorePath.isNullOrBlank() &&
     !releaseKeystorePassword.isNullOrBlank() &&
     !releaseKeyAlias.isNullOrBlank() &&
@@ -28,12 +28,12 @@ val hasReleaseSigning = !releaseKeystorePath.isNullOrBlank() &&
     File(releaseKeystorePath).isFile
 
 android {
-    namespace = "com.fongkey.app"
+    namespace = "com.fengkey.app"
     compileSdk = 35
     ndkVersion = "27.2.12479018"
 
     defaultConfig {
-        applicationId = "com.fongkey.ime"
+        applicationId = "com.fengkey.ime"
         minSdk = 28
         targetSdk = 35
         versionCode = 45
@@ -175,14 +175,14 @@ fun runGate4Audit(variant: String) {
     }
 
     val imeService = allComponents.firstOrNull {
-        it.tagName == "service" && it.getAttributeNS(androidNs, "name") == "com.fongkey.ime.FongKeyImeService"
+        it.tagName == "service" && it.getAttributeNS(androidNs, "name") == "com.fengkey.ime.FengKeyImeService"
     }
-    require(imeService != null) { "GATE 4A ($variant) FAIL: FongKeyImeService missing from merged manifest!" }
+    require(imeService != null) { "GATE 4A ($variant) FAIL: FengKeyImeService missing from merged manifest!" }
     require(imeService.getAttributeNS(androidNs, "process") == ":ime") {
-        "GATE 4A ($variant) FAIL: FongKeyImeService must run in android:process=\":ime\"!"
+        "GATE 4A ($variant) FAIL: FengKeyImeService must run in android:process=\":ime\"!"
     }
     require(imeService.getAttributeNS(androidNs, "directBootAware") == "true") {
-        "GATE 4A ($variant) FAIL: FongKeyImeService must declare android:directBootAware=\"true\"!"
+        "GATE 4A ($variant) FAIL: FengKeyImeService must declare android:directBootAware=\"true\"!"
     }
 
     for (comp in allComponents) {
@@ -192,7 +192,7 @@ fun runGate4Audit(variant: String) {
             "GATE 4A ($variant) FAIL: Third-party Google Clearcut telemetry component '$name' must be removed!"
         }
         if (name.startsWith("androidx.work.") || name.startsWith("com.google.mlkit.") ||
-            name.startsWith("com.fongkey.offlineai.")
+            name.startsWith("com.fengkey.offlineai.")
         ) {
             require(proc == ":offline_ai") {
                 "GATE 4A ($variant) FAIL: Component '$name' must be pinned to android:process=\":offline_ai\" (found '$proc')!"
@@ -259,11 +259,11 @@ fun runGate4Audit(variant: String) {
 
     for (abi in listOf("arm64-v8a", "x86_64")) {
         val jniSo = if (isRelease) {
-            file("build/intermediates/stripped_native_libs/release/stripReleaseDebugSymbols/out/lib/$abi/libfongkey_jni.so")
+            file("build/intermediates/stripped_native_libs/release/stripReleaseDebugSymbols/out/lib/$abi/libfengkey_jni.so")
         } else {
-            rootProject.file("core-ffi/build/intermediates/merged_native_libs/debug/mergeDebugNativeLibs/out/lib/$abi/libfongkey_jni.so")
+            rootProject.file("core-ffi/build/intermediates/merged_native_libs/debug/mergeDebugNativeLibs/out/lib/$abi/libfengkey_jni.so")
         }
-        require(jniSo.exists()) { "GATE 4C2 ($variant) FAIL: libfongkey_jni.so missing for $abi: $jniSo" }
+        require(jniSo.exists()) { "GATE 4C2 ($variant) FAIL: libfengkey_jni.so missing for $abi: $jniSo" }
         val proc = ProcessBuilder(llvmNm.absolutePath, "-D", "-u", jniSo.absolutePath).redirectErrorStream(true).start()
         val symOut = proc.inputStream.bufferedReader().readText()
         require(proc.waitFor() == 0) { "llvm-nm failed for $abi: $symOut" }
@@ -271,8 +271,8 @@ fun runGate4Audit(variant: String) {
             "GATE 4C2 ($variant) FAIL: llvm-nm -D -u returned no dynamic undefined symbols for $abi!"
         }
         val badMatch = bannedNativeRegex.find(symOut)
-        require(badMatch == null) { "GATE 4C2 ($variant) FAIL: Banned native network symbol '${badMatch?.value}' in $abi/libfongkey_jni.so!" }
-        println("[Gate 4C2:$variant] PASS: llvm-nm -D -u verified 0 POSIX network/TLS symbols in $abi/libfongkey_jni.so")
+        require(badMatch == null) { "GATE 4C2 ($variant) FAIL: Banned native network symbol '${badMatch?.value}' in $abi/libfengkey_jni.so!" }
+        println("[Gate 4C2:$variant] PASS: llvm-nm -D -u verified 0 POSIX network/TLS symbols in $abi/libfengkey_jni.so")
 
         // Layer C3: Android 15+ Google Play 16 KB ELF page-size alignment check across ALL merged .so files!
         val abiDir = file("build/intermediates/merged_native_libs/$variant/merge${cap}NativeLibs/out/lib/$abi")

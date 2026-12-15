@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>風之鍵盤 FengKey — 100% 離線抗量子隱私輸入法</title>
+  <meta name="description" content="風之鍵盤（FengKey）是為極致隱私打造的純原生 Android 輸入法：注音、拼音、雙拼、五筆畫、中英滑行、離線語音、草書手寫與即時翻譯，鍵盤實體零聯網、零廣告、抗量子雙簽章驗證。" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a class="brand" href="/">
+        <svg width="30" height="30" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+          <rect width="36" height="36" rx="9" fill="var(--accent)" />
+          <path d="M11 9H25V13.8H16V17.4H23.5V22H16V27.5H11V9Z" fill="#06211E" />
+        </svg>
+        <span>風之鍵盤 <span class="brand-sub">FengKey</span></span>
+      </a>
+      <nav class="nav-links" aria-label="主導覽">
+        <a href="#features">產品特色</a>
+        <a href="#security">抗量子安全</a>
+        <a href="#offline-ai">離線語音與手寫</a>
+        <a href="#inputs">輸入方式</a>
+        <a href="#guide">操作教學</a>
+        <a href="#contact">聯絡我們</a>
+      </nav>
+      <button id="themeToggle" class="theme-btn" type="button" aria-label="切換深淺主題">切換主題</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- Hero -->
+    <section class="hero" style="border-top:none;">
+      <div class="container hero-grid">
+        <div>
+          <div class="eyebrow">Android 9+ · 16 KB 頁面對齊 · 物理零聯網鍵盤</div>
+          <h1>風之鍵盤 FengKey<br />你的每一句話，只屬於你。</h1>
+          <p class="lead">
+            將台灣道地注音簡拼、多元拼音雙拼、中英離線滑行、離線語音與草書手寫融為一體。
+            所有核心檔案皆來自認證來源並通過密碼學完整性驗證，鍵盤本體全程離線、絕不上線外傳，100% 絕不竊取個資。
+          </p>
+          <div class="pledge-row">
+            <span class="pill">✓ 認證來源 ＋ 抗量子雙簽驗證</span>
+            <span class="pill">✓ 100% 純離線、絕不上線</span>
+            <span class="pill">✓ 100% 絕不竊取個資</span>
+            <span class="pill amber">★ 永久免費 · 鍵盤 0 廣告</span>
+          </div>
+          <div class="cta-row">
+            <a class="btn btn-primary" href="#download">取得 Android 版（Google Play 準備上架）</a>
+            <a class="btn btn-secondary" href="#security">檢視抗量子資安架構</a>
+          </div>
+        </div>
+
+        <div class="hero-card" aria-label="風之鍵盤架構摘要">
+          <div class="mock-bar">
+            <span>🔒 離線裝甲運作中</span>
+            <span style="color:var(--accent);">:ime 0 網路權限</span>
+          </div>
+          <div class="mock-keys">
+            <div class="mock-key">ㄅ</div>
+            <div class="mock-key">ㄉ</div>
+            <div class="mock-key hi">你好</div>
+            <div class="mock-key">ㄓ</div>
+            <div class="mock-key">ㄚ</div>
+            <div class="mock-key">ㄆ</div>
+            <div class="mock-key">ㄊ</div>
+            <div class="mock-key">ㄍ</div>
+            <div class="mock-key">ㄐ</div>
+            <div class="mock-key">ㄔ</div>
+            <div class="mock-key hi">← 十字</div>
+            <div class="mock-key">空白游標</div>
+            <div class="mock-key">手寫</div>
+            <div class="mock-key">語音</div>
+            <div class="mock-key hi">繁/簡</div>
+          </div>
+          <div class="stat-strip">
+            <div class="stat-box">
+              <strong>&lt; 10 ms</strong>
+              <span>純原生冷啟動</span>
+            </div>
+            <div class="stat-box">
+              <strong>0 KB</strong>
+              <span>詞庫 mmap 髒頁</span>
+            </div>
+            <div class="stat-box">
+              <strong>0 連線</strong>
+              <span>鍵盤進程外網流量</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Features -->
+    <section id="features">
+      <div class="container">
+        <div class="section-head">
+          <h2>產品特色：為速度、直覺與長輩友善打造</h2>
+          <p>純原生 Android Canvas 繪製，不採用肥大的跨平台框架，保留低延遲觸控與極致客製彈性。</p>
+        </div>
+        <div class="grid-3">
+          <article class="card">
+            <span class="tag">道地台灣語感</span>
+            <h3>注音整句選字 ＋ 首碼聲母簡拼</h3>
+            <p>內建台灣原生語料整句預測與破音字修正，輸入 <code>ㄋㄕㄅㄕ</code> 即出「你是不是」，打字流暢不中斷。</p>
+          </article>
+          <article class="card">
+            <span class="tag">SwiftKey 級客製</span>
+            <h3>鍵盤現場拖拉調高度 ＆ 22 套主題</h3>
+            <p>在真實打字畫面直接拖拉鍵盤高度、底部抬高與左右單手縮排，搭配 22 套 WCAG 無障礙深淺色系與按鍵圓角微調。</p>
+          </article>
+          <article class="card">
+            <span class="tag">8 向盲撥</span>
+            <h3>[123] 八方向十字快捷鍵</h3>
+            <p>長按 [123] 往八個方向盲撥即可秒開翻譯、離線語音、手寫、裝甲剪貼簿、隱身模式、表情面板或設定頁，方向皆可自訂。</p>
+          </article>
+          <article class="card">
+            <span class="tag">高效率手勢</span>
+            <h3>空白鍵滑游標 ＆ 左滑整詞刪除</h3>
+            <p>空白鍵左右滑動精準移動游標、退格鍵左滑整詞刪除、按鍵下拉快打符號、連點空白句號，並提供毫秒級震動與音效。</p>
+          </article>
+          <article class="card">
+            <span class="tag">兩岸詞彙級轉換</span>
+            <h3>OpenCC 一鍵繁簡 ＋ 慣用詞互轉</h3>
+            <p>工具列一鍵切換 <code>[繁 / 簡]</code>，除了字形轉換，更支援台灣／大陸慣用詞自動互轉（例如「軟體 ↔ 软件」）。</p>
+          </article>
+          <article class="card">
+            <span class="tag">純淨零干擾</span>
+            <h3>純離線 Unicode Emoji ＆ 長輩大字體</h3>
+            <p>捨棄需連網追蹤的線上 GIF 搜尋，提供純離線 Emoji 與顏文字；候選字卡支援最高 32sp 長輩大字體與自動收合。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Security & Post-Quantum -->
+    <section id="security">
+      <div class="container">
+        <div class="section-head">
+          <h2>抗量子雙簽章 ＋ 銀行金庫級零個資安全</h2>
+          <p>安全不靠口頭承諾，而是透過作業系統行程隔離、自動化編譯閘門（Gate 4）與密碼學驗證強制落實。</p>
+        </div>
+
+        <div class="arch-box">
+          <strong>三行程物理隔離拓撲（Android Multi-Process Isolation）</strong>
+          <div class="arch-grid">
+            <div class="proc-node airgap">
+              <code>android:process=":ime"</code>
+              <div><strong>純淨鍵盤核心（物理 0 聯網）</strong></div>
+              <ul>
+                <li>編譯期驗證 0 網路庫、0 廣告 SDK、0 遙測</li>
+                <li><code>llvm-nm</code> 驗證 0 POSIX socket/TLS 符號</li>
+                <li><code>directBootAware="true"</code> 開機未解鎖可安全打字</li>
+              </ul>
+            </div>
+            <div class="proc-node">
+              <code>android:process=":offline_ai"</code>
+              <div><strong>隔離式離線語音／手寫／翻譯</strong></div>
+              <ul>
+                <li>所有 ML Kit 與語音推論隔離於獨立進程</li>
+                <li>已剝離 Google Clearcut 統計元件</li>
+                <li>語音 PCM 辨識完成立即原生記憶體歸零</li>
+              </ul>
+            </div>
+            <div class="proc-node">
+              <code>主程式 :app-settings</code>
+              <div><strong>設定中心 ＆ 認證包管理</strong></div>
+              <ul>
+                <li>僅在使用者手動點擊時透過 HTTPS 下載模型包</li>
+                <li>強制 512-bit 雜湊 ＋ 抗量子雙簽章 Fail-Closed 核驗</li>
+                <li>全面關閉系統雲端備份（<code>allowBackup=false</code>）</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <article class="card">
+            <span class="tag">NIST FIPS 204</span>
+            <h3>512-bit BLAKE3 / SHA-512 ＋ 抗量子雙重簽章</h3>
+            <p>所有離線模型與更新清單皆以高速 512-bit <strong>BLAKE3</strong> ＋ <strong>SHA-512</strong> 串流比對完整性，並同時驗證傳統 <strong>Ed25519</strong> 與美國國家標準抗量子 <strong>ML-DSA-65 (FIPS 204)</strong> 雙重簽章，任何 1-bit 竄改立即拒收。</p>
+          </article>
+          <article class="card">
+            <span class="tag">AES-256 + StrongBox</span>
+            <h3>SQLCipher 加密個人字典 ＆ .fengkeybak 換機備份</h3>
+            <p>個人快捷詞庫與學習詞頻全程存於 <strong>SQLCipher AES-256</strong>（硬體 StrongBox / TEE 金鑰保護），絕不產生明文快照；換機匯出 <code>.fengkeybak</code> 採 <strong>Argon2id + XChaCha20-Poly1305</strong> 端對端加密，無需任何雲端帳號。</p>
+          </article>
+          <article class="card">
+            <span class="tag">自動裝甲防護</span>
+            <h3>密碼框 ＆ 金融／錢包／密碼管家自動裝甲</h3>
+            <p>偵測到密碼、OTP、信用卡欄位，或進入銀行、行動支付、加密錢包、密碼管家 App 時，立即凍結學詞與剪貼紀錄，並切斷背景麥克風。</p>
+          </article>
+          <article class="card">
+            <span class="tag">透明可稽核</span>
+            <h3>開機鎖屏 Direct Boot ＋ 親眼確認零個資診斷</h3>
+            <p>手機重啟尚未解鎖前僅掛載唯讀靜態詞典不變磚；問題回報 JSON 會先完整攤開在螢幕上讓你親眼確認 0 打字紀錄、0 帳號、0 IP 後才由你決定是否複製回報。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Offline Voice, Handwriting, Translate -->
+    <section id="offline-ai">
+      <div class="container">
+        <div class="section-head">
+          <h2>100% 離線語音、草書手寫與即時翻譯</h2>
+          <p>所有 AI 模型皆為選配下載、可隨時一鍵刪除釋放空間；下載完成後開啟飛航模式照樣滿血運作。</p>
+        </div>
+
+        <div class="table-wrap" style="margin-bottom:18px;">
+          <table>
+            <thead>
+              <tr>
+                <th>離線引擎 / 功能</th>
+                <th>授權與來源</th>
+                <th>選配大小</th>
+                <th>特色說明</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Whisper-base int8</strong></td>
+                <td>MIT（OpenAI / sherpa-onnx）</td>
+                <td>~153 MB</td>
+                <td>高精準整句辨識、中英夾雜強、自動補上標點符號</td>
+              </tr>
+              <tr>
+                <td><strong>Zipformer-small 流式</strong></td>
+                <td>Apache-2.0（k2-fsa / sherpa-onnx）</td>
+                <td>~190 MB</td>
+                <td>超低延遲邊講邊即時跳字，適合快節奏口述</td>
+              </tr>
+              <tr>
+                <td><strong>兩段式混合語音</strong></td>
+                <td>Zipformer ＋ Whisper ＋ Silero VAD</td>
+                <td>雙包合裝</td>
+                <td>講話時 Zipformer 即時出字，停頓後 Whisper 精準標點覆寫</td>
+              </tr>
+              <tr>
+                <td><strong>離線全螢幕草書手寫</strong></td>
+                <td>Google ML Kit Digital Ink (19.0.0)</td>
+                <td>~18 MB</td>
+                <td>支援長輩草書連寫、全螢幕書寫與生僻字自動標註注音讀音</td>
+              </tr>
+              <tr>
+                <td><strong>離線雙語即時翻譯</strong></td>
+                <td>Google ML Kit On-Device Translate</td>
+                <td>每語 ~30 MB</td>
+                <td>邊打中文邊即時輸出外文，密碼框與裝甲態自動停用</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Input Methods -->
+    <section id="inputs">
+      <div class="container">
+        <div class="section-head">
+          <h2>完整支援多元中文與英文輸入方式</h2>
+          <p>無論你是標準大千派、單手 26 鍵派、九宮格派、拼音雙拼派或手寫長輩，都能在設定頁視覺化卡片一鍵切換。</p>
+        </div>
+        <div class="grid-3">
+          <article class="card">
+            <h3>標準大千 41 鍵注音</h3>
+            <p>4×10 經典對齊格線，支援整句自動選字、首碼聲母簡拼與注音離線滑行連打。</p>
+          </article>
+          <article class="card">
+            <h3>倚天 26 鍵 ＆ 許氏 26 鍵</h3>
+            <p>僅需 26 顆大按鍵即可高速打注音，大拇指單手誤觸率大幅下降，同樣支援注音滑行。</p>
+          </article>
+          <article class="card">
+            <h3>注音 3×4 九宮格 ＆ 五筆畫</h3>
+            <p>超大鍵帽單手輕鬆按；五筆畫收錄 2.9 萬字常用順序，忘記注音讀音也能寫出字。</p>
+          </article>
+          <article class="card">
+            <h3>全拼音 ＆ 四大雙拼方案</h3>
+            <p>完整支援全拼音、小鶴、自然碼、微軟、國標雙拼，並內建 11 組獨立模糊音開關。</p>
+          </article>
+          <article class="card">
+            <h3>中英離線滑行輸入</h3>
+            <p>英文 QWERTY 與注音皆支援滑行軌跡輸入，提供精準／標準／靈敏三段靈敏度可調。</p>
+          </article>
+          <article class="card">
+            <h3>細膩中英獨立開關</h3>
+            <p>候選字卡、中文聯想、英文建議與自動修正皆可個別開關，英文輸入 <code>fo</code> 或 <code>iPhone</code> 絕不亂改字。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Guide & Settings -->
+    <section id="guide">
+      <div class="container">
+        <div class="section-head">
+          <h2>快速上手教學 ＆ 設定指南</h2>
+          <p>30 秒完成安裝設定，馬上體驗流暢又安心的離線打字。</p>
+        </div>
+        <div class="grid-3">
+          <article class="card">
+            <div class="step-num">1</div>
+            <h3>啟用風之鍵盤</h3>
+            <p>開啟主程式「風之鍵盤」→ 依頂部 3 步驟導引於系統輸入法勾選「風之鍵盤」並切換為預設輸入法即可開始打字。</p>
+          </article>
+          <article class="card">
+            <div class="step-num">2</div>
+            <h3>自訂主題、輸入法與尺寸</h3>
+            <p>在「一般設定」選擇 22 款色系、滑動卡片啟用注音／拼音／筆畫，點「前往調整高度尺寸」即可現場拖拉鍵盤高度。</p>
+          </article>
+          <article class="card">
+            <div class="step-num">3</div>
+            <h3>善用 [123] 十字快捷盤</h3>
+            <p>短按 [123] 開符號數字；長按往 8 個方向撥動秒開語音、手寫、翻譯、剪貼簿或隱身模式，可在「十字快捷」分頁自由配對。</p>
+          </article>
+          <article class="card">
+            <div class="step-num">4</div>
+            <h3>下載離線語音／手寫包</h3>
+            <p>進入「離線語音、草書手寫與即時翻譯」點選下載；所有檔案會自動執行 HTTPS 與雜湊驗證，不需使用時可隨時刪除釋放空間。</p>
+          </article>
+          <article class="card">
+            <div class="step-num">5</div>
+            <h3>設定加密個人字典與換機</h3>
+            <p>在「加密個人字典 ＆ 換機備份」新增常用地址／信箱快捷碼；換新手機前匯出加密 <code>.fengkeybak</code>，零帳號即可安全還原。</p>
+          </article>
+          <article class="card" id="download">
+            <div class="step-num">6</div>
+            <h3>下載與驗證最新發行版</h3>
+            <p>Android 正式版（套件 ID：<code>com.fengkey.ime</code>，16 KB 頁面對齊）將於 Google Play 上架；亦可於設定頁「抗量子雙簽章核驗」親自實測本機模型 512-bit 雜湊。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Contact Form -->
+    <section id="contact">
+      <div class="container">
+        <div class="section-head">
+          <h2>聯絡我們（問題回報 · 建議 · 安全通報）</h2>
+          <p>歡迎提出任何使用體驗回饋、功能建議或資安檢視意見。表單不會記錄您的 IP 或追蹤 Cookie。</p>
+        </div>
+        <div class="contact-grid">
+          <div class="card">
+            <span class="tag amber">隱私友善客服</span>
+            <h3>支援管道與回應說明</h3>
+            <p style="margin-bottom:12px;">
+              您填寫的稱呼與信箱僅用於回覆本次詢問，絕不用於行銷推播或轉交第三方。
+            </p>
+            <p style="margin-bottom:8px;"><strong>客服信箱：</strong><a href="mailto:support@feng543-workshop.com">support@feng543-workshop.com</a></p>
+            <p style="margin-bottom:8px;"><strong>專案網站：</strong><code>https://feng543-workshop.com</code></p>
+            <p style="margin-bottom:8px;"><strong>安全更新總機：</strong><code>https://update.feng543-workshop.com</code></p>
+            <p style="margin-bottom:0;"><strong>問題追蹤：</strong><a href="https://github.com/galaxy-luke/FengKey/issues" target="_blank" rel="noopener">GitHub Issues</a></p>
+          </div>
+
+          <form id="contactForm" class="card" novalidate>
+            <div class="hp-field" aria-hidden="true">
+              <label for="websiteHp">Leave blank</label>
+              <input id="websiteHp" name="website_hp" type="text" tabindex="-1" autocomplete="off" />
+            </div>
+
+            <div class="grid-2">
+              <div class="form-group">
+                <label for="senderName">稱呼（選填）</label>
+                <input id="senderName" name="sender_name" type="text" maxlength="60" placeholder="例如：小風" />
+              </div>
+              <div class="form-group">
+                <label for="replyEmail">回覆信箱（選填）</label>
+                <input id="replyEmail" name="reply_email" type="email" maxlength="120" placeholder="you@example.com" />
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label for="category">問題分類</label>
+              <select id="category" name="category">
+                <option value="bug">問題回報 / Bug</option>
+                <option value="feature">功能建議</option>
+                <option value="security">隱私與安全通報</option>
+                <option value="sponsor">贊助與合作</option>
+                <option value="other">其他詢問</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="message">訊息內容（必填，可附上 App 產生的零個資診斷 JSON）</label>
+              <textarea id="message" name="message" required maxlength="4000" placeholder="請描述您的問題、手機型號與重現步驟，或給我們的建議…"></textarea>
+            </div>
+
+            <button id="contactSubmit" class="btn btn-primary" type="submit">送出訊息</button>
+            <div id="contactStatus" class="form-status" role="status" aria-live="polite"></div>
+          </form>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>© 2026 風之鍵盤 FengKey · <code>feng543-workshop.com</code> · 100% 離線防竊資輸入法</div>
+      <div class="footer-links">
+        <a href="/privacy">隱私權政策</a>
+        <a href="/terms">使用條款與授權</a>
+        <a href="/app-ads.txt">app-ads.txt</a>
+        <a href="#contact">聯絡我們</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="/app.js"></script>
+</body>
+</html>

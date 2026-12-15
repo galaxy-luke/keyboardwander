@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "com.fongkey.offlineai"
+    namespace = "com.fengkey.offlineai"
     compileSdk = 35
     ndkVersion = "27.2.12479018"
 

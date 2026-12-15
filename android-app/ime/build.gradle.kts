@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "com.fongkey.ime"
+    namespace = "com.fengkey.ime"
     compileSdk = 35
 
     defaultConfig {

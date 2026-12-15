@@ -1,0 +1,182 @@
+package com.fengkey.ime
+
+import android.content.Context
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import com.fengkey.ipc.ImeThemePalette
+import com.fengkey.ipc.ThemeCatalog
+
+/**
+ * In-keyboard hard-block & security trust prompt shown whenever the user taps Voice without the
+ * required offline voice pack downloaded (lives strictly in :ime with ZERO network references).
+ *
+ * Guarantees:
+ *  - Never enters voice recording / listening UI when model files are missing.
+ *  - Clearly explains open-source provenance, HTTPS + 512-bit SHA-512 verification, 100% air-gapped
+ *    offline inference, instant C++ PCM memory wiping, and Android KeyStore AES-256-GCM encryption.
+ *  - Gives 1-tap navigation to SettingsActivity's Voice Model Downloader.
+ */
+class VoiceModelPromptPanelView(context: Context) : LinearLayout(context) {
+
+    interface Listener {
+        fun onGoDownloadClick()
+        fun onDismissClick()
+    }
+
+    var listener: Listener? = null
+
+    private val density = resources.displayMetrics.density
+    private val strokePx = 1.85f * density
+    private var palette: ImeThemePalette = ThemeCatalog.resolve(ThemeCatalog.SYSTEM_AUTO_ID, isSystemDark = false)
+
+    private val shieldIcon: VectorIconDrawable
+    private val titleTv: TextView
+    private val missingBadgeTv: TextView
+    private val trustCard: LinearLayout
+    private val trustBodyTv: TextView
+    private val dismissBtn: TextView
+    private val downloadBtn: TextView
+
+    private fun dp(v: Float): Int =
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, resources.displayMetrics).toInt()
+
+    init {
+        orientation = VERTICAL
+        visibility = View.GONE
+        setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+
+        shieldIcon = VectorIconDrawable(ImeIcon.SHIELD_LOCK, dp(18f), palette.accentBg, strokePx)
+
+        val headerRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        titleTv = TextView(context).apply {
+            text = "尚未下載離線語音包，已禁止啟動錄音"
+            setCompoundDrawables(shieldIcon, null, null, null)
+            compoundDrawablePadding = dp(7f)
+            gravity = Gravity.CENTER_VERTICAL
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            maxLines = 1
+        }
+        headerRow.addView(titleTv, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        addView(
+            headerRow,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(6f)
+            },
+        )
+
+        missingBadgeTv = TextView(context).apply {
+            text = "缺少模型：Whisper-base int8 離線語音包 (~153 MB)"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(9f), dp(4f), dp(9f), dp(4f))
+            background = GradientDrawable().apply { cornerRadius = dp(8f).toFloat() }
+        }
+        addView(
+            missingBadgeTv,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(8f)
+            },
+        )
+
+        trustBodyTv = TextView(context).apply {
+            text = buildString {
+                append("安全與隱私保障（請放心下載）：\n")
+                append("• 官方開源來源：HuggingFace k2-fsa / sherpa-onnx（MIT OpenAI Whisper / Apache-2.0 Zipformer）。\n")
+                append("• 加密下載＋雜湊鎖定：全程 HTTPS 傳輸，每檔強制通過 512-bit SHA-512 完整性驗證，竄改 1 bit 即拒絕安裝。\n")
+                append("• 100% 離線零上傳：下載後鍵盤進程實體斷網（0 網路權限），語音僅於本機辨識，絕不傳送雲端。\n")
+                append("• 即時抹除＋硬體加密：音訊辨識完立即原生 C++ 歸零抹除不落盤；個人紀錄採 KeyStore AES-256-GCM 加密，密碼欄自動停用語音。")
+            }
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setLineSpacing(dp(2f).toFloat(), 1.0f)
+        }
+
+        trustCard = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setPadding(dp(11f), dp(8f), dp(11f), dp(8f))
+            background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat() }
+            addView(trustBodyTv, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        }
+
+        val scroll = ScrollView(context).apply {
+            isVerticalScrollBarEnabled = true
+            isFillViewport = true
+            addView(trustCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        }
+        addView(
+            scroll,
+            LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f).apply {
+                bottomMargin = dp(8f)
+            },
+        )
+
+        val btnRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        dismissBtn = TextView(context).apply {
+            text = "暫時不用（返回鍵盤）"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(10f), dp(10f), dp(10f), dp(10f))
+            background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat() }
+            setOnClickListener { listener?.onDismissClick() }
+        }
+        downloadBtn = TextView(context).apply {
+            text = "前往安全下載語音包"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+            background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat() }
+            setOnClickListener { listener?.onGoDownloadClick() }
+        }
+        btnRow.addView(
+            dismissBtn,
+            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8f) },
+        )
+        btnRow.addView(
+            downloadBtn,
+            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1.25f),
+        )
+        addView(btnRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        applyTheme(palette)
+    }
+
+    fun setMissingModelInfo(selectedEngineName: String, alternateReadyName: String?) {
+        missingBadgeTv.text = if (alternateReadyName != null) {
+            "目前選擇的「$selectedEngineName」未安裝（可前往下載，或至設定改用已就緒的 $alternateReadyName）"
+        } else {
+            "尚未安裝：$selectedEngineName（僅需下載一次，永久離線）"
+        }
+    }
+
+    fun applyTheme(newPalette: ImeThemePalette) {
+        palette = newPalette
+        setBackgroundColor(newPalette.imeBg)
+        shieldIcon.setIconColor(newPalette.accentBg)
+        titleTv.setTextColor(newPalette.keyMainText)
+        missingBadgeTv.setTextColor(newPalette.warnText)
+        (missingBadgeTv.background as? GradientDrawable)?.setColor(newPalette.warnBg)
+        trustBodyTv.setTextColor(newPalette.keyMainText)
+        (trustCard.background as? GradientDrawable)?.apply {
+            setColor(newPalette.keyBg)
+            setStroke(dp(1f), newPalette.appBorder)
+        }
+        dismissBtn.setTextColor(newPalette.keyMainText)
+        (dismissBtn.background as? GradientDrawable)?.setColor(newPalette.fnKeyBg)
+        downloadBtn.setTextColor(newPalette.accentText)
+        (downloadBtn.background as? GradientDrawable)?.setColor(newPalette.accentBg)
+    }
+}

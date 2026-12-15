@@ -1,5 +1,5 @@
-#ifndef FONGKEY_MAPPED_FILE_HPP_
-#define FONGKEY_MAPPED_FILE_HPP_
+#ifndef FENGKEY_MAPPED_FILE_HPP_
+#define FENGKEY_MAPPED_FILE_HPP_
 
 #include <cstddef>
 #include <cstdint>
@@ -10,7 +10,7 @@
 #include <unistd.h>
 #include <utility>
 
-namespace fongkey {
+namespace fengkey {
 
 // Cross-platform POSIX read-only mmap wrapper (Linux/WSL2, Android, iOS).
 // Supports both file path AND pre-opened (fd, offset, length) slices (e.g. Android AssetManager.openFd).
@@ -129,6 +129,6 @@ class ReadOnlyMappedFile {
   size_t length_ = 0;
 };
 
-}  // namespace fongkey
+}  // namespace fengkey
 
-#endif  // FONGKEY_MAPPED_FILE_HPP_
+#endif  // FENGKEY_MAPPED_FILE_HPP_

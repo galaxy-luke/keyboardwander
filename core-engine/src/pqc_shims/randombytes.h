@@ -1,5 +1,5 @@
-#ifndef FONGKEY_PQC_RANDOMBYTES_H_
-#define FONGKEY_PQC_RANDOMBYTES_H_
+#ifndef FENGKEY_PQC_RANDOMBYTES_H_
+#define FENGKEY_PQC_RANDOMBYTES_H_
 
 #include <sodium/randombytes.h>
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-BUILD_DIR=/tmp/fongkey_opencc_host
+BUILD_DIR=/tmp/fengkey_opencc_host
 OUT_DIR=/mnt/d/My_Projects/FongKey/lexicon-pipeline/out/opencc
 mkdir -p "$BUILD_DIR" "$OUT_DIR"
 

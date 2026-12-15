@@ -1,12 +1,12 @@
-#ifndef FONGKEY_FKDICT_READER_HPP_
-#define FONGKEY_FKDICT_READER_HPP_
+#ifndef FENGKEY_FKDICT_READER_HPP_
+#define FENGKEY_FKDICT_READER_HPP_
 
 #include <cstdint>
 #include <cstring>
 
-#include "fongkey_core.h"
+#include "fengkey_core.h"
 
-namespace fongkey {
+namespace fengkey {
 
 constexpr char kFkDictMagic[8] = {'F', 'K', 'D', 'I', 'C', 'T', '0', '1'};
 constexpr uint32_t kFkDictFormatVersion = 1u;
@@ -61,6 +61,6 @@ inline uint64_t fnv1a64(const char* data, size_t len) {
   return h;
 }
 
-}  // namespace fongkey
+}  // namespace fengkey
 
-#endif  // FONGKEY_FKDICT_READER_HPP_
+#endif  // FENGKEY_FKDICT_READER_HPP_

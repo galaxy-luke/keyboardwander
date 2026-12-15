@@ -1,5 +1,5 @@
 /*
- * FongKey Offline Hybrid Post-Quantum Signer (fk_signer)
+ * FengKey Offline Hybrid Post-Quantum Signer (fk_signer)
  *
  * Uses pinned commercial-permissive open-source primitives:
  *   - BLAKE3 512-bit XOF (Apache-2.0 / CC0-1.0)
@@ -13,7 +13,7 @@
  *   fk_signer sign <payload_file> <ed25519.sk> <mldsa65.sk> <out_sig_json>
  *   fk_signer verify <payload_file> <ed25519.pk> <mldsa65.pk> <ed25519.sig> <mldsa65.sig>
  */
-#include "fongkey_core.h"
+#include "fengkey_core.h"
 
 #include <cstdio>
 #include <cstring>

@@ -1,5 +1,5 @@
--- FongKey Zero-PII Serverless Operations D1 Schema
--- Strictly NO IP addresses, NO User-Agent fingerprints, NO device IDs, NO user text!
+-- FengKey (風之鍵盤) Zero-PII Operations D1 Schema (feng543-workshop.com)
+-- Privacy invariant: ZERO client IP addresses, ZERO device IDs, ZERO keystrokes.
 
 CREATE TABLE IF NOT EXISTS pack_downloads_daily (
   pack_id TEXT NOT NULL,
@@ -15,8 +15,21 @@ CREATE TABLE IF NOT EXISTS debug_tickets (
   app_version TEXT NOT NULL,
   android_sdk INTEGER NOT NULL,
   device_model TEXT NOT NULL,
-  payload_json TEXT NOT NULL
+  payload_json TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open'
 );
 
-CREATE INDEX IF NOT EXISTS idx_debug_tickets_created
-ON debug_tickets(created_at_utc DESC);
+CREATE TABLE IF NOT EXISTS contact_messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  created_at_utc TEXT NOT NULL,
+  category TEXT NOT NULL,
+  sender_name TEXT NOT NULL DEFAULT '',
+  reply_email TEXT NOT NULL DEFAULT '',
+  message TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'new',
+  admin_note TEXT NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS idx_debug_tickets_created ON debug_tickets(created_at_utc DESC);
+CREATE INDEX IF NOT EXISTS idx_contact_messages_created ON contact_messages(created_at_utc DESC);
+CREATE INDEX IF NOT EXISTS idx_contact_messages_status ON contact_messages(status);

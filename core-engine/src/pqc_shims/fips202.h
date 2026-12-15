@@ -1,5 +1,5 @@
-#ifndef FONGKEY_PQC_FIPS202_H_
-#define FONGKEY_PQC_FIPS202_H_
+#ifndef FENGKEY_PQC_FIPS202_H_
+#define FENGKEY_PQC_FIPS202_H_
 
 #include <stddef.h>
 #include <stdint.h>

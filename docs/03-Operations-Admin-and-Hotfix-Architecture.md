@@ -1,4 +1,4 @@
-# FongKey 后期维运后台、512-bit 极速杂凑 + NIST 抗量子双签章云更新与 Hotfix/Debug 规格书（v2.1）
+# FengKey 后期维运后台、512-bit 极速杂凑 + NIST 抗量子双签章云更新与 Hotfix/Debug 规格书（v2.1）
 
 > **核心设计目标**：让品牌维护者**一个人就能低成本（近乎零月租）、高效率地长期营运**——随时发公告、推送新语言包与词库热修（Hotfixes）、实时查看各资源包下载量、快速定位线上 Bug；同时严格守住 **“键盘本体零联网、绝不触碰用户个资、升级 512-bit 极速长效杂凑（`BLAKE3` + `SHA-512`）并联 `Ed25519 + NIST ML-DSA-65 (FIPS 204)` 抗量子双重数字签章、100% 符合 Apple / Google 商店热更新规范”** 的最高安全底线。
 
@@ -54,7 +54,7 @@ flowchart LR
    每个下载包在用户点击详情或下载时，界面清晰展示**四重安全凭证**：
    * **🛡️ 来源状态徽标**：`✅ 官方数字签名已认证（Official Verified Source）`
    * **🌐 公开来源网址（可点击在浏览器查看原始发布页）**：
-     例如 `https://github.com/<你的官方账号>/fongkey-packs/releases/download/v1.2.0/zh-hant-tw.langpack`（同时提供 `[切换 Cloudflare 高速镜像源]` 选项，两者文件与 SHA-256 完全一致）。
+     例如 `https://github.com/<你的官方账号>/fengkey-packs/releases/download/v1.2.0/zh-hant-tw.langpack`（同时提供 `[切换 Cloudflare 高速镜像源]` 选项，两者文件与 SHA-256 完全一致）。
    * **🔑 官方预期 SHA-256 杂凑值**：完整展示 64 位十六进制字串，并附带 **`[一键复制 SHA-256]`** 按钮，方便极客玩家导出文件自己用命令行 `sha256sum` / `certutil` 独立比对。
    * **⚙️ 客户端本地自动杂凑比对结果**：
      下载落盘至临时隔离区后，App 本地实时计算该文件的实际 SHA-256，并在界面动态打钩显示：
@@ -85,7 +85,7 @@ flowchart LR
     "android_min_recommended": "1.0.0",
     "store_urls": {
       "ios": "https://apps.apple.com/app/idXXXXXXXXX",
-      "android": "https://play.google.com/store/apps/details?id=com.fongkey.ime"
+      "android": "https://play.google.com/store/apps/details?id=com.fengkey.ime"
     }
   },
   "announcements": [
@@ -96,7 +96,7 @@ flowchart LR
       "title_zh_hant": "🎉 台灣常用新詞庫 v1.2 與日語擴充包已開放下載！",
       "title_zh_hans": "🎉 常用新词库 v1.2 与日语扩充包已开放下载！",
       "body_zh_hant": "本次更新補充了 3,200 組最新科技與生活詞彙，歡迎至語言包中心自主檢驗 SHA-256 下載更新。",
-      "action_url": "https://github.com/fongkey/fongkey-packs/releases/tag/v1.2.0",
+      "action_url": "https://github.com/fengkey/fengkey-packs/releases/tag/v1.2.0",
       "expires_at": "2027-01-15T00:00:00Z"
     }
   ],
@@ -105,7 +105,7 @@ flowchart LR
     "disable_ane_on_ios_models": [],
     "disable_vulkan_on_android_socs": ["Exynos9820"],
     "lexicon_quick_patch": {
-      "url": "https://github.com/fongkey/fongkey-packs/releases/download/hf-a/zh_quickfix.dictpatch",
+      "url": "https://github.com/fengkey/fengkey-packs/releases/download/hf-a/zh_quickfix.dictpatch",
       "size_bytes": 18432,
       "sha256": "8f434346648f6b96df89dda901c5176b10a6d83961dd3c1ac88b59b2dc327aa4"
     }
@@ -121,13 +121,13 @@ flowchart LR
       "sources": [
         {
           "label": "GitHub 官方開源倉庫 (推薦核驗)",
-          "repo_page": "https://github.com/fongkey/fongkey-packs/releases/tag/v1.2.0",
-          "download_url": "https://github.com/fongkey/fongkey-packs/releases/download/v1.2.0/zh-hant-bopomofo-1.2.0.langpack"
+          "repo_page": "https://github.com/fengkey/fengkey-packs/releases/tag/v1.2.0",
+          "download_url": "https://github.com/fengkey/fengkey-packs/releases/download/v1.2.0/zh-hant-bopomofo-1.2.0.langpack"
         },
         {
           "label": "Cloudflare 官方全球高速鏡像",
-          "repo_page": "https://github.com/fongkey/fongkey-packs/releases/tag/v1.2.0",
-          "download_url": "https://cdn.fongkey.com/packs/v1.2.0/zh-hant-bopomofo-1.2.0.langpack"
+          "repo_page": "https://github.com/fengkey/fengkey-packs/releases/tag/v1.2.0",
+          "download_url": "https://cdn.fengkey.com/packs/v1.2.0/zh-hant-bopomofo-1.2.0.langpack"
         }
       ],
       "changelog": "新增 3,200 筆科技中英混輸詞條，修正 15 處破音字排序。"

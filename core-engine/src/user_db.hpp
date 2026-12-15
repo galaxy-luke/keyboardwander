@@ -1,11 +1,11 @@
-#ifndef FONGKEY_USER_DB_HPP_
-#define FONGKEY_USER_DB_HPP_
+#ifndef FENGKEY_USER_DB_HPP_
+#define FENGKEY_USER_DB_HPP_
 
 #include <cstdint>
 #include <string>
 #include <unordered_map>
 
-namespace fongkey {
+namespace fengkey {
 
 enum class UserDbMode : uint32_t {
   kMemory = 0,
@@ -157,6 +157,6 @@ class InMemoryUserDb final : public IUserDb {
   std::string pending_phrase_;
 };
 
-}  // namespace fongkey
+}  // namespace fengkey
 
-#endif  // FONGKEY_USER_DB_HPP_
+#endif  // FENGKEY_USER_DB_HPP_
