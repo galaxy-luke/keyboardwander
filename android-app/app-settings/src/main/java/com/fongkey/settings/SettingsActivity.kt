@@ -2939,8 +2939,16 @@ class SettingsActivity : Activity() {
             tView.setTextColor(p.appTextPrimary)
             sView.setTextColor(p.appTextSecondary)
             val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
-            sw.thumbTintList = ColorStateList(states, intArrayOf(p.accentBg, p.appSurface))
-            sw.trackTintList = ColorStateList(states, intArrayOf(p.candPrimaryBg, p.appBorder))
+            // High-contrast Switch styling for BOTH Dark & Light themes so OFF toggles are always clearly visible:
+            // - Dark themes: lighter slate OFF track + crisp light OFF thumb; vivid accent ON track + pure white ON thumb
+            // - Light themes: darker slate OFF track + crisp white OFF thumb; vivid accent ON track + pure white ON thumb
+            val offTrack = if (p.isDark) 0xFF4B5563.toInt() else 0xFF94A3B8.toInt()
+            val offThumb = if (p.isDark) 0xFFD1D5DB.toInt() else Color.WHITE
+            val onTrack = p.accentBg
+            val accentLum = (0.299 * Color.red(p.accentBg) + 0.587 * Color.green(p.accentBg) + 0.114 * Color.blue(p.accentBg)) / 255.0
+            val onThumb = if (accentLum > 0.78) 0xFF111827.toInt() else Color.WHITE
+            sw.trackTintList = ColorStateList(states, intArrayOf(onTrack, offTrack))
+            sw.thumbTintList = ColorStateList(states, intArrayOf(onThumb, offThumb))
         }
 
         textCol.addView(tView)

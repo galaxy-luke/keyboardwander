@@ -160,16 +160,16 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
         }
         candStack = LinearLayout(context).apply {
             orientation = VERTICAL
-            addView(candRowTop, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+            addView(candRowTop, LayoutParams(LayoutParams.WRAP_CONTENT, 0, 1f))
             addView(
                 candRowBottom,
-                LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = dp(4f) },
+                LayoutParams(LayoutParams.WRAP_CONTENT, 0, 1f).apply { topMargin = dp(4f) },
             )
         }
-        candScroll = HorizontalScrollView(context).apply {
+        candScroll = ClampedHorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
-            isFillViewport = true
-            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            isFillViewport = false
+            overScrollMode = View.OVER_SCROLL_NEVER
             addView(candStack, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT))
         }
 
@@ -321,6 +321,21 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
         val bottomCount = (candidates.size - splitIdx).coerceAtLeast(0)
         val stretchTop = twoRowMode && topCount in 1..7
         val stretchBottom = twoRowMode && bottomCount in 1..7
+        candScroll.isFillViewport = stretchTop || stretchBottom
+        (candRowTop.layoutParams as? LayoutParams)?.let { lp ->
+            val wantW = if (stretchTop) LayoutParams.MATCH_PARENT else LayoutParams.WRAP_CONTENT
+            if (lp.width != wantW) {
+                lp.width = wantW
+                candRowTop.layoutParams = lp
+            }
+        }
+        (candRowBottom.layoutParams as? LayoutParams)?.let { lp ->
+            val wantW = if (stretchBottom) LayoutParams.MATCH_PARENT else LayoutParams.WRAP_CONTENT
+            if (lp.width != wantW) {
+                lp.width = wantW
+                candRowBottom.layoutParams = lp
+            }
+        }
 
         for (i in candidates.indices) {
             val isDefaultTop = (i == 0 && highlightFirstAsDefault)
@@ -378,6 +393,50 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
         }
         for (idx in bottomCount until bottomSlots.size) {
             bottomSlots[idx].container.visibility = View.GONE
+        }
+        candRowTop.requestLayout()
+        candStack.requestLayout()
+        candScroll.scrollTo(0, 0)
+    }
+
+    /**
+     * Strictly clamps horizontal scroll to [0, maxScrollX] with zero overscroll/stretch,
+     * so dragging the candidate strip stops flush against the right edge of the last card.
+     */
+    private class ClampedHorizontalScrollView(context: Context) : HorizontalScrollView(context) {
+        private fun maxScrollX(): Int {
+            val child = getChildAt(0) ?: return 0
+            val avail = width - paddingLeft - paddingRight
+            return (child.width - avail).coerceAtLeast(0)
+        }
+
+        override fun scrollTo(x: Int, y: Int) {
+            super.scrollTo(x.coerceIn(0, maxScrollX()), y)
+        }
+
+        override fun overScrollBy(
+            deltaX: Int,
+            deltaY: Int,
+            scrollX: Int,
+            scrollY: Int,
+            scrollRangeX: Int,
+            scrollRangeY: Int,
+            maxOverScrollX: Int,
+            maxOverScrollY: Int,
+            isTouchEvent: Boolean,
+        ): Boolean {
+            val clampedRange = maxScrollX()
+            return super.overScrollBy(
+                deltaX,
+                deltaY,
+                scrollX,
+                scrollY,
+                clampedRange,
+                scrollRangeY,
+                0,
+                0,
+                isTouchEvent,
+            )
         }
     }
 }

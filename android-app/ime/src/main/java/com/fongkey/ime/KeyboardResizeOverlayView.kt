@@ -361,8 +361,9 @@ class KeyboardResizeOverlayView(context: Context) : FrameLayout(context) {
         palette = newPalette
         frameOverlay.applyTheme(newPalette)
 
-        val handleBg = newPalette.accentBg
-        val handleFg = newPalette.accentText
+        // Always use fixed vivid bright red for unmistakable resize frame & drag handle visibility across ALL themes
+        val handleBg = 0xFFFF3B30.toInt()
+        val handleFg = Color.WHITE
         (topHandle.background as? GradientDrawable)?.setColor(handleBg)
         topHandle.setTextColor(handleFg)
 
@@ -380,7 +381,7 @@ class KeyboardResizeOverlayView(context: Context) : FrameLayout(context) {
 
         (readoutPill.background as? GradientDrawable)?.apply {
             setColor(newPalette.imeCandidateBg)
-            setStroke(dp(1.2f), handleBg)
+            setStroke(dp(1.5f), handleBg)
         }
         readoutPill.setTextColor(newPalette.keyMainText)
 
@@ -399,13 +400,14 @@ class KeyboardResizeOverlayView(context: Context) : FrameLayout(context) {
         private val scrimPaint = Paint().apply { color = Color.argb(115, 0, 0, 0) }
         private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = 2.6f * density
+            strokeWidth = 3.0f * density
+            color = 0xFFFF3B30.toInt()
         }
         private val rect = RectF()
 
         fun applyTheme(p: ImeThemePalette) {
             scrimPaint.color = if (p.isDark) Color.argb(120, 0, 0, 0) else Color.argb(90, 12, 22, 20)
-            borderPaint.color = p.accentBg
+            borderPaint.color = 0xFFFF3B30.toInt()
             invalidate()
         }
 
