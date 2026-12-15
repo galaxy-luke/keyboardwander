@@ -244,9 +244,10 @@ class KeyboardCanvasView(context: Context) : View(context) {
     private val flickPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val popupPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val flickHudBgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val flickHudSelectedPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val flickHudBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 1.2f * density
+        strokeWidth = 1.4f * density
     }
     private val flickHudShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val flickHudTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -328,6 +329,8 @@ class KeyboardCanvasView(context: Context) : View(context) {
     private var colEnterFg = palette.accentText
     private var colSubEnterFg = palette.accentText
     private var colSubKeyFg = palette.keySubText
+    private var colFlickHudFg = 0xFF141820.toInt()
+    private var colFlickHudSelectedFg = Color.WHITE
 
     init {
         applyTheme(palette)
@@ -359,9 +362,26 @@ class KeyboardCanvasView(context: Context) : View(context) {
             Color.green(newPalette.keyMainText),
             Color.blue(newPalette.keyMainText),
         )
-        flickHudBgPaint.color = newPalette.imeCandidateBg
-        flickHudBorderPaint.color = newPalette.appBorder
-        flickHudShadowPaint.color = if (newPalette.isDark) Color.argb(120, 0, 0, 0) else Color.argb(36, 0, 0, 0)
+        // High-contrast inverted floating surface for 8-Way Quick-Flick 9-grid HUD & 3x4 ribbon
+        // so floating chips leap off the keyboard behind them on ALL 22 light/dark themes!
+        val warmSurface = (Color.red(newPalette.imeBg) - Color.blue(newPalette.imeBg)) >= 8
+        val isBlueAccent = Color.blue(newPalette.accentBg) > Color.red(newPalette.accentBg) + 35 &&
+            Color.blue(newPalette.accentBg) > Color.green(newPalette.accentBg) + 20
+        if (newPalette.isDark) {
+            flickHudBgPaint.color = if (warmSurface) 0xFFF5F2EC.toInt() else 0xFFF1F5F9.toInt()
+            flickHudBorderPaint.color = if (warmSurface) 0xFFD6CEC2.toInt() else 0xFFCBD5E1.toInt()
+            flickHudShadowPaint.color = Color.argb(175, 0, 0, 0)
+            colFlickHudFg = 0xFF141820.toInt()
+            flickHudSelectedPaint.color = if (isBlueAccent) 0xFF16A34A.toInt() else 0xFF2563EB.toInt()
+            colFlickHudSelectedFg = Color.WHITE
+        } else {
+            flickHudBgPaint.color = if (warmSurface) 0xFF262320.toInt() else 0xFF1E242E.toInt()
+            flickHudBorderPaint.color = if (warmSurface) 0xFF443F39.toInt() else 0xFF334155.toInt()
+            flickHudShadowPaint.color = Color.argb(95, 0, 0, 0)
+            colFlickHudFg = Color.WHITE
+            flickHudSelectedPaint.color = if (isBlueAccent) 0xFF16A34A.toInt() else 0xFF2563EB.toInt()
+            colFlickHudSelectedFg = Color.WHITE
+        }
         bottomRightHintPaint.color = newPalette.keyEnHintText
         colBackspaceFg = newPalette.keyMainText
         colSymNavFg = if (newPalette.isDark) newPalette.candPrimaryText else newPalette.accentBg
@@ -821,9 +841,9 @@ class KeyboardCanvasView(context: Context) : View(context) {
             val selected = (i == groupPickIndex)
             if (selected) {
                 popupRect.set(cLeft + 1f * density, top + pad, cRight - 1f * density, bottom - pad)
-                canvas.drawRoundRect(popupRect, 8f * density, 8f * density, popupPaint)
+                canvas.drawRoundRect(popupRect, 8f * density, 8f * density, flickHudSelectedPaint)
             }
-            popupTextPaint.color = if (selected) palette.accentText else palette.keyMainText
+            popupTextPaint.color = if (selected) colFlickHudSelectedFg else colFlickHudFg
             popupTextPaint.textSize = 20f * density
             val ty = (top + bottom) * 0.5f - (popupTextPaint.descent() + popupTextPaint.ascent()) * 0.5f
             canvas.drawText(labels[i], (cLeft + cRight) * 0.5f, ty, popupTextPaint)
@@ -1048,14 +1068,14 @@ class KeyboardCanvasView(context: Context) : View(context) {
 
         flickChipRect.set(left, t, right, b)
         if (selected) {
-            canvas.drawRoundRect(flickChipRect, radius, radius, popupPaint)
+            canvas.drawRoundRect(flickChipRect, radius, radius, flickHudSelectedPaint)
         } else {
             canvas.drawRoundRect(flickChipRect, radius, radius, flickHudBgPaint)
             canvas.drawRoundRect(flickChipRect, radius, radius, flickHudBorderPaint)
         }
 
         val textPaint = if (isSinglePill) flickPillTextPaint else flickHudTextPaint
-        val fgColor = if (selected) palette.accentText else palette.keyMainText
+        val fgColor = if (selected) colFlickHudSelectedFg else colFlickHudFg
         textPaint.color = fgColor
         iconStrokePaint.color = fgColor
 

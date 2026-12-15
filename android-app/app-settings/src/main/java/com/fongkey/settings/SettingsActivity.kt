@@ -1231,6 +1231,34 @@ class SettingsActivity : Activity() {
 
         addHairlineSwitchRow(
             parent,
+            "顯示候選與關聯字卡列",
+            "關閉後完全隱藏字卡列（0dp 不佔畫面高度）；仍可按空白鍵直出首選字",
+            prefs.showCandidateBar,
+        ) { on -> updatePrefs(prefs.copy(showCandidateBar = on)) }
+
+        addHairlineSwitchRow(
+            parent,
+            "中文關聯聯想字（打完字後推薦下一詞）",
+            "可單獨關閉中文輸入完成後的聯想詞推薦（保留正常注音／拼音選字）",
+            prefs.zhNextWordPredictions,
+        ) { on -> updatePrefs(prefs.copy(zhNextWordPredictions = on)) }
+
+        addHairlineSwitchRow(
+            parent,
+            "英文模式顯示拼字建議字卡",
+            "關閉後英文鍵盤改為純直出輸入，不組字、不顯示英文字卡、絕不自動變字",
+            prefs.englishSuggestionsEnabled,
+        ) { on -> updatePrefs(prefs.copy(englishSuggestionsEnabled = on)) }
+
+        addHairlineSwitchRow(
+            parent,
+            "英文空白鍵自動校正（預設關閉）",
+            "關閉時永遠保留你實際輸入的英文字母（如 fo 不會被自動改成 of），只有主動點擊字卡才會替換",
+            prefs.englishAutoCorrect,
+        ) { on -> updatePrefs(prefs.copy(englishAutoCorrect = on)) }
+
+        addHairlineSwitchRow(
+            parent,
             "頂部工具列自動收合（有複製或輸入即展開）",
             "空白框預設收合；複製文字、打字或啟用工具時立即展開",
             prefs.toolbarAutoCollapse,

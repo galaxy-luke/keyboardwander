@@ -47,6 +47,7 @@ enum fk_key_flags {
   FK_FLAG_HAS_COORDS = 1u << 2,       /* norm_x / norm_y valid (Stage 0B 2D spatial) */
   FK_FLAG_NO_MIXED_ENGLISH = 1u << 3, /* Pure Zhuyin/Pinyin: disable auto CN/EN fallback */
   FK_FLAG_PINYIN_MODE = 1u << 4,      /* Full Pinyin / Double-Pinyin active */
+  FK_FLAG_NO_AUTO_CORRECT = 1u << 5,  /* Keep literal raw English at candidate #1 (no Space auto-replace) */
 };
 
 enum fk_pinyin_scheme {

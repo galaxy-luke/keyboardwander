@@ -293,6 +293,14 @@ int main(int argc, char** argv) {
     fk_status_t st_g2 = fk_engine_decode_glide(eng, world_x, world_y, 9, 1u, FK_FLAG_SHIFT, &rGlide2);
     check(st_g2 == FK_OK && rGlide2.candidate_count > 0 && hasCandidate(rGlide2, "World"),
           "Glide path w->o->r->l->d with SHIFT decodes 'World'");
+
+    // English literal safety: typing 'fo' must stay 'fo' in composing & Top-1 (never auto-flip to 'of')
+    fk_engine_reset(eng);
+    auto rFo = typeKeys(eng, "fo", FK_FLAG_ENGLISH_MODE | FK_FLAG_NO_AUTO_CORRECT);
+    check(rFo.composing_text && std::strcmp(rFo.composing_text, "fo") == 0,
+          "English 'fo' composing preview stays literal 'fo' (not 'of')");
+    check(rFo.candidate_count > 0 && std::strcmp(rFo.candidates[0].text, "fo") == 0,
+          "English 'fo' Top-1 stays 'fo' when auto-correct is off");
   }
 
   fk_engine_destroy(eng);

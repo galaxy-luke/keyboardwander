@@ -1702,6 +1702,7 @@ class FongKeyImeService : InputMethodService() {
 
         val useCompactVoice = voiceOpen && prefs.voiceCompactMode && !voiceTempShowKeyboard
         val showCandidatesNow = when {
+            !prefs.showCandidateBar -> false
             useCompactVoice -> true
             !prefs.candidateAutoCollapse -> true
             else -> candidateBar.hasDisplayContent()
@@ -2624,8 +2625,15 @@ class FongKeyImeService : InputMethodService() {
 
             KeyAction.CHAR -> {
                 markTypedInSession()
-                if (isPasswordField || mode == KeyboardMode.QWERTY_PASSWORD) {
-                    ic.commitText(key.code.toChar().toString(), 1)
+                if (isPasswordField || mode == KeyboardMode.QWERTY_PASSWORD ||
+                    (mode == KeyboardMode.QWERTY_EN && !prefs.englishSuggestionsEnabled)
+                ) {
+                    clearGlideAlternatives()
+                    if (translateModeActive) {
+                        appendToTranslateSource(key.code.toChar().toString(), immediate = true)
+                    } else {
+                        ic.commitText(key.code.toChar().toString(), 1)
+                    }
                     if (shiftState == ShiftState.SINGLE) {
                         shiftState = ShiftState.OFF
                         syncKeyboardLayout()
@@ -2636,6 +2644,7 @@ class FongKeyImeService : InputMethodService() {
                 val isZhuyinMode = (mode == KeyboardMode.DAQIAN_41 ||
                     mode == KeyboardMode.ZHUYIN_ETEN26 || mode == KeyboardMode.ZHUYIN_HSU26)
                 val flags = (if (mode == KeyboardMode.QWERTY_EN) NativeCoreEngine.FLAG_ENGLISH_MODE else 0) or
+                    (if (mode == KeyboardMode.QWERTY_EN && !prefs.englishAutoCorrect) NativeCoreEngine.FLAG_NO_AUTO_CORRECT else 0) or
                     (if (mode == KeyboardMode.PINYIN_26) NativeCoreEngine.FLAG_PINYIN_MODE else 0) or
                     (if ((isZhuyinMode || mode == KeyboardMode.PINYIN_26) && !prefs.zhuyinMixedEnglish) NativeCoreEngine.FLAG_NO_MIXED_ENGLISH else 0) or
                     (if (shiftState != ShiftState.OFF) NativeCoreEngine.FLAG_SHIFT else 0) or
@@ -2912,6 +2921,12 @@ class FongKeyImeService : InputMethodService() {
 
     private fun refreshNextWordPredictions(justCommitted: String? = null) {
         if (armorActive || hasActiveComposing) return
+        if (!prefs.zhNextWordPredictions || !prefs.showCandidateBar) {
+            showingNextPredictions = false
+            currentNextPredictions = emptyList()
+            candidateBar.setCandidates(emptyList())
+            return
+        }
         val preceding = justCommitted?.takeIf { it.isNotEmpty() }
             ?: currentInputConnection?.getTextBeforeCursor(8, 0)?.toString().orEmpty()
         val preds = engine?.predictNext(preceding).orEmpty()

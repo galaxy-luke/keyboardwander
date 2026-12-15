@@ -230,6 +230,7 @@ void FongKeyEngine::clearComposingState() {
   pinyin_mode_active_ = false;
   pinyin_segmented_preview_.clear();
   no_mixed_english_ = false;
+  no_auto_correct_ = false;
   any_tone_typed_ = false;
   shorthand_eligible_ = true;
   track_a_broken_ = false;
@@ -343,6 +344,7 @@ void FongKeyEngine::applySingleCharToState(char ch, uint32_t flags) {
 
   if (flags & FK_FLAG_ENGLISH_MODE) {
     english_mode_active_ = true;
+    if (flags & FK_FLAG_NO_AUTO_CORRECT) no_auto_correct_ = true;
     shorthand_eligible_ = false;
     track_a_broken_ = true;
     return;
@@ -516,8 +518,13 @@ void FongKeyEngine::rebuildCandidates() {
     }
   };
 
-  // Explicit [EN] mode: SymSpell + raw fallback only
+  // Explicit [EN] mode: SymSpell + raw literal.
+  // Never auto-flip short <=2-char prefixes (e.g. 'fo' -> 'of') or when FK_FLAG_NO_AUTO_CORRECT is active.
   if (english_mode_active_) {
+    const bool raw_leads = no_auto_correct_ || raw_ascii_.size() <= 2;
+    if (raw_leads) {
+      pushCand(raw_ascii_, FK_CAND_RAW_FALLBACK, 20.0f);
+    }
     if (symspell_.isLoaded() && isAsciiAlphaString(raw_ascii_)) {
       SymSpellMmapEngine::Suggestion sugs[12];
       size_t n = symspell_.lookup(raw_ascii_, sugs, 12);
@@ -978,7 +985,10 @@ void FongKeyEngine::populateResponse(fk_response_t* out_resp, const std::string&
   // Build composing preview string: top candidate if available, else current Bopomofo/Pinyin/raw
   std::string composing;
   if (!raw_ascii_.empty()) {
-    if (pinyin_mode_active_) {
+    if (english_mode_active_) {
+      // Never mutate user's literal typed English letters inside composing preview (e.g. keep 'fo', not 'of')
+      composing = raw_ascii_;
+    } else if (pinyin_mode_active_) {
       if (!pinyin_segmented_preview_.empty()) {
         composing = pinyin_segmented_preview_;
       } else {

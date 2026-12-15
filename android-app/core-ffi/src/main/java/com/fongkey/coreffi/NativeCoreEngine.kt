@@ -39,6 +39,7 @@ class NativeCoreEngine private constructor(
         const val FLAG_HAS_COORDS = 1 shl 2
         const val FLAG_NO_MIXED_ENGLISH = 1 shl 3
         const val FLAG_PINYIN_MODE = 1 shl 4
+        const val FLAG_NO_AUTO_CORRECT = 1 shl 5
 
         const val PINYIN_FULL = 0
         const val PINYIN_XIAOHE = 1

@@ -166,7 +166,11 @@ class FongKeyIpcUnitTest {
             financialAutoArmorEnabled = false,
             voiceEngineMode = FongKeyPrefs.VOICE_HYBRID,
             toolbarAutoCollapse = false,
+            showCandidateBar = false,
             candidateAutoCollapse = false,
+            zhNextWordPredictions = false,
+            englishSuggestionsEnabled = false,
+            englishAutoCorrect = true,
             flickLeft = QuickFlickCatalog.ACTION_INCOGNITO,
             flickUpLeft = QuickFlickCatalog.ACTION_ZH_LAYOUT,
             flickUp = QuickFlickCatalog.ACTION_VOICE,
@@ -176,11 +180,11 @@ class FongKeyIpcUnitTest {
             flickDown = QuickFlickCatalog.ACTION_INCOGNITO,
             flickDownLeft = QuickFlickCatalog.ACTION_SETTINGS,
         )
-        val tmp = File.createTempFile("fk_prefs_v8_", ".properties")
+        val tmp = File.createTempFile("fk_prefs_v9_", ".properties")
         try {
             val props = FongKeyPrefs.toProperties(custom)
-            assertEquals("8", props.getProperty("schemaVersion"))
-            tmp.outputStream().use { props.store(it, "test v8") }
+            assertEquals("9", props.getProperty("schemaVersion"))
+            tmp.outputStream().use { props.store(it, "test v9") }
             val loaded = FongKeyPrefs.loadFromFile(tmp)
             assertEquals(11, loaded.keyCornerRadiusDp)
             assertEquals(1, loaded.resizeEditorMode)
@@ -196,7 +200,11 @@ class FongKeyIpcUnitTest {
             assertEquals(false, loaded.financialAutoArmorEnabled)
             assertEquals(FongKeyPrefs.VOICE_HYBRID, loaded.voiceEngineMode)
             assertEquals(false, loaded.toolbarAutoCollapse)
+            assertEquals(false, loaded.showCandidateBar)
             assertEquals(false, loaded.candidateAutoCollapse)
+            assertEquals(false, loaded.zhNextWordPredictions)
+            assertEquals(false, loaded.englishSuggestionsEnabled)
+            assertEquals(true, loaded.englishAutoCorrect)
             assertEquals(QuickFlickCatalog.ACTION_INCOGNITO, loaded.flickLeft)
             assertEquals(QuickFlickCatalog.ACTION_ZH_LAYOUT, loaded.flickUpLeft)
             assertEquals(QuickFlickCatalog.ACTION_RESIZE, loaded.flickUpRight)

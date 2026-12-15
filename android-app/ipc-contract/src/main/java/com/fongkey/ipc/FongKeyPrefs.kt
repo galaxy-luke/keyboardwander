@@ -39,7 +39,11 @@ data class FongKeyPrefs(
     val showGlobeKey: Boolean = false,        // Off by default (system bar already shows globe)
     val showTopToolbar: Boolean = true,       // Show top utility bar (can hide completely)
     val toolbarAutoCollapse: Boolean = true,  // Collapse top bar when idle; auto-expands on copy/typing/tools
+    val showCandidateBar: Boolean = true,     // Master toggle for candidate / association bar (OFF = completely hidden)
     val candidateAutoCollapse: Boolean = true, // Collapse candidate strip when empty; auto-expands when candidates exist
+    val zhNextWordPredictions: Boolean = true, // Show Chinese post-commit associated next-word suggestions
+    val englishSuggestionsEnabled: Boolean = true, // Show English spelling suggestion cards (OFF = raw direct char output)
+    val englishAutoCorrect: Boolean = false,  // Off by default: Space keeps literal typed letters (e.g. 'fo' stays 'fo')
     val showToolbarVoiceIcon: Boolean = false, // Off by default (long-press comma [，🎤] already triggers voice; no duplicate!)
     val numberRowZhuyin: Boolean = false,     // Permanent 1-0 row above Daqian 41-key
     val numberRowEnglish: Boolean = false,    // Permanent 1-0 row above English QWERTY
@@ -196,7 +200,11 @@ data class FongKeyPrefs(
                 showGlobeKey = p.getProperty("showGlobeKey")?.toBooleanStrictOrNull() ?: false,
                 showTopToolbar = p.getProperty("showTopToolbar")?.toBooleanStrictOrNull() ?: true,
                 toolbarAutoCollapse = toolbarAutoCollapseDefault,
+                showCandidateBar = p.getProperty("showCandidateBar")?.toBooleanStrictOrNull() ?: true,
                 candidateAutoCollapse = candidateAutoCollapseDefault,
+                zhNextWordPredictions = p.getProperty("zhNextWordPredictions")?.toBooleanStrictOrNull() ?: true,
+                englishSuggestionsEnabled = p.getProperty("englishSuggestionsEnabled")?.toBooleanStrictOrNull() ?: true,
+                englishAutoCorrect = p.getProperty("englishAutoCorrect")?.toBooleanStrictOrNull() ?: false,
                 showToolbarVoiceIcon = toolbarVoiceDefault,
                 numberRowZhuyin = p.getProperty("numberRowZhuyin")?.toBooleanStrictOrNull() ?: false,
                 numberRowEnglish = p.getProperty("numberRowEnglish")?.toBooleanStrictOrNull() ?: false,
@@ -232,7 +240,7 @@ data class FongKeyPrefs(
         }
 
         internal fun toProperties(prefs: FongKeyPrefs): Properties = Properties().apply {
-            setProperty("schemaVersion", "8")
+            setProperty("schemaVersion", "9")
             setProperty("heightPercent", prefs.heightPercent.toString())
             setProperty("fontScalePercent", prefs.fontScalePercent.toString())
             setProperty("keyCornerRadiusDp", prefs.keyCornerRadiusDp.toString())
@@ -259,7 +267,11 @@ data class FongKeyPrefs(
             setProperty("showGlobeKey", prefs.showGlobeKey.toString())
             setProperty("showTopToolbar", prefs.showTopToolbar.toString())
             setProperty("toolbarAutoCollapse", prefs.toolbarAutoCollapse.toString())
+            setProperty("showCandidateBar", prefs.showCandidateBar.toString())
             setProperty("candidateAutoCollapse", prefs.candidateAutoCollapse.toString())
+            setProperty("zhNextWordPredictions", prefs.zhNextWordPredictions.toString())
+            setProperty("englishSuggestionsEnabled", prefs.englishSuggestionsEnabled.toString())
+            setProperty("englishAutoCorrect", prefs.englishAutoCorrect.toString())
             setProperty("showToolbarVoiceIcon", prefs.showToolbarVoiceIcon.toString())
             setProperty("numberRowZhuyin", prefs.numberRowZhuyin.toString())
             setProperty("numberRowEnglish", prefs.numberRowEnglish.toString())
