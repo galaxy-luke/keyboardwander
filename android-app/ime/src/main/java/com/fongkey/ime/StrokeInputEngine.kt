@@ -3,6 +3,7 @@ package com.fongkey.ime
 import android.content.res.AssetManager
 import java.io.BufferedReader
 import java.io.InputStreamReader
+import java.util.concurrent.Executor
 
 /**
  * Pure offline, Direct-Boot-safe 5-Stroke Chinese Input Engine (一丨丿丶┐ + * wildcard).
@@ -15,6 +16,11 @@ class StrokeInputEngine(private val assets: AssetManager) {
 
     @Volatile
     private var entries: Array<Entry>? = null
+
+    fun preloadAsync(executor: Executor) {
+        if (entries != null) return
+        executor.execute { ensureLoaded() }
+    }
 
     private fun ensureLoaded(): Array<Entry> {
         entries?.let { return it }
@@ -36,7 +42,9 @@ class StrokeInputEngine(private val assets: AssetManager) {
                 }
             }
             val arr = list.toTypedArray()
-            entries = arr
+            if (arr.isNotEmpty()) {
+                entries = arr
+            }
             return arr
         }
     }

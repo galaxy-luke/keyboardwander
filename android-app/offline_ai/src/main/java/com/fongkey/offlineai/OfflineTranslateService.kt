@@ -288,8 +288,7 @@ class OfflineTranslateService : Service() {
                             return@queryDownloadedCodes
                         }
                         val genAtDispatch: Long
-                        val translator: Translator
-                        synchronized(lock) {
+                        val task = synchronized(lock) {
                             val pairKey = "$mlSrc->$mlDst"
                             if (activeTranslator == null || activePairKey != pairKey) {
                                 runCatching { activeTranslator?.close() }
@@ -301,9 +300,9 @@ class OfflineTranslateService : Service() {
                                 activePairKey = pairKey
                             }
                             genAtDispatch = releaseGen.get()
-                            translator = activeTranslator!!
+                            activeTranslator!!.translate(clean)
                         }
-                        translator.translate(clean)
+                        task
                             .addOnSuccessListener(txExecutor) { out ->
                                 if (releaseGen.get() == genAtDispatch) {
                                     runCatching { callback.onTranslated(requestId, src, dst, out.orEmpty()) }
@@ -338,8 +337,9 @@ class OfflineTranslateService : Service() {
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(idleShutdown)
-        closeActiveTranslator()
-        txExecutor.shutdownNow()
+        releaseGen.incrementAndGet()
+        runCatching { txExecutor.execute { closeActiveTranslator() } }
+        txExecutor.shutdown()
         super.onDestroy()
     }
 }

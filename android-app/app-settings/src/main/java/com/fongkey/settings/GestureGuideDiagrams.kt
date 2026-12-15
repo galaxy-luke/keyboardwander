@@ -167,6 +167,7 @@ class GestureMiniDiagramView(
         typeface = Typeface.DEFAULT_BOLD
     }
     private val rect = RectF()
+    private val badgeRect = RectF()
     private val path = Path()
 
     fun applyTheme(p: ImeThemePalette) {
@@ -271,11 +272,11 @@ class GestureMiniDiagramView(
                 canvas.drawText("中/En", rect.centerX(), rect.centerY() + 6f * density, textPaint)
                 val bx = rect.right - 16f * density
                 val by = rect.top + 2f * density
-                val badge = RectF(bx, by, rect.right - 2f * density, by + 13f * density)
-                canvas.drawRoundRect(badge, 3f * density, 3f * density, accentPaint)
+                badgeRect.set(bx, by, rect.right - 2f * density, by + 13f * density)
+                canvas.drawRoundRect(badgeRect, 3f * density, 3f * density, accentPaint)
                 textPaint.color = palette.accentText
                 textPaint.textSize = 8.5f * density
-                canvas.drawText("簡", badge.centerX(), badge.centerY() + 3f * density, textPaint)
+                canvas.drawText("簡", badgeRect.centerX(), badgeRect.centerY() + 3f * density, textPaint)
             }
 
             GestureGuideKind.FULLSCREEN_HANDWRITING -> {

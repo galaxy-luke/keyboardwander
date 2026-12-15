@@ -288,7 +288,7 @@ class SettingsActivity : Activity() {
                 WindowManager.LayoutParams.FLAG_SECURE,
             )
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                window.setHideOverlayWindows(true)
+                runCatching { window.setHideOverlayWindows(true) }
             }
         }
         prefs = FongKeyPrefs.load(this)
@@ -401,6 +401,9 @@ class SettingsActivity : Activity() {
         }
 
         mainFrame.filterTouchesWhenObscured = true
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            mainFrame.setAccessibilityDataSensitive(View.ACCESSIBILITY_DATA_SENSITIVE_YES)
+        }
         setContentView(mainFrame)
         applyThemeToActivity(activePalette)
         bindHandwritingService()

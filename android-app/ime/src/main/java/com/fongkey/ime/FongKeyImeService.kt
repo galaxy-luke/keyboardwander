@@ -1231,7 +1231,11 @@ class FongKeyImeService : InputMethodService() {
         applyCurrentTheme()
         keyboardView.applyPrefs(prefs)
         perfHud.setHudActive(prefs.debugPerfHudEnabled)
-        val voiceReadyNow = OfflineModelRegistry.isEngineReady(this, prefs.voiceEngineMode)
+        val voiceReadyNow = if (isUserUnlockedSafe()) {
+            OfflineModelRegistry.isEngineReady(this, prefs.voiceEngineMode)
+        } else {
+            false
+        }
         topToolbar.configureToolbar(
             showArrows = prefs.showCursorArrows,
             clipEnabled = prefs.clipboardHistoryEnabled,
@@ -2512,6 +2516,9 @@ class FongKeyImeService : InputMethodService() {
 
     private fun syncKeyboardLayout() {
         if (!::keyboardView.isInitialized) return
+        if (mode == KeyboardMode.STROKE_5) {
+            strokeEngine.preloadAsync(ioExecutor)
+        }
         val showNewlineNow = enterIsNewlineMode || hasActiveComposing || strokeBuf.isNotEmpty() || (translateModeActive && translateSourceBuf.isNotEmpty())
         val visual: EnterKeyVisual = if (showNewlineNow) {
             EnterKeyVisual.NEWLINE
@@ -2939,7 +2946,7 @@ class FongKeyImeService : InputMethodService() {
             topToolbar.showStatus("已清空全文（點 ↺ 復原可救回）")
         } else {
             topToolbar.showUndoChip(false)
-            topToolbar.showStatus("🔒 已清空密碼欄（裝甲模式不保留復原紀錄）")
+            topToolbar.showStatus("已清空密碼欄（裝甲模式不保留復原紀錄）")
         }
     }
 

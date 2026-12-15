@@ -2,6 +2,7 @@ package com.fongkey.ipc
 
 import android.content.Context
 import android.content.pm.ApplicationInfo
+import android.os.UserManager
 import java.io.File
 
 /**
@@ -16,28 +17,40 @@ object OfflineModelRegistry {
     private fun isDebuggableBuild(context: Context): Boolean =
         (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
 
+    /** Direct Boot (BFU) guard: CE filesDir throws IllegalStateException before first user unlock! */
+    private fun isUserUnlockedSafe(context: Context): Boolean = runCatching {
+        val um = context.getSystemService(Context.USER_SERVICE) as? UserManager
+        um?.isUserUnlocked ?: true
+    }.getOrDefault(false)
+
     fun whisperInternalDir(context: Context): File = File(context.filesDir, WHISPER_DIR_REL)
 
     fun zipformerInternalDir(context: Context): File = File(context.filesDir, ZIPFORMER_DIR_REL)
 
     fun resolveWhisperDir(context: Context): File? {
-        val candidates = buildList {
-            add(whisperInternalDir(context))
-            if (isDebuggableBuild(context)) {
-                context.getExternalFilesDir(null)?.let { add(File(it, WHISPER_DIR_REL)) }
+        if (!isUserUnlockedSafe(context)) return null
+        return runCatching {
+            val candidates = buildList {
+                add(whisperInternalDir(context))
+                if (isDebuggableBuild(context)) {
+                    context.getExternalFilesDir(null)?.let { add(File(it, WHISPER_DIR_REL)) }
+                }
             }
-        }
-        return candidates.firstOrNull { isValidWhisperDir(it) }
+            candidates.firstOrNull { isValidWhisperDir(it) }
+        }.getOrNull()
     }
 
     fun resolveZipformerDir(context: Context): File? {
-        val candidates = buildList {
-            add(zipformerInternalDir(context))
-            if (isDebuggableBuild(context)) {
-                context.getExternalFilesDir(null)?.let { add(File(it, ZIPFORMER_DIR_REL)) }
+        if (!isUserUnlockedSafe(context)) return null
+        return runCatching {
+            val candidates = buildList {
+                add(zipformerInternalDir(context))
+                if (isDebuggableBuild(context)) {
+                    context.getExternalFilesDir(null)?.let { add(File(it, ZIPFORMER_DIR_REL)) }
+                }
             }
-        }
-        return candidates.firstOrNull { isValidZipformerDir(it) }
+            candidates.firstOrNull { isValidZipformerDir(it) }
+        }.getOrNull()
     }
 
     fun isValidWhisperDir(dir: File): Boolean {
