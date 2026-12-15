@@ -82,7 +82,8 @@ class SettingsActivity : Activity() {
     private lateinit var tabGeneralContainer: LinearLayout
     private lateinit var tabFlickContainer: LinearLayout
     private lateinit var tabGuideContainer: LinearLayout
-    private val tabButtons = ArrayList<TextView>(3)
+    private lateinit var tabSupportContainer: LinearLayout
+    private val tabButtons = ArrayList<TextView>(4)
     private var selectedTabIndex: Int = 0
     private lateinit var flickPreviewCanvas: FlickCrossPreviewCanvas
     private val flickSlotValueViews = LinkedHashMap<String, TextView>()
@@ -311,7 +312,7 @@ class SettingsActivity : Activity() {
         // ==================== 1. Top Brand Header ====================
         buildBrandHeader(rootContainer)
 
-        // ==================== 1B. 3-Tab Segmented Navigation (一般設定 | 十字快捷 | 操作教學) ====================
+        // ==================== 1B. 4-Tab Segmented Navigation (一般設定 | 十字快捷 | 操作教學 | $ 贊助) ====================
         buildSettingsTabBar(rootContainer)
 
         tabGeneralContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -323,9 +324,14 @@ class SettingsActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
         }
+        tabSupportContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
         rootContainer.addView(tabGeneralContainer)
         rootContainer.addView(tabFlickContainer)
         rootContainer.addView(tabGuideContainer)
+        rootContainer.addView(tabSupportContainer)
 
         // ==================== 2. 3-Step Quick Onboarding Wizard ====================
         buildOnboardingWizard(tabGeneralContainer)
@@ -431,18 +437,15 @@ class SettingsActivity : Activity() {
             ).also { it.buildInto(body) }
         }
 
-        // ==================== 10. Open-Source Privacy Pledge & Support ====================
+        // ==================== 10. High-Contrast Sponsor & Offline Privacy Guarantee ====================
         addCollapsibleCategory(
             parent = tabGeneralContainer,
             id = "support",
-            icon = SettingsIcon.CHECK,
-            title = if (isDebuggable) "贊助支持 FongKey（零追蹤開源護航）" else "關於 FongKey ＆ 零個資承諾",
-            subtitle = if (isDebuggable) {
-                "一次性小額贊助 · 零訂閱陷阱 · 鍵盤本體永遠 0 廣告"
-            } else {
-                "永久免費開源 · 鍵盤本體實體 0 聯網與 0 廣告"
-            },
-            defaultExpanded = false,
+            icon = SettingsIcon.SHIELD_CHECK,
+            title = "贊助支持 FongKey",
+            subtitle = "一次性小額贊助 · 零訂閱陷阱 · 鍵盤本體永遠 0 廣告",
+            defaultExpanded = true,
+            sponsorAccent = true,
         ) { body ->
             SupportAndSponsorSection(
                 activity = this,
@@ -455,6 +458,9 @@ class SettingsActivity : Activity() {
 
         // ==================== Tab 3: Illustrated Gesture & Feature Guide ====================
         buildGestureGuideTab(tabGuideContainer)
+
+        // ==================== Tab 4: Dedicated High-Contrast Sponsor Tab ($ 贊助) ====================
+        buildSponsorTab(tabSupportContainer)
 
         mainScrollView = ScrollView(this).apply {
             isFillViewport = true
@@ -2283,6 +2289,7 @@ class SettingsActivity : Activity() {
         title: String,
         subtitle: String,
         defaultExpanded: Boolean,
+        sponsorAccent: Boolean = false,
         buildBody: (LinearLayout) -> Unit,
     ) {
         var expanded = defaultExpanded
@@ -2360,16 +2367,30 @@ class SettingsActivity : Activity() {
         card.addView(bodyContainer)
 
         themeAppliers.add { p ->
-            (card.background as? GradientDrawable)?.apply {
-                setColor(p.appSurface)
-                setStroke(dp(1f), p.appBorder)
+            if (sponsorAccent) {
+                val s = SupportAndSponsorSection.styleFor(p)
+                (card.background as? GradientDrawable)?.apply {
+                    setColor(s.cardBg)
+                    setStroke(dp(1.5f), s.cardBorder)
+                }
+                catIcon.setIconColor(s.priceText)
+                chevRight.setIconColor(s.titleText)
+                chevDown.setIconColor(s.priceText)
+                titleTv.setTextColor(s.titleText)
+                subTv.setTextColor(s.bodyText)
+                divider.setBackgroundColor(s.cardBorder)
+            } else {
+                (card.background as? GradientDrawable)?.apply {
+                    setColor(p.appSurface)
+                    setStroke(dp(1f), p.appBorder)
+                }
+                catIcon.setIconColor(p.accentBg)
+                chevRight.setIconColor(p.appTextSecondary)
+                chevDown.setIconColor(p.accentBg)
+                titleTv.setTextColor(p.appTextPrimary)
+                subTv.setTextColor(p.appTextSecondary)
+                divider.setBackgroundColor(p.appBorder)
             }
-            catIcon.setIconColor(p.accentBg)
-            chevRight.setIconColor(p.appTextSecondary)
-            chevDown.setIconColor(p.accentBg)
-            titleTv.setTextColor(p.appTextPrimary)
-            subTv.setTextColor(p.appTextSecondary)
-            divider.setBackgroundColor(p.appBorder)
         }
 
         parent.addView(card)
@@ -3326,19 +3347,27 @@ class SettingsActivity : Activity() {
             ).apply { bottomMargin = dp(14f) }
         }
         tabButtons.clear()
-        val titles = listOf("一般設定", "十字快捷", "操作教學")
+        val titles = listOf("一般設定", "十字快捷", "操作教學", "\$ 贊助")
         titles.forEachIndexed { idx, title ->
             val btn = TextView(this).apply {
                 text = title
                 gravity = Gravity.CENTER
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                maxLines = 1
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                 typeface = Typeface.DEFAULT_BOLD
-                setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
+                setPadding(dp(5f), dp(8f), dp(5f), dp(8f))
                 background = GradientDrawable().apply { cornerRadius = dp(9f).toFloat() }
                 setOnClickListener { selectSettingsTab(idx) }
             }
             tabButtons.add(btn)
-            bar.addView(btn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            val lp = LinearLayout.LayoutParams(
+                0,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                if (idx == 3) 0.88f else 1f,
+            ).apply {
+                if (idx == 3) marginStart = dp(4f)
+            }
+            bar.addView(btn, lp)
         }
         themeAppliers.add { p ->
             (bar.background as? GradientDrawable)?.apply {
@@ -3350,12 +3379,53 @@ class SettingsActivity : Activity() {
         parent.addView(bar)
     }
 
+    private fun buildSponsorTab(parent: LinearLayout) {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14f), dp(14f), dp(14f), dp(14f))
+            background = GradientDrawable().apply { cornerRadius = dp(16f).toFloat() }
+        }
+        val titleTv = TextView(this).apply {
+            text = "贊助支持 FongKey"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val subTv = TextView(this).apply {
+            text = "一次性小額贊助 · 零訂閱陷阱 · 鍵盤本體永遠 0 廣告"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f)
+            setPadding(0, dp(3f), 0, dp(10f))
+        }
+        card.addView(titleTv)
+        card.addView(subTv)
+        SupportAndSponsorSection(
+            activity = this,
+            themeAppliers = themeAppliers,
+        ).buildInto(card)
+        themeAppliers.add { p ->
+            val s = SupportAndSponsorSection.styleFor(p)
+            (card.background as? GradientDrawable)?.apply {
+                setColor(s.cardBg)
+                setStroke(dp(1.5f), s.cardBorder)
+            }
+            titleTv.setTextColor(s.titleText)
+            subTv.setTextColor(s.bodyText)
+        }
+        parent.addView(
+            card,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = dp(14f) },
+        )
+    }
+
     private fun selectSettingsTab(index: Int) {
-        selectedTabIndex = index.coerceIn(0, 2)
+        selectedTabIndex = index.coerceIn(0, 3)
         if (::tabGeneralContainer.isInitialized) {
             tabGeneralContainer.visibility = if (selectedTabIndex == 0) View.VISIBLE else View.GONE
             tabFlickContainer.visibility = if (selectedTabIndex == 1) View.VISIBLE else View.GONE
             tabGuideContainer.visibility = if (selectedTabIndex == 2) View.VISIBLE else View.GONE
+            tabSupportContainer.visibility = if (selectedTabIndex == 3) View.VISIBLE else View.GONE
         }
         refreshTabBarStyles()
         if (::mainScrollView.isInitialized) {
@@ -3400,10 +3470,22 @@ class SettingsActivity : Activity() {
 
     private fun refreshTabBarStyles() {
         val p = activePalette
+        val sp = SupportAndSponsorSection.styleFor(p)
         tabButtons.forEachIndexed { idx, btn ->
             val active = (idx == selectedTabIndex)
-            btn.setTextColor(if (active) p.accentText else p.appTextSecondary)
-            (btn.background as? GradientDrawable)?.setColor(if (active) p.accentBg else Color.TRANSPARENT)
+            if (idx == 3) {
+                btn.setTextColor(if (active) sp.tabActiveText else sp.tabIdleText)
+                (btn.background as? GradientDrawable)?.apply {
+                    setColor(if (active) sp.tabActiveBg else sp.tabIdleBg)
+                    setStroke(if (active) 0 else dp(1.25f), sp.tabIdleBorder)
+                }
+            } else {
+                btn.setTextColor(if (active) p.accentText else p.appTextSecondary)
+                (btn.background as? GradientDrawable)?.apply {
+                    setColor(if (active) p.accentBg else Color.TRANSPARENT)
+                    setStroke(0, Color.TRANSPARENT)
+                }
+            }
         }
     }
 
