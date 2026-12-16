@@ -1515,7 +1515,7 @@ class OfflineVoiceService : Service() {
                         revSeq++
                         runCatching {
                             callback.onTranscript(
-                                sessionNonce, utteranceId, revSeq, 1,
+                                sessionNonce, utteranceId, revSeq, 0,
                                 KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM, text, text, 0L,
                             )
                         }
@@ -1534,7 +1534,7 @@ class OfflineVoiceService : Service() {
                         revSeq++
                         runCatching {
                             callback.onTranscript(
-                                sessionNonce, utteranceId, revSeq, 2,
+                                sessionNonce, utteranceId, revSeq, 1,
                                 KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM, finalText, finalText, 0L,
                             )
                         }
@@ -1569,7 +1569,7 @@ class OfflineVoiceService : Service() {
                         if (lastPartial.isNotEmpty()) {
                             runCatching {
                                 callback.onTranscript(
-                                    sessionNonce, utteranceId, revSeq + 1, 2,
+                                    sessionNonce, utteranceId, revSeq + 1, 1,
                                     KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM, lastPartial, lastPartial, 0L,
                                 )
                             }

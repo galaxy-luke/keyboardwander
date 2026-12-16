@@ -474,6 +474,9 @@ class KeyboardWanderImeService : InputMethodService() {
                 }
                 voiceState = state
                 if (state == 4) {
+                    if (hasVoicePartialComposing) {
+                        currentInputConnection?.finishComposingText()
+                    }
                     hasVoicePartialComposing = false
                     updateVoiceBarState(4)
                 } else {
@@ -498,6 +501,9 @@ class KeyboardWanderImeService : InputMethodService() {
             runOnUiThreadSafe {
                 if (sessionNonce != activeVoiceNonce) return@runOnUiThreadSafe
                 diag.record(DiagnosticsRingBuffer.EVT_VOICE_ERROR, sessionNonce, errorCode)
+                if (hasVoicePartialComposing) {
+                    currentInputConnection?.finishComposingText()
+                }
                 hasVoicePartialComposing = false
                 if (errorCode == 2) {
                     // Model missing: hard-exit voice UI and show download + security trust prompt!
