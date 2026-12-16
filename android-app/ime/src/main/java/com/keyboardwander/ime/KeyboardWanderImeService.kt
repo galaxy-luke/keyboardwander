@@ -438,7 +438,6 @@ class KeyboardWanderImeService : InputMethodService() {
             phase: Int,
             engineMode: Int,
             displayText: String?,
-            rawText: String?,
             ttftMs: Long,
         ) {
             val text = displayText.orEmpty()

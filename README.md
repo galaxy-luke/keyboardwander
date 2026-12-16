@@ -9,7 +9,7 @@
 ## 📂 完整規格文件庫（`docs/`）
 
 * **[00-Master-Proposal-and-Competitor-Comparison.md](./docs/00-Master-Proposal-and-Competitor-Comparison.md)**：商業決策總表、與「超注音／Gboard／SwiftKey」全方位比較矩陣、投入時間與成本評估。
-* **[01-PRD-Product-Requirements.md](./docs/01-PRD-Product-Requirements.md)**：詳細產品需求規格書（雙端進程拓撲、注音/拼音雙核、離線語音/手寫/AI 潤飾與 `.langpack` 多國語言擴充介面）。
+* **[01-PRD-Product-Requirements.md](./docs/01-PRD-Product-Requirements.md)**：詳細產品需求規格書（雙端進程拓撲、注音/拼音雙核、離線語音/手寫與 `.langpack` 多國語言擴充介面）。
 * **[02-Lexicon-Security-and-Compliance-Whitepaper.md](./docs/02-Lexicon-Security-and-Compliance-Whitepaper.md)**：開源商用合法性紅黑榜、零個資隔離架構、設定頁廣告與小費罐（App Store 4.4.1 / 3.1.1 & Google Play）一次過審指南。
 * **[03-Operations-Admin-and-Hotfix-Architecture.md](./docs/03-Operations-Admin-and-Hotfix-Architecture.md)**：Cloudflare × GitHub 單人免顧主機維運後台、512-bit（`BLAKE3` / `SHA-512`）＋ NIST 抗量子雙簽章（`Ed25519 + ML-DSA-65`）更新核驗、合規秒級 Hotfix 與透明零個資 Debug 回報架構。
 

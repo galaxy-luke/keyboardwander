@@ -20,12 +20,12 @@ When working in this repository (`Keyboard-Wander`), you MUST read `MASTER-BLUEP
 
 ## 3. Zero-PII, Air-Gapped Keyboard & Cryptography Rules
 1. **Air-Gapped Keyboard Binary**: The keyboard targets (`KeyboardExtension` / `:ime`) MUST NOT link any networking client, advertising SDK (`GoogleMobileAds`), in-app purchase SDK (`StoreKit` / Play Billing), or third-party analytics/telemetry SDK. All monetization (AdMob with `npa=1` + Consumable IAP Tip Jar) and package downloads live exclusively inside the Main Container App's Settings UI.
-2. **Zero API Keys & Zero Cloud Text Servers**: Never prompt users for AI API keys and never transmit user keystrokes, audio, handwriting strokes, or dictionaries to any server. All voice recognition (`WhisperKit` / `sherpa-onnx` with `Zipformer` + `Whisper`) and AI filler removal (`llama.cpp` + `Qwen2.5-0.5B/1.5B-Instruct`) run 100% on-device offline.
+2. **Zero API Keys & Zero Cloud Text Servers**: Never prompt users for AI API keys and never transmit user keystrokes, audio, handwriting strokes, or dictionaries to any server. All built-in offline voice recognition (`WhisperKit` / `sherpa-onnx` with `Zipformer` + `Whisper`) runs 100% on-device offline.
 3. **Bank-Grade + Post-Quantum Security**:
    - Replace `librime`'s default plaintext `LevelDB` user dictionary with a custom `rime::Db` backed by **`SQLCipher` (AES-256)**; disable all `.userdb.txt` plaintext snapshots and set `android:allowBackup="false"`.
    - Verify all downloadable `.langpack`, `.dictpatch`, and offline AI model packages with **512-bit `BLAKE3` / `SHA-512`** AND a **hybrid signature (`libsodium Ed25519` + `liboqs ML-DSA-65` FIPS 204)**.
 
 ## 4. Open-Source Commercial Licensing Guardrails
 Ad-supported and Tip-Jar-supported apps constitute **Commercial Use**.
-- **ALLOWED (Permissive)**: `MIT` (`McBopomofo`, `SymSpell`, `whisper.cpp`, `WhisperKit`, OpenAI `Whisper` weights, `llama.cpp`, `Silero VAD`, `liboqs`), `BSD` (`librime`, `marisa-trie`, `SQLCipher`, `Mozc`), `ISC` (`libsodium`), `Apache-2.0` (`OpenCC`, `AOSP LatinIME`, `FlorisBoard`, `sherpa-onnx`, `Zipformer`, `Qwen2.5-0.5B/1.5B-Instruct`, `BLAKE3`), `Unicode License v3` (`Unihan`), and `Google ML Kit Digital Ink Recognition` SDK.
-- **FORBIDDEN**: Any `GPL` code/lexicon (`rime-ice` 霧凇拼音, `HeliBoard`), modified/converted `CC BY-ND` dictionaries (Taiwan MoE / Moedict raw definitions), or `NC` / Research-only model weights (such as `Qwen2.5-3B`).
+- **ALLOWED (Permissive)**: `MIT` (`McBopomofo`, `SymSpell`, `whisper.cpp`, `WhisperKit`, OpenAI `Whisper` weights, `Silero VAD`, `liboqs`), `BSD` (`librime`, `marisa-trie`, `SQLCipher`, `Mozc`), `ISC` (`libsodium`), `Apache-2.0` (`OpenCC`, `AOSP LatinIME`, `FlorisBoard`, `sherpa-onnx`, `Zipformer`, `BLAKE3`), `Unicode License v3` (`Unihan`), and `Google ML Kit Digital Ink Recognition` SDK.
+- **FORBIDDEN**: Any `GPL` code/lexicon (`rime-ice` 霧凇拼音, `HeliBoard`), modified/converted `CC BY-ND` dictionaries (Taiwan MoE / Moedict raw definitions), or `NC` / Research-only model weights.

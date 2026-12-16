@@ -46,7 +46,7 @@ flowchart TD
         SETTINGS["外观主题 / 键盘排布 / 导出本地加密词库备份档 / 公告提醒"]
         DOWNLOADER["语言包与模型更新中心<br/>(展示官方 GitHub/CDN 来源网址 + SHA-256 透明杂凑比对 + Ed25519 双验)"]
         HOTFIX["合规数据热修与透明诊断<br/>(词库错词补丁 .dictpatch + 机型降级开关 + 用户肉眼确认的零个资 Debug 回报)"]
-        OFFLINE_AI["本地离线语音与端侧润色守护引擎:<br/>Whisper (MIT) + Qwen2.5-0.5B/1.5B (Apache-2.0 via llama.cpp)"]
+        OFFLINE_AI["本地离线语音守护引擎:<br/>Whisper (MIT) + Zipformer (Apache-2.0 via sherpa-onnx)"]
         MONETIZE["设定页底部非追踪横幅广告 (AdMob NPA) + 自愿赞助小费罐 (IAP Tip Jar)"]
     end
 
@@ -61,7 +61,7 @@ flowchart TD
 | **核心打字引擎 (`librime` + `OpenCC`)** | 键盘进程内 | 静态词典置入 IPA `Embedded Framework` / Android `DE` 存储并通过 `mmap` 只读映射；iOS 键盘常态内存 **≤ 30 MB**。 |
 | **Android 重启锁屏直启 (`Direct Boot`)** | Android `:ime` | 声明 `android:directBootAware="true"`；手机重启未解锁前（BFU）仅挂载 `DE` 静态只读词库离线打字，解锁后再挂载 `CE` 区的 `SQLCipher` 个人词频库，杜绝重启锁死手机。 |
 | **离线手写 (`ML Kit` / 轻量笔画识别)** | 键盘本地调用 | 纯端侧运行（增量脏内存 iOS ≤ 8 MB，退出手写立即调用 `malloc_zone_pressure_relief` 释放）。 |
-| **离线 Whisper 语音 + 端侧 Qwen 润色** | • **iOS**：主 App 后台音频进程<br>• **Android**：独立 `:offline_ai` 本地进程 | 峰值 250 MB – 850 MB（视用户所选模型大小），完全运行于手机自身 NPU/ANE/CPU，**断网飞行模式亦可 100% 正常语音输入与 AI 润色**！ |
+| **离线 Whisper / Zipformer 语音** | • **iOS**：主 App 后台音频进程<br>• **Android**：独立 `:offline_ai` 本地进程 | 峰值 250 MB – 450 MB（视用户所选模型大小），完全运行于手机自身 NPU/ANE/CPU，**断网飞行模式亦可 100% 正常离线语音输入**！ |
 
 ---
 
@@ -84,15 +84,14 @@ flowchart TD
 
 ---
 
-### 3.2 [F2] “最顶上”的 100% 纯离线语音输入与端侧 AI 润色系统
+### 3.2 [F2] 100% 纯离线语音输入系统
 
-完全不依赖任何付费云端 API 或个人 API Key，提供**三档纯免费语音方案**供用户按手机配置自由选择：
+完全不依赖任何付费云端 API 或个人 API Key，提供**多档纯免费语音方案**供用户按手机配置自由选择：
 
 | 档位 | 引擎组合 | 下载体积 | 体验特色与开源合规性 |
 | :--- | :--- | :--- | :--- |
-| **第 1 档：系统内建语音借接（默认保底）** | Android 系统原生语音服务 / iOS 系统原生听写 | **0 MB**（免下载） | 装好即用、省电轻量，由操作系统自身原生沙盒处理。 |
-| **第 2 档：旗舰离线 Whisper 语音包（推荐下载）** | • **iOS**：`WhisperKit`（MIT 协议，调用苹果 ANE 神经引擎）<br>• **Android**：`whisper.cpp` / `sherpa-onnx`（MIT / Apache-2.0）<br>• **模型**：OpenAI `Whisper-Base / Small / Large-v3-Turbo` 量化版（**100% MIT 协议**） | 轻量包 ~85 MB<br>旗舰包 ~220 MB | **完全离线、飞行模式可用**！中英混说、专有名词、抗环境噪音能力与自动标点达到行业第一梯队，且语音数据 **0 字节离开手机**。 |
-| **第 3 档：端侧离线 AI 语义润色包（旗舰机可选增强）** | `llama.cpp`（MIT 协议）本地驱动 **`Qwen2.5-0.5B-Instruct` 或 `1.5B-Instruct`（4-bit 量化，纯正 Apache-2.0 协议）** + Android 系统内置 `AICore` | 可选增量包<br>~380 MB（8GB+ 内存机型推荐） | 在手机本地芯片上对 Whisper 识别结果做 **0.3 秒离线去口水词与口误自愈**（自动删掉“嗯、啊、那个”，把“两点…不对三点见”修正为“3:00 见”），**不花一分钱算力费、永不限流、永不泄密**！ |
+| **第 1 档：系统内建语音（自主选用）** | Android 系统原生语音服务 / iOS 系统原生听写 | **0 MB**（免下载） | 预设关闭，由用户按需自主切换启用，省电轻量。 |
+| **第 2 档：旗舰离线 Whisper / Zipformer 语音包（推荐下载）** | • **iOS**：`WhisperKit`（MIT 协议，调用苹果 ANE 神经引擎）<br>• **Android**：`whisper.cpp` / `sherpa-onnx`（MIT / Apache-2.0）<br>• **模型**：OpenAI `Whisper-Base`（**MIT**）＆ k2-fsa `Zipformer`（**Apache-2.0**） | ~153 MB / ~190 MB | **完全离线、飞行模式可用**！中英混说、专有名词、抗环境噪音能力与自动标点达到行业第一梯队，且语音数据 **0 字节离开手机**。 |
 
 #### iOS 离线语音跨进程无缝桥接规范
 * 首次在键盘点击麦克风（若尚未开启“完全访问”则温和提示仅用于与主程序本地语音引擎通信，绝不连外网）：通过兼容 iOS 18+ 的异步响应链唤起主 App 激活后台 `AVAudioSession` 与灵动岛状态胶囊，切回聊天软件后即可按下即录、松手本地 Whisper 秒级转写上屏。

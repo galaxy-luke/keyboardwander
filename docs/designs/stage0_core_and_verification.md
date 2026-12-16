@@ -64,7 +64,7 @@
   * **官方預編 AAR**：只用 `sherpa-onnx` 官方 `arm64-v8a` Android AAR（絕不在 Windows NDK 從原始碼編譯 ONNX Runtime），同一個介面即可切換 `Zipformer`（加 `OpenCC s2twp` 轉台灣繁體＋`hotwords_file` 台灣詞加權）或 `Whisper`（MIT 繁體＋標點）。
   * **短命麥克風 FGS ＋ 閒置自毀釋放 ＋ 首音節環形緩衝**：停錄／VAD 靜默／進密碼框後 `< 50 ms` 立即釋放 `AudioRecord`、以原生 C++ `explicit_bzero` 清零堆外緩衝並 `stopForeground` 熄滅系統橙點（保護藍牙 A2DP 音質）；ONNX 模型僅於記憶體留駐 60–90 秒閒置 TTL，超時自動卸載並 `stopSelf()` 讓 `:offline_ai` RAM 歸零。冷啟動時先非同步錄入環形緩衝再餵入模型，避免吃掉第一個字。
   * **Android 15 / HyperOS 雙重保險**：Day 1 前 30 分鐘先測 POCO F7 Pro `adb install`（排除小米「透過 USB 安裝」鎖定）；`:app-settings` 負責 `RECORD_AUDIO` / `POST_NOTIFICATIONS` 權限跳板；Day 3 上午先做 15 分鐘 FGS 實測並附 500ms 全零 PCM 看門狗，若跨進程 FGS 遭 API 35/HyperOS 阻擋，立即切至預備方案（1px 透明跳板 Activity 合法拉起 FGS，或由前景 `:ime` 錄音透過 `SharedMemory` 零拷貝送入 `:offline_ai` 推論）；`:ime` 註冊 `IBinder.DeathRecipient` 確保崩潰重連不卡死。
-  * **前瞻 AIDL 協定**：從第一天即定義支援 `PARTIAL | FINAL_REPLACE | POLISHED`、`raw_text`、`session_nonce`、`CMD_KILL_AUDIO_SESSION` 的版本化語音回呼，直通 Stage 0B `Whisper`、Stage 1 雙擎與 Stage 3 `Qwen2.5` 還原原話。
+  * **前瞻 AIDL 協定**：從第一天即定義支援 `PARTIAL | FINAL_REPLACE`、`session_nonce`、`CMD_KILL_AUDIO_SESSION` 的版本化語音回呼，直通 Stage 0B `Whisper` 與 Stage 1 雙擎模式。
 
 ### 5. 四項檢驗關卡校準與本地零個資觀測基礎
 
@@ -92,7 +92,7 @@ Stage 0 完成時，單一 C++20/POSIX 核心加上離線預編 `.fkdict` 在 PC
   * `librime` 拼音／雙拼引擎與 `SQLCipher` 磁碟加密（Stage 0 僅用記憶體內學習狀態，零明文落盤）。
   * `Google ML Kit` 離線手寫與疊寫。
   * 雲端下載中心、Cloudflare 單人後台、`BLAKE3 + ML-DSA-65` 更新驗簽（Stage 0 語音模型改以指令腳本透過 `adb push` + `run-as` 推入應用私有目錄）。
-  * Google AdMob 廣告、IAP 小費罐、Emoji／顏文字面板、倚天／許氏／九宮格排列與 `Qwen2.5` 端側 AI 潤飾。
+  * Google AdMob 廣告、IAP 小費罐、Emoji／顏文字面板與倚天／許氏／九宮格排列。
   * iOS 端 Xcode / Swift UIKit 編譯與上架（但 Stage 0 的 C ABI、16KB 對齊 `mmap` 與 `< 12 MB` 原生髒記憶體門檻直接為 Stage 2 iOS 鋪路）。
 
 ---

@@ -747,7 +747,7 @@ class OfflineVoiceService : Service() {
                                     runCatching {
                                         callback.onTranscript(
                                             sessionNonce, epochSnap, rev, 0,
-                                            KeyboardWanderPrefs.VOICE_WHISPER, text, text, lastTtftMs,
+                                            KeyboardWanderPrefs.VOICE_WHISPER, text, lastTtftMs,
                                         )
                                     }
                                 }
@@ -792,7 +792,7 @@ class OfflineVoiceService : Service() {
                                             runCatching {
                                                 callback.onTranscript(
                                                     sessionNonce, epochForSeg, 999, 1,
-                                                    KeyboardWanderPrefs.VOICE_WHISPER, text, text, lastTtftMs,
+                                                    KeyboardWanderPrefs.VOICE_WHISPER, text, lastTtftMs,
                                                 )
                                             }
                                         }
@@ -845,7 +845,7 @@ class OfflineVoiceService : Service() {
                                 runCatching {
                                     callback.onTranscript(
                                         sessionNonce, ep, 999, 1,
-                                        KeyboardWanderPrefs.VOICE_WHISPER, text, text, lastTtftMs,
+                                        KeyboardWanderPrefs.VOICE_WHISPER, text, lastTtftMs,
                                     )
                                 }
                             }
@@ -1089,7 +1089,7 @@ class OfflineVoiceService : Service() {
                                 rev++
                                 lastHumanSpeechMs = now
                                 runCatching {
-                                    callback.onTranscript(sessionNonce, utteranceEpoch.get(), rev, 0, emitMode, lastText, lastText, 0L)
+                                    callback.onTranscript(sessionNonce, utteranceEpoch.get(), rev, 0, emitMode, lastText, 0L)
                                 }
                             }
                         }
@@ -1155,7 +1155,7 @@ class OfflineVoiceService : Service() {
                     if (partialToEmit != null && !isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce) {
                         rev++
                         runCatching {
-                            callback.onTranscript(sessionNonce, utteranceEpoch.get(), rev, 0, emitMode, partialToEmit!!, partialToEmit!!, 0L)
+                            callback.onTranscript(sessionNonce, utteranceEpoch.get(), rev, 0, emitMode, partialToEmit!!, 0L)
                         }
                     }
                     if (finalToEmit != null && !isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce) {
@@ -1173,7 +1173,7 @@ class OfflineVoiceService : Service() {
                                             runCatching {
                                                 callback.onTranscript(
                                                     sessionNonce, ep, 999, 1,
-                                                    KeyboardWanderPrefs.VOICE_HYBRID, refined, refined, lastTtftMs,
+                                                    KeyboardWanderPrefs.VOICE_HYBRID, refined, lastTtftMs,
                                                 )
                                             }
                                         }
@@ -1186,7 +1186,7 @@ class OfflineVoiceService : Service() {
                             if (!submitted) {
                                 NativePcmWipe.scrub(snapshot)
                                 runCatching {
-                                    callback.onTranscript(sessionNonce, ep, 999, 1, emitMode, fallbackDraft, fallbackDraft, 0L)
+                                    callback.onTranscript(sessionNonce, ep, 999, 1, emitMode, fallbackDraft, 0L)
                                 }
                             }
                         } else {
@@ -1195,7 +1195,7 @@ class OfflineVoiceService : Service() {
                                 hybridLiveLen = 0
                             }
                             runCatching {
-                                callback.onTranscript(sessionNonce, ep, 999, 1, emitMode, finalToEmit!!, finalToEmit!!, 0L)
+                                callback.onTranscript(sessionNonce, ep, 999, 1, emitMode, finalToEmit!!, 0L)
                             }
                         }
                     }
@@ -1232,7 +1232,7 @@ class OfflineVoiceService : Service() {
                                     runCatching {
                                         callback.onTranscript(
                                             sessionNonce, ep, 999, 1,
-                                            KeyboardWanderPrefs.VOICE_HYBRID, refined, refined, lastTtftMs,
+                                            KeyboardWanderPrefs.VOICE_HYBRID, refined, lastTtftMs,
                                         )
                                     }
                                 }
@@ -1252,13 +1252,13 @@ class OfflineVoiceService : Service() {
                     if (!tailTaskEnqueued) {
                         NativePcmWipe.scrub(tail)
                         runCatching {
-                            callback.onTranscript(sessionNonce, ep, 999, 1, emitMode, fallbackTail, fallbackTail, 0L)
+                            callback.onTranscript(sessionNonce, ep, 999, 1, emitMode, fallbackTail, 0L)
                             callback.onStateChanged(sessionNonce, 4)
                         }
                     }
                 } else {
                     runCatching {
-                        callback.onTranscript(sessionNonce, ep, 999, 1, emitMode, lastText, lastText, 0L)
+                        callback.onTranscript(sessionNonce, ep, 999, 1, emitMode, lastText, 0L)
                         callback.onStateChanged(sessionNonce, 4)
                     }
                 }
@@ -1492,7 +1492,7 @@ class OfflineVoiceService : Service() {
                     runCatching {
                         callback.onTranscript(
                             sessionNonce, utteranceId, revSeq + 1, 1,
-                            KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM, lastPartial, lastPartial, 0L,
+                            KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM, lastPartial, 0L,
                         )
                     }
                     lastPartial = ""
@@ -1584,7 +1584,7 @@ class OfflineVoiceService : Service() {
                         runCatching {
                             callback.onTranscript(
                                 sessionNonce, utteranceId, revSeq, 0,
-                                KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM, text, text, 0L,
+                                KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM, text, 0L,
                             )
                         }
                     }
@@ -1608,7 +1608,7 @@ class OfflineVoiceService : Service() {
                         runCatching {
                             callback.onTranscript(
                                 sessionNonce, utteranceId, revSeq, 1,
-                                KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM, finalText, finalText, 0L,
+                                KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM, finalText, 0L,
                             )
                         }
                     }
@@ -1648,7 +1648,7 @@ class OfflineVoiceService : Service() {
                             runCatching {
                                 callback.onTranscript(
                                     sessionNonce, utteranceId, revSeq + 1, 1,
-                                    KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM, lastPartial, lastPartial, 0L,
+                                    KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM, lastPartial, 0L,
                                 )
                             }
                         }

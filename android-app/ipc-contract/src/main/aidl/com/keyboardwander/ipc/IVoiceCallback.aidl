@@ -2,8 +2,8 @@ package com.keyboardwander.ipc;
 
 // Versioned forward-compatible voice callback (continuous listening, live partial preview, Silero VAD noise filter & 8s silence auto-stop).
 oneway interface IVoiceCallback {
-    // phase: 0 = PARTIAL (live preview while speaking), 1 = FINAL_REPLACE (committed utterance), 2 = POLISHED
-    // engineMode: 1 = WHISPER, 2 = ZIPFORMER, 3 = TWO_PASS
+    // phase: 0 = PARTIAL (live preview while speaking), 1 = FINAL_REPLACE (committed utterance)
+    // engineMode: 1 = WHISPER, 2 = ZIPFORMER, 3 = TWO_PASS, 4 = GOOGLE_SYSTEM
     void onTranscript(
         long sessionNonce,
         int utteranceId,
@@ -11,7 +11,6 @@ oneway interface IVoiceCallback {
         int phase,
         int engineMode,
         String displayText,
-        String rawText,
         long ttftMs
     );
 
