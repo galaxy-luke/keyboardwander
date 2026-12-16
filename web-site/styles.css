@@ -523,7 +523,7 @@ textarea { min-block-size: 128px; resize: vertical; }
 
 /* Legal Docs */
 .prose {
-  max-inline-size: 820px;
+  max-inline-size: 920px;
   margin-inline: auto;
   padding: 40px 22px 72px;
 }
@@ -531,6 +531,81 @@ textarea { min-block-size: 128px; resize: vertical; }
 .prose h2 { margin-block-start: 32px; font-size: 1.25rem; color: var(--accent); }
 .prose p, .prose li { color: var(--text-muted); }
 .prose strong { color: var(--text); }
+
+/* Expandable Third-Party License Accordion */
+.license-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-block: 16px 24px;
+}
+.license-item {
+  background: var(--surface);
+  border: 1.2px solid var(--border);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+.license-item summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 16px;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+.license-item summary::-webkit-details-marker { display: none; }
+.license-item summary::before {
+  content: "▸";
+  color: var(--accent);
+  font-weight: 800;
+  transition: transform 0.15s ease;
+  flex-shrink: 0;
+}
+.license-item[open] summary::before { transform: rotate(90deg); }
+.license-title {
+  flex: 1;
+  color: var(--text);
+  font-size: 0.96rem;
+}
+.license-badge {
+  font-size: 0.76rem;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--accent-strong);
+  white-space: nowrap;
+}
+:root[data-theme="dark"] .license-badge { color: var(--text); }
+.license-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-2);
+  font-size: 0.84rem;
+  color: var(--text-muted);
+}
+.license-text {
+  margin: 0;
+  padding: 14px 16px;
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.78rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-block-size: 360px;
+  overflow: auto;
+}
 
 /* Footer */
 .site-footer {

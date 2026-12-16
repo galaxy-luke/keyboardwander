@@ -438,6 +438,21 @@ class SettingsActivity : Activity() {
             ).also { it.buildInto(body) }
         }
 
+        // ==================== 9B. About & Open-Source / SDK Third-Party Notices ====================
+        addCollapsibleCategory(
+            parent = tabGeneralContainer,
+            id = "about_licenses",
+            icon = SettingsIcon.SHIELD_CHECK,
+            title = "關於與開放原始碼授權",
+            subtitle = "第三方開源元件與專有 SDK 完整版權宣告與授權全文（離線內建）",
+            defaultExpanded = false,
+        ) { body ->
+            ThirdPartyNoticesSection(
+                activity = this,
+                themeAppliers = themeAppliers,
+            ).buildInto(body)
+        }
+
         // ==================== 10. High-Contrast Sponsor & Offline Privacy Guarantee ====================
         addCollapsibleCategory(
             parent = tabGeneralContainer,
