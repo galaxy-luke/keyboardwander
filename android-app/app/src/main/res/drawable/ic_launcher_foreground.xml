@@ -3,17 +3,12 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Style 02 Japanese Zen Minimalist Seal foreground inside 66x66 adaptive safe zone -->
+    <!-- Style 02 Japanese Zen Minimalist Seal foreground (full-bleed washi bg, no competing inner border) -->
     <group
-        android:translateX="19"
-        android:translateY="19"
-        android:scaleX="0.70"
-        android:scaleY="0.70">
-        <!-- Subtle sage inner seal frame -->
-        <path
-            android:pathData="M24,6 L76,6 C85.94,6 94,14.06 94,24 L94,76 C94,85.94 85.94,94 76,94 L24,94 C14.06,94 6,85.94 6,76 L6,24 C6,14.06 14.06,6 24,6 Z"
-            android:strokeColor="#3A6A52"
-            android:strokeWidth="2.0" />
+        android:translateX="11.5"
+        android:translateY="12.7"
+        android:scaleX="0.82"
+        android:scaleY="0.82">
         <!-- Mechanical keycap arch silhouette -->
         <path
             android:pathData="M31.5,31.5 C43.5,28.2 56.5,28.2 68.5,31.5 C71.6,32.4 73.2,35.1 73.9,39.2 L77.4,61.5 C78.4,67.6 74.6,71.5 68.4,71.5 L31.6,71.5 C25.4,71.5 21.6,67.6 22.6,61.5 L26.1,39.2 C26.8,35.1 28.4,32.4 31.5,31.5 Z"
@@ -31,6 +26,6 @@
         <!-- Warm vermilion-clay artist seal dot -->
         <path
             android:fillColor="#C6694D"
-            android:pathData="M82.5,67.2 A3.6,3.6 0 1,0 82.5,74.4 A3.6,3.6 0 1,0 82.5,67.2 Z" />
+            android:pathData="M82.5,67.2 A3.8,3.8 0 1,0 82.5,74.8 A3.8,3.8 0 1,0 82.5,67.2 Z" />
     </group>
 </vector>
