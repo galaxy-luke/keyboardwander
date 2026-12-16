@@ -64,9 +64,24 @@ class KeyboardResizeOverlayView(context: Context) : FrameLayout(context) {
     private val rightHandle: TextView
     private val centerMoveBtn: ImageView
     private val moveIcon: VectorIconDrawable
-    private val readoutPill: TextView
     private val resetBtn: TextView
     private val confirmBtn: TextView
+
+    companion object {
+        fun formatReadout(
+            heightPercent: Int,
+            bottomOffsetDp: Int,
+            sideMarginLeftDp: Int,
+            sideMarginRightDp: Int,
+        ): String {
+            val sideTxt = if (sideMarginLeftDp > 0 || sideMarginRightDp > 0) {
+                " · 內縮 ${sideMarginLeftDp}/${sideMarginRightDp}dp"
+            } else {
+                ""
+            }
+            return "高度 ${heightPercent}% · 抬高 ${bottomOffsetDp}dp$sideTxt"
+        }
+    }
 
     private var dragStartRawX = 0f
     private var dragStartRawY = 0f
@@ -121,21 +136,6 @@ class KeyboardResizeOverlayView(context: Context) : FrameLayout(context) {
             topHandle,
             LayoutParams(dp(50f), dp(26f), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
                 topMargin = dp(2f)
-            },
-        )
-
-        // Live compact readout badge just below top handle
-        readoutPill = TextView(context).apply {
-            gravity = Gravity.CENTER
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(dp(10f), dp(3f), dp(10f), dp(3f))
-            background = GradientDrawable().apply { cornerRadius = dp(999f).toFloat() }
-        }
-        addView(
-            readoutPill,
-            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
-                topMargin = dp(32f)
             },
         )
 
@@ -274,7 +274,6 @@ class KeyboardResizeOverlayView(context: Context) : FrameLayout(context) {
                 currentBottomOffsetDp = 46
                 currentLeftDp = 0
                 currentRightDp = 0
-                updateReadout()
                 listener?.onResizeReset()
             }
         }
@@ -336,7 +335,6 @@ class KeyboardResizeOverlayView(context: Context) : FrameLayout(context) {
         )
 
         applyTheme(palette)
-        updateReadout()
     }
 
     fun startSession(heightPct: Int, bottomOffsetDp: Int, leftDp: Int, rightDp: Int) {
@@ -344,17 +342,10 @@ class KeyboardResizeOverlayView(context: Context) : FrameLayout(context) {
         currentBottomOffsetDp = bottomOffsetDp.coerceIn(0, 160)
         currentLeftDp = leftDp.coerceIn(0, 90)
         currentRightDp = rightDp.coerceIn(0, 90)
-        updateReadout()
     }
 
     private fun emitLiveChange() {
-        updateReadout()
         listener?.onLiveResizeChanged(currentHeightPct, currentBottomOffsetDp, currentLeftDp, currentRightDp)
-    }
-
-    private fun updateReadout() {
-        val sideTxt = if (currentLeftDp > 0 || currentRightDp > 0) " · 內縮 ${currentLeftDp}/${currentRightDp}dp" else ""
-        readoutPill.text = "高度 ${currentHeightPct}% · 抬高 ${currentBottomOffsetDp}dp$sideTxt"
     }
 
     fun applyTheme(newPalette: ImeThemePalette) {
@@ -378,12 +369,6 @@ class KeyboardResizeOverlayView(context: Context) : FrameLayout(context) {
 
         (centerMoveBtn.background as? GradientDrawable)?.setColor(handleBg)
         moveIcon.setIconColor(handleFg)
-
-        (readoutPill.background as? GradientDrawable)?.apply {
-            setColor(newPalette.imeCandidateBg)
-            setStroke(dp(1.5f), handleBg)
-        }
-        readoutPill.setTextColor(newPalette.keyMainText)
 
         (resetBtn.background as? GradientDrawable)?.apply {
             setColor(Color.WHITE)

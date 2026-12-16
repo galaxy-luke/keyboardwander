@@ -9,6 +9,8 @@ import android.content.IntentFilter
 import android.content.ServiceConnection
 import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.os.Handler
@@ -18,6 +20,8 @@ import android.os.SystemClock
 import android.os.UserManager
 import android.text.InputType
 import android.util.Log
+import android.util.TypedValue
+import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowInsets
@@ -27,6 +31,7 @@ import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.TextView
 import com.keyboardwander.coreffi.NativeCoreEngine
 import com.keyboardwander.ipc.EmailHistoryStore
 import com.keyboardwander.ipc.EncryptedUserDb
@@ -78,6 +83,8 @@ class KeyboardWanderImeService : InputMethodService() {
     private lateinit var emojiPanel: EmojiKaomojiPanelView
     private lateinit var handwritingPad: HandwritingPadView
     private lateinit var voicePromptPanel: VoiceModelPromptPanelView
+    private lateinit var resizeReadoutBar: FrameLayout
+    private lateinit var resizeReadoutPill: TextView
     private lateinit var resizeOverlay: KeyboardResizeOverlayView
     private lateinit var compactVoiceStrip: CompactVoiceStripView
     private lateinit var bottomSpacer: View
@@ -1114,6 +1121,28 @@ class KeyboardWanderImeService : InputMethodService() {
             }
         }
 
+        val resizePadX = (10f * resources.displayMetrics.density).toInt()
+        val resizePadY = (4f * resources.displayMetrics.density).toInt()
+        resizeReadoutPill = TextView(this).apply {
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(resizePadX, resizePadY, resizePadX, resizePadY)
+            background = GradientDrawable().apply { cornerRadius = 999f * resources.displayMetrics.density }
+        }
+        resizeReadoutBar = FrameLayout(this).apply {
+            visibility = View.GONE
+            setPadding(0, resizePadY, 0, resizePadY)
+            addView(
+                resizeReadoutPill,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.CENTER,
+                ),
+            )
+        }
+
         resizeOverlay = KeyboardResizeOverlayView(this).apply {
             visibility = View.GONE
             listener = object : KeyboardResizeOverlayView.Listener {
@@ -1129,6 +1158,7 @@ class KeyboardWanderImeService : InputMethodService() {
                         sideMarginLeftDp = sideMarginLeftDp,
                         sideMarginRightDp = sideMarginRightDp,
                     )
+                    updateResizeReadoutText()
                     keyboardView.applyPrefs(prefs)
                     applySideMargins()
                     applyBottomSpacerHeight()
@@ -1142,6 +1172,7 @@ class KeyboardWanderImeService : InputMethodService() {
                         sideMarginLeftDp = 0,
                         sideMarginRightDp = 0,
                     )
+                    updateResizeReadoutText()
                     keyboardView.applyPrefs(prefs)
                     applySideMargins()
                     applyBottomSpacerHeight()
@@ -1314,6 +1345,13 @@ class KeyboardWanderImeService : InputMethodService() {
             ),
         )
         rootContainer.addView(
+            resizeReadoutBar,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+        rootContainer.addView(
             bodyStack,
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -1401,6 +1439,14 @@ class KeyboardWanderImeService : InputMethodService() {
         emojiPanel.applyTheme(palette)
         voicePromptPanel.applyTheme(palette)
         resizeOverlay.applyTheme(palette)
+        if (::resizeReadoutPill.isInitialized) {
+            val borderPx = (1.5f * resources.displayMetrics.density).toInt().coerceAtLeast(1)
+            (resizeReadoutPill.background as? GradientDrawable)?.apply {
+                setColor(palette.imeCandidateBg)
+                setStroke(borderPx, 0xFFFF3B30.toInt())
+            }
+            resizeReadoutPill.setTextColor(palette.keyMainText)
+        }
 
         // Ensure system bottom navigation icons (v collapse & globe IME switch) stay high-contrast in BOTH Light & Dark themes!
         window?.window?.let { win ->
@@ -1857,6 +1903,16 @@ class KeyboardWanderImeService : InputMethodService() {
         syncChromeVisibility()
     }
 
+    private fun updateResizeReadoutText() {
+        if (!::resizeReadoutPill.isInitialized) return
+        resizeReadoutPill.text = KeyboardResizeOverlayView.formatReadout(
+            prefs.heightPercent,
+            prefs.bottomOffsetDp,
+            prefs.sideMarginLeftDp,
+            prefs.sideMarginRightDp,
+        )
+    }
+
     private fun openResizeOverlay() {
         if (!::resizeOverlay.isInitialized) return
         closeVoiceModelPromptPanel()
@@ -1871,6 +1927,10 @@ class KeyboardWanderImeService : InputMethodService() {
             prefs.sideMarginLeftDp,
             prefs.sideMarginRightDp,
         )
+        updateResizeReadoutText()
+        if (::resizeReadoutBar.isInitialized) {
+            resizeReadoutBar.visibility = View.VISIBLE
+        }
         resizeOverlay.visibility = View.VISIBLE
         syncChromeVisibility()
     }
@@ -1888,6 +1948,9 @@ class KeyboardWanderImeService : InputMethodService() {
     private fun closeResizeOverlay() {
         if (!resizeOverlayOpen) return
         resizeOverlayOpen = false
+        if (::resizeReadoutBar.isInitialized) {
+            resizeReadoutBar.visibility = View.GONE
+        }
         if (::resizeOverlay.isInitialized) {
             resizeOverlay.visibility = View.GONE
         }
