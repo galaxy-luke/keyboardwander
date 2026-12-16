@@ -2,7 +2,7 @@
   // 1. Theme Toggle: default to "light" (04 Atelier Gouache), optional "dark" (Evening Indigo)
   const root = document.documentElement;
   const saved = (() => {
-    try { return localStorage.getItem("fengkey_web_theme"); } catch { return null; }
+    try { return localStorage.getItem("keyboardwander_web_theme"); } catch { return null; }
   })();
   const initialTheme = saved === "dark" ? "dark" : "light";
   root.setAttribute("data-theme", initialTheme);
@@ -18,7 +18,7 @@
       const cur = root.getAttribute("data-theme") === "dark" ? "dark" : "light";
       const next = cur === "dark" ? "light" : "dark";
       root.setAttribute("data-theme", next);
-      try { localStorage.setItem("fengkey_web_theme", next); } catch {}
+      try { localStorage.setItem("keyboardwander_web_theme", next); } catch {}
       syncLabel();
     });
   }
@@ -67,7 +67,7 @@
       form.reset();
     } catch (err) {
       statusEl.className = "form-status err";
-      statusEl.textContent = `目前無法連線至表單後端（${err.message}），您也可直接來信 support@feng543-workshop.com。`;
+      statusEl.textContent = `目前無法連線至表單後端（${err.message}），您也可直接來信 keyboardwander@kiliancraft.com。`;
     } finally {
       submitBtn.disabled = false;
     }

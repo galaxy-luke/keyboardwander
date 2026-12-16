@@ -164,7 +164,7 @@
     <div class="topbar">
       <div>
         <h1>鍵盤漫遊 Keyboard-Wander — 維運管理後台</h1>
-        <div style="color:var(--muted);font-size:0.84rem;">Cloudflare Workers + D1 + R2 · <code>feng543-workshop.com</code></div>
+        <div style="color:var(--muted);font-size:0.84rem;">Cloudflare Workers + D1 + R2 · <code>keyboardwander.kiliancraft.com</code></div>
       </div>
       <span class="badge">零 IP · 抗量子 Ed25519 + ML-DSA-65</span>
     </div>
@@ -173,7 +173,7 @@
       <div class="auth-row">
         <div>
           <label for="apiBase">Worker API 網域（同源留空即可）</label>
-          <input id="apiBase" placeholder="例如 https://update.feng543-workshop.com 或留空" />
+          <input id="apiBase" placeholder="例如 https://keyboardwander.kiliancraft.com 或留空" />
         </div>
         <div>
           <label for="adminToken">ADMIN_API_TOKEN（Bearer）</label>
@@ -277,7 +277,7 @@
         generated_at_utc: new Date().toISOString(),
         app_release: {
           android_latest: $("androidLatest").value.trim(),
-          store_urls: { android: "https://feng543-workshop.com" },
+          store_urls: { android: "https://keyboardwander.kiliancraft.com" },
         },
         announcements: [
           {
@@ -286,7 +286,7 @@
             target_platforms: ["android"],
             title_zh_hant: $("annTitle").value.trim(),
             body_zh_hant: $("annBody").value.trim(),
-            action_url: "https://feng543-workshop.com",
+            action_url: "https://keyboardwander.kiliancraft.com",
           },
         ],
         hotfix_config: {

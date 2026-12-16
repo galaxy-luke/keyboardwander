@@ -6,7 +6,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
 $apk = Join-Path $root "android-app\app\build\outputs\apk\debug\app-debug.apk"
-$pkg = "com.fengkey.ime"
+$pkg = "com.keyboardwander.ime"
 
 Write-Output "=== Gate 4A: Verify Merged Manifest Zero-Telemetry & Process Isolation ==="
 $manifestPath = Join-Path $root "android-app\app\build\intermediates\merged_manifest\debug\processDebugMainManifest\AndroidManifest.xml"
@@ -24,9 +24,9 @@ Write-Output "`n=== Device Info ==="
 if ($LASTEXITCODE -ne 0) { throw "ADB device query failed!" }
 
 Write-Output "`n=== Gate 3: Process Memory Snapshot (:ime & :offline_ai) ==="
-Write-Output "--- com.fengkey.ime:ime ---"
+Write-Output "--- com.keyboardwander.ime:ime ---"
 & $adb shell "dumpsys meminfo ${pkg}:ime" | Select-String -Pattern "Native Heap|Dalvik Heap|Graphics|TOTAL|SwapPss|Private Dirty"
-Write-Output "--- com.fengkey.ime:offline_ai ---"
+Write-Output "--- com.keyboardwander.ime:offline_ai ---"
 & $adb shell "dumpsys meminfo ${pkg}:offline_ai" | Select-String -Pattern "No process|Native Heap|TOTAL|Private Dirty"
 
 Write-Output "`n=== Gate 4D: UID Network Traffic Audit (dumpsys netstats) ==="

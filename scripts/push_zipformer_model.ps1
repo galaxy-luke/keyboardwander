@@ -1,4 +1,4 @@
-# Pushes Apache-2.0 Zipformer-small bilingual zh-en int8 ONNX files into FengKey's private internal storage.
+# Pushes Apache-2.0 Zipformer-small bilingual zh-en int8 ONNX files into Keyboard-Wander's private internal storage.
 param(
     [string]$ModelDir = ""
 )
@@ -8,7 +8,7 @@ if (-not $ModelDir) {
     $ModelDir = Join-Path $root "models\zipformer-small-zh-en"
 }
 $adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
-$pkg = "com.fengkey.ime"
+$pkg = "com.keyboardwander.ime"
 
 if (-not (Test-Path $ModelDir)) {
     throw "Zipformer model directory missing: $ModelDir"

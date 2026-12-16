@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-FengKey Offline Lexicon Pipeline (MIT / Apache-2.0 clean data only)
+Keyboard-Wander Offline Lexicon Pipeline (MIT / Apache-2.0 clean data only)
 Compiles:
   1. fk_shorthand.fkdict  - Read-only mmap 6-bit packed Bopomofo initial-code Top-16 phrase index
                             (derived strictly from MIT McBopomofo cooked data.txt).
@@ -329,7 +329,7 @@ def compile_symspell_en(freq_path: str, out_path: str, max_words: int = 85000) -
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Compile FengKey .fkdict mmap binaries")
+    parser = argparse.ArgumentParser(description="Compile Keyboard-Wander .fkdict mmap binaries")
     parser.add_argument("--mcb-data", required=True, help="Path to cooked McBopomofo data.txt")
     parser.add_argument("--en-freq", required=True, help="Path to SymSpell frequency_dictionary_en_82_765.txt")
     parser.add_argument("--out-dir", required=True, help="Output directory")

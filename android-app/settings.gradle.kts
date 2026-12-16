@@ -14,7 +14,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "FengKey"
+rootProject.name = "KeyboardWander"
 include(":ipc-contract")
 include(":core-ffi")
 include(":ime")

@@ -1,33 +1,33 @@
-name = "fengkey-ops-worker"
+name = "keyboardwander-ops-worker"
 main = "src/worker.js"
 compatibility_date = "2026-01-01"
 
-# Serves the feng543-workshop.com product website static assets directly from Worker Assets
-# (or deploy ../web-site independently on Cloudflare Pages if preferred).
+# Serves the keyboardwander.kiliancraft.com dedicated product website static assets directly from Worker Assets
+# (isolated subdomain under kiliancraft.com; NEVER binds apex kiliancraft.com or www.kiliancraft.com).
 [assets]
 directory = "../web-site"
 binding = "ASSETS"
 
 [vars]
-PUBLIC_DOMAIN = "feng543-workshop.com"
-UPDATE_DOMAIN = "update.feng543-workshop.com"
-ADMIN_DOMAIN = "admin.feng543-workshop.com"
-GITHUB_REPO = "galaxy-luke/FengKey"
+PUBLIC_DOMAIN = "keyboardwander.kiliancraft.com"
+UPDATE_DOMAIN = "keyboardwander.kiliancraft.com"
+ADMIN_DOMAIN = "keyboardwander-admin.kiliancraft.com"
+GITHUB_REPO = "galaxy-luke/keyboardwander"
 
-# Bind your Cloudflare D1 database (create via: npx wrangler d1 create fengkey-zero-pii-ops)
+# Bind your Cloudflare D1 database (create via: npx wrangler d1 create keyboardwander-zero-pii-ops)
 [[d1_databases]]
 binding = "DB"
-database_name = "fengkey-zero-pii-ops"
+database_name = "keyboardwander-zero-pii-ops"
 database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
 
-# Bind your Cloudflare R2 bucket (create via: npx wrangler r2 bucket create fengkey-packs)
+# Bind your Cloudflare R2 bucket (create via: npx wrangler r2 bucket create keyboardwander-packs)
 [[r2_buckets]]
 binding = "PACKS_BUCKET"
-bucket_name = "fengkey-packs"
+bucket_name = "keyboardwander-packs"
 
 # Configure secret token via: npx wrangler secret put ADMIN_API_TOKEN
-# Bind custom domains in Cloudflare Dashboard -> Workers -> Triggers -> Custom Domains:
-#   - feng543-workshop.com
-#   - www.feng543-workshop.com
-#   - update.feng543-workshop.com
-#   - admin.feng543-workshop.com (protect with Cloudflare Zero Trust Access!)
+# Bind ONLY dedicated app subdomain in Cloudflare Dashboard -> Workers -> Triggers -> Custom Domains:
+#   - keyboardwander.kiliancraft.com
+#   (NEVER bind kiliancraft.com or www.kiliancraft.com here!)
+# Admin Pages project Custom Domain (protect with Cloudflare Zero Trust Access!):
+#   - keyboardwander-admin.kiliancraft.com

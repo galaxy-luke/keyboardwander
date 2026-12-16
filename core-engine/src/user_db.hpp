@@ -1,11 +1,11 @@
-#ifndef FENGKEY_USER_DB_HPP_
-#define FENGKEY_USER_DB_HPP_
+#ifndef KEYBOARD_WANDER_USER_DB_HPP_
+#define KEYBOARD_WANDER_USER_DB_HPP_
 
 #include <cstdint>
 #include <string>
 #include <unordered_map>
 
-namespace fengkey {
+namespace keyboard_wander {
 
 enum class UserDbMode : uint32_t {
   kMemory = 0,
@@ -157,6 +157,6 @@ class InMemoryUserDb final : public IUserDb {
   std::string pending_phrase_;
 };
 
-}  // namespace fengkey
+}  // namespace keyboard_wander
 
-#endif  // FENGKEY_USER_DB_HPP_
+#endif  // KEYBOARD_WANDER_USER_DB_HPP_

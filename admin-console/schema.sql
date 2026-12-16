@@ -1,4 +1,4 @@
--- Keyboard-Wander (鍵盤漫遊) Zero-PII Operations D1 Schema (feng543-workshop.com)
+-- Keyboard-Wander (鍵盤漫遊) Zero-PII Operations D1 Schema (keyboardwander.kiliancraft.com)
 -- Privacy invariant: ZERO client IP addresses, ZERO device IDs, ZERO keystrokes.
 
 CREATE TABLE IF NOT EXISTS pack_downloads_daily (

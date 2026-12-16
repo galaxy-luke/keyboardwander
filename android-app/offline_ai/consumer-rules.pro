@@ -1,5 +1,5 @@
 # Keep NativePcmWipe JNI static methods
--keep class com.fengkey.offlineai.NativePcmWipe {
+-keep class com.keyboardwander.offlineai.NativePcmWipe {
     native <methods>;
     private static native <methods>;
 }
@@ -10,7 +10,7 @@
 -dontwarn com.k2fsa.sherpa.onnx.**
 
 # Keep isolated :offline_ai services/activities bound by explicit string class name
--keep class com.fengkey.offlineai.OfflineVoiceService { *; }
--keep class com.fengkey.offlineai.OfflineHandwritingService { *; }
--keep class com.fengkey.offlineai.OfflineTranslateService { *; }
--keep class com.fengkey.offlineai.VoiceTrampolineActivity { *; }
+-keep class com.keyboardwander.offlineai.OfflineVoiceService { *; }
+-keep class com.keyboardwander.offlineai.OfflineHandwritingService { *; }
+-keep class com.keyboardwander.offlineai.OfflineTranslateService { *; }
+-keep class com.keyboardwander.offlineai.VoiceTrampolineActivity { *; }

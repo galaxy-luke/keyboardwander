@@ -3,7 +3,7 @@
     xmlns:tools="http://schemas.android.com/tools">
     <!-- :ime remains 100% air-gapped (0 network deps/bytecode/symbols); ML Kit Digital Ink + WorkManager confined strictly to :offline_ai -->
     <application
-        android:name=".FengKeyApplication"
+        android:name=".KeyboardWanderApplication"
         android:allowBackup="false"
         android:fullBackupContent="@xml/backup_rules"
         android:dataExtractionRules="@xml/data_extraction_rules"

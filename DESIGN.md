@@ -1,4 +1,4 @@
-# FengKey Android Design System (`DESIGN.md`)
+# Keyboard-Wander Android Design System (`DESIGN.md`)
 
 > **Visual Direction**: Breeze Mint & Paper（海鹽薄荷）— 無重框細線、大留白、松石綠僅用於離線安全與啟用狀態。
 > **Architectural Constitution**: `:ime` 維持純原生 Android `View` + `Canvas`（零 Compose、零網路庫、零每幀配置）；`:app-settings` 與 `:ime` 共用 `:ipc-contract` 內的 `ImeThemePalette` 語意色票。
@@ -7,9 +7,9 @@
 
 ## 1. Brand Identity & Iconography
 
-- **Brand Name**: `FengKey`
-- **Primary App Icon (`ic_fengkey_logo.xml` / Adaptive Icon)**: 源自 `design-demos/dir-2.html` 的「雙鍵風形 F」— 圓角松石綠底（`#0D9488` / `#0F766E`）搭配雙層錯落懸浮鍵帽構成俐落幾何 `F`（主橫與豎 `#FFFFFF`、中層風翼 `#B2F0E8`）。
-- **Alternate Reference Icon (`ic_fengkey_logo_bopomofo.xml`)**: 保留 `design-demos/dir-3.html` 的注音「`ㄈ × F`」幾何結構作為可選參考。
+- **Brand Name**: `Keyboard-Wander`
+- **Primary App Icon (`ic_keyboardwander_logo.xml` / Adaptive Icon)**: 源自 `design-demos/dir-2.html` 的「雙鍵風形 F」— 圓角松石綠底（`#0D9488` / `#0F766E`）搭配雙層錯落懸浮鍵帽構成俐落幾何 `F`（主橫與豎 `#FFFFFF`、中層風翼 `#B2F0E8`）。
+- **Alternate Reference Icon (`ic_keyboardwander_logo_bopomofo.xml`)**: 保留 `design-demos/dir-3.html` 的注音「`ㄈ × F`」幾何結構作為可選參考。
 - **De-Emojification Rule**: 全面移除介面中充當功能圖示的 Emoji（`🔒`、`🎤`、`📋`、`⚠`、`🗑`、`👁`、`⚙`、`✍`、`🌐`、`✅`、`❌` 等），統一改用 `1.75dp`–`2dp` 圓角端點（`Cap.ROUND`, `Join.ROUND`）原生向量 `Path` / `VectorDrawable` 圖示，隨目前主題語意色動態著色。
 
 ---
@@ -31,13 +31,13 @@ Every theme in `ThemeCatalog` defines the following 26 fields (pure Kotlin `data
 | `warnBg`, `warnText` | Armor/sensitive lock badge, destructive confirm, and warning callouts |
 | `keyCornerRadiusDp` | Keycap corner radius (`6.5f`–`9.0f` dp) |
 
-**Theme Mode Persistence**: `FengKeyPrefs.themeId` defaults to `"system_auto"` (resolves to `breeze_mint` in Light mode and `deep_mint` in Dark mode), or locks to any of the 22 explicit theme IDs below.
+**Theme Mode Persistence**: `KeyboardWanderPrefs.themeId` defaults to `"system_auto"` (resolves to `breeze_mint` in Light mode and `deep_mint` in Dark mode), or locks to any of the 22 explicit theme IDs below.
 
 ---
 
 ## 3. Built-in 22 Themes — Complete Hex Specification & Contrast Audit
 
-All 22 themes are verified by automated unit tests (`FengKeyIpcUnitTest`) to satisfy WCAG 2.1 AA contrast **≥ 4.5:1** across `keyMainText / keyBg`, `accentText / accentBg`, `appTextPrimary / appBg`, `appTextPrimary / appSurface`, `candPrimaryText / candPrimaryBg`, and `warnText / warnBg`.
+All 22 themes are verified by automated unit tests (`KeyboardWanderIpcUnitTest`) to satisfy WCAG 2.1 AA contrast **≥ 4.5:1** across `keyMainText / keyBg`, `accentText / accentBg`, `appTextPrimary / appBg`, `appTextPrimary / appSurface`, `candPrimaryText / candPrimaryBg`, and `warnText / warnBg`.
 
 ### 3.1 基礎與系統預設（4 款）
 

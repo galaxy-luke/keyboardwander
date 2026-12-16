@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "com.fengkey.offlineai"
+    namespace = "com.keyboardwander.offlineai"
     compileSdk = 35
     ndkVersion = "27.2.12479018"
 

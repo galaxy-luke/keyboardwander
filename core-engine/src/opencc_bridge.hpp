@@ -1,16 +1,16 @@
-#ifndef FENGKEY_OPENCC_BRIDGE_HPP_
-#define FENGKEY_OPENCC_BRIDGE_HPP_
+#ifndef KEYBOARD_WANDER_OPENCC_BRIDGE_HPP_
+#define KEYBOARD_WANDER_OPENCC_BRIDGE_HPP_
 
 #include <memory>
 #include <string>
 
-#include "fengkey_core.h"
+#include "keyboard_wander_core.h"
 
-#ifdef FENGKEY_ENABLE_OPENCC
+#ifdef KEYBOARD_WANDER_ENABLE_OPENCC
 #include "SimpleConverter.hpp"
 #endif
 
-namespace fengkey {
+namespace keyboard_wander {
 
 // Lazy-loaded OpenCC wrapper.
 // Holds 0 bytes of OpenCC dictionary RAM while mode == FK_OPENCC_OFF.
@@ -57,7 +57,7 @@ class OpenCcBridge {
       *out = input;
       return true;
     }
-#ifdef FENGKEY_ENABLE_OPENCC
+#ifdef KEYBOARD_WANDER_ENABLE_OPENCC
     if (!ensureLoaded(mode)) return false;
     try {
       *out = converter_->Convert(input);
@@ -78,7 +78,7 @@ class OpenCcBridge {
   }
 
   void unload() {
-#ifdef FENGKEY_ENABLE_OPENCC
+#ifdef KEYBOARD_WANDER_ENABLE_OPENCC
     converter_.reset();
 #endif
     loaded_mode_ = FK_OPENCC_OFF;
@@ -98,7 +98,7 @@ class OpenCcBridge {
   bool ensureLoaded(fk_opencc_mode_t mode) {
     if (loaded_mode_ == mode) return true;
     unload();
-#ifdef FENGKEY_ENABLE_OPENCC
+#ifdef KEYBOARD_WANDER_ENABLE_OPENCC
     const char* cfg = configFilename(mode);
     if (!cfg || data_dir_.empty()) return false;
     try {
@@ -122,11 +122,11 @@ class OpenCcBridge {
   std::string data_dir_;
   fk_opencc_mode_t mode_ = FK_OPENCC_OFF;
   fk_opencc_mode_t loaded_mode_ = FK_OPENCC_OFF;
-#ifdef FENGKEY_ENABLE_OPENCC
+#ifdef KEYBOARD_WANDER_ENABLE_OPENCC
   std::unique_ptr<opencc::SimpleConverter> converter_;
 #endif
 };
 
-}  // namespace fengkey
+}  // namespace keyboard_wander
 
-#endif  // FENGKEY_OPENCC_BRIDGE_HPP_
+#endif  // KEYBOARD_WANDER_OPENCC_BRIDGE_HPP_

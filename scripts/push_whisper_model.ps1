@@ -1,4 +1,4 @@
-# Pushes MIT Whisper-base int8 ONNX files into FengKey's private internal storage on connected Android device.
+# Pushes MIT Whisper-base int8 ONNX files into Keyboard-Wander's private internal storage on connected Android device.
 param(
     [string]$ModelDir = ""
 )
@@ -8,7 +8,7 @@ if (-not $ModelDir) {
     $ModelDir = Join-Path $root "models\whisper-base-int8"
 }
 $adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
-$pkg = "com.fengkey.ime"
+$pkg = "com.keyboardwander.ime"
 $required = @("base-encoder.int8.onnx", "base-decoder.int8.onnx", "base-tokens.txt")
 
 foreach ($f in $required) {

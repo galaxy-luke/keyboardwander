@@ -1,5 +1,5 @@
 ---
-name: FongKey
+name: Keyboard-Wander
 colors:
   surface: '#f7f9fb'
   surface-dim: '#d8dadc'
@@ -123,7 +123,7 @@ spacing:
 
 ## Brand & Style
 
-This design system shapes **FongKey**, an Android-first, privacy-first offline Traditional Chinese Zhuyin AI keyboard. The interface is built to feel calm, trustworthy, and effortless for both younger users seeking fast AI-assisted typing and seniors who prioritize clarity, generous touch targets, and zero visual clutter.
+This design system shapes **Keyboard-Wander**, an Android-first, privacy-first offline Traditional Chinese Zhuyin AI keyboard. The interface is built to feel calm, trustworthy, and effortless for both younger users seeking fast AI-assisted typing and seniors who prioritize clarity, generous touch targets, and zero visual clutter.
 
 The visual language blends **Minimalism** with **Modern Android** ergonomics:
 - **Airy & Grounded:** Generous whitespace and a soft slate canvas (`#F8FAFC`) reduce eye strain during extended reading and configuration.

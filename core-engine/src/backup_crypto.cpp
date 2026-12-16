@@ -1,18 +1,18 @@
-#include "fengkey_core.h"
+#include "keyboard_wander_core.h"
 
 #include <cstdio>
 #include <cstring>
 #include <vector>
 
-#ifdef FENGKEY_ENABLE_SODIUM
+#ifdef KEYBOARD_WANDER_ENABLE_SODIUM
 #include <sodium.h>
 #endif
 
-#ifdef FENGKEY_ENABLE_BLAKE3
+#ifdef KEYBOARD_WANDER_ENABLE_BLAKE3
 #include <blake3.h>
 #endif
 
-#ifdef FENGKEY_ENABLE_MLDSA65
+#ifdef KEYBOARD_WANDER_ENABLE_MLDSA65
 extern "C" {
 int pqcrystals_ml_dsa_65_ref_keypair(uint8_t* pk, uint8_t* sk);
 int pqcrystals_ml_dsa_65_ref_signature(uint8_t* sig, size_t* siglen,
@@ -47,7 +47,7 @@ inline uint32_t readLe32(const uint8_t* p) {
          (static_cast<uint32_t>(p[3]) << 24);
 }
 
-#ifdef FENGKEY_ENABLE_SODIUM
+#ifdef KEYBOARD_WANDER_ENABLE_SODIUM
 bool ensureSodiumReady() {
   static bool ready = (sodium_init() >= 0);
   return ready;
@@ -60,7 +60,7 @@ extern "C" {
 
 fk_status_t fk_backup_encrypt(const uint8_t* plaintext, size_t plain_len, const char* password,
                               size_t pass_len, uint8_t* out_buf, size_t out_cap, size_t* out_len) {
-#ifndef FENGKEY_ENABLE_SODIUM
+#ifndef KEYBOARD_WANDER_ENABLE_SODIUM
   (void)plaintext;
   (void)plain_len;
   (void)password;
@@ -114,7 +114,7 @@ fk_status_t fk_backup_encrypt(const uint8_t* plaintext, size_t plain_len, const 
 
 fk_status_t fk_backup_decrypt(const uint8_t* blob, size_t blob_len, const char* password,
                               size_t pass_len, uint8_t* out_buf, size_t out_cap, size_t* out_len) {
-#ifndef FENGKEY_ENABLE_SODIUM
+#ifndef KEYBOARD_WANDER_ENABLE_SODIUM
   (void)blob;
   (void)blob_len;
   (void)password;
@@ -170,7 +170,7 @@ fk_status_t fk_backup_decrypt(const uint8_t* blob, size_t blob_len, const char* 
 
 fk_status_t fk_ed25519_verify(const uint8_t* msg, size_t msg_len, const uint8_t sig64[64],
                               const uint8_t pk32[32]) {
-#ifndef FENGKEY_ENABLE_SODIUM
+#ifndef KEYBOARD_WANDER_ENABLE_SODIUM
   (void)msg;
   (void)msg_len;
   (void)sig64;
@@ -186,7 +186,7 @@ fk_status_t fk_ed25519_verify(const uint8_t* msg, size_t msg_len, const uint8_t 
 }
 
 fk_status_t fk_blake3_512(const uint8_t* data, size_t len, uint8_t out64[64]) {
-#ifndef FENGKEY_ENABLE_BLAKE3
+#ifndef KEYBOARD_WANDER_ENABLE_BLAKE3
   (void)data; (void)len; (void)out64;
   return FK_ERR_NOT_READY;
 #else
@@ -200,7 +200,7 @@ fk_status_t fk_blake3_512(const uint8_t* data, size_t len, uint8_t out64[64]) {
 }
 
 fk_status_t fk_blake3_512_file(const char* path, uint8_t out64[64]) {
-#ifndef FENGKEY_ENABLE_BLAKE3
+#ifndef KEYBOARD_WANDER_ENABLE_BLAKE3
   (void)path; (void)out64;
   return FK_ERR_NOT_READY;
 #else
@@ -223,7 +223,7 @@ fk_status_t fk_blake3_512_file(const char* path, uint8_t out64[64]) {
 }
 
 fk_status_t fk_sha512(const uint8_t* data, size_t len, uint8_t out64[64]) {
-#ifndef FENGKEY_ENABLE_SODIUM
+#ifndef KEYBOARD_WANDER_ENABLE_SODIUM
   (void)data; (void)len; (void)out64;
   return FK_ERR_NOT_READY;
 #else
@@ -235,7 +235,7 @@ fk_status_t fk_sha512(const uint8_t* data, size_t len, uint8_t out64[64]) {
 }
 
 fk_status_t fk_sha512_file(const char* path, uint8_t out64[64]) {
-#ifndef FENGKEY_ENABLE_SODIUM
+#ifndef KEYBOARD_WANDER_ENABLE_SODIUM
   (void)path; (void)out64;
   return FK_ERR_NOT_READY;
 #else
@@ -259,7 +259,7 @@ fk_status_t fk_sha512_file(const char* path, uint8_t out64[64]) {
 }
 
 fk_status_t fk_ed25519_keypair(uint8_t pk32[32], uint8_t sk64[64]) {
-#ifndef FENGKEY_ENABLE_SODIUM
+#ifndef KEYBOARD_WANDER_ENABLE_SODIUM
   (void)pk32; (void)sk64;
   return FK_ERR_NOT_READY;
 #else
@@ -271,7 +271,7 @@ fk_status_t fk_ed25519_keypair(uint8_t pk32[32], uint8_t sk64[64]) {
 
 fk_status_t fk_ed25519_sign(const uint8_t* msg, size_t msg_len, const uint8_t sk64[64],
                             uint8_t sig64[64]) {
-#ifndef FENGKEY_ENABLE_SODIUM
+#ifndef KEYBOARD_WANDER_ENABLE_SODIUM
   (void)msg; (void)msg_len; (void)sk64; (void)sig64;
   return FK_ERR_NOT_READY;
 #else
@@ -287,7 +287,7 @@ fk_status_t fk_ed25519_sign(const uint8_t* msg, size_t msg_len, const uint8_t sk
 static constexpr uint8_t kMlDsaContext[] = {'F', 'o', 'n', 'g', 'K', 'e', 'y', '-', 'v', '1'};
 
 fk_status_t fk_mldsa65_keypair(uint8_t pk[FK_MLDSA65_PK_BYTES], uint8_t sk[FK_MLDSA65_SK_BYTES]) {
-#ifndef FENGKEY_ENABLE_MLDSA65
+#ifndef KEYBOARD_WANDER_ENABLE_MLDSA65
   (void)pk; (void)sk;
   return FK_ERR_NOT_READY;
 #else
@@ -300,7 +300,7 @@ fk_status_t fk_mldsa65_keypair(uint8_t pk[FK_MLDSA65_PK_BYTES], uint8_t sk[FK_ML
 fk_status_t fk_mldsa65_sign(const uint8_t* msg, size_t msg_len,
                             const uint8_t sk[FK_MLDSA65_SK_BYTES],
                             uint8_t sig_out[FK_MLDSA65_SIG_BYTES], size_t* sig_len_out) {
-#ifndef FENGKEY_ENABLE_MLDSA65
+#ifndef KEYBOARD_WANDER_ENABLE_MLDSA65
   (void)msg; (void)msg_len; (void)sk; (void)sig_out; (void)sig_len_out;
   return FK_ERR_NOT_READY;
 #else
@@ -317,7 +317,7 @@ fk_status_t fk_mldsa65_sign(const uint8_t* msg, size_t msg_len,
 
 fk_status_t fk_mldsa65_verify(const uint8_t* msg, size_t msg_len, const uint8_t* sig,
                               size_t sig_len, const uint8_t* pk, size_t pk_len) {
-#ifndef FENGKEY_ENABLE_MLDSA65
+#ifndef KEYBOARD_WANDER_ENABLE_MLDSA65
   (void)msg; (void)msg_len; (void)sig; (void)sig_len; (void)pk; (void)pk_len;
   return FK_ERR_NOT_READY;
 #else
@@ -331,7 +331,7 @@ fk_status_t fk_mldsa65_verify(const uint8_t* msg, size_t msg_len, const uint8_t*
 
 void fk_secure_zero(void* ptr, size_t len) {
   if (!ptr || len == 0u) return;
-#ifdef FENGKEY_ENABLE_SODIUM
+#ifdef KEYBOARD_WANDER_ENABLE_SODIUM
   sodium_memzero(ptr, len);
 #else
   volatile uint8_t* p = static_cast<volatile uint8_t*>(ptr);

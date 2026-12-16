@@ -1,5 +1,5 @@
-#ifndef FENGKEY_SHORTHAND_ENGINE_HPP_
-#define FENGKEY_SHORTHAND_ENGINE_HPP_
+#ifndef KEYBOARD_WANDER_SHORTHAND_ENGINE_HPP_
+#define KEYBOARD_WANDER_SHORTHAND_ENGINE_HPP_
 
 #include <algorithm>
 #include <cstdint>
@@ -9,7 +9,7 @@
 #include "fkdict_reader.hpp"
 #include "mapped_file.hpp"
 
-namespace fengkey {
+namespace keyboard_wander {
 
 // Zero-copy mmap reader for fk_shorthand.fkdict (compiled from MIT McBopomofo data.txt).
 // Maps 2..8 Bopomofo initial symbol IDs (1..37, 6 bits each, covering consonants + medials + vowels)
@@ -189,6 +189,6 @@ class ShorthandEngine {
   uint32_t strpool_size_ = 0;
 };
 
-}  // namespace fengkey
+}  // namespace keyboard_wander
 
-#endif  // FENGKEY_SHORTHAND_ENGINE_HPP_
+#endif  // KEYBOARD_WANDER_SHORTHAND_ENGINE_HPP_

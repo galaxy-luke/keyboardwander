@@ -1,14 +1,14 @@
 # 鍵盤漫遊（Keyboard-Wander）Cloudflare Workers + R2 + D1 零月租部署指南
 
-> **主網域**：`feng543-workshop.com`
-> **更新／R2 下載**：`update.feng543-workshop.com`
-> **單人管理後台**：`admin.feng543-workshop.com`（前掛 Cloudflare Zero Trust）
-> **客服信箱**：`support@feng543-workshop.com`（Cloudflare Email Routing 免費轉寄）
+> **App 專用網域（獨立子網域，不影響 `www.kiliancraft.com` 公司官網）**：`keyboardwander.kiliancraft.com`
+> **更新清單／R2 下載**：`https://keyboardwander.kiliancraft.com/manifest.json`（單層子網域直接支援免費 Cloudflare Universal SSL）
+> **單人管理後台**：`keyboardwander-admin.kiliancraft.com`（前掛 Cloudflare Zero Trust）
+> **客服信箱**：`keyboardwander@kiliancraft.com`（Cloudflare Email Routing 免費轉寄）
 
 ---
 
 ## 1. 前置條件
-1. 將 `feng543-workshop.com` 託管至 Cloudflare DNS。
+1. 確認公司網域 `kiliancraft.com` 託管至 Cloudflare DNS（`www.kiliancraft.com` 與根網域維持公司介紹頁面，完全不受影響）。
 2. 安裝 Node.js 20+ 並登入 Wrangler：
    ```bash
    cd admin-console
@@ -21,13 +21,13 @@
 
 ```bash
 # 1. 建立 D1 資料庫（記下輸出的 database_id，填入 wrangler.toml）
-npx wrangler d1 create fengkey-zero-pii-ops
+npx wrangler d1 create keyboardwander-zero-pii-ops
 
 # 2. 匯入零個資資料表（含聯絡表單、下載統計、診斷工單）
-npx wrangler d1 execute fengkey-zero-pii-ops --remote --file=./schema.sql
+npx wrangler d1 execute keyboardwander-zero-pii-ops --remote --file=./schema.sql
 
 # 3. 建立 R2 免費免流量費儲存桶（放 manifest.json 與模型鏡像包）
-npx wrangler r2 bucket create fengkey-packs
+npx wrangler r2 bucket create keyboardwander-packs
 
 # 4. 設定單人後台高強度 Bearer Token（請用隨機 32+ 字元密碼）
 npx wrangler secret put ADMIN_API_TOKEN
@@ -42,11 +42,9 @@ npx wrangler secret put ADMIN_API_TOKEN
 npx wrangler deploy
 ```
 
-### 綁定自訂網域（Cloudflare Dashboard → Workers & Pages → `fengkey-ops-worker` → Settings → Domains & Routes）
-新增以下 Custom Domains（Cloudflare 會自動核發 HTTPS 憑證）：
-1. `feng543-workshop.com`
-2. `www.feng543-workshop.com`
-3. `update.feng543-workshop.com`
+### 綁定專用子網域（Cloudflare Dashboard → Workers & Pages → `keyboardwander-ops-worker` → Settings → Domains & Routes）
+**僅綁定本 App 專用單層子網域**（切勿綁定 `kiliancraft.com` 或 `www.kiliancraft.com`）：
+1. `keyboardwander.kiliancraft.com`（同時提供官網靜態頁、聯絡表單、`/manifest.json` 與 `/packs/*`，且自動享有 Cloudflare 免費 Universal SSL 憑證）
 
 ---
 
@@ -54,14 +52,14 @@ npx wrangler deploy
 
 ```bash
 # 將 admin-console/public 部署至 Cloudflare Pages
-npx wrangler pages deploy ./public --project-name=fengkey-admin
+npx wrangler pages deploy ./public --project-name=keyboardwander-admin
 ```
 
-1. 於 Cloudflare Pages 專案 `fengkey-admin` 綁定自訂網域 **`admin.feng543-workshop.com`**。
+1. 於 Cloudflare Pages 專案 `keyboardwander-admin` 綁定自訂網域 **`keyboardwander-admin.kiliancraft.com`**。
 2. 前往 **Cloudflare Zero Trust → Access → Applications → Add an application → Self-hosted**：
-   - Application domain：`admin.feng543-workshop.com`
+   - Application domain：`keyboardwander-admin.kiliancraft.com`
    - Policy：僅允許你自己的 Email（One-time PIN 驗證）。
-3. 打開 `https://admin.feng543-workshop.com`，於「Worker API 網域」填入 `https://update.feng543-workshop.com` 與剛剛設定的 `ADMIN_API_TOKEN`，即可管理聯絡我們收件匣、匿名下載數、診斷單與發佈抗量子簽章清單！
+3. 打開 `https://keyboardwander-admin.kiliancraft.com`，於「Worker API 網域」填入 `https://keyboardwander.kiliancraft.com` 與剛剛設定的 `ADMIN_API_TOKEN`，即可管理聯絡我們收件匣、匿名下載數、診斷單與發佈抗量子簽章清單！
 
 ---
 
@@ -69,18 +67,18 @@ npx wrangler pages deploy ./public --project-name=fengkey-admin
 
 ```bash
 # 於本機離線目錄產生 Ed25519 + NIST FIPS 204 ML-DSA-65 金鑰對（私鑰絕不上傳雲端或 Git！）
-/tmp/fengkey_core_host/fk_signer keygen ~/fengkey-root-keys
+/tmp/keyboard_wander_core_host/fk_signer keygen ~/keyboardwander-root-keys
 
 # 將 ed25519.pk (32B) 與 mldsa65.pk (1952B) 的 Base64 填入：
-# android-app/app-settings/src/main/java/com/fengkey/settings/ManifestUpdater.kt
+# android-app/app-settings/src/main/java/com/keyboardwander/settings/ManifestUpdater.kt
 #   PINNED_ED25519_PK_B64 / PINNED_MLDSA65_PK_B64
 
 # 簽署清單草稿並於後台「抗量子清單發佈」貼上發佈至 R2：
-/tmp/fengkey_core_host/fk_signer sign manifest_payload.json ~/fengkey-root-keys/ed25519.sk ~/fengkey-root-keys/mldsa65.sk manifest_signed.json
+/tmp/keyboard_wander_core_host/fk_signer sign manifest_payload.json ~/keyboardwander-root-keys/ed25519.sk ~/keyboardwander-root-keys/mldsa65.sk manifest_signed.json
 ```
 
 ---
 
-## 6. 免費設定 `support@feng543-workshop.com` 客服信箱
-前往 Cloudflare Dashboard → `feng543-workshop.com` → **Email → Email Routing**：
-- 啟用 Email Routing → 建立 Custom Address `support@feng543-workshop.com` → 轉寄到你的個人 Gmail 即可免費收客服信。
+## 6. 免費設定 `keyboardwander@kiliancraft.com` 客服信箱
+前往 Cloudflare Dashboard → `kiliancraft.com` → **Email → Email Routing**：
+- 啟用 Email Routing → 建立 Custom Address `keyboardwander@kiliancraft.com` → 轉寄到你的個人或公司信箱即可免費收客服信（日後其他 App 也可各自設定專屬子網域與收件地址）。

@@ -1,0 +1,145 @@
+#ifndef KEYBOARD_WANDER_ENGINE_HPP_
+#define KEYBOARD_WANDER_ENGINE_HPP_
+
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include "Mandarin.h"
+#include "McBopomofoLM.h"
+#include "keyboard_wander_core.h"
+#include "gramambular2/reading_grid.h"
+#include "mapped_file.hpp"
+#include "opencc_bridge.hpp"
+#include "pinyin_engine.hpp"
+#include "scratch_arena.hpp"
+#include "shorthand_engine.hpp"
+#include "symspell_engine.hpp"
+#include "user_db.hpp"
+
+namespace keyboard_wander {
+
+class KeyboardWanderEngine {
+ public:
+  KeyboardWanderEngine();
+  ~KeyboardWanderEngine();
+
+  fk_status_t init(const fk_config_t& config);
+  fk_status_t processKey(const fk_key_event_t& ev, fk_response_t* out_resp);
+  fk_status_t predictNext(const char* preceding_utf8, size_t in_len, fk_response_t* out_resp);
+  void reset();
+  void setArmorMode(bool enabled);
+  fk_status_t setOpenCcMode(fk_opencc_mode_t mode);
+  int32_t convertText(fk_opencc_mode_t mode, const char* utf8_in, size_t in_len,
+                      char* utf8_out, size_t out_capacity);
+  fk_status_t attachUserDb(const char* base_path, const char* delta_path, bool read_only);
+  void detachUserDb();
+  void setUserDbMode(uint32_t mode);
+  fk_status_t importUserBoost(const char* ns, const char* key, const char* phrase, uint32_t count);
+  void clearUserBoosts();
+  int32_t popLearnedEvent(char* utf8_out, size_t out_capacity);
+  void trimMemory(int level);
+  int32_t lookupReading(const char* utf8_char, size_t in_len, char* utf8_out, size_t out_capacity);
+  fk_status_t loadPinyinDict(const fk_asset_ref_t& ref);
+  void setPinyinConfig(uint32_t scheme, uint32_t fuzzy_mask);
+  void setZhuyinLayout(uint32_t layout);
+  fk_status_t decodeGlide(const float* xs, const float* ys, size_t point_count,
+                          uint32_t sensitivity, uint32_t flags, fk_response_t* out_resp);
+  fk_status_t decodeZhuyinGlide(const float* xs, const float* ys, size_t point_count,
+                                uint32_t sensitivity, uint32_t flags, fk_response_t* out_resp);
+  int32_t lookupPinyin(const char* utf8_char, size_t in_len, char* utf8_out, size_t out_capacity);
+  void getMetrics(fk_metrics_t* out) const;
+
+ private:
+  struct CandItem {
+    std::string text;
+    uint32_t source;
+    float score;
+  };
+
+  struct KeyRecord {
+    uint32_t event_type;
+    uint32_t keycode;
+    uint32_t flags;
+  };
+
+  bool openAsset(const fk_asset_ref_t& ref, ReadOnlyMappedFile* out);
+  void clearComposingState();
+  void replayBuffer();
+  void applySingleCharToState(char ch, uint32_t flags);
+  void rebuildCandidates();
+  void populateResponse(fk_response_t* out_resp, const std::string& committed, uint32_t consumed);
+  void recordLatencyUs(uint64_t us);
+  std::string maybeConvertOutput(const std::string& text);
+  std::string rawToBopomofoFallback(const std::string& raw) const;
+  static uint32_t utf8ToUtf16Len(const std::string& s);
+
+  struct CharReadingEntry {
+    uint32_t codepoint;
+    uint32_t reading_off;
+    uint16_t reading_len;
+  };
+
+  struct ZhuyinSyllableEntry {
+    Formosa::Mandarin::BPMF bpmf;
+    float best_score;
+    bool has_tone_key;
+  };
+  void ensureZhuyinSyllableIndex();
+
+  // Mapped read-only dictionaries (0 KB private dirty RAM)
+  ReadOnlyMappedFile mcb_mapped_;
+  ReadOnlyMappedFile assoc_mapped_;
+  std::shared_ptr<McBopomofo::McBopomofoLM> lm_;
+  std::unique_ptr<Formosa::Gramambular2::ReadingGrid> grid_;
+  Formosa::Mandarin::BopomofoReadingBuffer reading_buf_;
+  Formosa::Mandarin::BopomofoReadingBuffer toneless_buf_;
+
+  ShorthandEngine shorthand_;
+  SymSpellMmapEngine symspell_;
+  PinyinEngine pinyin_;
+  OpenCcBridge opencc_;
+  uint32_t pinyin_scheme_ = FK_PINYIN_FULL;
+  uint32_t pinyin_fuzzy_mask_ = FK_FUZZY_NONE;
+  uint32_t zhuyin_layout_ = FK_ZHUYIN_STANDARD;
+  std::unique_ptr<IUserDb> user_db_;
+  ScratchArena arena_;
+  // Flat sorted lookup table (~370 KB single allocation vs ~4 MB dual unordered_map)
+  std::vector<CharReadingEntry> char_readings_;
+  bool reading_index_built_ = false;
+  std::vector<ZhuyinSyllableEntry> zhuyin_syllables_;
+  bool zhuyin_syllable_index_built_ = false;
+  bool armor_mode_ = false;
+  bool db_read_only_ = false;
+
+  // Active composing state
+  std::vector<KeyRecord> key_history_;
+  std::string raw_ascii_;
+  std::vector<uint8_t> shorthand_syms_;
+  std::vector<uint8_t> toneless_initials_;
+  bool english_mode_active_ = false;
+  bool pinyin_mode_active_ = false;
+  std::string pinyin_segmented_preview_;
+  bool no_mixed_english_ = false;
+  bool no_auto_correct_ = false;
+  bool any_tone_typed_ = false;
+  bool shorthand_eligible_ = true;
+  bool track_a_broken_ = false;
+  bool toneless_broken_ = false;
+  std::vector<CandItem> current_candidates_;
+
+  // Telemetry (pure numeric, zero PII)
+  uint64_t cold_start_us_ = 0;
+  uint64_t total_keystrokes_ = 0;
+  uint32_t error_count_ = 0;
+  static constexpr size_t kLatencyWindow = 1024;
+  uint64_t latency_ring_[kLatencyWindow] = {};
+  size_t latency_count_ = 0;
+  size_t latency_cursor_ = 0;
+};
+
+}  // namespace keyboard_wander
+
+#endif  // KEYBOARD_WANDER_ENGINE_HPP_

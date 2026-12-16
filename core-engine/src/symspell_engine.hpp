@@ -1,5 +1,5 @@
-#ifndef FENGKEY_SYMSPELL_ENGINE_HPP_
-#define FENGKEY_SYMSPELL_ENGINE_HPP_
+#ifndef KEYBOARD_WANDER_SYMSPELL_ENGINE_HPP_
+#define KEYBOARD_WANDER_SYMSPELL_ENGINE_HPP_
 
 #include <algorithm>
 #include <array>
@@ -12,7 +12,7 @@
 #include "fkdict_reader.hpp"
 #include "mapped_file.hpp"
 
-namespace fengkey {
+namespace keyboard_wander {
 
 // Clean MIT C++20 flat read-only mmap SymSpell (maxEditDistance = 1).
 // Zero heap allocations per query, 0 KB private dirty RAM for dictionary data.
@@ -494,6 +494,6 @@ class SymSpellMmapEngine {
   uint32_t strpool_size_ = 0;
 };
 
-}  // namespace fengkey
+}  // namespace keyboard_wander
 
-#endif  // FENGKEY_SYMSPELL_ENGINE_HPP_
+#endif  // KEYBOARD_WANDER_SYMSPELL_ENGINE_HPP_

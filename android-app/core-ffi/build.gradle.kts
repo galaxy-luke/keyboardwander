@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "com.fengkey.coreffi"
+    namespace = "com.keyboardwander.coreffi"
     compileSdk = 35
     ndkVersion = "27.2.12479018"
 
@@ -18,8 +18,8 @@ android {
             cmake {
                 arguments += listOf(
                     "-DANDROID_STL=c++_static",
-                    "-DFENGKEY_BUILD_TESTS=OFF",
-                    "-DFENGKEY_ENABLE_OPENCC=ON"
+                    "-DKEYBOARD_WANDER_BUILD_TESTS=OFF",
+                    "-DKEYBOARD_WANDER_ENABLE_OPENCC=ON"
                 )
             }
         }

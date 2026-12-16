@@ -1,31 +1,31 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT=/mnt/d/My_Projects/FongKey
-BUILD=/tmp/fengkey_core_host
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+BUILD=/tmp/keyboard_wander_core_host
 
 cmake -S "$ROOT/core-engine" -B "$BUILD" -G Ninja \
   -DCMAKE_C_COMPILER=clang \
   -DCMAKE_CXX_COMPILER=clang++ \
   -DCMAKE_BUILD_TYPE=Release \
-  -DFENGKEY_BUILD_TESTS=ON \
-  -DFENGKEY_ENABLE_OPENCC=ON
+  -DKEYBOARD_WANDER_BUILD_TESTS=ON \
+  -DKEYBOARD_WANDER_ENABLE_OPENCC=ON
 
 cmake --build "$BUILD" -j"$(nproc)"
 
 echo ""
-echo "=== Gate 4 (Native Symbol Audit on libfengkey_core.a) ==="
-BANNED_SYMS=$(nm -u "$BUILD/libfengkey_core.a" 2>/dev/null | grep -E ' (socket|connect|getaddrinfo|sendto|recvfrom|SSL_|curl_)' || true)
+echo "=== Gate 4 (Native Symbol Audit on libkeyboard_wander_core.a) ==="
+BANNED_SYMS=$(nm -u "$BUILD/libkeyboard_wander_core.a" 2>/dev/null | grep -E ' (socket|connect|getaddrinfo|sendto|recvfrom|SSL_|curl_)' || true)
 if [ -n "$BANNED_SYMS" ]; then
-  echo "FAIL: Found banned network symbols in libfengkey_core.a:"
+  echo "FAIL: Found banned network symbols in libkeyboard_wander_core.a:"
   echo "$BANNED_SYMS"
   exit 1
 fi
-echo "PASS: 0 banned POSIX network/TLS symbols in libfengkey_core.a"
+echo "PASS: 0 banned POSIX network/TLS symbols in libkeyboard_wander_core.a"
 
 echo ""
-echo "=== Unit Regression Suite (test_fengkey_core) ==="
-"$BUILD/test_fengkey_core" "$ROOT/lexicon-pipeline/out"
+echo "=== Unit Regression Suite (test_keyboard_wander_core) ==="
+"$BUILD/test_keyboard_wander_core" "$ROOT/lexicon-pipeline/out"
 
 echo ""
 "$BUILD/bench_tw_corpus" \

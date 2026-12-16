@@ -4,7 +4,7 @@
     <application>
         <!-- Dedicated air-gapped IME OS process + Direct Boot (BFU) safe -->
         <service
-            android:name=".FengKeyImeService"
+            android:name=".KeyboardWanderImeService"
             android:process=":ime"
             android:directBootAware="true"
             android:exported="true"

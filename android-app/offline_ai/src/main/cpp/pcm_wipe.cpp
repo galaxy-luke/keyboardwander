@@ -16,7 +16,7 @@ inline void volatileZeroBytes(void* p, size_t n) {
 extern "C" {
 
 JNIEXPORT void JNICALL
-Java_com_fengkey_offlineai_NativePcmWipe_nativeScrubDirectBuffer(
+Java_com_keyboardwander_offlineai_NativePcmWipe_nativeScrubDirectBuffer(
     JNIEnv* env, jclass /*clazz*/, jobject directBuf, jint byteCount) {
   if (!directBuf || byteCount <= 0) return;
   void* ptr = env->GetDirectBufferAddress(directBuf);
@@ -28,7 +28,7 @@ Java_com_fengkey_offlineai_NativePcmWipe_nativeScrubDirectBuffer(
 }
 
 JNIEXPORT void JNICALL
-Java_com_fengkey_offlineai_NativePcmWipe_nativeScrubShortArray(
+Java_com_keyboardwander_offlineai_NativePcmWipe_nativeScrubShortArray(
     JNIEnv* env, jclass /*clazz*/, jshortArray arr, jint count) {
   if (!arr || count <= 0) return;
   jsize len = env->GetArrayLength(arr);
@@ -41,7 +41,7 @@ Java_com_fengkey_offlineai_NativePcmWipe_nativeScrubShortArray(
 }
 
 JNIEXPORT void JNICALL
-Java_com_fengkey_offlineai_NativePcmWipe_nativeScrubFloatArray(
+Java_com_keyboardwander_offlineai_NativePcmWipe_nativeScrubFloatArray(
     JNIEnv* env, jclass /*clazz*/, jfloatArray arr, jint count) {
   if (!arr || count <= 0) return;
   jsize len = env->GetArrayLength(arr);

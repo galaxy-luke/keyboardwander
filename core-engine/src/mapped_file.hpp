@@ -1,5 +1,5 @@
-#ifndef FENGKEY_MAPPED_FILE_HPP_
-#define FENGKEY_MAPPED_FILE_HPP_
+#ifndef KEYBOARD_WANDER_MAPPED_FILE_HPP_
+#define KEYBOARD_WANDER_MAPPED_FILE_HPP_
 
 #include <cstddef>
 #include <cstdint>
@@ -10,7 +10,7 @@
 #include <unistd.h>
 #include <utility>
 
-namespace fengkey {
+namespace keyboard_wander {
 
 // Cross-platform POSIX read-only mmap wrapper (Linux/WSL2, Android, iOS).
 // Supports both file path AND pre-opened (fd, offset, length) slices (e.g. Android AssetManager.openFd).
@@ -129,6 +129,6 @@ class ReadOnlyMappedFile {
   size_t length_ = 0;
 };
 
-}  // namespace fengkey
+}  // namespace keyboard_wander
 
-#endif  // FENGKEY_MAPPED_FILE_HPP_
+#endif  // KEYBOARD_WANDER_MAPPED_FILE_HPP_

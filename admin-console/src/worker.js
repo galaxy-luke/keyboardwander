@@ -1,6 +1,6 @@
 /**
  * Keyboard-Wander (鍵盤漫遊) Unified Zero-PII Operations Worker (Cloudflare Workers + D1 + R2 + Static Assets)
- * Domain: feng543-workshop.com / update.feng543-workshop.com / admin.feng543-workshop.com
+ * Domain: keyboardwander.kiliancraft.com / keyboardwander-admin.kiliancraft.com (under kiliancraft.com; www.kiliancraft.com stays untouched)
  *
  * Privacy Constitution:
  *  - NEVER stores client IP addresses, User-Agent strings, cookies, or device IDs in D1/R2.
@@ -202,7 +202,7 @@ export default {
           headers: JSON_HEADERS,
         });
       }
-      if (data.report_schema !== "fengkey-zero-pii-v1" && data.report_schema !== "fongkey-zero-pii-v1") {
+      if (data.report_schema !== "keyboardwander-zero-pii-v1" && data.report_schema !== "keyboardwander-zero-pii-v1") {
         return new Response(JSON.stringify({ error: "unsupported_schema" }), {
           status: 400,
           headers: JSON_HEADERS,
@@ -222,7 +222,7 @@ export default {
         }
       }
       const sanitized = {
-        report_schema: "fengkey-zero-pii-v1",
+        report_schema: "keyboardwander-zero-pii-v1",
         app_version: String(data.app_version || "unknown").slice(0, 48),
         app_version_code: Number(data.app_version_code || 0),
         android_sdk: Number(data.android_sdk || 0),
@@ -360,7 +360,7 @@ export default {
       return new Response(JSON.stringify({ error: "not_found" }), { status: 404, headers: JSON_HEADERS });
     }
 
-    // 6. Clean static website routing for feng543-workshop.com (/privacy -> /privacy.html, /terms -> /terms.html)
+    // 6. Clean static website routing for keyboardwander.kiliancraft.com (/privacy -> /privacy.html, /terms -> /terms.html)
     if (env.ASSETS) {
       if (path === "/privacy") {
         return env.ASSETS.fetch(new Request(new URL("/privacy.html", url.origin), request));

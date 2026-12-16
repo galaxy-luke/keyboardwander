@@ -1,10 +1,10 @@
-# FengKey Release R8 / ProGuard Rules
+# Keyboard-Wander Release R8 / ProGuard Rules
 -keepattributes Signature,InnerClasses,EnclosingMethod,RuntimeVisibleAnnotations
 
 # Keep Android entrypoints across modules
--keep class com.fengkey.app.FengKeyApplication { *; }
--keep class com.fengkey.ime.FengKeyImeService { *; }
--keep class com.fengkey.settings.SettingsActivity { *; }
+-keep class com.keyboardwander.app.KeyboardWanderApplication { *; }
+-keep class com.keyboardwander.ime.KeyboardWanderImeService { *; }
+-keep class com.keyboardwander.settings.SettingsActivity { *; }
 
 # Keep all JNI native method signatures everywhere
 -keepclasseswithmembernames,includedescriptorclasses class * {

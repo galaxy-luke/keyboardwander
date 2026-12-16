@@ -1,12 +1,12 @@
-#ifndef FENGKEY_FKDICT_READER_HPP_
-#define FENGKEY_FKDICT_READER_HPP_
+#ifndef KEYBOARD_WANDER_FKDICT_READER_HPP_
+#define KEYBOARD_WANDER_FKDICT_READER_HPP_
 
 #include <cstdint>
 #include <cstring>
 
-#include "fengkey_core.h"
+#include "keyboard_wander_core.h"
 
-namespace fengkey {
+namespace keyboard_wander {
 
 constexpr char kFkDictMagic[8] = {'F', 'K', 'D', 'I', 'C', 'T', '0', '1'};
 constexpr uint32_t kFkDictFormatVersion = 1u;
@@ -61,6 +61,6 @@ inline uint64_t fnv1a64(const char* data, size_t len) {
   return h;
 }
 
-}  // namespace fengkey
+}  // namespace keyboard_wander
 
-#endif  // FENGKEY_FKDICT_READER_HPP_
+#endif  // KEYBOARD_WANDER_FKDICT_READER_HPP_

@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "com.fengkey.settings"
+    namespace = "com.keyboardwander.settings"
     compileSdk = 35
 
     defaultConfig {

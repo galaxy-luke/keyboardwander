@@ -1,8 +1,8 @@
-# FengKey 双平台纯离线 AI 输入法 — 产品需求规格书（PRD v2.0 纯净免费版）
+# Keyboard-Wander 双平台纯离线 AI 输入法 — 产品需求规格书（PRD v2.0 纯净免费版）
 
 | 文档属性 | 内容详情 |
 | :--- | :--- |
-| **项目代号** | `FengKey`（正式品牌名称） |
+| **项目代号** | `Keyboard-Wander`（正式品牌名称） |
 | **目标平台** | **Android**（Android 10 / API 29+） & **iOS**（iOS 16.0+） |
 | **核心定位** | 注音 + 拼音双核并重 · 顶级纯离线 Whisper 语音与端侧 AI 润色 · 离线手写叠写 · **100% 零云端上传、零 API Key、零个资触碰** |
 | **营运与经费模式** | **全功能永久免费**；仅在**主 App 设定画面**展示非个性化广告（Non-Personalized Ads）及自愿赞助小费罐（Tip Jar）；**键盘本体绝对无广告、无内购、不连外网** |
@@ -114,7 +114,7 @@ flowchart TD
 * **杜绝明文落盘**：
   * 编写自定义 C++ `rime::Db` 插件对接 **SQLCipher (AES-256)**（密钥存放在 iOS Keychain `ThisDeviceOnly` / Android 硬件 `KeyStore`），彻底替换 `librime` 默认明文 `LevelDB`，手机本地磁盘绝无任何明文打字记录。
 * **零账号、零云权限的换机备份（替代敏感云同步）**：
-  * 不接入任何云盘登录 API！用户在主 App 设定页点击 `[导出加密个人词库]` 时，输入自定义备份密码（本地 `Argon2id + AES-256-GCM` 加密为 `.fengkeybak` 文件），直接调起手机系统原生的“存储到文件 / 分享”面板（用户可自己存进系统自带的“文件 App / iCloud Drive / Google Drive”或传到新手机导入）。**App 本身无需申请任何账号或云存储读取权限！**
+  * 不接入任何云盘登录 API！用户在主 App 设定页点击 `[导出加密个人词库]` 时，输入自定义备份密码（本地 `Argon2id + AES-256-GCM` 加密为 `.keyboardwanderbak` 文件），直接调起手机系统原生的“存储到文件 / 分享”面板（用户可自己存进系统自带的“文件 App / iCloud Drive / Google Drive”或传到新手机导入）。**App 本身无需申请任何账号或云存储读取权限！**
 
 ---
 

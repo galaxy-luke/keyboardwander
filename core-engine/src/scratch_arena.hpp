@@ -1,12 +1,12 @@
-#ifndef FENGKEY_SCRATCH_ARENA_HPP_
-#define FENGKEY_SCRATCH_ARENA_HPP_
+#ifndef KEYBOARD_WANDER_SCRATCH_ARENA_HPP_
+#define KEYBOARD_WANDER_SCRATCH_ARENA_HPP_
 
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <string_view>
 
-namespace fengkey {
+namespace keyboard_wander {
 
 // Fixed-capacity per-keystroke bump arena (default 256 KB).
 // Eliminates per-keystroke malloc/free fragmentation and guarantees bounded response string lifetime.
@@ -51,6 +51,6 @@ class ScratchArena {
   size_t peak_;
 };
 
-}  // namespace fengkey
+}  // namespace keyboard_wander
 
-#endif  // FENGKEY_SCRATCH_ARENA_HPP_
+#endif  // KEYBOARD_WANDER_SCRATCH_ARENA_HPP_

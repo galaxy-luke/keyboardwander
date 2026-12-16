@@ -1,4 +1,4 @@
-# 雙平台純離線開源底座 AI 輸入法（品牌名稱：FengKey）— 終極完整企劃與工程總綱規劃書
+# 雙平台純離線開源底座 AI 輸入法（品牌名稱：Keyboard-Wander）— 終極完整企劃與工程總綱規劃書
 
 > **文件定位**：本文件為專案唯一最高總綱（Master Blueprint），完整收錄商業定位、經費與網域規劃、四大廠牌深度比較、全棧 100% 開源可商用套件與法務紅黑榜、雙平台系統架構、全功能互動清單、銀行抗量子級資安規範、單人零月租維運後台與分階段開發路線圖。可直接作為新開發階段（New Session）的完整施工藍圖。
 
@@ -41,7 +41,7 @@
 
 ## 第二章：與三大主流廠牌（超注音、Gboard、SwiftKey）全方位比較總表
 
-| 比較維度 | 🏆 我們的品牌方案（FengKey） | 🇹🇼 超注音（ChaoZhuyin） | 🌐 Google 輸入法（Gboard） | 🧠 Microsoft SwiftKey |
+| 比較維度 | 🏆 我們的品牌方案（Keyboard-Wander） | 🇹🇼 超注音（ChaoZhuyin） | 🌐 Google 輸入法（Gboard） | 🧠 Microsoft SwiftKey |
 | :--- | :--- | :--- | :--- | :--- |
 | **支援平台** | **Android ＋ iOS 雙平台完整對齊** | Android ＋ iOS（iOS 更新較慢） | Android ＋ iOS（iOS 功能較少） | Android ＋ iOS（台灣注音較弱） |
 | **收費與廣告干擾** | **全功能永久免費**（僅設定頁底部有溫和廣告與自願贊助；鍵盤本體 0 廣告） | 免費版有廣告且鎖功能，完整版需付費解鎖 | 免費無廣告（Google 生態補貼） | 免費無廣告（綁定微軟帳號生態） |
@@ -75,7 +75,7 @@
 | **5. 三模離線語音辨識** | **`WhisperKit` (iOS) ＋ `sherpa-onnx` ＋ `whisper.cpp` ＋ `Silero VAD`** | `MIT` / `Apache-2.0` | • 程式碼與模型全數純正開源商用：<br>① **`Zipformer 中英雙語流式模型` (`Apache-2.0`, ~70MB)**：邊講邊即時跳字。<br>② **OpenAI `Whisper` 官方量化模型 (`MIT`, ~160–240MB)**：高抗噪、中英夾雜與自動標點天花板，支援 99 國語言。<br>③ **雙擎 Two-Pass 混合模式**：流式即時顯示灰字草稿 ＋ 停頓 0.4s Whisper 精準定稿覆蓋。 |
 | **6. 端側離線 AI 潤飾** | **`llama.cpp` ＋ `Qwen2.5-0.5B / 1.5B-Instruct`** | `MIT` ＋ `Apache-2.0` | 選配下載（~380MB / ~950MB），純正 Apache-2.0 無條件商用，在手機本地 0.3s 自動剔除口水詞並修正口誤改口，零連網、零 API Key。 |
 | **7. 離線草書手寫** | **`Google ML Kit Digital Ink Recognition`** | Google 官方免費商用離線 SDK | 100% 本地離線辨識筆跡，支援草書連寫、中英混寫、鍵盤疊寫，內建 300+ 國語言手寫模型（每包 ~18MB）。 |
-| **8. 銀行抗量子級資安** | **`SQLCipher` ＋ `libsodium` ＋ `BLAKE3` ＋ `liboqs`** | `BSD` / `ISC` / `Apache-2.0` / `MIT` | • **`SQLCipher` (AES-256)**：自研 `rime::Db` 插件全加密個人詞頻與快捷字典，徹底封殺原生明文 LevelDB。<br>• **`libsodium` (`Argon2id` + `XChaCha20-Poly1305`)**：零帳號匯出 `.fengkeybak` 換機加密備份檔。<br>• **`BLAKE3` + `SHA-512`**：512 位元長效極速雜湊（校驗 200MB 僅 ~0.05 秒）。<br>• **`libsodium Ed25519` ＋ `liboqs ML-DSA-65 (NIST FIPS 204)`**：傳統＋美國國家標準抗量子雙重混合簽章（驗簽 < 1ms）。 |
+| **8. 銀行抗量子級資安** | **`SQLCipher` ＋ `libsodium` ＋ `BLAKE3` ＋ `liboqs`** | `BSD` / `ISC` / `Apache-2.0` / `MIT` | • **`SQLCipher` (AES-256)**：自研 `rime::Db` 插件全加密個人詞頻與快捷字典，徹底封殺原生明文 LevelDB。<br>• **`libsodium` (`Argon2id` + `XChaCha20-Poly1305`)**：零帳號匯出 `.keyboardwanderbak` 換機加密備份檔。<br>• **`BLAKE3` + `SHA-512`**：512 位元長效極速雜湊（校驗 200MB 僅 ~0.05 秒）。<br>• **`libsodium Ed25519` ＋ `liboqs ML-DSA-65 (NIST FIPS 204)`**：傳統＋美國國家標準抗量子雙重混合簽章（驗簽 < 1ms）。 |
 | **9. 單人免顧主機後台** | **`GitHub Releases` ＋ `Cloudflare Pages / Workers / D1 / R2` ＋ `React / Tailwind / shadcn/ui / Chart.js`** | 全數 `MIT` ＋ 免費雲額度 | 零月租免維護 Linux 主機、R2 下載零流量費；一鍵本地算雜湊雙簽章發版、推公告、看零個資下載數圖表、發數據熱修與收透明 Debug 單。 |
 | **10. V2.0 多語擴充預留** | **Google `Mozc` (日語) 等 `.langpack` 插件** | `BSD 3-Clause` | 核心透過抽象介面 `ILanguageEngine` 驅動，未來擴充日／韓／泰／越／歐美語系免重構鍵盤骨架。 |
 
@@ -106,7 +106,7 @@ flowchart TD
     end
 
     subgraph APP_BINARY["桌面主程式設定中心 (Container App — 唯一具備下載與變現模組)"]
-        PREFS["主題字體滑桿 / 手勢開關 / 手感試煉場 / .fengkeybak 加密匯出匯入"]
+        PREFS["主題字體滑桿 / 手勢開關 / 手感試煉場 / .keyboardwanderbak 加密匯出匯入"]
         UPDATER["安全更新中心 (顯示官方來源網址 + 512-bit SHA-512/BLAKE3 比對 + Ed25519/ML-DSA 抗量子雙驗簽)"]
         VOICE_AI["本地離線語音與端側潤飾守護進程:<br/>WhisperKit(iOS ANE) / sherpa-onnx(Zipformer+Whisper) + llama.cpp(Qwen2.5)"]
         ADS_TIP["設定頁底部 AdMob 非追蹤橫幅 (npa=1) + 官方 IAP 自願贊助小費罐"]

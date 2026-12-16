@@ -1,4 +1,4 @@
-# FengKey 三方向初稿打磨紀錄（polish-log）
+# Keyboard-Wander 三方向初稿打磨紀錄（polish-log）
 
 ## dir-1.html（晴空石鍵）
 - **第 1 輪最傷三處**：

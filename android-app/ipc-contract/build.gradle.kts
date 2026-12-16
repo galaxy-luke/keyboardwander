@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "com.fengkey.ipc"
+    namespace = "com.keyboardwander.ipc"
     compileSdk = 35
 
     defaultConfig {

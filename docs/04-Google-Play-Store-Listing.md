@@ -1,6 +1,6 @@
 # Google Play 上架資料包 — 鍵盤漫遊（Keyboard-Wander）
 
-> **套件識別碼（上架後永久鎖定）**：`com.fengkey.ime`
+> **套件識別碼（上架後永久鎖定）**：`com.keyboardwander.ime`
 > **目標平台**：Android 9+（`minSdk = 28`, `targetSdk = 35`, 100% 16 KB ELF 頁面對齊）
 
 ---
@@ -30,7 +30,7 @@
   > **【銀行金庫級 ＋ 抗量子安全防護】**
   > • **鍵盤本體物理零聯網**：輸入法獨立行程（`:ime`）完全不含網路庫、廣告 SDK 或追蹤碼，並支援開機鎖屏解鎖前（Direct Boot）唯讀保護。
   > • **金融／密碼框自動裝甲**：進入密碼框、銀行、行動支付、加密錢包與密碼管家 App 自動凍結學詞與剪貼紀錄。
-  > • **AES-256 本地加密個人字典 ＆ 零帳號換機備份**：使用 SQLCipher + 硬體 KeyStore（StrongBox / TEE）加密；匯出 `.fengkeybak` 採 Argon2id + XChaCha20-Poly1305 端對端加密。
+  > • **AES-256 本地加密個人字典 ＆ 零帳號換機備份**：使用 SQLCipher + 硬體 KeyStore（StrongBox / TEE）加密；匯出 `.keyboardwanderbak` 採 Argon2id + XChaCha20-Poly1305 端對端加密。
   > • **認證來源 ＋ 抗量子雙簽章核驗**：離線套件皆經 512-bit BLAKE3 / SHA-512 完整性雜湊與 Ed25519 ＋ NIST FIPS 204 ML-DSA-65 抗量子雙簽章驗證。
 
 ### English (`en-US`)
@@ -40,14 +40,14 @@
 
 ---
 
-## 2. 官網與商店必備網址（`feng543-workshop.com`）
+## 2. 官網與商店必備網址（`keyboardwander.kiliancraft.com`）
 
 | Google Play Console 欄位 | 填寫內容 |
 | :--- | :--- |
-| **網站（Website）** | `https://feng543-workshop.com` |
-| **隱私權政策（Privacy Policy）** | `https://feng543-workshop.com/privacy` |
-| **支援電子郵件（Support Email）** | `support@feng543-workshop.com` |
-| **支援網站（Support URL）** | `https://feng543-workshop.com/#contact` |
+| **網站（Website）** | `https://keyboardwander.kiliancraft.com` |
+| **隱私權政策（Privacy Policy）** | `https://keyboardwander.kiliancraft.com/privacy` |
+| **支援電子郵件（Support Email）** | `keyboardwander@kiliancraft.com` |
+| **支援網站（Support URL）** | `https://keyboardwander.kiliancraft.com/#contact` |
 | **應用程式類別** | 工具（Tools） |
 | **內容分級** | 普遍級（Everyone / IARC 3+） |
 
@@ -69,16 +69,16 @@
 ```powershell
 # 1. 建立正式 Release Upload Keystore（妥善備份 .jks 檔案與密碼，絕勿加入 Git！）
 keytool -genkeypair -v `
-  -keystore "C:\Users\Luke\Documents\FengKey-Release\fengkey-upload.jks" `
-  -alias fengkey_upload `
+  -keystore "C:\Users\Luke\Documents\KeyboardWander-Release\keyboardwander-upload.jks" `
+  -alias keyboardwander_upload `
   -keyalg RSA -keysize 4096 -validity 10000
 
 # 2. 在 android-app/local.properties 加入（此檔已在 .gitignore）：
-# FONGKEY / FENGKEY 簽章變數：
-# FENGKEY_KEYSTORE_PATH=C:/Users/Luke/Documents/FengKey-Release/fengkey-upload.jks
-# FENGKEY_KEYSTORE_PASSWORD=<你的Keystore密碼>
-# FENGKEY_KEY_ALIAS=fengkey_upload
-# FENGKEY_KEY_PASSWORD=<你的Key密碼>
+# KEYBOARDWANDER 簽章變數：
+# KEYBOARDWANDER_KEYSTORE_PATH=C:/Users/Luke/Documents/KeyboardWander-Release/keyboardwander-upload.jks
+# KEYBOARDWANDER_KEYSTORE_PASSWORD=<你的Keystore密碼>
+# KEYBOARDWANDER_KEY_ALIAS=keyboardwander_upload
+# KEYBOARDWANDER_KEY_PASSWORD=<你的Key密碼>
 
 # 3. 產出已簽章 Google Play 上架檔 app-release.aab 並執行 Gate 4 完整驗證：
 $env:JAVA_HOME = "C:\Users\Luke\AppData\Local\Programs\Temurin-17\jdk-17.0.21.1+2"
