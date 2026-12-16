@@ -1,13 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="512" height="512" role="img" aria-label="鍵盤漫遊 Keyboard-Wander">
-  <!-- Style 02: Japanese Zen Minimalist Seal -->
-  <rect x="2" y="2" width="96" height="96" rx="22" fill="#F7F1E5" />
-  <rect x="6.5" y="6.5" width="87" height="87" rx="18" fill="none" stroke="#3A6A52" stroke-width="1.6" />
+  <!-- Style 02: Japanese Zen Minimalist Seal (transparent outside sage border) -->
+  <rect x="2.5" y="2.5" width="95" height="95" rx="21" fill="#F7F1E5" stroke="#3A6A52" stroke-width="2.2" />
   <!-- Mechanical keycap arch silhouette -->
   <path
     d="M31.5 31.5 C43.5 28.2 56.5 28.2 68.5 31.5 C71.6 32.4 73.2 35.1 73.9 39.2 L77.4 61.5 C78.4 67.6 74.6 71.5 68.4 71.5 L31.6 71.5 C25.4 71.5 21.6 67.6 22.6 61.5 L26.1 39.2 C26.8 35.1 28.4 32.4 31.5 31.5 Z"
     fill="none"
     stroke="#1F2837"
-    stroke-width="4.4"
+    stroke-width="4.5"
     stroke-linecap="round"
     stroke-linejoin="round"
   />
@@ -16,10 +15,10 @@
     d="M32.8 40.2 C36.2 44.0 37.8 57.8 41.2 58.6 C44.5 59.4 47.0 44.8 50.0 44.8 C53.0 44.8 55.5 59.4 58.8 58.6 C62.3 57.8 64.8 41.8 72.8 36.6"
     fill="none"
     stroke="#1F2837"
-    stroke-width="4.4"
+    stroke-width="4.5"
     stroke-linecap="round"
     stroke-linejoin="round"
   />
   <!-- Warm vermilion-clay artist seal dot -->
-  <circle cx="82.5" cy="70.8" r="3.4" fill="#C6694D" />
+  <circle cx="82.5" cy="70.8" r="3.6" fill="#C6694D" />
 </svg>
