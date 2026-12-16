@@ -1754,6 +1754,7 @@ class SettingsActivity : Activity() {
         themeAppliers.add { p ->
             voiceDownloadStatusTv.setTextColor(p.appTextSecondary)
             voiceProgressBar.progressTintList = ColorStateList.valueOf(p.accentBg)
+            voiceProgressBar.progressBackgroundTintList = ColorStateList.valueOf(p.appBorder)
             voiceCancelBtn.setTextColor(p.warnText)
             (voiceCancelBtn.background as? GradientDrawable)?.setColor(p.warnBg)
         }
@@ -2634,6 +2635,7 @@ class SettingsActivity : Activity() {
     }
 
     override fun onDestroy() {
+        VoiceModelDownloader.clearListener(voiceDownloadCallback)
         saveExecutor.shutdown()
         zeroPiiSection?.shutdown()
         if (hwBound) {
@@ -2654,6 +2656,9 @@ class SettingsActivity : Activity() {
         prefs = KeyboardWanderPrefs.load(this)
         val resolved = ThemeCatalog.resolve(prefs.themeId, isSystemDarkMode())
         applyThemeToActivity(resolved)
+        if (VoiceModelDownloader.isDownloading()) {
+            VoiceModelDownloader.setListener(voiceDownloadCallback)
+        }
         refreshChecklist()
         refreshEmailHistoryList()
         refreshPinnedClipsList()
@@ -2785,23 +2790,112 @@ class SettingsActivity : Activity() {
         if (::voiceCancelBtn.isInitialized) {
             voiceCancelBtn.visibility = if (busy) View.VISIBLE else View.GONE
         }
-        if (::voiceProgressBar.isInitialized && !busy) {
-            voiceProgressBar.visibility = View.GONE
+        if (::voiceProgressBar.isInitialized) {
+            voiceProgressBar.visibility = if (busy) View.VISIBLE else View.GONE
         }
-        if (::voiceDownloadStatusTv.isInitialized && !busy) {
-            val err = lastVoiceErrorMsg
-            if (!err.isNullOrEmpty()) {
-                voiceDownloadStatusTv.text = "下載中止：$err（點擊按鈕即可自動續傳重試）"
-                voiceDownloadStatusTv.setTextColor(activePalette.warnText)
-            } else {
-                voiceDownloadStatusTv.text = when {
-                    prefs.voiceEngineMode == KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM ->
-                        SystemVoiceImeHelper.describeAvailability(this)
-                    whisperReady && zipReady -> "兩款離線語音包均已通過 SHA-512 驗證，飛航模式也能隨時離線語音輸入。"
-                    whisperReady || zipReady -> "離線語音包已就緒！在鍵盤長壓逗號鍵即可開始 100% 離線語音輸入。"
-                    else -> "預設採用完全離線語音；未下載離線語音包前將禁止本機錄音，亦可自主依需求開啟系統／Google 語音服務。"
+        if (::voiceDownloadStatusTv.isInitialized) {
+            if (busy) {
+                val snap = VoiceModelDownloader.currentProgress()
+                if (snap != null) {
+                    renderVoiceDownloadProgress(snap.downloadedBytes, snap.totalBytes, snap.statusLine)
+                } else {
+                    voiceDownloadStatusTv.text = "正在建立 HTTPS 加密連線…"
+                    voiceDownloadStatusTv.setTextColor(activePalette.accentBg)
                 }
+            } else {
+                val err = lastVoiceErrorMsg
+                if (!err.isNullOrEmpty()) {
+                    voiceDownloadStatusTv.text = "下載中止：$err（點擊按鈕即可自動續傳重試）"
+                    voiceDownloadStatusTv.setTextColor(activePalette.warnText)
+                } else {
+                    voiceDownloadStatusTv.text = when {
+                        prefs.voiceEngineMode == KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM ->
+                            SystemVoiceImeHelper.describeAvailability(this)
+                        whisperReady && zipReady -> "兩款離線語音包均已通過 SHA-512 驗證，飛航模式也能隨時離線語音輸入。"
+                        whisperReady || zipReady -> "離線語音包已就緒！在鍵盤長壓逗號鍵即可開始 100% 離線語音輸入。"
+                        else -> "預設採用完全離線語音；未下載離線語音包前將禁止本機錄音，亦可自主依需求開啟系統／Google 語音服務。"
+                    }
+                    voiceDownloadStatusTv.setTextColor(activePalette.appTextSecondary)
+                }
+            }
+        }
+    }
+
+    private fun renderVoiceDownloadProgress(downloadedBytes: Long, totalBytes: Long, statusLine: String) {
+        val pct = if (totalBytes > 0L) ((downloadedBytes * 1000L) / totalBytes).toInt().coerceIn(0, 1000) else 0
+        if (::voiceProgressBar.isInitialized) {
+            voiceProgressBar.visibility = View.VISIBLE
+            voiceProgressBar.progress = pct
+        }
+        if (::voiceDownloadStatusTv.isInitialized) {
+            val doneMb = downloadedBytes / (1024.0 * 1024.0)
+            val totMb = totalBytes / (1024.0 * 1024.0)
+            voiceDownloadStatusTv.text = "%s (%.1f / %.1f MB · %d%%)".format(
+                statusLine,
+                doneMb,
+                totMb,
+                pct / 10,
+            )
+            voiceDownloadStatusTv.setTextColor(activePalette.accentBg)
+        }
+    }
+
+    private val voiceDownloadCallback = object : VoiceModelDownloader.Callback {
+        override fun onProgress(
+            pack: VoiceModelDownloader.Pack,
+            downloadedBytes: Long,
+            totalBytes: Long,
+            statusLine: String,
+        ) {
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                renderVoiceDownloadProgress(downloadedBytes, totalBytes, statusLine)
+            }
+        }
+
+        override fun onSuccess(pack: VoiceModelDownloader.Pack) {
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                // Auto-select the newly downloaded engine if the previously selected engine isn't ready
+                if (!OfflineModelRegistry.isEngineReady(this@SettingsActivity, prefs.voiceEngineMode)) {
+                    val newMode = if (pack == VoiceModelDownloader.Pack.ZIPFORMER_SMALL_ZH_EN) {
+                        KeyboardWanderPrefs.VOICE_ZIPFORMER
+                    } else {
+                        KeyboardWanderPrefs.VOICE_WHISPER
+                    }
+                    updatePrefs(prefs.copy(voiceEngineMode = newMode), persistNow = true)
+                }
+                voiceProgressBar.visibility = View.GONE
+                voiceCancelBtn.visibility = View.GONE
+                voiceDownloadStatusTv.setTextColor(activePalette.candPrimaryText)
+                Toast.makeText(
+                    this@SettingsActivity,
+                    "${pack.displayName} 下載並通過 SHA-512 驗證完成！已可離線語音輸入",
+                    Toast.LENGTH_LONG,
+                ).show()
+                refreshChecklistStatusText()
+            }
+        }
+
+        override fun onCancelled(pack: VoiceModelDownloader.Pack) {
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                voiceProgressBar.visibility = View.GONE
+                voiceCancelBtn.visibility = View.GONE
+                voiceDownloadStatusTv.text = "已取消下載並清除所有暫存檔案。"
                 voiceDownloadStatusTv.setTextColor(activePalette.appTextSecondary)
+                refreshChecklistStatusText()
+            }
+        }
+
+        override fun onError(pack: VoiceModelDownloader.Pack, message: String) {
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                lastVoiceErrorMsg = message
+                voiceProgressBar.visibility = View.GONE
+                voiceCancelBtn.visibility = View.GONE
+                Toast.makeText(this@SettingsActivity, "語音包下載失敗：$message", Toast.LENGTH_LONG).show()
+                refreshChecklistStatusText()
             }
         }
     }
@@ -2859,76 +2953,7 @@ class SettingsActivity : Activity() {
         val started = VoiceModelDownloader.startDownload(
             context = this,
             pack = pack,
-            callback = object : VoiceModelDownloader.Callback {
-                override fun onProgress(
-                    pack: VoiceModelDownloader.Pack,
-                    downloadedBytes: Long,
-                    totalBytes: Long,
-                    statusLine: String,
-                ) {
-                    runOnUiThread {
-                        if (isFinishing || isDestroyed) return@runOnUiThread
-                        val pct = if (totalBytes > 0) ((downloadedBytes * 1000L) / totalBytes).toInt().coerceIn(0, 1000) else 0
-                        voiceProgressBar.visibility = View.VISIBLE
-                        voiceProgressBar.progress = pct
-                        val doneMb = downloadedBytes / (1024.0 * 1024.0)
-                        val totMb = totalBytes / (1024.0 * 1024.0)
-                        voiceDownloadStatusTv.text = "%s (%.1f / %.1f MB · %d%%)".format(
-                            statusLine,
-                            doneMb,
-                            totMb,
-                            pct / 10,
-                        )
-                        voiceDownloadStatusTv.setTextColor(activePalette.accentBg)
-                    }
-                }
-
-                override fun onSuccess(pack: VoiceModelDownloader.Pack) {
-                    runOnUiThread {
-                        if (isFinishing || isDestroyed) return@runOnUiThread
-                        // Auto-select the newly downloaded engine if the previously selected engine isn't ready
-                        if (!OfflineModelRegistry.isEngineReady(this@SettingsActivity, prefs.voiceEngineMode)) {
-                            val newMode = if (pack == VoiceModelDownloader.Pack.ZIPFORMER_SMALL_ZH_EN) {
-                                KeyboardWanderPrefs.VOICE_ZIPFORMER
-                            } else {
-                                KeyboardWanderPrefs.VOICE_WHISPER
-                            }
-                            updatePrefs(prefs.copy(voiceEngineMode = newMode), persistNow = true)
-                        }
-                        voiceProgressBar.visibility = View.GONE
-                        voiceCancelBtn.visibility = View.GONE
-                        voiceDownloadStatusTv.setTextColor(activePalette.candPrimaryText)
-                        Toast.makeText(
-                            this@SettingsActivity,
-                            "${pack.displayName} 下載並通過 SHA-512 驗證完成！已可離線語音輸入",
-                            Toast.LENGTH_LONG,
-                        ).show()
-                        refreshChecklistStatusText()
-                    }
-                }
-
-                override fun onCancelled(pack: VoiceModelDownloader.Pack) {
-                    runOnUiThread {
-                        if (isFinishing || isDestroyed) return@runOnUiThread
-                        voiceProgressBar.visibility = View.GONE
-                        voiceCancelBtn.visibility = View.GONE
-                        voiceDownloadStatusTv.text = "已取消下載並清除所有暫存檔案。"
-                        voiceDownloadStatusTv.setTextColor(activePalette.appTextSecondary)
-                        refreshChecklistStatusText()
-                    }
-                }
-
-                override fun onError(pack: VoiceModelDownloader.Pack, message: String) {
-                    runOnUiThread {
-                        if (isFinishing || isDestroyed) return@runOnUiThread
-                        lastVoiceErrorMsg = message
-                        voiceProgressBar.visibility = View.GONE
-                        voiceCancelBtn.visibility = View.GONE
-                        Toast.makeText(this@SettingsActivity, "語音包下載失敗：$message", Toast.LENGTH_LONG).show()
-                        refreshChecklistStatusText()
-                    }
-                }
-            },
+            callback = voiceDownloadCallback,
         )
         if (started) {
             refreshChecklistStatusText()

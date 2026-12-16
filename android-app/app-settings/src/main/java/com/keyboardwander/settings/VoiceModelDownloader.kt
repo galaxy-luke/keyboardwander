@@ -101,6 +101,13 @@ object VoiceModelDownloader {
         val sha512Hex: String,
     )
 
+    data class ProgressSnapshot(
+        val pack: Pack,
+        val downloadedBytes: Long,
+        val totalBytes: Long,
+        val statusLine: String,
+    )
+
     interface Callback {
         fun onProgress(pack: Pack, downloadedBytes: Long, totalBytes: Long, statusLine: String)
         fun onSuccess(pack: Pack)
@@ -111,10 +118,43 @@ object VoiceModelDownloader {
     private val executor = Executors.newSingleThreadExecutor()
     private val inFlight = AtomicBoolean(false)
     private val cancelFlag = AtomicBoolean(false)
+    private val listenerLock = Any()
     @Volatile private var activePack: Pack? = null
+    @Volatile private var activeCallback: Callback? = null
+    @Volatile private var latestProgress: ProgressSnapshot? = null
 
     fun isDownloading(): Boolean = inFlight.get()
     fun activeDownloadPack(): Pack? = if (inFlight.get()) activePack else null
+    fun currentProgress(): ProgressSnapshot? = if (inFlight.get()) latestProgress else null
+
+    fun setListener(callback: Callback?) {
+        val snap: ProgressSnapshot?
+        synchronized(listenerLock) {
+            activeCallback = callback
+            snap = if (inFlight.get()) latestProgress else null
+        }
+        if (callback != null && snap != null) {
+            callback.onProgress(snap.pack, snap.downloadedBytes, snap.totalBytes, snap.statusLine)
+        }
+    }
+
+    fun clearListener(callback: Callback) {
+        synchronized(listenerLock) {
+            if (activeCallback === callback) {
+                activeCallback = null
+            }
+        }
+    }
+
+    private fun emitProgress(pack: Pack, downloadedBytes: Long, totalBytes: Long, statusLine: String) {
+        val snap = ProgressSnapshot(pack, downloadedBytes, totalBytes, statusLine)
+        val cb: Callback?
+        synchronized(listenerLock) {
+            latestProgress = snap
+            cb = activeCallback
+        }
+        cb?.onProgress(pack, downloadedBytes, totalBytes, statusLine)
+    }
 
     fun cancelActiveDownload() {
         cancelFlag.set(true)
@@ -133,6 +173,10 @@ object VoiceModelDownloader {
         if (!inFlight.compareAndSet(false, true)) return false
         cancelFlag.set(false)
         activePack = pack
+        synchronized(listenerLock) {
+            activeCallback = callback
+            latestProgress = ProgressSnapshot(pack, 0L, pack.totalBytes, "正在建立 HTTPS 加密連線…")
+        }
         val appCtx = context.applicationContext
 
         executor.execute {
@@ -147,19 +191,19 @@ object VoiceModelDownloader {
 
                 pack.files.forEachIndexed { idx, spec ->
                     if (cancelFlag.get()) throw CancelledException()
-                    callback.onProgress(
+                    emitProgress(
                         pack,
                         cumulativeBytes,
                         totalBytes,
                         "HTTPS 下載中 (${idx + 1}/${pack.files.size})：${spec.name}",
                     )
-            val target = File(stagingDir, spec.name)
+                    val target = File(stagingDir, spec.name)
                     val gotBytes = downloadWithRetryAndVerifySha512(
                         spec = spec,
                         destFile = target,
                         cancelFlag = cancelFlag,
                         onStatus = { msg, fileRead ->
-                            callback.onProgress(
+                            emitProgress(
                                 pack,
                                 (cumulativeBytes + fileRead).coerceAtMost(totalBytes),
                                 totalBytes,
@@ -170,7 +214,7 @@ object VoiceModelDownloader {
                         val now = System.currentTimeMillis()
                         if (now - lastReportMs >= 160L) {
                             lastReportMs = now
-                            callback.onProgress(
+                            emitProgress(
                                 pack,
                                 (cumulativeBytes + fileRead).coerceAtMost(totalBytes),
                                 totalBytes,
@@ -182,7 +226,7 @@ object VoiceModelDownloader {
                 }
 
                 if (cancelFlag.get()) throw CancelledException()
-                callback.onProgress(pack, totalBytes, totalBytes, "SHA-512 全檔通過，正在安全寫入本機…")
+                emitProgress(pack, totalBytes, totalBytes, "SHA-512 全檔通過，正在安全寫入本機…")
 
                 val finalDir = File(appCtx.filesDir, pack.destRelDir)
                 val backupDir = File(appCtx.filesDir, "${pack.destRelDir}.old_${System.nanoTime()}")
@@ -209,16 +253,46 @@ object VoiceModelDownloader {
                     finalDir.deleteRecursively()
                     throw IllegalStateException("模型檔案完整性檢查未通過")
                 }
-                callback.onSuccess(pack)
+                val cb: Callback?
+                synchronized(listenerLock) {
+                    activePack = null
+                    latestProgress = null
+                    inFlight.set(false)
+                    cb = activeCallback
+                    activeCallback = null
+                }
+                cb?.onSuccess(pack)
             } catch (_: CancelledException) {
                 stagingDir.deleteRecursively()
-                callback.onCancelled(pack)
+                val cb: Callback?
+                synchronized(listenerLock) {
+                    activePack = null
+                    latestProgress = null
+                    inFlight.set(false)
+                    cb = activeCallback
+                    activeCallback = null
+                }
+                cb?.onCancelled(pack)
             } catch (e: Exception) {
                 stagingDir.deleteRecursively()
-                callback.onError(pack, e.message ?: "下載失敗，請確認網路連線")
+                val cb: Callback?
+                synchronized(listenerLock) {
+                    activePack = null
+                    latestProgress = null
+                    inFlight.set(false)
+                    cb = activeCallback
+                    activeCallback = null
+                }
+                cb?.onError(pack, e.message ?: "下載失敗，請確認網路連線")
             } finally {
-                activePack = null
-                inFlight.set(false)
+                if (inFlight.get()) {
+                    synchronized(listenerLock) {
+                        activePack = null
+                        latestProgress = null
+                        inFlight.set(false)
+                        activeCallback = null
+                    }
+                }
             }
         }
         return true
