@@ -199,7 +199,7 @@ class SupportAndSponsorSection(
             typeface = Typeface.DEFAULT_BOLD
         }
         val pledgeSub = TextView(activity).apply {
-            text = "App 預設秉持資料安全第一性原則，所有離線模型與字典均來自認證來源並通過完整性驗證，可全程完全離線使用、絕不竊取任何個資；任何語音連線服務僅限於您依個人需求主動開啟「Google 系統語音辨識」時才會使用。"
+            text = "App 預設秉持資料安全第一性原則，所有離線模型與字典均來自官方指定來源並通過雜湊與雙簽章完整性驗證，可全程完全離線使用、絕不竊取任何個資；任何語音連線服務僅限於您依個人需求主動開啟「Google 系統語音辨識」時才會使用。"
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.2f)
             setLineSpacing(dp(2f).toFloat(), 1f)
