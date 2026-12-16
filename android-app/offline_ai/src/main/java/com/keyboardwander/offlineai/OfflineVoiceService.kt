@@ -17,15 +17,20 @@ import android.media.audiofx.AutomaticGainControl
 import android.media.audiofx.NoiseSuppressor
 import android.os.Binder
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import com.keyboardwander.ipc.KeyboardWanderPrefs
 import com.keyboardwander.ipc.IVoiceCallback
 import com.keyboardwander.ipc.IVoiceService
 import com.keyboardwander.ipc.OfflineModelRegistry
+import com.keyboardwander.ipc.SystemVoiceImeHelper
 import com.k2fsa.sherpa.onnx.EndpointConfig
 import com.k2fsa.sherpa.onnx.EndpointRule
 import com.k2fsa.sherpa.onnx.OfflineModelConfig
@@ -115,6 +120,13 @@ class OfflineVoiceService : Service() {
     private var echoCanceler: AcousticEchoCanceler? = null
     private var gainControl: AutomaticGainControl? = null
 
+    // Guarded by mainHandler EXCLUSIVELY (System / Google in-app SpeechRecognizer)
+    private var sysSpeechRecognizer: SpeechRecognizer? = null
+    private var sysSpeechNonce: Long = 0L
+    private var sysSpeechTicker: Runnable? = null
+    private var sysSpeechRestartRunnable: Runnable? = null
+
+    @Volatile private var activeSessionIsGoogleSystem: Boolean = false
     @Volatile private var lastTtftMs: Long = 0L
     @Volatile private var lastRtfX100: Int = 0
     @Volatile private var errorCount: Int = 0
@@ -159,6 +171,7 @@ class OfflineVoiceService : Service() {
 
         override fun prewarm(engineMode: Int, vadThresholdX100: Int) {
             assertSameUid()
+            if (engineMode == KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM) return
             if (serviceDestroyed.get() || activeNonce.get() != 0L || recording.get()) return
             if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
             mainHandler.removeCallbacks(idleShutdownRunnable)
@@ -202,24 +215,27 @@ class OfflineVoiceService : Service() {
                 return false
             }
 
+            val useGoogleSystem = (engineMode == KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM)
             val isHybrid = (engineMode == KeyboardWanderPrefs.VOICE_HYBRID)
             val useZipformer = (engineMode == KeyboardWanderPrefs.VOICE_ZIPFORMER)
-            val zipDir = if (useZipformer || isHybrid) resolveZipformerModelDir() else null
-            val whispDir = if (!useZipformer || isHybrid) resolveWhisperModelDir() else null
-            if (isHybrid && (zipDir == null || whispDir == null)) {
-                errorCount++
-                runCatching { callback.onError(sessionNonce, 2, "兩段式混合模式需同時安裝 Zipformer 與 Whisper 模型") }
-                return false
-            }
-            if (useZipformer && zipDir == null) {
-                errorCount++
-                runCatching { callback.onError(sessionNonce, 2, "Zipformer-small model missing") }
-                return false
-            }
-            if (!useZipformer && !isHybrid && whispDir == null) {
-                errorCount++
-                runCatching { callback.onError(sessionNonce, 2, "Whisper-base int8 model missing") }
-                return false
+            val zipDir = if (!useGoogleSystem && (useZipformer || isHybrid)) resolveZipformerModelDir() else null
+            val whispDir = if (!useGoogleSystem && (!useZipformer || isHybrid)) resolveWhisperModelDir() else null
+            if (!useGoogleSystem) {
+                if (isHybrid && (zipDir == null || whispDir == null)) {
+                    errorCount++
+                    runCatching { callback.onError(sessionNonce, 2, "兩段式混合模式需同時安裝 Zipformer 與 Whisper 模型") }
+                    return false
+                }
+                if (useZipformer && zipDir == null) {
+                    errorCount++
+                    runCatching { callback.onError(sessionNonce, 2, "Zipformer-small model missing") }
+                    return false
+                }
+                if (!useZipformer && !isHybrid && whispDir == null) {
+                    errorCount++
+                    runCatching { callback.onError(sessionNonce, 2, "Whisper-base int8 model missing") }
+                    return false
+                }
             }
 
             mainHandler.removeCallbacks(idleShutdownRunnable)
@@ -230,11 +246,13 @@ class OfflineVoiceService : Service() {
                     killedUpToNonce.set(prev)
                 }
                 requestStopRecordingNonReleasingLocked()
+                activeSessionIsGoogleSystem = useGoogleSystem
                 activeNonce.set(sessionNonce)
                 utteranceEpoch.incrementAndGet()
                 finishRequested.set(false)
                 interruptRequested.set(false)
             }
+            mainHandler.post { stopSystemSpeechOnMainThread() }
 
             var waitForTrampolineLatch: java.util.concurrent.CountDownLatch? = null
             if (!tryPromoteMicrophoneFgs()) {
@@ -267,7 +285,9 @@ class OfflineVoiceService : Service() {
                         runCatching { waitForTrampolineLatch.await(1200L, TimeUnit.MILLISECONDS) }
                         if (isSessionKilled(sessionNonce) || activeNonce.get() != sessionNonce) return@execute
                     }
-                    if (isHybrid && zipDir != null && whispDir != null) {
+                    if (useGoogleSystem) {
+                        startSystemSpeechSession(sessionNonce, convertToTaiwanTrad, timeoutMs, callback)
+                    } else if (isHybrid && zipDir != null && whispDir != null) {
                         runZipformerContinuousSession(sessionNonce, zipDir, timeoutMs, vadThresh, callback, whisperDirForHybrid = whispDir)
                     } else if (useZipformer && zipDir != null) {
                         runZipformerContinuousSession(sessionNonce, zipDir, timeoutMs, vadThresh, callback, whisperDirForHybrid = null)
@@ -290,6 +310,11 @@ class OfflineVoiceService : Service() {
             if (activeNonce.get() == sessionNonce && !isSessionKilled(sessionNonce)) {
                 utteranceEpoch.incrementAndGet()
                 interruptRequested.set(true)
+                mainHandler.post {
+                    if (sysSpeechNonce == sessionNonce && sysSpeechRecognizer != null) {
+                        runCatching { sysSpeechRecognizer?.cancel() }
+                    }
+                }
             }
         }
 
@@ -297,6 +322,11 @@ class OfflineVoiceService : Service() {
             assertSameUid()
             if (activeNonce.get() == sessionNonce && !isSessionKilled(sessionNonce)) {
                 finishRequested.set(true)
+                mainHandler.post {
+                    if (sysSpeechNonce == sessionNonce) {
+                        runCatching { sysSpeechRecognizer?.stopListening() }
+                    }
+                }
             }
         }
 
@@ -315,6 +345,7 @@ class OfflineVoiceService : Service() {
                 requestStopRecordingNonReleasingLocked()
                 demoteForegroundImmediate()
             }
+            mainHandler.post { stopSystemSpeechOnMainThread() }
             synchronized(vadLock) {
                 runCatching { vad?.reset() }
             }
@@ -372,6 +403,11 @@ class OfflineVoiceService : Service() {
         runCatching { decodeWorker.awaitTermination(800L, TimeUnit.MILLISECONDS) }
         releaseAllModels()
         super.onDestroy()
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            stopSystemSpeechOnMainThread()
+        } else {
+            mainHandler.post { stopSystemSpeechOnMainThread() }
+        }
     }
 
     private fun releaseAllModels() {
@@ -1294,10 +1330,318 @@ class OfflineVoiceService : Service() {
         }
     }
 
+    private fun stopSystemSpeechOnMainThread(expectedNonce: Long? = null) {
+        if (expectedNonce != null && sysSpeechNonce != expectedNonce) return
+        sysSpeechTicker?.let { mainHandler.removeCallbacks(it) }
+        sysSpeechTicker = null
+        sysSpeechRestartRunnable?.let { mainHandler.removeCallbacks(it) }
+        sysSpeechRestartRunnable = null
+        runCatching { sysSpeechRecognizer?.cancel() }
+        runCatching { sysSpeechRecognizer?.destroy() }
+        sysSpeechRecognizer = null
+        sysSpeechNonce = 0L
+    }
+
+    private fun startSystemSpeechSession(
+        sessionNonce: Long,
+        convertToTaiwanTrad: Boolean,
+        silenceTimeoutMs: Long,
+        callback: IVoiceCallback,
+    ) {
+        mainHandler.post {
+            if (isSessionKilled(sessionNonce) || activeNonce.get() != sessionNonce) return@post
+            stopSystemSpeechOnMainThread()
+
+            if (!SystemVoiceImeHelper.isSpeechServiceReady(this)) {
+                errorCount++
+                synchronized(sessionLock) {
+                    if (activeNonce.get() == sessionNonce) activeNonce.set(0L)
+                }
+                demoteForegroundImmediate()
+                runCatching {
+                    callback.onError(
+                        sessionNonce,
+                        5,
+                        "此裝置未提供系統／Google 語音辨識服務，請改回完全離線語音",
+                    )
+                }
+                scheduleIdleShutdown()
+                return@post
+            }
+
+            val comp = SystemVoiceImeHelper.findPreferredRecognitionService(this)?.component
+            val recognizer = runCatching {
+                if (comp != null) {
+                    SpeechRecognizer.createSpeechRecognizer(this, comp)
+                } else {
+                    SpeechRecognizer.createSpeechRecognizer(this)
+                }
+            }.getOrNull()
+            if (recognizer == null) {
+                errorCount++
+                synchronized(sessionLock) {
+                    if (activeNonce.get() == sessionNonce) activeNonce.set(0L)
+                }
+                demoteForegroundImmediate()
+                runCatching {
+                    callback.onError(sessionNonce, 5, "無法初始化 Google／系統語音辨識服務")
+                }
+                scheduleIdleShutdown()
+                return@post
+            }
+
+            sysSpeechRecognizer = recognizer
+            sysSpeechNonce = sessionNonce
+
+            val listenIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (convertToTaiwanTrad) "zh-TW" else "zh-CN")
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
+            }
+
+            var utteranceId = 1
+            var revSeq = 0
+            var lastPartial = ""
+            var speechSeen = false
+            var lastActivityMs = SystemClock.elapsedRealtime()
+            var lastLevelSentMs = 0L
+            var transientRetries = 0
+            var lastCountdownRem = -1
+
+            fun scheduleNextListen(delayMs: Long) {
+                sysSpeechRestartRunnable?.let { mainHandler.removeCallbacks(it) }
+                val r = Runnable {
+                    if (sysSpeechNonce != sessionNonce || isSessionKilled(sessionNonce) ||
+                        activeNonce.get() != sessionNonce || finishRequested.get()
+                    ) {
+                        return@Runnable
+                    }
+                    runCatching { recognizer.startListening(listenIntent) }
+                }
+                sysSpeechRestartRunnable = r
+                mainHandler.postDelayed(r, delayMs)
+            }
+
+            fun finishToPaused() {
+                stopSystemSpeechOnMainThread(sessionNonce)
+                synchronized(sessionLock) {
+                    if (activeNonce.get() == sessionNonce) activeNonce.set(0L)
+                    finishRequested.set(false)
+                }
+                demoteForegroundImmediate()
+                if (!isSessionKilled(sessionNonce)) {
+                    runCatching { callback.onStateChanged(sessionNonce, 4) }
+                }
+                scheduleIdleShutdown()
+            }
+
+            val ticker = object : Runnable {
+                override fun run() {
+                    if (sysSpeechNonce != sessionNonce || isSessionKilled(sessionNonce) ||
+                        activeNonce.get() != sessionNonce
+                    ) {
+                        return
+                    }
+                    val silentMs = SystemClock.elapsedRealtime() - lastActivityMs
+                    val remSec = if (!speechSeen && silentMs > silenceTimeoutMs - 3500L) {
+                        ((silenceTimeoutMs - silentMs + 999L) / 1000L).toInt().coerceIn(0, 3)
+                    } else {
+                        -1
+                    }
+                    if (!speechSeen && silentMs >= silenceTimeoutMs && lastPartial.isEmpty()) {
+                        finishToPaused()
+                        return
+                    }
+                    if (remSec != lastCountdownRem) {
+                        lastCountdownRem = remSec
+                        runCatching { callback.onAudioLevel(sessionNonce, 4, speechSeen, remSec) }
+                    }
+                    mainHandler.postDelayed(this, 250L)
+                }
+            }
+            sysSpeechTicker = ticker
+            mainHandler.postDelayed(ticker, 250L)
+
+            recognizer.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) {
+                    if (sysSpeechNonce != sessionNonce || isSessionKilled(sessionNonce)) return
+                    lastActivityMs = SystemClock.elapsedRealtime()
+                    runCatching { callback.onStateChanged(sessionNonce, 2) }
+                }
+
+                override fun onBeginningOfSpeech() {
+                    if (sysSpeechNonce != sessionNonce || isSessionKilled(sessionNonce)) return
+                    speechSeen = true
+                    lastActivityMs = SystemClock.elapsedRealtime()
+                }
+
+                override fun onRmsChanged(rmsdB: Float) {
+                    if (sysSpeechNonce != sessionNonce || isSessionKilled(sessionNonce)) return
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - lastLevelSentMs < 55L) return
+                    lastLevelSentMs = now
+                    val level = ((rmsdB + 2f) * 8.5f).toInt().coerceIn(0, 100)
+                    if (level >= 28) lastActivityMs = now
+                    val remSec = if (!speechSeen && (now - lastActivityMs) > silenceTimeoutMs - 3500L) {
+                        ((silenceTimeoutMs - (now - lastActivityMs) + 999L) / 1000L).toInt().coerceIn(0, 3)
+                    } else {
+                        -1
+                    }
+                    runCatching { callback.onAudioLevel(sessionNonce, level, speechSeen, remSec) }
+                }
+
+                override fun onBufferReceived(buffer: ByteArray?) {}
+
+                override fun onEndOfSpeech() {
+                    if (sysSpeechNonce != sessionNonce || isSessionKilled(sessionNonce)) return
+                    speechSeen = false
+                }
+
+                override fun onPartialResults(partialResults: Bundle?) {
+                    if (sysSpeechNonce != sessionNonce || isSessionKilled(sessionNonce) || interruptRequested.get()) return
+                    val text = partialResults
+                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull()
+                        ?.trim()
+                        .orEmpty()
+                    if (text.isNotEmpty() && text != lastPartial) {
+                        lastPartial = text
+                        speechSeen = true
+                        lastActivityMs = SystemClock.elapsedRealtime()
+                        revSeq++
+                        runCatching {
+                            callback.onTranscript(
+                                sessionNonce, utteranceId, revSeq, 1,
+                                KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM, text, text, 0L,
+                            )
+                        }
+                    }
+                }
+
+                override fun onResults(results: Bundle?) {
+                    if (sysSpeechNonce != sessionNonce || isSessionKilled(sessionNonce)) return
+                    val raw = results
+                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull()
+                        ?.trim()
+                        .orEmpty()
+                    val finalText = if (raw.isNotEmpty()) raw else lastPartial
+                    if (finalText.isNotEmpty() && !interruptRequested.get()) {
+                        revSeq++
+                        runCatching {
+                            callback.onTranscript(
+                                sessionNonce, utteranceId, revSeq, 2,
+                                KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM, finalText, finalText, 0L,
+                            )
+                        }
+                    }
+                    utteranceId++
+                    revSeq = 0
+                    lastPartial = ""
+                    speechSeen = false
+                    transientRetries = 0
+                    lastActivityMs = SystemClock.elapsedRealtime()
+                    interruptRequested.set(false)
+
+                    if (finishRequested.get() || activeNonce.get() != sessionNonce || isSessionKilled(sessionNonce)) {
+                        finishToPaused()
+                    } else {
+                        scheduleNextListen(40L)
+                    }
+                }
+
+                override fun onError(error: Int) {
+                    if (sysSpeechNonce != sessionNonce || isSessionKilled(sessionNonce)) return
+                    if (interruptRequested.get()) {
+                        interruptRequested.set(false)
+                        utteranceId++
+                        revSeq = 0
+                        lastPartial = ""
+                        speechSeen = false
+                        scheduleNextListen(50L)
+                        return
+                    }
+                    if (finishRequested.get()) {
+                        if (lastPartial.isNotEmpty()) {
+                            runCatching {
+                                callback.onTranscript(
+                                    sessionNonce, utteranceId, revSeq + 1, 2,
+                                    KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM, lastPartial, lastPartial, 0L,
+                                )
+                            }
+                        }
+                        finishToPaused()
+                        return
+                    }
+                    if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                        lastPartial = ""
+                        speechSeen = false
+                        revSeq = 0
+                        if (SystemClock.elapsedRealtime() - lastActivityMs < silenceTimeoutMs) {
+                            scheduleNextListen(45L)
+                        } else {
+                            finishToPaused()
+                        }
+                        return
+                    }
+                    if ((error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY || error == SpeechRecognizer.ERROR_CLIENT) &&
+                        transientRetries < 2
+                    ) {
+                        transientRetries++
+                        scheduleNextListen(220L)
+                        return
+                    }
+
+                    stopSystemSpeechOnMainThread(sessionNonce)
+                    synchronized(sessionLock) {
+                        if (activeNonce.get() == sessionNonce) activeNonce.set(0L)
+                    }
+                    demoteForegroundImmediate()
+                    val (errCode, errMsg) = when (error) {
+                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
+                            1 to "請先授予麥克風權限"
+                        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
+                            5 to "Google 語音連線逾時或無網路（可隨時改回離線語音）"
+                        SpeechRecognizer.ERROR_SERVER ->
+                            5 to "Google 語音伺服器暫時無回應，請重試"
+                        SpeechRecognizer.ERROR_AUDIO ->
+                            3 to "麥克風擷取失敗，請重試"
+                        else ->
+                            5 to "系統／Google 語音辨識失敗 (錯誤碼 $error)"
+                    }
+                    errorCount++
+                    runCatching { callback.onError(sessionNonce, errCode, errMsg) }
+                    scheduleIdleShutdown()
+                }
+
+                override fun onEvent(eventType: Int, params: Bundle?) {}
+            })
+
+            runCatching { callback.onStateChanged(sessionNonce, 1) }
+            runCatching { recognizer.startListening(listenIntent) }.onFailure {
+                stopSystemSpeechOnMainThread(sessionNonce)
+                synchronized(sessionLock) {
+                    if (activeNonce.get() == sessionNonce) activeNonce.set(0L)
+                }
+                demoteForegroundImmediate()
+                errorCount++
+                runCatching { callback.onError(sessionNonce, 5, "無法啟動系統／Google 語音服務") }
+                scheduleIdleShutdown()
+            }
+        }
+    }
+
     private fun tryPromoteMicrophoneFgs(): Boolean {
+        val isGoogleSys = activeSessionIsGoogleSystem
         val notif = Notification.Builder(this, CHANNEL_ID)
-            .setContentTitle("鍵盤漫遊 離線語音聆聽中")
-            .setContentText("全程離線降噪＋即時轉譯，零資料上傳")
+            .setContentTitle(if (isGoogleSys) "鍵盤漫遊 Google 系統語音中" else "鍵盤漫遊 離線語音聆聽中")
+            .setContentText(
+                if (isGoogleSys) "已由您自主開啟，僅語音交由 Google 系統語音服務" else "全程離線降噪＋即時轉譯，零資料上傳",
+            )
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setOngoing(true)
             .build()

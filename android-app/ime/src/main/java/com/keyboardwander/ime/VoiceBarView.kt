@@ -44,6 +44,7 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
 
     private var currentState = 0 // 0=IDLE, 1=LOADING, 2=LISTENING, 3=TRANSCRIBING, 4=PAUSED_TIMEOUT
     private var lastCustomMessage: String? = null
+    private var googleSystemMode = false
 
     private fun dp(v: Float): Int =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, resources.displayMetrics).toInt()
@@ -138,6 +139,10 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
         langPill.text = if (simplified) "ZH 简" else "ZH 繁"
     }
 
+    fun setGoogleSystemMode(enabled: Boolean) {
+        googleSystemMode = enabled
+    }
+
     fun updateState(state: Int, customMessage: String? = null) {
         currentState = state
         lastCustomMessage = customMessage
@@ -148,8 +153,8 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
         visibility = View.VISIBLE
         statusText.text = when {
             !customMessage.isNullOrEmpty() -> customMessage
-            state == 1 -> "正在載入離線語音引擎…"
-            state == 2 -> "全程收音中 · 即時轉譯"
+            state == 1 -> if (googleSystemMode) "正在連接 Google 語音…" else "正在載入離線語音引擎…"
+            state == 2 -> if (googleSystemMode) "Google 語音 · 即時轉譯" else "全程收音中 · 即時轉譯"
             state == 3 -> "辨識轉寫中…"
             state == 4 -> "點選麥克風以聽寫"
             else -> "點選麥克風以聽寫"
@@ -163,9 +168,10 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
         waveButton.updateLevel(level0To100, speechDetected)
         if (currentState == 2) {
             statusText.text = when {
-                speechDetected -> "收音轉譯中…"
-                silenceRemainingSec in 1..3 -> "全程收音中…（${silenceRemainingSec} 秒後暫停）"
-                else -> "全程收音中 · 即時轉譯"
+                speechDetected -> if (googleSystemMode) "Google 語音 · 轉譯中…" else "收音轉譯中…"
+                silenceRemainingSec in 1..3 ->
+                    if (googleSystemMode) "Google 語音…（${silenceRemainingSec} 秒後暫停）" else "全程收音中…（${silenceRemainingSec} 秒後暫停）"
+                else -> if (googleSystemMode) "Google 語音 · 即時轉譯" else "全程收音中 · 即時轉譯"
             }
         }
     }

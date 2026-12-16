@@ -40,7 +40,6 @@ import com.keyboardwander.ipc.IVoiceService
 import com.keyboardwander.ipc.ImeThemePalette
 import com.keyboardwander.ipc.OfflineModelRegistry
 import com.keyboardwander.ipc.PinnedClipboardStore
-import com.keyboardwander.ipc.SystemVoiceImeHelper
 import com.keyboardwander.ipc.ThemeCatalog
 import java.io.File
 import java.util.concurrent.Executors
@@ -369,6 +368,7 @@ class KeyboardWanderImeService : InputMethodService() {
     private val sessionNonceGen = AtomicLong(1L)
     private var activeVoiceNonce: Long = 0L
     private var voiceState: Int = 0
+    private var activeVoiceEngineMode: Int = KeyboardWanderPrefs.VOICE_WHISPER
     private var voiceTempShowKeyboard: Boolean = false
     private var voiceService: IVoiceService? = null
     private var voiceBinder: IBinder? = null
@@ -510,6 +510,7 @@ class KeyboardWanderImeService : InputMethodService() {
                     1 -> "請先至 鍵盤漫遊 設定授予麥克風權限"
                     3 -> "偵測到靜音幀（HyperOS 麥克風受限）"
                     4 -> "系統拒絕背景錄音，請點設定頁重試"
+                    5 -> detail ?: "系統／Google 語音辨識暫時無法使用"
                     else -> "語音引擎錯誤 ($errorCode)"
                 }
                 updateVoiceBarState(4, msg)
@@ -1041,7 +1042,7 @@ class KeyboardWanderImeService : InputMethodService() {
 
                 override fun onSwitchGoogleVoiceClick() {
                     closeVoiceModelPromptPanel()
-                    switchToSystemGoogleVoice()
+                    toggleOfflineVoice(KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM)
                 }
 
                 override fun onDismissClick() {
@@ -3400,7 +3401,7 @@ class KeyboardWanderImeService : InputMethodService() {
         diag.record(DiagnosticsRingBuffer.EVT_OPENCC_TOGGLED, arg0 = modeId)
     }
 
-    private fun toggleOfflineVoice() {
+    private fun toggleOfflineVoice(overrideEngineMode: Int? = null) {
         if (!isUserUnlockedSafe() || isDeviceLockedSafe()) {
             updateVoiceBarState(4, "鎖屏狀態停用語音")
             return
@@ -3409,36 +3410,40 @@ class KeyboardWanderImeService : InputMethodService() {
             updateVoiceBarState(4, "密碼框已鎖定停用語音")
             return
         }
-        if (voiceState == 2) {
+        if (overrideEngineMode == null && voiceState == 2) {
             // Manually pause listening (flushes current speech & switches to "點選麥克風以聽寫")
             voiceState = 3
             updateVoiceBarState(3)
             runCatching { voiceService?.finishSession(activeVoiceNonce) }
             return
         }
-        if (voiceState == 1 || voiceState == 3) {
+        if (overrideEngineMode == null && (voiceState == 1 || voiceState == 3)) {
             closeVoiceBarAndKill()
             return
         }
 
-        // User explicitly opted into System / Google Voice IME (hand off only upon user tap)
-        if (prefs.voiceEngineMode == KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM) {
-            switchToSystemGoogleVoice()
-            return
+        val targetMode = when {
+            overrideEngineMode != null -> overrideEngineMode
+            voiceState == 4 -> activeVoiceEngineMode
+            else -> prefs.voiceEngineMode
         }
 
-        // HARD BLOCK: NEVER open recording bar / mic if the offline voice pack is not downloaded!
-        val modelReady = OfflineModelRegistry.isEngineReady(this, prefs.voiceEngineMode)
-        topToolbar.setVoiceModelReady(modelReady)
-        if (!modelReady) {
-            if (voiceState != 0) {
-                killVoiceSession("model_missing")
+        // HARD BLOCK offline modes when local voice pack is not downloaded;
+        // Opt-in Google System SpeechRecognizer runs inside our own VoiceBarView without local models.
+        if (targetMode != KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM) {
+            val modelReady = OfflineModelRegistry.isEngineReady(this, targetMode)
+            topToolbar.setVoiceModelReady(modelReady)
+            if (!modelReady) {
+                if (voiceState != 0) {
+                    killVoiceSession("model_missing")
+                }
+                openVoiceModelPromptPanel()
+                return
             }
-            openVoiceModelPromptPanel()
-            return
         }
 
-        // Start or resume continuous listening (from state 0 IDLE or state 4 PAUSED_TIMEOUT)
+        // Start or resume continuous listening right inside our own VoiceBarView!
+        activeVoiceEngineMode = targetMode
         closeVoiceModelPromptPanel()
         closeHandwritingPad()
         closeClipboardPanel()
@@ -3447,6 +3452,7 @@ class KeyboardWanderImeService : InputMethodService() {
         activeVoiceNonce = nonce
         voiceState = 1
         voiceBar.setSimplifiedMode(simplifiedMode)
+        voiceBar.setGoogleSystemMode(targetMode == KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM)
         updateVoiceBarState(1)
         refreshNextWordPredictions()
         diag.record(DiagnosticsRingBuffer.EVT_VOICE_START, nonce)
@@ -3462,7 +3468,7 @@ class KeyboardWanderImeService : InputMethodService() {
             voiceBound = bindService(intent, voiceConn, bindFlags)
             if (!voiceBound) {
                 voiceState = 4
-                updateVoiceBarState(4, "無法連接離線語音進程")
+                updateVoiceBarState(4, "無法連接語音服務進程")
             }
         }
     }
@@ -3482,48 +3488,11 @@ class KeyboardWanderImeService : InputMethodService() {
         }
     }
 
-    private fun switchToSystemGoogleVoice() {
-        if (!isUserUnlockedSafe() || isDeviceLockedSafe()) {
-            topToolbar.showStatus("鎖屏狀態停用語音")
-            return
-        }
-        if (armorActive || isPasswordField) {
-            topToolbar.showStatus("密碼框／裝甲狀態停用語音")
-            return
-        }
-        if (voiceState != 0) {
-            killVoiceSession("switch_system_voice")
-        }
-        closeVoiceModelPromptPanel()
-        closeHandwritingPad()
-        closeClipboardPanel()
-        closeEmojiPanel()
-        commitActiveComposingIfAny()
-
-        val match = SystemVoiceImeHelper.findEnabledVoiceIme(this)
-        if (match != null) {
-            val switched = runCatching {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && match.subtype != null) {
-                    switchInputMethod(match.id, match.subtype)
-                } else {
-                    @Suppress("DEPRECATION")
-                    switchInputMethod(match.id)
-                }
-                true
-            }.getOrDefault(false)
-            if (switched) return
-        }
-
-        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-        imm?.showInputMethodPicker()
-        topToolbar.showStatus("請選擇「Google 語音輸入」（若未見請先於系統輸入法清單啟用）")
-    }
-
     private fun launchVoiceOnBoundService(nonce: Long) {
         val ok = runCatching {
             voiceService?.startSession(
                 nonce,
-                prefs.voiceEngineMode,
+                activeVoiceEngineMode,
                 !simplifiedMode,
                 prefs.voiceSilenceTimeoutSec,
                 prefs.vadThresholdX100(),

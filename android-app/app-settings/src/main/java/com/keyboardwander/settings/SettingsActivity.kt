@@ -1762,31 +1762,30 @@ class SettingsActivity : Activity() {
                 KeyboardWanderPrefs.VOICE_WHISPER to "使用 MIT Whisper-base（100% 完全離線・高精準標點）",
                 KeyboardWanderPrefs.VOICE_ZIPFORMER to "使用 Apache-2.0 Zipformer-small（100% 完全離線・極速即時跳字）",
                 KeyboardWanderPrefs.VOICE_HYBRID to "兩段式混合（100% 完全離線・Zipformer 即時草稿 → Whisper 覆寫）",
-                KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM to "系統／Google 線上語音辨識（須自主開啟；連線服務僅限 Google 系統語音使用）",
+                KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM to "系統／Google 線上語音（保留在鍵盤內介面；須自主開啟，僅語音交由 Google 服務）",
             ),
             selectedId = prefs.voiceEngineMode,
         ) { mode ->
             updatePrefs(prefs.copy(voiceEngineMode = mode))
             if (mode == KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM) {
                 refreshChecklistStatusText()
-                val enabledVoice = SystemVoiceImeHelper.findEnabledVoiceIme(this)
-                if (enabledVoice != null) {
+                val speechReady = SystemVoiceImeHelper.isSpeechServiceReady(this)
+                if (speechReady) {
+                    val match = SystemVoiceImeHelper.findPreferredRecognitionService(this)
+                    val label = if (match?.isGoogle == true) "Google 系統語音服務" else (match?.label ?: "系統語音辨識")
                     Toast.makeText(
                         this,
-                        "已自主切換至 ${enabledVoice.label}（僅語音時交由系統語音服務；可隨時改回離線語音）",
+                        "已自主開啟鍵盤內「$label」（不跳離鍵盤畫面；可隨時切回完全離線語音）",
                         Toast.LENGTH_LONG,
                     ).show()
                 } else {
                     AlertDialog.Builder(this)
-                        .setTitle("自主開啟系統／Google 語音辨識")
+                        .setTitle("此裝置缺少系統／Google 語音辨識服務")
                         .setMessage(
-                            "本 App 預設維持完全離線。切換至此模式後，點選鍵盤語音鍵會交棒給系統內建「Google 語音輸入」處理（連線僅限該系統語音服務）。\n\n" +
-                                "目前系統輸入法清單中尚未偵測到已啟用的語音輸入法；是否前往系統設定開啟「Google 語音輸入」？",
+                            "本機目前未偵測到可用的 Android RecognitionService（例如未安裝 Google App 或系統未內建語音辨識服務）。\n\n" +
+                                "建議使用本 App 內建的 100% 離線語音包（Whisper / Zipformer），飛航模式也能隨時語音轉文字；或先於系統安裝 Google App 並開啟語音服務。",
                         )
-                        .setPositiveButton("前往系統設定開啟") { _, _ ->
-                            runCatching { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) }
-                        }
-                        .setNegativeButton("稍後手動切換", null)
+                        .setPositiveButton("知道了", null)
                         .show()
                 }
                 return@addThemedRadioGroup
