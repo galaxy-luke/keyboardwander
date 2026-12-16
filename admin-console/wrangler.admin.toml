@@ -1,7 +1,8 @@
 name = "keyboardwander-admin"
+main = "src/admin-worker.js"
 compatibility_date = "2026-05-04"
 
-# Bind ONLY dedicated admin subdomain (protect with Cloudflare Zero Trust Access!)
+# Bind ONLY dedicated admin subdomain (protected by Cloudflare Zero Trust Access)
 routes = [
   { pattern = "keyboardwander-admin.kiliancraft.com", custom_domain = true }
 ]
@@ -14,3 +15,13 @@ enabled = true
 
 [assets]
 directory = "./public"
+binding = "ASSETS"
+run_worker_first = true
+
+[vars]
+ACCESS_TEAM_DOMAIN = "otter-labs.cloudflareaccess.com"
+ACCESS_AUD = "7e1f6d90660cf9555972533613a344818e32d16e42dd44b792dbd16d59279b95"
+
+[[services]]
+binding = "OPS_WORKER"
+service = "keyboardwander-ops-worker"

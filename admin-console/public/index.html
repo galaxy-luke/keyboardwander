@@ -170,18 +170,27 @@
     </div>
 
     <div class="card">
-      <div class="auth-row">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
         <div>
-          <label for="apiBase">Worker API 網域（同源留空即可）</label>
-          <input id="apiBase" placeholder="例如 https://keyboardwander.kiliancraft.com 或留空" />
-        </div>
-        <div>
-          <label for="adminToken">ADMIN_API_TOKEN（Bearer）</label>
-          <input id="adminToken" type="password" placeholder="輸入 Cloudflare Secret Token" />
+          <div id="ssoBadge" style="font-size:0.95rem;font-weight:700;color:var(--accent);">正在驗證 Zero Trust 登入狀態…</div>
+          <div id="globalStatus" style="margin-top:4px;font-size:0.84rem;color:var(--muted);">連線同源後台安全閘道中…</div>
         </div>
         <button id="loadBtn" class="btn" type="button">重新載入資料</button>
       </div>
-      <div id="globalStatus" style="margin-top:8px;font-size:0.84rem;color:var(--muted);"></div>
+      <details style="margin-top:10px;border-top:1px solid var(--border);padding-top:8px;">
+        <summary style="cursor:pointer;font-size:0.8rem;color:var(--muted);">進階：手動外部 Worker API / Token 覆寫（僅本機測試用，正式網址免填）</summary>
+        <div class="auth-row" style="margin-top:10px;">
+          <div>
+            <label for="apiBase">Worker API 網域（同源免填）</label>
+            <input id="apiBase" placeholder="正式站自動同源；外部測試才填 https://keyboardwander.kiliancraft.com" />
+          </div>
+          <div>
+            <label for="adminToken">ADMIN_API_TOKEN（Bearer・正式站免填）</label>
+            <input id="adminToken" type="password" placeholder="正式站由 Zero Trust 自動代理，免填" />
+          </div>
+          <div></div>
+        </div>
+      </details>
     </div>
 
     <div class="tabs" role="tablist">
@@ -264,10 +273,10 @@
     }
 
     function authHeaders() {
-      return {
-        Authorization: "Bearer " + $("adminToken").value.trim(),
-        "content-type": "application/json",
-      };
+      const tok = $("adminToken").value.trim();
+      const headers = { "content-type": "application/json" };
+      if (tok) headers.Authorization = "Bearer " + tok;
+      return headers;
     }
 
     function generateManifest() {
@@ -357,6 +366,7 @@
             const r = await fetch(apiUrl(`/api/admin/contact/${c.id}`), {
               method: "PATCH",
               headers: authHeaders(),
+              credentials: "same-origin",
               body: JSON.stringify({ status: sel.value, admin_note: noteInput.value }),
             });
             if (!r.ok) throw new Error("HTTP " + r.status);
@@ -433,6 +443,7 @@
           const r = await fetch(apiUrl(`/api/admin/ticket/${t.id}`), {
             method: "PATCH",
             headers: authHeaders(),
+            credentials: "same-origin",
             body: JSON.stringify({ status: next }),
           });
           if (r.ok) {
@@ -451,11 +462,13 @@
       }
     }
 
-    $("genBtn").addEventListener("click", generateManifest);
-    $("loadBtn").addEventListener("click", async () => {
+    async function loadAllData() {
       $("globalStatus").textContent = "載入中…";
       try {
-        const res = await fetch(apiUrl("/api/admin/overview"), { headers: authHeaders() });
+        const res = await fetch(apiUrl("/api/admin/overview"), {
+          headers: authHeaders(),
+          credentials: "same-origin",
+        });
         if (!res.ok) throw new Error("HTTP " + res.status);
         const data = await res.json();
         renderContacts(data.contacts);
@@ -465,7 +478,25 @@
       } catch (e) {
         $("globalStatus").textContent = "載入失敗：" + e.message;
       }
-    });
+    }
+
+    async function initZeroTrustAndLoad() {
+      try {
+        const sRes = await fetch(apiUrl("/api/admin/session"), { credentials: "same-origin" });
+        if (sRes.ok) {
+          const s = await sRes.json();
+          $("ssoBadge").textContent = `Zero Trust 已驗證登入：${s.email || "管理員"}（同源免輸 Token）`;
+        } else {
+          $("ssoBadge").textContent = "非 Zero Trust 環境（請於下方進階區輸入 API 與 Token）";
+        }
+      } catch {
+        $("ssoBadge").textContent = "無法偵測 Zero Trust 連線";
+      }
+      await loadAllData();
+    }
+
+    $("genBtn").addEventListener("click", generateManifest);
+    $("loadBtn").addEventListener("click", loadAllData);
 
     $("publishManifestBtn").addEventListener("click", async () => {
       const raw = $("signedEnvelopeInput").value.trim();
@@ -478,6 +509,7 @@
         const res = await fetch(apiUrl("/api/admin/manifest"), {
           method: "PUT",
           headers: authHeaders(),
+          credentials: "same-origin",
           body: raw,
         });
         const data = await res.json().catch(() => ({}));
@@ -489,6 +521,7 @@
     });
 
     generateManifest();
+    initZeroTrustAndLoad();
   </script>
 </body>
 </html>
