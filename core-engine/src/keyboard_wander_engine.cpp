@@ -245,6 +245,7 @@ void KeyboardWanderEngine::clearComposingState() {
   pinyin_segmented_preview_.clear();
   no_mixed_english_ = false;
   no_auto_correct_ = false;
+  no_toneless_shorthand_ = false;
   any_tone_typed_ = false;
   shorthand_eligible_ = true;
   track_a_broken_ = false;
@@ -376,6 +377,13 @@ void KeyboardWanderEngine::applySingleCharToState(char ch, uint32_t flags) {
   }
   if (flags & FK_FLAG_NO_MIXED_ENGLISH) {
     no_mixed_english_ = true;
+  }
+  if (flags & FK_FLAG_NO_TONELESS_SHORTHAND) {
+    no_toneless_shorthand_ = true;
+    shorthand_eligible_ = false;
+    toneless_broken_ = true;
+    toneless_buf_.clear();
+    toneless_initials_.clear();
   }
 
   char lower_ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
@@ -640,14 +648,14 @@ void KeyboardWanderEngine::rebuildCandidates() {
 
   if (!track_a_broken_) {
     bool pushed_temp = false;
-    if (!reading_buf_.isEmpty()) {
+    if (!reading_buf_.isEmpty() && !no_toneless_shorthand_) {
       std::string cur = reading_buf_.composedString();
       if (hasRealMandarinUnigram(lm_, reading_buf_.syllable(), cur)) {
         grid_->insertReading(cur);
         pushed_temp = true;
       }
     }
-    if (grid_->length() > 0 && (reading_buf_.isEmpty() || pushed_temp)) {
+    if (grid_->length() > 0 && (reading_buf_.isEmpty() || pushed_temp || no_toneless_shorthand_)) {
       auto walk = grid_->walk();
       if (!walk.nodes.empty()) {
         track_a_has_full_valid = true;
@@ -693,7 +701,7 @@ void KeyboardWanderEngine::rebuildCandidates() {
   // Track B: Shorthand initial-code matches (only when no tone typed and >= 2 symbols)
   // Supports direct phrase lookup AND 2-part compositional fallback (e.g. ㄋ+ㄕㄅㄕ -> 你是不是, ㄧㄍ+ㄎㄧ -> 應該可以).
   std::vector<CandItem> sh_cands;
-  if (shorthand_.isLoaded() && shorthand_eligible_ && !any_tone_typed_ &&
+  if (!no_toneless_shorthand_ && shorthand_.isLoaded() && shorthand_eligible_ && !any_tone_typed_ &&
       shorthand_syms_.size() >= 2) {
     ShorthandEngine::Hit sh_hits[16];
     size_t sh_count =
@@ -741,7 +749,7 @@ void KeyboardWanderEngine::rebuildCandidates() {
   // 2) Multi-syllable toneless (e.g. ㄕㄜㄇㄛ / ㄕㄣㄇㄜ -> 什麼, ㄋㄧㄏㄠ -> 你好, ㄨㄛㄕ -> 我是):
   //    project each syllable to its leading symbol and query ShorthandEngine when Track A has no multi-char match!
   std::vector<CandItem> toneless_cands;
-  if (!any_tone_typed_) {
+  if (!any_tone_typed_ && !no_toneless_shorthand_) {
     if (!track_a_broken_ && grid_->length() == 0 && !reading_buf_.isEmpty() && !reading_buf_.hasToneMarker()) {
       std::string base = reading_buf_.composedString();
       static const char* kTones[5] = {"", "ˊ", "ˇ", "ˋ", "˙"};
@@ -1016,9 +1024,10 @@ void KeyboardWanderEngine::populateResponse(fk_response_t* out_resp, const std::
     } else if (!current_candidates_.empty()) {
       composing = maybeConvertOutput(current_candidates_[0].text);
       // Append unfinished Bopomofo reading if Track A is mid-syllable and didn't include it
-      if (!track_a_broken_ && !reading_buf_.isEmpty() && !shorthand_eligible_) {
+      if (!track_a_broken_ && !reading_buf_.isEmpty() && !shorthand_eligible_ &&
+          current_candidates_[0].source != FK_CAND_RAW_FALLBACK) {
         std::string cur = reading_buf_.composedString();
-        if (!hasRealMandarinUnigram(lm_, reading_buf_.syllable(), cur)) {
+        if (no_toneless_shorthand_ || !hasRealMandarinUnigram(lm_, reading_buf_.syllable(), cur)) {
           composing += cur;
         }
       }
@@ -1100,6 +1109,10 @@ fk_status_t KeyboardWanderEngine::processKey(const fk_key_event_t& ev, fk_respon
       if (!raw_ascii_.empty()) {
         if (!current_candidates_.empty()) {
           committed = current_candidates_[0].text;
+          if (no_toneless_shorthand_ && !track_a_broken_ && !reading_buf_.isEmpty() &&
+              current_candidates_[0].source != FK_CAND_RAW_FALLBACK) {
+            committed += reading_buf_.composedString();
+          }
         } else if (no_mixed_english_) {
           committed = rawToBopomofoFallback(raw_ascii_);
         } else {

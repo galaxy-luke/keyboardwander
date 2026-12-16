@@ -43,6 +43,7 @@ data class KeyboardWanderPrefs(
     val showCandidateBar: Boolean = true,     // Master toggle for candidate / association bar (OFF = completely hidden)
     val candidateAutoCollapse: Boolean = true, // Collapse candidate strip when empty; auto-expands when candidates exist
     val zhNextWordPredictions: Boolean = true, // Show Chinese post-commit associated next-word suggestions
+    val zhuyinShorthandEnabled: Boolean = true, // Show toneless / single-symbol / initial-only Zhuyin predictions before tone key
     val englishSuggestionsEnabled: Boolean = true, // Show English spelling suggestion cards (OFF = raw direct char output)
     val englishAutoCorrect: Boolean = false,  // Off by default: Space keeps literal typed letters (e.g. 'fo' stays 'fo')
     val showToolbarVoiceIcon: Boolean = false, // Off by default (long-press comma [，🎤] already triggers voice; no duplicate!)
@@ -226,6 +227,7 @@ data class KeyboardWanderPrefs(
                 showCandidateBar = p.getProperty("showCandidateBar")?.toBooleanStrictOrNull() ?: true,
                 candidateAutoCollapse = candidateAutoCollapseDefault,
                 zhNextWordPredictions = p.getProperty("zhNextWordPredictions")?.toBooleanStrictOrNull() ?: true,
+                zhuyinShorthandEnabled = p.getProperty("zhuyinShorthandEnabled")?.toBooleanStrictOrNull() ?: true,
                 englishSuggestionsEnabled = p.getProperty("englishSuggestionsEnabled")?.toBooleanStrictOrNull() ?: true,
                 englishAutoCorrect = p.getProperty("englishAutoCorrect")?.toBooleanStrictOrNull() ?: false,
                 showToolbarVoiceIcon = toolbarVoiceDefault,
@@ -294,6 +296,7 @@ data class KeyboardWanderPrefs(
             setProperty("showCandidateBar", prefs.showCandidateBar.toString())
             setProperty("candidateAutoCollapse", prefs.candidateAutoCollapse.toString())
             setProperty("zhNextWordPredictions", prefs.zhNextWordPredictions.toString())
+            setProperty("zhuyinShorthandEnabled", prefs.zhuyinShorthandEnabled.toString())
             setProperty("englishSuggestionsEnabled", prefs.englishSuggestionsEnabled.toString())
             setProperty("englishAutoCorrect", prefs.englishAutoCorrect.toString())
             setProperty("showToolbarVoiceIcon", prefs.showToolbarVoiceIcon.toString())

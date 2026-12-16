@@ -1293,6 +1293,13 @@ class SettingsActivity : Activity() {
 
         addHairlineSwitchRow(
             parent,
+            "注音首碼簡拼與無聲調即時聯想",
+            "開啟時打單一注音或免聲調首碼（如 ㄋㄕㄅㄕ）即自動推薦詞彙；關閉後需完整輸入聲調（含一聲空白鍵）才顯示候選字",
+            prefs.zhuyinShorthandEnabled,
+        ) { on -> updatePrefs(prefs.copy(zhuyinShorthandEnabled = on)) }
+
+        addHairlineSwitchRow(
+            parent,
             "英文模式顯示拼字建議字卡",
             "關閉後英文鍵盤改為純直出輸入，不組字、不顯示英文字卡、絕不自動變字",
             prefs.englishSuggestionsEnabled,

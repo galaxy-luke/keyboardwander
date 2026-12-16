@@ -180,6 +180,7 @@ class KeyboardWanderIpcUnitTest {
             showCandidateBar = false,
             candidateAutoCollapse = false,
             zhNextWordPredictions = false,
+            zhuyinShorthandEnabled = false,
             englishSuggestionsEnabled = false,
             englishAutoCorrect = true,
             flickLeft = QuickFlickCatalog.ACTION_INCOGNITO,
@@ -214,6 +215,7 @@ class KeyboardWanderIpcUnitTest {
             assertEquals(false, loaded.showCandidateBar)
             assertEquals(false, loaded.candidateAutoCollapse)
             assertEquals(false, loaded.zhNextWordPredictions)
+            assertEquals(false, loaded.zhuyinShorthandEnabled)
             assertEquals(false, loaded.englishSuggestionsEnabled)
             assertEquals(true, loaded.englishAutoCorrect)
             assertEquals(QuickFlickCatalog.ACTION_INCOGNITO, loaded.flickLeft)

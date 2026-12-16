@@ -302,6 +302,34 @@ int main(int argc, char** argv) {
     check(rFo.candidate_count > 0 && std::strcmp(rFo.candidates[0].text, "fo") == 0,
           "English 'fo' Top-1 stays 'fo' when auto-correct is off");
 
+    // Zhuyin strict-tone mode (FK_FLAG_NO_TONELESS_SHORTHAND):
+    // 1) Bare symbol '1' (ㄅ) and toneless 'ji' (ㄨㄛ) / shorthand 'sg1g' (ㄋㄕㄅㄕ) must NOT show Chinese guesses
+    const uint32_t kStrictZh = FK_FLAG_NO_MIXED_ENGLISH | FK_FLAG_NO_TONELESS_SHORTHAND;
+    fk_engine_set_zhuyin_layout(eng, FK_ZHUYIN_STANDARD);
+    fk_engine_reset(eng);
+    auto rStrict1 = typeKeys(eng, "ji", kStrictZh);
+    check(rStrict1.composing_text && std::strcmp(rStrict1.composing_text, "ㄨㄛ") == 0,
+          "Strict Zhuyin 'ㄨㄛ' without tone keeps literal composing 'ㄨㄛ'");
+    check(!hasCandidate(rStrict1, "我") && !hasCandidate(rStrict1, "窩"),
+          "Strict Zhuyin 'ㄨㄛ' without tone suppresses toneless/Tone-1 guesses");
+    // Adding 3rd tone '3' immediately surfaces '我'
+    auto rStrict1Tone = typeKeys(eng, "3", kStrictZh);
+    check(hasCandidate(rStrict1Tone, "我"),
+          "Strict Zhuyin 'ㄨㄛˇ' surfaces '我' once tone is typed");
+
+    fk_engine_reset(eng);
+    auto rStrictSh = typeKeys(eng, "sg1g", kStrictZh);
+    check(!hasCandidate(rStrictSh, "你是不是"),
+          "Strict Zhuyin suppresses initial-only shorthand 'ㄋㄕㄅㄕ' -> '你是不是'");
+
+    fk_engine_reset(eng);
+    auto rStrictMid = typeKeys(eng, "su3cl", kStrictZh);
+    check(rStrictMid.composing_text && std::strcmp(rStrictMid.composing_text, "你ㄏㄠ") == 0,
+          "Strict Zhuyin mid-syllable 'ㄋㄧˇㄏㄠ' shows '你ㄏㄠ' without guessing '蒿'");
+    auto rStrictDone = typeKeys(eng, "3", kStrictZh);
+    check(hasCandidate(rStrictDone, "你好"),
+          "Strict Zhuyin 'ㄋㄧˇㄏㄠˇ' composes '你好' cleanly");
+
     // Zhuyin Daqian 41-key Glide: ㄋ(s:0.15,0.625)->ㄧ(u:0.65,0.375)->ˇ(3:0.25,0.125)
     // followed by ㄏ(c:0.25,0.875)->ㄠ(l:0.85,0.625)->ˇ(3:0.25,0.125) => 你好!
     fk_engine_set_zhuyin_layout(eng, FK_ZHUYIN_STANDARD);

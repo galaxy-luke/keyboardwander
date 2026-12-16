@@ -2771,6 +2771,7 @@ class KeyboardWanderImeService : InputMethodService() {
                     (if (mode == KeyboardMode.QWERTY_EN && !prefs.englishAutoCorrect) NativeCoreEngine.FLAG_NO_AUTO_CORRECT else 0) or
                     (if (mode == KeyboardMode.PINYIN_26) NativeCoreEngine.FLAG_PINYIN_MODE else 0) or
                     (if ((isZhuyinMode || mode == KeyboardMode.PINYIN_26) && !prefs.zhuyinMixedEnglish) NativeCoreEngine.FLAG_NO_MIXED_ENGLISH else 0) or
+                    (if (isZhuyinMode && !prefs.zhuyinShorthandEnabled) NativeCoreEngine.FLAG_NO_TONELESS_SHORTHAND else 0) or
                     (if (shiftState != ShiftState.OFF) NativeCoreEngine.FLAG_SHIFT else 0) or
                     NativeCoreEngine.FLAG_HAS_COORDS
                 val resp = engine?.processKey(NativeCoreEngine.KEY_CHAR, key.code, normX, normY, tsMs, flags)
@@ -3203,7 +3204,8 @@ class KeyboardWanderImeService : InputMethodService() {
         if (isZhuyinMode && prefs.zhuyinGlideEnabled) {
             markTypedInSession()
             clearGlideAlternatives()
-            val flags = if (!prefs.zhuyinMixedEnglish) NativeCoreEngine.FLAG_NO_MIXED_ENGLISH else 0
+            val flags = (if (!prefs.zhuyinMixedEnglish) NativeCoreEngine.FLAG_NO_MIXED_ENGLISH else 0) or
+                (if (!prefs.zhuyinShorthandEnabled) NativeCoreEngine.FLAG_NO_TONELESS_SHORTHAND else 0)
             val resp = engine?.decodeZhuyinGlide(normXs, normYs, prefs.glideSensitivity, flags)
             if (resp != null && resp.consumed) {
                 applyEngineResponse(resp)
@@ -3256,13 +3258,15 @@ class KeyboardWanderImeService : InputMethodService() {
         lastGroupKeyMs = now
 
         val code = key.groupCodes[chosenIdx]
+        val groupFlags = NativeCoreEngine.FLAG_NO_MIXED_ENGLISH or
+            (if (!prefs.zhuyinShorthandEnabled) NativeCoreEngine.FLAG_NO_TONELESS_SHORTHAND else 0)
         val resp = engine?.processKey(
             NativeCoreEngine.KEY_CHAR,
             code,
             0f,
             0f,
             now,
-            NativeCoreEngine.FLAG_NO_MIXED_ENGLISH,
+            groupFlags,
         )
         if (resp != null) {
             applyEngineResponse(resp)

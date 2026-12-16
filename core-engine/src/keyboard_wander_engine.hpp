@@ -124,6 +124,7 @@ class KeyboardWanderEngine {
   std::string pinyin_segmented_preview_;
   bool no_mixed_english_ = false;
   bool no_auto_correct_ = false;
+  bool no_toneless_shorthand_ = false;
   bool any_tone_typed_ = false;
   bool shorthand_eligible_ = true;
   bool track_a_broken_ = false;
