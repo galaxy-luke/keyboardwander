@@ -38,6 +38,14 @@ object PinnedClipboardStore {
 
     private val inProcessLock = Any()
 
+    private data class PinnedCache(val dirPath: String, val stamp: Long, val items: List<String>)
+    @Volatile private var cache: PinnedCache? = null
+
+    private fun fileStamp(dir: File): Long {
+        val f = File(dir, ENC_FILE_NAME)
+        return if (f.isFile) (f.lastModified() xor (f.length() shl 20)) else 0L
+    }
+
     private fun isUnlocked(context: Context): Boolean {
         val um = context.getSystemService(Context.USER_SERVICE) as? UserManager ?: return false
         return um.isUserUnlocked
@@ -195,8 +203,18 @@ object PinnedClipboardStore {
 
     fun loadPinned(context: Context): List<String> {
         val dir = ceFilesDir(context) ?: return emptyList()
+        val dirPath = dir.absolutePath
+        val stamp = fileStamp(dir)
+        val snap = cache
+        if (snap != null && snap.dirPath == dirPath && snap.stamp == stamp) {
+            return snap.items
+        }
         return runCatching {
-            withCrossProcessLock(dir) { loadLocked(dir) }
+            withCrossProcessLock(dir) {
+                val loaded = loadLocked(dir)
+                cache = PinnedCache(dirPath, fileStamp(dir), loaded)
+                loaded
+            }
         }.getOrDefault(emptyList())
     }
 
@@ -208,7 +226,8 @@ object PinnedClipboardStore {
             withCrossProcessLock(dir) {
                 val cur = loadLocked(dir).filterNot { it == clean }
                 val updated = (listOf(clean) + cur).take(MAX_PINNED)
-                writeEncryptedLocked(dir, updated)
+                val ok = writeEncryptedLocked(dir, updated)
+                cache = if (ok) PinnedCache(dir.absolutePath, fileStamp(dir), updated) else null
                 updated
             }
         }.getOrDefault(emptyList())
@@ -220,7 +239,8 @@ object PinnedClipboardStore {
         return runCatching {
             withCrossProcessLock(dir) {
                 val updated = loadLocked(dir).filterNot { it == clean }
-                writeEncryptedLocked(dir, updated)
+                val ok = writeEncryptedLocked(dir, updated)
+                cache = if (ok) PinnedCache(dir.absolutePath, fileStamp(dir), updated) else null
                 updated
             }
         }.getOrDefault(emptyList())
@@ -231,6 +251,7 @@ object PinnedClipboardStore {
         runCatching {
             withCrossProcessLock(dir) {
                 secureDelete(File(dir, ENC_FILE_NAME))
+                cache = PinnedCache(dir.absolutePath, fileStamp(dir), emptyList())
             }
         }
     }

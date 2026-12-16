@@ -263,6 +263,35 @@ class KeyboardWanderIpcUnitTest {
         assertNull(KeyboardWanderBackupCodec.decodeFromUtf8("""{"schemaVersion":999}""".toByteArray()))
     }
 
+    @Test
+    fun prefsLoadCacheInvalidatesOnFileUpdateAndDeletion() {
+        val tmp = File.createTempFile("fk_prefs_cache_", ".properties")
+        try {
+            tmp.writeText("schemaVersion=9\nheightPercent=105\n")
+            val first = KeyboardWanderPrefs.loadFromFile(tmp)
+            assertEquals(105, first.heightPercent)
+
+            // Same mtime & size -> cache hit returns equivalent value
+            val cached = KeyboardWanderPrefs.loadFromFile(tmp)
+            assertEquals(105, cached.heightPercent)
+
+            // Update content & advance mtime -> cache invalidates and reloads
+            val prevMtime = tmp.lastModified()
+            tmp.writeText("schemaVersion=9\nheightPercent=122\nfontScalePercent=115\n")
+            tmp.setLastModified(prevMtime + 2000L)
+            val updated = KeyboardWanderPrefs.loadFromFile(tmp)
+            assertEquals(122, updated.heightPercent)
+            assertEquals(115, updated.fontScalePercent)
+
+            // Delete file -> falls back to defaults without returning stale cached values
+            assertTrue(tmp.delete())
+            val afterDelete = KeyboardWanderPrefs.loadFromFile(tmp)
+            assertEquals(KeyboardWanderPrefs().heightPercent, afterDelete.heightPercent)
+        } finally {
+            tmp.delete()
+        }
+    }
+
     private fun contrastRatio(fg: Int, bg: Int): Double {
         val l1 = relativeLuminance(fg)
         val l2 = relativeLuminance(bg)

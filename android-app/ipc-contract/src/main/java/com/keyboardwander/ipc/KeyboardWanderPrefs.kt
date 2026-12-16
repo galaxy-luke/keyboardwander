@@ -105,6 +105,11 @@ data class KeyboardWanderPrefs(
         private const val RESIZE_TRIGGER_FILE = "fk_open_resize.flag"
 
         private val inProcessLock = Any()
+        private data class PrefsCache(val path: String, val stamp: Long, val value: KeyboardWanderPrefs)
+        @Volatile private var prefsCache: PrefsCache? = null
+
+        private fun fileStamp(f: File): Long =
+            if (f.isFile) (f.lastModified() xor (f.length() shl 20)) else 0L
 
         private fun deFilesDir(context: Context): File =
             context.createDeviceProtectedStorageContext().filesDir
@@ -149,10 +154,21 @@ data class KeyboardWanderPrefs(
         fun load(context: Context): KeyboardWanderPrefs = loadFromFile(prefsFile(context))
 
         internal fun loadFromFile(f: File): KeyboardWanderPrefs {
-            if (!f.isFile) return KeyboardWanderPrefs()
-            val p = Properties()
-            runCatching { f.inputStream().use { p.load(it) } }
-            return fromProperties(p)
+            val path = f.absolutePath
+            val stamp = fileStamp(f)
+            val snap = prefsCache
+            if (snap != null && snap.path == path && snap.stamp == stamp) {
+                return snap.value
+            }
+            val parsed = if (!f.isFile) {
+                KeyboardWanderPrefs()
+            } else {
+                val p = Properties()
+                runCatching { f.inputStream().use { p.load(it) } }
+                fromProperties(p)
+            }
+            prefsCache = PrefsCache(path, stamp, parsed)
+            return parsed
         }
 
         internal fun fromProperties(p: Properties): KeyboardWanderPrefs {
@@ -318,7 +334,8 @@ data class KeyboardWanderPrefs(
             val p = toProperties(prefs)
             runCatching {
                 withCrossProcessLock(dir, LOCK_NAME) {
-                    writeAtomicLocked(target) { fos -> p.store(fos, "Keyboard-Wander DE Prefs") }
+                    val ok = writeAtomicLocked(target) { fos -> p.store(fos, "Keyboard-Wander DE Prefs") }
+                    prefsCache = if (ok) PrefsCache(target.absolutePath, fileStamp(target), prefs) else null
                 }
             }
         }
@@ -348,7 +365,8 @@ data class KeyboardWanderPrefs(
                 withCrossProcessLock(dir, LOCK_NAME) {
                     val updated = transform(loadFromFile(target))
                     val p = toProperties(updated)
-                    writeAtomicLocked(target) { fos -> p.store(fos, "Keyboard-Wander DE Prefs") }
+                    val ok = writeAtomicLocked(target) { fos -> p.store(fos, "Keyboard-Wander DE Prefs") }
+                    prefsCache = if (ok) PrefsCache(target.absolutePath, fileStamp(target), updated) else null
                     updated
                 }
             }.getOrElse { load(context) }

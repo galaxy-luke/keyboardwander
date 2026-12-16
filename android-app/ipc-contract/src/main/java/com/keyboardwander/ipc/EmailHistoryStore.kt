@@ -40,6 +40,20 @@ object EmailHistoryStore {
     private val EMAIL_REGEX = Regex("""^[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9.\-]+\.[A-Za-z]{2,16}$""")
     private val DOMAIN_REGEX = Regex("""^[A-Za-z0-9.\-]+\.[A-Za-z]{2,16}$""")
     private val inProcessLock = Any()
+    private data class EmailCache(val dirPath: String, val stamp: Long, val entries: List<String>)
+    @Volatile private var cache: EmailCache? = null
+
+    private fun fileStamp(dir: File): Long {
+        val enc = File(dir, ENC_FILE_NAME)
+        val leg = File(dir, LEGACY_PLAIN_FILE_NAME)
+        if (leg.isFile) return -1L // Force migration read
+        if (!enc.isFile) return 0L
+        return enc.lastModified() xor (enc.length() shl 20)
+    }
+
+    private fun invalidateCache() {
+        cache = null
+    }
 
     private fun isUnlocked(context: Context): Boolean {
         // Fail-closed: if UserManager is unavailable during early boot, never touch CE storage!
@@ -174,11 +188,21 @@ object EmailHistoryStore {
             .take(MAX_ENTRIES)
             .toList()
 
-    /** Returns remembered emails/domains ordered most-recently-used first. */
+    /** Returns remembered emails/domains ordered most-recently-used first (mtime-cached to avoid KeyStore IPC spam). */
     fun loadEntries(context: Context): List<String> {
         val dir = ceFilesDir(context) ?: return emptyList()
+        val dirPath = dir.absolutePath
+        val stamp = fileStamp(dir)
+        val snap = cache
+        if (stamp != -1L && snap != null && snap.dirPath == dirPath && snap.stamp == stamp) {
+            return snap.entries
+        }
         return runCatching {
-            withCrossProcessLock(dir) { loadLocked(dir) }
+            withCrossProcessLock(dir) {
+                val loaded = loadLocked(dir)
+                cache = EmailCache(dirPath, fileStamp(dir), loaded)
+                loaded
+            }
         }.getOrDefault(emptyList())
     }
 
@@ -191,7 +215,9 @@ object EmailHistoryStore {
             withCrossProcessLock(dir) {
                 val current = loadLocked(dir).filterNot { it.equals(clean, ignoreCase = true) }
                 val updated = (listOf(clean) + current).take(MAX_ENTRIES)
-                writeEncryptedLocked(dir, File(dir, ENC_FILE_NAME), updated)
+                val ok = writeEncryptedLocked(dir, File(dir, ENC_FILE_NAME), updated)
+                cache = if (ok) EmailCache(dir.absolutePath, fileStamp(dir), updated) else null
+                ok
             }
         }.getOrDefault(false)
     }
@@ -202,7 +228,8 @@ object EmailHistoryStore {
         return runCatching {
             withCrossProcessLock(dir) {
                 val updated = loadLocked(dir).filterNot { it.equals(entry.trim(), ignoreCase = true) }
-                writeEncryptedLocked(dir, File(dir, ENC_FILE_NAME), updated)
+                val ok = writeEncryptedLocked(dir, File(dir, ENC_FILE_NAME), updated)
+                cache = if (ok) EmailCache(dir.absolutePath, fileStamp(dir), updated) else null
                 updated
             }
         }.getOrDefault(emptyList())
@@ -215,6 +242,7 @@ object EmailHistoryStore {
             withCrossProcessLock(dir) {
                 secureDelete(File(dir, ENC_FILE_NAME))
                 secureDelete(File(dir, LEGACY_PLAIN_FILE_NAME))
+                cache = EmailCache(dir.absolutePath, 0L, emptyList())
             }
         }
     }

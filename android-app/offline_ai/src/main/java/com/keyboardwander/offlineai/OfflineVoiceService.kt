@@ -123,8 +123,11 @@ class OfflineVoiceService : Service() {
     // Guarded by mainHandler EXCLUSIVELY (System / Google in-app SpeechRecognizer)
     private var sysSpeechRecognizer: SpeechRecognizer? = null
     private var sysSpeechNonce: Long = 0L
+    private var sysSpeechListening: Boolean = false
+    private var sysSpeechFinishNow: (() -> Unit)? = null
     private var sysSpeechTicker: Runnable? = null
     private var sysSpeechRestartRunnable: Runnable? = null
+    private var sysSpeechFinishWatchdog: Runnable? = null
 
     @Volatile private var activeSessionIsGoogleSystem: Boolean = false
     @Volatile private var lastTtftMs: Long = 0L
@@ -324,7 +327,19 @@ class OfflineVoiceService : Service() {
                 finishRequested.set(true)
                 mainHandler.post {
                     if (sysSpeechNonce == sessionNonce) {
-                        runCatching { sysSpeechRecognizer?.stopListening() }
+                        if (!sysSpeechListening) {
+                            sysSpeechFinishNow?.invoke()
+                        } else {
+                            runCatching { sysSpeechRecognizer?.stopListening() }
+                            sysSpeechFinishWatchdog?.let { mainHandler.removeCallbacks(it) }
+                            val wd = Runnable {
+                                if (sysSpeechNonce == sessionNonce) {
+                                    sysSpeechFinishNow?.invoke()
+                                }
+                            }
+                            sysSpeechFinishWatchdog = wd
+                            mainHandler.postDelayed(wd, 1200L)
+                        }
                     }
                 }
             }
@@ -1336,6 +1351,10 @@ class OfflineVoiceService : Service() {
         sysSpeechTicker = null
         sysSpeechRestartRunnable?.let { mainHandler.removeCallbacks(it) }
         sysSpeechRestartRunnable = null
+        sysSpeechFinishWatchdog?.let { mainHandler.removeCallbacks(it) }
+        sysSpeechFinishWatchdog = null
+        sysSpeechListening = false
+        sysSpeechFinishNow = null
         runCatching { sysSpeechRecognizer?.cancel() }
         runCatching { sysSpeechRecognizer?.destroy() }
         sysSpeechRecognizer = null
@@ -1420,7 +1439,10 @@ class OfflineVoiceService : Service() {
                     ) {
                         return@Runnable
                     }
-                    runCatching { recognizer.startListening(listenIntent) }
+                    sysSpeechListening = true
+                    runCatching { recognizer.startListening(listenIntent) }.onFailure {
+                        sysSpeechListening = false
+                    }
                 }
                 sysSpeechRestartRunnable = r
                 mainHandler.postDelayed(r, delayMs)
@@ -1437,6 +1459,19 @@ class OfflineVoiceService : Service() {
                     runCatching { callback.onStateChanged(sessionNonce, 4) }
                 }
                 scheduleIdleShutdown()
+            }
+
+            sysSpeechFinishNow = {
+                if (lastPartial.isNotEmpty() && !isSessionKilled(sessionNonce)) {
+                    runCatching {
+                        callback.onTranscript(
+                            sessionNonce, utteranceId, revSeq + 1, 1,
+                            KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM, lastPartial, lastPartial, 0L,
+                        )
+                    }
+                    lastPartial = ""
+                }
+                finishToPaused()
             }
 
             val ticker = object : Runnable {
@@ -1524,6 +1559,9 @@ class OfflineVoiceService : Service() {
 
                 override fun onResults(results: Bundle?) {
                     if (sysSpeechNonce != sessionNonce || isSessionKilled(sessionNonce)) return
+                    sysSpeechListening = false
+                    sysSpeechFinishWatchdog?.let { mainHandler.removeCallbacks(it) }
+                    sysSpeechFinishWatchdog = null
                     val raw = results
                         ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         ?.firstOrNull()
@@ -1556,6 +1594,9 @@ class OfflineVoiceService : Service() {
 
                 override fun onError(error: Int) {
                     if (sysSpeechNonce != sessionNonce || isSessionKilled(sessionNonce)) return
+                    sysSpeechListening = false
+                    sysSpeechFinishWatchdog?.let { mainHandler.removeCallbacks(it) }
+                    sysSpeechFinishWatchdog = null
                     if (interruptRequested.get()) {
                         interruptRequested.set(false)
                         utteranceId++
@@ -1622,7 +1663,9 @@ class OfflineVoiceService : Service() {
             })
 
             runCatching { callback.onStateChanged(sessionNonce, 1) }
+            sysSpeechListening = true
             runCatching { recognizer.startListening(listenIntent) }.onFailure {
+                sysSpeechListening = false
                 stopSystemSpeechOnMainThread(sessionNonce)
                 synchronized(sessionLock) {
                     if (activeNonce.get() == sessionNonce) activeNonce.set(0L)

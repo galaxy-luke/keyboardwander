@@ -22,6 +22,10 @@ class StrokeInputEngine(private val assets: AssetManager) {
         executor.execute { ensureLoaded() }
     }
 
+    fun trimMemory() {
+        entries = null
+    }
+
     private fun ensureLoaded(): Array<Entry> {
         entries?.let { return it }
         synchronized(this) {

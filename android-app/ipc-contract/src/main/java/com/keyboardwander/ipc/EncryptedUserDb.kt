@@ -427,33 +427,54 @@ object EncryptedUserDb {
         } ?: emptyList()
     }
 
-    fun recordBoost(context: Context, ns: String, key: String, phrase: String): Boolean {
-        if (ns.isEmpty() || key.isEmpty() || phrase.isEmpty()) return false
-        if (key.length > 128 || phrase.length > 256) return false
+    fun dbLastModified(context: Context): Long {
+        val dir = ceFilesDir(context) ?: return 0L
+        val dbFile = File(dir, DB_FILE_NAME)
+        if (!dbFile.isFile) return 0L
+        return dbFile.lastModified() xor (dbFile.length() shl 20)
+    }
+
+    fun recordBoost(context: Context, ns: String, key: String, phrase: String): Boolean =
+        recordBoostBatch(context, listOf(Triple(ns, key, phrase)))
+
+    fun recordBoostBatch(context: Context, items: List<Triple<String, String, String>>): Boolean {
+        val valid = items.filter { (ns, key, phrase) ->
+            ns.isNotEmpty() && key.isNotEmpty() && phrase.isNotEmpty() &&
+                key.length <= 128 && phrase.length <= 256
+        }
+        if (valid.isEmpty()) return false
         val now = System.currentTimeMillis()
         return withEncryptedDb(context) { db, _ ->
-            db.execSQL(
-                """
-                INSERT INTO selection_boost(ns, reading_key, phrase, boost_count, updated_at)
-                VALUES (?, ?, ?, 1, ?)
-                ON CONFLICT(ns, reading_key, phrase) DO UPDATE SET
-                    boost_count = MIN(boost_count + 1, 1000000),
-                    updated_at = excluded.updated_at
-                """.trimIndent(),
-                arrayOf(ns, key, phrase, now),
-            )
-            // Keep DB bounded to MAX_BOOST_ROWS
-            db.execSQL(
-                """
-                DELETE FROM selection_boost WHERE rowid IN (
-                    SELECT rowid FROM selection_boost
-                    ORDER BY boost_count DESC, updated_at DESC
-                    LIMIT -1 OFFSET ?
+            db.beginTransaction()
+            try {
+                for ((ns, key, phrase) in valid) {
+                    db.execSQL(
+                        """
+                        INSERT INTO selection_boost(ns, reading_key, phrase, boost_count, updated_at)
+                        VALUES (?, ?, ?, 1, ?)
+                        ON CONFLICT(ns, reading_key, phrase) DO UPDATE SET
+                            boost_count = MIN(boost_count + 1, 1000000),
+                            updated_at = excluded.updated_at
+                        """.trimIndent(),
+                        arrayOf(ns, key, phrase, now),
+                    )
+                }
+                // Keep DB bounded to MAX_BOOST_ROWS (run once per batch instead of per keystroke!)
+                db.execSQL(
+                    """
+                    DELETE FROM selection_boost WHERE rowid IN (
+                        SELECT rowid FROM selection_boost
+                        ORDER BY boost_count DESC, updated_at DESC
+                        LIMIT -1 OFFSET ?
+                    )
+                    """.trimIndent(),
+                    arrayOf(MAX_BOOST_ROWS),
                 )
-                """.trimIndent(),
-                arrayOf(MAX_BOOST_ROWS),
-            )
-            true
+                db.setTransactionSuccessful()
+                true
+            } finally {
+                db.endTransaction()
+            }
         } ?: false
     }
 

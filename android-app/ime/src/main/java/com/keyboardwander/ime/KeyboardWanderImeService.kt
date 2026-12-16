@@ -107,6 +107,13 @@ class KeyboardWanderImeService : InputMethodService() {
     private var cachedPinnedClips: List<String> = emptyList()
     private var cachedPersonalShortcuts: List<EncryptedUserDb.ShortcutEntry> = emptyList()
     private var activeShortcutMatches: List<String> = emptyList()
+    @Volatile private var lastLoadedShortcutsDbMtime: Long = Long.MIN_VALUE
+    @Volatile private var inputSessionSeq: Long = 0L
+    private val pendingBoostLock = Any()
+    private val pendingBoosts = ArrayList<Triple<String, String, String>>(16)
+    private val boostFlushRunnable = Runnable { flushPendingBoostsAsync() }
+    private var lastOfflineVoiceUsedMs: Long = 0L
+    private val idleUnbindRunnable = Runnable { unbindIdleOfflineServices() }
     @Volatile private var userDbMounted: Boolean = false
     private var userUnlockedReceiverRegistered: Boolean = false
     private val userUnlockedReceiver = object : BroadcastReceiver() {
@@ -404,7 +411,8 @@ class KeyboardWanderImeService : InputMethodService() {
             runCatching { service?.linkToDeath(voiceDeathRecipient, 0) }
             if (voiceState == 1 && activeVoiceNonce > 0L) {
                 launchVoiceOnBoundService(activeVoiceNonce)
-            } else if (voiceState == 0 && prefs.voiceEngineMode != KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM &&
+            } else if (voiceState == 0 && isOfflineVoiceRecentlyUsed() &&
+                prefs.voiceEngineMode != KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM &&
                 !armorActive && !isPasswordField && isUserUnlockedSafe() &&
                 OfflineModelRegistry.isEngineReady(this@KeyboardWanderImeService, prefs.voiceEngineMode)
             ) {
@@ -578,7 +586,9 @@ class KeyboardWanderImeService : InputMethodService() {
                 eng.importUserBoost(b.ns, b.key, b.phrase, b.count)
             }
             eng.setUserDbMode(NativeCoreEngine.USER_DB_ENCRYPTED_RW)
+            val dbStamp = EncryptedUserDb.dbLastModified(this)
             val shortcuts = EncryptedUserDb.loadShortcuts(this)
+            lastLoadedShortcutsDbMtime = dbStamp
             userDbMounted = true
             mainHandler.post {
                 cachedPersonalShortcuts = shortcuts
@@ -592,8 +602,55 @@ class KeyboardWanderImeService : InputMethodService() {
     private fun persistLearnedEventIfAny() {
         val ev = engine?.popLearnedEvent() ?: return
         if (isLearningBlocked() || isPasswordField || !isUserUnlockedSafe() || isDeviceLockedSafe()) return
+        val shouldFlushNow: Boolean
+        synchronized(pendingBoostLock) {
+            pendingBoosts.add(ev)
+            shouldFlushNow = pendingBoosts.size >= 8
+        }
+        if (shouldFlushNow) {
+            mainHandler.removeCallbacks(boostFlushRunnable)
+            flushPendingBoostsAsync()
+        } else {
+            mainHandler.removeCallbacks(boostFlushRunnable)
+            mainHandler.postDelayed(boostFlushRunnable, 12_000L)
+        }
+    }
+
+    private fun flushPendingBoostsAsync() {
+        val batch: List<Triple<String, String, String>>
+        synchronized(pendingBoostLock) {
+            if (pendingBoosts.isEmpty()) return
+            batch = ArrayList(pendingBoosts)
+            pendingBoosts.clear()
+        }
+        if (!isUserUnlockedSafe() || isDeviceLockedSafe()) return
         ioExecutor.execute {
-            EncryptedUserDb.recordBoost(this, ev.first, ev.second, ev.third)
+            EncryptedUserDb.recordBoostBatch(this, batch)
+        }
+    }
+
+    private fun isOfflineVoiceRecentlyUsed(): Boolean =
+        lastOfflineVoiceUsedMs > 0L && (SystemClock.elapsedRealtime() - lastOfflineVoiceUsedMs) <= 15L * 60_000L
+
+    /** Releases idle :offline_ai process bindings so Android can reclaim ~150-300 MB ONNX/MLKit RAM when unused. */
+    private fun unbindIdleOfflineServices() {
+        if (voiceBound && voiceState == 0) {
+            unlinkVoiceDeathRecipient()
+            runCatching { unbindService(voiceConn) }
+            voiceBound = false
+            voiceService = null
+        }
+        if (hwBound && !handwritingOpen) {
+            runCatching { hwService?.releaseModel() }
+            runCatching { unbindService(hwConn) }
+            hwBound = false
+            hwService = null
+        }
+        if (txBound && !translateModeActive) {
+            runCatching { txService?.releaseTranslators() }
+            runCatching { unbindService(txConn) }
+            txBound = false
+            txService = null
         }
     }
 
@@ -1393,6 +1450,8 @@ class KeyboardWanderImeService : InputMethodService() {
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        mainHandler.removeCallbacks(idleUnbindRunnable)
+        val sessionSeq = ++inputSessionSeq
         prefs = KeyboardWanderPrefs.load(this)
         syncPinyinEngineConfig()
         applyCurrentTheme()
@@ -1480,23 +1539,43 @@ class KeyboardWanderImeService : InputMethodService() {
 
         isEmailInput = !sensitive && isEmailInputField(info)
         typedAtInCurrentField = false
-        cachedEmailHistory = if (!sensitive && prefs.emailHistoryEnabled) {
-            EmailHistoryStore.loadEntries(this)
+        if (sensitive) {
+            cachedEmailHistory = emptyList()
+            cachedPinnedClips = emptyList()
         } else {
-            emptyList()
-        }
-        cachedPinnedClips = if (!sensitive && prefs.clipboardHistoryEnabled) {
-            PinnedClipboardStore.loadPinned(this)
-        } else {
-            emptyList()
+            val loadEmail = prefs.emailHistoryEnabled
+            val loadPinned = prefs.clipboardHistoryEnabled
+            if (!loadEmail) cachedEmailHistory = emptyList()
+            if (!loadPinned) cachedPinnedClips = emptyList()
+            if (loadEmail || loadPinned) {
+                ioExecutor.execute {
+                    val emails = if (loadEmail) EmailHistoryStore.loadEntries(this) else emptyList()
+                    val pinned = if (loadPinned) PinnedClipboardStore.loadPinned(this) else emptyList()
+                    mainHandler.post {
+                        if (inputSessionSeq != sessionSeq || armorActive || isPasswordField) return@post
+                        cachedEmailHistory = emails
+                        cachedPinnedClips = pinned
+                        if (isEmailInput && !hasActiveComposing) {
+                            tryRefreshEmailSuggestions("")
+                        }
+                        if (clipboardPanelOpen) {
+                            refreshClipboardUi()
+                        }
+                    }
+                }
+            }
         }
         if (!sensitive && isUserUnlockedSafe()) {
             if (!userDbMounted) {
                 hotMountEncryptedUserDbAsync()
             } else {
                 ioExecutor.execute {
-                    val fresh = EncryptedUserDb.loadShortcuts(this)
-                    mainHandler.post { cachedPersonalShortcuts = fresh }
+                    val dbStamp = EncryptedUserDb.dbLastModified(this)
+                    if (dbStamp != lastLoadedShortcutsDbMtime) {
+                        val fresh = EncryptedUserDb.loadShortcuts(this)
+                        lastLoadedShortcutsDbMtime = dbStamp
+                        mainHandler.post { cachedPersonalShortcuts = fresh }
+                    }
                 }
             }
         }
@@ -1563,6 +1642,8 @@ class KeyboardWanderImeService : InputMethodService() {
         super.onFinishInputView(finishingInput)
         resetComposition()
         closeClipboardPanel()
+        mainHandler.removeCallbacks(boostFlushRunnable)
+        flushPendingBoostsAsync()
         engine?.let { eng ->
             val snapshotJson = eng.getMetricsJson()
             ioExecutor.execute { KeyboardWanderPrefs.writeImeMetricsSnapshot(this, snapshotJson) }
@@ -1573,6 +1654,8 @@ class KeyboardWanderImeService : InputMethodService() {
         if (!simplifiedMode) {
             engine?.trimMemory(1)
         }
+        mainHandler.removeCallbacks(idleUnbindRunnable)
+        mainHandler.postDelayed(idleUnbindRunnable, 95_000L)
     }
 
     override fun onUpdateSelection(
@@ -1613,13 +1696,24 @@ class KeyboardWanderImeService : InputMethodService() {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         diag.record(DiagnosticsRingBuffer.EVT_TRIM_MEMORY, arg0 = level)
+        if (level >= TRIM_MEMORY_UI_HIDDEN) {
+            mainHandler.removeCallbacks(boostFlushRunnable)
+            flushPendingBoostsAsync()
+        }
         if (level >= TRIM_MEMORY_BACKGROUND) {
-            engine?.trimMemory(1)
+            val coreLevel = if (level >= TRIM_MEMORY_COMPLETE) 2 else 1
+            engine?.trimMemory(coreLevel)
+            if (::strokeEngine.isInitialized && mode != KeyboardMode.STROKE_5) {
+                strokeEngine.trimMemory()
+            }
+            mainHandler.removeCallbacks(idleUnbindRunnable)
+            unbindIdleOfflineServices()
         }
     }
 
     override fun onDestroy() {
         mainHandler.removeCallbacksAndMessages(null)
+        flushPendingBoostsAsync()
         if (userUnlockedReceiverRegistered) {
             runCatching { unregisterReceiver(userUnlockedReceiver) }
             userUnlockedReceiverRegistered = false
@@ -3450,6 +3544,10 @@ class KeyboardWanderImeService : InputMethodService() {
 
         // Start or resume continuous listening right inside our own VoiceBarView!
         activeVoiceEngineMode = targetMode
+        if (targetMode != KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM) {
+            lastOfflineVoiceUsedMs = SystemClock.elapsedRealtime()
+        }
+        mainHandler.removeCallbacks(idleUnbindRunnable)
         closeVoiceModelPromptPanel()
         closeHandwritingPad()
         closeClipboardPanel()
@@ -3481,7 +3579,8 @@ class KeyboardWanderImeService : InputMethodService() {
 
     private fun prewarmOfflineVoiceIfReady(sensitive: Boolean, voiceReadyNow: Boolean) {
         if (sensitive || !voiceReadyNow || voiceState != 0 ||
-            prefs.voiceEngineMode == KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM
+            prefs.voiceEngineMode == KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM ||
+            !isOfflineVoiceRecentlyUsed()
         ) return
         val existing = voiceService
         if (existing != null) {
