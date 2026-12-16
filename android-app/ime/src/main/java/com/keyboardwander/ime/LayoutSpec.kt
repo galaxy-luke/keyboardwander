@@ -95,6 +95,7 @@ object LayoutSpec {
         showMixedEnHints: Boolean = true,
         simplifiedMode: Boolean = false,
         doublePinyinScheme: Int = 0, // 0 = Full Pinyin, 1..4 = Xiaohe/Ziranma/MSPY/Guobiao
+        isPasswordMode: Boolean = false,
     ): List<List<KeySpec>> {
         return when (mode) {
             KeyboardMode.DAQIAN_41 -> buildDaqianRows(
@@ -162,7 +163,7 @@ object LayoutSpec {
                 simplifiedMode = simplifiedMode,
             )
             KeyboardMode.NUMPAD -> buildNumpadRows(enterLabel, enterSubLabel)
-            KeyboardMode.SYMBOLS_123 -> buildSymbolsNumpadRows(enterLabel, enterSubLabel)
+            KeyboardMode.SYMBOLS_123 -> buildSymbolsNumpadRows(enterLabel, enterSubLabel, isPasswordMode)
             KeyboardMode.SYMBOLS_MORE -> buildSymbolsMoreRows(enterLabel, enterSubLabel)
         }
     }
@@ -826,7 +827,11 @@ object LayoutSpec {
      * Right (weight 4.05): Elevated 3x4 Numpad (1-9, 0) with bold highlighted tiles
      * Far right (weight 1.25): ? / ! / Backspace / Enter
      */
-    private fun buildSymbolsNumpadRows(enterLabel: String, enterSubLabel: String): List<List<KeySpec>> = listOf(
+    private fun buildSymbolsNumpadRows(
+        enterLabel: String,
+        enterSubLabel: String,
+        isPasswordMode: Boolean = false,
+    ): List<List<KeySpec>> = listOf(
         listOf(
             lit("#", "#", 0.90f), lit("$", "$", 0.90f), lit("&", "&", 0.90f), lit("_", "_", 0.90f), lit("-", "-", 0.90f),
             lit("1", "1", 1.35f, numericHighlight = true),
@@ -851,7 +856,7 @@ object LayoutSpec {
         ),
         listOf(
             fn("返回", KeyAction.MODE_RETURN_ALPHA, 1.35f),
-            fn("表情", KeyAction.TOGGLE_EMOJI, 0.90f),
+            if (isPasswordMode) lit("#", "#", 0.90f) else fn("表情", KeyAction.TOGGLE_EMOJI, 0.90f),
             KeySpec(label = "空白", action = KeyAction.SPACE, weight = 1.4625f),
             lit("*", "*", 0.7875f),
             lit(",", ",", 1.35f, sub = "，", flick = "，"),

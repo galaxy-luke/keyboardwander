@@ -4,22 +4,25 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Handler
+import android.os.Looper
 import android.util.TypedValue
 import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import com.keyboardwander.ipc.ImeThemePalette
+import java.util.concurrent.Executor
 
 /**
  * 100% Offline Third-Party Open-Source & Proprietary SDK License Viewer (:app-settings only).
- * Reads verbatim copyright notices and full license texts bundled inside the APK at
- * assets/notices/THIRD-PARTY-NOTICES.txt so redistributed binaries always carry complete notices
- * without requiring WebView or network access.
+ * Lazily reads and parses assets/notices/THIRD-PARTY-NOTICES.txt off the main thread on first
+ * expansion so SettingsActivity.onCreate() performs zero blocking asset I/O.
  */
 class ThirdPartyNoticesSection(
     private val activity: Activity,
     private val themeAppliers: MutableList<(ImeThemePalette) -> Unit>,
+    private val paletteProvider: () -> ImeThemePalette,
 ) {
     private data class NoticeEntry(
         val component: String,
@@ -35,15 +38,43 @@ class ThirdPartyNoticesSection(
         private const val BODY_SEP = "--------------------------------------------------------------------------------"
     }
 
-    private val rawNoticeText: String by lazy {
-        runCatching {
-            activity.assets.open(ASSET_PATH).bufferedReader(Charsets.UTF_8).use { it.readText() }
-        }.getOrDefault("無法載入內建授權聲明檔（$ASSET_PATH）。")
-    }
-
-    private val entries: List<NoticeEntry> by lazy { parseNotices(rawNoticeText) }
+    private var container: LinearLayout? = null
+    private var loadingStarted = false
+    @Volatile private var cachedRawText: String? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     fun buildInto(parent: LinearLayout) {
+        container = parent
+        val loadingTv = TextView(activity).apply {
+            text = "展開後自動載入內建授權全文…"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setPadding(0, dp(4f), 0, dp(4f))
+        }
+        themeAppliers.add { p -> loadingTv.setTextColor(p.appTextSecondary) }
+        parent.addView(loadingTv)
+    }
+
+    /** Loads & renders the bundled notices asynchronously the first time the accordion opens. */
+    fun ensureLoadedAsync(ioExecutor: Executor) {
+        val parent = container ?: return
+        if (loadingStarted) return
+        loadingStarted = true
+        ioExecutor.execute {
+            val raw = runCatching {
+                activity.assets.open(ASSET_PATH).bufferedReader(Charsets.UTF_8).use { it.readText() }
+            }.getOrDefault("無法載入內建授權聲明檔（$ASSET_PATH）。")
+            cachedRawText = raw
+            val parsed = parseNotices(raw)
+            mainHandler.post {
+                if (!activity.isFinishing && !activity.isDestroyed) {
+                    renderLoaded(parent, raw, parsed)
+                }
+            }
+        }
+    }
+
+    private fun renderLoaded(parent: LinearLayout, rawNoticeText: String, entries: List<NoticeEntry>) {
+        parent.removeAllViews()
         val versionLabel = runCatching {
             val pi = activity.packageManager.getPackageInfo(activity.packageName, 0)
             "v${pi.versionName ?: "1.0"} (${pi.longVersionCode})"
@@ -55,7 +86,8 @@ class ThirdPartyNoticesSection(
             typeface = Typeface.DEFAULT_BOLD
             setPadding(0, 0, 0, dp(6f))
         }
-        themeAppliers.add { p -> metaTv.setTextColor(p.appTextPrimary) }
+        val metaApplier: (ImeThemePalette) -> Unit = { p -> metaTv.setTextColor(p.appTextPrimary) }
+        themeAppliers.add(metaApplier)
         parent.addView(metaTv)
 
         val introTv = TextView(activity).apply {
@@ -64,8 +96,13 @@ class ThirdPartyNoticesSection(
             setLineSpacing(dp(2f).toFloat(), 1f)
             setPadding(0, 0, 0, dp(10f))
         }
-        themeAppliers.add { p -> introTv.setTextColor(p.appTextSecondary) }
+        val introApplier: (ImeThemePalette) -> Unit = { p -> introTv.setTextColor(p.appTextSecondary) }
+        themeAppliers.add(introApplier)
         parent.addView(introTv)
+
+        val rowAppliers = ArrayList<(ImeThemePalette) -> Unit>(entries.size + 3)
+        rowAppliers.add(metaApplier)
+        rowAppliers.add(introApplier)
 
         for (entry in entries) {
             val row = LinearLayout(activity).apply {
@@ -108,7 +145,7 @@ class ThirdPartyNoticesSection(
             row.addView(topLine)
             row.addView(subTv)
 
-            themeAppliers.add { p ->
+            val rowApplier: (ImeThemePalette) -> Unit = { p ->
                 row.background = GradientDrawable().apply {
                     cornerRadius = dp(10f).toFloat()
                     setColor(p.appBg)
@@ -118,6 +155,8 @@ class ThirdPartyNoticesSection(
                 chevronTv.setTextColor(p.accentBg)
                 subTv.setTextColor(p.appTextSecondary)
             }
+            themeAppliers.add(rowApplier)
+            rowAppliers.add(rowApplier)
             parent.addView(row)
         }
 
@@ -134,10 +173,10 @@ class ThirdPartyNoticesSection(
             isClickable = true
             isFocusable = true
             setOnClickListener {
-                showNoticeDialog("THIRD-PARTY-NOTICES.txt", rawNoticeText)
+                showNoticeDialog("THIRD-PARTY-NOTICES.txt", cachedRawText ?: rawNoticeText)
             }
         }
-        themeAppliers.add { p ->
+        val btnApplier: (ImeThemePalette) -> Unit = { p ->
             fullDocBtn.background = GradientDrawable().apply {
                 cornerRadius = dp(10f).toFloat()
                 setColor(p.appBg)
@@ -145,7 +184,14 @@ class ThirdPartyNoticesSection(
             }
             fullDocBtn.setTextColor(p.appTextPrimary)
         }
+        themeAppliers.add(btnApplier)
+        rowAppliers.add(btnApplier)
         parent.addView(fullDocBtn)
+
+        val currentPalette = paletteProvider()
+        for (applier in rowAppliers) {
+            applier(currentPalette)
+        }
     }
 
     private fun buildEntryFullText(e: NoticeEntry): String = buildString {

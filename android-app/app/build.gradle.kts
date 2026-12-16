@@ -223,7 +223,8 @@ fun runGate4Audit(variant: String) {
         "java/net/Socket", "java/net/ServerSocket", "java/net/DatagramSocket", "java/net/URL",
         "java/net/InetAddress", "java/net/HttpURLConnection", "java/net/URLConnection",
         "javax/net/ssl", "okhttp3/", "android/webkit/WebView", "com/google/android/gms/ads",
-        "com/google/mlkit/", "com/google/android/datatransport/"
+        "com/google/mlkit/", "com/google/android/datatransport/",
+        "android/speech/SpeechRecognizer", "android/speech/RecognitionListener"
     )
     val scanRoots = listOf(
         project(":ime").file("build/tmp/kotlin-classes/$variant"),

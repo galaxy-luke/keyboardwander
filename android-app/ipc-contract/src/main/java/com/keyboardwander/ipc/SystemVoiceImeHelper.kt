@@ -5,11 +5,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
-import android.speech.SpeechRecognizer
 
 /**
  * Discovers built-in Android / Google Speech Recognition services (`RecognitionService`)
- * for opt-in in-keyboard VoiceBar dictation (zero external IME switch; zero network libs in :ime).
+ * via PackageManager for opt-in in-keyboard VoiceBar dictation (zero SpeechRecognizer/network APIs in :ime).
  */
 object SystemVoiceImeHelper {
 
@@ -29,8 +28,7 @@ object SystemVoiceImeHelper {
     )
 
     fun isSpeechServiceReady(context: Context): Boolean =
-        runCatching { SpeechRecognizer.isRecognitionAvailable(context) }.getOrDefault(false) ||
-            findPreferredRecognitionService(context) != null
+        findPreferredRecognitionService(context) != null
 
     fun findPreferredRecognitionService(context: Context): RecognitionMatch? {
         val pm = context.packageManager
@@ -77,10 +75,6 @@ object SystemVoiceImeHelper {
             val tag = if (match.isGoogle) "Google 系統語音服務" else match.label
             return "已偵測到內建「$tag」（將於鍵盤內直接收音轉譯，僅語音時由系統處理；可隨時切回完全離線語音）"
         }
-        return if (runCatching { SpeechRecognizer.isRecognitionAvailable(context) }.getOrDefault(false)) {
-            "已偵測到系統語音辨識服務（保留在鍵盤內介面；可隨時切回完全離線語音）"
-        } else {
-            "本機未偵測到 Google／系統語音辨識服務；建議使用下方 100% 離線語音包"
-        }
+        return "本機未偵測到 Google／系統語音辨識服務；建議使用下方 100% 離線語音包"
     }
 }

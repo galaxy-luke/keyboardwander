@@ -125,9 +125,11 @@ class OfflineVoiceService : Service() {
     private var sysSpeechNonce: Long = 0L
     private var sysSpeechListening: Boolean = false
     private var sysSpeechFinishNow: (() -> Unit)? = null
+    private var sysSpeechScheduleRestart: (() -> Unit)? = null
     private var sysSpeechTicker: Runnable? = null
     private var sysSpeechRestartRunnable: Runnable? = null
     private var sysSpeechFinishWatchdog: Runnable? = null
+    private var sysSpeechInterruptWatchdog: Runnable? = null
 
     @Volatile private var activeSessionIsGoogleSystem: Boolean = false
     @Volatile private var lastTtftMs: Long = 0L
@@ -258,7 +260,7 @@ class OfflineVoiceService : Service() {
             mainHandler.post { stopSystemSpeechOnMainThread() }
 
             var waitForTrampolineLatch: java.util.concurrent.CountDownLatch? = null
-            if (!tryPromoteMicrophoneFgs()) {
+            if (!useGoogleSystem && !tryPromoteMicrophoneFgs()) {
                 val latch = java.util.concurrent.CountDownLatch(1)
                 fgsPromoteNonce = sessionNonce
                 fgsPromoteLatch = latch
@@ -316,6 +318,15 @@ class OfflineVoiceService : Service() {
                 mainHandler.post {
                     if (sysSpeechNonce == sessionNonce && sysSpeechRecognizer != null) {
                         runCatching { sysSpeechRecognizer?.cancel() }
+                        sysSpeechInterruptWatchdog?.let { mainHandler.removeCallbacks(it) }
+                        val wd = Runnable {
+                            if (sysSpeechNonce == sessionNonce && interruptRequested.compareAndSet(true, false)) {
+                                sysSpeechListening = false
+                                sysSpeechScheduleRestart?.invoke()
+                            }
+                        }
+                        sysSpeechInterruptWatchdog = wd
+                        mainHandler.postDelayed(wd, 600L)
                     }
                 }
             }
@@ -820,7 +831,7 @@ class OfflineVoiceService : Service() {
             }
 
             if (!isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce &&
-                hasAudioActivity && liveLen >= MIN_COMMIT_SAMPLES && !timedOut
+                hasAudioActivity && liveLen >= MIN_COMMIT_SAMPLES
             ) {
                 val tail = liveBuf.copyOf(liveLen)
                 val ep = utteranceEpoch.getAndIncrement()
@@ -1353,8 +1364,11 @@ class OfflineVoiceService : Service() {
         sysSpeechRestartRunnable = null
         sysSpeechFinishWatchdog?.let { mainHandler.removeCallbacks(it) }
         sysSpeechFinishWatchdog = null
+        sysSpeechInterruptWatchdog?.let { mainHandler.removeCallbacks(it) }
+        sysSpeechInterruptWatchdog = null
         sysSpeechListening = false
         sysSpeechFinishNow = null
+        sysSpeechScheduleRestart = null
         runCatching { sysSpeechRecognizer?.cancel() }
         runCatching { sysSpeechRecognizer?.destroy() }
         sysSpeechRecognizer = null
@@ -1370,6 +1384,18 @@ class OfflineVoiceService : Service() {
         mainHandler.post {
             if (isSessionKilled(sessionNonce) || activeNonce.get() != sessionNonce) return@post
             stopSystemSpeechOnMainThread()
+            if (finishRequested.get()) {
+                synchronized(sessionLock) {
+                    if (activeNonce.get() == sessionNonce) activeNonce.set(0L)
+                    finishRequested.set(false)
+                }
+                demoteForegroundImmediate()
+                if (!isSessionKilled(sessionNonce)) {
+                    runCatching { callback.onStateChanged(sessionNonce, 4) }
+                }
+                scheduleIdleShutdown()
+                return@post
+            }
 
             if (!SystemVoiceImeHelper.isSpeechServiceReady(this)) {
                 errorCount++
@@ -1473,6 +1499,13 @@ class OfflineVoiceService : Service() {
                 }
                 finishToPaused()
             }
+            sysSpeechScheduleRestart = {
+                utteranceId++
+                revSeq = 0
+                lastPartial = ""
+                speechSeen = false
+                scheduleNextListen(50L)
+            }
 
             val ticker = object : Runnable {
                 override fun run() {
@@ -1562,6 +1595,8 @@ class OfflineVoiceService : Service() {
                     sysSpeechListening = false
                     sysSpeechFinishWatchdog?.let { mainHandler.removeCallbacks(it) }
                     sysSpeechFinishWatchdog = null
+                    sysSpeechInterruptWatchdog?.let { mainHandler.removeCallbacks(it) }
+                    sysSpeechInterruptWatchdog = null
                     val raw = results
                         ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         ?.firstOrNull()
@@ -1597,6 +1632,8 @@ class OfflineVoiceService : Service() {
                     sysSpeechListening = false
                     sysSpeechFinishWatchdog?.let { mainHandler.removeCallbacks(it) }
                     sysSpeechFinishWatchdog = null
+                    sysSpeechInterruptWatchdog?.let { mainHandler.removeCallbacks(it) }
+                    sysSpeechInterruptWatchdog = null
                     if (interruptRequested.get()) {
                         interruptRequested.set(false)
                         utteranceId++

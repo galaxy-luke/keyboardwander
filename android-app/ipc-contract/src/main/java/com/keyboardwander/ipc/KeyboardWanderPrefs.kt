@@ -155,21 +155,23 @@ data class KeyboardWanderPrefs(
         fun load(context: Context): KeyboardWanderPrefs = loadFromFile(prefsFile(context))
 
         internal fun loadFromFile(f: File): KeyboardWanderPrefs {
-            val path = f.absolutePath
-            val stamp = fileStamp(f)
-            val snap = prefsCache
-            if (snap != null && snap.path == path && snap.stamp == stamp) {
-                return snap.value
+            synchronized(inProcessLock) {
+                val path = f.absolutePath
+                val stamp = fileStamp(f)
+                val snap = prefsCache
+                if (snap != null && snap.path == path && snap.stamp == stamp) {
+                    return snap.value
+                }
+                val parsed = if (!f.isFile) {
+                    KeyboardWanderPrefs()
+                } else {
+                    val p = Properties()
+                    runCatching { f.inputStream().use { p.load(it) } }
+                    fromProperties(p)
+                }
+                prefsCache = PrefsCache(path, stamp, parsed)
+                return parsed
             }
-            val parsed = if (!f.isFile) {
-                KeyboardWanderPrefs()
-            } else {
-                val p = Properties()
-                runCatching { f.inputStream().use { p.load(it) } }
-                fromProperties(p)
-            }
-            prefsCache = PrefsCache(path, stamp, parsed)
-            return parsed
         }
 
         internal fun fromProperties(p: Properties): KeyboardWanderPrefs {

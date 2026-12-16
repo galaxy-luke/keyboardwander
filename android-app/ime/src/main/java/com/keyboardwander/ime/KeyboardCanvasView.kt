@@ -71,6 +71,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
     private var mode: KeyboardMode = KeyboardMode.DAQIAN_41
     private var shiftState: ShiftState = ShiftState.OFF
     private var simplifiedMode: Boolean = false
+    private var isPasswordLayout: Boolean = false
     private var incognitoActive: Boolean = false
     private var enterLabel: String = "換行 ↵"
     private var enterSubLabel: String = ""
@@ -420,6 +421,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
         } else {
             0
         },
+        isPasswordMode = isPasswordLayout,
     )
 
     fun setIncognitoActive(active: Boolean) {
@@ -454,10 +456,12 @@ class KeyboardCanvasView(context: Context) : View(context) {
         isNewlineMode: Boolean = false,
         isSimplified: Boolean = false,
         newEnterVisual: EnterKeyVisual = if (isNewlineMode) EnterKeyVisual.NEWLINE else EnterKeyVisual.GO,
+        isPasswordField: Boolean = false,
     ) {
         mode = newMode
         shiftState = newShiftState
         simplifiedMode = isSimplified
+        isPasswordLayout = isPasswordField
         enterLabel = newEnterLabel
         enterSubLabel = newEnterSubLabel
         enterVisual = newEnterVisual

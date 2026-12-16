@@ -590,6 +590,7 @@ class KeyboardWanderImeService : InputMethodService() {
             val shortcuts = EncryptedUserDb.loadShortcuts(this)
             lastLoadedShortcutsDbMtime = dbStamp
             userDbMounted = true
+            flushPendingBoostsAsync()
             mainHandler.post {
                 cachedPersonalShortcuts = shortcuts
                 if (!isLearningBlocked() && !isPasswordField && !isDeviceLockedSafe()) {
@@ -617,13 +618,13 @@ class KeyboardWanderImeService : InputMethodService() {
     }
 
     private fun flushPendingBoostsAsync() {
+        if (!isUserUnlockedSafe() || isDeviceLockedSafe()) return
         val batch: List<Triple<String, String, String>>
         synchronized(pendingBoostLock) {
             if (pendingBoosts.isEmpty()) return
             batch = ArrayList(pendingBoosts)
             pendingBoosts.clear()
         }
-        if (!isUserUnlockedSafe() || isDeviceLockedSafe()) return
         ioExecutor.execute {
             EncryptedUserDb.recordBoostBatch(this, batch)
         }
@@ -2901,7 +2902,7 @@ class KeyboardWanderImeService : InputMethodService() {
         }
         val label = if (showNewlineNow) "換行 ↵" else actionDisplayName(appImeAction)
         val sub = if (showNewlineNow) "" else "↵"
-        keyboardView.setLayoutState(mode, shiftState, label, sub, showNewlineNow, simplifiedMode, visual)
+        keyboardView.setLayoutState(mode, shiftState, label, sub, showNewlineNow, simplifiedMode, visual, isPasswordField)
     }
 
     private fun insertDirectNewline() {
@@ -3142,6 +3143,7 @@ class KeyboardWanderImeService : InputMethodService() {
     }
 
     private fun toggleEmojiPanel() {
+        if (isPasswordField || mode == KeyboardMode.QWERTY_PASSWORD) return
         if (!::emojiPanel.isInitialized) return
         if (emojiPanelOpen) {
             closeEmojiPanel()
