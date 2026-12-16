@@ -1,23 +1,21 @@
 (() => {
-  // 1. Light/Dark Theme Toggle (persists only in localStorage, zero cookies/trackers)
+  // 1. Theme Toggle: default to "light" (04 Atelier Gouache), optional "dark" (Evening Indigo)
   const root = document.documentElement;
   const saved = (() => {
     try { return localStorage.getItem("fengkey_web_theme"); } catch { return null; }
   })();
-  if (saved === "dark" || saved === "light") {
-    root.setAttribute("data-theme", saved);
-  }
+  const initialTheme = saved === "dark" ? "dark" : "light";
+  root.setAttribute("data-theme", initialTheme);
+
   const toggleBtn = document.getElementById("themeToggle");
   if (toggleBtn) {
     const syncLabel = () => {
-      const cur = root.getAttribute("data-theme") ||
-        (window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
-      toggleBtn.textContent = cur === "dark" ? "切換淺色" : "切換深色";
+      const cur = root.getAttribute("data-theme") === "dark" ? "dark" : "light";
+      toggleBtn.textContent = cur === "dark" ? "繪本淺色" : "暮色深色";
     };
     syncLabel();
     toggleBtn.addEventListener("click", () => {
-      const cur = root.getAttribute("data-theme") ||
-        (window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+      const cur = root.getAttribute("data-theme") === "dark" ? "dark" : "light";
       const next = cur === "dark" ? "light" : "dark";
       root.setAttribute("data-theme", next);
       try { localStorage.setItem("fengkey_web_theme", next); } catch {}
