@@ -1,6 +1,17 @@
 name = "keyboardwander-ops-worker"
 main = "src/worker.js"
-compatibility_date = "2026-01-01"
+compatibility_date = "2026-05-04"
+
+# Bind ONLY dedicated app subdomain (NEVER bind kiliancraft.com or www.kiliancraft.com!)
+routes = [
+  { pattern = "keyboardwander.kiliancraft.com", custom_domain = true }
+]
+
+[observability]
+enabled = true
+
+[observability.traces]
+enabled = true
 
 # Serves the keyboardwander.kiliancraft.com dedicated product website static assets directly from Worker Assets
 # (isolated subdomain under kiliancraft.com; NEVER binds apex kiliancraft.com or www.kiliancraft.com).
@@ -14,20 +25,17 @@ UPDATE_DOMAIN = "keyboardwander.kiliancraft.com"
 ADMIN_DOMAIN = "keyboardwander-admin.kiliancraft.com"
 GITHUB_REPO = "galaxy-luke/keyboardwander"
 
-# Bind your Cloudflare D1 database (create via: npx wrangler d1 create keyboardwander-zero-pii-ops)
+# Cloudflare D1 database (Zero-PII contacts, anonymous download counters, debug tickets)
 [[d1_databases]]
 binding = "DB"
 database_name = "keyboardwander-zero-pii-ops"
-database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+database_id = "4ecfb1d2-d817-4706-a683-0057f4724358"
 
-# Bind your Cloudflare R2 bucket (create via: npx wrangler r2 bucket create keyboardwander-packs)
+# Cloudflare R2 bucket (signed manifest.json & optional offline model/dict packs)
 [[r2_buckets]]
 binding = "PACKS_BUCKET"
 bucket_name = "keyboardwander-packs"
 
 # Configure secret token via: npx wrangler secret put ADMIN_API_TOKEN
-# Bind ONLY dedicated app subdomain in Cloudflare Dashboard -> Workers -> Triggers -> Custom Domains:
-#   - keyboardwander.kiliancraft.com
-#   (NEVER bind kiliancraft.com or www.kiliancraft.com here!)
 # Admin Pages project Custom Domain (protect with Cloudflare Zero Trust Access!):
 #   - keyboardwander-admin.kiliancraft.com

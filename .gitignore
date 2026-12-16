@@ -45,3 +45,9 @@ models/
 *.bin
 *.gguf
 *.tar.bz2
+
+# Node / Cloudflare Wrangler local build & secret files
+node_modules/
+**/node_modules/
+**/.wrangler/
+**/.dev.vars

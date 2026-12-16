@@ -1,0 +1,12 @@
+{
+  "name": "keyboardwander-ops-worker",
+  "private": true,
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "deploy:admin": "wrangler deploy --config wrangler.admin.toml"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

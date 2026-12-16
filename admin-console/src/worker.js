@@ -18,6 +18,22 @@ const JSON_HEADERS = {
   "referrer-policy": "no-referrer",
 };
 
+function adminCorsHeaders(request, env) {
+  const origin = request.headers.get("origin") || "";
+  const allowed = new Set([
+    env.ADMIN_DOMAIN ? `https://${env.ADMIN_DOMAIN}` : "",
+    "https://keyboardwander-admin.pages.dev",
+  ]);
+  const headers = { ...JSON_HEADERS, vary: "Origin" };
+  if (origin && allowed.has(origin)) {
+    headers["access-control-allow-origin"] = origin;
+    headers["access-control-allow-methods"] = "GET, PUT, PATCH, OPTIONS";
+    headers["access-control-allow-headers"] = "authorization, content-type";
+    headers["access-control-max-age"] = "86400";
+  }
+  return headers;
+}
+
 const ALLOWED_CONTACT_CATEGORIES = new Set(["bug", "feature", "security", "sponsor", "other"]);
 const ALLOWED_CONTACT_STATUSES = new Set(["new", "replied", "archived"]);
 const ALLOWED_TICKET_STATUSES = new Set(["open", "resolved"]);
@@ -202,7 +218,7 @@ export default {
           headers: JSON_HEADERS,
         });
       }
-      if (data.report_schema !== "keyboardwander-zero-pii-v1" && data.report_schema !== "keyboardwander-zero-pii-v1") {
+      if (data.report_schema !== "keyboardwander-zero-pii-v1") {
         return new Response(JSON.stringify({ error: "unsupported_schema" }), {
           status: 400,
           headers: JSON_HEADERS,
@@ -252,12 +268,16 @@ export default {
       return new Response(JSON.stringify({ ok: true }), { status: 201, headers: JSON_HEADERS });
     }
 
-    // 5. Maintainer-only Admin APIs (Bearer constant-time auth + Cloudflare Zero Trust recommended)
+    // 5. Maintainer-only Admin APIs (Bearer constant-time auth + strict Admin Origin CORS + Zero Trust recommended)
     if (path.startsWith("/api/admin/")) {
+      const adminHeaders = adminCorsHeaders(request, env);
+      if (request.method === "OPTIONS") {
+        return new Response(null, { status: 204, headers: adminHeaders });
+      }
       if (!(await isAdminAuthorized(request, env))) {
         return new Response(JSON.stringify({ error: "unauthorized" }), {
           status: 401,
-          headers: JSON_HEADERS,
+          headers: adminHeaders,
         });
       }
 
@@ -285,7 +305,7 @@ export default {
           : [];
         return new Response(JSON.stringify({ downloads, tickets, contacts }), {
           status: 200,
-          headers: JSON_HEADERS,
+          headers: adminHeaders,
         });
       }
 
@@ -293,11 +313,11 @@ export default {
       if (request.method === "PATCH" && path.startsWith("/api/admin/contact/")) {
         const id = Number(path.slice("/api/admin/contact/".length));
         if (!Number.isInteger(id) || id <= 0) {
-          return new Response(JSON.stringify({ error: "invalid_id" }), { status: 400, headers: JSON_HEADERS });
+          return new Response(JSON.stringify({ error: "invalid_id" }), { status: 400, headers: adminHeaders });
         }
         const body = await request.json().catch(() => null);
         if (!body) {
-          return new Response(JSON.stringify({ error: "invalid_json" }), { status: 400, headers: JSON_HEADERS });
+          return new Response(JSON.stringify({ error: "invalid_json" }), { status: 400, headers: adminHeaders });
         }
         const status = ALLOWED_CONTACT_STATUSES.has(String(body.status)) ? String(body.status) : "new";
         const note = String(body.admin_note || "").slice(0, 500);
@@ -306,37 +326,37 @@ export default {
             `UPDATE contact_messages SET status = ?1, admin_note = ?2 WHERE id = ?3`
           ).bind(status, note, id).run();
         }
-        return new Response(JSON.stringify({ ok: true }), { status: 200, headers: JSON_HEADERS });
+        return new Response(JSON.stringify({ ok: true }), { status: 200, headers: adminHeaders });
       }
 
       // 5c. Update debug ticket status
       if (request.method === "PATCH" && path.startsWith("/api/admin/ticket/")) {
         const id = Number(path.slice("/api/admin/ticket/".length));
         if (!Number.isInteger(id) || id <= 0) {
-          return new Response(JSON.stringify({ error: "invalid_id" }), { status: 400, headers: JSON_HEADERS });
+          return new Response(JSON.stringify({ error: "invalid_id" }), { status: 400, headers: adminHeaders });
         }
         const body = await request.json().catch(() => null);
         const status = ALLOWED_TICKET_STATUSES.has(String(body?.status)) ? String(body.status) : "open";
         if (env.DB) {
           await env.DB.prepare(`UPDATE debug_tickets SET status = ?1 WHERE id = ?2`).bind(status, id).run();
         }
-        return new Response(JSON.stringify({ ok: true }), { status: 200, headers: JSON_HEADERS });
+        return new Response(JSON.stringify({ ok: true }), { status: 200, headers: adminHeaders });
       }
 
       // 5d. Publish offline-signed Ed25519 + ML-DSA-65 manifest envelope directly to R2
       if (request.method === "PUT" && path === "/api/admin/manifest") {
         if (!env.PACKS_BUCKET) {
-          return new Response(JSON.stringify({ error: "r2_not_bound" }), { status: 500, headers: JSON_HEADERS });
+          return new Response(JSON.stringify({ error: "r2_not_bound" }), { status: 500, headers: adminHeaders });
         }
         const raw = await request.text();
         if (raw.length > 512 * 1024) {
-          return new Response(JSON.stringify({ error: "manifest_too_large" }), { status: 413, headers: JSON_HEADERS });
+          return new Response(JSON.stringify({ error: "manifest_too_large" }), { status: 413, headers: adminHeaders });
         }
         let envJson;
         try {
           envJson = JSON.parse(raw);
         } catch {
-          return new Response(JSON.stringify({ error: "invalid_json" }), { status: 400, headers: JSON_HEADERS });
+          return new Response(JSON.stringify({ error: "invalid_json" }), { status: 400, headers: adminHeaders });
         }
         if (
           typeof envJson.payload_b64 !== "string" || envJson.payload_b64.length < 16 ||
@@ -345,7 +365,7 @@ export default {
         ) {
           return new Response(
             JSON.stringify({ error: "missing_hybrid_envelope_fields (expected payload_b64, signature_ed25519, signature_mldsa65)" }),
-            { status: 400, headers: JSON_HEADERS }
+            { status: 400, headers: adminHeaders }
           );
         }
         await env.PACKS_BUCKET.put("manifest.json", raw, {
@@ -353,11 +373,11 @@ export default {
         });
         return new Response(JSON.stringify({ ok: true, bytes: raw.length }), {
           status: 200,
-          headers: JSON_HEADERS,
+          headers: adminHeaders,
         });
       }
 
-      return new Response(JSON.stringify({ error: "not_found" }), { status: 404, headers: JSON_HEADERS });
+      return new Response(JSON.stringify({ error: "not_found" }), { status: 404, headers: adminHeaders });
     }
 
     // 6. Clean static website routing for keyboardwander.kiliancraft.com (/privacy -> /privacy.html, /terms -> /terms.html)

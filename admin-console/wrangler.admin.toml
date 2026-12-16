@@ -1,0 +1,16 @@
+name = "keyboardwander-admin"
+compatibility_date = "2026-05-04"
+
+# Bind ONLY dedicated admin subdomain (protect with Cloudflare Zero Trust Access!)
+routes = [
+  { pattern = "keyboardwander-admin.kiliancraft.com", custom_domain = true }
+]
+
+[observability]
+enabled = true
+
+[observability.traces]
+enabled = true
+
+[assets]
+directory = "./public"
