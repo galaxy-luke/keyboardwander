@@ -3,18 +3,34 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Adaptive icon foreground safe zone (centered 64x64 glyph inside 108x108) -->
+    <!-- Style 02 Japanese Zen Minimalist Seal foreground inside 66x66 adaptive safe zone -->
     <group
-        android:translateX="22"
-        android:translateY="22">
+        android:translateX="19"
+        android:translateY="19"
+        android:scaleX="0.70"
+        android:scaleY="0.70">
+        <!-- Subtle sage inner seal frame -->
         <path
-            android:fillColor="#FFFFFF"
-            android:pathData="M22,15 L42,15 C45.31,15 48,17.69 48,21 C48,24.31 45.31,27 42,27 L22,27 C18.69,27 16,24.31 16,21 C16,17.69 18.69,15 22,15 Z" />
+            android:pathData="M24,6 L76,6 C85.94,6 94,14.06 94,24 L94,76 C94,85.94 85.94,94 76,94 L24,94 C14.06,94 6,85.94 6,76 L6,24 C6,14.06 14.06,6 24,6 Z"
+            android:strokeColor="#3A6A52"
+            android:strokeWidth="2.0" />
+        <!-- Mechanical keycap arch silhouette -->
         <path
-            android:fillColor="#B2F0E8"
-            android:pathData="M21.5,31 L33.5,31 C36.54,31 39,33.46 39,36.5 C39,39.54 36.54,42 33.5,42 L21.5,42 C18.46,42 16,39.54 16,36.5 C16,33.46 18.46,31 21.5,31 Z" />
+            android:pathData="M31.5,31.5 C43.5,28.2 56.5,28.2 68.5,31.5 C71.6,32.4 73.2,35.1 73.9,39.2 L77.4,61.5 C78.4,67.6 74.6,71.5 68.4,71.5 L31.6,71.5 C25.4,71.5 21.6,67.6 22.6,61.5 L26.1,39.2 C26.8,35.1 28.4,32.4 31.5,31.5 Z"
+            android:strokeColor="#1F2837"
+            android:strokeWidth="4.8"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <!-- Flowing W wandering mountain-trail glyph -->
         <path
-            android:fillColor="#FFFFFF"
-            android:pathData="M22,15 C25.31,15 28,17.69 28,21 L28,43 C28,46.31 25.31,49 22,49 C18.69,49 16,46.31 16,43 L16,21 C16,17.69 18.69,15 22,15 Z" />
+            android:pathData="M32.8,40.2 C36.2,44.0 37.8,57.8 41.2,58.6 C44.5,59.4 47.0,44.8 50.0,44.8 C53.0,44.8 55.5,59.4 58.8,58.6 C62.3,57.8 64.8,41.8 72.8,36.6"
+            android:strokeColor="#1F2837"
+            android:strokeWidth="4.8"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <!-- Warm vermilion-clay artist seal dot -->
+        <path
+            android:fillColor="#C6694D"
+            android:pathData="M82.5,67.2 A3.6,3.6 0 1,0 82.5,74.4 A3.6,3.6 0 1,0 82.5,67.2 Z" />
     </group>
 </vector>

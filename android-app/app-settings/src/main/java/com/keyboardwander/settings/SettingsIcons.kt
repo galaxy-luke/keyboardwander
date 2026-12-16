@@ -29,8 +29,9 @@ internal enum class SettingsIcon {
 }
 
 /**
- * Geometric Keyboard-Wander Brand Logo (dir-2.html: two staggered breeze keycaps forming a crisp F).
- * Dynamically adapts its fill colors to the currently active ImeThemePalette.
+ * Style 02 Japanese Zen Minimalist Seal Brand Logo for Keyboard-Wander (鍵盤漫遊):
+ * Warm washi rounded square framed in soft sage, deep sumi keycap arch + flowing W trail,
+ * and vermilion-clay artist seal dot. Adapts cleanly across light & dark themes.
  */
 internal class KeyboardWanderLogoDrawable(
     private val sizePx: Int,
@@ -38,25 +39,63 @@ internal class KeyboardWanderLogoDrawable(
     accentText: Int,
 ) : Drawable() {
 
-    private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accentBg }
-    private val fgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accentText }
-    private val midBarPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = 0xFFF7F1E5.toInt()
+    }
+    private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2.0f
+        color = 0xFF3A6A52.toInt()
+    }
+    private val inkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 4.8f
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        color = 0xFF1F2837.toInt()
+    }
+    private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = 0xFFC6694D.toInt()
+    }
     private val rect = RectF()
+    private val keycapPath = Path()
+    private val wavePath = Path()
 
     init {
+        buildPaths()
         setPaletteColors(accentBg, accentText)
         setBounds(0, 0, sizePx, sizePx)
     }
 
+    private fun buildPaths() {
+        keycapPath.reset()
+        keycapPath.moveTo(31.5f, 31.5f)
+        keycapPath.cubicTo(43.5f, 28.2f, 56.5f, 28.2f, 68.5f, 31.5f)
+        keycapPath.cubicTo(71.6f, 32.4f, 73.2f, 35.1f, 73.9f, 39.2f)
+        keycapPath.lineTo(77.4f, 61.5f)
+        keycapPath.cubicTo(78.4f, 67.6f, 74.6f, 71.5f, 68.4f, 71.5f)
+        keycapPath.lineTo(31.6f, 71.5f)
+        keycapPath.cubicTo(25.4f, 71.5f, 21.6f, 67.6f, 22.6f, 61.5f)
+        keycapPath.lineTo(26.1f, 39.2f)
+        keycapPath.cubicTo(26.8f, 35.1f, 28.4f, 32.4f, 31.5f, 31.5f)
+        keycapPath.close()
+
+        wavePath.reset()
+        wavePath.moveTo(32.8f, 40.2f)
+        wavePath.cubicTo(36.2f, 44.0f, 37.8f, 57.8f, 41.2f, 58.6f)
+        wavePath.cubicTo(44.5f, 59.4f, 47.0f, 44.8f, 50.0f, 44.8f)
+        wavePath.cubicTo(53.0f, 44.8f, 55.5f, 59.4f, 58.8f, 58.6f)
+        wavePath.cubicTo(62.3f, 57.8f, 64.8f, 41.8f, 72.8f, 36.6f)
+    }
+
     fun setPaletteColors(accentBg: Int, accentText: Int) {
-        bgPaint.color = accentBg
-        fgPaint.color = accentText
-        midBarPaint.color = Color.argb(
-            180,
-            Color.red(accentText),
-            Color.green(accentText),
-            Color.blue(accentText),
-        )
+        // Keep signature Zen Seal identity consistent across all 22 themes
+        bgPaint.color = 0xFFF7F1E5.toInt()
+        borderPaint.color = 0xFF3A6A52.toInt()
+        inkPaint.color = 0xFF1F2837.toInt()
+        dotPaint.color = 0xFFC6694D.toInt()
         invalidateSelf()
     }
 
@@ -65,30 +104,33 @@ internal class KeyboardWanderLogoDrawable(
 
     override fun draw(canvas: Canvas) {
         val b = bounds
-        val s = minOf(b.width(), b.height()) / 64f
+        val s = minOf(b.width(), b.height()) / 100f
         if (s <= 0f) return
         canvas.save()
         canvas.translate(b.left.toFloat(), b.top.toFloat())
         canvas.scale(s, s)
-        rect.set(2f, 2f, 62f, 62f)
-        canvas.drawRoundRect(rect, 18f, 18f, bgPaint)
-        rect.set(16f, 15f, 48f, 27f)
-        canvas.drawRoundRect(rect, 6f, 6f, fgPaint)
-        rect.set(16f, 31f, 39f, 42f)
-        canvas.drawRoundRect(rect, 5.5f, 5.5f, midBarPaint)
-        rect.set(16f, 15f, 28f, 49f)
-        canvas.drawRoundRect(rect, 6f, 6f, fgPaint)
+        rect.set(2f, 2f, 98f, 98f)
+        canvas.drawRoundRect(rect, 22f, 22f, bgPaint)
+        rect.set(7f, 7f, 93f, 93f)
+        canvas.drawRoundRect(rect, 18f, 18f, borderPaint)
+        canvas.drawPath(keycapPath, inkPaint)
+        canvas.drawPath(wavePath, inkPaint)
+        canvas.drawCircle(82.5f, 70.8f, 3.8f, dotPaint)
         canvas.restore()
     }
 
     override fun setAlpha(alpha: Int) {
         bgPaint.alpha = alpha
-        fgPaint.alpha = alpha
+        borderPaint.alpha = alpha
+        inkPaint.alpha = alpha
+        dotPaint.alpha = alpha
     }
 
     override fun setColorFilter(colorFilter: ColorFilter?) {
         bgPaint.colorFilter = colorFilter
-        fgPaint.colorFilter = colorFilter
+        borderPaint.colorFilter = colorFilter
+        inkPaint.colorFilter = colorFilter
+        dotPaint.colorFilter = colorFilter
     }
 
     @Deprecated("Deprecated in Java")
