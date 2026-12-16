@@ -1425,10 +1425,17 @@ class FengKeyImeService : InputMethodService() {
         topToolbar.showUndoChip(false)
 
         isPasswordField = isPasswordInputField(info)
+        val isNumericField = isNumericInputField(info)
         mode = when {
+            isNumericField -> KeyboardMode.NUMPAD
             isPasswordField -> KeyboardMode.QWERTY_PASSWORD
             isAsciiOnlyField(info) -> KeyboardMode.QWERTY_EN
             else -> preferredChineseMode()
+        }
+        if (isPasswordField) {
+            lastAlphaMode = KeyboardMode.QWERTY_PASSWORD
+        } else if (lastAlphaMode == KeyboardMode.QWERTY_PASSWORD) {
+            lastAlphaMode = if (isAsciiOnlyField(info)) KeyboardMode.QWERTY_EN else preferredChineseMode()
         }
         if (mode == KeyboardMode.DAQIAN_41 || mode == KeyboardMode.ZHUYIN_ETEN26 ||
             mode == KeyboardMode.ZHUYIN_HSU26 || mode == KeyboardMode.ZHUYIN_3X4 ||
@@ -2606,7 +2613,10 @@ class FengKeyImeService : InputMethodService() {
                     clearStrokeComposing(commitTop = true)
                     return
                 }
-                if (isPasswordField || mode == KeyboardMode.QWERTY_PASSWORD) {
+                if (isPasswordField || mode == KeyboardMode.QWERTY_PASSWORD ||
+                    mode == KeyboardMode.NUMPAD || mode == KeyboardMode.SYMBOLS_123 ||
+                    mode == KeyboardMode.SYMBOLS_MORE
+                ) {
                     ic.commitText(" ", 1)
                     return
                 }
@@ -3543,6 +3553,14 @@ class FengKeyImeService : InputMethodService() {
         runOnUiThreadSafe {
             updateVoiceBarState(0)
         }
+    }
+
+    private fun isNumericInputField(info: EditorInfo?): Boolean {
+        if (info == null) return false
+        val cls = info.inputType and InputType.TYPE_MASK_CLASS
+        return cls == InputType.TYPE_CLASS_NUMBER ||
+            cls == InputType.TYPE_CLASS_PHONE ||
+            cls == InputType.TYPE_CLASS_DATETIME
     }
 
     private fun isPasswordInputField(info: EditorInfo?): Boolean {

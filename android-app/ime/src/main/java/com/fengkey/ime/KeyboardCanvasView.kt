@@ -526,7 +526,20 @@ class KeyboardCanvasView(context: Context) : View(context) {
             var cursorX = padX
             for (k in row) {
                 val kw = unitW * k.weight
-                keyBoxes.add(KeyBox(k, RectF(cursorX, top, cursorX + kw, bottom)))
+                val rect = if (k.action == KeyAction.MODE_TOGGLE_ZH_EN) {
+                    // Add generous top (away from ㄈ / Shift) & right (away from 123) breathing gap to prevent mis-taps
+                    val extraTopGap = 6.0f * density
+                    val extraRightGap = 6.0f * density
+                    RectF(
+                        cursorX,
+                        (top + extraTopGap).coerceAtMost(bottom - 24f * density),
+                        (cursorX + kw - extraRightGap).coerceAtLeast(cursorX + 24f * density),
+                        bottom,
+                    )
+                } else {
+                    RectF(cursorX, top, cursorX + kw, bottom)
+                }
+                keyBoxes.add(KeyBox(k, rect))
                 cursorX += kw + keyGap
             }
         }
@@ -571,6 +584,12 @@ class KeyboardCanvasView(context: Context) : View(context) {
         var best: KeyBox? = null
         var bestDist = Float.MAX_VALUE
         for (box in keyBoxes) {
+            // Never capture gap-fallback touches from the safety moat above (ㄈ/Shift) or right (123) of [中/En]
+            if (box.spec.action == KeyAction.MODE_TOGGLE_ZH_EN &&
+                (y < box.rect.top || x > box.rect.right)
+            ) {
+                continue
+            }
             val cx = box.rect.centerX()
             val cy = box.rect.centerY()
             val d = (x - cx) * (x - cx) + (y - cy) * (y - cy)

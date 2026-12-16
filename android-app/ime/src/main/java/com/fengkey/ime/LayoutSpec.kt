@@ -18,6 +18,7 @@ enum class KeyboardMode {
     PINYIN_26,
     QWERTY_EN,
     QWERTY_PASSWORD,
+    NUMPAD,
     SYMBOLS_123,
     SYMBOLS_MORE,
 }
@@ -160,6 +161,7 @@ object LayoutSpec {
                 isPasswordMode = true,
                 simplifiedMode = simplifiedMode,
             )
+            KeyboardMode.NUMPAD -> buildNumpadRows(enterLabel, enterSubLabel)
             KeyboardMode.SYMBOLS_123 -> buildSymbolsNumpadRows(enterLabel, enterSubLabel)
             KeyboardMode.SYMBOLS_MORE -> buildSymbolsMoreRows(enterLabel, enterSubLabel)
         }
@@ -782,6 +784,41 @@ object LayoutSpec {
         )
         return rows
     }
+
+    /**
+     * SwiftKey-style dedicated 4x5 Numpad for numeric / decimal / amount / phone / datetime / numeric-PIN fields:
+     * Aligned columns [1.4f, 2.4f, 2.4f, 2.4f, 1.4f] = 10.0f total width.
+     */
+    private fun buildNumpadRows(enterLabel: String, enterSubLabel: String): List<List<KeySpec>> = listOf(
+        listOf(
+            lit("-", "-", 1.4f),
+            lit("1", "1", 2.4f, numericHighlight = true),
+            lit("2", "2", 2.4f, numericHighlight = true),
+            lit("3", "3", 2.4f, numericHighlight = true),
+            lit("+", "+", 1.4f, sub = "*", flick = "*"),
+        ),
+        listOf(
+            lit("/", "/", 1.4f, sub = ":", flick = ":"),
+            lit("4", "4", 2.4f, numericHighlight = true),
+            lit("5", "5", 2.4f, numericHighlight = true),
+            lit("6", "6", 2.4f, numericHighlight = true),
+            KeySpec(label = "空白", action = KeyAction.SPACE, weight = 1.4f),
+        ),
+        listOf(
+            fn("符號", KeyAction.MODE_SYMBOLS, 1.4f),
+            lit("7", "7", 2.4f, numericHighlight = true),
+            lit("8", "8", 2.4f, numericHighlight = true),
+            lit("9", "9", 2.4f, numericHighlight = true),
+            fn("⌫", KeyAction.BACKSPACE, 1.4f),
+        ),
+        listOf(
+            fn("返回", KeyAction.MODE_RETURN_ALPHA, 1.4f),
+            lit(",", ",", 2.4f, sub = "#", flick = "#"),
+            lit("0", "0", 2.4f, numericHighlight = true),
+            lit(".", ".", 2.4f),
+            enterKey(enterLabel, enterSubLabel, 1.4f),
+        ),
+    )
 
     /**
      * SwiftKey-style 4-row Calculator Numpad + Symbols layout:
