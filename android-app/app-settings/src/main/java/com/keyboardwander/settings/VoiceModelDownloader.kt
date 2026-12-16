@@ -1,6 +1,14 @@
 package com.keyboardwander.settings
 
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import com.keyboardwander.ipc.OfflineModelRegistry
 import java.io.File
 import java.io.FileOutputStream
@@ -122,6 +130,11 @@ object VoiceModelDownloader {
     @Volatile private var activePack: Pack? = null
     @Volatile private var activeCallback: Callback? = null
     @Volatile private var latestProgress: ProgressSnapshot? = null
+    @Volatile private var notifyProgressInShade: Boolean = false
+    @Volatile private var lastNotifUpdateMs: Long = 0L
+
+    private const val NOTIF_CHANNEL_ID = "fk_model_download"
+    private const val NOTIF_ID = 4201
 
     fun isDownloading(): Boolean = inFlight.get()
     fun activeDownloadPack(): Pack? = if (inFlight.get()) activePack else null
@@ -146,7 +159,13 @@ object VoiceModelDownloader {
         }
     }
 
-    private fun emitProgress(pack: Pack, downloadedBytes: Long, totalBytes: Long, statusLine: String) {
+    private fun emitProgress(
+        appCtx: Context,
+        pack: Pack,
+        downloadedBytes: Long,
+        totalBytes: Long,
+        statusLine: String,
+    ) {
         val snap = ProgressSnapshot(pack, downloadedBytes, totalBytes, statusLine)
         val cb: Callback?
         synchronized(listenerLock) {
@@ -154,6 +173,105 @@ object VoiceModelDownloader {
             cb = activeCallback
         }
         cb?.onProgress(pack, downloadedBytes, totalBytes, statusLine)
+        if (notifyProgressInShade) {
+            val now = System.currentTimeMillis()
+            if (now - lastNotifUpdateMs >= 450L || downloadedBytes == 0L || downloadedBytes >= totalBytes) {
+                lastNotifUpdateMs = now
+                postProgressNotification(appCtx, pack, downloadedBytes, totalBytes, statusLine)
+            }
+        }
+    }
+
+    private fun ensureNotifChannel(nm: NotificationManager) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm.getNotificationChannel(NOTIF_CHANNEL_ID) == null) {
+            val ch = NotificationChannel(
+                NOTIF_CHANNEL_ID,
+                "離線模型下載進度",
+                NotificationManager.IMPORTANCE_LOW,
+            ).apply {
+                description = "於背景下載離線語音模型包時顯示即時進度"
+                setShowBadge(false)
+            }
+            nm.createNotificationChannel(ch)
+        }
+    }
+
+    private fun canPostNotifications(ctx: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
+        return ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun buildSettingsPendingIntent(ctx: Context): PendingIntent {
+        val intent = Intent().apply {
+            setClassName(ctx.packageName, "com.keyboardwander.settings.SettingsActivity")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        }
+        return PendingIntent.getActivity(
+            ctx,
+            0,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    private fun postProgressNotification(
+        ctx: Context,
+        pack: Pack,
+        downloadedBytes: Long,
+        totalBytes: Long,
+        statusLine: String,
+    ) {
+        if (!canPostNotifications(ctx)) return
+        runCatching {
+            val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            ensureNotifChannel(nm)
+            val pct = if (totalBytes > 0L) ((downloadedBytes * 1000L) / totalBytes).toInt().coerceIn(0, 1000) else 0
+            val doneMb = downloadedBytes / (1024.0 * 1024.0)
+            val totMb = totalBytes / (1024.0 * 1024.0)
+            val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Notification.Builder(ctx, NOTIF_CHANNEL_ID)
+            } else {
+                @Suppress("DEPRECATION")
+                Notification.Builder(ctx)
+            }
+            val notif = builder
+                .setSmallIcon(android.R.drawable.stat_sys_download)
+                .setContentTitle("正在下載 ${pack.displayName} (${pct / 10}%)")
+                .setContentText("%s · %.1f / %.1f MB".format(statusLine, doneMb, totMb))
+                .setProgress(1000, pct, false)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setContentIntent(buildSettingsPendingIntent(ctx))
+                .build()
+            nm.notify(NOTIF_ID, notif)
+        }
+    }
+
+    private fun postTerminalNotification(ctx: Context, title: String, text: String, cancelInstead: Boolean = false) {
+        if (!notifyProgressInShade) return
+        runCatching {
+            val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            if (cancelInstead || !canPostNotifications(ctx)) {
+                nm.cancel(NOTIF_ID)
+                return
+            }
+            ensureNotifChannel(nm)
+            val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Notification.Builder(ctx, NOTIF_CHANNEL_ID)
+            } else {
+                @Suppress("DEPRECATION")
+                Notification.Builder(ctx)
+            }
+            val notif = builder
+                .setSmallIcon(android.R.drawable.stat_sys_download_done)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setAutoCancel(true)
+                .setOngoing(false)
+                .setContentIntent(buildSettingsPendingIntent(ctx))
+                .build()
+            nm.notify(NOTIF_ID, notif)
+        }
     }
 
     fun cancelActiveDownload() {
@@ -169,10 +287,17 @@ object VoiceModelDownloader {
         return ok
     }
 
-    fun startDownload(context: Context, pack: Pack, callback: Callback): Boolean {
+    fun startDownload(
+        context: Context,
+        pack: Pack,
+        notifyBackgroundProgress: Boolean = true,
+        callback: Callback,
+    ): Boolean {
         if (!inFlight.compareAndSet(false, true)) return false
         cancelFlag.set(false)
         activePack = pack
+        notifyProgressInShade = notifyBackgroundProgress
+        lastNotifUpdateMs = 0L
         synchronized(listenerLock) {
             activeCallback = callback
             latestProgress = ProgressSnapshot(pack, 0L, pack.totalBytes, "正在建立 HTTPS 加密連線…")
@@ -192,6 +317,7 @@ object VoiceModelDownloader {
                 pack.files.forEachIndexed { idx, spec ->
                     if (cancelFlag.get()) throw CancelledException()
                     emitProgress(
+                        appCtx,
                         pack,
                         cumulativeBytes,
                         totalBytes,
@@ -204,6 +330,7 @@ object VoiceModelDownloader {
                         cancelFlag = cancelFlag,
                         onStatus = { msg, fileRead ->
                             emitProgress(
+                                appCtx,
                                 pack,
                                 (cumulativeBytes + fileRead).coerceAtMost(totalBytes),
                                 totalBytes,
@@ -215,6 +342,7 @@ object VoiceModelDownloader {
                         if (now - lastReportMs >= 160L) {
                             lastReportMs = now
                             emitProgress(
+                                appCtx,
                                 pack,
                                 (cumulativeBytes + fileRead).coerceAtMost(totalBytes),
                                 totalBytes,
@@ -226,7 +354,7 @@ object VoiceModelDownloader {
                 }
 
                 if (cancelFlag.get()) throw CancelledException()
-                emitProgress(pack, totalBytes, totalBytes, "SHA-512 全檔通過，正在安全寫入本機…")
+                emitProgress(appCtx, pack, totalBytes, totalBytes, "SHA-512 全檔通過，正在安全寫入本機…")
 
                 val finalDir = File(appCtx.filesDir, pack.destRelDir)
                 val backupDir = File(appCtx.filesDir, "${pack.destRelDir}.old_${System.nanoTime()}")
@@ -253,10 +381,16 @@ object VoiceModelDownloader {
                     finalDir.deleteRecursively()
                     throw IllegalStateException("模型檔案完整性檢查未通過")
                 }
+                postTerminalNotification(
+                    appCtx,
+                    "${pack.displayName} 下載完成",
+                    "已通過 SHA-512 雜湊驗證，可隨時離線語音輸入。",
+                )
                 val cb: Callback?
                 synchronized(listenerLock) {
                     activePack = null
                     latestProgress = null
+                    notifyProgressInShade = false
                     inFlight.set(false)
                     cb = activeCallback
                     activeCallback = null
@@ -264,10 +398,12 @@ object VoiceModelDownloader {
                 cb?.onSuccess(pack)
             } catch (_: CancelledException) {
                 stagingDir.deleteRecursively()
+                postTerminalNotification(appCtx, "", "", cancelInstead = true)
                 val cb: Callback?
                 synchronized(listenerLock) {
                     activePack = null
                     latestProgress = null
+                    notifyProgressInShade = false
                     inFlight.set(false)
                     cb = activeCallback
                     activeCallback = null
@@ -275,20 +411,24 @@ object VoiceModelDownloader {
                 cb?.onCancelled(pack)
             } catch (e: Exception) {
                 stagingDir.deleteRecursively()
+                val msg = e.message ?: "下載失敗，請確認網路連線"
+                postTerminalNotification(appCtx, "${pack.displayName} 下載中止", msg)
                 val cb: Callback?
                 synchronized(listenerLock) {
                     activePack = null
                     latestProgress = null
+                    notifyProgressInShade = false
                     inFlight.set(false)
                     cb = activeCallback
                     activeCallback = null
                 }
-                cb?.onError(pack, e.message ?: "下載失敗，請確認網路連線")
+                cb?.onError(pack, msg)
             } finally {
                 if (inFlight.get()) {
                     synchronized(listenerLock) {
                         activePack = null
                         latestProgress = null
+                        notifyProgressInShade = false
                         inFlight.set(false)
                         activeCallback = null
                     }

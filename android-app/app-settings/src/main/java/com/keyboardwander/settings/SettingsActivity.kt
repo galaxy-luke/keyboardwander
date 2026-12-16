@@ -226,6 +226,7 @@ class SettingsActivity : Activity() {
     private var hwModelDownloaded: Boolean = false
     private var hwDownloadInFlight: Boolean = false
     private var pendingHwDownloadAfterBind: Boolean = false
+    private var pendingBgDownloadStart: ((allowBackground: Boolean) -> Unit)? = null
     private var hwService: IHandwritingService? = null
     private var hwBound: Boolean = false
     private var previewOverlayEnabled: Boolean = false
@@ -1960,7 +1961,7 @@ class SettingsActivity : Activity() {
         )
 
         translateQuickBtn = makePrimaryButton("一鍵下載 繁中 ＋ 英文 基礎離線翻譯包 (~60 MB)") {
-            queueTranslateLanguageDownloads(listOf("zh", "en"))
+            confirmAndQueueTranslateDownloads(listOf("zh", "en"))
         }
         parent.addView(translateQuickBtn)
 
@@ -2568,7 +2569,7 @@ class SettingsActivity : Activity() {
                             .setNegativeButton("取消", null)
                             .show()
                     } else {
-                        queueTranslateLanguageDownloads(listOf(lang.code))
+                        confirmAndQueueTranslateDownloads(listOf(lang.code))
                     }
                 }
             }
@@ -2681,6 +2682,13 @@ class SettingsActivity : Activity() {
         grantResults: IntArray,
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 1002) {
+            val pending = pendingBgDownloadStart
+            pendingBgDownloadStart = null
+            val notifyGranted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
+            pending?.invoke(notifyGranted)
+            return
+        }
         refreshChecklist()
     }
 
@@ -2900,6 +2908,52 @@ class SettingsActivity : Activity() {
         }
     }
 
+    private fun confirmBackgroundDownloadAndStart(
+        packSummary: String,
+        detailNotes: String,
+        startAction: (allowBackground: Boolean) -> Unit,
+    ) {
+        AlertDialog.Builder(this)
+            .setTitle("是否允許背景下載？")
+            .setMessage(
+                "$packSummary\n\n$detailNotes\n\n" +
+                    "• 允許背景下載：切回聊天或其他 App 時仍繼續背景下載，並於通知欄顯示即時進度。\n" +
+                    "• 僅在前景下載：不跳通知權限請求，留在目前設定頁面完成下載。",
+            )
+            .setPositiveButton("允許背景下載並開始") { _, _ ->
+                if (
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    pendingBgDownloadStart = startAction
+                    requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1002)
+                } else {
+                    startAction(true)
+                }
+            }
+            .setNeutralButton("僅在前景下載") { _, _ ->
+                startAction(false)
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun confirmAndQueueTranslateDownloads(codes: List<String>) {
+        val needed = codes.filter { it !in txDownloadedLangs && it !in txDownloadingLangs }
+        if (needed.isEmpty()) {
+            Toast.makeText(this, "所選語言包均已就緒，可直接離線翻譯！", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val names = needed.joinToString("＋") { TranslateLanguageCatalog.shortName(it) }
+        val approxMb = needed.size * 30
+        confirmBackgroundDownloadAndStart(
+            packSummary = "即將下載離線翻譯語言包：$names（約 $approxMb MB）",
+            detailNotes = "來源為 Google ML Kit On-Device Translation（本 App 已移除 Clearcut 遙測），下載後飛航模式即可離線翻譯。",
+        ) { _ ->
+            queueTranslateLanguageDownloads(needed)
+        }
+    }
+
     private fun handleVoicePackAction(pack: VoiceModelDownloader.Pack) {
         if (VoiceModelDownloader.isDownloading()) {
             Toast.makeText(this, "目前已有語音包正在下載中，請稍候或先取消", Toast.LENGTH_SHORT).show()
@@ -2928,21 +2982,16 @@ class SettingsActivity : Activity() {
         }
 
         val sizeMb = pack.totalBytes / (1024.0 * 1024.0)
-        AlertDialog.Builder(this)
-            .setTitle("確認安全下載離線語音包")
-            .setMessage(
-                "即將下載：${pack.displayName}（約 %.0f MB，${pack.licenseLabel}）\n\n".format(sizeMb) +
-                    "• 來源：HuggingFace k2-fsa / sherpa-onnx 官方開源庫\n" +
-                    "• 驗證：HTTPS 加密傳輸 ＋ 強制 512-bit SHA-512 完整性雜湊校驗\n" +
-                    "• 隱私：下載完成後鍵盤進程實體斷網，聲音全程本機辨識、辨識完立即原生 C++ 歸零抹除，絕不上傳雲端。\n\n" +
-                    "建議於 Wi-Fi 環境下進行下載，是否開始？"
-            )
-            .setPositiveButton("同意並開始下載") { _, _ -> startVoicePackDownload(pack) }
-            .setNegativeButton("稍後再說", null)
-            .show()
+        confirmBackgroundDownloadAndStart(
+            packSummary = "即將下載：${pack.displayName}（約 %.0f MB，${pack.licenseLabel}）".format(sizeMb),
+            detailNotes = "• 來源：HuggingFace k2-fsa / sherpa-onnx 官方開源庫\n" +
+                "• 驗證：HTTPS ＋ 強制 512-bit SHA-512 完整性雜湊校驗（建議於 Wi-Fi 環境）",
+        ) { allowBackground ->
+            startVoicePackDownload(pack, allowBackground)
+        }
     }
 
-    private fun startVoicePackDownload(pack: VoiceModelDownloader.Pack) {
+    private fun startVoicePackDownload(pack: VoiceModelDownloader.Pack, notifyBackgroundProgress: Boolean) {
         lastVoiceErrorMsg = null
         voiceProgressBar.progress = 0
         voiceProgressBar.visibility = View.VISIBLE
@@ -2953,6 +3002,7 @@ class SettingsActivity : Activity() {
         val started = VoiceModelDownloader.startDownload(
             context = this,
             pack = pack,
+            notifyBackgroundProgress = notifyBackgroundProgress,
             callback = voiceDownloadCallback,
         )
         if (started) {
@@ -3018,7 +3068,12 @@ class SettingsActivity : Activity() {
                 .setNegativeButton("取消", null)
                 .show()
         } else {
-            downloadHandwritingModel()
+            confirmBackgroundDownloadAndStart(
+                packSummary = "即將下載：繁體中文離線草書手寫模型 (zh-Hant-TW，約 18 MB)",
+                detailNotes = "來源為 Google ML Kit Digital Ink（本 App 已移除 Clearcut 遙測），下載完成後飛航模式即可離線手寫。",
+            ) { _ ->
+                downloadHandwritingModel()
+            }
         }
     }
 
