@@ -388,7 +388,18 @@ export default {
       if (path === "/terms") {
         return env.ASSETS.fetch(new Request(new URL("/terms.html", url.origin), request));
       }
-      return env.ASSETS.fetch(request);
+      const assetRes = await env.ASSETS.fetch(request);
+      const ct = assetRes.headers.get("content-type") || "";
+      if (ct === "text/plain") {
+        const headers = new Headers(assetRes.headers);
+        headers.set("content-type", "text/plain; charset=utf-8");
+        return new Response(assetRes.body, {
+          status: assetRes.status,
+          statusText: assetRes.statusText,
+          headers,
+        });
+      }
+      return assetRes;
     }
 
     return new Response("Not Found", { status: 404 });
