@@ -105,6 +105,7 @@ class SettingsActivity : Activity() {
 
     private var basicSection: BasicSettingsSection? = null
     private var advancedSection: AdvancedSettingsSection? = null
+    private var sponsorSection: SupportAndSponsorSection? = null
     private var guideTabInflated: Boolean = false
     private var sponsorTabInflated: Boolean = false
     private var pendingRestoredAdvExpandedIds: ArrayList<String>? = null
@@ -340,6 +341,7 @@ class SettingsActivity : Activity() {
         refreshWizardStatusSnapshot()
         downloadCoordinator.refreshAll()
         advancedSection?.onResume()
+        sponsorSection?.onResume()
 
         val resumeSeq = mutationSeq
         saveExecutor.execute {
@@ -396,6 +398,8 @@ class SettingsActivity : Activity() {
             downloadCoordinator.detach()
         }
         advancedSection?.onDestroy()
+        sponsorSection?.destroy()
+        sponsorSection = null
         saveExecutor.shutdown()
         super.onDestroy()
     }
@@ -1257,10 +1261,11 @@ class SettingsActivity : Activity() {
         }
         card.addView(titleTv)
         card.addView(subTv)
-        SupportAndSponsorSection(
+        sponsorSection?.destroy()
+        sponsorSection = SupportAndSponsorSection(
             activity = this,
             themeAppliers = sponsorThemeAppliers,
-        ).buildInto(card)
+        ).also { it.buildInto(card) }
         sponsorThemeAppliers.add { p ->
             val s = SupportAndSponsorSection.styleFor(p)
             (card.background as? GradientDrawable)?.apply {

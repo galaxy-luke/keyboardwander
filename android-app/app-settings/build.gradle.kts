@@ -24,5 +24,6 @@ android {
 dependencies {
     implementation(project(":ipc-contract"))
     implementation(project(":core-ffi"))
+    implementation("com.android.billingclient:billing-ktx:7.1.1")
     testImplementation("junit:junit:4.13.2")
 }

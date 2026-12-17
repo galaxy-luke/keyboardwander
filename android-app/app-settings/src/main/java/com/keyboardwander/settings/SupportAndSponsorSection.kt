@@ -9,14 +9,30 @@ import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import com.android.billingclient.api.BillingClient
+import com.android.billingclient.api.BillingClientStateListener
+import com.android.billingclient.api.BillingFlowParams
+import com.android.billingclient.api.BillingResult
+import com.android.billingclient.api.ConsumeParams
+import com.android.billingclient.api.PendingPurchasesParams
+import com.android.billingclient.api.ProductDetails
+import com.android.billingclient.api.Purchase
+import com.android.billingclient.api.PurchasesUpdatedListener
+import com.android.billingclient.api.QueryProductDetailsParams
+import com.android.billingclient.api.QueryPurchasesParams
 import com.keyboardwander.ipc.ImeThemePalette
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Strictly Main-App-Only (:app-settings) Ethical Sponsor & Security Pledge Section (AGENTS.md §3.1):
  *  - Zero AdMob / Play Billing SDKs linked into :ime (Gate 4B/4C1 physically enforced).
- *  - High-contrast warm golden-amber palette so users recognize the Sponsor block at a single glance
- *    across all 22 light/dark themes.
- *  - Emphasizes verified authentic sources, 100% offline usage, zero cloud upload, and zero PII theft.
+ *  - Integrates Google Play Billing Library 7.1.1 consumable INAPP tips:
+ *      - keyboardwander_tip_coffee (NT$ 50)
+ *      - keyboardwander_tip_boba   (NT$ 120)
+ *      - keyboardwander_tip_armor  (NT$ 300)
+ *  - Automatically consumes completed INAPP purchases so supporters can tip again anytime and
+ *    Play never auto-refunds unacknowledged purchases.
+ *  - High-contrast warm golden-amber palette so users recognize the Sponsor block across all 22 themes.
  */
 class SupportAndSponsorSection(
     private val activity: Activity,
@@ -97,10 +113,46 @@ class SupportAndSponsorSection(
         TipTier("keyboardwander_tip_armor", "頂級護航", "NT\$ 300", "贊助雙平台長期維護"),
     )
 
+    private val priceViews = LinkedHashMap<String, TextView>()
+    private val productDetailsMap = ConcurrentHashMap<String, ProductDetails>()
+    private val consumingTokens = ConcurrentHashMap.newKeySet<String>()
+
+    private var billingClient: BillingClient? = null
+    @Volatile private var billingConnecting: Boolean = false
+    @Volatile private var pendingLaunchSku: String? = null
+    @Volatile private var destroyed: Boolean = false
+
+    private val purchasesUpdatedListener = PurchasesUpdatedListener { billingResult, purchases ->
+        activity.runOnUiThread {
+            if (destroyed || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+            when (billingResult.responseCode) {
+                BillingClient.BillingResponseCode.OK -> {
+                    val list = purchases.orEmpty()
+                    if (list.isNotEmpty()) {
+                        handlePurchases(list, notifyOnConsumed = true)
+                    }
+                }
+                BillingClient.BillingResponseCode.USER_CANCELED -> {
+                    Toast.makeText(activity, "已取消本次贊助結帳", Toast.LENGTH_SHORT).show()
+                }
+                BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED -> {
+                    // Consume any lingering owned consumable purchase right away
+                    queryAndConsumeExistingPurchases(notifyOnConsumed = true)
+                }
+                else -> {
+                    val detail = billingResult.debugMessage.ifBlank { "錯誤碼 ${billingResult.responseCode}" }
+                    Toast.makeText(activity, "Google Play 結帳未完成：$detail", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
     private fun dp(v: Float): Int =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, activity.resources.displayMetrics).toInt()
 
     fun buildInto(parent: LinearLayout) {
+        priceViews.clear()
+
         val descTv = TextView(activity).apply {
             text = "Keyboard-Wander 承諾所有輸入法核心功能永久免費、零帳號、零訂閱陷阱、鍵盤本體永遠 0 聯網與 0 廣告。"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
@@ -121,18 +173,7 @@ class SupportAndSponsorSection(
                 gravity = Gravity.CENTER
                 setPadding(dp(8f), dp(11f), dp(8f), dp(11f))
                 background = GradientDrawable().apply { cornerRadius = dp(12f).toFloat() }
-                setOnClickListener {
-                    AlertDialog.Builder(activity)
-                        .setTitle("感謝支持 Keyboard-Wander（${tier.title}）")
-                        .setMessage(
-                            "贊助方案：${tier.title}（${tier.priceLabel} · 一次性小額贊助，絕無自動續訂）\n\n" +
-                                "商店一次性贊助結帳將於正式上架 Google Play 後自動啟用；本鍵盤所有核心功能永久免費、絕不鎖功能，且鍵盤本體永遠保持 100% 離線零網路。",
-                        )
-                        .setPositiveButton("感謝支持") { _, _ ->
-                            Toast.makeText(activity, "非常感謝您對 Keyboard-Wander 的支持！", Toast.LENGTH_SHORT).show()
-                        }
-                        .show()
-                }
+                setOnClickListener { onTierClicked(tier) }
             }
             val titleTv = TextView(activity).apply {
                 text = tier.title
@@ -142,13 +183,14 @@ class SupportAndSponsorSection(
                 typeface = Typeface.DEFAULT_BOLD
             }
             val priceTv = TextView(activity).apply {
-                text = tier.priceLabel
+                text = productDetailsMap[tier.sku]?.oneTimePurchaseOfferDetails?.formattedPrice ?: tier.priceLabel
                 gravity = Gravity.CENTER
                 maxLines = 1
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
                 typeface = Typeface.DEFAULT_BOLD
                 setPadding(0, dp(4f), 0, dp(3f))
             }
+            priceViews[tier.sku] = priceTv
             val subTv = TextView(activity).apply {
                 text = tier.subtitle
                 gravity = Gravity.CENTER
@@ -217,5 +259,230 @@ class SupportAndSponsorSection(
             }
         }
         parent.addView(pledgeBox)
+
+        ensureBillingConnected()
+    }
+
+    fun onResume() {
+        if (destroyed) return
+        val client = billingClient
+        if (client != null && client.isReady) {
+            queryAndConsumeExistingPurchases(notifyOnConsumed = false)
+            if (productDetailsMap.isEmpty()) {
+                queryTipProducts()
+            }
+        } else {
+            ensureBillingConnected()
+        }
+    }
+
+    fun destroy() {
+        destroyed = true
+        pendingLaunchSku = null
+        priceViews.clear()
+        runCatching { billingClient?.endConnection() }
+        billingClient = null
+    }
+
+    private fun onTierClicked(tier: TipTier) {
+        if (destroyed) return
+        val details = productDetailsMap[tier.sku]
+        if (details != null) {
+            launchBillingForProduct(details)
+            return
+        }
+        pendingLaunchSku = tier.sku
+        ensureBillingConnected(showFallbackDialogOnMiss = true, clickedTier = tier)
+    }
+
+    private fun ensureBillingConnected(
+        showFallbackDialogOnMiss: Boolean = false,
+        clickedTier: TipTier? = null,
+    ) {
+        if (destroyed) return
+        val existing = billingClient
+        if (existing != null && existing.isReady) {
+            queryTipProducts(showFallbackDialogOnMiss = showFallbackDialogOnMiss, clickedTier = clickedTier)
+            return
+        }
+        if (billingConnecting) return
+
+        val client = existing ?: BillingClient.newBuilder(activity)
+            .setListener(purchasesUpdatedListener)
+            .enablePendingPurchases(
+                PendingPurchasesParams.newBuilder()
+                    .enableOneTimeProducts()
+                    .build(),
+            )
+            .build()
+            .also { billingClient = it }
+
+        billingConnecting = true
+        client.startConnection(object : BillingClientStateListener {
+            override fun onBillingSetupFinished(billingResult: BillingResult) {
+                billingConnecting = false
+                if (destroyed) return
+                if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
+                    queryAndConsumeExistingPurchases(notifyOnConsumed = false)
+                    queryTipProducts(showFallbackDialogOnMiss = showFallbackDialogOnMiss, clickedTier = clickedTier)
+                } else if (showFallbackDialogOnMiss && clickedTier != null) {
+                    pendingLaunchSku = null
+                    activity.runOnUiThread {
+                        if (!destroyed && !activity.isFinishing && !activity.isDestroyed) {
+                            showPlayUnavailableDialog(clickedTier, billingResult.debugMessage)
+                        }
+                    }
+                }
+            }
+
+            override fun onBillingServiceDisconnected() {
+                billingConnecting = false
+            }
+        })
+    }
+
+    private fun queryTipProducts(
+        showFallbackDialogOnMiss: Boolean = false,
+        clickedTier: TipTier? = null,
+    ) {
+        val client = billingClient ?: return
+        if (!client.isReady) return
+
+        val productList = tiers.map { tier ->
+            QueryProductDetailsParams.Product.newBuilder()
+                .setProductId(tier.sku)
+                .setProductType(BillingClient.ProductType.INAPP)
+                .build()
+        }
+        val params = QueryProductDetailsParams.newBuilder()
+            .setProductList(productList)
+            .build()
+
+        client.queryProductDetailsAsync(params) { billingResult, productDetailsList ->
+            if (destroyed) return@queryProductDetailsAsync
+            if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
+                for (pd in productDetailsList) {
+                    productDetailsMap[pd.productId] = pd
+                }
+            }
+            activity.runOnUiThread {
+                if (destroyed || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                for (tier in tiers) {
+                    val price = productDetailsMap[tier.sku]?.oneTimePurchaseOfferDetails?.formattedPrice
+                    if (!price.isNullOrBlank()) {
+                        priceViews[tier.sku]?.text = price
+                    }
+                }
+                val wantedSku = pendingLaunchSku
+                if (wantedSku != null) {
+                    pendingLaunchSku = null
+                    val pd = productDetailsMap[wantedSku]
+                    if (pd != null) {
+                        launchBillingForProduct(pd)
+                    } else if (showFallbackDialogOnMiss && clickedTier != null) {
+                        showPlayUnavailableDialog(clickedTier, billingResult.debugMessage)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun launchBillingForProduct(details: ProductDetails) {
+        val client = billingClient ?: return
+        if (!client.isReady) {
+            ensureBillingConnected()
+            return
+        }
+        val productParams = BillingFlowParams.ProductDetailsParams.newBuilder()
+            .setProductDetails(details)
+            .build()
+        val flowParams = BillingFlowParams.newBuilder()
+            .setProductDetailsParamsList(listOf(productParams))
+            .build()
+        val res = client.launchBillingFlow(activity, flowParams)
+        if (res.responseCode != BillingClient.BillingResponseCode.OK &&
+            res.responseCode != BillingClient.BillingResponseCode.USER_CANCELED
+        ) {
+            Toast.makeText(
+                activity,
+                "無法開啟 Google Play 結帳：${res.debugMessage.ifBlank { res.responseCode }}",
+                Toast.LENGTH_LONG,
+            ).show()
+        }
+    }
+
+    private fun queryAndConsumeExistingPurchases(notifyOnConsumed: Boolean) {
+        val client = billingClient ?: return
+        if (!client.isReady) return
+        val params = QueryPurchasesParams.newBuilder()
+            .setProductType(BillingClient.ProductType.INAPP)
+            .build()
+        client.queryPurchasesAsync(params) { billingResult, purchases ->
+            if (destroyed || billingResult.responseCode != BillingClient.BillingResponseCode.OK) return@queryPurchasesAsync
+            if (purchases.isNotEmpty()) {
+                handlePurchases(purchases, notifyOnConsumed = notifyOnConsumed)
+            }
+        }
+    }
+
+    private fun handlePurchases(purchases: List<Purchase>, notifyOnConsumed: Boolean) {
+        val client = billingClient ?: return
+        for (purchase in purchases) {
+            when (purchase.purchaseState) {
+                Purchase.PurchaseState.PURCHASED -> {
+                    val token = purchase.purchaseToken
+                    if (!consumingTokens.add(token)) continue
+                    val consumeParams = ConsumeParams.newBuilder()
+                        .setPurchaseToken(token)
+                        .build()
+                    client.consumeAsync(consumeParams) { result, _ ->
+                        consumingTokens.remove(token)
+                        if (destroyed) return@consumeAsync
+                        if (result.responseCode == BillingClient.BillingResponseCode.OK && notifyOnConsumed) {
+                            activity.runOnUiThread {
+                                if (destroyed || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                                AlertDialog.Builder(activity)
+                                    .setTitle("感謝您支持 Keyboard-Wander！")
+                                    .setMessage(
+                                        "您的一次性小額贊助已透過 Google Play 安全完成，絕無任何自動續訂或額外扣款。\n\n" +
+                                            "您的鼓勵是我們持續維護台灣注音、離線語音與抗量子隱私鍵盤的最大動力！",
+                                    )
+                                    .setPositiveButton("不客氣", null)
+                                    .show()
+                            }
+                        }
+                    }
+                }
+                Purchase.PurchaseState.PENDING -> {
+                    if (notifyOnConsumed) {
+                        activity.runOnUiThread {
+                            if (!destroyed && !activity.isFinishing && !activity.isDestroyed) {
+                                Toast.makeText(
+                                    activity,
+                                    "贊助交易等待付款確認中（完成後將自動生效，不會重複扣款）",
+                                    Toast.LENGTH_LONG,
+                                ).show()
+                            }
+                        }
+                    }
+                }
+                else -> Unit
+            }
+        }
+    }
+
+    private fun showPlayUnavailableDialog(tier: TipTier, debugMsg: String) {
+        val extraHint = if (debugMsg.isNotBlank()) "\n（Play 商店狀態：$debugMsg）" else ""
+        AlertDialog.Builder(activity)
+            .setTitle("感謝支持 Keyboard-Wander（${tier.title}）")
+            .setMessage(
+                "贊助方案：${tier.title}（${tier.priceLabel} · 一次性小額贊助，絕無自動續訂）\n\n" +
+                    "目前無法取得此 Google Play 商店內購商品：\n" +
+                    "• 若您使用的是剛送審中的測試版，需先於 Google Play Console 啟用該一次性商品並從 Play 測試連結安裝。\n" +
+                    "• 若目前裝置處於離線或未安裝 Google Play 商店，請於連線後再試。\n\n" +
+                    "本鍵盤所有輸入法核心功能永久免費，且鍵盤本體永遠保持 100% 離線零網路。$extraHint",
+            )
+            .setPositiveButton("了解", null)
+            .show()
     }
 }
