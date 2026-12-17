@@ -37,7 +37,7 @@ enum class FontTier(
 ) {
     STANDARD(100, 20, "標準"),
     LARGE(115, 24, "大字"),
-    EXTRA_LARGE(130, 28, "長輩特大"),
+    EXTRA_LARGE(130, 28, "最大"),
 }
 
 enum class VoiceSource {
