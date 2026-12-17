@@ -453,6 +453,7 @@ class SettingsActivity : Activity() {
     }
 
     override fun onDestroy() {
+        SettingsFeedbackGuard.dismissActiveDialog()
         unregisterImeSettingsObserver()
         mainHandler.removeCallbacks(wizardRecheckRunnable)
         if (::mainFrame.isInitialized) {
@@ -515,7 +516,7 @@ class SettingsActivity : Activity() {
             action = action,
         )
         if (mutation.blockedMessage != null) {
-            Toast.makeText(this, mutation.blockedMessage, Toast.LENGTH_LONG).show()
+            SettingsFeedbackGuard.showToast(this, mutation.blockedMessage, Toast.LENGTH_LONG)
             renderVisibleTab()
             return
         }
@@ -926,48 +927,50 @@ class SettingsActivity : Activity() {
     // -------------------------------------------------------------------------
     private fun requestVoicePackDownload(pack: VoiceModelDownloader.Pack, selectOnComplete: Boolean) {
         if (downloadCoordinator.currentState.voice.isBusy) {
-            Toast.makeText(this, "目前已有語音包正在下載中，請稍候或先取消", Toast.LENGTH_SHORT).show()
+            SettingsFeedbackGuard.showToast(this, "目前已有語音包正在下載中，請稍候或先取消", Toast.LENGTH_SHORT)
             return
         }
         val sizeHint = if (pack == VoiceModelDownloader.Pack.ZIPFORMER_SMALL_ZH_EN) "~190 MB" else "~153 MB"
-        AlertDialog.Builder(this)
-            .setTitle("是否允許背景下載？")
-            .setMessage(
-                "即將下載離線語音包：${pack.displayName}（$sizeHint）\n\n" +
-                    "全程透過 HTTPS 下載並於本機執行 SHA-512 完整性驗證，下載完成即可 100% 離線語音輸入。\n\n" +
-                    "• 允許背景下載：切回聊天或其他 App 時仍繼續背景下載，並於通知欄顯示即時進度。\n" +
-                    "• 僅在前景下載：不跳通知權限請求，留在目前設定頁面完成下載。",
-            )
-            .setPositiveButton("允許背景下載並開始") { _, _ ->
-                if (
-                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                    checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                ) {
-                    pendingVoiceBgDownloadStart = { allowBg ->
+        SettingsFeedbackGuard.showDialog(this) {
+            AlertDialog.Builder(this)
+                .setTitle("是否允許背景下載？")
+                .setMessage(
+                    "即將下載離線語音包：${pack.displayName}（$sizeHint）\n\n" +
+                        "全程透過 HTTPS 下載並於本機執行 SHA-512 完整性驗證，下載完成即可 100% 離線語音輸入。\n\n" +
+                        "• 允許背景下載：切回聊天或其他 App 時仍繼續背景下載，並於通知欄顯示即時進度。\n" +
+                        "• 僅在前景下載：不跳通知權限請求，留在目前設定頁面完成下載。",
+                )
+                .setPositiveButton("允許背景下載並開始") { _, _ ->
+                    if (
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        pendingVoiceBgDownloadStart = { allowBg ->
+                            downloadCoordinator.startVoiceDownload(
+                                pack = pack,
+                                selectOnComplete = selectOnComplete,
+                                notifyBackgroundProgress = allowBg,
+                            )
+                        }
+                        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_VOICE_BG_NOTIFY)
+                    } else {
                         downloadCoordinator.startVoiceDownload(
                             pack = pack,
                             selectOnComplete = selectOnComplete,
-                            notifyBackgroundProgress = allowBg,
+                            notifyBackgroundProgress = true,
                         )
                     }
-                    requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_VOICE_BG_NOTIFY)
-                } else {
+                }
+                .setNeutralButton("僅在前景下載") { _, _ ->
                     downloadCoordinator.startVoiceDownload(
                         pack = pack,
                         selectOnComplete = selectOnComplete,
-                        notifyBackgroundProgress = true,
+                        notifyBackgroundProgress = false,
                     )
                 }
-            }
-            .setNeutralButton("僅在前景下載") { _, _ ->
-                downloadCoordinator.startVoiceDownload(
-                    pack = pack,
-                    selectOnComplete = selectOnComplete,
-                    notifyBackgroundProgress = false,
-                )
-            }
-            .setNegativeButton("取消", null)
-            .show()
+                .setNegativeButton("取消", null)
+                .create()
+        }
     }
 
     // -------------------------------------------------------------------------

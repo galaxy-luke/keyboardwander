@@ -26,19 +26,19 @@ internal class VoiceSwitchConfirmStrip(
 
     companion object {
         fun showAlreadyActiveToast(context: Context, mode: Int) {
-            Toast.makeText(
+            SettingsFeedbackGuard.showToast(
                 context,
                 "目前已在「${OfflineModelRegistry.engineConfirmLabel(mode)}」使用中",
                 Toast.LENGTH_SHORT,
-            ).show()
+            )
         }
 
         fun showConfirmedToast(context: Context, mode: Int) {
-            Toast.makeText(
+            SettingsFeedbackGuard.showToast(
                 context,
                 "已確定啟用：${OfflineModelRegistry.engineConfirmLabel(mode)}",
                 Toast.LENGTH_SHORT,
-            ).show()
+            )
         }
     }
 

@@ -233,14 +233,16 @@ class OfflineAiModelsSection(
                 if (!SystemVoiceImeHelper.isSpeechServiceReady(activity)) {
                     stagedVoiceEngineMode = null
                     refreshVoiceConfirmUi()
-                    AlertDialog.Builder(activity)
-                        .setTitle("此裝置缺少系統／Google 語音辨識服務")
-                        .setMessage(
-                            "本機目前未偵測到可用的 Android RecognitionService（例如未安裝 Google App 或系統未內建語音辨識服務）。\n\n" +
-                                "建議使用本 App 內建的 100% 離線語音包（Whisper / Zipformer），飛航模式也能隨時語音轉文字；或先於系統安裝 Google App 並開啟語音服務。",
-                        )
-                        .setPositiveButton("知道了", null)
-                        .show()
+                    SettingsFeedbackGuard.showDialog(activity) {
+                        AlertDialog.Builder(activity)
+                            .setTitle("此裝置缺少系統／Google 語音辨識服務")
+                            .setMessage(
+                                "本機目前未偵測到可用的 Android RecognitionService（例如未安裝 Google App 或系統未內建語音辨識服務）。\n\n" +
+                                    "建議使用本 App 內建的 100% 離線語音包（Whisper / Zipformer），飛航模式也能隨時語音轉文字；或先於系統安裝 Google App 並開啟語音服務。",
+                            )
+                            .setPositiveButton("知道了", null)
+                            .create()
+                    }
                     return@addVerticalChoiceRows
                 }
             } else if (!OfflineModelRegistry.isEngineReady(activity, mode)) {
@@ -255,7 +257,7 @@ class OfflineAiModelsSection(
                     }
                     handleVoicePackAction(pack)
                 } else {
-                    Toast.makeText(activity, "該語音包下載中，請稍候", Toast.LENGTH_SHORT).show()
+                    SettingsFeedbackGuard.showToast(activity, "該語音包下載中，請稍候", Toast.LENGTH_SHORT)
                 }
                 return@addVerticalChoiceRows
             }
@@ -280,7 +282,7 @@ class OfflineAiModelsSection(
                 if (!isVoiceModeReadyNow(targetMode)) {
                     stagedVoiceEngineMode = null
                     refreshVoiceConfirmUi()
-                    Toast.makeText(activity, "該語音引擎尚未安裝或已刪除，無法啟用", Toast.LENGTH_LONG).show()
+                    SettingsFeedbackGuard.showToast(activity, "該語音引擎尚未安裝或已刪除，無法啟用", Toast.LENGTH_LONG)
                     return@VoiceSwitchConfirmStrip
                 }
                 stagedVoiceEngineMode = null
@@ -944,69 +946,75 @@ class OfflineAiModelsSection(
     private fun handleVoicePackAction(pack: VoiceModelDownloader.Pack) {
         val voiceState = downloadCoordinator.currentState.voice
         if (voiceState.isBusy) {
-            Toast.makeText(activity, "目前已有語音包正在下載中，請稍候或先取消", Toast.LENGTH_SHORT).show()
+            SettingsFeedbackGuard.showToast(activity, "目前已有語音包正在下載中，請稍候或先取消", Toast.LENGTH_SHORT)
             return
         }
         if (voiceState.isPackInstalled(pack)) {
             val sizeMb = (pack.totalBytes / (1024.0 * 1024.0)).toInt()
-            AlertDialog.Builder(activity)
-                .setTitle("刪除離線語音包檔案？")
-                .setMessage(
-                    "即將刪除「${pack.displayName}」（約 $sizeMb MB）。\n\n" +
-                        "刪除後將釋放約 $sizeMb MB 儲存空間；若本機已無其他離線語音包，鍵盤將鎖定本機錄音直到重新下載（或自主切換至系統／Google 語音服務）。\n\n確定要刪除嗎？",
-                )
-                .setPositiveButton("確定刪除") { _, _ ->
-                    downloadCoordinator.deleteVoicePack(pack)
-                    Toast.makeText(activity, "已刪除 ${pack.displayName} 檔案", Toast.LENGTH_SHORT).show()
-                }
-                .setNegativeButton("取消", null)
-                .show()
+            SettingsFeedbackGuard.showDialog(activity) {
+                AlertDialog.Builder(activity)
+                    .setTitle("刪除離線語音包檔案？")
+                    .setMessage(
+                        "即將刪除「${pack.displayName}」（約 $sizeMb MB）。\n\n" +
+                            "刪除後將釋放約 $sizeMb MB 儲存空間；若本機已無其他離線語音包，鍵盤將鎖定本機錄音直到重新下載（或自主切換至系統／Google 語音服務）。\n\n確定要刪除嗎？",
+                    )
+                    .setPositiveButton("確定刪除") { _, _ ->
+                        downloadCoordinator.deleteVoicePack(pack)
+                        SettingsFeedbackGuard.showToast(activity, "已刪除 ${pack.displayName} 檔案", Toast.LENGTH_SHORT)
+                    }
+                    .setNegativeButton("取消", null)
+                    .create()
+            }
             return
         }
         if (onRequestVoiceDownload != null) {
             onRequestVoiceDownload.invoke(pack)
         } else {
             val sizeMb = pack.totalBytes / (1024.0 * 1024.0)
-            AlertDialog.Builder(activity)
-                .setTitle("下載離線語音模型包？")
-                .setMessage(
-                    "即將下載：${pack.displayName}（約 %.0f MB，${pack.licenseLabel}）\n\n".format(sizeMb) +
-                        "• 來源：HuggingFace k2-fsa / sherpa-onnx 官方開源庫\n" +
-                        "• 驗證：HTTPS ＋ 強制 512-bit SHA-512 完整性雜湊校驗（建議於 Wi-Fi 環境）",
-                )
-                .setPositiveButton("開始下載") { _, _ ->
-                    downloadCoordinator.startVoiceDownload(
-                        pack = pack,
-                        selectOnComplete = true,
-                        notifyBackgroundProgress = true,
+            SettingsFeedbackGuard.showDialog(activity) {
+                AlertDialog.Builder(activity)
+                    .setTitle("下載離線語音模型包？")
+                    .setMessage(
+                        "即將下載：${pack.displayName}（約 %.0f MB，${pack.licenseLabel}）\n\n".format(sizeMb) +
+                            "• 來源：HuggingFace k2-fsa / sherpa-onnx 官方開源庫\n" +
+                            "• 驗證：HTTPS ＋ 強制 512-bit SHA-512 完整性雜湊校驗（建議於 Wi-Fi 環境）",
                     )
-                }
-                .setNegativeButton("取消", null)
-                .show()
+                    .setPositiveButton("開始下載") { _, _ ->
+                        downloadCoordinator.startVoiceDownload(
+                            pack = pack,
+                            selectOnComplete = true,
+                            notifyBackgroundProgress = true,
+                        )
+                    }
+                    .setNegativeButton("取消", null)
+                    .create()
+            }
         }
     }
 
     private fun handleHandwritingPackAction() {
         val hw = downloadCoordinator.currentState.handwriting
         if (hw.inFlight) {
-            Toast.makeText(activity, "正在下載中，請稍候…", Toast.LENGTH_SHORT).show()
+            SettingsFeedbackGuard.showToast(activity, "正在下載中，請稍候…", Toast.LENGTH_SHORT)
             return
         }
         if (hw.modelDownloaded) {
-            AlertDialog.Builder(activity)
-                .setTitle("刪除離線手寫模型檔案？")
-                .setMessage(
-                    "即將刪除繁體中文離線草書手寫模型（zh-Hant-TW，約 18 MB）。\n\n" +
-                        "刪除後將釋放約 18 MB 儲存空間，但鍵盤將暫時無法使用離線手寫與全螢幕手寫，日後需重新下載。\n\n確定要刪除嗎？",
-                )
-                .setPositiveButton("確定刪除") { _, _ ->
-                    downloadCoordinator.deleteHandwritingModel()
-                }
-                .setNegativeButton("取消", null)
-                .show()
+            SettingsFeedbackGuard.showDialog(activity) {
+                AlertDialog.Builder(activity)
+                    .setTitle("刪除離線手寫模型檔案？")
+                    .setMessage(
+                        "即將刪除繁體中文離線草書手寫模型（zh-Hant-TW，約 18 MB）。\n\n" +
+                            "刪除後將釋放約 18 MB 儲存空間，但鍵盤將暫時無法使用離線手寫與全螢幕手寫，日後需重新下載。\n\n確定要刪除嗎？",
+                    )
+                    .setPositiveButton("確定刪除") { _, _ ->
+                        downloadCoordinator.deleteHandwritingModel()
+                    }
+                    .setNegativeButton("取消", null)
+                    .create()
+            }
         } else {
             // Direct foreground start — no redundant POST_NOTIFICATIONS prompt
-            Toast.makeText(activity, "開始下載繁體中文離線手寫模型 (~18 MB)…", Toast.LENGTH_SHORT).show()
+            SettingsFeedbackGuard.showToast(activity, "開始下載繁體中文離線手寫模型 (~18 MB)…", Toast.LENGTH_SHORT)
             downloadCoordinator.startHandwritingDownload()
         }
     }

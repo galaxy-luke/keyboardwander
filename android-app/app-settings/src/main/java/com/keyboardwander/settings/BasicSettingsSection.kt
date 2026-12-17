@@ -981,7 +981,7 @@ class BasicSettingsSection(
                         action = act,
                     )
                     if (check.blockedMessage != null) {
-                        Toast.makeText(activity, check.blockedMessage, Toast.LENGTH_LONG).show()
+                        SettingsFeedbackGuard.showToast(activity, check.blockedMessage, Toast.LENGTH_LONG)
                     } else {
                         onBasicAction(act)
                         VoiceSwitchConfirmStrip.showConfirmedToast(activity, targetMode)
@@ -1016,7 +1016,7 @@ class BasicSettingsSection(
         val (zRow, zLabel, zPill) = buildPackRow {
             val dl = lastDownloadState?.voice
             if (dl?.isBusy == true) {
-                Toast.makeText(activity, "目前已有語音包下載中，請稍候或先取消", Toast.LENGTH_SHORT).show()
+                SettingsFeedbackGuard.showToast(activity, "目前已有語音包下載中，請稍候或先取消", Toast.LENGTH_SHORT)
                 return@buildPackRow
             }
             val installed = dl?.zipformerInstalled ?: lastViewState?.voiceAvailability?.zipformerInstalled ?: false
@@ -1036,7 +1036,7 @@ class BasicSettingsSection(
         val (wRow, wLabel, wPill) = buildPackRow {
             val dl = lastDownloadState?.voice
             if (dl?.isBusy == true) {
-                Toast.makeText(activity, "目前已有語音包下載中，請稍候或先取消", Toast.LENGTH_SHORT).show()
+                SettingsFeedbackGuard.showToast(activity, "目前已有語音包下載中，請稍候或先取消", Toast.LENGTH_SHORT)
                 return@buildPackRow
             }
             val installed = dl?.whisperInstalled ?: lastViewState?.voiceAvailability?.whisperInstalled ?: false
@@ -1105,8 +1105,8 @@ class BasicSettingsSection(
             val hw = lastDownloadState?.handwriting
             when {
                 hw == null -> onStartHandwritingDownload()
-                hw.inFlight -> Toast.makeText(activity, "離線手寫模型下載中，請稍候…", Toast.LENGTH_SHORT).show()
-                hw.modelDownloaded -> Toast.makeText(activity, "繁體草書離線手寫包已就緒，長壓句號 . 即可開啟", Toast.LENGTH_SHORT).show()
+                hw.inFlight -> SettingsFeedbackGuard.showToast(activity, "離線手寫模型下載中，請稍候…", Toast.LENGTH_SHORT)
+                hw.modelDownloaded -> SettingsFeedbackGuard.showToast(activity, "繁體草書離線手寫包已就緒，長壓句號 . 即可開啟", Toast.LENGTH_SHORT)
                 else -> onStartHandwritingDownload()
             }
         }
@@ -1199,7 +1199,7 @@ class BasicSettingsSection(
         if (mutation.blockedMessage != null) {
             stagedVoiceMode = null
             stagedVoiceAction = null
-            Toast.makeText(activity, mutation.blockedMessage, Toast.LENGTH_LONG).show()
+            SettingsFeedbackGuard.showToast(activity, mutation.blockedMessage, Toast.LENGTH_LONG)
             styleCard5Dynamic(currentPalette)
             return
         }
