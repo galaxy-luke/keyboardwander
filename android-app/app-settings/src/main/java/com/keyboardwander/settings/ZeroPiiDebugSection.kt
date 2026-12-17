@@ -226,6 +226,7 @@ class ZeroPiiDebugSection(
             @Suppress("DEPRECATION")
             (pkgInfo?.versionCode ?: 0).toLong()
         }
+        val prefs = KeyboardWanderPrefs.load(activity)
         val imeMetricsRaw = KeyboardWanderPrefs.readImeMetricsSnapshot(activity)
         val imeMetricsObj = runCatching { JSONObject(imeMetricsRaw) }.getOrElse { JSONObject() }
         val vaultStatus = EncryptedUserDb.getStatus(activity)
@@ -239,6 +240,8 @@ class ZeroPiiDebugSection(
             put("device_manufacturer", Build.MANUFACTURER)
             put("device_model", Build.MODEL)
             put("supported_abis", Build.SUPPORTED_ABIS.joinToString(","))
+            put("prefs_schema_version", KeyboardWanderPrefs.CURRENT_SCHEMA_VERSION)
+            put("voice_capsule_color", prefs.voiceCapsuleColor)
             put("whisper_installed", OfflineModelRegistry.isWhisperReady(activity))
             put("zipformer_installed", OfflineModelRegistry.isZipformerReady(activity))
             put("vault_mounted", vaultStatus.mounted)

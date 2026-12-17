@@ -1,0 +1,1788 @@
+package com.keyboardwander.settings
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.provider.Settings
+import android.text.InputType
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.TextUtils
+import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
+import android.text.style.StyleSpan
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
+import android.widget.Toast
+import com.keyboardwander.ipc.ImeThemePalette
+import com.keyboardwander.ipc.KeyboardWanderPrefs
+import com.keyboardwander.ipc.ThemeCatalog
+import com.keyboardwander.ipc.TranslateLanguageCatalog
+import java.util.Locale
+
+/**
+ * Tab 0 (`基本`) lightweight UI section.
+ *
+ * Strictly delegates all preference decisions and field-level undo generation to
+ * [BasicSettingsProjection] via [onBasicAction], consumes [DownloadUiState] directly for
+ * offline AI model downloads, and keeps [basicThemeAppliers] static after construction.
+ */
+class BasicSettingsSection(
+    private val activity: Activity,
+    private val onBasicAction: (BasicAction) -> Unit,
+    private val onJumpToAdvanced: (categoryId: String, sectionHint: String?) -> Unit,
+    private val onLaunchLiveResize: () -> Unit,
+    private val onStartVoiceDownload: (VoiceModelDownloader.Pack) -> Unit,
+    private val onCancelVoiceDownload: () -> Unit,
+    private val onStartHandwritingDownload: () -> Unit,
+    private val onStartBasicFourTranslateDownload: () -> Unit,
+    private val onRetryFailedTranslateBatch: () -> Unit,
+    private val onRequestWizardPermissions: () -> Unit,
+    private val onRefreshWizardStatus: () -> Unit = {},
+) {
+    private val basicThemeAppliers = ArrayList<(ImeThemePalette) -> Unit>()
+    private var currentPalette: ImeThemePalette = ThemeCatalog.resolve(ThemeCatalog.SYSTEM_AUTO_ID, false)
+
+    private var lastViewState: BasicViewState? = null
+    private var lastDownloadState: DownloadUiState? = null
+    private var wizardStep1Ok: Boolean = false
+    private var wizardStep2Ok: Boolean = false
+    private var wizardStep3Ok: Boolean = false
+    private var wizardVoicePermOk: Boolean = false
+    private var wizardNotifPermOk: Boolean = false
+    private var wizardManualExpand: Boolean = false
+
+    val rootView: LinearLayout = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+    }
+
+    val quickTryInput: EditText
+
+    // Wizard views
+    private lateinit var wizardCard: LinearLayout
+    private lateinit var wizardCollapsedBar: LinearLayout
+    private lateinit var wizardCollapsedIcon: SettingsIconDrawable
+    private lateinit var wizardCollapsedLabel: TextView
+    private lateinit var wizardExpandHint: TextView
+    private lateinit var wizardExpandedBody: LinearLayout
+    private lateinit var wizardProgressPill: TextView
+    private lateinit var step1Circle: TextView
+    private lateinit var step1Label: TextView
+    private lateinit var step2Circle: TextView
+    private lateinit var step2Label: TextView
+    private lateinit var step3Circle: TextView
+    private lateinit var step3Label: TextView
+    private lateinit var wizardCtaBtn: TextView
+    private var step1SubText: String = "前往系統輸入法清單開啟 鍵盤漫遊"
+    private var step2SubText: String = "點選彈出系統輸入法選單"
+    private var step3SubText: String = "離線語音必備，全程本機運算不上傳"
+
+    // Card 1: Chinese input mode & shorthand
+    private lateinit var zhModeBadge: TextView
+    private lateinit var renderZhModePills: (Int?, ImeThemePalette) -> Unit
+    private lateinit var shorthandSwitch: KeyboardWanderToggleSwitch
+
+    // Card 2: Theme
+    private lateinit var followSystemBtn: TextView
+    private val featuredThemeTiles = ArrayList<Pair<ImeThemePalette, TextView>>()
+    private lateinit var advThemeSwatch: ThemeSwatchDrawable
+    private lateinit var advThemeBadge: TextView
+
+    // Card 3: Height, Font & Live Resize
+    private lateinit var heightCustomBadge: TextView
+    private lateinit var renderHeightPills: (HeightTier?, ImeThemePalette) -> Unit
+    private lateinit var fontCustomBadge: TextView
+    private lateinit var renderFontPills: (FontTier?, ImeThemePalette) -> Unit
+    private lateinit var oneHandedSubTv: TextView
+
+    // Card 4: 5 Common Toggles
+    private lateinit var numberRowEnSwitch: KeyboardWanderToggleSwitch
+    private lateinit var candidateAutoCollapseSwitch: KeyboardWanderToggleSwitch
+    private lateinit var candidateHiddenBadge: TextView
+    private lateinit var smartAssistSwitch: KeyboardWanderToggleSwitch
+    private lateinit var smartAssistPartialBadge: TextView
+    private lateinit var smartAssistHiddenBadge: TextView
+    private lateinit var toolbarAutoCollapseSwitch: KeyboardWanderToggleSwitch
+    private lateinit var toolbarHiddenBadge: TextView
+    private lateinit var hapticSwitch: KeyboardWanderToggleSwitch
+
+    // Card 5: Voice & Handwriting
+    private lateinit var card5View: LinearLayout
+    private lateinit var voiceHybridBadge: TextView
+    private lateinit var renderVoiceSourcePills: (VoiceSource?, ImeThemePalette) -> Unit
+    private lateinit var voiceSourceHintTv: TextView
+    private lateinit var voicePacksContainer: LinearLayout
+    private lateinit var zipformerRowLabel: TextView
+    private lateinit var zipformerPill: TextView
+    private lateinit var whisperRowLabel: TextView
+    private lateinit var whisperPill: TextView
+    private lateinit var voiceDlContainer: LinearLayout
+    private lateinit var voiceDlStatusTv: TextView
+    private lateinit var voiceCancelBtn: TextView
+    private lateinit var voiceProgressBar: ProgressBar
+    private lateinit var hwRowView: LinearLayout
+    private lateinit var hwRowLabel: TextView
+    private lateinit var hwPill: TextView
+    private lateinit var hwProgressBar: ProgressBar
+    private var hwSubText: String = "長壓句號 . 開啟 · 支援鍵盤疊寫與生僻字讀音反查"
+
+    // Card 6: Basic 4-Language Translation
+    private lateinit var card6View: LinearLayout
+    private lateinit var txStatusTv: TextView
+    private lateinit var txProgressBar: ProgressBar
+    private lateinit var txActionBtn: TextView
+    private val txCapsules = LinkedHashMap<String, TextView>()
+
+    private fun dp(v: Float): Int =
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, activity.resources.displayMetrics).toInt()
+
+    private val strokePx: Float
+        get() = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 1.85f, activity.resources.displayMetrics)
+
+    init {
+        // 1. Dynamic 3-step onboarding wizard
+        buildOnboardingWizard(rootView)
+
+        // 2. Always-visible quick-try typing bar (reused by launchLiveKeyboardResize)
+        val kbIcon = SettingsIconDrawable(SettingsIcon.KEYBOARD, dp(18f), currentPalette.accentBg, strokePx)
+        quickTryInput = EditText(activity).apply {
+            hint = "點這裡立刻試打，測試主題、字體與鍵盤高度"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            imeOptions = EditorInfo.IME_ACTION_DONE
+            maxLines = 2
+            gravity = Gravity.CENTER_VERTICAL or Gravity.START
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setPadding(dp(12f), dp(11f), dp(12f), dp(11f))
+            setCompoundDrawables(kbIcon, null, null, null)
+            compoundDrawablePadding = dp(9f)
+            background = GradientDrawable().apply { cornerRadius = dp(12f).toFloat() }
+        }
+        basicThemeAppliers.add { p ->
+            kbIcon.setIconColor(p.accentBg)
+            quickTryInput.setTextColor(p.appTextPrimary)
+            quickTryInput.setHintTextColor(p.appTextSecondary)
+            (quickTryInput.background as? GradientDrawable)?.apply {
+                setColor(p.appSurface)
+                setStroke(dp(1.2f), p.appBorder)
+            }
+        }
+        rootView.addView(
+            quickTryInput,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = dp(14f) },
+        )
+
+        // 3. Upper group: Local Settings (4 cards)
+        rootView.addView(makeGroupHeader("本機設定"))
+        buildCard1ZhInputAndShorthand(rootView)
+        buildCard2Themes(rootView)
+        buildCard3HeightFontAndResize(rootView)
+        buildCard4TypingExperience(rootView)
+
+        // 4. Lower group: Optional Offline AI Packs (2 cards)
+        rootView.addView(makeGroupHeader("選用離線 AI 資源包（選用，免下載即可打字）"))
+        buildCard5VoiceAndHandwriting(rootView)
+        buildCard6TranslateFourLangs(rootView)
+
+        applyPalette(currentPalette)
+    }
+
+    fun applyPalette(palette: ImeThemePalette) {
+        currentPalette = palette
+        for (applier in basicThemeAppliers) {
+            applier(palette)
+        }
+        styleWizardDynamic(palette)
+        styleCard1Dynamic(palette)
+        styleCard2Dynamic(palette)
+        styleCard3Dynamic(palette)
+        styleCard4Dynamic(palette)
+        styleCard5Dynamic(palette)
+        styleCard6Dynamic(palette)
+    }
+
+    fun renderPrefs(
+        prefs: KeyboardWanderPrefs,
+        preferredOfflineVoiceMode: Int,
+        voiceAvailability: VoiceAvailability,
+    ) {
+        val state = BasicSettingsProjection.project(
+            prefs = prefs,
+            preferredOfflineVoiceMode = preferredOfflineVoiceMode,
+            voiceAvailability = voiceAvailability,
+        )
+        lastViewState = state
+
+        // Card 1
+        shorthandSwitch.isChecked = state.zhuyinShorthandEnabled
+        val zhAdv = state.zhModeAdvancedBadge
+        zhModeBadge.text = zhAdv.orEmpty()
+        zhModeBadge.visibility = if (zhAdv != null) View.VISIBLE else View.GONE
+        styleCard1Dynamic(currentPalette)
+
+        // Card 2
+        val advPreview = state.advancedThemePreview
+        if (advPreview != null) {
+            advThemeSwatch.setColors(advPreview.swatchColors)
+            advThemeBadge.text = advPreview.badgeText
+            advThemeBadge.visibility = View.VISIBLE
+        } else {
+            advThemeBadge.visibility = View.GONE
+        }
+        styleCard2Dynamic(currentPalette)
+
+        // Card 3
+        heightCustomBadge.text = state.heightCustomBadge.orEmpty()
+        heightCustomBadge.visibility = if (state.heightCustomBadge != null) View.VISIBLE else View.GONE
+        fontCustomBadge.text = state.fontCustomBadge.orEmpty()
+        fontCustomBadge.visibility = if (state.fontCustomBadge != null) View.VISIBLE else View.GONE
+        val resizeSub = state.liveResizeSubtitle
+        oneHandedSubTv.text = resizeSub.orEmpty()
+        oneHandedSubTv.visibility = if (resizeSub != null) View.VISIBLE else View.GONE
+        styleCard3Dynamic(currentPalette)
+
+        // Card 4
+        numberRowEnSwitch.isChecked = state.numberRowEnglish
+        candidateAutoCollapseSwitch.isChecked = state.candidateAutoCollapseChecked
+        candidateHiddenBadge.text = state.candidateBarHiddenBadge.orEmpty()
+        candidateHiddenBadge.visibility = if (state.candidateBarHiddenBadge != null) View.VISIBLE else View.GONE
+
+        smartAssistSwitch.isChecked = state.smartAssistChecked
+        smartAssistPartialBadge.text = state.smartAssistPartialBadge.orEmpty()
+        smartAssistPartialBadge.visibility = if (state.smartAssistPartialBadge != null) View.VISIBLE else View.GONE
+        smartAssistHiddenBadge.text = state.smartAssistHiddenBadge.orEmpty()
+        smartAssistHiddenBadge.visibility = if (state.smartAssistHiddenBadge != null) View.VISIBLE else View.GONE
+
+        toolbarAutoCollapseSwitch.isChecked = state.toolbarAutoCollapseChecked
+        toolbarHiddenBadge.text = state.toolbarHiddenBadge.orEmpty()
+        toolbarHiddenBadge.visibility = if (state.toolbarHiddenBadge != null) View.VISIBLE else View.GONE
+
+        hapticSwitch.isChecked = state.hapticEnabled
+        styleCard4Dynamic(currentPalette)
+
+        // Card 5
+        val hybridBadge = state.voiceHybridBadge
+        voiceHybridBadge.text = hybridBadge.orEmpty()
+        voiceHybridBadge.visibility = if (hybridBadge != null) View.VISIBLE else View.GONE
+        styleCard5Dynamic(currentPalette)
+    }
+
+    fun renderDownloads(state: DownloadUiState) {
+        lastDownloadState = state
+        styleCard5Dynamic(currentPalette)
+        styleCard6Dynamic(currentPalette)
+    }
+
+    fun renderWizardStatus(
+        step1Ok: Boolean,
+        step2Ok: Boolean,
+        step3Ok: Boolean,
+        voicePermOk: Boolean,
+        notifPermOk: Boolean,
+    ) {
+        wizardStep1Ok = step1Ok
+        wizardStep2Ok = step2Ok
+        wizardStep3Ok = step3Ok
+        wizardVoicePermOk = voicePermOk
+        wizardNotifPermOk = notifPermOk
+
+        val doneCount = listOf(step1Ok, step2Ok, step3Ok).count { it }
+        wizardProgressPill.text = "進度 $doneCount/3"
+        step1SubText = if (step1Ok) {
+            "已在系統輸入法清單開啟"
+        } else {
+            "點擊前往系統設定開啟 鍵盤漫遊"
+        }
+        step2SubText = if (step2Ok) {
+            "已設為目前預設輸入法"
+        } else {
+            "點擊彈出系統輸入法選單切換"
+        }
+        step3SubText = when {
+            step3Ok && voicePermOk && notifPermOk -> "已授權麥克風與背景下載通知（純離線本機辨識）"
+            step3Ok && voicePermOk -> "已授權麥克風（純離線本機辨識）"
+            voicePermOk -> "已授權麥克風，尚待確認系統權限"
+            else -> "點擊授予麥克風權限（離線語音必備，全程不上傳）"
+        }
+
+        wizardCtaBtn.text = when {
+            !step1Ok -> "1. 立即啟用 鍵盤漫遊 輸入法"
+            !step2Ok -> "2. 立即切換為預設鍵盤"
+            !step3Ok -> "3. 授予離線語音麥克風權限"
+            else -> "收合精靈"
+        }
+        updateWizardVisibility()
+        styleWizardDynamic(currentPalette)
+    }
+
+    fun getAnchorView(anchor: DeepLinkAnchor): View? = when (anchor) {
+        DeepLinkAnchor.BASIC_CARD_5_VOICE -> card5View
+        DeepLinkAnchor.BASIC_CARD_5_HANDWRITING -> hwRowView
+        DeepLinkAnchor.BASIC_CARD_6_TRANSLATE -> card6View
+        else -> null
+    }
+
+    // -------------------------------------------------------------------------
+    // Wizard Builder
+    // -------------------------------------------------------------------------
+    private fun buildOnboardingWizard(parent: LinearLayout) {
+        wizardCard = makeCard(bottomMarginDp = 12f)
+
+        wizardCollapsedIcon = SettingsIconDrawable(SettingsIcon.SHIELD_CHECK, dp(16f), 0xFF16A34A.toInt(), strokePx)
+        wizardCollapsedLabel = TextView(activity).apply {
+            text = "鍵盤漫遊 已完整就緒（3/3）"
+            setCompoundDrawables(wizardCollapsedIcon, null, null, null)
+            compoundDrawablePadding = dp(7f)
+            gravity = Gravity.CENTER_VERTICAL
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        wizardExpandHint = TextView(activity).apply {
+            text = "展開"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        wizardCollapsedBar = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
+            background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat() }
+            visibility = View.GONE
+            setOnClickListener {
+                wizardManualExpand = !wizardManualExpand
+                updateWizardVisibility()
+                onRefreshWizardStatus()
+            }
+            addView(wizardCollapsedLabel, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(wizardExpandHint, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
+
+        wizardExpandedBody = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        val headerRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(8f))
+        }
+        val wizTitle = TextView(activity).apply {
+            text = "快速啟用設定"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        wizardProgressPill = TextView(activity).apply {
+            text = "進度 0/3"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(9f), dp(3f), dp(9f), dp(3f))
+            background = GradientDrawable().apply { cornerRadius = dp(999f).toFloat() }
+        }
+        headerRow.addView(wizTitle, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        headerRow.addView(wizardProgressPill, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        wizardExpandedBody.addView(headerRow)
+
+        fun buildStepRow(num: String, onClick: () -> Unit): Pair<LinearLayout, Pair<TextView, TextView>> {
+            val row = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(2f), dp(8f), dp(2f), dp(8f))
+                setOnClickListener { onClick() }
+            }
+            val circle = TextView(activity).apply {
+                text = num
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                typeface = Typeface.DEFAULT_BOLD
+                background = GradientDrawable().apply { shape = GradientDrawable.OVAL }
+            }
+            val label = TextView(activity).apply {
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                setLineSpacing(dp(2f).toFloat(), 1f)
+                setPadding(dp(11f), 0, 0, 0)
+            }
+            row.addView(circle, LinearLayout.LayoutParams(dp(26f), dp(26f)))
+            row.addView(label, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            return row to (circle to label)
+        }
+
+        val (r1, c1l1) = buildStepRow("1") {
+            runCatching { activity.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) }
+        }
+        val (r2, c2l2) = buildStepRow("2") {
+            val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            imm?.showInputMethodPicker()
+        }
+        val (r3, c3l3) = buildStepRow("3") {
+            onRequestWizardPermissions()
+        }
+        step1Circle = c1l1.first; step1Label = c1l1.second
+        step2Circle = c2l2.first; step2Label = c2l2.second
+        step3Circle = c3l3.first; step3Label = c3l3.second
+
+        wizardExpandedBody.addView(r1)
+        wizardExpandedBody.addView(makeHairline())
+        wizardExpandedBody.addView(r2)
+        wizardExpandedBody.addView(makeHairline())
+        wizardExpandedBody.addView(r3)
+
+        val batteryLink = TextView(activity).apply {
+            text = "電池無限制設定（HyperOS / MIUI 防語音進程被殺）"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(37f), dp(2f), 0, dp(8f))
+            setOnClickListener {
+                runCatching {
+                    activity.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                }.onFailure {
+                    runCatching { activity.startActivity(Intent(Settings.ACTION_SETTINGS)) }
+                }
+            }
+        }
+        wizardExpandedBody.addView(batteryLink)
+
+        wizardCtaBtn = TextView(activity).apply {
+            text = "1. 立即啟用 鍵盤漫遊 輸入法"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            minimumHeight = dp(44f)
+            setPadding(dp(14f), dp(10f), dp(14f), dp(10f))
+            background = GradientDrawable().apply { cornerRadius = dp(11f).toFloat() }
+            setOnClickListener {
+                when {
+                    !wizardStep1Ok -> runCatching {
+                        activity.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+                    }
+                    !wizardStep2Ok -> {
+                        val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                        imm?.showInputMethodPicker()
+                    }
+                    !wizardStep3Ok -> onRequestWizardPermissions()
+                    else -> {
+                        wizardManualExpand = false
+                        updateWizardVisibility()
+                    }
+                }
+            }
+        }
+        wizardExpandedBody.addView(
+            wizardCtaBtn,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(2f) },
+        )
+
+        wizardCard.addView(wizardCollapsedBar)
+        wizardCard.addView(wizardExpandedBody)
+
+        basicThemeAppliers.add { p ->
+            wizTitle.setTextColor(p.appTextPrimary)
+            wizardProgressPill.setTextColor(p.candPrimaryText)
+            (wizardProgressPill.background as? GradientDrawable)?.setColor(p.candPrimaryBg)
+            batteryLink.setTextColor(p.accentBg)
+            wizardCtaBtn.setTextColor(p.accentText)
+            (wizardCtaBtn.background as? GradientDrawable)?.setColor(p.accentBg)
+        }
+        parent.addView(wizardCard)
+    }
+
+    private fun updateWizardVisibility() {
+        val allDone = wizardStep1Ok && wizardStep2Ok && wizardStep3Ok
+        if (allDone && !wizardManualExpand) {
+            wizardCollapsedBar.visibility = View.VISIBLE
+            wizardExpandedBody.visibility = View.GONE
+            wizardExpandHint.text = "展開"
+            (wizardExpandedBody.layoutParams as? LinearLayout.LayoutParams)?.topMargin = 0
+        } else {
+            wizardCollapsedBar.visibility = if (allDone) View.VISIBLE else View.GONE
+            wizardExpandedBody.visibility = View.VISIBLE
+            wizardExpandHint.text = "收合"
+            (wizardExpandedBody.layoutParams as? LinearLayout.LayoutParams)?.topMargin = if (allDone) dp(10f) else 0
+        }
+    }
+
+    private fun styleWizardDynamic(p: ImeThemePalette) {
+        val greenBg = if (p.isDark) 0xFF102A1C.toInt() else 0xFFECFDF5.toInt()
+        val greenStroke = if (p.isDark) 0xFF22C55E.toInt() else 0xFF16A34A.toInt()
+        val greenText = if (p.isDark) 0xFF86EFAC.toInt() else 0xFF15803D.toInt()
+
+        wizardCollapsedIcon.setIconColor(greenStroke)
+        wizardCollapsedLabel.setTextColor(greenText)
+        wizardExpandHint.setTextColor(greenStroke)
+        (wizardCollapsedBar.background as? GradientDrawable)?.apply {
+            setColor(greenBg)
+            setStroke(dp(1f), greenStroke)
+        }
+
+        fun styleCircle(circle: TextView, done: Boolean, current: Boolean, num: String) {
+            val gd = (circle.background as? GradientDrawable) ?: GradientDrawable().apply { shape = GradientDrawable.OVAL }
+            circle.background = gd
+            when {
+                done -> {
+                    circle.text = "✓"
+                    circle.setTextColor(p.accentText)
+                    gd.setColor(p.accentBg)
+                    gd.setStroke(0, Color.TRANSPARENT)
+                }
+                current -> {
+                    circle.text = num
+                    circle.setTextColor(p.accentBg)
+                    gd.setColor(p.candPrimaryBg)
+                    gd.setStroke(dp(1.5f), p.accentBg)
+                }
+                else -> {
+                    circle.text = num
+                    circle.setTextColor(p.appTextSecondary)
+                    gd.setColor(Color.TRANSPARENT)
+                    gd.setStroke(dp(1.5f), p.appBorder)
+                }
+            }
+        }
+        styleCircle(step1Circle, wizardStep1Ok, !wizardStep1Ok, "1")
+        styleCircle(step2Circle, wizardStep2Ok, wizardStep1Ok && !wizardStep2Ok, "2")
+        styleCircle(step3Circle, wizardStep3Ok, wizardStep1Ok && wizardStep2Ok && !wizardStep3Ok, "3")
+
+        formatTitleSubtitle(step1Label, "啟用 鍵盤漫遊 輸入法", step1SubText, p)
+        formatTitleSubtitle(step2Label, "切換為預設鍵盤", step2SubText, p)
+        formatTitleSubtitle(step3Label, "麥克風權限與防殺進程", step3SubText, p)
+    }
+
+    // -------------------------------------------------------------------------
+    // Card 1: Chinese Input Mode (4-way) + Zhuyin Shorthand
+    // -------------------------------------------------------------------------
+    private fun buildCard1ZhInputAndShorthand(parent: LinearLayout) {
+        val card = makeCard()
+        val header = makeCardHeaderRow("中文輸入方式")
+        zhModeBadge = makeBadgeView { onJumpToAdvanced("ergonomics", null) }
+        header.addView(zhModeBadge)
+        card.addView(header)
+
+        val options = listOf(
+            KeyboardWanderPrefs.ZH_MODE_DAQIAN_41 to "大千 41",
+            KeyboardWanderPrefs.ZH_MODE_ZHUYIN_3X4 to "九宮格",
+            KeyboardWanderPrefs.ZH_MODE_PINYIN_FULL to "全拼",
+            KeyboardWanderPrefs.ZH_MODE_PINYIN_DOUBLE to "雙拼",
+        )
+        renderZhModePills = buildSegmentedBar(card, options) { mode ->
+            onBasicAction(BasicAction.SelectZhInputMode(mode))
+        }
+        card.addView(makeHairline().apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(1f),
+            ).apply {
+                topMargin = dp(10f)
+                bottomMargin = dp(2f)
+            }
+        })
+
+        shorthandSwitch = addSwitchRow(
+            parent = card,
+            title = "注音首碼簡拼",
+            subtitle = "僅打聲母首碼即可快打整詞（例如 ㄋㄕㄅㄕ → 你是不是）",
+            addHairlineAfter = false,
+        ) { checked ->
+            onBasicAction(BasicAction.SetZhuyinShorthand(checked))
+        }
+        parent.addView(card)
+    }
+
+    private fun styleCard1Dynamic(p: ImeThemePalette) {
+        renderZhModePills(lastViewState?.selectedBasicZhMode, p)
+        styleBadge(zhModeBadge, p, warn = false)
+    }
+
+    // -------------------------------------------------------------------------
+    // Card 2: Theme Style (Follow System + 6 Featured Swatches + See All 22)
+    // -------------------------------------------------------------------------
+    private fun buildCard2Themes(parent: LinearLayout) {
+        val card = makeCard()
+        val header = makeCardHeaderRow("色系風格")
+        followSystemBtn = TextView(activity).apply {
+            text = "跟隨系統"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(11f), dp(5f), dp(11f), dp(5f))
+            background = GradientDrawable().apply { cornerRadius = dp(999f).toFloat() }
+            setOnClickListener {
+                onBasicAction(BasicAction.SelectTheme(ThemeCatalog.SYSTEM_AUTO_ID))
+            }
+        }
+        header.addView(followSystemBtn)
+        card.addView(header)
+
+        val featuredPalettes = ThemeCatalog.FEATURED_THEME_IDS.mapNotNull { ThemeCatalog.findById(it) }
+        featuredThemeTiles.clear()
+        val gap = dp(7f)
+        var idx = 0
+        while (idx < featuredPalettes.size) {
+            val row = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+            }
+            for (col in 0 until 3) {
+                val theme = featuredPalettes.getOrNull(idx + col)
+                if (theme != null) {
+                    val swatch = ThemeSwatchDrawable(
+                        colors = listOf(theme.imeBg, theme.keyBg, theme.accentBg),
+                        swatchSizePx = dp(13f),
+                        gapPx = dp(4f),
+                        borderColor = Color.argb(60, 128, 128, 128),
+                    )
+                    val tile = TextView(activity).apply {
+                        text = theme.displayName
+                        gravity = Gravity.CENTER
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                        setPadding(dp(6f), dp(9f), dp(6f), dp(9f))
+                        setCompoundDrawables(null, swatch, null, null)
+                        compoundDrawablePadding = dp(6f)
+                        background = GradientDrawable().apply { cornerRadius = dp(11f).toFloat() }
+                        setOnClickListener {
+                            onBasicAction(BasicAction.SelectTheme(theme.id))
+                        }
+                    }
+                    featuredThemeTiles.add(theme to tile)
+                    row.addView(
+                        tile,
+                        LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                            if (col > 0) marginStart = gap
+                        },
+                    )
+                } else {
+                    row.addView(
+                        View(activity),
+                        LinearLayout.LayoutParams(0, 1, 1f).apply {
+                            if (col > 0) marginStart = gap
+                        },
+                    )
+                }
+            }
+            card.addView(
+                row,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { bottomMargin = gap },
+            )
+            idx += 3
+        }
+
+        advThemeSwatch = ThemeSwatchDrawable(
+            colors = listOf(currentPalette.imeBg, currentPalette.keyBg, currentPalette.accentBg),
+            swatchSizePx = dp(12f),
+            gapPx = dp(3f),
+            borderColor = Color.argb(60, 128, 128, 128),
+        )
+        advThemeBadge = TextView(activity).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            setCompoundDrawables(advThemeSwatch, null, null, null)
+            compoundDrawablePadding = dp(7f)
+            setPadding(dp(11f), dp(6f), dp(11f), dp(6f))
+            background = GradientDrawable().apply { cornerRadius = dp(999f).toFloat() }
+            visibility = View.GONE
+            setOnClickListener { onJumpToAdvanced("theme", null) }
+        }
+        card.addView(
+            advThemeBadge,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = dp(2f)
+                bottomMargin = dp(8f)
+            },
+        )
+
+        val seeAllBtn = TextView(activity).apply {
+            text = "看全部 22 款主題 →"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(12f), dp(9f), dp(12f), dp(9f))
+            background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat() }
+            setOnClickListener { onJumpToAdvanced("theme", null) }
+        }
+        basicThemeAppliers.add { p ->
+            seeAllBtn.setTextColor(p.accentBg)
+            (seeAllBtn.background as? GradientDrawable)?.apply {
+                setColor(p.appBg)
+                setStroke(dp(1f), p.appBorder)
+            }
+        }
+        card.addView(
+            seeAllBtn,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(2f) },
+        )
+        parent.addView(card)
+    }
+
+    private fun styleCard2Dynamic(p: ImeThemePalette) {
+        val state = lastViewState
+        val isAuto = state?.isFollowSystemTheme ?: (currentPalette.id == ThemeCatalog.SYSTEM_AUTO_ID)
+        followSystemBtn.setTextColor(if (isAuto) p.accentText else p.appTextPrimary)
+        (followSystemBtn.background as? GradientDrawable)?.apply {
+            setColor(if (isAuto) p.accentBg else p.appBg)
+            setStroke(if (isAuto) 0 else dp(1f), p.appBorder)
+        }
+
+        val selectedId = state?.selectedFeaturedThemeId
+        for ((theme, tile) in featuredThemeTiles) {
+            val active = (theme.id == selectedId)
+            tile.setTextColor(if (active) p.candPrimaryText else p.appTextPrimary)
+            tile.typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            (tile.background as? GradientDrawable)?.apply {
+                setColor(if (active) p.candPrimaryBg else p.appBg)
+                setStroke(if (active) dp(2f) else dp(1f), if (active) p.accentBg else p.appBorder)
+            }
+        }
+
+        if (advThemeBadge.visibility == View.VISIBLE) {
+            advThemeBadge.setTextColor(p.candPrimaryText)
+            (advThemeBadge.background as? GradientDrawable)?.apply {
+                setColor(p.candPrimaryBg)
+                setStroke(dp(1f), p.accentBg)
+            }
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Card 3: Keyboard Height (3-tier) + Font Size (3-tier) + Live Resize
+    // -------------------------------------------------------------------------
+    private fun buildCard3HeightFontAndResize(parent: LinearLayout) {
+        val card = makeCard()
+        card.addView(makeCardHeaderRow("鍵盤高度與字體大小"))
+
+        // Height row
+        val heightHeader = makeSubHeaderRow("鍵盤高度")
+        heightCustomBadge = makeBadgeView { onJumpToAdvanced("ergonomics", null) }
+        heightHeader.addView(heightCustomBadge)
+        card.addView(heightHeader)
+
+        val heightOptions = HeightTier.entries.map { it to "${it.label} ${it.percent}%" }
+        renderHeightPills = buildSegmentedBar(card, heightOptions) { tier ->
+            onBasicAction(BasicAction.SelectHeightTier(tier))
+        }
+
+        card.addView(makeHairline().apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(1f),
+            ).apply {
+                topMargin = dp(10f)
+                bottomMargin = dp(10f)
+            }
+        })
+
+        // Font row
+        val fontHeader = makeSubHeaderRow("字體大小")
+        fontCustomBadge = makeBadgeView { onJumpToAdvanced("ergonomics", null) }
+        fontHeader.addView(fontCustomBadge)
+        card.addView(fontHeader)
+
+        val fontOptions = FontTier.entries.map { it to it.label }
+        renderFontPills = buildSegmentedBar(card, fontOptions) { tier ->
+            onBasicAction(BasicAction.SelectFontTier(tier))
+        }
+
+        card.addView(makeHairline().apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(1f),
+            ).apply {
+                topMargin = dp(10f)
+                bottomMargin = dp(10f)
+            }
+        })
+
+        val slidersIcon = SettingsIconDrawable(SettingsIcon.SLIDERS, dp(16f), currentPalette.appTextPrimary, strokePx)
+        val liveResizeBtn = TextView(activity).apply {
+            text = "開啟真實鍵盤四邊拖拉"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setCompoundDrawables(slidersIcon, null, null, null)
+            compoundDrawablePadding = dp(7f)
+            minimumHeight = dp(42f)
+            setPadding(dp(12f), dp(9f), dp(12f), dp(9f))
+            background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat() }
+            setOnClickListener { onLaunchLiveResize() }
+        }
+        oneHandedSubTv = TextView(activity).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(6f), 0, 0)
+            visibility = View.GONE
+        }
+        basicThemeAppliers.add { p ->
+            slidersIcon.setIconColor(p.appTextPrimary)
+            liveResizeBtn.setTextColor(p.appTextPrimary)
+            (liveResizeBtn.background as? GradientDrawable)?.apply {
+                setColor(p.appBg)
+                setStroke(dp(1f), p.appBorder)
+            }
+            oneHandedSubTv.setTextColor(p.accentBg)
+        }
+        card.addView(liveResizeBtn)
+        card.addView(oneHandedSubTv)
+        parent.addView(card)
+    }
+
+    private fun styleCard3Dynamic(p: ImeThemePalette) {
+        renderHeightPills(lastViewState?.selectedHeightTier, p)
+        renderFontPills(lastViewState?.selectedFontTier, p)
+        styleBadge(heightCustomBadge, p, warn = false)
+        styleBadge(fontCustomBadge, p, warn = false)
+    }
+
+    // -------------------------------------------------------------------------
+    // Card 4: 5 Common Typing Experience Toggles
+    // -------------------------------------------------------------------------
+    private fun buildCard4TypingExperience(parent: LinearLayout) {
+        val card = makeCard()
+        card.addView(makeCardHeaderRow("常用打字體驗"))
+
+        numberRowEnSwitch = addSwitchRow(
+            parent = card,
+            title = "英文頂部數字列",
+            subtitle = "於英文鍵盤上方常駐 1–0 數字排（僅影響英文鍵盤）",
+            addHairlineAfter = true,
+        ) { checked ->
+            onBasicAction(BasicAction.SetNumberRowEnglish(checked))
+        }
+
+        candidateHiddenBadge = makeBadgeView { onJumpToAdvanced("ergonomics", null) }
+        candidateAutoCollapseSwitch = addSwitchRow(
+            parent = card,
+            title = "候選列空時自動收合",
+            subtitle = "無候選字詞時自動收合，保留更大瀏覽空間",
+            addHairlineAfter = true,
+            badges = listOf(candidateHiddenBadge),
+        ) { checked ->
+            onBasicAction(BasicAction.SetCandidateAutoCollapse(checked))
+        }
+
+        smartAssistPartialBadge = makeBadgeView { onJumpToAdvanced("ergonomics", null) }
+        smartAssistHiddenBadge = makeBadgeView { onJumpToAdvanced("ergonomics", null) }
+        smartAssistSwitch = addSwitchRow(
+            parent = card,
+            title = "智慧聯想與拼字建議",
+            subtitle = "同時開關中文下一詞預測與英文拼字建議",
+            addHairlineAfter = true,
+            badges = listOf(smartAssistPartialBadge, smartAssistHiddenBadge),
+        ) { checked ->
+            onBasicAction(BasicAction.SetSmartAssist(checked))
+        }
+
+        toolbarHiddenBadge = makeBadgeView { onJumpToAdvanced("ergonomics", null) }
+        toolbarAutoCollapseSwitch = addSwitchRow(
+            parent = card,
+            title = "頂部工具列自動收合",
+            subtitle = "空輸入框時自動收合，打字或複製時即刻展開",
+            addHairlineAfter = true,
+            badges = listOf(toolbarHiddenBadge),
+        ) { checked ->
+            onBasicAction(BasicAction.SetToolbarAutoCollapse(checked))
+        }
+
+        hapticSwitch = addSwitchRow(
+            parent = card,
+            title = "按鍵震動回饋",
+            subtitle = "按鍵點擊時提供輕微觸覺回饋",
+            addHairlineAfter = false,
+        ) { checked ->
+            onBasicAction(BasicAction.SetHapticEnabled(checked))
+        }
+
+        parent.addView(card)
+    }
+
+    private fun styleCard4Dynamic(p: ImeThemePalette) {
+        styleBadge(candidateHiddenBadge, p, warn = true)
+        styleBadge(smartAssistPartialBadge, p, warn = false)
+        styleBadge(smartAssistHiddenBadge, p, warn = true)
+        styleBadge(toolbarHiddenBadge, p, warn = true)
+    }
+
+    // -------------------------------------------------------------------------
+    // Card 5: Offline Voice Dual-Source & Dual-Pack + Handwriting Row
+    // -------------------------------------------------------------------------
+    private fun buildCard5VoiceAndHandwriting(parent: LinearLayout) {
+        card5View = makeCard()
+        val header = makeCardHeaderRow("離線語音與手寫")
+        voiceHybridBadge = makeBadgeView { onJumpToAdvanced("offline_ai", "voice") }
+        header.addView(voiceHybridBadge)
+        card5View.addView(header)
+
+        renderVoiceSourcePills = buildSegmentedBar(
+            card5View,
+            listOf(
+                VoiceSource.OFFLINE to "離線語音",
+                VoiceSource.GOOGLE to "Google 語音",
+            ),
+        ) { source ->
+            onBasicAction(BasicAction.SelectVoiceSource(source))
+        }
+
+        voiceSourceHintTv = TextView(activity).apply {
+            text = "可自由選擇下方離線語音包（免下載仍可正常打字）"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(0, dp(6f), 0, dp(6f))
+        }
+        basicThemeAppliers.add { p ->
+            voiceSourceHintTv.setTextColor(p.appTextSecondary)
+        }
+        card5View.addView(voiceSourceHintTv)
+
+        // Dual offline voice packs container: NEVER hidden in Google mode (only desaturated via alpha)
+        voicePacksContainer = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        val (zRow, zLabel, zPill) = buildPackRow {
+            val dl = lastDownloadState?.voice
+            if (dl?.isBusy == true) {
+                Toast.makeText(activity, "目前已有語音包下載中，請稍候或先取消", Toast.LENGTH_SHORT).show()
+                return@buildPackRow
+            }
+            val installed = dl?.zipformerInstalled ?: lastViewState?.voiceAvailability?.zipformerInstalled ?: false
+            if (installed) {
+                onBasicAction(BasicAction.SelectOfflineVoicePack(KeyboardWanderPrefs.VOICE_ZIPFORMER))
+            } else {
+                onStartVoiceDownload(VoiceModelDownloader.Pack.ZIPFORMER_SMALL_ZH_EN)
+            }
+        }
+        zipformerRowLabel = zLabel
+        zipformerPill = zPill
+        voicePacksContainer.addView(zRow)
+        voicePacksContainer.addView(makeHairline())
+
+        val (wRow, wLabel, wPill) = buildPackRow {
+            val dl = lastDownloadState?.voice
+            if (dl?.isBusy == true) {
+                Toast.makeText(activity, "目前已有語音包下載中，請稍候或先取消", Toast.LENGTH_SHORT).show()
+                return@buildPackRow
+            }
+            val installed = dl?.whisperInstalled ?: lastViewState?.voiceAvailability?.whisperInstalled ?: false
+            if (installed) {
+                onBasicAction(BasicAction.SelectOfflineVoicePack(KeyboardWanderPrefs.VOICE_WHISPER))
+            } else {
+                onStartVoiceDownload(VoiceModelDownloader.Pack.WHISPER_BASE_INT8)
+            }
+        }
+        whisperRowLabel = wLabel
+        whisperPill = wPill
+        voicePacksContainer.addView(wRow)
+
+        // Voice download progress + cancel strip
+        voiceDlContainer = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(4f), 0, dp(6f))
+            visibility = View.GONE
+        }
+        val dlTopRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        voiceDlStatusTv = TextView(activity).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        }
+        voiceCancelBtn = TextView(activity).apply {
+            text = "取消下載"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(10f), dp(4f), dp(10f), dp(4f))
+            background = GradientDrawable().apply { cornerRadius = dp(8f).toFloat() }
+            setOnClickListener { onCancelVoiceDownload() }
+        }
+        dlTopRow.addView(voiceDlStatusTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        dlTopRow.addView(voiceCancelBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+
+        voiceProgressBar = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 1000
+            progress = 0
+        }
+        voiceDlContainer.addView(dlTopRow)
+        voiceDlContainer.addView(
+            voiceProgressBar,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(6f),
+            ).apply { topMargin = dp(5f) },
+        )
+        basicThemeAppliers.add { p ->
+            voiceCancelBtn.setTextColor(p.warnText)
+            (voiceCancelBtn.background as? GradientDrawable)?.setColor(p.warnBg)
+            voiceProgressBar.progressTintList = ColorStateList.valueOf(p.accentBg)
+            voiceProgressBar.progressBackgroundTintList = ColorStateList.valueOf(p.appBorder)
+        }
+        voicePacksContainer.addView(voiceDlContainer)
+
+        card5View.addView(voicePacksContainer)
+        card5View.addView(makeHairline())
+
+        // Handwriting download row (direct start on click, zero POST_NOTIFICATIONS prompt)
+        val (hRow, hLabel, hPill) = buildPackRow {
+            val hw = lastDownloadState?.handwriting
+            when {
+                hw == null -> onStartHandwritingDownload()
+                hw.inFlight -> Toast.makeText(activity, "離線手寫模型下載中，請稍候…", Toast.LENGTH_SHORT).show()
+                hw.modelDownloaded -> Toast.makeText(activity, "繁體草書離線手寫包已就緒，長壓句號 . 即可開啟", Toast.LENGTH_SHORT).show()
+                else -> onStartHandwritingDownload()
+            }
+        }
+        hwRowView = hRow
+        hwRowLabel = hLabel
+        hwPill = hPill
+        card5View.addView(hwRowView)
+
+        hwProgressBar = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
+            isIndeterminate = true
+            visibility = View.GONE
+        }
+        basicThemeAppliers.add { p ->
+            hwProgressBar.indeterminateTintList = ColorStateList.valueOf(p.accentBg)
+        }
+        card5View.addView(
+            hwProgressBar,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(6f),
+            ).apply { topMargin = dp(2f) },
+        )
+
+        parent.addView(card5View)
+    }
+
+    private fun buildPackRow(onClick: () -> Unit): Triple<LinearLayout, TextView, TextView> {
+        val row = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(10f), 0, dp(10f))
+            isClickable = true
+            setOnClickListener { onClick() }
+        }
+        val label = TextView(activity).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setLineSpacing(dp(2f).toFloat(), 1f)
+            setPadding(0, 0, dp(10f), 0)
+        }
+        val pill = TextView(activity).apply {
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(10f), dp(5f), dp(10f), dp(5f))
+            background = GradientDrawable().apply { cornerRadius = dp(999f).toFloat() }
+        }
+        row.addView(label, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(pill, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        return Triple(row, label, pill)
+    }
+
+    private fun styleCard5Dynamic(p: ImeThemePalette) {
+        val vs = lastViewState
+        val dl = lastDownloadState
+        val voiceDl = dl?.voice
+
+        renderVoiceSourcePills(vs?.voiceSource, p)
+        styleBadge(voiceHybridBadge, p, warn = false)
+
+        val dimmed = vs?.offlinePacksDimmed == true
+        voicePacksContainer.alpha = if (dimmed) 0.62f else 1.0f
+
+        voiceSourceHintTv.text = when {
+            dimmed -> "目前使用 Google 語音（下方離線語音包目前非使用中，仍可點選下載）"
+            vs != null && !vs.voiceAvailability.anyOfflineReady -> "尚未安裝離線語音包；可點選下方任一語音包下載"
+            else -> "100% 本機離線語音運作中；點擊已安裝包可切換使用中引擎"
+        }
+
+        val zipInstalled = voiceDl?.zipformerInstalled ?: vs?.voiceAvailability?.zipformerInstalled ?: false
+        val whisperInstalled = voiceDl?.whisperInstalled ?: vs?.voiceAvailability?.whisperInstalled ?: false
+        val zipDownloading = voiceDl?.isBusy == true && voiceDl.activePack == VoiceModelDownloader.Pack.ZIPFORMER_SMALL_ZH_EN
+        val whisperDownloading = voiceDl?.isBusy == true && voiceDl.activePack == VoiceModelDownloader.Pack.WHISPER_BASE_INT8
+
+        formatTitleSubtitle(
+            zipformerRowLabel,
+            "即時串流版 (~190 MB)：邊說邊跳字",
+            "Apache-2.0 · Zipformer-small 中英流式引擎",
+            p,
+        )
+        formatTitleSubtitle(
+            whisperRowLabel,
+            "整句精準版 (~153 MB)：說完停頓整句校正加標點",
+            "MIT 開源 · Whisper-base 高準度與自動標點",
+            p,
+        )
+
+        styleVoicePackPill(
+            pill = zipformerPill,
+            downloading = zipDownloading,
+            cancelling = zipDownloading && (voiceDl?.isCancelling == true),
+            installed = zipInstalled,
+            selected = vs?.zipformerSelected == true,
+            p = p,
+        )
+        styleVoicePackPill(
+            pill = whisperPill,
+            downloading = whisperDownloading,
+            cancelling = whisperDownloading && (voiceDl?.isCancelling == true),
+            installed = whisperInstalled,
+            selected = vs?.whisperSelected == true,
+            p = p,
+        )
+
+        if (voiceDl != null && voiceDl.isBusy) {
+            voiceDlContainer.visibility = View.VISIBLE
+            voiceProgressBar.visibility = View.VISIBLE
+            val pct = if (voiceDl.totalBytes > 0L) {
+                ((voiceDl.downloadedBytes * 1000L) / voiceDl.totalBytes).toInt().coerceIn(0, 1000)
+            } else {
+                0
+            }
+            voiceProgressBar.progress = pct
+            val doneMb = voiceDl.downloadedBytes / (1024.0 * 1024.0)
+            val totMb = voiceDl.totalBytes / (1024.0 * 1024.0)
+            voiceDlStatusTv.text = String.format(
+                Locale.US,
+                "%s (%.1f / %.1f MB · %d%%)",
+                voiceDl.statusLine.ifEmpty { "正在下載…" },
+                doneMb,
+                totMb,
+                pct / 10,
+            )
+            voiceDlStatusTv.setTextColor(p.accentBg)
+            voiceCancelBtn.visibility = View.VISIBLE
+            voiceCancelBtn.isEnabled = !voiceDl.isCancelling
+            voiceCancelBtn.alpha = if (voiceDl.isCancelling) 0.55f else 1f
+            voiceCancelBtn.text = if (voiceDl.isCancelling) "取消中…" else "取消下載"
+        } else if (voiceDl != null && !voiceDl.lastError.isNullOrEmpty()) {
+            voiceDlContainer.visibility = View.VISIBLE
+            voiceProgressBar.visibility = View.GONE
+            voiceCancelBtn.visibility = View.GONE
+            voiceDlStatusTv.text = "下載中止：${voiceDl.lastError}（點擊上方語音包即可重試）"
+            voiceDlStatusTv.setTextColor(p.warnText)
+        } else {
+            voiceDlContainer.visibility = View.GONE
+        }
+
+        // Handwriting row
+        val hw = dl?.handwriting
+        hwSubText = when {
+            hw?.inFlight == true -> "長壓句號 . 開啟 · 正在下載離線草書模型 (~18 MB)…"
+            hw?.modelDownloaded == true -> "長壓句號 . 開啟 · 已就緒，飛航模式也能離線手寫"
+            !hw?.lastError.isNullOrEmpty() -> "長壓句號 . 開啟 · 下載失敗：${hw?.lastError}"
+            else -> "長壓句號 . 開啟 · 支援鍵盤疊寫與生僻字讀音反查"
+        }
+        formatTitleSubtitle(hwRowLabel, "繁體草書離線手寫包 (~18 MB)", hwSubText, p)
+        hwProgressBar.visibility = if (hw?.inFlight == true) View.VISIBLE else View.GONE
+
+        when {
+            hw?.inFlight == true -> {
+                hwPill.text = "下載中…"
+                hwPill.setTextColor(p.accentText)
+                (hwPill.background as? GradientDrawable)?.apply {
+                    setColor(p.accentBg)
+                    setStroke(0, Color.TRANSPARENT)
+                }
+            }
+            hw?.modelDownloaded == true -> {
+                hwPill.text = "已就緒 ✓"
+                hwPill.setTextColor(p.candPrimaryText)
+                (hwPill.background as? GradientDrawable)?.apply {
+                    setColor(p.candPrimaryBg)
+                    setStroke(0, Color.TRANSPARENT)
+                }
+            }
+            !hw?.lastError.isNullOrEmpty() -> {
+                hwPill.text = "失敗・重試"
+                hwPill.setTextColor(p.warnText)
+                (hwPill.background as? GradientDrawable)?.apply {
+                    setColor(p.warnBg)
+                    setStroke(dp(1f), p.warnText)
+                }
+            }
+            else -> {
+                hwPill.text = "點擊下載"
+                hwPill.setTextColor(p.appTextPrimary)
+                (hwPill.background as? GradientDrawable)?.apply {
+                    setColor(p.appBg)
+                    setStroke(dp(1f), p.appBorder)
+                }
+            }
+        }
+    }
+
+    private fun styleVoicePackPill(
+        pill: TextView,
+        downloading: Boolean,
+        cancelling: Boolean,
+        installed: Boolean,
+        selected: Boolean,
+        p: ImeThemePalette,
+    ) {
+        when {
+            downloading -> {
+                pill.text = if (cancelling) "取消中…" else "下載中…"
+                pill.setTextColor(p.accentText)
+                (pill.background as? GradientDrawable)?.apply {
+                    setColor(p.accentBg)
+                    setStroke(0, Color.TRANSPARENT)
+                }
+            }
+            installed && selected -> {
+                pill.text = "使用中 ✓"
+                pill.setTextColor(p.accentText)
+                (pill.background as? GradientDrawable)?.apply {
+                    setColor(p.accentBg)
+                    setStroke(0, Color.TRANSPARENT)
+                }
+            }
+            installed -> {
+                pill.text = "已安裝・切換"
+                pill.setTextColor(p.candPrimaryText)
+                (pill.background as? GradientDrawable)?.apply {
+                    setColor(p.candPrimaryBg)
+                    setStroke(0, Color.TRANSPARENT)
+                }
+            }
+            else -> {
+                pill.text = "點擊下載"
+                pill.setTextColor(p.appTextPrimary)
+                (pill.background as? GradientDrawable)?.apply {
+                    setColor(p.appBg)
+                    setStroke(dp(1f), p.appBorder)
+                }
+            }
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Card 6: Offline Translation (zh / en / ja / ko)
+    // -------------------------------------------------------------------------
+    private fun buildCard6TranslateFourLangs(parent: LinearLayout) {
+        card6View = makeCard()
+        card6View.addView(makeCardHeaderRow("離線翻譯包（中・英・日・韓）"))
+
+        val descTv = TextView(activity).apply {
+            text = "下載後可在鍵盤工具列即時雙向翻譯，飛航模式也能使用，文字絕不上傳。"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(0, 0, 0, dp(8f))
+        }
+        txStatusTv = TextView(activity).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(0, 0, 0, dp(6f))
+            visibility = View.GONE
+        }
+        txProgressBar = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
+            isIndeterminate = true
+            visibility = View.GONE
+        }
+        txActionBtn = TextView(activity).apply {
+            text = "正在檢查已安裝語言包…"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            minimumHeight = dp(42f)
+            setPadding(dp(12f), dp(9f), dp(12f), dp(9f))
+            background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat() }
+            isEnabled = false
+            setOnClickListener {
+                val tx = lastDownloadState?.translate ?: return@setOnClickListener
+                if (!tx.modelsLoaded || tx.isDownloading || tx.missingBasicFourLangs.isEmpty()) return@setOnClickListener
+                if (tx.failedBatchRemaining.isNotEmpty() || tx.failedLangCode != null) {
+                    onRetryFailedTranslateBatch()
+                } else {
+                    onStartBasicFourTranslateDownload()
+                }
+            }
+        }
+
+        val pillsRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        txCapsules.clear()
+        DownloadStateMachine.BASIC_FOUR_LANGS.forEachIndexed { idx, code ->
+            val cap = TextView(activity).apply {
+                text = "$code ${TranslateLanguageCatalog.shortName(code)}"
+                gravity = Gravity.CENTER
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(4f), dp(6f), dp(4f), dp(6f))
+                background = GradientDrawable().apply { cornerRadius = dp(999f).toFloat() }
+            }
+            txCapsules[code] = cap
+            pillsRow.addView(
+                cap,
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (idx > 0) marginStart = dp(6f)
+                },
+            )
+        }
+
+        val manageAllBtn = TextView(activity).apply {
+            text = "管理全部 10 國語言 →"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(12f), dp(9f), dp(12f), dp(9f))
+            background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat() }
+            setOnClickListener { onJumpToAdvanced("offline_ai", "translate") }
+        }
+
+        basicThemeAppliers.add { p ->
+            descTv.setTextColor(p.appTextSecondary)
+            txProgressBar.indeterminateTintList = ColorStateList.valueOf(p.accentBg)
+            manageAllBtn.setTextColor(p.accentBg)
+            (manageAllBtn.background as? GradientDrawable)?.apply {
+                setColor(p.appBg)
+                setStroke(dp(1f), p.appBorder)
+            }
+        }
+
+        card6View.addView(descTv)
+        card6View.addView(txStatusTv)
+        card6View.addView(
+            txProgressBar,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(6f),
+            ).apply { bottomMargin = dp(8f) },
+        )
+        card6View.addView(
+            txActionBtn,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = dp(10f) },
+        )
+        card6View.addView(
+            pillsRow,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = dp(10f) },
+        )
+        card6View.addView(manageAllBtn)
+        parent.addView(card6View)
+    }
+
+    private fun styleCard6Dynamic(p: ImeThemePalette) {
+        val tx = lastDownloadState?.translate
+
+        if (tx == null || !tx.modelsLoaded) {
+            txStatusTv.visibility = View.GONE
+            txProgressBar.visibility = View.GONE
+            txActionBtn.text = "正在檢查已安裝語言包…"
+            txActionBtn.isEnabled = false
+            txActionBtn.alpha = 0.6f
+            txActionBtn.setTextColor(p.appTextSecondary)
+            (txActionBtn.background as? GradientDrawable)?.apply {
+                setColor(p.appBg)
+                setStroke(dp(1f), p.appBorder)
+            }
+        } else if (tx.isDownloading) {
+            val activeCode = tx.activeLangCode!!
+            val remaining = tx.pendingQueue.size
+            txStatusTv.visibility = View.VISIBLE
+            txStatusTv.text = if (remaining > 0) {
+                "正在下載 ${TranslateLanguageCatalog.displayName(activeCode)}（其餘 $remaining 語排隊中）…"
+            } else {
+                "正在下載 ${TranslateLanguageCatalog.displayName(activeCode)}…"
+            }
+            txStatusTv.setTextColor(p.accentBg)
+            txProgressBar.visibility = View.VISIBLE
+            txActionBtn.text = "下載中：${TranslateLanguageCatalog.shortName(activeCode)}…"
+            txActionBtn.isEnabled = false
+            txActionBtn.alpha = 0.65f
+            txActionBtn.setTextColor(p.accentText)
+            (txActionBtn.background as? GradientDrawable)?.apply {
+                setColor(p.accentBg)
+                setStroke(0, Color.TRANSPARENT)
+            }
+        } else if (tx.missingBasicFourLangs.isEmpty()) {
+            txStatusTv.visibility = View.GONE
+            txProgressBar.visibility = View.GONE
+            txActionBtn.text = "常用四語已全部就緒 ✓"
+            txActionBtn.isEnabled = false
+            txActionBtn.alpha = 1f
+            txActionBtn.setTextColor(p.candPrimaryText)
+            (txActionBtn.background as? GradientDrawable)?.apply {
+                setColor(p.candPrimaryBg)
+                setStroke(0, Color.TRANSPARENT)
+            }
+        } else if (tx.failedBatchRemaining.isNotEmpty() || tx.failedLangCode != null) {
+            val retryCount = tx.remainingRetryCount.takeIf { it > 0 } ?: tx.missingBasicFourLangs.size
+            txProgressBar.visibility = View.GONE
+            if (!tx.lastError.isNullOrEmpty()) {
+                txStatusTv.visibility = View.VISIBLE
+                txStatusTv.text = tx.lastError
+                txStatusTv.setTextColor(p.warnText)
+            } else {
+                txStatusTv.visibility = View.GONE
+            }
+            txActionBtn.text = "重試剩餘 $retryCount 語（約 ${retryCount * 30} MB）"
+            txActionBtn.isEnabled = true
+            txActionBtn.alpha = 1f
+            txActionBtn.setTextColor(p.warnText)
+            (txActionBtn.background as? GradientDrawable)?.apply {
+                setColor(p.warnBg)
+                setStroke(dp(1f), p.warnText)
+            }
+        } else {
+            val n = tx.missingBasicFourLangs.size
+            txProgressBar.visibility = View.GONE
+            if (!tx.lastError.isNullOrEmpty()) {
+                txStatusTv.visibility = View.VISIBLE
+                txStatusTv.text = tx.lastError
+                txStatusTv.setTextColor(p.warnText)
+            } else {
+                txStatusTv.visibility = View.GONE
+            }
+            txActionBtn.text = "一鍵下載常用四語（剩餘 $n 語，約 ${n * 30} MB）"
+            txActionBtn.isEnabled = true
+            txActionBtn.alpha = 1f
+            txActionBtn.setTextColor(p.accentText)
+            (txActionBtn.background as? GradientDrawable)?.apply {
+                setColor(p.accentBg)
+                setStroke(0, Color.TRANSPARENT)
+            }
+        }
+
+        for ((code, cap) in txCapsules) {
+            val installed = tx?.isLangInstalled(code) == true
+            val downloading = tx?.isLangDownloading(code) == true
+            val short = TranslateLanguageCatalog.shortName(code)
+            when {
+                downloading -> {
+                    cap.text = "$code $short ↓"
+                    cap.setTextColor(p.accentText)
+                    (cap.background as? GradientDrawable)?.apply {
+                        setColor(p.accentBg)
+                        setStroke(0, Color.TRANSPARENT)
+                    }
+                }
+                installed -> {
+                    cap.text = "$code $short ✓"
+                    cap.setTextColor(p.candPrimaryText)
+                    (cap.background as? GradientDrawable)?.apply {
+                        setColor(p.candPrimaryBg)
+                        setStroke(0, Color.TRANSPARENT)
+                    }
+                }
+                else -> {
+                    cap.text = "$code $short"
+                    cap.setTextColor(p.appTextSecondary)
+                    (cap.background as? GradientDrawable)?.apply {
+                        setColor(p.appBg)
+                        setStroke(dp(1f), p.appBorder)
+                    }
+                }
+            }
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Shared UI Builders (Static Theme Registration, Minimal View Count)
+    // -------------------------------------------------------------------------
+    private fun makeGroupHeader(text: String): TextView {
+        return TextView(activity).apply {
+            this.text = text
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(2f), dp(2f), dp(2f), dp(8f))
+            basicThemeAppliers.add { p -> setTextColor(p.accentBg) }
+        }
+    }
+
+    private fun makeCard(bottomMarginDp: Float = 12f): LinearLayout {
+        val card = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14f), dp(13f), dp(14f), dp(13f))
+            background = GradientDrawable().apply { cornerRadius = dp(16f).toFloat() }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = dp(bottomMarginDp) }
+        }
+        basicThemeAppliers.add { p ->
+            (card.background as? GradientDrawable)?.apply {
+                setColor(p.appSurface)
+                setStroke(dp(1f), p.appBorder)
+            }
+        }
+        return card
+    }
+
+    private fun makeCardHeaderRow(title: String): LinearLayout {
+        val row = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(8f))
+        }
+        val tv = TextView(activity).apply {
+            text = title
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        basicThemeAppliers.add { p -> tv.setTextColor(p.appTextPrimary) }
+        row.addView(tv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        return row
+    }
+
+    private fun makeSubHeaderRow(title: String): LinearLayout {
+        val row = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(6f))
+        }
+        val tv = TextView(activity).apply {
+            text = title
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        basicThemeAppliers.add { p -> tv.setTextColor(p.appTextPrimary) }
+        row.addView(tv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        return row
+    }
+
+    private fun makeBadgeView(onClick: (() -> Unit)? = null): TextView {
+        return TextView(activity).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(9f), dp(3f), dp(9f), dp(3f))
+            background = GradientDrawable().apply { cornerRadius = dp(999f).toFloat() }
+            visibility = View.GONE
+            if (onClick != null) {
+                isClickable = true
+                setOnClickListener { onClick() }
+            }
+        }
+    }
+
+    private fun styleBadge(badge: TextView, p: ImeThemePalette, warn: Boolean) {
+        if (badge.visibility != View.VISIBLE) return
+        badge.setTextColor(if (warn) p.warnText else p.candPrimaryText)
+        (badge.background as? GradientDrawable)?.apply {
+            setColor(if (warn) p.warnBg else p.candPrimaryBg)
+            setStroke(if (warn) dp(1f) else 0, p.warnText)
+        }
+    }
+
+    private fun makeHairline(): View {
+        return View(activity).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1f))
+            basicThemeAppliers.add { p -> setBackgroundColor(p.appBorder) }
+        }
+    }
+
+    private fun <T> buildSegmentedBar(
+        parent: LinearLayout,
+        options: List<Pair<T, String>>,
+        onSelect: (T) -> Unit,
+    ): (T?, ImeThemePalette) -> Unit {
+        val bar = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(3f), dp(3f), dp(3f), dp(3f))
+            background = GradientDrawable().apply { cornerRadius = dp(11f).toFloat() }
+        }
+        val pills = ArrayList<Pair<T, TextView>>(options.size)
+        options.forEachIndexed { idx, (value, label) ->
+            val pill = TextView(activity).apply {
+                text = label
+                gravity = Gravity.CENTER
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                setPadding(dp(4f), dp(8f), dp(4f), dp(8f))
+                background = GradientDrawable().apply { cornerRadius = dp(8f).toFloat() }
+                setOnClickListener { onSelect(value) }
+            }
+            pills.add(value to pill)
+            bar.addView(
+                pill,
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (idx > 0) marginStart = dp(3f)
+                },
+            )
+        }
+        parent.addView(bar)
+        return { selected, p ->
+            (bar.background as? GradientDrawable)?.apply {
+                setColor(p.appBg)
+                setStroke(dp(1f), p.appBorder)
+            }
+            for ((value, tv) in pills) {
+                val active = (value == selected)
+                tv.setTextColor(if (active) p.accentText else p.appTextPrimary)
+                tv.typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                (tv.background as? GradientDrawable)?.setColor(if (active) p.accentBg else Color.TRANSPARENT)
+            }
+        }
+    }
+
+    private fun addSwitchRow(
+        parent: LinearLayout,
+        title: String,
+        subtitle: String,
+        addHairlineAfter: Boolean,
+        badges: List<TextView> = emptyList(),
+        onChange: (Boolean) -> Unit,
+    ): KeyboardWanderToggleSwitch {
+        val row = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(9f), 0, dp(9f))
+        }
+        val labelTv = TextView(activity).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setLineSpacing(dp(2f).toFloat(), 1f)
+            setPadding(0, 0, dp(10f), 0)
+        }
+        val sw = KeyboardWanderToggleSwitch(activity).apply {
+            setOnCheckedChangeListener { _, isChecked -> onChange(isChecked) }
+        }
+        row.setOnClickListener { sw.toggle() }
+
+        basicThemeAppliers.add { p ->
+            formatTitleSubtitle(labelTv, title, subtitle, p)
+            sw.applyTheme(p)
+        }
+
+        if (badges.isEmpty()) {
+            row.addView(labelTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        } else {
+            val leftCol = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, 0, dp(10f), 0)
+            }
+            leftCol.addView(labelTv)
+            for (badge in badges) {
+                leftCol.addView(
+                    badge,
+                    LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    ).apply { topMargin = dp(4f) },
+                )
+            }
+            row.addView(leftCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        row.addView(sw, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        parent.addView(row)
+        if (addHairlineAfter) {
+            parent.addView(makeHairline())
+        }
+        return sw
+    }
+
+    private fun formatTitleSubtitle(
+        tv: TextView,
+        title: String,
+        subtitle: String,
+        p: ImeThemePalette,
+    ) {
+        val sb = SpannableStringBuilder()
+        sb.append(title)
+        sb.setSpan(StyleSpan(Typeface.BOLD), 0, title.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        sb.setSpan(ForegroundColorSpan(p.appTextPrimary), 0, title.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        if (subtitle.isNotEmpty()) {
+            val subStart = sb.length + 1
+            sb.append('\n').append(subtitle)
+            sb.setSpan(RelativeSizeSpan(0.84f), subStart, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sb.setSpan(ForegroundColorSpan(p.appTextSecondary), subStart, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        tv.text = sb
+    }
+}
+
+private class ThemeSwatchDrawable(
+    colors: List<Int>,
+    private val swatchSizePx: Int,
+    private val gapPx: Int,
+    borderColor: Int,
+) : Drawable() {
+
+    private var colorList: List<Int> = colors
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.5f
+        color = borderColor
+    }
+    private val rect = RectF()
+
+    init {
+        setBounds(0, 0, intrinsicWidth, intrinsicHeight)
+    }
+
+    fun setColors(newColors: List<Int>) {
+        colorList = newColors
+        setBounds(0, 0, intrinsicWidth, intrinsicHeight)
+        invalidateSelf()
+    }
+
+    override fun getIntrinsicWidth(): Int =
+        if (colorList.isEmpty()) 0 else colorList.size * swatchSizePx + (colorList.size - 1) * gapPx
+
+    override fun getIntrinsicHeight(): Int = swatchSizePx
+
+    override fun draw(canvas: Canvas) {
+        if (colorList.isEmpty()) return
+        val b = bounds
+        val r = swatchSizePx * 0.28f
+        var x = b.left.toFloat()
+        val y = b.top + (b.height() - swatchSizePx) * 0.5f
+        for (c in colorList) {
+            rect.set(x, y, x + swatchSizePx, y + swatchSizePx)
+            fillPaint.color = c
+            canvas.drawRoundRect(rect, r, r, fillPaint)
+            canvas.drawRoundRect(rect, r, r, strokePaint)
+            x += swatchSizePx + gapPx
+        }
+    }
+
+    override fun setAlpha(alpha: Int) {
+        fillPaint.alpha = alpha
+        strokePaint.alpha = alpha
+    }
+
+    override fun setColorFilter(colorFilter: ColorFilter?) {
+        fillPaint.colorFilter = colorFilter
+        strokePaint.colorFilter = colorFilter
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+}
