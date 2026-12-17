@@ -1,0 +1,942 @@
+package com.keyboardwander.settings
+
+import android.content.Context
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.text.InputType
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.widget.EditText
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import com.keyboardwander.ipc.EmailHistoryStore
+import com.keyboardwander.ipc.ImeThemePalette
+import com.keyboardwander.ipc.KeyboardWanderPrefs
+import com.keyboardwander.ipc.PinnedClipboardStore
+
+/**
+ * Modular Ergonomics & Gestures/Clipboard/Email sections for Advanced Settings
+ * (Categories: `ergonomics` and `gestures`).
+ *
+ * Holds an isolated [themeAppliers] list, separates live slider preview ([onLivePreview])
+ * from atomic disk commits ([onMutatePrefs]), removes the redundant resize mode switcher bar,
+ * and updates [KeyboardWanderPrefs.showToolbarVoiceIcon] copy.
+ */
+class ErgonomicsAndGesturesSection(
+    private val context: Context,
+    initialPalette: ImeThemePalette,
+    initialPrefs: KeyboardWanderPrefs,
+    initialPreviewEnabled: Boolean = false,
+    initialPreviewAlpha: Float = 0.72f,
+    private val prefsProvider: () -> KeyboardWanderPrefs,
+    private val onMutatePrefs: ((KeyboardWanderPrefs) -> KeyboardWanderPrefs) -> Unit,
+    private val onLivePreview: (KeyboardWanderPrefs) -> Unit = {},
+    private val onPreviewOverlayChanged: (enabled: Boolean, alpha: Float) -> Unit = { _, _ -> },
+    private val onLaunchLiveResize: () -> Unit = {},
+) {
+    private val themeAppliers = ArrayList<(ImeThemePalette) -> Unit>()
+    private val prefRenderers = ArrayList<(KeyboardWanderPrefs) -> Unit>()
+
+    private var activePalette: ImeThemePalette = initialPalette
+    private var currentPrefs: KeyboardWanderPrefs = initialPrefs
+    private var previewOverlayEnabled: Boolean = initialPreviewEnabled
+    private var previewOverlayAlpha: Float = initialPreviewAlpha
+
+    private var refreshInputModeCarousel: (() -> Unit)? = null
+    private var refreshPinyinSettings: (() -> Unit)? = null
+    private lateinit var candPreviewScroll: HorizontalScrollView
+    private lateinit var candPreviewRow: LinearLayout
+
+    private var clipboardSectionView: View? = null
+    private lateinit var pinnedClipsContainer: LinearLayout
+    private lateinit var emailListContainer: LinearLayout
+
+    val clipboardAnchorView: View?
+        get() = clipboardSectionView
+
+    private fun dp(v: Float): Int = AdvancedSectionUi.dp(context, v)
+
+    fun buildErgonomicsInto(parent: LinearLayout) {
+        parent.addView(
+            AdvancedSectionUi.makeSectionTitle(
+                context = context,
+                title = "中文輸入模式與鍵盤手感",
+                icon = SettingsIcon.SLIDERS,
+                themeAppliers = themeAppliers,
+                initialPalette = activePalette,
+            ),
+        )
+
+        refreshInputModeCarousel = InputModeCarouselHelper.buildInto(
+            context = context,
+            parent = parent,
+            themeAppliers = themeAppliers,
+            paletteProvider = { activePalette },
+            prefsProvider = prefsProvider,
+        ) { selectedMode ->
+            onMutatePrefs { it.copy(zhInputMode = selectedMode) }
+            currentPrefs = currentPrefs.copy(zhInputMode = selectedMode)
+            refreshPinyinSettings?.invoke()
+            val label = when (selectedMode) {
+                KeyboardWanderPrefs.ZH_MODE_ZHUYIN_3X4 -> "注音 3×4 九宮格"
+                KeyboardWanderPrefs.ZH_MODE_STROKE -> "五筆畫輸入法"
+                KeyboardWanderPrefs.ZH_MODE_ZHUYIN_ETEN26 -> "倚天 26 鍵注音"
+                KeyboardWanderPrefs.ZH_MODE_ZHUYIN_HSU26 -> "許氏 26 鍵注音"
+                KeyboardWanderPrefs.ZH_MODE_PINYIN_FULL -> "漢語全拼 26 鍵"
+                KeyboardWanderPrefs.ZH_MODE_PINYIN_DOUBLE -> "雙拼 26 鍵"
+                else -> "標準大千 41 鍵注音"
+            }
+            Toast.makeText(context, "已啟用：$label", Toast.LENGTH_SHORT).show()
+        }
+
+        refreshPinyinSettings = PinyinSettingsHelper.buildInto(
+            context = context,
+            parent = parent,
+            themeAppliers = themeAppliers,
+            paletteProvider = { activePalette },
+            prefsProvider = prefsProvider,
+            onMutatePrefs = onMutatePrefs,
+        )
+
+        val previewSwitch = AdvancedSectionUi.addHairlineSwitchRow(
+            context = context,
+            parent = parent,
+            title = "底部即時鍵盤預覽疊層",
+            subtitle = "半透明穿透預覽，調整高度、圓角、字級與主題立即看見變化",
+            initial = previewOverlayEnabled,
+            themeAppliers = themeAppliers,
+        ) { on ->
+            previewOverlayEnabled = on
+            onPreviewOverlayChanged(previewOverlayEnabled, previewOverlayAlpha)
+        }
+
+        val initialAlphaPct = (previewOverlayAlpha * 100f).toInt().coerceIn(15, 95)
+        AdvancedSectionUi.addHairlineSliderRow(
+            context = context,
+            parent = parent,
+            label = "預覽疊層透明度",
+            minVal = 15,
+            maxVal = 95,
+            initial = initialAlphaPct,
+            unit = "%",
+            themeAppliers = themeAppliers,
+            onLiveChange = { pct ->
+                previewOverlayAlpha = pct / 100f
+                if (!previewOverlayEnabled) {
+                    previewOverlayEnabled = true
+                    previewSwitch.isChecked = true
+                }
+                onPreviewOverlayChanged(previewOverlayEnabled, previewOverlayAlpha)
+            },
+            onCommitChange = { pct ->
+                previewOverlayAlpha = pct / 100f
+                if (!previewOverlayEnabled) {
+                    previewOverlayEnabled = true
+                    previewSwitch.isChecked = true
+                }
+                onPreviewOverlayChanged(previewOverlayEnabled, previewOverlayAlpha)
+            },
+        )
+
+        // Direct numeric sliders + live keyboard drag button (no redundant resizeModeBtns bar)
+        val updateBottomOffsetSlider = AdvancedSectionUi.addHairlineSliderRow(
+            context = context,
+            parent = parent,
+            label = "底部抬高間距（避開系統導覽列）",
+            minVal = 0,
+            maxVal = 160,
+            initial = currentPrefs.bottomOffsetDp,
+            unit = " dp",
+            themeAppliers = themeAppliers,
+            onLiveChange = { v -> onLivePreview(prefsProvider().copy(bottomOffsetDp = v)) },
+            onCommitChange = { v -> onMutatePrefs { it.copy(bottomOffsetDp = v) } },
+        )
+        prefRenderers.add { p -> updateBottomOffsetSlider(p.bottomOffsetDp) }
+
+        val updateHeightSlider = AdvancedSectionUi.addHairlineSliderRow(
+            context = context,
+            parent = parent,
+            label = "鍵盤高度比例",
+            minVal = 75,
+            maxVal = 140,
+            initial = currentPrefs.heightPercent,
+            unit = "%",
+            themeAppliers = themeAppliers,
+            onLiveChange = { v -> onLivePreview(prefsProvider().copy(heightPercent = v)) },
+            onCommitChange = { v -> onMutatePrefs { it.copy(heightPercent = v) } },
+        )
+        prefRenderers.add { p -> updateHeightSlider(p.heightPercent) }
+
+        val updateLeftMarginSlider = AdvancedSectionUi.addHairlineSliderRow(
+            context = context,
+            parent = parent,
+            label = "單手模式左邊距（靠右打字內縮）",
+            minVal = 0,
+            maxVal = 90,
+            initial = currentPrefs.sideMarginLeftDp,
+            unit = " dp",
+            themeAppliers = themeAppliers,
+            onLiveChange = { v -> onLivePreview(prefsProvider().copy(sideMarginLeftDp = v)) },
+            onCommitChange = { v -> onMutatePrefs { it.copy(sideMarginLeftDp = v) } },
+        )
+        prefRenderers.add { p -> updateLeftMarginSlider(p.sideMarginLeftDp) }
+
+        val updateRightMarginSlider = AdvancedSectionUi.addHairlineSliderRow(
+            context = context,
+            parent = parent,
+            label = "單手模式右邊距（靠左打字內縮）",
+            minVal = 0,
+            maxVal = 90,
+            initial = currentPrefs.sideMarginRightDp,
+            unit = " dp",
+            themeAppliers = themeAppliers,
+            onLiveChange = { v -> onLivePreview(prefsProvider().copy(sideMarginRightDp = v)) },
+            onCommitChange = { v -> onMutatePrefs { it.copy(sideMarginRightDp = v) } },
+        )
+        prefRenderers.add { p -> updateRightMarginSlider(p.sideMarginRightDp) }
+
+        parent.addView(
+            AdvancedSectionUi.makePrimaryButton(
+                context = context,
+                label = "開啟真實鍵盤四邊拖拉",
+                themeAppliers = themeAppliers,
+            ) {
+                onLaunchLiveResize()
+            },
+        )
+        val liveResizeTip = TextView(context).apply {
+            text = "點擊立即叫出真實鍵盤，直接拖拉上下左右拉桿與中央移動鍵即時調整高度與位置。"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(dp(2f), 0, dp(2f), dp(8f))
+        }
+        themeAppliers.add { p -> liveResizeTip.setTextColor(p.appTextSecondary) }
+        parent.addView(liveResizeTip)
+
+        val updateCornerRadiusSlider = AdvancedSectionUi.addHairlineSliderRow(
+            context = context,
+            parent = parent,
+            label = "按鍵圓角半徑（數值自訂）",
+            minVal = 0,
+            maxVal = 14,
+            initial = currentPrefs.keyCornerRadiusDp,
+            unit = " dp",
+            themeAppliers = themeAppliers,
+            onLiveChange = { v -> onLivePreview(prefsProvider().copy(keyCornerRadiusDp = v)) },
+            onCommitChange = { v -> onMutatePrefs { it.copy(keyCornerRadiusDp = v) } },
+        )
+        prefRenderers.add { p -> updateCornerRadiusSlider(p.keyCornerRadiusDp) }
+
+        val updateFontScaleSlider = AdvancedSectionUi.addHairlineSliderRow(
+            context = context,
+            parent = parent,
+            label = "按鍵字體比例",
+            minVal = 80,
+            maxVal = 140,
+            initial = currentPrefs.fontScalePercent,
+            unit = "%",
+            themeAppliers = themeAppliers,
+            onLiveChange = { v -> onLivePreview(prefsProvider().copy(fontScalePercent = v)) },
+            onCommitChange = { v -> onMutatePrefs { it.copy(fontScalePercent = v) } },
+        )
+        prefRenderers.add { p -> updateFontScaleSlider(p.fontScalePercent) }
+
+        val updateCandFontSlider = AdvancedSectionUi.addHairlineSliderRow(
+            context = context,
+            parent = parent,
+            label = "長輩友善大字候選詞（選字列字級）",
+            minVal = 14,
+            maxVal = 32,
+            initial = currentPrefs.candidateFontSp,
+            unit = " sp",
+            themeAppliers = themeAppliers,
+            onLiveChange = { v ->
+                renderCandPreview(v)
+                onLivePreview(prefsProvider().copy(candidateFontSp = v))
+            },
+            onCommitChange = { v ->
+                renderCandPreview(v)
+                onMutatePrefs { it.copy(candidateFontSp = v) }
+            },
+        )
+        prefRenderers.add { p ->
+            updateCandFontSlider(p.candidateFontSp)
+            renderCandPreview(p.candidateFontSp)
+        }
+
+        candPreviewRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        candPreviewScroll = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            setPadding(dp(8f), dp(6f), dp(8f), dp(6f))
+            background = GradientDrawable().apply { cornerRadius = dp(12f).toFloat() }
+            addView(
+                candPreviewRow,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                ),
+            )
+        }
+        themeAppliers.add { p ->
+            (candPreviewScroll.background as? GradientDrawable)?.apply {
+                setColor(p.imeCandidateBg)
+                setStroke(dp(1f), p.appBorder)
+            }
+        }
+        parent.addView(candPreviewScroll)
+        renderCandPreview(currentPrefs.candidateFontSp)
+
+        val updateLongPressSlider = AdvancedSectionUi.addHairlineSliderRow(
+            context = context,
+            parent = parent,
+            label = "長按輸入副符號毫秒",
+            minVal = 150,
+            maxVal = 650,
+            initial = currentPrefs.longPressMs,
+            unit = " ms",
+            themeAppliers = themeAppliers,
+            onLiveChange = { v -> onLivePreview(prefsProvider().copy(longPressMs = v)) },
+            onCommitChange = { v -> onMutatePrefs { it.copy(longPressMs = v) } },
+        )
+        prefRenderers.add { p -> updateLongPressSlider(p.longPressMs) }
+
+        addBoundSwitch(
+            parent = parent,
+            title = "強制顯示頂部工具列（左右游標鍵與快速設定）",
+            subtitle = "關閉可隱藏上方橫條省空間（長壓 中/En 切繁簡、長壓 123 開設定、長壓逗號開語音、長壓句號開手寫）；開啟時若無語音按鈕將自動加寬左右游標鍵",
+            selector = { it.showTopToolbar },
+            mutator = { cur, on -> cur.copy(showTopToolbar = on) },
+        )
+
+        addBoundSwitch(
+            parent = parent,
+            title = "工具列顯示語音按鈕（翻譯鍵右側）",
+            subtitle = "於翻譯鍵 [a文] 正右側顯示語音按鈕（未下載離線包時點擊引導下載，密碼框與離線裝甲自動隱藏）；關閉後仍可長壓逗號鍵啟動離線語音",
+            selector = { it.showToolbarVoiceIcon },
+            mutator = { cur, on -> cur.copy(showToolbarVoiceIcon = on) },
+        )
+
+        addBoundSwitch(
+            parent = parent,
+            title = "工具列顯示離線即時翻譯按鈕（a文）",
+            subtitle = "點擊即可開啟 100% 離線邊打邊譯功能，密碼框自動鎖定停用",
+            selector = { it.showToolbarTranslateIcon },
+            mutator = { cur, on -> cur.copy(showToolbarTranslateIcon = on) },
+        )
+
+        addBoundSwitch(
+            parent = parent,
+            title = "注音鍵盤常駐頂部數字列（1–0）",
+            subtitle = "於大千 41 鍵最上方額外保留獨立數字排",
+            selector = { it.numberRowZhuyin },
+            mutator = { cur, on -> cur.copy(numberRowZhuyin = on) },
+        )
+
+        addBoundSwitch(
+            parent = parent,
+            title = "英文鍵盤常駐頂部數字列（1–0）",
+            subtitle = "於 QWERTY 鍵盤最上方額外保留獨立數字排",
+            selector = { it.numberRowEnglish },
+            mutator = { cur, on -> cur.copy(numberRowEnglish = on) },
+        )
+
+        addBoundSwitch(
+            parent = parent,
+            title = "中文模式自動混打英文（預設關閉）",
+            subtitle = "關閉時保留純正注音（可打出純注音符號）；開啟後免切換即可在中文盤直接混打英文並於鍵帽右下顯示 QWERTY",
+            selector = { it.zhuyinMixedEnglish },
+            mutator = { cur, on -> cur.copy(zhuyinMixedEnglish = on) },
+        )
+
+        addBoundSwitch(
+            parent = parent,
+            title = "關聯字卡自動收合（無候選詞不佔空間）",
+            subtitle = "預設收合，有輸入字或聯想詞時自動展開，清爽無大空格",
+            selector = { it.candidateAutoCollapse },
+            mutator = { cur, on -> cur.copy(candidateAutoCollapse = on) },
+        )
+
+        addBoundSwitch(
+            parent = parent,
+            title = "顯示候選與關聯字卡列",
+            subtitle = "關閉後完全隱藏字卡列（0dp 不佔畫面高度）；仍可按空白鍵直出首選字",
+            selector = { it.showCandidateBar },
+            mutator = { cur, on -> cur.copy(showCandidateBar = on) },
+        )
+
+        addBoundSwitch(
+            parent = parent,
+            title = "中文關聯聯想字（打完字後推薦下一詞）",
+            subtitle = "可單獨關閉中文輸入完成後的聯想詞推薦（保留正常注音／拼音選字）",
+            selector = { it.zhNextWordPredictions },
+            mutator = { cur, on -> cur.copy(zhNextWordPredictions = on) },
+        )
+
+        addBoundSwitch(
+            parent = parent,
+            title = "注音首碼簡拼與無聲調即時聯想",
+            subtitle = "開啟時打單一注音或免聲調首碼（如 ㄋㄕㄅㄕ）即自動推薦詞彙；關閉後需完整輸入聲調（含一聲空白鍵）才顯示候選字",
+            selector = { it.zhuyinShorthandEnabled },
+            mutator = { cur, on -> cur.copy(zhuyinShorthandEnabled = on) },
+        )
+
+        addBoundSwitch(
+            parent = parent,
+            title = "英文模式顯示拼字建議字卡",
+            subtitle = "關閉後英文鍵盤改為純直出輸入，不組字、不顯示英文字卡、絕不自動變字",
+            selector = { it.englishSuggestionsEnabled },
+            mutator = { cur, on -> cur.copy(englishSuggestionsEnabled = on) },
+        )
+
+        addBoundSwitch(
+            parent = parent,
+            title = "英文空白鍵自動校正（預設關閉）",
+            subtitle = "關閉時永遠保留你實際輸入的英文字母（如 fo 不會被自動改成 of），只有主動點擊字卡才會替換",
+            selector = { it.englishAutoCorrect },
+            mutator = { cur, on -> cur.copy(englishAutoCorrect = on) },
+        )
+
+        addBoundSwitch(
+            parent = parent,
+            title = "頂部工具列自動收合（有複製或輸入即展開）",
+            subtitle = "空白框預設收合；複製文字、打字或啟用工具時立即展開",
+            selector = { it.toolbarAutoCollapse },
+            mutator = { cur, on -> cur.copy(toolbarAutoCollapse = on) },
+        )
+
+        addBoundSwitch(
+            parent = parent,
+            title = "鍵盤內顯示地球輸入法切換鍵",
+            subtitle = "預設關閉以避免與系統導覽列地球鍵重複",
+            selector = { it.showGlobeKey },
+            mutator = { cur, on -> cur.copy(showGlobeKey = on) },
+        )
+
+        applyPalette(activePalette)
+    }
+
+    fun buildGesturesInto(parent: LinearLayout) {
+        parent.addView(
+            AdvancedSectionUi.makeSectionTitle(
+                context = context,
+                title = "手勢、游標與兩岸詞彙",
+                icon = SettingsIcon.KEYBOARD,
+                themeAppliers = themeAppliers,
+                initialPalette = activePalette,
+            ),
+        )
+
+        addBoundSwitch(
+            parent = parent,
+            title = "工具列游標左右微調鈕",
+            subtitle = "支援長按連發逐字微調游標位置",
+            selector = { it.showCursorArrows },
+            mutator = { cur, on -> cur.copy(showCursorArrows = on) },
+        )
+
+        addBoundSwitch(
+            parent = parent,
+            title = "按鍵震動回饋",
+            subtitle = "打字與長按手勢提供輕快觸覺反饋",
+            selector = { it.hapticEnabled },
+            mutator = { cur, on -> cur.copy(hapticEnabled = on) },
+        )
+
+        val updateHapticSlider = AdvancedSectionUi.addHairlineSliderRow(
+            context = context,
+            parent = parent,
+            label = "震動回饋時長（毫秒）",
+            minVal = 5,
+            maxVal = 40,
+            initial = currentPrefs.hapticDurationMs,
+            unit = " ms",
+            themeAppliers = themeAppliers,
+            onLiveChange = { v -> onLivePreview(prefsProvider().copy(hapticDurationMs = v)) },
+            onCommitChange = { v -> onMutatePrefs { it.copy(hapticDurationMs = v) } },
+        )
+        prefRenderers.add { p -> updateHapticSlider(p.hapticDurationMs) }
+
+        addBoundSwitch(
+            parent = parent,
+            title = "按鍵音效",
+            subtitle = "使用低延遲系統原生按鍵音，會自動遵循手機靜音／震動模式",
+            selector = { it.keySoundEnabled },
+            mutator = { cur, on -> cur.copy(keySoundEnabled = on) },
+        )
+
+        val updateKeySoundSlider = AdvancedSectionUi.addHairlineSliderRow(
+            context = context,
+            parent = parent,
+            label = "按鍵音效音量",
+            minVal = 0,
+            maxVal = 100,
+            initial = currentPrefs.keySoundVolume,
+            unit = "%",
+            themeAppliers = themeAppliers,
+            onLiveChange = { v -> onLivePreview(prefsProvider().copy(keySoundVolume = v)) },
+            onCommitChange = { v -> onMutatePrefs { it.copy(keySoundVolume = v) } },
+        )
+        prefRenderers.add { p -> updateKeySoundSlider(p.keySoundVolume) }
+
+        addBoundSwitch(
+            parent = parent,
+            title = "英文滑行輸入（Glide Typing）",
+            subtitle = "在英文鍵盤手指連續滑過字母即可 100% 離線組字，上方候選列可即時改選",
+            selector = { it.glideTypingEnabled },
+            mutator = { cur, on -> cur.copy(glideTypingEnabled = on) },
+        )
+
+        addBoundSwitch(
+            parent = parent,
+            title = "注音滑行輸入（大千 41／倚天 26／許氏 26）",
+            subtitle = "在注音鍵盤一筆滑過「聲母→介音→韻母→聲調」即可連續整句組字，單鍵往下短滑仍保留副符號",
+            selector = { it.zhuyinGlideEnabled },
+            mutator = { cur, on -> cur.copy(zhuyinGlideEnabled = on) },
+        )
+
+        addBoundSwitch(
+            parent = parent,
+            title = "顯示滑行軌跡線",
+            subtitle = "滑行時於鍵盤上繪製流暢主題漸層軌跡（零額外記憶體配置）",
+            selector = { it.glideTrailEnabled },
+            mutator = { cur, on -> cur.copy(glideTrailEnabled = on) },
+        )
+
+        val glideSensTitle = TextView(context).apply {
+            text = "滑行輸入靈敏度（中／英文共用）"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, dp(10f), 0, dp(4f))
+        }
+        themeAppliers.add { p -> glideSensTitle.setTextColor(p.appTextPrimary) }
+        parent.addView(glideSensTitle)
+
+        val updateGlideSens = AdvancedSectionUi.addHorizontalPillGroup(
+            context = context,
+            parent = parent,
+            options = listOf(0 to "精準（低）", 1 to "標準（中）", 2 to "靈敏（高）"),
+            selectedId = currentPrefs.glideSensitivity,
+            themeAppliers = themeAppliers,
+            paletteProvider = { activePalette },
+        ) { sens ->
+            onMutatePrefs { it.copy(glideSensitivity = sens) }
+        }
+        prefRenderers.add { p -> updateGlideSens(p.glideSensitivity) }
+
+        addBoundSwitch(
+            parent = parent,
+            title = "金融／支付／密碼管家自動裝甲",
+            subtitle = "於台灣各大銀行、行動支付、加密錢包與密碼管家 App 自動凍結詞頻學習、剪貼簿與 AI 模組",
+            selector = { it.financialAutoArmorEnabled },
+            mutator = { cur, on -> cur.copy(financialAutoArmorEnabled = on) },
+        )
+
+        addBoundSwitch(
+            parent = parent,
+            title = "連點兩下空白鍵插入句號",
+            subtitle = "中文插入「。」，英文插入「. 」",
+            selector = { it.doubleSpacePeriod },
+            mutator = { cur, on -> cur.copy(doubleSpacePeriod = on) },
+        )
+
+        addBoundSwitch(
+            parent = parent,
+            title = "向下撥動（下拉 Flick）輸入符號",
+            subtitle = "單指向下滑動鍵帽直接輸入右上角數字或標點",
+            selector = { it.flickDownSymbols },
+            mutator = { cur, on -> cur.copy(flickDownSymbols = on) },
+        )
+
+        addBoundSwitch(
+            parent = parent,
+            title = "OpenCC 兩岸慣用詞彙自動互轉",
+            subtitle = "繁簡切換時自動轉換慣用詞（例如：軟體 ↔ 软件）",
+            selector = { it.openccRegionalIdioms },
+            mutator = { cur, on -> cur.copy(openccRegionalIdioms = on) },
+        )
+
+        // ==================== Armored Clipboard & Pinned Snippets ====================
+        val clipTitle = AdvancedSectionUi.makeSectionTitle(
+            context = context,
+            title = "裝甲型剪貼簿、加密釘選與信箱記憶",
+            icon = SettingsIcon.LOCK,
+            themeAppliers = themeAppliers,
+            initialPalette = activePalette,
+        )
+        clipboardSectionView = clipTitle
+        parent.addView(clipTitle)
+
+        addBoundSwitch(
+            parent = parent,
+            title = "啟用裝甲型剪貼簿（含雙欄面板與加密釘選）",
+            subtitle = "一般複製僅存於記憶體到期焚毀，自動過濾密碼／卡號；手動釘選項目以 KeyStore AES-256-GCM 加密保存",
+            selector = { it.clipboardHistoryEnabled },
+            mutator = { cur, on -> cur.copy(clipboardHistoryEnabled = on) },
+        )
+
+        val updateTtl = AdvancedSectionUi.addHorizontalPillGroup(
+            context = context,
+            parent = parent,
+            options = listOf(5 to "5 分鐘焚毀", 15 to "15 分鐘焚毀", 30 to "30 分鐘焚毀"),
+            selectedId = currentPrefs.clipboardTtlMinutes,
+            themeAppliers = themeAppliers,
+            paletteProvider = { activePalette },
+        ) { mins ->
+            onMutatePrefs { it.copy(clipboardTtlMinutes = mins) }
+        }
+        prefRenderers.add { p -> updateTtl(p.clipboardTtlMinutes) }
+
+        val addPinRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(8f), 0, dp(8f))
+        }
+        val addPinInput = EditText(context).apply {
+            hint = "新增釘選常用片語（地址、統編、常用回覆…）"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+            isSingleLine = true
+            background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat() }
+        }
+        val addPinBtn = TextView(context).apply {
+            text = "釘選"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(14f), dp(10f), dp(14f), dp(10f))
+            background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat() }
+            setOnClickListener {
+                val raw = addPinInput.text.toString().trim()
+                if (raw.isNotEmpty()) {
+                    PinnedClipboardStore.pinItem(context, raw)
+                    addPinInput.setText("")
+                    refreshPinnedClipsList()
+                    Toast.makeText(context, "已以 AES-256-GCM 硬體加密釘選", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        themeAppliers.add { p ->
+            addPinInput.setTextColor(p.appTextPrimary)
+            addPinInput.setHintTextColor(p.appTextSecondary)
+            (addPinInput.background as? GradientDrawable)?.apply {
+                setColor(p.appSurface)
+                setStroke(dp(1f), p.appBorder)
+            }
+            addPinBtn.setTextColor(p.accentText)
+            (addPinBtn.background as? GradientDrawable)?.setColor(p.accentBg)
+        }
+        addPinRow.addView(
+            addPinInput,
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8f) },
+        )
+        addPinRow.addView(addPinBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        parent.addView(addPinRow)
+
+        pinnedClipsContainer = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12f), dp(8f), dp(12f), dp(8f))
+            background = GradientDrawable().apply { cornerRadius = dp(12f).toFloat() }
+        }
+        themeAppliers.add { p ->
+            (pinnedClipsContainer.background as? GradientDrawable)?.apply {
+                setColor(p.appSurface)
+                setStroke(dp(1f), p.appBorder)
+            }
+        }
+        parent.addView(
+            pinnedClipsContainer,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(8f)
+            },
+        )
+        parent.addView(
+            AdvancedSectionUi.makeSecondaryButton(
+                context = context,
+                label = "清空全部已釘選片語（安全覆寫刪除）",
+                icon = SettingsIcon.TRASH,
+                themeAppliers = themeAppliers,
+                initialPalette = activePalette,
+            ) {
+                PinnedClipboardStore.clearAllPinned(context)
+                refreshPinnedClipsList()
+                Toast.makeText(context, "已安全清空全部釘選片語", Toast.LENGTH_SHORT).show()
+            },
+        )
+
+        // ==================== Email History ====================
+        addBoundSwitch(
+            parent = parent,
+            title = "自動記憶常用信箱與網域",
+            subtitle = "僅存於本機加密區，密碼與無痕框絕不紀錄",
+            selector = { it.emailHistoryEnabled },
+            mutator = { cur, on -> cur.copy(emailHistoryEnabled = on) },
+        )
+
+        val addEmailRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(8f), 0, dp(8f))
+        }
+        val addEmailInput = EditText(context).apply {
+            hint = "新增信箱或網域（例：name@gmail.com）"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+            isSingleLine = true
+            background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat() }
+        }
+        val addEmailBtn = TextView(context).apply {
+            text = "新增"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(14f), dp(10f), dp(14f), dp(10f))
+            background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat() }
+            setOnClickListener {
+                val raw = addEmailInput.text.toString().trim()
+                if (EmailHistoryStore.recordEntry(context, raw)) {
+                    addEmailInput.setText("")
+                    refreshEmailHistoryList()
+                    Toast.makeText(context, "已加入信箱優先清單：$raw", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(context, "請輸入有效的信箱或網域", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        themeAppliers.add { p ->
+            addEmailInput.setTextColor(p.appTextPrimary)
+            addEmailInput.setHintTextColor(p.appTextSecondary)
+            (addEmailInput.background as? GradientDrawable)?.apply {
+                setColor(p.appSurface)
+                setStroke(dp(1f), p.appBorder)
+            }
+            addEmailBtn.setTextColor(p.accentText)
+            (addEmailBtn.background as? GradientDrawable)?.setColor(p.accentBg)
+        }
+        addEmailRow.addView(
+            addEmailInput,
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8f) },
+        )
+        addEmailRow.addView(addEmailBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        parent.addView(addEmailRow)
+
+        emailListContainer = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12f), dp(8f), dp(12f), dp(8f))
+            background = GradientDrawable().apply { cornerRadius = dp(12f).toFloat() }
+        }
+        themeAppliers.add { p ->
+            (emailListContainer.background as? GradientDrawable)?.apply {
+                setColor(p.appSurface)
+                setStroke(dp(1f), p.appBorder)
+            }
+        }
+        parent.addView(
+            emailListContainer,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(8f)
+            },
+        )
+        parent.addView(
+            AdvancedSectionUi.makeSecondaryButton(
+                context = context,
+                label = "清空全部信箱歷史紀錄",
+                icon = SettingsIcon.TRASH,
+                themeAppliers = themeAppliers,
+                initialPalette = activePalette,
+            ) {
+                EmailHistoryStore.clearAll(context)
+                refreshEmailHistoryList()
+                Toast.makeText(context, "已清空全部信箱歷史紀錄", Toast.LENGTH_SHORT).show()
+            },
+        )
+
+        applyPalette(activePalette)
+        refreshDynamicLists()
+    }
+
+    fun renderPrefs(prefs: KeyboardWanderPrefs) {
+        currentPrefs = prefs
+        for (renderer in prefRenderers) {
+            renderer(prefs)
+        }
+        refreshInputModeCarousel?.invoke()
+        refreshPinyinSettings?.invoke()
+    }
+
+    fun applyPalette(palette: ImeThemePalette) {
+        activePalette = palette
+        for (applier in themeAppliers) {
+            applier(palette)
+        }
+        renderCandPreview(currentPrefs.candidateFontSp)
+        refreshDynamicLists()
+    }
+
+    fun refreshDynamicLists() {
+        refreshPinnedClipsList()
+        refreshEmailHistoryList()
+    }
+
+    private fun addBoundSwitch(
+        parent: LinearLayout,
+        title: String,
+        subtitle: String,
+        selector: (KeyboardWanderPrefs) -> Boolean,
+        mutator: (KeyboardWanderPrefs, Boolean) -> KeyboardWanderPrefs,
+    ) {
+        val sw = AdvancedSectionUi.addHairlineSwitchRow(
+            context = context,
+            parent = parent,
+            title = title,
+            subtitle = subtitle,
+            initial = selector(currentPrefs),
+            themeAppliers = themeAppliers,
+        ) { on ->
+            onMutatePrefs { cur -> mutator(cur, on) }
+        }
+        prefRenderers.add { p -> sw.isChecked = selector(p) }
+    }
+
+    private fun renderCandPreview(fontSp: Int) {
+        if (!::candPreviewRow.isInitialized) return
+        candPreviewRow.removeAllViews()
+        val barH = dp((fontSp * 2.0f + 16f).coerceIn(46f, 84f))
+        candPreviewScroll.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            barH,
+        ).apply {
+            topMargin = dp(4f)
+            bottomMargin = dp(10f)
+        }
+        val samples = listOf("今天", "天氣", "真好", "漫遊", "謝謝")
+        val hPad = dp((fontSp * 0.65f).coerceIn(10f, 22f))
+        val minW = dp((fontSp * 2.55f).coerceIn(46f, 88f))
+        val p = activePalette
+        val normalBg = if (p.isDark) p.keyBg else p.appBg
+        samples.forEachIndexed { i, word ->
+            val isTop = i == 0
+            val tv = TextView(context).apply {
+                text = word
+                gravity = Gravity.CENTER
+                minWidth = minW
+                maxLines = 1
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isTop) (fontSp + 1f).coerceAtMost(33f) else fontSp.toFloat())
+                typeface = if (isTop) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                setTextColor(if (isTop) p.candPrimaryText else p.keyMainText)
+                setPadding(hPad, dp(2f), hPad, dp(2f))
+                background = GradientDrawable().apply {
+                    setColor(if (isTop) p.candPrimaryBg else normalBg)
+                    cornerRadius = dp(999f).toFloat()
+                }
+            }
+            candPreviewRow.addView(
+                tv,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                ).apply { marginEnd = dp(6f) },
+            )
+        }
+    }
+
+    private fun refreshPinnedClipsList() {
+        if (!::pinnedClipsContainer.isInitialized) return
+        pinnedClipsContainer.removeAllViews()
+        val p = activePalette
+        val items = PinnedClipboardStore.loadPinned(context)
+        if (items.isEmpty()) {
+            val emptyTv = TextView(context).apply {
+                text = "尚無已釘選片語。可於上方新增，或在鍵盤剪貼簿面板中點擊卡片右上角釘選圖示（以 KeyStore AES-256-GCM 加密）。"
+                setTextColor(p.appTextSecondary)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            }
+            pinnedClipsContainer.addView(emptyTv)
+            return
+        }
+        items.forEachIndexed { idx, entry ->
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(2f), dp(6f), dp(2f), dp(6f))
+            }
+            val tv = TextView(context).apply {
+                text = "${idx + 1}. ${entry.replace('\n', ' ')}"
+                maxLines = 2
+                setTextColor(p.appTextPrimary)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            }
+            val delBtn = TextView(context).apply {
+                text = "刪除"
+                gravity = Gravity.CENTER
+                setTextColor(p.warnText)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(10f), dp(4f), dp(10f), dp(4f))
+                background = GradientDrawable().apply {
+                    setColor(p.warnBg)
+                    cornerRadius = dp(8f).toFloat()
+                }
+                setOnClickListener {
+                    PinnedClipboardStore.unpinItem(context, entry)
+                    refreshPinnedClipsList()
+                }
+            }
+            row.addView(tv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(delBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            pinnedClipsContainer.addView(row)
+        }
+    }
+
+    private fun refreshEmailHistoryList() {
+        if (!::emailListContainer.isInitialized) return
+        emailListContainer.removeAllViews()
+        val p = activePalette
+        val entries = EmailHistoryStore.loadEntries(context)
+        if (entries.isEmpty()) {
+            val emptyTv = TextView(context).apply {
+                text = "目前尚無記憶的信箱。在一般輸入框打完完整信箱，或於上方手動新增，即會列於此並優先推薦。"
+                setTextColor(p.appTextSecondary)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            }
+            emailListContainer.addView(emptyTv)
+            return
+        }
+        entries.forEachIndexed { idx, entry ->
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(2f), dp(6f), dp(2f), dp(6f))
+            }
+            val tv = TextView(context).apply {
+                text = "${idx + 1}. $entry"
+                setTextColor(p.appTextPrimary)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            }
+            val delBtn = TextView(context).apply {
+                text = "刪除"
+                gravity = Gravity.CENTER
+                setTextColor(p.warnText)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(10f), dp(4f), dp(10f), dp(4f))
+                background = GradientDrawable().apply {
+                    setColor(p.warnBg)
+                    cornerRadius = dp(8f).toFloat()
+                }
+                setOnClickListener {
+                    EmailHistoryStore.deleteEntry(context, entry)
+                    refreshEmailHistoryList()
+                }
+            }
+            row.addView(tv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(delBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            emailListContainer.addView(row)
+        }
+    }
+}

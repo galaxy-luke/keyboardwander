@@ -43,7 +43,7 @@ object PinyinSettingsHelper {
         themeAppliers: MutableList<(ImeThemePalette) -> Unit>,
         paletteProvider: () -> ImeThemePalette,
         prefsProvider: () -> KeyboardWanderPrefs,
-        onPrefsChanged: (KeyboardWanderPrefs) -> Unit,
+        onMutatePrefs: ((KeyboardWanderPrefs) -> KeyboardWanderPrefs) -> Unit,
     ): () -> Unit {
         fun dp(v: Float): Int =
             TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, context.resources.displayMetrics).toInt()
@@ -91,7 +91,7 @@ object PinyinSettingsHelper {
                 setPadding(dp(6f), dp(8f), dp(6f), dp(8f))
                 background = GradientDrawable().apply { cornerRadius = dp(9f).toFloat() }
                 setOnClickListener {
-                    onPrefsChanged(prefsProvider().copy(doublePinyinScheme = id))
+                    onMutatePrefs { cur -> cur.copy(doublePinyinScheme = id) }
                     styleSchemes()
                 }
             }
@@ -146,8 +146,7 @@ object PinyinSettingsHelper {
                     setPadding(dp(6f), dp(7f), dp(6f), dp(7f))
                     background = GradientDrawable().apply { cornerRadius = dp(9f).toFloat() }
                     setOnClickListener {
-                        val cur = prefsProvider()
-                        onPrefsChanged(cur.copy(fuzzyPinyinMask = cur.fuzzyPinyinMask xor bit))
+                        onMutatePrefs { cur -> cur.copy(fuzzyPinyinMask = cur.fuzzyPinyinMask xor bit) }
                         styleFuzzy()
                     }
                 }
@@ -176,6 +175,12 @@ object PinyinSettingsHelper {
                 if (m == KeyboardWanderPrefs.ZH_MODE_PINYIN_DOUBLE) android.view.View.VISIBLE else android.view.View.GONE
         }
 
+        fun renderPrefs() {
+            syncVisibility()
+            styleSchemes()
+            styleFuzzy()
+        }
+
         themeAppliers.add { p ->
             (card.background as? GradientDrawable)?.apply {
                 setColor(p.appSurface)
@@ -183,9 +188,7 @@ object PinyinSettingsHelper {
             }
             schemeLabel.setTextColor(p.appTextPrimary)
             fuzzyLabel.setTextColor(p.appTextPrimary)
-            styleSchemes()
-            styleFuzzy()
-            syncVisibility()
+            renderPrefs()
         }
 
         parent.addView(
@@ -195,7 +198,25 @@ object PinyinSettingsHelper {
                 bottomMargin = dp(10f)
             },
         )
-        syncVisibility()
-        return ::syncVisibility
+        renderPrefs()
+        return ::renderPrefs
     }
+
+    @Deprecated("Legacy bridge until SettingsActivity refactor")
+    @JvmName("buildIntoLegacy")
+    fun buildInto(
+        context: Context,
+        parent: LinearLayout,
+        themeAppliers: MutableList<(ImeThemePalette) -> Unit>,
+        paletteProvider: () -> ImeThemePalette,
+        prefsProvider: () -> KeyboardWanderPrefs,
+        onPrefsChanged: (KeyboardWanderPrefs) -> Unit,
+    ): () -> Unit = buildInto(
+        context = context,
+        parent = parent,
+        themeAppliers = themeAppliers,
+        paletteProvider = paletteProvider,
+        prefsProvider = prefsProvider,
+        onMutatePrefs = { transform -> onPrefsChanged(transform(prefsProvider())) },
+    )
 }

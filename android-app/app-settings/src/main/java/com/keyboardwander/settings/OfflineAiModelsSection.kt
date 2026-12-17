@@ -1,0 +1,1009 @@
+package com.keyboardwander.settings
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
+import android.widget.Toast
+import com.keyboardwander.ipc.ImeThemePalette
+import com.keyboardwander.ipc.KeyboardWanderPrefs
+import com.keyboardwander.ipc.OfflineModelRegistry
+import com.keyboardwander.ipc.SystemVoiceImeHelper
+import com.keyboardwander.ipc.TranslateLanguageCatalog
+
+/**
+ * Modular Offline AI Models section for Advanced Settings (Category: `offline_ai`).
+ * Manages:
+ *  1. Offline Voice engines (Whisper / Zipformer / Hybrid / Opt-in Google System Voice)
+ *  2. Voice Capsule high-contrast 4-color swatch selector (`voiceCapsuleColor` 1..4)
+ *  3. Voice compact mode, silence timeout & noise filter threshold
+ *  4. Offline ML Kit Digital Ink Handwriting download & settings
+ *  5. All 10 Offline ML Kit Translation language packs
+ *
+ * Uses silent clickable rows instead of vertical RadioGroup so programmatic [renderPrefs]
+ * never re-triggers downloads or dialogs. Handwriting & Translation launch foreground downloads
+ * directly without redundant POST_NOTIFICATIONS prompts.
+ */
+class OfflineAiModelsSection(
+    private val activity: Activity,
+    private val downloadCoordinator: SettingsDownloadCoordinator,
+    private val uiStore: SettingsUiStore,
+    initialPalette: ImeThemePalette,
+    initialPrefs: KeyboardWanderPrefs,
+    private val prefsProvider: () -> KeyboardWanderPrefs,
+    private val onMutatePrefs: ((KeyboardWanderPrefs) -> KeyboardWanderPrefs) -> Unit,
+    private val onRequestVoiceDownload: ((VoiceModelDownloader.Pack) -> Unit)? = null,
+) {
+    private val themeAppliers = ArrayList<(ImeThemePalette) -> Unit>()
+    private val prefRenderers = ArrayList<(KeyboardWanderPrefs) -> Unit>()
+
+    private var activePalette: ImeThemePalette = initialPalette
+    private var currentPrefs: KeyboardWanderPrefs = initialPrefs
+    private var latestDownloadState: DownloadUiState = downloadCoordinator.currentState
+    private var lastRenderedTranslateState: TranslateDownloadState? = null
+    private var lastRenderedTranslatePalette: ImeThemePalette? = null
+
+    private lateinit var voiceSectionView: View
+    private lateinit var hwSectionView: View
+    private lateinit var translateSectionView: View
+
+    private lateinit var whisperStatusPill: TextView
+    private lateinit var zipformerStatusPill: TextView
+    private lateinit var hwStatusPill: TextView
+    private lateinit var voiceDownloadStatusTv: TextView
+    private lateinit var voiceProgressBar: ProgressBar
+    private lateinit var voiceCancelBtn: TextView
+    private lateinit var whisperActionBtn: TextView
+    private lateinit var zipformerActionBtn: TextView
+
+    private lateinit var hwStatusDetail: TextView
+    private lateinit var hwProgressBar: ProgressBar
+    private lateinit var hwActionBtn: TextView
+
+    private lateinit var translateStatusDetail: TextView
+    private lateinit var translateProgressBar: ProgressBar
+    private lateinit var translateQuickBtn: TextView
+    private lateinit var translateLangListContainer: LinearLayout
+
+    private fun dp(v: Float): Int = AdvancedSectionUi.dp(activity, v)
+    private val strokePx: Float get() = AdvancedSectionUi.strokePx(activity)
+
+    fun buildInto(parent: LinearLayout) {
+        // ==================== Voice Sub-Section ====================
+        voiceSectionView = AdvancedSectionUi.makeSectionTitle(
+            context = activity,
+            title = "本機離線 AI 模型（零上傳）",
+            icon = SettingsIcon.MIC,
+            themeAppliers = themeAppliers,
+            initialPalette = activePalette,
+        )
+        parent.addView(voiceSectionView)
+
+        val trustShield = SettingsIconDrawable(SettingsIcon.SHIELD_CHECK, dp(16f), activePalette.candPrimaryText, strokePx)
+        val trustHeader = TextView(activity).apply {
+            text = "資料安全第一性原則 · 預設完全離線與連線邊界"
+            setCompoundDrawables(trustShield, null, null, null)
+            compoundDrawablePadding = dp(7f)
+            gravity = Gravity.CENTER_VERTICAL
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val trustDetails = TextView(activity).apply {
+            text = buildString {
+                append("• 資料安全第一性原則（預設完全離線）：App 預設不進行任何線上語音傳輸，您可以選擇下方 100% 完全離線語音，飛航模式也能隨時語音輸入。\n")
+                append("• 連線服務僅限 Google 系統語音：除您手動點擊下載離線模型包外，語音辨識連線服務僅限於您依個人需求「自主開啟系統／Google 線上語音辨識」時由 Google 系統服務處理，未開啟前絕不觸發連線。\n")
+                append("• 官方開源來源＋512-bit 驗證：離線語音取自 HuggingFace k2-fsa / sherpa-onnx（MIT Whisper / Apache-2.0 Zipformer），強制 HTTPS ＋ SHA-512 雜湊驗證，竄改 1 bit 即拒收。\n")
+                append("• 鍵盤實體斷網＋記憶體即時歸零：鍵盤進程 (:ime) 實體 0 網路權限，離線音訊辨識完立即原生 C++ 歸零抹除不落盤；密碼欄與金融裝甲自動停用所有語音。")
+            }
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setLineSpacing(dp(2.5f).toFloat(), 1.0f)
+            setPadding(0, dp(6f), 0, 0)
+        }
+        val trustCard = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(13f), dp(11f), dp(13f), dp(11f))
+            background = GradientDrawable().apply { cornerRadius = dp(13f).toFloat() }
+            addView(trustHeader)
+            addView(trustDetails)
+        }
+        themeAppliers.add { p ->
+            trustShield.setIconColor(p.candPrimaryText)
+            trustHeader.setTextColor(p.candPrimaryText)
+            trustDetails.setTextColor(p.appTextPrimary)
+            (trustCard.background as? GradientDrawable)?.apply {
+                setColor(p.candPrimaryBg)
+                setStroke(dp(1f), p.appBorder)
+            }
+        }
+        parent.addView(
+            trustCard,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(10f)
+            },
+        )
+
+        whisperStatusPill = addModelStatusRow(
+            parent = parent,
+            title = "Whisper-base 語音模型 (~153 MB)",
+            subtitle = "MIT 開源 · 整句精準辨識＋自動標點（說完停頓一次出字，最推薦）",
+        ) { handleVoicePackAction(VoiceModelDownloader.Pack.WHISPER_BASE_INT8) }
+
+        zipformerStatusPill = addModelStatusRow(
+            parent = parent,
+            title = "Zipformer-small 流式語音 (~190 MB)",
+            subtitle = "Apache-2.0 · 邊講邊即時跳字（超低延遲中英流式引擎，點擊此列或下方按鈕下載）",
+        ) { handleVoicePackAction(VoiceModelDownloader.Pack.ZIPFORMER_SMALL_ZH_EN) }
+
+        hwStatusPill = addModelStatusRow(
+            parent = parent,
+            title = "繁體草書離線手寫模型 (~18 MB)",
+            subtitle = "zh-Hant-TW · 長壓句號啟用（點擊下載／管理）",
+        ) { handleHandwritingPackAction() }
+
+        voiceDownloadStatusTv = TextView(activity).apply {
+            text = "預設採用完全離線語音；未下載離線語音包前將禁止本機錄音，亦可自主依需求開啟系統／Google 語音服務。"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setPadding(0, dp(6f), 0, dp(4f))
+        }
+        voiceProgressBar = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 1000
+            progress = 0
+            visibility = View.GONE
+        }
+        voiceCancelBtn = TextView(activity).apply {
+            text = "取消下載"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(12f), dp(6f), dp(12f), dp(6f))
+            visibility = View.GONE
+            background = GradientDrawable().apply { cornerRadius = dp(9f).toFloat() }
+            setOnClickListener {
+                downloadCoordinator.cancelVoiceDownload()
+            }
+        }
+        themeAppliers.add { p ->
+            voiceDownloadStatusTv.setTextColor(p.appTextSecondary)
+            voiceProgressBar.progressTintList = ColorStateList.valueOf(p.accentBg)
+            voiceProgressBar.progressBackgroundTintList = ColorStateList.valueOf(p.appBorder)
+            voiceCancelBtn.setTextColor(p.warnText)
+            (voiceCancelBtn.background as? GradientDrawable)?.setColor(p.warnBg)
+        }
+        parent.addView(voiceDownloadStatusTv)
+        parent.addView(
+            voiceProgressBar,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(8f)).apply {
+                bottomMargin = dp(6f)
+            },
+        )
+        parent.addView(
+            voiceCancelBtn,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(8f)
+            },
+        )
+
+        whisperActionBtn = AdvancedSectionUi.makePrimaryButton(
+            context = activity,
+            label = "安全下載 Whisper-base int8 語音包 (~153 MB)",
+            themeAppliers = themeAppliers,
+        ) {
+            handleVoicePackAction(VoiceModelDownloader.Pack.WHISPER_BASE_INT8)
+        }
+        zipformerActionBtn = AdvancedSectionUi.makeSecondaryButton(
+            context = activity,
+            label = "安全下載 Zipformer-small 流式語音包 (~190 MB)",
+            icon = null,
+            themeAppliers = themeAppliers,
+            initialPalette = activePalette,
+        ) {
+            handleVoicePackAction(VoiceModelDownloader.Pack.ZIPFORMER_SMALL_ZH_EN)
+        }
+        parent.addView(whisperActionBtn)
+        parent.addView(zipformerActionBtn)
+
+        // Silent clickable rows replacing vertical RadioGroup #1 (zero re-entrant side effects!)
+        val updateVoiceEngineRows = AdvancedSectionUi.addVerticalChoiceRows(
+            context = activity,
+            parent = parent,
+            options = listOf(
+                KeyboardWanderPrefs.VOICE_WHISPER to "使用 MIT Whisper-base（100% 完全離線・高精準標點）",
+                KeyboardWanderPrefs.VOICE_ZIPFORMER to "使用 Apache-2.0 Zipformer-small（100% 完全離線・極速即時跳字）",
+                KeyboardWanderPrefs.VOICE_HYBRID to "兩段式混合（100% 完全離線・Zipformer 即時草稿 → Whisper 覆寫）",
+                KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM to "系統／Google 線上語音（保留在鍵盤內介面；須自主開啟，僅語音交由 Google 服務）",
+            ),
+            selectedId = currentPrefs.voiceEngineMode,
+            allowReselect = true,
+            themeAppliers = themeAppliers,
+            paletteProvider = { activePalette },
+        ) { mode ->
+            onMutatePrefs { it.copy(voiceEngineMode = mode) }
+            if (mode in KeyboardWanderPrefs.VOICE_WHISPER..KeyboardWanderPrefs.VOICE_HYBRID) {
+                uiStore.writePreferredOfflineVoiceMode(mode)
+            }
+            if (mode == KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM) {
+                val speechReady = SystemVoiceImeHelper.isSpeechServiceReady(activity)
+                if (speechReady) {
+                    val match = SystemVoiceImeHelper.findPreferredRecognitionService(activity)
+                    val label = if (match?.isGoogle == true) "Google 系統語音服務" else (match?.label ?: "系統語音辨識")
+                    Toast.makeText(
+                        activity,
+                        "已自主開啟鍵盤內「$label」（不跳離鍵盤畫面；可隨時切回完全離線語音）",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                } else {
+                    AlertDialog.Builder(activity)
+                        .setTitle("此裝置缺少系統／Google 語音辨識服務")
+                        .setMessage(
+                            "本機目前未偵測到可用的 Android RecognitionService（例如未安裝 Google App 或系統未內建語音辨識服務）。\n\n" +
+                                "建議使用本 App 內建的 100% 離線語音包（Whisper / Zipformer），飛航模式也能隨時語音轉文字；或先於系統安裝 Google App 並開啟語音服務。",
+                        )
+                        .setPositiveButton("知道了", null)
+                        .show()
+                }
+                return@addVerticalChoiceRows
+            }
+            val ready = OfflineModelRegistry.isEngineReady(activity, mode)
+            if (!ready && !downloadCoordinator.currentState.voice.isBusy) {
+                val pack = when {
+                    mode == KeyboardWanderPrefs.VOICE_ZIPFORMER -> VoiceModelDownloader.Pack.ZIPFORMER_SMALL_ZH_EN
+                    mode == KeyboardWanderPrefs.VOICE_HYBRID && !OfflineModelRegistry.isZipformerReady(activity) ->
+                        VoiceModelDownloader.Pack.ZIPFORMER_SMALL_ZH_EN
+                    else -> VoiceModelDownloader.Pack.WHISPER_BASE_INT8
+                }
+                handleVoicePackAction(pack)
+            }
+        }
+        prefRenderers.add { p -> updateVoiceEngineRows(p.voiceEngineMode) }
+
+        // Silent clickable rows replacing vertical RadioGroup #2
+        val updateCompactRows = AdvancedSectionUi.addVerticalChoiceRows(
+            context = activity,
+            parent = parent,
+            options = listOf(
+                1 to "精簡純語音模式（隱藏鍵盤＋雙排大量字卡，最大可視空間）",
+                0 to "鍵盤常駐語音列（保留完整注音／英文鍵盤，邊講邊打）",
+            ),
+            selectedId = if (currentPrefs.voiceCompactMode) 1 else 0,
+            allowReselect = false,
+            themeAppliers = themeAppliers,
+            paletteProvider = { activePalette },
+        ) { v ->
+            onMutatePrefs { it.copy(voiceCompactMode = (v == 1)) }
+        }
+        prefRenderers.add { p -> updateCompactRows(if (p.voiceCompactMode) 1 else 0) }
+
+        // New 4-color high-contrast Voice Capsule Color swatch row (voiceCapsuleColor 1..4)
+        buildVoiceCapsuleColorRow(parent)
+
+        val updateSilenceSlider = AdvancedSectionUi.addHairlineSliderRow(
+            context = activity,
+            parent = parent,
+            label = "連續無人聲自動中斷秒數",
+            minVal = 5,
+            maxVal = 15,
+            initial = currentPrefs.voiceSilenceTimeoutSec,
+            unit = " 秒",
+            themeAppliers = themeAppliers,
+            onLiveChange = {},
+            onCommitChange = { v -> onMutatePrefs { it.copy(voiceSilenceTimeoutSec = v) } },
+        )
+        prefRenderers.add { p -> updateSilenceSlider(p.voiceSilenceTimeoutSec) }
+
+        val updateNoiseFilter = AdvancedSectionUi.addHorizontalPillGroup(
+            context = activity,
+            parent = parent,
+            options = listOf(1 to "寬鬆收音", 2 to "標準抗噪", 3 to "強效濾雜音"),
+            selectedId = currentPrefs.voiceNoiseFilterLevel,
+            themeAppliers = themeAppliers,
+            paletteProvider = { activePalette },
+        ) { lvl ->
+            onMutatePrefs { it.copy(voiceNoiseFilterLevel = lvl) }
+        }
+        prefRenderers.add { p -> updateNoiseFilter(p.voiceNoiseFilterLevel) }
+
+        // ==================== Handwriting Sub-Section ====================
+        hwSectionView = AdvancedSectionUi.makeSectionTitle(
+            context = activity,
+            title = "離線草書手寫設定",
+            icon = SettingsIcon.PEN,
+            themeAppliers = themeAppliers,
+            initialPalette = activePalette,
+        )
+        parent.addView(hwSectionView)
+
+        hwStatusDetail = TextView(activity).apply {
+            text = "正在檢查離線手寫模型狀態…"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setPadding(0, dp(2f), 0, dp(6f))
+        }
+        hwProgressBar = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
+            isIndeterminate = true
+            visibility = View.GONE
+        }
+        themeAppliers.add { p ->
+            hwStatusDetail.setTextColor(p.appTextSecondary)
+            hwProgressBar.indeterminateTintList = ColorStateList.valueOf(p.accentBg)
+        }
+        parent.addView(hwStatusDetail)
+        parent.addView(
+            hwProgressBar,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(8f)).apply {
+                bottomMargin = dp(6f)
+            },
+        )
+
+        hwActionBtn = AdvancedSectionUi.makePrimaryButton(
+            context = activity,
+            label = "下載離線繁體手寫模型 (~18 MB)",
+            themeAppliers = themeAppliers,
+        ) {
+            handleHandwritingPackAction()
+        }
+        parent.addView(hwActionBtn)
+
+        val hwBopomofoSw = AdvancedSectionUi.addHairlineSwitchRow(
+            context = activity,
+            parent = parent,
+            title = "手寫候選字自動標註注音讀音",
+            subtitle = "遇到不會念的生僻字，一寫即顯示注音讀音",
+            initial = currentPrefs.handwritingShowBopomofo,
+            themeAppliers = themeAppliers,
+        ) { on -> onMutatePrefs { it.copy(handwritingShowBopomofo = on) } }
+        prefRenderers.add { p -> hwBopomofoSw.isChecked = p.handwritingShowBopomofo }
+
+        val hwAdaptiveSw = AdvancedSectionUi.addHairlineSwitchRow(
+            context = activity,
+            parent = parent,
+            title = "自動適應個人寫字停筆速度",
+            subtitle = "依實際筆劃間隔平滑微調自動上字節奏",
+            initial = currentPrefs.handwritingAdaptiveSpeed,
+            themeAppliers = themeAppliers,
+        ) { on -> onMutatePrefs { it.copy(handwritingAdaptiveSpeed = on) } }
+        prefRenderers.add { p -> hwAdaptiveSw.isChecked = p.handwritingAdaptiveSpeed }
+
+        val updateHwAutoCommitSlider = AdvancedSectionUi.addHairlineSliderRow(
+            context = activity,
+            parent = parent,
+            label = "停筆自動上字並清畫布間隔",
+            minVal = 400,
+            maxVal = 1600,
+            initial = currentPrefs.handwritingAutoCommitMs,
+            unit = " ms",
+            themeAppliers = themeAppliers,
+            onLiveChange = {},
+            onCommitChange = { v -> onMutatePrefs { it.copy(handwritingAutoCommitMs = v) } },
+        )
+        prefRenderers.add { p -> updateHwAutoCommitSlider(p.handwritingAutoCommitMs) }
+
+        val updateInkColor = AdvancedSectionUi.addHorizontalPillGroup(
+            context = activity,
+            parent = parent,
+            options = listOf(1 to "紫紅筆跡", 2 to "主題亮色", 3 to "高對比原色"),
+            selectedId = currentPrefs.handwritingInkColor,
+            themeAppliers = themeAppliers,
+            paletteProvider = { activePalette },
+        ) { v ->
+            onMutatePrefs { it.copy(handwritingInkColor = v) }
+        }
+        prefRenderers.add { p -> updateInkColor(p.handwritingInkColor) }
+
+        // ==================== Translation Sub-Section (All 10 Languages) ====================
+        translateSectionView = AdvancedSectionUi.makeSectionTitle(
+            context = activity,
+            title = "100% 離線即時翻譯語言包（a文）",
+            icon = SettingsIcon.SHIELD_CHECK,
+            themeAppliers = themeAppliers,
+            initialPalette = activePalette,
+        )
+        parent.addView(translateSectionView)
+
+        val txTrustCard = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+            background = GradientDrawable().apply { cornerRadius = dp(12f).toFloat() }
+        }
+        val txTrustText = TextView(activity).apply {
+            text = buildString {
+                append("離線翻譯隱私與安全說明：\n")
+                append("• 官方 Google ML Kit On-Device Translation 離線神經翻譯模型（本 App 已於編譯期移除全部 Clearcut 遙測元件）。\n")
+                append("• 每個語言包約 30 MB，下載一次後飛航模式也能即時邊打邊譯，對話文字絕不上傳雲端。\n")
+                append("• 外語翻中文時自動經內建 OpenCC 轉為道地台灣繁體用詞，密碼欄自動停用翻譯。")
+            }
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setLineSpacing(dp(2f).toFloat(), 1.0f)
+        }
+        txTrustCard.addView(txTrustText)
+        themeAppliers.add { p ->
+            txTrustText.setTextColor(p.appTextPrimary)
+            (txTrustCard.background as? GradientDrawable)?.apply {
+                setColor(p.candPrimaryBg)
+                setStroke(dp(1f), p.appBorder)
+            }
+        }
+        parent.addView(
+            txTrustCard,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(8f)
+            },
+        )
+
+        translateStatusDetail = TextView(activity).apply {
+            text = "正在檢查已下載的離線翻譯語言包…"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setPadding(0, dp(2f), 0, dp(6f))
+        }
+        translateProgressBar = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
+            isIndeterminate = true
+            visibility = View.GONE
+        }
+        themeAppliers.add { p ->
+            translateStatusDetail.setTextColor(p.appTextSecondary)
+            translateProgressBar.indeterminateTintList = ColorStateList.valueOf(p.accentBg)
+        }
+        parent.addView(translateStatusDetail)
+        parent.addView(
+            translateProgressBar,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(8f)).apply {
+                bottomMargin = dp(6f)
+            },
+        )
+
+        translateQuickBtn = AdvancedSectionUi.makePrimaryButton(
+            context = activity,
+            label = "一鍵下載 繁中 ＋ 英文 基礎離線翻譯包 (~60 MB)",
+            themeAppliers = themeAppliers,
+        ) {
+            downloadCoordinator.startTranslateBatchDownload(listOf("zh", "en"))
+        }
+        parent.addView(translateQuickBtn)
+
+        translateLangListContainer = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12f), dp(6f), dp(12f), dp(6f))
+            background = GradientDrawable().apply { cornerRadius = dp(12f).toFloat() }
+        }
+        themeAppliers.add { p ->
+            (translateLangListContainer.background as? GradientDrawable)?.apply {
+                setColor(p.appSurface)
+                setStroke(dp(1f), p.appBorder)
+            }
+        }
+        parent.addView(
+            translateLangListContainer,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(12f)
+            },
+        )
+
+        applyPalette(activePalette)
+        renderPrefs(currentPrefs)
+        renderDownloads(downloadCoordinator.currentState)
+    }
+
+    private fun buildVoiceCapsuleColorRow(parent: LinearLayout) {
+        val block = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(10f), 0, dp(10f))
+        }
+        val titleTv = TextView(activity).apply {
+            text = "收音膠囊亮色（語音狀態條右側高對比指示）"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val subTv = TextView(activity).apply {
+            text = "收音期間恆亮並顯示 5 條純白等化器聲波，點選膠囊即可結束收音"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(0, dp(2f), 0, dp(8f))
+        }
+        val row = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        data class SwatchViews(
+            val colorIndex: Int,
+            val fillColor: Int,
+            val card: LinearLayout,
+            val swatchPill: TextView,
+            val labelTv: TextView,
+        )
+
+        val items = ArrayList<SwatchViews>(KeyboardWanderPrefs.VOICE_CAPSULE_COLORS.size)
+
+        fun styleSwatches(p: ImeThemePalette, selectedIdx: Int) {
+            val clamped = selectedIdx.coerceIn(1, KeyboardWanderPrefs.VOICE_CAPSULE_COLORS.size)
+            for (item in items) {
+                val active = item.colorIndex == clamped
+                (item.card.background as? GradientDrawable)?.apply {
+                    cornerRadius = dp(12f).toFloat()
+                    setColor(if (active) p.candPrimaryBg else p.appSurface)
+                    setStroke(if (active) dp(2f) else dp(1f), if (active) item.fillColor else p.appBorder)
+                }
+                (item.swatchPill.background as? GradientDrawable)?.apply {
+                    cornerRadius = dp(999f).toFloat()
+                    setColor(item.fillColor)
+                    setStroke(if (active) dp(1.5f) else 0, Color.WHITE)
+                }
+                item.swatchPill.text = if (active) "✓ |||||" else "|||||"
+                item.labelTv.setTextColor(if (active) p.appTextPrimary else p.appTextSecondary)
+                item.labelTv.typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            }
+        }
+
+        KeyboardWanderPrefs.VOICE_CAPSULE_COLORS.forEachIndexed { idx0, colorInt ->
+            val colorIdx = idx0 + 1
+            val colorName = KeyboardWanderPrefs.VOICE_CAPSULE_COLOR_NAMES.getOrElse(idx0) { "色系 $colorIdx" }
+            val card = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(4f), dp(8f), dp(4f), dp(8f))
+                background = GradientDrawable().apply { cornerRadius = dp(12f).toFloat() }
+                isClickable = true
+                isFocusable = true
+                contentDescription = colorName
+                setOnClickListener {
+                    currentPrefs = currentPrefs.copy(voiceCapsuleColor = colorIdx)
+                    styleSwatches(activePalette, colorIdx)
+                    onMutatePrefs { cur -> cur.copy(voiceCapsuleColor = colorIdx) }
+                }
+            }
+            val swatchPill = TextView(activity).apply {
+                text = "|||||"
+                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                typeface = Typeface.DEFAULT_BOLD
+                background = GradientDrawable().apply { cornerRadius = dp(999f).toFloat() }
+            }
+            val labelTv = TextView(activity).apply {
+                text = colorName
+                gravity = Gravity.CENTER
+                maxLines = 1
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setPadding(0, dp(5f), 0, 0)
+            }
+            card.addView(swatchPill, LinearLayout.LayoutParams(dp(56f), dp(24f)))
+            card.addView(labelTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            items.add(SwatchViews(colorIdx, colorInt, card, swatchPill, labelTv))
+            row.addView(
+                card,
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (idx0 > 0) marginStart = dp(6f)
+                },
+            )
+        }
+
+        themeAppliers.add { p ->
+            titleTv.setTextColor(p.appTextPrimary)
+            subTv.setTextColor(p.appTextSecondary)
+            styleSwatches(p, currentPrefs.voiceCapsuleColor)
+        }
+        prefRenderers.add { p ->
+            styleSwatches(activePalette, p.voiceCapsuleColor)
+        }
+
+        block.addView(titleTv)
+        block.addView(subTv)
+        block.addView(row)
+        parent.addView(block)
+        parent.addView(AdvancedSectionUi.makeHairline(activity, themeAppliers))
+    }
+
+    fun renderPrefs(prefs: KeyboardWanderPrefs) {
+        currentPrefs = prefs
+        for (renderer in prefRenderers) {
+            renderer(prefs)
+        }
+        refreshVoiceStatusLine(latestDownloadState.voice)
+    }
+
+    fun applyPalette(palette: ImeThemePalette) {
+        activePalette = palette
+        for (applier in themeAppliers) {
+            applier(palette)
+        }
+        renderDownloads(latestDownloadState)
+    }
+
+    fun refreshVoiceReadiness() {
+        downloadCoordinator.refreshAll()
+        renderDownloads(downloadCoordinator.currentState)
+    }
+
+    fun renderDownloads(state: DownloadUiState) {
+        latestDownloadState = state
+        renderVoiceDownloadState(state.voice)
+        renderHandwritingDownloadState(state.handwriting)
+        renderTranslateDownloadState(state.translate)
+    }
+
+    fun getAnchorView(sectionHint: String?): View? = when (sectionHint) {
+        "voice" -> if (::voiceSectionView.isInitialized) voiceSectionView else null
+        "handwriting" -> if (::hwSectionView.isInitialized) hwSectionView else null
+        "translate" -> if (::translateSectionView.isInitialized) translateSectionView else null
+        else -> if (::voiceSectionView.isInitialized) voiceSectionView else null
+    }
+
+    private fun renderVoiceDownloadState(voice: VoiceDownloadState) {
+        if (!::whisperStatusPill.isInitialized) return
+        val p = activePalette
+        val whisperReady = voice.whisperInstalled
+        val zipReady = voice.zipformerInstalled
+        styleStatusPill(whisperStatusPill, whisperReady, "已驗證就緒", "未下載")
+        styleStatusPill(zipformerStatusPill, zipReady, "已驗證就緒", "未下載")
+
+        val busy = voice.isBusy
+        val cancelling = voice.isCancelling
+        val activePack = voice.activePack
+
+        whisperActionBtn.isEnabled = !busy
+        whisperActionBtn.alpha = if (busy) 0.55f else 1.0f
+        whisperActionBtn.text = when {
+            activePack == VoiceModelDownloader.Pack.WHISPER_BASE_INT8 -> "正在 HTTPS 下載並校驗 Whisper-base…"
+            whisperReady -> "刪除 Whisper-base 已下載檔案 (~153 MB)"
+            else -> "安全下載 Whisper-base int8 語音包 (~153 MB)"
+        }
+        whisperActionBtn.setTextColor(if (whisperReady && !busy) p.warnText else p.accentText)
+        (whisperActionBtn.background as? GradientDrawable)?.apply {
+            setColor(if (whisperReady && !busy) p.warnBg else p.accentBg)
+            setStroke(if (whisperReady && !busy) dp(1f) else 0, p.warnText)
+        }
+
+        zipformerActionBtn.isEnabled = !busy
+        zipformerActionBtn.alpha = if (busy) 0.55f else 1.0f
+        zipformerActionBtn.text = when {
+            activePack == VoiceModelDownloader.Pack.ZIPFORMER_SMALL_ZH_EN -> "正在 HTTPS 下載並校驗 Zipformer-small…"
+            zipReady -> "刪除 Zipformer-small 已下載檔案 (~190 MB)"
+            else -> "安全下載 Zipformer-small 流式語音包 (~190 MB)"
+        }
+        zipformerActionBtn.setTextColor(if (zipReady && !busy) p.warnText else p.appTextPrimary)
+        (zipformerActionBtn.background as? GradientDrawable)?.apply {
+            setColor(if (zipReady && !busy) p.warnBg else p.appSurface)
+            setStroke(dp(1f), if (zipReady && !busy) p.warnText else p.appBorder)
+        }
+
+        voiceCancelBtn.visibility = if (busy) View.VISIBLE else View.GONE
+        voiceCancelBtn.isEnabled = !cancelling
+        voiceCancelBtn.alpha = if (cancelling) 0.6f else 1.0f
+        voiceCancelBtn.text = if (cancelling) "正在取消中…" else "取消下載"
+
+        voiceProgressBar.visibility = if (busy) View.VISIBLE else View.GONE
+        if (busy) {
+            val total = voice.totalBytes
+            val pct = if (total > 0L) ((voice.downloadedBytes * 1000L) / total).toInt().coerceIn(0, 1000) else 0
+            voiceProgressBar.progress = pct
+        } else {
+            voiceProgressBar.progress = 0
+        }
+
+        refreshVoiceStatusLine(voice)
+    }
+
+    private fun refreshVoiceStatusLine(voice: VoiceDownloadState) {
+        if (!::voiceDownloadStatusTv.isInitialized) return
+        val p = activePalette
+        if (voice.isBusy) {
+            val doneMb = voice.downloadedBytes / (1024.0 * 1024.0)
+            val totMb = voice.totalBytes / (1024.0 * 1024.0)
+            val pct = if (voice.totalBytes > 0L) {
+                ((voice.downloadedBytes * 1000L) / voice.totalBytes).toInt().coerceIn(0, 1000) / 10
+            } else {
+                0
+            }
+            val label = voice.statusLine.ifEmpty { "正在建立 HTTPS 加密連線…" }
+            voiceDownloadStatusTv.text = "%s (%.1f / %.1f MB · %d%%)".format(label, doneMb, totMb, pct)
+            voiceDownloadStatusTv.setTextColor(p.accentBg)
+            return
+        }
+
+        val err = voice.lastError
+        if (!err.isNullOrEmpty()) {
+            voiceDownloadStatusTv.text = "下載中止：$err（點擊按鈕即可自動續傳重試）"
+            voiceDownloadStatusTv.setTextColor(p.warnText)
+            return
+        }
+
+        voiceDownloadStatusTv.text = when {
+            currentPrefs.voiceEngineMode == KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM ->
+                SystemVoiceImeHelper.describeAvailability(activity)
+            voice.statusLine.isNotEmpty() && voice.lastSuccessPack != null ->
+                voice.statusLine
+            voice.whisperInstalled && voice.zipformerInstalled ->
+                "兩款離線語音包均已通過 SHA-512 驗證，飛航模式也能隨時離線語音輸入。"
+            voice.whisperInstalled || voice.zipformerInstalled ->
+                "離線語音包已就緒！在鍵盤點工具列語音鈕或長壓逗號鍵即可開始 100% 離線語音輸入。"
+            else ->
+                "預設採用完全離線語音；未下載離線語音包前將禁止本機錄音，亦可自主依需求開啟系統／Google 語音服務。"
+        }
+        voiceDownloadStatusTv.setTextColor(
+            if (voice.lastSuccessPack != null) p.candPrimaryText else p.appTextSecondary,
+        )
+    }
+
+    private fun renderHandwritingDownloadState(hw: HandwritingDownloadState) {
+        if (!::hwStatusPill.isInitialized) return
+        val p = activePalette
+        val downloaded = hw.modelDownloaded
+        val inFlight = hw.inFlight
+        val errorMsg = hw.lastError
+
+        styleStatusPill(hwStatusPill, downloaded, "已下載", if (errorMsg != null) "失敗" else "未下載")
+        hwProgressBar.visibility = if (inFlight) View.VISIBLE else View.GONE
+
+        hwActionBtn.isEnabled = !inFlight
+        hwActionBtn.alpha = if (inFlight) 0.55f else 1.0f
+        hwActionBtn.text = when {
+            inFlight -> "正在下載離線繁體手寫模型 (~18 MB)…"
+            downloaded -> "刪除離線手寫模型檔案 (~18 MB)"
+            else -> "下載離線繁體手寫模型 (~18 MB)"
+        }
+        hwActionBtn.setTextColor(if (downloaded && !inFlight) p.warnText else p.accentText)
+        (hwActionBtn.background as? GradientDrawable)?.apply {
+            setColor(if (downloaded && !inFlight) p.warnBg else p.accentBg)
+            setStroke(if (downloaded && !inFlight) dp(1f) else 0, p.warnText)
+        }
+
+        hwStatusDetail.text = when {
+            errorMsg != null -> "下載失敗：$errorMsg（再點一次重試）"
+            inFlight -> hw.statusLine.ifEmpty { "正在下載繁體中文離線手寫模型 (~18 MB)…" }
+            downloaded -> "繁體中文草書手寫模型 (zh-Hant-TW) 已就緒，飛航模式也能 100% 離線手寫。"
+            !hw.statusChecked -> "正在檢查離線手寫模型狀態…"
+            else -> "尚未下載繁體中文手寫模型（約 18 MB，僅需於設定頁下載一次即可永久離線）。"
+        }
+        hwStatusDetail.setTextColor(
+            when {
+                errorMsg != null -> p.warnText
+                inFlight -> p.accentBg
+                downloaded -> p.candPrimaryText
+                else -> p.appTextSecondary
+            },
+        )
+    }
+
+    private fun renderTranslateDownloadState(tx: TranslateDownloadState) {
+        if (!::translateLangListContainer.isInitialized) return
+        val p = activePalette
+        translateProgressBar.visibility = if (tx.isDownloading) View.VISIBLE else View.GONE
+
+        val baseReady = ("zh" in tx.downloadedLangs && "en" in tx.downloadedLangs)
+        translateQuickBtn.visibility = if (baseReady) View.GONE else View.VISIBLE
+        val quickEnabled = tx.modelsLoaded && !tx.isDownloading
+        translateQuickBtn.isEnabled = quickEnabled
+        translateQuickBtn.alpha = if (quickEnabled) 1.0f else 0.55f
+
+        when {
+            tx.activeLangCode != null -> {
+                translateStatusDetail.text =
+                    "正在下載離線翻譯語言包：${TranslateLanguageCatalog.displayName(tx.activeLangCode)} (~30 MB)…"
+                translateStatusDetail.setTextColor(p.accentBg)
+            }
+            !tx.lastError.isNullOrEmpty() -> {
+                translateStatusDetail.text = "操作失敗：${tx.lastError}"
+                translateStatusDetail.setTextColor(p.warnText)
+            }
+            !tx.modelsLoaded -> {
+                translateStatusDetail.text = "正在檢查已下載的離線翻譯語言包…"
+                translateStatusDetail.setTextColor(p.appTextSecondary)
+            }
+            tx.downloadedLangs.isEmpty() -> {
+                translateStatusDetail.text = "尚未下載任何離線翻譯語言包（點上方一鍵下載「繁中＋英文」即可開始體驗）。"
+                translateStatusDetail.setTextColor(p.appTextSecondary)
+            }
+            else -> {
+                val names = tx.downloadedLangs.joinToString("、") { TranslateLanguageCatalog.shortName(it) }
+                translateStatusDetail.text = "已就緒離線語言（${tx.downloadedLangs.size} 種）：$names"
+                translateStatusDetail.setTextColor(p.candPrimaryText)
+            }
+        }
+
+        if (lastRenderedTranslateState == tx && lastRenderedTranslatePalette == p) {
+            return
+        }
+        lastRenderedTranslateState = tx
+        lastRenderedTranslatePalette = p
+
+        translateLangListContainer.removeAllViews()
+        for (lang in TranslateLanguageCatalog.SUPPORTED) {
+            val isReady = lang.code in tx.downloadedLangs
+            val isBusy = tx.activeLangCode == lang.code
+            val row = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(2f), dp(7f), dp(2f), dp(7f))
+            }
+            val titleTv = TextView(activity).apply {
+                text = "${lang.displayName}  (~${lang.approxMb} MB)" + if (isReady) "  · 已下載" else ""
+                setTextColor(p.appTextPrimary)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                typeface = if (isReady) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            }
+            val canTap = tx.modelsLoaded && !tx.isDownloading
+            val btn = TextView(activity).apply {
+                text = when {
+                    isBusy -> "下載中…"
+                    isReady -> "刪除檔案"
+                    else -> "下載"
+                }
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(11f), dp(5f), dp(11f), dp(5f))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(8f).toFloat()
+                    setColor(
+                        when {
+                            isBusy -> p.fnKeyBg
+                            isReady -> p.warnBg
+                            else -> p.accentBg
+                        },
+                    )
+                }
+                setTextColor(
+                    when {
+                        isBusy -> p.appTextSecondary
+                        isReady -> p.warnText
+                        else -> p.accentText
+                    },
+                )
+                isEnabled = canTap
+                alpha = if (canTap || isBusy) 1.0f else 0.55f
+                setOnClickListener {
+                    if (isReady) {
+                        AlertDialog.Builder(activity)
+                            .setTitle("刪除離線翻譯語言包？")
+                            .setMessage(
+                                "即將刪除「${lang.displayName}」（約 ${lang.approxMb} MB）。\n\n" +
+                                    "刪除後將釋放約 ${lang.approxMb} MB 儲存空間，但該語言將暫時無法進行離線翻譯，日後需要時可隨時重新下載。\n\n確定要刪除嗎？",
+                            )
+                            .setPositiveButton("確定刪除") { _, _ ->
+                                downloadCoordinator.deleteTranslateLanguage(lang.code)
+                            }
+                            .setNegativeButton("取消", null)
+                            .show()
+                    } else {
+                        // Direct foreground start — no redundant POST_NOTIFICATIONS prompt
+                        downloadCoordinator.startSingleTranslateDownload(lang.code)
+                    }
+                }
+            }
+            row.addView(titleTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(btn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            translateLangListContainer.addView(row)
+        }
+    }
+
+    private fun handleVoicePackAction(pack: VoiceModelDownloader.Pack) {
+        val voiceState = downloadCoordinator.currentState.voice
+        if (voiceState.isBusy) {
+            Toast.makeText(activity, "目前已有語音包正在下載中，請稍候或先取消", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (voiceState.isPackInstalled(pack)) {
+            val sizeMb = (pack.totalBytes / (1024.0 * 1024.0)).toInt()
+            AlertDialog.Builder(activity)
+                .setTitle("刪除離線語音包檔案？")
+                .setMessage(
+                    "即將刪除「${pack.displayName}」（約 $sizeMb MB）。\n\n" +
+                        "刪除後將釋放約 $sizeMb MB 儲存空間；若本機已無其他離線語音包，鍵盤將鎖定本機錄音直到重新下載（或自主切換至系統／Google 語音服務）。\n\n確定要刪除嗎？",
+                )
+                .setPositiveButton("確定刪除") { _, _ ->
+                    downloadCoordinator.deleteVoicePack(pack)
+                    Toast.makeText(activity, "已刪除 ${pack.displayName} 檔案", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("取消", null)
+                .show()
+            return
+        }
+        if (onRequestVoiceDownload != null) {
+            onRequestVoiceDownload.invoke(pack)
+        } else {
+            val sizeMb = pack.totalBytes / (1024.0 * 1024.0)
+            AlertDialog.Builder(activity)
+                .setTitle("下載離線語音模型包？")
+                .setMessage(
+                    "即將下載：${pack.displayName}（約 %.0f MB，${pack.licenseLabel}）\n\n".format(sizeMb) +
+                        "• 來源：HuggingFace k2-fsa / sherpa-onnx 官方開源庫\n" +
+                        "• 驗證：HTTPS ＋ 強制 512-bit SHA-512 完整性雜湊校驗（建議於 Wi-Fi 環境）",
+                )
+                .setPositiveButton("開始下載") { _, _ ->
+                    downloadCoordinator.startVoiceDownload(
+                        pack = pack,
+                        selectOnComplete = true,
+                        notifyBackgroundProgress = true,
+                    )
+                }
+                .setNegativeButton("取消", null)
+                .show()
+        }
+    }
+
+    private fun handleHandwritingPackAction() {
+        val hw = downloadCoordinator.currentState.handwriting
+        if (hw.inFlight) {
+            Toast.makeText(activity, "正在下載中，請稍候…", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (hw.modelDownloaded) {
+            AlertDialog.Builder(activity)
+                .setTitle("刪除離線手寫模型檔案？")
+                .setMessage(
+                    "即將刪除繁體中文離線草書手寫模型（zh-Hant-TW，約 18 MB）。\n\n" +
+                        "刪除後將釋放約 18 MB 儲存空間，但鍵盤將暫時無法使用離線手寫與全螢幕手寫，日後需重新下載。\n\n確定要刪除嗎？",
+                )
+                .setPositiveButton("確定刪除") { _, _ ->
+                    downloadCoordinator.deleteHandwritingModel()
+                }
+                .setNegativeButton("取消", null)
+                .show()
+        } else {
+            // Direct foreground start — no redundant POST_NOTIFICATIONS prompt
+            Toast.makeText(activity, "開始下載繁體中文離線手寫模型 (~18 MB)…", Toast.LENGTH_SHORT).show()
+            downloadCoordinator.startHandwritingDownload()
+        }
+    }
+
+    private fun addModelStatusRow(
+        parent: LinearLayout,
+        title: String,
+        subtitle: String,
+        onClick: (() -> Unit)? = null,
+    ): TextView {
+        val row = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(11f), 0, dp(11f))
+            if (onClick != null) {
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { onClick() }
+            }
+        }
+        val textCol = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        val tView = TextView(activity).apply {
+            text = title
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val sView = TextView(activity).apply {
+            text = subtitle
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(0, dp(2f), 0, 0)
+        }
+        val pill = TextView(activity).apply {
+            text = "檢查中"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(10f), dp(4f), dp(10f), dp(4f))
+            background = GradientDrawable().apply { cornerRadius = dp(999f).toFloat() }
+        }
+        themeAppliers.add { p ->
+            tView.setTextColor(p.appTextPrimary)
+            sView.setTextColor(p.appTextSecondary)
+        }
+        textCol.addView(tView)
+        textCol.addView(sView)
+        row.addView(textCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(pill, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        parent.addView(row)
+        parent.addView(AdvancedSectionUi.makeHairline(activity, themeAppliers))
+        return pill
+    }
+
+    private fun styleStatusPill(pill: TextView, ready: Boolean, readyText: String, pendingText: String) {
+        val p = activePalette
+        pill.text = if (ready) readyText else pendingText
+        pill.setTextColor(if (ready) p.candPrimaryText else p.warnText)
+        (pill.background as? GradientDrawable)?.setColor(if (ready) p.candPrimaryBg else p.warnBg)
+    }
+}
