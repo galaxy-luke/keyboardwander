@@ -438,6 +438,61 @@ class KeyboardWanderIpcUnitTest {
         }
     }
 
+    @Test
+    fun voiceAudioMeterSeparatesQuietAmbientFromClearSpeech() {
+        // Silence & low ambient room noise stay strictly in quiet ripple band (0..10)
+        assertEquals(0, VoiceAudioMeter.computePerceptualPcmLevel(0f))
+        assertEquals(0, VoiceAudioMeter.computePerceptualPcmLevel(Float.NaN))
+        assertTrue(VoiceAudioMeter.computePerceptualPcmLevel(0.010f) <= 10)
+        assertTrue(VoiceAudioMeter.computePerceptualPcmLevel(0.012f) <= 10)
+
+        // Soft/unclear murmur (0.015..0.022) stays below clear-speech wave band (< 24)
+        val softLevel = VoiceAudioMeter.computePerceptualPcmLevel(0.018f)
+        assertTrue(softLevel in 10..22)
+
+        // Clear speaking voice expands decisively across 24..100
+        val clearLevel = VoiceAudioMeter.computePerceptualPcmLevel(0.06f)
+        assertTrue("Expected clear speech level >= 50, got $clearLevel", clearLevel >= 50)
+        assertEquals(100, VoiceAudioMeter.computePerceptualPcmLevel(0.25f))
+    }
+
+    @Test
+    fun voiceAudioMeterPreventsAmbientNoiseFromBypassingVadOrSilenceTimeout() {
+        // Steady 0.016f room noise MUST NOT bypass Silero VAD when VAD says false
+        assertFalse(VoiceAudioMeter.isPcmSpeechActive(rms = 0.016f, vadReady = true, vadDetected = false))
+        assertFalse(VoiceAudioMeter.isPcmSpeechActive(rms = 0.030f, vadReady = true, vadDetected = false))
+        // True VAD detection or unmistakable loud speech (> 0.045f) triggers active speech
+        assertTrue(VoiceAudioMeter.isPcmSpeechActive(rms = 0.016f, vadReady = true, vadDetected = true))
+        assertTrue(VoiceAudioMeter.isPcmSpeechActive(rms = 0.055f, vadReady = true, vadDetected = false))
+
+        // Before VAD loads, soft 0.018f audio stays quiet so it doesn't fight the <22 low wave band
+        assertFalse(VoiceAudioMeter.isPcmSpeechActive(rms = 0.018f, vadReady = false, vadDetected = false))
+        assertTrue(VoiceAudioMeter.isPcmSpeechActive(rms = 0.030f, vadReady = false, vadDetected = false))
+    }
+
+    @Test
+    fun voiceAudioMeterGoogleRmsAndSilenceCountdownContract() {
+        // Ambient room hum (0..2.2 dB) stays gently in 0..12, well below active reset threshold (30)
+        val quietSys = VoiceAudioMeter.computeSystemRmsLevel(1.5f)
+        assertTrue(quietSys in 0..12)
+        assertTrue(quietSys < VoiceAudioMeter.SYSTEM_RMS_ACTIVE_LEVEL)
+
+        // Clear speech (6.5 dB) jumps well above active threshold
+        val clearSys = VoiceAudioMeter.computeSystemRmsLevel(6.5f)
+        assertTrue("Expected clear Google speech >= 60, got $clearSys", clearSys >= 60)
+
+        // Countdown only activates in final 3.5s when no active speech is seen
+        assertEquals(-1, VoiceAudioMeter.computeGoogleCountdownSec(speechSeen = false, silentMs = 4_000L, silenceTimeoutMs = 8_000L))
+        assertEquals(3, VoiceAudioMeter.computeGoogleCountdownSec(speechSeen = false, silentMs = 5_200L, silenceTimeoutMs = 8_000L))
+        assertEquals(1, VoiceAudioMeter.computeGoogleCountdownSec(speechSeen = false, silentMs = 7_100L, silenceTimeoutMs = 8_000L))
+        assertEquals(-1, VoiceAudioMeter.computeGoogleCountdownSec(speechSeen = true, silentMs = 7_100L, silenceTimeoutMs = 8_000L))
+
+        // Canonical protocol & state constants stay consistent
+        assertEquals(4, VoiceContract.PROTOCOL_VERSION)
+        assertEquals("com.keyboardwander.offlineai.OfflineVoiceService", VoiceContract.SERVICE_CLASS_NAME)
+        assertEquals(5, VoiceContract.STATE_CLOSED_SILENCE_TIMEOUT)
+    }
+
     private fun contrastRatio(fg: Int, bg: Int): Double {
         val l1 = relativeLuminance(fg)
         val l2 = relativeLuminance(bg)

@@ -14,7 +14,9 @@ oneway interface IVoiceCallback {
         long ttftMs
     );
 
-    // state: 0 = IDLE, 1 = LOADING, 2 = LISTENING, 3 = TRANSCRIBING, 4 = PAUSED_TIMEOUT (8s no human speech)
+    // state (VoiceContract.STATE_*):
+    //   0 = IDLE, 1 = LOADING, 2 = LISTENING, 3 = TRANSCRIBING,
+    //   4 = PAUSED_MANUAL (user paused), 5 = CLOSED_SILENCE_TIMEOUT (auto-closed after continuous silence)
     void onStateChanged(long sessionNonce, int state);
 
     // Live sound level (0..100), Silero VAD human-speech flag, and remaining silence seconds before auto-stop.

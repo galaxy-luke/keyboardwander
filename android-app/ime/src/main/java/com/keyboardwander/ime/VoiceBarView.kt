@@ -19,11 +19,13 @@ import android.widget.TextView
 import com.keyboardwander.ipc.ImeThemePalette
 import com.keyboardwander.ipc.KeyboardWanderPrefs
 import com.keyboardwander.ipc.ThemeCatalog
+import com.keyboardwander.ipc.VoiceAudioMeter
+import com.keyboardwander.ipc.VoiceContract
 
 /**
  * Dedicated top Voice Dictation Bar (zero Emoji, full ImeThemePalette theming).
  * Left: [<] exit voice bar + [ZH] toggle + live status.
- * Right: [Gear] settings + high-contrast 68x30dp capsule Waveform / Thinking (...) / Vector Mic button.
+ * Right: [Gear] settings + high-contrast 74x32dp capsule Waveform / Thinking (...) / Vector Mic button.
  */
 class VoiceBarView(context: Context) : LinearLayout(context) {
 
@@ -48,7 +50,7 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
     private val settingsBtn: ImageView
     private val waveButton: VoiceWaveCapsuleView
 
-    private var currentState = 0 // 0=IDLE, 1=LOADING, 2=LISTENING, 3=TRANSCRIBING, 4=PAUSED_MANUAL, 5=CLOSED_SILENCE_TIMEOUT
+    private var currentState = VoiceContract.STATE_IDLE
     private var lastCustomMessage: String? = null
     private var googleSystemMode = false
 
@@ -137,7 +139,7 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
         statusText.setTextColor(
             when {
                 !lastCustomMessage.isNullOrEmpty() -> palette.warnText
-                currentState == 4 -> palette.keySubText
+                currentState == VoiceContract.STATE_PAUSED_MANUAL -> palette.keySubText
                 else -> palette.keyMainText
             }
         )
@@ -158,18 +160,18 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
     fun updateState(state: Int, customMessage: String? = null) {
         currentState = state
         lastCustomMessage = customMessage
-        if (state == 0 && customMessage.isNullOrEmpty()) {
-            waveButton.setVisualState(0)
+        if (state == VoiceContract.STATE_IDLE && customMessage.isNullOrEmpty()) {
+            waveButton.setVisualState(VoiceContract.STATE_IDLE)
             visibility = View.GONE
             return
         }
         visibility = View.VISIBLE
         statusText.text = when {
             !customMessage.isNullOrEmpty() -> customMessage
-            state == 1 -> if (googleSystemMode) "正在連接 Google 語音…" else "正在載入離線語音引擎…"
-            state == 2 -> if (googleSystemMode) "Google 語音 · 即時轉譯" else "全程收音中 · 即時轉譯"
-            state == 3 -> "辨識轉寫中…"
-            state == 4 -> "點選麥克風以聽寫"
+            state == VoiceContract.STATE_LOADING -> if (googleSystemMode) "正在連接 Google 語音…" else "正在載入離線語音引擎…"
+            state == VoiceContract.STATE_LISTENING -> if (googleSystemMode) "Google 語音 · 即時轉譯" else "全程收音中 · 即時轉譯"
+            state == VoiceContract.STATE_TRANSCRIBING -> "辨識轉寫中…"
+            state == VoiceContract.STATE_PAUSED_MANUAL -> "點選麥克風以聽寫"
             else -> "點選麥克風以聽寫"
         }
         refreshStatusColor()
@@ -177,11 +179,12 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
     }
 
     fun updateAudioLevel(level0To100: Int, speechDetected: Boolean, silenceRemainingSec: Int) {
-        if (currentState != 2 && currentState != 3) return
+        if (currentState != VoiceContract.STATE_LISTENING && currentState != VoiceContract.STATE_TRANSCRIBING) return
         waveButton.updateLevel(level0To100, speechDetected)
-        if (currentState == 2) {
+        if (currentState == VoiceContract.STATE_LISTENING) {
             statusText.text = when {
-                speechDetected -> if (googleSystemMode) "Google 語音 · 轉譯中…" else "收音轉譯中…"
+                speechDetected && level0To100 >= VoiceAudioMeter.SYSTEM_RMS_LIVE_WAVE_LEVEL ->
+                    if (googleSystemMode) "Google 語音 · 轉譯中…" else "收音轉譯中…"
                 silenceRemainingSec in 1..3 ->
                     if (googleSystemMode) "Google 語音…（${silenceRemainingSec} 秒後自動關閉）" else "全程收音中…（${silenceRemainingSec} 秒後自動關閉）"
                 else -> if (googleSystemMode) "Google 語音 · 即時轉譯" else "全程收音中 · 即時轉譯"
@@ -190,13 +193,13 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
     }
 
     /**
-     * High-contrast 68dp x 30dp capsule voice button rendering an always-lit 4-color fill with 5
+     * High-contrast 74dp x 32dp capsule voice button rendering an always-lit 4-color fill with 5
      * pure-white equalizer bars and an inset pulsing halo during listening, or themed capsule states
      * for loading/transcribing/paused.
      */
     private class VoiceWaveCapsuleView(context: Context) : View(context) {
         private val density = resources.displayMetrics.density
-        private var state = 0
+        private var state = VoiceContract.STATE_IDLE
         private var targetLevel = 0f
         private var smoothedLevel = 0f
         private var speechActive = false
@@ -246,7 +249,7 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
         fun setVisualState(newState: Int) {
             val stateChanged = (state != newState)
             state = newState
-            if (newState != 2) {
+            if (newState != VoiceContract.STATE_LISTENING) {
                 targetLevel = 0f
                 smoothedLevel = 0f
                 speechActive = false
@@ -254,7 +257,7 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
             } else if (isAttachedToWindow) {
                 startListeningAnimator()
             }
-            if (stateChanged || newState == 2) {
+            if (stateChanged || newState == VoiceContract.STATE_LISTENING) {
                 invalidate()
             }
         }
@@ -309,10 +312,11 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
             lastLevelRxMs = now
             speechActive = speech
             val norm = clamped / 100f
-            // Quiet/unclear audio stays below 0.16; clear speech snaps decisively into 0.24..1.0
+            // Strictly respect the perceptual meter's soft/unclear band (< 22):
+            // never snap quiet/unclear sound into the bold speech wave range!
             targetLevel = when {
-                speech && norm < 0.24f -> 0.28f
-                !speech && norm < 0.18f -> norm * 0.55f
+                clamped < VoiceAudioMeter.SYSTEM_RMS_LIVE_WAVE_LEVEL -> norm * 0.55f
+                speech && norm < 0.28f -> 0.28f
                 else -> norm
             }
         }
@@ -329,7 +333,7 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
 
         override fun onAttachedToWindow() {
             super.onAttachedToWindow()
-            if (state == 2) {
+            if (state == VoiceContract.STATE_LISTENING) {
                 startListeningAnimator()
             }
         }
@@ -352,7 +356,7 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
             val capsuleRadius = innerH * 0.5f
 
             when (state) {
-                2 -> {
+                VoiceContract.STATE_LISTENING -> {
                     val tSec = ((android.os.SystemClock.elapsedRealtime() - animStartMs).coerceAtLeast(0L)) / 1000.0
                     val voiceEnergy = ((smoothedLevel - 0.14f) / 0.86f).coerceIn(0f, 1f)
 
@@ -395,7 +399,7 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
                         canvas.drawLine(x, cy - halfH, x, cy + halfH, barPaint)
                     }
                 }
-                3, 1 -> {
+                VoiceContract.STATE_TRANSCRIBING, VoiceContract.STATE_LOADING -> {
                     capsulePaint.color = colCapsuleBusy
                     canvas.drawRoundRect(capsuleRect, capsuleRadius, capsuleRadius, capsulePaint)
                     barPaint.color = colFgIdle

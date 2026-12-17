@@ -1,0 +1,392 @@
+package com.keyboardwander.ime
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.os.Build
+import android.os.IBinder
+import android.os.SystemClock
+import com.keyboardwander.ipc.IVoiceCallback
+import com.keyboardwander.ipc.IVoiceService
+import com.keyboardwander.ipc.KeyboardWanderPrefs
+import com.keyboardwander.ipc.OfflineModelRegistry
+import com.keyboardwander.ipc.VoiceContract
+import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * Single-owner IPC & lifecycle controller for :ime <-> :offline_ai voice sessions.
+ * Strictly air-gapped (zero network / ML / SpeechRecognizer imports; Gate 4B & 4C1 clean).
+ */
+internal class VoiceSessionController(
+    private val context: Context,
+    private val sessionNonceGen: AtomicLong,
+    private val diag: DiagnosticsRingBuffer,
+    private val host: Host,
+) {
+    interface Host {
+        fun runOnUiThreadSafe(action: () -> Unit)
+        fun currentPrefs(): KeyboardWanderPrefs
+        fun isSimplifiedMode(): Boolean
+        fun isUserUnlockedSafe(): Boolean
+        fun isDeviceLockedSafe(): Boolean
+        fun isArmorOrPasswordLocked(): Boolean
+        fun onPrepareStartUi(targetMode: Int)
+        fun onVoiceModelMissing()
+        fun onUpdateVoiceBarState(state: Int, customMessage: String? = null)
+        fun onUpdateVoiceModelReadyIndicator(ready: Boolean)
+        fun onAudioLevel(level0To100: Int, speechDetected: Boolean, silenceRemainingSec: Int)
+        fun onTranscript(phase: Int, engineMode: Int, text: String, ttftMs: Long)
+        fun onFinishPartialComposing()
+        fun onSilenceTimeoutClosed()
+        fun onServiceRestartedToast(message: String)
+        fun onTrimMemoryAfterVoiceStop()
+    }
+
+    var state: Int = VoiceContract.STATE_IDLE
+        private set
+    var activeNonce: Long = 0L
+        private set
+    var activeEngineMode: Int = KeyboardWanderPrefs.VOICE_WHISPER
+        private set
+    var hasPartialComposing: Boolean = false
+    var lastOfflineUsedMs: Long = 0L
+        private set
+
+    private var voiceService: IVoiceService? = null
+    private var voiceBinder: IBinder? = null
+    private var voiceBound: Boolean = false
+    private var boundImportant: Boolean = false
+
+    val isOpen: Boolean
+        get() = state != VoiceContract.STATE_IDLE
+
+    val isActiveListeningOrTranscribing: Boolean
+        get() = state == VoiceContract.STATE_LISTENING || state == VoiceContract.STATE_TRANSCRIBING
+
+    fun isOfflineVoiceRecentlyUsed(): Boolean =
+        lastOfflineUsedMs > 0L && (SystemClock.elapsedRealtime() - lastOfflineUsedMs) <= 15L * 60_000L
+
+    private val voiceDeathRecipient = IBinder.DeathRecipient {
+        host.runOnUiThreadSafe {
+            diag.record(DiagnosticsRingBuffer.EVT_OFFLINE_AI_DIED, activeNonce)
+            unlinkDeathRecipient()
+            voiceService = null
+            state = VoiceContract.STATE_IDLE
+            activeNonce = 0L
+            hasPartialComposing = false
+            host.onUpdateVoiceBarState(VoiceContract.STATE_IDLE)
+            host.onServiceRestartedToast("語音服務已重啟，請再按一次")
+        }
+    }
+
+    private fun unlinkDeathRecipient() {
+        val b = voiceBinder
+        voiceBinder = null
+        if (b != null) {
+            runCatching { b.unlinkToDeath(voiceDeathRecipient, 0) }
+        }
+    }
+
+    private val voiceConn = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            unlinkDeathRecipient()
+            val svc = IVoiceService.Stub.asInterface(service)
+            val proto = runCatching { svc.protocolVersion }.getOrDefault(0)
+            if (proto < VoiceContract.PROTOCOL_VERSION) {
+                voiceService = null
+                state = VoiceContract.STATE_PAUSED_MANUAL
+                activeNonce = 0L
+                host.onUpdateVoiceBarState(VoiceContract.STATE_PAUSED_MANUAL, "語音服務協定版本不相容 ($proto)")
+                return
+            }
+            voiceService = svc
+            voiceBinder = service
+            runCatching { service?.linkToDeath(voiceDeathRecipient, 0) }
+
+            val prefs = host.currentPrefs()
+            if (state == VoiceContract.STATE_LOADING && activeNonce > 0L) {
+                launchOnBoundService(activeNonce)
+            } else if (state == VoiceContract.STATE_IDLE && isOfflineVoiceRecentlyUsed() &&
+                prefs.voiceEngineMode != KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM &&
+                !host.isArmorOrPasswordLocked() && host.isUserUnlockedSafe() &&
+                OfflineModelRegistry.isEngineReady(context, prefs.voiceEngineMode)
+            ) {
+                runCatching { svc.prewarm(prefs.voiceEngineMode, prefs.vadThresholdX100()) }
+            }
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            // Android retains the binding until unbindService(), so keep voiceBound=true,
+            // but clear activeNonce & state cleanly just like voiceDeathRecipient.
+            unlinkDeathRecipient()
+            voiceService = null
+            state = VoiceContract.STATE_IDLE
+            activeNonce = 0L
+            hasPartialComposing = false
+            host.runOnUiThreadSafe { host.onUpdateVoiceBarState(VoiceContract.STATE_IDLE) }
+        }
+    }
+
+    private val voiceCallback = object : IVoiceCallback.Stub() {
+        override fun onTranscript(
+            sessionNonce: Long,
+            utteranceId: Int,
+            revisionSeq: Int,
+            phase: Int,
+            engineMode: Int,
+            displayText: String?,
+            ttftMs: Long,
+        ) {
+            val text = displayText.orEmpty()
+            if (text.isEmpty()) return
+            host.runOnUiThreadSafe {
+                if (sessionNonce != activeNonce || host.isArmorOrPasswordLocked() || host.isDeviceLockedSafe()) {
+                    return@runOnUiThreadSafe
+                }
+                if (ttftMs > 0L) {
+                    diag.record(DiagnosticsRingBuffer.EVT_VOICE_TTFT_MS, sessionNonce, ttftMs.toInt())
+                }
+                hasPartialComposing = (phase == VoiceContract.PHASE_PARTIAL)
+                host.onTranscript(phase, engineMode, text, ttftMs)
+            }
+        }
+
+        override fun onStateChanged(sessionNonce: Long, newState: Int) {
+            host.runOnUiThreadSafe {
+                if (sessionNonce != activeNonce || host.isArmorOrPasswordLocked() || host.isDeviceLockedSafe()) {
+                    return@runOnUiThreadSafe
+                }
+                when (newState) {
+                    VoiceContract.STATE_CLOSED_SILENCE_TIMEOUT -> {
+                        if (hasPartialComposing) {
+                            host.onFinishPartialComposing()
+                        }
+                        hasPartialComposing = false
+                        diag.record(DiagnosticsRingBuffer.EVT_VOICE_STOP, sessionNonce)
+                        state = VoiceContract.STATE_IDLE
+                        activeNonce = 0L
+                        host.onTrimMemoryAfterVoiceStop()
+                        host.onSilenceTimeoutClosed()
+                    }
+                    VoiceContract.STATE_PAUSED_MANUAL -> {
+                        state = VoiceContract.STATE_PAUSED_MANUAL
+                        if (hasPartialComposing) {
+                            host.onFinishPartialComposing()
+                        }
+                        hasPartialComposing = false
+                        host.onUpdateVoiceBarState(VoiceContract.STATE_PAUSED_MANUAL)
+                    }
+                    else -> {
+                        state = newState
+                        host.onUpdateVoiceBarState(newState)
+                    }
+                }
+            }
+        }
+
+        override fun onAudioLevel(
+            sessionNonce: Long,
+            level0To100: Int,
+            speechDetected: Boolean,
+            silenceRemainingSec: Int,
+        ) {
+            host.runOnUiThreadSafe {
+                if (sessionNonce != activeNonce) return@runOnUiThreadSafe
+                host.onAudioLevel(level0To100, speechDetected, silenceRemainingSec)
+            }
+        }
+
+        override fun onError(sessionNonce: Long, errorCode: Int, detail: String?) {
+            host.runOnUiThreadSafe {
+                if (sessionNonce != activeNonce) return@runOnUiThreadSafe
+                diag.record(DiagnosticsRingBuffer.EVT_VOICE_ERROR, sessionNonce, errorCode)
+                if (hasPartialComposing) {
+                    host.onFinishPartialComposing()
+                }
+                hasPartialComposing = false
+                if (errorCode == VoiceContract.ERR_MODEL_MISSING) {
+                    killSession("model_missing_ipc")
+                    host.onVoiceModelMissing()
+                    return@runOnUiThreadSafe
+                }
+                state = VoiceContract.STATE_PAUSED_MANUAL
+                val msg = when (errorCode) {
+                    VoiceContract.ERR_NO_MIC_PERM -> "請先至 鍵盤漫遊 設定授予麥克風權限"
+                    VoiceContract.ERR_AUDIO_ZERO_BLOCKED -> "偵測到靜音幀（HyperOS 麥克風受限）"
+                    VoiceContract.ERR_FGS_DENIED -> "系統拒絕背景錄音，請點設定頁重試"
+                    VoiceContract.ERR_ENGINE_ERR -> detail ?: "系統／Google 語音辨識暫時無法使用"
+                    else -> "語音引擎錯誤 ($errorCode)"
+                }
+                host.onUpdateVoiceBarState(VoiceContract.STATE_PAUSED_MANUAL, msg)
+            }
+        }
+    }
+
+    fun toggleVoice(overrideEngineMode: Int? = null) {
+        if (!host.isUserUnlockedSafe() || host.isDeviceLockedSafe()) {
+            host.onUpdateVoiceBarState(VoiceContract.STATE_PAUSED_MANUAL, "鎖屏狀態停用語音")
+            return
+        }
+        if (host.isArmorOrPasswordLocked()) {
+            host.onUpdateVoiceBarState(VoiceContract.STATE_PAUSED_MANUAL, "密碼框已鎖定停用語音")
+            return
+        }
+        if (overrideEngineMode == null && state == VoiceContract.STATE_LISTENING) {
+            state = VoiceContract.STATE_TRANSCRIBING
+            host.onUpdateVoiceBarState(VoiceContract.STATE_TRANSCRIBING)
+            runCatching { voiceService?.finishSession(activeNonce) }
+            return
+        }
+        if (overrideEngineMode == null &&
+            (state == VoiceContract.STATE_LOADING || state == VoiceContract.STATE_TRANSCRIBING)
+        ) {
+            killSession("user_closed_bar")
+            return
+        }
+
+        val prefs = host.currentPrefs()
+        val targetMode = when {
+            overrideEngineMode != null -> overrideEngineMode
+            state == VoiceContract.STATE_PAUSED_MANUAL -> activeEngineMode
+            else -> prefs.voiceEngineMode
+        }
+
+        if (targetMode != KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM) {
+            val modelReady = OfflineModelRegistry.isEngineReady(context, targetMode)
+            host.onUpdateVoiceModelReadyIndicator(modelReady)
+            if (!modelReady) {
+                if (state != VoiceContract.STATE_IDLE) {
+                    killSession("model_missing")
+                }
+                host.onVoiceModelMissing()
+                return
+            }
+        }
+
+        activeEngineMode = targetMode
+        if (targetMode != KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM) {
+            lastOfflineUsedMs = SystemClock.elapsedRealtime()
+        }
+        host.onPrepareStartUi(targetMode)
+
+        val nonce = sessionNonceGen.incrementAndGet()
+        activeNonce = nonce
+        state = VoiceContract.STATE_LOADING
+        host.onUpdateVoiceBarState(VoiceContract.STATE_LOADING)
+        diag.record(DiagnosticsRingBuffer.EVT_VOICE_START, nonce)
+
+        if (voiceService != null) {
+            launchOnBoundService(nonce)
+        } else {
+            bindServiceSafe(important = true)
+        }
+    }
+
+    fun prewarmIfReady(sensitive: Boolean, voiceReadyNow: Boolean) {
+        val prefs = host.currentPrefs()
+        if (sensitive || !voiceReadyNow || state != VoiceContract.STATE_IDLE ||
+            prefs.voiceEngineMode == KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM ||
+            !isOfflineVoiceRecentlyUsed()
+        ) return
+        val existing = voiceService
+        if (existing != null) {
+            runCatching { existing.prewarm(prefs.voiceEngineMode, prefs.vadThresholdX100()) }
+            return
+        }
+        if (!voiceBound) {
+            bindServiceSafe(important = false)
+        }
+    }
+
+    fun interruptUtteranceOnManualInput() {
+        if (isActiveListeningOrTranscribing) {
+            if (hasPartialComposing) {
+                host.onFinishPartialComposing()
+                hasPartialComposing = false
+            }
+            runCatching { voiceService?.interruptCurrentUtterance(activeNonce) }
+        }
+    }
+
+    fun killSession(reason: String) {
+        val nonce = activeNonce
+        diag.record(DiagnosticsRingBuffer.EVT_VOICE_STOP, nonce)
+        activeNonce = 0L
+        state = VoiceContract.STATE_IDLE
+        hasPartialComposing = false
+        runCatching { voiceService?.killAudioSession(nonce, reason) }
+        host.onTrimMemoryAfterVoiceStop()
+        host.runOnUiThreadSafe {
+            host.onUpdateVoiceBarState(VoiceContract.STATE_IDLE)
+        }
+    }
+
+    fun unbindIfIdle() {
+        if (voiceBound && state == VoiceContract.STATE_IDLE) {
+            unlinkDeathRecipient()
+            runCatching { context.unbindService(voiceConn) }
+            voiceBound = false
+            boundImportant = false
+            voiceService = null
+        }
+    }
+
+    fun destroy() {
+        if (state != VoiceContract.STATE_IDLE) {
+            killSession("service_destroy")
+        }
+        unlinkDeathRecipient()
+        if (voiceBound) {
+            runCatching { context.unbindService(voiceConn) }
+            voiceBound = false
+            boundImportant = false
+            voiceService = null
+        }
+    }
+
+    private fun bindServiceSafe(important: Boolean) {
+        // Avoid duplicate bindService() calls when a binding is already in flight
+        if (voiceBound) {
+            if (!important || boundImportant) return
+            unlinkDeathRecipient()
+            runCatching { context.unbindService(voiceConn) }
+            voiceBound = false
+            boundImportant = false
+        }
+        val intent = Intent().setClassName(context.packageName, VoiceContract.SERVICE_CLASS_NAME)
+        var bindFlags = Context.BIND_AUTO_CREATE
+        if (important) {
+            bindFlags = bindFlags or Context.BIND_IMPORTANT
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                bindFlags = bindFlags or Context.BIND_INCLUDE_CAPABILITIES
+            }
+        }
+        voiceBound = context.bindService(intent, voiceConn, bindFlags)
+        boundImportant = voiceBound && important
+        if (!voiceBound && important) {
+            state = VoiceContract.STATE_PAUSED_MANUAL
+            activeNonce = 0L
+            host.onUpdateVoiceBarState(VoiceContract.STATE_PAUSED_MANUAL, "無法連接語音服務進程")
+        }
+    }
+
+    private fun launchOnBoundService(nonce: Long) {
+        val prefs = host.currentPrefs()
+        val ok = runCatching {
+            voiceService?.startSession(
+                nonce,
+                activeEngineMode,
+                !host.isSimplifiedMode(),
+                prefs.voiceSilenceTimeoutSec,
+                prefs.vadThresholdX100(),
+                voiceCallback,
+            ) ?: false
+        }.getOrDefault(false)
+        if (!ok) {
+            state = VoiceContract.STATE_PAUSED_MANUAL
+            activeNonce = 0L
+            host.onUpdateVoiceBarState(VoiceContract.STATE_PAUSED_MANUAL, "語音啟動失敗，請確認權限與模型")
+        }
+    }
+}

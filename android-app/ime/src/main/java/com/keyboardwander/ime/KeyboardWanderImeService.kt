@@ -19,6 +19,10 @@ import android.os.Looper
 import android.os.SystemClock
 import android.os.UserManager
 import android.text.InputType
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.UnderlineSpan
 import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
@@ -40,13 +44,12 @@ import com.keyboardwander.ipc.IHandwritingCallback
 import com.keyboardwander.ipc.IHandwritingService
 import com.keyboardwander.ipc.ITranslateCallback
 import com.keyboardwander.ipc.ITranslateService
-import com.keyboardwander.ipc.IVoiceCallback
-import com.keyboardwander.ipc.IVoiceService
 import com.keyboardwander.ipc.ImeThemePalette
 import com.keyboardwander.ipc.OfflineModelRegistry
 import com.keyboardwander.ipc.PinnedClipboardStore
 import com.keyboardwander.ipc.SettingsIntentExtras
 import com.keyboardwander.ipc.ThemeCatalog
+import com.keyboardwander.ipc.VoiceContract
 import java.io.File
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.LinkedBlockingQueue
@@ -116,7 +119,6 @@ class KeyboardWanderImeService : InputMethodService() {
     private var appImeAction: Int = EditorInfo.IME_ACTION_NONE
     private var enterIsNewlineMode: Boolean = true
     private var hasActiveComposing: Boolean = false
-    private var hasVoicePartialComposing: Boolean = false
     private var showingNextPredictions: Boolean = false
     private var currentNextPredictions: List<String> = emptyList()
     private var showingEmailSuggestions: Boolean = false
@@ -134,7 +136,6 @@ class KeyboardWanderImeService : InputMethodService() {
     private val pendingBoostLock = Any()
     private val pendingBoosts = ArrayList<Triple<String, String, String>>(16)
     private val boostFlushRunnable = Runnable { flushPendingBoostsAsync() }
-    private var lastOfflineVoiceUsedMs: Long = 0L
     private val idleUnbindRunnable = Runnable { unbindIdleOfflineServices() }
     @Volatile private var userDbMounted: Boolean = false
     private var userUnlockedReceiverRegistered: Boolean = false
@@ -401,183 +402,8 @@ class KeyboardWanderImeService : InputMethodService() {
 
     // Isolated :offline_ai AIDL client
     private val sessionNonceGen = AtomicLong(1L)
-    private var activeVoiceNonce: Long = 0L
-    private var voiceState: Int = 0
-    private var activeVoiceEngineMode: Int = KeyboardWanderPrefs.VOICE_WHISPER
     private var voiceTempShowKeyboard: Boolean = false
-    private var voiceService: IVoiceService? = null
-    private var voiceBinder: IBinder? = null
-    private var voiceBound: Boolean = false
-
-    private val voiceDeathRecipient = IBinder.DeathRecipient {
-        runOnUiThreadSafe {
-            diag.record(DiagnosticsRingBuffer.EVT_OFFLINE_AI_DIED, activeVoiceNonce)
-            unlinkVoiceDeathRecipient()
-            voiceService = null
-            voiceState = 0
-            activeVoiceNonce = 0L
-            hasVoicePartialComposing = false
-            updateVoiceBarState(0)
-            topToolbar.showStatus("語音服務已重啟，請再按一次")
-        }
-    }
-
-    private fun unlinkVoiceDeathRecipient() {
-        val b = voiceBinder
-        voiceBinder = null
-        if (b != null) {
-            runCatching { b.unlinkToDeath(voiceDeathRecipient, 0) }
-        }
-    }
-
-    private val voiceConn = object : ServiceConnection {
-        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
-            unlinkVoiceDeathRecipient()
-            val svc = IVoiceService.Stub.asInterface(service)
-            voiceService = svc
-            voiceBinder = service
-            runCatching { service?.linkToDeath(voiceDeathRecipient, 0) }
-            if (voiceState == 1 && activeVoiceNonce > 0L) {
-                launchVoiceOnBoundService(activeVoiceNonce)
-            } else if (voiceState == 0 && isOfflineVoiceRecentlyUsed() &&
-                prefs.voiceEngineMode != KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM &&
-                !armorActive && !isPasswordField && isUserUnlockedSafe() &&
-                OfflineModelRegistry.isEngineReady(this@KeyboardWanderImeService, prefs.voiceEngineMode)
-            ) {
-                runCatching { svc.prewarm(prefs.voiceEngineMode, prefs.vadThresholdX100()) }
-            }
-        }
-
-        override fun onServiceDisconnected(name: ComponentName?) {
-            // Keep voiceBound=true because Android retains the connection until unbindService()
-            unlinkVoiceDeathRecipient()
-            voiceService = null
-            voiceState = 0
-            hasVoicePartialComposing = false
-            runOnUiThreadSafe { updateVoiceBarState(0) }
-        }
-    }
-
-    private val voiceCallback = object : IVoiceCallback.Stub() {
-        override fun onTranscript(
-            sessionNonce: Long,
-            utteranceId: Int,
-            revisionSeq: Int,
-            phase: Int,
-            engineMode: Int,
-            displayText: String?,
-            ttftMs: Long,
-        ) {
-            val text = displayText.orEmpty()
-            if (text.isEmpty()) return
-            runOnUiThreadSafe {
-                // Re-verify nonce, Armor Mode & lock-screen state STRICTLY on the main thread!
-                if (sessionNonce != activeVoiceNonce || armorActive || isPasswordField || isDeviceLockedSafe()) {
-                    return@runOnUiThreadSafe
-                }
-                if (ttftMs > 0L) {
-                    diag.record(DiagnosticsRingBuffer.EVT_VOICE_TTFT_MS, sessionNonce, ttftMs.toInt())
-                }
-                val ic = currentInputConnection ?: return@runOnUiThreadSafe
-                val converted = convertVoiceOutput(text)
-                if (translateModeActive) {
-                    if (phase == 0) {
-                        hasVoicePartialComposing = true
-                        translateBar.setSourceDisplay(translateSourceBuf.toString(), converted, translating = false)
-                    } else {
-                        hasVoicePartialComposing = false
-                        appendToTranslateSource(converted, immediate = true)
-                    }
-                    return@runOnUiThreadSafe
-                }
-                if (phase == 0) {
-                    hasVoicePartialComposing = true
-                    ic.setComposingText(converted, 1)
-                    refreshNextWordPredictions(converted)
-                } else {
-                    hasVoicePartialComposing = false
-                    ic.commitText(converted, 1)
-                    refreshNextWordPredictions(converted)
-                }
-            }
-        }
-
-        override fun onStateChanged(sessionNonce: Long, state: Int) {
-            runOnUiThreadSafe {
-                if (sessionNonce != activeVoiceNonce || armorActive || isPasswordField || isDeviceLockedSafe()) {
-                    return@runOnUiThreadSafe
-                }
-                when (state) {
-                    5 -> {
-                        if (hasVoicePartialComposing) {
-                            currentInputConnection?.finishComposingText()
-                        }
-                        hasVoicePartialComposing = false
-                        diag.record(DiagnosticsRingBuffer.EVT_VOICE_STOP, sessionNonce)
-                        voiceState = 0
-                        activeVoiceNonce = 0L
-                        voiceTempShowKeyboard = false
-                        if (!simplifiedMode) {
-                            engine?.trimMemory(1)
-                        }
-                        updateVoiceBarState(0)
-                        syncChromeVisibility()
-                        topToolbar.showStatus("無語音輸入，已自動關閉收音", autoDismissMs = 2000L)
-                    }
-                    4 -> {
-                        voiceState = 4
-                        if (hasVoicePartialComposing) {
-                            currentInputConnection?.finishComposingText()
-                        }
-                        hasVoicePartialComposing = false
-                        updateVoiceBarState(4)
-                    }
-                    else -> {
-                        voiceState = state
-                        updateVoiceBarState(state)
-                    }
-                }
-            }
-        }
-
-        override fun onAudioLevel(
-            sessionNonce: Long,
-            level0To100: Int,
-            speechDetected: Boolean,
-            silenceRemainingSec: Int,
-        ) {
-            runOnUiThreadSafe {
-                if (sessionNonce != activeVoiceNonce) return@runOnUiThreadSafe
-                voiceBar.updateAudioLevel(level0To100, speechDetected, silenceRemainingSec)
-            }
-        }
-
-        override fun onError(sessionNonce: Long, errorCode: Int, detail: String?) {
-            runOnUiThreadSafe {
-                if (sessionNonce != activeVoiceNonce) return@runOnUiThreadSafe
-                diag.record(DiagnosticsRingBuffer.EVT_VOICE_ERROR, sessionNonce, errorCode)
-                if (hasVoicePartialComposing) {
-                    currentInputConnection?.finishComposingText()
-                }
-                hasVoicePartialComposing = false
-                if (errorCode == 2) {
-                    // Model missing: hard-exit voice UI and show download + security trust prompt!
-                    killVoiceSession("model_missing_ipc")
-                    openVoiceModelPromptPanel()
-                    return@runOnUiThreadSafe
-                }
-                voiceState = 4
-                val msg = when (errorCode) {
-                    1 -> "請先至 鍵盤漫遊 設定授予麥克風權限"
-                    3 -> "偵測到靜音幀（HyperOS 麥克風受限）"
-                    4 -> "系統拒絕背景錄音，請點設定頁重試"
-                    5 -> detail ?: "系統／Google 語音辨識暫時無法使用"
-                    else -> "語音引擎錯誤 ($errorCode)"
-                }
-                updateVoiceBarState(4, msg)
-            }
-        }
-    }
+    private lateinit var voiceController: VoiceSessionController
 
     override fun onCreate() {
         super.onCreate()
@@ -592,6 +418,55 @@ class KeyboardWanderImeService : InputMethodService() {
             )
         }.getOrNull()
         strokeEngine = StrokeInputEngine(assets)
+        voiceController = VoiceSessionController(
+            context = this,
+            sessionNonceGen = sessionNonceGen,
+            diag = diag,
+            host = object : VoiceSessionController.Host {
+                override fun runOnUiThreadSafe(action: () -> Unit) = this@KeyboardWanderImeService.runOnUiThreadSafe(action)
+                override fun currentPrefs(): KeyboardWanderPrefs = prefs
+                override fun isSimplifiedMode(): Boolean = simplifiedMode
+                override fun isUserUnlockedSafe(): Boolean = this@KeyboardWanderImeService.isUserUnlockedSafe()
+                override fun isDeviceLockedSafe(): Boolean = this@KeyboardWanderImeService.isDeviceLockedSafe()
+                override fun isArmorOrPasswordLocked(): Boolean = armorActive || isPasswordField
+                override fun onPrepareStartUi(targetMode: Int) {
+                    mainHandler.removeCallbacks(idleUnbindRunnable)
+                    closeVoiceModelPromptPanel()
+                    closeHandwritingPad()
+                    closeClipboardPanel()
+                    commitActiveComposingIfAny()
+                    voiceBar.setSimplifiedMode(simplifiedMode)
+                    voiceBar.setGoogleSystemMode(targetMode == KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM)
+                    refreshNextWordPredictions()
+                }
+                override fun onVoiceModelMissing() = openVoiceModelPromptPanel()
+                override fun onUpdateVoiceBarState(state: Int, customMessage: String?) = updateVoiceBarState(state, customMessage)
+                override fun onUpdateVoiceModelReadyIndicator(ready: Boolean) = topToolbar.setVoiceModelReady(ready)
+                override fun onAudioLevel(level0To100: Int, speechDetected: Boolean, silenceRemainingSec: Int) {
+                    if (::voiceBar.isInitialized) {
+                        voiceBar.updateAudioLevel(level0To100, speechDetected, silenceRemainingSec)
+                    }
+                }
+                override fun onTranscript(phase: Int, engineMode: Int, text: String, ttftMs: Long) {
+                    handleVoiceTranscript(phase, text)
+                }
+                override fun onFinishPartialComposing() {
+                    currentInputConnection?.finishComposingText()
+                }
+                override fun onSilenceTimeoutClosed() {
+                    voiceTempShowKeyboard = false
+                    updateVoiceBarState(VoiceContract.STATE_IDLE)
+                    syncChromeVisibility()
+                    topToolbar.showStatus("無語音輸入，已自動關閉收音", autoDismissMs = 2000L)
+                }
+                override fun onServiceRestartedToast(message: String) {
+                    if (::topToolbar.isInitialized) topToolbar.showStatus(message)
+                }
+                override fun onTrimMemoryAfterVoiceStop() {
+                    if (!simplifiedMode) engine?.trimMemory(1)
+                }
+            },
+        )
         clipboardMgr = ArmoredClipboardManager(this).apply {
             listener = object : ArmoredClipboardManager.Listener {
                 override fun onClipboardUpdated() {
@@ -677,16 +552,10 @@ class KeyboardWanderImeService : InputMethodService() {
         }
     }
 
-    private fun isOfflineVoiceRecentlyUsed(): Boolean =
-        lastOfflineVoiceUsedMs > 0L && (SystemClock.elapsedRealtime() - lastOfflineVoiceUsedMs) <= 15L * 60_000L
-
     /** Releases idle :offline_ai process bindings so Android can reclaim ~150-300 MB ONNX/MLKit RAM when unused. */
     private fun unbindIdleOfflineServices() {
-        if (voiceBound && voiceState == 0) {
-            unlinkVoiceDeathRecipient()
-            runCatching { unbindService(voiceConn) }
-            voiceBound = false
-            voiceService = null
+        if (::voiceController.isInitialized) {
+            voiceController.unbindIfIdle()
         }
         if (hwBound && !handwritingOpen) {
             runCatching { hwService?.releaseModel() }
@@ -1604,8 +1473,8 @@ class KeyboardWanderImeService : InputMethodService() {
         if (::clipboardMgr.isInitialized) {
             clipboardMgr.setArmorPaused(isLearningBlocked())
         }
-        if (sensitive && voiceState != 0) {
-            killVoiceSession("start_input_sensitive")
+        if (sensitive && ::voiceController.isInitialized && voiceController.isOpen) {
+            voiceController.killSession("start_input_sensitive")
         }
         if (sensitive && translateModeActive) {
             closeTranslateMode(commitPending = false)
@@ -1681,8 +1550,8 @@ class KeyboardWanderImeService : InputMethodService() {
         if (financialArmorCategory != null && !isPasswordField) {
             topToolbar.showStatus("金融裝甲已自動啟用（${financialArmorCategory}）")
         }
-        if (sensitive && voiceState != 0) {
-            killVoiceSession("password_or_locked")
+        if (sensitive && ::voiceController.isInitialized && voiceController.isOpen) {
+            voiceController.killSession("password_or_locked")
         }
         topToolbar.configureToolbar(
             showArrows = prefs.showCursorArrows,
@@ -1694,8 +1563,10 @@ class KeyboardWanderImeService : InputMethodService() {
         topToolbar.setArmorActive(sensitive)
         voiceBar.setVoiceCapsuleColor(prefs.voiceCapsuleColor)
         // Apply voice layout mode AFTER sensitive check kills voice (eliminates 1-frame flicker in password box)
-        applyVoiceLayoutMode(voiceOpen = (voiceState != 0))
-        prewarmOfflineVoiceIfReady(sensitive = sensitive, voiceReadyNow = voiceReadyNow)
+        applyVoiceLayoutMode(voiceOpen = ::voiceController.isInitialized && voiceController.isOpen)
+        if (::voiceController.isInitialized) {
+            voiceController.prewarmIfReady(sensitive = sensitive, voiceReadyNow = voiceReadyNow)
+        }
         applyCandidateBarSizing()
         applySideMargins()
         applyBottomSpacerHeight()
@@ -1815,8 +1686,8 @@ class KeyboardWanderImeService : InputMethodService() {
             val snapshotJson = eng.getMetricsJson()
             ioExecutor.execute { KeyboardWanderPrefs.writeImeMetricsSnapshot(this, snapshotJson) }
         }
-        if (voiceState != 0) {
-            killVoiceSession("finish_input_view")
+        if (::voiceController.isInitialized && voiceController.isOpen) {
+            voiceController.killSession("finish_input_view")
         }
         if (!simplifiedMode) {
             engine?.trimMemory(1)
@@ -1851,7 +1722,9 @@ class KeyboardWanderImeService : InputMethodService() {
             } else if (hasHandwritingComposing && (newSelStart != candidatesEnd || newSelEnd != candidatesEnd)) {
                 commitHandwritingPreviewIfAny()
             }
-            if (hasVoicePartialComposing && (newSelStart != candidatesEnd || newSelEnd != candidatesEnd)) {
+            if (::voiceController.isInitialized && voiceController.hasPartialComposing &&
+                (newSelStart != candidatesEnd || newSelEnd != candidatesEnd)
+            ) {
                 interruptVoicePartialIfNeeded()
             }
             if (showingEmailSuggestions && !hasActiveComposing) {
@@ -1884,12 +1757,8 @@ class KeyboardWanderImeService : InputMethodService() {
             runCatching { unregisterReceiver(userUnlockedReceiver) }
             userUnlockedReceiverRegistered = false
         }
-        if (voiceState != 0) killVoiceSession("service_destroy")
-        unlinkVoiceDeathRecipient()
-        if (voiceBound) {
-            runCatching { unbindService(voiceConn) }
-            voiceBound = false
-            voiceService = null
+        if (::voiceController.isInitialized) {
+            voiceController.destroy()
         }
         if (hwBound) {
             runCatching { hwService?.releaseModel() }
@@ -1930,16 +1799,16 @@ class KeyboardWanderImeService : InputMethodService() {
     private fun updateVoiceBarState(state: Int, customMessage: String? = null) {
         if (!::voiceBar.isInitialized || !::topToolbar.isInitialized) return
         voiceBar.updateState(state, customMessage)
-        val voiceOpen = (state != 0 || !customMessage.isNullOrEmpty())
+        val voiceOpen = (state != VoiceContract.STATE_IDLE || !customMessage.isNullOrEmpty())
         if (!voiceOpen) {
             voiceTempShowKeyboard = false
         }
         if (::perfHud.isInitialized) {
             val tag = when (state) {
-                1 -> "載入中"
-                2 -> "聆聽中"
-                3 -> "轉寫中"
-                4 -> "已暫停"
+                VoiceContract.STATE_LOADING -> "載入中"
+                VoiceContract.STATE_LISTENING -> "聆聽中"
+                VoiceContract.STATE_TRANSCRIBING -> "轉寫中"
+                VoiceContract.STATE_PAUSED_MANUAL -> "已暫停"
                 else -> "待機"
             }
             perfHud.setVoiceStateTag(tag)
@@ -1972,7 +1841,8 @@ class KeyboardWanderImeService : InputMethodService() {
      */
     private fun syncChromeVisibility() {
         if (!::topHeaderStack.isInitialized || !::candidateBar.isInitialized) return
-        val voiceOpen = (voiceState != 0 || (::voiceBar.isInitialized && voiceBar.visibility == View.VISIBLE))
+        val voiceOpen = ((::voiceController.isInitialized && voiceController.isOpen) ||
+            (::voiceBar.isInitialized && voiceBar.visibility == View.VISIBLE))
 
         val showToolbarNow = when {
             voiceOpen -> false
@@ -2008,7 +1878,8 @@ class KeyboardWanderImeService : InputMethodService() {
 
     private fun updateBopomofoReading(reading: String) {
         if (!::bopomofoPill.isInitialized) return
-        val shouldShow = reading.isNotEmpty() && !handwritingOpen && voiceState == 0
+        val shouldShow = reading.isNotEmpty() && !handwritingOpen &&
+            (!::voiceController.isInitialized || !voiceController.isOpen)
         if (shouldShow) {
             if (bopomofoPill.text != reading) {
                 bopomofoPill.text = reading
@@ -2103,12 +1974,33 @@ class KeyboardWanderImeService : InputMethodService() {
     }
 
     private fun interruptVoicePartialIfNeeded() {
-        if (voiceState == 2 || voiceState == 3) {
-            if (hasVoicePartialComposing) {
-                currentInputConnection?.finishComposingText()
-                hasVoicePartialComposing = false
+        if (::voiceController.isInitialized) {
+            voiceController.interruptUtteranceOnManualInput()
+        }
+    }
+
+    private fun handleVoiceTranscript(phase: Int, text: String) {
+        val ic = currentInputConnection ?: return
+        val converted = convertVoiceOutput(text)
+        if (translateModeActive) {
+            if (phase == VoiceContract.PHASE_PARTIAL) {
+                translateBar.setSourceDisplay(translateSourceBuf.toString(), converted, translating = false)
+            } else {
+                appendToTranslateSource(converted, immediate = true)
             }
-            runCatching { voiceService?.interruptCurrentUtterance(activeVoiceNonce) }
+            return
+        }
+        if (phase == VoiceContract.PHASE_PARTIAL) {
+            // Render streaming draft in muted grey + underline (MASTER-BLUEPRINT §3.1) until finalized
+            val draft = SpannableString(converted).apply {
+                setSpan(ForegroundColorSpan(0xFF88929A.toInt()), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(UnderlineSpan(), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            ic.setComposingText(draft, 1)
+            refreshNextWordPredictions(converted)
+        } else {
+            ic.commitText(converted, 1)
+            refreshNextWordPredictions(converted)
         }
     }
 
@@ -2123,8 +2015,8 @@ class KeyboardWanderImeService : InputMethodService() {
             topToolbar.showStatus("解鎖螢幕後才能開啟設定")
             return
         }
-        if (voiceState != 0) {
-            killVoiceSession("open_settings")
+        if (::voiceController.isInitialized && voiceController.isOpen) {
+            voiceController.killSession("open_settings")
         }
         runCatching {
             val intent = Intent().apply {
@@ -2370,8 +2262,8 @@ class KeyboardWanderImeService : InputMethodService() {
             topToolbar.showStatus("密碼框／鎖屏狀態停用手寫")
             return
         }
-        if (voiceState != 0) {
-            killVoiceSession("open_handwriting")
+        if (::voiceController.isInitialized && voiceController.isOpen) {
+            voiceController.killSession("open_handwriting")
         }
         closeEmojiPanel()
         closeResizeOverlay()
@@ -2672,13 +2564,7 @@ class KeyboardWanderImeService : InputMethodService() {
         topToolbar.showStatus(null)
         // Instant manual intervention during active voice listening:
         // finalize any live underlined voice draft and reset voice chunk cleanly without stopping mic!
-        if (voiceState == 2 || voiceState == 3) {
-            if (hasVoicePartialComposing) {
-                currentInputConnection?.finishComposingText()
-                hasVoicePartialComposing = false
-            }
-            runCatching { voiceService?.interruptCurrentUtterance(activeVoiceNonce) }
-        }
+        interruptVoicePartialIfNeeded()
         val ic = currentInputConnection ?: return
 
         when (key.action) {
@@ -3075,13 +2961,7 @@ class KeyboardWanderImeService : InputMethodService() {
         }
         if (showingNextPredictions && !hasActiveComposing) {
             val picked = currentNextPredictions.getOrNull(index) ?: return
-            if (voiceState == 2 || voiceState == 3) {
-                if (hasVoicePartialComposing) {
-                    currentInputConnection?.finishComposingText()
-                    hasVoicePartialComposing = false
-                }
-                runCatching { voiceService?.interruptCurrentUtterance(activeVoiceNonce) }
-            }
+            interruptVoicePartialIfNeeded()
             if (translateModeActive) {
                 appendToTranslateSource(picked, immediate = true)
                 refreshNextWordPredictions(picked)
@@ -3786,130 +3666,14 @@ class KeyboardWanderImeService : InputMethodService() {
     }
 
     private fun toggleOfflineVoice(overrideEngineMode: Int? = null) {
-        if (!isUserUnlockedSafe() || isDeviceLockedSafe()) {
-            updateVoiceBarState(4, "鎖屏狀態停用語音")
-            return
-        }
-        if (armorActive || isPasswordField) {
-            updateVoiceBarState(4, "密碼框已鎖定停用語音")
-            return
-        }
-        if (overrideEngineMode == null && voiceState == 2) {
-            // Manually pause listening (flushes current speech & switches to "點選麥克風以聽寫")
-            voiceState = 3
-            updateVoiceBarState(3)
-            runCatching { voiceService?.finishSession(activeVoiceNonce) }
-            return
-        }
-        if (overrideEngineMode == null && (voiceState == 1 || voiceState == 3)) {
-            closeVoiceBarAndKill()
-            return
-        }
-
-        val targetMode = when {
-            overrideEngineMode != null -> overrideEngineMode
-            voiceState == 4 -> activeVoiceEngineMode
-            else -> prefs.voiceEngineMode
-        }
-
-        // HARD BLOCK offline modes when local voice pack is not downloaded;
-        // Opt-in Google System SpeechRecognizer runs inside our own VoiceBarView without local models.
-        if (targetMode != KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM) {
-            val modelReady = OfflineModelRegistry.isEngineReady(this, targetMode)
-            topToolbar.setVoiceModelReady(modelReady)
-            if (!modelReady) {
-                if (voiceState != 0) {
-                    killVoiceSession("model_missing")
-                }
-                openVoiceModelPromptPanel()
-                return
-            }
-        }
-
-        // Start or resume continuous listening right inside our own VoiceBarView!
-        activeVoiceEngineMode = targetMode
-        if (targetMode != KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM) {
-            lastOfflineVoiceUsedMs = SystemClock.elapsedRealtime()
-        }
-        mainHandler.removeCallbacks(idleUnbindRunnable)
-        closeVoiceModelPromptPanel()
-        closeHandwritingPad()
-        closeClipboardPanel()
-        commitActiveComposingIfAny()
-        val nonce = sessionNonceGen.incrementAndGet()
-        activeVoiceNonce = nonce
-        voiceState = 1
-        voiceBar.setSimplifiedMode(simplifiedMode)
-        voiceBar.setGoogleSystemMode(targetMode == KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM)
-        updateVoiceBarState(1)
-        refreshNextWordPredictions()
-        diag.record(DiagnosticsRingBuffer.EVT_VOICE_START, nonce)
-
-        if (voiceService != null) {
-            launchVoiceOnBoundService(nonce)
-        } else {
-            val intent = Intent().setClassName(packageName, "com.keyboardwander.offlineai.OfflineVoiceService")
-            var bindFlags = Context.BIND_AUTO_CREATE or Context.BIND_IMPORTANT
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                bindFlags = bindFlags or Context.BIND_INCLUDE_CAPABILITIES
-            }
-            voiceBound = bindService(intent, voiceConn, bindFlags)
-            if (!voiceBound) {
-                voiceState = 4
-                updateVoiceBarState(4, "無法連接語音服務進程")
-            }
-        }
-    }
-
-    private fun prewarmOfflineVoiceIfReady(sensitive: Boolean, voiceReadyNow: Boolean) {
-        if (sensitive || !voiceReadyNow || voiceState != 0 ||
-            prefs.voiceEngineMode == KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM ||
-            !isOfflineVoiceRecentlyUsed()
-        ) return
-        val existing = voiceService
-        if (existing != null) {
-            runCatching { existing.prewarm(prefs.voiceEngineMode, prefs.vadThresholdX100()) }
-            return
-        }
-        if (!voiceBound) {
-            val intent = Intent().setClassName(packageName, "com.keyboardwander.offlineai.OfflineVoiceService")
-            voiceBound = bindService(intent, voiceConn, Context.BIND_AUTO_CREATE)
-        }
-    }
-
-    private fun launchVoiceOnBoundService(nonce: Long) {
-        val ok = runCatching {
-            voiceService?.startSession(
-                nonce,
-                activeVoiceEngineMode,
-                !simplifiedMode,
-                prefs.voiceSilenceTimeoutSec,
-                prefs.vadThresholdX100(),
-                voiceCallback,
-            ) ?: false
-        }.getOrDefault(false)
-        if (!ok) {
-            voiceState = 4
-            updateVoiceBarState(4, "語音啟動失敗，請確認權限與模型")
+        if (::voiceController.isInitialized) {
+            voiceController.toggleVoice(overrideEngineMode)
         }
     }
 
     private fun closeVoiceBarAndKill() {
-        killVoiceSession("user_closed_bar")
-    }
-
-    private fun killVoiceSession(reason: String) {
-        val nonce = activeVoiceNonce
-        diag.record(DiagnosticsRingBuffer.EVT_VOICE_STOP, nonce)
-        activeVoiceNonce = 0L
-        voiceState = 0
-        hasVoicePartialComposing = false
-        runCatching { voiceService?.killAudioSession(nonce, reason) }
-        if (!simplifiedMode) {
-            engine?.trimMemory(1)
-        }
-        runOnUiThreadSafe {
-            updateVoiceBarState(0)
+        if (::voiceController.isInitialized) {
+            voiceController.killSession("user_closed_bar")
         }
     }
 
@@ -3935,7 +3699,29 @@ class KeyboardWanderImeService : InputMethodService() {
     private fun isSensitiveInputField(info: EditorInfo?): Boolean {
         if (info == null) return false
         if (isPasswordInputField(info)) return true
-        return (info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0
+        if ((info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0) return true
+        // Detect OTP / verification / credit-card fields from hintText, fieldName, or privateImeOptions (MASTER-BLUEPRINT §4.2.4)
+        val meta = buildString {
+            info.hintText?.let { append(it).append(' ') }
+            info.fieldName?.let { append(it).append(' ') }
+            info.privateImeOptions?.let { append(it) }
+        }.lowercase()
+        if (meta.isEmpty()) return false
+        return meta.contains("otp") ||
+            meta.contains("one-time") ||
+            meta.contains("one_time") ||
+            meta.contains("驗證碼") ||
+            meta.contains("验证码") ||
+            meta.contains("creditcard") ||
+            meta.contains("credit_card") ||
+            meta.contains("credit card") ||
+            meta.contains("card number") ||
+            meta.contains("card_number") ||
+            meta.contains("cvv") ||
+            meta.contains("cvc") ||
+            meta.contains("信用卡") ||
+            meta.contains("卡號") ||
+            meta.contains("安全碼")
     }
 
     private fun isEmailInputField(info: EditorInfo?): Boolean {
