@@ -47,6 +47,8 @@ class OfflineAiModelsSection(
 
     private var activePalette: ImeThemePalette = initialPalette
     private var currentPrefs: KeyboardWanderPrefs = initialPrefs
+    private var stagedVoiceEngineMode: Int? = null
+    private var syncVoiceEngineRows: ((Int) -> Unit)? = null
     private var latestDownloadState: DownloadUiState = downloadCoordinator.currentState
     private var lastRenderedTranslateState: TranslateDownloadState? = null
     private var lastRenderedTranslatePalette: ImeThemePalette? = null
@@ -54,6 +56,7 @@ class OfflineAiModelsSection(
     private lateinit var voiceSectionView: View
     private lateinit var hwSectionView: View
     private lateinit var translateSectionView: View
+    private lateinit var voiceConfirmStrip: VoiceSwitchConfirmStrip
 
     private lateinit var whisperStatusPill: TextView
     private lateinit var zipformerStatusPill: TextView
@@ -211,7 +214,8 @@ class OfflineAiModelsSection(
         parent.addView(zipformerActionBtn)
 
         // Silent clickable rows replacing vertical RadioGroup #1 (zero re-entrant side effects!)
-        val updateVoiceEngineRows = AdvancedSectionUi.addVerticalChoiceRows(
+        lateinit var updateVoiceEngineRows: (Int) -> Unit
+        updateVoiceEngineRows = AdvancedSectionUi.addVerticalChoiceRows(
             context = activity,
             parent = parent,
             options = listOf(
@@ -225,21 +229,10 @@ class OfflineAiModelsSection(
             themeAppliers = themeAppliers,
             paletteProvider = { activePalette },
         ) { mode ->
-            onMutatePrefs { it.copy(voiceEngineMode = mode) }
-            if (mode in KeyboardWanderPrefs.VOICE_WHISPER..KeyboardWanderPrefs.VOICE_HYBRID) {
-                uiStore.writePreferredOfflineVoiceMode(mode)
-            }
             if (mode == KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM) {
-                val speechReady = SystemVoiceImeHelper.isSpeechServiceReady(activity)
-                if (speechReady) {
-                    val match = SystemVoiceImeHelper.findPreferredRecognitionService(activity)
-                    val label = if (match?.isGoogle == true) "Google 系統語音服務" else (match?.label ?: "系統語音辨識")
-                    Toast.makeText(
-                        activity,
-                        "已自主開啟鍵盤內「$label」（不跳離鍵盤畫面；可隨時切回完全離線語音）",
-                        Toast.LENGTH_LONG,
-                    ).show()
-                } else {
+                if (!SystemVoiceImeHelper.isSpeechServiceReady(activity)) {
+                    stagedVoiceEngineMode = null
+                    refreshVoiceConfirmUi()
                     AlertDialog.Builder(activity)
                         .setTitle("此裝置缺少系統／Google 語音辨識服務")
                         .setMessage(
@@ -248,21 +241,69 @@ class OfflineAiModelsSection(
                         )
                         .setPositiveButton("知道了", null)
                         .show()
+                    return@addVerticalChoiceRows
+                }
+            } else if (!OfflineModelRegistry.isEngineReady(activity, mode)) {
+                stagedVoiceEngineMode = null
+                refreshVoiceConfirmUi()
+                if (!downloadCoordinator.currentState.voice.isBusy) {
+                    val pack = when {
+                        mode == KeyboardWanderPrefs.VOICE_ZIPFORMER -> VoiceModelDownloader.Pack.ZIPFORMER_SMALL_ZH_EN
+                        mode == KeyboardWanderPrefs.VOICE_HYBRID && !OfflineModelRegistry.isZipformerReady(activity) ->
+                            VoiceModelDownloader.Pack.ZIPFORMER_SMALL_ZH_EN
+                        else -> VoiceModelDownloader.Pack.WHISPER_BASE_INT8
+                    }
+                    handleVoicePackAction(pack)
+                } else {
+                    Toast.makeText(activity, "該語音包下載中，請稍候", Toast.LENGTH_SHORT).show()
                 }
                 return@addVerticalChoiceRows
             }
-            val ready = OfflineModelRegistry.isEngineReady(activity, mode)
-            if (!ready && !downloadCoordinator.currentState.voice.isBusy) {
-                val pack = when {
-                    mode == KeyboardWanderPrefs.VOICE_ZIPFORMER -> VoiceModelDownloader.Pack.ZIPFORMER_SMALL_ZH_EN
-                    mode == KeyboardWanderPrefs.VOICE_HYBRID && !OfflineModelRegistry.isZipformerReady(activity) ->
-                        VoiceModelDownloader.Pack.ZIPFORMER_SMALL_ZH_EN
-                    else -> VoiceModelDownloader.Pack.WHISPER_BASE_INT8
-                }
-                handleVoicePackAction(pack)
+
+            if (mode == currentPrefs.voiceEngineMode) {
+                stagedVoiceEngineMode = null
+                VoiceSwitchConfirmStrip.showAlreadyActiveToast(activity, mode)
+            } else {
+                stagedVoiceEngineMode = mode
             }
+            refreshVoiceConfirmUi()
         }
-        prefRenderers.add { p -> updateVoiceEngineRows(p.voiceEngineMode) }
+        syncVoiceEngineRows = updateVoiceEngineRows
+
+        voiceConfirmStrip = VoiceSwitchConfirmStrip(
+            context = activity,
+            onCancel = {
+                stagedVoiceEngineMode = null
+                refreshVoiceConfirmUi()
+            },
+            onConfirm = { targetMode ->
+                if (!isVoiceModeReadyNow(targetMode)) {
+                    stagedVoiceEngineMode = null
+                    refreshVoiceConfirmUi()
+                    Toast.makeText(activity, "該語音引擎尚未安裝或已刪除，無法啟用", Toast.LENGTH_LONG).show()
+                    return@VoiceSwitchConfirmStrip
+                }
+                stagedVoiceEngineMode = null
+                if (targetMode in KeyboardWanderPrefs.VOICE_WHISPER..KeyboardWanderPrefs.VOICE_HYBRID) {
+                    uiStore.writePreferredOfflineVoiceMode(targetMode)
+                }
+                onMutatePrefs { it.copy(voiceEngineMode = targetMode) }
+                VoiceSwitchConfirmStrip.showConfirmedToast(activity, targetMode)
+            },
+        )
+        parent.addView(
+            voiceConfirmStrip,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(4f); bottomMargin = dp(8f) },
+        )
+        themeAppliers.add { p ->
+            refreshVoiceConfirmUi(p)
+        }
+        prefRenderers.add {
+            refreshVoiceConfirmUi()
+        }
 
         // Silent clickable rows replacing vertical RadioGroup #2
         val updateCompactRows = AdvancedSectionUi.addVerticalChoiceRows(
@@ -633,8 +674,27 @@ class OfflineAiModelsSection(
         else -> if (::voiceSectionView.isInitialized) voiceSectionView else null
     }
 
+    private fun isVoiceModeReadyNow(mode: Int): Boolean =
+        if (mode == KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM) {
+            SystemVoiceImeHelper.isSpeechServiceReady(activity)
+        } else {
+            OfflineModelRegistry.isEngineReady(activity, mode)
+        }
+
+    private fun refreshVoiceConfirmUi(palette: ImeThemePalette = activePalette) {
+        if (!::voiceConfirmStrip.isInitialized) return
+        val active = currentPrefs.voiceEngineMode
+        val staged = stagedVoiceEngineMode
+        if (staged != null && (staged == active || !isVoiceModeReadyNow(staged))) {
+            stagedVoiceEngineMode = null
+        }
+        syncVoiceEngineRows?.invoke(stagedVoiceEngineMode ?: active)
+        voiceConfirmStrip.render(active, isVoiceModeReadyNow(active), stagedVoiceEngineMode, palette)
+    }
+
     private fun renderVoiceDownloadState(voice: VoiceDownloadState) {
         if (!::whisperStatusPill.isInitialized) return
+        refreshVoiceConfirmUi()
         val p = activePalette
         val whisperReady = voice.whisperInstalled
         val zipReady = voice.zipformerInstalled

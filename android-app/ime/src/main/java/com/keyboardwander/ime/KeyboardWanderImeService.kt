@@ -48,6 +48,7 @@ import com.keyboardwander.ipc.ImeThemePalette
 import com.keyboardwander.ipc.OfflineModelRegistry
 import com.keyboardwander.ipc.PinnedClipboardStore
 import com.keyboardwander.ipc.SettingsIntentExtras
+import com.keyboardwander.ipc.SystemVoiceImeHelper
 import com.keyboardwander.ipc.ThemeCatalog
 import com.keyboardwander.ipc.VoiceContract
 import java.io.File
@@ -100,6 +101,7 @@ class KeyboardWanderImeService : InputMethodService() {
     private lateinit var emojiPanel: EmojiKaomojiPanelView
     private lateinit var handwritingPad: HandwritingPadView
     private lateinit var voicePromptPanel: VoiceModelPromptPanelView
+    private lateinit var voiceEngineSwitchPanel: VoiceEngineSwitchPanelView
     private lateinit var resizeReadoutBar: FrameLayout
     private lateinit var resizeReadoutPill: TextView
     private lateinit var resizeOverlay: KeyboardResizeOverlayView
@@ -153,6 +155,7 @@ class KeyboardWanderImeService : InputMethodService() {
     private var handwritingOpen: Boolean = false
     private var fullScreenHandwriting: Boolean = false
     private var voicePromptOpen: Boolean = false
+    private var voiceEngineSwitchOpen: Boolean = false
     private var resizeOverlayOpen: Boolean = false
     private var financialArmorCategory: String? = null
     private var showingGlideAlternatives: Boolean = false
@@ -432,11 +435,12 @@ class KeyboardWanderImeService : InputMethodService() {
                 override fun onPrepareStartUi(targetMode: Int) {
                     mainHandler.removeCallbacks(idleUnbindRunnable)
                     closeVoiceModelPromptPanel()
+                    closeVoiceEngineSwitchPanel()
                     closeHandwritingPad()
                     closeClipboardPanel()
                     commitActiveComposingIfAny()
                     voiceBar.setSimplifiedMode(simplifiedMode)
-                    voiceBar.setGoogleSystemMode(targetMode == KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM)
+                    voiceBar.setEngineMode(targetMode)
                     refreshNextWordPredictions()
                 }
                 override fun onVoiceModelMissing() = openVoiceModelPromptPanel()
@@ -685,7 +689,8 @@ class KeyboardWanderImeService : InputMethodService() {
             listener = object : VoiceBarView.Listener {
                 override fun onCloseVoiceBar() = closeVoiceBarAndKill()
                 override fun onToggleLanguageClick() = toggleTradSimp()
-                override fun onOpenSettingsClick() = openSettingsFromKeyboard()
+                override fun onSwitchEngineClick() = toggleVoiceEngineSwitchPanel()
+                override fun onOpenSettingsClick() = openSettingsFromKeyboard(scrollToVoice = true)
                 override fun onMicCircleClick() = toggleOfflineVoice()
             }
         }
@@ -1030,11 +1035,34 @@ class KeyboardWanderImeService : InputMethodService() {
 
                 override fun onSwitchGoogleVoiceClick() {
                     closeVoiceModelPromptPanel()
-                    toggleOfflineVoice(KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM)
+                    if (!SystemVoiceImeHelper.isSpeechServiceReady(this@KeyboardWanderImeService)) {
+                        topToolbar.showStatus("此裝置未偵測到系統／Google 語音辨識服務", autoDismissMs = 3000L)
+                        return
+                    }
+                    confirmSwitchVoiceEngineFromIme(KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM)
                 }
 
                 override fun onDismissClick() {
                     closeVoiceModelPromptPanel()
+                }
+            }
+        }
+
+        voiceEngineSwitchPanel = VoiceEngineSwitchPanelView(this).apply {
+            visibility = View.GONE
+            listener = object : VoiceEngineSwitchPanelView.Listener {
+                override fun onConfirmEngine(mode: Int) {
+                    closeVoiceEngineSwitchPanel()
+                    confirmSwitchVoiceEngineFromIme(mode)
+                }
+
+                override fun onGoDownloadEngine() {
+                    closeVoiceEngineSwitchPanel()
+                    openSettingsFromKeyboard(scrollToVoice = true)
+                }
+
+                override fun onDismissSwitchPanel() {
+                    closeVoiceEngineSwitchPanel()
                 }
             }
         }
@@ -1160,6 +1188,13 @@ class KeyboardWanderImeService : InputMethodService() {
             )
             addView(
                 voicePromptPanel,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    initialPanelH,
+                ),
+            )
+            addView(
+                voiceEngineSwitchPanel,
                 FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT,
                     initialPanelH,
@@ -1417,6 +1452,7 @@ class KeyboardWanderImeService : InputMethodService() {
         clipboardPanel.applyTheme(palette)
         emojiPanel.applyTheme(palette)
         voicePromptPanel.applyTheme(palette)
+        voiceEngineSwitchPanel.applyTheme(palette)
         resizeOverlay.applyTheme(palette)
         if (::bopomofoPill.isInitialized) {
             val borderPx = (1f * resources.displayMetrics.density).toInt().coerceAtLeast(1)
@@ -1503,6 +1539,7 @@ class KeyboardWanderImeService : InputMethodService() {
         closeResizeOverlay()
         closeTranslateMode(commitPending = false)
         closeVoiceModelPromptPanel()
+        closeVoiceEngineSwitchPanel()
         closeHandwritingPad()
         closeClipboardPanel()
         closeEmojiPanel()
@@ -1675,6 +1712,7 @@ class KeyboardWanderImeService : InputMethodService() {
         closeResizeOverlay()
         closeTranslateMode(commitPending = true)
         closeVoiceModelPromptPanel()
+        closeVoiceEngineSwitchPanel()
         closeHandwritingPad()
         maybeRecordEmailBeforeCursor()
         super.onFinishInputView(finishingInput)
@@ -1802,6 +1840,7 @@ class KeyboardWanderImeService : InputMethodService() {
         val voiceOpen = (state != VoiceContract.STATE_IDLE || !customMessage.isNullOrEmpty())
         if (!voiceOpen) {
             voiceTempShowKeyboard = false
+            closeVoiceEngineSwitchPanel()
         }
         if (::perfHud.isInitialized) {
             val tag = when (state) {
@@ -1820,7 +1859,7 @@ class KeyboardWanderImeService : InputMethodService() {
         if (!::topHeaderStack.isInitialized || !::bodyStack.isInitialized) return
         // Compact Voice Mode (default ON): hides full 5-row keyboard during voice,
         // expands CandidateBar to 2 full rows of large cards, and shows sleek 42dp quick strip!
-        val useCompactVoice = voiceOpen && prefs.voiceCompactMode && !voiceTempShowKeyboard
+        val useCompactVoice = voiceOpen && prefs.voiceCompactMode && !voiceTempShowKeyboard && !voiceEngineSwitchOpen
         bodyStack.visibility = if (useCompactVoice) View.GONE else View.VISIBLE
         if (::compactVoiceStrip.isInitialized) {
             compactVoiceStrip.visibility = if (useCompactVoice) View.VISIBLE else View.GONE
@@ -1861,7 +1900,7 @@ class KeyboardWanderImeService : InputMethodService() {
         topHeaderStack.visibility = if (voiceOpen || showToolbarNow) View.VISIBLE else View.GONE
         topToolbar.visibility = if (showToolbarNow) View.VISIBLE else View.GONE
 
-        val useCompactVoice = voiceOpen && prefs.voiceCompactMode && !voiceTempShowKeyboard
+        val useCompactVoice = voiceOpen && prefs.voiceCompactMode && !voiceTempShowKeyboard && !voiceEngineSwitchOpen
         val showCandidatesNow = when {
             !prefs.showCandidateBar -> false
             useCompactVoice -> true
@@ -1932,6 +1971,7 @@ class KeyboardWanderImeService : InputMethodService() {
     private fun openResizeOverlay() {
         if (!::resizeOverlay.isInitialized) return
         closeVoiceModelPromptPanel()
+        closeVoiceEngineSwitchPanel()
         closeHandwritingPad()
         closeClipboardPanel()
         closeEmojiPanel()
@@ -2054,6 +2094,7 @@ class KeyboardWanderImeService : InputMethodService() {
             return
         }
         closeVoiceModelPromptPanel()
+        closeVoiceEngineSwitchPanel()
         closeClipboardPanel()
         commitActiveComposingIfAny()
         translateModeActive = true
@@ -2204,10 +2245,12 @@ class KeyboardWanderImeService : InputMethodService() {
         if (::clipboardPanel.isInitialized) applyH(clipboardPanel)
         if (::emojiPanel.isInitialized) applyH(emojiPanel)
         if (::voicePromptPanel.isInitialized) applyH(voicePromptPanel)
+        if (::voiceEngineSwitchPanel.isInitialized) applyH(voiceEngineSwitchPanel)
         if (::resizeOverlay.isInitialized) applyH(resizeOverlay)
     }
 
     private fun openVoiceModelPromptPanel() {
+        closeVoiceEngineSwitchPanel()
         closeHandwritingPad()
         closeClipboardPanel()
         closeEmojiPanel()
@@ -2237,9 +2280,94 @@ class KeyboardWanderImeService : InputMethodService() {
         if (!voicePromptOpen) return
         voicePromptOpen = false
         if (::voicePromptPanel.isInitialized) voicePromptPanel.visibility = View.GONE
-        if (::keyboardView.isInitialized && !handwritingOpen && !clipboardPanelOpen) {
+        if (::keyboardView.isInitialized && !handwritingOpen && !voiceEngineSwitchOpen && !clipboardPanelOpen && !emojiPanelOpen) {
             keyboardView.visibility = View.VISIBLE
         }
+    }
+
+    private fun toggleVoiceEngineSwitchPanel() {
+        if (voiceEngineSwitchOpen) {
+            closeVoiceEngineSwitchPanel()
+            return
+        }
+        if (!isUserUnlockedSafe() || isDeviceLockedSafe() || armorActive || isPasswordField) {
+            if (::voiceBar.isInitialized && voiceBar.visibility == View.VISIBLE) {
+                voiceBar.updateState(VoiceContract.STATE_PAUSED_MANUAL, "密碼框／鎖屏狀態停用語音")
+            } else if (::topToolbar.isInitialized) {
+                topToolbar.showStatus("密碼框／鎖屏狀態停用語音")
+            }
+            return
+        }
+        closeVoiceModelPromptPanel()
+        closeHandwritingPad()
+        closeClipboardPanel()
+        closeEmojiPanel()
+        commitActiveComposingIfAny()
+        val currentMode = if (::voiceController.isInitialized && voiceController.isOpen) {
+            voiceController.activeEngineMode
+        } else {
+            prefs.voiceEngineMode
+        }
+        voiceEngineSwitchOpen = true
+        syncBodyPanelHeights(resolveBodyPanelHeightPx())
+        voiceEngineSwitchPanel.prepareForDisplay(currentMode)
+        keyboardView.visibility = View.INVISIBLE
+        voiceEngineSwitchPanel.visibility = View.VISIBLE
+        val voiceOpenNow = ((::voiceController.isInitialized && voiceController.isOpen) ||
+            (::voiceBar.isInitialized && voiceBar.visibility == View.VISIBLE))
+        applyVoiceLayoutMode(voiceOpenNow)
+    }
+
+    private fun closeVoiceEngineSwitchPanel() {
+        if (!voiceEngineSwitchOpen) return
+        voiceEngineSwitchOpen = false
+        if (::voiceEngineSwitchPanel.isInitialized) voiceEngineSwitchPanel.visibility = View.GONE
+        if (::keyboardView.isInitialized && !handwritingOpen && !voicePromptOpen && !clipboardPanelOpen && !emojiPanelOpen) {
+            keyboardView.visibility = View.VISIBLE
+        }
+        val voiceOpenNow = ((::voiceController.isInitialized && voiceController.isOpen) ||
+            (::voiceBar.isInitialized && voiceBar.visibility == View.VISIBLE))
+        if (voiceOpenNow) {
+            applyVoiceLayoutMode(true)
+        }
+    }
+
+    private fun confirmSwitchVoiceEngineFromIme(targetMode: Int) {
+        if (!isUserUnlockedSafe() || isDeviceLockedSafe() || armorActive || isPasswordField) {
+            if (::voiceBar.isInitialized && voiceBar.visibility == View.VISIBLE) {
+                voiceBar.updateState(VoiceContract.STATE_PAUSED_MANUAL, "密碼框／鎖屏狀態停用語音")
+            }
+            return
+        }
+        val ready = if (targetMode == KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM) {
+            SystemVoiceImeHelper.isSpeechServiceReady(this)
+        } else {
+            OfflineModelRegistry.isEngineReady(this, targetMode)
+        }
+        if (!ready) {
+            if (targetMode == KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM) {
+                topToolbar.showStatus("此裝置未偵測到系統／Google 語音辨識服務", autoDismissMs = 3000L)
+            } else {
+                openVoiceModelPromptPanel()
+            }
+            return
+        }
+        prefs = prefs.copy(voiceEngineMode = targetMode)
+        ioExecutor.execute {
+            KeyboardWanderPrefs.updateAtomic(this@KeyboardWanderImeService) { cur ->
+                cur.copy(voiceEngineMode = targetMode)
+            }
+        }
+        if (::voiceController.isInitialized && voiceController.isOpen) {
+            voiceController.killSession("switch_engine", notifyIdleUi = false)
+        }
+        if (::voiceBar.isInitialized) {
+            voiceBar.flashConfirmedEngine(targetMode)
+        }
+        if (::topToolbar.isInitialized) {
+            topToolbar.setVoiceModelReady(ready)
+        }
+        toggleOfflineVoice(targetMode)
     }
 
     private fun applyBottomSpacerHeight() {
@@ -2268,6 +2396,7 @@ class KeyboardWanderImeService : InputMethodService() {
         closeEmojiPanel()
         closeResizeOverlay()
         closeVoiceModelPromptPanel()
+        closeVoiceEngineSwitchPanel()
         closeClipboardPanel()
         commitActiveComposingIfAny()
 
@@ -2515,6 +2644,7 @@ class KeyboardWanderImeService : InputMethodService() {
             closeClipboardPanel()
         } else {
             closeVoiceModelPromptPanel()
+            closeVoiceEngineSwitchPanel()
             closeHandwritingPad()
             closeEmojiPanel()
             clipboardPanelOpen = true
@@ -2529,7 +2659,7 @@ class KeyboardWanderImeService : InputMethodService() {
     private fun closeClipboardPanel() {
         clipboardPanelOpen = false
         if (::clipboardPanel.isInitialized) clipboardPanel.visibility = View.GONE
-        if (::keyboardView.isInitialized && !handwritingOpen && !voicePromptOpen) {
+        if (::keyboardView.isInitialized && !handwritingOpen && !voicePromptOpen && !voiceEngineSwitchOpen) {
             keyboardView.visibility = View.VISIBLE
         }
         if (::topToolbar.isInitialized) topToolbar.setClipboardActive(false)
@@ -3289,6 +3419,7 @@ class KeyboardWanderImeService : InputMethodService() {
         closeClipboardPanel()
         closeHandwritingPad()
         closeVoiceModelPromptPanel()
+        closeVoiceEngineSwitchPanel()
         emojiPanelOpen = true
         val recents = prefs.recentEmojisCsv.split('\u001f').filter { it.isNotBlank() }
         emojiPanel.setRecentEmojis(recents)
@@ -3305,7 +3436,7 @@ class KeyboardWanderImeService : InputMethodService() {
         if (::emojiPanel.isInitialized) {
             emojiPanel.visibility = View.GONE
         }
-        if (::keyboardView.isInitialized && !clipboardPanelOpen && !handwritingOpen && !voicePromptOpen) {
+        if (::keyboardView.isInitialized && !clipboardPanelOpen && !handwritingOpen && !voicePromptOpen && !voiceEngineSwitchOpen) {
             keyboardView.visibility = View.VISIBLE
         }
     }

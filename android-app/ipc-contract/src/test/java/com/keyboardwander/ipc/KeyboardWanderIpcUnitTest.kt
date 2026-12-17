@@ -491,6 +491,17 @@ class KeyboardWanderIpcUnitTest {
         assertEquals(4, VoiceContract.PROTOCOL_VERSION)
         assertEquals("com.keyboardwander.offlineai.OfflineVoiceService", VoiceContract.SERVICE_CLASS_NAME)
         assertEquals(5, VoiceContract.STATE_CLOSED_SILENCE_TIMEOUT)
+
+        // Engine short/confirm labels cover every mode distinctly
+        val shortLabels = listOf(
+            KeyboardWanderPrefs.VOICE_WHISPER,
+            KeyboardWanderPrefs.VOICE_ZIPFORMER,
+            KeyboardWanderPrefs.VOICE_HYBRID,
+            KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM,
+        ).map { OfflineModelRegistry.engineShortLabel(it) to OfflineModelRegistry.engineConfirmLabel(it) }
+        assertEquals(4, shortLabels.map { it.first }.toSet().size)
+        assertEquals(4, shortLabels.map { it.second }.toSet().size)
+        assertEquals("Google", OfflineModelRegistry.engineShortLabel(KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM))
     }
 
     private fun contrastRatio(fg: Int, bg: Int): Double {

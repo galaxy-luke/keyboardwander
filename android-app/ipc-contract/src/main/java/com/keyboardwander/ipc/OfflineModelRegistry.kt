@@ -94,4 +94,20 @@ object OfflineModelRegistry {
         KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM -> "系統／Google 線上語音服務（由用戶自主開啟）"
         else -> "Whisper-base int8 離線語音包 (~153 MB)"
     }
+
+    /** Compact pill badge label shared across IME voice bar & quick-switch confirmation UI. */
+    fun engineShortLabel(engineMode: Int): String = when (engineMode) {
+        KeyboardWanderPrefs.VOICE_ZIPFORMER -> "離線·Z"
+        KeyboardWanderPrefs.VOICE_HYBRID -> "離線·雙"
+        KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM -> "Google"
+        else -> "離線·W"
+    }
+
+    /** Explicit user-facing engine label shown on confirm buttons and active-state banners. */
+    fun engineConfirmLabel(engineMode: Int): String = when (engineMode) {
+        KeyboardWanderPrefs.VOICE_ZIPFORMER -> "離線語音（Zipformer 即時）"
+        KeyboardWanderPrefs.VOICE_HYBRID -> "離線雙擎混合（Zipformer＋Whisper）"
+        KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM -> "Google 系統語音"
+        else -> "離線語音（Whisper 精準）"
+    }
 }

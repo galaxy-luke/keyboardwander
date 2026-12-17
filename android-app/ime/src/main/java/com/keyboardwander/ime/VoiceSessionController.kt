@@ -49,6 +49,7 @@ internal class VoiceSessionController(
         private set
     var activeEngineMode: Int = KeyboardWanderPrefs.VOICE_WHISPER
         private set
+    private var sessionOverrideMode: Int? = null
     var hasPartialComposing: Boolean = false
     var lastOfflineUsedMs: Long = 0L
         private set
@@ -74,6 +75,7 @@ internal class VoiceSessionController(
             voiceService = null
             state = VoiceContract.STATE_IDLE
             activeNonce = 0L
+            sessionOverrideMode = null
             hasPartialComposing = false
             host.onUpdateVoiceBarState(VoiceContract.STATE_IDLE)
             host.onServiceRestartedToast("語音服務已重啟，請再按一次")
@@ -123,8 +125,13 @@ internal class VoiceSessionController(
             voiceService = null
             state = VoiceContract.STATE_IDLE
             activeNonce = 0L
+            sessionOverrideMode = null
             hasPartialComposing = false
-            host.runOnUiThreadSafe { host.onUpdateVoiceBarState(VoiceContract.STATE_IDLE) }
+            host.runOnUiThreadSafe {
+                if (state == VoiceContract.STATE_IDLE && activeNonce == 0L) {
+                    host.onUpdateVoiceBarState(VoiceContract.STATE_IDLE)
+                }
+            }
         }
     }
 
@@ -166,6 +173,7 @@ internal class VoiceSessionController(
                         diag.record(DiagnosticsRingBuffer.EVT_VOICE_STOP, sessionNonce)
                         state = VoiceContract.STATE_IDLE
                         activeNonce = 0L
+                        sessionOverrideMode = null
                         host.onTrimMemoryAfterVoiceStop()
                         host.onSilenceTimeoutClosed()
                     }
@@ -246,9 +254,12 @@ internal class VoiceSessionController(
         }
 
         val prefs = host.currentPrefs()
+        if (overrideEngineMode != null) {
+            sessionOverrideMode = overrideEngineMode
+        }
         val targetMode = when {
             overrideEngineMode != null -> overrideEngineMode
-            state == VoiceContract.STATE_PAUSED_MANUAL -> activeEngineMode
+            state == VoiceContract.STATE_PAUSED_MANUAL -> sessionOverrideMode ?: prefs.voiceEngineMode
             else -> prefs.voiceEngineMode
         }
 
@@ -309,16 +320,21 @@ internal class VoiceSessionController(
         }
     }
 
-    fun killSession(reason: String) {
+    fun killSession(reason: String, notifyIdleUi: Boolean = true) {
         val nonce = activeNonce
         diag.record(DiagnosticsRingBuffer.EVT_VOICE_STOP, nonce)
         activeNonce = 0L
         state = VoiceContract.STATE_IDLE
+        sessionOverrideMode = null
         hasPartialComposing = false
         runCatching { voiceService?.killAudioSession(nonce, reason) }
         host.onTrimMemoryAfterVoiceStop()
-        host.runOnUiThreadSafe {
-            host.onUpdateVoiceBarState(VoiceContract.STATE_IDLE)
+        if (notifyIdleUi) {
+            host.runOnUiThreadSafe {
+                if (state == VoiceContract.STATE_IDLE && activeNonce == 0L) {
+                    host.onUpdateVoiceBarState(VoiceContract.STATE_IDLE)
+                }
+            }
         }
     }
 

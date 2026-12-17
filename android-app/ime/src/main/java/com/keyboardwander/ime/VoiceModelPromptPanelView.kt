@@ -158,7 +158,7 @@ class VoiceModelPromptPanelView(context: Context) : LinearLayout(context) {
         )
 
         googleVoiceBtn = TextView(context).apply {
-            text = "依需求暫時切換至系統／Google 線上語音服務"
+            text = "確定啟用：系統／Google 線上語音服務"
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             typeface = Typeface.DEFAULT_BOLD

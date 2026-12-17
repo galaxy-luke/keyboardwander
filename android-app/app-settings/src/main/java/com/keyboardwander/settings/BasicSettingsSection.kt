@@ -33,6 +33,7 @@ import android.widget.TextView
 import android.widget.Toast
 import com.keyboardwander.ipc.ImeThemePalette
 import com.keyboardwander.ipc.KeyboardWanderPrefs
+import com.keyboardwander.ipc.OfflineModelRegistry
 import com.keyboardwander.ipc.ThemeCatalog
 import com.keyboardwander.ipc.TranslateLanguageCatalog
 import java.util.Locale
@@ -60,8 +61,11 @@ class BasicSettingsSection(
     private val basicThemeAppliers = ArrayList<(ImeThemePalette) -> Unit>()
     private var currentPalette: ImeThemePalette = ThemeCatalog.resolve(ThemeCatalog.SYSTEM_AUTO_ID, false)
 
+    private var lastPrefs: KeyboardWanderPrefs? = null
     private var lastViewState: BasicViewState? = null
     private var lastDownloadState: DownloadUiState? = null
+    private var stagedVoiceMode: Int? = null
+    private var stagedVoiceAction: BasicAction? = null
     private var wizardStep1Ok: Boolean = false
     private var wizardStep2Ok: Boolean = false
     private var wizardStep3Ok: Boolean = false
@@ -128,6 +132,7 @@ class BasicSettingsSection(
     private lateinit var voiceHybridBadge: TextView
     private lateinit var renderVoiceSourcePills: (VoiceSource?, ImeThemePalette) -> Unit
     private lateinit var voiceSourceHintTv: TextView
+    private lateinit var voiceConfirmStrip: VoiceSwitchConfirmStrip
     private lateinit var voicePacksContainer: LinearLayout
     private lateinit var zipformerRowLabel: TextView
     private lateinit var zipformerPill: TextView
@@ -225,12 +230,14 @@ class BasicSettingsSection(
         preferredOfflineVoiceMode: Int,
         voiceAvailability: VoiceAvailability,
     ) {
+        lastPrefs = prefs
         val state = BasicSettingsProjection.project(
             prefs = prefs,
             preferredOfflineVoiceMode = preferredOfflineVoiceMode,
             voiceAvailability = voiceAvailability,
         )
         lastViewState = state
+        pruneStagedVoiceIfInvalid()
 
         // Card 1
         shorthandSwitch.isChecked = state.zhuyinShorthandEnabled
@@ -288,6 +295,7 @@ class BasicSettingsSection(
 
     fun renderDownloads(state: DownloadUiState) {
         lastDownloadState = state
+        pruneStagedVoiceIfInvalid()
         styleCard5Dynamic(currentPalette)
         styleCard6Dynamic(currentPalette)
     }
@@ -948,8 +956,47 @@ class BasicSettingsSection(
                 VoiceSource.GOOGLE to "Google 語音",
             ),
         ) { source ->
-            onBasicAction(BasicAction.SelectVoiceSource(source))
+            stageVoiceAction(BasicAction.SelectVoiceSource(source))
         }
+
+        voiceConfirmStrip = VoiceSwitchConfirmStrip(
+            context = activity,
+            onCancel = {
+                stagedVoiceMode = null
+                stagedVoiceAction = null
+                styleCard5Dynamic(currentPalette)
+            },
+            onConfirm = { targetMode ->
+                val act = stagedVoiceAction
+                val curPrefs = lastPrefs
+                val vs = lastViewState
+                stagedVoiceMode = null
+                stagedVoiceAction = null
+                if (act != null && curPrefs != null && vs != null) {
+                    val liveAvail = effectiveVoiceAvailability(vs, lastDownloadState?.voice)
+                    val check = BasicSettingsProjection.applyAction(
+                        prefs = curPrefs,
+                        preferredOfflineVoiceMode = vs.preferredOfflineVoiceMode,
+                        voiceAvailability = liveAvail,
+                        action = act,
+                    )
+                    if (check.blockedMessage != null) {
+                        Toast.makeText(activity, check.blockedMessage, Toast.LENGTH_LONG).show()
+                    } else {
+                        onBasicAction(act)
+                        VoiceSwitchConfirmStrip.showConfirmedToast(activity, targetMode)
+                    }
+                }
+                styleCard5Dynamic(currentPalette)
+            },
+        )
+        card5View.addView(
+            voiceConfirmStrip,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(8f) },
+        )
 
         voiceSourceHintTv = TextView(activity).apply {
             text = "可自由選擇下方離線語音包（免下載仍可正常打字）"
@@ -974,8 +1021,10 @@ class BasicSettingsSection(
             }
             val installed = dl?.zipformerInstalled ?: lastViewState?.voiceAvailability?.zipformerInstalled ?: false
             if (installed) {
-                onBasicAction(BasicAction.SelectOfflineVoicePack(KeyboardWanderPrefs.VOICE_ZIPFORMER))
+                stageVoiceAction(BasicAction.SelectOfflineVoicePack(KeyboardWanderPrefs.VOICE_ZIPFORMER))
             } else {
+                stagedVoiceMode = null
+                stagedVoiceAction = null
                 onStartVoiceDownload(VoiceModelDownloader.Pack.ZIPFORMER_SMALL_ZH_EN)
             }
         }
@@ -992,8 +1041,10 @@ class BasicSettingsSection(
             }
             val installed = dl?.whisperInstalled ?: lastViewState?.voiceAvailability?.whisperInstalled ?: false
             if (installed) {
-                onBasicAction(BasicAction.SelectOfflineVoicePack(KeyboardWanderPrefs.VOICE_WHISPER))
+                stageVoiceAction(BasicAction.SelectOfflineVoicePack(KeyboardWanderPrefs.VOICE_WHISPER))
             } else {
+                stagedVoiceMode = null
+                stagedVoiceAction = null
                 onStartVoiceDownload(VoiceModelDownloader.Pack.WHISPER_BASE_INT8)
             }
         }
@@ -1107,21 +1158,89 @@ class BasicSettingsSection(
         return Triple(row, label, pill)
     }
 
+    private fun effectiveVoiceAvailability(vs: BasicViewState, dl: VoiceDownloadState?): VoiceAvailability {
+        val base = vs.voiceAvailability
+        if (dl == null) return base
+        return base.copy(
+            whisperInstalled = dl.whisperInstalled,
+            zipformerInstalled = dl.zipformerInstalled,
+        )
+    }
+
+    private fun isVoiceModeReady(mode: Int, avail: VoiceAvailability?): Boolean {
+        if (avail == null) return false
+        return if (mode == KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM) {
+            avail.speechServiceReady
+        } else {
+            avail.isModeReady(mode)
+        }
+    }
+
+    private fun pruneStagedVoiceIfInvalid() {
+        val staged = stagedVoiceMode ?: return
+        val vs = lastViewState
+        val liveAvail = vs?.let { effectiveVoiceAvailability(it, lastDownloadState?.voice) }
+        if (vs == null || staged == vs.voiceEngineMode || !isVoiceModeReady(staged, liveAvail)) {
+            stagedVoiceMode = null
+            stagedVoiceAction = null
+        }
+    }
+
+    private fun stageVoiceAction(action: BasicAction) {
+        val vs = lastViewState ?: return
+        val curPrefs = lastPrefs ?: return
+        val liveAvail = effectiveVoiceAvailability(vs, lastDownloadState?.voice)
+        val mutation = BasicSettingsProjection.applyAction(
+            prefs = curPrefs,
+            preferredOfflineVoiceMode = vs.preferredOfflineVoiceMode,
+            voiceAvailability = liveAvail,
+            action = action,
+        )
+        if (mutation.blockedMessage != null) {
+            stagedVoiceMode = null
+            stagedVoiceAction = null
+            Toast.makeText(activity, mutation.blockedMessage, Toast.LENGTH_LONG).show()
+            styleCard5Dynamic(currentPalette)
+            return
+        }
+        val targetMode = mutation.applyToPrefs(curPrefs).voiceEngineMode
+        if (targetMode == vs.voiceEngineMode) {
+            stagedVoiceMode = null
+            stagedVoiceAction = null
+            VoiceSwitchConfirmStrip.showAlreadyActiveToast(activity, vs.voiceEngineMode)
+        } else {
+            stagedVoiceMode = targetMode
+            stagedVoiceAction = action
+        }
+        styleCard5Dynamic(currentPalette)
+    }
+
     private fun styleCard5Dynamic(p: ImeThemePalette) {
         val vs = lastViewState
         val dl = lastDownloadState
         val voiceDl = dl?.voice
+        val activeMode = vs?.voiceEngineMode ?: KeyboardWanderPrefs.VOICE_WHISPER
+        val liveAvail = vs?.let { effectiveVoiceAvailability(it, voiceDl) }
+        val activeReady = isVoiceModeReady(activeMode, liveAvail)
+        val pendingMode = stagedVoiceMode?.takeIf { it != activeMode && isVoiceModeReady(it, liveAvail) }
 
-        renderVoiceSourcePills(vs?.voiceSource, p)
+        val displaySource = when {
+            pendingMode == KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM -> VoiceSource.GOOGLE
+            pendingMode != null -> VoiceSource.OFFLINE
+            else -> vs?.voiceSource
+        }
+        renderVoiceSourcePills(displaySource, p)
+        voiceConfirmStrip.render(activeMode, activeReady, pendingMode, p)
         styleBadge(voiceHybridBadge, p, warn = false)
 
-        val dimmed = vs?.offlinePacksDimmed == true
+        val dimmed = (pendingMode ?: activeMode) == KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM
         voicePacksContainer.alpha = if (dimmed) 0.62f else 1.0f
 
         voiceSourceHintTv.text = when {
-            dimmed -> "目前使用 Google 語音（下方離線語音包目前非使用中，仍可點選下載）"
+            pendingMode != null -> "已預選切換目標，請點擊上方「確定啟用」才會真正切換"
+            vs?.isGoogleVoiceActive == true -> "目前使用 Google 語音（下方離線語音包目前非使用中，點選可切換或下載）"
             vs != null && !vs.voiceAvailability.anyOfflineReady -> "尚未安裝離線語音包；可點選下方任一語音包下載"
-            else -> "100% 本機離線語音運作中；點擊已安裝包可切換使用中引擎"
+            else -> "100% 本機離線語音運作中；點選已安裝包並按「確定啟用」即可切換"
         }
 
         val zipInstalled = voiceDl?.zipformerInstalled ?: vs?.voiceAvailability?.zipformerInstalled ?: false
@@ -1148,6 +1267,7 @@ class BasicSettingsSection(
             cancelling = zipDownloading && (voiceDl?.isCancelling == true),
             installed = zipInstalled,
             selected = vs?.zipformerSelected == true,
+            pending = pendingMode == KeyboardWanderPrefs.VOICE_ZIPFORMER,
             p = p,
         )
         styleVoicePackPill(
@@ -1156,6 +1276,7 @@ class BasicSettingsSection(
             cancelling = whisperDownloading && (voiceDl?.isCancelling == true),
             installed = whisperInstalled,
             selected = vs?.whisperSelected == true,
+            pending = pendingMode == KeyboardWanderPrefs.VOICE_WHISPER,
             p = p,
         )
 
@@ -1246,6 +1367,7 @@ class BasicSettingsSection(
         cancelling: Boolean,
         installed: Boolean,
         selected: Boolean,
+        pending: Boolean,
         p: ImeThemePalette,
     ) {
         when {
@@ -1257,6 +1379,14 @@ class BasicSettingsSection(
                     setStroke(0, Color.TRANSPARENT)
                 }
             }
+            installed && pending -> {
+                pill.text = "待確定啟用 ●"
+                pill.setTextColor(p.candPrimaryText)
+                (pill.background as? GradientDrawable)?.apply {
+                    setColor(p.candPrimaryBg)
+                    setStroke(dp(1.4f), p.accentBg)
+                }
+            }
             installed && selected -> {
                 pill.text = "使用中 ✓"
                 pill.setTextColor(p.accentText)
@@ -1266,7 +1396,7 @@ class BasicSettingsSection(
                 }
             }
             installed -> {
-                pill.text = "已安裝・切換"
+                pill.text = "切換（需確定）"
                 pill.setTextColor(p.candPrimaryText)
                 (pill.background as? GradientDrawable)?.apply {
                     setColor(p.candPrimaryBg)

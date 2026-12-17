@@ -8,6 +8,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.SystemClock
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -18,13 +19,14 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.keyboardwander.ipc.ImeThemePalette
 import com.keyboardwander.ipc.KeyboardWanderPrefs
+import com.keyboardwander.ipc.OfflineModelRegistry
 import com.keyboardwander.ipc.ThemeCatalog
 import com.keyboardwander.ipc.VoiceAudioMeter
 import com.keyboardwander.ipc.VoiceContract
 
 /**
  * Dedicated top Voice Dictation Bar (zero Emoji, full ImeThemePalette theming).
- * Left: [<] exit voice bar + [ZH] toggle + live status.
+ * Left: [<] exit voice bar + [ZH] toggle + clickable [Engine ▾] pill + live status.
  * Right: [Gear] settings + high-contrast 74x32dp capsule Waveform / Thinking (...) / Vector Mic button.
  */
 class VoiceBarView(context: Context) : LinearLayout(context) {
@@ -32,6 +34,7 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
     interface Listener {
         fun onCloseVoiceBar()
         fun onToggleLanguageClick()
+        fun onSwitchEngineClick()
         fun onOpenSettingsClick()
         fun onMicCircleClick()
     }
@@ -46,13 +49,17 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
     private val settingsIcon: VectorIconDrawable
     private val backBtn: ImageView
     private val langPill: TextView
+    private val enginePill: TextView
     private val statusText: TextView
     private val settingsBtn: ImageView
     private val waveButton: VoiceWaveCapsuleView
 
     private var currentState = VoiceContract.STATE_IDLE
     private var lastCustomMessage: String? = null
+    private var currentEngineMode = KeyboardWanderPrefs.VOICE_WHISPER
     private var googleSystemMode = false
+    private var confirmFlashText: String? = null
+    private var confirmFlashUntilMs: Long = 0L
 
     private fun dp(v: Float): Int =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, resources.displayMetrics).toInt()
@@ -77,27 +84,41 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
         langPill = TextView(context).apply {
             text = "ZH 繁"
             gravity = Gravity.CENTER
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(dp(10f), dp(3f), dp(10f), dp(3f))
+            setPadding(dp(9f), dp(3f), dp(9f), dp(3f))
             background = GradientDrawable().apply {
                 cornerRadius = dp(14f).toFloat()
             }
             setOnClickListener { listener?.onToggleLanguageClick() }
         }
 
+        enginePill = TextView(context).apply {
+            text = "${OfflineModelRegistry.engineShortLabel(currentEngineMode)} ▾"
+            gravity = Gravity.CENTER
+            maxLines = 1
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(8f), dp(3f), dp(8f), dp(3f))
+            contentDescription = "切換語音引擎"
+            background = GradientDrawable().apply {
+                cornerRadius = dp(14f).toFloat()
+            }
+            setOnClickListener { listener?.onSwitchEngineClick() }
+        }
+
         statusText = TextView(context).apply {
-            text = "正在聆聽…"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            text = "即時轉譯中"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            setPadding(dp(12f), 0, dp(8f), 0)
+            setPadding(dp(8f), 0, dp(6f), 0)
         }
 
         settingsBtn = ImageView(context).apply {
             setImageDrawable(settingsIcon)
             scaleType = ImageView.ScaleType.CENTER
-            contentDescription = "鍵盤漫遊 設定"
+            contentDescription = "鍵盤漫遊 語音設定"
             background = GradientDrawable().apply {
                 cornerRadius = dp(8f).toFloat()
             }
@@ -108,10 +129,16 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
             setOnClickListener { listener?.onMicCircleClick() }
         }
 
-        addView(backBtn, LayoutParams(dp(34f), LayoutParams.MATCH_PARENT))
+        addView(backBtn, LayoutParams(dp(32f), LayoutParams.MATCH_PARENT))
         addView(langPill, LayoutParams(LayoutParams.WRAP_CONTENT, dp(28f)))
+        addView(
+            enginePill,
+            LayoutParams(LayoutParams.WRAP_CONTENT, dp(28f)).apply {
+                marginStart = dp(5f)
+            },
+        )
         addView(statusText, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-        addView(settingsBtn, LayoutParams(dp(34f), dp(32f)).apply { marginEnd = dp(8f) })
+        addView(settingsBtn, LayoutParams(dp(32f), dp(30f)).apply { marginEnd = dp(6f) })
         addView(waveButton, LayoutParams(dp(74f), dp(32f)))
 
         applyTheme(palette)
@@ -131,8 +158,26 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
         settingsIcon.setIconColor(newPalette.keyMainText)
         (settingsBtn.background as? GradientDrawable)?.setColor(newPalette.fnKeyBg)
 
+        refreshEnginePillStyle()
         waveButton.applyTheme(newPalette)
         refreshStatusColor()
+    }
+
+    private fun refreshEnginePillStyle() {
+        enginePill.text = "${OfflineModelRegistry.engineShortLabel(currentEngineMode)} ▾"
+        if (googleSystemMode) {
+            enginePill.setTextColor(palette.keyMainText)
+            (enginePill.background as? GradientDrawable)?.apply {
+                setColor(palette.fnKeyBg)
+                setStroke(dp(1f), palette.appBorder)
+            }
+        } else {
+            enginePill.setTextColor(palette.accentText)
+            (enginePill.background as? GradientDrawable)?.apply {
+                setColor(palette.accentBg)
+                setStroke(0, Color.TRANSPARENT)
+            }
+        }
     }
 
     private fun refreshStatusColor() {
@@ -149,8 +194,26 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
         langPill.text = if (simplified) "ZH 简" else "ZH 繁"
     }
 
-    fun setGoogleSystemMode(enabled: Boolean) {
-        googleSystemMode = enabled
+    fun setEngineMode(engineMode: Int) {
+        currentEngineMode = engineMode
+        googleSystemMode = (engineMode == KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM)
+        refreshEnginePillStyle()
+    }
+
+    fun flashConfirmedEngine(engineMode: Int) {
+        setEngineMode(engineMode)
+        confirmFlashText = "已啟用 ${OfflineModelRegistry.engineShortLabel(engineMode)}"
+        confirmFlashUntilMs = SystemClock.uptimeMillis() + 1_600L
+        statusText.text = confirmFlashText
+        refreshStatusColor()
+    }
+
+    private fun activeFlashTextOrNull(): String? {
+        val text = confirmFlashText ?: return null
+        if (SystemClock.uptimeMillis() < confirmFlashUntilMs) return text
+        confirmFlashText = null
+        confirmFlashUntilMs = 0L
+        return null
     }
 
     fun setVoiceCapsuleColor(colorIndex: Int) {
@@ -161,18 +224,22 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
         currentState = state
         lastCustomMessage = customMessage
         if (state == VoiceContract.STATE_IDLE && customMessage.isNullOrEmpty()) {
+            confirmFlashText = null
+            confirmFlashUntilMs = 0L
             waveButton.setVisualState(VoiceContract.STATE_IDLE)
             visibility = View.GONE
             return
         }
         visibility = View.VISIBLE
+        val flash = activeFlashTextOrNull()
         statusText.text = when {
             !customMessage.isNullOrEmpty() -> customMessage
-            state == VoiceContract.STATE_LOADING -> if (googleSystemMode) "正在連接 Google 語音…" else "正在載入離線語音引擎…"
-            state == VoiceContract.STATE_LISTENING -> if (googleSystemMode) "Google 語音 · 即時轉譯" else "全程收音中 · 即時轉譯"
+            flash != null -> flash
+            state == VoiceContract.STATE_LOADING -> if (googleSystemMode) "連接 Google…" else "載入引擎…"
+            state == VoiceContract.STATE_LISTENING -> "即時轉譯中"
             state == VoiceContract.STATE_TRANSCRIBING -> "辨識轉寫中…"
-            state == VoiceContract.STATE_PAUSED_MANUAL -> "點選麥克風以聽寫"
-            else -> "點選麥克風以聽寫"
+            state == VoiceContract.STATE_PAUSED_MANUAL -> "點麥克風聽寫"
+            else -> "點麥克風聽寫"
         }
         refreshStatusColor()
         waveButton.setVisualState(state)
@@ -182,12 +249,16 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
         if (currentState != VoiceContract.STATE_LISTENING && currentState != VoiceContract.STATE_TRANSCRIBING) return
         waveButton.updateLevel(level0To100, speechDetected)
         if (currentState == VoiceContract.STATE_LISTENING) {
+            if (speechDetected && level0To100 >= VoiceAudioMeter.SYSTEM_RMS_LIVE_WAVE_LEVEL) {
+                confirmFlashText = null
+                confirmFlashUntilMs = 0L
+            }
+            val flash = activeFlashTextOrNull()
             statusText.text = when {
-                speechDetected && level0To100 >= VoiceAudioMeter.SYSTEM_RMS_LIVE_WAVE_LEVEL ->
-                    if (googleSystemMode) "Google 語音 · 轉譯中…" else "收音轉譯中…"
-                silenceRemainingSec in 1..3 ->
-                    if (googleSystemMode) "Google 語音…（${silenceRemainingSec} 秒後自動關閉）" else "全程收音中…（${silenceRemainingSec} 秒後自動關閉）"
-                else -> if (googleSystemMode) "Google 語音 · 即時轉譯" else "全程收音中 · 即時轉譯"
+                flash != null -> flash
+                speechDetected && level0To100 >= VoiceAudioMeter.SYSTEM_RMS_LIVE_WAVE_LEVEL -> "收音轉譯中…"
+                silenceRemainingSec in 1..3 -> "（${silenceRemainingSec} 秒後自動關閉）"
+                else -> "即時轉譯中"
             }
         }
     }
