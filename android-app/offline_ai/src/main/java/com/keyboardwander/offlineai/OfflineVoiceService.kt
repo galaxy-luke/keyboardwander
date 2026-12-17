@@ -176,7 +176,11 @@ class OfflineVoiceService : Service() {
             callback: IVoiceCallback?,
         ): Boolean {
             assertSameUid()
-            if (serviceDestroyed.get() || callback == null || sessionNonce <= 0L) return false
+            if (callback == null || sessionNonce <= 0L) return false
+            if (serviceDestroyed.get()) {
+                runCatching { callback.onError(sessionNonce, VoiceContract.ERR_ENGINE_ERR, VoiceContract.DETAIL_SERVICE_RESTARTING) }
+                return false
+            }
             if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                 errorCount++
                 runCatching { callback.onError(sessionNonce, VoiceContract.ERR_NO_MIC_PERM, "RECORD_AUDIO denied") }
@@ -216,7 +220,7 @@ class OfflineVoiceService : Service() {
                 finishRequested.set(false)
                 interruptRequested.set(false)
             }
-            googleSpeechBridge.requestStopAsync()
+            googleSpeechBridge.requestStopAsync(exceptNonce = sessionNonce)
 
             var waitForTrampolineLatch: CountDownLatch? = null
             if (!useGoogleSystem && !tryPromoteMicrophoneFgs()) {
@@ -247,6 +251,7 @@ class OfflineVoiceService : Service() {
                 synchronized(sessionLock) {
                     if (activeNonce.get() == sessionNonce) activeNonce.set(0L)
                 }
+                runCatching { callback.onError(sessionNonce, VoiceContract.ERR_ENGINE_ERR, VoiceContract.DETAIL_SERVICE_RESTARTING) }
                 return false
             }
 
@@ -300,7 +305,7 @@ class OfflineVoiceService : Service() {
                 audioCapturer.requestStopNonReleasingLocked()
                 demoteForegroundImmediate()
             }
-            googleSpeechBridge.requestStopAsync()
+            googleSpeechBridge.requestStopAsync(exceptNonce = sessionNonce)
             modelStore.resetVad()
             scheduleIdleShutdown()
         }

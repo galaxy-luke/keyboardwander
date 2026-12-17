@@ -26,6 +26,7 @@ object VoiceContract {
     const val ERR_AUDIO_ZERO_BLOCKED = 3
     const val ERR_FGS_DENIED = 4
     const val ERR_ENGINE_ERR = 5
+    const val DETAIL_SERVICE_RESTARTING = "service_restarting"
 
     // Audio metering cadence & countdown window
     const val LEVEL_EMIT_INTERVAL_MS = 45L

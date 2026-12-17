@@ -44,8 +44,9 @@ internal class GoogleSystemSpeechBridge(
     private var finishWatchdog: Runnable? = null
     private var interruptWatchdog: Runnable? = null
 
-    fun stopOnMainThread(expectedNonce: Long? = null) {
+    fun stopOnMainThread(expectedNonce: Long? = null, exceptNonce: Long? = null) {
         if (expectedNonce != null && activeSysNonce != expectedNonce) return
+        if (exceptNonce != null && activeSysNonce == exceptNonce) return
         ticker?.let { mainHandler.removeCallbacks(it) }
         ticker = null
         restartRunnable?.let { mainHandler.removeCallbacks(it) }
@@ -63,8 +64,8 @@ internal class GoogleSystemSpeechBridge(
         activeSysNonce = 0L
     }
 
-    fun requestStopAsync() {
-        mainHandler.post { stopOnMainThread() }
+    fun requestStopAsync(exceptNonce: Long? = null) {
+        mainHandler.post { stopOnMainThread(exceptNonce = exceptNonce) }
     }
 
     fun requestInterrupt(sessionNonce: Long) {

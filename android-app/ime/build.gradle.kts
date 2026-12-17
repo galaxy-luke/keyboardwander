@@ -16,6 +16,10 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
 }
 
 kotlin {
@@ -29,6 +33,7 @@ dependencies {
     // :ime MUST NOT depend on :app-settings, :offline_ai, networking, AdMob, Billing, Analytics, or Compose.
     implementation(project(":core-ffi"))
     implementation(project(":ipc-contract"))
+    testImplementation("junit:junit:4.13.2")
 }
 
 // Layer B: :ime Gradle runtimeClasspath DAG guard (STRICT air-gap: 0 network / ML Kit / GMS / ads)

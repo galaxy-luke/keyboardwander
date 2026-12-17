@@ -8,12 +8,16 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.database.ContentObserver
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.text.SpannableString
 import android.text.Spanned
@@ -135,12 +139,28 @@ class SettingsActivity : Activity() {
     private val undoDismissRunnable = Runnable { dismissUndoBanner() }
     private var pendingShowImeRunnable: Runnable? = null
 
-    // Wizard status snapshot
+    // Wizard status snapshot + live ContentObserver for immediate IME enable/selection updates
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var wizardStep1Ok: Boolean = false
     private var wizardStep2Ok: Boolean = false
     private var wizardStep3Ok: Boolean = false
     private var wizardVoicePermOk: Boolean = false
     private var wizardNotifPermOk: Boolean = true
+    private var imeSettingsObserverRegistered: Boolean = false
+    private val wizardRecheckRunnable = Runnable {
+        if (!isFinishing && !isDestroyed) {
+            refreshWizardStatusAndRender()
+        }
+    }
+    private val imeSettingsObserver = object : ContentObserver(mainHandler) {
+        override fun onChange(selfChange: Boolean) = onChange(selfChange, null)
+        override fun onChange(selfChange: Boolean, uri: Uri?) {
+            if (!isFinishing && !isDestroyed) {
+                refreshWizardStatusAndRender()
+                scheduleWizardStatusRecheck()
+            }
+        }
+    }
 
     private var pendingVoiceBgDownloadStart: ((allowBackground: Boolean) -> Unit)? = null
 
@@ -353,9 +373,16 @@ class SettingsActivity : Activity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        registerImeSettingsObserver()
+        refreshWizardStatusAndRender()
+    }
+
     override fun onResume() {
         super.onResume()
-        refreshWizardStatusSnapshot()
+        refreshWizardStatusAndRender()
+        scheduleWizardStatusRecheck()
         downloadCoordinator.refreshAll()
         advancedSection?.onResume()
         sponsorSection?.onResume()
@@ -404,7 +431,30 @@ class SettingsActivity : Activity() {
         renderVisibleTabWizardStatus()
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && !isFinishing && !isDestroyed) {
+            // System IME picker (showInputMethodPicker) is a dialog and NEVER triggers onResume();
+            // refresh immediately on focus return plus a short follow-up for OEM IMMS propagation.
+            refreshWizardStatusAndRender()
+            scheduleWizardStatusRecheck()
+        }
+    }
+
+    override fun onPause() {
+        mainHandler.removeCallbacks(wizardRecheckRunnable)
+        super.onPause()
+    }
+
+    override fun onStop() {
+        unregisterImeSettingsObserver()
+        mainHandler.removeCallbacks(wizardRecheckRunnable)
+        super.onStop()
+    }
+
     override fun onDestroy() {
+        unregisterImeSettingsObserver()
+        mainHandler.removeCallbacks(wizardRecheckRunnable)
         if (::mainFrame.isInitialized) {
             mainFrame.removeCallbacks(undoDismissRunnable)
             pendingShowImeRunnable?.let { mainFrame.removeCallbacks(it) }
@@ -933,11 +983,64 @@ class SettingsActivity : Activity() {
         requestPermissions(perms.toTypedArray(), REQ_WIZARD_PERMS)
     }
 
+    private fun registerImeSettingsObserver() {
+        if (imeSettingsObserverRegistered) return
+        runCatching {
+            val enabledUri = Settings.Secure.getUriFor(Settings.Secure.ENABLED_INPUT_METHODS)
+            val defaultUri = Settings.Secure.getUriFor(Settings.Secure.DEFAULT_INPUT_METHOD)
+            if (enabledUri != null) {
+                contentResolver.registerContentObserver(enabledUri, false, imeSettingsObserver)
+            }
+            if (defaultUri != null) {
+                contentResolver.registerContentObserver(defaultUri, false, imeSettingsObserver)
+            }
+            imeSettingsObserverRegistered = true
+        }
+    }
+
+    private fun unregisterImeSettingsObserver() {
+        if (!imeSettingsObserverRegistered) return
+        imeSettingsObserverRegistered = false
+        runCatching { contentResolver.unregisterContentObserver(imeSettingsObserver) }
+    }
+
+    private fun refreshWizardStatusAndRender() {
+        refreshWizardStatusSnapshot()
+        renderVisibleTabWizardStatus()
+    }
+
+    private fun scheduleWizardStatusRecheck() {
+        mainHandler.removeCallbacks(wizardRecheckRunnable)
+        mainHandler.postDelayed(wizardRecheckRunnable, 300L)
+    }
+
+    private fun matchesPackageImeId(imeId: String?, pkg: String): Boolean {
+        if (imeId.isNullOrBlank()) return false
+        return imeId.startsWith("$pkg/")
+    }
+
     private fun refreshWizardStatusSnapshot() {
-        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-        wizardStep1Ok = imm.enabledInputMethodList.any { it.packageName == packageName }
-        val defaultIme = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
-        wizardStep2Ok = defaultIme?.startsWith("$packageName/") == true
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        val currentInfoPkg = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            runCatching { imm?.currentInputMethodInfo?.packageName }.getOrNull()
+        } else {
+            null
+        }
+        val defaultIme = runCatching {
+            Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+        }.getOrNull()
+        wizardStep2Ok = (currentInfoPkg == packageName) || matchesPackageImeId(defaultIme, packageName)
+
+        val enabledFromImm = runCatching {
+            imm?.enabledInputMethodList?.any { it.packageName == packageName } == true
+        }.getOrDefault(false)
+        val enabledFromSecure = runCatching {
+            Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_INPUT_METHODS)
+                ?.split(':')
+                ?.any { matchesPackageImeId(it, packageName) } == true
+        }.getOrDefault(false)
+        wizardStep1Ok = enabledFromImm || enabledFromSecure || wizardStep2Ok
+
         wizardVoicePermOk = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         wizardNotifPermOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
