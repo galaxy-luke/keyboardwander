@@ -5,6 +5,8 @@ import android.os.Process
 import java.io.File
 import java.io.FileOutputStream
 import java.io.RandomAccessFile
+import java.nio.file.Files
+import java.nio.file.attribute.BasicFileAttributes
 import java.util.Properties
 
 /**
@@ -46,7 +48,7 @@ data class KeyboardWanderPrefs(
     val zhuyinShorthandEnabled: Boolean = true, // Show toneless / single-symbol / initial-only Zhuyin predictions before tone key
     val englishSuggestionsEnabled: Boolean = true, // Show English spelling suggestion cards (OFF = raw direct char output)
     val englishAutoCorrect: Boolean = false,  // Off by default: Space keeps literal typed letters (e.g. 'fo' stays 'fo')
-    val showToolbarVoiceIcon: Boolean = false, // Off by default (long-press comma [，🎤] already triggers voice; no duplicate!)
+    val showToolbarVoiceIcon: Boolean = true, // Shown by default to the right of [a文] on TopToolbar; hidden in password/armor modes
     val numberRowZhuyin: Boolean = false,     // Permanent 1-0 row above Daqian 41-key
     val numberRowEnglish: Boolean = false,    // Permanent 1-0 row above English QWERTY
     val zhuyinMixedEnglish: Boolean = false,  // Off by default: pure Zhuyin output; opt-in for CN/EN mixed typing + QWERTY legends
@@ -62,6 +64,7 @@ data class KeyboardWanderPrefs(
     val voiceCompactMode: Boolean = true,     // Default: hide full keyboard during voice + 2-row candidates for max screen visibility
     val voiceSilenceTimeoutSec: Int = 8,      // 5..15s continuous no-human-speech auto-stop
     val voiceNoiseFilterLevel: Int = 2,       // 1 = relaxed (0.40), 2 = standard (0.55), 3 = strong (0.70)
+    val voiceCapsuleColor: Int = 1,           // 1 = 警示紅 (#E11D48), 2 = 亮海青 (#0284C7), 3 = 訊號翠綠 (#059669), 4 = 暖亮橘 (#EA580C)
     val handwritingInkColor: Int = 1,         // 1 = SwiftKey Magenta (#E040FB), 2 = Cyan (#4FC3F7), 3 = White (#FFFFFF)
     val handwritingShowBopomofo: Boolean = true, // Annotate single-char handwriting candidates with Zhuyin reading
     val handwritingAutoCommitMs: Int = 700,   // 400..1600ms pause after last stroke -> auto-commit & clear canvas
@@ -84,6 +87,7 @@ data class KeyboardWanderPrefs(
     }
 
     companion object {
+        const val CURRENT_SCHEMA_VERSION = 10
         const val VOICE_WHISPER = 1
         const val VOICE_ZIPFORMER = 2
         const val VOICE_HYBRID = 3
@@ -99,18 +103,73 @@ data class KeyboardWanderPrefs(
         const val DOUBLE_PINYIN_ZIRANMA = 2
         const val DOUBLE_PINYIN_MSPY = 3
         const val DOUBLE_PINYIN_GUOBIAO = 4
+        const val VOICE_CAPSULE_COLOR_RED = 1
+        const val VOICE_CAPSULE_COLOR_CYAN = 2
+        const val VOICE_CAPSULE_COLOR_GREEN = 3
+        const val VOICE_CAPSULE_COLOR_ORANGE = 4
+
+        /**
+         * High-contrast listening capsule fill colors (indices 1..4).
+         * All 4 colors satisfy WCAG 2.1 non-text contrast >= 3.0:1 against #FFFFFF equalizer bars.
+         */
+        val VOICE_CAPSULE_COLORS: List<Int> = listOf(
+            0xFFE11D48.toInt(), // 1: 警示紅 (4.70:1)
+            0xFF0284C7.toInt(), // 2: 亮海青 (4.10:1)
+            0xFF059669.toInt(), // 3: 訊號翠綠 (3.77:1)
+            0xFFEA580C.toInt(), // 4: 暖亮橘 (3.56:1)
+        )
+
+        val VOICE_CAPSULE_COLOR_NAMES: List<String> = listOf(
+            "警示紅",
+            "亮海青",
+            "訊號翠綠",
+            "暖亮橘",
+        )
+
+        fun resolveVoiceCapsuleColor(colorIndex: Int): Int =
+            VOICE_CAPSULE_COLORS[colorIndex.coerceIn(1, VOICE_CAPSULE_COLORS.size) - 1]
+
+        fun voiceCapsuleColorName(colorIndex: Int): String =
+            VOICE_CAPSULE_COLOR_NAMES[colorIndex.coerceIn(1, VOICE_CAPSULE_COLOR_NAMES.size) - 1]
+
         private const val FILE_NAME = "fk_prefs.properties"
         private const val LOCK_NAME = "fk_prefs.lock"
         private const val METRICS_FILE_NAME = "fk_ime_metrics.json"
         private const val METRICS_LOCK_NAME = "fk_ime_metrics.lock"
         private const val RESIZE_TRIGGER_FILE = "fk_open_resize.flag"
 
+        internal data class FileStamp(
+            val fileKey: Any?,
+            val epochSec: Long,
+            val nano: Int,
+            val size: Long,
+        )
+
+        private val MISSING_STAMP = FileStamp(
+            fileKey = null,
+            epochSec = Long.MIN_VALUE,
+            nano = -1,
+            size = -1L,
+        )
+
         private val inProcessLock = Any()
-        private data class PrefsCache(val path: String, val stamp: Long, val value: KeyboardWanderPrefs)
+        private data class PrefsCache(val path: String, val stamp: FileStamp, val value: KeyboardWanderPrefs)
         @Volatile private var prefsCache: PrefsCache? = null
 
-        private fun fileStamp(f: File): Long =
-            if (f.isFile) (f.lastModified() xor (f.length() shl 20)) else 0L
+        private fun fileStamp(f: File): FileStamp? {
+            if (!f.isFile) return MISSING_STAMP
+            return runCatching {
+                val attrs = Files.readAttributes(f.toPath(), BasicFileAttributes::class.java)
+                if (!attrs.isRegularFile) return MISSING_STAMP
+                val mtime = attrs.lastModifiedTime().toInstant()
+                FileStamp(
+                    fileKey = attrs.fileKey(),
+                    epochSec = mtime.epochSecond,
+                    nano = mtime.nano,
+                    size = attrs.size(),
+                )
+            }.getOrNull()
+        }
 
         private fun deFilesDir(context: Context): File =
             context.createDeviceProtectedStorageContext().filesDir
@@ -159,7 +218,7 @@ data class KeyboardWanderPrefs(
                 val path = f.absolutePath
                 val stamp = fileStamp(f)
                 val snap = prefsCache
-                if (snap != null && snap.path == path && snap.stamp == stamp) {
+                if (stamp != null && snap != null && snap.path == path && snap.stamp == stamp) {
                     return snap.value
                 }
                 val parsed = if (!f.isFile) {
@@ -169,16 +228,20 @@ data class KeyboardWanderPrefs(
                     runCatching { f.inputStream().use { p.load(it) } }
                     fromProperties(p)
                 }
-                prefsCache = PrefsCache(path, stamp, parsed)
+                if (stamp != null) {
+                    prefsCache = PrefsCache(path, stamp, parsed)
+                } else {
+                    prefsCache = null
+                }
                 return parsed
             }
         }
 
         internal fun fromProperties(p: Properties): KeyboardWanderPrefs {
             val schema = p.getProperty("schemaVersion")?.toIntOrNull() ?: 1
-            // Schema v2 de-duplicates toolbar mic icon since bottom comma [，🎤] handles voice cleanly
+            // Schema v10 enables the toolbar voice icon to the right of [a文] by default (one-time migration)
             val toolbarVoiceDefault =
-                if (schema < 2) false else (p.getProperty("showToolbarVoiceIcon")?.toBooleanStrictOrNull() ?: false)
+                if (schema < 10) true else (p.getProperty("showToolbarVoiceIcon")?.toBooleanStrictOrNull() ?: true)
             // Schema v3 enables the upgraded 2-column armored clipboard + offline translate toolbar button by default
             val clipboardDefault =
                 if (schema < 3) true else (p.getProperty("clipboardHistoryEnabled")?.toBooleanStrictOrNull() ?: true)
@@ -248,6 +311,7 @@ data class KeyboardWanderPrefs(
                 voiceCompactMode = p.getProperty("voiceCompactMode")?.toBooleanStrictOrNull() ?: true,
                 voiceSilenceTimeoutSec = p.getProperty("voiceSilenceTimeoutSec")?.toIntOrNull()?.coerceIn(5, 15) ?: 8,
                 voiceNoiseFilterLevel = p.getProperty("voiceNoiseFilterLevel")?.toIntOrNull()?.coerceIn(1, 3) ?: 2,
+                voiceCapsuleColor = p.getProperty("voiceCapsuleColor")?.toIntOrNull()?.coerceIn(1, 4) ?: 1,
                 handwritingInkColor = p.getProperty("handwritingInkColor")?.toIntOrNull()?.coerceIn(1, 3) ?: 1,
                 handwritingShowBopomofo = p.getProperty("handwritingShowBopomofo")?.toBooleanStrictOrNull() ?: true,
                 handwritingAutoCommitMs = p.getProperty("handwritingAutoCommitMs")?.toIntOrNull()?.coerceIn(400, 1600) ?: 700,
@@ -267,7 +331,7 @@ data class KeyboardWanderPrefs(
         }
 
         internal fun toProperties(prefs: KeyboardWanderPrefs): Properties = Properties().apply {
-            setProperty("schemaVersion", "9")
+            setProperty("schemaVersion", CURRENT_SCHEMA_VERSION.toString())
             setProperty("heightPercent", prefs.heightPercent.toString())
             setProperty("fontScalePercent", prefs.fontScalePercent.toString())
             setProperty("keyCornerRadiusDp", prefs.keyCornerRadiusDp.toString())
@@ -317,6 +381,7 @@ data class KeyboardWanderPrefs(
             setProperty("voiceCompactMode", prefs.voiceCompactMode.toString())
             setProperty("voiceSilenceTimeoutSec", prefs.voiceSilenceTimeoutSec.toString())
             setProperty("voiceNoiseFilterLevel", prefs.voiceNoiseFilterLevel.toString())
+            setProperty("voiceCapsuleColor", prefs.voiceCapsuleColor.coerceIn(1, 4).toString())
             setProperty("handwritingInkColor", prefs.handwritingInkColor.toString())
             setProperty("handwritingShowBopomofo", prefs.handwritingShowBopomofo.toString())
             setProperty("handwritingAutoCommitMs", prefs.handwritingAutoCommitMs.toString())
@@ -340,7 +405,8 @@ data class KeyboardWanderPrefs(
             runCatching {
                 withCrossProcessLock(dir, LOCK_NAME) {
                     val ok = writeAtomicLocked(target) { fos -> p.store(fos, "Keyboard-Wander DE Prefs") }
-                    prefsCache = if (ok) PrefsCache(target.absolutePath, fileStamp(target), prefs) else null
+                    val newStamp = if (ok) fileStamp(target) else null
+                    prefsCache = if (newStamp != null) PrefsCache(target.absolutePath, newStamp, prefs) else null
                 }
             }
         }
@@ -371,7 +437,8 @@ data class KeyboardWanderPrefs(
                     val updated = transform(loadFromFile(target))
                     val p = toProperties(updated)
                     val ok = writeAtomicLocked(target) { fos -> p.store(fos, "Keyboard-Wander DE Prefs") }
-                    prefsCache = if (ok) PrefsCache(target.absolutePath, fileStamp(target), updated) else null
+                    val newStamp = if (ok) fileStamp(target) else null
+                    prefsCache = if (newStamp != null) PrefsCache(target.absolutePath, newStamp, updated) else null
                     updated
                 }
             }.getOrElse { load(context) }

@@ -7,6 +7,10 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.attribute.FileTime
+import java.time.Instant
+import java.util.Properties
 
 class KeyboardWanderIpcUnitTest {
 
@@ -29,8 +33,8 @@ class KeyboardWanderIpcUnitTest {
             assertEquals(140, p.heightPercent)
             assertEquals(80, p.fontScalePercent)
             assertEquals(32, p.candidateFontSp)
-            // Schema v1 -> v2 de-duplicates toolbar mic icon
-            assertFalse(p.showToolbarVoiceIcon)
+            // Schema v1 -> v10 enables toolbar voice icon by default
+            assertTrue(p.showToolbarVoiceIcon)
             assertEquals(400, p.handwritingAutoCommitMs)
             assertEquals(15, p.voiceSilenceTimeoutSec)
         } finally {
@@ -195,7 +199,7 @@ class KeyboardWanderIpcUnitTest {
         val tmp = File.createTempFile("fk_prefs_v9_", ".properties")
         try {
             val props = KeyboardWanderPrefs.toProperties(custom)
-            assertEquals("9", props.getProperty("schemaVersion"))
+            assertEquals("10", props.getProperty("schemaVersion"))
             tmp.outputStream().use { props.store(it, "test v9") }
             val loaded = KeyboardWanderPrefs.loadFromFile(tmp)
             assertEquals(11, loaded.keyCornerRadiusDp)
@@ -289,6 +293,146 @@ class KeyboardWanderIpcUnitTest {
             assertTrue(tmp.delete())
             val afterDelete = KeyboardWanderPrefs.loadFromFile(tmp)
             assertEquals(KeyboardWanderPrefs().heightPercent, afterDelete.heightPercent)
+        } finally {
+            tmp.delete()
+        }
+    }
+
+    @Test
+    fun schemaV9ToV10MigrationAndVoiceCapsuleColorSanitization() {
+        val v9Props = Properties().apply {
+            setProperty("schemaVersion", "9")
+            setProperty("showToolbarVoiceIcon", "false")
+        }
+        val migrated = KeyboardWanderPrefs.fromProperties(v9Props)
+        assertTrue(migrated.showToolbarVoiceIcon)
+        assertEquals(1, migrated.voiceCapsuleColor)
+
+        val v10ExplicitOff = Properties().apply {
+            setProperty("schemaVersion", "10")
+            setProperty("showToolbarVoiceIcon", "false")
+            setProperty("voiceCapsuleColor", "3")
+        }
+        val preserved = KeyboardWanderPrefs.fromProperties(v10ExplicitOff)
+        assertFalse(preserved.showToolbarVoiceIcon)
+        assertEquals(3, preserved.voiceCapsuleColor)
+
+        val outOfRangeLow = Properties().apply {
+            setProperty("schemaVersion", "10")
+            setProperty("voiceCapsuleColor", "0")
+        }
+        assertEquals(1, KeyboardWanderPrefs.fromProperties(outOfRangeLow).voiceCapsuleColor)
+
+        val outOfRangeHigh = Properties().apply {
+            setProperty("schemaVersion", "10")
+            setProperty("voiceCapsuleColor", "9")
+        }
+        assertEquals(4, KeyboardWanderPrefs.fromProperties(outOfRangeHigh).voiceCapsuleColor)
+
+        val roundTrip = KeyboardWanderPrefs.fromProperties(
+            KeyboardWanderPrefs.toProperties(
+                KeyboardWanderPrefs(showToolbarVoiceIcon = false, voiceCapsuleColor = 2),
+            ),
+        )
+        assertFalse(roundTrip.showToolbarVoiceIcon)
+        assertEquals(2, roundTrip.voiceCapsuleColor)
+    }
+
+    @Test
+    fun voiceCapsuleColorsPassWcagNonTextContrastAgainstWhite() {
+        assertEquals(4, KeyboardWanderPrefs.VOICE_CAPSULE_COLORS.size)
+        assertEquals(4, KeyboardWanderPrefs.VOICE_CAPSULE_COLOR_NAMES.size)
+        val white = 0xFFFFFFFF.toInt()
+        for ((idx, bgColor) in KeyboardWanderPrefs.VOICE_CAPSULE_COLORS.withIndex()) {
+            val ratio = contrastRatio(white, bgColor)
+            assertTrue(
+                "Voice capsule color #${idx + 1} contrast=$ratio < 3.0",
+                ratio >= 3.0,
+            )
+        }
+        assertEquals(KeyboardWanderPrefs.VOICE_CAPSULE_COLORS[0], KeyboardWanderPrefs.resolveVoiceCapsuleColor(0))
+        assertEquals(KeyboardWanderPrefs.VOICE_CAPSULE_COLORS[3], KeyboardWanderPrefs.resolveVoiceCapsuleColor(9))
+        assertEquals("警示紅", KeyboardWanderPrefs.voiceCapsuleColorName(1))
+    }
+
+    @Test
+    fun featuredThemeIdsResolveInThemeCatalog() {
+        assertEquals(6, ThemeCatalog.FEATURED_THEME_IDS.size)
+        assertEquals(6, ThemeCatalog.FEATURED_THEME_IDS.toSet().size)
+        for (id in ThemeCatalog.FEATURED_THEME_IDS) {
+            val found = ThemeCatalog.findById(id)
+            assertNotNull("Featured theme '$id' missing from ThemeCatalog", found)
+            assertEquals(id, found!!.id)
+        }
+    }
+
+    @Test
+    fun backupCodecLegacyV9AndCurrentV10RoundTripKeepsSchemaV1() {
+        assertEquals(1, KeyboardWanderBackupCodec.SCHEMA_VERSION)
+
+        val legacySnap = KeyboardWanderBackupCodec.BackupSnapshot(
+            schemaVersion = KeyboardWanderBackupCodec.SCHEMA_VERSION,
+            exportedAtMs = 1_735_000_000_000L,
+            prefsProperties = "schemaVersion=9\nheightPercent=115\nshowToolbarVoiceIcon=false\n",
+        )
+        val legacyDecoded = KeyboardWanderBackupCodec.decodeFromUtf8(
+            KeyboardWanderBackupCodec.encodeToUtf8(legacySnap),
+        )
+        assertNotNull(legacyDecoded)
+        assertEquals(1, legacyDecoded!!.schemaVersion)
+        val legacyProps = Properties().apply {
+            java.io.StringReader(legacyDecoded.prefsProperties).use { load(it) }
+        }
+        val legacyPrefs = KeyboardWanderPrefs.fromProperties(legacyProps)
+        assertEquals(115, legacyPrefs.heightPercent)
+        assertTrue(legacyPrefs.showToolbarVoiceIcon)
+        assertEquals(1, legacyPrefs.voiceCapsuleColor)
+
+        val v10Serialized = KeyboardWanderPrefs.toProperties(
+            KeyboardWanderPrefs(
+                heightPercent = 122,
+                showToolbarVoiceIcon = false,
+                voiceCapsuleColor = 4,
+            ),
+        )
+        val sw = java.io.StringWriter()
+        v10Serialized.store(sw, null)
+        val v10Snap = KeyboardWanderBackupCodec.BackupSnapshot(
+            schemaVersion = KeyboardWanderBackupCodec.SCHEMA_VERSION,
+            exportedAtMs = 1_735_000_123_456L,
+            prefsProperties = sw.toString(),
+        )
+        val v10Decoded = KeyboardWanderBackupCodec.decodeFromUtf8(
+            KeyboardWanderBackupCodec.encodeToUtf8(v10Snap),
+        )
+        assertNotNull(v10Decoded)
+        assertEquals(1, v10Decoded!!.schemaVersion)
+        val v10Props = Properties().apply {
+            java.io.StringReader(v10Decoded.prefsProperties).use { load(it) }
+        }
+        val v10Prefs = KeyboardWanderPrefs.fromProperties(v10Props)
+        assertEquals(122, v10Prefs.heightPercent)
+        assertFalse(v10Prefs.showToolbarVoiceIcon)
+        assertEquals(4, v10Prefs.voiceCapsuleColor)
+    }
+
+    @Test
+    fun fileStampInvalidatesCacheOnSameSecondSameLengthNanoUpdate() {
+        val tmp = File.createTempFile("fk_prefs_stamp_", ".properties")
+        try {
+            val contentA = "schemaVersion=10\nheightPercent=105\n"
+            val contentB = "schemaVersion=10\nheightPercent=122\n"
+            assertEquals(contentA.toByteArray().size, contentB.toByteArray().size)
+
+            tmp.writeText(contentA)
+            Files.setLastModifiedTime(tmp.toPath(), FileTime.from(Instant.ofEpochSecond(1_700_000_000L, 100_000L)))
+            val first = KeyboardWanderPrefs.loadFromFile(tmp)
+            assertEquals(105, first.heightPercent)
+
+            tmp.writeText(contentB)
+            Files.setLastModifiedTime(tmp.toPath(), FileTime.from(Instant.ofEpochSecond(1_700_000_000L, 200_000L)))
+            val updated = KeyboardWanderPrefs.loadFromFile(tmp)
+            assertEquals(122, updated.heightPercent)
         } finally {
             tmp.delete()
         }

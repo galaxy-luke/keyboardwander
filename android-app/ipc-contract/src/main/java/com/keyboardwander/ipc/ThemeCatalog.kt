@@ -10,6 +10,15 @@ object ThemeCatalog {
     const val DEFAULT_LIGHT_ID = "breeze_mint"
     const val DEFAULT_DARK_ID = "deep_mint"
 
+    val FEATURED_THEME_IDS: List<String> = listOf(
+        "breeze_mint",
+        "deep_mint",
+        "pure_white",
+        "oled_black",
+        "warm_paper",
+        "midnight_navy",
+    )
+
     val all: List<ImeThemePalette> = listOf(
         // ==================== 1. 基礎與系統預設 (4) ====================
         ImeThemePalette(
