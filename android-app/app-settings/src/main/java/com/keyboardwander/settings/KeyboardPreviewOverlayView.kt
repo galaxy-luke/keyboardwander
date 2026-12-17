@@ -43,9 +43,10 @@ class KeyboardPreviewOverlayView(context: Context) : View(context) {
     private val keyShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val keyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val fnPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val langFrameFillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val langKeyBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 1.5f * density
+        strokeWidth = 1.15f * density
     }
     private val enterPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val bsPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -70,6 +71,7 @@ class KeyboardPreviewOverlayView(context: Context) : View(context) {
     private val rect = RectF()
     private val shadowRect = RectF()
     private val langBorderRect = RectF()
+    private val langInnerRect = RectF()
 
     init {
         isClickable = false
@@ -91,10 +93,15 @@ class KeyboardPreviewOverlayView(context: Context) : View(context) {
         keyShadowPaint.color = p.keyShadow
         keyPaint.color = p.keyBg
         fnPaint.color = p.fnKeyBg
-        langKeyBorderPaint.color = if (p.isDark) {
-            blendColor(p.fnKeyBg, p.candPrimaryText, 0.48f)
+        langFrameFillPaint.color = if (p.isDark) {
+            blendColor(p.fnKeyBg, p.candPrimaryText, 0.22f)
         } else {
-            blendColor(p.fnKeyBg, p.accentBg, 0.42f)
+            blendColor(p.keyBg, p.accentBg, 0.14f)
+        }
+        langKeyBorderPaint.color = if (p.isDark) {
+            blendColor(p.fnKeyBg, p.candPrimaryText, 0.50f)
+        } else {
+            blendColor(p.fnKeyBg, p.accentBg, 0.45f)
         }
         enterPaint.color = p.accentBg
         bsPaint.color = p.fnKeyBg
@@ -245,22 +252,33 @@ class KeyboardPreviewOverlayView(context: Context) : View(context) {
                 val isBs = lbl == "⌫"
                 val isEnter = lbl == "搜尋"
                 val isFn = lbl == "123" || lbl == "中/En"
-                if (!isEnter) {
-                    shadowRect.set(rect.left, rect.top + shadowOffsetPx, rect.right, rect.bottom + shadowOffsetPx)
-                    canvas.drawRoundRect(shadowRect, corner, corner, keyShadowPaint)
-                }
-                val p = when {
-                    isEnter -> enterPaint
-                    isBs -> bsPaint
-                    isFn -> fnPaint
-                    else -> keyPaint
-                }
-                canvas.drawRoundRect(rect, corner, corner, p)
-                if (lbl == "中/En") {
+                val isLangToggle = (lbl == "中/En")
+                if (isLangToggle) {
+                    canvas.drawRoundRect(rect, corner, corner, langFrameFillPaint)
                     val inset = langKeyBorderPaint.strokeWidth * 0.5f
                     langBorderRect.set(rect.left + inset, rect.top + inset, rect.right - inset, rect.bottom - inset)
                     val borderR = (corner - inset).coerceAtLeast(0f)
                     canvas.drawRoundRect(langBorderRect, borderR, borderR, langKeyBorderPaint)
+                    val frameW = (4.2f * density)
+                        .coerceAtMost(((kw - 26f * density) * 0.5f).coerceAtLeast(2.0f * density))
+                        .coerceAtMost(((rowH - 26f * density) * 0.5f).coerceAtLeast(2.0f * density))
+                    langInnerRect.set(rect.left + frameW, rect.top + frameW, rect.right - frameW, rect.bottom - frameW)
+                    val innerR = (corner - frameW * 0.65f).coerceAtLeast(3f * density)
+                    shadowRect.set(langInnerRect.left, langInnerRect.top + shadowOffsetPx * 0.8f, langInnerRect.right, langInnerRect.bottom + shadowOffsetPx * 0.8f)
+                    canvas.drawRoundRect(shadowRect, innerR, innerR, keyShadowPaint)
+                    canvas.drawRoundRect(langInnerRect, innerR, innerR, fnPaint)
+                } else {
+                    if (!isEnter) {
+                        shadowRect.set(rect.left, rect.top + shadowOffsetPx, rect.right, rect.bottom + shadowOffsetPx)
+                        canvas.drawRoundRect(shadowRect, corner, corner, keyShadowPaint)
+                    }
+                    val p = when {
+                        isEnter -> enterPaint
+                        isBs -> bsPaint
+                        isFn -> fnPaint
+                        else -> keyPaint
+                    }
+                    canvas.drawRoundRect(rect, corner, corner, p)
                 }
                 textPaint.color = if (isEnter) palette.accentText else palette.keyMainText
                 textPaint.textSize = when {

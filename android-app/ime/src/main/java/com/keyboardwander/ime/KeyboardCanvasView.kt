@@ -54,7 +54,11 @@ class KeyboardCanvasView(context: Context) : View(context) {
     var listener: Listener? = null
     private val feedbackHelper = FeedbackHelper(context)
 
-    private data class KeyBox(val spec: KeySpec, val rect: RectF)
+    private data class KeyBox(
+        val spec: KeySpec,
+        val rect: RectF,
+        val hitRect: RectF = rect,
+    )
 
     private enum class FlickDir {
         NONE,
@@ -235,9 +239,10 @@ class KeyboardCanvasView(context: Context) : View(context) {
     private val keyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val numpadKeyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val fnKeyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val langFrameFillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val langKeyBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 1.5f * density
+        strokeWidth = 1.15f * density
     }
     private val backspaceKeyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val enterKeyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -350,12 +355,17 @@ class KeyboardCanvasView(context: Context) : View(context) {
         keyPaint.color = newPalette.keyBg
         numpadKeyPaint.color = newPalette.keyBg
         fnKeyPaint.color = newPalette.fnKeyBg
-        // Theme-matched soft/light accent border for bottom-left [中/En] key so it stands out
-        // cleanly from neighboring keys without shrinking its height or width.
-        langKeyBorderPaint.color = if (newPalette.isDark) {
-            blendColor(newPalette.fnKeyBg, newPalette.candPrimaryText, 0.48f)
+        // Theme-matched soft/light non-clickable outer guard frame around [中/En] so outer height
+        // stays 100% flush with neighboring keys while physically isolating the clickable inner keycap.
+        langFrameFillPaint.color = if (newPalette.isDark) {
+            blendColor(newPalette.fnKeyBg, newPalette.candPrimaryText, 0.22f)
         } else {
-            blendColor(newPalette.fnKeyBg, newPalette.accentBg, 0.42f)
+            blendColor(newPalette.keyBg, newPalette.accentBg, 0.14f)
+        }
+        langKeyBorderPaint.color = if (newPalette.isDark) {
+            blendColor(newPalette.fnKeyBg, newPalette.candPrimaryText, 0.50f)
+        } else {
+            blendColor(newPalette.fnKeyBg, newPalette.accentBg, 0.45f)
         }
         backspaceKeyPaint.color = newPalette.fnKeyBg
         enterKeyPaint.color = newPalette.accentBg
@@ -543,7 +553,17 @@ class KeyboardCanvasView(context: Context) : View(context) {
             for (k in row) {
                 val kw = unitW * k.weight
                 val rect = RectF(cursorX, top, cursorX + kw, bottom)
-                keyBoxes.add(KeyBox(k, rect))
+                val hitRect = if (k.action == KeyAction.MODE_TOGGLE_ZH_EN) {
+                    // Non-clickable protective frame inset: outer frame stays 100% flush in height/width
+                    // with neighboring keys while touches on the frame itself are absorbed (dead-zone).
+                    val frameW = (4.2f * density)
+                        .coerceAtMost(((kw - 26f * density) * 0.5f).coerceAtLeast(2.0f * density))
+                        .coerceAtMost(((rowH - 26f * density) * 0.5f).coerceAtLeast(2.0f * density))
+                    RectF(rect.left + frameW, rect.top + frameW, rect.right - frameW, rect.bottom - frameW)
+                } else {
+                    rect
+                }
+                keyBoxes.add(KeyBox(k, rect, hitRect))
                 cursorX += kw + keyGap
             }
         }
@@ -583,19 +603,26 @@ class KeyboardCanvasView(context: Context) : View(context) {
 
     private fun findKeyAt(x: Float, y: Float): KeyBox? {
         for (box in keyBoxes) {
-            if (box.rect.contains(x, y)) return box
+            if (box.hitRect.contains(x, y)) return box
+        }
+        // Absorb touches landing on the non-clickable protective frame around [中/En]
+        // (inside outer visual frame `box.rect`, outside clickable inner button `box.hitRect`).
+        for (box in keyBoxes) {
+            if (box.spec.action == KeyAction.MODE_TOGGLE_ZH_EN && box.rect.contains(x, y)) {
+                return null
+            }
         }
         var best: KeyBox? = null
         var bestDist = Float.MAX_VALUE
         for (box in keyBoxes) {
-            // Never capture gap-fallback touches from the safety moat above (ㄈ/Shift) or right (123) of [中/En]
+            // Never capture gap-fallback touches from above (ㄈ/Shift) or right (123) of [中/En]
             if (box.spec.action == KeyAction.MODE_TOGGLE_ZH_EN &&
-                (y < box.rect.top || x > box.rect.right)
+                (y < box.hitRect.top || x > box.hitRect.right)
             ) {
                 continue
             }
-            val cx = box.rect.centerX()
-            val cy = box.rect.centerY()
+            val cx = box.hitRect.centerX()
+            val cy = box.hitRect.centerY()
             val d = (x - cx) * (x - cx) + (y - cy) * (y - cy)
             if (d < bestDist) {
                 bestDist = d
@@ -638,12 +665,10 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 box.spec.isFunctional -> fnKeyPaint
                 else -> keyPaint
             }
-            if (!isPressed && !isEnter && !isCapsLock) {
-                shadowRect.set(box.rect.left, box.rect.top + shadowOffsetPx, box.rect.right, box.rect.bottom + shadowOffsetPx)
-                canvas.drawRoundRect(shadowRect, cornerRadius, cornerRadius, keyShadowPaint)
-            }
-            canvas.drawRoundRect(box.rect, cornerRadius, cornerRadius, paint)
-            if (box.spec.action == KeyAction.MODE_TOGGLE_ZH_EN) {
+            val isLangToggle = (box.spec.action == KeyAction.MODE_TOGGLE_ZH_EN)
+            if (isLangToggle) {
+                // 1) Full-height non-clickable soft protective frame (flush with neighboring keys)
+                canvas.drawRoundRect(box.rect, cornerRadius, cornerRadius, langFrameFillPaint)
                 val inset = langKeyBorderPaint.strokeWidth * 0.5f
                 langBorderRect.set(
                     box.rect.left + inset,
@@ -653,6 +678,24 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 )
                 val borderRadius = (cornerRadius - inset).coerceAtLeast(0f)
                 canvas.drawRoundRect(langBorderRect, borderRadius, borderRadius, langKeyBorderPaint)
+                // 2) Clickable inner [中/En] keycap inset inside the protective frame
+                val innerRadius = (cornerRadius - (box.hitRect.left - box.rect.left) * 0.65f).coerceAtLeast(3f * density)
+                if (!isPressed) {
+                    shadowRect.set(
+                        box.hitRect.left,
+                        box.hitRect.top + shadowOffsetPx * 0.8f,
+                        box.hitRect.right,
+                        box.hitRect.bottom + shadowOffsetPx * 0.8f,
+                    )
+                    canvas.drawRoundRect(shadowRect, innerRadius, innerRadius, keyShadowPaint)
+                }
+                canvas.drawRoundRect(box.hitRect, innerRadius, innerRadius, paint)
+            } else {
+                if (!isPressed && !isEnter && !isCapsLock) {
+                    shadowRect.set(box.rect.left, box.rect.top + shadowOffsetPx, box.rect.right, box.rect.bottom + shadowOffsetPx)
+                    canvas.drawRoundRect(shadowRect, cornerRadius, cornerRadius, keyShadowPaint)
+                }
+                canvas.drawRoundRect(box.rect, cornerRadius, cornerRadius, paint)
             }
 
             if (box.spec.action == KeyAction.MODE_IME_SWITCH) {
@@ -705,19 +748,20 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 isShort -> 19f * fontScale * density
                 else -> 13.5f * fontScale * density
             }
+            val contentRect = box.hitRect
             // Safe-zone bounding-box clamp: even at 140% font scale, main glyphs NEVER collide
             // with top-right corner long-press symbols OR bottom-right QWERTY mixed-EN legends!
             val subSize = (8.5f + (fontScale - 1f) * 2.5f).coerceIn(8.0f, 10.2f) * density
             val safeMaxH = if (hasCornerSub && !isEnter) {
-                (box.rect.height() - subSize - 5f * density).coerceAtLeast(11f * density)
+                (contentRect.height() - subSize - 5f * density).coerceAtLeast(11f * density)
             } else {
-                box.rect.height() * 0.78f
+                contentRect.height() * 0.78f
             }
             if (targetSize > safeMaxH) {
                 targetSize = safeMaxH
             }
             labelPaint.textSize = targetSize
-            val maxW = box.rect.width() * when {
+            val maxW = contentRect.width() * when {
                 (hasCornerSub || hasBottomRight) && !isEnter && isShort -> 0.66f
                 else -> 0.86f
             }
@@ -728,9 +772,9 @@ class KeyboardCanvasView(context: Context) : View(context) {
 
             // Shift main glyph cleanly into left safe-zone when right-edge corner legends exist
             val mainX = if ((hasCornerSub || hasBottomRight) && !isEnter && isShort) {
-                box.rect.centerX() - (3.2f * density).coerceAtMost(box.rect.width() * 0.11f)
+                contentRect.centerX() - (3.2f * density).coerceAtMost(contentRect.width() * 0.11f)
             } else {
-                box.rect.centerX()
+                contentRect.centerX()
             }
             val mainYOffset = when {
                 isEnter && hasCornerSub -> 3f * density
@@ -738,16 +782,16 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 hasCornerSub -> (subSize * 0.42f).coerceAtMost(5.5f * density)
                 else -> 0f
             }
-            val textY = box.rect.centerY() + mainYOffset - (labelPaint.descent() + labelPaint.ascent()) * 0.5f
+            val textY = contentRect.centerY() + mainYOffset - (labelPaint.descent() + labelPaint.ascent()) * 0.5f
             canvas.drawText(box.spec.label, mainX, textY, labelPaint)
 
             if (hasCornerSub) {
                 if (box.spec.action == KeyAction.MODE_TOGGLE_ZH_EN && simplifiedMode) {
                     // High-contrast theme-matched highlight pill for Simplified mode ("簡") on [中/En]
-                    val badgeW = 15.5f * density
-                    val badgeH = 12.5f * density
-                    val bRight = box.rect.right - 2.0f * density
-                    val bTop = box.rect.top + 2.0f * density
+                    val badgeW = 14.5f * density
+                    val badgeH = 11.5f * density
+                    val bRight = contentRect.right - 1.5f * density
+                    val bTop = contentRect.top + 1.5f * density
                     subBadgeRect.set(bRight - badgeW, bTop, bRight, bTop + badgeH)
                     canvas.drawRoundRect(subBadgeRect, 3.5f * density, 3.5f * density, subBadgePaint)
                     val by = subBadgeRect.centerY() - (subBadgeTextPaint.descent() + subBadgeTextPaint.ascent()) * 0.5f
@@ -757,8 +801,8 @@ class KeyboardCanvasView(context: Context) : View(context) {
                     subLabelPaint.textSize = if (isEnter || isCapsLock) 8.8f * density else subSize
                     canvas.drawText(
                         box.spec.subLabel,
-                        box.rect.right - 2.6f * density,
-                        box.rect.top + subLabelPaint.textSize + 1.5f * density,
+                        contentRect.right - 2.2f * density,
+                        contentRect.top + subLabelPaint.textSize + 1.2f * density,
                         subLabelPaint,
                     )
                 }
