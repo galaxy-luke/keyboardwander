@@ -303,8 +303,11 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
             orientation = VERTICAL
             gravity = Gravity.CENTER
             background = bg
-            addView(mainTv)
-            addView(subTv)
+            // CRITICAL: Explicit WRAP_CONTENT width on children so TextView.checkForRelayout()
+            // ALWAYS re-measures when a recycled slot shrinks from a long phrase to a single char!
+            // (Default VERTICAL LinearLayout child width is MATCH_PARENT, which froze old wide cards.)
+            addView(mainTv, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+            addView(subTv, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
             setOnClickListener(sharedCardClick)
         }
         row.addView(container)
@@ -322,8 +325,8 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
             return
         }
 
-        val hPad = dp((candidateFontSp * 0.62f).coerceIn(10f, 20f))
-        val minCardW = dp((candidateFontSp * 2.45f).coerceIn(44f, 84f))
+        val hPad = dp((candidateFontSp * 0.56f).coerceIn(10f, 18f))
+        val minCardW = dp((candidateFontSp * 2.55f).coerceIn(48f, 84f))
         val corner = dp(999f).toFloat()
         val gap = dp(6f)
 
@@ -407,7 +410,12 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
             val existingLp = slot.container.layoutParams as? LayoutParams
             val lp = existingLp ?: LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT)
             val wantWidth = if (stretch) 0 else LayoutParams.WRAP_CONTENT
-            val wantWeight = if (stretch) (word.length.coerceIn(1, 4) * 0.55f + 0.75f) else 0f
+            val wantWeight = if (stretch) {
+                val measured = (slot.mainTv.paint.measureText(word) + hPad * 2f).coerceAtLeast(minCardW.toFloat())
+                measured.coerceAtMost(minCardW * 3.2f)
+            } else {
+                0f
+            }
             val wantMarginEnd = if (isLastInRow) 0 else gap
             if (existingLp == null ||
                 lp.width != wantWidth ||

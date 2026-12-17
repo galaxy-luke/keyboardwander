@@ -110,7 +110,7 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
         addView(langPill, LayoutParams(LayoutParams.WRAP_CONTENT, dp(28f)))
         addView(statusText, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         addView(settingsBtn, LayoutParams(dp(34f), dp(32f)).apply { marginEnd = dp(8f) })
-        addView(waveButton, LayoutParams(dp(68f), dp(30f)))
+        addView(waveButton, LayoutParams(dp(74f), dp(32f)))
 
         applyTheme(palette)
     }
@@ -197,9 +197,11 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
     private class VoiceWaveCapsuleView(context: Context) : View(context) {
         private val density = resources.displayMetrics.density
         private var state = 0
-        private var level = 0
+        private var targetLevel = 0f
+        private var smoothedLevel = 0f
         private var speechActive = false
-        private var phaseTick = 0
+        private var lastLevelRxMs = 0L
+        private var animStartMs = 0L
         private var pulseFraction = 0f
         private var listeningAnimator: ValueAnimator? = null
 
@@ -245,7 +247,8 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
             val stateChanged = (state != newState)
             state = newState
             if (newState != 2) {
-                level = 0
+                targetLevel = 0f
+                smoothedLevel = 0f
                 speechActive = false
                 stopListeningAnimator()
             } else if (isAttachedToWindow) {
@@ -258,6 +261,7 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
 
         private fun startListeningAnimator() {
             if (listeningAnimator != null) return
+            animStartMs = android.os.SystemClock.elapsedRealtime()
             listeningAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
                 duration = 900L
                 repeatCount = ValueAnimator.INFINITE
@@ -265,6 +269,7 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
                 interpolator = AccelerateDecelerateInterpolator()
                 addUpdateListener { anim ->
                     pulseFraction = anim.animatedValue as Float
+                    stepEnvelope()
                     invalidate()
                 }
                 start()
@@ -277,27 +282,48 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
             pulseFraction = 0f
         }
 
-        private var lastDrawMs = 0L
+        private fun stepEnvelope() {
+            val now = android.os.SystemClock.elapsedRealtime()
+            // Automatically decay toward quiet idle ripple if no fresh audio packet arrived recently
+            if (lastLevelRxMs > 0L && now - lastLevelRxMs > 240L) {
+                targetLevel *= 0.78f
+                if (targetLevel < 0.02f) {
+                    targetLevel = 0f
+                    speechActive = false
+                }
+            }
+            val desired = targetLevel
+            // Crisp attack on voice onset, smooth release back to subtle quiet ripple
+            val alpha = if (desired >= smoothedLevel) 0.44f else 0.16f
+            smoothedLevel += (desired - smoothedLevel) * alpha
+            if (smoothedLevel < 0.005f) smoothedLevel = 0f
+        }
+
+        private var lastRxThrottleMs = 0L
 
         fun updateLevel(lvl: Int, speech: Boolean) {
             val clamped = lvl.coerceIn(0, 100)
             val now = android.os.SystemClock.elapsedRealtime()
-            if (!speech && !speechActive && kotlin.math.abs(clamped - level) < 6 && now - lastDrawMs < 200L) {
-                return
-            }
-            if (now - lastDrawMs < 65L) return
-            lastDrawMs = now
-            level = clamped
+            if (now - lastRxThrottleMs < 25L && !speech) return
+            lastRxThrottleMs = now
+            lastLevelRxMs = now
             speechActive = speech
-            phaseTick = (phaseTick + 1) % 360
-            invalidate()
+            val norm = clamped / 100f
+            // Quiet/unclear audio stays below 0.16; clear speech snaps decisively into 0.24..1.0
+            targetLevel = when {
+                speech && norm < 0.24f -> 0.28f
+                !speech && norm < 0.18f -> norm * 0.55f
+                else -> norm
+            }
         }
 
-        private val barWeights = floatArrayOf(0.45f, 0.85f, 1.0f, 0.78f, 0.48f)
+        private val barWeights = floatArrayOf(0.58f, 0.90f, 1.0f, 0.88f, 0.60f)
+        private val barPhases = doubleArrayOf(0.0, 1.15, 2.35, 3.60, 4.85)
+        private val barFreqs = doubleArrayOf(12.2, 14.8, 13.4, 15.6, 11.8)
 
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            val w = resolveSize(dpF(68f).toInt(), widthMeasureSpec)
-            val h = resolveSize(dpF(30f).toInt(), heightMeasureSpec)
+            val w = resolveSize(dpF(74f).toInt(), widthMeasureSpec)
+            val h = resolveSize(dpF(32f).toInt(), heightMeasureSpec)
             setMeasuredDimension(w, h)
         }
 
@@ -320,44 +346,52 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
 
             val cx = w * 0.5f
             val cy = h * 0.5f
-            val inset = dpF(2f).coerceAtMost(minOf(w, h) * 0.2f)
+            val inset = dpF(1.5f).coerceAtMost(minOf(w, h) * 0.15f)
             capsuleRect.set(inset, inset, w - inset, h - inset)
             val innerH = capsuleRect.height()
             val capsuleRadius = innerH * 0.5f
 
             when (state) {
                 2 -> {
-                    // Pulsing outer halo drawn strictly within View bounds (2dp inset capsule)
-                    val haloPad = inset * (1f - pulseFraction) * 0.5f
+                    val tSec = ((android.os.SystemClock.elapsedRealtime() - animStartMs).coerceAtLeast(0L)) / 1000.0
+                    val voiceEnergy = ((smoothedLevel - 0.14f) / 0.86f).coerceIn(0f, 1f)
+
+                    // Outer halo glows brighter when voice is actively captured
+                    val haloPad = inset * (1f - (pulseFraction * 0.6f + voiceEnergy * 0.4f).coerceIn(0f, 1f)) * 0.5f
                     haloRect.set(haloPad, haloPad, w - haloPad, h - haloPad)
                     val haloRadius = haloRect.height() * 0.5f
                     haloPaint.color = capsuleFillColor
-                    haloPaint.alpha = ((0.28f + 0.20f * pulseFraction) * 255f).toInt().coerceIn(0, 255)
+                    haloPaint.alpha = ((0.24f + 0.16f * pulseFraction + 0.22f * voiceEnergy) * 255f).toInt().coerceIn(0, 255)
                     canvas.drawRoundRect(haloRect, haloRadius, haloRadius, haloPaint)
 
                     // Always-lit high-contrast capsule fill
                     capsulePaint.color = capsuleFillColor
                     canvas.drawRoundRect(capsuleRect, capsuleRadius, capsuleRadius, capsulePaint)
 
-                    // 5 pure-white (#FFFFFF) equalizer bars
+                    // 5 pure-white (#FFFFFF) equalizer bars:
+                    //  - Quiet / unclear audio: subtle, alive gentle micro-ripple near center
+                    //  - Active speech: bold, high-contrast vertical wave excursion across full capsule height
                     barPaint.color = Color.WHITE
-                    barPaint.strokeWidth = dpF(2.5f).coerceAtMost(innerH * 0.14f)
-                    val spacing = dpF(7.5f).coerceAtMost(capsuleRect.width() * 0.16f)
-                    val minHalfH = innerH * 0.11f
-                    val maxHalfH = innerH * 0.36f
-                    val speaking = speechActive || level > 8
-                    val norm = if (speaking) (level / 100f).coerceIn(0.18f, 1f) else 0f
+                    barPaint.strokeWidth = dpF(2.7f).coerceAtMost(innerH * 0.14f)
+                    val spacing = dpF(8.2f).coerceAtMost(capsuleRect.width() * 0.16f)
+                    val quietMinHalfH = innerH * 0.075f
+                    val quietMaxHalfH = innerH * 0.155f
+                    val activeMaxHalfH = innerH * 0.435f
+
                     for (i in 0..4) {
                         val x = cx + (i - 2) * spacing
-                        val halfH = if (speaking) {
-                            val jitter = (((phaseTick + i * 2) % 3) * 0.10f)
-                            (minHalfH + (maxHalfH - minHalfH) * barWeights[i] * (norm + jitter))
-                                .coerceIn(minHalfH, maxHalfH)
-                        } else {
-                            val wave = 0.5f + 0.5f * kotlin.math.sin((pulseFraction * Math.PI + i * 0.75).toDouble()).toFloat()
-                            (minHalfH + innerH * 0.055f * wave * barWeights[i])
-                                .coerceIn(minHalfH, maxHalfH)
-                        }
+                        // Subtle alive ripple when quiet or sound is unclear
+                        val idleWave = 0.5f + 0.5f * kotlin.math.sin(tSec * 3.8 + i * 0.90).toFloat()
+                        val quietHalfH = quietMinHalfH + (quietMaxHalfH - quietMinHalfH) * idleWave * (0.65f + 0.35f * barWeights[i])
+
+                        // Bold multi-frequency bounce when real speech is detected
+                        val speechWave = 0.5f + 0.5f * kotlin.math.sin(tSec * barFreqs[i] + barPhases[i]).toFloat()
+                        val speechHarmonic = 0.5f + 0.5f * kotlin.math.sin(tSec * 8.3 - i * 1.45).toFloat()
+                        val dynamicMod = 0.44f + 0.56f * (0.68f * speechWave + 0.32f * speechHarmonic)
+                        val activeRange = (activeMaxHalfH - quietHalfH).coerceAtLeast(0f)
+                        val boostedEnergy = voiceEnergy.toDouble().let { kotlin.math.sqrt(it).toFloat() }
+                        val halfH = (quietHalfH + activeRange * boostedEnergy * barWeights[i] * dynamicMod)
+                            .coerceIn(quietMinHalfH, activeMaxHalfH)
                         canvas.drawLine(x, cy - halfH, x, cy + halfH, barPaint)
                     }
                 }

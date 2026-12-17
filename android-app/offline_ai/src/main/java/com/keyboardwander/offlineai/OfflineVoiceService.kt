@@ -51,6 +51,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
+import kotlin.math.pow
 import kotlin.math.sqrt
 
 /**
@@ -672,7 +673,7 @@ class OfflineVoiceService : Service() {
                 }
 
                 val rms = sqrt(sqSum / read.coerceAtLeast(1)).toFloat()
-                val level0To100 = (rms * 420f).toInt().coerceIn(0, 100)
+                val level0To100 = computePerceptualAudioLevel(rms)
                 val now = SystemClock.elapsedRealtime()
 
                 // Continuous full-time capture from millisecond 0 (NEVER drop opening words waiting for VAD!)
@@ -815,7 +816,7 @@ class OfflineVoiceService : Service() {
 
                 val silenceElapsed = now - lastHumanSpeechMs
                 val remainingSec = (((silenceTimeoutMs - silenceElapsed).coerceAtLeast(0L) + 999L) / 1000L).toInt()
-                if (now - lastLevelEmitMs >= 100L) {
+                if (now - lastLevelEmitMs >= 45L) {
                     lastLevelEmitMs = now
                     runCatching { callback.onAudioLevel(sessionNonce, level0To100, speechDetected, remainingSec) }
                 }
@@ -1041,7 +1042,7 @@ class OfflineVoiceService : Service() {
                 }
 
                 val rms = sqrt(sqSum / read.coerceAtLeast(1)).toFloat()
-                val level = (rms * 420f).toInt().coerceIn(0, 100)
+                val level = computePerceptualAudioLevel(rms)
                 val shortSlice = if (read == VAD_WINDOW) null else chunkFloats.copyOf(read)
                 val slice = shortSlice ?: chunkFloats
                 val now = SystemClock.elapsedRealtime()
@@ -1056,7 +1057,7 @@ class OfflineVoiceService : Service() {
                         if (rms > 0.015f) lastHumanSpeechMs = now
                         val silenceElapsed = now - lastHumanSpeechMs
                         val remSec = (((silenceTimeoutMs - silenceElapsed).coerceAtLeast(0L) + 999L) / 1000L).toInt()
-                        if (now - lastLevelEmitMs >= 100L) {
+                        if (now - lastLevelEmitMs >= 45L) {
                             lastLevelEmitMs = now
                             runCatching { callback.onAudioLevel(sessionNonce, level, rms > 0.015f, remSec) }
                         }
@@ -1212,7 +1213,7 @@ class OfflineVoiceService : Service() {
 
                     val silenceElapsed = now - lastHumanSpeechMs
                     val remSec = (((silenceTimeoutMs - silenceElapsed).coerceAtLeast(0L) + 999L) / 1000L).toInt()
-                    if (now - lastLevelEmitMs >= 100L) {
+                    if (now - lastLevelEmitMs >= 45L) {
                         lastLevelEmitMs = now
                         runCatching { callback.onAudioLevel(sessionNonce, level, speechDetected, remSec) }
                     }
@@ -1569,16 +1570,17 @@ class OfflineVoiceService : Service() {
                 override fun onRmsChanged(rmsdB: Float) {
                     if (sysSpeechNonce != sessionNonce || isSessionKilled(sessionNonce)) return
                     val now = SystemClock.elapsedRealtime()
-                    if (now - lastLevelSentMs < 55L) return
+                    if (now - lastLevelSentMs < 40L) return
                     lastLevelSentMs = now
-                    val level = ((rmsdB + 2f) * 8.5f).toInt().coerceIn(0, 100)
-                    if (level >= 28) lastActivityMs = now
+                    val level = computeSystemRmsAudioLevel(rmsdB)
+                    val liveSpeaking = level >= 22
+                    if (liveSpeaking) lastActivityMs = now
                     val remSec = if (!speechSeen && (now - lastActivityMs) > silenceTimeoutMs - 3500L) {
                         ((silenceTimeoutMs - (now - lastActivityMs) + 999L) / 1000L).toInt().coerceIn(0, 3)
                     } else {
                         -1
                     }
-                    runCatching { callback.onAudioLevel(sessionNonce, level, speechSeen, remSec) }
+                    runCatching { callback.onAudioLevel(sessionNonce, level, liveSpeaking, remSec) }
                 }
 
                 override fun onBufferReceived(buffer: ByteArray?) {}
@@ -1769,6 +1771,37 @@ class OfflineVoiceService : Service() {
 
     private fun resolveZipformerModelDir(): File? =
         OfflineModelRegistry.resolveZipformerDir(this)
+
+    /**
+     * Maps raw PCM RMS (0.0..1.0) to a noise-gated perceptual 0..100 meter:
+     *  - Ambient silence / unclear murmur (<= 0.012) stays softly in 0..10 (tiny gentle wave).
+     *  - Soft/unclear voice (0.012..0.022) stays low in 10..22.
+     *  - Clear speech (> 0.022) expands perceptually across 24..100 for bold vertical bounce.
+     */
+    private fun computePerceptualAudioLevel(rms: Float): Int {
+        if (rms <= 0.012f) {
+            return ((rms / 0.012f) * 10f).toInt().coerceIn(0, 10)
+        }
+        if (rms <= 0.022f) {
+            val t = (rms - 0.012f) / 0.010f
+            return (10f + t * 12f).toInt().coerceIn(10, 22)
+        }
+        val norm = ((rms - 0.022f) / 0.14f).coerceIn(0f, 1f)
+        return (24f + norm.pow(0.62f) * 76f).toInt().coerceIn(24, 100)
+    }
+
+    /**
+     * Maps Android SpeechRecognizer rmsdB (~ -2..10 dB) with ambient floor gating so
+     * room hum (0..2.2 dB) stays gently in 0..12 while real speech expands boldly across 18..100.
+     */
+    private fun computeSystemRmsAudioLevel(rmsdB: Float): Int {
+        if (rmsdB <= 2.2f) {
+            val t = ((rmsdB + 2.0f) / 4.2f).coerceIn(0f, 1f)
+            return (t * 12f).toInt().coerceIn(0, 12)
+        }
+        val norm = ((rmsdB - 2.2f) / 7.3f).coerceIn(0f, 1f)
+        return (18f + norm.pow(0.65f) * 82f).toInt().coerceIn(18, 100)
+    }
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
