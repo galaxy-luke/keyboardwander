@@ -11,10 +11,14 @@ import android.os.VibratorManager
 import android.view.HapticFeedbackConstants
 import android.view.View
 import com.keyboardwander.ipc.KeyboardWanderPrefs
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Low-latency tactile haptics (millisecond duration) and system key-tap sound helper (Stage 1B).
- * Zero audio files bundled, respects device ringer/silent mode, zero Binder IPC / allocations on hot path.
+ * Ultra-low-latency tactile haptics and system key-tap sound helper.
+ *
+ * Offloads Vibrator / AudioManager Binder IPCs to a high-priority daemon worker with burst
+ * coalescing so rapid typing NEVER stalls the UI thread on system_server Binder contention.
  */
 class FeedbackHelper(context: Context) {
 
@@ -38,40 +42,84 @@ class FeedbackHelper(context: Context) {
         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
         .build()
 
-    fun triggerKeyFeedback(view: View, prefs: KeyboardWanderPrefs, action: KeyAction) {
-        if (prefs.hapticEnabled) {
-            val ms = prefs.hapticDurationMs.coerceIn(5, 40).toLong()
-            val vib = vibrator
-            if (vib != null && hasHardwareVibrator && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                runCatching {
-                    val effect = VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        val attrs = VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH)
-                        vib.vibrate(effect, attrs)
-                    } else {
-                        @Suppress("DEPRECATION")
-                        vib.vibrate(effect, legacyAudioAttrs)
-                    }
-                }.onFailure {
-                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                }
-            } else {
-                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-            }
+    private val touchVibrationAttrs: VibrationAttributes? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH)
+        } else {
+            null
         }
 
-        if (prefs.keySoundEnabled && prefs.keySoundVolume > 0) {
-            val am = audioManager ?: return
-            if (am.ringerMode != AudioManager.RINGER_MODE_NORMAL) return
-            val fx = when (action) {
+    // Cached VibrationEffect (rebuilt only when duration changes -> 0 allocations on hot path)
+    @Volatile private var cachedMs: Long = -1L
+    @Volatile private var cachedEffect: VibrationEffect? = null
+
+    private val pendingSeq = AtomicInteger(0)
+    private val feedbackExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "fk-key-feedback").apply {
+            isDaemon = true
+            priority = Thread.MAX_PRIORITY
+        }
+    }
+
+    private fun obtainEffect(ms: Long): VibrationEffect {
+        val existing = cachedEffect
+        if (existing != null && cachedMs == ms) return existing
+        val created = VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE)
+        cachedMs = ms
+        cachedEffect = created
+        return created
+    }
+
+    fun triggerKeyFeedback(view: View, prefs: KeyboardWanderPrefs, action: KeyAction) {
+        val doHaptic = prefs.hapticEnabled
+        val doSound = prefs.keySoundEnabled && prefs.keySoundVolume > 0
+        if (!doHaptic && !doSound) return
+
+        val ms = if (doHaptic) prefs.hapticDurationMs.coerceIn(5, 40).toLong() else 0L
+        val vib = vibrator
+        val useDirectVib = doHaptic && vib != null && hasHardwareVibrator && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+        if (doHaptic && !useDirectVib) {
+            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        }
+
+        if (!useDirectVib && !doSound) return
+
+        val fx = if (doSound) {
+            when (action) {
                 KeyAction.BACKSPACE -> AudioManager.FX_KEYPRESS_DELETE
                 KeyAction.SPACE -> AudioManager.FX_KEYPRESS_SPACEBAR
                 KeyAction.ENTER -> AudioManager.FX_KEYPRESS_RETURN
                 else -> AudioManager.FX_KEYPRESS_STANDARD
             }
-            val vol = (prefs.keySoundVolume.coerceIn(0, 100) / 100f)
-            runCatching {
-                am.playSoundEffect(fx, vol)
+        } else {
+            -1
+        }
+        val vol = if (doSound) prefs.keySoundVolume.coerceIn(0, 100) / 100f else 0f
+        val seq = pendingSeq.incrementAndGet()
+
+        feedbackExecutor.execute {
+            // Coalesce burst queue: if a newer key press already arrived, skip stale haptic/sound
+            if (seq != pendingSeq.get()) return@execute
+            if (useDirectVib && vib != null) {
+                runCatching {
+                    val effect = obtainEffect(ms)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && touchVibrationAttrs != null) {
+                        vib.vibrate(effect, touchVibrationAttrs)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        vib.vibrate(effect, legacyAudioAttrs)
+                    }
+                }
+            }
+            if (doSound) {
+                val am = audioManager
+                if (am != null) {
+                    runCatching {
+                        if (am.ringerMode == AudioManager.RINGER_MODE_NORMAL) {
+                            am.playSoundEffect(fx, vol)
+                        }
+                    }
+                }
             }
         }
     }

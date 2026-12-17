@@ -481,6 +481,11 @@ class KeyboardCanvasView(context: Context) : View(context) {
         newEnterVisual: EnterKeyVisual = if (isNewlineMode) EnterKeyVisual.NEWLINE else EnterKeyVisual.GO,
         isPasswordField: Boolean = false,
     ) {
+        val structureUnchanged = rows.isNotEmpty() &&
+            mode == newMode &&
+            shiftState == newShiftState &&
+            simplifiedMode == isSimplified &&
+            isPasswordLayout == isPasswordField
         mode = newMode
         shiftState = newShiftState
         simplifiedMode = isSimplified
@@ -489,6 +494,12 @@ class KeyboardCanvasView(context: Context) : View(context) {
         enterSubLabel = newEnterSubLabel
         enterVisual = newEnterVisual
         enterIsNewlineVisual = (newEnterVisual == EnterKeyVisual.NEWLINE)
+        if (structureUnchanged) {
+            // Fast path: only Enter key icon/sub-label changed (e.g. composing start/commit);
+            // skip rebuilding 45 KeySpecs & KeyBoxes on every word boundary!
+            invalidate()
+            return
+        }
         val newRows = rebuildRows()
         val rowCountChanged = rows.size != newRows.size
         rows = newRows
@@ -717,11 +728,11 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 iconStrokePaint.color = colEnterFg
                 val iconSz = (22f * fontScale).coerceIn(19f, 26f) * density
                 enterStamp.draw(canvas, box.rect.centerX(), box.rect.centerY(), iconSz, iconStrokePaint)
-                if (box.spec.subLabel.isNotEmpty()) {
+                if (enterSubLabel.isNotEmpty()) {
                     subLabelPaint.color = colSubEnterFg
                     subLabelPaint.textSize = 9.2f * density
                     canvas.drawText(
-                        box.spec.subLabel,
+                        enterSubLabel,
                         box.rect.right - 3.2f * density,
                         box.rect.top + subLabelPaint.textSize + 1.5f * density,
                         subLabelPaint,
@@ -1436,7 +1447,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
                     }
                 }
 
-                if (!flickDownActive && !longPressFired) {
+                if (!flickDownActive && !longPressFired && !box.hitRect.contains(curX, curY)) {
                     val hovered = findKeyAt(curX, curY)
                     if (hovered != null && hovered !== pressedBox && !hovered.spec.isFunctional) {
                         handler.removeCallbacks(longPressRunnable)

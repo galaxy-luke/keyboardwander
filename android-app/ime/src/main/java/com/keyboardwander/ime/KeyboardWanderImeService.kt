@@ -1408,8 +1408,11 @@ class KeyboardWanderImeService : InputMethodService() {
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0),
         )
 
-        // SwiftKey-style floating top-left Bopomofo composing pill (sits in transparent headroom above
-        // rootContainer; onComputeInsets excludes it from contentTopInsets so apps NEVER jump!)
+        // SwiftKey-style floating top-left Bopomofo composing pill.
+        // bopomofoOverlayBar keeps a CONSTANT 32dp transparent height so showing/hiding bopomofoPill
+        // (VISIBLE <-> INVISIBLE) NEVER resizes the IME Surface or triggers relayoutWindow() jank!
+        // onComputeInsets() always sets contentTopInsets = rootContainer.top so apps stay flush
+        // and the transparent strip passes touches through.
         val d = resources.displayMetrics.density
         bopomofoPill = TextView(this).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 17.5f)
@@ -1419,15 +1422,17 @@ class KeyboardWanderImeService : InputMethodService() {
             includeFontPadding = false
             setPadding((12f * d).toInt(), (5f * d).toInt(), (12f * d).toInt(), (5f * d).toInt())
             maxWidth = (resources.displayMetrics.widthPixels * 0.72f).toInt()
+            visibility = View.INVISIBLE
             background = GradientDrawable().apply {
                 val rTopRight = 10f * d
                 val rTopLeft = 2f * d
                 cornerRadii = floatArrayOf(rTopLeft, rTopLeft, rTopRight, rTopRight, 0f, 0f, 0f, 0f)
             }
         }
+        val readingBarH = (32f * d).toInt()
         bopomofoOverlayBar = FrameLayout(this).apply {
             setBackgroundColor(Color.TRANSPARENT)
-            visibility = View.GONE
+            visibility = View.VISIBLE
             addView(
                 bopomofoPill,
                 FrameLayout.LayoutParams(
@@ -1444,7 +1449,7 @@ class KeyboardWanderImeService : InputMethodService() {
                 bopomofoOverlayBar,
                 LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    readingBarH,
                 ),
             )
             addView(
@@ -1497,9 +1502,9 @@ class KeyboardWanderImeService : InputMethodService() {
             outInsets.visibleTopInsets = kbTop
             // Zero-permission full-screen transparent writing surface over live apps!
             outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_FRAME
-        } else if (::bopomofoOverlayBar.isInitialized && bopomofoOverlayBar.visibility == View.VISIBLE && kbTop > 0) {
-            // Keep app layout anchored at rootContainer.top (zero screen jump) & pass through touches
-            // in the transparent area beside the top-left Bopomofo composing pill.
+        } else if (kbTop > 0) {
+            // Permanent transparent headroom above rootContainer: keeps app flush against keyboard
+            // with zero height jumps and passes touches through the transparent area.
             outInsets.contentTopInsets = kbTop
             outInsets.visibleTopInsets = kbTop
             outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_CONTENT
@@ -1979,26 +1984,26 @@ class KeyboardWanderImeService : InputMethodService() {
             else -> candidateBar.hasDisplayContent()
         }
         candidateBar.visibility = if (showCandidatesNow) View.VISIBLE else View.GONE
-        if ((voiceOpen || handwritingOpen) && ::bopomofoOverlayBar.isInitialized &&
-            bopomofoOverlayBar.visibility == View.VISIBLE
+        if ((voiceOpen || handwritingOpen) && ::bopomofoPill.isInitialized &&
+            bopomofoPill.visibility == View.VISIBLE
         ) {
             updateBopomofoReading("")
         }
     }
 
     private fun updateBopomofoReading(reading: String) {
-        if (!::bopomofoOverlayBar.isInitialized || !::bopomofoPill.isInitialized) return
+        if (!::bopomofoPill.isInitialized) return
         val shouldShow = reading.isNotEmpty() && !handwritingOpen && voiceState == 0
         if (shouldShow) {
-            bopomofoPill.text = reading
-            if (bopomofoOverlayBar.visibility != View.VISIBLE) {
-                bopomofoOverlayBar.visibility = View.VISIBLE
-                imeWindowRoot.requestLayout()
+            if (bopomofoPill.text != reading) {
+                bopomofoPill.text = reading
             }
-        } else if (bopomofoOverlayBar.visibility != View.GONE) {
+            if (bopomofoPill.visibility != View.VISIBLE) {
+                bopomofoPill.visibility = View.VISIBLE
+            }
+        } else if (bopomofoPill.visibility != View.INVISIBLE) {
+            bopomofoPill.visibility = View.INVISIBLE
             bopomofoPill.text = ""
-            bopomofoOverlayBar.visibility = View.GONE
-            imeWindowRoot.requestLayout()
         }
     }
 

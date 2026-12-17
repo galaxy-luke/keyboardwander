@@ -177,6 +177,12 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
         addView(clearAllConfirmBar, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(candScroll, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
+        // Pre-warm initial candidate slots off the first-keystroke hot path
+        val initCorner = dp(999f).toFloat()
+        for (i in 0 until 8) {
+            obtainSlot(candRowTop, topSlots, i, initCorner).container.visibility = View.GONE
+        }
+
         applyTheme(palette)
     }
 
@@ -262,12 +268,17 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
         ) {
             return
         }
+        val hadContent = hasDisplayContent()
         lastCandidates = candidates
         lastSubLabels = subLabels
         lastHighlightFirst = highlightFirstAsDefault
-        candScroll.scrollTo(0, 0)
+        if (candScroll.scrollX != 0) {
+            candScroll.scrollTo(0, 0)
+        }
         renderCandidateCards(candidates, highlightFirstAsDefault, subLabels)
-        onContentChanged?.invoke()
+        if (hadContent != hasDisplayContent()) {
+            onContentChanged?.invoke()
+        }
     }
 
     private fun obtainSlot(row: LinearLayout, pool: ArrayList<CardSlot>, slotIdx: Int, corner: Float): CardSlot {
@@ -349,54 +360,82 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
             val rowSlotIdx = if (inTop) i else (i - splitIdx)
             val slot = obtainSlot(targetRow, pool, rowSlotIdx, corner)
 
-            slot.container.visibility = View.VISIBLE
+            if (slot.container.visibility != View.VISIBLE) {
+                slot.container.visibility = View.VISIBLE
+            }
             slot.container.tag = i
-            slot.container.minimumWidth = minCardW
+            if (slot.container.minimumWidth != minCardW) {
+                slot.container.minimumWidth = minCardW
+            }
             slot.bg.setColor(if (isDefaultTop) colCardDefaultBg else colCardNormalBg)
-            slot.bg.cornerRadius = if (reading.isNotEmpty() || twoRowMode) dp(10f).toFloat() else corner
+            val wantCorner = if (reading.isNotEmpty() || twoRowMode) dp(10f).toFloat() else corner
+            if (slot.bg.cornerRadius != wantCorner) {
+                slot.bg.cornerRadius = wantCorner
+            }
 
-            slot.mainTv.text = word
-            slot.mainTv.typeface = if (isDefaultTop) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-            slot.mainTv.setTextColor(if (isDefaultTop) colCardDefaultFg else colCardNormalFg)
+            if (slot.mainTv.text != word) {
+                slot.mainTv.text = word
+            }
+            val wantTypeface = if (isDefaultTop) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            if (slot.mainTv.typeface !== wantTypeface) {
+                slot.mainTv.typeface = wantTypeface
+            }
+            val wantFg = if (isDefaultTop) colCardDefaultFg else colCardNormalFg
+            if (slot.mainTv.currentTextColor != wantFg) {
+                slot.mainTv.setTextColor(wantFg)
+            }
+            val padV = dp(1f)
+            if (slot.container.paddingLeft != hPad || slot.container.paddingTop != padV) {
+                slot.container.setPadding(hPad, padV, hPad, padV)
+            }
             if (reading.isNotEmpty()) {
-                slot.container.setPadding(hPad, dp(1f), hPad, dp(1f))
                 slot.mainTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, (sp * 0.88f).coerceAtLeast(15f))
-                slot.subTv.text = reading
+                if (slot.subTv.text != reading) slot.subTv.text = reading
                 slot.subTv.setTextColor(colCardSubFg)
                 slot.subTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, (sp * 0.46f).coerceIn(9.5f, 12.5f))
-                slot.subTv.visibility = View.VISIBLE
+                if (slot.subTv.visibility != View.VISIBLE) slot.subTv.visibility = View.VISIBLE
             } else {
-                slot.container.setPadding(hPad, dp(1f), hPad, dp(1f))
-                slot.mainTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
-                slot.subTv.visibility = View.GONE
+                val wantPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp, resources.displayMetrics)
+                if (kotlin.math.abs(slot.mainTv.textSize - wantPx) > 0.5f) {
+                    slot.mainTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
+                }
+                if (slot.subTv.visibility != View.GONE) slot.subTv.visibility = View.GONE
             }
 
             val stretch = if (inTop) stretchTop else stretchBottom
             val isLastInRow = if (inTop) (i == splitIdx - 1) else (i == candidates.lastIndex)
-            val lp = (slot.container.layoutParams as? LayoutParams)
-                ?: LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT)
-            if (stretch) {
-                lp.width = 0
+            val existingLp = slot.container.layoutParams as? LayoutParams
+            val lp = existingLp ?: LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT)
+            val wantWidth = if (stretch) 0 else LayoutParams.WRAP_CONTENT
+            val wantWeight = if (stretch) (word.length.coerceIn(1, 4) * 0.55f + 0.75f) else 0f
+            val wantMarginEnd = if (isLastInRow) 0 else gap
+            if (existingLp == null ||
+                lp.width != wantWidth ||
+                lp.height != LayoutParams.MATCH_PARENT ||
+                lp.weight != wantWeight ||
+                lp.marginEnd != wantMarginEnd
+            ) {
+                lp.width = wantWidth
                 lp.height = LayoutParams.MATCH_PARENT
-                lp.weight = (word.length.coerceIn(1, 4) * 0.55f + 0.75f)
-            } else {
-                lp.width = LayoutParams.WRAP_CONTENT
-                lp.height = LayoutParams.MATCH_PARENT
-                lp.weight = 0f
+                lp.weight = wantWeight
+                lp.marginEnd = wantMarginEnd
+                slot.container.layoutParams = lp
             }
-            lp.marginEnd = if (isLastInRow) 0 else gap
-            slot.container.layoutParams = lp
         }
 
         for (idx in topCount until topSlots.size) {
-            topSlots[idx].container.visibility = View.GONE
+            if (topSlots[idx].container.visibility != View.GONE) {
+                topSlots[idx].container.visibility = View.GONE
+            }
         }
         for (idx in bottomCount until bottomSlots.size) {
-            bottomSlots[idx].container.visibility = View.GONE
+            if (bottomSlots[idx].container.visibility != View.GONE) {
+                bottomSlots[idx].container.visibility = View.GONE
+            }
         }
-        candRowTop.requestLayout()
-        candStack.requestLayout()
-        candScroll.scrollTo(0, 0)
+        if (candScroll.scrollX != 0) {
+            candScroll.scrollTo(0, 0)
+        }
     }
 
     /**
