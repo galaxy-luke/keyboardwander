@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import com.keyboardwander.ipc.OfflineModelRegistry
+import com.keyboardwander.ipc.SettingsIntentExtras
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
@@ -137,6 +138,7 @@ object VoiceModelDownloader {
     private const val NOTIF_ID = 4201
 
     fun isDownloading(): Boolean = inFlight.get()
+    fun isCancelling(): Boolean = inFlight.get() && cancelFlag.get()
     fun activeDownloadPack(): Pack? = if (inFlight.get()) activePack else null
     fun currentProgress(): ProgressSnapshot? = if (inFlight.get()) latestProgress else null
 
@@ -204,6 +206,7 @@ object VoiceModelDownloader {
     private fun buildSettingsPendingIntent(ctx: Context): PendingIntent {
         val intent = Intent().apply {
             setClassName(ctx.packageName, "com.keyboardwander.settings.SettingsActivity")
+            putExtra(SettingsIntentExtras.EXTRA_SCROLL_TO_VOICE, true)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
         return PendingIntent.getActivity(

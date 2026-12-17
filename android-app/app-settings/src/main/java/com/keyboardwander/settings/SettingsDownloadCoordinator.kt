@@ -1,0 +1,1315 @@
+package com.keyboardwander.settings
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.StatFs
+import com.keyboardwander.ipc.IHandwritingCallback
+import com.keyboardwander.ipc.IHandwritingService
+import com.keyboardwander.ipc.ITranslateCallback
+import com.keyboardwander.ipc.ITranslateService
+import com.keyboardwander.ipc.KeyboardWanderPrefs
+import com.keyboardwander.ipc.OfflineModelRegistry
+import com.keyboardwander.ipc.TranslateLanguageCatalog
+import java.util.concurrent.CopyOnWriteArrayList
+
+/**
+ * Pure Kotlin storage space abstraction (for JVM unit testing without StatFs).
+ */
+interface AvailableSpaceProvider {
+    fun availableBytes(): Long
+}
+
+/**
+ * Pure Kotlin voice pack download/storage abstraction wrapping [VoiceModelDownloader].
+ */
+interface VoiceDownloadGateway {
+    fun isWhisperInstalled(): Boolean
+    fun isZipformerInstalled(): Boolean
+    fun isDownloading(): Boolean
+    fun isCancelling(): Boolean
+    fun activeDownloadPack(): VoiceModelDownloader.Pack?
+    fun currentProgress(): VoiceModelDownloader.ProgressSnapshot?
+    fun setListener(callback: VoiceModelDownloader.Callback?)
+    fun clearListener(callback: VoiceModelDownloader.Callback)
+    fun startDownload(
+        pack: VoiceModelDownloader.Pack,
+        notifyBackgroundProgress: Boolean,
+        callback: VoiceModelDownloader.Callback,
+    ): Boolean
+    fun cancelActiveDownload()
+    fun deletePack(pack: VoiceModelDownloader.Pack): Boolean
+}
+
+/**
+ * Pure Kotlin handwriting service abstraction wrapping [IHandwritingService] AIDL.
+ */
+interface HandwritingGateway {
+    interface Listener {
+        fun onModelStatus(downloaded: Boolean, detail: String?)
+        fun onError(message: String)
+        fun onServiceDisconnected()
+        fun onBindingDied()
+    }
+
+    fun setListener(listener: Listener?)
+    fun checkModelReady(): Boolean
+    fun downloadModel(): Boolean
+    fun deleteModel(): Boolean
+    fun unbind()
+}
+
+/**
+ * Pure Kotlin translation service abstraction wrapping [ITranslateService] AIDL.
+ */
+interface TranslateGateway {
+    interface Listener {
+        fun onDownloadedModels(langCodes: Set<String>)
+        fun onDownloadStatus(langCode: String, downloaded: Boolean, detail: String?)
+        fun onError(message: String)
+        fun onServiceDisconnected()
+        fun onBindingDied()
+    }
+
+    fun setListener(listener: Listener?)
+    fun listDownloadedModels(): Boolean
+    fun downloadLanguage(langCode: String): Boolean
+    fun deleteLanguage(langCode: String): Boolean
+    fun unbind()
+}
+
+/**
+ * Synchronizes active voice engine selection when auto-selecting a downloaded pack or
+ * falling back after deleting an active pack.
+ */
+interface VoicePrefsAdapter {
+    fun currentVoiceEngineMode(): Int
+    fun updateVoiceEngineMode(newMode: Int)
+}
+
+enum class VoiceDownloadStatus {
+    IDLE,
+    DOWNLOADING,
+    CANCELLING,
+}
+
+data class VoiceDownloadState(
+    val whisperInstalled: Boolean = false,
+    val zipformerInstalled: Boolean = false,
+    val status: VoiceDownloadStatus = VoiceDownloadStatus.IDLE,
+    val activePack: VoiceModelDownloader.Pack? = null,
+    val downloadedBytes: Long = 0L,
+    val totalBytes: Long = 0L,
+    val statusLine: String = "",
+    val lastError: String? = null,
+    val lastSuccessPack: VoiceModelDownloader.Pack? = null,
+) {
+    val isBusy: Boolean
+        get() = status != VoiceDownloadStatus.IDLE
+
+    val isCancelling: Boolean
+        get() = status == VoiceDownloadStatus.CANCELLING
+
+    val anyInstalled: Boolean
+        get() = whisperInstalled || zipformerInstalled
+
+    fun isPackInstalled(pack: VoiceModelDownloader.Pack): Boolean = when (pack) {
+        VoiceModelDownloader.Pack.WHISPER_BASE_INT8 -> whisperInstalled
+        VoiceModelDownloader.Pack.ZIPFORMER_SMALL_ZH_EN -> zipformerInstalled
+    }
+}
+
+data class HandwritingDownloadState(
+    val modelDownloaded: Boolean = false,
+    val inFlight: Boolean = false,
+    val statusChecked: Boolean = false,
+    val statusLine: String = "正在檢查離線手寫模型狀態…",
+    val lastError: String? = null,
+)
+
+data class TranslateDownloadState(
+    val modelsLoaded: Boolean = false,
+    val downloadedLangs: Set<String> = emptySet(),
+    val activeLangCode: String? = null,
+    val pendingQueue: List<String> = emptyList(),
+    val failedLangCode: String? = null,
+    val failedBatchRemaining: List<String> = emptyList(),
+    val lastError: String? = null,
+    val lastCompletedLangCode: String? = null,
+) {
+    val isDownloading: Boolean
+        get() = activeLangCode != null
+
+    val missingBasicFourLangs: List<String>
+        get() = DownloadStateMachine.BASIC_FOUR_LANGS.filter { it !in downloadedLangs }
+
+    val canStartBasicFourBatch: Boolean
+        get() = modelsLoaded && !isDownloading && missingBasicFourLangs.isNotEmpty()
+
+    val remainingRetryCount: Int
+        get() = failedBatchRemaining.size
+
+    fun isLangInstalled(code: String): Boolean = code in downloadedLangs
+
+    fun isLangDownloading(code: String): Boolean = activeLangCode == code
+}
+
+data class DownloadUiState(
+    val voice: VoiceDownloadState = VoiceDownloadState(),
+    val handwriting: HandwritingDownloadState = HandwritingDownloadState(),
+    val translate: TranslateDownloadState = TranslateDownloadState(),
+)
+
+/**
+ * Pure Kotlin state machine coordinating Voice, Handwriting, and Translation model downloads.
+ * Zero Android dependencies so all transitions can be verified in pure JVM unit tests.
+ */
+class DownloadStateMachine(
+    private val voiceGateway: VoiceDownloadGateway,
+    private val handwritingGateway: HandwritingGateway,
+    private val translateGateway: TranslateGateway,
+    private val spaceProvider: AvailableSpaceProvider,
+    private val voicePrefsAdapter: VoicePrefsAdapter,
+) {
+    private val lock = Any()
+    private val listeners = CopyOnWriteArrayList<(DownloadUiState) -> Unit>()
+
+    @Volatile
+    private var state: DownloadUiState = DownloadUiState()
+
+    private var pendingSelectOnCompletePack: VoiceModelDownloader.Pack? = null
+    private var hwPendingOperation: Boolean = false
+
+    val currentState: DownloadUiState
+        get() = state
+
+    private val voiceCallback = object : VoiceModelDownloader.Callback {
+        override fun onProgress(
+            pack: VoiceModelDownloader.Pack,
+            downloadedBytes: Long,
+            totalBytes: Long,
+            statusLine: String,
+        ) {
+            updateState { cur ->
+                val nextStatus = if (cur.voice.status == VoiceDownloadStatus.CANCELLING || voiceGateway.isCancelling()) {
+                    VoiceDownloadStatus.CANCELLING
+                } else {
+                    VoiceDownloadStatus.DOWNLOADING
+                }
+                cur.copy(
+                    voice = cur.voice.copy(
+                        status = nextStatus,
+                        activePack = pack,
+                        downloadedBytes = downloadedBytes,
+                        totalBytes = totalBytes,
+                        statusLine = statusLine,
+                        lastError = null,
+                    ),
+                )
+            }
+        }
+
+        override fun onSuccess(pack: VoiceModelDownloader.Pack) {
+            val shouldSelect = synchronized(lock) {
+                val match = pendingSelectOnCompletePack == pack
+                pendingSelectOnCompletePack = null
+                match
+            }
+            val whisperReady = voiceGateway.isWhisperInstalled()
+            val zipformerReady = voiceGateway.isZipformerInstalled()
+            updateState { cur ->
+                cur.copy(
+                    voice = cur.voice.copy(
+                        whisperInstalled = whisperReady,
+                        zipformerInstalled = zipformerReady,
+                        status = VoiceDownloadStatus.IDLE,
+                        activePack = null,
+                        downloadedBytes = 0L,
+                        totalBytes = 0L,
+                        statusLine = "${pack.displayName} 下載並通過 SHA-512 驗證完成",
+                        lastError = null,
+                        lastSuccessPack = pack,
+                    ),
+                )
+            }
+            if (shouldSelect) {
+                val targetMode = if (pack == VoiceModelDownloader.Pack.ZIPFORMER_SMALL_ZH_EN) {
+                    KeyboardWanderPrefs.VOICE_ZIPFORMER
+                } else {
+                    KeyboardWanderPrefs.VOICE_WHISPER
+                }
+                voicePrefsAdapter.updateVoiceEngineMode(targetMode)
+            }
+        }
+
+        override fun onCancelled(pack: VoiceModelDownloader.Pack) {
+            synchronized(lock) {
+                pendingSelectOnCompletePack = null
+            }
+            val whisperReady = voiceGateway.isWhisperInstalled()
+            val zipformerReady = voiceGateway.isZipformerInstalled()
+            updateState { cur ->
+                cur.copy(
+                    voice = cur.voice.copy(
+                        whisperInstalled = whisperReady,
+                        zipformerInstalled = zipformerReady,
+                        status = VoiceDownloadStatus.IDLE,
+                        activePack = null,
+                        downloadedBytes = 0L,
+                        totalBytes = 0L,
+                        statusLine = "已取消下載並清除所有暫存檔案。",
+                        lastError = null,
+                    ),
+                )
+            }
+        }
+
+        override fun onError(pack: VoiceModelDownloader.Pack, message: String) {
+            synchronized(lock) {
+                pendingSelectOnCompletePack = null
+            }
+            val whisperReady = voiceGateway.isWhisperInstalled()
+            val zipformerReady = voiceGateway.isZipformerInstalled()
+            updateState { cur ->
+                cur.copy(
+                    voice = cur.voice.copy(
+                        whisperInstalled = whisperReady,
+                        zipformerInstalled = zipformerReady,
+                        status = VoiceDownloadStatus.IDLE,
+                        activePack = null,
+                        downloadedBytes = 0L,
+                        totalBytes = 0L,
+                        statusLine = "",
+                        lastError = message,
+                    ),
+                )
+            }
+        }
+    }
+
+    private val hwListener = object : HandwritingGateway.Listener {
+        override fun onModelStatus(downloaded: Boolean, detail: String?) {
+            synchronized(lock) { hwPendingOperation = false }
+            updateState { cur ->
+                cur.copy(
+                    handwriting = cur.handwriting.copy(
+                        modelDownloaded = downloaded,
+                        inFlight = false,
+                        statusChecked = true,
+                        statusLine = detail ?: if (downloaded) "已下載就緒" else "未下載",
+                        lastError = null,
+                    ),
+                )
+            }
+        }
+
+        override fun onError(message: String) {
+            synchronized(lock) { hwPendingOperation = false }
+            updateState { cur ->
+                cur.copy(
+                    handwriting = cur.handwriting.copy(
+                        inFlight = false,
+                        statusChecked = true,
+                        statusLine = "",
+                        lastError = message,
+                    ),
+                )
+            }
+        }
+
+        override fun onServiceDisconnected() {
+            handleHwConnectionLoss("離線手寫服務連線中斷，請重試")
+        }
+
+        override fun onBindingDied() {
+            handleHwConnectionLoss("離線手寫服務繫結已終止，請重試")
+        }
+    }
+
+    private val txListener = object : TranslateGateway.Listener {
+        override fun onDownloadedModels(langCodes: Set<String>) {
+            val validCodes = langCodes.filter { TranslateLanguageCatalog.isValidCode(it) }.toSet()
+            updateState { cur ->
+                cur.copy(
+                    translate = cur.translate.copy(
+                        modelsLoaded = true,
+                        downloadedLangs = validCodes,
+                    ),
+                )
+            }
+        }
+
+        override fun onDownloadStatus(langCode: String, downloaded: Boolean, detail: String?) {
+            if (!downloaded) {
+                updateState { cur ->
+                    cur.copy(
+                        translate = cur.translate.copy(
+                            downloadedLangs = cur.translate.downloadedLangs - langCode,
+                        ),
+                    )
+                }
+                return
+            }
+
+            var nextLang: String? = null
+            var nextRemaining: List<String> = emptyList()
+            updateState { cur ->
+                val updatedSet = cur.translate.downloadedLangs + langCode
+                if (cur.translate.activeLangCode == langCode) {
+                    val queue = cur.translate.pendingQueue
+                    nextLang = queue.firstOrNull()
+                    nextRemaining = if (nextLang != null) queue.drop(1) else emptyList()
+                    cur.copy(
+                        translate = cur.translate.copy(
+                            downloadedLangs = updatedSet,
+                            activeLangCode = nextLang,
+                            pendingQueue = nextRemaining,
+                            lastCompletedLangCode = langCode,
+                            lastError = null,
+                        ),
+                    )
+                } else {
+                    cur.copy(
+                        translate = cur.translate.copy(
+                            downloadedLangs = updatedSet,
+                            lastCompletedLangCode = langCode,
+                        ),
+                    )
+                }
+            }
+
+            val toStart = nextLang
+            if (toStart != null) {
+                val started = translateGateway.downloadLanguage(toStart)
+                if (!started) {
+                    failActiveTranslateQueue(
+                        langCode = toStart,
+                        rawMessage = "無法啟動語言包下載",
+                    )
+                }
+            }
+        }
+
+        override fun onError(message: String) {
+            val failedLang = synchronized(lock) { state.translate.activeLangCode }
+            failActiveTranslateQueue(failedLang, message)
+        }
+
+        override fun onServiceDisconnected() {
+            val failedLang = synchronized(lock) { state.translate.activeLangCode }
+            if (failedLang != null) {
+                failActiveTranslateQueue(failedLang, "離線翻譯服務連線中斷，請重試")
+            }
+        }
+
+        override fun onBindingDied() {
+            val failedLang = synchronized(lock) { state.translate.activeLangCode }
+            if (failedLang != null) {
+                failActiveTranslateQueue(failedLang, "離線翻譯服務繫結已終止，請重試")
+            }
+        }
+    }
+
+    fun addListener(listener: (DownloadUiState) -> Unit, emitCurrent: Boolean = true) {
+        listeners.addIfAbsent(listener)
+        if (emitCurrent) {
+            listener(state)
+        }
+    }
+
+    fun removeListener(listener: (DownloadUiState) -> Unit) {
+        listeners.remove(listener)
+    }
+
+    fun attach() {
+        handwritingGateway.setListener(hwListener)
+        translateGateway.setListener(txListener)
+        voiceGateway.setListener(voiceCallback)
+        refreshVoiceState()
+    }
+
+    fun detach() {
+        voiceGateway.clearListener(voiceCallback)
+        handwritingGateway.setListener(null)
+        translateGateway.setListener(null)
+        handwritingGateway.unbind()
+        translateGateway.unbind()
+    }
+
+    fun refreshVoiceState() {
+        val whisperReady = voiceGateway.isWhisperInstalled()
+        val zipformerReady = voiceGateway.isZipformerInstalled()
+        val isDownloading = voiceGateway.isDownloading()
+        val isCancelling = voiceGateway.isCancelling()
+        val activePack = voiceGateway.activeDownloadPack()
+        val snap = voiceGateway.currentProgress()
+
+        updateState { cur ->
+            val nextVoice = if (isDownloading) {
+                val pack = snap?.pack ?: activePack ?: cur.voice.activePack
+                cur.voice.copy(
+                    whisperInstalled = whisperReady,
+                    zipformerInstalled = zipformerReady,
+                    status = if (isCancelling) VoiceDownloadStatus.CANCELLING else VoiceDownloadStatus.DOWNLOADING,
+                    activePack = pack,
+                    downloadedBytes = snap?.downloadedBytes ?: cur.voice.downloadedBytes,
+                    totalBytes = snap?.totalBytes ?: pack?.totalBytes ?: cur.voice.totalBytes,
+                    statusLine = if (isCancelling) {
+                        "正在取消下載並清理暫存檔…"
+                    } else {
+                        snap?.statusLine ?: cur.voice.statusLine
+                    },
+                    lastError = null,
+                )
+            } else {
+                cur.voice.copy(
+                    whisperInstalled = whisperReady,
+                    zipformerInstalled = zipformerReady,
+                    status = VoiceDownloadStatus.IDLE,
+                    activePack = null,
+                    downloadedBytes = 0L,
+                    totalBytes = 0L,
+                )
+            }
+            cur.copy(voice = nextVoice)
+        }
+    }
+
+    fun startVoiceDownload(
+        pack: VoiceModelDownloader.Pack,
+        selectOnComplete: Boolean = true,
+        notifyBackgroundProgress: Boolean = true,
+    ): Boolean {
+        synchronized(lock) {
+            if (state.voice.isBusy || voiceGateway.isDownloading()) return false
+            pendingSelectOnCompletePack = if (selectOnComplete) pack else null
+        }
+        updateState { cur ->
+            cur.copy(
+                voice = cur.voice.copy(
+                    status = VoiceDownloadStatus.DOWNLOADING,
+                    activePack = pack,
+                    downloadedBytes = 0L,
+                    totalBytes = pack.totalBytes,
+                    statusLine = "正在建立 HTTPS 加密連線…",
+                    lastError = null,
+                    lastSuccessPack = null,
+                ),
+            )
+        }
+        val started = voiceGateway.startDownload(pack, notifyBackgroundProgress, voiceCallback)
+        if (!started) {
+            synchronized(lock) {
+                pendingSelectOnCompletePack = null
+            }
+            updateState { cur ->
+                cur.copy(
+                    voice = cur.voice.copy(
+                        status = VoiceDownloadStatus.IDLE,
+                        activePack = null,
+                        downloadedBytes = 0L,
+                        totalBytes = 0L,
+                        statusLine = "",
+                    ),
+                )
+            }
+        }
+        return started
+    }
+
+    fun cancelVoiceDownload() {
+        val canCancel = synchronized(lock) {
+            state.voice.status == VoiceDownloadStatus.DOWNLOADING || voiceGateway.isDownloading()
+        }
+        if (!canCancel) return
+        updateState { cur ->
+            if (cur.voice.status == VoiceDownloadStatus.IDLE && !voiceGateway.isDownloading()) {
+                cur
+            } else {
+                cur.copy(
+                    voice = cur.voice.copy(
+                        status = VoiceDownloadStatus.CANCELLING,
+                        statusLine = "正在取消下載並清理暫存檔…",
+                    ),
+                )
+            }
+        }
+        voiceGateway.cancelActiveDownload()
+    }
+
+    fun deleteVoicePack(pack: VoiceModelDownloader.Pack): Boolean {
+        synchronized(lock) {
+            if (state.voice.isBusy || voiceGateway.isDownloading()) return false
+        }
+        val deleted = voiceGateway.deletePack(pack)
+        val whisperReady = voiceGateway.isWhisperInstalled()
+        val zipformerReady = voiceGateway.isZipformerInstalled()
+
+        val curMode = voicePrefsAdapter.currentVoiceEngineMode()
+        if (pack == VoiceModelDownloader.Pack.WHISPER_BASE_INT8 &&
+            (curMode == KeyboardWanderPrefs.VOICE_WHISPER || curMode == KeyboardWanderPrefs.VOICE_HYBRID) &&
+            zipformerReady
+        ) {
+            voicePrefsAdapter.updateVoiceEngineMode(KeyboardWanderPrefs.VOICE_ZIPFORMER)
+        } else if (pack == VoiceModelDownloader.Pack.ZIPFORMER_SMALL_ZH_EN &&
+            (curMode == KeyboardWanderPrefs.VOICE_ZIPFORMER || curMode == KeyboardWanderPrefs.VOICE_HYBRID) &&
+            whisperReady
+        ) {
+            voicePrefsAdapter.updateVoiceEngineMode(KeyboardWanderPrefs.VOICE_WHISPER)
+        }
+
+        updateState { cur ->
+            cur.copy(
+                voice = cur.voice.copy(
+                    whisperInstalled = whisperReady,
+                    zipformerInstalled = zipformerReady,
+                    lastError = null,
+                ),
+            )
+        }
+        return deleted
+    }
+
+    fun refreshHandwritingStatus(): Boolean {
+        synchronized(lock) { hwPendingOperation = true }
+        val ok = handwritingGateway.checkModelReady()
+        if (!ok) {
+            synchronized(lock) { hwPendingOperation = false }
+            updateState { cur ->
+                cur.copy(
+                    handwriting = cur.handwriting.copy(
+                        inFlight = false,
+                        statusLine = "",
+                        lastError = cur.handwriting.lastError ?: "無法連線離線手寫服務",
+                    ),
+                )
+            }
+        }
+        return ok
+    }
+
+    fun startHandwritingDownload(): Boolean {
+        synchronized(lock) {
+            if (state.handwriting.inFlight) return false
+            hwPendingOperation = true
+        }
+        updateState { cur ->
+            cur.copy(
+                handwriting = cur.handwriting.copy(
+                    inFlight = true,
+                    statusLine = "正在下載離線繁體手寫模型 (~18 MB)…",
+                    lastError = null,
+                ),
+            )
+        }
+        val ok = handwritingGateway.downloadModel()
+        if (!ok) {
+            synchronized(lock) { hwPendingOperation = false }
+            updateState { cur ->
+                cur.copy(
+                    handwriting = cur.handwriting.copy(
+                        inFlight = false,
+                        statusLine = "",
+                        lastError = cur.handwriting.lastError ?: "無法連線離線手寫服務",
+                    ),
+                )
+            }
+        }
+        return ok
+    }
+
+    fun deleteHandwritingModel(): Boolean {
+        synchronized(lock) {
+            if (state.handwriting.inFlight) return false
+            hwPendingOperation = true
+        }
+        val ok = handwritingGateway.deleteModel()
+        if (!ok) {
+            synchronized(lock) { hwPendingOperation = false }
+            updateState { cur ->
+                cur.copy(
+                    handwriting = cur.handwriting.copy(
+                        inFlight = false,
+                        lastError = cur.handwriting.lastError ?: "無法連線離線手寫服務",
+                    ),
+                )
+            }
+        }
+        return ok
+    }
+
+    fun refreshTranslateModels(): Boolean {
+        val ok = translateGateway.listDownloadedModels()
+        if (!ok) {
+            val active = synchronized(lock) { state.translate.activeLangCode }
+            if (active != null) {
+                failActiveTranslateQueue(active, "無法連線離線翻譯服務")
+            }
+        }
+        return ok
+    }
+
+    fun startBasicFourTranslateDownload(): Boolean =
+        startTranslateBatchDownload(BASIC_FOUR_LANGS)
+
+    fun startSingleTranslateDownload(langCode: String): Boolean =
+        startTranslateBatchDownload(listOf(langCode))
+
+    fun retryFailedTranslateBatch(): Boolean {
+        val langs = synchronized(lock) {
+            state.translate.failedBatchRemaining.ifEmpty { state.translate.missingBasicFourLangs }
+        }
+        return startTranslateBatchDownload(langs)
+    }
+
+    fun startTranslateBatchDownload(langCodes: List<String>): Boolean {
+        val needed: List<String>
+        synchronized(lock) {
+            val tx = state.translate
+            if (!tx.modelsLoaded || tx.isDownloading) {
+                return false
+            }
+            needed = langCodes
+                .distinct()
+                .filter { TranslateLanguageCatalog.isValidCode(it) && it !in tx.downloadedLangs }
+        }
+
+        if (needed.isEmpty()) {
+            updateState { cur ->
+                cur.copy(
+                    translate = cur.translate.copy(
+                        failedLangCode = null,
+                        failedBatchRemaining = emptyList(),
+                        lastError = null,
+                    ),
+                )
+            }
+            return false
+        }
+
+        val requiredBytes = needed.size.toLong() * BYTES_PER_TRANSLATE_LANG
+        val availableBytes = spaceProvider.availableBytes()
+        if (availableBytes < requiredBytes) {
+            val requiredMb = needed.size * 45
+            val availableMb = (availableBytes / (1024L * 1024L)).coerceAtLeast(0L)
+            updateState { cur ->
+                cur.copy(
+                    translate = cur.translate.copy(
+                        lastError = "儲存空間不足：需要約 $requiredMb MB（目前可用 $availableMb MB）",
+                    ),
+                )
+            }
+            return false
+        }
+
+        val first = needed.first()
+        val rest = needed.drop(1)
+        updateState { cur ->
+            cur.copy(
+                translate = cur.translate.copy(
+                    activeLangCode = first,
+                    pendingQueue = rest,
+                    failedLangCode = null,
+                    failedBatchRemaining = emptyList(),
+                    lastError = null,
+                    lastCompletedLangCode = null,
+                ),
+            )
+        }
+
+        val started = translateGateway.downloadLanguage(first)
+        if (!started) {
+            failActiveTranslateQueue(first, "無法啟動離線翻譯服務")
+            return false
+        }
+        return true
+    }
+
+    fun deleteTranslateLanguage(langCode: String): Boolean {
+        synchronized(lock) {
+            if (state.translate.isDownloading) return false
+        }
+        return translateGateway.deleteLanguage(langCode)
+    }
+
+    private fun handleHwConnectionLoss(errorMsg: String) {
+        val wasActive = synchronized(lock) {
+            val active = state.handwriting.inFlight || hwPendingOperation
+            hwPendingOperation = false
+            active
+        }
+        if (wasActive) {
+            updateState { cur ->
+                cur.copy(
+                    handwriting = cur.handwriting.copy(
+                        inFlight = false,
+                        statusLine = "",
+                        lastError = errorMsg,
+                    ),
+                )
+            }
+        } else {
+            updateState { cur ->
+                if (!cur.handwriting.inFlight) cur
+                else cur.copy(handwriting = cur.handwriting.copy(inFlight = false))
+            }
+        }
+    }
+
+    private fun failActiveTranslateQueue(langCode: String?, rawMessage: String) {
+        updateState { cur ->
+            val tx = cur.translate
+            val attributedLang = langCode ?: tx.activeLangCode
+            val remaining = if (attributedLang != null) {
+                listOf(attributedLang) + tx.pendingQueue
+            } else {
+                tx.failedBatchRemaining
+            }
+            val msg = if (attributedLang != null) {
+                "${TranslateLanguageCatalog.displayName(attributedLang)} 下載失敗：$rawMessage"
+            } else {
+                rawMessage
+            }
+            cur.copy(
+                translate = tx.copy(
+                    activeLangCode = null,
+                    pendingQueue = emptyList(),
+                    failedLangCode = attributedLang,
+                    failedBatchRemaining = remaining,
+                    lastError = msg,
+                ),
+            )
+        }
+    }
+
+    private inline fun updateState(transform: (DownloadUiState) -> DownloadUiState) {
+        val next: DownloadUiState
+        synchronized(lock) {
+            next = transform(state)
+            if (next == state) return
+            state = next
+        }
+        for (listener in listeners) {
+            listener(next)
+        }
+    }
+
+    companion object {
+        val BASIC_FOUR_LANGS: List<String> = listOf("zh", "en", "ja", "ko")
+        const val BYTES_PER_TRANSLATE_LANG: Long = 45L * 1024L * 1024L
+    }
+}
+
+/**
+ * Android lifecycle-friendly bridge owning single listeners to [VoiceModelDownloader],
+ * [OfflineHandwritingService], and [OfflineTranslateService], marshaling callbacks to main thread.
+ */
+class SettingsDownloadCoordinator(
+    context: Context,
+    private val uiStore: SettingsUiStore = SettingsUiStore(context),
+    private val prefsProvider: () -> KeyboardWanderPrefs = { KeyboardWanderPrefs.load(context.applicationContext) },
+    private val onVoiceEngineAutoUpdated: (newMode: Int) -> Unit = { newMode ->
+        KeyboardWanderPrefs.updateAtomic(context.applicationContext) { cur ->
+            cur.copy(voiceEngineMode = newMode)
+        }
+    },
+) {
+    private val appContext: Context = context.applicationContext
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private fun runOnMain(block: () -> Unit) {
+        if (Looper.myLooper() == mainHandler.looper) {
+            block()
+        } else {
+            mainHandler.post(block)
+        }
+    }
+
+    private val voiceGateway = object : VoiceDownloadGateway {
+        override fun isWhisperInstalled(): Boolean = OfflineModelRegistry.isWhisperReady(appContext)
+        override fun isZipformerInstalled(): Boolean = OfflineModelRegistry.isZipformerReady(appContext)
+        override fun isDownloading(): Boolean = VoiceModelDownloader.isDownloading()
+        override fun isCancelling(): Boolean = VoiceModelDownloader.isCancelling()
+        override fun activeDownloadPack(): VoiceModelDownloader.Pack? = VoiceModelDownloader.activeDownloadPack()
+        override fun currentProgress(): VoiceModelDownloader.ProgressSnapshot? = VoiceModelDownloader.currentProgress()
+
+        private var wrappedCallback: VoiceModelDownloader.Callback? = null
+
+        override fun setListener(callback: VoiceModelDownloader.Callback?) {
+            if (callback == null) {
+                wrappedCallback?.let { VoiceModelDownloader.clearListener(it) }
+                wrappedCallback = null
+                return
+            }
+            val wrapper = object : VoiceModelDownloader.Callback {
+                override fun onProgress(
+                    pack: VoiceModelDownloader.Pack,
+                    downloadedBytes: Long,
+                    totalBytes: Long,
+                    statusLine: String,
+                ) = runOnMain { callback.onProgress(pack, downloadedBytes, totalBytes, statusLine) }
+
+                override fun onSuccess(pack: VoiceModelDownloader.Pack) =
+                    runOnMain { callback.onSuccess(pack) }
+
+                override fun onCancelled(pack: VoiceModelDownloader.Pack) =
+                    runOnMain { callback.onCancelled(pack) }
+
+                override fun onError(pack: VoiceModelDownloader.Pack, message: String) =
+                    runOnMain { callback.onError(pack, message) }
+            }
+            wrappedCallback = wrapper
+            VoiceModelDownloader.setListener(wrapper)
+        }
+
+        override fun clearListener(callback: VoiceModelDownloader.Callback) {
+            wrappedCallback?.let { VoiceModelDownloader.clearListener(it) }
+            wrappedCallback = null
+        }
+
+        override fun startDownload(
+            pack: VoiceModelDownloader.Pack,
+            notifyBackgroundProgress: Boolean,
+            callback: VoiceModelDownloader.Callback,
+        ): Boolean {
+            val wrapper = object : VoiceModelDownloader.Callback {
+                override fun onProgress(
+                    pack: VoiceModelDownloader.Pack,
+                    downloadedBytes: Long,
+                    totalBytes: Long,
+                    statusLine: String,
+                ) = runOnMain { callback.onProgress(pack, downloadedBytes, totalBytes, statusLine) }
+
+                override fun onSuccess(pack: VoiceModelDownloader.Pack) =
+                    runOnMain { callback.onSuccess(pack) }
+
+                override fun onCancelled(pack: VoiceModelDownloader.Pack) =
+                    runOnMain { callback.onCancelled(pack) }
+
+                override fun onError(pack: VoiceModelDownloader.Pack, message: String) =
+                    runOnMain { callback.onError(pack, message) }
+            }
+            wrappedCallback = wrapper
+            return VoiceModelDownloader.startDownload(
+                context = appContext,
+                pack = pack,
+                notifyBackgroundProgress = notifyBackgroundProgress,
+                callback = wrapper,
+            )
+        }
+
+        override fun cancelActiveDownload() {
+            VoiceModelDownloader.cancelActiveDownload()
+        }
+
+        override fun deletePack(pack: VoiceModelDownloader.Pack): Boolean =
+            VoiceModelDownloader.deletePack(appContext, pack)
+    }
+
+    private val handwritingGateway = object : HandwritingGateway {
+        private var listener: HandwritingGateway.Listener? = null
+        private var hwService: IHandwritingService? = null
+        private var hwBound: Boolean = false
+        private var pendingCheck: Boolean = false
+        private var pendingDownload: Boolean = false
+        private var pendingDelete: Boolean = false
+
+        private val aidlCallback = object : IHandwritingCallback.Stub() {
+            override fun onCandidates(requestId: Long, candidates: Array<out String>?) {}
+
+            override fun onModelStatus(downloaded: Boolean, detail: String?) {
+                runOnMain { listener?.onModelStatus(downloaded, detail) }
+            }
+
+            override fun onError(requestId: Long, errorCode: Int, detail: String?) {
+                runOnMain { listener?.onError(detail ?: "離線手寫服務發生錯誤") }
+            }
+        }
+
+        private val conn = object : ServiceConnection {
+            override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+                val svc = IHandwritingService.Stub.asInterface(service)
+                hwService = svc
+                when {
+                    pendingDownload -> {
+                        pendingDownload = false
+                        pendingCheck = false
+                        runCatching { svc.downloadModel(aidlCallback) }.onFailure { e ->
+                            listener?.onError(e.message ?: "手寫模型下載呼叫失敗")
+                        }
+                    }
+                    pendingDelete -> {
+                        pendingDelete = false
+                        pendingCheck = false
+                        runCatching { svc.deleteModel(aidlCallback) }.onFailure { e ->
+                            listener?.onError(e.message ?: "手寫模型刪除呼叫失敗")
+                        }
+                    }
+                    pendingCheck -> {
+                        pendingCheck = false
+                        runCatching { svc.checkModelReady(aidlCallback) }.onFailure { e ->
+                            listener?.onError(e.message ?: "檢查手寫模型狀態失敗")
+                        }
+                    }
+                }
+            }
+
+            override fun onServiceDisconnected(name: ComponentName?) {
+                runOnMain {
+                    hwService = null
+                    pendingCheck = false
+                    pendingDownload = false
+                    pendingDelete = false
+                    listener?.onServiceDisconnected()
+                }
+            }
+
+            override fun onBindingDied(name: ComponentName?) {
+                runOnMain {
+                    hwService = null
+                    pendingCheck = false
+                    pendingDownload = false
+                    pendingDelete = false
+                    unbind()
+                    listener?.onBindingDied()
+                }
+            }
+        }
+
+        private fun ensureBind(): Boolean {
+            if (hwService != null) return true
+            if (hwBound) return true
+            val intent = Intent().setClassName(
+                appContext.packageName,
+                "com.keyboardwander.offlineai.OfflineHandwritingService",
+            )
+            val bound = runCatching {
+                appContext.bindService(intent, conn, Context.BIND_AUTO_CREATE)
+            }.getOrDefault(false)
+            hwBound = bound
+            return bound
+        }
+
+        override fun setListener(listener: HandwritingGateway.Listener?) {
+            this.listener = listener
+        }
+
+        override fun checkModelReady(): Boolean {
+            val svc = hwService
+            if (svc != null) {
+                return runCatching { svc.checkModelReady(aidlCallback); true }.getOrElse { e ->
+                    listener?.onError(e.message ?: "檢查手寫模型狀態失敗")
+                    false
+                }
+            }
+            pendingCheck = true
+            val ok = ensureBind()
+            if (!ok) {
+                pendingCheck = false
+                listener?.onError("無法啟動離線手寫服務")
+            }
+            return ok
+        }
+
+        override fun downloadModel(): Boolean {
+            val svc = hwService
+            if (svc != null) {
+                return runCatching { svc.downloadModel(aidlCallback); true }.getOrElse { e ->
+                    listener?.onError(e.message ?: "手寫模型下載呼叫失敗")
+                    false
+                }
+            }
+            pendingDownload = true
+            val ok = ensureBind()
+            if (!ok) {
+                pendingDownload = false
+                listener?.onError("無法啟動離線手寫服務")
+            }
+            return ok
+        }
+
+        override fun deleteModel(): Boolean {
+            val svc = hwService
+            if (svc != null) {
+                return runCatching { svc.deleteModel(aidlCallback); true }.getOrElse { e ->
+                    listener?.onError(e.message ?: "手寫模型刪除呼叫失敗")
+                    false
+                }
+            }
+            pendingDelete = true
+            val ok = ensureBind()
+            if (!ok) {
+                pendingDelete = false
+                listener?.onError("無法啟動離線手寫服務")
+            }
+            return ok
+        }
+
+        override fun unbind() {
+            if (hwBound) {
+                runCatching { appContext.unbindService(conn) }
+                hwBound = false
+            }
+            hwService = null
+            pendingCheck = false
+            pendingDownload = false
+            pendingDelete = false
+        }
+    }
+
+    private val translateGateway = object : TranslateGateway {
+        private var listener: TranslateGateway.Listener? = null
+        private var txService: ITranslateService? = null
+        private var txBound: Boolean = false
+        private var pendingListModels: Boolean = false
+        private var pendingDownloadLang: String? = null
+        private var pendingDeleteLang: String? = null
+
+        private val aidlCallback = object : ITranslateCallback.Stub() {
+            override fun onTranslated(
+                requestId: Long,
+                sourceLang: String?,
+                targetLang: String?,
+                translatedText: String?,
+            ) {}
+
+            override fun onPairStatus(
+                sourceLang: String?,
+                targetLang: String?,
+                ready: Boolean,
+                missingLangs: Array<out String>?,
+            ) {}
+
+            override fun onDownloadedModels(langCodes: Array<out String>?) {
+                val codes = langCodes?.toSet().orEmpty()
+                runOnMain { listener?.onDownloadedModels(codes) }
+            }
+
+            override fun onDownloadStatus(langCode: String?, downloaded: Boolean, detail: String?) {
+                val code = langCode.orEmpty()
+                runOnMain { listener?.onDownloadStatus(code, downloaded, detail) }
+            }
+
+            override fun onError(requestId: Long, errorCode: Int, detail: String?) {
+                runOnMain { listener?.onError(detail ?: "請確認網路連線後重試") }
+            }
+        }
+
+        private val conn = object : ServiceConnection {
+            override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+                val svc = ITranslateService.Stub.asInterface(service)
+                txService = svc
+                if (pendingListModels) {
+                    pendingListModels = false
+                    runCatching { svc.listDownloadedModels(aidlCallback) }.onFailure { e ->
+                        listener?.onError(e.message ?: "查詢翻譯語言包失敗")
+                    }
+                }
+                val dlLang = pendingDownloadLang
+                if (dlLang != null) {
+                    pendingDownloadLang = null
+                    runCatching { svc.downloadLanguage(dlLang, aidlCallback) }.onFailure { e ->
+                        listener?.onError(e.message ?: "呼叫翻譯下載失敗")
+                    }
+                }
+                val delLang = pendingDeleteLang
+                if (delLang != null) {
+                    pendingDeleteLang = null
+                    runCatching { svc.deleteLanguage(delLang, aidlCallback) }.onFailure { e ->
+                        listener?.onError(e.message ?: "刪除翻譯語言包失敗")
+                    }
+                }
+            }
+
+            override fun onServiceDisconnected(name: ComponentName?) {
+                runOnMain {
+                    txService = null
+                    pendingListModels = false
+                    pendingDownloadLang = null
+                    pendingDeleteLang = null
+                    listener?.onServiceDisconnected()
+                }
+            }
+
+            override fun onBindingDied(name: ComponentName?) {
+                runOnMain {
+                    txService = null
+                    pendingListModels = false
+                    pendingDownloadLang = null
+                    pendingDeleteLang = null
+                    unbind()
+                    listener?.onBindingDied()
+                }
+            }
+        }
+
+        private fun ensureBind(): Boolean {
+            if (txService != null) return true
+            if (txBound) return true
+            val intent = Intent().setClassName(
+                appContext.packageName,
+                "com.keyboardwander.offlineai.OfflineTranslateService",
+            )
+            val bound = runCatching {
+                appContext.bindService(intent, conn, Context.BIND_AUTO_CREATE)
+            }.getOrDefault(false)
+            txBound = bound
+            return bound
+        }
+
+        override fun setListener(listener: TranslateGateway.Listener?) {
+            this.listener = listener
+        }
+
+        override fun listDownloadedModels(): Boolean {
+            val svc = txService
+            if (svc != null) {
+                return runCatching { svc.listDownloadedModels(aidlCallback); true }.getOrElse { e ->
+                    listener?.onError(e.message ?: "查詢翻譯語言包失敗")
+                    false
+                }
+            }
+            pendingListModels = true
+            val ok = ensureBind()
+            if (!ok) {
+                pendingListModels = false
+                listener?.onError("無法啟動離線翻譯服務")
+            }
+            return ok
+        }
+
+        override fun downloadLanguage(langCode: String): Boolean {
+            val svc = txService
+            if (svc != null) {
+                return runCatching { svc.downloadLanguage(langCode, aidlCallback); true }.getOrElse { e ->
+                    listener?.onError(e.message ?: "呼叫翻譯下載失敗")
+                    false
+                }
+            }
+            pendingDownloadLang = langCode
+            val ok = ensureBind()
+            if (!ok) {
+                pendingDownloadLang = null
+                listener?.onError("無法啟動離線翻譯服務")
+            }
+            return ok
+        }
+
+        override fun deleteLanguage(langCode: String): Boolean {
+            val svc = txService
+            if (svc != null) {
+                return runCatching { svc.deleteLanguage(langCode, aidlCallback); true }.getOrElse { e ->
+                    listener?.onError(e.message ?: "刪除翻譯語言包失敗")
+                    false
+                }
+            }
+            pendingDeleteLang = langCode
+            val ok = ensureBind()
+            if (!ok) {
+                pendingDeleteLang = null
+                listener?.onError("無法啟動離線翻譯服務")
+            }
+            return ok
+        }
+
+        override fun unbind() {
+            if (txBound) {
+                runCatching { appContext.unbindService(conn) }
+                txBound = false
+            }
+            txService = null
+            pendingListModels = false
+            pendingDownloadLang = null
+            pendingDeleteLang = null
+        }
+    }
+
+    private val spaceProvider = object : AvailableSpaceProvider {
+        override fun availableBytes(): Long = runCatching {
+            appContext.filesDir.mkdirs()
+            StatFs(appContext.filesDir.absolutePath).availableBytes
+        }.getOrDefault(0L)
+    }
+
+    private val voicePrefsAdapter = object : VoicePrefsAdapter {
+        override fun currentVoiceEngineMode(): Int = prefsProvider().voiceEngineMode
+
+        override fun updateVoiceEngineMode(newMode: Int) {
+            uiStore.writePreferredOfflineVoiceMode(newMode)
+            onVoiceEngineAutoUpdated(newMode)
+        }
+    }
+
+    private val machine = DownloadStateMachine(
+        voiceGateway = voiceGateway,
+        handwritingGateway = handwritingGateway,
+        translateGateway = translateGateway,
+        spaceProvider = spaceProvider,
+        voicePrefsAdapter = voicePrefsAdapter,
+    )
+
+    val currentState: DownloadUiState
+        get() = machine.currentState
+
+    fun addListener(listener: (DownloadUiState) -> Unit, emitCurrent: Boolean = true) {
+        machine.addListener(listener, emitCurrent)
+    }
+
+    fun removeListener(listener: (DownloadUiState) -> Unit) {
+        machine.removeListener(listener)
+    }
+
+    fun attachAndRefresh() {
+        machine.attach()
+        machine.refreshHandwritingStatus()
+        machine.refreshTranslateModels()
+    }
+
+    fun detach() {
+        machine.detach()
+    }
+
+    fun refreshAll() {
+        machine.refreshVoiceState()
+        machine.refreshHandwritingStatus()
+        machine.refreshTranslateModels()
+    }
+
+    fun startVoiceDownload(
+        pack: VoiceModelDownloader.Pack,
+        selectOnComplete: Boolean = true,
+        notifyBackgroundProgress: Boolean = true,
+    ): Boolean = machine.startVoiceDownload(pack, selectOnComplete, notifyBackgroundProgress)
+
+    fun cancelVoiceDownload() {
+        machine.cancelVoiceDownload()
+    }
+
+    fun deleteVoicePack(pack: VoiceModelDownloader.Pack): Boolean =
+        machine.deleteVoicePack(pack)
+
+    fun refreshHandwritingStatus(): Boolean = machine.refreshHandwritingStatus()
+
+    fun startHandwritingDownload(): Boolean = machine.startHandwritingDownload()
+
+    fun deleteHandwritingModel(): Boolean = machine.deleteHandwritingModel()
+
+    fun refreshTranslateModels(): Boolean = machine.refreshTranslateModels()
+
+    fun startBasicFourTranslateDownload(): Boolean = machine.startBasicFourTranslateDownload()
+
+    fun startTranslateBatchDownload(langCodes: List<String>): Boolean =
+        machine.startTranslateBatchDownload(langCodes)
+
+    fun startSingleTranslateDownload(langCode: String): Boolean =
+        machine.startSingleTranslateDownload(langCode)
+
+    fun retryFailedTranslateBatch(): Boolean = machine.retryFailedTranslateBatch()
+
+    fun deleteTranslateLanguage(langCode: String): Boolean =
+        machine.deleteTranslateLanguage(langCode)
+}

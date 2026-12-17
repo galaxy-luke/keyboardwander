@@ -1,0 +1,554 @@
+package com.keyboardwander.settings
+
+import com.keyboardwander.ipc.KeyboardWanderPrefs
+import com.keyboardwander.ipc.ThemeCatalog
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+class BasicSettingsProjectionTest {
+
+    private val allReadyVoice = VoiceAvailability(
+        whisperInstalled = true,
+        zipformerInstalled = true,
+        speechServiceReady = true,
+    )
+
+    @Test
+    fun basicSettingsProjection_containsZeroAndroidImports() {
+        val candidates = listOf(
+            File("src/main/java/com/keyboardwander/settings/BasicSettingsProjection.kt"),
+            File("app-settings/src/main/java/com/keyboardwander/settings/BasicSettingsProjection.kt"),
+            File("android-app/app-settings/src/main/java/com/keyboardwander/settings/BasicSettingsProjection.kt"),
+        )
+        val sourceFile = candidates.firstOrNull { it.isFile }
+        assertNotNull(
+            "BasicSettingsProjection.kt not found from user.dir=${System.getProperty("user.dir")}",
+            sourceFile,
+        )
+        val source = sourceFile!!.readText()
+        assertFalse(
+            "BasicSettingsProjection.kt must have ZERO `import android.` references!",
+            source.contains("import android."),
+        )
+    }
+
+    @Test
+    fun heightTiers_projectAndRevertFieldLevelWithoutTouchingUnrelatedPrefs() {
+        val base = KeyboardWanderPrefs(
+            heightPercent = 107,
+            bottomOffsetDp = 72,
+            sideMarginLeftDp = 18,
+            recentEmojisCsv = "😀,🎉,🔥",
+        )
+        val customView = BasicSettingsProjection.project(base, 1, allReadyVoice)
+        assertNull(customView.selectedHeightTier)
+        assertEquals("進階自訂（107%）", customView.heightCustomBadge)
+        assertTrue(customView.hasOneHandedMargin)
+        assertEquals("已啟用單手邊距", customView.liveResizeSubtitle)
+
+        val mut = BasicSettingsProjection.applyAction(
+            prefs = base,
+            preferredOfflineVoiceMode = 1,
+            voiceAvailability = allReadyVoice,
+            action = BasicAction.SelectHeightTier(HeightTier.HIGH),
+        )
+        assertNull(mut.blockedMessage)
+        assertNotNull(mut.revertPrefs)
+        assertNotNull(mut.undoLabel)
+
+        val updated = mut.applyToPrefs(base)
+        assertEquals(116, updated.heightPercent)
+        assertEquals(72, updated.bottomOffsetDp)
+        assertEquals(18, updated.sideMarginLeftDp)
+        assertEquals("😀,🎉,🔥", updated.recentEmojisCsv)
+
+        val updatedView = BasicSettingsProjection.project(updated, 1, allReadyVoice)
+        assertEquals(HeightTier.HIGH, updatedView.selectedHeightTier)
+        assertNull(updatedView.heightCustomBadge)
+
+        // Simulate :ime updating recentEmojisCsv before user clicks Undo
+        val afterImeEmoji = updated.copy(recentEmojisCsv = "😀,🎉,🔥,🚀")
+        val reverted = mut.revertPrefs!!.invoke(afterImeEmoji)
+        assertEquals(107, reverted.heightPercent)
+        assertEquals("😀,🎉,🔥,🚀", reverted.recentEmojisCsv)
+
+        // Switching between standard tiers produces no undo banner
+        val stdToLow = BasicSettingsProjection.applyAction(
+            prefs = KeyboardWanderPrefs(heightPercent = 88),
+            preferredOfflineVoiceMode = 1,
+            voiceAvailability = allReadyVoice,
+            action = BasicAction.SelectHeightTier(HeightTier.STANDARD),
+        )
+        assertNull(stdToLow.revertPrefs)
+        assertEquals(100, stdToLow.applyToPrefs(KeyboardWanderPrefs(heightPercent = 88)).heightPercent)
+    }
+
+    @Test
+    fun fontTiers_projectAndRevertFieldLevelWithoutTouchingUnrelatedPrefs() {
+        val base = KeyboardWanderPrefs(
+            fontScalePercent = 112,
+            candidateFontSp = 26,
+            recentEmojisCsv = "❤️,👍",
+        )
+        val customView = BasicSettingsProjection.project(base, 1, allReadyVoice)
+        assertNull(customView.selectedFontTier)
+        assertEquals("進階自訂（112% · 26sp）", customView.fontCustomBadge)
+
+        // Partial mismatch (only candidateFontSp differs) is still treated as custom
+        val partialCustom = BasicSettingsProjection.project(
+            KeyboardWanderPrefs(fontScalePercent = 115, candidateFontSp = 22),
+            1,
+            allReadyVoice,
+        )
+        assertNull(partialCustom.selectedFontTier)
+        assertEquals("進階自訂（115% · 22sp）", partialCustom.fontCustomBadge)
+
+        val mut = BasicSettingsProjection.applyAction(
+            prefs = base,
+            preferredOfflineVoiceMode = 1,
+            voiceAvailability = allReadyVoice,
+            action = BasicAction.SelectFontTier(FontTier.LARGE),
+        )
+        assertNotNull(mut.revertPrefs)
+        val updated = mut.applyToPrefs(base)
+        assertEquals(115, updated.fontScalePercent)
+        assertEquals(24, updated.candidateFontSp)
+        assertEquals("❤️,👍", updated.recentEmojisCsv)
+
+        val updatedView = BasicSettingsProjection.project(updated, 1, allReadyVoice)
+        assertEquals(FontTier.LARGE, updatedView.selectedFontTier)
+        assertNull(updatedView.fontCustomBadge)
+
+        val afterImeChange = updated.copy(recentEmojisCsv = "❤️,👍,✨")
+        val reverted = mut.revertPrefs!!.invoke(afterImeChange)
+        assertEquals(112, reverted.fontScalePercent)
+        assertEquals(26, reverted.candidateFontSp)
+        assertEquals("❤️,👍,✨", reverted.recentEmojisCsv)
+
+        // Standard -> Extra Large requires no undo
+        val stdToXl = BasicSettingsProjection.applyAction(
+            prefs = KeyboardWanderPrefs(fontScalePercent = 100, candidateFontSp = 20),
+            preferredOfflineVoiceMode = 1,
+            voiceAvailability = allReadyVoice,
+            action = BasicAction.SelectFontTier(FontTier.EXTRA_LARGE),
+        )
+        assertNull(stdToXl.revertPrefs)
+        val xlPrefs = stdToXl.applyToPrefs(KeyboardWanderPrefs())
+        assertEquals(130, xlPrefs.fontScalePercent)
+        assertEquals(28, xlPrefs.candidateFontSp)
+    }
+
+    @Test
+    fun themes_featuredSixAndSystemAutoVs16AdvancedThemes() {
+        assertEquals(6, ThemeCatalog.FEATURED_THEME_IDS.size)
+
+        val autoView = BasicSettingsProjection.project(
+            KeyboardWanderPrefs(themeId = ThemeCatalog.SYSTEM_AUTO_ID),
+            1,
+            allReadyVoice,
+        )
+        assertTrue(autoView.isFollowSystemTheme)
+        assertNull(autoView.selectedFeaturedThemeId)
+        assertNull(autoView.advancedThemePreview)
+
+        for (featuredId in ThemeCatalog.FEATURED_THEME_IDS) {
+            val view = BasicSettingsProjection.project(
+                KeyboardWanderPrefs(themeId = featuredId),
+                1,
+                allReadyVoice,
+            )
+            assertFalse(view.isFollowSystemTheme)
+            assertEquals(featuredId, view.selectedFeaturedThemeId)
+            assertNull(view.advancedThemePreview)
+        }
+
+        val nonFeatured = ThemeCatalog.all.filter { it.id !in ThemeCatalog.FEATURED_THEME_IDS }
+        assertEquals(16, nonFeatured.size)
+
+        val advTheme = nonFeatured.first()
+        val advPrefs = KeyboardWanderPrefs(themeId = advTheme.id, recentEmojisCsv = "🌙")
+        val advView = BasicSettingsProjection.project(advPrefs, 1, allReadyVoice)
+        assertFalse(advView.isFollowSystemTheme)
+        assertNull(advView.selectedFeaturedThemeId)
+        assertNotNull(advView.advancedThemePreview)
+        assertEquals(advTheme.displayName, advView.advancedThemePreview!!.displayName)
+        assertEquals(3, advView.advancedThemePreview!!.swatchColors.size)
+
+        val mut = BasicSettingsProjection.applyAction(
+            prefs = advPrefs,
+            preferredOfflineVoiceMode = 1,
+            voiceAvailability = allReadyVoice,
+            action = BasicAction.SelectTheme("oled_black"),
+        )
+        assertNotNull(mut.revertPrefs)
+        val updated = mut.applyToPrefs(advPrefs)
+        assertEquals("oled_black", updated.themeId)
+
+        val reverted = mut.revertPrefs!!.invoke(updated.copy(recentEmojisCsv = "🌙,⭐"))
+        assertEquals(advTheme.id, reverted.themeId)
+        assertEquals("🌙,⭐", reverted.recentEmojisCsv)
+    }
+
+    @Test
+    fun zhInputModes_basic4WayVsAdvanced256AndShorthand() {
+        for (basicMode in BasicSettingsProjection.BASIC_ZH_MODES) {
+            val view = BasicSettingsProjection.project(
+                KeyboardWanderPrefs(zhInputMode = basicMode),
+                1,
+                allReadyVoice,
+            )
+            assertEquals(basicMode, view.selectedBasicZhMode)
+            assertNull(view.zhModeAdvancedBadge)
+        }
+
+        for (advMode in BasicSettingsProjection.ADVANCED_ZH_MODES) {
+            val prefs = KeyboardWanderPrefs(zhInputMode = advMode, recentEmojisCsv = "🇹🇼")
+            val view = BasicSettingsProjection.project(prefs, 1, allReadyVoice)
+            assertNull(view.selectedBasicZhMode)
+            assertNotNull(view.zhModeAdvancedBadge)
+
+            val mut = BasicSettingsProjection.applyAction(
+                prefs = prefs,
+                preferredOfflineVoiceMode = 1,
+                voiceAvailability = allReadyVoice,
+                action = BasicAction.SelectZhInputMode(KeyboardWanderPrefs.ZH_MODE_DAQIAN_41),
+            )
+            assertNotNull(mut.revertPrefs)
+            val updated = mut.applyToPrefs(prefs)
+            assertEquals(KeyboardWanderPrefs.ZH_MODE_DAQIAN_41, updated.zhInputMode)
+
+            val reverted = mut.revertPrefs!!.invoke(updated.copy(recentEmojisCsv = "🇹🇼,🧋"))
+            assertEquals(advMode, reverted.zhInputMode)
+            assertEquals("🇹🇼,🧋", reverted.recentEmojisCsv)
+        }
+
+        val shorthandMut = BasicSettingsProjection.applyAction(
+            prefs = KeyboardWanderPrefs(zhuyinShorthandEnabled = true),
+            preferredOfflineVoiceMode = 1,
+            voiceAvailability = allReadyVoice,
+            action = BasicAction.SetZhuyinShorthand(false),
+        )
+        assertNull(shorthandMut.revertPrefs)
+        assertFalse(shorthandMut.applyToPrefs(KeyboardWanderPrefs()).zhuyinShorthandEnabled)
+    }
+
+    @Test
+    fun smartAssist_four2BitCombinationsAndMasterBarRestoration() {
+        // 1) Both ON
+        val bothOn = BasicSettingsProjection.project(
+            KeyboardWanderPrefs(zhNextWordPredictions = true, englishSuggestionsEnabled = true),
+            1,
+            allReadyVoice,
+        )
+        assertTrue(bothOn.smartAssistChecked)
+        assertNull(bothOn.smartAssistPartialBadge)
+        assertNull(bothOn.smartAssistHiddenBadge)
+
+        // 2) Both OFF
+        val bothOff = BasicSettingsProjection.project(
+            KeyboardWanderPrefs(zhNextWordPredictions = false, englishSuggestionsEnabled = false),
+            1,
+            allReadyVoice,
+        )
+        assertFalse(bothOff.smartAssistChecked)
+        assertNull(bothOff.smartAssistPartialBadge)
+
+        // 3) Zh ONLY (true, false)
+        val zhOnlyPrefs = KeyboardWanderPrefs(
+            zhNextWordPredictions = true,
+            englishSuggestionsEnabled = false,
+            englishAutoCorrect = false,
+            recentEmojisCsv = "😊",
+        )
+        val zhOnlyView = BasicSettingsProjection.project(zhOnlyPrefs, 1, allReadyVoice)
+        assertTrue(zhOnlyView.smartAssistChecked)
+        assertEquals("進階自訂（僅開中文）", zhOnlyView.smartAssistPartialBadge)
+
+        val turnOffFromZhOnly = BasicSettingsProjection.applyAction(
+            zhOnlyPrefs,
+            1,
+            allReadyVoice,
+            BasicAction.SetSmartAssist(false),
+        )
+        assertNotNull(turnOffFromZhOnly.revertPrefs)
+        val afterOff = turnOffFromZhOnly.applyToPrefs(zhOnlyPrefs)
+        assertFalse(afterOff.zhNextWordPredictions)
+        assertFalse(afterOff.englishSuggestionsEnabled)
+        assertFalse(afterOff.englishAutoCorrect)
+        val revertedZhOnly = turnOffFromZhOnly.revertPrefs!!.invoke(afterOff.copy(recentEmojisCsv = "😊,🙏"))
+        assertTrue(revertedZhOnly.zhNextWordPredictions)
+        assertFalse(revertedZhOnly.englishSuggestionsEnabled)
+        assertEquals("😊,🙏", revertedZhOnly.recentEmojisCsv)
+
+        // 4) En ONLY (false, true)
+        val enOnlyPrefs = KeyboardWanderPrefs(
+            zhNextWordPredictions = false,
+            englishSuggestionsEnabled = true,
+        )
+        val enOnlyView = BasicSettingsProjection.project(enOnlyPrefs, 1, allReadyVoice)
+        assertTrue(enOnlyView.smartAssistChecked)
+        assertEquals("進階自訂（僅開英文）", enOnlyView.smartAssistPartialBadge)
+
+        val turnOnFromEnOnly = BasicSettingsProjection.applyAction(
+            enOnlyPrefs,
+            1,
+            allReadyVoice,
+            BasicAction.SetSmartAssist(true),
+        )
+        assertNotNull(turnOnFromEnOnly.revertPrefs)
+        val afterOn = turnOnFromEnOnly.applyToPrefs(enOnlyPrefs)
+        assertTrue(afterOn.zhNextWordPredictions)
+        assertTrue(afterOn.englishSuggestionsEnabled)
+        val revertedEnOnly = turnOnFromEnOnly.revertPrefs!!.invoke(afterOn)
+        assertFalse(revertedEnOnly.zhNextWordPredictions)
+        assertTrue(revertedEnOnly.englishSuggestionsEnabled)
+
+        // 5) Hidden candidate bar & hidden toolbar restoration
+        val hiddenBarsPrefs = KeyboardWanderPrefs(
+            showCandidateBar = false,
+            candidateAutoCollapse = false,
+            zhNextWordPredictions = true,
+            englishSuggestionsEnabled = false,
+            showTopToolbar = false,
+            toolbarAutoCollapse = false,
+        )
+        val hiddenView = BasicSettingsProjection.project(hiddenBarsPrefs, 1, allReadyVoice)
+        assertFalse(hiddenView.candidateAutoCollapseChecked)
+        assertEquals("進階已完全隱藏", hiddenView.candidateBarHiddenBadge)
+        assertFalse(hiddenView.smartAssistChecked)
+        assertEquals("進階自訂（僅開中文）", hiddenView.smartAssistPartialBadge)
+        assertEquals("進階已完全隱藏", hiddenView.smartAssistHiddenBadge)
+        assertFalse(hiddenView.toolbarAutoCollapseChecked)
+        assertEquals("進階已隱藏工具列", hiddenView.toolbarHiddenBadge)
+
+        val restoreCandMut = BasicSettingsProjection.applyAction(
+            hiddenBarsPrefs,
+            1,
+            allReadyVoice,
+            BasicAction.SetCandidateAutoCollapse(true),
+        )
+        assertNotNull(restoreCandMut.revertPrefs)
+        val restoredCand = restoreCandMut.applyToPrefs(hiddenBarsPrefs)
+        assertTrue(restoredCand.showCandidateBar)
+        assertTrue(restoredCand.candidateAutoCollapse)
+        val revertedCand = restoreCandMut.revertPrefs!!.invoke(restoredCand)
+        assertFalse(revertedCand.showCandidateBar)
+        assertFalse(revertedCand.candidateAutoCollapse)
+
+        val restoreToolbarMut = BasicSettingsProjection.applyAction(
+            hiddenBarsPrefs,
+            1,
+            allReadyVoice,
+            BasicAction.SetToolbarAutoCollapse(true),
+        )
+        assertNotNull(restoreToolbarMut.revertPrefs)
+        val restoredToolbar = restoreToolbarMut.applyToPrefs(hiddenBarsPrefs)
+        assertTrue(restoredToolbar.showTopToolbar)
+        assertTrue(restoredToolbar.toolbarAutoCollapse)
+        val revertedToolbar = restoreToolbarMut.revertPrefs!!.invoke(restoredToolbar)
+        assertFalse(revertedToolbar.showTopToolbar)
+        assertFalse(revertedToolbar.toolbarAutoCollapse)
+    }
+
+    @Test
+    fun voiceProjectionAndActions_twoWaySwitchHybridAndGuardRails() {
+        // Guard: Google unavailable -> blocked, voiceEngineMode unchanged
+        val noGoogle = VoiceAvailability(
+            whisperInstalled = true,
+            zipformerInstalled = false,
+            speechServiceReady = false,
+        )
+        val whisperPrefs = KeyboardWanderPrefs(voiceEngineMode = KeyboardWanderPrefs.VOICE_WHISPER)
+        val blockedGoogle = BasicSettingsProjection.applyAction(
+            whisperPrefs,
+            KeyboardWanderPrefs.VOICE_WHISPER,
+            noGoogle,
+            BasicAction.SelectVoiceSource(VoiceSource.GOOGLE),
+        )
+        assertNotNull(blockedGoogle.blockedMessage)
+        assertEquals(KeyboardWanderPrefs.VOICE_WHISPER, blockedGoogle.applyToPrefs(whisperPrefs).voiceEngineMode)
+
+        // Guard: 0 offline models -> switching to Offline blocked, remains VOICE_GOOGLE_SYSTEM
+        val zeroModelsWithGoogle = VoiceAvailability(
+            whisperInstalled = false,
+            zipformerInstalled = false,
+            speechServiceReady = true,
+        )
+        val googlePrefs = KeyboardWanderPrefs(voiceEngineMode = KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM)
+        val blockedOffline = BasicSettingsProjection.applyAction(
+            googlePrefs,
+            KeyboardWanderPrefs.VOICE_ZIPFORMER,
+            zeroModelsWithGoogle,
+            BasicAction.SelectVoiceSource(VoiceSource.OFFLINE),
+        )
+        assertNotNull(blockedOffline.blockedMessage)
+        assertEquals(KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM, blockedOffline.applyToPrefs(googlePrefs).voiceEngineMode)
+
+        // Google active dims offline packs without hiding, and preserves preferredOfflineVoiceMode
+        val switchGoogle = BasicSettingsProjection.applyAction(
+            KeyboardWanderPrefs(voiceEngineMode = KeyboardWanderPrefs.VOICE_ZIPFORMER),
+            KeyboardWanderPrefs.VOICE_ZIPFORMER,
+            allReadyVoice,
+            BasicAction.SelectVoiceSource(VoiceSource.GOOGLE),
+        )
+        assertNull(switchGoogle.blockedMessage)
+        assertEquals(KeyboardWanderPrefs.VOICE_ZIPFORMER, switchGoogle.nextPreferredOfflineVoiceMode)
+        val nowGoogle = switchGoogle.applyToPrefs(whisperPrefs)
+        assertEquals(KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM, nowGoogle.voiceEngineMode)
+        val googleView = BasicSettingsProjection.project(
+            nowGoogle,
+            switchGoogle.nextPreferredOfflineVoiceMode,
+            allReadyVoice,
+        )
+        assertEquals(VoiceSource.GOOGLE, googleView.voiceSource)
+        assertTrue(googleView.isGoogleVoiceActive)
+        assertTrue(googleView.offlinePacksDimmed)
+
+        // Switching back to Offline restores preferredOfflineVoiceMode (Zipformer)
+        val switchBackOffline = BasicSettingsProjection.applyAction(
+            nowGoogle,
+            KeyboardWanderPrefs.VOICE_ZIPFORMER,
+            allReadyVoice,
+            BasicAction.SelectVoiceSource(VoiceSource.OFFLINE),
+        )
+        assertNull(switchBackOffline.blockedMessage)
+        assertEquals(KeyboardWanderPrefs.VOICE_ZIPFORMER, switchBackOffline.applyToPrefs(nowGoogle).voiceEngineMode)
+
+        // Hybrid badge & overwrite with undo
+        val hybridPrefs = KeyboardWanderPrefs(voiceEngineMode = KeyboardWanderPrefs.VOICE_HYBRID)
+        val hybridView = BasicSettingsProjection.project(hybridPrefs, 3, allReadyVoice)
+        assertEquals("目前：進階雙擎混合", hybridView.voiceHybridBadge)
+        assertEquals(VoiceSource.OFFLINE, hybridView.voiceSource)
+
+        val overwriteHybrid = BasicSettingsProjection.applyAction(
+            hybridPrefs,
+            KeyboardWanderPrefs.VOICE_HYBRID,
+            allReadyVoice,
+            BasicAction.SelectOfflineVoicePack(KeyboardWanderPrefs.VOICE_WHISPER),
+        )
+        assertNull(overwriteHybrid.blockedMessage)
+        assertNotNull(overwriteHybrid.revertPrefs)
+        assertEquals(KeyboardWanderPrefs.VOICE_WHISPER, overwriteHybrid.nextPreferredOfflineVoiceMode)
+        val afterOverwrite = overwriteHybrid.applyToPrefs(hybridPrefs)
+        assertEquals(KeyboardWanderPrefs.VOICE_WHISPER, afterOverwrite.voiceEngineMode)
+        assertEquals(KeyboardWanderPrefs.VOICE_HYBRID, overwriteHybrid.revertPrefs!!.invoke(afterOverwrite).voiceEngineMode)
+    }
+
+    @Test
+    fun resolveDeepLink_allSixBranchesAndPriorityOrder() {
+        // 1) Clipboard always wins priority and routes to Tab 1 gestures/clipboard
+        val clipboardWins = BasicSettingsProjection.resolveDeepLink(
+            scrollToClipboard = true,
+            scrollToTranslate = true,
+            missingTranslateLangs = listOf("zh"),
+            scrollToVoice = true,
+            anyVoiceModelReady = false,
+            scrollToHandwriting = true,
+        )
+        assertEquals(
+            DeepLinkTarget(1, DeepLinkAnchor.ADV_GESTURES_CLIPBOARD, "gestures", "clipboard"),
+            clipboardWins,
+        )
+
+        // 2) Translate missing only {zh, en, ja, ko} -> Tab 0 Card 6 (and beats voice/handwriting)
+        val txBasicFour = BasicSettingsProjection.resolveDeepLink(
+            scrollToClipboard = false,
+            scrollToTranslate = true,
+            missingTranslateLangs = listOf("ja", "ko"),
+            scrollToVoice = true,
+            anyVoiceModelReady = false,
+            scrollToHandwriting = true,
+        )
+        assertEquals(
+            DeepLinkTarget(0, DeepLinkAnchor.BASIC_CARD_6_TRANSLATE, null, "translate"),
+            txBasicFour,
+        )
+
+        // 3) Translate with empty missingLangs -> Tab 1 offline_ai/translate
+        val txEmpty = BasicSettingsProjection.resolveDeepLink(
+            scrollToClipboard = false,
+            scrollToTranslate = true,
+            missingTranslateLangs = emptyList(),
+            scrollToVoice = false,
+            anyVoiceModelReady = false,
+            scrollToHandwriting = false,
+        )
+        assertEquals(
+            DeepLinkTarget(1, DeepLinkAnchor.ADV_OFFLINE_AI_TRANSLATE, "offline_ai", "translate"),
+            txEmpty,
+        )
+
+        // 4) Translate with non-basic language (e.g. th) -> Tab 1 offline_ai/translate
+        val txThai = BasicSettingsProjection.resolveDeepLink(
+            scrollToClipboard = false,
+            scrollToTranslate = true,
+            missingTranslateLangs = listOf("zh", "th"),
+            scrollToVoice = false,
+            anyVoiceModelReady = false,
+            scrollToHandwriting = false,
+        )
+        assertEquals(
+            DeepLinkTarget(1, DeepLinkAnchor.ADV_OFFLINE_AI_TRANSLATE, "offline_ai", "translate"),
+            txThai,
+        )
+
+        // 5) Voice when !anyVoiceModelReady -> Tab 0 Card 5 (and beats handwriting)
+        val voiceNotReady = BasicSettingsProjection.resolveDeepLink(
+            scrollToClipboard = false,
+            scrollToTranslate = false,
+            missingTranslateLangs = emptyList(),
+            scrollToVoice = true,
+            anyVoiceModelReady = false,
+            scrollToHandwriting = true,
+        )
+        assertEquals(
+            DeepLinkTarget(0, DeepLinkAnchor.BASIC_CARD_5_VOICE, null, "voice"),
+            voiceNotReady,
+        )
+
+        // 6) Voice when anyVoiceModelReady -> Tab 1 offline_ai/voice
+        val voiceReady = BasicSettingsProjection.resolveDeepLink(
+            scrollToClipboard = false,
+            scrollToTranslate = false,
+            missingTranslateLangs = emptyList(),
+            scrollToVoice = true,
+            anyVoiceModelReady = true,
+            scrollToHandwriting = false,
+        )
+        assertEquals(
+            DeepLinkTarget(1, DeepLinkAnchor.ADV_OFFLINE_AI_VOICE, "offline_ai", "voice"),
+            voiceReady,
+        )
+
+        // 7) Handwriting -> always Tab 0 Card 5
+        val hw = BasicSettingsProjection.resolveDeepLink(
+            scrollToClipboard = false,
+            scrollToTranslate = false,
+            missingTranslateLangs = emptyList(),
+            scrollToVoice = false,
+            anyVoiceModelReady = true,
+            scrollToHandwriting = true,
+        )
+        assertEquals(
+            DeepLinkTarget(0, DeepLinkAnchor.BASIC_CARD_5_HANDWRITING, null, "handwriting"),
+            hw,
+        )
+
+        // 8) None -> null
+        assertNull(
+            BasicSettingsProjection.resolveDeepLink(
+                scrollToClipboard = false,
+                scrollToTranslate = false,
+                missingTranslateLangs = emptyList(),
+                scrollToVoice = false,
+                anyVoiceModelReady = false,
+                scrollToHandwriting = false,
+            ),
+        )
+    }
+}

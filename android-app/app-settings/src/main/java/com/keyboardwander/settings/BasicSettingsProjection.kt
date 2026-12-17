@@ -1,0 +1,745 @@
+package com.keyboardwander.settings
+
+import com.keyboardwander.ipc.ImeThemePalette
+import com.keyboardwander.ipc.KeyboardWanderPrefs
+import com.keyboardwander.ipc.ThemeCatalog
+
+/**
+ * Runtime availability snapshot of voice recognition backends.
+ */
+data class VoiceAvailability(
+    val whisperInstalled: Boolean,
+    val zipformerInstalled: Boolean,
+    val speechServiceReady: Boolean,
+) {
+    val anyOfflineReady: Boolean
+        get() = whisperInstalled || zipformerInstalled
+
+    fun isModeReady(mode: Int): Boolean = when (mode) {
+        KeyboardWanderPrefs.VOICE_WHISPER -> whisperInstalled
+        KeyboardWanderPrefs.VOICE_ZIPFORMER -> zipformerInstalled
+        KeyboardWanderPrefs.VOICE_HYBRID -> whisperInstalled && zipformerInstalled
+        KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM -> speechServiceReady
+        else -> false
+    }
+}
+
+enum class HeightTier(val percent: Int, val label: String) {
+    LOW(88, "偏低"),
+    STANDARD(100, "標準"),
+    HIGH(116, "偏高"),
+}
+
+enum class FontTier(
+    val fontScalePercent: Int,
+    val candidateFontSp: Int,
+    val label: String,
+) {
+    STANDARD(100, 20, "標準"),
+    LARGE(115, 24, "大字"),
+    EXTRA_LARGE(130, 28, "長輩特大"),
+}
+
+enum class VoiceSource {
+    OFFLINE,
+    GOOGLE,
+}
+
+data class AdvancedThemePreview(
+    val themeId: String,
+    val displayName: String,
+    val badgeText: String,
+    val palette: ImeThemePalette,
+    val swatchColors: List<Int>,
+)
+
+/**
+ * Pure Kotlin UI projection of [KeyboardWanderPrefs] for Tab 0 (基本) 6 cards.
+ */
+data class BasicViewState(
+    // Card 1: Chinese input mode & shorthand
+    val zhInputMode: Int,
+    val selectedBasicZhMode: Int?,
+    val zhModeAdvancedBadge: String?,
+    val zhuyinShorthandEnabled: Boolean,
+    // Card 2: Theme
+    val themeId: String,
+    val isFollowSystemTheme: Boolean,
+    val selectedFeaturedThemeId: String?,
+    val advancedThemePreview: AdvancedThemePreview?,
+    // Card 3: Keyboard height, font tier & live resize subtitle
+    val heightPercent: Int,
+    val selectedHeightTier: HeightTier?,
+    val heightCustomBadge: String?,
+    val fontScalePercent: Int,
+    val candidateFontSp: Int,
+    val selectedFontTier: FontTier?,
+    val fontCustomBadge: String?,
+    val hasOneHandedMargin: Boolean,
+    val liveResizeSubtitle: String?,
+    // Card 4: 5 Common toggles
+    val numberRowEnglish: Boolean,
+    val showCandidateBar: Boolean,
+    val candidateAutoCollapse: Boolean,
+    val candidateAutoCollapseChecked: Boolean,
+    val candidateBarHiddenBadge: String?,
+    val zhNextWordPredictions: Boolean,
+    val englishSuggestionsEnabled: Boolean,
+    val smartAssistChecked: Boolean,
+    val smartAssistPartialBadge: String?,
+    val smartAssistHiddenBadge: String?,
+    val showTopToolbar: Boolean,
+    val toolbarAutoCollapse: Boolean,
+    val toolbarAutoCollapseChecked: Boolean,
+    val toolbarHiddenBadge: String?,
+    val hapticEnabled: Boolean,
+    // Card 5: Dual voice source & offline dual packs
+    val voiceEngineMode: Int,
+    val voiceSource: VoiceSource,
+    val isGoogleVoiceActive: Boolean,
+    val offlinePacksDimmed: Boolean,
+    val voiceHybridBadge: String?,
+    val activeOfflineVoiceMode: Int?,
+    val whisperSelected: Boolean,
+    val zipformerSelected: Boolean,
+    val preferredOfflineVoiceMode: Int,
+    val voiceAvailability: VoiceAvailability,
+)
+
+sealed interface BasicAction {
+    data class SelectZhInputMode(val mode: Int) : BasicAction
+    data class SetZhuyinShorthand(val enabled: Boolean) : BasicAction
+    data class SelectTheme(val themeId: String) : BasicAction
+    data class SelectHeightTier(val tier: HeightTier) : BasicAction
+    data class SelectFontTier(val tier: FontTier) : BasicAction
+    data class SetNumberRowEnglish(val enabled: Boolean) : BasicAction
+    data class SetCandidateAutoCollapse(val enabled: Boolean) : BasicAction
+    data class SetSmartAssist(val enabled: Boolean) : BasicAction
+    data class SetToolbarAutoCollapse(val enabled: Boolean) : BasicAction
+    data class SetHapticEnabled(val enabled: Boolean) : BasicAction
+    data class SelectVoiceSource(val source: VoiceSource) : BasicAction
+    data class SelectOfflineVoicePack(val mode: Int) : BasicAction
+}
+
+/**
+ * Pure state-transition result produced by [BasicSettingsProjection.applyAction].
+ * [revertPrefs] performs field-level undo only on fields modified by the action.
+ */
+data class ProjectionMutation(
+    val applyToPrefs: (KeyboardWanderPrefs) -> KeyboardWanderPrefs,
+    val revertPrefs: ((KeyboardWanderPrefs) -> KeyboardWanderPrefs)?,
+    val nextPreferredOfflineVoiceMode: Int,
+    val undoLabel: String?,
+    val blockedMessage: String? = null,
+)
+
+enum class DeepLinkAnchor {
+    BASIC_CARD_5_VOICE,
+    BASIC_CARD_5_HANDWRITING,
+    BASIC_CARD_6_TRANSLATE,
+    ADV_GESTURES_CLIPBOARD,
+    ADV_OFFLINE_AI_VOICE,
+    ADV_OFFLINE_AI_TRANSLATE,
+}
+
+data class DeepLinkTarget(
+    val primaryTab: Int,
+    val anchor: DeepLinkAnchor,
+    val advancedCategoryId: String?,
+    val sectionHint: String,
+)
+
+/**
+ * Pure Kotlin projection, field-level undo mutation builder, and deep-link router for Basic Settings.
+ * Strictly ZERO Android framework dependencies so it stays isolated from :ime and runs on pure JVM.
+ */
+object BasicSettingsProjection {
+
+    const val TAB_BASIC = 0
+    const val TAB_ADVANCED = 1
+
+    val BASIC_ZH_MODES: List<Int> = listOf(
+        KeyboardWanderPrefs.ZH_MODE_DAQIAN_41,
+        KeyboardWanderPrefs.ZH_MODE_ZHUYIN_3X4,
+        KeyboardWanderPrefs.ZH_MODE_PINYIN_FULL,
+        KeyboardWanderPrefs.ZH_MODE_PINYIN_DOUBLE,
+    )
+
+    val ADVANCED_ZH_MODES: Set<Int> = setOf(
+        KeyboardWanderPrefs.ZH_MODE_STROKE,
+        KeyboardWanderPrefs.ZH_MODE_ZHUYIN_ETEN26,
+        KeyboardWanderPrefs.ZH_MODE_ZHUYIN_HSU26,
+    )
+
+    val BASIC_TRANSLATE_LANGS: Set<String> = setOf("zh", "en", "ja", "ko")
+
+    fun zhModeDisplayName(mode: Int): String = when (mode) {
+        KeyboardWanderPrefs.ZH_MODE_DAQIAN_41 -> "標準大千 41 鍵"
+        KeyboardWanderPrefs.ZH_MODE_ZHUYIN_3X4 -> "九宮格注音 3×4"
+        KeyboardWanderPrefs.ZH_MODE_STROKE -> "五筆畫"
+        KeyboardWanderPrefs.ZH_MODE_PINYIN_FULL -> "漢語全拼"
+        KeyboardWanderPrefs.ZH_MODE_PINYIN_DOUBLE -> "雙拼 26 鍵"
+        KeyboardWanderPrefs.ZH_MODE_ZHUYIN_ETEN26 -> "倚天 26 鍵"
+        KeyboardWanderPrefs.ZH_MODE_ZHUYIN_HSU26 -> "許氏 26 鍵"
+        else -> "標準大千 41 鍵"
+    }
+
+    fun project(
+        prefs: KeyboardWanderPrefs,
+        preferredOfflineVoiceMode: Int,
+        voiceAvailability: VoiceAvailability,
+    ): BasicViewState {
+        val safePreferredOffline = sanitizeOfflineVoiceMode(preferredOfflineVoiceMode)
+
+        // Card 1
+        val isBasicZhMode = prefs.zhInputMode in BASIC_ZH_MODES
+        val selectedBasicZhMode = if (isBasicZhMode) prefs.zhInputMode else null
+        val zhModeAdvancedBadge = if (prefs.zhInputMode in ADVANCED_ZH_MODES) {
+            "進階模式：${zhModeDisplayName(prefs.zhInputMode)}"
+        } else {
+            null
+        }
+
+        // Card 2
+        val isFollowSystem = prefs.themeId == ThemeCatalog.SYSTEM_AUTO_ID
+        val isFeatured = prefs.themeId in ThemeCatalog.FEATURED_THEME_IDS
+        val advancedThemePreview = if (!isFollowSystem && !isFeatured) {
+            ThemeCatalog.findById(prefs.themeId)?.let { palette ->
+                AdvancedThemePreview(
+                    themeId = palette.id,
+                    displayName = palette.displayName,
+                    badgeText = "目前使用：${palette.displayName}",
+                    palette = palette,
+                    swatchColors = listOf(palette.imeBg, palette.keyBg, palette.accentBg),
+                )
+            }
+        } else {
+            null
+        }
+
+        // Card 3
+        val selectedHeightTier = HeightTier.entries.firstOrNull { it.percent == prefs.heightPercent }
+        val heightCustomBadge = if (selectedHeightTier == null) {
+            "進階自訂（${prefs.heightPercent}%）"
+        } else {
+            null
+        }
+        val selectedFontTier = FontTier.entries.firstOrNull {
+            it.fontScalePercent == prefs.fontScalePercent && it.candidateFontSp == prefs.candidateFontSp
+        }
+        val fontCustomBadge = if (selectedFontTier == null) {
+            "進階自訂（${prefs.fontScalePercent}% · ${prefs.candidateFontSp}sp）"
+        } else {
+            null
+        }
+        val hasOneHandedMargin = prefs.sideMarginLeftDp > 0 || prefs.sideMarginRightDp > 0
+        val liveResizeSubtitle = if (hasOneHandedMargin) "已啟用單手邊距" else null
+
+        // Card 4
+        val candidateAutoCollapseChecked = prefs.showCandidateBar && prefs.candidateAutoCollapse
+        val candidateBarHiddenBadge = if (!prefs.showCandidateBar) "進階已完全隱藏" else null
+
+        val smartAssistChecked =
+            prefs.showCandidateBar && (prefs.zhNextWordPredictions || prefs.englishSuggestionsEnabled)
+        val smartAssistPartialBadge = when {
+            prefs.zhNextWordPredictions && !prefs.englishSuggestionsEnabled -> "進階自訂（僅開中文）"
+            !prefs.zhNextWordPredictions && prefs.englishSuggestionsEnabled -> "進階自訂（僅開英文）"
+            else -> null
+        }
+        val smartAssistHiddenBadge = if (!prefs.showCandidateBar) "進階已完全隱藏" else null
+
+        val toolbarAutoCollapseChecked = prefs.showTopToolbar && prefs.toolbarAutoCollapse
+        val toolbarHiddenBadge = if (!prefs.showTopToolbar) "進階已隱藏工具列" else null
+
+        // Card 5
+        val voiceSource = if (prefs.voiceEngineMode == KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM) {
+            VoiceSource.GOOGLE
+        } else {
+            VoiceSource.OFFLINE
+        }
+        val isGoogleActive = voiceSource == VoiceSource.GOOGLE
+        val voiceHybridBadge = if (prefs.voiceEngineMode == KeyboardWanderPrefs.VOICE_HYBRID) {
+            "目前：進階雙擎混合"
+        } else {
+            null
+        }
+        val activeOfflineVoiceMode = if (!isGoogleActive) prefs.voiceEngineMode else null
+
+        return BasicViewState(
+            zhInputMode = prefs.zhInputMode,
+            selectedBasicZhMode = selectedBasicZhMode,
+            zhModeAdvancedBadge = zhModeAdvancedBadge,
+            zhuyinShorthandEnabled = prefs.zhuyinShorthandEnabled,
+            themeId = prefs.themeId,
+            isFollowSystemTheme = isFollowSystem,
+            selectedFeaturedThemeId = if (isFeatured) prefs.themeId else null,
+            advancedThemePreview = advancedThemePreview,
+            heightPercent = prefs.heightPercent,
+            selectedHeightTier = selectedHeightTier,
+            heightCustomBadge = heightCustomBadge,
+            fontScalePercent = prefs.fontScalePercent,
+            candidateFontSp = prefs.candidateFontSp,
+            selectedFontTier = selectedFontTier,
+            fontCustomBadge = fontCustomBadge,
+            hasOneHandedMargin = hasOneHandedMargin,
+            liveResizeSubtitle = liveResizeSubtitle,
+            numberRowEnglish = prefs.numberRowEnglish,
+            showCandidateBar = prefs.showCandidateBar,
+            candidateAutoCollapse = prefs.candidateAutoCollapse,
+            candidateAutoCollapseChecked = candidateAutoCollapseChecked,
+            candidateBarHiddenBadge = candidateBarHiddenBadge,
+            zhNextWordPredictions = prefs.zhNextWordPredictions,
+            englishSuggestionsEnabled = prefs.englishSuggestionsEnabled,
+            smartAssistChecked = smartAssistChecked,
+            smartAssistPartialBadge = smartAssistPartialBadge,
+            smartAssistHiddenBadge = smartAssistHiddenBadge,
+            showTopToolbar = prefs.showTopToolbar,
+            toolbarAutoCollapse = prefs.toolbarAutoCollapse,
+            toolbarAutoCollapseChecked = toolbarAutoCollapseChecked,
+            toolbarHiddenBadge = toolbarHiddenBadge,
+            hapticEnabled = prefs.hapticEnabled,
+            voiceEngineMode = prefs.voiceEngineMode,
+            voiceSource = voiceSource,
+            isGoogleVoiceActive = isGoogleActive,
+            offlinePacksDimmed = isGoogleActive,
+            voiceHybridBadge = voiceHybridBadge,
+            activeOfflineVoiceMode = activeOfflineVoiceMode,
+            whisperSelected = prefs.voiceEngineMode == KeyboardWanderPrefs.VOICE_WHISPER,
+            zipformerSelected = prefs.voiceEngineMode == KeyboardWanderPrefs.VOICE_ZIPFORMER,
+            preferredOfflineVoiceMode = safePreferredOffline,
+            voiceAvailability = voiceAvailability,
+        )
+    }
+
+    fun applyAction(
+        prefs: KeyboardWanderPrefs,
+        preferredOfflineVoiceMode: Int,
+        voiceAvailability: VoiceAvailability,
+        action: BasicAction,
+    ): ProjectionMutation {
+        val safePreferredOffline = sanitizeOfflineVoiceMode(preferredOfflineVoiceMode)
+
+        return when (action) {
+            is BasicAction.SelectZhInputMode -> {
+                val targetMode = action.mode
+                if (targetMode !in 0..KeyboardWanderPrefs.ZH_MODE_ZHUYIN_HSU26) {
+                    return noOp(safePreferredOffline, blockedMessage = "不支援的中文輸入模式")
+                }
+                val prevMode = prefs.zhInputMode
+                val wasAdvanced = prevMode in ADVANCED_ZH_MODES
+                val revert: ((KeyboardWanderPrefs) -> KeyboardWanderPrefs)? =
+                    if (wasAdvanced && targetMode != prevMode) {
+                        { cur -> cur.copy(zhInputMode = prevMode) }
+                    } else {
+                        null
+                    }
+                val undoLabel = if (revert != null) {
+                    "已切換為${zhModeDisplayName(targetMode)}（原：${zhModeDisplayName(prevMode)}）"
+                } else {
+                    null
+                }
+                ProjectionMutation(
+                    applyToPrefs = { cur -> cur.copy(zhInputMode = targetMode) },
+                    revertPrefs = revert,
+                    nextPreferredOfflineVoiceMode = safePreferredOffline,
+                    undoLabel = undoLabel,
+                )
+            }
+
+            is BasicAction.SetZhuyinShorthand -> ProjectionMutation(
+                applyToPrefs = { cur -> cur.copy(zhuyinShorthandEnabled = action.enabled) },
+                revertPrefs = null,
+                nextPreferredOfflineVoiceMode = safePreferredOffline,
+                undoLabel = null,
+            )
+
+            is BasicAction.SelectTheme -> {
+                if (!ThemeCatalog.isValidThemeSelection(action.themeId)) {
+                    return noOp(safePreferredOffline, blockedMessage = "無效的主題設定")
+                }
+                val prevThemeId = prefs.themeId
+                val wasNonFeatured =
+                    prevThemeId != ThemeCatalog.SYSTEM_AUTO_ID &&
+                        prevThemeId !in ThemeCatalog.FEATURED_THEME_IDS
+                val revert: ((KeyboardWanderPrefs) -> KeyboardWanderPrefs)? =
+                    if (wasNonFeatured && action.themeId != prevThemeId) {
+                        { cur -> cur.copy(themeId = prevThemeId) }
+                    } else {
+                        null
+                    }
+                val prevName = ThemeCatalog.findById(prevThemeId)?.displayName ?: prevThemeId
+                val undoLabel = if (revert != null) "已更換色系（原：$prevName）" else null
+                ProjectionMutation(
+                    applyToPrefs = { cur -> cur.copy(themeId = action.themeId) },
+                    revertPrefs = revert,
+                    nextPreferredOfflineVoiceMode = safePreferredOffline,
+                    undoLabel = undoLabel,
+                )
+            }
+
+            is BasicAction.SelectHeightTier -> {
+                val prevHeight = prefs.heightPercent
+                val wasCustom = HeightTier.entries.none { it.percent == prevHeight }
+                val targetHeight = action.tier.percent
+                val revert: ((KeyboardWanderPrefs) -> KeyboardWanderPrefs)? =
+                    if (wasCustom && targetHeight != prevHeight) {
+                        { cur -> cur.copy(heightPercent = prevHeight) }
+                    } else {
+                        null
+                    }
+                val undoLabel = if (revert != null) {
+                    "已設為高度${action.tier.label}（原：${prevHeight}%）"
+                } else {
+                    null
+                }
+                ProjectionMutation(
+                    applyToPrefs = { cur -> cur.copy(heightPercent = targetHeight) },
+                    revertPrefs = revert,
+                    nextPreferredOfflineVoiceMode = safePreferredOffline,
+                    undoLabel = undoLabel,
+                )
+            }
+
+            is BasicAction.SelectFontTier -> {
+                val prevFontScale = prefs.fontScalePercent
+                val prevCandidateSp = prefs.candidateFontSp
+                val wasCustom = FontTier.entries.none {
+                    it.fontScalePercent == prevFontScale && it.candidateFontSp == prevCandidateSp
+                }
+                val targetScale = action.tier.fontScalePercent
+                val targetSp = action.tier.candidateFontSp
+                val revert: ((KeyboardWanderPrefs) -> KeyboardWanderPrefs)? =
+                    if (wasCustom && (targetScale != prevFontScale || targetSp != prevCandidateSp)) {
+                        { cur -> cur.copy(fontScalePercent = prevFontScale, candidateFontSp = prevCandidateSp) }
+                    } else {
+                        null
+                    }
+                val undoLabel = if (revert != null) {
+                    "已設為${action.tier.label}字體（原：${prevFontScale}% · ${prevCandidateSp}sp）"
+                } else {
+                    null
+                }
+                ProjectionMutation(
+                    applyToPrefs = { cur ->
+                        cur.copy(fontScalePercent = targetScale, candidateFontSp = targetSp)
+                    },
+                    revertPrefs = revert,
+                    nextPreferredOfflineVoiceMode = safePreferredOffline,
+                    undoLabel = undoLabel,
+                )
+            }
+
+            is BasicAction.SetNumberRowEnglish -> ProjectionMutation(
+                applyToPrefs = { cur -> cur.copy(numberRowEnglish = action.enabled) },
+                revertPrefs = null,
+                nextPreferredOfflineVoiceMode = safePreferredOffline,
+                undoLabel = null,
+            )
+
+            is BasicAction.SetCandidateAutoCollapse -> {
+                val prevShow = prefs.showCandidateBar
+                val prevCollapse = prefs.candidateAutoCollapse
+                if (action.enabled) {
+                    val revert: ((KeyboardWanderPrefs) -> KeyboardWanderPrefs)? =
+                        if (!prevShow) {
+                            { cur -> cur.copy(showCandidateBar = prevShow, candidateAutoCollapse = prevCollapse) }
+                        } else {
+                            null
+                        }
+                    val undoLabel = if (revert != null) "已恢復顯示候選列並開啟自動收合" else null
+                    ProjectionMutation(
+                        applyToPrefs = { cur -> cur.copy(showCandidateBar = true, candidateAutoCollapse = true) },
+                        revertPrefs = revert,
+                        nextPreferredOfflineVoiceMode = safePreferredOffline,
+                        undoLabel = undoLabel,
+                    )
+                } else {
+                    ProjectionMutation(
+                        applyToPrefs = { cur -> cur.copy(candidateAutoCollapse = false) },
+                        revertPrefs = null,
+                        nextPreferredOfflineVoiceMode = safePreferredOffline,
+                        undoLabel = null,
+                    )
+                }
+            }
+
+            is BasicAction.SetSmartAssist -> {
+                val prevShow = prefs.showCandidateBar
+                val prevZh = prefs.zhNextWordPredictions
+                val prevEn = prefs.englishSuggestionsEnabled
+                val wasHalfOn = (prevZh != prevEn)
+                if (action.enabled) {
+                    val needsUndo = wasHalfOn || !prevShow
+                    val revert: ((KeyboardWanderPrefs) -> KeyboardWanderPrefs)? =
+                        if (needsUndo) {
+                            { cur ->
+                                cur.copy(
+                                    showCandidateBar = prevShow,
+                                    zhNextWordPredictions = prevZh,
+                                    englishSuggestionsEnabled = prevEn,
+                                )
+                            }
+                        } else {
+                            null
+                        }
+                    val undoLabel = when {
+                        !prevShow -> "已恢復顯示候選列並開啟智慧聯想"
+                        wasHalfOn -> "已開啟中英智慧聯想（原為進階自訂）"
+                        else -> null
+                    }
+                    ProjectionMutation(
+                        applyToPrefs = { cur ->
+                            cur.copy(
+                                showCandidateBar = true,
+                                zhNextWordPredictions = true,
+                                englishSuggestionsEnabled = true,
+                            )
+                        },
+                        revertPrefs = revert,
+                        nextPreferredOfflineVoiceMode = safePreferredOffline,
+                        undoLabel = undoLabel,
+                    )
+                } else {
+                    val revert: ((KeyboardWanderPrefs) -> KeyboardWanderPrefs)? =
+                        if (wasHalfOn) {
+                            { cur ->
+                                cur.copy(
+                                    zhNextWordPredictions = prevZh,
+                                    englishSuggestionsEnabled = prevEn,
+                                )
+                            }
+                        } else {
+                            null
+                        }
+                    val undoLabel = if (wasHalfOn) "已關閉智慧聯想（原為進階自訂）" else null
+                    ProjectionMutation(
+                        applyToPrefs = { cur ->
+                            cur.copy(
+                                zhNextWordPredictions = false,
+                                englishSuggestionsEnabled = false,
+                            )
+                        },
+                        revertPrefs = revert,
+                        nextPreferredOfflineVoiceMode = safePreferredOffline,
+                        undoLabel = undoLabel,
+                    )
+                }
+            }
+
+            is BasicAction.SetToolbarAutoCollapse -> {
+                val prevShow = prefs.showTopToolbar
+                val prevCollapse = prefs.toolbarAutoCollapse
+                if (action.enabled) {
+                    val revert: ((KeyboardWanderPrefs) -> KeyboardWanderPrefs)? =
+                        if (!prevShow) {
+                            { cur -> cur.copy(showTopToolbar = prevShow, toolbarAutoCollapse = prevCollapse) }
+                        } else {
+                            null
+                        }
+                    val undoLabel = if (revert != null) "已恢復顯示頂部工具列並開啟自動收合" else null
+                    ProjectionMutation(
+                        applyToPrefs = { cur -> cur.copy(showTopToolbar = true, toolbarAutoCollapse = true) },
+                        revertPrefs = revert,
+                        nextPreferredOfflineVoiceMode = safePreferredOffline,
+                        undoLabel = undoLabel,
+                    )
+                } else {
+                    ProjectionMutation(
+                        applyToPrefs = { cur -> cur.copy(toolbarAutoCollapse = false) },
+                        revertPrefs = null,
+                        nextPreferredOfflineVoiceMode = safePreferredOffline,
+                        undoLabel = null,
+                    )
+                }
+            }
+
+            is BasicAction.SetHapticEnabled -> ProjectionMutation(
+                applyToPrefs = { cur -> cur.copy(hapticEnabled = action.enabled) },
+                revertPrefs = null,
+                nextPreferredOfflineVoiceMode = safePreferredOffline,
+                undoLabel = null,
+            )
+
+            is BasicAction.SelectVoiceSource -> handleVoiceSourceAction(
+                prefs = prefs,
+                safePreferredOffline = safePreferredOffline,
+                voiceAvailability = voiceAvailability,
+                source = action.source,
+            )
+
+            is BasicAction.SelectOfflineVoicePack -> handleSelectOfflinePackAction(
+                prefs = prefs,
+                safePreferredOffline = safePreferredOffline,
+                voiceAvailability = voiceAvailability,
+                targetMode = action.mode,
+            )
+        }
+    }
+
+    private fun handleVoiceSourceAction(
+        prefs: KeyboardWanderPrefs,
+        safePreferredOffline: Int,
+        voiceAvailability: VoiceAvailability,
+        source: VoiceSource,
+    ): ProjectionMutation {
+        val currentOfflinePref = if (prefs.voiceEngineMode in 1..3) {
+            prefs.voiceEngineMode
+        } else {
+            safePreferredOffline
+        }
+
+        return when (source) {
+            VoiceSource.GOOGLE -> {
+                if (!voiceAvailability.speechServiceReady) {
+                    return noOp(
+                        preferredOffline = currentOfflinePref,
+                        blockedMessage = "此裝置未偵測到可用的系統／Google 語音辨識服務，請點選下方任一離線語音包下載使用。",
+                    )
+                }
+                ProjectionMutation(
+                    applyToPrefs = { cur ->
+                        cur.copy(voiceEngineMode = KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM)
+                    },
+                    revertPrefs = null,
+                    nextPreferredOfflineVoiceMode = currentOfflinePref,
+                    undoLabel = null,
+                )
+            }
+
+            VoiceSource.OFFLINE -> {
+                if (!voiceAvailability.anyOfflineReady) {
+                    return noOp(
+                        preferredOffline = currentOfflinePref,
+                        blockedMessage = "尚未安裝任何離線語音模型，請點選下方任一語音包進行下載。",
+                    )
+                }
+                val resolvedOfflineMode = when {
+                    voiceAvailability.isModeReady(currentOfflinePref) -> currentOfflinePref
+                    voiceAvailability.whisperInstalled -> KeyboardWanderPrefs.VOICE_WHISPER
+                    voiceAvailability.zipformerInstalled -> KeyboardWanderPrefs.VOICE_ZIPFORMER
+                    else -> currentOfflinePref
+                }
+                ProjectionMutation(
+                    applyToPrefs = { cur -> cur.copy(voiceEngineMode = resolvedOfflineMode) },
+                    revertPrefs = null,
+                    nextPreferredOfflineVoiceMode = resolvedOfflineMode,
+                    undoLabel = null,
+                )
+            }
+        }
+    }
+
+    private fun handleSelectOfflinePackAction(
+        prefs: KeyboardWanderPrefs,
+        safePreferredOffline: Int,
+        voiceAvailability: VoiceAvailability,
+        targetMode: Int,
+    ): ProjectionMutation {
+        val isTargetPack = targetMode == KeyboardWanderPrefs.VOICE_WHISPER ||
+            targetMode == KeyboardWanderPrefs.VOICE_ZIPFORMER
+        if (!isTargetPack) {
+            return noOp(safePreferredOffline, blockedMessage = "不支援的離線語音包")
+        }
+        if (!voiceAvailability.isModeReady(targetMode)) {
+            return noOp(safePreferredOffline, blockedMessage = "該離線語音包尚未下載安裝")
+        }
+        val prevMode = prefs.voiceEngineMode
+        val wasHybrid = prevMode == KeyboardWanderPrefs.VOICE_HYBRID
+        val revert: ((KeyboardWanderPrefs) -> KeyboardWanderPrefs)? =
+            if (wasHybrid) {
+                { cur -> cur.copy(voiceEngineMode = KeyboardWanderPrefs.VOICE_HYBRID) }
+            } else {
+                null
+            }
+        val undoLabel = if (wasHybrid) "已切換為單一離線語音（原：進階雙擎混合）" else null
+        return ProjectionMutation(
+            applyToPrefs = { cur -> cur.copy(voiceEngineMode = targetMode) },
+            revertPrefs = revert,
+            nextPreferredOfflineVoiceMode = targetMode,
+            undoLabel = undoLabel,
+        )
+    }
+
+    /**
+     * Pure deep-link router for :ime / notification intents.
+     * Priority: CLIPBOARD > TRANSLATE > VOICE > HANDWRITING.
+     */
+    fun resolveDeepLink(
+        scrollToClipboard: Boolean,
+        scrollToTranslate: Boolean,
+        missingTranslateLangs: List<String>,
+        scrollToVoice: Boolean,
+        anyVoiceModelReady: Boolean,
+        scrollToHandwriting: Boolean,
+    ): DeepLinkTarget? {
+        if (scrollToClipboard) {
+            return DeepLinkTarget(
+                primaryTab = TAB_ADVANCED,
+                anchor = DeepLinkAnchor.ADV_GESTURES_CLIPBOARD,
+                advancedCategoryId = "gestures",
+                sectionHint = "clipboard",
+            )
+        }
+        if (scrollToTranslate) {
+            val cleanedLangs = missingTranslateLangs.map { it.trim() }.filter { it.isNotEmpty() }
+            val allInBasicFour = cleanedLangs.isNotEmpty() && cleanedLangs.all { it in BASIC_TRANSLATE_LANGS }
+            return if (allInBasicFour) {
+                DeepLinkTarget(
+                    primaryTab = TAB_BASIC,
+                    anchor = DeepLinkAnchor.BASIC_CARD_6_TRANSLATE,
+                    advancedCategoryId = null,
+                    sectionHint = "translate",
+                )
+            } else {
+                DeepLinkTarget(
+                    primaryTab = TAB_ADVANCED,
+                    anchor = DeepLinkAnchor.ADV_OFFLINE_AI_TRANSLATE,
+                    advancedCategoryId = "offline_ai",
+                    sectionHint = "translate",
+                )
+            }
+        }
+        if (scrollToVoice) {
+            return if (!anyVoiceModelReady) {
+                DeepLinkTarget(
+                    primaryTab = TAB_BASIC,
+                    anchor = DeepLinkAnchor.BASIC_CARD_5_VOICE,
+                    advancedCategoryId = null,
+                    sectionHint = "voice",
+                )
+            } else {
+                DeepLinkTarget(
+                    primaryTab = TAB_ADVANCED,
+                    anchor = DeepLinkAnchor.ADV_OFFLINE_AI_VOICE,
+                    advancedCategoryId = "offline_ai",
+                    sectionHint = "voice",
+                )
+            }
+        }
+        if (scrollToHandwriting) {
+            return DeepLinkTarget(
+                primaryTab = TAB_BASIC,
+                anchor = DeepLinkAnchor.BASIC_CARD_5_HANDWRITING,
+                advancedCategoryId = null,
+                sectionHint = "handwriting",
+            )
+        }
+        return null
+    }
+
+    private fun sanitizeOfflineVoiceMode(mode: Int): Int =
+        if (mode in KeyboardWanderPrefs.VOICE_WHISPER..KeyboardWanderPrefs.VOICE_HYBRID) {
+            mode
+        } else {
+            KeyboardWanderPrefs.VOICE_WHISPER
+        }
+
+    private fun noOp(preferredOffline: Int, blockedMessage: String?): ProjectionMutation =
+        ProjectionMutation(
+            applyToPrefs = { it },
+            revertPrefs = null,
+            nextPreferredOfflineVoiceMode = preferredOffline,
+            undoLabel = null,
+            blockedMessage = blockedMessage,
+        )
+}

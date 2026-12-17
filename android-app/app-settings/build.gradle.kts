@@ -24,4 +24,5 @@ android {
 dependencies {
     implementation(project(":ipc-contract"))
     implementation(project(":core-ffi"))
+    testImplementation("junit:junit:4.13.2")
 }
