@@ -201,22 +201,4 @@ object PinyinSettingsHelper {
         renderPrefs()
         return ::renderPrefs
     }
-
-    @Deprecated("Legacy bridge until SettingsActivity refactor")
-    @JvmName("buildIntoLegacy")
-    fun buildInto(
-        context: Context,
-        parent: LinearLayout,
-        themeAppliers: MutableList<(ImeThemePalette) -> Unit>,
-        paletteProvider: () -> ImeThemePalette,
-        prefsProvider: () -> KeyboardWanderPrefs,
-        onPrefsChanged: (KeyboardWanderPrefs) -> Unit,
-    ): () -> Unit = buildInto(
-        context = context,
-        parent = parent,
-        themeAppliers = themeAppliers,
-        paletteProvider = paletteProvider,
-        prefsProvider = prefsProvider,
-        onMutatePrefs = { transform -> onPrefsChanged(transform(prefsProvider())) },
-    )
 }
