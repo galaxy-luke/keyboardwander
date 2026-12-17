@@ -235,6 +235,10 @@ class KeyboardCanvasView(context: Context) : View(context) {
     private val keyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val numpadKeyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val fnKeyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val langKeyBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.5f * density
+    }
     private val backspaceKeyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val enterKeyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val enterNewlineKeyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -301,6 +305,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
         strokeJoin = Paint.Join.ROUND
     }
     private val shadowRect = RectF()
+    private val langBorderRect = RectF()
     private val popupRect = RectF()
     private val subBadgeRect = RectF()
     private val flickChipRect = RectF()
@@ -345,6 +350,13 @@ class KeyboardCanvasView(context: Context) : View(context) {
         keyPaint.color = newPalette.keyBg
         numpadKeyPaint.color = newPalette.keyBg
         fnKeyPaint.color = newPalette.fnKeyBg
+        // Theme-matched soft/light accent border for bottom-left [中/En] key so it stands out
+        // cleanly from neighboring keys without shrinking its height or width.
+        langKeyBorderPaint.color = if (newPalette.isDark) {
+            blendColor(newPalette.fnKeyBg, newPalette.candPrimaryText, 0.48f)
+        } else {
+            blendColor(newPalette.fnKeyBg, newPalette.accentBg, 0.42f)
+        }
         backspaceKeyPaint.color = newPalette.fnKeyBg
         enterKeyPaint.color = newPalette.accentBg
         enterNewlineKeyPaint.color = newPalette.accentBg
@@ -530,19 +542,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
             var cursorX = padX
             for (k in row) {
                 val kw = unitW * k.weight
-                val rect = if (k.action == KeyAction.MODE_TOGGLE_ZH_EN) {
-                    // Add generous top (away from ㄈ / Shift) & right (away from 123) breathing gap to prevent mis-taps
-                    val extraTopGap = 6.0f * density
-                    val extraRightGap = 6.0f * density
-                    RectF(
-                        cursorX,
-                        (top + extraTopGap).coerceAtMost(bottom - 24f * density),
-                        (cursorX + kw - extraRightGap).coerceAtLeast(cursorX + 24f * density),
-                        bottom,
-                    )
-                } else {
-                    RectF(cursorX, top, cursorX + kw, bottom)
-                }
+                val rect = RectF(cursorX, top, cursorX + kw, bottom)
                 keyBoxes.add(KeyBox(k, rect))
                 cursorX += kw + keyGap
             }
@@ -643,6 +643,17 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 canvas.drawRoundRect(shadowRect, cornerRadius, cornerRadius, keyShadowPaint)
             }
             canvas.drawRoundRect(box.rect, cornerRadius, cornerRadius, paint)
+            if (box.spec.action == KeyAction.MODE_TOGGLE_ZH_EN) {
+                val inset = langKeyBorderPaint.strokeWidth * 0.5f
+                langBorderRect.set(
+                    box.rect.left + inset,
+                    box.rect.top + inset,
+                    box.rect.right - inset,
+                    box.rect.bottom - inset,
+                )
+                val borderRadius = (cornerRadius - inset).coerceAtLeast(0f)
+                canvas.drawRoundRect(langBorderRect, borderRadius, borderRadius, langKeyBorderPaint)
+            }
 
             if (box.spec.action == KeyAction.MODE_IME_SWITCH) {
                 iconStrokePaint.color = colKeyFg

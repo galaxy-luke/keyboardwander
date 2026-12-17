@@ -43,6 +43,10 @@ class KeyboardPreviewOverlayView(context: Context) : View(context) {
     private val keyShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val keyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val fnPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val langKeyBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.5f * density
+    }
     private val enterPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val bsPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val spacerPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -65,6 +69,7 @@ class KeyboardPreviewOverlayView(context: Context) : View(context) {
     }
     private val rect = RectF()
     private val shadowRect = RectF()
+    private val langBorderRect = RectF()
 
     init {
         isClickable = false
@@ -86,12 +91,25 @@ class KeyboardPreviewOverlayView(context: Context) : View(context) {
         keyShadowPaint.color = p.keyShadow
         keyPaint.color = p.keyBg
         fnPaint.color = p.fnKeyBg
+        langKeyBorderPaint.color = if (p.isDark) {
+            blendColor(p.fnKeyBg, p.candPrimaryText, 0.48f)
+        } else {
+            blendColor(p.fnKeyBg, p.accentBg, 0.42f)
+        }
         enterPaint.color = p.accentBg
         bsPaint.color = p.fnKeyBg
         spacerPaint.color = p.warnBg
         spacerBorderPaint.color = p.warnText
         topEdgePaint.color = p.accentBg
         spacerTextPaint.color = p.warnText
+    }
+
+    private fun blendColor(a: Int, b: Int, ratio: Float): Int {
+        val inv = 1f - ratio
+        val r = (Color.red(a) * inv + Color.red(b) * ratio).toInt().coerceIn(0, 255)
+        val g = (Color.green(a) * inv + Color.green(b) * ratio).toInt().coerceIn(0, 255)
+        val bl = (Color.blue(a) * inv + Color.blue(b) * ratio).toInt().coerceIn(0, 255)
+        return Color.rgb(r, g, bl)
     }
 
     override fun onTouchEvent(event: MotionEvent?): Boolean = false
@@ -197,7 +215,7 @@ class KeyboardPreviewOverlayView(context: Context) : View(context) {
             add(listOf("ㄆ", "ㄊ", "ㄍ", "ㄐ", "ㄔ", "ㄗ", "ㄧ", "ㄛ", "ㄟ", "ㄣ"))
             add(listOf("ㄇ", "ㄋ", "ㄎ", "ㄑ", "ㄕ", "ㄘ", "ㄨ", "ㄜ", "ㄠ", "ㄤ"))
             add(listOf("ㄈ", "ㄌ", "ㄏ", "ㄒ", "ㄖ", "ㄙ", "ㄩ", "ㄝ", "ㄡ", "ㄥ", "⌫"))
-            add(listOf("123", "中/En", "，", "空白 / 一聲", "。", "搜尋"))
+            add(listOf("中/En", "123", "，", "空白 / 一聲", "。", "搜尋"))
         }
         val padX = 2.5f * density
         val padY = 4f * density
@@ -238,6 +256,12 @@ class KeyboardPreviewOverlayView(context: Context) : View(context) {
                     else -> keyPaint
                 }
                 canvas.drawRoundRect(rect, corner, corner, p)
+                if (lbl == "中/En") {
+                    val inset = langKeyBorderPaint.strokeWidth * 0.5f
+                    langBorderRect.set(rect.left + inset, rect.top + inset, rect.right - inset, rect.bottom - inset)
+                    val borderR = (corner - inset).coerceAtLeast(0f)
+                    canvas.drawRoundRect(langBorderRect, borderR, borderR, langKeyBorderPaint)
+                }
                 textPaint.color = if (isEnter) palette.accentText else palette.keyMainText
                 textPaint.textSize = when {
                     isBs -> 21f * fontScale * density
