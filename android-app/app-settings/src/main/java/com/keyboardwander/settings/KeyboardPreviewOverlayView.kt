@@ -94,14 +94,14 @@ class KeyboardPreviewOverlayView(context: Context) : View(context) {
         keyPaint.color = p.keyBg
         fnPaint.color = p.fnKeyBg
         langFrameFillPaint.color = if (p.isDark) {
-            blendColor(p.fnKeyBg, p.candPrimaryText, 0.22f)
+            blendColor(p.imeBg, Color.WHITE, 0.04f)
         } else {
-            blendColor(p.keyBg, p.accentBg, 0.14f)
+            blendColor(p.imeBg, Color.BLACK, 0.04f)
         }
         langKeyBorderPaint.color = if (p.isDark) {
-            blendColor(p.fnKeyBg, p.candPrimaryText, 0.50f)
+            blendColor(p.imeBg, Color.WHITE, 0.15f)
         } else {
-            blendColor(p.fnKeyBg, p.accentBg, 0.45f)
+            blendColor(p.imeBg, Color.BLACK, 0.14f)
         }
         enterPaint.color = p.accentBg
         bsPaint.color = p.fnKeyBg

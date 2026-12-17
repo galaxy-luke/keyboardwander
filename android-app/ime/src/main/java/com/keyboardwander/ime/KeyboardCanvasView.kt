@@ -355,17 +355,18 @@ class KeyboardCanvasView(context: Context) : View(context) {
         keyPaint.color = newPalette.keyBg
         numpadKeyPaint.color = newPalette.keyBg
         fnKeyPaint.color = newPalette.fnKeyBg
-        // Theme-matched soft/light non-clickable outer guard frame around [中/En] so outer height
-        // stays 100% flush with neighboring keys while physically isolating the clickable inner keycap.
+        // Background-harmonized non-clickable guard frame around [中/En]:
+        // same tone as imeBg (slightly lighter on dark themes, slightly darker on light themes)
+        // so outer height stays 100% flush with neighboring keys without visual clash.
         langFrameFillPaint.color = if (newPalette.isDark) {
-            blendColor(newPalette.fnKeyBg, newPalette.candPrimaryText, 0.22f)
+            blendColor(newPalette.imeBg, Color.WHITE, 0.04f)
         } else {
-            blendColor(newPalette.keyBg, newPalette.accentBg, 0.14f)
+            blendColor(newPalette.imeBg, Color.BLACK, 0.04f)
         }
         langKeyBorderPaint.color = if (newPalette.isDark) {
-            blendColor(newPalette.fnKeyBg, newPalette.candPrimaryText, 0.50f)
+            blendColor(newPalette.imeBg, Color.WHITE, 0.15f)
         } else {
-            blendColor(newPalette.fnKeyBg, newPalette.accentBg, 0.45f)
+            blendColor(newPalette.imeBg, Color.BLACK, 0.14f)
         }
         backspaceKeyPaint.color = newPalette.fnKeyBg
         enterKeyPaint.color = newPalette.accentBg
