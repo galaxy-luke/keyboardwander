@@ -144,6 +144,39 @@ int main(int argc, char** argv) {
     fk_engine_reset(eng);
     auto rMeiYou = typeKeys(eng, "aou.");  // ㄇㄟㄧㄡ
     check(hasCandidate(rMeiYou, "沒有"), "Toneless ㄇㄟㄧㄡ predicts 沒有 (#14)");
+
+    // 4b. Toneless multi-syllable exact rhyme matching & live reading_text (SwiftKey parity)
+    fk_engine_reset(eng);
+    auto rXmas = typeKeys(eng, "g/20");  // ㄕㄥㄉㄢ -> 聖誕 / 生蛋 (NOT 受到/時代!)
+    std::printf("  [debug] g/20(ㄕㄥㄉㄢ) reading='%s' top1='%s' count=%u\n",
+                rXmas.reading_text ? rXmas.reading_text : "",
+                rXmas.candidate_count > 0 ? rXmas.candidates[0].text : "", rXmas.candidate_count);
+    check(rXmas.reading_text && std::strcmp(rXmas.reading_text, "ㄕㄥㄉㄢ") == 0,
+          "Toneless g/20 reading_text == ㄕㄥㄉㄢ");
+    check(rXmas.candidate_count > 0 && std::strcmp(rXmas.candidates[0].text, "聖誕") == 0,
+          "Toneless ㄕㄥㄉㄢ Top-1 == 聖誕 (not 受到/時代)");
+
+    // Backspace once -> ㄕㄥㄉ -> reading_text immediately shrinks and keeps ㄕㄥ-matched words
+    auto rXmasBs = sendKey(eng, FK_KEY_BACKSPACE, 0);
+    std::printf("  [debug] g/2(ㄕㄥㄉ) reading='%s' top1='%s' count=%u\n",
+                rXmasBs.reading_text ? rXmasBs.reading_text : "",
+                rXmasBs.candidate_count > 0 ? rXmasBs.candidates[0].text : "", rXmasBs.candidate_count);
+    check(rXmasBs.reading_text && std::strcmp(rXmasBs.reading_text, "ㄕㄥㄉ") == 0,
+          "Backspace from ㄕㄥㄉㄢ immediately updates reading_text == ㄕㄥㄉ");
+    check(rXmasBs.candidate_count > 0 &&
+              std::strcmp(rXmasBs.candidates[0].text, "受到") != 0 &&
+              std::strcmp(rXmasBs.candidates[0].text, "時代") != 0,
+          "Partial ㄕㄥㄉ rejects unrelated 受到/時代 as Top-1");
+
+    fk_engine_reset(eng);
+    auto rXmasDay = typeKeys(eng, "g/20ru,");  // ㄕㄥㄉㄢㄐㄧㄝ -> 聖誕節
+    std::printf("  [debug] g/20ru,(ㄕㄥㄉㄢㄐㄧㄝ) reading='%s' top1='%s'\n",
+                rXmasDay.reading_text ? rXmasDay.reading_text : "",
+                rXmasDay.candidate_count > 0 ? rXmasDay.candidates[0].text : "");
+    check(rXmasDay.reading_text && std::strcmp(rXmasDay.reading_text, "ㄕㄥㄉㄢㄐㄧㄝ") == 0,
+          "Toneless 3-syllable reading_text == ㄕㄥㄉㄢㄐㄧㄝ");
+    check(rXmasDay.candidate_count > 0 && std::strcmp(rXmasDay.candidates[0].text, "聖誕節") == 0,
+          "Toneless ㄕㄥㄉㄢㄐㄧㄝ Top-1 == 聖誕節");
     fk_engine_reset(eng);
   }
 

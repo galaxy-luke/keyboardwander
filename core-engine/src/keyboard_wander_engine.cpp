@@ -236,6 +236,7 @@ void KeyboardWanderEngine::clearComposingState() {
   raw_ascii_.clear();
   shorthand_syms_.clear();
   toneless_initials_.clear();
+  toneless_syllables_.clear();
   reading_buf_.clear();
   toneless_buf_.clear();
   if (grid_) grid_->clear();
@@ -384,6 +385,7 @@ void KeyboardWanderEngine::applySingleCharToState(char ch, uint32_t flags) {
     toneless_broken_ = true;
     toneless_buf_.clear();
     toneless_initials_.clear();
+    toneless_syllables_.clear();
   }
 
   char lower_ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
@@ -404,15 +406,17 @@ void KeyboardWanderEngine::applySingleCharToState(char ch, uint32_t flags) {
     toneless_broken_ = true;
     toneless_buf_.clear();
     toneless_initials_.clear();
+    toneless_syllables_.clear();
   }
 
-  // Track B2-helper: Toneless multi-syllable initial segmentation (works even when a syllable like
-  // ㄋㄧ / ㄇㄟ / ㄉㄜ has 0 Tone-1 entries and breaks Track A!)
+  // Track B2-helper: Toneless multi-syllable segmentation (preserves FULL toneless syllables like
+  // ㄕㄥ + ㄉㄢ AND their leading symbols so toneless typing matches exact syllables first!)
   if (is_standard_daqian && !any_tone_typed_ && !toneless_broken_) {
     if (sym_id == 0 || !toneless_buf_.isValidKey(lower_ch)) {
       toneless_broken_ = true;
       toneless_buf_.clear();
       toneless_initials_.clear();
+      toneless_syllables_.clear();
     } else {
       auto t_comps = toneless_buf_.keyboardLayout()->keyToComponents(lower_ch);
       if (!t_comps.empty() && !toneless_buf_.isEmpty()) {
@@ -425,6 +429,7 @@ void KeyboardWanderEngine::applySingleCharToState(char ch, uint32_t flags) {
         if (overlaps || reverses) {
           std::string prev = toneless_buf_.composedString();
           if (prev.size() >= 3 && toneless_initials_.size() < ShorthandEngine::kMaxSyllables) {
+            toneless_syllables_.push_back(prev);
             static const char* kSyms37[37] = {
                 "ㄅ","ㄆ","ㄇ","ㄈ","ㄉ","ㄊ","ㄋ","ㄌ","ㄍ","ㄎ","ㄏ",
                 "ㄐ","ㄑ","ㄒ","ㄓ","ㄔ","ㄕ","ㄖ","ㄗ","ㄘ","ㄙ",
@@ -746,13 +751,16 @@ void KeyboardWanderEngine::rebuildCandidates() {
   // Track B2: Toneless smart prediction BEFORE tone keys are typed!
   // 1) Single syllable without tone yet (e.g. ㄨㄛ -> 我/喔/握/窩, ㄋㄧ -> 你/呢, ㄕ -> 是/時/事):
   //    merge all 5 tones sorted by McBopomofo frequency so common words appear #1 immediately!
-  // 2) Multi-syllable toneless (e.g. ㄕㄜㄇㄛ / ㄕㄣㄇㄜ -> 什麼, ㄋㄧㄏㄠ -> 你好, ㄨㄛㄕ -> 我是):
-  //    project each syllable to its leading symbol and query ShorthandEngine when Track A has no multi-char match!
+  // 2) Multi-syllable toneless with full/partial rhymes (e.g. ㄕㄥㄉㄢ -> 聖誕/生蛋, ㄕㄥㄉ -> 生的/聖誕/生動/省電,
+  //    ㄕㄥㄉㄢㄐㄧㄝ -> 聖誕節, ㄋㄧㄏㄠ -> 你好, ㄕㄣㄇㄜ -> 什麼):
+  //    match exact McBopomofo toneless multi-syllable readings + Viterbi DP + syllable-verified shorthand!
   std::vector<CandItem> toneless_cands;
+  bool has_exact_toneless_phrase = false;
+  bool has_verified_multi_toneless = false;
   if (!any_tone_typed_ && !no_toneless_shorthand_) {
+    static const char* kTones[5] = {"", "ˊ", "ˇ", "ˋ", "˙"};
     if (!track_a_broken_ && grid_->length() == 0 && !reading_buf_.isEmpty() && !reading_buf_.hasToneMarker()) {
       std::string base = reading_buf_.composedString();
-      static const char* kTones[5] = {"", "ˊ", "ˇ", "ˋ", "˙"};
       std::unordered_set<std::string> seen_tl;
       for (int t = 0; t < 5; ++t) {
         std::string r = base + kTones[t];
@@ -777,11 +785,13 @@ void KeyboardWanderEngine::rebuildCandidates() {
       }
       std::sort(toneless_cands.begin(), toneless_cands.end(),
                 [](const CandItem& a, const CandItem& b) { return a.score > b.score; });
-    } else if (shorthand_.isLoaded() && !toneless_broken_ && !track_a_has_multichar_node) {
+    } else if (!toneless_broken_) {
+      std::vector<std::string> syls = toneless_syllables_;
       std::vector<uint8_t> syl_initials = toneless_initials_;
       if (!toneless_buf_.isEmpty()) {
         std::string cur_tl = toneless_buf_.composedString();
         if (cur_tl.size() >= 3) {
+          syls.push_back(cur_tl);
           static const char* kSyms[37] = {
               "ㄅ","ㄆ","ㄇ","ㄈ","ㄉ","ㄊ","ㄋ","ㄌ","ㄍ","ㄎ","ㄏ",
               "ㄐ","ㄑ","ㄒ","ㄓ","ㄔ","ㄕ","ㄖ","ㄗ","ㄘ","ㄙ",
@@ -797,7 +807,266 @@ void KeyboardWanderEngine::rebuildCandidates() {
           }
         }
       }
-      if (syl_initials.size() >= 2 && syl_initials.size() <= ShorthandEngine::kMaxSyllables) {
+
+      const size_t n_syl = syls.size();
+      bool has_multi_sym = false;
+      for (const auto& s : syls) {
+        if (s.size() > 3) {
+          has_multi_sym = true;
+          break;
+        }
+      }
+
+      if (n_syl >= 2 && has_multi_sym && n_syl <= ShorthandEngine::kMaxSyllables) {
+        struct ToneOption {
+          std::string reading;
+          std::string best_char;
+          float best_score;
+        };
+        std::vector<std::vector<ToneOption>> syl_tones(n_syl);
+        std::vector<std::unordered_set<std::string>> valid_chars(n_syl);
+        bool all_complete = true;
+
+        for (size_t i = 0; i < n_syl; ++i) {
+          for (int t = 0; t < 5; ++t) {
+            std::string r = syls[i] + kTones[t];
+            auto unis = lm_->getUnigrams(r);
+            std::string best_c;
+            float best_sc = -1e9f;
+            for (const auto& u : unis) {
+              if (isRawBopomofoGlyph(u.value())) continue;
+              if (syls[i].size() > 3) {
+                valid_chars[i].insert(u.value());
+              }
+              if (static_cast<float>(u.score()) > best_sc) {
+                best_sc = static_cast<float>(u.score());
+                best_c = u.value();
+              }
+            }
+            if (!best_c.empty()) {
+              syl_tones[i].push_back(ToneOption{std::move(r), std::move(best_c), best_sc});
+            }
+          }
+          std::sort(syl_tones[i].begin(), syl_tones[i].end(),
+                    [](const ToneOption& a, const ToneOption& b) { return a.best_score > b.best_score; });
+          if (syl_tones[i].empty()) {
+            all_complete = false;
+          }
+        }
+
+        std::unordered_set<std::string> seen_tl;
+        std::vector<CandItem> exact_hits;
+
+        auto queryPhraseCombo = [&](const std::string& reading_key, std::vector<CandItem>& dst) {
+          auto unis = lm_->getUnigrams(reading_key);
+          for (const auto& u : unis) {
+            if (isRawBopomofoGlyph(u.value())) continue;
+            dst.push_back(CandItem{u.value(), FK_CAND_ZHUYIN_FULL, static_cast<float>(u.score())});
+          }
+        };
+
+        // 2a) Direct exact N-syllable toneless phrase lookup (2..4 syllables, bounded <= 27 LM queries)
+        if (all_complete && n_syl >= 2 && n_syl <= 4) {
+          if (n_syl == 2) {
+            const size_t k0 = std::min<size_t>(syl_tones[0].size(), 5);
+            const size_t k1 = std::min<size_t>(syl_tones[1].size(), 5);
+            for (size_t i = 0; i < k0; ++i) {
+              for (size_t j = 0; j < k1; ++j) {
+                queryPhraseCombo(syl_tones[0][i].reading + "-" + syl_tones[1][j].reading, exact_hits);
+              }
+            }
+          } else if (n_syl == 3) {
+            const size_t k0 = std::min<size_t>(syl_tones[0].size(), 3);
+            const size_t k1 = std::min<size_t>(syl_tones[1].size(), 3);
+            const size_t k2 = std::min<size_t>(syl_tones[2].size(), 3);
+            for (size_t i = 0; i < k0; ++i) {
+              for (size_t j = 0; j < k1; ++j) {
+                std::string p01 = syl_tones[0][i].reading + "-" + syl_tones[1][j].reading + "-";
+                for (size_t k = 0; k < k2; ++k) {
+                  queryPhraseCombo(p01 + syl_tones[2][k].reading, exact_hits);
+                }
+              }
+            }
+          } else if (n_syl == 4) {
+            const size_t k0 = std::min<size_t>(syl_tones[0].size(), 2);
+            const size_t k1 = std::min<size_t>(syl_tones[1].size(), 2);
+            const size_t k2 = std::min<size_t>(syl_tones[2].size(), 2);
+            const size_t k3 = std::min<size_t>(syl_tones[3].size(), 2);
+            for (size_t i = 0; i < k0; ++i) {
+              for (size_t j = 0; j < k1; ++j) {
+                std::string p01 = syl_tones[0][i].reading + "-" + syl_tones[1][j].reading + "-";
+                for (size_t k = 0; k < k2; ++k) {
+                  std::string p012 = p01 + syl_tones[2][k].reading + "-";
+                  for (size_t m = 0; m < k3; ++m) {
+                    queryPhraseCombo(p012 + syl_tones[3][m].reading, exact_hits);
+                  }
+                }
+              }
+            }
+          }
+          std::sort(exact_hits.begin(), exact_hits.end(),
+                    [](const CandItem& a, const CandItem& b) { return a.score > b.score; });
+          for (const auto& c : exact_hits) {
+            if (seen_tl.insert(c.text).second) {
+              toneless_cands.push_back(c);
+              has_exact_toneless_phrase = true;
+              has_verified_multi_toneless = true;
+            }
+          }
+        }
+
+        // 2b) Span DP composition for N >= 2 complete toneless syllables (e.g. ㄕㄥㄉㄢㄎㄨㄞㄌㄜ -> 聖誕快樂)
+        if (all_complete && n_syl >= 2 && (exact_hits.empty() || n_syl >= 3)) {
+          struct BestSpan {
+            std::string text;
+            float score = -1e9f;
+            bool has_multichar = false;
+          };
+          std::vector<BestSpan> dp(n_syl + 1);
+          dp[0].score = 0.0f;
+
+          for (size_t i = 0; i < n_syl; ++i) {
+            if (dp[i].score < -1e8f) continue;
+            // Length 1
+            if (!syl_tones[i].empty()) {
+              float sc = dp[i].score + syl_tones[i][0].best_score;
+              if (sc > dp[i + 1].score) {
+                dp[i + 1].score = sc;
+                dp[i + 1].text = dp[i].text + syl_tones[i][0].best_char;
+                dp[i + 1].has_multichar = dp[i].has_multichar;
+              }
+            }
+            // Length 2
+            if (i + 2 <= n_syl) {
+              std::string best_w;
+              float best_w_sc = -1e9f;
+              const size_t k0 = std::min<size_t>(syl_tones[i].size(), 4);
+              const size_t k1 = std::min<size_t>(syl_tones[i + 1].size(), 4);
+              for (size_t a = 0; a < k0; ++a) {
+                for (size_t b = 0; b < k1; ++b) {
+                  auto unis = lm_->getUnigrams(syl_tones[i][a].reading + "-" + syl_tones[i + 1][b].reading);
+                  for (const auto& u : unis) {
+                    if (isRawBopomofoGlyph(u.value())) continue;
+                    if (static_cast<float>(u.score()) > best_w_sc) {
+                      best_w_sc = static_cast<float>(u.score());
+                      best_w = u.value();
+                    }
+                  }
+                }
+              }
+              if (!best_w.empty()) {
+                float sc = dp[i].score + best_w_sc + 0.8f;
+                if (sc > dp[i + 2].score) {
+                  dp[i + 2].score = sc;
+                  dp[i + 2].text = dp[i].text + best_w;
+                  dp[i + 2].has_multichar = true;
+                }
+              }
+            }
+            // Length 3
+            if (i + 3 <= n_syl) {
+              std::string best_w;
+              float best_w_sc = -1e9f;
+              const size_t k0 = std::min<size_t>(syl_tones[i].size(), 3);
+              const size_t k1 = std::min<size_t>(syl_tones[i + 1].size(), 3);
+              const size_t k2 = std::min<size_t>(syl_tones[i + 2].size(), 3);
+              for (size_t a = 0; a < k0; ++a) {
+                for (size_t b = 0; b < k1; ++b) {
+                  std::string p01 = syl_tones[i][a].reading + "-" + syl_tones[i + 1][b].reading + "-";
+                  for (size_t c = 0; c < k2; ++c) {
+                    auto unis = lm_->getUnigrams(p01 + syl_tones[i + 2][c].reading);
+                    for (const auto& u : unis) {
+                      if (isRawBopomofoGlyph(u.value())) continue;
+                      if (static_cast<float>(u.score()) > best_w_sc) {
+                        best_w_sc = static_cast<float>(u.score());
+                        best_w = u.value();
+                      }
+                    }
+                  }
+                }
+              }
+              if (!best_w.empty()) {
+                float sc = dp[i].score + best_w_sc + 1.5f;
+                if (sc > dp[i + 3].score) {
+                  dp[i + 3].score = sc;
+                  dp[i + 3].text = dp[i].text + best_w;
+                  dp[i + 3].has_multichar = true;
+                }
+              }
+            }
+          }
+
+          if (!dp[n_syl].text.empty() && dp[n_syl].has_multichar && seen_tl.insert(dp[n_syl].text).second) {
+            toneless_cands.push_back(CandItem{dp[n_syl].text, FK_CAND_ZHUYIN_FULL, dp[n_syl].score});
+            has_exact_toneless_phrase = true;
+            has_verified_multi_toneless = true;
+          }
+        }
+
+        // 2c) Syllable-verified shorthand supplement:
+        // Filters initial-only shorthand candidates against the exact multi-symbol syllables typed
+        // (e.g. for ㄕㄥㄉ -> promotes 生的/聖誕/生動/省電 while rejecting unrelated 受到/時代!).
+        if (shorthand_.isLoaded() && syl_initials.size() == n_syl) {
+          ShorthandEngine::Hit proj_hits[32];
+          size_t pn = shorthand_.lookup(syl_initials.data(), syl_initials.size(), proj_hits, 32);
+
+          size_t total_multi = 0;
+          for (size_t i = 0; i < n_syl; ++i) {
+            if (syls[i].size() > 3) ++total_multi;
+          }
+
+          std::vector<CandItem> full_verified;
+          std::vector<CandItem> partial_verified;
+          for (size_t i = 0; i < pn; ++i) {
+            std::string phrase(proj_hits[i].phrase);
+            // Split phrase into UTF-8 codepoints
+            std::vector<std::string> chars;
+            chars.reserve(n_syl);
+            for (size_t p = 0; p < phrase.size();) {
+              unsigned char b0 = static_cast<unsigned char>(phrase[p]);
+              size_t clen = (b0 < 0x80u) ? 1u : ((b0 & 0xE0u) == 0xC0u) ? 2u : ((b0 & 0xF0u) == 0xE0u) ? 3u : 4u;
+              if (p + clen > phrase.size()) clen = phrase.size() - p;
+              chars.push_back(phrase.substr(p, clen));
+              p += clen;
+            }
+            if (chars.size() != n_syl) continue;
+
+            size_t matched_multi = 0;
+            for (size_t sIdx = 0; sIdx < n_syl; ++sIdx) {
+              if (syls[sIdx].size() > 3 && valid_chars[sIdx].count(chars[sIdx]) > 0) {
+                ++matched_multi;
+              }
+            }
+            if (matched_multi == total_multi) {
+              full_verified.push_back(CandItem{std::move(phrase), FK_CAND_ZHUYIN_SHORTHAND, proj_hits[i].score});
+            } else if (matched_multi > 0 && matched_multi + 1 >= total_multi) {
+              partial_verified.push_back(CandItem{std::move(phrase), FK_CAND_ZHUYIN_SHORTHAND, proj_hits[i].score - 2.0f});
+            }
+          }
+
+          for (const auto& c : full_verified) {
+            if (seen_tl.insert(c.text).second) {
+              toneless_cands.push_back(c);
+              has_verified_multi_toneless = true;
+            }
+          }
+          for (const auto& c : partial_verified) {
+            if (seen_tl.insert(c.text).second) {
+              toneless_cands.push_back(c);
+            }
+          }
+          // Last-resort fallback only if ZERO exact/verified candidates matched
+          if (toneless_cands.empty()) {
+            for (size_t i = 0; i < pn && i < 8; ++i) {
+              std::string phrase(proj_hits[i].phrase);
+              if (seen_tl.insert(phrase).second) {
+                toneless_cands.push_back(CandItem{std::move(phrase), FK_CAND_ZHUYIN_SHORTHAND, proj_hits[i].score - 4.0f});
+              }
+            }
+          }
+        }
+      } else if (shorthand_.isLoaded() && !track_a_has_multichar_node &&
+                 syl_initials.size() >= 2 && syl_initials.size() <= ShorthandEngine::kMaxSyllables) {
         ShorthandEngine::Hit proj_hits[12];
         size_t pn = shorthand_.lookup(syl_initials.data(), syl_initials.size(), proj_hits, 12);
         for (size_t i = 0; i < pn; ++i) {
@@ -846,16 +1115,18 @@ void KeyboardWanderEngine::rebuildCandidates() {
        (raw_ascii_.size() >= 3 && sh_cands.empty()));
 
   bool is_single_toneless_syl =
-      !toneless_cands.empty() && grid_->length() == 0 && !reading_buf_.isEmpty();
+      !toneless_cands.empty() && grid_->length() == 0 && !reading_buf_.isEmpty() && !has_verified_multi_toneless;
   bool multi_toneless_beats_sh =
-      !toneless_cands.empty() && grid_->length() >= 1 &&
-      (sh_cands.empty() || toneless_cands[0].score > sh_cands[0].score + 1.0f);
+      !toneless_cands.empty() &&
+      (has_exact_toneless_phrase ||
+       (has_verified_multi_toneless && (sh_cands.empty() || toneless_cands[0].score > sh_cands[0].score + 1.0f)) ||
+       (grid_->length() >= 1 && (sh_cands.empty() || toneless_cands[0].score > sh_cands[0].score + 1.0f)));
 
   bool shorthand_leads =
       !english_leads && !sh_cands.empty() && !multi_toneless_beats_sh &&
       (!track_a_strong || !any_tone_typed_);
 
-  if (english_leads) {
+  if (english_leads && !has_exact_toneless_phrase) {
     for (size_t i = 0; i < en_count && i < 6; ++i) {
       std::string w = applyShiftCase(std::string(en_sugs[i].word), raw_ascii_);
       uint32_t src = (en_sugs[i].distance == 0) ? FK_CAND_ENGLISH_EXACT : FK_CAND_ENGLISH_FUZZY;
@@ -908,9 +1179,9 @@ void KeyboardWanderEngine::rebuildCandidates() {
       pushCand(applyShiftCase(std::string(en_sugs[i].word), raw_ascii_), src, 4.0f);
     }
   } else if (track_a_has_full_valid) {
-    // When user hasn't typed any tone yet (e.g. ㄨㄛ -> 我, ㄋㄧ -> 你, ㄕㄜㄇㄛ -> 什麼),
-    // promote high-frequency toneless matches ahead of Tone-1-only fragmentation!
-    if (!toneless_cands.empty() && !track_a_has_multichar_node) {
+    // When user hasn't typed any tone yet (e.g. ㄕㄥㄉㄢ -> 聖誕, ㄨㄛ -> 我, ㄋㄧㄏㄠ -> 你好),
+    // promote exact/verified toneless matches ahead of Tone-1-only fragmentation (e.g. 生丹)!
+    if (!toneless_cands.empty() && (has_verified_multi_toneless || !track_a_has_multichar_node)) {
       for (size_t i = 0; i < toneless_cands.size() && i < 16; ++i) {
         pushCand(toneless_cands[i].text, toneless_cands[i].source, toneless_cands[i].score);
       }
@@ -1040,7 +1311,32 @@ void KeyboardWanderEngine::populateResponse(fk_response_t* out_resp, const std::
     }
   }
 
+  // Build live raw Bopomofo reading string (e.g. "ㄕㄥㄉㄢ") for SwiftKey-style floating indicator
+  std::string reading_display;
+  if (!raw_ascii_.empty() && !english_mode_active_ && !pinyin_mode_active_) {
+    if (zhuyin_layout_ == FK_ZHUYIN_STANDARD) {
+      reading_display = daqianAsciiToBopomofo(raw_ascii_);
+    } else {
+      if (!track_a_broken_ && grid_ && grid_->length() > 0) {
+        auto walk = grid_->walk();
+        for (const auto& node : walk.nodes) {
+          std::string r = node->reading();
+          for (char c : r) {
+            if (c != '-') reading_display.push_back(c);
+          }
+        }
+      }
+      if (!reading_buf_.isEmpty()) {
+        reading_display += reading_buf_.composedString();
+      }
+      if (reading_display.empty()) {
+        reading_display = raw_ascii_;
+      }
+    }
+  }
+
   out_resp->composing_text = arena_.copyString(composing, &out_resp->composing_len);
+  out_resp->reading_text = arena_.copyString(reading_display, &out_resp->reading_len);
   out_resp->cursor_utf16 = utf8ToUtf16Len(composing);
   out_resp->consumed = consumed;
   out_resp->armor_active = (user_db_ && user_db_->isLearningFrozen()) ? 1u : 0u;

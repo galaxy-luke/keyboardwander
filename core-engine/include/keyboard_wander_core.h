@@ -131,6 +131,8 @@ typedef struct fk_response {
   uint32_t committed_len;
   const char* composing_text; /* UTF-8 preedit preview (empty if none) */
   uint32_t composing_len;
+  const char* reading_text;   /* UTF-8 raw Bopomofo reading (e.g. "ㄕㄥㄉㄢ") for floating indicator */
+  uint32_t reading_len;
   uint32_t cursor_utf16;      /* Cursor position within composing_text in UTF-16 code units */
   uint32_t consumed;          /* 1 if engine handled the key, 0 if platform should pass through */
   uint32_t armor_active;      /* 1 if learning is frozen */

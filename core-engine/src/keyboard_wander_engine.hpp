@@ -119,6 +119,7 @@ class KeyboardWanderEngine {
   std::string raw_ascii_;
   std::vector<uint8_t> shorthand_syms_;
   std::vector<uint8_t> toneless_initials_;
+  std::vector<std::string> toneless_syllables_;
   bool english_mode_active_ = false;
   bool pinyin_mode_active_ = false;
   std::string pinyin_segmented_preview_;

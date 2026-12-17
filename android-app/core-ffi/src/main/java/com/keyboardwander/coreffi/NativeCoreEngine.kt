@@ -23,6 +23,7 @@ class NativeCoreEngine private constructor(
         val consumed: Boolean,
         val armorActive: Boolean,
         val candidates: List<String>,
+        val readingText: String = "",
     )
 
     companion object {
@@ -205,8 +206,9 @@ class NativeCoreEngine private constructor(
         val cursorUtf16 = metaParts.getOrNull(0)?.toIntOrNull() ?: 0
         val consumed = (metaParts.getOrNull(1)?.toIntOrNull() ?: 0) != 0
         val armor = (metaParts.getOrNull(2)?.toIntOrNull() ?: 0) != 0
-        val candidates = if (raw.size > 3) raw.slice(3 until raw.size) else emptyList()
-        KeyResponse(committed, composing, cursorUtf16, consumed, armor, candidates)
+        val readingText = raw.getOrNull(3).orEmpty()
+        val candidates = if (raw.size > 4) raw.slice(4 until raw.size) else emptyList()
+        KeyResponse(committed, composing, cursorUtf16, consumed, armor, candidates, readingText)
     }
 
     fun reset() = synchronized(lock) {
@@ -277,8 +279,9 @@ class NativeCoreEngine private constructor(
         val cursorUtf16 = metaParts.getOrNull(0)?.toIntOrNull() ?: 0
         val consumed = (metaParts.getOrNull(1)?.toIntOrNull() ?: 0) != 0
         val armor = (metaParts.getOrNull(2)?.toIntOrNull() ?: 0) != 0
-        val candidates = if (raw.size > 3) raw.slice(3 until raw.size) else emptyList()
-        KeyResponse(committed, composing, cursorUtf16, consumed, armor, candidates)
+        val readingText = raw.getOrNull(3).orEmpty()
+        val candidates = if (raw.size > 4) raw.slice(4 until raw.size) else emptyList()
+        KeyResponse(committed, composing, cursorUtf16, consumed, armor, candidates, readingText)
     }
 
     fun lookupPinyin(singleChar: String): String = synchronized(lock) {

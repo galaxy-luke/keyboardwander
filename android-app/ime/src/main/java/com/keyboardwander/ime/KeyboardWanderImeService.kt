@@ -70,6 +70,9 @@ class KeyboardWanderImeService : InputMethodService() {
     private lateinit var clipboardMgr: ArmoredClipboardManager
 
     private lateinit var imeWindowRoot: FrameLayout
+    private lateinit var imeStack: LinearLayout
+    private lateinit var bopomofoOverlayBar: FrameLayout
+    private lateinit var bopomofoPill: TextView
     private lateinit var fullScreenInkCanvas: HandwritingPadView.InkCanvasView
     private lateinit var rootContainer: LinearLayout
     private lateinit var perfHud: PerfHudView
@@ -725,7 +728,13 @@ class KeyboardWanderImeService : InputMethodService() {
         }
         fullScreenInkCanvas = HandwritingPadView.InkCanvasView(this).apply {
             setTransparentOverlayMode(true)
-            bottomStripTopProvider = { if (::rootContainer.isInitialized) rootContainer.top else height }
+            bottomStripTopProvider = {
+                if (::imeStack.isInitialized && ::rootContainer.isInitialized) {
+                    imeStack.top + rootContainer.top
+                } else {
+                    height
+                }
+            }
             visibility = View.GONE
             onAnyTouchDown = {
                 mainHandler.removeCallbacks(hwAutoCommitWatchdog)
@@ -1399,8 +1408,56 @@ class KeyboardWanderImeService : InputMethodService() {
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0),
         )
 
+        // SwiftKey-style floating top-left Bopomofo composing pill (sits in transparent headroom above
+        // rootContainer; onComputeInsets excludes it from contentTopInsets so apps NEVER jump!)
+        val d = resources.displayMetrics.density
+        bopomofoPill = TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.START
+            includeFontPadding = false
+            setPadding((12f * d).toInt(), (5f * d).toInt(), (12f * d).toInt(), (5f * d).toInt())
+            maxWidth = (resources.displayMetrics.widthPixels * 0.72f).toInt()
+            background = GradientDrawable().apply {
+                val rTopRight = 10f * d
+                val rTopLeft = 2f * d
+                cornerRadii = floatArrayOf(rTopLeft, rTopLeft, rTopRight, rTopRight, 0f, 0f, 0f, 0f)
+            }
+        }
+        bopomofoOverlayBar = FrameLayout(this).apply {
+            setBackgroundColor(Color.TRANSPARENT)
+            visibility = View.GONE
+            addView(
+                bopomofoPill,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    android.view.Gravity.START or android.view.Gravity.BOTTOM,
+                ),
+            )
+        }
+        imeStack = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.TRANSPARENT)
+            addView(
+                bopomofoOverlayBar,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ),
+            )
+            addView(
+                rootContainer,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ),
+            )
+        }
+
         imeWindowRoot.addView(
-            rootContainer,
+            imeStack,
             FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -1433,12 +1490,19 @@ class KeyboardWanderImeService : InputMethodService() {
 
     override fun onComputeInsets(outInsets: Insets) {
         super.onComputeInsets(outInsets)
-        if (fullScreenHandwriting && handwritingOpen && ::rootContainer.isInitialized) {
-            val stripTop = rootContainer.top
-            outInsets.contentTopInsets = stripTop
-            outInsets.visibleTopInsets = stripTop
+        if (!::imeStack.isInitialized || !::rootContainer.isInitialized) return
+        val kbTop = imeStack.top + rootContainer.top
+        if (fullScreenHandwriting && handwritingOpen) {
+            outInsets.contentTopInsets = kbTop
+            outInsets.visibleTopInsets = kbTop
             // Zero-permission full-screen transparent writing surface over live apps!
             outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_FRAME
+        } else if (::bopomofoOverlayBar.isInitialized && bopomofoOverlayBar.visibility == View.VISIBLE && kbTop > 0) {
+            // Keep app layout anchored at rootContainer.top (zero screen jump) & pass through touches
+            // in the transparent area beside the top-left Bopomofo composing pill.
+            outInsets.contentTopInsets = kbTop
+            outInsets.visibleTopInsets = kbTop
+            outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_CONTENT
         }
     }
 
@@ -1469,6 +1533,14 @@ class KeyboardWanderImeService : InputMethodService() {
         emojiPanel.applyTheme(palette)
         voicePromptPanel.applyTheme(palette)
         resizeOverlay.applyTheme(palette)
+        if (::bopomofoPill.isInitialized) {
+            val borderPx = (1f * resources.displayMetrics.density).toInt().coerceAtLeast(1)
+            (bopomofoPill.background as? GradientDrawable)?.apply {
+                setColor(if (palette.isDark) palette.keyBg else palette.appSurface)
+                setStroke(borderPx, palette.appBorder)
+            }
+            bopomofoPill.setTextColor(palette.keyMainText)
+        }
         if (::resizeReadoutPill.isInitialized) {
             val borderPx = (1.5f * resources.displayMetrics.density).toInt().coerceAtLeast(1)
             (resizeReadoutPill.background as? GradientDrawable)?.apply {
@@ -1907,6 +1979,27 @@ class KeyboardWanderImeService : InputMethodService() {
             else -> candidateBar.hasDisplayContent()
         }
         candidateBar.visibility = if (showCandidatesNow) View.VISIBLE else View.GONE
+        if ((voiceOpen || handwritingOpen) && ::bopomofoOverlayBar.isInitialized &&
+            bopomofoOverlayBar.visibility == View.VISIBLE
+        ) {
+            updateBopomofoReading("")
+        }
+    }
+
+    private fun updateBopomofoReading(reading: String) {
+        if (!::bopomofoOverlayBar.isInitialized || !::bopomofoPill.isInitialized) return
+        val shouldShow = reading.isNotEmpty() && !handwritingOpen && voiceState == 0
+        if (shouldShow) {
+            bopomofoPill.text = reading
+            if (bopomofoOverlayBar.visibility != View.VISIBLE) {
+                bopomofoOverlayBar.visibility = View.VISIBLE
+                imeWindowRoot.requestLayout()
+            }
+        } else if (bopomofoOverlayBar.visibility != View.GONE) {
+            bopomofoPill.text = ""
+            bopomofoOverlayBar.visibility = View.GONE
+            imeWindowRoot.requestLayout()
+        }
     }
 
     private fun markTypedInSession() {
@@ -3025,6 +3118,7 @@ class KeyboardWanderImeService : InputMethodService() {
                 translateSourceBuf.append(resp.committedText)
             }
             hasActiveComposing = resp.composingText.isNotEmpty()
+            updateBopomofoReading(if (hasActiveComposing) resp.readingText else "")
             translateBar.setSourceDisplay(
                 translateSourceBuf.toString(),
                 resp.composingText,
@@ -3059,6 +3153,7 @@ class KeyboardWanderImeService : InputMethodService() {
                 null
             }
             hasActiveComposing = true
+            updateBopomofoReading(resp.readingText)
             if (!prevComposing && !enterIsNewlineMode) {
                 syncKeyboardLayout()
             }
@@ -3087,6 +3182,7 @@ class KeyboardWanderImeService : InputMethodService() {
                 ic.setComposingText("", 1)
             }
             hasActiveComposing = false
+            updateBopomofoReading("")
             if (prevComposing && !enterIsNewlineMode) {
                 syncKeyboardLayout()
             }
@@ -3438,6 +3534,7 @@ class KeyboardWanderImeService : InputMethodService() {
         val wasComposing = hasActiveComposing
         engine?.reset()
         hasActiveComposing = false
+        updateBopomofoReading("")
         strokeBuf.setLength(0)
         showingStrokeCandidates = false
         currentStrokeCandidates = emptyList()

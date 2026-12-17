@@ -195,7 +195,7 @@ Java_com_keyboardwander_coreffi_NativeCoreEngine_nativeProcessKey(
 
   jclass strClass = env->FindClass("java/lang/String");
   if (!strClass || env->ExceptionCheck()) return nullptr;
-  jsize total = static_cast<jsize>(3u + resp.candidate_count);
+  jsize total = static_cast<jsize>(4u + resp.candidate_count);
   jobjectArray arr = env->NewObjectArray(total, strClass, nullptr);
   env->DeleteLocalRef(strClass);
   if (!arr || env->ExceptionCheck()) return nullptr;
@@ -208,9 +208,10 @@ Java_com_keyboardwander_coreffi_NativeCoreEngine_nativeProcessKey(
                               resp.armor_active);
   if (metaLen < 0) metaLen = 0;
   if (!setStringElement(env, arr, 2, meta, static_cast<size_t>(metaLen))) return nullptr;
+  if (!setStringElement(env, arr, 3, resp.reading_text, resp.reading_len)) return nullptr;
 
   for (uint32_t i = 0; i < resp.candidate_count; ++i) {
-    if (!setStringElement(env, arr, static_cast<jsize>(3u + i), resp.candidates[i].text,
+    if (!setStringElement(env, arr, static_cast<jsize>(4u + i), resp.candidates[i].text,
                           resp.candidates[i].text_len)) {
       return nullptr;
     }
@@ -411,7 +412,7 @@ Java_com_keyboardwander_coreffi_NativeCoreEngine_nativeDecodeZhuyinGlide(JNIEnv*
 
   jclass strClass = env->FindClass("java/lang/String");
   if (!strClass || env->ExceptionCheck()) return nullptr;
-  jsize total = static_cast<jsize>(3u + resp.candidate_count);
+  jsize total = static_cast<jsize>(4u + resp.candidate_count);
   jobjectArray arr = env->NewObjectArray(total, strClass, nullptr);
   env->DeleteLocalRef(strClass);
   if (!arr || env->ExceptionCheck()) return nullptr;
@@ -424,9 +425,10 @@ Java_com_keyboardwander_coreffi_NativeCoreEngine_nativeDecodeZhuyinGlide(JNIEnv*
                               resp.armor_active);
   if (metaLen < 0) metaLen = 0;
   if (!setStringElement(env, arr, 2, meta, static_cast<size_t>(metaLen))) return nullptr;
+  if (!setStringElement(env, arr, 3, resp.reading_text, resp.reading_len)) return nullptr;
 
   for (uint32_t i = 0; i < resp.candidate_count; ++i) {
-    if (!setStringElement(env, arr, static_cast<jsize>(3u + i), resp.candidates[i].text,
+    if (!setStringElement(env, arr, static_cast<jsize>(4u + i), resp.candidates[i].text,
                           resp.candidates[i].text_len)) {
       return nullptr;
     }
