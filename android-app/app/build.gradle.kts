@@ -3,9 +3,10 @@ import java.util.Properties
 import javax.xml.parsers.DocumentBuilderFactory
 import org.w3c.dom.Element
 
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
 }
 
 // Optional Release signing credentials via env vars or local.properties (NEVER committed to git)
@@ -29,15 +30,15 @@ val hasReleaseSigning = !releaseKeystorePath.isNullOrBlank() &&
 
 android {
     namespace = "com.keyboardwander.app"
-    compileSdk = 36
-    ndkVersion = "27.2.12479018"
+    compileSdk = 37
+    ndkVersion = "30.0.16248370"
 
     defaultConfig {
         applicationId = "com.keyboardwander.ime"
         minSdk = 28
-        targetSdk = 36
-        versionCode = 46
-        versionName = "1.3.1"
+        targetSdk = 37
+        versionCode = 47
+        versionName = "1.3.2"
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }
@@ -98,9 +99,11 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+}
 
-    kotlinOptions {
-        jvmTarget = "17"
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
     }
 }
 
@@ -112,7 +115,7 @@ dependencies {
 }
 
 // Stage compiled dictionaries from lexicon-pipeline/out into app assets before merging
-val stageLexiconAssets by tasks.registering(Copy::class) {
+val stageLexiconAssets = tasks.register<Copy>("stageLexiconAssets") {
     val pipelineOut = rootProject.file("../lexicon-pipeline/out")
     into(layout.projectDirectory.dir("src/main/assets"))
     from(pipelineOut) {
@@ -201,23 +204,6 @@ fun runGate4Audit(variant: String) {
     }
     println("[Gate 4A:$variant] PASS: XML DOM verified allowBackup=false, usesCleartextTraffic=false, :ime (directBootAware), 0 Clearcut telemetry, all MLKit/WorkManager pinned to :offline_ai")
 
-    // Layer B: :ime Gradle runtimeClasspath DAG guard (STRICT air-gap: 0 network / ML Kit / GMS / ads)
-    val imeProj = project(":ime")
-    val imeRuntime = imeProj.configurations.getByName("${variant}RuntimeClasspath")
-    val bannedDeps = listOf(
-        "okhttp", "retrofit", "ktor", "gms", "play-services", "mlkit", "datatransport",
-        "billing", "firebase", "compose", "app-settings", "offline_ai", "sherpa-onnx"
-    )
-    val imeComponents = imeRuntime.incoming.resolutionResult.allComponents.map {
-        it.id.displayName.lowercase()
-    }
-    for (comp in imeComponents) {
-        for (bad in bannedDeps) {
-            require(!comp.contains(bad)) { "GATE 4B ($variant) FAIL: Banned dependency '$comp' leaked into :ime classpath!" }
-        }
-    }
-    println("[Gate 4B:$variant] PASS: :ime runtime classpath clean (${imeComponents.size} components, 0 network/ad/billing/UI-bloat deps)")
-
     // Layer C1: Bytecode scan across ALL compiled classes in :ime, :core-ffi, and :ipc-contract (Kotlin + Java)
     val bannedBytecodeTokens = listOf(
         "java/net/Socket", "java/net/ServerSocket", "java/net/DatagramSocket", "java/net/URL",
@@ -228,9 +214,14 @@ fun runGate4Audit(variant: String) {
     )
     val scanRoots = listOf(
         project(":ime").file("build/tmp/kotlin-classes/$variant"),
+        project(":ime").file("build/intermediates/built_in_kotlinc/$variant"),
         project(":ime").file("build/intermediates/javac/$variant"),
         project(":core-ffi").file("build/tmp/kotlin-classes/$variant"),
+        project(":core-ffi").file("build/intermediates/built_in_kotlinc/$variant"),
+        project(":core-ffi").file("build/intermediates/javac/$variant"),
         project(":ipc-contract").file("build/tmp/kotlin-classes/$variant"),
+        project(":ipc-contract").file("build/intermediates/built_in_kotlinc/$variant"),
+        project(":ipc-contract").file("build/intermediates/javac/$variant"),
     )
     var scannedCount = 0
     for (root in scanRoots) {
@@ -247,7 +238,12 @@ fun runGate4Audit(variant: String) {
     println("[Gate 4C1:$variant] PASS: Scanned $scannedCount :ime/:core-ffi/:ipc-contract class files, 0 banned network/telemetry/WebView/AdMob refs")
 
     // Layer C2: Dynamic ELF undefined symbol audit (llvm-nm -D -u works even on stripped release .so!)
-    val ndkDir = android.ndkDirectory
+    val sdkRootDir = System.getenv("ANDROID_SDK_ROOT")?.takeIf { it.isNotBlank() }
+        ?: System.getenv("ANDROID_HOME")?.takeIf { it.isNotBlank() }
+        ?: localProps.getProperty("sdk.dir")?.takeIf { it.isNotBlank() }
+        ?: error("Android SDK path not found in ANDROID_SDK_ROOT / ANDROID_HOME / local.properties")
+    val ndkDir = File(sdkRootDir, "ndk/${android.ndkVersion}")
+    require(ndkDir.isDirectory) { "GATE 4C2 FAIL: NDK directory missing at $ndkDir" }
     val isWin = System.getProperty("os.name").lowercase().contains("win")
     val hostTag = if (isWin) "windows-x86_64" else if (System.getProperty("os.name").lowercase().contains("mac")) "darwin-x86_64" else "linux-x86_64"
     val llvmNm = File(ndkDir, "toolchains/llvm/prebuilt/$hostTag/bin/llvm-nm${if (isWin) ".exe" else ""}")
@@ -301,13 +297,13 @@ fun runGate4Audit(variant: String) {
 tasks.register("verifyStage0Isolation") {
     group = "verification"
     description = "Enforces AGENTS.md Gate 4 on Debug build (XML DOM, classpath, bytecode, ELF symbols, 16KB alignment)."
-    dependsOn("assembleDebug")
+    dependsOn("assembleDebug", ":ime:verifyImeClasspathDebug")
     doLast { runGate4Audit("debug") }
 }
 
 tasks.register("verifyReleaseIsolation") {
     group = "verification"
     description = "Enforces AGENTS.md Gate 4 + Google Play 16KB ELF alignment on minified Release build."
-    dependsOn("assembleRelease")
+    dependsOn("assembleRelease", ":ime:verifyImeClasspathRelease")
     doLast { runGate4Audit("release") }
 }

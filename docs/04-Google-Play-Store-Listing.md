@@ -1,7 +1,7 @@
 # Google Play 上架資料包 — 鍵盤漫遊（Keyboard-Wander）
 
 > **套件識別碼（上架後永久鎖定）**：`com.keyboardwander.ime`
-> **目標平台**：Android 9+（`minSdk = 28`, `targetSdk = 36`, 100% 16 KB ELF 頁面對齊）
+> **目標平台**：Android 9+（`minSdk = 28`, `targetSdk = 37`, 100% 16 KB ELF 頁面對齊）
 
 ---
 
