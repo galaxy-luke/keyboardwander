@@ -400,7 +400,7 @@ class PinyinEngine {
         trailing = stripped.substr(i);
       }
       if (!syls.empty()) {
-        decodeSyllableSequence(syls, trailing, fuzzy_mask, &res);
+        decodeSyllableSequence(syls, trailing, fuzzy_mask, scheme, &res);
       }
       // Also allow 2..8 key initial shorthand fallback when pair decode failed on partial input
       if (res.candidates.empty() && stripped.size() >= 2 && stripped.size() <= 8) {
@@ -431,7 +431,7 @@ class PinyinEngine {
 
   // Runs Viterbi phrase decoding on an explicit sequence of Pinyin syllables (plus optional trailing prefix)
   void decodeSyllableSequence(const std::vector<std::string>& syls, const std::string& trailing,
-                              uint32_t fuzzy_mask, DecodeResult* res) const {
+                              uint32_t fuzzy_mask, uint32_t scheme, DecodeResult* res) const {
     const size_t n = syls.size();
     if (n == 0) return;
 
@@ -522,11 +522,22 @@ class PinyinEngine {
       }
     };
 
-    // If trailing single letter exists (e.g. "zhongg"), check shorthand initials first!
+    // If trailing single letter exists (e.g. "zhongg" or Double-Pinyin "vsu" = zhong + sh),
+    // map Double-Pinyin initial keys to their true Pinyin initial before shorthand lookup!
     if (trailing.size() == 1 && n >= 1 && n + 1 <= 8) {
+      char trail_init = trailing[0];
+      if (scheme == FK_PINYIN_XIAOHE || scheme == FK_PINYIN_ZIRANMA || scheme == FK_PINYIN_MSPY) {
+        if (trail_init == 'u') trail_init = 's';       // sh
+        else if (trail_init == 'i') trail_init = 'c';  // ch
+        else if (trail_init == 'v') trail_init = 'z';  // zh
+      } else if (scheme == FK_PINYIN_GUOBIAO) {
+        if (trail_init == 'a') trail_init = 'z';       // zh
+        else if (trail_init == 'e') trail_init = 'c';  // ch
+        else if (trail_init == 'v') trail_init = 's';  // sh
+      }
       std::string inits;
       for (const auto& s : syls) inits.push_back(s[0]);
-      inits.push_back(trailing[0]);
+      inits.push_back(trail_init);
       Hit sh[8];
       size_t sn = lookupRawKey("s:" + inits, sh, 8);
       for (size_t i = 0; i < sn; ++i) {
@@ -600,6 +611,9 @@ class PinyinEngine {
       for (size_t len = 1; len <= 6 && i + len <= L; ++len) {
         if (lower[i + len - 1] == '\'') break;
         std::string sub = lower.substr(i, len);
+        // Normalize official Hanyu Pinyin "lue"/"nue" to dictionary key "lve"/"nve" (略/虐)
+        if (sub == "lue") sub = "lve";
+        else if (sub == "nue") sub = "nve";
         Hit h[1];
         if (lookupRawKey("f:" + sub, h, 1) > 0) {
           // Prefer longer valid syllables (e.g. "zhong" over "zho"+"ng") while respecting unigram freq
@@ -638,7 +652,7 @@ class PinyinEngine {
     }
 
     if (!syls.empty()) {
-      decodeSyllableSequence(syls, trailing, fuzzy_mask, res);
+      decodeSyllableSequence(syls, trailing, fuzzy_mask, FK_PINYIN_FULL, res);
     }
 
     // Also check pure-letter Pinyin initial shorthand (e.g. "nh" -> 你好, "zg" -> 中國, "nsbs" -> 你是不是)

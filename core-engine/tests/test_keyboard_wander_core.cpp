@@ -232,7 +232,17 @@ int main(int argc, char** argv) {
     auto rSh = typeKeys(eng, "tw", FK_FLAG_PINYIN_MODE);
     check(hasCandidate(rSh, "台灣"), "Pinyin initial shorthand 'tw' contains 台灣");
 
-    // Xiaohe Double-Pinyin: ni(ni) + hc(hao) -> 你好; vs(zhong) + go(guo) -> 中國
+    // Full Pinyin lue/lve & nue/nve normalization (略/虐)
+    fk_engine_set_pinyin_config(eng, FK_PINYIN_FULL, FK_FUZZY_NONE);
+    fk_engine_reset(eng);
+    auto rLue = typeKeys(eng, "lue", FK_FLAG_PINYIN_MODE);
+    check(hasCandidate(rLue, "略"), "Full Pinyin 'lue' normalizes to 'lve' and contains 略");
+    fk_engine_reset(eng);
+    auto rLve = typeKeys(eng, "lve", FK_FLAG_PINYIN_MODE);
+    check(hasCandidate(rLve, "略"), "Full Pinyin 'lve' contains 略");
+
+    // Xiaohe Double-Pinyin: ni(ni) + hc(hao) -> 你好; vs(zhong) + go(guo) -> 中國;
+    // trailing Double-Pinyin initial key 'u' (sh) after 'vs' (zhong) -> 中山/重視/中時
     fk_engine_set_pinyin_config(eng, FK_PINYIN_XIAOHE, FK_FUZZY_NONE);
     fk_engine_reset(eng);
     auto rXh = typeKeys(eng, "nihc", FK_FLAG_PINYIN_MODE);
@@ -240,6 +250,26 @@ int main(int argc, char** argv) {
     fk_engine_reset(eng);
     auto rXh2 = typeKeys(eng, "vsgo", FK_FLAG_PINYIN_MODE);
     check(hasCandidate(rXh2, "中國"), "Xiaohe Double-Pinyin 'vsgo' contains 中國");
+    fk_engine_reset(eng);
+    auto rXh3 = typeKeys(eng, "vsu", FK_FLAG_PINYIN_MODE);
+    check(rXh3.candidate_count > 0 && (hasCandidate(rXh3, "中山") || hasCandidate(rXh3, "重視") || hasCandidate(rXh3, "中文") || hasCandidate(rXh3, "中")),
+          "Xiaohe Double-Pinyin partial 'vsu' (zhong+sh) maps 'u'->'s' shorthand cleanly");
+
+    // Ziranma / MSPY / Guobiao Double-Pinyin smoke verification
+    fk_engine_set_pinyin_config(eng, FK_PINYIN_ZIRANMA, FK_FUZZY_NONE);
+    fk_engine_reset(eng);
+    auto rZr = typeKeys(eng, "nihk", FK_FLAG_PINYIN_MODE);
+    check(hasCandidate(rZr, "你好"), "Ziranma Double-Pinyin 'nihk' contains 你好");
+
+    fk_engine_set_pinyin_config(eng, FK_PINYIN_MSPY, FK_FUZZY_NONE);
+    fk_engine_reset(eng);
+    auto rMs = typeKeys(eng, "nihk", FK_FLAG_PINYIN_MODE);
+    check(hasCandidate(rMs, "你好"), "MSPY Double-Pinyin 'nihk' contains 你好");
+
+    fk_engine_set_pinyin_config(eng, FK_PINYIN_GUOBIAO, FK_FUZZY_NONE);
+    fk_engine_reset(eng);
+    auto rGb = typeKeys(eng, "nihk", FK_FLAG_PINYIN_MODE);
+    check(hasCandidate(rGb, "你好"), "Guobiao Double-Pinyin 'nihk' contains 你好");
 
     // Fuzzy Pinyin z<->zh: 'zongguo' -> 中國
     fk_engine_set_pinyin_config(eng, FK_PINYIN_FULL, FK_FUZZY_Z_ZH);

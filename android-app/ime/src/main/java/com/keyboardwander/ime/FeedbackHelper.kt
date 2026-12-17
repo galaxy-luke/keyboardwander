@@ -100,14 +100,14 @@ class FeedbackHelper(context: Context) {
         feedbackExecutor.execute {
             // Coalesce burst queue: if a newer key press already arrived, skip stale haptic/sound
             if (seq != pendingSeq.get()) return@execute
-            if (useDirectVib && vib != null) {
+            if (useDirectVib) {
                 runCatching {
                     val effect = obtainEffect(ms)
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && touchVibrationAttrs != null) {
-                        vib.vibrate(effect, touchVibrationAttrs)
+                        vib!!.vibrate(effect, touchVibrationAttrs)
                     } else {
                         @Suppress("DEPRECATION")
-                        vib.vibrate(effect, legacyAudioAttrs)
+                        vib!!.vibrate(effect, legacyAudioAttrs)
                     }
                 }
             }

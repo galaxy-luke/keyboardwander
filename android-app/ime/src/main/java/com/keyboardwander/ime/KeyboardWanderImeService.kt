@@ -113,6 +113,7 @@ class KeyboardWanderImeService : InputMethodService() {
     private var currentEmailSuggestions: List<String> = emptyList()
     private var emailCommittedPrefixLen: Int = 0
     private var isEmailInput: Boolean = false
+    private var isAsciiOnlyInput: Boolean = false
     private var typedAtInCurrentField: Boolean = false
     private var cachedEmailHistory: List<String> = emptyList()
     private var cachedPinnedClips: List<String> = emptyList()
@@ -1693,6 +1694,7 @@ class KeyboardWanderImeService : InputMethodService() {
         }
 
         isEmailInput = !sensitive && isEmailInputField(info)
+        isAsciiOnlyInput = isAsciiOnlyField(info)
         typedAtInCurrentField = false
         if (sensitive) {
             cachedEmailHistory = emptyList()
@@ -2596,12 +2598,12 @@ class KeyboardWanderImeService : InputMethodService() {
     private fun toggleClipboardPanel(fromQuickFlick: Boolean = false) {
         if (!prefs.clipboardHistoryEnabled) {
             if (fromQuickFlick) {
-                topToolbar.showStatus("裝甲剪貼簿目前關閉，往左滑 123 可進設定開啟")
+                topToolbar.showStatus("裝甲剪貼簿目前關閉，往左滑 123 可進設定開啟", autoDismissMs = 2500L)
             }
             return
         }
         if (armorActive || isPasswordField || isDeviceLockedSafe() || !isUserUnlockedSafe()) {
-            topToolbar.showStatus("密碼框／鎖屏狀態停用剪貼簿")
+            topToolbar.showStatus("密碼框／鎖屏狀態停用剪貼簿", autoDismissMs = 2500L)
             return
         }
         if (clipboardPanelOpen) {
@@ -2632,6 +2634,7 @@ class KeyboardWanderImeService : InputMethodService() {
         if (armorActive || isPasswordField || isDeviceLockedSafe()) return
         val text = clipboardMgr.consumeQuickPastePill() ?: return
         commitActiveComposingIfAny()
+        clearStrokeComposing(commitTop = true)
         clearEmailSuggestionsAndBar()
         if (translateModeActive) {
             appendToTranslateSource(text, immediate = true)
@@ -2670,6 +2673,7 @@ class KeyboardWanderImeService : InputMethodService() {
                 if (isPasswordField || mode == KeyboardMode.QWERTY_PASSWORD) return
                 commitActiveComposingIfAny()
                 clearStrokeComposing(commitTop = true)
+                clearGlideAlternatives()
                 mode = when (mode) {
                     KeyboardMode.DAQIAN_41, KeyboardMode.ZHUYIN_ETEN26, KeyboardMode.ZHUYIN_HSU26,
                     KeyboardMode.ZHUYIN_3X4, KeyboardMode.STROKE_5, KeyboardMode.PINYIN_26 -> KeyboardMode.QWERTY_EN
@@ -2678,6 +2682,13 @@ class KeyboardWanderImeService : InputMethodService() {
                 lastAlphaMode = mode
                 shiftState = ShiftState.OFF
                 lastShiftTapMs = 0L
+                if (mode == KeyboardMode.QWERTY_EN && showingNextPredictions) {
+                    showingNextPredictions = false
+                    currentNextPredictions = emptyList()
+                    if (!showingEmailSuggestions) {
+                        candidateBar.setCandidates(emptyList())
+                    }
+                }
                 syncKeyboardLayout()
                 return
             }
@@ -2728,6 +2739,7 @@ class KeyboardWanderImeService : InputMethodService() {
 
             KeyAction.MODE_SYMBOLS_MORE -> {
                 commitActiveComposingIfAny()
+                clearStrokeComposing(commitTop = true)
                 mode = KeyboardMode.SYMBOLS_MORE
                 syncKeyboardLayout()
                 return
@@ -2735,6 +2747,7 @@ class KeyboardWanderImeService : InputMethodService() {
 
             KeyAction.MODE_RETURN_ALPHA -> {
                 commitActiveComposingIfAny()
+                clearStrokeComposing(commitTop = true)
                 mode = lastAlphaMode
                 syncKeyboardLayout()
                 return
@@ -2826,6 +2839,7 @@ class KeyboardWanderImeService : InputMethodService() {
             KeyAction.LITERAL_TEXT -> {
                 markTypedInSession()
                 commitActiveComposingIfAny()
+                clearStrokeComposing(commitTop = true)
                 lastEmptySpaceMs = 0L
                 if (translateModeActive) {
                     appendToTranslateSource(key.literal, immediate = true)
@@ -2926,7 +2940,11 @@ class KeyboardWanderImeService : InputMethodService() {
                 val flags = if (mode == KeyboardMode.QWERTY_EN) NativeCoreEngine.FLAG_ENGLISH_MODE else 0
                 val resp = engine?.processKey(NativeCoreEngine.KEY_SPACE, ' '.code, normX, normY, tsMs, flags)
                 if (resp != null && resp.consumed) {
-                    lastEmptySpaceMs = 0L
+                    lastEmptySpaceMs = if (mode == KeyboardMode.QWERTY_EN && resp.committedText.endsWith(" ")) {
+                        SystemClock.elapsedRealtime()
+                    } else {
+                        0L
+                    }
                     applyEngineResponse(resp)
                 } else if (translateModeActive) {
                     appendToTranslateSource(" ", immediate = true)
@@ -2967,12 +2985,23 @@ class KeyboardWanderImeService : InputMethodService() {
                     return
                 }
                 clearGlideAlternatives()
+                if (mode == KeyboardMode.PINYIN_26 && key.code == '\''.code && !hasActiveComposing) {
+                    if (translateModeActive) {
+                        appendToTranslateSource("'", immediate = true)
+                    } else {
+                        ic.commitText("'", 1)
+                    }
+                    return
+                }
                 val isZhuyinMode = (mode == KeyboardMode.DAQIAN_41 ||
-                    mode == KeyboardMode.ZHUYIN_ETEN26 || mode == KeyboardMode.ZHUYIN_HSU26)
+                    mode == KeyboardMode.ZHUYIN_ETEN26 || mode == KeyboardMode.ZHUYIN_HSU26 ||
+                    mode == KeyboardMode.ZHUYIN_3X4)
+                val disableMixedEn = (mode == KeyboardMode.ZHUYIN_3X4) ||
+                    ((isZhuyinMode || mode == KeyboardMode.PINYIN_26) && !prefs.zhuyinMixedEnglish)
                 val flags = (if (mode == KeyboardMode.QWERTY_EN) NativeCoreEngine.FLAG_ENGLISH_MODE else 0) or
-                    (if (mode == KeyboardMode.QWERTY_EN && !prefs.englishAutoCorrect) NativeCoreEngine.FLAG_NO_AUTO_CORRECT else 0) or
+                    (if (mode == KeyboardMode.QWERTY_EN && (!prefs.englishAutoCorrect || isAsciiOnlyInput)) NativeCoreEngine.FLAG_NO_AUTO_CORRECT else 0) or
                     (if (mode == KeyboardMode.PINYIN_26) NativeCoreEngine.FLAG_PINYIN_MODE else 0) or
-                    (if ((isZhuyinMode || mode == KeyboardMode.PINYIN_26) && !prefs.zhuyinMixedEnglish) NativeCoreEngine.FLAG_NO_MIXED_ENGLISH else 0) or
+                    (if (disableMixedEn) NativeCoreEngine.FLAG_NO_MIXED_ENGLISH else 0) or
                     (if (isZhuyinMode && !prefs.zhuyinShorthandEnabled) NativeCoreEngine.FLAG_NO_TONELESS_SHORTHAND else 0) or
                     (if (shiftState != ShiftState.OFF) NativeCoreEngine.FLAG_SHIFT else 0) or
                     NativeCoreEngine.FLAG_HAS_COORDS
@@ -3019,6 +3048,7 @@ class KeyboardWanderImeService : InputMethodService() {
             if (hasActiveComposing) {
                 engine?.reset()
                 hasActiveComposing = false
+                updateBopomofoReading("")
                 ic.setComposingText("", 1)
                 syncKeyboardLayout()
             }
@@ -3054,6 +3084,7 @@ class KeyboardWanderImeService : InputMethodService() {
                 activeShortcutMatches = emptyList()
                 engine?.reset()
                 hasActiveComposing = false
+                updateBopomofoReading("")
                 if (translateModeActive) {
                     currentComposingPreview = ""
                     appendToTranslateSource(expansion, immediate = true)
@@ -3109,6 +3140,7 @@ class KeyboardWanderImeService : InputMethodService() {
     private fun insertDirectNewline() {
         val ic = currentInputConnection ?: return
         commitActiveComposingIfAny()
+        clearStrokeComposing(commitTop = true)
         maybeRecordEmailBeforeCursor()
         ic.commitText("\n", 1)
         clearEmailSuggestionsAndBar()
@@ -3251,10 +3283,15 @@ class KeyboardWanderImeService : InputMethodService() {
 
     private fun refreshNextWordPredictions(justCommitted: String? = null) {
         if (armorActive || hasActiveComposing) return
-        if (!prefs.zhNextWordPredictions || !prefs.showCandidateBar) {
+        val isNonChineseKeyboard = (mode == KeyboardMode.QWERTY_EN ||
+            mode == KeyboardMode.QWERTY_PASSWORD || mode == KeyboardMode.NUMPAD)
+        val committedHasCjk = justCommitted?.any { it.code >= 0x3400 } == true
+        if ((isNonChineseKeyboard && !committedHasCjk) || !prefs.zhNextWordPredictions || !prefs.showCandidateBar) {
             showingNextPredictions = false
             currentNextPredictions = emptyList()
-            candidateBar.setCandidates(emptyList())
+            if (!showingEmailSuggestions && !showingGlideAlternatives) {
+                candidateBar.setCandidates(emptyList())
+            }
             return
         }
         val preceding = justCommitted?.takeIf { it.isNotEmpty() }
@@ -3342,7 +3379,7 @@ class KeyboardWanderImeService : InputMethodService() {
             }
             else -> "中文模式：大千 41 鍵注音"
         }
-        topToolbar.showStatus(modeName)
+        topToolbar.showStatus(modeName, autoDismissMs = 2000L)
         syncKeyboardLayout()
     }
 
@@ -3455,9 +3492,9 @@ class KeyboardWanderImeService : InputMethodService() {
         var chosenIdx = symbolIndex.coerceIn(0, key.groupCodes.lastIndex)
         if (!wasDragged && key.label == lastGroupKeyLabel && (now - lastGroupKeyMs) in 1..650L && hasActiveComposing) {
             // Multi-tap cycle on the same 3x4 group key (e.g. ㄅ -> ㄆ -> ㄇ -> ㄈ)
+            // Skip intermediate UI flush so bopomofoPill & candidateBar never flicker empty for 1 frame!
             chosenIdx = (lastGroupKeyIdx + 1) % key.groupCodes.size
-            val bsResp = engine?.processKey(NativeCoreEngine.KEY_BACKSPACE, 0)
-            if (bsResp != null) applyEngineResponse(bsResp)
+            engine?.processKey(NativeCoreEngine.KEY_BACKSPACE, 0)
         }
         lastGroupKeyLabel = key.label
         lastGroupKeyIdx = chosenIdx
@@ -3485,7 +3522,13 @@ class KeyboardWanderImeService : InputMethodService() {
         if (pattern.isEmpty()) {
             showingStrokeCandidates = false
             currentStrokeCandidates = emptyList()
-            ic.setComposingText("", 1)
+            updateBopomofoReading("")
+            if (translateModeActive) {
+                currentComposingPreview = ""
+                translateBar.setSourceDisplay(translateSourceBuf.toString(), "", translating = false)
+            } else {
+                ic.setComposingText("", 1)
+            }
             candidateBar.setCandidates(emptyList())
             syncKeyboardLayout()
             return
@@ -3495,7 +3538,13 @@ class KeyboardWanderImeService : InputMethodService() {
         showingStrokeCandidates = true
         currentStrokeCandidates = cands
         val preview = StrokeInputEngine.formatStrokePreview(pattern)
-        ic.setComposingText(preview, 1)
+        updateBopomofoReading(preview)
+        if (translateModeActive) {
+            currentComposingPreview = preview
+            translateBar.setSourceDisplay(translateSourceBuf.toString(), preview, translating = false)
+        } else {
+            ic.setComposingText(preview, 1)
+        }
         candidateBar.setCandidates(cands, highlightFirstAsDefault = true)
         syncKeyboardLayout()
     }
@@ -3504,8 +3553,9 @@ class KeyboardWanderImeService : InputMethodService() {
         strokeBuf.setLength(0)
         showingStrokeCandidates = false
         currentStrokeCandidates = emptyList()
+        updateBopomofoReading("")
         if (translateModeActive) {
-            currentInputConnection?.setComposingText("", 1)
+            currentComposingPreview = ""
             appendToTranslateSource(picked, immediate = true)
         } else {
             currentInputConnection?.commitText(picked, 1)
@@ -3520,16 +3570,22 @@ class KeyboardWanderImeService : InputMethodService() {
         strokeBuf.setLength(0)
         showingStrokeCandidates = false
         currentStrokeCandidates = emptyList()
+        updateBopomofoReading("")
         if (top != null) {
             if (translateModeActive) {
-                currentInputConnection?.setComposingText("", 1)
+                currentComposingPreview = ""
                 appendToTranslateSource(top, immediate = true)
             } else {
                 currentInputConnection?.commitText(top, 1)
                 refreshNextWordPredictions(top)
             }
         } else {
-            currentInputConnection?.setComposingText("", 1)
+            if (translateModeActive) {
+                currentComposingPreview = ""
+                translateBar.setSourceDisplay(translateSourceBuf.toString(), "", translating = false)
+            } else {
+                currentInputConnection?.setComposingText("", 1)
+            }
             candidateBar.setCandidates(emptyList())
         }
         syncKeyboardLayout()
@@ -3568,6 +3624,10 @@ class KeyboardWanderImeService : InputMethodService() {
     }
 
     private fun handleBackspaceSwipePreview(wordSteps: Int) {
+        if (strokeBuf.isNotEmpty()) {
+            clearStrokeComposing(commitTop = false)
+            return
+        }
         if (hasActiveComposing) {
             resetComposition()
             currentInputConnection?.setComposingText("", 1)
@@ -3659,7 +3719,7 @@ class KeyboardWanderImeService : InputMethodService() {
                 before + after
             }
             if (fullText.isEmpty()) {
-                topToolbar.showStatus("目前輸入框已是空的")
+                topToolbar.showStatus("目前輸入框已是空的", autoDismissMs = 2000L)
                 return
             }
             lastUndoDeletedText = fullText
@@ -3678,10 +3738,10 @@ class KeyboardWanderImeService : InputMethodService() {
         clearEmailSuggestionsAndBar()
         if (saveUndo) {
             topToolbar.showUndoChip(true)
-            topToolbar.showStatus("已清空全文（點 ↺ 復原可救回）")
+            topToolbar.showStatus("已清空全文（點 ↺ 復原可救回）", autoDismissMs = 3000L)
         } else {
             topToolbar.showUndoChip(false)
-            topToolbar.showStatus("已清空密碼欄（裝甲模式不保留復原紀錄）")
+            topToolbar.showStatus("已清空密碼欄（裝甲模式不保留復原紀錄）", autoDismissMs = 3000L)
         }
     }
 
