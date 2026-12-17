@@ -29,15 +29,15 @@ val hasReleaseSigning = !releaseKeystorePath.isNullOrBlank() &&
 
 android {
     namespace = "com.keyboardwander.app"
-    compileSdk = 35
+    compileSdk = 36
     ndkVersion = "27.2.12479018"
 
     defaultConfig {
         applicationId = "com.keyboardwander.ime"
         minSdk = 28
-        targetSdk = 35
-        versionCode = 45
-        versionName = "1.3.0"
+        targetSdk = 36
+        versionCode = 46
+        versionName = "1.3.1"
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }

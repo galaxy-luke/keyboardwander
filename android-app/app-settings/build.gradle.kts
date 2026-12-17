@@ -5,7 +5,7 @@ plugins {
 
 android {
     namespace = "com.keyboardwander.settings"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         minSdk = 28
@@ -24,6 +24,6 @@ android {
 dependencies {
     implementation(project(":ipc-contract"))
     implementation(project(":core-ffi"))
-    implementation("com.android.billingclient:billing-ktx:7.1.1")
+    implementation("com.android.billingclient:billing:8.3.0")
     testImplementation("junit:junit:4.13.2")
 }

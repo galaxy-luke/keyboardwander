@@ -26,7 +26,7 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * Strictly Main-App-Only (:app-settings) Ethical Sponsor & Security Pledge Section (AGENTS.md §3.1):
  *  - Zero AdMob / Play Billing SDKs linked into :ime (Gate 4B/4C1 physically enforced).
- *  - Integrates Google Play Billing Library 7.1.1 consumable INAPP tips:
+ *  - Integrates Google Play Billing Library 8.3.0 consumable INAPP tips:
  *      - keyboardwander_tip_coffee (NT$ 50)
  *      - keyboardwander_tip_boba   (NT$ 120)
  *      - keyboardwander_tip_armor  (NT$ 300)
@@ -314,6 +314,7 @@ class SupportAndSponsorSection(
                     .enableOneTimeProducts()
                     .build(),
             )
+            .enableAutoServiceReconnection()
             .build()
             .also { billingClient = it }
 
@@ -358,10 +359,10 @@ class SupportAndSponsorSection(
             .setProductList(productList)
             .build()
 
-        client.queryProductDetailsAsync(params) { billingResult, productDetailsList ->
+        client.queryProductDetailsAsync(params) { billingResult, queryProductDetailsResult ->
             if (destroyed) return@queryProductDetailsAsync
             if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
-                for (pd in productDetailsList) {
+                for (pd in queryProductDetailsResult.productDetailsList) {
                     productDetailsMap[pd.productId] = pd
                 }
             }
