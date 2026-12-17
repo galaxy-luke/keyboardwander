@@ -45,6 +45,7 @@ import com.keyboardwander.ipc.IVoiceService
 import com.keyboardwander.ipc.ImeThemePalette
 import com.keyboardwander.ipc.OfflineModelRegistry
 import com.keyboardwander.ipc.PinnedClipboardStore
+import com.keyboardwander.ipc.SettingsIntentExtras
 import com.keyboardwander.ipc.ThemeCatalog
 import java.io.File
 import java.util.concurrent.Executors
@@ -150,6 +151,7 @@ class KeyboardWanderImeService : InputMethodService() {
     private var hasTranslateComposing: Boolean = false
     private val translateSourceBuf = StringBuilder()
     private var currentComposingPreview: String = ""
+    private var lastMissingTranslateLangs: List<String> = emptyList()
     private val txReqIdGen = AtomicLong(1L)
     @Volatile private var txLastAppliedReqId: Long = 0L
     private var txService: ITranslateService? = null
@@ -162,6 +164,7 @@ class KeyboardWanderImeService : InputMethodService() {
                 if (!translateModeActive || armorActive || isPasswordField || isDeviceLockedSafe()) return@runOnUiThreadSafe
                 if (requestId < txLastAppliedReqId) return@runOnUiThreadSafe
                 txLastAppliedReqId = requestId
+                lastMissingTranslateLangs = emptyList()
                 translateBar.hideMissingBanner()
                 val raw = translatedText.orEmpty()
                 val finalOut = if (targetLang == "zh") convertTranslatedChinese(raw) else raw
@@ -183,12 +186,15 @@ class KeyboardWanderImeService : InputMethodService() {
             runOnUiThreadSafe {
                 if (!translateModeActive) return@runOnUiThreadSafe
                 if (ready) {
+                    lastMissingTranslateLangs = emptyList()
                     translateBar.hideMissingBanner()
                     if (translateSourceBuf.isNotEmpty()) {
                         dispatchLiveTranslationNow()
                     }
                 } else {
-                    translateBar.showMissingModels(missingLangs?.toList().orEmpty())
+                    val missing = missingLangs?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
+                    lastMissingTranslateLangs = missing
+                    translateBar.showMissingModels(missing)
                 }
             }
         }
@@ -201,7 +207,8 @@ class KeyboardWanderImeService : InputMethodService() {
                 if (!translateModeActive) return@runOnUiThreadSafe
                 translateBar.setSourceDisplay(translateSourceBuf.toString(), currentComposingPreview, translating = false)
                 if (errorCode == 2) {
-                    val missing = detail.orEmpty().split(",").filter { it.isNotBlank() }
+                    val missing = detail.orEmpty().split(",").map { it.trim() }.filter { it.isNotBlank() }
+                    lastMissingTranslateLangs = missing
                     translateBar.showMissingModels(missing)
                 } else {
                     translateBar.showStatusError(detail ?: "離線翻譯暫時無法使用")
@@ -486,15 +493,35 @@ class KeyboardWanderImeService : InputMethodService() {
                 if (sessionNonce != activeVoiceNonce || armorActive || isPasswordField || isDeviceLockedSafe()) {
                     return@runOnUiThreadSafe
                 }
-                voiceState = state
-                if (state == 4) {
-                    if (hasVoicePartialComposing) {
-                        currentInputConnection?.finishComposingText()
+                when (state) {
+                    5 -> {
+                        if (hasVoicePartialComposing) {
+                            currentInputConnection?.finishComposingText()
+                        }
+                        hasVoicePartialComposing = false
+                        diag.record(DiagnosticsRingBuffer.EVT_VOICE_STOP, sessionNonce)
+                        voiceState = 0
+                        activeVoiceNonce = 0L
+                        voiceTempShowKeyboard = false
+                        if (!simplifiedMode) {
+                            engine?.trimMemory(1)
+                        }
+                        updateVoiceBarState(0)
+                        syncChromeVisibility()
+                        topToolbar.showStatus("無語音輸入，已自動關閉收音", autoDismissMs = 2000L)
                     }
-                    hasVoicePartialComposing = false
-                    updateVoiceBarState(4)
-                } else {
-                    updateVoiceBarState(state)
+                    4 -> {
+                        voiceState = 4
+                        if (hasVoicePartialComposing) {
+                            currentInputConnection?.finishComposingText()
+                        }
+                        hasVoicePartialComposing = false
+                        updateVoiceBarState(4)
+                    }
+                    else -> {
+                        voiceState = state
+                        updateVoiceBarState(state)
+                    }
                 }
             }
         }
@@ -747,6 +774,7 @@ class KeyboardWanderImeService : InputMethodService() {
             listener = object : TranslateBarView.Listener {
                 override fun onCloseTranslate() = closeTranslateMode(commitPending = true)
                 override fun onLanguagesChanged(sourceCode: String, targetCode: String) {
+                    lastMissingTranslateLangs = emptyList()
                     prefs = prefs.copy(translateSourceLang = sourceCode, translateTargetLang = targetCode)
                     ioExecutor.execute {
                         KeyboardWanderPrefs.updateAtomic(this@KeyboardWanderImeService) { cur ->
@@ -757,8 +785,9 @@ class KeyboardWanderImeService : InputMethodService() {
                 }
                 override fun onClearSourceText() = clearTranslateSourceBuffer()
                 override fun onGoDownloadModelsClick() {
+                    val missing = lastMissingTranslateLangs
                     closeTranslateMode(commitPending = true)
-                    openSettingsFromKeyboard(scrollToTranslate = true)
+                    openSettingsFromKeyboard(scrollToTranslate = true, missingTranslateLangs = missing)
                 }
             }
         }
@@ -1429,6 +1458,7 @@ class KeyboardWanderImeService : InputMethodService() {
         bottomSpacer.setBackgroundColor(palette.imeBg)
         topToolbar.applyTheme(palette)
         voiceBar.applyTheme(palette)
+        voiceBar.setVoiceCapsuleColor(prefs.voiceCapsuleColor)
         translateBar.applyTheme(palette)
         candidateBar.applyTheme(palette)
         keyboardView.applyTheme(palette)
@@ -1509,13 +1539,6 @@ class KeyboardWanderImeService : InputMethodService() {
         } else {
             false
         }
-        topToolbar.configureToolbar(
-            showArrows = prefs.showCursorArrows,
-            clipEnabled = prefs.clipboardHistoryEnabled,
-            showVoiceIcon = prefs.showToolbarVoiceIcon,
-            voiceReady = voiceReadyNow,
-            showTranslateIcon = prefs.showToolbarTranslateIcon,
-        )
         topToolbar.setSimplifiedMode(simplifiedMode)
         topToolbar.showStatus(null)
         voiceTempShowKeyboard = false
@@ -1573,6 +1596,15 @@ class KeyboardWanderImeService : InputMethodService() {
         if (sensitive && voiceState != 0) {
             killVoiceSession("password_or_locked")
         }
+        topToolbar.configureToolbar(
+            showArrows = prefs.showCursorArrows,
+            clipEnabled = prefs.clipboardHistoryEnabled,
+            showVoiceIcon = prefs.showToolbarVoiceIcon,
+            voiceReady = voiceReadyNow,
+            showTranslateIcon = prefs.showToolbarTranslateIcon,
+        )
+        topToolbar.setArmorActive(sensitive)
+        voiceBar.setVoiceCapsuleColor(prefs.voiceCapsuleColor)
         // Apply voice layout mode AFTER sensitive check kills voice (eliminates 1-frame flicker in password box)
         applyVoiceLayoutMode(voiceOpen = (voiceState != 0))
         prewarmOfflineVoiceIfReady(sensitive = sensitive, voiceReadyNow = voiceReadyNow)
@@ -1627,7 +1659,6 @@ class KeyboardWanderImeService : InputMethodService() {
         }
         activeShortcutMatches = emptyList()
         engine?.setArmorMode(isLearningBlocked())
-        topToolbar.setArmorActive(sensitive)
         topToolbar.setIncognitoActive(manualIncognito)
         keyboardView.setIncognitoActive(manualIncognito)
         clipboardMgr.configure(prefs.clipboardHistoryEnabled, prefs.clipboardTtlMinutes)
@@ -1680,6 +1711,7 @@ class KeyboardWanderImeService : InputMethodService() {
 
     override fun onFinishInputView(finishingInput: Boolean) {
         if (::perfHud.isInitialized) perfHud.setHudActive(false)
+        if (::topToolbar.isInitialized) topToolbar.showStatus(null)
         closeResizeOverlay()
         closeTranslateMode(commitPending = true)
         closeVoiceModelPromptPanel()
@@ -1972,6 +2004,7 @@ class KeyboardWanderImeService : InputMethodService() {
         scrollToVoice: Boolean = false,
         scrollToTranslate: Boolean = false,
         scrollToClipboard: Boolean = false,
+        missingTranslateLangs: List<String> = lastMissingTranslateLangs,
     ) {
         if (!isUserUnlockedSafe() || isDeviceLockedSafe()) {
             topToolbar.showStatus("解鎖螢幕後才能開啟設定")
@@ -1983,10 +2016,16 @@ class KeyboardWanderImeService : InputMethodService() {
         runCatching {
             val intent = Intent().apply {
                 component = ComponentName(packageName, "com.keyboardwander.settings.SettingsActivity")
-                if (scrollToHandwriting) putExtra("scroll_to_handwriting", true)
-                if (scrollToVoice) putExtra("scroll_to_voice", true)
-                if (scrollToTranslate) putExtra("scroll_to_translate", true)
-                if (scrollToClipboard) putExtra("scroll_to_clipboard", true)
+                if (scrollToHandwriting) putExtra(SettingsIntentExtras.EXTRA_SCROLL_TO_HANDWRITING, true)
+                if (scrollToVoice) putExtra(SettingsIntentExtras.EXTRA_SCROLL_TO_VOICE, true)
+                if (scrollToTranslate) {
+                    putExtra(SettingsIntentExtras.EXTRA_SCROLL_TO_TRANSLATE, true)
+                    putStringArrayListExtra(
+                        SettingsIntentExtras.EXTRA_MISSING_LANGS,
+                        ArrayList(missingTranslateLangs),
+                    )
+                }
+                if (scrollToClipboard) putExtra(SettingsIntentExtras.EXTRA_SCROLL_TO_CLIPBOARD, true)
                 addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK or
                         Intent.FLAG_ACTIVITY_SINGLE_TOP or
@@ -2014,6 +2053,7 @@ class KeyboardWanderImeService : InputMethodService() {
         commitActiveComposingIfAny()
         translateModeActive = true
         hasTranslateComposing = false
+        lastMissingTranslateLangs = emptyList()
         translateSourceBuf.setLength(0)
         currentComposingPreview = ""
         translateBar.setLanguages(prefs.translateSourceLang, prefs.translateTargetLang)
@@ -2035,6 +2075,7 @@ class KeyboardWanderImeService : InputMethodService() {
         }
         hasTranslateComposing = false
         translateModeActive = false
+        lastMissingTranslateLangs = emptyList()
         translateSourceBuf.setLength(0)
         currentComposingPreview = ""
         if (::translateBar.isInitialized) {

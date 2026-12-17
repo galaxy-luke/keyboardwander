@@ -1,23 +1,29 @@
 package com.keyboardwander.ime
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.view.animation.AccelerateDecelerateInterpolator
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.keyboardwander.ipc.ImeThemePalette
+import com.keyboardwander.ipc.KeyboardWanderPrefs
 import com.keyboardwander.ipc.ThemeCatalog
 
 /**
  * Dedicated top Voice Dictation Bar (zero Emoji, full ImeThemePalette theming).
  * Left: [<] exit voice bar + [ZH] toggle + live status.
- * Right: [Gear] settings + animated circular Waveform / Thinking (...) / Vector Mic button.
+ * Right: [Gear] settings + high-contrast 68x30dp capsule Waveform / Thinking (...) / Vector Mic button.
  */
 class VoiceBarView(context: Context) : LinearLayout(context) {
 
@@ -40,9 +46,9 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
     private val langPill: TextView
     private val statusText: TextView
     private val settingsBtn: ImageView
-    private val waveButton: VoiceWaveCircleView
+    private val waveButton: VoiceWaveCapsuleView
 
-    private var currentState = 0 // 0=IDLE, 1=LOADING, 2=LISTENING, 3=TRANSCRIBING, 4=PAUSED_TIMEOUT
+    private var currentState = 0 // 0=IDLE, 1=LOADING, 2=LISTENING, 3=TRANSCRIBING, 4=PAUSED_MANUAL, 5=CLOSED_SILENCE_TIMEOUT
     private var lastCustomMessage: String? = null
     private var googleSystemMode = false
 
@@ -52,7 +58,7 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
     init {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(8f), dp(4f), dp(10f), dp(4f))
+        setPadding(dp(8f), dp(2f), dp(10f), dp(2f))
         visibility = View.GONE
 
         backIcon = VectorIconDrawable(ImeIcon.CHEVRON_LEFT, dp(18f), palette.keyMainText, strokePx)
@@ -81,6 +87,8 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
         statusText = TextView(context).apply {
             text = "正在聆聽…"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
             setPadding(dp(12f), 0, dp(8f), 0)
         }
 
@@ -94,7 +102,7 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
             setOnClickListener { listener?.onOpenSettingsClick() }
         }
 
-        waveButton = VoiceWaveCircleView(context).apply {
+        waveButton = VoiceWaveCapsuleView(context).apply {
             setOnClickListener { listener?.onMicCircleClick() }
         }
 
@@ -102,7 +110,7 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
         addView(langPill, LayoutParams(LayoutParams.WRAP_CONTENT, dp(28f)))
         addView(statusText, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         addView(settingsBtn, LayoutParams(dp(34f), dp(32f)).apply { marginEnd = dp(8f) })
-        addView(waveButton, LayoutParams(dp(36f), dp(36f)))
+        addView(waveButton, LayoutParams(dp(68f), dp(30f)))
 
         applyTheme(palette)
     }
@@ -143,10 +151,15 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
         googleSystemMode = enabled
     }
 
+    fun setVoiceCapsuleColor(colorIndex: Int) {
+        waveButton.setCapsuleColor(KeyboardWanderPrefs.resolveVoiceCapsuleColor(colorIndex))
+    }
+
     fun updateState(state: Int, customMessage: String? = null) {
         currentState = state
         lastCustomMessage = customMessage
         if (state == 0 && customMessage.isNullOrEmpty()) {
+            waveButton.setVisualState(0)
             visibility = View.GONE
             return
         }
@@ -170,21 +183,30 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
             statusText.text = when {
                 speechDetected -> if (googleSystemMode) "Google 語音 · 轉譯中…" else "收音轉譯中…"
                 silenceRemainingSec in 1..3 ->
-                    if (googleSystemMode) "Google 語音…（${silenceRemainingSec} 秒後暫停）" else "全程收音中…（${silenceRemainingSec} 秒後暫停）"
+                    if (googleSystemMode) "Google 語音…（${silenceRemainingSec} 秒後自動關閉）" else "全程收音中…（${silenceRemainingSec} 秒後自動關閉）"
                 else -> if (googleSystemMode) "Google 語音 · 即時轉譯" else "全程收音中 · 即時轉譯"
             }
         }
     }
 
-    /** Custom circular voice button rendering live waveform bars, thinking dots, or vector mic icon. */
-    private class VoiceWaveCircleView(context: Context) : View(context) {
+    /**
+     * High-contrast 68dp x 30dp capsule voice button rendering an always-lit 4-color fill with 5
+     * pure-white equalizer bars and an inset pulsing halo during listening, or themed capsule states
+     * for loading/transcribing/paused.
+     */
+    private class VoiceWaveCapsuleView(context: Context) : View(context) {
+        private val density = resources.displayMetrics.density
         private var state = 0
         private var level = 0
         private var speechActive = false
         private var phaseTick = 0
+        private var pulseFraction = 0f
+        private var listeningAnimator: ValueAnimator? = null
 
-        private val circlePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val capsulePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
             strokeCap = Paint.Cap.ROUND
         }
         private val micStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -193,33 +215,66 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
             strokeJoin = Paint.Join.ROUND
         }
         private val micStamp = CanvasIconStamp(ImeIcon.MIC)
+        private val capsuleRect = RectF()
+        private val haloRect = RectF()
 
-        private var colCircleActive = 0xFF0F766E.toInt()
-        private var colCircleIdle = 0xFFD4E6E1.toInt()
-        private var colBarActive = 0xFFFFFFFF.toInt()
-        private var colBarIdle = 0xFF12201E.toInt()
-        private var colCircleBusy = 0xFFD4E6E1.toInt()
-        private var colCirclePaused = 0xFFD4E6E1.toInt()
+        private var capsuleFillColor = KeyboardWanderPrefs.resolveVoiceCapsuleColor(1)
+        private var colFgIdle = 0xFF12201E.toInt()
+        private var colCapsuleBusy = 0xFFD4E6E1.toInt()
+        private var colCapsulePaused = 0xFFD4E6E1.toInt()
         private var colMicFg = 0xFF12201E.toInt()
 
+        private fun dpF(v: Float): Float = v * density
+
+        fun setCapsuleColor(color: Int) {
+            if (capsuleFillColor != color) {
+                capsuleFillColor = color
+                invalidate()
+            }
+        }
+
         fun applyTheme(p: ImeThemePalette) {
-            colCircleActive = p.accentBg
-            colBarActive = p.accentText
-            colCircleIdle = p.fnKeyBg
-            colBarIdle = p.keyMainText
-            colCircleBusy = p.fnKeyBg
-            colCirclePaused = p.candPrimaryBg
+            colFgIdle = p.keyMainText
+            colCapsuleBusy = p.fnKeyBg
+            colCapsulePaused = p.candPrimaryBg
             colMicFg = p.candPrimaryText
             invalidate()
         }
 
         fun setVisualState(newState: Int) {
+            val stateChanged = (state != newState)
             state = newState
             if (newState != 2) {
                 level = 0
                 speechActive = false
+                stopListeningAnimator()
+            } else if (isAttachedToWindow) {
+                startListeningAnimator()
             }
-            invalidate()
+            if (stateChanged || newState == 2) {
+                invalidate()
+            }
+        }
+
+        private fun startListeningAnimator() {
+            if (listeningAnimator != null) return
+            listeningAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 900L
+                repeatCount = ValueAnimator.INFINITE
+                repeatMode = ValueAnimator.REVERSE
+                interpolator = AccelerateDecelerateInterpolator()
+                addUpdateListener { anim ->
+                    pulseFraction = anim.animatedValue as Float
+                    invalidate()
+                }
+                start()
+            }
+        }
+
+        private fun stopListeningAnimator() {
+            listeningAnimator?.cancel()
+            listeningAnimator = null
+            pulseFraction = 0f
         }
 
         private var lastDrawMs = 0L
@@ -227,10 +282,10 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
         fun updateLevel(lvl: Int, speech: Boolean) {
             val clamped = lvl.coerceIn(0, 100)
             val now = android.os.SystemClock.elapsedRealtime()
-            if (!speech && !speechActive && kotlin.math.abs(clamped - level) < 6 && now - lastDrawMs < 250L) {
+            if (!speech && !speechActive && kotlin.math.abs(clamped - level) < 6 && now - lastDrawMs < 200L) {
                 return
             }
-            if (now - lastDrawMs < 85L) return
+            if (now - lastDrawMs < 65L) return
             lastDrawMs = now
             level = clamped
             speechActive = speech
@@ -240,41 +295,87 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
 
         private val barWeights = floatArrayOf(0.45f, 0.85f, 1.0f, 0.78f, 0.48f)
 
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val w = resolveSize(dpF(68f).toInt(), widthMeasureSpec)
+            val h = resolveSize(dpF(30f).toInt(), heightMeasureSpec)
+            setMeasuredDimension(w, h)
+        }
+
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            if (state == 2) {
+                startListeningAnimator()
+            }
+        }
+
+        override fun onDetachedFromWindow() {
+            stopListeningAnimator()
+            super.onDetachedFromWindow()
+        }
+
         override fun onDraw(canvas: Canvas) {
-            val cx = width * 0.5f
-            val cy = height * 0.5f
-            val r = minOf(width, height) * 0.48f
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+
+            val cx = w * 0.5f
+            val cy = h * 0.5f
+            val inset = dpF(2f).coerceAtMost(minOf(w, h) * 0.2f)
+            capsuleRect.set(inset, inset, w - inset, h - inset)
+            val innerH = capsuleRect.height()
+            val capsuleRadius = innerH * 0.5f
 
             when (state) {
                 2 -> {
-                    circlePaint.color = if (speechActive) colCircleActive else colCircleIdle
-                    canvas.drawCircle(cx, cy, r, circlePaint)
-                    barPaint.color = if (speechActive) colBarActive else colBarIdle
-                    barPaint.strokeWidth = r * 0.14f
-                    val norm = (level / 100f).coerceIn(0.12f, 1f)
-                    val spacing = r * 0.28f
+                    // Pulsing outer halo drawn strictly within View bounds (2dp inset capsule)
+                    val haloPad = inset * (1f - pulseFraction) * 0.5f
+                    haloRect.set(haloPad, haloPad, w - haloPad, h - haloPad)
+                    val haloRadius = haloRect.height() * 0.5f
+                    haloPaint.color = capsuleFillColor
+                    haloPaint.alpha = ((0.28f + 0.20f * pulseFraction) * 255f).toInt().coerceIn(0, 255)
+                    canvas.drawRoundRect(haloRect, haloRadius, haloRadius, haloPaint)
+
+                    // Always-lit high-contrast capsule fill
+                    capsulePaint.color = capsuleFillColor
+                    canvas.drawRoundRect(capsuleRect, capsuleRadius, capsuleRadius, capsulePaint)
+
+                    // 5 pure-white (#FFFFFF) equalizer bars
+                    barPaint.color = Color.WHITE
+                    barPaint.strokeWidth = dpF(2.5f).coerceAtMost(innerH * 0.14f)
+                    val spacing = dpF(7.5f).coerceAtMost(capsuleRect.width() * 0.16f)
+                    val minHalfH = innerH * 0.11f
+                    val maxHalfH = innerH * 0.36f
+                    val speaking = speechActive || level > 8
+                    val norm = if (speaking) (level / 100f).coerceIn(0.18f, 1f) else 0f
                     for (i in 0..4) {
                         val x = cx + (i - 2) * spacing
-                        val jitter = if (speechActive) (((phaseTick + i * 2) % 3) * 0.12f) else 0f
-                        val halfH = (r * 0.16f) + (r * 0.36f * barWeights[i] * (norm + jitter)).coerceAtMost(r * 0.50f)
+                        val halfH = if (speaking) {
+                            val jitter = (((phaseTick + i * 2) % 3) * 0.10f)
+                            (minHalfH + (maxHalfH - minHalfH) * barWeights[i] * (norm + jitter))
+                                .coerceIn(minHalfH, maxHalfH)
+                        } else {
+                            val wave = 0.5f + 0.5f * kotlin.math.sin((pulseFraction * Math.PI + i * 0.75).toDouble()).toFloat()
+                            (minHalfH + innerH * 0.055f * wave * barWeights[i])
+                                .coerceIn(minHalfH, maxHalfH)
+                        }
                         canvas.drawLine(x, cy - halfH, x, cy + halfH, barPaint)
                     }
                 }
                 3, 1 -> {
-                    circlePaint.color = colCircleBusy
-                    canvas.drawCircle(cx, cy, r, circlePaint)
-                    barPaint.color = colBarIdle
-                    val dotR = r * 0.10f
-                    val sp = r * 0.32f
+                    capsulePaint.color = colCapsuleBusy
+                    canvas.drawRoundRect(capsuleRect, capsuleRadius, capsuleRadius, capsulePaint)
+                    barPaint.color = colFgIdle
+                    val dotR = innerH * 0.09f
+                    val sp = dpF(7.5f).coerceAtMost(capsuleRect.width() * 0.18f)
                     canvas.drawCircle(cx - sp, cy, dotR, barPaint)
                     canvas.drawCircle(cx, cy, dotR, barPaint)
                     canvas.drawCircle(cx + sp, cy, dotR, barPaint)
                 }
                 else -> {
-                    circlePaint.color = colCirclePaused
-                    canvas.drawCircle(cx, cy, r, circlePaint)
+                    capsulePaint.color = colCapsulePaused
+                    canvas.drawRoundRect(capsuleRect, capsuleRadius, capsuleRadius, capsulePaint)
                     micStrokePaint.color = colMicFg
-                    micStamp.draw(canvas, cx, cy, r * 1.1f, micStrokePaint)
+                    micStamp.draw(canvas, cx, cy, innerH * 0.68f, micStrokePaint)
                 }
             }
         }

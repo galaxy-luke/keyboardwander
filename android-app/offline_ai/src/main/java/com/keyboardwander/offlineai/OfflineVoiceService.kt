@@ -69,7 +69,9 @@ import kotlin.math.sqrt
 class OfflineVoiceService : Service() {
 
     companion object {
-        const val PROTOCOL_VERSION = 3
+        const val PROTOCOL_VERSION = 4
+        const val STATE_PAUSED_MANUAL = 4
+        const val STATE_CLOSED_SILENCE_TIMEOUT = 5
         const val EXTRA_NONCE = "fk_nonce"
         const val ACTION_START_FGS_FROM_TRAMPOLINE = "com.keyboardwander.offlineai.START_FGS"
 
@@ -646,7 +648,6 @@ class OfflineVoiceService : Service() {
                     liveLen = 0
                     hasAudioActivity = false
                     synchronized(vadLock) { vadInst?.reset() }
-                    lastHumanSpeechMs = SystemClock.elapsedRealtime()
                 }
 
                 val read = rec.read(chunkShorts, 0, chunkShorts.size)
@@ -830,6 +831,11 @@ class OfflineVoiceService : Service() {
                 if (activeNonce.get() == sessionNonce) demoteForegroundImmediate()
             }
 
+            val exitState = if (timedOut && !finishRequested.get()) {
+                STATE_CLOSED_SILENCE_TIMEOUT
+            } else {
+                STATE_PAUSED_MANUAL
+            }
             if (!isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce &&
                 hasAudioActivity && liveLen >= MIN_COMMIT_SAMPLES
             ) {
@@ -852,7 +858,7 @@ class OfflineVoiceService : Service() {
                         } finally {
                             NativePcmWipe.scrub(tail)
                             if (!isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce) {
-                                runCatching { callback.onStateChanged(sessionNonce, 4) }
+                                runCatching { callback.onStateChanged(sessionNonce, exitState) }
                             }
                             synchronized(sessionLock) {
                                 if (activeNonce.get() == sessionNonce) activeNonce.set(0L)
@@ -864,7 +870,7 @@ class OfflineVoiceService : Service() {
                 }.getOrDefault(false)
                 if (!tailTaskEnqueued) NativePcmWipe.scrub(tail)
             } else if (!isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce) {
-                runCatching { callback.onStateChanged(sessionNonce, 4) }
+                runCatching { callback.onStateChanged(sessionNonce, exitState) }
             }
         } catch (t: Throwable) {
             errorCount++
@@ -936,6 +942,7 @@ class OfflineVoiceService : Service() {
         val hybridLiveBuf = if (isHybrid) FloatArray(MAX_LIVE_SAMPLES) else null
         var hybridLiveLen = 0
         var tailTaskEnqueued = false
+        var timedOut = false
         var stream: com.k2fsa.sherpa.onnx.OnlineStream? = null
         var recog: OnlineRecognizer? = null
         var vadInst: Vad? = null
@@ -1012,7 +1019,6 @@ class OfflineVoiceService : Service() {
                         hybridLiveLen = 0
                     }
                     lastText = ""
-                    lastHumanSpeechMs = SystemClock.elapsedRealtime()
                 }
                 val read = rec.read(chunkShorts, 0, chunkShorts.size)
                 if (read <= 0) break
@@ -1053,6 +1059,10 @@ class OfflineVoiceService : Service() {
                         if (now - lastLevelEmitMs >= 100L) {
                             lastLevelEmitMs = now
                             runCatching { callback.onAudioLevel(sessionNonce, level, rms > 0.015f, remSec) }
+                        }
+                        if (silenceElapsed >= silenceTimeoutMs) {
+                            timedOut = true
+                            break
                         }
                         continue
                     }
@@ -1206,7 +1216,10 @@ class OfflineVoiceService : Service() {
                         lastLevelEmitMs = now
                         runCatching { callback.onAudioLevel(sessionNonce, level, speechDetected, remSec) }
                     }
-                    if (silenceElapsed >= silenceTimeoutMs) break
+                    if (silenceElapsed >= silenceTimeoutMs) {
+                        timedOut = true
+                        break
+                    }
                 } finally {
                     if (shortSlice != null) NativePcmWipe.scrub(shortSlice)
                 }
@@ -1215,6 +1228,11 @@ class OfflineVoiceService : Service() {
             releaseAudioRecordOnCaptureThread()
             synchronized(sessionLock) {
                 if (activeNonce.get() == sessionNonce) demoteForegroundImmediate()
+            }
+            val exitState = if (timedOut && !finishRequested.get()) {
+                STATE_CLOSED_SILENCE_TIMEOUT
+            } else {
+                STATE_PAUSED_MANUAL
             }
             if (lastText.isNotEmpty() && !isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce) {
                 val ep = utteranceEpoch.getAndIncrement()
@@ -1239,7 +1257,7 @@ class OfflineVoiceService : Service() {
                             } finally {
                                 NativePcmWipe.scrub(tail)
                                 if (!isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce) {
-                                    runCatching { callback.onStateChanged(sessionNonce, 4) }
+                                    runCatching { callback.onStateChanged(sessionNonce, exitState) }
                                 }
                                 synchronized(sessionLock) {
                                     if (activeNonce.get() == sessionNonce) activeNonce.set(0L)
@@ -1253,17 +1271,17 @@ class OfflineVoiceService : Service() {
                         NativePcmWipe.scrub(tail)
                         runCatching {
                             callback.onTranscript(sessionNonce, ep, 999, 1, emitMode, fallbackTail, 0L)
-                            callback.onStateChanged(sessionNonce, 4)
+                            callback.onStateChanged(sessionNonce, exitState)
                         }
                     }
                 } else {
                     runCatching {
                         callback.onTranscript(sessionNonce, ep, 999, 1, emitMode, lastText, 0L)
-                        callback.onStateChanged(sessionNonce, 4)
+                        callback.onStateChanged(sessionNonce, exitState)
                     }
                 }
             } else if (!isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce) {
-                runCatching { callback.onStateChanged(sessionNonce, 4) }
+                runCatching { callback.onStateChanged(sessionNonce, exitState) }
             }
         } catch (t: Throwable) {
             errorCount++
@@ -1474,7 +1492,7 @@ class OfflineVoiceService : Service() {
                 mainHandler.postDelayed(r, delayMs)
             }
 
-            fun finishToPaused() {
+            fun finishToState(endState: Int = STATE_PAUSED_MANUAL) {
                 stopSystemSpeechOnMainThread(sessionNonce)
                 synchronized(sessionLock) {
                     if (activeNonce.get() == sessionNonce) activeNonce.set(0L)
@@ -1482,7 +1500,7 @@ class OfflineVoiceService : Service() {
                 }
                 demoteForegroundImmediate()
                 if (!isSessionKilled(sessionNonce)) {
-                    runCatching { callback.onStateChanged(sessionNonce, 4) }
+                    runCatching { callback.onStateChanged(sessionNonce, endState) }
                 }
                 scheduleIdleShutdown()
             }
@@ -1497,7 +1515,7 @@ class OfflineVoiceService : Service() {
                     }
                     lastPartial = ""
                 }
-                finishToPaused()
+                finishToState(STATE_PAUSED_MANUAL)
             }
             sysSpeechScheduleRestart = {
                 utteranceId++
@@ -1521,7 +1539,9 @@ class OfflineVoiceService : Service() {
                         -1
                     }
                     if (!speechSeen && silentMs >= silenceTimeoutMs && lastPartial.isEmpty()) {
-                        finishToPaused()
+                        finishToState(
+                            if (finishRequested.get()) STATE_PAUSED_MANUAL else STATE_CLOSED_SILENCE_TIMEOUT,
+                        )
                         return
                     }
                     if (remSec != lastCountdownRem) {
@@ -1537,7 +1557,6 @@ class OfflineVoiceService : Service() {
             recognizer.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
                     if (sysSpeechNonce != sessionNonce || isSessionKilled(sessionNonce)) return
-                    lastActivityMs = SystemClock.elapsedRealtime()
                     runCatching { callback.onStateChanged(sessionNonce, 2) }
                 }
 
@@ -1605,6 +1624,7 @@ class OfflineVoiceService : Service() {
                     val finalText = if (raw.isNotEmpty()) raw else lastPartial
                     if (finalText.isNotEmpty() && !interruptRequested.get()) {
                         revSeq++
+                        lastActivityMs = SystemClock.elapsedRealtime()
                         runCatching {
                             callback.onTranscript(
                                 sessionNonce, utteranceId, revSeq, 1,
@@ -1617,11 +1637,10 @@ class OfflineVoiceService : Service() {
                     lastPartial = ""
                     speechSeen = false
                     transientRetries = 0
-                    lastActivityMs = SystemClock.elapsedRealtime()
                     interruptRequested.set(false)
 
                     if (finishRequested.get() || activeNonce.get() != sessionNonce || isSessionKilled(sessionNonce)) {
-                        finishToPaused()
+                        finishToState(STATE_PAUSED_MANUAL)
                     } else {
                         scheduleNextListen(40L)
                     }
@@ -1652,7 +1671,7 @@ class OfflineVoiceService : Service() {
                                 )
                             }
                         }
-                        finishToPaused()
+                        finishToState(STATE_PAUSED_MANUAL)
                         return
                     }
                     if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
@@ -1662,7 +1681,7 @@ class OfflineVoiceService : Service() {
                         if (SystemClock.elapsedRealtime() - lastActivityMs < silenceTimeoutMs) {
                             scheduleNextListen(45L)
                         } else {
-                            finishToPaused()
+                            finishToState(STATE_CLOSED_SILENCE_TIMEOUT)
                         }
                         return
                     }

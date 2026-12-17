@@ -25,6 +25,7 @@ import com.google.mlkit.vision.digitalink.recognition.Ink
 import com.google.mlkit.vision.digitalink.recognition.RecognitionContext
 import com.google.mlkit.vision.digitalink.recognition.WritingArea
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -55,6 +56,7 @@ class OfflineHandwritingService : Service() {
     private val lock = Any()
     private val releaseGen = AtomicLong(0L)
     private val latestRequestedId = AtomicLong(0L)
+    private val downloading = AtomicBoolean(false)
 
     @Volatile private var mlKitInitialized = false
     @Volatile private var modelVerifiedReady = false
@@ -226,7 +228,9 @@ class OfflineHandwritingService : Service() {
         override fun checkModelReady(callback: IHandwritingCallback?) {
             assertSameUid()
             if (callback == null) return
+            if (downloading.get()) return
             hwExecutor.execute {
+                if (downloading.get()) return@execute
                 try {
                     if (!ensureMlKitInit()) {
                         runCatching { callback.onModelStatus(false, "ML Kit 初始化失敗") }
@@ -239,6 +243,7 @@ class OfflineHandwritingService : Service() {
                     }
                     RemoteModelManager.getInstance().isModelDownloaded(m)
                         .addOnSuccessListener { downloaded ->
+                            if (downloading.get()) return@addOnSuccessListener
                             modelVerifiedReady = downloaded
                             Log.i(TAG, "checkModelReady downloaded=$downloaded")
                             runCatching {
@@ -249,10 +254,12 @@ class OfflineHandwritingService : Service() {
                             }
                         }
                         .addOnFailureListener { e ->
+                            if (downloading.get()) return@addOnFailureListener
                             Log.e(TAG, "checkModelReady fail: ${e.message}")
                             runCatching { callback.onModelStatus(false, e.message ?: "檢查失敗") }
                         }
                 } catch (t: Throwable) {
+                    if (downloading.get()) return@execute
                     Log.e(TAG, "checkModelReady exception: ${t.javaClass.simpleName}: ${t.message}")
                     runCatching { callback.onModelStatus(false, t.message ?: "檢查異常") }
                 }
@@ -261,33 +268,55 @@ class OfflineHandwritingService : Service() {
 
         override fun downloadModel(callback: IHandwritingCallback?) {
             assertSameUid()
-            hwExecutor.execute {
-                try {
-                    if (!ensureMlKitInit()) {
-                        runCatching { callback?.onError(0L, ERR_DOWNLOAD_FAILED, "ML Kit 初始化失敗") }
-                        return@execute
-                    }
-                    val m = ensureModel()
-                    if (m == null) {
-                        runCatching { callback?.onError(0L, ERR_DOWNLOAD_FAILED, "找不到 zh-Hant-TW 模型識別碼") }
-                        return@execute
-                    }
-                    Log.i(TAG, "downloadModel start zh-Hant-TW")
-                    val conditions = DownloadConditions.Builder().build()
-                    RemoteModelManager.getInstance().download(m, conditions)
-                        .addOnSuccessListener {
-                            modelVerifiedReady = true
-                            Log.i(TAG, "downloadModel success zh-Hant-TW")
-                            runCatching { callback?.onModelStatus(true, "已下載就緒") }
+            if (!downloading.compareAndSet(false, true)) {
+                Log.i(TAG, "downloadModel ignored: download already in progress")
+                return
+            }
+            mainHandler.removeCallbacks(idleShutdown)
+            try {
+                hwExecutor.execute {
+                    try {
+                        if (!ensureMlKitInit()) {
+                            downloading.set(false)
+                            rescheduleIdle()
+                            runCatching { callback?.onError(0L, ERR_DOWNLOAD_FAILED, "ML Kit 初始化失敗") }
+                            return@execute
                         }
-                        .addOnFailureListener { e ->
-                            Log.e(TAG, "downloadModel fail: ${e.javaClass.simpleName}: ${e.message}")
-                            runCatching { callback?.onError(0L, ERR_DOWNLOAD_FAILED, e.message ?: "下載失敗") }
+                        val m = ensureModel()
+                        if (m == null) {
+                            downloading.set(false)
+                            rescheduleIdle()
+                            runCatching { callback?.onError(0L, ERR_DOWNLOAD_FAILED, "找不到 zh-Hant-TW 模型識別碼") }
+                            return@execute
                         }
-                } catch (t: Throwable) {
-                    Log.e(TAG, "downloadModel exception: ${t.javaClass.simpleName}: ${t.message}")
-                    runCatching { callback?.onError(0L, ERR_DOWNLOAD_FAILED, t.message ?: "下載異常") }
+                        Log.i(TAG, "downloadModel start zh-Hant-TW")
+                        val conditions = DownloadConditions.Builder().build()
+                        RemoteModelManager.getInstance().download(m, conditions)
+                            .addOnSuccessListener {
+                                modelVerifiedReady = true
+                                downloading.set(false)
+                                rescheduleIdle()
+                                Log.i(TAG, "downloadModel success zh-Hant-TW")
+                                runCatching { callback?.onModelStatus(true, "已下載就緒") }
+                            }
+                            .addOnFailureListener { e ->
+                                downloading.set(false)
+                                rescheduleIdle()
+                                Log.e(TAG, "downloadModel fail: ${e.javaClass.simpleName}: ${e.message}")
+                                runCatching { callback?.onError(0L, ERR_DOWNLOAD_FAILED, e.message ?: "下載失敗") }
+                            }
+                    } catch (t: Throwable) {
+                        downloading.set(false)
+                        rescheduleIdle()
+                        Log.e(TAG, "downloadModel exception: ${t.javaClass.simpleName}: ${t.message}")
+                        runCatching { callback?.onError(0L, ERR_DOWNLOAD_FAILED, t.message ?: "下載異常") }
+                    }
                 }
+            } catch (t: Throwable) {
+                downloading.set(false)
+                rescheduleIdle()
+                Log.e(TAG, "downloadModel dispatch exception: ${t.javaClass.simpleName}: ${t.message}")
+                runCatching { callback?.onError(0L, ERR_DOWNLOAD_FAILED, t.message ?: "下載異常") }
             }
         }
 
@@ -394,6 +423,7 @@ class OfflineHandwritingService : Service() {
     override fun onBind(intent: Intent?): IBinder = binder
 
     override fun onDestroy() {
+        downloading.set(false)
         mainHandler.removeCallbacks(idleShutdown)
         hwExecutor.shutdown()
         closeRecognizer()

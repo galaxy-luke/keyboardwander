@@ -76,8 +76,14 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
     private var voiceButtonVisible: Boolean = true
     private var voiceModelReady: Boolean = true
     private var showVoiceIconPref: Boolean = true
+    private var armorActiveState: Boolean = false
 
     private val handler = Handler(Looper.getMainLooper())
+    private val statusClearRunnable = Runnable {
+        statusBanner.visibility = View.GONE
+        refreshSpacerAndWidths()
+        onNoticeChanged?.invoke()
+    }
     private var activeArrowDelta = 0
     private val arrowRepeater = object : Runnable {
         override fun run() {
@@ -188,9 +194,9 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
         addView(armorBadge, iconPillLp())
         addView(incognitoBadge, iconPillLp())
         addView(tradSimpBtn, pillLp())
-        addView(voiceBtn, iconPillLp())
         addView(clipboardBtn, iconPillLp())
         addView(translateBtn, iconPillLp())
+        addView(voiceBtn, iconPillLp())
         addView(
             quickPasteChip,
             LayoutParams(0, dp(28f), 1f).apply { marginEnd = dp(4f) },
@@ -323,6 +329,13 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
         }
     }
 
+    private fun syncVoiceButtonState() {
+        voiceButtonVisible = showVoiceIconPref && !armorActiveState
+        voiceBtn.visibility = if (voiceButtonVisible) View.VISIBLE else View.GONE
+        voiceBtn.alpha = if (voiceModelReady) 1.0f else 0.50f
+        voiceBtn.contentDescription = if (voiceModelReady) "離線語音" else "離線語音（尚未下載語音包）"
+    }
+
     fun configureToolbar(
         showArrows: Boolean,
         clipEnabled: Boolean,
@@ -332,8 +345,7 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
     ) {
         showVoiceIconPref = showVoiceIcon
         voiceModelReady = voiceReady
-        voiceButtonVisible = showVoiceIcon && voiceReady
-        voiceBtn.visibility = if (voiceButtonVisible) View.VISIBLE else View.GONE
+        syncVoiceButtonState()
         clipboardBtn.visibility = if (clipEnabled) View.VISIBLE else View.GONE
         translateBtn.visibility = if (showTranslateIcon) View.VISIBLE else View.GONE
         val arrowVis = if (showArrows) View.VISIBLE else View.GONE
@@ -389,15 +401,14 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
 
     fun setVoiceModelReady(ready: Boolean) {
         voiceModelReady = ready
-        voiceButtonVisible = showVoiceIconPref && ready
-        voiceBtn.visibility = if (voiceButtonVisible) View.VISIBLE else View.GONE
-        voiceBtn.alpha = if (ready) 1.0f else 0.42f
-        voiceBtn.contentDescription = if (ready) "離線語音" else "離線語音（尚未下載語音包）"
+        syncVoiceButtonState()
         refreshSpacerAndWidths()
     }
 
     fun setArmorActive(active: Boolean) {
+        armorActiveState = active
         armorBadge.visibility = if (active) View.VISIBLE else View.GONE
+        syncVoiceButtonState()
         refreshSpacerAndWidths()
         onNoticeChanged?.invoke()
     }
@@ -414,10 +425,14 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
         applyTradSimpStyle()
     }
 
-    fun showStatus(msg: String?) {
+    fun showStatus(msg: String?, autoDismissMs: Long = 0L) {
+        handler.removeCallbacks(statusClearRunnable)
         if (!msg.isNullOrEmpty()) {
             statusBanner.text = msg
             statusBanner.visibility = View.VISIBLE
+            if (autoDismissMs > 0L) {
+                handler.postDelayed(statusClearRunnable, autoDismissMs)
+            }
         } else {
             statusBanner.visibility = View.GONE
         }
@@ -472,6 +487,7 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
     override fun onDetachedFromWindow() {
         activeArrowDelta = 0
         handler.removeCallbacks(arrowRepeater)
+        handler.removeCallbacks(statusClearRunnable)
         super.onDetachedFromWindow()
     }
 }
