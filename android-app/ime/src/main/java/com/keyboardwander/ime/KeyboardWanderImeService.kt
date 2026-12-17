@@ -48,7 +48,10 @@ import com.keyboardwander.ipc.PinnedClipboardStore
 import com.keyboardwander.ipc.SettingsIntentExtras
 import com.keyboardwander.ipc.ThemeCatalog
 import java.io.File
-import java.util.concurrent.Executors
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -65,7 +68,14 @@ class KeyboardWanderImeService : InputMethodService() {
     private var lastGroupKeyIdx: Int = 0
     private var lastGroupKeyMs: Long = 0L
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val ioExecutor = Executors.newSingleThreadExecutor()
+    private val ioExecutor: ExecutorService = ThreadPoolExecutor(
+        1,
+        1,
+        0L,
+        TimeUnit.MILLISECONDS,
+        LinkedBlockingQueue(),
+        ThreadPoolExecutor.DiscardPolicy(),
+    )
     private val diag = DiagnosticsRingBuffer()
     private lateinit var clipboardMgr: ArmoredClipboardManager
 
@@ -1869,7 +1879,6 @@ class KeyboardWanderImeService : InputMethodService() {
     }
 
     override fun onDestroy() {
-        mainHandler.removeCallbacksAndMessages(null)
         flushPendingBoostsAsync()
         if (userUnlockedReceiverRegistered) {
             runCatching { unregisterReceiver(userUnlockedReceiver) }
@@ -1897,6 +1906,10 @@ class KeyboardWanderImeService : InputMethodService() {
         if (::clipboardMgr.isInitialized) {
             clipboardMgr.destroy()
         }
+        if (::keyboardView.isInitialized) {
+            keyboardView.releaseResources()
+        }
+        mainHandler.removeCallbacksAndMessages(null)
         engine?.close()
         engine = null
         ioExecutor.shutdown()

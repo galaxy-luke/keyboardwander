@@ -456,7 +456,7 @@ object EncryptedUserDb {
                             boost_count = MIN(boost_count + 1, 1000000),
                             updated_at = excluded.updated_at
                         """.trimIndent(),
-                        arrayOf(ns, key, phrase, now),
+                        arrayOf<Any>(ns, key, phrase, now),
                     )
                 }
                 // Keep DB bounded to MAX_BOOST_ROWS (run once per batch instead of per keystroke!)
@@ -609,7 +609,7 @@ object EncryptedUserDb {
                             boost_count = MAX(boost_count, excluded.boost_count),
                             updated_at = excluded.updated_at
                         """.trimIndent(),
-                        arrayOf(b.ns, b.key, b.phrase, b.count.coerceIn(1, 1_000_000), now),
+                        arrayOf<Any>(b.ns, b.key, b.phrase, b.count.coerceIn(1, 1_000_000), now),
                     )
                 }
                 for (s in shortcuts.take(MAX_SHORTCUTS)) {

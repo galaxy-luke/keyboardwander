@@ -39,7 +39,10 @@ import com.keyboardwander.ipc.OfflineModelRegistry
 import com.keyboardwander.ipc.SettingsIntentExtras
 import com.keyboardwander.ipc.SystemVoiceImeHelper
 import com.keyboardwander.ipc.ThemeCatalog
-import java.util.concurrent.Executors
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 /**
  * Main Container Settings Shell (runs in default process, physically separated from :ime and :offline_ai).
@@ -78,7 +81,14 @@ class SettingsActivity : Activity() {
     private var isDebuggable: Boolean = false
     private lateinit var uiStore: SettingsUiStore
     private lateinit var downloadCoordinator: SettingsDownloadCoordinator
-    private val saveExecutor = Executors.newSingleThreadExecutor()
+    private val saveExecutor: ExecutorService = ThreadPoolExecutor(
+        1,
+        1,
+        0L,
+        TimeUnit.MILLISECONDS,
+        LinkedBlockingQueue(),
+        ThreadPoolExecutor.DiscardPolicy(),
+    )
 
     private val shellThemeAppliers = ArrayList<(ImeThemePalette) -> Unit>()
     private val guideThemeAppliers = ArrayList<(ImeThemePalette) -> Unit>()
@@ -123,6 +133,7 @@ class SettingsActivity : Activity() {
     private lateinit var undoActionBtn: TextView
     private var pendingUndo: PendingUndo? = null
     private val undoDismissRunnable = Runnable { dismissUndoBanner() }
+    private var pendingShowImeRunnable: Runnable? = null
 
     // Wizard status snapshot
     private var wizardStep1Ok: Boolean = false
@@ -260,7 +271,7 @@ class SettingsActivity : Activity() {
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             mainFrame.setOnApplyWindowInsetsListener { _, insets ->
-                val sys = insets.getInsets(WindowInsets.Type.systemBars())
+                val sys = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
                 val ime = insets.getInsets(WindowInsets.Type.ime())
                 sysBottomInsetPx = sys.bottom
                 imeBottomInsetPx = ime.bottom
@@ -299,6 +310,12 @@ class SettingsActivity : Activity() {
 
         downloadCoordinator.addListener(downloadListener, emitCurrent = false)
         downloadCoordinator.attachAndRefresh()
+
+        // Reconcile any settled PENDING Play Billing tips on startup without eagerly inflating Tab 3 UI
+        sponsorSection = SupportAndSponsorSection(
+            activity = this,
+            themeAppliers = sponsorThemeAppliers,
+        ).also { it.startBackgroundReconcile() }
 
         selectSettingsTab(initialTab, persistPrimaryTab = false)
         applyThemeToActivity(activePalette)
@@ -390,7 +407,9 @@ class SettingsActivity : Activity() {
     override fun onDestroy() {
         if (::mainFrame.isInitialized) {
             mainFrame.removeCallbacks(undoDismissRunnable)
+            pendingShowImeRunnable?.let { mainFrame.removeCallbacks(it) }
         }
+        pendingShowImeRunnable = null
         pendingUndo = null
         pendingVoiceBgDownloadStart = null
         if (::downloadCoordinator.isInitialized) {
@@ -766,14 +785,15 @@ class SettingsActivity : Activity() {
             mainScrollView.scrollTo(0, 0)
             input.requestFocus()
             val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-            input.postDelayed(
-                {
-                    if (!isFinishing && !isDestroyed) {
-                        imm?.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT)
-                    }
-                },
-                80L,
-            )
+            pendingShowImeRunnable?.let { mainFrame.removeCallbacks(it) }
+            val showTask = Runnable {
+                pendingShowImeRunnable = null
+                if (!isFinishing && !isDestroyed) {
+                    imm?.showSoftInput(input, 0)
+                }
+            }
+            pendingShowImeRunnable = showTask
+            mainFrame.postDelayed(showTask, 80L)
         }
         Toast.makeText(
             this,
@@ -1261,11 +1281,11 @@ class SettingsActivity : Activity() {
         }
         card.addView(titleTv)
         card.addView(subTv)
-        sponsorSection?.destroy()
-        sponsorSection = SupportAndSponsorSection(
+        val section = sponsorSection ?: SupportAndSponsorSection(
             activity = this,
             themeAppliers = sponsorThemeAppliers,
-        ).also { it.buildInto(card) }
+        ).also { sponsorSection = it }
+        section.buildInto(card)
         sponsorThemeAppliers.add { p ->
             val s = SupportAndSponsorSection.styleFor(p)
             (card.background as? GradientDrawable)?.apply {

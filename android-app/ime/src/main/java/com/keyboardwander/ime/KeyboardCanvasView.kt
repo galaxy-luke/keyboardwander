@@ -1571,4 +1571,9 @@ class KeyboardCanvasView(context: Context) : View(context) {
         glideEligibleDown = false
         glideCount = 0
     }
+
+    fun releaseResources() {
+        cancelActiveGestures(notifyCancel = false)
+        feedbackHelper.shutdown()
+    }
 }

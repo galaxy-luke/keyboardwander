@@ -98,5 +98,5 @@ keytool -genkeypair -v `
 $env:JAVA_HOME = "C:\Users\Luke\AppData\Local\Programs\Temurin-17\jdk-17.0.21.1+2"
 $env:ANDROID_SDK_ROOT = "C:\Users\Luke\AppData\Local\Android\Sdk"
 Set-Location "d:\My_Projects\FongKey\android-app"
-& "C:\Users\Luke\AppData\Local\Programs\gradle-8.10.2\bin\gradle.bat" :app:bundleRelease :app:verifyReleaseIsolation
+& "C:\Users\Luke\AppData\Local\Programs\gradle-9.6.0\bin\gradle.bat" :app:bundleRelease :app:verifyReleaseIsolation
 ```

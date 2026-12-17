@@ -37,8 +37,8 @@ android {
         applicationId = "com.keyboardwander.ime"
         minSdk = 28
         targetSdk = 37
-        versionCode = 47
-        versionName = "1.3.2"
+        versionCode = 48
+        versionName = "1.3.3"
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }
@@ -209,7 +209,7 @@ fun runGate4Audit(variant: String) {
         "java/net/Socket", "java/net/ServerSocket", "java/net/DatagramSocket", "java/net/URL",
         "java/net/InetAddress", "java/net/HttpURLConnection", "java/net/URLConnection",
         "javax/net/ssl", "okhttp3/", "android/webkit/WebView", "com/google/android/gms/ads",
-        "com/google/mlkit/", "com/google/android/datatransport/",
+        "com/android/billingclient/", "com/google/mlkit/", "com/google/android/datatransport/",
         "android/speech/SpeechRecognizer", "android/speech/RecognitionListener"
     )
     val scanRoots = listOf(

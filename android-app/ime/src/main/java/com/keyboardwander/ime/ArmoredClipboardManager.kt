@@ -187,6 +187,7 @@ class ArmoredClipboardManager(private val context: Context) {
     }
 
     fun destroy() {
+        listener = null
         mainHandler.removeCallbacks(expiryTicker)
         runCatching { cm?.removePrimaryClipChangedListener(clipListener) }
         clearAll()

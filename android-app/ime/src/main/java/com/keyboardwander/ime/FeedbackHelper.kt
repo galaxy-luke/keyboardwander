@@ -11,7 +11,10 @@ import android.os.VibratorManager
 import android.view.HapticFeedbackConstants
 import android.view.View
 import com.keyboardwander.ipc.KeyboardWanderPrefs
-import java.util.concurrent.Executors
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -54,11 +57,23 @@ class FeedbackHelper(context: Context) {
     @Volatile private var cachedEffect: VibrationEffect? = null
 
     private val pendingSeq = AtomicInteger(0)
-    private val feedbackExecutor = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "fk-key-feedback").apply {
-            isDaemon = true
-            priority = Thread.MAX_PRIORITY
-        }
+    private val feedbackExecutor: ExecutorService = ThreadPoolExecutor(
+        1,
+        1,
+        0L,
+        TimeUnit.MILLISECONDS,
+        LinkedBlockingQueue(),
+        { r ->
+            Thread(r, "fk-key-feedback").apply {
+                isDaemon = true
+                priority = Thread.MAX_PRIORITY
+            }
+        },
+        ThreadPoolExecutor.DiscardPolicy(),
+    )
+
+    fun shutdown() {
+        feedbackExecutor.shutdownNow()
     }
 
     private fun obtainEffect(ms: Long): VibrationEffect {

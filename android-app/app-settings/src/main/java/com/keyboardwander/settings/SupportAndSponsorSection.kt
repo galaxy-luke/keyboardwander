@@ -4,6 +4,8 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Handler
+import android.os.Looper
 import android.util.TypedValue
 import android.view.Gravity
 import android.widget.LinearLayout
@@ -22,6 +24,7 @@ import com.android.billingclient.api.QueryProductDetailsParams
 import com.android.billingclient.api.QueryPurchasesParams
 import com.keyboardwander.ipc.ImeThemePalette
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Strictly Main-App-Only (:app-settings) Ethical Sponsor & Security Pledge Section (AGENTS.md §3.1):
@@ -108,18 +111,19 @@ class SupportAndSponsorSection(
     }
 
     private val tiers = listOf(
-        TipTier("keyboardwander_tip_coffee", "小杯美式", "NT\$ 50", "請開發者喝杯咖啡"),
-        TipTier("keyboardwander_tip_boba", "台灣珍奶", "NT\$ 120", "支持詞庫與語音維護"),
-        TipTier("keyboardwander_tip_armor", "頂級護航", "NT\$ 300", "贊助雙平台長期維護"),
+        TipTier("keyboardwander_tip_coffee", "小杯美式", "TWD 50", "請開發者喝杯咖啡"),
+        TipTier("keyboardwander_tip_boba", "台灣珍奶", "TWD 120", "支持詞庫與語音維護"),
+        TipTier("keyboardwander_tip_armor", "頂級護航", "TWD 300", "贊助雙平台長期維護"),
     )
 
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val priceViews = LinkedHashMap<String, TextView>()
     private val productDetailsMap = ConcurrentHashMap<String, ProductDetails>()
-    private val consumingTokens = ConcurrentHashMap.newKeySet<String>()
+    private val consumingNotifyFlags = ConcurrentHashMap<String, AtomicBoolean>()
 
-    private var billingClient: BillingClient? = null
+    @Volatile private var billingClient: BillingClient? = null
     @Volatile private var billingConnecting: Boolean = false
-    @Volatile private var pendingLaunchSku: String? = null
+    @Volatile private var pendingTapRequest: TipTier? = null
     @Volatile private var destroyed: Boolean = false
 
     private val purchasesUpdatedListener = PurchasesUpdatedListener { billingResult, purchases ->
@@ -263,6 +267,12 @@ class SupportAndSponsorSection(
         ensureBillingConnected()
     }
 
+    /** Starts Billing connection in background on Activity creation so settled PENDING tips are always consumed. */
+    fun startBackgroundReconcile() {
+        if (destroyed) return
+        ensureBillingConnected()
+    }
+
     fun onResume() {
         if (destroyed) return
         val client = billingClient
@@ -278,31 +288,34 @@ class SupportAndSponsorSection(
 
     fun destroy() {
         destroyed = true
-        pendingLaunchSku = null
+        pendingTapRequest = null
+        mainHandler.removeCallbacksAndMessages(null)
         priceViews.clear()
-        runCatching { billingClient?.endConnection() }
+        consumingNotifyFlags.clear()
+        val client = billingClient
         billingClient = null
+        runCatching { client?.endConnection() }
     }
 
     private fun onTierClicked(tier: TipTier) {
         if (destroyed) return
         val details = productDetailsMap[tier.sku]
-        if (details != null) {
-            launchBillingForProduct(details)
+        val client = billingClient
+        if (details != null && client != null && client.isReady) {
+            launchBillingForProduct(details, tier)
             return
         }
-        pendingLaunchSku = tier.sku
-        ensureBillingConnected(showFallbackDialogOnMiss = true, clickedTier = tier)
+        pendingTapRequest = tier
+        ensureBillingConnected()
     }
 
-    private fun ensureBillingConnected(
-        showFallbackDialogOnMiss: Boolean = false,
-        clickedTier: TipTier? = null,
-    ) {
+    private fun ensureBillingConnected() {
         if (destroyed) return
         val existing = billingClient
         if (existing != null && existing.isReady) {
-            queryTipProducts(showFallbackDialogOnMiss = showFallbackDialogOnMiss, clickedTier = clickedTier)
+            if (productDetailsMap.isEmpty() || pendingTapRequest != null) {
+                queryTipProducts()
+            }
             return
         }
         if (billingConnecting) return
@@ -325,12 +338,15 @@ class SupportAndSponsorSection(
                 if (destroyed) return
                 if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
                     queryAndConsumeExistingPurchases(notifyOnConsumed = false)
-                    queryTipProducts(showFallbackDialogOnMiss = showFallbackDialogOnMiss, clickedTier = clickedTier)
-                } else if (showFallbackDialogOnMiss && clickedTier != null) {
-                    pendingLaunchSku = null
-                    activity.runOnUiThread {
-                        if (!destroyed && !activity.isFinishing && !activity.isDestroyed) {
-                            showPlayUnavailableDialog(clickedTier, billingResult.debugMessage)
+                    queryTipProducts()
+                } else {
+                    val requested = pendingTapRequest
+                    pendingTapRequest = null
+                    if (requested != null) {
+                        activity.runOnUiThread {
+                            if (!destroyed && !activity.isFinishing && !activity.isDestroyed) {
+                                showPlayUnavailableDialog(requested, billingResult.debugMessage)
+                            }
                         }
                     }
                 }
@@ -342,10 +358,7 @@ class SupportAndSponsorSection(
         })
     }
 
-    private fun queryTipProducts(
-        showFallbackDialogOnMiss: Boolean = false,
-        clickedTier: TipTier? = null,
-    ) {
+    private fun queryTipProducts() {
         val client = billingClient ?: return
         if (!client.isReady) return
 
@@ -374,23 +387,24 @@ class SupportAndSponsorSection(
                         priceViews[tier.sku]?.text = price
                     }
                 }
-                val wantedSku = pendingLaunchSku
-                if (wantedSku != null) {
-                    pendingLaunchSku = null
-                    val pd = productDetailsMap[wantedSku]
+                val requested = pendingTapRequest
+                if (requested != null) {
+                    pendingTapRequest = null
+                    val pd = productDetailsMap[requested.sku]
                     if (pd != null) {
-                        launchBillingForProduct(pd)
-                    } else if (showFallbackDialogOnMiss && clickedTier != null) {
-                        showPlayUnavailableDialog(clickedTier, billingResult.debugMessage)
+                        launchBillingForProduct(pd, requested)
+                    } else {
+                        showPlayUnavailableDialog(requested, billingResult.debugMessage)
                     }
                 }
             }
         }
     }
 
-    private fun launchBillingForProduct(details: ProductDetails) {
-        val client = billingClient ?: return
-        if (!client.isReady) {
+    private fun launchBillingForProduct(details: ProductDetails, tier: TipTier) {
+        val client = billingClient
+        if (client == null || !client.isReady) {
+            pendingTapRequest = tier
             ensureBillingConnected()
             return
         }
@@ -432,27 +446,14 @@ class SupportAndSponsorSection(
             when (purchase.purchaseState) {
                 Purchase.PurchaseState.PURCHASED -> {
                     val token = purchase.purchaseToken
-                    if (!consumingTokens.add(token)) continue
-                    val consumeParams = ConsumeParams.newBuilder()
-                        .setPurchaseToken(token)
-                        .build()
-                    client.consumeAsync(consumeParams) { result, _ ->
-                        consumingTokens.remove(token)
-                        if (destroyed) return@consumeAsync
-                        if (result.responseCode == BillingClient.BillingResponseCode.OK && notifyOnConsumed) {
-                            activity.runOnUiThread {
-                                if (destroyed || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
-                                AlertDialog.Builder(activity)
-                                    .setTitle("感謝您支持 Keyboard-Wander！")
-                                    .setMessage(
-                                        "您的一次性小額贊助已透過 Google Play 安全完成，絕無任何自動續訂或額外扣款。\n\n" +
-                                            "您的鼓勵是我們持續維護台灣注音、離線語音與抗量子隱私鍵盤的最大動力！",
-                                    )
-                                    .setPositiveButton("不客氣", null)
-                                    .show()
-                            }
-                        }
+                    val newFlag = AtomicBoolean(notifyOnConsumed)
+                    val existing = consumingNotifyFlags.putIfAbsent(token, newFlag)
+                    if (existing != null) {
+                        // Upgrade notification flag if onResume() raced ahead of purchasesUpdatedListener
+                        if (notifyOnConsumed) existing.set(true)
+                        continue
                     }
+                    consumePurchaseToken(client, token, newFlag, retryRemaining = 1)
                 }
                 Purchase.PurchaseState.PENDING -> {
                     if (notifyOnConsumed) {
@@ -468,6 +469,72 @@ class SupportAndSponsorSection(
                     }
                 }
                 else -> Unit
+            }
+        }
+    }
+
+    private fun consumePurchaseToken(
+        client: BillingClient,
+        token: String,
+        notifyFlag: AtomicBoolean,
+        retryRemaining: Int,
+    ) {
+        val consumeParams = ConsumeParams.newBuilder()
+            .setPurchaseToken(token)
+            .build()
+        client.consumeAsync(consumeParams) { result, _ ->
+            if (destroyed) {
+                consumingNotifyFlags.remove(token)
+                return@consumeAsync
+            }
+            if (result.responseCode == BillingClient.BillingResponseCode.OK) {
+                consumingNotifyFlags.remove(token)
+                if (notifyFlag.get()) {
+                    activity.runOnUiThread {
+                        if (destroyed || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                        AlertDialog.Builder(activity)
+                            .setTitle("感謝您支持 Keyboard-Wander！")
+                            .setMessage(
+                                "您的一次性小額贊助已透過 Google Play 安全完成，絕無任何自動續訂或額外扣款。\n\n" +
+                                    "您的鼓勵是我們持續維護台灣注音、離線語音與抗量子隱私鍵盤的最大動力！",
+                            )
+                            .setPositiveButton("不客氣", null)
+                            .show()
+                    }
+                }
+            } else if (retryRemaining > 0) {
+                mainHandler.postDelayed(
+                    {
+                        if (destroyed) {
+                            consumingNotifyFlags.remove(token)
+                            return@postDelayed
+                        }
+                        val activeClient = billingClient
+                        if (activeClient != null && activeClient.isReady) {
+                            consumePurchaseToken(activeClient, token, notifyFlag, retryRemaining - 1)
+                        } else {
+                            consumingNotifyFlags.remove(token)
+                            notifyConsumeDelayedIfNeeded(notifyFlag)
+                        }
+                    },
+                    2_500L,
+                )
+            } else {
+                consumingNotifyFlags.remove(token)
+                notifyConsumeDelayedIfNeeded(notifyFlag)
+            }
+        }
+    }
+
+    private fun notifyConsumeDelayedIfNeeded(notifyFlag: AtomicBoolean) {
+        if (!notifyFlag.get()) return
+        activity.runOnUiThread {
+            if (!destroyed && !activity.isFinishing && !activity.isDestroyed) {
+                Toast.makeText(
+                    activity,
+                    "贊助已收到，Google Play 正在同步收據，下次開啟設定將自動完成確認",
+                    Toast.LENGTH_LONG,
+                ).show()
             }
         }
     }
