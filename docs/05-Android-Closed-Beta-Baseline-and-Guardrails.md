@@ -453,7 +453,7 @@ flowchart TD
 
 ## 第八章：已知待解設計衝突與 V1.1 封測後升級規劃
 
-> **目前狀態（2026-12-18）**：以下 V1.1 三大注音核心升級已完成設計規劃（[zhuyin_transposition_and_segment_editing.md](./designs/zhuyin_transposition_and_segment_editing.md)）並登錄總綱路線圖（[MASTER-BLUEPRINT.md](../MASTER-BLUEPRINT.md)），**目前完全未更動程式碼與已打包之封測 APK/AAB（`v1.3.11 / 56`）**，待 Android 封測完成後依 Phase A–C 啟動實作。
+> **目前狀態（2026-12-18）**：V1.1 三大注音核心升級（見 [zhuyin_transposition_and_segment_editing.md](./designs/zhuyin_transposition_and_segment_editing.md) 與 [MASTER-BLUEPRINT.md](../MASTER-BLUEPRINT.md)）已**依 Phase A（`23ed8de`）→ Phase B（`c6726bc`）→ Phase C 全數於程式碼實作完成並通過 WSL Gate 1–4、Android JVM 單元測試與 Debug／Minified Release Gate 4 隔離驗證（尚未升版號亦待下一次打包實機回歸）**。
 
 ### 8.1 三大 V1.1 核心規劃重點與防回歸約束
 
@@ -476,13 +476,13 @@ flowchart TD
      3. **既有單首碼常用字與簡拼在後方兜底**：完整保留原本高頻單字避免新句被卡死，續打第 2 碼或聲調時無縫退出首碼關聯並接回正常組詞。
    * **防回歸約束**：**於 `armorActive || isPasswordField` 時必須傳入空字串，嚴禁讀取前文亦嚴禁讀寫任何個人上下文習慣**。
 
-### 8.2 V1.1 分期開工路線圖（Phase A–C，待封測結束啟動）
+### 8.2 V1.1 Phase A–C 實作與驗證進度（已完成程式碼落地，待下一次打包實機回歸）
 
-| 階段 | 目標模組 | 核心交付與驗收標準 |
-| :--- | :--- | :--- |
-| **Phase A** | `core-engine/` | 實作 `Track R`、`ReadingGrid` 分段改詞（`FK_ABI_VERSION = 2`）、`ctx2`/`ctx1` 與 `AssociatedPhrasesV2` 首碼過濾；通過 WSL C++ 單測與 Gate 1–4（`p99 < 300 µs`、詞庫 0 KB 髒頁、0 網路符號）。 |
-| **Phase B** | `:ipc-contract`、`:core-ffi`、`:app-settings` | `KeyboardWanderPrefs` 升版至 `v11`（新增 `zhuyinOrderTolerance`、`zhuyinSegmentEditEnabled`、`zhuyinFirstSymbolContextAssoc`，預設皆 `true`）、`EncryptedUserDb` 支援 `ctx2`/`ctx1` 加密讀寫、更新 JNI 橋接與進階設定開關。 |
-| **Phase C** | `:ime` | 實作分段視覺高亮底線、候選列 `[◄]/[►]` 雙模分流、浮動注音條點擊跳轉與第 1 鍵前文快照擷取；通過 JVM 單元測試、`:app:verifyStage0Isolation` 與實機（LINE / Chrome / 記事本）驗證。 |
+| 階段 | 目標模組 | 狀態 | 核心交付與實際驗證紀錄 |
+| :--- | :--- | :--- | :--- |
+| **Phase A** | `core-engine/` | **已完成並提交（`23ed8de`）** | 實作 `Track R`、[ReadingGrid](../third_party/McBopomofo/Source/Engine/gramambular2/reading_grid.h) 分段改詞（`FK_ABI_VERSION = 2`）、[user_db.hpp](../core-engine/src/user_db.hpp)（`ctx2`/`ctx1`＋LIFO/多事件佇列）與 `AssociatedPhrasesV2` 首碼過濾；WSL Gate 1–4 全 PASS（`test_keyboard_wander_core` 0 failures、字準率 `96.79%`、Shorthand Top-3 `90.00%`、`p99 = 160 µs`、0 KB 髒頁、0 網路符號）。 |
+| **Phase B** | `:ipc-contract`、`:core-ffi`、`:app-settings` | **已完成並提交（`c6726bc`）** | [KeyboardWanderPrefs.kt](../android-app/ipc-contract/src/main/java/com/keyboardwander/ipc/KeyboardWanderPrefs.kt) 升版至 `v11`（新增 `zhuyinOrderTolerance`、`zhuyinSegmentEditEnabled`、`zhuyinFirstSymbolContextAssoc`）、[EncryptedUserDb.kt](../android-app/ipc-contract/src/main/java/com/keyboardwander/ipc/EncryptedUserDb.kt) 升 schema `v2`（`idx_selection_boost_ns_key` 索引＋預載保留 `ctx2`/`ctx1`）、[keyboard_wander_jni.cpp](../android-app/core-ffi/src/main/cpp/keyboard_wander_jni.cpp)／[NativeCoreEngine.kt](../android-app/core-ffi/src/main/java/com/keyboardwander/coreffi/NativeCoreEngine.kt) 升級 ABI v2、[ErgonomicsAndGesturesSection.kt](../android-app/app-settings/src/main/java/com/keyboardwander/settings/ErgonomicsAndGesturesSection.kt) 與 [ZeroPiiDebugSection.kt](../android-app/app-settings/src/main/java/com/keyboardwander/settings/ZeroPiiDebugSection.kt) 新增開關與零個資診斷欄位。 |
+| **Phase C** | `:ime` | **已實作並納入自動化驗證** | 新增 [SegmentEditUiHelper.kt](../android-app/ime/src/main/java/com/keyboardwander/ime/SegmentEditUiHelper.kt) 與 [SegmentEditUiHelperTest.kt](../android-app/ime/src/test/java/com/keyboardwander/ime/SegmentEditUiHelperTest.kt)；於 [KeyboardWanderImeService.kt](../android-app/ime/src/main/java/com/keyboardwander/ime/KeyboardWanderImeService.kt) 與 [CandidateBarView.kt](../android-app/ime/src/main/java/com/keyboardwander/ime/CandidateBarView.kt) 落地段落高亮、`✓` 整句確認卡、`[◄]/[►]` 雙模分流、可點擊浮動注音條（`TOUCHABLE_INSETS_REGION` 僅涵蓋膠囊矩形）、第 1 鍵前文快照（密碼／裝甲態隔離）與 `popAllLearnedEvents()` 批次學習，待實機（LINE / Chrome / 記事本）回歸驗證。 |
 
 ### 8.3 已實作待實機回歸：移除左下角 `[中/En]` 保護框（改由全域不可見內縮統一取代）
 
@@ -569,7 +569,7 @@ flowchart TD
 
 ### 9.3 Minified Release 實機必跑冒煙 8 情境
 
-1. **核心打字**：大千 41 鍵整句與首碼簡拼（`ㄋㄕㄅㄕ`）、全拼／雙拼、中英滑打與 OpenCC 一鍵繁簡，確認候選膠囊寬度正常縮放且無掉幀。
+1. **核心打字**：大千 41 鍵整句與首碼簡拼（`ㄋㄕㄅㄕ`）、聲韻母按反容錯（`ㄜㄓˋ→這`、`ㄠㄏˇ→好`）、長句分段改詞（`[◄]/[►]` 與浮動注音條點選音節切換段落且不清空整句）、首碼注音上下文關聯（前打 `台北` 再按 `ㄏ` 出 `火車站`，並驗證密碼框／離線裝甲嚴格不讀寫前文）、全拼／雙拼、中英滑打與 OpenCC 一鍵繁簡，確認候選膠囊寬度正常縮放且無掉幀。
 2. **手勢與防誤觸**：空白鍵滑游標、退格左滑整詞刪、`[123]` 八方向十字盲撥、於 `keyHitInsetPercent = 5%` 與 `0%` 高速測試左下角 `[中/En]` 與全鍵盤統一不可見內縮防誤觸。
 3. **密碼框與金融裝甲**：切換密碼框（確認頂部數字列彈出、語音按鈕隱藏、PIN 框禁開 Emoji）與金融 App（確認不學新詞）。
 4. **離線語音生命週期**：驗證翻譯鍵旁語音入口、4 色高對比膠囊、靜默超時自動關閉（不因切回打字重設）與手動停錄（不誤報無語音提示）。

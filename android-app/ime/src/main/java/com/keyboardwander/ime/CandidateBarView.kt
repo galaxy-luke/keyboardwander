@@ -71,6 +71,7 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
     private var lastCandidates: List<String> = emptyList()
     private var lastSubLabels: List<String> = emptyList()
     private var lastHighlightFirst: Boolean = false
+    private var lastConfirmFirstCard: Boolean = false
     private var clearAllPromptVisible: Boolean = false
 
     private fun dp(v: Float): Int =
@@ -209,7 +210,7 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
         for (slot in topSlots) slot.subTv.setTextColor(colCardSubFg)
         for (slot in bottomSlots) slot.subTv.setTextColor(colCardSubFg)
         if (lastCandidates.isNotEmpty()) {
-            renderCandidateCards(lastCandidates, lastHighlightFirst, lastSubLabels)
+            renderCandidateCards(lastCandidates, lastHighlightFirst, lastSubLabels, lastConfirmFirstCard)
         }
     }
 
@@ -226,7 +227,7 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
         if (twoRowMode == enabled) return
         twoRowMode = enabled
         candRowBottom.visibility = if (enabled) View.VISIBLE else View.GONE
-        renderCandidateCards(lastCandidates, lastHighlightFirst, lastSubLabels)
+        renderCandidateCards(lastCandidates, lastHighlightFirst, lastSubLabels, lastConfirmFirstCard)
     }
 
     fun applyCandidateFontSp(fontSp: Int) {
@@ -235,7 +236,7 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
         candidateFontSp = clamped
         trackpadBanner.setTextSize(TypedValue.COMPLEX_UNIT_SP, (clamped * 0.78f).coerceIn(14f, 22f))
         if (lastCandidates.isNotEmpty()) {
-            renderCandidateCards(lastCandidates, lastHighlightFirst, lastSubLabels)
+            renderCandidateCards(lastCandidates, lastHighlightFirst, lastSubLabels, lastConfirmFirstCard)
         }
     }
 
@@ -261,10 +262,12 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
         candidates: List<String>,
         highlightFirstAsDefault: Boolean = false,
         subLabels: List<String> = emptyList(),
+        confirmFirstCard: Boolean = false,
     ) {
         if (candidates == lastCandidates &&
             highlightFirstAsDefault == lastHighlightFirst &&
-            subLabels == lastSubLabels
+            subLabels == lastSubLabels &&
+            confirmFirstCard == lastConfirmFirstCard
         ) {
             return
         }
@@ -272,10 +275,11 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
         lastCandidates = candidates
         lastSubLabels = subLabels
         lastHighlightFirst = highlightFirstAsDefault
+        lastConfirmFirstCard = confirmFirstCard
         if (candScroll.scrollX != 0) {
             candScroll.scrollTo(0, 0)
         }
-        renderCandidateCards(candidates, highlightFirstAsDefault, subLabels)
+        renderCandidateCards(candidates, highlightFirstAsDefault, subLabels, confirmFirstCard)
         if (hadContent != hasDisplayContent()) {
             onContentChanged?.invoke()
         }
@@ -318,6 +322,7 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
         candidates: List<String>,
         highlightFirstAsDefault: Boolean,
         subLabels: List<String>,
+        confirmFirstCard: Boolean = false,
     ) {
         if (candidates.isEmpty()) {
             for (s in topSlots) s.container.visibility = View.GONE
@@ -352,9 +357,11 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
         }
 
         for (i in candidates.indices) {
+            val isConfirmCard = (i == 0 && confirmFirstCard)
             val isDefaultTop = (i == 0 && highlightFirstAsDefault)
-            val sp = if (isDefaultTop) (candidateFontSp + 1f).coerceAtMost(33f) else candidateFontSp.toFloat()
-            val word = candidates[i]
+            val sp = if (isConfirmCard || isDefaultTop) (candidateFontSp + 1f).coerceAtMost(33f) else candidateFontSp.toFloat()
+            val rawWord = candidates[i]
+            val word = if (isConfirmCard) "\u2713 $rawWord" else rawWord
             val reading = subLabels.getOrNull(i).orEmpty()
 
             val inTop = i < splitIdx
@@ -370,7 +377,13 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
             if (slot.container.minimumWidth != minCardW) {
                 slot.container.minimumWidth = minCardW
             }
-            slot.bg.setColor(if (isDefaultTop) colCardDefaultBg else colCardNormalBg)
+            slot.bg.setColor(
+                when {
+                    isConfirmCard -> palette.accentBg
+                    isDefaultTop -> colCardDefaultBg
+                    else -> colCardNormalBg
+                },
+            )
             val wantCorner = if (reading.isNotEmpty() || twoRowMode) dp(10f).toFloat() else corner
             if (slot.bg.cornerRadius != wantCorner) {
                 slot.bg.cornerRadius = wantCorner
@@ -379,11 +392,15 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
             if (slot.mainTv.text != word) {
                 slot.mainTv.text = word
             }
-            val wantTypeface = if (isDefaultTop) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            val wantTypeface = if (isConfirmCard || isDefaultTop) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             if (slot.mainTv.typeface !== wantTypeface) {
                 slot.mainTv.typeface = wantTypeface
             }
-            val wantFg = if (isDefaultTop) colCardDefaultFg else colCardNormalFg
+            val wantFg = when {
+                isConfirmCard -> palette.accentText
+                isDefaultTop -> colCardDefaultFg
+                else -> colCardNormalFg
+            }
             if (slot.mainTv.currentTextColor != wantFg) {
                 slot.mainTv.setTextColor(wantFg)
             }
