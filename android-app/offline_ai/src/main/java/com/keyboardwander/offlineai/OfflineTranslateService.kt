@@ -8,14 +8,11 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.Process
 import android.util.Log
-import androidx.work.Configuration
-import androidx.work.WorkManager
 import com.keyboardwander.ipc.ITranslateCallback
 import com.keyboardwander.ipc.ITranslateService
 import com.keyboardwander.ipc.TranslateLanguageCatalog
 import com.google.mlkit.common.model.DownloadConditions
 import com.google.mlkit.common.model.RemoteModelManager
-import com.google.mlkit.common.sdkinternal.MlKitContext
 import com.google.mlkit.nl.translate.TranslateLanguage
 import com.google.mlkit.nl.translate.TranslateRemoteModel
 import com.google.mlkit.nl.translate.Translation
@@ -52,7 +49,6 @@ class OfflineTranslateService : Service() {
     private val lock = Any()
     private val releaseGen = AtomicLong(0L)
 
-    @Volatile private var mlKitInitialized = false
     private var activePairKey: String = ""
     private var activeTranslator: Translator? = null
 
@@ -66,30 +62,12 @@ class OfflineTranslateService : Service() {
         txExecutor.execute { ensureMlKitInit() }
     }
 
-    private fun ensureMlKitInit(): Boolean {
-        if (mlKitInitialized) return true
-        synchronized(lock) {
-            if (mlKitInitialized) return true
-            return try {
-                try {
-                    WorkManager.getInstance(applicationContext)
-                } catch (_: IllegalStateException) {
-                    WorkManager.initialize(
-                        applicationContext,
-                        Configuration.Builder()
-                            .setDefaultProcessName("$packageName:offline_ai")
-                            .build(),
-                    )
-                    Log.i(TAG, "WorkManager initialized in :offline_ai")
-                }
-                MlKitContext.initializeIfNeeded(applicationContext)
-                mlKitInitialized = true
-                true
-            } catch (t: Throwable) {
-                Log.e(TAG, "MlKitContext init failed: ${t.javaClass.simpleName}: ${t.message}")
-                false
-            }
-        }
+    private fun ensureMlKitInit(): Boolean =
+        OfflineAiMlKitBootstrap.ensureInitialized(applicationContext)
+
+    private fun mlKitInitErrorMessage(prefix: String): String {
+        val reason = OfflineAiMlKitBootstrap.lastErrorReason
+        return if (reason.isNullOrBlank()) prefix else "$prefix ($reason)"
     }
 
     private fun mapToMlKitLang(code: String?): String? = when (code) {
@@ -133,7 +111,7 @@ class OfflineTranslateService : Service() {
 
     private fun queryDownloadedCodes(onResult: (Set<String>) -> Unit, onFail: (String) -> Unit) {
         if (!ensureMlKitInit()) {
-            onFail("ML Kit 初始化失敗")
+            onFail(mlKitInitErrorMessage("ML Kit 初始化失敗"))
             return
         }
         RemoteModelManager.getInstance()
@@ -208,7 +186,9 @@ class OfflineTranslateService : Service() {
             mainHandler.removeCallbacks(idleShutdown)
             txExecutor.execute {
                 if (!ensureMlKitInit()) {
-                    runCatching { callback?.onError(0L, ERR_DOWNLOAD_FAILED, "翻譯模組初始化失敗") }
+                    runCatching {
+                        callback?.onError(0L, ERR_DOWNLOAD_FAILED, mlKitInitErrorMessage("翻譯模組初始化失敗"))
+                    }
                     return@execute
                 }
                 val model = TranslateRemoteModel.Builder(mlLang).build()

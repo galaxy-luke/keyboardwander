@@ -9,13 +9,10 @@ import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
 import android.util.Log
-import androidx.work.Configuration
-import androidx.work.WorkManager
 import com.keyboardwander.ipc.IHandwritingCallback
 import com.keyboardwander.ipc.IHandwritingService
 import com.google.mlkit.common.model.DownloadConditions
 import com.google.mlkit.common.model.RemoteModelManager
-import com.google.mlkit.common.sdkinternal.MlKitContext
 import com.google.mlkit.vision.digitalink.recognition.DigitalInkRecognition
 import com.google.mlkit.vision.digitalink.recognition.DigitalInkRecognitionModel
 import com.google.mlkit.vision.digitalink.recognition.DigitalInkRecognitionModelIdentifier
@@ -58,7 +55,6 @@ class OfflineHandwritingService : Service() {
     private val latestRequestedId = AtomicLong(0L)
     private val downloading = AtomicBoolean(false)
 
-    @Volatile private var mlKitInitialized = false
     @Volatile private var modelVerifiedReady = false
     private var model: DigitalInkRecognitionModel? = null
     private var recognizer: DigitalInkRecognizer? = null
@@ -73,32 +69,8 @@ class OfflineHandwritingService : Service() {
         hwExecutor.execute { ensureMlKitInit() }
     }
 
-    private fun ensureMlKitInit(): Boolean {
-        if (mlKitInitialized) return true
-        synchronized(lock) {
-            if (mlKitInitialized) return true
-            return try {
-                try {
-                    WorkManager.getInstance(applicationContext)
-                } catch (_: IllegalStateException) {
-                    WorkManager.initialize(
-                        applicationContext,
-                        Configuration.Builder()
-                            .setDefaultProcessName("$packageName:offline_ai")
-                            .build(),
-                    )
-                    Log.i(TAG, "WorkManager initialized in :offline_ai")
-                }
-                MlKitContext.initializeIfNeeded(applicationContext)
-                mlKitInitialized = true
-                Log.i(TAG, "MlKitContext initialized in :offline_ai")
-                true
-            } catch (t: Throwable) {
-                Log.e(TAG, "MlKitContext init failed: ${t.javaClass.simpleName}: ${t.message}")
-                false
-            }
-        }
-    }
+    private fun ensureMlKitInit(): Boolean =
+        OfflineAiMlKitBootstrap.ensureInitialized(applicationContext)
 
     private fun ensureModel(): DigitalInkRecognitionModel? {
         synchronized(lock) {

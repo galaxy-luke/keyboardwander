@@ -131,6 +131,8 @@ class BasicSettingsSection(
     private lateinit var card5View: LinearLayout
     private lateinit var voiceHybridBadge: TextView
     private lateinit var renderVoiceSourcePills: (VoiceSource?, ImeThemePalette) -> Unit
+    private val voiceSourcePills = LinkedHashMap<VoiceSource, TextView>()
+    private var lockedVoiceSource: VoiceSource? = null
     private lateinit var voiceSourceHintTv: TextView
     private lateinit var voiceConfirmStrip: VoiceSwitchConfirmStrip
     private lateinit var voicePacksContainer: LinearLayout
@@ -955,7 +957,9 @@ class BasicSettingsSection(
                 VoiceSource.OFFLINE to "離線語音",
                 VoiceSource.GOOGLE to "Google 語音",
             ),
+            outPills = voiceSourcePills,
         ) { source ->
+            if (lockedVoiceSource == source) return@buildSegmentedBar
             stageVoiceAction(BasicAction.SelectVoiceSource(source))
         }
 
@@ -1199,7 +1203,30 @@ class BasicSettingsSection(
         if (mutation.blockedMessage != null) {
             stagedVoiceMode = null
             stagedVoiceAction = null
-            SettingsFeedbackGuard.showToast(activity, mutation.blockedMessage, Toast.LENGTH_LONG)
+            val sourceToLock = (action as? BasicAction.SelectVoiceSource)?.source
+            val pillToLock = sourceToLock?.let { voiceSourcePills[it] }
+            SettingsFeedbackGuard.showToast(
+                context = activity,
+                message = mutation.blockedMessage,
+                duration = Toast.LENGTH_LONG,
+                lockView = pillToLock,
+                onLockChanged = if (sourceToLock != null) {
+                    { locked ->
+                        lockedVoiceSource = if (locked) {
+                            sourceToLock
+                        } else if (lockedVoiceSource == sourceToLock) {
+                            null
+                        } else {
+                            lockedVoiceSource
+                        }
+                        if (!activity.isFinishing && !activity.isDestroyed) {
+                            styleCard5Dynamic(currentPalette)
+                        }
+                    }
+                } else {
+                    null
+                },
+            )
             styleCard5Dynamic(currentPalette)
             return
         }
@@ -1230,6 +1257,12 @@ class BasicSettingsSection(
             else -> vs?.voiceSource
         }
         renderVoiceSourcePills(displaySource, p)
+        for ((src, pill) in voiceSourcePills) {
+            val isLocked = lockedVoiceSource == src
+            pill.isEnabled = !isLocked
+            pill.isClickable = !isLocked
+            pill.alpha = if (isLocked) 0.45f else 1.0f
+        }
         voiceConfirmStrip.render(activeMode, activeReady, pendingMode, p)
         styleBadge(voiceHybridBadge, p, warn = false)
 
@@ -1739,6 +1772,7 @@ class BasicSettingsSection(
     private fun <T> buildSegmentedBar(
         parent: LinearLayout,
         options: List<Pair<T, String>>,
+        outPills: MutableMap<T, TextView>? = null,
         onSelect: (T) -> Unit,
     ): (T?, ImeThemePalette) -> Unit {
         val bar = LinearLayout(activity).apply {
@@ -1760,6 +1794,7 @@ class BasicSettingsSection(
                 setOnClickListener { onSelect(value) }
             }
             pills.add(value to pill)
+            outPills?.put(value, pill)
             bar.addView(
                 pill,
                 LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
