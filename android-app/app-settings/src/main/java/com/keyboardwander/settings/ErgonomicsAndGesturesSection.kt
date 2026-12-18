@@ -305,6 +305,21 @@ class ErgonomicsAndGesturesSection(
         )
         prefRenderers.add { p -> updateLongPressSlider(p.longPressMs) }
 
+        val updateHitInsetSlider = AdvancedSectionUi.addHairlineSliderRow(
+            context = context,
+            parent = parent,
+            label = "按鍵防誤觸感應區內縮（外觀不變）",
+            subtitle = "視覺按鈕尺寸完全不變，僅將觸控感應區向內縮（預設 5%），降低點到邊緣誤觸鄰鍵機率；設為 0% 為全區感應。",
+            minVal = 0,
+            maxVal = 20,
+            initial = currentPrefs.keyHitInsetPercent,
+            unit = "%",
+            themeAppliers = themeAppliers,
+            onLiveChange = { v -> onLivePreview(prefsProvider().copy(keyHitInsetPercent = v)) },
+            onCommitChange = { v -> onMutatePrefs { it.copy(keyHitInsetPercent = v) } },
+        )
+        prefRenderers.add { p -> updateHitInsetSlider(p.keyHitInsetPercent) }
+
         addBoundSwitch(
             parent = parent,
             title = "強制顯示頂部工具列（左右游標鍵與快速設定）",

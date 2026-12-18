@@ -129,6 +129,7 @@ internal object AdvancedSectionUi {
         initial: Int,
         unit: String,
         themeAppliers: MutableList<(ImeThemePalette) -> Unit>,
+        subtitle: String? = null,
         onLiveChange: (Int) -> Unit,
         onCommitChange: (Int) -> Unit,
     ): (Int) -> Unit {
@@ -155,6 +156,16 @@ internal object AdvancedSectionUi {
         }
         header.addView(labelTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         header.addView(valueTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+
+        val subTv = if (!subtitle.isNullOrBlank()) {
+            TextView(context).apply {
+                text = subtitle
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setPadding(0, dp(context, 3f), 0, 0)
+            }
+        } else {
+            null
+        }
 
         var isTrackingTouch = false
         val sb = SeekBar(context).apply {
@@ -187,6 +198,7 @@ internal object AdvancedSectionUi {
 
         themeAppliers.add { p ->
             labelTv.setTextColor(p.appTextPrimary)
+            subTv?.setTextColor(p.appTextSecondary)
             valueTv.setTextColor(p.candPrimaryText)
             (valueTv.background as? GradientDrawable)?.setColor(p.candPrimaryBg)
             sb.progressTintList = ColorStateList.valueOf(p.accentBg)
@@ -195,6 +207,7 @@ internal object AdvancedSectionUi {
         }
 
         block.addView(header)
+        if (subTv != null) block.addView(subTv)
         block.addView(sb)
         parent.addView(block)
         parent.addView(makeHairline(context, themeAppliers))

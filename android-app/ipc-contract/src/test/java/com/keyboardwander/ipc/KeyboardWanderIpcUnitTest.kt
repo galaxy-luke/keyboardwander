@@ -54,6 +54,21 @@ class KeyboardWanderIpcUnitTest {
     }
 
     @Test
+    fun keyHitInsetPercent_defaultsTo5_roundTripsAndClampsTo0Through20() {
+        val def = KeyboardWanderPrefs.fromProperties(Properties())
+        assertEquals(5, def.keyHitInsetPercent)
+
+        val saved = KeyboardWanderPrefs.toProperties(KeyboardWanderPrefs(keyHitInsetPercent = 12))
+        assertEquals(12, KeyboardWanderPrefs.fromProperties(saved).keyHitInsetPercent)
+
+        val tooHigh = Properties().apply { setProperty("keyHitInsetPercent", "99") }
+        assertEquals(20, KeyboardWanderPrefs.fromProperties(tooHigh).keyHitInsetPercent)
+
+        val tooLow = Properties().apply { setProperty("keyHitInsetPercent", "-5") }
+        assertEquals(0, KeyboardWanderPrefs.fromProperties(tooLow).keyHitInsetPercent)
+    }
+
+    @Test
     fun emailHistoryValidationAndExtraction() {
         assertTrue(EmailHistoryStore.isValidEntry("luke@gmail.com"))
         assertTrue(EmailHistoryStore.isValidEntry("company.com.tw"))

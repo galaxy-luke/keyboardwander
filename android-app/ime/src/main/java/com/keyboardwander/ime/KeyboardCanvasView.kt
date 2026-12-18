@@ -57,6 +57,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
     private data class KeyBox(
         val spec: KeySpec,
         val rect: RectF,
+        val contentRect: RectF = rect,
         val hitRect: RectF = rect,
     )
 
@@ -84,6 +85,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
     private var prefs: KeyboardWanderPrefs = KeyboardWanderPrefs()
     private var rows: List<List<KeySpec>> = rebuildRows()
     private val keyBoxes = ArrayList<KeyBox>(72)
+    private val keyHitEntries = ArrayList<KeyHitResolver.KeyHitEntry>(72)
 
     // Gesture & pointer state
     private var activePointerId = MotionEvent.INVALID_POINTER_ID
@@ -461,11 +463,14 @@ class KeyboardCanvasView(context: Context) : View(context) {
             prefs.zhuyinMixedEnglish != newPrefs.zhuyinMixedEnglish ||
             prefs.zhInputMode != newPrefs.zhInputMode ||
             prefs.doublePinyinScheme != newPrefs.doublePinyinScheme
+        val hitGeometryChanged = prefs.keyHitInsetPercent != newPrefs.keyHitInsetPercent
         prefs = newPrefs
         cornerRadius = newPrefs.keyCornerRadiusDp.coerceIn(0, 14) * density
         if (layoutChanged) {
             rows = rebuildRows()
             requestLayout()
+            rebuildKeyBoxes()
+        } else if (hitGeometryChanged) {
             rebuildKeyBoxes()
         }
         invalidate()
@@ -541,6 +546,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
 
     private fun rebuildKeyBoxes() {
         keyBoxes.clear()
+        keyHitEntries.clear()
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f || rows.isEmpty()) return
@@ -551,6 +557,8 @@ class KeyboardCanvasView(context: Context) : View(context) {
         val usableW = w - padX * 2f
         val usableH = h - padTop - padBottom
         val rowH = (usableH - rowGap * (rows.size - 1)) / rows.size
+        val insetPercent = prefs.keyHitInsetPercent.coerceIn(0, 20)
+        val minHitSizePx = 16f * density
 
         for (rIdx in rows.indices) {
             val row = rows[rIdx]
@@ -565,17 +573,46 @@ class KeyboardCanvasView(context: Context) : View(context) {
             for (k in row) {
                 val kw = unitW * k.weight
                 val rect = RectF(cursorX, top, cursorX + kw, bottom)
-                val hitRect = if (k.action == KeyAction.MODE_TOGGLE_ZH_EN) {
-                    // Non-clickable protective frame inset: outer frame stays 100% flush in height/width
-                    // with neighboring keys while touches on the frame itself are absorbed (dead-zone).
-                    val frameW = (4.2f * density)
+                val isLangToggle = (k.action == KeyAction.MODE_TOGGLE_ZH_EN)
+                val langFrameW = if (isLangToggle) {
+                    (4.2f * density)
                         .coerceAtMost(((kw - 26f * density) * 0.5f).coerceAtLeast(2.0f * density))
                         .coerceAtMost(((rowH - 26f * density) * 0.5f).coerceAtLeast(2.0f * density))
-                    RectF(rect.left + frameW, rect.top + frameW, rect.right - frameW, rect.bottom - frameW)
+                } else {
+                    0f
+                }
+                // Visual inner bounds stay 100% unchanged regardless of keyHitInsetPercent
+                val contentRect = if (isLangToggle) {
+                    RectF(rect.left + langFrameW, rect.top + langFrameW, rect.right - langFrameW, rect.bottom - langFrameW)
                 } else {
                     rect
                 }
-                keyBoxes.add(KeyBox(k, rect, hitRect))
+                val hb = KeyHitResolver.computeHitBounds(
+                    left = rect.left,
+                    top = rect.top,
+                    right = rect.right,
+                    bottom = rect.bottom,
+                    rowHeight = rowH,
+                    insetPercent = insetPercent,
+                    minHitSizePx = minHitSizePx,
+                    isLangToggle = isLangToggle,
+                    langFrameInsetPx = langFrameW,
+                )
+                val hitRect = RectF(hb.left, hb.top, hb.right, hb.bottom)
+                keyBoxes.add(KeyBox(k, rect, contentRect, hitRect))
+                keyHitEntries.add(
+                    KeyHitResolver.KeyHitEntry(
+                        visualLeft = rect.left,
+                        visualTop = rect.top,
+                        visualRight = rect.right,
+                        visualBottom = rect.bottom,
+                        hitLeft = hb.left,
+                        hitTop = hb.top,
+                        hitRight = hb.right,
+                        hitBottom = hb.bottom,
+                        isLangToggle = isLangToggle,
+                    ),
+                )
                 cursorX += kw + keyGap
             }
         }
@@ -614,34 +651,8 @@ class KeyboardCanvasView(context: Context) : View(context) {
     }
 
     private fun findKeyAt(x: Float, y: Float): KeyBox? {
-        for (box in keyBoxes) {
-            if (box.hitRect.contains(x, y)) return box
-        }
-        // Absorb touches landing on the non-clickable protective frame around [中/En]
-        // (inside outer visual frame `box.rect`, outside clickable inner button `box.hitRect`).
-        for (box in keyBoxes) {
-            if (box.spec.action == KeyAction.MODE_TOGGLE_ZH_EN && box.rect.contains(x, y)) {
-                return null
-            }
-        }
-        var best: KeyBox? = null
-        var bestDist = Float.MAX_VALUE
-        for (box in keyBoxes) {
-            // Never capture gap-fallback touches from above (ㄈ/Shift) or right (123) of [中/En]
-            if (box.spec.action == KeyAction.MODE_TOGGLE_ZH_EN &&
-                (y < box.hitRect.top || x > box.hitRect.right)
-            ) {
-                continue
-            }
-            val cx = box.hitRect.centerX()
-            val cy = box.hitRect.centerY()
-            val d = (x - cx) * (x - cx) + (y - cy) * (y - cy)
-            if (d < bestDist) {
-                bestDist = d
-                best = box
-            }
-        }
-        return best
+        val idx = KeyHitResolver.findKeyIndex(keyHitEntries, x, y, prefs.keyHitInsetPercent)
+        return if (idx in keyBoxes.indices) keyBoxes[idx] else null
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -690,18 +701,18 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 )
                 val borderRadius = (cornerRadius - inset).coerceAtLeast(0f)
                 canvas.drawRoundRect(langBorderRect, borderRadius, borderRadius, langKeyBorderPaint)
-                // 2) Clickable inner [中/En] keycap inset inside the protective frame
-                val innerRadius = (cornerRadius - (box.hitRect.left - box.rect.left) * 0.65f).coerceAtLeast(3f * density)
+                // 2) Clickable inner [中/En] keycap inset inside the protective frame (uses visual contentRect)
+                val innerRadius = (cornerRadius - (box.contentRect.left - box.rect.left) * 0.65f).coerceAtLeast(3f * density)
                 if (!isPressed) {
                     shadowRect.set(
-                        box.hitRect.left,
-                        box.hitRect.top + shadowOffsetPx * 0.8f,
-                        box.hitRect.right,
-                        box.hitRect.bottom + shadowOffsetPx * 0.8f,
+                        box.contentRect.left,
+                        box.contentRect.top + shadowOffsetPx * 0.8f,
+                        box.contentRect.right,
+                        box.contentRect.bottom + shadowOffsetPx * 0.8f,
                     )
                     canvas.drawRoundRect(shadowRect, innerRadius, innerRadius, keyShadowPaint)
                 }
-                canvas.drawRoundRect(box.hitRect, innerRadius, innerRadius, paint)
+                canvas.drawRoundRect(box.contentRect, innerRadius, innerRadius, paint)
             } else {
                 if (!isPressed && !isEnter && !isCapsLock) {
                     shadowRect.set(box.rect.left, box.rect.top + shadowOffsetPx, box.rect.right, box.rect.bottom + shadowOffsetPx)
@@ -760,7 +771,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 isShort -> 19f * fontScale * density
                 else -> 13.5f * fontScale * density
             }
-            val contentRect = box.hitRect
+            val contentRect = box.contentRect
             // Safe-zone bounding-box clamp: even at 140% font scale, main glyphs NEVER collide
             // with top-right corner long-press symbols OR bottom-right QWERTY mixed-EN legends!
             val subSize = (8.5f + (fontScale - 1f) * 2.5f).coerceIn(8.0f, 10.2f) * density
@@ -1447,14 +1458,22 @@ class KeyboardCanvasView(context: Context) : View(context) {
                     }
                 }
 
-                if (!flickDownActive && !longPressFired && !box.hitRect.contains(curX, curY)) {
-                    val hovered = findKeyAt(curX, curY)
-                    if (hovered != null && hovered !== pressedBox && !hovered.spec.isFunctional) {
-                        handler.removeCallbacks(longPressRunnable)
-                        pressedBox = hovered
-                        downX = curX
-                        downY = curY
-                        invalidate()
+                // Sticky anti-slip hysteresis: slight thumb roll near key edge stays locked on the
+                // original pressed key; only deliberate movement into another character key's inner
+                // hit zone switches target (never jumping off functional keys or snapping via dead-zone).
+                if (!flickDownActive && !longPressFired && !box.spec.isFunctional && !box.hitRect.contains(curX, curY)) {
+                    val moveHysteresisPx = if (prefs.keyHitInsetPercent > 0) 6f * density else 4f * density
+                    if (hypot(curX - downX, curY - downY) >= moveHysteresisPx) {
+                        val hovered = findKeyAt(curX, curY)
+                        if (hovered != null && hovered !== pressedBox &&
+                            !hovered.spec.isFunctional && hovered.hitRect.contains(curX, curY)
+                        ) {
+                            handler.removeCallbacks(longPressRunnable)
+                            pressedBox = hovered
+                            downX = curX
+                            downY = curY
+                            invalidate()
+                        }
                     }
                 }
                 return true

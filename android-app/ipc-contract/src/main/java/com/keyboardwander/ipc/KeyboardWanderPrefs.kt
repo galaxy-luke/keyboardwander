@@ -18,6 +18,7 @@ data class KeyboardWanderPrefs(
     val heightPercent: Int = 100,             // 75..140
     val fontScalePercent: Int = 100,          // 80..140
     val keyCornerRadiusDp: Int = 5,           // 0..14 dp customizable keycap corner radius
+    val keyHitInsetPercent: Int = 5,          // 0..20 % invisible per-side key hit-area inset (visual size unchanged)
     val resizeEditorMode: Int = 0,            // 0 = numeric sliders, 1 = SwiftKey-style live visual drag
     val zhInputMode: Int = ZH_MODE_DAQIAN_41, // 0=Daqian41, 1=Zhuyin3x4, 2=5-Stroke, 3=FullPinyin, 4=DoublePinyin, 5=ETen26, 6=Hsu26
     val doublePinyinScheme: Int = 1,          // 1 = 小鶴, 2 = 自然碼, 3 = 微軟, 4 = 國標/智能ABC
@@ -271,6 +272,7 @@ data class KeyboardWanderPrefs(
                 heightPercent = p.getProperty("heightPercent")?.toIntOrNull()?.coerceIn(75, 140) ?: 100,
                 fontScalePercent = p.getProperty("fontScalePercent")?.toIntOrNull()?.coerceIn(80, 140) ?: 100,
                 keyCornerRadiusDp = p.getProperty("keyCornerRadiusDp")?.toIntOrNull()?.coerceIn(0, 14) ?: 5,
+                keyHitInsetPercent = p.getProperty("keyHitInsetPercent")?.toIntOrNull()?.coerceIn(0, 20) ?: 5,
                 resizeEditorMode = p.getProperty("resizeEditorMode")?.toIntOrNull()?.coerceIn(0, 1) ?: 0,
                 zhInputMode = p.getProperty("zhInputMode")?.toIntOrNull()?.coerceIn(0, 6) ?: ZH_MODE_DAQIAN_41,
                 doublePinyinScheme = p.getProperty("doublePinyinScheme")?.toIntOrNull()?.coerceIn(1, 4) ?: DOUBLE_PINYIN_XIAOHE,
@@ -341,6 +343,7 @@ data class KeyboardWanderPrefs(
             setProperty("heightPercent", prefs.heightPercent.toString())
             setProperty("fontScalePercent", prefs.fontScalePercent.toString())
             setProperty("keyCornerRadiusDp", prefs.keyCornerRadiusDp.toString())
+            setProperty("keyHitInsetPercent", prefs.keyHitInsetPercent.coerceIn(0, 20).toString())
             setProperty("resizeEditorMode", prefs.resizeEditorMode.toString())
             setProperty("zhInputMode", prefs.zhInputMode.toString())
             setProperty("doublePinyinScheme", prefs.doublePinyinScheme.toString())
