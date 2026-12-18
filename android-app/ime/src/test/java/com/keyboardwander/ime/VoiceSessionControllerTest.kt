@@ -2,34 +2,53 @@ package com.keyboardwander.ime
 
 import android.content.ContextWrapper
 import android.content.ServiceConnection
+import android.content.pm.ApplicationInfo
 import android.os.DeadObjectException
 import android.os.IBinder
 import com.keyboardwander.ipc.IVoiceCallback
 import com.keyboardwander.ipc.IVoiceService
 import com.keyboardwander.ipc.KeyboardWanderPrefs
+import com.keyboardwander.ipc.OfflineModelRegistry
 import com.keyboardwander.ipc.VoiceContract
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
+import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicLong
 
 class VoiceSessionControllerTest {
 
+    private class FakeOfflineContext(private val rootDir: File) : ContextWrapper(null) {
+        private val appInfo = ApplicationInfo()
+        override fun getSystemService(name: String): Any? = null
+        override fun getFilesDir(): File = rootDir
+        override fun getApplicationInfo(): ApplicationInfo = appInfo
+    }
+
     private class FakeTransport(
         var micGranted: Boolean = true,
         var autoConnectOnBind: Boolean = true,
+        var asyncIpcQueue: MutableList<() -> Unit>? = null,
         var serviceFactory: (() -> IVoiceService)? = null,
     ) : VoiceServiceTransport {
         var bindCalls = 0
         var unbindCalls = 0
+        var nowMs = 10_000L
         var pendingTimeout: Runnable? = null
+        val bindImportantFlags = mutableListOf<Boolean>()
+        val lifecycleEvents = mutableListOf<String>()
+        private val activeConns = mutableMapOf<ServiceConnection, Boolean>()
         private var currentService: IVoiceService? = null
 
         override fun hasMicPermission(): Boolean = micGranted
 
         override fun bind(conn: ServiceConnection, important: Boolean): Boolean {
             bindCalls++
+            bindImportantFlags += important
+            lifecycleEvents += "bind:$important"
+            activeConns[conn] = important
             currentService = serviceFactory?.invoke()
             if (autoConnectOnBind) {
                 conn.onServiceConnected(null, null)
@@ -39,6 +58,8 @@ class VoiceSessionControllerTest {
 
         override fun unbind(conn: ServiceConnection) {
             unbindCalls++
+            val wasImp = activeConns.remove(conn)
+            lifecycleEvents += "unbind:$wasImp"
         }
 
         override fun asInterface(binder: IBinder?): IVoiceService? = currentService
@@ -49,6 +70,25 @@ class VoiceSessionControllerTest {
 
         override fun cancelTimeout(runnable: Runnable) {
             if (pendingTimeout === runnable) pendingTimeout = null
+        }
+
+        override fun runIpc(action: () -> Unit) {
+            val q = asyncIpcQueue
+            if (q != null) {
+                q += action
+            } else {
+                action()
+            }
+        }
+
+        override fun uptimeMs(): Long = nowMs
+
+        fun drainIpc() {
+            val q = asyncIpcQueue ?: return
+            while (q.isNotEmpty()) {
+                val next = q.removeAt(0)
+                next()
+            }
         }
     }
 
@@ -85,7 +125,14 @@ class VoiceSessionControllerTest {
         private val onStart: (Long, Int, IVoiceCallback?) -> Boolean,
     ) : IVoiceService.Default() {
         var startCalls = 0
+        var finishCalls = 0
+        var killCalls = 0
+        var prewarmCalls = 0
+        val killReasons = mutableListOf<String?>()
         override fun getProtocolVersion(): Int = VoiceContract.PROTOCOL_VERSION
+        override fun prewarm(engineMode: Int, vadThresholdX100: Int) {
+            prewarmCalls++
+        }
         override fun startSession(
             sessionNonce: Long,
             engineMode: Int,
@@ -96,6 +143,13 @@ class VoiceSessionControllerTest {
         ): Boolean {
             startCalls++
             return onStart(sessionNonce, engineMode, callback)
+        }
+        override fun finishSession(sessionNonce: Long) {
+            finishCalls++
+        }
+        override fun killAudioSession(sessionNonce: Long, reason: String?) {
+            killCalls++
+            killReasons += reason
         }
     }
 
@@ -256,5 +310,137 @@ class VoiceSessionControllerTest {
         ctrl.voiceConn.onNullBinding(null)
         assertEquals(VoiceContract.STATE_PAUSED_MANUAL, ctrl.state)
         assertEquals(2, transport.unbindCalls)
+    }
+
+    @Test
+    fun prewarmBindingUpgradesToImportantWithoutDroppingServiceBeforeBind() {
+        val tempRoot = Files.createTempDirectory("fk_voice_prewarm_test").toFile()
+        try {
+            val whisperDir = File(tempRoot, OfflineModelRegistry.WHISPER_DIR_REL).apply { mkdirs() }
+            File(whisperDir, "base-encoder.int8.onnx").writeBytes(ByteArray(2048) { 1 })
+            File(whisperDir, "base-decoder.int8.onnx").writeBytes(ByteArray(2048) { 2 })
+            File(whisperDir, "base-tokens.txt").writeText("0 a\n".repeat(64))
+
+            val ctx = FakeOfflineContext(tempRoot)
+            val svc = FakeVoiceService { _, _, _ -> true }
+            val transport = FakeTransport(micGranted = true) { svc }
+            val host = FakeHost(KeyboardWanderPrefs(voiceEngineMode = KeyboardWanderPrefs.VOICE_WHISPER))
+            val ctrl = VoiceSessionController(ctx, AtomicLong(0L), DiagnosticsRingBuffer(), host, transport)
+
+            // Run one offline session so isOfflineVoiceRecentlyUsed() is true, then close & unbind on idle.
+            ctrl.toggleVoice()
+            assertEquals(1, svc.startCalls)
+            ctrl.killSession("done")
+            ctrl.unbindIfIdle()
+
+            transport.lifecycleEvents.clear()
+            ctrl.prewarmIfReady(sensitive = false, voiceReadyNow = true)
+            assertEquals(listOf("bind:false"), transport.lifecycleEvents)
+            assertTrue("Expected prewarm() to run on prewarmConn", svc.prewarmCalls >= 1)
+
+            // Clear debounce window, then reopen voice: important bind MUST happen BEFORE prewarm unbind!
+            transport.nowMs += VoiceSessionController.TOGGLE_DEBOUNCE_MS + 50L
+            ctrl.toggleVoice()
+
+            assertEquals(
+                listOf("bind:false", "bind:true", "unbind:false"),
+                transport.lifecycleEvents,
+            )
+            assertEquals(2, svc.startCalls)
+            assertEquals(VoiceContract.STATE_LOADING, ctrl.state)
+            assertEquals(true, transport.bindImportantFlags.last())
+        } finally {
+            tempRoot.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun toggleVoiceDebouncesRapidRepeatedLongPressesWithin350ms() {
+        val svc = FakeVoiceService { _, _, _ -> true }
+        val transport = FakeTransport(micGranted = true) { svc }
+        val host = FakeHost()
+        val ctrl = VoiceSessionController(ContextWrapper(null), AtomicLong(0L), DiagnosticsRingBuffer(), host, transport)
+
+        ctrl.toggleVoice()
+        assertEquals(VoiceContract.STATE_LOADING, ctrl.state)
+        assertEquals(1, svc.startCalls)
+
+        // Rapid second press within 350ms MUST be ignored so the state machine & layout don't thrash
+        transport.nowMs += 150L
+        ctrl.toggleVoice()
+        assertEquals(VoiceContract.STATE_LOADING, ctrl.state)
+        assertEquals(0, svc.killCalls)
+
+        // Past 350ms, toggle closes cleanly
+        transport.nowMs += 250L
+        ctrl.toggleVoice()
+        assertEquals(VoiceContract.STATE_IDLE, ctrl.state)
+        assertEquals(1, svc.killCalls)
+
+        // Explicit engine switch bypasses debounce immediately
+        transport.nowMs += 50L
+        ctrl.toggleVoice(KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM)
+        assertEquals(VoiceContract.STATE_LOADING, ctrl.state)
+        assertEquals(2, svc.startCalls)
+    }
+
+    @Test
+    fun asyncStartSessionResultIgnoredAndKilledIfUserCancelledInFlight() {
+        val svc = FakeVoiceService { _, _, _ -> true }
+        val queue = mutableListOf<() -> Unit>()
+        val transport = FakeTransport(micGranted = true, asyncIpcQueue = queue) { svc }
+        val host = FakeHost()
+        val ctrl = VoiceSessionController(ContextWrapper(null), AtomicLong(0L), DiagnosticsRingBuffer(), host, transport)
+
+        ctrl.toggleVoice(KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM)
+        // Only getProtocolVersion should be queued right after bind
+        assertEquals(1, queue.size)
+        assertEquals(0, svc.startCalls)
+
+        // Run getProtocolVersion -> queues startSession
+        queue.removeAt(0).invoke()
+        assertEquals(1, queue.size)
+
+        // User cancels BEFORE startSession executes on background IPC thread
+        ctrl.killSession("user_closed_bar")
+        assertEquals(VoiceContract.STATE_IDLE, ctrl.state)
+        assertEquals(0L, ctrl.activeNonce)
+
+        // Drain queued IPC (startSession returns true -> controller sends stale_start_cancelled killAudioSession)
+        transport.drainIpc()
+
+        assertEquals(VoiceContract.STATE_IDLE, ctrl.state)
+        assertEquals(0L, ctrl.activeNonce)
+        assertTrue(svc.killReasons.contains("stale_start_cancelled"))
+    }
+
+    @Test
+    fun staleFalseStartReturnDoesNotClobberActiveRebindRetry() {
+        var attempt = 0
+        val freshSvc = FakeVoiceService { _, _, _ -> true }
+        lateinit var restartingSvc: FakeVoiceService
+        restartingSvc = FakeVoiceService { nonce, _, cb ->
+            // Simulate oneway DETAIL_SERVICE_RESTARTING arriving and triggering rebindForRetry
+            // BEFORE startSession's synchronous `false` return is handled back on the UI caller.
+            cb?.onError(nonce, VoiceContract.ERR_ENGINE_ERR, VoiceContract.DETAIL_SERVICE_RESTARTING)
+            false
+        }
+        val transport = FakeTransport(micGranted = true) {
+            attempt++
+            if (attempt == 1) restartingSvc else freshSvc
+        }
+        val host = FakeHost()
+        val ctrl = VoiceSessionController(ContextWrapper(null), AtomicLong(0L), DiagnosticsRingBuffer(), host, transport)
+
+        ctrl.toggleVoice(KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM)
+
+        assertEquals(2, transport.bindCalls)
+        assertEquals(1, freshSvc.startCalls)
+        assertEquals(VoiceContract.STATE_LOADING, ctrl.state)
+        assertTrue(ctrl.activeNonce > 0L)
+        assertFalse(
+            "Stale false return must not clobber active retry into PAUSED_MANUAL, got: ${host.stateHistory}",
+            ctrl.state == VoiceContract.STATE_PAUSED_MANUAL,
+        )
     }
 }

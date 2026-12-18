@@ -3,14 +3,12 @@ package com.keyboardwander.offlineai
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
-import android.media.audiofx.AcousticEchoCanceler
-import android.media.audiofx.AutomaticGainControl
 import android.media.audiofx.NoiseSuppressor
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.sqrt
 
 /**
- * Hardware-assisted 16kHz mono PCM capture pipeline with safe cross-thread stop signaling
+ * Hardware-assisted 16kHz mono PCM capture pipeline with lock-free init/stop signaling
  * and zero-retention PCM scrubbing helpers shared across Whisper, Zipformer, and Hybrid sessions.
  */
 internal class PcmAudioCapturer(
@@ -22,13 +20,19 @@ internal class PcmAudioCapturer(
         val nonZeroSamples: Int,
     )
 
-    private var audioRecord: AudioRecord? = null
-    private var noiseSuppressor: NoiseSuppressor? = null
-    private var echoCanceler: AcousticEchoCanceler? = null
-    private var gainControl: AutomaticGainControl? = null
+    private class CaptureHandle(
+        val rec: AudioRecord,
+        val ns: NoiseSuppressor?,
+    ) {
+        val stopReleaseLock = Any()
+        @Volatile var released = false
+    }
 
-    /** Must be called under [sessionLock] on the capture thread. */
-    fun startRecordingLocked(): AudioRecord? {
+    private var activeHandle: CaptureHandle? = null
+
+    /** Constructs AudioRecord + optional NoiseSuppressor and starts recording OUTSIDE [sessionLock]. */
+    fun startRecording(isCancelled: () -> Boolean): AudioRecord? {
+        if (isCancelled()) return null
         val sampleRate = VoiceModelStore.SAMPLE_RATE
         val minBuf = AudioRecord.getMinBufferSize(
             sampleRate,
@@ -43,56 +47,82 @@ internal class PcmAudioCapturer(
             minBuf * 2,
         )
         if (rec.state != AudioRecord.STATE_INITIALIZED) {
-            rec.release()
+            runCatching { rec.release() }
             return null
         }
-        val sid = rec.audioSessionId
-        runCatching {
+        if (isCancelled()) {
+            runCatching { rec.release() }
+            return null
+        }
+        val ns = runCatching {
             if (NoiseSuppressor.isAvailable()) {
-                noiseSuppressor = NoiseSuppressor.create(sid)?.apply { enabled = true }
+                NoiseSuppressor.create(rec.audioSessionId)?.apply { enabled = true }
+            } else {
+                null
+            }
+        }.getOrNull()
+        val handle = CaptureHandle(rec, ns)
+        var cancelledBeforePublish = false
+        synchronized(sessionLock) {
+            if (isCancelled()) {
+                cancelledBeforePublish = true
+            } else {
+                activeHandle = handle
+                recording.set(true)
             }
         }
-        runCatching {
-            if (AcousticEchoCanceler.isAvailable()) {
-                echoCanceler = AcousticEchoCanceler.create(sid)?.apply { enabled = true }
+        if (cancelledBeforePublish) {
+            runCatching { ns?.release() }
+            runCatching { rec.release() }
+            return null
+        }
+        val started = synchronized(handle.stopReleaseLock) {
+            if (handle.released || isCancelled()) {
+                false
+            } else {
+                runCatching {
+                    handle.rec.startRecording()
+                    true
+                }.getOrDefault(false)
             }
         }
-        runCatching {
-            if (AutomaticGainControl.isAvailable()) {
-                gainControl = AutomaticGainControl.create(sid)?.apply { enabled = true }
-            }
+        if (!started || isCancelled()) {
+            releaseOnCaptureThread()
+            return null
         }
-        audioRecord = rec
-        recording.set(true)
-        rec.startRecording()
-        return rec
+        return handle.rec
     }
 
-    /** Safe to call from Binder threads under [sessionLock]: unblocks rec.read() without releasing cross-thread. */
-    fun requestStopNonReleasingLocked() {
+    /** Called under [sessionLock]: clears recording state and returns a non-releasing stop runnable for off-lock execution. */
+    fun detachStopSignalLocked(): Runnable? {
         recording.set(false)
-        runCatching { audioRecord?.stop() }
+        val h = activeHandle ?: return null
+        return Runnable {
+            synchronized(h.stopReleaseLock) {
+                if (!h.released) {
+                    runCatching { h.rec.stop() }
+                }
+            }
+        }
     }
 
     /** Called EXCLUSIVELY on captureWorker (in normal stop & finally) once rec.read() has exited! */
     fun releaseOnCaptureThread() {
-        val rec: AudioRecord?
-        val ns: NoiseSuppressor?
-        val ec: AcousticEchoCanceler?
-        val agc: AutomaticGainControl?
+        val h: CaptureHandle?
         synchronized(sessionLock) {
             recording.set(false)
-            rec = audioRecord; audioRecord = null
-            ns = noiseSuppressor; noiseSuppressor = null
-            ec = echoCanceler; echoCanceler = null
-            agc = gainControl; gainControl = null
+            h = activeHandle
+            activeHandle = null
         }
-        runCatching { ns?.release() }
-        runCatching { ec?.release() }
-        runCatching { agc?.release() }
-        if (rec != null) {
-            runCatching { rec.stop() }
-            runCatching { rec.release() }
+        if (h != null) {
+            synchronized(h.stopReleaseLock) {
+                if (!h.released) {
+                    h.released = true
+                    runCatching { h.ns?.release() }
+                    runCatching { h.rec.stop() }
+                    runCatching { h.rec.release() }
+                }
+            }
         }
     }
 

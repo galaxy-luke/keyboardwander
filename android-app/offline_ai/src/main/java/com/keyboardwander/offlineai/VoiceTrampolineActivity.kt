@@ -3,6 +3,7 @@ package com.keyboardwander.offlineai
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
+import android.view.WindowManager
 
 /**
  * Zero-flicker 1px translucent trampoline Activity in :offline_ai.
@@ -12,6 +13,14 @@ import android.os.Bundle
 class VoiceTrampolineActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window?.apply {
+            addFlags(
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            )
+            setLayout(1, 1)
+        }
         val nonce = intent.getLongExtra(OfflineVoiceService.EXTRA_NONCE, 0L)
         if (nonce > 0L) {
             val svcIntent = Intent(this, OfflineVoiceService::class.java).apply {

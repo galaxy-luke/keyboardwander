@@ -1,13 +1,15 @@
 # AGENTS.md — Project Architecture, Licensing & Zero-PII Security Constitution
 
-When working in this repository (`Keyboard-Wander`), you MUST read `MASTER-BLUEPRINT.md` first and enforce the following non-negotiable rules across every file, script, dependency, and architectural decision:
+When working in this repository (`Keyboard-Wander`), you MUST read `MASTER-BLUEPRINT.md` and `docs/05-Android-Closed-Beta-Baseline-and-Guardrails.md` first, and enforce the following non-negotiable rules across every file, script, dependency, and architectural decision:
 
 ## 1. Documentation Source of Truth
 - **`MASTER-BLUEPRINT.md`**: Single master blueprint consolidating product positioning, competitor benchmarks (ChaoZhuyin / Gboard / SwiftKey), approved open-source stack, full V1.0 feature checklist, post-quantum security architecture, admin console, and Stage 0–3 roadmap.
+- **`docs/05-Android-Closed-Beta-Baseline-and-Guardrails.md`**: **Android Closed-Beta engineering baseline (`v1.3.11 / versionCode 56`), exact dependency/version matrix, 3-process architecture, Play Billing 9.2.1 IAP specs, data asset inventory, Gate 4 enforcement rules, historical bug/conflict regression ledger (`v0.6.1 → v1.3.11`), and pre-submission checklist — MUST be consulted before submitting any new feature or bugfix.**
 - **`docs/00-Master-Proposal-and-Competitor-Comparison.md`**: Executive decision & competitor comparison matrix.
 - **`docs/01-PRD-Product-Requirements.md`**: Detailed functional specs, iOS/Android dual-process memory budgets, and `.langpack` plugin schema.
 - **`docs/02-Lexicon-Security-and-Compliance-Whitepaper.md`**: Open-source license audit, zero-PII guarantees, and App Store (4.4.1 / 3.1.1) & Google Play review checklists.
 - **`docs/03-Operations-Admin-and-Hotfix-Architecture.md`**: Cloudflare/GitHub serverless admin console, `BLAKE3` + `SHA-512` hashing, `Ed25519` + NIST `ML-DSA-65` hybrid post-quantum signing, declarative hotfixes, and user-inspected zero-PII debug reports.
+- **`docs/04-Google-Play-Store-Listing.md`**: Google Play store listing copy, Data Safety declaration rules, Play Billing consumable tip SKUs, and Release keystore/AAB build commands.
 
 ## 2. Hard Architectural & Memory Invariants
 1. **Native Keyboard UI + Shared C++/Rust Core ONLY**: Never use Flutter or React Native for the keyboard extension UI (`UIInputViewController` on iOS / `InputMethodService` on Android).

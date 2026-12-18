@@ -182,3 +182,5 @@ flowchart TD
 | **Stage 1：Android 完整版 ＋ 抗量子更新與單人維運後台** | **第 3 ～ 6 週** | 補齊 `librime` 拼音雙拼、自研 `SQLCipher UserDb` 全加密、密碼專用數字列與裝甲態、`ML Kit` 疊寫手寫、設定頁無段放大滑桿／AdMob(`npa=1`)／小費罐 IAP，以及 Cloudflare 單人維運後台與 `BLAKE3 + ML-DSA` 簽章更新鏈，上架 Google Play。 | Android 鍵盤模組抓包 **0 外部網路流量**；冷啟動 ≤ 70ms；完成 Google Play 審核上線。 |
 | **Stage 2：iOS 雙平台完整版攻堅與上架** | **第 7 ～ 12 週** | 複用成熟 `core-engine` 交叉編譯 `.xcframework`；以原生 Swift `UIKit` 打造 `< 40MB` 極致輕量鍵盤擴充（嚴測 `hasFullAccess == false` 滿血離線打字）；實作主程式 `WhisperKit (ANE)` ＋ 靈動島背景語音橋接，上架 App Store。 | 老款 iPhone 連續打字＋手寫 30 分鐘零 Jetsam 閃退；一次通過 App Store 4.4.1 & 3.1.1 審核。 |
 | **Stage 3：V2.0 多國語言 `.langpack` 擴張** | **V1.0 上線後持續迭代** | 透過維運後台按需簽發日語（`Mozc`）、韓語、泰語、越南語及歐美拉丁語系 `.langpack` 擴充包推向國際市場。 | 新增任何外語無需改動鍵盤底層架構，僅由後台下發 `.langpack` 即可熱掛載。 |
+
+> **V1.1 注音核心體驗升級規劃（已建檔待實作）**：大千 41 鍵「聲韻母按反」自動重排容錯（`ㄜㄓˋ` → `這`）、長句分段改詞（複用 `ReadingGrid` 游標與段落覆寫不整句清空），以及首碼注音「前 1～2 字上下文習慣性關聯」（結合 `AssociatedPhrasesV2` 與 `SQLCipher` 習慣轉移），完整設計與驗收規格見 [zhuyin_transposition_and_segment_editing.md](docs/designs/zhuyin_transposition_and_segment_editing.md)。

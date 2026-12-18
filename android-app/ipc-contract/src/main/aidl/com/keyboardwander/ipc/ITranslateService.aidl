@@ -8,5 +8,5 @@ interface ITranslateService {
     void downloadLanguage(String langCode, ITranslateCallback callback);
     void deleteLanguage(String langCode, ITranslateCallback callback);
     void translate(long requestId, String sourceLang, String targetLang, String text, ITranslateCallback callback);
-    void releaseTranslators();
+    oneway void releaseTranslators();
 }

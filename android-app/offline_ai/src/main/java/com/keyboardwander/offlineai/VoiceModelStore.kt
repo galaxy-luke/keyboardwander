@@ -152,7 +152,7 @@ internal class VoiceModelStore(
             val modelCfg = OfflineModelConfig(
                 whisper = whisperCfg,
                 tokens = File(modelDir, "base-tokens.txt").absolutePath,
-                numThreads = 3,
+                numThreads = 2,
                 debug = false,
                 provider = "cpu",
             )
@@ -203,7 +203,7 @@ internal class VoiceModelStore(
             val modelCfg = OnlineModelConfig(
                 transducer = OnlineTransducerModelConfig(encoder = enc, decoder = dec, joiner = join),
                 tokens = tok,
-                numThreads = 3,
+                numThreads = 2,
                 debug = false,
                 provider = "cpu",
             )

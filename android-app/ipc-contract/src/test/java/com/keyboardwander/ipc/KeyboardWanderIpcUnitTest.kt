@@ -11,6 +11,8 @@ import java.nio.file.Files
 import java.nio.file.attribute.FileTime
 import java.time.Instant
 import java.util.Properties
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class KeyboardWanderIpcUnitTest {
 
@@ -517,6 +519,43 @@ class KeyboardWanderIpcUnitTest {
         assertEquals(4, shortLabels.map { it.first }.toSet().size)
         assertEquals(4, shortLabels.map { it.second }.toSet().size)
         assertEquals("Google", OfflineModelRegistry.engineShortLabel(KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM))
+    }
+
+    @Test
+    fun prefsLoadDoesNotBlockWhileMetricsLockIsHeld() {
+        val dir = Files.createTempDirectory("fk_prefs_lock_split_test").toFile()
+        try {
+            val prefsFile = File(dir, "fk_prefs.properties")
+            val props = KeyboardWanderPrefs.toProperties(KeyboardWanderPrefs(heightPercent = 115))
+            prefsFile.outputStream().use { props.store(it, null) }
+
+            val enteredMetricsLock = CountDownLatch(1)
+            val releaseMetricsLock = CountDownLatch(1)
+            val lockerThread = Thread {
+                KeyboardWanderPrefs.withMetricsLockForTest {
+                    enteredMetricsLock.countDown()
+                    releaseMetricsLock.await(5, TimeUnit.SECONDS)
+                }
+            }
+            lockerThread.start()
+            assertTrue("Background thread failed to acquire metricsLock", enteredMetricsLock.await(2, TimeUnit.SECONDS))
+
+            val t0 = System.nanoTime()
+            val loaded = KeyboardWanderPrefs.loadFromFile(prefsFile)
+            val elapsedMs = (System.nanoTime() - t0) / 1_000_000L
+
+            assertEquals(115, loaded.heightPercent)
+            assertTrue("loadFromFile blocked on metricsLock for ${elapsedMs}ms", elapsedMs < 500L)
+
+            releaseMetricsLock.countDown()
+            lockerThread.join(2_000L)
+
+            val wroteMetrics = KeyboardWanderPrefs.writeImeMetricsToDir(dir, "{\"ok\":true}")
+            assertTrue(wroteMetrics)
+            assertEquals("{\"ok\":true}", File(dir, "fk_ime_metrics.json").readText())
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 
     private fun contrastRatio(fg: Int, bg: Int): Double {

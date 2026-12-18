@@ -18,6 +18,9 @@ import com.keyboardwander.ipc.IVoiceService
 import com.keyboardwander.ipc.KeyboardWanderPrefs
 import com.keyboardwander.ipc.OfflineModelRegistry
 import com.keyboardwander.ipc.VoiceContract
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
 internal interface VoiceServiceTransport {
@@ -27,10 +30,22 @@ internal interface VoiceServiceTransport {
     fun asInterface(binder: IBinder?): IVoiceService?
     fun scheduleTimeout(delayMs: Long, runnable: Runnable) {}
     fun cancelTimeout(runnable: Runnable) {}
+    fun runIpc(action: () -> Unit) = action()
+    fun uptimeMs(): Long = SystemClock.elapsedRealtime()
+    fun shutdown() {}
 }
 
 internal class AndroidVoiceServiceTransport(private val context: Context) : VoiceServiceTransport {
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val ipcExecutor = ThreadPoolExecutor(
+        1,
+        1,
+        0L,
+        TimeUnit.MILLISECONDS,
+        LinkedBlockingQueue(),
+        { r -> Thread(r, "fk-ime-voice-ipc").apply { isDaemon = true } },
+        ThreadPoolExecutor.DiscardPolicy(),
+    )
 
     override fun hasMicPermission(): Boolean =
         context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -61,6 +76,18 @@ internal class AndroidVoiceServiceTransport(private val context: Context) : Voic
 
     override fun cancelTimeout(runnable: Runnable) {
         mainHandler.removeCallbacks(runnable)
+    }
+
+    override fun runIpc(action: () -> Unit) {
+        if (!ipcExecutor.isShutdown) {
+            ipcExecutor.execute { action() }
+        }
+    }
+
+    override fun uptimeMs(): Long = SystemClock.elapsedRealtime()
+
+    override fun shutdown() {
+        ipcExecutor.shutdown()
     }
 }
 
@@ -109,6 +136,10 @@ internal class VoiceSessionController(
     private var voiceBinder: IBinder? = null
     private var voiceBound: Boolean = false
     private var boundImportant: Boolean = false
+    private var prewarmService: IVoiceService? = null
+    private var prewarmBound: Boolean = false
+    private var bindGeneration: Long = 0L
+    private var lastToggleMs: Long = 0L
     private var failedStartNonce: Long = 0L
     private var rebindAttemptedNonce: Long = 0L
 
@@ -119,7 +150,7 @@ internal class VoiceSessionController(
         get() = state == VoiceContract.STATE_LISTENING || state == VoiceContract.STATE_TRANSCRIBING
 
     fun isOfflineVoiceRecentlyUsed(): Boolean =
-        lastOfflineUsedMs > 0L && (SystemClock.elapsedRealtime() - lastOfflineUsedMs) <= 15L * 60_000L
+        lastOfflineUsedMs > 0L && (transport.uptimeMs() - lastOfflineUsedMs) <= 15L * 60_000L
 
     private val bindTimeoutRunnable = Runnable {
         host.runOnUiThreadSafe {
@@ -138,6 +169,7 @@ internal class VoiceSessionController(
     }
 
     private fun releaseBinding() {
+        bindGeneration++
         transport.cancelTimeout(bindTimeoutRunnable)
         unlinkDeathRecipient()
         voiceService = null
@@ -148,15 +180,61 @@ internal class VoiceSessionController(
         }
     }
 
+    private fun releasePrewarmBinding() {
+        prewarmService = null
+        if (prewarmBound) {
+            transport.unbind(prewarmConn)
+            prewarmBound = false
+        }
+    }
+
+    private val prewarmConn: ServiceConnection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            val svc = transport.asInterface(service)
+            if (svc == null) {
+                releasePrewarmBinding()
+                return
+            }
+            prewarmService = svc
+            val prefs = host.currentPrefs()
+            if (state == VoiceContract.STATE_IDLE && isOfflineVoiceRecentlyUsed() &&
+                prefs.voiceEngineMode != KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM &&
+                !host.isArmorOrPasswordLocked() && host.isUserUnlockedSafe()
+            ) {
+                val mode = prefs.voiceEngineMode
+                val vadX100 = prefs.vadThresholdX100()
+                transport.runIpc {
+                    if (OfflineModelRegistry.isEngineReady(context, mode)) {
+                        runCatching { svc.prewarm(mode, vadX100) }
+                    }
+                }
+            }
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            releasePrewarmBinding()
+        }
+
+        override fun onBindingDied(name: ComponentName?) {
+            releasePrewarmBinding()
+        }
+
+        override fun onNullBinding(name: ComponentName?) {
+            releasePrewarmBinding()
+        }
+    }
+
     private val voiceDeathRecipient: IBinder.DeathRecipient = IBinder.DeathRecipient {
         host.runOnUiThreadSafe {
             diag.record(DiagnosticsRingBuffer.EVT_OFFLINE_AI_DIED, activeNonce)
             releaseBinding()
+            releasePrewarmBinding()
             state = VoiceContract.STATE_IDLE
             activeNonce = 0L
             failedStartNonce = 0L
             sessionOverrideMode = null
             hasPartialComposing = false
+            lastToggleMs = 0L
             host.onUpdateVoiceBarState(VoiceContract.STATE_IDLE)
             host.onServiceRestartedToast("語音服務已重啟，請再按一次")
         }
@@ -175,27 +253,47 @@ internal class VoiceSessionController(
             transport.cancelTimeout(bindTimeoutRunnable)
             unlinkDeathRecipient()
             val svc = transport.asInterface(service)
-            val proto = runCatching { svc?.protocolVersion ?: 0 }.getOrDefault(0)
-            if (svc == null || proto < VoiceContract.PROTOCOL_VERSION) {
+            if (svc == null) {
                 releaseBinding()
                 state = VoiceContract.STATE_PAUSED_MANUAL
                 activeNonce = 0L
-                host.onUpdateVoiceBarState(VoiceContract.STATE_PAUSED_MANUAL, "語音服務協定版本不相容 ($proto)")
+                host.onUpdateVoiceBarState(VoiceContract.STATE_PAUSED_MANUAL, "語音服務協定版本不相容 (0)")
                 return
             }
-            voiceService = svc
-            voiceBinder = service
-            runCatching { service?.linkToDeath(voiceDeathRecipient, 0) }
+            val gen = bindGeneration
+            val connectedBinder = service
+            transport.runIpc {
+                val proto = runCatching { svc.protocolVersion }.getOrDefault(0)
+                host.runOnUiThreadSafe {
+                    if (gen != bindGeneration || !voiceBound) return@runOnUiThreadSafe
+                    transport.cancelTimeout(bindTimeoutRunnable)
+                    if (proto < VoiceContract.PROTOCOL_VERSION) {
+                        releaseBinding()
+                        state = VoiceContract.STATE_PAUSED_MANUAL
+                        activeNonce = 0L
+                        host.onUpdateVoiceBarState(VoiceContract.STATE_PAUSED_MANUAL, "語音服務協定版本不相容 ($proto)")
+                        return@runOnUiThreadSafe
+                    }
+                    voiceService = svc
+                    voiceBinder = connectedBinder
+                    runCatching { connectedBinder?.linkToDeath(voiceDeathRecipient, 0) }
 
-            val prefs = host.currentPrefs()
-            if (state == VoiceContract.STATE_LOADING && activeNonce > 0L) {
-                launchOnBoundService(activeNonce)
-            } else if (state == VoiceContract.STATE_IDLE && isOfflineVoiceRecentlyUsed() &&
-                prefs.voiceEngineMode != KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM &&
-                !host.isArmorOrPasswordLocked() && host.isUserUnlockedSafe() &&
-                OfflineModelRegistry.isEngineReady(context, prefs.voiceEngineMode)
-            ) {
-                runCatching { svc.prewarm(prefs.voiceEngineMode, prefs.vadThresholdX100()) }
+                    val prefs = host.currentPrefs()
+                    if (state == VoiceContract.STATE_LOADING && activeNonce > 0L) {
+                        launchOnBoundService(activeNonce)
+                    } else if (state == VoiceContract.STATE_IDLE && isOfflineVoiceRecentlyUsed() &&
+                        prefs.voiceEngineMode != KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM &&
+                        !host.isArmorOrPasswordLocked() && host.isUserUnlockedSafe()
+                    ) {
+                        val mode = prefs.voiceEngineMode
+                        val vadX100 = prefs.vadThresholdX100()
+                        transport.runIpc {
+                            if (OfflineModelRegistry.isEngineReady(context, mode)) {
+                                runCatching { svc.prewarm(mode, vadX100) }
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -208,6 +306,7 @@ internal class VoiceSessionController(
             failedStartNonce = 0L
             sessionOverrideMode = null
             hasPartialComposing = false
+            lastToggleMs = 0L
             host.runOnUiThreadSafe {
                 if (state == VoiceContract.STATE_IDLE && activeNonce == 0L) {
                     host.onUpdateVoiceBarState(VoiceContract.STATE_IDLE)
@@ -219,11 +318,13 @@ internal class VoiceSessionController(
             host.runOnUiThreadSafe {
                 diag.record(DiagnosticsRingBuffer.EVT_OFFLINE_AI_DIED, activeNonce)
                 releaseBinding()
+                releasePrewarmBinding()
                 state = VoiceContract.STATE_IDLE
                 activeNonce = 0L
                 failedStartNonce = 0L
                 sessionOverrideMode = null
                 hasPartialComposing = false
+                lastToggleMs = 0L
                 host.onUpdateVoiceBarState(VoiceContract.STATE_IDLE)
                 host.onServiceRestartedToast("語音服務已重啟，請再按一次")
             }
@@ -237,6 +338,7 @@ internal class VoiceSessionController(
                 failedStartNonce = 0L
                 sessionOverrideMode = null
                 hasPartialComposing = false
+                lastToggleMs = 0L
                 host.onUpdateVoiceBarState(VoiceContract.STATE_PAUSED_MANUAL, "語音服務繫結異常，請重試")
             }
         }
@@ -350,6 +452,13 @@ internal class VoiceSessionController(
     }
 
     fun toggleVoice(overrideEngineMode: Int? = null) {
+        if (overrideEngineMode == null) {
+            val now = transport.uptimeMs()
+            if (lastToggleMs > 0L && (now - lastToggleMs) in 0L until TOGGLE_DEBOUNCE_MS) {
+                return
+            }
+            lastToggleMs = now
+        }
         if (!host.isUserUnlockedSafe() || host.isDeviceLockedSafe()) {
             host.onUpdateVoiceBarState(VoiceContract.STATE_PAUSED_MANUAL, "鎖屏狀態停用語音")
             return
@@ -359,9 +468,13 @@ internal class VoiceSessionController(
             return
         }
         if (overrideEngineMode == null && state == VoiceContract.STATE_LISTENING) {
+            val svc = voiceService
+            val nonceToFinish = activeNonce
             state = VoiceContract.STATE_TRANSCRIBING
             host.onUpdateVoiceBarState(VoiceContract.STATE_TRANSCRIBING)
-            runCatching { voiceService?.finishSession(activeNonce) }
+            if (svc != null && nonceToFinish > 0L) {
+                transport.runIpc { runCatching { svc.finishSession(nonceToFinish) } }
+            }
             return
         }
         if (overrideEngineMode == null &&
@@ -405,7 +518,7 @@ internal class VoiceSessionController(
 
         activeEngineMode = targetMode
         if (targetMode != KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM) {
-            lastOfflineUsedMs = SystemClock.elapsedRealtime()
+            lastOfflineUsedMs = transport.uptimeMs()
         }
         host.onPrepareStartUi(targetMode)
 
@@ -416,7 +529,7 @@ internal class VoiceSessionController(
         host.onUpdateVoiceBarState(VoiceContract.STATE_LOADING)
         diag.record(DiagnosticsRingBuffer.EVT_VOICE_START, nonce)
 
-        if (voiceService != null) {
+        if (voiceService != null && boundImportant) {
             launchOnBoundService(nonce)
         } else {
             bindServiceSafe(important = true)
@@ -429,13 +542,20 @@ internal class VoiceSessionController(
             prefs.voiceEngineMode == KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM ||
             !isOfflineVoiceRecentlyUsed()
         ) return
+        val mode = prefs.voiceEngineMode
+        val vadX100 = prefs.vadThresholdX100()
         val existing = voiceService
         if (existing != null) {
-            runCatching { existing.prewarm(prefs.voiceEngineMode, prefs.vadThresholdX100()) }
+            transport.runIpc { runCatching { existing.prewarm(mode, vadX100) } }
             return
         }
-        if (!voiceBound) {
-            bindServiceSafe(important = false)
+        val existingPrewarm = prewarmService
+        if (existingPrewarm != null) {
+            transport.runIpc { runCatching { existingPrewarm.prewarm(mode, vadX100) } }
+            return
+        }
+        if (!voiceBound && !prewarmBound) {
+            prewarmBound = transport.bind(prewarmConn, important = false)
         }
     }
 
@@ -445,18 +565,25 @@ internal class VoiceSessionController(
                 host.onFinishPartialComposing()
                 hasPartialComposing = false
             }
-            runCatching { voiceService?.interruptCurrentUtterance(activeNonce) }
+            val svc = voiceService
+            val nonceToInterrupt = activeNonce
+            if (svc != null && nonceToInterrupt > 0L) {
+                transport.runIpc { runCatching { svc.interruptCurrentUtterance(nonceToInterrupt) } }
+            }
         }
     }
 
     fun killSession(reason: String, notifyIdleUi: Boolean = true) {
+        val svc = voiceService
         val nonce = activeNonce
         diag.record(DiagnosticsRingBuffer.EVT_VOICE_STOP, nonce)
         activeNonce = 0L
         state = VoiceContract.STATE_IDLE
         sessionOverrideMode = null
         hasPartialComposing = false
-        runCatching { voiceService?.killAudioSession(nonce, reason) }
+        if (svc != null && nonce > 0L) {
+            transport.runIpc { runCatching { svc.killAudioSession(nonce, reason) } }
+        }
         host.onTrimMemoryAfterVoiceStop()
         if (notifyIdleUi) {
             host.runOnUiThreadSafe {
@@ -468,16 +595,22 @@ internal class VoiceSessionController(
     }
 
     fun unbindIfIdle() {
-        if (voiceBound && state == VoiceContract.STATE_IDLE) {
-            releaseBinding()
+        if (state == VoiceContract.STATE_IDLE) {
+            if (voiceBound) {
+                releaseBinding()
+            }
+            releasePrewarmBinding()
         }
     }
 
     fun destroy() {
         if (state != VoiceContract.STATE_IDLE) {
-            killSession("service_destroy")
+            killSession("service_destroy", notifyIdleUi = false)
         }
         releaseBinding()
+        releasePrewarmBinding()
+        lastToggleMs = 0L
+        transport.shutdown()
     }
 
     private fun rebindForRetry(nonce: Long) {
@@ -496,12 +629,22 @@ internal class VoiceSessionController(
             if (!important || boundImportant) return
             releaseBinding()
         }
-        voiceBound = transport.bind(voiceConn, important)
-        boundImportant = voiceBound && important
-        if (voiceBound && voiceService == null) {
+        val gen = ++bindGeneration
+        voiceBound = true
+        boundImportant = important
+        val boundOk = transport.bind(voiceConn, important)
+        if (!boundOk && bindGeneration == gen) {
+            voiceBound = false
+            boundImportant = false
+        }
+        // Upgrade from non-important prewarm binding ONLY after voiceConn holds a live reference so :offline_ai keeps models warm.
+        if (important && boundOk) {
+            releasePrewarmBinding()
+        }
+        if (bindGeneration == gen && voiceBound && voiceService == null) {
             transport.scheduleTimeout(BIND_TIMEOUT_MS, bindTimeoutRunnable)
         }
-        if (!voiceBound && important) {
+        if (bindGeneration == gen && !voiceBound && important) {
             state = VoiceContract.STATE_PAUSED_MANUAL
             activeNonce = 0L
             host.onUpdateVoiceBarState(VoiceContract.STATE_PAUSED_MANUAL, "無法連接語音服務進程")
@@ -521,40 +664,57 @@ internal class VoiceSessionController(
             host.onUpdateVoiceBarState(VoiceContract.STATE_PAUSED_MANUAL, "語音服務未連線，請重試")
             return
         }
-        val result = runCatching {
-            svc.startSession(
-                nonce,
-                activeEngineMode,
-                !host.isSimplifiedMode(),
-                prefs.voiceSilenceTimeoutSec,
-                prefs.vadThresholdX100(),
-                voiceCallback,
-            )
-        }
-        result.onFailure { err ->
-            if ((err is DeadObjectException || err is RemoteException) && rebindAttemptedNonce != nonce) {
-                rebindForRetry(nonce)
-                return
+        val gen = bindGeneration
+        val engineMode = activeEngineMode
+        val convertToTrad = !host.isSimplifiedMode()
+        val silenceSec = prefs.voiceSilenceTimeoutSec
+        val vadX100 = prefs.vadThresholdX100()
+        val cb = voiceCallback
+        transport.runIpc {
+            val result = runCatching {
+                svc.startSession(
+                    nonce,
+                    engineMode,
+                    convertToTrad,
+                    silenceSec,
+                    vadX100,
+                    cb,
+                )
             }
-            state = VoiceContract.STATE_PAUSED_MANUAL
-            activeNonce = 0L
-            host.onUpdateVoiceBarState(
-                VoiceContract.STATE_PAUSED_MANUAL,
-                "語音連線失敗(${err.javaClass.simpleName})",
-            )
-            return
-        }
-        if (result.getOrDefault(false) == false) {
-            // Preserve failedStartNonce so a oneway IVoiceCallback.onError(nonce, ...)
-            // queued by OfflineVoiceService before returning false still updates the exact error!
-            failedStartNonce = nonce
-            state = VoiceContract.STATE_PAUSED_MANUAL
-            activeNonce = 0L
-            host.onUpdateVoiceBarState(VoiceContract.STATE_PAUSED_MANUAL, "語音啟動失敗，請點 ⚙ 檢查")
+            host.runOnUiThreadSafe {
+                if (activeNonce != nonce || bindGeneration != gen || voiceService !== svc || state == VoiceContract.STATE_IDLE) {
+                    if (result.getOrDefault(false)) {
+                        transport.runIpc { runCatching { svc.killAudioSession(nonce, "stale_start_cancelled") } }
+                    }
+                    return@runOnUiThreadSafe
+                }
+                result.onFailure { err ->
+                    if ((err is DeadObjectException || err is RemoteException) && rebindAttemptedNonce != nonce) {
+                        rebindForRetry(nonce)
+                        return@runOnUiThreadSafe
+                    }
+                    state = VoiceContract.STATE_PAUSED_MANUAL
+                    activeNonce = 0L
+                    host.onUpdateVoiceBarState(
+                        VoiceContract.STATE_PAUSED_MANUAL,
+                        "語音連線失敗(${err.javaClass.simpleName})",
+                    )
+                    return@runOnUiThreadSafe
+                }
+                if (result.getOrDefault(false) == false) {
+                    // Preserve failedStartNonce so a oneway IVoiceCallback.onError(nonce, ...)
+                    // queued by OfflineVoiceService before returning false still updates the exact error!
+                    failedStartNonce = nonce
+                    state = VoiceContract.STATE_PAUSED_MANUAL
+                    activeNonce = 0L
+                    host.onUpdateVoiceBarState(VoiceContract.STATE_PAUSED_MANUAL, "語音啟動失敗，請點 ⚙ 檢查")
+                }
+            }
         }
     }
 
     companion object {
         internal const val BIND_TIMEOUT_MS = 8_000L
+        internal const val TOGGLE_DEBOUNCE_MS = 350L
     }
 }

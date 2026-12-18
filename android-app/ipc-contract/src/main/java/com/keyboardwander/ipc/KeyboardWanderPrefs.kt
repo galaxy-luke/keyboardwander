@@ -153,7 +153,8 @@ data class KeyboardWanderPrefs(
             size = -1L,
         )
 
-        private val inProcessLock = Any()
+        private val prefsLock = Any()
+        private val metricsLock = Any()
         private data class PrefsCache(val path: String, val stamp: FileStamp, val value: KeyboardWanderPrefs)
         @Volatile private var prefsCache: PrefsCache? = null
 
@@ -178,8 +179,13 @@ data class KeyboardWanderPrefs(
         private fun prefsFile(context: Context): File = File(deFilesDir(context), FILE_NAME)
         private fun metricsFile(context: Context): File = File(deFilesDir(context), METRICS_FILE_NAME)
 
-        private inline fun <T> withCrossProcessLock(dir: File, lockName: String, block: () -> T): T {
-            synchronized(inProcessLock) {
+        private inline fun <T> withCrossProcessLock(
+            inProcessMutex: Any,
+            dir: File,
+            lockName: String,
+            block: () -> T,
+        ): T {
+            synchronized(inProcessMutex) {
                 dir.mkdirs()
                 val lockFile = File(dir, lockName)
                 RandomAccessFile(lockFile, "rw").use { raf ->
@@ -193,7 +199,8 @@ data class KeyboardWanderPrefs(
         private fun writeAtomicLocked(target: File, writeBody: (FileOutputStream) -> Unit): Boolean {
             val dir = target.parentFile ?: return false
             dir.mkdirs()
-            val tmp = File(dir, "${target.name}.${Process.myPid()}.${System.nanoTime()}.tmp")
+            val pid = runCatching { Process.myPid().toLong() }.getOrElse { System.identityHashCode(Thread.currentThread()).toLong() }
+            val tmp = File(dir, "${target.name}.$pid.${System.nanoTime()}.tmp")
             return try {
                 FileOutputStream(tmp).use { fos ->
                     writeBody(fos)
@@ -215,7 +222,7 @@ data class KeyboardWanderPrefs(
         fun load(context: Context): KeyboardWanderPrefs = loadFromFile(prefsFile(context))
 
         internal fun loadFromFile(f: File): KeyboardWanderPrefs {
-            synchronized(inProcessLock) {
+            synchronized(prefsLock) {
                 val path = f.absolutePath
                 val stamp = fileStamp(f)
                 val snap = prefsCache
@@ -412,7 +419,7 @@ data class KeyboardWanderPrefs(
             val target = File(dir, FILE_NAME)
             val p = toProperties(prefs)
             runCatching {
-                withCrossProcessLock(dir, LOCK_NAME) {
+                withCrossProcessLock(prefsLock, dir, LOCK_NAME) {
                     val ok = writeAtomicLocked(target) { fos -> p.store(fos, "Keyboard-Wander DE Prefs") }
                     val newStamp = if (ok) fileStamp(target) else null
                     prefsCache = if (newStamp != null) PrefsCache(target.absolutePath, newStamp, prefs) else null
@@ -442,7 +449,7 @@ data class KeyboardWanderPrefs(
             val dir = deFilesDir(context)
             val target = File(dir, FILE_NAME)
             return runCatching {
-                withCrossProcessLock(dir, LOCK_NAME) {
+                withCrossProcessLock(prefsLock, dir, LOCK_NAME) {
                     val updated = transform(loadFromFile(target))
                     val p = toProperties(updated)
                     val ok = writeAtomicLocked(target) { fos -> p.store(fos, "Keyboard-Wander DE Prefs") }
@@ -453,13 +460,18 @@ data class KeyboardWanderPrefs(
             }.getOrElse { load(context) }
         }
 
-        fun writeImeMetricsSnapshot(context: Context, json: String) {
-            val dir = deFilesDir(context)
+        internal fun <T> withMetricsLockForTest(block: () -> T): T = synchronized(metricsLock, block)
+
+        internal fun writeImeMetricsToDir(dir: File, json: String): Boolean {
             val target = File(dir, METRICS_FILE_NAME)
+            return withCrossProcessLock(metricsLock, dir, METRICS_LOCK_NAME) {
+                writeAtomicLocked(target) { fos -> fos.write(json.toByteArray(Charsets.UTF_8)) }
+            }
+        }
+
+        fun writeImeMetricsSnapshot(context: Context, json: String) {
             runCatching {
-                withCrossProcessLock(dir, METRICS_LOCK_NAME) {
-                    writeAtomicLocked(target) { fos -> fos.write(json.toByteArray(Charsets.UTF_8)) }
-                }
+                writeImeMetricsToDir(deFilesDir(context), json)
             }
         }
 

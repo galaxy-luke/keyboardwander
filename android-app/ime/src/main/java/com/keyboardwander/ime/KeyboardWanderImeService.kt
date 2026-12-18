@@ -505,6 +505,8 @@ class KeyboardWanderImeService : InputMethodService() {
     // Isolated :offline_ai AIDL client
     private val sessionNonceGen = AtomicLong(1L)
     private var voiceTempShowKeyboard: Boolean = false
+    @Volatile private var cachedVoiceReadyMode: Int = -1
+    @Volatile private var cachedVoiceReady: Boolean = false
     private lateinit var voiceController: VoiceSessionController
 
     override fun onCreate() {
@@ -566,7 +568,8 @@ class KeyboardWanderImeService : InputMethodService() {
                     if (::topToolbar.isInitialized) topToolbar.showStatus(message)
                 }
                 override fun onTrimMemoryAfterVoiceStop() {
-                    if (!simplifiedMode) engine?.trimMemory(1)
+                    // Retain OpenCC converter & char_readings_ cache across normal voice stops;
+                    // trimming is reserved for real OS memory pressure in onTrimMemory().
                 }
             },
         )
@@ -1620,10 +1623,13 @@ class KeyboardWanderImeService : InputMethodService() {
         keyboardView.applyPrefs(prefs)
         val isDebuggable = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
         perfHud.setHudActive(isDebuggable && prefs.debugPerfHudEnabled)
-        val voiceReadyNow = if (isUserUnlockedSafe()) {
-            OfflineModelRegistry.isEngineReady(this, prefs.voiceEngineMode)
-        } else {
-            false
+        val unlockedNow = isUserUnlockedSafe()
+        val engineModeNow = prefs.voiceEngineMode
+        val voiceReadyNow = when {
+            !unlockedNow -> false
+            engineModeNow == KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM -> true
+            cachedVoiceReadyMode == engineModeNow -> cachedVoiceReady
+            else -> false
         }
         topToolbar.setSimplifiedMode(simplifiedMode)
         topToolbar.showStatus(null)
@@ -1694,9 +1700,6 @@ class KeyboardWanderImeService : InputMethodService() {
         voiceBar.setVoiceCapsuleColor(prefs.voiceCapsuleColor)
         // Apply voice layout mode AFTER sensitive check kills voice (eliminates 1-frame flicker in password box)
         applyVoiceLayoutMode(voiceOpen = ::voiceController.isInitialized && voiceController.isOpen)
-        if (::voiceController.isInitialized) {
-            voiceController.prewarmIfReady(sensitive = sensitive, voiceReadyNow = voiceReadyNow)
-        }
         applyCandidateBarSizing()
         applySideMargins()
         applyBottomSpacerHeight()
@@ -1794,8 +1797,27 @@ class KeyboardWanderImeService : InputMethodService() {
         syncKeyboardLayout()
         syncBodyPanelHeights(resolveBodyPanelHeightPx())
         syncChromeVisibility()
-        if (KeyboardWanderPrefs.consumeOpenResizeOverlayRequest(this)) {
-            mainHandler.post { openResizeOverlay() }
+        ioExecutor.execute {
+            val ready = if (unlockedNow) OfflineModelRegistry.isEngineReady(this, engineModeNow) else false
+            if (unlockedNow) {
+                cachedVoiceReadyMode = engineModeNow
+                cachedVoiceReady = ready
+            }
+            val openResize = KeyboardWanderPrefs.consumeOpenResizeOverlayRequest(this)
+            mainHandler.post {
+                if (inputSessionSeq != sessionSeq) return@post
+                if (unlockedNow) {
+                    if (::topToolbar.isInitialized) {
+                        topToolbar.setVoiceModelReady(ready)
+                    }
+                    if (::voiceController.isInitialized) {
+                        voiceController.prewarmIfReady(sensitive = sensitive, voiceReadyNow = ready)
+                    }
+                }
+                if (openResize) {
+                    openResizeOverlay()
+                }
+            }
         }
     }
 
@@ -1820,11 +1842,8 @@ class KeyboardWanderImeService : InputMethodService() {
         if (::voiceController.isInitialized && voiceController.isOpen) {
             voiceController.killSession("finish_input_view")
         }
-        if (!simplifiedMode) {
-            engine?.trimMemory(1)
-        }
         mainHandler.removeCallbacks(idleUnbindRunnable)
-        mainHandler.postDelayed(idleUnbindRunnable, 95_000L)
+        mainHandler.postDelayed(idleUnbindRunnable, 50_000L)
     }
 
     override fun onUpdateSelection(
@@ -1870,6 +1889,12 @@ class KeyboardWanderImeService : InputMethodService() {
         if (level >= TRIM_MEMORY_UI_HIDDEN) {
             mainHandler.removeCallbacks(boostFlushRunnable)
             flushPendingBoostsAsync()
+        }
+        @Suppress("DEPRECATION")
+        val lowMemLevel = TRIM_MEMORY_RUNNING_LOW
+        if (level >= lowMemLevel) {
+            mainHandler.removeCallbacks(idleUnbindRunnable)
+            unbindIdleOfflineServices()
         }
         if (level >= TRIM_MEMORY_BACKGROUND) {
             val coreLevel = if (level >= TRIM_MEMORY_COMPLETE) 2 else 1
@@ -2674,7 +2699,6 @@ class KeyboardWanderImeService : InputMethodService() {
         window?.window?.decorView?.requestLayout()
         syncChromeVisibility()
         runCatching { hwService?.releaseModel() }
-        engine?.trimMemory(1)
     }
 
     private fun unbindHandwritingService(releaseRemote: Boolean = false) {
