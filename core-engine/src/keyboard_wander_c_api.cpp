@@ -170,6 +170,15 @@ fk_status_t fk_engine_predict_next(fk_engine_t* engine, const char* preceding_ut
   }
 }
 
+void fk_engine_set_preceding_context(fk_engine_t* engine, const char* preceding_utf8,
+                                     size_t in_len) {
+  if (!engine) return;
+  try {
+    engine->impl.setPrecedingContext(preceding_utf8, in_len);
+  } catch (...) {
+  }
+}
+
 int32_t fk_engine_lookup_reading(fk_engine_t* engine, const char* utf8_char, size_t in_len,
                                  char* utf8_out, size_t out_capacity) {
   if (!engine) return FK_ERR_INVALID_ARG;

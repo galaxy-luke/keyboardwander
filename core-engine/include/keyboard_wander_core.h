@@ -8,7 +8,7 @@
 extern "C" {
 #endif
 
-#define FK_ABI_VERSION 1u
+#define FK_ABI_VERSION 2u
 #define FK_MAX_CANDIDATES 32u
 
 typedef struct fk_engine fk_engine_t;
@@ -38,6 +38,8 @@ typedef enum fk_key_event_type {
   FK_KEY_SELECT_CANDIDATE = 4, /* Commit candidate at index keycode */
   FK_KEY_CLEAR = 5,            /* Reset current composing state */
   FK_KEY_COMMIT_RAW = 6,       /* Commit raw ASCII/English buffer as-is */
+  FK_KEY_MOVE_CURSOR = 7,      /* 0 = left 1 syl, 1 = right 1 syl, >= 0x100 = jump to syl (keycode - 0x100) */
+  FK_KEY_COMMIT_SENTENCE = 8,  /* Commit active sentence with all overridden segments */
 } fk_key_event_type_t;
 
 enum fk_key_flags {
@@ -49,6 +51,9 @@ enum fk_key_flags {
   FK_FLAG_PINYIN_MODE = 1u << 4,      /* Full Pinyin / Double-Pinyin active */
   FK_FLAG_NO_AUTO_CORRECT = 1u << 5,  /* Keep literal raw English at candidate #1 (no Space auto-replace) */
   FK_FLAG_NO_TONELESS_SHORTHAND = 1u << 6, /* Zhuyin: disable toneless & initial-only shorthand predictions */
+  FK_FLAG_NO_ORDER_TOLERANCE = 1u << 7,    /* Disable Daqian 41-key Track R out-of-order tolerance */
+  FK_FLAG_NO_SEGMENT_EDIT = 1u << 8,       /* Disable ReadingGrid interactive segment editing */
+  FK_FLAG_NO_FIRST_SYMBOL_ASSOC = 1u << 9, /* Disable 1st-symbol context-aware association */
 };
 
 enum fk_pinyin_scheme {
@@ -87,6 +92,7 @@ enum fk_candidate_source {
   FK_CAND_ENGLISH_FUZZY = 3,
   FK_CAND_RAW_FALLBACK = 4,
   FK_CAND_PINYIN = 5,
+  FK_CAND_CONTEXT_ASSOC = 6,
 };
 
 /* Describes either a file path OR a pre-opened (fd, offset, length) slice (for APK asset mmap). */
@@ -124,6 +130,10 @@ typedef struct fk_candidate {
   uint32_t text_len;
   uint32_t source;      /* fk_candidate_source */
   float score;
+  uint16_t span_start;      /* 0-based start syllable index in ReadingGrid */
+  uint16_t span_end;        /* exclusive end syllable index in ReadingGrid */
+  uint8_t is_full_sentence; /* 1 = commit full text; 0 = override segment [span_start, span_end) */
+  uint8_t _pad[3];
 } fk_candidate_t;
 
 typedef struct fk_response {
@@ -138,6 +148,14 @@ typedef struct fk_response {
   uint32_t armor_active;      /* 1 if learning is frozen */
   uint32_t candidate_count;
   fk_candidate_t candidates[FK_MAX_CANDIDATES];
+  uint16_t syllable_count;             /* Active ReadingGrid syllable count */
+  uint16_t active_syllable_cursor;     /* Active syllable cursor (0..syllable_count) */
+  uint16_t active_segment_utf16_start; /* Active segment UTF-16 start in composing_text */
+  uint16_t active_segment_utf16_end;   /* Active segment UTF-16 end in composing_text */
+  const char* segmented_reading_text;  /* '|'-separated readings, e.g. "ㄐㄧㄣ|ㄊㄧㄢ|ㄊㄧㄢ|ㄑㄧˋ" */
+  uint32_t segmented_reading_len;
+  uint8_t segment_edit_active;         /* 1 if user is actively editing a segment */
+  uint8_t _resp_pad[3];
 } fk_response_t;
 
 /* Pure numeric, zero-PII diagnostic metrics (safe for local ring buffer & debug report). */
@@ -229,6 +247,13 @@ fk_status_t fk_engine_predict_next(
     const char* preceding_utf8,
     size_t in_len,
     fk_response_t* out_resp);
+
+/* Sets 1-2 CJK preceding context chars captured before the 1st composing key.
+   Pass nullptr/0 in password or Offline Armor fields to guarantee zero context read/write. */
+void fk_engine_set_preceding_context(
+    fk_engine_t* engine,
+    const char* preceding_utf8,
+    size_t in_len);
 
 /* Looks up the primary Taiwan Bopomofo reading for a single UTF-8 Hanzi character
    (lazily indexed from mmap'd McBopomofo data.txt, released on trim_memory).

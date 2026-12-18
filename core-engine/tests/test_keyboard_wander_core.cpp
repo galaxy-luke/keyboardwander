@@ -61,6 +61,13 @@ bool hasCandidate(const fk_response_t& resp, const char* needle) {
   return false;
 }
 
+int findCandidateIndex(const fk_response_t& resp, const char* needle) {
+  for (uint32_t i = 0; i < resp.candidate_count; ++i) {
+    if (std::strcmp(resp.candidates[i].text, needle) == 0) return static_cast<int>(i);
+  }
+  return -1;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -469,6 +476,166 @@ int main(int argc, char** argv) {
     check(fk_hybrid_verify(bytes, slen, ed_sig, ed_pk, pq_sig.data(), pq_sig_len, pq_pk.data(),
                            pq_pk.size()) != FK_OK,
           "Hybrid verification REJECTS tampered Ed25519 signature");
+  }
+
+  // 12. V1.1 Core Upgrades: ABI v2, Track R, Interactive Segment Editing & 1st-Symbol Context Assoc
+  {
+    check(fk_abi_version() == 2u, "V1.1: fk_abi_version() == 2");
+
+    // 12a. Track R: Daqian 41-key out-of-order transposition tolerance
+    fk_engine_reset(eng);
+    auto rZhe = typeKeys(eng, "k54");  // ㄜㄓˋ -> 這
+    check(rZhe.candidate_count > 0 && std::strcmp(rZhe.candidates[0].text, "這") == 0,
+          "V1.1 Track R: k54(ㄜㄓˋ) -> Top-1 == 這");
+    check(rZhe.reading_text && std::strcmp(rZhe.reading_text, "ㄓㄜˋ") == 0,
+          "V1.1 Track R: k54(ㄜㄓˋ) -> reading_text == ㄓㄜˋ");
+
+    fk_engine_reset(eng);
+    auto rHao = typeKeys(eng, "lc3");  // ㄠㄏˇ -> 好
+    check(rHao.candidate_count > 0 && std::strcmp(rHao.candidates[0].text, "好") == 0,
+          "V1.1 Track R: lc3(ㄠㄏˇ) -> Top-1 == 好");
+    check(rHao.reading_text && std::strcmp(rHao.reading_text, "ㄏㄠˇ") == 0,
+          "V1.1 Track R: lc3(ㄠㄏˇ) -> reading_text == ㄏㄠˇ");
+
+    fk_engine_reset(eng);
+    auto rGuang = typeKeys(eng, "e;j");  // ㄍㄤㄨ -> 光
+    check(rGuang.candidate_count > 0 && std::strcmp(rGuang.candidates[0].text, "光") == 0,
+          "V1.1 Track R: e;j(ㄍㄤㄨ) -> Top-1 == 光");
+    check(rGuang.reading_text && std::strcmp(rGuang.reading_text, "ㄍㄨㄤ") == 0,
+          "V1.1 Track R: e;j(ㄍㄤㄨ) -> reading_text == ㄍㄨㄤ");
+    auto rGuangSpace = sendKey(eng, FK_KEY_SPACE, ' ');
+    check(rGuangSpace.committed_len > 0 && std::strcmp(rGuangSpace.committed_text, "光") == 0,
+          "V1.1 Track R: e;j + Space commits 光");
+
+    fk_engine_reset(eng);
+    auto rXiao = typeKeys(eng, "uvl3");  // ㄧㄒㄠˇ -> 小 & 一小 coexist
+    check(rXiao.candidate_count > 0 && std::strcmp(rXiao.candidates[0].text, "小") == 0,
+          "V1.1 Track R: uvl3(ㄧㄒㄠˇ) -> Top-1 == 小");
+    check(hasCandidate(rXiao, "一小"),
+          "V1.1 Track R: uvl3(ㄧㄒㄠˇ) preserves 一小 alongside 小");
+
+    fk_engine_reset(eng);
+    auto rWoZhe = typeKeys(eng, "ji3k54");  // ㄨㄛˇㄜㄓˋ -> 我這
+    check(rWoZhe.candidate_count > 0 && std::strcmp(rWoZhe.candidates[0].text, "我這") == 0,
+          "V1.1 Track R: ji3k54(ㄨㄛˇㄜㄓˋ) -> Top-1 == 我這");
+
+    fk_engine_reset(eng);
+    auto rNoTol = typeKeys(eng, "k54", FK_FLAG_NO_ORDER_TOLERANCE);
+    check(rNoTol.candidate_count == 0 || std::strcmp(rNoTol.candidates[0].text, "這") != 0,
+          "V1.1 Track R: FK_FLAG_NO_ORDER_TOLERANCE disables reordering for k54");
+
+    // Regression checks: normal connected typing & shorthand stay untouched
+    fk_engine_reset(eng);
+    auto rZhiDao = typeKeys(eng, "52l4");
+    check(rZhiDao.candidate_count > 0 && std::strcmp(rZhiDao.candidates[0].text, "知道") == 0,
+          "V1.1 regression: 52l4(ㄓㄉㄠˋ) -> Top-1 == 知道");
+    fk_engine_reset(eng);
+    auto rYiDing = typeKeys(eng, "u2u/4");
+    check(rYiDing.candidate_count > 0 && std::strcmp(rYiDing.candidates[0].text, "一定") == 0,
+          "V1.1 regression: u2u/4(ㄧㄉㄧㄥˋ) -> Top-1 == 一定");
+    fk_engine_reset(eng);
+    auto rSh = typeKeys(eng, "sg1g");
+    int idxNiShiBuShi = findCandidateIndex(rSh, "你是不是");
+    check(idxNiShiBuShi >= 0 && idxNiShiBuShi < 3,
+          "V1.1 regression: sg1g(ㄋㄕㄅㄕ) -> Top-3 contains 你是不是");
+
+    // 12b. Interactive Segment Editing (ReadingGrid cursor + local override)
+    {
+      char drain_buf[256];
+      while (fk_engine_pop_learned_event(eng, drain_buf, sizeof(drain_buf)) > 0) {}
+    }
+    fk_engine_set_user_db_mode(eng, 2u);
+    fk_engine_reset(eng);
+    auto rSent = typeKeys(eng, "rup wu0 wu0 fu45p cl3");  // 今天天氣真好 (6 syls)
+    check(rSent.syllable_count == 6u, "V1.1 Segment: 今天天氣真好 syllable_count == 6");
+    check(rSent.segmented_reading_text && std::strchr(rSent.segmented_reading_text, '|') != nullptr,
+          "V1.1 Segment: segmented_reading_text contains '|'");
+
+    auto rJump0 = sendKey(eng, FK_KEY_MOVE_CURSOR, 0x100u + 0u);
+    int idxJin = findCandidateIndex(rJump0, "金");
+    check(rJump0.segment_edit_active == 1u && rJump0.active_syllable_cursor == 0u,
+          "V1.1 Segment: jump to cursor 0 activates segment edit");
+    check(rJump0.candidate_count > 0 && rJump0.candidates[0].is_full_sentence == 1u,
+          "V1.1 Segment: candidates[0] is full-sentence confirm item");
+    check(idxJin > 0 && rJump0.candidates[idxJin].is_full_sentence == 0u,
+          "V1.1 Segment: local candidate 金 exists with is_full_sentence == 0");
+
+    auto rPickJin = sendKey(eng, FK_KEY_SELECT_CANDIDATE, static_cast<uint32_t>(idxJin));
+    check(rPickJin.committed_len == 0u &&
+              rPickJin.composing_text && std::strcmp(rPickJin.composing_text, "金天天氣真好") == 0,
+          "V1.1 Segment: selecting 金 overrides segment 0 without committing -> 金天天氣真好");
+    check(rPickJin.active_syllable_cursor == 1u,
+          "V1.1 Segment: selecting 金 advances cursor to syllable 1");
+
+    auto rJump4 = sendKey(eng, FK_KEY_MOVE_CURSOR, 0x100u + 4u);
+    int idxZhen = findCandidateIndex(rJump4, "珍");
+    check(idxZhen > 0 && rJump4.candidates[idxZhen].is_full_sentence == 0u,
+          "V1.1 Segment: jump to cursor 4 finds local candidate 珍");
+
+    auto rPickZhen = sendKey(eng, FK_KEY_SELECT_CANDIDATE, static_cast<uint32_t>(idxZhen));
+    check(rPickZhen.committed_len == 0u &&
+              rPickZhen.composing_text && std::strcmp(rPickZhen.composing_text, "金天天氣珍好") == 0,
+          "V1.1 Segment: selecting 珍 updates composing_text -> 金天天氣珍好");
+
+    auto rCommitSeg = sendKey(eng, FK_KEY_ENTER);
+    check(rCommitSeg.committed_len > 0u && std::strcmp(rCommitSeg.committed_text, "金天天氣珍好") == 0,
+          "V1.1 Segment: Enter commits final edited sentence 金天天氣珍好");
+    {
+      char ev_buf[256];
+      bool saw_jin = false;
+      bool saw_zhen = false;
+      while (fk_engine_pop_learned_event(eng, ev_buf, sizeof(ev_buf)) > 0) {
+        if (std::strstr(ev_buf, "zh\x1f" "ㄐㄧㄣ\x1f" "金") != nullptr) saw_jin = true;
+        if (std::strstr(ev_buf, "zh\x1f" "ㄓㄣ\x1f" "珍") != nullptr) saw_zhen = true;
+      }
+      check(saw_jin && saw_zhen,
+            "V1.1 Segment: Enter emits learned boost events for overridden segments 金 & 珍");
+    }
+
+    // 12c. Context-Aware First-Symbol Association (prev2/prev1 + ctx2/ctx1 + AssociatedPhrasesV2)
+    fk_engine_reset(eng);
+    const char* kTaipei = "台北";
+    fk_engine_set_preceding_context(eng, kTaipei, std::strlen(kTaipei));
+    auto rCtxH = sendChar(eng, 'c');  // ㄏ after "台北"
+    int idxTrain = findCandidateIndex(rCtxH, "火車站");
+    check(idxTrain >= 0 && idxTrain < 3 &&
+              rCtxH.candidates[idxTrain].source == FK_CAND_CONTEXT_ASSOC,
+          "V1.1 CtxAssoc: preceding 台北 + 1st key ㄏ surfaces 火車站 in Top-3");
+    check(hasCandidate(rCtxH, "好") || hasCandidate(rCtxH, "很") || hasCandidate(rCtxH, "會"),
+          "V1.1 CtxAssoc: single-symbol fallback chars remain present after ctx assocs");
+
+    auto rCtxHao = sendChar(eng, 'l');  // ㄏㄠ exits context assoc cleanly
+    check(rCtxHao.candidate_count > 0 && std::strcmp(rCtxHao.candidates[0].text, "好") == 0,
+          "V1.1 CtxAssoc: 2nd key ㄠ exits ctx assoc cleanly -> Top-1 == 好");
+
+    // Personal ctx2 habit boost
+    fk_engine_reset(eng);
+    fk_engine_import_user_boost(eng, "ctx2", "台北\x1fㄐ", "捷運", 2u);
+    fk_engine_set_preceding_context(eng, kTaipei, std::strlen(kTaipei));
+    auto rCtxJ = sendChar(eng, 'r');  // ㄐ
+    check(rCtxJ.candidate_count > 0 && std::strcmp(rCtxJ.candidates[0].text, "捷運") == 0 &&
+              rCtxJ.candidates[0].source == FK_CAND_CONTEXT_ASSOC,
+          "V1.1 CtxAssoc: personal ctx2 boost puts 捷運 at Top-1 for 台北 + ㄐ");
+
+    // Armor mode strict isolation: NO context read & NO learning write
+    fk_engine_reset(eng);
+    {
+      char drain_buf[256];
+      while (fk_engine_pop_learned_event(eng, drain_buf, sizeof(drain_buf)) > 0) {}
+    }
+    fk_engine_set_armor_mode(eng, 1);
+    fk_engine_set_preceding_context(eng, kTaipei, std::strlen(kTaipei));
+    auto rArmorJ = sendChar(eng, 'r');
+    check(rArmorJ.candidate_count > 0 && std::strcmp(rArmorJ.candidates[0].text, "捷運") != 0,
+          "V1.1 CtxAssoc: armor mode disables ctx2 habit association");
+    typeKeys(eng, "u,6mp4");  // 捷運
+    sendKey(eng, FK_KEY_ENTER);
+    {
+      char ev_buf[256];
+      check(fk_engine_pop_learned_event(eng, ev_buf, sizeof(ev_buf)) == 0,
+            "V1.1 CtxAssoc: armor mode emits 0 learned events");
+    }
+    fk_engine_set_armor_mode(eng, 0);
   }
 
   fk_engine_destroy(eng);

@@ -1,9 +1,13 @@
 #ifndef KEYBOARD_WANDER_USER_DB_HPP_
 #define KEYBOARD_WANDER_USER_DB_HPP_
 
+#include <algorithm>
 #include <cstdint>
+#include <deque>
 #include <string>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 namespace keyboard_wander {
 
@@ -45,12 +49,17 @@ class IUserDb {
   virtual uint32_t querySelectionBoost(const std::string& ns, const std::string& key,
                                        const std::string& phrase) const = 0;
 
+  // Returns up to max_results (phrase, count) pairs matching exact (ns, key), sorted by count desc.
+  virtual std::vector<std::pair<std::string, uint32_t>> queryByNsKey(
+      const std::string& ns, const std::string& key, size_t max_results) const = 0;
+
   virtual void clearMemoryCache() = 0;
 };
 
 class InMemoryUserDb final : public IUserDb {
  public:
   static constexpr size_t kMaxEntries = 4096;
+  static constexpr size_t kMaxPendingEvents = 32;
 
   UserDbMode mode() const override { return mode_; }
   void setMode(UserDbMode mode) override { mode_ = mode; }
@@ -66,17 +75,20 @@ class InMemoryUserDb final : public IUserDb {
     k.append(ns).push_back('\x1f');
     k.append(key).push_back('\x1f');
     k.append(phrase);
+    uint32_t new_cnt = 1u;
     auto it = counts_.find(k);
     if (it != counts_.end()) {
       it->second += 1u;
+      new_cnt = it->second;
     } else {
       evictIfNeeded();
       counts_.emplace(std::move(k), 1u);
     }
-    has_pending_ = true;
-    pending_ns_ = ns;
-    pending_key_ = key;
-    pending_phrase_ = phrase;
+    updateCtxIndex(ns, key, phrase, new_cnt);
+    if (pending_queue_.size() >= kMaxPendingEvents) {
+      pending_queue_.pop_front();
+    }
+    pending_queue_.push_back(PendingEvent{ns, key, phrase});
   }
 
   void importSelection(const std::string& ns, const std::string& key,
@@ -89,23 +101,25 @@ class InMemoryUserDb final : public IUserDb {
     k.append(phrase);
     auto it = counts_.find(k);
     if (it != counts_.end()) {
-      if (count > it->second) it->second = count;
+      if (count > it->second) {
+        it->second = count;
+        updateCtxIndex(ns, key, phrase, count);
+      }
       return;
     }
     if (counts_.size() >= kMaxEntries) evictIfNeeded();
     counts_.emplace(std::move(k), count);
+    updateCtxIndex(ns, key, phrase, count);
   }
 
   bool popLastRecorded(std::string* out_ns, std::string* out_key,
                        std::string* out_phrase) override {
-    if (!has_pending_) return false;
-    has_pending_ = false;
-    if (out_ns) *out_ns = std::move(pending_ns_);
-    if (out_key) *out_key = std::move(pending_key_);
-    if (out_phrase) *out_phrase = std::move(pending_phrase_);
-    pending_ns_.clear();
-    pending_key_.clear();
-    pending_phrase_.clear();
+    if (pending_queue_.empty()) return false;
+    PendingEvent last = std::move(pending_queue_.back());
+    pending_queue_.pop_back();
+    if (out_ns) *out_ns = std::move(last.ns);
+    if (out_key) *out_key = std::move(last.key);
+    if (out_phrase) *out_phrase = std::move(last.phrase);
     return true;
   }
 
@@ -121,15 +135,75 @@ class InMemoryUserDb final : public IUserDb {
     return (it == counts_.end()) ? 0u : it->second;
   }
 
+  std::vector<std::pair<std::string, uint32_t>> queryByNsKey(
+      const std::string& ns, const std::string& key, size_t max_results) const override {
+    if (ctx_index_.empty() || max_results == 0u || ns.empty() || key.empty()) return {};
+    std::string idx_key;
+    idx_key.reserve(ns.size() + 1u + key.size());
+    idx_key.append(ns).push_back('\x1f');
+    idx_key.append(key);
+    auto it = ctx_index_.find(idx_key);
+    if (it == ctx_index_.end() || it->second.empty()) return {};
+    auto out = it->second;
+    std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) {
+      if (a.second != b.second) return a.second > b.second;
+      return a.first < b.first;
+    });
+    if (out.size() > max_results) out.resize(max_results);
+    return out;
+  }
+
   void clearMemoryCache() override {
     counts_.clear();
-    has_pending_ = false;
-    pending_ns_.clear();
-    pending_key_.clear();
-    pending_phrase_.clear();
+    ctx_index_.clear();
+    pending_queue_.clear();
   }
 
  private:
+  struct PendingEvent {
+    std::string ns;
+    std::string key;
+    std::string phrase;
+  };
+
+  void updateCtxIndex(const std::string& ns, const std::string& key,
+                      const std::string& phrase, uint32_t new_cnt) {
+    if (ns != "ctx1" && ns != "ctx2") return;
+    std::string idx_key;
+    idx_key.reserve(ns.size() + 1u + key.size());
+    idx_key.append(ns).push_back('\x1f');
+    idx_key.append(key);
+    auto& vec = ctx_index_[std::move(idx_key)];
+    for (auto& kv : vec) {
+      if (kv.first == phrase) {
+        kv.second = new_cnt;
+        return;
+      }
+    }
+    if (vec.size() >= 16u) {
+      auto min_it = std::min_element(vec.begin(), vec.end(),
+                                     [](const auto& a, const auto& b) { return a.second < b.second; });
+      if (min_it != vec.end() && new_cnt >= min_it->second) {
+        *min_it = std::make_pair(phrase, new_cnt);
+      }
+      return;
+    }
+    vec.emplace_back(phrase, new_cnt);
+  }
+
+  void rebuildCtxIndexFromCounts() {
+    ctx_index_.clear();
+    for (const auto& kv : counts_) {
+      if (kv.first.rfind("ctx1\x1f", 0) == 0 || kv.first.rfind("ctx2\x1f", 0) == 0) {
+        size_t p1 = kv.first.find('\x1f');
+        size_t p2 = (p1 != std::string::npos) ? kv.first.find('\x1f', p1 + 1u) : std::string::npos;
+        if (p1 != std::string::npos && p2 != std::string::npos) {
+          ctx_index_[kv.first.substr(0, p2)].emplace_back(kv.first.substr(p2 + 1u), kv.second);
+        }
+      }
+    }
+  }
+
   void evictIfNeeded() {
     if (counts_.size() < kMaxEntries) return;
     for (auto iter = counts_.begin(); iter != counts_.end(); ) {
@@ -146,15 +220,14 @@ class InMemoryUserDb final : public IUserDb {
         else ++iter;
       }
     }
+    rebuildCtxIndexFromCounts();
   }
 
   UserDbMode mode_ = UserDbMode::kMemory;
   bool frozen_ = false;
   std::unordered_map<std::string, uint32_t> counts_;
-  bool has_pending_ = false;
-  std::string pending_ns_;
-  std::string pending_key_;
-  std::string pending_phrase_;
+  std::unordered_map<std::string, std::vector<std::pair<std::string, uint32_t>>> ctx_index_;
+  std::deque<PendingEvent> pending_queue_;
 };
 
 }  // namespace keyboard_wander
