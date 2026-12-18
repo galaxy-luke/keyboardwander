@@ -47,6 +47,11 @@ object EncryptedUserDb {
         GROUP_ZH_CN to "簡體中文",
     )
 
+    const val NS_ZHUYIN = "zh"
+    const val NS_PINYIN = "py"
+    const val NS_CTX1 = "ctx1"
+    const val NS_CTX2 = "ctx2"
+
     private const val DB_FILE_NAME = "fk_user.db"
     private const val KEY_WRAP_FILE_NAME = "fk_user_db.key.enc"
     private const val LOCK_FILE_NAME = "fk_user_db.lock"
@@ -55,8 +60,8 @@ object EncryptedUserDb {
     private const val KEY_ALIAS_TEE = "keyboardwander_sqlcipher_wrap_tee_v1"
     private const val GCM_IV_BYTES = 12
     private const val GCM_TAG_BITS = 128
-    private const val SCHEMA_VERSION = 1
-    private const val MAX_BOOST_ROWS = 4096
+    private const val SCHEMA_VERSION = 2
+    private const val MAX_BOOST_ROWS = 6144
     private const val MAX_SHORTCUTS = 500
     private const val MAX_TRIGGER_LEN = 32
     private const val MAX_EXPANSION_LEN = 512
@@ -339,6 +344,12 @@ object EncryptedUserDb {
                 )
                 db.execSQL(
                     """
+                    CREATE INDEX IF NOT EXISTS idx_selection_boost_ns_key
+                    ON selection_boost(ns, reading_key, boost_count DESC, updated_at DESC);
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
                     CREATE TABLE IF NOT EXISTS personal_shortcut (
                         group_code TEXT NOT NULL,
                         trigger_key TEXT NOT NULL,
@@ -405,24 +416,33 @@ object EncryptedUserDb {
 
     fun loadTopBoosts(context: Context, limit: Int = 2048): List<BoostEntry> {
         val capped = limit.coerceIn(1, MAX_BOOST_ROWS)
+        val ctxCap = minOf(capped, 1024)
         return withEncryptedDb(context) { db, _ ->
             val out = ArrayList<BoostEntry>()
-            db.rawQuery(
-                "SELECT ns, reading_key, phrase, boost_count FROM selection_boost " +
-                    "ORDER BY boost_count DESC, updated_at DESC LIMIT ?",
-                arrayOf(capped.toString()),
-            ).use { c ->
-                while (c.moveToNext()) {
-                    out.add(
-                        BoostEntry(
-                            ns = c.getString(0),
-                            key = c.getString(1),
-                            phrase = c.getString(2),
-                            count = c.getInt(3).coerceAtLeast(1),
-                        ),
-                    )
+            fun queryInto(sql: String, args: Array<String>) {
+                db.rawQuery(sql, args).use { c ->
+                    while (c.moveToNext()) {
+                        out.add(
+                            BoostEntry(
+                                ns = c.getString(0),
+                                key = c.getString(1),
+                                phrase = c.getString(2),
+                                count = c.getInt(3).coerceAtLeast(1),
+                            ),
+                        )
+                    }
                 }
             }
+            queryInto(
+                "SELECT ns, reading_key, phrase, boost_count FROM selection_boost " +
+                    "WHERE ns NOT IN (?, ?) ORDER BY boost_count DESC, updated_at DESC LIMIT ?",
+                arrayOf(NS_CTX1, NS_CTX2, capped.toString()),
+            )
+            queryInto(
+                "SELECT ns, reading_key, phrase, boost_count FROM selection_boost " +
+                    "WHERE ns IN (?, ?) ORDER BY boost_count DESC, updated_at DESC LIMIT ?",
+                arrayOf(NS_CTX2, NS_CTX1, ctxCap.toString()),
+            )
             out
         } ?: emptyList()
     }

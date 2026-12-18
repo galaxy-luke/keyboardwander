@@ -949,7 +949,7 @@ class AdvancedSettingsSection(
         )
 
         val normalInput = EditText(activity).apply {
-            hint = "試打：首碼簡拼 (ㄋㄕㄅㄕ)、中英混打 (meetign)、長按空白鍵四向觸控板移游標"
+            hint = "試打：首碼簡拼 (ㄋㄕㄅㄕ)、按反容錯 (ㄜㄓˋ→這)、長句分段改詞、中英混打 (meetign)、長按空白鍵移游標"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
             setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
             minLines = 3

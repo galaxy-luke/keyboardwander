@@ -16,6 +16,13 @@ class NativeCoreEngine private constructor(
 
     private val lock = Any()
 
+    data class CandidateMeta(
+        val source: Int,
+        val spanStart: Int,
+        val spanEnd: Int,
+        val isFullSentence: Boolean,
+    )
+
     data class KeyResponse(
         val committedText: String,
         val composingText: String,
@@ -24,6 +31,13 @@ class NativeCoreEngine private constructor(
         val armorActive: Boolean,
         val candidates: List<String>,
         val readingText: String = "",
+        val syllableCount: Int = 0,
+        val activeSyllableCursor: Int = 0,
+        val activeSegmentUtf16Start: Int = 0,
+        val activeSegmentUtf16End: Int = 0,
+        val segmentedReadingText: String = "",
+        val segmentEditActive: Boolean = false,
+        val candidateMetas: List<CandidateMeta> = emptyList(),
     )
 
     companion object {
@@ -33,6 +47,13 @@ class NativeCoreEngine private constructor(
         const val KEY_ENTER = 3
         const val KEY_SELECT_CANDIDATE = 4
         const val KEY_CLEAR = 5
+        const val KEY_COMMIT_RAW = 6
+        const val KEY_MOVE_CURSOR = 7
+        const val KEY_COMMIT_SENTENCE = 8
+
+        const val MOVE_CURSOR_LEFT = 0
+        const val MOVE_CURSOR_RIGHT = 1
+        const val MOVE_CURSOR_JUMP_BASE = 0x100
 
         const val FLAG_NONE = 0
         const val FLAG_ENGLISH_MODE = 1 shl 0
@@ -42,6 +63,17 @@ class NativeCoreEngine private constructor(
         const val FLAG_PINYIN_MODE = 1 shl 4
         const val FLAG_NO_AUTO_CORRECT = 1 shl 5
         const val FLAG_NO_TONELESS_SHORTHAND = 1 shl 6
+        const val FLAG_NO_ORDER_TOLERANCE = 1 shl 7
+        const val FLAG_NO_SEGMENT_EDIT = 1 shl 8
+        const val FLAG_NO_FIRST_SYMBOL_ASSOC = 1 shl 9
+
+        const val CAND_ZHUYIN_FULL = 0
+        const val CAND_ZHUYIN_SHORTHAND = 1
+        const val CAND_ENGLISH_EXACT = 2
+        const val CAND_ENGLISH_FUZZY = 3
+        const val CAND_RAW_FALLBACK = 4
+        const val CAND_PINYIN = 5
+        const val CAND_CONTEXT_ASSOC = 6
 
         const val PINYIN_FULL = 0
         const val PINYIN_XIAOHE = 1
@@ -126,6 +158,7 @@ class NativeCoreEngine private constructor(
             }
         }
 
+        @JvmStatic private external fun nativeAbiVersion(): Int
         @JvmStatic private external fun nativeCreateFromFds(
             mcbFd: Int, mcbOff: Long, mcbLen: Long,
             shFd: Int, shOff: Long, shLen: Long,
@@ -150,6 +183,7 @@ class NativeCoreEngine private constructor(
         @JvmStatic private external fun nativeConvertText(handle: Long, mode: Int, input: String): String
         @JvmStatic private external fun nativeTrimMemory(handle: Long, level: Int)
         @JvmStatic private external fun nativePredictNext(handle: Long, preceding: String): Array<String>?
+        @JvmStatic private external fun nativeSetPrecedingContext(handle: Long, preceding: String)
         @JvmStatic private external fun nativeLookupReading(handle: Long, utf8Char: String): String
         @JvmStatic private external fun nativeLoadPinyinDictFd(handle: Long, fd: Int, off: Long, len: Long): Int
         @JvmStatic private external fun nativeSetPinyinConfig(handle: Long, scheme: Int, fuzzyMask: Int)
@@ -182,10 +216,66 @@ class NativeCoreEngine private constructor(
         @JvmStatic private external fun nativeGetMetricsJson(handle: Long): String
     }
 
+    fun abiVersion(): Int = nativeAbiVersion()
+
+    fun setPrecedingContext(precedingText: String) = synchronized(lock) {
+        val h = handle
+        if (h != 0L) nativeSetPrecedingContext(h, precedingText)
+    }
+
     fun predictNext(precedingText: String): List<String> = synchronized(lock) {
         val h = handle
         if (h == 0L) return emptyList()
         nativePredictNext(h, precedingText)?.toList() ?: emptyList()
+    }
+
+    private fun parseKeyResponse(raw: Array<String>): KeyResponse {
+        val committed = raw.getOrNull(0).orEmpty()
+        val composing = raw.getOrNull(1).orEmpty()
+        val metaParts = raw.getOrNull(2).orEmpty().split(',')
+        val cursorUtf16 = metaParts.getOrNull(0)?.toIntOrNull() ?: 0
+        val consumed = (metaParts.getOrNull(1)?.toIntOrNull() ?: 0) != 0
+        val armor = (metaParts.getOrNull(2)?.toIntOrNull() ?: 0) != 0
+        val syllableCount = metaParts.getOrNull(3)?.toIntOrNull() ?: 0
+        val activeSyllableCursor = metaParts.getOrNull(4)?.toIntOrNull() ?: 0
+        val activeSegmentUtf16Start = metaParts.getOrNull(5)?.toIntOrNull() ?: 0
+        val activeSegmentUtf16End = metaParts.getOrNull(6)?.toIntOrNull() ?: 0
+        val segmentEditActive = (metaParts.getOrNull(7)?.toIntOrNull() ?: 0) != 0
+        val readingText = raw.getOrNull(3).orEmpty()
+        val segmentedReadingText = raw.getOrNull(4).orEmpty()
+        val candMetaCsv = raw.getOrNull(5).orEmpty()
+        val candidateMetas = if (candMetaCsv.isEmpty()) {
+            emptyList()
+        } else {
+            candMetaCsv.split(';').mapNotNull { entry ->
+                if (entry.isEmpty()) return@mapNotNull null
+                val f = entry.split(':')
+                if (f.size < 4) return@mapNotNull null
+                CandidateMeta(
+                    source = f[0].toIntOrNull() ?: CAND_ZHUYIN_FULL,
+                    spanStart = f[1].toIntOrNull() ?: 0,
+                    spanEnd = f[2].toIntOrNull() ?: 0,
+                    isFullSentence = (f[3].toIntOrNull() ?: 1) != 0,
+                )
+            }
+        }
+        val candidates = if (raw.size > 6) raw.slice(6 until raw.size) else emptyList()
+        return KeyResponse(
+            committedText = committed,
+            composingText = composing,
+            cursorUtf16 = cursorUtf16,
+            consumed = consumed,
+            armorActive = armor,
+            candidates = candidates,
+            readingText = readingText,
+            syllableCount = syllableCount,
+            activeSyllableCursor = activeSyllableCursor,
+            activeSegmentUtf16Start = activeSegmentUtf16Start,
+            activeSegmentUtf16End = activeSegmentUtf16End,
+            segmentedReadingText = segmentedReadingText,
+            segmentEditActive = segmentEditActive,
+            candidateMetas = candidateMetas,
+        )
     }
 
     fun processKey(
@@ -200,15 +290,7 @@ class NativeCoreEngine private constructor(
         if (h == 0L) return KeyResponse("", "", 0, false, true, emptyList())
         val raw = nativeProcessKey(h, eventType, keycode, normX, normY, tsMs, flags)
             ?: return KeyResponse("", "", 0, false, false, emptyList())
-        val committed = raw.getOrNull(0).orEmpty()
-        val composing = raw.getOrNull(1).orEmpty()
-        val metaParts = raw.getOrNull(2).orEmpty().split(',')
-        val cursorUtf16 = metaParts.getOrNull(0)?.toIntOrNull() ?: 0
-        val consumed = (metaParts.getOrNull(1)?.toIntOrNull() ?: 0) != 0
-        val armor = (metaParts.getOrNull(2)?.toIntOrNull() ?: 0) != 0
-        val readingText = raw.getOrNull(3).orEmpty()
-        val candidates = if (raw.size > 4) raw.slice(4 until raw.size) else emptyList()
-        KeyResponse(committed, composing, cursorUtf16, consumed, armor, candidates, readingText)
+        parseKeyResponse(raw)
     }
 
     fun reset() = synchronized(lock) {
@@ -273,15 +355,7 @@ class NativeCoreEngine private constructor(
         val h = handle
         if (h == 0L || xs.size < 2 || ys.size < 2) return null
         val raw = nativeDecodeZhuyinGlide(h, xs, ys, sensitivity.coerceIn(0, 2), flags) ?: return null
-        val committed = raw.getOrNull(0).orEmpty()
-        val composing = raw.getOrNull(1).orEmpty()
-        val metaParts = raw.getOrNull(2).orEmpty().split(',')
-        val cursorUtf16 = metaParts.getOrNull(0)?.toIntOrNull() ?: 0
-        val consumed = (metaParts.getOrNull(1)?.toIntOrNull() ?: 0) != 0
-        val armor = (metaParts.getOrNull(2)?.toIntOrNull() ?: 0) != 0
-        val readingText = raw.getOrNull(3).orEmpty()
-        val candidates = if (raw.size > 4) raw.slice(4 until raw.size) else emptyList()
-        KeyResponse(committed, composing, cursorUtf16, consumed, armor, candidates, readingText)
+        parseKeyResponse(raw)
     }
 
     fun lookupPinyin(singleChar: String): String = synchronized(lock) {
@@ -305,12 +379,33 @@ class NativeCoreEngine private constructor(
         if (h != 0L) nativeClearUserBoosts(h)
     }
 
+    private fun parseLearnedEvent(raw: String): Triple<String, String, String>? {
+        val firstSep = raw.indexOf('\u001f')
+        val lastSep = raw.lastIndexOf('\u001f')
+        if (firstSep <= 0 || lastSep <= firstSep || lastSep >= raw.length - 1) return null
+        return Triple(
+            raw.substring(0, firstSep),
+            raw.substring(firstSep + 1, lastSep),
+            raw.substring(lastSep + 1),
+        )
+    }
+
     fun popLearnedEvent(): Triple<String, String, String>? = synchronized(lock) {
         val h = handle
         if (h == 0L) return null
         val raw = nativePopLearnedEvent(h) ?: return null
-        val parts = raw.split('\u001f')
-        if (parts.size != 3) null else Triple(parts[0], parts[1], parts[2])
+        parseLearnedEvent(raw)
+    }
+
+    fun popAllLearnedEvents(maxCount: Int = 16): List<Triple<String, String, String>> = synchronized(lock) {
+        val h = handle
+        if (h == 0L || maxCount <= 0) return emptyList()
+        val out = ArrayList<Triple<String, String, String>>()
+        for (i in 0 until maxCount) {
+            val raw = nativePopLearnedEvent(h) ?: break
+            parseLearnedEvent(raw)?.let { out.add(it) }
+        }
+        out
     }
 
     fun getMetricsJson(): String = synchronized(lock) {

@@ -402,6 +402,30 @@ class ErgonomicsAndGesturesSection(
 
         addBoundSwitch(
             parent = parent,
+            title = "大千注音「聲韻母按反」容錯重排",
+            subtitle = "同一音節誤將韻母／介音先按於聲母前（如 ㄜㄓˋ → 這、ㄠㄏˇ → 好、ㄍㄤㄨ → 光）時自動重排補入候選，不影響正常連打",
+            selector = { it.zhuyinOrderTolerance },
+            mutator = { cur, on -> cur.copy(zhuyinOrderTolerance = on) },
+        )
+
+        addBoundSwitch(
+            parent = parent,
+            title = "長句分段改詞（點選局部候選不清空整句）",
+            subtitle = "多音節組字時可使用 [◄] [►] 或點擊注音條音節切換局部選詞並保留整句，最後按確認鍵一次送出",
+            selector = { it.zhuyinSegmentEditEnabled },
+            mutator = { cur, on -> cur.copy(zhuyinSegmentEditEnabled = on) },
+        )
+
+        addBoundSwitch(
+            parent = parent,
+            title = "首碼注音「前 1～2 字」上下文習慣關聯",
+            subtitle = "輸入第 1 個注音符號時結合游標前 1～2 字詞與加密 SQLCipher 習慣優先推薦接續詞（密碼框與離線裝甲嚴格停用）",
+            selector = { it.zhuyinFirstSymbolContextAssoc },
+            mutator = { cur, on -> cur.copy(zhuyinFirstSymbolContextAssoc = on) },
+        )
+
+        addBoundSwitch(
+            parent = parent,
             title = "英文模式顯示拼字建議字卡",
             subtitle = "關閉後英文鍵盤改為純直出輸入，不組字、不顯示英文字卡、絕不自動變字",
             selector = { it.englishSuggestionsEnabled },

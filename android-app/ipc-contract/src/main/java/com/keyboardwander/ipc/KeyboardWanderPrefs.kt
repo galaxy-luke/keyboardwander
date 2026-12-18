@@ -47,6 +47,9 @@ data class KeyboardWanderPrefs(
     val candidateAutoCollapse: Boolean = true, // Collapse candidate strip when empty; auto-expands when candidates exist
     val zhNextWordPredictions: Boolean = true, // Show Chinese post-commit associated next-word suggestions
     val zhuyinShorthandEnabled: Boolean = true, // Show toneless / single-symbol / initial-only Zhuyin predictions before tone key
+    val zhuyinOrderTolerance: Boolean = true,   // Daqian 41-key out-of-order transposition tolerance (Track R)
+    val zhuyinSegmentEditEnabled: Boolean = true, // Interactive ReadingGrid segment editing in long sentences
+    val zhuyinFirstSymbolContextAssoc: Boolean = true, // Context-aware prev 1-2 char association on 1st Bopomofo symbol
     val englishSuggestionsEnabled: Boolean = true, // Show English spelling suggestion cards (OFF = raw direct char output)
     val englishAutoCorrect: Boolean = false,  // Off by default: Space keeps literal typed letters (e.g. 'fo' stays 'fo')
     val showToolbarVoiceIcon: Boolean = true, // Shown by default to the right of [a文] on TopToolbar; hidden in password/armor modes
@@ -88,7 +91,7 @@ data class KeyboardWanderPrefs(
     }
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 10
+        const val CURRENT_SCHEMA_VERSION = 11
         const val VOICE_WHISPER = 1
         const val VOICE_ZIPFORMER = 2
         const val VOICE_HYBRID = 3
@@ -308,6 +311,9 @@ data class KeyboardWanderPrefs(
                 candidateAutoCollapse = candidateAutoCollapseDefault,
                 zhNextWordPredictions = p.getProperty("zhNextWordPredictions")?.toBooleanStrictOrNull() ?: true,
                 zhuyinShorthandEnabled = p.getProperty("zhuyinShorthandEnabled")?.toBooleanStrictOrNull() ?: true,
+                zhuyinOrderTolerance = p.getProperty("zhuyinOrderTolerance")?.toBooleanStrictOrNull() ?: true,
+                zhuyinSegmentEditEnabled = p.getProperty("zhuyinSegmentEditEnabled")?.toBooleanStrictOrNull() ?: true,
+                zhuyinFirstSymbolContextAssoc = p.getProperty("zhuyinFirstSymbolContextAssoc")?.toBooleanStrictOrNull() ?: true,
                 englishSuggestionsEnabled = p.getProperty("englishSuggestionsEnabled")?.toBooleanStrictOrNull() ?: true,
                 englishAutoCorrect = p.getProperty("englishAutoCorrect")?.toBooleanStrictOrNull() ?: false,
                 showToolbarVoiceIcon = toolbarVoiceDefault,
@@ -379,6 +385,9 @@ data class KeyboardWanderPrefs(
             setProperty("candidateAutoCollapse", prefs.candidateAutoCollapse.toString())
             setProperty("zhNextWordPredictions", prefs.zhNextWordPredictions.toString())
             setProperty("zhuyinShorthandEnabled", prefs.zhuyinShorthandEnabled.toString())
+            setProperty("zhuyinOrderTolerance", prefs.zhuyinOrderTolerance.toString())
+            setProperty("zhuyinSegmentEditEnabled", prefs.zhuyinSegmentEditEnabled.toString())
+            setProperty("zhuyinFirstSymbolContextAssoc", prefs.zhuyinFirstSymbolContextAssoc.toString())
             setProperty("englishSuggestionsEnabled", prefs.englishSuggestionsEnabled.toString())
             setProperty("englishAutoCorrect", prefs.englishAutoCorrect.toString())
             setProperty("showToolbarVoiceIcon", prefs.showToolbarVoiceIcon.toString())

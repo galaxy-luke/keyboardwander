@@ -110,6 +110,70 @@ bool setStringElement(JNIEnv* env, jobjectArray arr, jsize idx, const char* s, s
   return !env->ExceptionCheck();
 }
 
+jobjectArray packResponseToStringArray(JNIEnv* env, const fk_response_t& resp) {
+  jclass strClass = env->FindClass("java/lang/String");
+  if (!strClass || env->ExceptionCheck()) return nullptr;
+  jsize total = static_cast<jsize>(6u + resp.candidate_count);
+  jobjectArray arr = env->NewObjectArray(total, strClass, nullptr);
+  env->DeleteLocalRef(strClass);
+  if (!arr || env->ExceptionCheck()) return nullptr;
+
+  if (!setStringElement(env, arr, 0, resp.committed_text, resp.committed_len)) return nullptr;
+  if (!setStringElement(env, arr, 1, resp.composing_text, resp.composing_len)) return nullptr;
+
+  char meta[128];
+  int metaLen = std::snprintf(
+      meta, sizeof(meta), "%u,%u,%u,%u,%u,%u,%u,%u",
+      resp.cursor_utf16,
+      resp.consumed,
+      resp.armor_active,
+      static_cast<unsigned>(resp.syllable_count),
+      static_cast<unsigned>(resp.active_syllable_cursor),
+      static_cast<unsigned>(resp.active_segment_utf16_start),
+      static_cast<unsigned>(resp.active_segment_utf16_end),
+      static_cast<unsigned>(resp.segment_edit_active));
+  if (metaLen < 0) metaLen = 0;
+  size_t safeMetaLen = (static_cast<size_t>(metaLen) < sizeof(meta))
+                           ? static_cast<size_t>(metaLen)
+                           : (sizeof(meta) - 1u);
+  if (!setStringElement(env, arr, 2, meta, safeMetaLen)) return nullptr;
+  if (!setStringElement(env, arr, 3, resp.reading_text, resp.reading_len)) return nullptr;
+  if (!setStringElement(env, arr, 4, resp.segmented_reading_text, resp.segmented_reading_len)) {
+    return nullptr;
+  }
+
+  std::string candMeta;
+  if (resp.candidate_count > 0) {
+    candMeta.reserve(static_cast<size_t>(resp.candidate_count) * 14u);
+    char entry[48];
+    for (uint32_t i = 0; i < resp.candidate_count; ++i) {
+      if (i > 0) candMeta.push_back(';');
+      const auto& c = resp.candidates[i];
+      int en = std::snprintf(
+          entry, sizeof(entry), "%u:%u:%u:%u",
+          c.source,
+          static_cast<unsigned>(c.span_start),
+          static_cast<unsigned>(c.span_end),
+          static_cast<unsigned>(c.is_full_sentence));
+      if (en > 0) {
+        size_t safeEn = (static_cast<size_t>(en) < sizeof(entry))
+                            ? static_cast<size_t>(en)
+                            : (sizeof(entry) - 1u);
+        candMeta.append(entry, safeEn);
+      }
+    }
+  }
+  if (!setStringElement(env, arr, 5, candMeta.data(), candMeta.size())) return nullptr;
+
+  for (uint32_t i = 0; i < resp.candidate_count; ++i) {
+    if (!setStringElement(env, arr, static_cast<jsize>(6u + i), resp.candidates[i].text,
+                          resp.candidates[i].text_len)) {
+      return nullptr;
+    }
+  }
+  return arr;
+}
+
 }  // namespace
 
 extern "C" {
@@ -165,11 +229,14 @@ Java_com_keyboardwander_coreffi_NativeCoreEngine_nativeDestroy(JNIEnv* /*env*/, 
   }
 }
 
-// Returns String[]:
+// Returns String[] (6 header slots + candidates):
 //   [0] = committedText
 //   [1] = composingText
-//   [2] = meta ("cursorUtf16,consumed,armorActive")
-//   [3..] = candidate strings (up to FK_MAX_CANDIDATES)
+//   [2] = meta ("cursorUtf16,consumed,armorActive,syllableCount,activeSyllableCursor,activeSegStart,activeSegEnd,segmentEditActive")
+//   [3] = readingText
+//   [4] = segmentedReadingText
+//   [5] = candidateMetaCsv ("src:spanStart:spanEnd:isFull;...")
+//   [6..] = candidate strings (up to FK_MAX_CANDIDATES)
 JNIEXPORT jobjectArray JNICALL
 Java_com_keyboardwander_coreffi_NativeCoreEngine_nativeProcessKey(
     JNIEnv* env, jclass /*clazz*/,
@@ -192,31 +259,7 @@ Java_com_keyboardwander_coreffi_NativeCoreEngine_nativeProcessKey(
   if (fk_engine_process_key(eng, &ev, &resp) != FK_OK) {
     return nullptr;
   }
-
-  jclass strClass = env->FindClass("java/lang/String");
-  if (!strClass || env->ExceptionCheck()) return nullptr;
-  jsize total = static_cast<jsize>(4u + resp.candidate_count);
-  jobjectArray arr = env->NewObjectArray(total, strClass, nullptr);
-  env->DeleteLocalRef(strClass);
-  if (!arr || env->ExceptionCheck()) return nullptr;
-
-  if (!setStringElement(env, arr, 0, resp.committed_text, resp.committed_len)) return nullptr;
-  if (!setStringElement(env, arr, 1, resp.composing_text, resp.composing_len)) return nullptr;
-
-  char meta[64];
-  int metaLen = std::snprintf(meta, sizeof(meta), "%u,%u,%u", resp.cursor_utf16, resp.consumed,
-                              resp.armor_active);
-  if (metaLen < 0) metaLen = 0;
-  if (!setStringElement(env, arr, 2, meta, static_cast<size_t>(metaLen))) return nullptr;
-  if (!setStringElement(env, arr, 3, resp.reading_text, resp.reading_len)) return nullptr;
-
-  for (uint32_t i = 0; i < resp.candidate_count; ++i) {
-    if (!setStringElement(env, arr, static_cast<jsize>(4u + i), resp.candidates[i].text,
-                          resp.candidates[i].text_len)) {
-      return nullptr;
-    }
-  }
-  return arr;
+  return packResponseToStringArray(env, resp);
 }
 
 JNIEXPORT void JNICALL
@@ -300,6 +343,16 @@ Java_com_keyboardwander_coreffi_NativeCoreEngine_nativePredictNext(JNIEnv* env, 
     }
   }
   return arr;
+}
+
+JNIEXPORT void JNICALL
+Java_com_keyboardwander_coreffi_NativeCoreEngine_nativeSetPrecedingContext(
+    JNIEnv* env, jclass /*clazz*/, jlong handle, jstring jPreceding) {
+  if (handle == 0L) return;
+  std::string in_utf8 = jPreceding ? jStringToUtf8(env, jPreceding) : std::string();
+  fk_engine_set_preceding_context(reinterpret_cast<fk_engine_t*>(handle),
+                                  in_utf8.empty() ? nullptr : in_utf8.data(),
+                                  in_utf8.size());
 }
 
 JNIEXPORT jstring JNICALL
@@ -409,31 +462,7 @@ Java_com_keyboardwander_coreffi_NativeCoreEngine_nativeDecodeZhuyinGlide(JNIEnv*
                                                  static_cast<uint32_t>(sensitivity),
                                                  static_cast<uint32_t>(flags), &resp);
   if (st != FK_OK) return nullptr;
-
-  jclass strClass = env->FindClass("java/lang/String");
-  if (!strClass || env->ExceptionCheck()) return nullptr;
-  jsize total = static_cast<jsize>(4u + resp.candidate_count);
-  jobjectArray arr = env->NewObjectArray(total, strClass, nullptr);
-  env->DeleteLocalRef(strClass);
-  if (!arr || env->ExceptionCheck()) return nullptr;
-
-  if (!setStringElement(env, arr, 0, resp.committed_text, resp.committed_len)) return nullptr;
-  if (!setStringElement(env, arr, 1, resp.composing_text, resp.composing_len)) return nullptr;
-
-  char meta[64];
-  int metaLen = std::snprintf(meta, sizeof(meta), "%u,%u,%u", resp.cursor_utf16, resp.consumed,
-                              resp.armor_active);
-  if (metaLen < 0) metaLen = 0;
-  if (!setStringElement(env, arr, 2, meta, static_cast<size_t>(metaLen))) return nullptr;
-  if (!setStringElement(env, arr, 3, resp.reading_text, resp.reading_len)) return nullptr;
-
-  for (uint32_t i = 0; i < resp.candidate_count; ++i) {
-    if (!setStringElement(env, arr, static_cast<jsize>(4u + i), resp.candidates[i].text,
-                          resp.candidates[i].text_len)) {
-      return nullptr;
-    }
-  }
-  return arr;
+  return packResponseToStringArray(env, resp);
 }
 
 JNIEXPORT jstring JNICALL

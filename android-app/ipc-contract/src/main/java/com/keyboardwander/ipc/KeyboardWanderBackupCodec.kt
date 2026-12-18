@@ -117,7 +117,7 @@ object KeyboardWanderBackupCodec {
             val boosts = ArrayList<EncryptedUserDb.BoostEntry>()
             val boostsArr = root.optJSONArray("boosts")
             if (boostsArr != null) {
-                for (i in 0 until minOf(boostsArr.length(), 4096)) {
+                for (i in 0 until minOf(boostsArr.length(), 6144)) {
                     val o = boostsArr.optJSONObject(i) ?: continue
                     val ns = o.optString("ns", "")
                     val k = o.optString("k", "")

@@ -216,7 +216,7 @@ class KeyboardWanderIpcUnitTest {
         val tmp = File.createTempFile("fk_prefs_v9_", ".properties")
         try {
             val props = KeyboardWanderPrefs.toProperties(custom)
-            assertEquals("10", props.getProperty("schemaVersion"))
+            assertEquals("11", props.getProperty("schemaVersion"))
             tmp.outputStream().use { props.store(it, "test v9") }
             val loaded = KeyboardWanderPrefs.loadFromFile(tmp)
             assertEquals(11, loaded.keyCornerRadiusDp)
@@ -556,6 +556,60 @@ class KeyboardWanderIpcUnitTest {
         } finally {
             dir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun schemaV11ZhuyinFeaturesDefaultTrueAndRoundTrip() {
+        val def = KeyboardWanderPrefs()
+        assertTrue(def.zhuyinOrderTolerance)
+        assertTrue(def.zhuyinSegmentEditEnabled)
+        assertTrue(def.zhuyinFirstSymbolContextAssoc)
+
+        val v10Legacy = Properties().apply {
+            setProperty("schemaVersion", "10")
+            setProperty("heightPercent", "108")
+        }
+        val migrated = KeyboardWanderPrefs.fromProperties(v10Legacy)
+        assertEquals(108, migrated.heightPercent)
+        assertTrue(migrated.zhuyinOrderTolerance)
+        assertTrue(migrated.zhuyinSegmentEditEnabled)
+        assertTrue(migrated.zhuyinFirstSymbolContextAssoc)
+
+        val explicitOff = KeyboardWanderPrefs(
+            zhuyinOrderTolerance = false,
+            zhuyinSegmentEditEnabled = false,
+            zhuyinFirstSymbolContextAssoc = false,
+        )
+        val roundTripped = KeyboardWanderPrefs.fromProperties(KeyboardWanderPrefs.toProperties(explicitOff))
+        assertFalse(roundTripped.zhuyinOrderTolerance)
+        assertFalse(roundTripped.zhuyinSegmentEditEnabled)
+        assertFalse(roundTripped.zhuyinFirstSymbolContextAssoc)
+    }
+
+    @Test
+    fun backupCodecRoundTripsCtx2AndCtx1BoostsWithUnitSeparator() {
+        val snap = KeyboardWanderBackupCodec.BackupSnapshot(
+            schemaVersion = KeyboardWanderBackupCodec.SCHEMA_VERSION,
+            exportedAtMs = 1_735_000_999_000L,
+            prefsProperties = "schemaVersion=11\nzhuyinOrderTolerance=false\n",
+            boosts = listOf(
+                EncryptedUserDb.BoostEntry(EncryptedUserDb.NS_CTX2, "台北\u001fㄐ", "捷運", 3),
+                EncryptedUserDb.BoostEntry(EncryptedUserDb.NS_CTX1, "北\u001fㄐ", "捷運", 2),
+                EncryptedUserDb.BoostEntry(EncryptedUserDb.NS_ZHUYIN, "rup wu0 wu0 fu4", "今天天氣", 5),
+            ),
+        )
+        val encoded = KeyboardWanderBackupCodec.encodeToUtf8(snap)
+        val decoded = KeyboardWanderBackupCodec.decodeFromUtf8(encoded)
+        assertNotNull(decoded)
+        assertEquals(3, decoded!!.boosts.size)
+        assertEquals(EncryptedUserDb.NS_CTX2, decoded.boosts[0].ns)
+        assertEquals("台北\u001fㄐ", decoded.boosts[0].key)
+        assertEquals("捷運", decoded.boosts[0].phrase)
+        assertEquals(3, decoded.boosts[0].count)
+        assertEquals(EncryptedUserDb.NS_CTX1, decoded.boosts[1].ns)
+        assertEquals("北\u001fㄐ", decoded.boosts[1].key)
+        assertEquals("捷運", decoded.boosts[1].phrase)
+        assertEquals(2, decoded.boosts[1].count)
     }
 
     private fun contrastRatio(fg: Int, bg: Int): Double {
