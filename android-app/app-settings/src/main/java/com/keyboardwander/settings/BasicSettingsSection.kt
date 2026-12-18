@@ -1017,10 +1017,16 @@ class BasicSettingsSection(
             orientation = LinearLayout.VERTICAL
         }
 
+        lateinit var zRowRef: LinearLayout
         val (zRow, zLabel, zPill) = buildPackRow {
             val dl = lastDownloadState?.voice
             if (dl?.isBusy == true) {
-                SettingsFeedbackGuard.showToast(activity, "目前已有語音包下載中，請稍候或先取消", Toast.LENGTH_SHORT)
+                SettingsFeedbackGuard.showToast(
+                    context = activity,
+                    message = "目前已有語音包下載中，請稍候或先取消",
+                    duration = Toast.LENGTH_SHORT,
+                    lockView = zRowRef,
+                )
                 return@buildPackRow
             }
             val installed = dl?.zipformerInstalled ?: lastViewState?.voiceAvailability?.zipformerInstalled ?: false
@@ -1032,15 +1038,22 @@ class BasicSettingsSection(
                 onStartVoiceDownload(VoiceModelDownloader.Pack.ZIPFORMER_SMALL_ZH_EN)
             }
         }
+        zRowRef = zRow
         zipformerRowLabel = zLabel
         zipformerPill = zPill
         voicePacksContainer.addView(zRow)
         voicePacksContainer.addView(makeHairline())
 
+        lateinit var wRowRef: LinearLayout
         val (wRow, wLabel, wPill) = buildPackRow {
             val dl = lastDownloadState?.voice
             if (dl?.isBusy == true) {
-                SettingsFeedbackGuard.showToast(activity, "目前已有語音包下載中，請稍候或先取消", Toast.LENGTH_SHORT)
+                SettingsFeedbackGuard.showToast(
+                    context = activity,
+                    message = "目前已有語音包下載中，請稍候或先取消",
+                    duration = Toast.LENGTH_SHORT,
+                    lockView = wRowRef,
+                )
                 return@buildPackRow
             }
             val installed = dl?.whisperInstalled ?: lastViewState?.voiceAvailability?.whisperInstalled ?: false
@@ -1052,6 +1065,7 @@ class BasicSettingsSection(
                 onStartVoiceDownload(VoiceModelDownloader.Pack.WHISPER_BASE_INT8)
             }
         }
+        wRowRef = wRow
         whisperRowLabel = wLabel
         whisperPill = wPill
         voicePacksContainer.addView(wRow)
@@ -1204,12 +1218,11 @@ class BasicSettingsSection(
             stagedVoiceMode = null
             stagedVoiceAction = null
             val sourceToLock = (action as? BasicAction.SelectVoiceSource)?.source
-            val pillToLock = sourceToLock?.let { voiceSourcePills[it] }
             SettingsFeedbackGuard.showToast(
                 context = activity,
                 message = mutation.blockedMessage,
                 duration = Toast.LENGTH_LONG,
-                lockView = pillToLock,
+                lockKey = sourceToLock?.let { "voice_source_${it.name}" },
                 onLockChanged = if (sourceToLock != null) {
                     { locked ->
                         lockedVoiceSource = if (locked) {
@@ -1479,7 +1492,14 @@ class BasicSettingsSection(
             isEnabled = false
             setOnClickListener {
                 val tx = lastDownloadState?.translate ?: return@setOnClickListener
-                if (!tx.modelsLoaded || tx.isDownloading || tx.missingBasicFourLangs.isEmpty()) return@setOnClickListener
+                if (tx.isDownloading) return@setOnClickListener
+                if (!tx.modelsLoaded) {
+                    if (!tx.lastError.isNullOrEmpty()) {
+                        onRetryFailedTranslateBatch()
+                    }
+                    return@setOnClickListener
+                }
+                if (tx.missingBasicFourLangs.isEmpty()) return@setOnClickListener
                 if (tx.failedBatchRemaining.isNotEmpty() || tx.failedLangCode != null) {
                     onRetryFailedTranslateBatch()
                 } else {
@@ -1564,15 +1584,31 @@ class BasicSettingsSection(
         val tx = lastDownloadState?.translate
 
         if (tx == null || !tx.modelsLoaded) {
-            txStatusTv.visibility = View.GONE
-            txProgressBar.visibility = View.GONE
-            txActionBtn.text = "正在檢查已安裝語言包…"
-            txActionBtn.isEnabled = false
-            txActionBtn.alpha = 0.6f
-            txActionBtn.setTextColor(p.appTextSecondary)
-            (txActionBtn.background as? GradientDrawable)?.apply {
-                setColor(p.appBg)
-                setStroke(dp(1f), p.appBorder)
+            val initError = tx?.lastError
+            if (!initError.isNullOrEmpty()) {
+                txStatusTv.visibility = View.VISIBLE
+                txStatusTv.text = "操作失敗：$initError"
+                txStatusTv.setTextColor(p.warnText)
+                txProgressBar.visibility = View.GONE
+                txActionBtn.text = "重新初始化離線翻譯模組"
+                txActionBtn.isEnabled = true
+                txActionBtn.alpha = 1f
+                txActionBtn.setTextColor(p.warnText)
+                (txActionBtn.background as? GradientDrawable)?.apply {
+                    setColor(p.warnBg)
+                    setStroke(dp(1f), p.warnText)
+                }
+            } else {
+                txStatusTv.visibility = View.GONE
+                txProgressBar.visibility = View.GONE
+                txActionBtn.text = "正在檢查已安裝語言包…"
+                txActionBtn.isEnabled = false
+                txActionBtn.alpha = 0.6f
+                txActionBtn.setTextColor(p.appTextSecondary)
+                (txActionBtn.background as? GradientDrawable)?.apply {
+                    setColor(p.appBg)
+                    setStroke(dp(1f), p.appBorder)
+                }
             }
         } else if (tx.isDownloading) {
             val activeCode = tx.activeLangCode!!

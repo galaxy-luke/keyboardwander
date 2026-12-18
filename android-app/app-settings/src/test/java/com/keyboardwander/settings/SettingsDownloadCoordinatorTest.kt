@@ -117,6 +117,7 @@ class SettingsDownloadCoordinatorTest {
     private class FakeTranslateGateway : TranslateGateway {
         var currentListener: TranslateGateway.Listener? = null
         var bindShouldFail = false
+        var syncErrorMessageOnDownloadFail: String? = null
         val startedDownloads = mutableListOf<String>()
         val deletedLangs = mutableListOf<String>()
 
@@ -127,7 +128,10 @@ class SettingsDownloadCoordinatorTest {
         override fun listDownloadedModels(): Boolean = !bindShouldFail
 
         override fun downloadLanguage(langCode: String): Boolean {
-            if (bindShouldFail) return false
+            if (bindShouldFail) {
+                syncErrorMessageOnDownloadFail?.let { currentListener?.onError(it) }
+                return false
+            }
             startedDownloads.add(langCode)
             return true
         }
@@ -324,6 +328,36 @@ class SettingsDownloadCoordinatorTest {
         assertTrue(doneState.missingBasicFourLangs.isEmpty())
         assertFalse(doneState.canStartBasicFourBatch)
         assertNull(doneState.lastError)
+    }
+
+    @Test
+    fun handwriting_refreshDuringActiveDownloadDoesNotClearInFlight() {
+        val h = Harness()
+        assertTrue(h.machine.startHandwritingDownload())
+        assertTrue(h.machine.currentState.handwriting.inFlight)
+
+        h.hw.bindShouldFail = true
+        assertTrue(h.machine.refreshHandwritingStatus())
+        assertTrue(h.machine.currentState.handwriting.inFlight)
+        assertEquals(0, h.hw.checkCalls)
+    }
+
+    @Test
+    fun translate_syncGatewayErrorAndFalseReturnPreservesErrorAndRemainingBatch() {
+        val h = Harness()
+        h.tx.currentListener!!.onDownloadedModels(emptySet())
+        h.tx.bindShouldFail = true
+        h.tx.syncErrorMessageOnDownloadFail = "DeadObjectException: binder died"
+
+        assertFalse(h.machine.startBasicFourTranslateDownload())
+        val tx = h.machine.currentState.translate
+        assertNull(tx.activeLangCode)
+        assertEquals("zh", tx.failedLangCode)
+        assertEquals(listOf("zh", "en", "ja", "ko"), tx.failedBatchRemaining)
+        assertTrue(
+            "Expected original gateway error to be preserved, got: ${tx.lastError}",
+            tx.lastError?.contains("DeadObjectException") == true,
+        )
     }
 
     private fun <T> List<T>.distinctConsecutive(): List<T> {

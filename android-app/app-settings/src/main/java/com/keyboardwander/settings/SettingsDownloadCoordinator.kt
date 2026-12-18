@@ -338,6 +338,7 @@ class DownloadStateMachine(
                     translate = cur.translate.copy(
                         modelsLoaded = true,
                         downloadedLangs = validCodes,
+                        lastError = null,
                     ),
                 )
             }
@@ -386,10 +387,13 @@ class DownloadStateMachine(
             if (toStart != null) {
                 val started = translateGateway.downloadLanguage(toStart)
                 if (!started) {
-                    failActiveTranslateQueue(
-                        langCode = toStart,
-                        rawMessage = "無法啟動語言包下載",
-                    )
+                    val stillActive = synchronized(lock) { state.translate.activeLangCode == toStart }
+                    if (stillActive) {
+                        failActiveTranslateQueue(
+                            langCode = toStart,
+                            rawMessage = "無法啟動語言包下載",
+                        )
+                    }
                 }
             }
         }
@@ -400,15 +404,19 @@ class DownloadStateMachine(
         }
 
         override fun onServiceDisconnected() {
-            val failedLang = synchronized(lock) { state.translate.activeLangCode }
-            if (failedLang != null) {
+            val (failedLang, loaded) = synchronized(lock) {
+                state.translate.activeLangCode to state.translate.modelsLoaded
+            }
+            if (failedLang != null || !loaded) {
                 failActiveTranslateQueue(failedLang, "離線翻譯服務連線中斷，請重試")
             }
         }
 
         override fun onBindingDied() {
-            val failedLang = synchronized(lock) { state.translate.activeLangCode }
-            if (failedLang != null) {
+            val (failedLang, loaded) = synchronized(lock) {
+                state.translate.activeLangCode to state.translate.modelsLoaded
+            }
+            if (failedLang != null || !loaded) {
                 failActiveTranslateQueue(failedLang, "離線翻譯服務繫結已終止，請重試")
             }
         }
@@ -575,12 +583,16 @@ class DownloadStateMachine(
     }
 
     fun refreshHandwritingStatus(): Boolean {
-        synchronized(lock) { hwPendingOperation = true }
+        synchronized(lock) {
+            if (state.handwriting.inFlight) return true
+            hwPendingOperation = true
+        }
         val ok = handwritingGateway.checkModelReady()
         if (!ok) {
             synchronized(lock) { hwPendingOperation = false }
             updateState { cur ->
-                cur.copy(
+                if (cur.handwriting.inFlight) cur
+                else cur.copy(
                     handwriting = cur.handwriting.copy(
                         inFlight = false,
                         statusLine = "",
@@ -643,10 +655,19 @@ class DownloadStateMachine(
     }
 
     fun refreshTranslateModels(): Boolean {
+        updateState { cur ->
+            if (!cur.translate.modelsLoaded && cur.translate.lastError != null) {
+                cur.copy(translate = cur.translate.copy(lastError = null))
+            } else {
+                cur
+            }
+        }
         val ok = translateGateway.listDownloadedModels()
         if (!ok) {
-            val active = synchronized(lock) { state.translate.activeLangCode }
-            if (active != null) {
+            val (active, loaded, existingErr) = synchronized(lock) {
+                Triple(state.translate.activeLangCode, state.translate.modelsLoaded, state.translate.lastError)
+            }
+            if ((active != null || !loaded) && existingErr == null) {
                 failActiveTranslateQueue(active, "無法連線離線翻譯服務")
             }
         }
@@ -660,6 +681,10 @@ class DownloadStateMachine(
         startTranslateBatchDownload(listOf(langCode))
 
     fun retryFailedTranslateBatch(): Boolean {
+        val loaded = synchronized(lock) { state.translate.modelsLoaded }
+        if (!loaded) {
+            return refreshTranslateModels()
+        }
         val langs = synchronized(lock) {
             state.translate.failedBatchRemaining.ifEmpty { state.translate.missingBasicFourLangs }
         }
@@ -723,7 +748,10 @@ class DownloadStateMachine(
 
         val started = translateGateway.downloadLanguage(first)
         if (!started) {
-            failActiveTranslateQueue(first, "無法啟動離線翻譯服務")
+            val stillActive = synchronized(lock) { state.translate.activeLangCode == first }
+            if (stillActive) {
+                failActiveTranslateQueue(first, "無法啟動離線翻譯服務")
+            }
             return false
         }
         return true
@@ -733,7 +761,16 @@ class DownloadStateMachine(
         synchronized(lock) {
             if (state.translate.isDownloading) return false
         }
-        return translateGateway.deleteLanguage(langCode)
+        val ok = translateGateway.deleteLanguage(langCode)
+        if (!ok) {
+            val existingErr = synchronized(lock) { state.translate.lastError }
+            if (existingErr == null) {
+                updateState { cur ->
+                    cur.copy(translate = cur.translate.copy(lastError = "無法連線離線翻譯服務"))
+                }
+            }
+        }
+        return ok
     }
 
     private fun handleHwConnectionLoss(errorMsg: String) {
@@ -918,6 +955,13 @@ class SettingsDownloadCoordinator(
         private var pendingDownload: Boolean = false
         private var pendingDelete: Boolean = false
 
+        private val bindTimeoutRunnable = Runnable {
+            if (hwService == null && hwBound) {
+                unbind()
+                listener?.onError("連線離線手寫服務逾時，請重試")
+            }
+        }
+
         private val aidlCallback = object : IHandwritingCallback.Stub() {
             override fun onCandidates(requestId: Long, candidates: Array<out String>?) {}
 
@@ -932,13 +976,20 @@ class SettingsDownloadCoordinator(
 
         private val conn = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+                mainHandler.removeCallbacks(bindTimeoutRunnable)
                 val svc = IHandwritingService.Stub.asInterface(service)
+                if (svc == null) {
+                    unbind()
+                    listener?.onError("離線手寫服務回傳無效連線")
+                    return
+                }
                 hwService = svc
                 when {
                     pendingDownload -> {
                         pendingDownload = false
                         pendingCheck = false
                         runCatching { svc.downloadModel(aidlCallback) }.onFailure { e ->
+                            unbind()
                             listener?.onError(e.message ?: "手寫模型下載呼叫失敗")
                         }
                     }
@@ -946,12 +997,14 @@ class SettingsDownloadCoordinator(
                         pendingDelete = false
                         pendingCheck = false
                         runCatching { svc.deleteModel(aidlCallback) }.onFailure { e ->
+                            unbind()
                             listener?.onError(e.message ?: "手寫模型刪除呼叫失敗")
                         }
                     }
                     pendingCheck -> {
                         pendingCheck = false
                         runCatching { svc.checkModelReady(aidlCallback) }.onFailure { e ->
+                            unbind()
                             listener?.onError(e.message ?: "檢查手寫模型狀態失敗")
                         }
                     }
@@ -960,22 +1013,22 @@ class SettingsDownloadCoordinator(
 
             override fun onServiceDisconnected(name: ComponentName?) {
                 runOnMain {
-                    hwService = null
-                    pendingCheck = false
-                    pendingDownload = false
-                    pendingDelete = false
+                    unbind()
                     listener?.onServiceDisconnected()
                 }
             }
 
             override fun onBindingDied(name: ComponentName?) {
                 runOnMain {
-                    hwService = null
-                    pendingCheck = false
-                    pendingDownload = false
-                    pendingDelete = false
                     unbind()
                     listener?.onBindingDied()
+                }
+            }
+
+            override fun onNullBinding(name: ComponentName?) {
+                runOnMain {
+                    unbind()
+                    listener?.onError("離線手寫服務回傳空繫結，請重試")
                 }
             }
         }
@@ -991,6 +1044,10 @@ class SettingsDownloadCoordinator(
                 appContext.bindService(intent, conn, Context.BIND_AUTO_CREATE)
             }.getOrDefault(false)
             hwBound = bound
+            if (bound) {
+                mainHandler.removeCallbacks(bindTimeoutRunnable)
+                mainHandler.postDelayed(bindTimeoutRunnable, BIND_TIMEOUT_MS)
+            }
             return bound
         }
 
@@ -1002,6 +1059,7 @@ class SettingsDownloadCoordinator(
             val svc = hwService
             if (svc != null) {
                 return runCatching { svc.checkModelReady(aidlCallback); true }.getOrElse { e ->
+                    unbind()
                     listener?.onError(e.message ?: "檢查手寫模型狀態失敗")
                     false
                 }
@@ -1019,6 +1077,7 @@ class SettingsDownloadCoordinator(
             val svc = hwService
             if (svc != null) {
                 return runCatching { svc.downloadModel(aidlCallback); true }.getOrElse { e ->
+                    unbind()
                     listener?.onError(e.message ?: "手寫模型下載呼叫失敗")
                     false
                 }
@@ -1036,6 +1095,7 @@ class SettingsDownloadCoordinator(
             val svc = hwService
             if (svc != null) {
                 return runCatching { svc.deleteModel(aidlCallback); true }.getOrElse { e ->
+                    unbind()
                     listener?.onError(e.message ?: "手寫模型刪除呼叫失敗")
                     false
                 }
@@ -1050,6 +1110,7 @@ class SettingsDownloadCoordinator(
         }
 
         override fun unbind() {
+            mainHandler.removeCallbacks(bindTimeoutRunnable)
             if (hwBound) {
                 runCatching { appContext.unbindService(conn) }
                 hwBound = false
@@ -1068,6 +1129,13 @@ class SettingsDownloadCoordinator(
         private var pendingListModels: Boolean = false
         private var pendingDownloadLang: String? = null
         private var pendingDeleteLang: String? = null
+
+        private val bindTimeoutRunnable = Runnable {
+            if (txService == null && txBound) {
+                unbind()
+                listener?.onError("連線離線翻譯服務逾時，請重試")
+            }
+        }
 
         private val aidlCallback = object : ITranslateCallback.Stub() {
             override fun onTranslated(
@@ -1101,48 +1169,60 @@ class SettingsDownloadCoordinator(
 
         private val conn = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+                mainHandler.removeCallbacks(bindTimeoutRunnable)
                 val svc = ITranslateService.Stub.asInterface(service)
+                if (svc == null) {
+                    unbind()
+                    listener?.onError("離線翻譯服務回傳無效連線")
+                    return
+                }
                 txService = svc
                 if (pendingListModels) {
                     pendingListModels = false
                     runCatching { svc.listDownloadedModels(aidlCallback) }.onFailure { e ->
+                        unbind()
                         listener?.onError(e.message ?: "查詢翻譯語言包失敗")
+                        return
                     }
                 }
                 val dlLang = pendingDownloadLang
                 if (dlLang != null) {
                     pendingDownloadLang = null
                     runCatching { svc.downloadLanguage(dlLang, aidlCallback) }.onFailure { e ->
+                        unbind()
                         listener?.onError(e.message ?: "呼叫翻譯下載失敗")
+                        return
                     }
                 }
                 val delLang = pendingDeleteLang
                 if (delLang != null) {
                     pendingDeleteLang = null
                     runCatching { svc.deleteLanguage(delLang, aidlCallback) }.onFailure { e ->
+                        unbind()
                         listener?.onError(e.message ?: "刪除翻譯語言包失敗")
+                        return
                     }
                 }
             }
 
             override fun onServiceDisconnected(name: ComponentName?) {
                 runOnMain {
-                    txService = null
-                    pendingListModels = false
-                    pendingDownloadLang = null
-                    pendingDeleteLang = null
+                    unbind()
                     listener?.onServiceDisconnected()
                 }
             }
 
             override fun onBindingDied(name: ComponentName?) {
                 runOnMain {
-                    txService = null
-                    pendingListModels = false
-                    pendingDownloadLang = null
-                    pendingDeleteLang = null
                     unbind()
                     listener?.onBindingDied()
+                }
+            }
+
+            override fun onNullBinding(name: ComponentName?) {
+                runOnMain {
+                    unbind()
+                    listener?.onError("離線翻譯服務回傳空繫結，請重試")
                 }
             }
         }
@@ -1158,6 +1238,10 @@ class SettingsDownloadCoordinator(
                 appContext.bindService(intent, conn, Context.BIND_AUTO_CREATE)
             }.getOrDefault(false)
             txBound = bound
+            if (bound) {
+                mainHandler.removeCallbacks(bindTimeoutRunnable)
+                mainHandler.postDelayed(bindTimeoutRunnable, BIND_TIMEOUT_MS)
+            }
             return bound
         }
 
@@ -1169,10 +1253,14 @@ class SettingsDownloadCoordinator(
             val svc = txService
             if (svc != null) {
                 return runCatching { svc.listDownloadedModels(aidlCallback); true }.getOrElse { e ->
+                    // Service binder died or threw; reset binding cleanly for next attempt
+                    unbind()
                     listener?.onError(e.message ?: "查詢翻譯語言包失敗")
                     false
                 }
             }
+            // Do NOT unbind while txBound == true (in-flight bindService from onCreate -> onResume);
+            // simply mark pendingListModels so onServiceConnected dispatches it without losing queued ops.
             pendingListModels = true
             val ok = ensureBind()
             if (!ok) {
@@ -1186,6 +1274,7 @@ class SettingsDownloadCoordinator(
             val svc = txService
             if (svc != null) {
                 return runCatching { svc.downloadLanguage(langCode, aidlCallback); true }.getOrElse { e ->
+                    unbind()
                     listener?.onError(e.message ?: "呼叫翻譯下載失敗")
                     false
                 }
@@ -1203,6 +1292,7 @@ class SettingsDownloadCoordinator(
             val svc = txService
             if (svc != null) {
                 return runCatching { svc.deleteLanguage(langCode, aidlCallback); true }.getOrElse { e ->
+                    unbind()
                     listener?.onError(e.message ?: "刪除翻譯語言包失敗")
                     false
                 }
@@ -1217,6 +1307,7 @@ class SettingsDownloadCoordinator(
         }
 
         override fun unbind() {
+            mainHandler.removeCallbacks(bindTimeoutRunnable)
             if (txBound) {
                 runCatching { appContext.unbindService(conn) }
                 txBound = false
@@ -1312,4 +1403,8 @@ class SettingsDownloadCoordinator(
 
     fun deleteTranslateLanguage(langCode: String): Boolean =
         machine.deleteTranslateLanguage(langCode)
+
+    companion object {
+        private const val BIND_TIMEOUT_MS = 10_000L
+    }
 }

@@ -18,10 +18,12 @@ class VoiceSessionControllerTest {
 
     private class FakeTransport(
         var micGranted: Boolean = true,
+        var autoConnectOnBind: Boolean = true,
         var serviceFactory: (() -> IVoiceService)? = null,
     ) : VoiceServiceTransport {
         var bindCalls = 0
         var unbindCalls = 0
+        var pendingTimeout: Runnable? = null
         private var currentService: IVoiceService? = null
 
         override fun hasMicPermission(): Boolean = micGranted
@@ -29,7 +31,9 @@ class VoiceSessionControllerTest {
         override fun bind(conn: ServiceConnection, important: Boolean): Boolean {
             bindCalls++
             currentService = serviceFactory?.invoke()
-            conn.onServiceConnected(null, null)
+            if (autoConnectOnBind) {
+                conn.onServiceConnected(null, null)
+            }
             return true
         }
 
@@ -38,6 +42,14 @@ class VoiceSessionControllerTest {
         }
 
         override fun asInterface(binder: IBinder?): IVoiceService? = currentService
+
+        override fun scheduleTimeout(delayMs: Long, runnable: Runnable) {
+            pendingTimeout = runnable
+        }
+
+        override fun cancelTimeout(runnable: Runnable) {
+            if (pendingTimeout === runnable) pendingTimeout = null
+        }
     }
 
     private class FakeHost(
@@ -197,5 +209,52 @@ class VoiceSessionControllerTest {
         assertEquals(2, transport.bindCalls)
         assertEquals(1, freshSvc.startCalls)
         assertEquals(VoiceContract.STATE_LOADING, ctrl.state)
+    }
+
+    @Test
+    fun bindTimeoutReleasesBindingAndExitsLoadingState() {
+        val transport = FakeTransport(micGranted = true, autoConnectOnBind = false)
+        val host = FakeHost()
+        val ctrl = VoiceSessionController(ContextWrapper(null), AtomicLong(0L), DiagnosticsRingBuffer(), host, transport)
+
+        ctrl.toggleVoice(KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM)
+        assertEquals(VoiceContract.STATE_LOADING, ctrl.state)
+        assertEquals(1, transport.bindCalls)
+        assertTrue("Expected bind timeout runnable to be scheduled", transport.pendingTimeout != null)
+
+        transport.pendingTimeout!!.run()
+
+        assertEquals(1, transport.unbindCalls)
+        assertEquals(VoiceContract.STATE_PAUSED_MANUAL, ctrl.state)
+        assertTrue(
+            "Expected bind timeout message, got: ${host.lastMsg}",
+            host.lastMsg?.contains("逾時") == true,
+        )
+    }
+
+    @Test
+    fun onBindingDiedAndOnNullBindingResetAndAllowCleanRebind() {
+        val firstSvc = FakeVoiceService { _, _, _ -> true }
+        val secondSvc = FakeVoiceService { _, _, _ -> true }
+        var bindCount = 0
+        val transport = FakeTransport(micGranted = true) {
+            bindCount++
+            if (bindCount == 1) firstSvc else secondSvc
+        }
+        val host = FakeHost()
+        val ctrl = VoiceSessionController(ContextWrapper(null), AtomicLong(0L), DiagnosticsRingBuffer(), host, transport)
+
+        ctrl.toggleVoice(KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM)
+        ctrl.voiceConn.onBindingDied(null)
+        assertEquals(VoiceContract.STATE_IDLE, ctrl.state)
+        assertEquals(1, transport.unbindCalls)
+
+        ctrl.toggleVoice(KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM)
+        assertEquals(2, transport.bindCalls)
+        assertEquals(1, secondSvc.startCalls)
+
+        ctrl.voiceConn.onNullBinding(null)
+        assertEquals(VoiceContract.STATE_PAUSED_MANUAL, ctrl.state)
+        assertEquals(2, transport.unbindCalls)
     }
 }

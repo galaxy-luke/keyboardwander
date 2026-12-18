@@ -235,18 +235,64 @@ class KeyboardWanderImeService : InputMethodService() {
         }
     }
 
+    private val txBindTimeoutRunnable = Runnable {
+        if (txService == null && txBound) {
+            unbindTranslateService()
+            if (translateModeActive && ::translateBar.isInitialized) {
+                translateBar.showStatusError("連線離線翻譯服務逾時，請重試")
+            }
+        }
+    }
+
     private val txConn = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
-            txService = ITranslateService.Stub.asInterface(service)
+            mainHandler.removeCallbacks(txBindTimeoutRunnable)
+            val svc = ITranslateService.Stub.asInterface(service)
+            if (svc == null) {
+                unbindTranslateService()
+                if (translateModeActive && ::translateBar.isInitialized) {
+                    translateBar.showStatusError("無法連線離線翻譯服務")
+                }
+                return
+            }
+            txService = svc
             if (translateModeActive) {
                 runCatching {
-                    txService?.checkPairReady(prefs.translateSourceLang, prefs.translateTargetLang, txCallback)
+                    svc.checkPairReady(prefs.translateSourceLang, prefs.translateTargetLang, txCallback)
+                }.onFailure {
+                    unbindTranslateService()
+                    if (::translateBar.isInitialized) {
+                        translateBar.showStatusError("離線翻譯服務連線異常，請重試")
+                    }
                 }
             }
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
-            txService = null
+            runOnUiThreadSafe {
+                unbindTranslateService()
+                if (translateModeActive && ::translateBar.isInitialized) {
+                    translateBar.showStatusError("離線翻譯服務已中斷，下次輸入將自動重連")
+                }
+            }
+        }
+
+        override fun onBindingDied(name: ComponentName?) {
+            runOnUiThreadSafe {
+                unbindTranslateService()
+                if (translateModeActive && ::translateBar.isInitialized) {
+                    translateBar.showStatusError("離線翻譯服務已重啟，請再試一次")
+                }
+            }
+        }
+
+        override fun onNullBinding(name: ComponentName?) {
+            runOnUiThreadSafe {
+                unbindTranslateService()
+                if (translateModeActive && ::translateBar.isInitialized) {
+                    translateBar.showStatusError("無法連線離線翻譯服務")
+                }
+            }
         }
     }
     private var showingHandwritingCandidates: Boolean = false
@@ -283,12 +329,40 @@ class KeyboardWanderImeService : InputMethodService() {
         }
     }
 
+    private val hwBindTimeoutRunnable = Runnable {
+        if (hwService == null && hwBound) {
+            unbindHandwritingService()
+            pendingHwRecognize = null
+            if (handwritingOpen && ::topToolbar.isInitialized) {
+                topToolbar.showStatus("連線離線手寫服務逾時，請重試")
+            }
+        }
+    }
+
     private val hwConn = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
-            hwService = IHandwritingService.Stub.asInterface(service)
+            mainHandler.removeCallbacks(hwBindTimeoutRunnable)
+            val svc = IHandwritingService.Stub.asInterface(service)
+            if (svc == null) {
+                unbindHandwritingService()
+                pendingHwRecognize = null
+                if (handwritingOpen && ::topToolbar.isInitialized) {
+                    topToolbar.showStatus("無法連線離線手寫服務")
+                }
+                return
+            }
+            hwService = svc
             if (handwritingOpen) {
-                runCatching { hwService?.checkModelReady(hwCallback) }
-                    .onFailure { Log.e("KeyboardWanderImeHW", "checkModelReady IPC failed: ${it.message}") }
+                runCatching { svc.checkModelReady(hwCallback) }
+                    .onFailure {
+                        Log.e("KeyboardWanderImeHW", "checkModelReady IPC failed: ${it.message}")
+                        unbindHandwritingService()
+                        pendingHwRecognize = null
+                        if (::topToolbar.isInitialized) {
+                            topToolbar.showStatus("手寫連線異常，請重試")
+                        }
+                        return
+                    }
                 pendingHwRecognize?.let { task ->
                     pendingHwRecognize = null
                     task.invoke()
@@ -297,8 +371,33 @@ class KeyboardWanderImeService : InputMethodService() {
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
-            // Keep hwBound=true because Android holds the binding and auto-reconnects; only unbindService() clears hwBound!
-            hwService = null
+            runOnUiThreadSafe {
+                unbindHandwritingService()
+                pendingHwRecognize = null
+                if (handwritingOpen && ::topToolbar.isInitialized) {
+                    topToolbar.showStatus("手寫服務連線中斷，書寫時將自動重連")
+                }
+            }
+        }
+
+        override fun onBindingDied(name: ComponentName?) {
+            runOnUiThreadSafe {
+                unbindHandwritingService()
+                pendingHwRecognize = null
+                if (handwritingOpen && ::topToolbar.isInitialized) {
+                    topToolbar.showStatus("手寫服務已重啟，請再試一次")
+                }
+            }
+        }
+
+        override fun onNullBinding(name: ComponentName?) {
+            runOnUiThreadSafe {
+                unbindHandwritingService()
+                pendingHwRecognize = null
+                if (handwritingOpen && ::topToolbar.isInitialized) {
+                    topToolbar.showStatus("無法連線離線手寫服務")
+                }
+            }
         }
     }
 
@@ -562,16 +661,10 @@ class KeyboardWanderImeService : InputMethodService() {
             voiceController.unbindIfIdle()
         }
         if (hwBound && !handwritingOpen) {
-            runCatching { hwService?.releaseModel() }
-            runCatching { unbindService(hwConn) }
-            hwBound = false
-            hwService = null
+            unbindHandwritingService(releaseRemote = true)
         }
         if (txBound && !translateModeActive) {
-            runCatching { txService?.releaseTranslators() }
-            runCatching { unbindService(txConn) }
-            txBound = false
-            txService = null
+            unbindTranslateService(releaseRemote = true)
         }
     }
 
@@ -1798,18 +1891,8 @@ class KeyboardWanderImeService : InputMethodService() {
         if (::voiceController.isInitialized) {
             voiceController.destroy()
         }
-        if (hwBound) {
-            runCatching { hwService?.releaseModel() }
-            runCatching { unbindService(hwConn) }
-            hwBound = false
-            hwService = null
-        }
-        if (txBound) {
-            runCatching { txService?.releaseTranslators() }
-            runCatching { unbindService(txConn) }
-            txBound = false
-            txService = null
-        }
+        unbindHandwritingService(releaseRemote = true)
+        unbindTranslateService(releaseRemote = true)
         if (::clipboardMgr.isInitialized) {
             clipboardMgr.destroy()
         }
@@ -2134,12 +2217,30 @@ class KeyboardWanderImeService : InputMethodService() {
         syncKeyboardLayout()
     }
 
+    private fun unbindTranslateService(releaseRemote: Boolean = false) {
+        mainHandler.removeCallbacks(txBindTimeoutRunnable)
+        if (releaseRemote) {
+            runCatching { txService?.releaseTranslators() }
+        }
+        if (txBound) {
+            runCatching { unbindService(txConn) }
+            txBound = false
+        }
+        txService = null
+    }
+
     private fun bindTranslateService() {
         if (txService != null || txBound) return
         val intent = Intent().setClassName(packageName, "com.keyboardwander.offlineai.OfflineTranslateService")
         txBound = runCatching {
             bindService(intent, txConn, Context.BIND_AUTO_CREATE)
         }.getOrDefault(false)
+        if (txBound) {
+            mainHandler.removeCallbacks(txBindTimeoutRunnable)
+            mainHandler.postDelayed(txBindTimeoutRunnable, 10_000L)
+        } else if (translateModeActive && ::translateBar.isInitialized) {
+            translateBar.showStatusError("無法啟動離線翻譯服務")
+        }
     }
 
     private fun checkTranslatePairAndRefresh() {
@@ -2205,8 +2306,7 @@ class KeyboardWanderImeService : InputMethodService() {
             svc.translate(reqId, prefs.translateSourceLang, prefs.translateTargetLang, srcText, txCallback)
         }.onFailure {
             translateBar.showStatusError("離線翻譯服務重連中…")
-            txService = null
-            txBound = false
+            unbindTranslateService()
             bindTranslateService()
         }
     }
@@ -2498,8 +2598,7 @@ class KeyboardWanderImeService : InputMethodService() {
             }.onFailure { e ->
                 Log.e("KeyboardWanderImeHW", "recognize IPC failed req=$reqId: ${e.message}")
                 topToolbar.showStatus("手寫連線異常，正在重連…")
-                hwService = null
-                hwBound = false
+                unbindHandwritingService()
                 bindHandwritingService()
             }
             Unit
@@ -2578,12 +2677,30 @@ class KeyboardWanderImeService : InputMethodService() {
         engine?.trimMemory(1)
     }
 
+    private fun unbindHandwritingService(releaseRemote: Boolean = false) {
+        mainHandler.removeCallbacks(hwBindTimeoutRunnable)
+        if (releaseRemote) {
+            runCatching { hwService?.releaseModel() }
+        }
+        if (hwBound) {
+            runCatching { unbindService(hwConn) }
+            hwBound = false
+        }
+        hwService = null
+    }
+
     private fun bindHandwritingService() {
         if (hwService != null || hwBound) return
         val intent = Intent().setClassName(packageName, "com.keyboardwander.offlineai.OfflineHandwritingService")
         hwBound = runCatching {
             bindService(intent, hwConn, Context.BIND_AUTO_CREATE)
         }.getOrDefault(false)
+        if (hwBound) {
+            mainHandler.removeCallbacks(hwBindTimeoutRunnable)
+            mainHandler.postDelayed(hwBindTimeoutRunnable, 10_000L)
+        } else if (handwritingOpen && ::topToolbar.isInitialized) {
+            topToolbar.showStatus("無法啟動離線手寫服務")
+        }
     }
 
     private fun commitHandwritingCandidate(text: String) {

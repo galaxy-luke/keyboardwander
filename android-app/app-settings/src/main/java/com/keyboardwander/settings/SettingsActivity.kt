@@ -453,7 +453,7 @@ class SettingsActivity : Activity() {
     }
 
     override fun onDestroy() {
-        SettingsFeedbackGuard.dismissActiveDialog()
+        SettingsFeedbackGuard.clearForActivity(this)
         unregisterImeSettingsObserver()
         mainHandler.removeCallbacks(wizardRecheckRunnable)
         if (::mainFrame.isInitialized) {

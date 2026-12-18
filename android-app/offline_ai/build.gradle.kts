@@ -48,4 +48,8 @@ dependencies {
     // Google ML Kit Digital Ink Recognition 19.0.0 (16 KB ELF page-size aligned!) & On-Device Translation (isolated strictly in :offline_ai, Clearcut stripped)
     implementation("com.google.mlkit:digital-ink-recognition:19.0.0")
     implementation("com.google.mlkit:translate:17.0.3")
+    implementation("com.google.mlkit:common:18.11.1")
+    // Latest 2026/12 stable WorkManager (Android 14-17 / targetSdk 37 compliant, Apache-2.0)
+    // Exposed via `api` strictly to `:app` so KeyboardWanderApplication can implement Configuration.Provider (:ime NEVER depends on :offline_ai)
+    api("androidx.work:work-runtime:2.12.0")
 }

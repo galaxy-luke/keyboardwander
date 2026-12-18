@@ -505,7 +505,12 @@ class OfflineAiModelsSection(
             label = "一鍵下載 繁中 ＋ 英文 基礎離線翻譯包 (~60 MB)",
             themeAppliers = themeAppliers,
         ) {
-            downloadCoordinator.startTranslateBatchDownload(listOf("zh", "en"))
+            val tx = downloadCoordinator.currentState.translate
+            if (!tx.modelsLoaded) {
+                downloadCoordinator.refreshTranslateModels()
+            } else {
+                downloadCoordinator.startTranslateBatchDownload(listOf("zh", "en"))
+            }
         }
         parent.addView(translateQuickBtn)
 
@@ -837,8 +842,14 @@ class OfflineAiModelsSection(
         translateProgressBar.visibility = if (tx.isDownloading) View.VISIBLE else View.GONE
 
         val baseReady = ("zh" in tx.downloadedLangs && "en" in tx.downloadedLangs)
+        val canRetryInit = !tx.modelsLoaded && !tx.lastError.isNullOrEmpty()
         translateQuickBtn.visibility = if (baseReady) View.GONE else View.VISIBLE
-        val quickEnabled = tx.modelsLoaded && !tx.isDownloading
+        translateQuickBtn.text = if (canRetryInit) {
+            "重新初始化離線翻譯模組"
+        } else {
+            "一鍵下載 繁中 ＋ 英文 基礎離線翻譯包 (~60 MB)"
+        }
+        val quickEnabled = (tx.modelsLoaded || canRetryInit) && !tx.isDownloading
         translateQuickBtn.isEnabled = quickEnabled
         translateQuickBtn.alpha = if (quickEnabled) 1.0f else 0.55f
 
@@ -920,17 +931,19 @@ class OfflineAiModelsSection(
                 alpha = if (canTap || isBusy) 1.0f else 0.55f
                 setOnClickListener {
                     if (isReady) {
-                        AlertDialog.Builder(activity)
-                            .setTitle("刪除離線翻譯語言包？")
-                            .setMessage(
-                                "即將刪除「${lang.displayName}」（約 ${lang.approxMb} MB）。\n\n" +
-                                    "刪除後將釋放約 ${lang.approxMb} MB 儲存空間，但該語言將暫時無法進行離線翻譯，日後需要時可隨時重新下載。\n\n確定要刪除嗎？",
-                            )
-                            .setPositiveButton("確定刪除") { _, _ ->
-                                downloadCoordinator.deleteTranslateLanguage(lang.code)
-                            }
-                            .setNegativeButton("取消", null)
-                            .show()
+                        SettingsFeedbackGuard.showDialog(activity) {
+                            AlertDialog.Builder(activity)
+                                .setTitle("刪除離線翻譯語言包？")
+                                .setMessage(
+                                    "即將刪除「${lang.displayName}」（約 ${lang.approxMb} MB）。\n\n" +
+                                        "刪除後將釋放約 ${lang.approxMb} MB 儲存空間，但該語言將暫時無法進行離線翻譯，日後需要時可隨時重新下載。\n\n確定要刪除嗎？",
+                                )
+                                .setPositiveButton("確定刪除") { _, _ ->
+                                    downloadCoordinator.deleteTranslateLanguage(lang.code)
+                                }
+                                .setNegativeButton("取消", null)
+                                .create()
+                        }
                     } else {
                         // Direct foreground start — no redundant POST_NOTIFICATIONS prompt
                         downloadCoordinator.startSingleTranslateDownload(lang.code)

@@ -71,68 +71,126 @@ internal class FeedbackThrottle(
 
 /**
  * Shared single-toast & single-dialog guard for Settings UI actions (main-thread only).
- * Supports temporarily locking a trigger View while a Toast notification is on screen so
- * repeated taps cannot queue additional Toasts on OEM Android builds.
+ *
+ * - Scopes dialogs and UI view locks to their owning [Activity] so destroying a stale
+ *   Activity instance never clears a newly recreated Activity's active dialog or toast lock.
+ * - Tracks view locks per key (`lockKey` / `lockView` identity) so showing a distinct Toast
+ *   from another control NEVER prematurely unlocks an already-locked button.
+ * - Single view-state owner: if [onLockChanged] is supplied, caller owns view styling/enabled
+ *   state; otherwise [SettingsFeedbackGuard] toggles `lockView.isEnabled` / `isClickable` directly.
  */
 internal object SettingsFeedbackGuard {
+    private class LockEntry(
+        val ownerActivityId: Int?,
+        val gen: Long,
+        val unlockRunnable: Runnable,
+        val release: () -> Unit,
+    )
+
     private val mainHandler = Handler(Looper.getMainLooper())
     private val throttle = FeedbackThrottle()
     private var activeToastRef: WeakReference<Toast>? = null
+    private var activeToastOwnerActivityId: Int? = null
+    private var activeToastGen: Long = 0L
     private var activeDialogRef: WeakReference<AlertDialog>? = null
-    private var toastLockGen: Long = 0L
-    private var activeLockRelease: (() -> Unit)? = null
-    private var activeUnlockRunnable: Runnable? = null
+    private var activeDialogOwnerActivityId: Int? = null
+    private var lockSeq: Long = 0L
+    private val activeLocks = LinkedHashMap<String, LockEntry>()
 
     fun showToast(
         context: Context,
         message: String,
         duration: Int = Toast.LENGTH_SHORT,
         lockView: View? = null,
+        lockKey: String? = null,
         onLockChanged: ((locked: Boolean) -> Unit)? = null,
     ): Boolean {
         val isLong = duration == Toast.LENGTH_LONG
         val now = SystemClock.uptimeMillis()
         if (!throttle.shouldShowToast(message, now, isLong)) return false
 
-        releaseActiveToastLock()
         activeToastRef?.get()?.cancel()
+        val toastGen = ++activeToastGen
+        val ownerActivityId = (context as? Activity)?.let { System.identityHashCode(it) }
+        activeToastOwnerActivityId = ownerActivityId
 
-        val gen = ++toastLockGen
-        val viewRef = lockView?.let { WeakReference(it) }
-        if (lockView != null || onLockChanged != null) {
-            lockView?.isEnabled = false
-            lockView?.isClickable = false
-            onLockChanged?.invoke(true)
-            activeLockRelease = {
-                viewRef?.get()?.let { v ->
-                    v.isEnabled = true
-                    v.isClickable = true
+        val resolvedKey: String? = when {
+            lockKey != null -> lockKey
+            lockView != null -> "view:${System.identityHashCode(lockView)}"
+            onLockChanged != null -> "cb:$toastGen"
+            else -> null
+        }
+
+        val fallbackMs = throttle.cooldownForToast(isLong) + 250L
+        var perLockUnlock: Runnable? = null
+
+        if (resolvedKey != null) {
+            releaseLockKey(resolvedKey)
+            val thisLockGen = ++lockSeq
+            val releaseFn: () -> Unit = if (onLockChanged != null) {
+                onLockChanged(true);
+                { onLockChanged(false) }
+            } else {
+                val viewRef = lockView?.let { WeakReference(it) }
+                lockView?.isEnabled = false
+                lockView?.isClickable = false
+                val restoreView: () -> Unit = {
+                    viewRef?.get()?.let { v ->
+                        v.isEnabled = true
+                        v.isClickable = true
+                    }
                 }
-                onLockChanged?.invoke(false)
+                restoreView
             }
+            val unlockTask = Runnable {
+                val cur = activeLocks[resolvedKey]
+                if (cur != null && cur.gen == thisLockGen) {
+                    activeLocks.remove(resolvedKey)
+                    cur.release()
+                }
+            }
+            perLockUnlock = unlockTask
+            activeLocks[resolvedKey] = LockEntry(
+                ownerActivityId = ownerActivityId,
+                gen = thisLockGen,
+                unlockRunnable = unlockTask,
+                release = releaseFn,
+            )
+            mainHandler.postDelayed(unlockTask, fallbackMs)
         }
 
-        val unlockIfCurrent = Runnable {
-            if (toastLockGen == gen) {
+        val onToastFinished = Runnable {
+            if (activeToastGen == toastGen) {
                 throttle.recordToastHidden()
-                releaseActiveToastLock()
+                activeToastRef = null
+                activeToastOwnerActivityId = null
+                perLockUnlock?.let {
+                    mainHandler.removeCallbacks(it)
+                    it.run()
+                }
             }
         }
-        activeUnlockRunnable = unlockIfCurrent
 
         val toast = Toast.makeText(context.applicationContext, message, duration)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             toast.addCallback(
                 object : Toast.Callback() {
                     override fun onToastHidden() {
-                        mainHandler.post(unlockIfCurrent)
+                        mainHandler.post(onToastFinished)
                     }
                 },
             )
         }
-        // Fallback timeout in case an OEM build drops Toast.Callback.onToastHidden() or on API < 30.
-        val fallbackMs = throttle.cooldownForToast(isLong) + 250L
-        mainHandler.postDelayed(unlockIfCurrent, fallbackMs)
+        mainHandler.postDelayed(
+            {
+                if (activeToastGen == toastGen) {
+                    throttle.recordToastHidden()
+                    activeToastRef = null
+                    activeToastOwnerActivityId = null
+                }
+            },
+            fallbackMs,
+        )
 
         activeToastRef = WeakReference(toast)
         toast.show()
@@ -145,29 +203,63 @@ internal object SettingsFeedbackGuard {
         val showing = activeDialogRef?.get()?.isShowing == true
         if (!throttle.shouldShowDialog(showing, now)) return null
         val dialog = builder()
+        val ownerId = System.identityHashCode(activity)
         dialog.setOnDismissListener {
             throttle.recordDialogDismissed(SystemClock.uptimeMillis())
             if (activeDialogRef?.get() === dialog) {
                 activeDialogRef = null
+                activeDialogOwnerActivityId = null
             }
         }
         activeDialogRef = WeakReference(dialog)
-        dialog.show()
+        activeDialogOwnerActivityId = ownerId
+        val shown = runCatching { dialog.show(); true }.getOrDefault(false)
+        if (!shown) {
+            if (activeDialogRef?.get() === dialog) {
+                activeDialogRef = null
+                activeDialogOwnerActivityId = null
+            }
+            return null
+        }
         return dialog
     }
 
-    fun dismissActiveDialog() {
-        runCatching { activeDialogRef?.get()?.dismiss() }
-        activeDialogRef = null
-        releaseActiveToastLock()
-        throttle.recordToastHidden()
+    /**
+     * Releases only the dialog, active toast, and UI locks owned by [activity] so an old
+     * Activity's `onDestroy()` never disturbs a newly recreated Activity instance.
+     */
+    fun clearForActivity(activity: Activity) {
+        val ownerId = System.identityHashCode(activity)
+        if (activeDialogOwnerActivityId == ownerId) {
+            runCatching { activeDialogRef?.get()?.dismiss() }
+            activeDialogRef = null
+            activeDialogOwnerActivityId = null
+        }
+        if (activeToastOwnerActivityId == ownerId) {
+            runCatching { activeToastRef?.get()?.cancel() }
+            activeToastRef = null
+            activeToastOwnerActivityId = null
+            ++activeToastGen
+            throttle.recordToastHidden()
+        }
+        val toRelease = ArrayList<LockEntry>()
+        val it = activeLocks.entries.iterator()
+        while (it.hasNext()) {
+            val entry = it.next().value
+            if (entry.ownerActivityId == ownerId) {
+                mainHandler.removeCallbacks(entry.unlockRunnable)
+                it.remove()
+                toRelease.add(entry)
+            }
+        }
+        for (entry in toRelease) {
+            runCatching { entry.release() }
+        }
     }
 
-    private fun releaseActiveToastLock() {
-        activeUnlockRunnable?.let { mainHandler.removeCallbacks(it) }
-        activeUnlockRunnable = null
-        val release = activeLockRelease
-        activeLockRelease = null
-        release?.invoke()
+    private fun releaseLockKey(key: String) {
+        val prev = activeLocks.remove(key) ?: return
+        mainHandler.removeCallbacks(prev.unlockRunnable)
+        runCatching { prev.release() }
     }
 }

@@ -31,7 +31,7 @@ kotlin {
 
 dependencies {
     implementation("net.zetetic:sqlcipher-android:4.22.0")
-    implementation("androidx.sqlite:sqlite:2.6.2")
+    implementation("androidx.sqlite:sqlite:2.7.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20261213")
 }

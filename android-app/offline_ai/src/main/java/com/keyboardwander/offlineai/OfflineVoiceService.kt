@@ -16,6 +16,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
+import android.util.Log
 import com.keyboardwander.ipc.IVoiceCallback
 import com.keyboardwander.ipc.IVoiceService
 import com.keyboardwander.ipc.KeyboardWanderPrefs
@@ -56,6 +57,7 @@ class OfflineVoiceService : Service() {
         const val EXTRA_NONCE = "fk_nonce"
         const val ACTION_START_FGS_FROM_TRAMPOLINE = "com.keyboardwander.offlineai.START_FGS"
 
+        private const val TAG = "KeyboardWanderVoice"
         private const val CHANNEL_ID = "keyboardwander_offline_voice"
         private const val NOTIF_ID = 7001
         private const val SAMPLE_RATE = VoiceModelStore.SAMPLE_RATE
@@ -148,18 +150,22 @@ class OfflineVoiceService : Service() {
 
             modelLoader.execute {
                 if (serviceDestroyed.get() || activeNonce.get() != 0L || recording.get()) return@execute
-                modelStore.ensureSileroVad(vadThresh)
-                when {
-                    isHybrid && zipDir != null && whispDir != null -> {
-                        modelStore.ensureZipformerRecognizer(zipDir, keepWhisper = true, hybridMode = true)
-                        modelStore.ensureWhisperRecognizer(whispDir, keepZipformer = true)
+                try {
+                    modelStore.ensureSileroVad(vadThresh)
+                    when {
+                        isHybrid && zipDir != null && whispDir != null -> {
+                            modelStore.ensureZipformerRecognizer(zipDir, keepWhisper = true, hybridMode = true)
+                            modelStore.ensureWhisperRecognizer(whispDir, keepZipformer = true)
+                        }
+                        useZipformer && zipDir != null -> {
+                            modelStore.ensureZipformerRecognizer(zipDir, keepWhisper = false, hybridMode = false)
+                        }
+                        whispDir != null -> {
+                            modelStore.ensureWhisperRecognizer(whispDir, keepZipformer = false)
+                        }
                     }
-                    useZipformer && zipDir != null -> {
-                        modelStore.ensureZipformerRecognizer(zipDir, keepWhisper = false, hybridMode = false)
-                    }
-                    whispDir != null -> {
-                        modelStore.ensureWhisperRecognizer(whispDir, keepZipformer = false)
-                    }
+                } catch (t: Throwable) {
+                    Log.w(TAG, "prewarm model load exception: ${t.javaClass.simpleName}: ${t.message}")
                 }
                 if (!recording.get() && activeNonce.get() == 0L) {
                     scheduleIdleShutdown()
@@ -405,14 +411,20 @@ class OfflineVoiceService : Service() {
                 modelsReady.set(true)
             } else {
                 modelLoader.execute {
-                    val ok = modelStore.ensureWhisperRecognizer(
-                        modelDir = modelDir,
-                        keepZipformer = false,
-                        isCancelled = { isSessionKilled(sessionNonce) },
-                    )
-                    vadInst = if (ok) modelStore.ensureSileroVad(vadThreshold) else null
-                    if (!ok) modelFailed.set(true)
-                    modelsReady.set(true)
+                    try {
+                        val ok = modelStore.ensureWhisperRecognizer(
+                            modelDir = modelDir,
+                            keepZipformer = false,
+                            isCancelled = { isSessionKilled(sessionNonce) },
+                        )
+                        vadInst = if (ok) modelStore.ensureSileroVad(vadThreshold) else null
+                        if (!ok) modelFailed.set(true)
+                    } catch (t: Throwable) {
+                        Log.e(TAG, "Whisper/VAD model load exception: ${t.javaClass.simpleName}: ${t.message}", t)
+                        modelFailed.set(true)
+                    } finally {
+                        modelsReady.set(true)
+                    }
                 }
             }
 
@@ -702,25 +714,36 @@ class OfflineVoiceService : Service() {
                 zipReadyFlag.set(true)
             } else {
                 modelLoader.execute {
-                    val loadedZip = modelStore.ensureZipformerRecognizer(
-                        modelDir = modelDir,
-                        keepWhisper = isHybrid,
-                        hybridMode = isHybrid,
-                        isCancelled = { isSessionKilled(sessionNonce) },
-                    )
-                    if (loadedZip == null) {
-                        modelFailed.set(true)
-                    } else {
-                        recog = loadedZip
-                        vadInst = modelStore.ensureSileroVad(vadThreshold)
-                        zipReadyFlag.set(true)
-                        if (whisperDirForHybrid != null) {
-                            modelStore.ensureWhisperRecognizer(
-                                modelDir = whisperDirForHybrid,
-                                keepZipformer = true,
-                                isCancelled = { isSessionKilled(sessionNonce) },
-                            )
+                    try {
+                        val loadedZip = modelStore.ensureZipformerRecognizer(
+                            modelDir = modelDir,
+                            keepWhisper = isHybrid,
+                            hybridMode = isHybrid,
+                            isCancelled = { isSessionKilled(sessionNonce) },
+                        )
+                        if (loadedZip == null) {
+                            modelFailed.set(true)
+                        } else {
+                            recog = loadedZip
+                            vadInst = runCatching { modelStore.ensureSileroVad(vadThreshold) }
+                                .onFailure { Log.w(TAG, "Silero VAD load failed in Zipformer mode: ${it.message}") }
+                                .getOrNull()
+                            zipReadyFlag.set(true)
+                            if (whisperDirForHybrid != null) {
+                                runCatching {
+                                    modelStore.ensureWhisperRecognizer(
+                                        modelDir = whisperDirForHybrid,
+                                        keepZipformer = true,
+                                        isCancelled = { isSessionKilled(sessionNonce) },
+                                    )
+                                }.onFailure {
+                                    Log.w(TAG, "Hybrid Whisper load failed (continuing with Zipformer): ${it.message}")
+                                }
+                            }
                         }
+                    } catch (t: Throwable) {
+                        Log.e(TAG, "Zipformer model load exception: ${t.javaClass.simpleName}: ${t.message}", t)
+                        modelFailed.set(true)
                     }
                 }
             }

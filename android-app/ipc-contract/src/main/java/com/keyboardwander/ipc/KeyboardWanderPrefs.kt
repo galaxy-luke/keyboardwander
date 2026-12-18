@@ -221,16 +221,22 @@ data class KeyboardWanderPrefs(
                 if (stamp != null && snap != null && snap.path == path && snap.stamp == stamp) {
                     return snap.value
                 }
+                var readOk = true
                 val parsed = if (!f.isFile) {
                     KeyboardWanderPrefs()
                 } else {
                     val p = Properties()
-                    runCatching { f.inputStream().use { p.load(it) } }
-                    fromProperties(p)
+                    val loadRes = runCatching { f.inputStream().use { p.load(it) } }
+                    if (loadRes.isFailure) {
+                        readOk = false
+                        snap?.takeIf { it.path == path }?.value ?: KeyboardWanderPrefs()
+                    } else {
+                        fromProperties(p)
+                    }
                 }
-                if (stamp != null) {
+                if (readOk && stamp != null) {
                     prefsCache = PrefsCache(path, stamp, parsed)
-                } else {
+                } else if (readOk) {
                     prefsCache = null
                 }
                 return parsed
@@ -463,8 +469,9 @@ data class KeyboardWanderPrefs(
         fun requestOpenResizeOverlay(context: Context) {
             runCatching {
                 val f = File(deFilesDir(context), RESIZE_TRIGGER_FILE)
-                f.parentFile?.mkdirs()
-                f.writeText(System.currentTimeMillis().toString())
+                writeAtomicLocked(f) { fos ->
+                    fos.write(System.currentTimeMillis().toString().toByteArray(Charsets.UTF_8))
+                }
             }
         }
 
