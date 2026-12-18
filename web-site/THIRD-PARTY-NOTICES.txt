@@ -937,3 +937,37 @@ and is NOT open-source software. Use of Google ML Kit components is governed by:
 In Keyboard-Wander (com.keyboardwander.ime), Google ML Kit Digital Ink Recognition
 and On-Device Translation are isolated inside the dedicated :offline_ai process and
 are strictly optional on-device features.
+
+================================================================================
+Component: AndroidX WorkManager ＆ SQLite（Android Jetpack）
+License:   Apache-2.0 License
+Copyright: Copyright (c) The Android Open Source Project
+Homepage:  https://developer.android.com/jetpack
+--------------------------------------------------------------------------------
+Android Jetpack (androidx.work:work-runtime, androidx.sqlite:sqlite)
+Copyright (c) The Android Open Source Project
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+In Keyboard-Wander (com.keyboardwander.ime), WorkManager components are strictly
+pinned to the isolated :offline_ai process and are never loaded inside :ime.
+
+================================================================================
+Component: Google Play Billing Library
+License:   Android Software Development Kit License（專有 SDK）
+Copyright: Copyright (c) Google LLC
+Homepage:  https://developer.android.com/google/play/billing
+--------------------------------------------------------------------------------
+Google Play Billing Library (Proprietary SDK)
+Copyright (c) Google LLC. All rights reserved.
+
+Governed by the Android Software Development Kit License Agreement:
+https://developer.android.com/studio/terms
+
+In Keyboard-Wander (com.keyboardwander.ime), Google Play Billing is linked
+exclusively inside the main container Settings UI (:app-settings) for voluntary
+one-time tips, and is completely excluded from the air-gapped :ime keyboard process.

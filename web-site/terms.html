@@ -26,7 +26,7 @@
 
   <main class="prose">
     <h1>使用條款與第三方元件授權聲明</h1>
-    <p><strong>最後更新日期：</strong>2026 年 12 月 16 日 · <strong>適用套件：</strong><code>com.keyboardwander.ime</code></p>
+    <p><strong>最後更新日期：</strong>2026 年 12 月 18 日 · <strong>適用套件：</strong><code>com.keyboardwander.ime</code></p>
 
     <h2>1. 免費使用與自願贊助原則</h2>
     <p>鍵盤漫遊（Keyboard-Wander）所有輸入法核心功能永久免費提供使用，無自動續訂陷阱、不以付費牆鎖住打字功能。設定頁中若提供小額一次性贊助選項，純屬自願支持開發與維護。</p>
@@ -35,7 +35,7 @@
     <p>本軟體依「現況（As-Is）」提供。請妥善保管您主動匯出之 <code>.keyboardwanderbak</code> 加密備份檔案與自設密碼；因全程採本機端對端加密且無伺服器備份，遺失密碼將無法協助找回。</p>
 
     <h2>3. 第三方開源元件與專有 SDK 授權聲明</h2>
-    <p>本軟體整合以下第三方開源專案與軟體開發套件（SDK），其版權歸屬與授權條款如下（點擊各項目可展開完整版權宣告與原始授權全文，亦可檢視純文字合併檔 <a href="/THIRD-PARTY-NOTICES.txt">THIRD-PARTY-NOTICES.txt</a>，且相同完整清單亦已離線內建於 Android App「一般設定 → 關於與開放原始碼授權」）：</p>
+    <p>本軟體整合以下第三方開源專案與軟體開發套件（SDK），其版權歸屬與授權條款如下（點擊各項目可展開完整版權宣告與原始授權全文，亦可檢視純文字合併檔 <a href="/THIRD-PARTY-NOTICES.txt">THIRD-PARTY-NOTICES.txt</a>，且相同完整清單亦已離線內建於 Android App「進階 → 關於與開放原始碼授權」）：</p>
 
     <div class="license-list">
       <details class="license-item">
@@ -1005,6 +1005,46 @@ and is NOT open-source software. Use of Google ML Kit components is governed by:
 In Keyboard-Wander (com.keyboardwander.ime), Google ML Kit Digital Ink Recognition
 and On-Device Translation are isolated inside the dedicated :offline_ai process and
 are strictly optional on-device features.</pre>
+      </details>
+      <details class="license-item">
+        <summary>
+          <span class="license-title"><strong>AndroidX WorkManager ＆ SQLite（Android Jetpack）</strong></span>
+          <span class="license-badge">Apache-2.0 License</span>
+        </summary>
+        <div class="license-meta">
+          <span><strong>版權宣告：</strong>Copyright (c) The Android Open Source Project</span>
+          <a href="https://developer.android.com/jetpack" target="_blank" rel="noopener">原始專案頁面 ↗</a>
+        </div>
+        <pre class="license-text">Android Jetpack (androidx.work:work-runtime, androidx.sqlite:sqlite)
+Copyright (c) The Android Open Source Project
+
+Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+In Keyboard-Wander (com.keyboardwander.ime), WorkManager components are strictly
+pinned to the isolated :offline_ai process and are never loaded inside :ime.</pre>
+      </details>
+      <details class="license-item">
+        <summary>
+          <span class="license-title"><strong>Google Play Billing Library</strong></span>
+          <span class="license-badge">Android Software Development Kit License（專有 SDK）</span>
+        </summary>
+        <div class="license-meta">
+          <span><strong>版權宣告：</strong>Copyright (c) Google LLC</span>
+          <a href="https://developer.android.com/google/play/billing" target="_blank" rel="noopener">原始專案頁面 ↗</a>
+        </div>
+        <pre class="license-text">Google Play Billing Library (Proprietary SDK)
+Copyright (c) Google LLC. All rights reserved.
+
+Governed by the Android Software Development Kit License Agreement:
+https://developer.android.com/studio/terms
+
+In Keyboard-Wander (com.keyboardwander.ime), Google Play Billing is linked
+exclusively inside the main container Settings UI (:app-settings) for voluntary
+one-time tips, and is completely excluded from the air-gapped :ime keyboard process.</pre>
       </details>
     </div>
 
