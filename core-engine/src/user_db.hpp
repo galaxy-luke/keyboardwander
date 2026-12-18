@@ -196,9 +196,12 @@ class InMemoryUserDb final : public IUserDb {
     for (const auto& kv : counts_) {
       if (kv.first.rfind("ctx1\x1f", 0) == 0 || kv.first.rfind("ctx2\x1f", 0) == 0) {
         size_t p1 = kv.first.find('\x1f');
-        size_t p2 = (p1 != std::string::npos) ? kv.first.find('\x1f', p1 + 1u) : std::string::npos;
-        if (p1 != std::string::npos && p2 != std::string::npos) {
-          ctx_index_[kv.first.substr(0, p2)].emplace_back(kv.first.substr(p2 + 1u), kv.second);
+        size_t p_last = kv.first.rfind('\x1f');
+        if (p1 != std::string::npos && p_last != std::string::npos && p_last > p1) {
+          std::string ns = kv.first.substr(0, p1);
+          std::string key = kv.first.substr(p1 + 1u, p_last - p1 - 1u);
+          std::string phrase = kv.first.substr(p_last + 1u);
+          updateCtxIndex(ns, key, phrase, kv.second);
         }
       }
     }

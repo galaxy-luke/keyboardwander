@@ -1566,7 +1566,8 @@ void KeyboardWanderEngine::rebuildCandidates() {
       pushCand(track_r.top_sentence, FK_CAND_ZHUYIN_FULL, static_cast<float>(track_r.total_score));
     }
   }
-  if (!ctx_assoc_active && user_db_ && !user_db_->isLearningFrozen() && current_candidates_.size() > 1) {
+  if (!ctx_assoc_active && segment_overrides_.empty() && user_db_ &&
+      !user_db_->isLearningFrozen() && current_candidates_.size() > 1) {
     struct RankedCand {
       CandItem item;
       uint32_t boost;
@@ -1839,7 +1840,9 @@ fk_status_t KeyboardWanderEngine::processKey(const fk_key_event_t& ev, fk_respon
         std::string hint = (track_r_won_top1_ && track_r_reading_display_.size() >= 3u)
                                ? track_r_reading_display_.substr(0, 3u)
                                : first_bopomofo_sym_;
-        recordCommitLearning(committed, hint);
+        bool skip_global_zh =
+            (!current_candidates_.empty() && current_candidates_[0].source == FK_CAND_CONTEXT_ASSOC);
+        recordCommitLearning(committed, hint, skip_global_zh);
         clearComposingState();
       } else {
         consumed = 0u;
@@ -1881,7 +1884,7 @@ fk_status_t KeyboardWanderEngine::processKey(const fk_key_event_t& ev, fk_respon
           std::string hint = (track_r_won_top1_ && track_r_reading_display_.size() >= 3u)
                                  ? track_r_reading_display_.substr(0, 3u)
                                  : first_bopomofo_sym_;
-          recordCommitLearning(committed, hint);
+          recordCommitLearning(committed, hint, chosen.source == FK_CAND_CONTEXT_ASSOC);
           clearComposingState();
         }
       } else {
@@ -1905,7 +1908,9 @@ fk_status_t KeyboardWanderEngine::processKey(const fk_key_event_t& ev, fk_respon
         std::string hint = (track_r_won_top1_ && track_r_reading_display_.size() >= 3u)
                                ? track_r_reading_display_.substr(0, 3u)
                                : first_bopomofo_sym_;
-        recordCommitLearning(committed, hint);
+        bool skip_global_zh =
+            (!current_candidates_.empty() && current_candidates_[0].source == FK_CAND_CONTEXT_ASSOC);
+        recordCommitLearning(committed, hint, skip_global_zh);
         clearComposingState();
       } else {
         consumed = 0u;
@@ -1921,7 +1926,7 @@ fk_status_t KeyboardWanderEngine::processKey(const fk_key_event_t& ev, fk_respon
         replayBuffer();
         segment_overrides_ = std::move(saved_ov);
         applySavedOverridesToGrid();
-        if (was_seg_edit && !track_a_broken_ && grid_ && grid_->length() >= 2u) {
+        if (was_seg_edit && !track_a_broken_ && reading_buf_.isEmpty() && grid_ && grid_->length() >= 2u) {
           edit_cursor_ = std::min(saved_cursor, grid_->length() - 1u);
           segment_cursor_active_ = true;
           grid_->setCursor(edit_cursor_);
@@ -1985,7 +1990,9 @@ fk_status_t KeyboardWanderEngine::processKey(const fk_key_event_t& ev, fk_respon
         std::string hint = (track_r_won_top1_ && track_r_reading_display_.size() >= 3u)
                                ? track_r_reading_display_.substr(0, 3u)
                                : first_bopomofo_sym_;
-        recordCommitLearning(committed, hint);
+        bool skip_global_zh =
+            (!current_candidates_.empty() && current_candidates_[0].source == FK_CAND_CONTEXT_ASSOC);
+        recordCommitLearning(committed, hint, skip_global_zh);
         clearComposingState();
       }
       break;
@@ -2313,12 +2320,15 @@ std::string KeyboardWanderEngine::extractFirstBopomofoSymbolFromCommitted(const 
 }
 
 void KeyboardWanderEngine::recordCommitLearning(const std::string& committed,
-                                                const std::string& first_sym_hint) {
+                                                const std::string& first_sym_hint,
+                                                bool skip_global_zh) {
   if (committed.empty() || armor_mode_ || !user_db_ || user_db_->isLearningFrozen() ||
       english_mode_active_) {
     return;
   }
-  user_db_->recordSelection(pinyin_mode_active_ ? "py" : "zh", raw_ascii_, committed);
+  if (!skip_global_zh) {
+    user_db_->recordSelection(pinyin_mode_active_ ? "py" : "zh", raw_ascii_, committed);
+  }
   for (const auto& ov : segment_overrides_) {
     user_db_->recordSelection("zh", ov.reading, ov.value);
   }

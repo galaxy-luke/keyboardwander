@@ -93,7 +93,8 @@ class KeyboardWanderEngine {
   void populateResponse(fk_response_t* out_resp, const std::string& committed, uint32_t consumed);
   TrackRResult evaluateTrackR() const;
   void applySavedOverridesToGrid();
-  void recordCommitLearning(const std::string& committed, const std::string& first_sym_hint);
+  void recordCommitLearning(const std::string& committed, const std::string& first_sym_hint,
+                            bool skip_global_zh = false);
   std::string extractFirstBopomofoSymbolFromCommitted(const std::string& committed);
   void recordLatencyUs(uint64_t us);
   std::string maybeConvertOutput(const std::string& text);

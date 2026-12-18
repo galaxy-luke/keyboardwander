@@ -290,22 +290,30 @@ class OfflineVoiceService : Service() {
 
             mainHandler.removeCallbacks(idleShutdownRunnable)
 
-            var stopSignal: Runnable?
+            var stopSignal: Runnable? = null
             var killedPrevNonce = 0L
+            var rejectedStale = false
             synchronized(sessionLock) {
                 val prev = activeNonce.get()
-                if (prev > 0L && prev < sessionNonce) {
-                    killedPrevNonce = prev
-                    killedUpToNonce.set(prev)
+                if (prev > sessionNonce || isSessionKilled(sessionNonce)) {
+                    rejectedStale = true
+                } else {
+                    if (prev > 0L && prev < sessionNonce) {
+                        killedPrevNonce = prev
+                        if (prev > killedUpToNonce.get()) {
+                            killedUpToNonce.set(prev)
+                        }
+                    }
+                    releaseFgsPromoteLatchLocked()
+                    stopSignal = audioCapturer.detachStopSignalLocked()
+                    activeSessionIsGoogleSystem = useGoogleSystem
+                    activeNonce.set(sessionNonce)
+                    utteranceEpoch.incrementAndGet()
+                    finishRequested.set(false)
+                    interruptRequested.set(false)
                 }
-                releaseFgsPromoteLatchLocked()
-                stopSignal = audioCapturer.detachStopSignalLocked()
-                activeSessionIsGoogleSystem = useGoogleSystem
-                activeNonce.set(sessionNonce)
-                utteranceEpoch.incrementAndGet()
-                finishRequested.set(false)
-                interruptRequested.set(false)
             }
+            if (rejectedStale) return false
             stopSignal?.let { stopSignalWorker.execute(it) }
             if (killedPrevNonce > 0L) {
                 cancelQueuedDecodeTasksUpTo(killedPrevNonce)
@@ -393,24 +401,39 @@ class OfflineVoiceService : Service() {
         override fun killAudioSession(sessionNonce: Long, reason: String?) {
             assertSameUid()
             val killMark: Long
-            val stopSignal: Runnable?
+            var stopSignal: Runnable? = null
+            var killedActive = false
             synchronized(sessionLock) {
                 val cur = activeNonce.get()
-                killMark = maxOf(sessionNonce, cur)
-                if (killMark > killedUpToNonce.get()) {
-                    killedUpToNonce.set(killMark)
+                if (sessionNonce > 0L && cur > sessionNonce) {
+                    // Stale kill for an older session: record killedUpToNonce and cancel older
+                    // decode tasks ONLY; NEVER tear down a newer active session.
+                    killMark = sessionNonce
+                    if (killMark > killedUpToNonce.get()) {
+                        killedUpToNonce.set(killMark)
+                    }
+                } else {
+                    killMark = maxOf(sessionNonce, cur)
+                    if (killMark > killedUpToNonce.get()) {
+                        killedUpToNonce.set(killMark)
+                    }
+                    activeNonce.set(0L)
+                    utteranceEpoch.incrementAndGet()
+                    finishRequested.set(false)
+                    interruptRequested.set(false)
+                    releaseFgsPromoteLatchLocked()
+                    stopSignal = audioCapturer.detachStopSignalLocked()
+                    killedActive = true
                 }
-                activeNonce.set(0L)
-                utteranceEpoch.incrementAndGet()
-                finishRequested.set(false)
-                interruptRequested.set(false)
-                releaseFgsPromoteLatchLocked()
-                stopSignal = audioCapturer.detachStopSignalLocked()
+            }
+            cancelQueuedDecodeTasksUpTo(killMark)
+            if (!killedActive) {
+                googleSpeechBridge.requestStopAsync(expectedNonce = sessionNonce)
+                return
             }
             stopSignal?.let { stopSignalWorker.execute(it) }
-            cancelQueuedDecodeTasksUpTo(killMark)
             requestDemoteForegroundAsync(0L)
-            googleSpeechBridge.requestStopAsync(exceptNonce = sessionNonce)
+            googleSpeechBridge.requestStopAsync()
             scheduleIdleShutdown()
         }
 

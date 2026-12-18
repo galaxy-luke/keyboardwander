@@ -57,7 +57,6 @@ class KeyboardCanvasView(context: Context) : View(context) {
     private data class KeyBox(
         val spec: KeySpec,
         val rect: RectF,
-        val contentRect: RectF = rect,
         val hitRect: RectF = rect,
     )
 
@@ -564,7 +563,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
                     minHitSizePx = minHitSizePx,
                 )
                 val hitRect = RectF(hb.left, hb.top, hb.right, hb.bottom)
-                keyBoxes.add(KeyBox(k, rect, rect, hitRect))
+                keyBoxes.add(KeyBox(k, rect, hitRect))
                 keyHitEntries.add(
                     KeyHitResolver.KeyHitEntry(
                         hitLeft = hb.left,
@@ -704,7 +703,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 isShort -> 19f * fontScale * density
                 else -> 13.5f * fontScale * density
             }
-            val contentRect = box.contentRect
+            val contentRect = box.rect
             // Safe-zone bounding-box clamp: even at 140% font scale, main glyphs NEVER collide
             // with top-right corner long-press symbols OR bottom-right QWERTY mixed-EN legends!
             val subSize = (8.5f + (fontScale - 1f) * 2.5f).coerceIn(8.0f, 10.2f) * density

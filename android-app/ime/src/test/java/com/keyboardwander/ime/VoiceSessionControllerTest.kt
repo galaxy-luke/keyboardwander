@@ -94,12 +94,16 @@ class VoiceSessionControllerTest {
 
     private class FakeHost(
         var prefs: KeyboardWanderPrefs = KeyboardWanderPrefs(voiceEngineMode = KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM),
+        var uiQueue: MutableList<() -> Unit>? = null,
     ) : VoiceSessionController.Host {
         val stateHistory = mutableListOf<Pair<Int, String?>>()
         var lastState: Int = VoiceContract.STATE_IDLE
         var lastMsg: String? = null
 
-        override fun runOnUiThreadSafe(action: () -> Unit) = action()
+        override fun runOnUiThreadSafe(action: () -> Unit) {
+            val q = uiQueue
+            if (q != null) q += action else action()
+        }
         override fun currentPrefs(): KeyboardWanderPrefs = prefs
         override fun isSimplifiedMode(): Boolean = false
         override fun isUserUnlockedSafe(): Boolean = true
@@ -441,6 +445,44 @@ class VoiceSessionControllerTest {
         assertFalse(
             "Stale false return must not clobber active retry into PAUSED_MANUAL, got: ${host.stateHistory}",
             ctrl.state == VoiceContract.STATE_PAUSED_MANUAL,
+        )
+    }
+
+    @Test
+    fun staleStartReturnAfterNewerSessionDoesNotSendStaleCancel() {
+        val svc = FakeVoiceService { _, _, _ -> true }
+        val ipcQueue = mutableListOf<() -> Unit>()
+        val uiQueue = mutableListOf<() -> Unit>()
+        val transport = FakeTransport(micGranted = true, asyncIpcQueue = ipcQueue) { svc }
+        val host = FakeHost(uiQueue = uiQueue)
+        val ctrl = VoiceSessionController(ContextWrapper(null), AtomicLong(0L), DiagnosticsRingBuffer(), host, transport)
+
+        // Start session 1: getProtocolVersion -> UI -> startSession(1)
+        ctrl.toggleVoice(KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM)
+        val nonce1 = ctrl.activeNonce
+        assertEquals(1L, nonce1)
+        ipcQueue.removeAt(0).invoke() // getProtocolVersion
+        uiQueue.removeAt(0).invoke()  // dispatches startSession(1)
+        ipcQueue.removeAt(0).invoke() // startSession(1) returns true, queues UI callback in uiQueue
+        assertEquals(1, uiQueue.size)
+
+        // Before session 1's UI callback runs, user cancels and immediately starts session 2
+        ctrl.killSession("user_closed_bar")
+        ctrl.toggleVoice(KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM)
+        val nonce2 = ctrl.activeNonce
+        assertEquals(2L, nonce2)
+
+        // Drain all pending UI & IPC tasks (including session 1's stale startSession(1)=true UI callback)
+        while (uiQueue.isNotEmpty() || ipcQueue.isNotEmpty()) {
+            while (uiQueue.isNotEmpty()) uiQueue.removeAt(0).invoke()
+            while (ipcQueue.isNotEmpty()) ipcQueue.removeAt(0).invoke()
+        }
+
+        assertEquals(nonce2, ctrl.activeNonce)
+        assertEquals(VoiceContract.STATE_LOADING, ctrl.state)
+        assertFalse(
+            "Stale startSession(1) callback must NOT send stale_start_cancelled while newer nonce 2 is active, got: ${svc.killReasons}",
+            svc.killReasons.contains("stale_start_cancelled"),
         )
     }
 }

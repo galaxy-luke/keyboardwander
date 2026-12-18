@@ -683,7 +683,7 @@ internal class VoiceSessionController(
             }
             host.runOnUiThreadSafe {
                 if (activeNonce != nonce || bindGeneration != gen || voiceService !== svc || state == VoiceContract.STATE_IDLE) {
-                    if (result.getOrDefault(false)) {
+                    if (result.getOrDefault(false) && (activeNonce == 0L || activeNonce < nonce)) {
                         transport.runIpc { runCatching { svc.killAudioSession(nonce, "stale_start_cancelled") } }
                     }
                     return@runOnUiThreadSafe

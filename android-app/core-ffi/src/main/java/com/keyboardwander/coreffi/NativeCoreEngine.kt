@@ -41,6 +41,8 @@ class NativeCoreEngine private constructor(
     )
 
     companion object {
+        const val EXPECTED_ABI_VERSION = 2
+
         const val KEY_CHAR = 0
         const val KEY_SPACE = 1
         const val KEY_BACKSPACE = 2
@@ -120,6 +122,12 @@ class NativeCoreEngine private constructor(
             openccDataDir: String?,
             armorModeInit: Boolean,
         ): NativeCoreEngine {
+            val actualAbi = nativeAbiVersion()
+            if (actualAbi != EXPECTED_ABI_VERSION) {
+                throw IllegalStateException(
+                    "NativeCoreEngine ABI mismatch: expected=$EXPECTED_ABI_VERSION actual=$actualAbi",
+                )
+            }
             val opened = mutableListOf<AssetFileDescriptor>()
             try {
                 val mcbAfd = assets.openFd("dicts/data.txt").also { opened.add(it) }

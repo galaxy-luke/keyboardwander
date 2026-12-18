@@ -1435,8 +1435,9 @@ class KeyboardWanderImeService : InputMethodService() {
         )
 
         // SwiftKey-style floating top-left Bopomofo composing pill (supports multi-syllable chip jump).
-        // bopomofoOverlayBar keeps a CONSTANT 32dp transparent height so showing/hiding bopomofoPillScroll
-        // (VISIBLE <-> INVISIBLE) NEVER resizes the IME Surface or triggers relayoutWindow() jank!
+        // bopomofoOverlayBar keeps a CONSTANT 36dp transparent height so showing/hiding bopomofoPillScroll
+        // (VISIBLE <-> INVISIBLE) NEVER resizes the IME Surface or triggers relayoutWindow() jank, while
+        // giving enough vertical room for large system fontScale without clipping tone marks.
         // onComputeInsets() restricts touchable insets unless multi-syllable editing is active on the pill.
         val d = resources.displayMetrics.density
         bopomofoPillContainer = LinearLayout(this).apply {
@@ -1444,10 +1445,10 @@ class KeyboardWanderImeService : InputMethodService() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding((6f * d).toInt(), (3f * d).toInt(), (6f * d).toInt(), (3f * d).toInt())
         }
-        val maxPillW = (resources.displayMetrics.widthPixels * 0.85f).toInt()
         bopomofoPillScroll = object : HorizontalScrollView(this) {
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-                val maxSpec = MeasureSpec.makeMeasureSpec(maxPillW, MeasureSpec.AT_MOST)
+                val dynamicMaxW = (resources.displayMetrics.widthPixels * 0.85f).toInt().coerceAtLeast(1)
+                val maxSpec = MeasureSpec.makeMeasureSpec(dynamicMaxW, MeasureSpec.AT_MOST)
                 super.onMeasure(maxSpec, heightMeasureSpec)
             }
         }.apply {
@@ -1470,7 +1471,7 @@ class KeyboardWanderImeService : InputMethodService() {
         for (i in 0 until 6) {
             obtainBopomofoChip(i).visibility = View.GONE
         }
-        val readingBarH = (32f * d).toInt()
+        val readingBarH = (36f * d).toInt()
         bopomofoOverlayBar = FrameLayout(this).apply {
             setBackgroundColor(Color.TRANSPARENT)
             visibility = View.VISIBLE
@@ -2090,8 +2091,9 @@ class KeyboardWanderImeService : InputMethodService() {
     private fun obtainBopomofoChip(index: Int): TextView {
         if (index < bopomofoChips.size) return bopomofoChips[index]
         val d = resources.displayMetrics.density
+        val clampedScale = resources.configuration.fontScale.coerceIn(1.0f, 1.15f)
         val tv = TextView(this).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16.5f * clampedScale)
             typeface = Typeface.DEFAULT_BOLD
             maxLines = 1
             includeFontPadding = false
@@ -3538,6 +3540,7 @@ class KeyboardWanderImeService : InputMethodService() {
         if (translateModeActive) {
             currentComposingPreview = resp.composingText
             if (resp.committedText.isNotEmpty()) {
+                persistLearnedEventIfAny()
                 translateSourceBuf.append(resp.committedText)
             }
             hasActiveComposing = resp.composingText.isNotEmpty()

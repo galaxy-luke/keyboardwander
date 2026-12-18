@@ -64,8 +64,8 @@ internal class GoogleSystemSpeechBridge(
         activeSysNonce = 0L
     }
 
-    fun requestStopAsync(exceptNonce: Long? = null) {
-        mainHandler.post { stopOnMainThread(exceptNonce = exceptNonce) }
+    fun requestStopAsync(expectedNonce: Long? = null, exceptNonce: Long? = null) {
+        mainHandler.post { stopOnMainThread(expectedNonce = expectedNonce, exceptNonce = exceptNonce) }
     }
 
     fun requestInterrupt(sessionNonce: Long) {

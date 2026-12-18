@@ -636,6 +636,73 @@ int main(int argc, char** argv) {
             "V1.1 CtxAssoc: armor mode emits 0 learned events");
     }
     fk_engine_set_armor_mode(eng, 0);
+
+    // 12d. Batch 6 Hardening Regressions (P0 #1, P0 #4, P1 #5, P1 #6)
+    // (1) P0 #4: Editing the last segment MUST NOT be overwritten by prior full-sentence user_db boost.
+    fk_engine_reset(eng);
+    typeKeys(eng, "rup wu0 wu0 fu4");  // 今天天氣
+    sendKey(eng, FK_KEY_ENTER);        // records ("zh", "rup wu0 wu0 fu4", "今天天氣")
+    fk_engine_reset(eng);
+    typeKeys(eng, "rup wu0 wu0 fu4");  // 今天天氣 again
+    auto rJumpLast = sendKey(eng, FK_KEY_MOVE_CURSOR, 0x100u + 3u);
+    int idxQiAlt = findCandidateIndex(rJumpLast, "汽");
+    check(idxQiAlt > 0 && rJumpLast.candidates[idxQiAlt].is_full_sentence == 0u,
+          "Batch 6 P0#4: cursor at last syllable exposes 汽");
+    if (idxQiAlt > 0) {
+      auto rPickQiAlt = sendKey(eng, FK_KEY_SELECT_CANDIDATE, static_cast<uint32_t>(idxQiAlt));
+      check(rPickQiAlt.segment_edit_active == 0u &&
+                rPickQiAlt.composing_text && std::strcmp(rPickQiAlt.composing_text, "今天天汽") == 0,
+            "Batch 6 P0#4: editing last segment keeps 今天天汽 despite prior 今天天氣 boost");
+    }
+
+    // (2) P1 #6: Backspace splitting last syllable during segment edit exits segment edit cleanly.
+    fk_engine_reset(eng);
+    typeKeys(eng, "rup wu0 wu0 fu45p cl3");  // 今天天氣真好
+    sendKey(eng, FK_KEY_MOVE_CURSOR, 0x100u + 0u);
+    auto rBsSeg = sendKey(eng, FK_KEY_BACKSPACE);  // removes tone ˇ from 好 -> ㄏㄠ remains in reading_buf_
+    check(rBsSeg.segment_edit_active == 0u,
+          "Batch 6 P1#6: backspace into partial syllable exits segment_edit_active");
+    check(rBsSeg.reading_text && std::strstr(rBsSeg.reading_text, "ㄏㄠ") != nullptr,
+          "Batch 6 P1#6: unfinished ㄏㄠ remains in reading_text");
+
+    // (3) P1 #5: Selecting FK_CAND_CONTEXT_ASSOC candidate MUST NOT pollute global "zh" single-key boost.
+    fk_engine_reset(eng);
+    {
+      char drain_buf[256];
+      while (fk_engine_pop_learned_event(eng, drain_buf, sizeof(drain_buf)) > 0) {}
+    }
+    fk_engine_set_preceding_context(eng, kTaipei, std::strlen(kTaipei));
+    auto rCtxPick = sendChar(eng, 'c');  // ㄏ after 台北
+    int idxTrain2 = findCandidateIndex(rCtxPick, "火車站");
+    check(idxTrain2 >= 0 && rCtxPick.candidates[idxTrain2].source == FK_CAND_CONTEXT_ASSOC,
+          "Batch 6 P1#5: 火車站 available as FK_CAND_CONTEXT_ASSOC");
+    if (idxTrain2 >= 0) {
+      sendKey(eng, FK_KEY_SELECT_CANDIDATE, static_cast<uint32_t>(idxTrain2));
+      char ev_buf[256];
+      bool saw_global_zh_c = false;
+      bool saw_ctx2 = false;
+      while (fk_engine_pop_learned_event(eng, ev_buf, sizeof(ev_buf)) > 0) {
+        if (std::strstr(ev_buf, "zh\x1f" "c\x1f" "火車站") != nullptr) saw_global_zh_c = true;
+        if (std::strstr(ev_buf, "ctx2\x1f" "台北\x1f" "ㄏ\x1f" "火車站") != nullptr) saw_ctx2 = true;
+      }
+      check(!saw_global_zh_c && saw_ctx2,
+            "Batch 6 P1#5: selecting ctx assoc records ctx2 without polluting global zh single-key boost");
+    }
+
+    // (4) P0 #1: InMemoryUserDb eviction (> 4096 entries) MUST rebuild ctx1/ctx2 index with rfind('\x1f').
+    fk_engine_reset(eng);
+    fk_engine_import_user_boost(eng, "ctx2", "新竹\x1fㄎ", "科學園區", 5u);
+    for (int i = 0; i < 4200; ++i) {
+      std::string dummy_key = "k" + std::to_string(i);
+      fk_engine_import_user_boost(eng, "zh", dummy_key.c_str(), "測", 1u);
+    }
+    const char* kHsinchu = "新竹";
+    fk_engine_set_preceding_context(eng, kHsinchu, std::strlen(kHsinchu));
+    auto rAfterEvict = sendChar(eng, 'd');  // ㄎ
+    check(rAfterEvict.candidate_count > 0 &&
+              std::strcmp(rAfterEvict.candidates[0].text, "科學園區") == 0 &&
+              rAfterEvict.candidates[0].source == FK_CAND_CONTEXT_ASSOC,
+          "Batch 6 P0#1: ctx2 index survives >4096 eviction rebuild cleanly");
   }
 
   fk_engine_destroy(eng);
