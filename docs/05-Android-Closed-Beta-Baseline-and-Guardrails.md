@@ -1,6 +1,6 @@
 # Android 封測期工程基線、版本矩陣、架構內購與防回歸百科
 
-> **文件定位**：本文件為 **鍵盤漫遊（Keyboard-Wander）** 在 **Android Google Play 封閉測試（Closed Testing）** 階段的單一完整參考手冊，涵蓋版本號與依賴矩陣、三行程架構、跨行程契約與 Play Billing 內購（加購／自願贊助）規格、資料資產清冊、已實作功能、工程與資安紅線、專案進度漂移，以及 `v0.6.1 → v1.3.11` 全歷史已修 Bug、系統衝突與防復發守則。
+> **文件定位**：本文件為 **鍵盤漫遊（Keyboard-Wander）** 在 **Android Google Play 封閉測試（Closed Testing）** 階段的單一完整參考手冊，涵蓋版本號與依賴矩陣、三行程架構、跨行程契約與 Play Billing 內購（加購／自願贊助）規格、資料資產清冊、已實作功能、工程與資安紅線、專案進度漂移，以及 `v0.6.1 → v1.4.0` 全歷史已修 Bug、系統衝突與防復發守則。
 > **使用原則**：凡未來提交任何新功能、修改建置／依賴／IPC／UI，或進行除錯時，必先參照本文件與 [AGENTS.md](../AGENTS.md)，嚴防重複踩雷或破壞物理隔離紅線。
 
 ---
@@ -10,10 +10,10 @@
 | 項目 | 現行封測基線值 |
 | :--- | :--- |
 | **適用階段** | Android Google Play 封閉測試（Closed Testing Baseline） |
-| **快照日期** | `2026-12-18` |
-| **Git 基準版本** | `322279e`（`main` 分支，累計 `83` 筆 commits） |
+| **快照日期** | `2026-12-19` |
+| **Git 基準版本** | `9daa2f2`（`main` 分支，累計 `89` 筆 commits ＋ `v1.4.0` 發版） |
 | **套件識別碼（永久鎖定）** | `com.keyboardwander.ime` |
-| **現行版號** | `versionName = "1.3.11"` ／ `versionCode = 56` |
+| **現行版號** | `versionName = "1.4.0"` ／ `versionCode = 57` |
 | **Store Listing 應用程式名稱** | 繁中 `鍵盤漫遊 Keyboard-Wander 隱私輸入法`｜英文 `Keyboard-Wander` |
 | **Store 類別與分級** | 工具（Tools）｜普遍級（Everyone / IARC 3+） |
 | **官網與更新總機** | `https://keyboardwander.kiliancraft.com`（隱私 `/privacy`、條款 `/terms`、聯絡 `/#contact`、更新清單 `/manifest.json`） |
@@ -27,7 +27,7 @@
 | :--- | :--- | :--- | :--- |
 | **早期開發期** | `FongKey` | `com.fongkey.ime` / `.fongkeybak` | `v0.6.0`（`5380a21`）～ `v1.3.0-android-release-ready`（`c704de7`） |
 | **過渡更名期** | `FengKey`（風之鍵盤） | `com.fengkey.ime` / `feng543-workshop.com` | `v1.3.0-fengkey-launch`（`2b89f09`） |
-| **現行永久鎖定** | **`Keyboard-Wander`（鍵盤漫遊）** | **`com.keyboardwander.ime`** / **`.keyboardwanderbak`** / **`keyboardwander.kiliancraft.com`** | `43373b0` 起至今 **`v1.3.11 (56)`** |
+| **現行永久鎖定** | **`Keyboard-Wander`（鍵盤漫遊）** | **`com.keyboardwander.ime`** / **`.keyboardwanderbak`** / **`keyboardwander.kiliancraft.com`** | `43373b0` 起至今 **`v1.4.0 (57)`** |
 
 ---
 
@@ -84,7 +84,7 @@
 | **個人加密資料庫** | [EncryptedUserDb.kt](../android-app/ipc-contract/src/main/java/com/keyboardwander/ipc/EncryptedUserDb.kt) | **`SCHEMA_VERSION = 1`** | `fk_user.db`（AES-256）；上限 `4,096` 筆 boosts、`500` 筆快捷（trigger ≤ 32、expansion ≤ 512）。 |
 | **Zero-PII Debug 報表** | [worker.js](../admin-console/src/worker.js) | **`keyboardwander-zero-pii-v1`** | 上限 `16 KB` JSON；Worker 僅白名單保留 `12` 個純數值指標欄位（`abi`, `cold_start_us`, `keystrokes`, `p50/p95/p99_us`, `mapped_bytes`, `arena_peak`, `opencc_loaded`, `armor_active`, `user_db_mode`, `errors`）。 |
 
-### 1.5 App 完整版本演進里程碑（`versionCode 19 → 56`）
+### 1.5 App 完整版本演進里程碑（`versionCode 19 → 57`）
 
 | 階段 | `versionCode` | `versionName` | 核心交付與修正里程碑 |
 | :--- | :---: | :--- | :--- |
@@ -97,7 +97,8 @@
 | **封測上架與更名** | `45` | `1.3.0` | Release-Ready 資安審計修復、更名 `Keyboard-Wander`（`com.keyboardwander.ime`）、`基本｜進階｜教學｜贊助` 4 分頁重構、高對比收音膠囊、主執行緒零卡頓優化 |
 | **工具鏈與 Billing 升級** | `46`–`47` | `1.3.1`–`1.3.2` | SDK 36 + Billing 8.3.0 → **AGP 9.5.3 + Gradle 9.6 + SDK 37 + NDK 30 + Play Billing 9.2.1 + SQLCipher 4.22.0** |
 | **封測穩定化迭代** | `48`–`55` | `1.3.3`–`1.3.10` | Billing 競態與 API 37 挖孔、候選膠囊寬度與等化器動態、語音拆解與靜默超時修正、顯式引擎確認 UI、語音 IPC 重綁與精靈即時更新、Toast/Dialog 防連點、R8 ML Kit/Room 建構子保留、WorkManager/IPC 加固 |
-| **現行封測基線** | **`56`** | **`1.3.11`** | 可調式不可見按鍵命中區內縮（預設 `5%`，`0..20%`）與防滑動遲滯 [KeyHitResolver.kt](../android-app/ime/src/main/java/com/keyboardwander/ime/KeyHitResolver.kt)、官網同步 |
+| **按鍵防誤觸優化** | `56` | `1.3.11` | 可調式不可見按鍵命中區內縮（預設 `5%`，`0..20%`）與防滑動遲滯 [KeyHitResolver.kt](../android-app/ime/src/main/java/com/keyboardwander/ime/KeyHitResolver.kt)、官網同步 |
+| **現行封測基線（V1.1 全面升級）** | **`57`** | **`1.4.0`** | 根治語音連切／播片凍結與關閉後打字累格（`acdd14e`）、移除 `[中/En]` 保護框統一由 `keyHitInsetPercent` 控制（`57e2cbf`）、大千聲韻母按反容錯 Track R ＋ `ReadingGrid` 長句分段改詞與可點擊浮動注音條 ＋ 首碼 1～2 字上下文習慣關聯 `ctx2`/`ctx1`（ABI v2、Prefs v11、`23ed8de`–`be3fb1a`）、深度 Code Review P0–P2 硬化修復（`9daa2f2`） |
 
 ### 1.6 Release 簽章 Keystore 規格與 AAB 打包參數
 
@@ -400,7 +401,7 @@ flowchart TD
   * **防復發鐵律**：維持 `STATE_PAUSED_MANUAL (4)` 與 `STATE_CLOSED_SILENCE_TIMEOUT (5)` 分離；手動打字（`interruptCurrentUtterance`）與 Google 重啟（`onReadyForSpeech`）絕不重設靜默起算點。
 * **C4 — `:offline_ai` 回收 `DeadObjectException`、背景 RAM 駐留與跨框誤注入（`f50f92f` / `99c093d` / `6c9abda`）**
   * **防復發鐵律**：[VoiceSessionController.kt](../android-app/ime/src/main/java/com/keyboardwander/ime/VoiceSessionController.kt) 維持單次重綁復原與單調遞增 `input_session_nonce`；閒置逾時主動解綁 `:offline_ai` 釋放 150–300 MB RAM；進密碼／裝甲態立斷麥克風並執行 `NativePcmWipe` 原生歸零。
-* **C5 — 播片連切麥克風主執行緒 IPC 凍結、搶鎖、跳板搶焦點、作廢 ONNX 堆積與關閉後自我清除快取累格（v1.3.11 後續修復，未升版）**
+* **C5 — 播片連切麥克風主執行緒 IPC 凍結、搶鎖、跳板搶焦點、作廢 ONNX 堆積與關閉後自我清除快取累格（`acdd14e` / `9daa2f2` v1.4.0）**
   * **現象**：邊播 YouTube 連續長壓 `,` 反覆開關麥克風後短暫全螢幕無回應，且關閉語音／關閉鍵盤／關閉手寫後打字反應短暫變頓；[KeyboardWanderPrefs.kt](../android-app/ipc-contract/src/main/java/com/keyboardwander/ipc/KeyboardWanderPrefs.kt) 的 metrics `fsync()` 與 `loadFromFile()` 亦共用單一鎖。
   * **防復發鐵律**：
     1. `:ime` 禁於主執行緒執行阻塞 Binder IPC 或磁碟 I/O：語音控制改經 `VoiceServiceTransport.runIpc` 單線程 FIFO 派發（含 `bindGeneration` 防過期回寫與取消回滾）、[IHandwritingService.aidl](../android-app/ipc-contract/src/main/aidl/com/keyboardwander/ipc/IHandwritingService.aidl) `releaseModel()` 與 [ITranslateService.aidl](../android-app/ipc-contract/src/main/aidl/com/keyboardwander/ipc/ITranslateService.aidl) `releaseTranslators()` 改為 `oneway`、`prefsLock` 與 `metricsLock` 徹底分離，且 `onStartInputView()` 改於 `ioExecutor` 背景更新就緒狀態與調整旗標。
