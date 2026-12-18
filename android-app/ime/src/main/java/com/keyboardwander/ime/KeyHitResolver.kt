@@ -10,8 +10,7 @@ package com.keyboardwander.ime
  *    minimum clickable core). Touches landing inside the invisible protective moat or between-key
  *    gaps are absorbed (`-1`) instead of misfiring a neighboring key.
  *  - When `insetPercent == 0`, tiny visual gaps between keys resolve by nearest-edge squared
- *    distance (fixing wide-key vs narrow-key center-distance bias), while still honoring the
- *    `[中/En]` protective frame.
+ *    distance (fixing wide-key vs narrow-key center-distance bias).
  */
 internal object KeyHitResolver {
 
@@ -26,19 +25,11 @@ internal object KeyHitResolver {
     }
 
     data class KeyHitEntry(
-        val visualLeft: Float,
-        val visualTop: Float,
-        val visualRight: Float,
-        val visualBottom: Float,
         val hitLeft: Float,
         val hitTop: Float,
         val hitRight: Float,
         val hitBottom: Float,
-        val isLangToggle: Boolean,
     ) {
-        fun containsVisual(x: Float, y: Float): Boolean =
-            x >= visualLeft && x <= visualRight && y >= visualTop && y <= visualBottom
-
         fun containsHit(x: Float, y: Float): Boolean =
             x >= hitLeft && x <= hitRight && y >= hitTop && y <= hitBottom
     }
@@ -51,8 +42,6 @@ internal object KeyHitResolver {
         rowHeight: Float,
         insetPercent: Int,
         minHitSizePx: Float,
-        isLangToggle: Boolean = false,
-        langFrameInsetPx: Float = 0f,
     ): HitBounds {
         val w = (right - left).coerceAtLeast(0f)
         val h = (bottom - top).coerceAtLeast(0f)
@@ -62,13 +51,8 @@ internal object KeyHitResolver {
         val maxSafeY = ((h - minHitSizePx) * 0.5f).coerceAtLeast(0f)
 
         val capWideX = (rowHeight.coerceAtLeast(h) * frac * 1.4f)
-        var insetX = minOf(w * frac, capWideX, maxSafeX)
-        var insetY = minOf(h * frac, maxSafeY)
-
-        if (isLangToggle && langFrameInsetPx > 0f) {
-            insetX = maxOf(insetX, langFrameInsetPx.coerceAtMost(maxSafeX))
-            insetY = maxOf(insetY, langFrameInsetPx.coerceAtMost(maxSafeY))
-        }
+        val insetX = minOf(w * frac, capWideX, maxSafeX)
+        val insetY = minOf(h * frac, maxSafeY)
 
         return HitBounds(
             left = left + insetX,
@@ -99,14 +83,6 @@ internal object KeyHitResolver {
             return -1
         }
 
-        // 0% inset mode: preserve [中/En] protective frame dead-zone first.
-        for (i in entries.indices) {
-            val e = entries[i]
-            if (e.isLangToggle && e.containsVisual(x, y)) {
-                return -1
-            }
-        }
-
         // Resolve tiny visual gaps between keys using nearest-edge squared distance
         // (so wide keys like Spacebar are never stolen by a narrower neighbor's closer center).
         var bestIdx = -1
@@ -114,9 +90,6 @@ internal object KeyHitResolver {
         var bestNormCenterDistSq = Float.MAX_VALUE
         for (i in entries.indices) {
             val e = entries[i]
-            if (e.isLangToggle && (y < e.hitTop || x > e.hitRight)) {
-                continue
-            }
             val dx = when {
                 x < e.hitLeft -> e.hitLeft - x
                 x > e.hitRight -> x - e.hitRight

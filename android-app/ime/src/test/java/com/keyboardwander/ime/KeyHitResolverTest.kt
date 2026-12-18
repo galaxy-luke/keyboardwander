@@ -24,8 +24,8 @@ class KeyHitResolverTest {
         assertEquals(95f, hb0.bottom, 0.01f)
 
         val entries = listOf(
-            KeyHitResolver.KeyHitEntry(0f, 0f, 100f, 100f, hb0.left, hb0.top, hb0.right, hb0.bottom, false),
-            KeyHitResolver.KeyHitEntry(110f, 0f, 210f, 100f, hb1.left, hb1.top, hb1.right, hb1.bottom, false),
+            KeyHitResolver.KeyHitEntry(hb0.left, hb0.top, hb0.right, hb0.bottom),
+            KeyHitResolver.KeyHitEntry(hb1.left, hb1.top, hb1.right, hb1.bottom),
         )
 
         // Center of key 0 & key 1 hit cleanly
@@ -46,8 +46,8 @@ class KeyHitResolverTest {
     fun zeroPercentInsetUsesNearestEdgeSoWideSpacebarIsNotStolenByNarrowNeighbor() {
         // Narrow comma key [0..80] and wide Spacebar [90..490], gap [80..90]
         val entries = listOf(
-            KeyHitResolver.KeyHitEntry(0f, 0f, 80f, 100f, 0f, 0f, 80f, 100f, false),
-            KeyHitResolver.KeyHitEntry(90f, 0f, 490f, 100f, 90f, 0f, 490f, 100f, false),
+            KeyHitResolver.KeyHitEntry(0f, 0f, 80f, 100f),
+            KeyHitResolver.KeyHitEntry(90f, 0f, 490f, 100f),
         )
 
         // Tap at x=88 (2px from Spacebar edge, 8px from comma edge):
@@ -81,15 +81,26 @@ class KeyHitResolverTest {
     }
 
     @Test
-    fun langToggleProtectiveFrameStillAbsorbsAtZeroAndFivePercent() {
+    fun unifiedHitInsetHandlesZeroAndFivePercentConsistentlyWithoutSpecialFrame() {
         val hb0 = KeyHitResolver.computeHitBounds(
             left = 0f, top = 0f, right = 100f, bottom = 100f,
             rowHeight = 100f, insetPercent = 0, minHitSizePx = 32f,
-            isLangToggle = true, langFrameInsetPx = 12f,
         )
-        assertEquals(12f, hb0.left, 0.01f)
-        val entry = KeyHitResolver.KeyHitEntry(0f, 0f, 100f, 100f, hb0.left, hb0.top, hb0.right, hb0.bottom, true)
-        assertEquals(-1, KeyHitResolver.findKeyIndex(listOf(entry), 5f, 50f, insetPercent = 0))
-        assertEquals(0, KeyHitResolver.findKeyIndex(listOf(entry), 50f, 50f, insetPercent = 0))
+        assertEquals(0f, hb0.left, 0.01f)
+        assertEquals(0f, hb0.top, 0.01f)
+        assertEquals(100f, hb0.right, 0.01f)
+        assertEquals(100f, hb0.bottom, 0.01f)
+        val entry0 = KeyHitResolver.KeyHitEntry(hb0.left, hb0.top, hb0.right, hb0.bottom)
+        assertEquals(0, KeyHitResolver.findKeyIndex(listOf(entry0), 5f, 50f, insetPercent = 0))
+
+        val hb5 = KeyHitResolver.computeHitBounds(
+            left = 0f, top = 0f, right = 100f, bottom = 100f,
+            rowHeight = 100f, insetPercent = 5, minHitSizePx = 32f,
+        )
+        assertEquals(5f, hb5.left, 0.01f)
+        assertEquals(95f, hb5.right, 0.01f)
+        val entry5 = KeyHitResolver.KeyHitEntry(hb5.left, hb5.top, hb5.right, hb5.bottom)
+        assertEquals(-1, KeyHitResolver.findKeyIndex(listOf(entry5), 3f, 50f, insetPercent = 5))
+        assertEquals(0, KeyHitResolver.findKeyIndex(listOf(entry5), 50f, 50f, insetPercent = 5))
     }
 }

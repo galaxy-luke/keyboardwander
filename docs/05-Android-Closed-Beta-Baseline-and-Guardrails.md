@@ -288,7 +288,7 @@ flowchart TD
 * **雙語離線滑打**：英文 QWERTY 與注音（大千 41／倚天 26／許氏 26）離線滑行輸入，提供軌跡線開關與三段靈敏度。
 * **效率手勢**：空白鍵左右滑移游標、退格鍵（`⌫`）左滑整詞快速刪除、雙擊空白鍵句號、按鍵下拉直接輸入符號、長按毫秒調節（`150–650 ms`）、候選列兩側 `[◄]` / `[►]` 微調。
 * **`[123]` 八方向十字快捷盲撥**：8 方向可自由綁定 11 種動作（設定、翻譯、語音、手寫、剪貼、繁簡、隱身、調尺寸、切中排、表情、停用）。
-* **防誤觸保護與四邊現場拖拉**：左下角 `[中/En]` 完整高度不可點擊保護框；可調式不可見按鍵內縮（`keyHitInsetPercent` `0..20%`，預設 `5%`，含防滑遲滯）；SwiftKey 風格真鍵盤四邊拖拉高度、底部抬高（`0..160 dp`，預設 `46 dp`）與單手左右縮排（`0..90 dp`），即時數值膠囊置於紅框上方免手指遮擋。
+* **防誤觸保護與四邊現場拖拉**：全鍵盤統一可調式不可見按鍵內縮（`keyHitInsetPercent` `0..20%`，預設 `5%`，含防滑遲滯，統一涵蓋左下角 `[中/En]`）；SwiftKey 風格真鍵盤四邊拖拉高度、底部抬高（`0..160 dp`，預設 `46 dp`）與單手左右縮排（`0..90 dp`），即時數值膠囊置於紅框上方免手指遮擋。
 
 ### 4.3 主題、繁簡轉換與純離線配件
 
@@ -484,16 +484,16 @@ flowchart TD
 | **Phase B** | `:ipc-contract`、`:core-ffi`、`:app-settings` | `KeyboardWanderPrefs` 升版至 `v11`（新增 `zhuyinOrderTolerance`、`zhuyinSegmentEditEnabled`、`zhuyinFirstSymbolContextAssoc`，預設皆 `true`）、`EncryptedUserDb` 支援 `ctx2`/`ctx1` 加密讀寫、更新 JNI 橋接與進階設定開關。 |
 | **Phase C** | `:ime` | 實作分段視覺高亮底線、候選列 `[◄]/[►]` 雙模分流、浮動注音條點擊跳轉與第 1 鍵前文快照擷取；通過 JVM 單元測試、`:app:verifyStage0Isolation` 與實機（LINE / Chrome / 記事本）驗證。 |
 
-### 8.3 下次改版待辦：移除左下角 `[中/En]` 保護框（改由全域不可見內縮統一取代）
+### 8.3 已實作待實機回歸：移除左下角 `[中/En]` 保護框（改由全域不可見內縮統一取代）
 
-* **變更原因**：`v1.3.11 (56)` 已實作全鍵盤可調式「不可見按鍵內縮」（`keyHitInsetPercent`，`0%～20%`，預設 `5%`）與防滑動遲滯；左下角 `[中/En]` 原本專屬的視覺保護框（`langFrameW ≈ 4.2 dp`）在功能上與全域內縮重疊，故規劃於下一次改版移除保護框，讓 `[中/En]` 恢復與相鄰功能鍵一致的鍵帽外觀，並統一由 `keyHitInsetPercent` 控制防誤觸。
-* **目前狀態**：僅登錄待辦，**尚未更動任何程式碼與現行封測 APK/AAB（`v1.3.11 / 56`）**。
-* **下次改版施工清單**：
-  1. [KeyboardCanvasView.kt](../android-app/ime/src/main/java/com/keyboardwander/ime/KeyboardCanvasView.kt)：移除 `langFrameFillPaint`、`langKeyBorderPaint`、`langBorderRect`、`langFrameW` 與 `MODE_TOGGLE_ZH_EN` 雙層保護框／內縮 `contentRect` 繪製分支，改與一般功能鍵共用 `box.rect` 繪製，並移除傳入 `computeHitBounds()` 的 `langFrameInsetPx`。
-  2. [KeyHitResolver.kt](../android-app/ime/src/main/java/com/keyboardwander/ime/KeyHitResolver.kt)：移除 `computeHitBounds()` 內 `isLangToggle && langFrameInsetPx > 0f` 覆寫與 `findKeyIndex()` 在 `0%` 模式下針對 `isLangToggle` 的專屬死區／排除判斷，讓所有按鍵統一走 `insetPercent` 與最近邊距離邏輯。
-  3. [KeyHitResolverTest.kt](../android-app/ime/src/test/java/com/keyboardwander/ime/KeyHitResolverTest.kt)：更新或移除 `langToggleProtectiveFrameStillAbsorbsAtZeroAndFivePercent`，改測統一內縮規則並確認 `:ime:testDebugUnitTest` 通過。
-  4. **文件與文案同步**：同步更新本手冊第四／九章中提及 `[中/En]` 保護框或防誤觸之敘述，以及設定頁／官網（若有提及保護框）。
-  5. **實機回歸驗收**：於 `keyHitInsetPercent = 5%`（預設）與 `0%` 兩檔實測左下角高速打字手感，確認移除保護框後不引發 `[中/En]` 誤觸切語系。
+* **變更原因**：`v1.3.11 (56)` 已實作全鍵盤可調式「不可見按鍵內縮」（`keyHitInsetPercent`，`0%～20%`，預設 `5%`）與防滑動遲滯；左下角 `[中/En]` 原本專屬的視覺保護框（`langFrameW ≈ 4.2 dp`）在功能上與全域內縮重疊，故移除該專屬保護框，讓 `[中/En]` 恢復與相鄰功能鍵一致的鍵帽外觀，並統一由 `keyHitInsetPercent` 控制防誤觸。
+* **目前狀態**：**已於程式碼實作並通過 JVM 單元測試與 Gate 4（Debug）驗證（含設定頁即時預覽同步移除，尚未升版亦待下一次打包實機回歸）**。
+* **已落地變更清單**：
+  1. [KeyboardCanvasView.kt](../android-app/ime/src/main/java/com/keyboardwander/ime/KeyboardCanvasView.kt)：已移除 `langFrameFillPaint`、`langKeyBorderPaint`、`langBorderRect`、`langFrameW` 與 `MODE_TOGGLE_ZH_EN` 雙層保護框／內縮 `contentRect` 繪製分支，改與一般功能鍵共用 `box.rect` 繪製（保留簡體模式右上角 `"簡"` 徽章），並移除傳入 `computeHitBounds()` 的 `langFrameInsetPx`。
+  2. [KeyboardPreviewOverlayView.kt](../android-app/app-settings/src/main/java/com/keyboardwander/settings/KeyboardPreviewOverlayView.kt)：已同步移除設定頁即時尺寸預覽中的 `[中/En]` 雙層保護框繪製。
+  3. [KeyHitResolver.kt](../android-app/ime/src/main/java/com/keyboardwander/ime/KeyHitResolver.kt)：已移除 `computeHitBounds()` 內 `isLangToggle && langFrameInsetPx > 0f` 覆寫與 `findKeyIndex()` 在 `0%` 模式下針對 `isLangToggle` 的專屬死區／排除判斷，讓所有按鍵統一走 `insetPercent` 與最近邊距離邏輯。
+  4. [KeyHitResolverTest.kt](../android-app/ime/src/test/java/com/keyboardwander/ime/KeyHitResolverTest.kt)：已改以 `unifiedHitInsetHandlesZeroAndFivePercentConsistentlyWithoutSpecialFrame` 驗證 `0%`/`5%` 統一內縮規則。
+  5. **文件與實機回歸**：已同步更新第四／九章敘述；實機回歸仍須於 `keyHitInsetPercent = 5%`（預設）與 `0%` 兩檔實測左下角高速打字手感，確認移除保護框後不引發 `[中/En]` 誤觸切語系。
 
 ### 8.4 已修復待實機回歸：邊播影片快速開關麥克風導致螢幕短暫無回應與鍵盤變頓
 
@@ -570,7 +570,7 @@ flowchart TD
 ### 9.3 Minified Release 實機必跑冒煙 8 情境
 
 1. **核心打字**：大千 41 鍵整句與首碼簡拼（`ㄋㄕㄅㄕ`）、全拼／雙拼、中英滑打與 OpenCC 一鍵繁簡，確認候選膠囊寬度正常縮放且無掉幀。
-2. **手勢與防誤觸**：空白鍵滑游標、退格左滑整詞刪、`[123]` 八方向十字盲撥、高速測試 `[中/En]` 防誤觸與 `5%` 不可見命中區內縮。
+2. **手勢與防誤觸**：空白鍵滑游標、退格左滑整詞刪、`[123]` 八方向十字盲撥、於 `keyHitInsetPercent = 5%` 與 `0%` 高速測試左下角 `[中/En]` 與全鍵盤統一不可見內縮防誤觸。
 3. **密碼框與金融裝甲**：切換密碼框（確認頂部數字列彈出、語音按鈕隱藏、PIN 框禁開 Emoji）與金融 App（確認不學新詞）。
 4. **離線語音生命週期**：驗證翻譯鍵旁語音入口、4 色高對比膠囊、靜默超時自動關閉（不因切回打字重設）與手動停錄（不誤報無語音提示）。
 5. **下載與螢幕旋轉**：下載語音／翻譯模型途中旋轉螢幕，驗證進度與按鈕狀態保留且不堆疊彈窗。
