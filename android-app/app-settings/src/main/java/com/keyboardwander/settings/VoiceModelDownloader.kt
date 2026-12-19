@@ -317,7 +317,10 @@ object VoiceModelDownloader {
             conn = activeConnection
             thread = activeDownloadThread
         }
-        runCatching { conn?.disconnect() }
+        // Always disconnect off the calling thread so NetworkOnMainThreadException never swallows cancellation.
+        if (conn != null) {
+            Thread({ runCatching { conn.disconnect() } }, "fk-dl-abort").apply { isDaemon = true }.start()
+        }
         thread?.interrupt()
     }
 
@@ -610,6 +613,11 @@ object VoiceModelDownloader {
                     existingBytes = 0L
                     conn = c
                     break
+                }
+                if (code == 416 && existingBytes > 0L) {
+                    c.disconnect()
+                    destFile.delete()
+                    throw IOException("伺服器續傳位置超出範圍 (HTTP 416)，將重新下載")
                 }
                 c.disconnect()
                 throw IllegalStateException("伺服器回應異常 (HTTP $code)")

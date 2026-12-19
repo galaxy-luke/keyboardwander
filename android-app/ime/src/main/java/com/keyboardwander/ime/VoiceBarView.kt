@@ -317,7 +317,11 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
                 pulseFraction = (0.5 - 0.5 * kotlin.math.cos(tSec * Math.PI / 0.9)).toFloat()
                 stepEnvelope()
                 invalidate()
-                postOnAnimation(this)
+                if (smoothedLevel < 0.005f && targetLevel == 0f) {
+                    postDelayed(this, 60L)
+                } else {
+                    postOnAnimation(this)
+                }
             }
         }
 
@@ -443,7 +447,7 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
             // active voice capture stands out with dramatic dynamic contrast.
             targetLevel = computeTargetLevel(lvl, speech)
             syncLoopRunning()
-            invalidate()
+            if (!tickerRunning) invalidate()
         }
 
         fun pulseSpeechActivity() {
@@ -452,7 +456,7 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
             speechActive = true
             targetLevel = maxOf(targetLevel, 0.68f)
             syncLoopRunning()
-            invalidate()
+            if (!tickerRunning) invalidate()
         }
 
         private val barCount = 11

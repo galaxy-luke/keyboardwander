@@ -99,6 +99,7 @@ class VoiceSessionControllerTest {
         val stateHistory = mutableListOf<Pair<Int, String?>>()
         val transcriptEvents = mutableListOf<Triple<Int, Int, String>>()
         var finishPartialCount = 0
+        var clearPartialCount = 0
         var missingCalls = 0
         var timeoutClosedCalls = 0
         var lastState: Int = VoiceContract.STATE_IDLE
@@ -129,6 +130,9 @@ class VoiceSessionControllerTest {
         }
         override fun onFinishPartialComposing() {
             finishPartialCount++
+        }
+        override fun onClearPartialComposing() {
+            clearPartialCount++
         }
         override fun onSilenceTimeoutClosed() {
             timeoutClosedCalls++
@@ -719,6 +723,98 @@ class VoiceSessionControllerTest {
             capturedCb!!.onError(capturedNonce, VoiceContract.ERR_MODEL_MISSING, "missing")
             assertEquals(1, host.missingCalls)
             assertEquals(VoiceContract.STATE_IDLE, ctrl.state)
+        } finally {
+            tempRoot.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun prewarmSkipsFireRedAndExpiresAfterThreeMinutes() {
+        val tempRoot = Files.createTempDirectory("fk_voice_prewarm_policy_test").toFile()
+        try {
+            val zDir = File(tempRoot, OfflineModelRegistry.ZIPFORMER_CTC_DIR_REL).apply { mkdirs() }
+            File(zDir, "model.int8.onnx").writeBytes(ByteArray(2048) { 1 })
+            File(zDir, "tokens.txt").writeText("0 a\n".repeat(64))
+            val fDir = File(tempRoot, OfflineModelRegistry.FIRERED_CTC_DIR_REL).apply { mkdirs() }
+            File(fDir, "model.int8.onnx").writeBytes(ByteArray(2048) { 2 })
+            File(fDir, "tokens.txt").writeText("0 a\n".repeat(64))
+
+            val ctx = FakeOfflineContext(tempRoot)
+            val svc = FakeVoiceService { _, _, _ -> true }
+            val transport = FakeTransport(micGranted = true) { svc }
+            val host = FakeHost(
+                prefs = KeyboardWanderPrefs(voiceEngineMode = KeyboardWanderPrefs.VOICE_FIRERED_CTC),
+            )
+            val ctrl = VoiceSessionController(ctx, AtomicLong(0L), DiagnosticsRingBuffer(), host, transport)
+
+            // Use FireRedASR2-CTC once, close it, and ensure auto-prewarm is skipped to avoid ~740MB paging lag.
+            ctrl.toggleVoice(KeyboardWanderPrefs.VOICE_FIRERED_CTC)
+            ctrl.killSession("done")
+            ctrl.unbindIfIdle()
+            ctrl.prewarmIfReady(sensitive = false, voiceReadyNow = true)
+            assertEquals(0, svc.prewarmCalls)
+
+            // Whisper-small (~358 MB encoder/decoder) also skips auto-prewarm to prevent typing lag.
+            val wDir = File(tempRoot, OfflineModelRegistry.WHISPER_SMALL_DIR_REL).apply { mkdirs() }
+            File(wDir, "small-encoder.int8.onnx").writeBytes(ByteArray(2048) { 3 })
+            File(wDir, "small-decoder.int8.onnx").writeBytes(ByteArray(2048) { 4 })
+            File(wDir, "small-tokens.txt").writeText("0 a\n".repeat(64))
+            host.prefs = KeyboardWanderPrefs(voiceEngineMode = KeyboardWanderPrefs.VOICE_WHISPER_SMALL)
+            ctrl.prewarmIfReady(sensitive = false, voiceReadyNow = true)
+            assertEquals(0, svc.prewarmCalls)
+
+            // Switch to Zipformer-CTC within 3 minutes -> prewarm allowed.
+            host.prefs = KeyboardWanderPrefs(voiceEngineMode = KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC)
+            transport.nowMs += 60_000L
+            ctrl.prewarmIfReady(sensitive = false, voiceReadyNow = true)
+            assertTrue("Expected Zipformer prewarm within 3 min", svc.prewarmCalls >= 1)
+
+            // Advance past 3-minute recency window -> auto-prewarm stops.
+            val beforeExpired = svc.prewarmCalls
+            transport.nowMs += VoiceSessionController.PREWARM_RECENT_WINDOW_MS + 1_000L
+            ctrl.unbindIfIdle()
+            ctrl.prewarmIfReady(sensitive = false, voiceReadyNow = true)
+            assertEquals(beforeExpired, svc.prewarmCalls)
+        } finally {
+            tempRoot.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun emptyFinalClearsPartialAndStaleUtteranceIdIsDropped() {
+        val tempRoot = Files.createTempDirectory("fk_voice_clear_partial_test").toFile()
+        try {
+            val zDir = File(tempRoot, OfflineModelRegistry.ZIPFORMER_CTC_DIR_REL).apply { mkdirs() }
+            File(zDir, "model.int8.onnx").writeBytes(ByteArray(2048) { 1 })
+            File(zDir, "tokens.txt").writeText("0 a\n".repeat(64))
+
+            var capturedNonce = 0L
+            var capturedCb: IVoiceCallback? = null
+            val svc = FakeVoiceService { nonce, _, cb ->
+                capturedNonce = nonce
+                capturedCb = cb
+                true
+            }
+            val transport = FakeTransport(micGranted = true) { svc }
+            val host = FakeHost(prefs = KeyboardWanderPrefs(voiceEngineMode = KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC))
+            val ctrl = VoiceSessionController(FakeOfflineContext(tempRoot), AtomicLong(0L), DiagnosticsRingBuffer(), host, transport)
+
+            ctrl.toggleVoice(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC)
+            val cb = capturedCb!!
+            cb.onTranscript(capturedNonce, 1, 1, VoiceContract.PHASE_PARTIAL, KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC, "測試", 20L)
+            assertTrue(ctrl.hasPartialComposing)
+
+            // Empty final for same utterance clears stuck grey partial composing text without committing empty string.
+            cb.onTranscript(capturedNonce, 1, 999, VoiceContract.PHASE_FINAL_REPLACE, KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC, "", 20L)
+            assertFalse(ctrl.hasPartialComposing)
+            assertEquals(1, host.clearPartialCount)
+            assertEquals(1, host.transcriptEvents.size)
+
+            // Delayed final for older utteranceId (< composingUtteranceId) must NOT clobber utterance 3's composing draft.
+            cb.onTranscript(capturedNonce, 3, 1, VoiceContract.PHASE_PARTIAL, KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC, "第三句", 20L)
+            cb.onTranscript(capturedNonce, 2, 999, VoiceContract.PHASE_FINAL_REPLACE, KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC, "舊第二句", 20L)
+            assertTrue(ctrl.hasPartialComposing)
+            assertEquals(2, host.transcriptEvents.size)
         } finally {
             tempRoot.deleteRecursively()
         }

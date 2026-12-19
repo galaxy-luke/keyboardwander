@@ -44,7 +44,7 @@ internal class PcmAudioCapturer(
             sampleRate,
             AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT,
-            minBuf * 2,
+            minBuf * 4,
         )
         if (rec.state != AudioRecord.STATE_INITIALIZED) {
             runCatching { rec.release() }

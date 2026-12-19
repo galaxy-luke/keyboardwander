@@ -1366,8 +1366,8 @@ class KeyboardCanvasView(context: Context) : View(context) {
                             glidePtsX[glideCount] = curX
                             glidePtsY[glideCount] = curY
                             glideCount++
+                            postInvalidateOnAnimation()
                         }
-                        invalidate()
                         return true
                     }
                 }

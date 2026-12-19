@@ -29,8 +29,14 @@ class VoiceTrampolineActivity : Activity() {
             }
             runCatching { startService(svcIntent) }
         }
-        finish()
-        @Suppress("DEPRECATION")
-        overridePendingTransition(0, 0)
+        // Keep the 1px translucent Activity TOP briefly so startService()/onStartCommand() completes
+        // microphone FGS promotion on Android 14-16 before this Activity exits.
+        window?.decorView?.postDelayed({
+            if (!isFinishing) {
+                finish()
+                @Suppress("DEPRECATION")
+                overridePendingTransition(0, 0)
+            }
+        }, 80L)
     }
 }

@@ -82,8 +82,29 @@ class KeyboardWanderImeService : InputMethodService() {
         0L,
         TimeUnit.MILLISECONDS,
         LinkedBlockingQueue(),
+        { r -> Thread(r, "fk-ime-io").apply { isDaemon = true } },
         ThreadPoolExecutor.DiscardPolicy(),
     )
+    private val dbExecutor: ExecutorService = ThreadPoolExecutor(
+        1,
+        1,
+        0L,
+        TimeUnit.MILLISECONDS,
+        LinkedBlockingQueue(),
+        { r ->
+            Thread(r, "fk-ime-db").apply {
+                isDaemon = true
+                priority = Thread.MIN_PRIORITY
+            }
+        },
+        ThreadPoolExecutor.DiscardPolicy(),
+    )
+    private var lastCommittedTail: String = ""
+    private var lastCommittedTailValid: Boolean = false
+    private var lastCommitAtMs: Long = 0L
+    private var lastSelStart: Int = -1
+    private var lastSelEnd: Int = -1
+    private var lastBopomofoChipCount: Int = 0
     private val diag = DiagnosticsRingBuffer()
     private lateinit var clipboardMgr: ArmoredClipboardManager
 
@@ -579,6 +600,14 @@ class KeyboardWanderImeService : InputMethodService() {
                     }
                     clearVoiceDraftCache()
                 }
+                override fun onClearPartialComposing() {
+                    if (translateModeActive) {
+                        translateBar.setSourceDisplay(translateSourceBuf.toString(), "", translating = false)
+                    } else {
+                        currentInputConnection?.setComposingText("", 1)
+                    }
+                    clearVoiceDraftCache()
+                }
                 override fun onSilenceTimeoutClosed() {
                     voiceTempShowKeyboard = false
                     updateVoiceBarState(VoiceContract.STATE_IDLE)
@@ -625,9 +654,21 @@ class KeyboardWanderImeService : InputMethodService() {
         }
     }
 
+    private fun recordLocalCommittedTail(text: String) {
+        if (text.isEmpty() || armorActive || isPasswordField) {
+            lastCommittedTail = ""
+            lastCommittedTailValid = false
+            return
+        }
+        val combined = lastCommittedTail + text
+        lastCommittedTail = if (combined.length > 6) combined.takeLast(6) else combined
+        lastCommittedTailValid = true
+        lastCommitAtMs = SystemClock.elapsedRealtime()
+    }
+
     private fun hotMountEncryptedUserDbAsync() {
         if (!isUserUnlockedSafe()) return
-        ioExecutor.execute {
+        dbExecutor.execute {
             if (!isUserUnlockedSafe()) return@execute
             val eng = engine ?: return@execute
             val boosts = EncryptedUserDb.loadTopBoosts(this, 2048)
@@ -675,7 +716,7 @@ class KeyboardWanderImeService : InputMethodService() {
             batch = ArrayList(pendingBoosts)
             pendingBoosts.clear()
         }
-        ioExecutor.execute {
+        dbExecutor.execute {
             EncryptedUserDb.recordBoostBatch(this, batch)
         }
     }
@@ -1805,6 +1846,10 @@ class KeyboardWanderImeService : InputMethodService() {
         isEmailInput = !sensitive && isEmailInputField(info)
         isAsciiOnlyInput = isAsciiOnlyField(info)
         typedAtInCurrentField = false
+        lastCommittedTail = ""
+        lastCommittedTailValid = false
+        lastSelStart = -1
+        lastSelEnd = -1
         if (sensitive) {
             cachedEmailHistory = emptyList()
             cachedPinnedClips = emptyList()
@@ -1835,7 +1880,7 @@ class KeyboardWanderImeService : InputMethodService() {
             if (!userDbMounted) {
                 hotMountEncryptedUserDbAsync()
             } else {
-                ioExecutor.execute {
+                dbExecutor.execute {
                     val dbStamp = EncryptedUserDb.dbLastModified(this)
                     if (dbStamp != lastLoadedShortcutsDbMtime) {
                         val fresh = EncryptedUserDb.loadShortcuts(this)
@@ -1953,12 +1998,20 @@ class KeyboardWanderImeService : InputMethodService() {
         super.onUpdateSelection(
             oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd,
         )
+        lastSelStart = newSelStart
+        lastSelEnd = newSelEnd
         if (hasActiveComposing && (newSelStart != candidatesEnd || newSelEnd != candidatesEnd)) {
             currentInputConnection?.finishComposingText()
             resetComposition()
         }
         val moved = (oldSelStart != newSelStart || oldSelEnd != newSelEnd)
         if (moved) {
+            val now = SystemClock.elapsedRealtime()
+            val jump = kotlin.math.abs(newSelStart - oldSelStart)
+            if (now - lastCommitAtMs > 120L && (jump > 1 || newSelStart != newSelEnd)) {
+                lastCommittedTail = ""
+                lastCommittedTailValid = false
+            }
             if (!hasHandwritingComposing && hwLastAutoCommittedLen > 0) {
                 hwLastAutoCommittedLen = 0
                 showingHandwritingCandidates = false
@@ -2024,6 +2077,7 @@ class KeyboardWanderImeService : InputMethodService() {
         engine?.close()
         engine = null
         ioExecutor.shutdown()
+        dbExecutor.shutdown()
         super.onDestroy()
     }
 
@@ -2177,8 +2231,13 @@ class KeyboardWanderImeService : InputMethodService() {
         }
         val rawBefore = if (translateModeActive) {
             translateSourceBuf.takeLast(6).toString()
+        } else if (lastCommittedTailValid) {
+            lastCommittedTail
         } else {
-            currentInputConnection?.getTextBeforeCursor(6, 0)?.toString().orEmpty()
+            currentInputConnection?.getTextBeforeCursor(6, 0)?.toString().orEmpty().also {
+                lastCommittedTail = if (it.length > 6) it.takeLast(6) else it
+                lastCommittedTailValid = true
+            }
         }
         eng.setPrecedingContext(rawBefore)
     }
@@ -2277,7 +2336,8 @@ class KeyboardWanderImeService : InputMethodService() {
         if (!wasVisible) {
             bopomofoPillScroll.visibility = View.VISIBLE
         }
-        if (interactive || !wasVisible) {
+        if (!wasVisible || syllables.size != lastBopomofoChipCount) {
+            lastBopomofoChipCount = syllables.size
             bopomofoOverlayBar.requestLayout()
         }
     }
@@ -2432,7 +2492,6 @@ class KeyboardWanderImeService : InputMethodService() {
                 setSpan(UnderlineSpan(), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
             ic.setComposingText(draft, 1)
-            refreshNextWordPredictions(converted)
         } else {
             clearVoiceDraftCache()
             if (translateModeActive) {
@@ -2440,6 +2499,7 @@ class KeyboardWanderImeService : InputMethodService() {
                 return
             }
             ic.commitText(converted, 1)
+            recordLocalCommittedTail(converted)
             refreshNextWordPredictions(converted)
         }
     }
@@ -3039,6 +3099,7 @@ class KeyboardWanderImeService : InputMethodService() {
             appendToTranslateSource(text, immediate = true)
         } else {
             ic?.commitText(text, 1)
+            recordLocalCommittedTail(text)
             refreshNextWordPredictions(text)
         }
     }
@@ -3313,6 +3374,7 @@ class KeyboardWanderImeService : InputMethodService() {
                     maybeRecordEmailBeforeCursor()
                 }
                 ic.commitText(key.literal, 1)
+                recordLocalCommittedTail(key.literal)
                 if (!tryRefreshEmailSuggestions("")) {
                     clearEmailSuggestionsAndBar()
                 }
@@ -3336,12 +3398,25 @@ class KeyboardWanderImeService : InputMethodService() {
                     translateBar.setSourceDisplay(translateSourceBuf.toString(), currentComposingPreview, translating = translateSourceBuf.isNotEmpty())
                     scheduleLiveTranslate(immediate = false)
                 } else {
-                    val selected = ic.getSelectedText(0)
-                    if (!selected.isNullOrEmpty()) {
+                    val hasSelection = if (lastSelStart >= 0 && lastSelEnd >= 0) {
+                        lastSelStart != lastSelEnd
+                    } else {
+                        !ic.getSelectedText(0).isNullOrEmpty()
+                    }
+                    if (hasSelection) {
                         ic.commitText("", 1)
+                        lastCommittedTail = ""
+                        lastCommittedTailValid = false
                     } else {
                         ic.deleteSurroundingTextInCodePoints(1, 0)
+                        if (lastCommittedTail.isNotEmpty()) {
+                            val newLen = Character.offsetByCodePoints(lastCommittedTail, lastCommittedTail.length, -1)
+                            lastCommittedTail = lastCommittedTail.substring(0, newLen)
+                        } else {
+                            lastCommittedTailValid = false
+                        }
                     }
+                    lastCommitAtMs = SystemClock.elapsedRealtime()
                     if (!tryRefreshEmailSuggestions("")) {
                         clearEmailSuggestionsAndBar()
                     }
@@ -3398,6 +3473,7 @@ class KeyboardWanderImeService : InputMethodService() {
                     mode == KeyboardMode.SYMBOLS_MORE
                 ) {
                     ic.commitText(" ", 1)
+                    recordLocalCommittedTail(" ")
                     return
                 }
                 val flags = if (mode == KeyboardMode.QWERTY_EN) NativeCoreEngine.FLAG_ENGLISH_MODE else 0
@@ -3417,7 +3493,9 @@ class KeyboardWanderImeService : InputMethodService() {
                         val before = ic.getTextBeforeCursor(2, 0)?.toString().orEmpty()
                         if (before.endsWith(" ") && before.length >= 2 && !before[0].isWhitespace()) {
                             ic.deleteSurroundingText(1, 0)
-                            ic.commitText(if (mode == KeyboardMode.QWERTY_EN) ". " else "。", 1)
+                            val punct = if (mode == KeyboardMode.QWERTY_EN) ". " else "。"
+                            ic.commitText(punct, 1)
+                            recordLocalCommittedTail(punct)
                             lastEmptySpaceMs = 0L
                             return
                         }
@@ -3425,6 +3503,7 @@ class KeyboardWanderImeService : InputMethodService() {
                     lastEmptySpaceMs = now
                     maybeRecordEmailBeforeCursor()
                     ic.commitText(" ", 1)
+                    recordLocalCommittedTail(" ")
                     clearEmailSuggestionsAndBar()
                 }
                 return
@@ -3498,6 +3577,7 @@ class KeyboardWanderImeService : InputMethodService() {
                 appendToTranslateSource(picked, immediate = true)
             } else {
                 ic.commitText(picked, 1)
+                recordLocalCommittedTail(picked)
             }
             lastGlideCommittedLen = picked.length
             return
@@ -3674,6 +3754,7 @@ class KeyboardWanderImeService : InputMethodService() {
         if (resp.committedText.isNotEmpty()) {
             persistLearnedEventIfAny()
             ic.commitText(resp.committedText, 1)
+            recordLocalCommittedTail(resp.committedText)
         }
         if (resp.composingText.isNotEmpty()) {
             val preBefore = if (!hasActiveComposing && (isEmailInput || typedAtInCurrentField)) {
@@ -3795,6 +3876,10 @@ class KeyboardWanderImeService : InputMethodService() {
         if (armorActive || isPasswordField || mode == KeyboardMode.QWERTY_PASSWORD) return false
         if (!isEmailInput && !typedAtInCurrentField && !activeComposing.contains('@')) return false
         val before = preComposingBefore ?: currentInputConnection?.getTextBeforeCursor(48, 0)?.toString().orEmpty()
+        if (!isEmailInput && typedAtInCurrentField && !before.contains('@') && !activeComposing.contains('@')) {
+            typedAtInCurrentField = false
+            return false
+        }
         val match = EmailDomainSuggester.match(
             textBeforeCursor = before,
             activeComposing = activeComposing,

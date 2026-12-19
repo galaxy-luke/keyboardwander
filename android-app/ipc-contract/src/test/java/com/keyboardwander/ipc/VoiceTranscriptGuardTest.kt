@@ -24,6 +24,12 @@ class VoiceTranscriptGuardTest {
         assertEquals("", VoiceTranscriptGuard.sanitizeWhisperText("謝謝觀看"))
         assertEquals("", VoiceTranscriptGuard.sanitizeWhisperText("請訂閱頻道"))
         assertEquals("", VoiceTranscriptGuard.sanitizeWhisperText("Thank you for watching"))
+        assertEquals("", VoiceTranscriptGuard.sanitizeWhisperText("ご視聴ありがとうございました"))
+        assertEquals("", VoiceTranscriptGuard.sanitizeWhisperText("チャンネル登録よろしくお願いします"))
+        assertEquals("", VoiceTranscriptGuard.sanitizeWhisperText("시청해 주셔서 감사합니다"))
+        assertEquals("", VoiceTranscriptGuard.sanitizeWhisperText("MBC"))
+        assertEquals("昨天看到 MBC 新聞報導說颱風要來了", VoiceTranscriptGuard.sanitizeWhisperText("昨天看到 MBC 新聞報導說颱風要來了"))
+        assertEquals("大家記得要開啟這個功能喔，不要只是純屬虛構而已", VoiceTranscriptGuard.sanitizeWhisperText("大家記得要開啟這個功能喔，不要只是純屬虛構而已"))
 
         assertEquals("", VoiceTranscriptGuard.sanitizeWhisperText("犯犯犯犯"))
         assertEquals("", VoiceTranscriptGuard.sanitizeWhisperText("中太中太中太"))

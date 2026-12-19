@@ -113,6 +113,12 @@ class KeyboardWanderEngine {
     bool has_tone_key;
   };
   void ensureZhuyinSyllableIndex();
+  void lookupAssocSuffixesFast(const std::string& row_key_prefix,
+                               const std::string& full_value_prefix,
+                               const std::string& first_sym_filter,
+                               size_t required_reading_index,
+                               size_t max_results,
+                               std::vector<std::string>* out) const;
 
   // Mapped read-only dictionaries (0 KB private dirty RAM)
   ReadOnlyMappedFile mcb_mapped_;

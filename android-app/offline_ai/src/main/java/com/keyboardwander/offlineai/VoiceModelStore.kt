@@ -23,10 +23,16 @@ import kotlin.math.abs
  */
 internal class VoiceModelStore(
     private val assets: AssetManager,
+    private val ortConfigDir: File? = null,
 ) {
     companion object {
         const val SAMPLE_RATE = 16_000
         const val VAD_WINDOW = 512 // 32ms at 16kHz (required by Silero VAD)
+        private const val ORT_CPU_NOSPIN_FILE = "ort_cpu_nospin.config"
+        private const val WHISPER_LANGUAGE_CANDIDATES = "zh,en,ja,ko"
+        private const val ORT_CPU_NOSPIN_CONTENT =
+            "SessionConfig.session.intra_op.allow_spinning=0\n" +
+                "SessionConfig.session.inter_op.allow_spinning=0\n"
     }
 
     private val offlineLock = Any()
@@ -45,6 +51,23 @@ internal class VoiceModelStore(
     @Volatile var lastRtfX100: Int = 0
         private set
 
+    private fun resolveCpuProviderSpec(): String {
+        val dir = ortConfigDir ?: return "cpu"
+        return runCatching {
+            if (!dir.exists()) dir.mkdirs()
+            val cfgFile = File(dir, ORT_CPU_NOSPIN_FILE)
+            if (!cfgFile.isFile || cfgFile.readText(Charsets.UTF_8) != ORT_CPU_NOSPIN_CONTENT) {
+                cfgFile.writeText(ORT_CPU_NOSPIN_CONTENT, Charsets.UTF_8)
+            }
+            val abs = cfgFile.absolutePath
+            if (cfgFile.isFile && cfgFile.canRead() && cfgFile.length() > 0L && !abs.contains(':')) {
+                "cpu:$abs"
+            } else {
+                "cpu"
+            }
+        }.getOrDefault("cpu")
+    }
+
     fun isOfflineLoadedFor(engineMode: Int): Boolean =
         engineMode != 0 && loadedEngineModeVolatile == engineMode
 
@@ -61,26 +84,48 @@ internal class VoiceModelStore(
 
     fun catchUpVadWaveform(buf: FloatArray, length: Int): Boolean = synchronized(vadLock) {
         val v = vad ?: return@synchronized false
-        var off = 0
-        while (off + VAD_WINDOW <= length) {
-            val w = buf.copyOfRange(off, off + VAD_WINDOW)
-            try {
-                v.acceptWaveform(w)
-            } finally {
-                NativePcmWipe.scrub(w)
+        val validLen = length.coerceIn(0, buf.size)
+        val scratch = FloatArray(VAD_WINDOW)
+        try {
+            var off = 0
+            while (off + VAD_WINDOW <= validLen) {
+                System.arraycopy(buf, off, scratch, 0, VAD_WINDOW)
+                v.acceptWaveform(scratch)
+                off += VAD_WINDOW
             }
-            off += VAD_WINDOW
+            val rem = validLen - off
+            if (rem > 0) {
+                val tail = FloatArray(rem)
+                try {
+                    System.arraycopy(buf, off, tail, 0, rem)
+                    v.acceptWaveform(tail)
+                } finally {
+                    NativePcmWipe.scrub(tail)
+                }
+            }
+            v.isSpeechDetected()
+        } finally {
+            NativePcmWipe.scrub(scratch)
         }
-        v.isSpeechDetected()
     }
 
-    /** Returns `(samples, hasMoreSegments)` or `null` when VAD is unloaded or queue is empty. */
-    fun popVadSegment(): Pair<FloatArray, Boolean>? = synchronized(vadLock) {
+    data class VadPoppedSegment(
+        val samples: FloatArray,
+        val hasMoreQueued: Boolean,
+        val speechInProgress: Boolean,
+    )
+
+    /** Pops the next completed segment along with queue & in-progress flags, or `null` when empty. */
+    fun popVadSegment(): VadPoppedSegment? = synchronized(vadLock) {
         val v = vad ?: return@synchronized null
         if (v.empty()) return@synchronized null
         val seg = v.front()
         v.pop()
-        seg.samples to !v.empty()
+        VadPoppedSegment(
+            samples = seg.samples,
+            hasMoreQueued = !v.empty(),
+            speechInProgress = v.isSpeechDetected(),
+        )
     }
 
     fun resetVad() {
@@ -107,15 +152,17 @@ internal class VoiceModelStore(
 
     fun ensureSileroVad(
         threshold: Float,
+        resetIfLoaded: Boolean = true,
         isCancelled: () -> Boolean = { false },
     ): Boolean {
         synchronized(vadLock) {
             if (isCancelled()) return false
             val existing = vad
             if (existing != null && abs(loadedVadThreshold - threshold) < 0.01f) {
-                existing.reset()
+                if (resetIfLoaded) existing.reset()
                 return true
             }
+            if (!resetIfLoaded && isCancelled()) return false
             vadLoadedVolatile = false
             loadedVadThresholdVolatile = -1f
             loadedVadThreshold = -1f
@@ -127,7 +174,7 @@ internal class VoiceModelStore(
                     model = "vad/silero_vad.onnx",
                     threshold = threshold,
                     minSilenceDuration = 0.60f,
-                    minSpeechDuration = 0.06f,
+                    minSpeechDuration = 0.12f,
                     windowSize = VAD_WINDOW,
                     maxSpeechDuration = 14.0f,
                 )
@@ -135,7 +182,7 @@ internal class VoiceModelStore(
                     sileroVadModelConfig = silero,
                     sampleRate = SAMPLE_RATE,
                     numThreads = 1,
-                    provider = "cpu",
+                    provider = resolveCpuProviderSpec(),
                     debug = false,
                 )
                 val created = Vad(assets, cfg)
@@ -168,6 +215,7 @@ internal class VoiceModelStore(
             offlineRecognizer = null
             if (isCancelled()) return false
 
+            val providerSpec = resolveCpuProviderSpec()
             val modelCfg = when (engineMode) {
                 KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC -> OfflineModelConfig(
                     zipformerCtc = OfflineZipformerCtcModelConfig(
@@ -176,7 +224,7 @@ internal class VoiceModelStore(
                     tokens = File(modelDir, "tokens.txt").absolutePath,
                     numThreads = 2,
                     debug = false,
-                    provider = "cpu",
+                    provider = providerSpec,
                 )
                 KeyboardWanderPrefs.VOICE_WHISPER_SMALL -> OfflineModelConfig(
                     whisper = OfflineWhisperModelConfig(
@@ -189,7 +237,7 @@ internal class VoiceModelStore(
                     tokens = File(modelDir, "small-tokens.txt").absolutePath,
                     numThreads = 2,
                     debug = false,
-                    provider = "cpu",
+                    provider = providerSpec,
                 )
                 KeyboardWanderPrefs.VOICE_FIRERED_CTC -> OfflineModelConfig(
                     fireRedAsrCtc = OfflineFireRedAsrCtcModelConfig(
@@ -198,7 +246,7 @@ internal class VoiceModelStore(
                     tokens = File(modelDir, "tokens.txt").absolutePath,
                     numThreads = 2,
                     debug = false,
-                    provider = "cpu",
+                    provider = providerSpec,
                 )
                 else -> return false
             }
@@ -225,6 +273,11 @@ internal class VoiceModelStore(
             val t0 = SystemClock.elapsedRealtime()
             val stream = recog.createStream()
             return try {
+                if (engineMode == KeyboardWanderPrefs.VOICE_WHISPER_SMALL) {
+                    // Constrain Whisper auto-detection to core supported languages so short Chinese
+                    // phrases are not misdetected as unrelated scripts while keeping multilingual support.
+                    stream.setOption("language_candidates", WHISPER_LANGUAGE_CANDIDATES)
+                }
                 stream.acceptWaveform(samples, SAMPLE_RATE)
                 recog.decode(stream)
                 val raw = recog.getResult(stream).text.trim()

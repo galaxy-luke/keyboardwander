@@ -28,7 +28,7 @@ class OpenCcBridge {
       unload();
       return true;
     }
-    if (!ensureLoaded(mode)) {
+    if (!ensurePrimaryLoaded(mode)) {
       // Never leave mode_ armed if loading failed (prevents 34 disk-opens + exception unwinds per keystroke!)
       mode_ = FK_OPENCC_OFF;
       return false;
@@ -58,9 +58,10 @@ class OpenCcBridge {
       return true;
     }
 #ifdef KEYBOARD_WANDER_ENABLE_OPENCC
-    if (!ensureLoaded(mode)) return false;
+    opencc::SimpleConverter* conv = getOrLoadConverter(mode);
+    if (!conv) return false;
     try {
-      *out = converter_->Convert(input);
+      *out = conv->Convert(input);
       return true;
     } catch (...) {
       return false;
@@ -80,8 +81,10 @@ class OpenCcBridge {
   void unload() {
 #ifdef KEYBOARD_WANDER_ENABLE_OPENCC
     converter_.reset();
+    aux_converter_.reset();
 #endif
     loaded_mode_ = FK_OPENCC_OFF;
+    aux_loaded_mode_ = FK_OPENCC_OFF;
   }
 
  private:
@@ -95,24 +98,48 @@ class OpenCcBridge {
     }
   }
 
-  bool ensureLoaded(fk_opencc_mode_t mode) {
-    if (loaded_mode_ == mode) return true;
-    unload();
 #ifdef KEYBOARD_WANDER_ENABLE_OPENCC
+  std::unique_ptr<opencc::SimpleConverter> loadConverter(fk_opencc_mode_t mode) const {
     const char* cfg = configFilename(mode);
-    if (!cfg || data_dir_.empty()) return false;
+    if (!cfg || data_dir_.empty()) return nullptr;
     try {
       std::string full_path = data_dir_;
       if (!full_path.empty() && full_path.back() != '/') full_path.push_back('/');
       full_path += cfg;
-      converter_ = std::make_unique<opencc::SimpleConverter>(full_path);
-      loaded_mode_ = mode;
-      return true;
+      return std::make_unique<opencc::SimpleConverter>(full_path);
     } catch (...) {
-      converter_.reset();
-      loaded_mode_ = FK_OPENCC_OFF;
-      return false;
+      return nullptr;
     }
+  }
+
+  opencc::SimpleConverter* getOrLoadConverter(fk_opencc_mode_t mode) {
+    if (loaded_mode_ == mode && converter_) return converter_.get();
+    if (aux_loaded_mode_ == mode && aux_converter_) return aux_converter_.get();
+    // If primary is empty or matches active mode_, populate primary slot.
+    if (!converter_ || mode == mode_) {
+      converter_ = loadConverter(mode);
+      loaded_mode_ = converter_ ? mode : FK_OPENCC_OFF;
+      return converter_.get();
+    }
+    // Otherwise cache reverse/secondary lookups (e.g. s2tw in Simplified Mode) in aux slot
+    // so we NEVER evict and reload tw2s/tw2sp twice per keystroke!
+    aux_converter_ = loadConverter(mode);
+    aux_loaded_mode_ = aux_converter_ ? mode : FK_OPENCC_OFF;
+    return aux_converter_.get();
+  }
+#endif
+
+  bool ensurePrimaryLoaded(fk_opencc_mode_t mode) {
+    if (loaded_mode_ == mode) return true;
+#ifdef KEYBOARD_WANDER_ENABLE_OPENCC
+    if (aux_loaded_mode_ == mode && aux_converter_) {
+      std::swap(converter_, aux_converter_);
+      std::swap(loaded_mode_, aux_loaded_mode_);
+      return true;
+    }
+    converter_ = loadConverter(mode);
+    loaded_mode_ = converter_ ? mode : FK_OPENCC_OFF;
+    return converter_ != nullptr;
 #else
     (void)mode;
     return false;
@@ -122,8 +149,10 @@ class OpenCcBridge {
   std::string data_dir_;
   fk_opencc_mode_t mode_ = FK_OPENCC_OFF;
   fk_opencc_mode_t loaded_mode_ = FK_OPENCC_OFF;
+  fk_opencc_mode_t aux_loaded_mode_ = FK_OPENCC_OFF;
 #ifdef KEYBOARD_WANDER_ENABLE_OPENCC
   std::unique_ptr<opencc::SimpleConverter> converter_;
+  std::unique_ptr<opencc::SimpleConverter> aux_converter_;
 #endif
 };
 

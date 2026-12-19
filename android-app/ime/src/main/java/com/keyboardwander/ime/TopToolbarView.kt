@@ -427,21 +427,35 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
 
     fun showStatus(msg: String?, autoDismissMs: Long = 0L) {
         handler.removeCallbacks(statusClearRunnable)
-        if (!msg.isNullOrEmpty()) {
-            statusBanner.text = msg
-            statusBanner.visibility = View.VISIBLE
+        val hasMsg = !msg.isNullOrEmpty()
+        if (!hasMsg && statusBanner.visibility == View.GONE) {
+            return
+        }
+        if (hasMsg) {
+            val prevText = statusBanner.text
+            val wasVisible = statusBanner.visibility == View.VISIBLE
+            if (!wasVisible || prevText != msg) {
+                statusBanner.text = msg
+                statusBanner.visibility = View.VISIBLE
+                if (!wasVisible) {
+                    refreshSpacerAndWidths()
+                    onNoticeChanged?.invoke()
+                }
+            }
             if (autoDismissMs > 0L) {
                 handler.postDelayed(statusClearRunnable, autoDismissMs)
             }
         } else {
             statusBanner.visibility = View.GONE
+            refreshSpacerAndWidths()
+            onNoticeChanged?.invoke()
         }
-        refreshSpacerAndWidths()
-        onNoticeChanged?.invoke()
     }
 
     fun showUndoChip(show: Boolean) {
-        undoChip.visibility = if (show) View.VISIBLE else View.GONE
+        val targetVis = if (show) View.VISIBLE else View.GONE
+        if (undoChip.visibility == targetVis) return
+        undoChip.visibility = targetVis
         refreshSpacerAndWidths()
         onNoticeChanged?.invoke()
     }
@@ -456,8 +470,12 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
 
         if (cursorLeftBtn.visibility != View.VISIBLE) return
         val crowded = middleStretches || undoChip.visibility == View.VISIBLE
-        val leftCount = listOf(armorBadge, incognitoBadge, voiceBtn, clipboardBtn, translateBtn)
-            .count { it.visibility == View.VISIBLE }
+        var leftCount = 0
+        if (armorBadge.visibility == View.VISIBLE) leftCount++
+        if (incognitoBadge.visibility == View.VISIBLE) leftCount++
+        if (voiceBtn.visibility == View.VISIBLE) leftCount++
+        if (clipboardBtn.visibility == View.VISIBLE) leftCount++
+        if (translateBtn.visibility == View.VISIBLE) leftCount++
         val targetDp = when {
             crowded -> 31f
             leftCount <= 1 -> 68f

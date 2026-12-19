@@ -51,6 +51,9 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
         val mainTv: TextView,
         val subTv: TextView,
         val bg: GradientDrawable,
+        var lastBgColor: Int = Color.TRANSPARENT,
+        var lastMainTextSizePx: Float = -1f,
+        var lastSubTextSizePx: Float = -1f,
     )
 
     private val topSlots = ArrayList<CardSlot>(24)
@@ -178,9 +181,9 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
         addView(clearAllConfirmBar, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(candScroll, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
-        // Pre-warm initial candidate slots off the first-keystroke hot path
+        // Pre-warm candidate slots off the first-keystroke hot path
         val initCorner = dp(999f).toFloat()
-        for (i in 0 until 8) {
+        for (i in 0 until 20) {
             obtainSlot(candRowTop, topSlots, i, initCorner).container.visibility = View.GONE
         }
 
@@ -377,13 +380,15 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
             if (slot.container.minimumWidth != minCardW) {
                 slot.container.minimumWidth = minCardW
             }
-            slot.bg.setColor(
-                when {
-                    isConfirmCard -> palette.accentBg
-                    isDefaultTop -> colCardDefaultBg
-                    else -> colCardNormalBg
-                },
-            )
+            val wantBgColor = when {
+                isConfirmCard -> palette.accentBg
+                isDefaultTop -> colCardDefaultBg
+                else -> colCardNormalBg
+            }
+            if (slot.lastBgColor != wantBgColor) {
+                slot.lastBgColor = wantBgColor
+                slot.bg.setColor(wantBgColor)
+            }
             val wantCorner = if (reading.isNotEmpty() || twoRowMode) dp(10f).toFloat() else corner
             if (slot.bg.cornerRadius != wantCorner) {
                 slot.bg.cornerRadius = wantCorner
@@ -409,14 +414,25 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
                 slot.container.setPadding(hPad, padV, hPad, padV)
             }
             if (reading.isNotEmpty()) {
-                slot.mainTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, (sp * 0.88f).coerceAtLeast(15f))
+                val wantMainSp = (sp * 0.88f).coerceAtLeast(15f)
+                val wantMainPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, wantMainSp, resources.displayMetrics)
+                if (kotlin.math.abs(slot.lastMainTextSizePx - wantMainPx) > 0.5f) {
+                    slot.lastMainTextSizePx = wantMainPx
+                    slot.mainTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, wantMainSp)
+                }
                 if (slot.subTv.text != reading) slot.subTv.text = reading
-                slot.subTv.setTextColor(colCardSubFg)
-                slot.subTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, (sp * 0.46f).coerceIn(9.5f, 12.5f))
+                if (slot.subTv.currentTextColor != colCardSubFg) slot.subTv.setTextColor(colCardSubFg)
+                val wantSubSp = (sp * 0.46f).coerceIn(9.5f, 12.5f)
+                val wantSubPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, wantSubSp, resources.displayMetrics)
+                if (kotlin.math.abs(slot.lastSubTextSizePx - wantSubPx) > 0.5f) {
+                    slot.lastSubTextSizePx = wantSubPx
+                    slot.subTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, wantSubSp)
+                }
                 if (slot.subTv.visibility != View.VISIBLE) slot.subTv.visibility = View.VISIBLE
             } else {
                 val wantPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp, resources.displayMetrics)
-                if (kotlin.math.abs(slot.mainTv.textSize - wantPx) > 0.5f) {
+                if (kotlin.math.abs(slot.lastMainTextSizePx - wantPx) > 0.5f) {
+                    slot.lastMainTextSizePx = wantPx
                     slot.mainTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
                 }
                 if (slot.subTv.visibility != View.GONE) slot.subTv.visibility = View.GONE

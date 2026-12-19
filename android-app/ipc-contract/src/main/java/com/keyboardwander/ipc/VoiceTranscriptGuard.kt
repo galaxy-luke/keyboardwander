@@ -23,18 +23,25 @@ object VoiceTranscriptGuard {
     private val HALLUCINATION_SUBSTRINGS = listOf(
         "字幕由", "字幕提供", "字幕組", "字幕组", "字幕製作", "字幕制作",
         "字幕校對", "字幕校对", "中文字幕", "雙語字幕", "双语字幕",
-        "謝謝觀看", "谢谢观看", "感謝觀看", "感谢观看",
-        "謝謝收看", "谢谢收看", "感謝收看", "感谢收看",
         "請不吝點贊", "请不吝点赞", "點讚訂閱", "点赞订阅",
         "訂閱轉發", "订阅转发", "請訂閱", "请订阅",
-        "歡迎訂閱", "欢迎订阅", "點擊訂閱", "点击订阅",
-        "請大家訂閱", "请大家订阅", "小鈴鐺", "小铃铛",
-        "請關注", "请关注", "轉發評論", "转发评论",
-        "未完待續", "未完待续", "下集待續", "下集待续",
-        "敬請期待", "敬请期待", "本集節目", "本集节目",
-        "純屬虛構", "纯属虚构",
-        "Amara.org", "MBC", "Subtitles by",
+        "點擊訂閱", "点击订阅", "請大家訂閱", "请大家订阅",
+        "轉發評論", "转发评论", "本集節目", "本集节目",
+        "Amara.org", "Subtitles by",
         "Thank you for watching", "Thanks for watching", "Please subscribe",
+        "ご視聴ありがとう", "チャンネル登録", "字幕制作", "高評価よろしく",
+        "시청해 주셔서", "구독과 좋아요", "자막 제공",
+    )
+
+    // Short / generic phrases that appear as standalone Whisper silence hallucinations
+    // but can legitimately occur inside longer spoken sentences.
+    private val HALLUCINATION_EXACT_ONLY = listOf(
+        "謝謝觀看", "谢谢观看", "感謝觀看", "感谢观看",
+        "謝謝收看", "谢谢收看", "感謝收看", "感谢收看",
+        "歡迎訂閱", "欢迎订阅", "小鈴鐺", "小铃铛",
+        "請關注", "请关注", "未完待續", "未完待续",
+        "下集待續", "下集待续", "敬請期待", "敬请期待",
+        "純屬虛構", "纯属虚构", "MBC",
     )
 
     fun extractCoreText(text: String): String {
@@ -68,6 +75,14 @@ object VoiceTranscriptGuard {
         }
         val core = extractCoreText(cleaned)
         if (core.isEmpty()) return ""
+        for (bad in HALLUCINATION_EXACT_ONLY) {
+            val badCore = extractCoreText(bad)
+            if (core.equals(badCore, ignoreCase = true) ||
+                (badCore.length >= 4 && core.length <= badCore.length + 2 && core.contains(badCore, ignoreCase = true))
+            ) {
+                return ""
+            }
+        }
         if (hasSingleCharRun(core, minRepeat = 4, ignoreDigits = true)) return ""
         if (hasConsecutiveNgramRepeat(core, minUnit = 2, maxUnit = 8, minRepeats = 3) != null) return ""
         if (core.length >= 8) {

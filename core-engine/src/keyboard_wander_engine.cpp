@@ -519,18 +519,14 @@ void KeyboardWanderEngine::applySingleCharToState(char ch, uint32_t flags) {
   uint8_t sym_id = is_standard_daqian ? ShorthandEngine::daqianKeyToSymbolId(lower_ch) : 0u;
   bool is_tone = is_standard_daqian ? ShorthandEngine::isDaqianToneKey(lower_ch) : false;
 
-  if (is_standard_daqian && !is_tone && key_history_.size() >= 2) {
-    const auto& prev_rec = key_history_[key_history_.size() - 2];
-    if (prev_rec.event_type == FK_KEY_CHAR) {
-      char prev_lower = static_cast<char>(std::tolower(static_cast<unsigned char>(prev_rec.keycode)));
-      auto prev_comps = Formosa::Mandarin::BopomofoKeyboardLayout::StandardLayout()->keyToComponents(prev_lower);
-      auto cur_comps = Formosa::Mandarin::BopomofoKeyboardLayout::StandardLayout()->keyToComponents(lower_ch);
-      if (!prev_comps.empty() && !cur_comps.empty()) {
-        Formosa::Mandarin::BPMF prev_b(prev_comps[0]);
-        Formosa::Mandarin::BPMF cur_b(cur_comps[0]);
-        if (!prev_b.isOverlappingWith(cur_b) && isComponentReverse(prev_b, cur_b)) {
-          any_reverse_seen_ = true;
-        }
+  if (is_standard_daqian && !is_tone && !reading_buf_.isEmpty() && !any_reverse_seen_) {
+    auto cur_comps = Formosa::Mandarin::BopomofoKeyboardLayout::StandardLayout()->keyToComponents(lower_ch);
+    if (!cur_comps.empty()) {
+      Formosa::Mandarin::BPMF cur_b = reading_buf_.syllable();
+      Formosa::Mandarin::BPMF in_b(cur_comps[0]);
+      if (!cur_b.isOverlappingWith(in_b) && isComponentReverse(cur_b, in_b) &&
+          hasAnyTonedMandarinUnigram(lm_, cur_b + in_b)) {
+        any_reverse_seen_ = true;
       }
     }
   }
@@ -1135,8 +1131,8 @@ void KeyboardWanderEngine::rebuildCandidates() {
           }
         }
 
-        // 2b) Span DP composition for N >= 2 complete toneless syllables (e.g. ㄕㄥㄉㄢㄎㄨㄞㄌㄜ -> 聖誕快樂)
-        if (all_complete && n_syl >= 2 && (exact_hits.empty() || n_syl >= 3)) {
+        // 2b) Span DP composition for N in [2..5] complete toneless syllables (e.g. ㄕㄥㄉㄢㄎㄨㄞㄌㄜ -> 聖誕快樂)
+        if (all_complete && n_syl >= 2 && n_syl <= 5 && (exact_hits.empty() || n_syl >= 3)) {
           struct BestSpan {
             std::string text;
             float score = -1e9f;
@@ -1407,24 +1403,21 @@ void KeyboardWanderEngine::rebuildCandidates() {
           unsigned char b0 = static_cast<unsigned char>(prev2_q[0]);
           size_t c1_len = (b0 < 0x80u) ? 1u : ((b0 & 0xE0u) == 0xC0u) ? 2u : ((b0 & 0xF0u) == 0xE0u) ? 3u : 4u;
           if (c1_len > prev2_q.size()) c1_len = prev2_q.size();
-          std::string c1 = prev2_q.substr(0, c1_len);
-          auto phrases2 = lm_->findAssociatedPhrasesV2(c1, {});
-          for (const auto& p : phrases2) {
-            if (p.value.size() > prev2_q.size() && p.value.rfind(prev2_q, 0) == 0 &&
-                p.readings.size() >= 3u && p.readings[2].rfind(first_sym, 0) == 0) {
-              pushCtx(p.value.substr(prev2_q.size()), 10.0f);
-              if (ctx_cands.size() >= 5u) break;
-            }
+          std::string c1_key = prev2_q.substr(0, c1_len) + "-";
+          std::vector<std::string> suffixes2;
+          lookupAssocSuffixesFast(c1_key, prev2_q, first_sym, 2u, 5u, &suffixes2);
+          for (const auto& sfx : suffixes2) {
+            pushCtx(sfx, 10.0f);
+            if (ctx_cands.size() >= 5u) break;
           }
         }
         if (ctx_cands.size() < 4u && !prev1_q.empty()) {
-          auto phrases1 = lm_->findAssociatedPhrasesV2(prev1_q, {});
-          for (const auto& p : phrases1) {
-            if (p.value.size() > prev1_q.size() && p.value.rfind(prev1_q, 0) == 0 &&
-                p.readings.size() >= 2u && p.readings[1].rfind(first_sym, 0) == 0) {
-              pushCtx(p.value.substr(prev1_q.size()), 6.0f);
-              if (ctx_cands.size() >= 5u) break;
-            }
+          std::string c1_key = prev1_q + "-";
+          std::vector<std::string> suffixes1;
+          lookupAssocSuffixesFast(c1_key, prev1_q, first_sym, 1u, 5u, &suffixes1);
+          for (const auto& sfx : suffixes1) {
+            pushCtx(sfx, 6.0f);
+            if (ctx_cands.size() >= 5u) break;
           }
         }
       }
@@ -2065,25 +2058,23 @@ fk_status_t KeyboardWanderEngine::predictNext(const char* preceding_utf8, size_t
     }
   }
 
-  // 1. Query zero-copy mmap AssociatedPhrasesV2 for Taiwan next-word continuations
-  if (!last_char.empty() && lm_->isAssociatedPhrasesV2Loaded()) {
+  // 1. Query zero-copy mmap AssociatedPhrasesV2 via zero-alloc binary search for Taiwan next-word continuations
+  if (!last_char.empty() && assoc_mapped_.chars() && assoc_mapped_.length() > 0) {
     std::string query_char = last_char;
-    auto phrases = lm_->findAssociatedPhrasesV2(query_char, {});
-    if (phrases.empty() &&
+    std::vector<std::string> suffixes;
+    lookupAssocSuffixesFast(query_char + "-", query_char, "", 0u, 8u, &suffixes);
+    if (suffixes.empty() &&
         (opencc_.mode() == FK_OPENCC_TW_TO_S || opencc_.mode() == FK_OPENCC_TW_TO_SP)) {
       std::string trad_char;
       if (opencc_.convertWithModeChecked(FK_OPENCC_S_TO_TW, last_char, &trad_char) &&
           trad_char != last_char) {
         query_char = std::move(trad_char);
-        phrases = lm_->findAssociatedPhrasesV2(query_char, {});
+        lookupAssocSuffixesFast(query_char + "-", query_char, "", 0u, 8u, &suffixes);
       }
     }
-    for (const auto& p : phrases) {
-      if (p.value.size() > query_char.size() && p.value.rfind(query_char, 0) == 0) {
-        std::string suffix = p.value.substr(query_char.size());
-        addPred(suffix);
-        if (results.size() >= 8) break;
-      }
+    for (const auto& suffix : suffixes) {
+      addPred(suffix);
+      if (results.size() >= 8) break;
     }
   }
 
@@ -2104,6 +2095,137 @@ fk_status_t KeyboardWanderEngine::predictNext(const char* preceding_utf8, size_t
     out_resp->candidates[i].score = 1.0f - static_cast<float>(i) * 0.05f;
   }
   return FK_OK;
+}
+
+void KeyboardWanderEngine::lookupAssocSuffixesFast(const std::string& row_key_prefix,
+                                                   const std::string& full_value_prefix,
+                                                   const std::string& first_sym_filter,
+                                                   size_t required_reading_index,
+                                                   size_t max_results,
+                                                   std::vector<std::string>* out) const {
+  if (!out || max_results == 0 || row_key_prefix.empty() || !assoc_mapped_.chars() ||
+      assoc_mapped_.length() == 0) {
+    return;
+  }
+  const char* data = assoc_mapped_.chars();
+  const size_t total = assoc_mapped_.length();
+  constexpr std::string_view kPragma = "# format org.openvanilla.mcbopomofo.sorted\n";
+  if (total < kPragma.size() || std::memcmp(data, kPragma.data(), kPragma.size()) != 0) {
+    return;
+  }
+  const char* begin = data + kPragma.size();
+  const char* end = data + total;
+
+  auto lineStartOf = [begin](const char* pos) -> const char* {
+    while (pos > begin && *(pos - 1) != '\n') --pos;
+    return pos;
+  };
+  auto lineEndOf = [end](const char* pos) -> const char* {
+    const char* nl = static_cast<const char*>(std::memchr(pos, '\n', static_cast<size_t>(end - pos)));
+    return nl ? nl : end;
+  };
+
+  // Lower-bound binary search over sorted line starts for row_key_prefix
+  const size_t key_len = row_key_prefix.size();
+  const char* lo = begin;
+  const char* hi = end;
+  while (lo < hi) {
+    const char* mid = lo + (hi - lo) / 2;
+    const char* ls = lineStartOf(mid);
+    const char* le = lineEndOf(ls);
+    const size_t line_len = static_cast<size_t>(le - ls);
+    const size_t cmp_len = std::min(line_len, key_len);
+    int cmp = std::memcmp(ls, row_key_prefix.data(), cmp_len);
+    if (cmp == 0 && line_len < key_len) cmp = -1;
+    if (cmp < 0) {
+      lo = (le < end) ? (le + 1) : end;
+    } else {
+      hi = ls;
+    }
+  }
+
+  struct TopHit {
+    double score;
+    std::string suffix;
+  };
+  std::vector<TopHit> top;
+  top.reserve(max_results + 1);
+  const bool need_sym = !first_sym_filter.empty();
+
+  const char* ptr = lo;
+  while (ptr < end) {
+    const char* eol = lineEndOf(ptr);
+    const size_t line_len = static_cast<size_t>(eol - ptr);
+    if (line_len < key_len || std::memcmp(ptr, row_key_prefix.data(), key_len) != 0) break;
+
+    // Parse alternating value-reading pairs before ' ' without heap allocation
+    const char* sp = static_cast<const char*>(std::memchr(ptr, ' ', line_len));
+    if (sp && sp > ptr) {
+      std::string value_tmp;
+      value_tmp.reserve(32);
+      size_t reading_idx = 0;
+      bool sym_ok = !need_sym;
+      bool in_value = true;
+      const char* seg = ptr;
+      for (const char* p = ptr; p <= sp; ++p) {
+        if (p == sp || *p == '-') {
+          const size_t seg_len = static_cast<size_t>(p - seg);
+          if (in_value) {
+            value_tmp.append(seg, seg_len);
+            in_value = false;
+          } else {
+            if (need_sym && reading_idx == required_reading_index) {
+              sym_ok = (seg_len >= first_sym_filter.size() &&
+                        std::memcmp(seg, first_sym_filter.data(), first_sym_filter.size()) == 0);
+            }
+            ++reading_idx;
+            in_value = true;
+          }
+          seg = p + 1;
+        }
+      }
+      if (sym_ok && (!need_sym || reading_idx > required_reading_index) &&
+          value_tmp.size() > full_value_prefix.size() &&
+          value_tmp.rfind(full_value_prefix, 0) == 0) {
+        const char* sc_ptr = sp + 1;
+        while (sc_ptr < eol && *sc_ptr == ' ') ++sc_ptr;
+        char num_buf[48];
+        size_t num_len = std::min(static_cast<size_t>(eol - sc_ptr), sizeof(num_buf) - 1);
+        std::memcpy(num_buf, sc_ptr, num_len);
+        num_buf[num_len] = '\0';
+        char* endp = nullptr;
+        double sc = std::strtod(num_buf, &endp);
+        if (endp != num_buf) {
+          std::string sfx = value_tmp.substr(full_value_prefix.size());
+          // Dedup against tiny top-K vector keeping higher score
+          bool dup = false;
+          for (auto& h : top) {
+            if (h.suffix == sfx) {
+              if (sc > h.score) h.score = sc;
+              dup = true;
+              break;
+            }
+          }
+          if (!dup) {
+            if (top.size() < max_results) {
+              top.push_back(TopHit{sc, std::move(sfx)});
+              std::sort(top.begin(), top.end(),
+                        [](const TopHit& a, const TopHit& b) { return a.score > b.score; });
+            } else if (sc > top.back().score) {
+              top.back() = TopHit{sc, std::move(sfx)};
+              std::sort(top.begin(), top.end(),
+                        [](const TopHit& a, const TopHit& b) { return a.score > b.score; });
+            }
+          }
+        }
+      }
+    }
+    ptr = (eol < end) ? (eol + 1) : end;
+  }
+
+  for (auto& h : top) {
+    out->push_back(std::move(h.suffix));
+  }
 }
 
 KeyboardWanderEngine::TrackRResult KeyboardWanderEngine::evaluateTrackR() const {
