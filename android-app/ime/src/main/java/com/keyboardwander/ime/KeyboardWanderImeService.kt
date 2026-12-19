@@ -55,6 +55,7 @@ import com.keyboardwander.ipc.SettingsIntentExtras
 import com.keyboardwander.ipc.SystemVoiceImeHelper
 import com.keyboardwander.ipc.ThemeCatalog
 import com.keyboardwander.ipc.VoiceContract
+import com.keyboardwander.ipc.VoiceTranscriptGuard
 import java.io.File
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.LinkedBlockingQueue
@@ -184,6 +185,9 @@ class KeyboardWanderImeService : InputMethodService() {
     private val translateSourceBuf = StringBuilder()
     private var currentComposingPreview: String = ""
     private var lastMissingTranslateLangs: List<String> = emptyList()
+    private var lastVoicePartialConverted: String = ""
+    private var lastHybridDraftUtteranceId: Int = -1
+    private var lastHybridDraftConverted: String = ""
     private val txReqIdGen = AtomicLong(1L)
     @Volatile private var txLastAppliedReqId: Long = 0L
     private var txService: ITranslateService? = null
@@ -554,6 +558,7 @@ class KeyboardWanderImeService : InputMethodService() {
                     closeHandwritingPad()
                     closeClipboardPanel()
                     commitActiveComposingIfAny()
+                    clearVoiceDraftCache()
                     voiceBar.setSimplifiedMode(simplifiedMode)
                     voiceBar.setEngineMode(targetMode)
                     refreshNextWordPredictions()
@@ -566,11 +571,16 @@ class KeyboardWanderImeService : InputMethodService() {
                         voiceBar.updateAudioLevel(level0To100, speechDetected, silenceRemainingSec)
                     }
                 }
-                override fun onTranscript(phase: Int, engineMode: Int, text: String, ttftMs: Long) {
-                    handleVoiceTranscript(phase, text)
+                override fun onTranscript(utteranceId: Int, phase: Int, engineMode: Int, text: String, ttftMs: Long) {
+                    handleVoiceTranscript(utteranceId, phase, engineMode, text)
                 }
                 override fun onFinishPartialComposing() {
-                    currentInputConnection?.finishComposingText()
+                    if (translateModeActive && lastVoicePartialConverted.isNotEmpty()) {
+                        appendToTranslateSource(lastVoicePartialConverted, immediate = true)
+                    } else {
+                        currentInputConnection?.finishComposingText()
+                    }
+                    clearVoiceDraftCache()
                 }
                 override fun onSilenceTimeoutClosed() {
                     voiceTempShowKeyboard = false
@@ -2398,21 +2408,28 @@ class KeyboardWanderImeService : InputMethodService() {
         }
     }
 
-    private fun handleVoiceTranscript(phase: Int, text: String) {
+    private fun clearVoiceDraftCache() {
+        lastVoicePartialConverted = ""
+        lastHybridDraftUtteranceId = -1
+        lastHybridDraftConverted = ""
+    }
+
+    private fun handleVoiceTranscript(utteranceId: Int, phase: Int, engineMode: Int, text: String) {
         val ic = currentInputConnection ?: return
         val converted = convertVoiceOutput(text)
         if (phase == VoiceContract.PHASE_PARTIAL && ::voiceBar.isInitialized) {
             voiceBar.notifyTranscriptActivity()
         }
-        if (translateModeActive) {
-            if (phase == VoiceContract.PHASE_PARTIAL) {
-                translateBar.setSourceDisplay(translateSourceBuf.toString(), converted, translating = false)
-            } else {
-                appendToTranslateSource(converted, immediate = true)
-            }
-            return
-        }
         if (phase == VoiceContract.PHASE_PARTIAL) {
+            lastVoicePartialConverted = converted
+            if (engineMode == KeyboardWanderPrefs.VOICE_HYBRID) {
+                lastHybridDraftUtteranceId = utteranceId
+                lastHybridDraftConverted = converted
+            }
+            if (translateModeActive) {
+                translateBar.setSourceDisplay(translateSourceBuf.toString(), converted, translating = false)
+                return
+            }
             // Render streaming draft in muted grey + underline (MASTER-BLUEPRINT §3.1) until finalized
             val draft = SpannableString(converted).apply {
                 setSpan(ForegroundColorSpan(0xFF88929A.toInt()), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -2421,8 +2438,22 @@ class KeyboardWanderImeService : InputMethodService() {
             ic.setComposingText(draft, 1)
             refreshNextWordPredictions(converted)
         } else {
-            ic.commitText(converted, 1)
-            refreshNextWordPredictions(converted)
+            val finalConverted = if (
+                engineMode == KeyboardWanderPrefs.VOICE_HYBRID &&
+                lastHybridDraftUtteranceId == utteranceId &&
+                lastHybridDraftConverted.isNotEmpty()
+            ) {
+                VoiceTranscriptGuard.reconcileSameScriptHybrid(lastHybridDraftConverted, converted)
+            } else {
+                converted
+            }
+            clearVoiceDraftCache()
+            if (translateModeActive) {
+                appendToTranslateSource(finalConverted, immediate = true)
+                return
+            }
+            ic.commitText(finalConverted, 1)
+            refreshNextWordPredictions(finalConverted)
         }
     }
 
@@ -2484,6 +2515,7 @@ class KeyboardWanderImeService : InputMethodService() {
         lastMissingTranslateLangs = emptyList()
         translateSourceBuf.setLength(0)
         currentComposingPreview = ""
+        clearVoiceDraftCache()
         translateBar.setLanguages(prefs.translateSourceLang, prefs.translateTargetLang)
         translateBar.setSourceDisplay("", "", translating = false)
         translateBar.hideMissingBanner()
@@ -2506,6 +2538,7 @@ class KeyboardWanderImeService : InputMethodService() {
         lastMissingTranslateLangs = emptyList()
         translateSourceBuf.setLength(0)
         currentComposingPreview = ""
+        clearVoiceDraftCache()
         if (::translateBar.isInitialized) {
             translateBar.visibility = View.GONE
         }
@@ -2556,6 +2589,7 @@ class KeyboardWanderImeService : InputMethodService() {
         mainHandler.removeCallbacks(txDebounceRunnable)
         translateSourceBuf.setLength(0)
         currentComposingPreview = ""
+        clearVoiceDraftCache()
         resetComposition()
         if (hasTranslateComposing) {
             currentInputConnection?.setComposingText("", 1)

@@ -1,6 +1,6 @@
 # Android 封測期工程基線、版本矩陣、架構內購與防回歸百科
 
-> **文件定位**：本文件為 **鍵盤漫遊（Keyboard-Wander）** 在 **Android Google Play 封閉測試（Closed Testing）** 階段的單一完整參考手冊，涵蓋版本號與依賴矩陣、三行程架構、跨行程契約與 Play Billing 內購（加購／自願贊助）規格、資料資產清冊、已實作功能、工程與資安紅線、專案進度漂移，以及 `v0.6.1 → v1.4.4` 全歷史已修 Bug、系統衝突與防復發守則。
+> **文件定位**：本文件為 **鍵盤漫遊（Keyboard-Wander）** 在 **Android Google Play 封閉測試（Closed Testing）** 階段的單一完整參考手冊，涵蓋版本號與依賴矩陣、三行程架構、跨行程契約與 Play Billing 內購（加購／自願贊助）規格、資料資產清冊、已實作功能、工程與資安紅線、專案進度漂移，以及 `v0.6.1 → v1.4.5` 全歷史已修 Bug、系統衝突與防復發守則。
 > **使用原則**：凡未來提交任何新功能、修改建置／依賴／IPC／UI，或進行除錯時，必先參照本文件與 [AGENTS.md](../AGENTS.md)，嚴防重複踩雷或破壞物理隔離紅線。
 
 ---
@@ -11,9 +11,9 @@
 | :--- | :--- |
 | **適用階段** | Android Google Play 封閉測試（Closed Testing Baseline） |
 | **快照日期** | `2026-12-19` |
-| **Git 基準版本** | `d6ef767`（`main` 分支，接續 `v1.4.3 (60)` 發版 `v1.4.4 (61)`） |
+| **Git 基準版本** | `3334294`（`main` 分支，接續 `v1.4.4 (61)` 發版 `v1.4.5 (62)`） |
 | **套件識別碼（永久鎖定）** | `com.keyboardwander.ime` |
-| **現行版號** | `versionName = "1.4.4"` ／ `versionCode = 61` |
+| **現行版號** | `versionName = "1.4.5"` ／ `versionCode = 62` |
 | **Store Listing 應用程式名稱** | 繁中 `鍵盤漫遊 Keyboard-Wander 隱私輸入法`｜英文 `Keyboard-Wander` |
 | **Store 類別與分級** | 工具（Tools）｜普遍級（Everyone / IARC 3+） |
 | **官網與更新總機** | `https://keyboardwander.kiliancraft.com`（隱私 `/privacy`、條款 `/terms`、聯絡 `/#contact`、更新清單 `/manifest.json`） |
@@ -27,7 +27,7 @@
 | :--- | :--- | :--- | :--- |
 | **早期開發期** | `FongKey` | `com.fongkey.ime` / `.fongkeybak` | `v0.6.0`（`5380a21`）～ `v1.3.0-android-release-ready`（`c704de7`） |
 | **過渡更名期** | `FengKey`（風之鍵盤） | `com.fengkey.ime` / `feng543-workshop.com` | `v1.3.0-fengkey-launch`（`2b89f09`） |
-| **現行永久鎖定** | **`Keyboard-Wander`（鍵盤漫遊）** | **`com.keyboardwander.ime`** / **`.keyboardwanderbak`** / **`keyboardwander.kiliancraft.com`** | `43373b0` 起至今 **`v1.4.4 (61)`** |
+| **現行永久鎖定** | **`Keyboard-Wander`（鍵盤漫遊）** | **`com.keyboardwander.ime`** / **`.keyboardwanderbak`** / **`keyboardwander.kiliancraft.com`** | `43373b0` 起至今 **`v1.4.5 (62)`** |
 
 ---
 
@@ -84,7 +84,7 @@
 | **個人加密資料庫** | [EncryptedUserDb.kt](../android-app/ipc-contract/src/main/java/com/keyboardwander/ipc/EncryptedUserDb.kt) | **`SCHEMA_VERSION = 1`** | `fk_user.db`（AES-256）；上限 `4,096` 筆 boosts、`500` 筆快捷（trigger ≤ 32、expansion ≤ 512）。 |
 | **Zero-PII Debug 報表** | [worker.js](../admin-console/src/worker.js) | **`keyboardwander-zero-pii-v1`** | 上限 `16 KB` JSON；Worker 僅白名單保留 `12` 個純數值指標欄位（`abi`, `cold_start_us`, `keystrokes`, `p50/p95/p99_us`, `mapped_bytes`, `arena_peak`, `opencc_loaded`, `armor_active`, `user_db_mode`, `errors`）。 |
 
-### 1.5 App 完整版本演進里程碑（`versionCode 19 → 61`）
+### 1.5 App 完整版本演進里程碑（`versionCode 19 → 62`）
 
 | 階段 | `versionCode` | `versionName` | 核心交付與修正里程碑 |
 | :--- | :---: | :--- | :--- |
@@ -102,7 +102,8 @@
 | **語音介面優化** | `58` | `1.4.1` | 固定語音收音狀態文字為「即時轉譯中」消除跳動、右側收音膠囊升級為 11 條細密純白流動波紋（靜音平整基線＋收音高動態行進波）與單測驗證 [VoiceBarView.kt](../android-app/ime/src/main/java/com/keyboardwander/ime/VoiceBarView.kt) |
 | **語音穩健＋官網改版** | `59` | `1.4.2` | 根治語音偶發停頓／換色系後無法收音／動態波紋失效、新增官網與問題回報入口（A+B 組合）、海鹽薄荷淺色商店素材與官網改版上線（`48be74e`，詳見 `§8.5`） |
 | **雙軸審查硬化** | `60` | `1.4.3` | 啟動逾時重綁改配新單調序號並先 `killAudioSession`、離線 Whisper/Zipformer 接上自適應環境底噪 `computeAdaptivePcmLevel`、強化 `GoogleSystemSpeechBridge` 雙看門狗與 `onEndOfSpeech` 停滯恢復、翻譯模式波紋脈衝、抽出 `OfficialLinksSection`（`/privacy`、`/terms` 乾淨網址）並全面合規 `SettingsFeedbackGuard` 與診斷彈窗限高量測（`d6ef767`） |
-| **現行封測基線（左右防殼留白）** | **`61`** | **`1.4.4`** | 新增預設 `8 dp`、可調 `0..20 dp` 左右防手機殼對稱保護留白（Schema v12 `sideEdgePaddingDp`），統一對齊鍵盤主體、工具列、候選列、語音條、翻譯條、緊湊條與浮動注音膠囊並維持滿版底色無缺口，疊加單手模式邊距且同步納入 `displayCutout` 與 `28 dp` 邊緣手勢排除區＋設定頁滑桿與即時預覽 |
+| **左右防殼留白** | `61` | `1.4.4` | 新增預設 `8 dp`、可調 `0..20 dp` 左右防手機殼對稱保護留白（Schema v12 `sideEdgePaddingDp`），統一對齊鍵盤主體、工具列、候選列、語音條、翻譯條、緊湊條與浮動注音膠囊並維持滿版底色無缺口，疊加單手模式邊距且同步納入 `displayCutout` 與 `28 dp` 邊緣手勢排除區＋設定頁滑桿與即時預覽（`3334294`） |
+| **現行封測基線（離線雙擎語音防幻覺）** | **`62`** | **`1.4.5`** | 根治離線雙擎（`離線·雙`）預覽正確但確認後被 Whisper 覆寫成無關字／重複幻覺問題：新增 `VoiceTranscriptGuard` 括號雜訊標籤清洗與重複迴圈偵測、短詞／短語音（`< 5` 字或 `< 1.2s`）直出 Zipformer、PCM 靜音裁切（`VoiceAudioMeter.findActiveSpeechRange`）、`:ime` OpenCC 後同語系對帳守門，並補齊 `VoiceSessionController` 非同步 `utteranceId` 排序防覆寫與翻譯模式草稿提交 |
 
 ### 1.6 Release 簽章 Keystore 規格與 AAB 打包參數
 

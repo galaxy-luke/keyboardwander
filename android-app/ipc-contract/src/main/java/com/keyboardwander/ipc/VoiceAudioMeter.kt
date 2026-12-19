@@ -1,6 +1,7 @@
 package com.keyboardwander.ipc
 
 import kotlin.math.pow
+import kotlin.math.sqrt
 
 /**
  * Pure, unit-testable audio metering, noise-floor gating, and silence-countdown helpers
@@ -110,6 +111,64 @@ object VoiceAudioMeter {
     fun computeSilenceRemainingSec(silenceElapsedMs: Long, silenceTimeoutMs: Long): Int {
         val remMs = (silenceTimeoutMs - silenceElapsedMs).coerceAtLeast(0L)
         return ((remMs + 999L) / 1000L).toInt()
+    }
+
+    /** Active speech span in PCM samples after trimming leading/trailing silence with head/tail padding. */
+    data class ActiveSpeechRange(
+        val startSample: Int,
+        val endSampleExclusive: Int,
+        val activeSpeechMs: Long,
+    )
+
+    /**
+     * Locates the first and last 16ms frames whose RMS exceeds an adaptive ambient floor threshold,
+     * then expands outward by [headPadMs] / [tailPadMs] to preserve consonant onsets and releases.
+     */
+    fun findActiveSpeechRange(
+        samples: FloatArray,
+        length: Int = samples.size,
+        sampleRate: Int = 16_000,
+        ambientRms: Float = 0.008f,
+        headPadMs: Int = 160,
+        tailPadMs: Int = 220,
+    ): ActiveSpeechRange? {
+        val validLen = length.coerceIn(0, samples.size)
+        if (validLen <= 0 || sampleRate <= 0) return null
+        val safeAmbient = if (ambientRms.isFinite()) ambientRms.coerceIn(0.004f, 0.025f) else 0.008f
+        val threshold = maxOf(0.008f, safeAmbient * 1.35f)
+        val frameSize = (sampleRate * 16 / 1000).coerceAtLeast(1)
+
+        var firstActive = -1
+        var lastActiveEnd = -1
+        var pos = 0
+        while (pos < validLen) {
+            val frameEnd = minOf(pos + frameSize, validLen)
+            var sqSum = 0.0
+            for (i in pos until frameEnd) {
+                val f = samples[i]
+                if (f.isFinite()) {
+                    sqSum += (f * f)
+                }
+            }
+            val rms = sqrt(sqSum / (frameEnd - pos)).toFloat()
+            if (rms >= threshold) {
+                if (firstActive < 0) firstActive = pos
+                lastActiveEnd = frameEnd
+            }
+            pos = frameEnd
+        }
+        if (firstActive < 0) return null
+
+        val activeSpeechMs = ((lastActiveEnd - firstActive).toLong() * 1000L) / sampleRate
+        val headPad = ((sampleRate.toLong() * headPadMs.coerceAtLeast(0)) / 1000L).toInt()
+        val tailPad = ((sampleRate.toLong() * tailPadMs.coerceAtLeast(0)) / 1000L).toInt()
+        val start = (firstActive - headPad).coerceAtLeast(0)
+        val end = (lastActiveEnd + tailPad).coerceAtMost(validLen)
+        return ActiveSpeechRange(
+            startSample = start,
+            endSampleExclusive = end,
+            activeSpeechMs = activeSpeechMs,
+        )
     }
 
     /** Computes 0..3 countdown seconds (or -1 outside the final window) for Google System SpeechRecognizer. */

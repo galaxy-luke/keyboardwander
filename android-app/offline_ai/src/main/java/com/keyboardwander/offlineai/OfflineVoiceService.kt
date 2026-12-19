@@ -23,6 +23,7 @@ import com.keyboardwander.ipc.KeyboardWanderPrefs
 import com.keyboardwander.ipc.OfflineModelRegistry
 import com.keyboardwander.ipc.VoiceAudioMeter
 import com.keyboardwander.ipc.VoiceContract
+import com.keyboardwander.ipc.VoiceTranscriptGuard
 import com.k2fsa.sherpa.onnx.OnlineRecognizer
 import com.k2fsa.sherpa.onnx.OnlineStream
 import com.k2fsa.sherpa.onnx.Vad
@@ -700,46 +701,56 @@ class OfflineVoiceService : Service() {
                 }
 
                 if (modelsReady.get() && hasAudioActivity && liveLen >= MIN_PREVIEW_SAMPLES &&
-                    now - lastPreviewMs >= PREVIEW_INTERVAL_MS &&
-                    previewBusy.compareAndSet(false, true)
+                    now - lastPreviewMs >= PREVIEW_INTERVAL_MS
                 ) {
-                    lastPreviewMs = now
-                    val snapshot = liveBuf.copyOf(liveLen)
-                    val epochSnap = utteranceEpoch.get()
-                    val rev = ++revCounter
-                    if (!decodeWorker.isShutdown) {
-                        enqueueDecodeTask(
-                            CancellableDecodeTask(
-                                sessionNonce = sessionNonce,
-                                isTail = false,
-                                onRun = {
-                                    try {
-                                        if (isSessionKilled(sessionNonce) || activeNonce.get() != sessionNonce) return@CancellableDecodeTask
-                                        val text = modelStore.decodeWhisperSamples(snapshot)
-                                        if (text.isNotEmpty() && isSessionStillDeliverable(sessionNonce) &&
-                                            recording.get() && utteranceEpoch.get() == epochSnap
-                                        ) {
-                                            runCatching {
-                                                callback.onTranscript(
-                                                    sessionNonce, epochSnap, rev, VoiceContract.PHASE_PARTIAL,
-                                                    KeyboardWanderPrefs.VOICE_WHISPER, text, modelStore.lastTtftMs,
-                                                )
+                    val previewRange = VoiceAudioMeter.findActiveSpeechRange(
+                        samples = liveBuf,
+                        length = liveLen,
+                        sampleRate = SAMPLE_RATE,
+                        ambientRms = ambientRms,
+                    )
+                    if (previewRange != null &&
+                        previewRange.endSampleExclusive - previewRange.startSample >= MIN_PREVIEW_SAMPLES &&
+                        previewBusy.compareAndSet(false, true)
+                    ) {
+                        lastPreviewMs = now
+                        val snapshot = liveBuf.copyOfRange(previewRange.startSample, previewRange.endSampleExclusive)
+                        val epochSnap = utteranceEpoch.get()
+                        val rev = ++revCounter
+                        if (!decodeWorker.isShutdown) {
+                            enqueueDecodeTask(
+                                CancellableDecodeTask(
+                                    sessionNonce = sessionNonce,
+                                    isTail = false,
+                                    onRun = {
+                                        try {
+                                            if (isSessionKilled(sessionNonce) || activeNonce.get() != sessionNonce) return@CancellableDecodeTask
+                                            val text = modelStore.decodeWhisperSamples(snapshot)
+                                            if (text.isNotEmpty() && isSessionStillDeliverable(sessionNonce) &&
+                                                recording.get() && utteranceEpoch.get() == epochSnap
+                                            ) {
+                                                runCatching {
+                                                    callback.onTranscript(
+                                                        sessionNonce, epochSnap, rev, VoiceContract.PHASE_PARTIAL,
+                                                        KeyboardWanderPrefs.VOICE_WHISPER, text, modelStore.lastTtftMs,
+                                                    )
+                                                }
                                             }
+                                        } finally {
+                                            NativePcmWipe.scrub(snapshot)
+                                            previewBusy.set(false)
                                         }
-                                    } finally {
+                                    },
+                                    onCancel = {
                                         NativePcmWipe.scrub(snapshot)
                                         previewBusy.set(false)
-                                    }
-                                },
-                                onCancel = {
-                                    NativePcmWipe.scrub(snapshot)
-                                    previewBusy.set(false)
-                                },
-                            ),
-                        )
-                    } else {
-                        NativePcmWipe.scrub(snapshot)
-                        previewBusy.set(false)
+                                    },
+                                ),
+                            )
+                        } else {
+                            NativePcmWipe.scrub(snapshot)
+                            previewBusy.set(false)
+                        }
                     }
                 }
 
@@ -760,6 +771,7 @@ class OfflineVoiceService : Service() {
                         hasAudioActivity = false
                         if (commitSamples.size >= MIN_COMMIT_SAMPLES && !decodeWorker.isShutdown) {
                             val epochForSeg = utteranceEpoch.getAndIncrement()
+                            val ambientRmsSnap = ambientRms
                             runCatching { callback.onStateChanged(sessionNonce, VoiceContract.STATE_TRANSCRIBING) }
                             enqueueDecodeTask(
                                 CancellableDecodeTask(
@@ -768,7 +780,22 @@ class OfflineVoiceService : Service() {
                                     onRun = {
                                         try {
                                             if (isSessionKilled(sessionNonce) || activeNonce.get() != sessionNonce) return@CancellableDecodeTask
-                                            val text = modelStore.decodeWhisperSamples(commitSamples)
+                                            val speechRange = VoiceAudioMeter.findActiveSpeechRange(
+                                                samples = commitSamples,
+                                                length = commitSamples.size,
+                                                sampleRate = SAMPLE_RATE,
+                                                ambientRms = ambientRmsSnap,
+                                            ) ?: return@CancellableDecodeTask
+                                            val trimmed = if (speechRange.startSample == 0 && speechRange.endSampleExclusive == commitSamples.size) {
+                                                commitSamples
+                                            } else {
+                                                commitSamples.copyOfRange(speechRange.startSample, speechRange.endSampleExclusive)
+                                            }
+                                            val text = try {
+                                                modelStore.decodeWhisperSamples(trimmed)
+                                            } finally {
+                                                if (trimmed !== commitSamples) NativePcmWipe.scrub(trimmed)
+                                            }
                                             if (text.isNotEmpty() && isSessionStillDeliverable(sessionNonce)) {
                                                 runCatching {
                                                     callback.onTranscript(
@@ -821,6 +848,7 @@ class OfflineVoiceService : Service() {
                 hasAudioActivity && liveLen >= MIN_COMMIT_SAMPLES && !decodeWorker.isShutdown
             ) {
                 val tail = liveBuf.copyOf(liveLen)
+                val ambientRmsSnap = ambientRms
                 val ep = utteranceEpoch.getAndIncrement()
                 runCatching { callback.onStateChanged(sessionNonce, VoiceContract.STATE_TRANSCRIBING) }
                 tailTaskEnqueued = true
@@ -833,7 +861,22 @@ class OfflineVoiceService : Service() {
                                 if (isSessionKilled(sessionNonce) || activeNonce.get() != sessionNonce) return@CancellableDecodeTask
                                 modelStore.ensureWhisperRecognizer(modelDir, isCancelled = { isSessionKilled(sessionNonce) })
                                 if (isSessionKilled(sessionNonce) || activeNonce.get() != sessionNonce) return@CancellableDecodeTask
-                                val text = modelStore.decodeWhisperSamples(tail)
+                                val speechRange = VoiceAudioMeter.findActiveSpeechRange(
+                                    samples = tail,
+                                    length = tail.size,
+                                    sampleRate = SAMPLE_RATE,
+                                    ambientRms = ambientRmsSnap,
+                                ) ?: return@CancellableDecodeTask
+                                val trimmedTail = if (speechRange.startSample == 0 && speechRange.endSampleExclusive == tail.size) {
+                                    tail
+                                } else {
+                                    tail.copyOfRange(speechRange.startSample, speechRange.endSampleExclusive)
+                                }
+                                val text = try {
+                                    modelStore.decodeWhisperSamples(trimmedTail)
+                                } finally {
+                                    if (trimmedTail !== tail) NativePcmWipe.scrub(trimmedTail)
+                                }
                                 if (text.isNotEmpty() && isSessionStillDeliverable(sessionNonce)) {
                                     runCatching {
                                         callback.onTranscript(
@@ -1139,7 +1182,7 @@ class OfflineVoiceService : Service() {
                     }
 
                     if (hybridLiveBuf != null) {
-                        if (lastText.isEmpty() && !speechDetected &&
+                        if (finalToEmit == null && lastText.isEmpty() && !speechDetected &&
                             hybridLiveLen > PRE_ROLL_SAMPLES * 2 && now - lastHumanSpeechMs > 1_800L
                         ) {
                             hybridLiveLen = PcmAudioCapturer.compactPreRoll(hybridLiveBuf, hybridLiveLen, PRE_ROLL_SAMPLES)
@@ -1162,11 +1205,28 @@ class OfflineVoiceService : Service() {
                     }
                     if (finalToEmit != null && !isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce) {
                         val ep = utteranceEpoch.getAndIncrement()
-                        if (isHybrid && hybridLiveBuf != null && hybridLiveLen >= MIN_COMMIT_SAMPLES && !decodeWorker.isShutdown) {
-                            val snapshot = hybridLiveBuf.copyOf(hybridLiveLen)
+                        val fallbackDraft = finalToEmit!!
+                        val speechRange = if (isHybrid && hybridLiveBuf != null && hybridLiveLen >= MIN_COMMIT_SAMPLES) {
+                            VoiceAudioMeter.findActiveSpeechRange(
+                                samples = hybridLiveBuf,
+                                length = hybridLiveLen,
+                                sampleRate = SAMPLE_RATE,
+                                ambientRms = ambientRms,
+                            )
+                        } else {
+                            null
+                        }
+                        val activeSpeechMs = speechRange?.activeSpeechMs ?: 0L
+                        val shouldRunWhisper = isHybrid && speechRange != null &&
+                            !VoiceTranscriptGuard.shouldSkipWhisperRefinement(fallbackDraft, activeSpeechMs) &&
+                            !decodeWorker.isShutdown
+                        if (shouldRunWhisper) {
+                            val trimmedSnapshot = hybridLiveBuf!!.copyOfRange(
+                                speechRange!!.startSample,
+                                speechRange.endSampleExclusive,
+                            )
                             NativePcmWipe.scrub(hybridLiveBuf, hybridLiveLen)
                             hybridLiveLen = 0
-                            val fallbackDraft = finalToEmit!!
                             enqueueDecodeTask(
                                 CancellableDecodeTask(
                                     sessionNonce = sessionNonce,
@@ -1174,7 +1234,8 @@ class OfflineVoiceService : Service() {
                                     onRun = {
                                         try {
                                             if (isSessionKilled(sessionNonce) || activeNonce.get() != sessionNonce) return@CancellableDecodeTask
-                                            val refined = modelStore.decodeWhisperSamples(snapshot).ifEmpty { fallbackDraft }
+                                            val rawWhisper = modelStore.decodeWhisperSamples(trimmedSnapshot)
+                                            val refined = VoiceTranscriptGuard.reconcileHybridPreOpenCc(fallbackDraft, rawWhisper)
                                             if (refined.isNotEmpty() && isSessionStillDeliverable(sessionNonce)) {
                                                 runCatching {
                                                     callback.onTranscript(
@@ -1184,11 +1245,11 @@ class OfflineVoiceService : Service() {
                                                 }
                                             }
                                         } finally {
-                                            NativePcmWipe.scrub(snapshot)
+                                            NativePcmWipe.scrub(trimmedSnapshot)
                                         }
                                     },
                                     onCancel = {
-                                        NativePcmWipe.scrub(snapshot)
+                                        NativePcmWipe.scrub(trimmedSnapshot)
                                     },
                                 ),
                             )
@@ -1200,7 +1261,7 @@ class OfflineVoiceService : Service() {
                             runCatching {
                                 callback.onTranscript(
                                     sessionNonce, ep, 999, VoiceContract.PHASE_FINAL_REPLACE,
-                                    emitMode, finalToEmit!!, 0L,
+                                    emitMode, fallbackDraft, 0L,
                                 )
                             }
                         }
@@ -1238,11 +1299,28 @@ class OfflineVoiceService : Service() {
             }
             if (lastText.isNotEmpty() && !isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce) {
                 val ep = utteranceEpoch.getAndIncrement()
-                if (isHybrid && hybridLiveBuf != null && hybridLiveLen >= MIN_COMMIT_SAMPLES && !decodeWorker.isShutdown) {
-                    val tail = hybridLiveBuf.copyOf(hybridLiveLen)
+                val fallbackTail = lastText
+                val speechRange = if (isHybrid && hybridLiveBuf != null && hybridLiveLen >= MIN_COMMIT_SAMPLES) {
+                    VoiceAudioMeter.findActiveSpeechRange(
+                        samples = hybridLiveBuf,
+                        length = hybridLiveLen,
+                        sampleRate = SAMPLE_RATE,
+                        ambientRms = ambientRms,
+                    )
+                } else {
+                    null
+                }
+                val activeSpeechMs = speechRange?.activeSpeechMs ?: 0L
+                val shouldRunWhisper = isHybrid && speechRange != null &&
+                    !VoiceTranscriptGuard.shouldSkipWhisperRefinement(fallbackTail, activeSpeechMs) &&
+                    !decodeWorker.isShutdown
+                if (shouldRunWhisper) {
+                    val trimmedTail = hybridLiveBuf!!.copyOfRange(
+                        speechRange!!.startSample,
+                        speechRange.endSampleExclusive,
+                    )
                     NativePcmWipe.scrub(hybridLiveBuf, hybridLiveLen)
                     hybridLiveLen = 0
-                    val fallbackTail = lastText
                     runCatching { callback.onStateChanged(sessionNonce, VoiceContract.STATE_TRANSCRIBING) }
                     tailTaskEnqueued = true
                     enqueueDecodeTask(
@@ -1252,7 +1330,8 @@ class OfflineVoiceService : Service() {
                             onRun = {
                                 try {
                                     if (isSessionKilled(sessionNonce) || activeNonce.get() != sessionNonce) return@CancellableDecodeTask
-                                    val refined = modelStore.decodeWhisperSamples(tail).ifEmpty { fallbackTail }
+                                    val rawWhisper = modelStore.decodeWhisperSamples(trimmedTail)
+                                    val refined = VoiceTranscriptGuard.reconcileHybridPreOpenCc(fallbackTail, rawWhisper)
                                     if (refined.isNotEmpty() && isSessionStillDeliverable(sessionNonce)) {
                                         runCatching {
                                             callback.onTranscript(
@@ -1262,7 +1341,7 @@ class OfflineVoiceService : Service() {
                                         }
                                     }
                                 } finally {
-                                    NativePcmWipe.scrub(tail)
+                                    NativePcmWipe.scrub(trimmedTail)
                                     if (!isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce) {
                                         runCatching { callback.onStateChanged(sessionNonce, exitState) }
                                     }
@@ -1273,7 +1352,7 @@ class OfflineVoiceService : Service() {
                                 }
                             },
                             onCancel = {
-                                NativePcmWipe.scrub(tail)
+                                NativePcmWipe.scrub(trimmedTail)
                                 synchronized(sessionLock) {
                                     if (activeNonce.get() == sessionNonce) activeNonce.set(0L)
                                 }
@@ -1282,10 +1361,14 @@ class OfflineVoiceService : Service() {
                         ),
                     )
                 } else {
+                    if (hybridLiveBuf != null && hybridLiveLen > 0) {
+                        NativePcmWipe.scrub(hybridLiveBuf, hybridLiveLen)
+                        hybridLiveLen = 0
+                    }
                     runCatching {
                         callback.onTranscript(
                             sessionNonce, ep, 999, VoiceContract.PHASE_FINAL_REPLACE,
-                            emitMode, lastText, 0L,
+                            emitMode, fallbackTail, 0L,
                         )
                         callback.onStateChanged(sessionNonce, exitState)
                     }

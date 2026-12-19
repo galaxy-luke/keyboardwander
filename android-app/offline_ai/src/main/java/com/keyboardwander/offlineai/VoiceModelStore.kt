@@ -15,6 +15,7 @@ import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
 import com.k2fsa.sherpa.onnx.SileroVadModelConfig
 import com.k2fsa.sherpa.onnx.Vad
 import com.k2fsa.sherpa.onnx.VadModelConfig
+import com.keyboardwander.ipc.VoiceTranscriptGuard
 import java.io.File
 import kotlin.math.abs
 
@@ -28,11 +29,6 @@ internal class VoiceModelStore(
     companion object {
         const val SAMPLE_RATE = 16_000
         const val VAD_WINDOW = 512 // 32ms at 16kHz (required by Silero VAD)
-
-        private val HALLUCINATION_SUBSTRINGS = listOf(
-            "字幕由", "字幕提供", "謝謝觀看", "感谢观看", "請不吝點贊", "请不吝点赞",
-            "訂閱轉發", "订阅转发", "Amara.org", "MBC", "Subtitles by", "Thank you for watching",
-        )
     }
 
     private val whisperLock = Any()
@@ -248,13 +244,6 @@ internal class VoiceModelStore(
         }
     }
 
-    fun cleanTranscript(raw: String): String {
-        val trimmed = raw.trim()
-        if (trimmed.isEmpty()) return ""
-        if (trimmed.all { !it.isLetterOrDigit() }) return ""
-        for (bad in HALLUCINATION_SUBSTRINGS) {
-            if (trimmed.contains(bad, ignoreCase = true)) return ""
-        }
-        return trimmed
-    }
+    fun cleanTranscript(raw: String): String =
+        VoiceTranscriptGuard.sanitizeWhisperText(raw)
 }

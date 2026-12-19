@@ -97,6 +97,8 @@ class VoiceSessionControllerTest {
         var uiQueue: MutableList<() -> Unit>? = null,
     ) : VoiceSessionController.Host {
         val stateHistory = mutableListOf<Pair<Int, String?>>()
+        val transcriptEvents = mutableListOf<Triple<Int, Int, String>>()
+        var finishPartialCount = 0
         var lastState: Int = VoiceContract.STATE_IDLE
         var lastMsg: String? = null
 
@@ -118,8 +120,12 @@ class VoiceSessionControllerTest {
         }
         override fun onUpdateVoiceModelReadyIndicator(ready: Boolean) {}
         override fun onAudioLevel(level0To100: Int, speechDetected: Boolean, silenceRemainingSec: Int) {}
-        override fun onTranscript(phase: Int, engineMode: Int, text: String, ttftMs: Long) {}
-        override fun onFinishPartialComposing() {}
+        override fun onTranscript(utteranceId: Int, phase: Int, engineMode: Int, text: String, ttftMs: Long) {
+            transcriptEvents += Triple(utteranceId, phase, text)
+        }
+        override fun onFinishPartialComposing() {
+            finishPartialCount++
+        }
         override fun onSilenceTimeoutClosed() {}
         override fun onServiceRestartedToast(message: String) {}
         override fun onTrimMemoryAfterVoiceStop() {}
@@ -575,5 +581,92 @@ class VoiceSessionControllerTest {
         ctrl.toggleVoice()
         assertEquals(VoiceContract.STATE_LOADING, ctrl.state)
         assertEquals(2, svc.startCalls)
+    }
+
+    private fun withFakeHybridContext(block: (FakeOfflineContext) -> Unit) {
+        val tempRoot = Files.createTempDirectory("fk_voice_hybrid_test").toFile()
+        try {
+            val whisperDir = File(tempRoot, OfflineModelRegistry.WHISPER_DIR_REL).apply { mkdirs() }
+            File(whisperDir, "base-encoder.int8.onnx").writeBytes(ByteArray(2048) { 1 })
+            File(whisperDir, "base-decoder.int8.onnx").writeBytes(ByteArray(2048) { 2 })
+            File(whisperDir, "base-tokens.txt").writeText("0 a\n".repeat(64))
+
+            val zipDir = File(tempRoot, OfflineModelRegistry.ZIPFORMER_DIR_REL).apply { mkdirs() }
+            File(zipDir, "encoder-epoch-99.onnx").writeBytes(ByteArray(2048) { 1 })
+            File(zipDir, "decoder-epoch-99.onnx").writeBytes(ByteArray(2048) { 2 })
+            File(zipDir, "joiner-epoch-99.onnx").writeBytes(ByteArray(2048) { 3 })
+            File(zipDir, "tokens.txt").writeText("0 a\n".repeat(64))
+
+            block(FakeOfflineContext(tempRoot))
+        } finally {
+            tempRoot.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun newerUtterancePartialCommitsPreviousDraftAndDropsDelayedStaleFinal() = withFakeHybridContext { ctx ->
+        var capturedNonce = 0L
+        var capturedCb: IVoiceCallback? = null
+        val svc = FakeVoiceService { nonce, _, cb ->
+            capturedNonce = nonce
+            capturedCb = cb
+            true
+        }
+        val transport = FakeTransport(micGranted = true) { svc }
+        val host = FakeHost()
+        val ctrl = VoiceSessionController(ctx, AtomicLong(0L), DiagnosticsRingBuffer(), host, transport)
+
+        ctrl.toggleVoice(KeyboardWanderPrefs.VOICE_HYBRID)
+        val cb = capturedCb!!
+
+        cb.onTranscript(capturedNonce, 1, 1, VoiceContract.PHASE_PARTIAL, KeyboardWanderPrefs.VOICE_HYBRID, "今天天氣很不錯", 0L)
+        cb.onTranscript(capturedNonce, 2, 1, VoiceContract.PHASE_PARTIAL, KeyboardWanderPrefs.VOICE_HYBRID, "我們出去走走", 0L)
+        // Delayed final for utterance 1 must be dropped without overwriting utterance 2's partial draft
+        cb.onTranscript(capturedNonce, 1, 999, VoiceContract.PHASE_FINAL_REPLACE, KeyboardWanderPrefs.VOICE_HYBRID, "今天天氣很不錯。", 250L)
+        cb.onTranscript(capturedNonce, 2, 999, VoiceContract.PHASE_FINAL_REPLACE, KeyboardWanderPrefs.VOICE_HYBRID, "我們出去走走。", 280L)
+
+        assertEquals(1, host.finishPartialCount)
+        assertEquals(
+            listOf(
+                Triple(1, VoiceContract.PHASE_PARTIAL, "今天天氣很不錯"),
+                Triple(2, VoiceContract.PHASE_PARTIAL, "我們出去走走"),
+                Triple(2, VoiceContract.PHASE_FINAL_REPLACE, "我們出去走走。"),
+            ),
+            host.transcriptEvents,
+        )
+    }
+
+    @Test
+    fun manualInterruptCommitsPartialAndDropsDelayedFinalForInterruptedUtterance() = withFakeHybridContext { ctx ->
+        var capturedNonce = 0L
+        var capturedCb: IVoiceCallback? = null
+        val svc = FakeVoiceService { nonce, _, cb ->
+            capturedNonce = nonce
+            capturedCb = cb
+            true
+        }
+        val transport = FakeTransport(micGranted = true) { svc }
+        val host = FakeHost()
+        val ctrl = VoiceSessionController(ctx, AtomicLong(0L), DiagnosticsRingBuffer(), host, transport)
+
+        ctrl.toggleVoice(KeyboardWanderPrefs.VOICE_HYBRID)
+        val cb = capturedCb!!
+        cb.onStateChanged(capturedNonce, VoiceContract.STATE_LISTENING)
+        cb.onTranscript(capturedNonce, 3, 1, VoiceContract.PHASE_PARTIAL, KeyboardWanderPrefs.VOICE_HYBRID, "狀態", 0L)
+
+        ctrl.interruptUtteranceOnManualInput()
+        assertEquals(1, host.finishPartialCount)
+        assertFalse(ctrl.hasPartialComposing)
+
+        cb.onTranscript(capturedNonce, 3, 999, VoiceContract.PHASE_FINAL_REPLACE, KeyboardWanderPrefs.VOICE_HYBRID, "中太中太", 300L)
+        cb.onTranscript(capturedNonce, 4, 1, VoiceContract.PHASE_PARTIAL, KeyboardWanderPrefs.VOICE_HYBRID, "下一個", 0L)
+
+        assertEquals(
+            listOf(
+                Triple(3, VoiceContract.PHASE_PARTIAL, "狀態"),
+                Triple(4, VoiceContract.PHASE_PARTIAL, "下一個"),
+            ),
+            host.transcriptEvents,
+        )
     }
 }

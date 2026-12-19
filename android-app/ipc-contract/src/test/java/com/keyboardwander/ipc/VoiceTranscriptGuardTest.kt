@@ -1,0 +1,123 @@
+package com.keyboardwander.ipc
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class VoiceTranscriptGuardTest {
+
+    @Test
+    fun sanitizeWhisperText_stripsBracketedTagsAndSpecialTokens_preservesRealSpeech() {
+        assertEquals("現在可以", VoiceTranscriptGuard.sanitizeWhisperText("現在可以(字幕)"))
+        assertEquals("你好", VoiceTranscriptGuard.sanitizeWhisperText("（字幕）你好[音樂]"))
+        assertEquals("測試一下", VoiceTranscriptGuard.sanitizeWhisperText("【字幕】測試一下(笑聲)"))
+        assertEquals("開始講話", VoiceTranscriptGuard.sanitizeWhisperText("<|nospeech|>[BLANK_AUDIO] 開始講話 ♪"))
+        assertEquals("為什麼會有字幕啊", VoiceTranscriptGuard.sanitizeWhisperText("為什麼會有字幕啊"))
+    }
+
+    @Test
+    fun sanitizeWhisperText_rejectsTemplatesAndStandaloneLoops_allowsNaturalRepeats() {
+        assertEquals("", VoiceTranscriptGuard.sanitizeWhisperText("字幕由某某提供"))
+        assertEquals("", VoiceTranscriptGuard.sanitizeWhisperText("謝謝觀看"))
+        assertEquals("", VoiceTranscriptGuard.sanitizeWhisperText("請訂閱頻道"))
+        assertEquals("", VoiceTranscriptGuard.sanitizeWhisperText("Thank you for watching"))
+
+        assertEquals("", VoiceTranscriptGuard.sanitizeWhisperText("犯犯犯犯"))
+        assertEquals("", VoiceTranscriptGuard.sanitizeWhisperText("中太中太中太"))
+        assertEquals("", VoiceTranscriptGuard.sanitizeWhisperText("重態太太重態太太"))
+
+        assertEquals("謝謝", VoiceTranscriptGuard.sanitizeWhisperText("謝謝"))
+        assertEquals("哈哈", VoiceTranscriptGuard.sanitizeWhisperText("哈哈"))
+        assertEquals("喂喂喂", VoiceTranscriptGuard.sanitizeWhisperText("喂喂喂"))
+        assertEquals("10000", VoiceTranscriptGuard.sanitizeWhisperText("10000"))
+    }
+
+    @Test
+    fun shouldSkipWhisperRefinement_skipsShortWordsAndShortSpeech() {
+        assertTrue(VoiceTranscriptGuard.shouldSkipWhisperRefinement("状态", 550L))
+        assertTrue(VoiceTranscriptGuard.shouldSkipWhisperRefinement("现在状态", 1_300L))
+        assertTrue(VoiceTranscriptGuard.shouldSkipWhisperRefinement("test", 1_400L))
+        assertTrue(VoiceTranscriptGuard.shouldSkipWhisperRefinement("为什么会有字幕啊", 1_199L))
+
+        assertFalse(VoiceTranscriptGuard.shouldSkipWhisperRefinement("为什么会有字幕啊", 1_800L))
+        assertFalse(VoiceTranscriptGuard.shouldSkipWhisperRefinement("今天几点了", 1_300L))
+    }
+
+    @Test
+    fun reconcileHybridPreOpenCc_blocksHallucinationsAndAllowsCrossScriptRefinement() {
+        assertEquals("状态", VoiceTranscriptGuard.reconcileHybridPreOpenCc("状态", "中太中太"))
+        assertEquals("现在状态很好", VoiceTranscriptGuard.reconcileHybridPreOpenCc("现在状态很好", "犯犯犯犯狀態"))
+        assertEquals("为什么会有字幕啊", VoiceTranscriptGuard.reconcileHybridPreOpenCc("为什么会有字幕啊", "Thank you very much"))
+        assertEquals("现在状态是什么", VoiceTranscriptGuard.reconcileHybridPreOpenCc("现在状态是什么", "こんにちは狀態"))
+        assertEquals("现在状态是什么", VoiceTranscriptGuard.reconcileHybridPreOpenCc("现在状态是什么", "안녕하세요狀態"))
+
+        assertEquals("今天天氣", VoiceTranscriptGuard.reconcileHybridPreOpenCc("今天天气真不错", "今天天氣"))
+        assertEquals(
+            "今天天气不错",
+            VoiceTranscriptGuard.reconcileHybridPreOpenCc("今天天气不错", "今天天氣不錯明天還會下雨很多很多很多字"),
+        )
+
+        assertEquals("語音識別測試。", VoiceTranscriptGuard.reconcileHybridPreOpenCc("语音识别测试", "語音識別測試。"))
+    }
+
+    @Test
+    fun reconcileSameScriptHybrid_acceptsHomophonesAndDigits_rejectsUnrelatedHallucinations() {
+        assertEquals(
+            "為什麼會有字幕啊？",
+            VoiceTranscriptGuard.reconcileSameScriptHybrid("為什麼會有字幕啊", "為什麼會有字幕啊？"),
+        )
+        assertEquals(
+            "我要去麥當勞吃漢堡。",
+            VoiceTranscriptGuard.reconcileSameScriptHybrid("我要去賣當老吃漢堡", "我要去麥當勞吃漢堡。"),
+        )
+        assertEquals(
+            "今天是2026年5月3號",
+            VoiceTranscriptGuard.reconcileSameScriptHybrid("今天是二零二六年五月三號", "今天是2026年5月3號"),
+        )
+        assertEquals(
+            "現在狀態是什麼啊",
+            VoiceTranscriptGuard.reconcileSameScriptHybrid("現在狀態是什麼啊", "大家可以關注頻道"),
+        )
+        assertEquals(
+            "現在狀態呢",
+            VoiceTranscriptGuard.reconcileSameScriptHybrid("現在狀態呢", "重態太太了"),
+        )
+    }
+
+    @Test
+    fun findActiveSpeechRange_trimsLeadingAndTrailingSilenceWithPads() {
+        val sampleRate = 16_000
+        val silent = FloatArray(sampleRate * 2)
+        assertNull(VoiceAudioMeter.findActiveSpeechRange(silent, silent.size, sampleRate, ambientRms = 0.008f))
+
+        val ambient = FloatArray(sampleRate) { if (it % 2 == 0) 0.004f else -0.004f }
+        assertNull(VoiceAudioMeter.findActiveSpeechRange(ambient, ambient.size, sampleRate, ambientRms = 0.008f))
+
+        // 1.5s silence + 0.6s speech + 0.5s silence = 2.6s total
+        val leadingSamples = (sampleRate * 1.5f).toInt()
+        val speechSamples = (sampleRate * 0.6f).toInt()
+        val trailingSamples = (sampleRate * 0.5f).toInt()
+        val total = leadingSamples + speechSamples + trailingSamples
+        val pcm = FloatArray(total)
+        for (i in leadingSamples until (leadingSamples + speechSamples)) {
+            pcm[i] = if (i % 2 == 0) 0.10f else -0.10f
+        }
+
+        val range = VoiceAudioMeter.findActiveSpeechRange(
+            samples = pcm,
+            length = pcm.size,
+            sampleRate = sampleRate,
+            ambientRms = 0.008f,
+            headPadMs = 160,
+            tailPadMs = 220,
+        )
+        assertNotNull(range)
+        range!!
+        assertTrue("Expected activeSpeechMs near 600ms, got ${range.activeSpeechMs}", range.activeSpeechMs in 580L..640L)
+        assertTrue("Expected start near 1.34s (21440), got ${range.startSample}", range.startSample in 21_100..21_600)
+        assertTrue("Expected end near 2.32s (37120), got ${range.endSampleExclusive}", range.endSampleExclusive in 37_000..37_500)
+    }
+}

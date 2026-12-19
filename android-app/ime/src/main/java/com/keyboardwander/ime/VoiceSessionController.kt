@@ -114,7 +114,7 @@ internal class VoiceSessionController(
         fun onUpdateVoiceBarState(state: Int, customMessage: String? = null)
         fun onUpdateVoiceModelReadyIndicator(ready: Boolean)
         fun onAudioLevel(level0To100: Int, speechDetected: Boolean, silenceRemainingSec: Int)
-        fun onTranscript(phase: Int, engineMode: Int, text: String, ttftMs: Long)
+        fun onTranscript(utteranceId: Int, phase: Int, engineMode: Int, text: String, ttftMs: Long)
         fun onFinishPartialComposing()
         fun onSilenceTimeoutClosed()
         fun onServiceRestartedToast(message: String)
@@ -129,6 +129,8 @@ internal class VoiceSessionController(
         private set
     private var sessionOverrideMode: Int? = null
     var hasPartialComposing: Boolean = false
+    private var composingUtteranceId: Int = -1
+    private var lastCommittedUtteranceId: Int = -1
     var lastOfflineUsedMs: Long = 0L
         private set
 
@@ -186,6 +188,12 @@ internal class VoiceSessionController(
         transport.cancelTimeout(startTimeoutRunnable)
     }
 
+    private fun resetUtteranceTracking() {
+        hasPartialComposing = false
+        composingUtteranceId = -1
+        lastCommittedUtteranceId = -1
+    }
+
     private fun transitionToPaused(
         message: String? = null,
         clearOverride: Boolean = true,
@@ -195,7 +203,7 @@ internal class VoiceSessionController(
         activeNonce = 0L
         failedStartNonce = 0L
         if (clearOverride) sessionOverrideMode = null
-        hasPartialComposing = false
+        resetUtteranceTracking()
         if (resetDebounce) lastToggleMs = 0L
         host.onUpdateVoiceBarState(VoiceContract.STATE_PAUSED_MANUAL, message)
     }
@@ -266,7 +274,7 @@ internal class VoiceSessionController(
             activeNonce = 0L
             failedStartNonce = 0L
             sessionOverrideMode = null
-            hasPartialComposing = false
+            resetUtteranceTracking()
             lastToggleMs = 0L
             host.onUpdateVoiceBarState(VoiceContract.STATE_IDLE)
             host.onServiceRestartedToast("語音服務已重啟，請再按一次")
@@ -338,7 +346,7 @@ internal class VoiceSessionController(
             activeNonce = 0L
             failedStartNonce = 0L
             sessionOverrideMode = null
-            hasPartialComposing = false
+            resetUtteranceTracking()
             lastToggleMs = 0L
             host.runOnUiThreadSafe {
                 if (state == VoiceContract.STATE_IDLE && activeNonce == 0L) {
@@ -356,7 +364,7 @@ internal class VoiceSessionController(
                 activeNonce = 0L
                 failedStartNonce = 0L
                 sessionOverrideMode = null
-                hasPartialComposing = false
+                resetUtteranceTracking()
                 lastToggleMs = 0L
                 host.onUpdateVoiceBarState(VoiceContract.STATE_IDLE)
                 host.onServiceRestartedToast("語音服務已重啟，請再按一次")
@@ -387,12 +395,32 @@ internal class VoiceSessionController(
                 if (sessionNonce != activeNonce || host.isArmorOrPasswordLocked() || host.isDeviceLockedSafe()) {
                     return@runOnUiThreadSafe
                 }
+                if (utteranceId > 0 && utteranceId <= lastCommittedUtteranceId) {
+                    return@runOnUiThreadSafe
+                }
                 if (ttftMs > 0L) {
                     diag.record(DiagnosticsRingBuffer.EVT_VOICE_TTFT_MS, sessionNonce, ttftMs.toInt())
                 }
                 cancelStartTimeout()
-                hasPartialComposing = (phase == VoiceContract.PHASE_PARTIAL)
-                host.onTranscript(phase, engineMode, text, ttftMs)
+                if (phase == VoiceContract.PHASE_PARTIAL) {
+                    if (hasPartialComposing && composingUtteranceId > 0 && utteranceId > composingUtteranceId) {
+                        host.onFinishPartialComposing()
+                        lastCommittedUtteranceId = maxOf(lastCommittedUtteranceId, composingUtteranceId)
+                    }
+                    hasPartialComposing = true
+                    composingUtteranceId = utteranceId
+                } else {
+                    if (hasPartialComposing && composingUtteranceId > 0 && utteranceId > composingUtteranceId) {
+                        host.onFinishPartialComposing()
+                        lastCommittedUtteranceId = maxOf(lastCommittedUtteranceId, composingUtteranceId)
+                    }
+                    hasPartialComposing = false
+                    composingUtteranceId = -1
+                    if (utteranceId > lastCommittedUtteranceId) {
+                        lastCommittedUtteranceId = utteranceId
+                    }
+                }
+                host.onTranscript(utteranceId, phase, engineMode, text, ttftMs)
             }
         }
 
@@ -407,7 +435,7 @@ internal class VoiceSessionController(
                         if (hasPartialComposing) {
                             host.onFinishPartialComposing()
                         }
-                        hasPartialComposing = false
+                        resetUtteranceTracking()
                         diag.record(DiagnosticsRingBuffer.EVT_VOICE_STOP, sessionNonce)
                         state = VoiceContract.STATE_IDLE
                         activeNonce = 0L
@@ -421,7 +449,7 @@ internal class VoiceSessionController(
                         if (hasPartialComposing) {
                             host.onFinishPartialComposing()
                         }
-                        hasPartialComposing = false
+                        resetUtteranceTracking()
                         host.onUpdateVoiceBarState(VoiceContract.STATE_PAUSED_MANUAL)
                     }
                     else -> {
@@ -463,7 +491,7 @@ internal class VoiceSessionController(
                 if (hasPartialComposing) {
                     host.onFinishPartialComposing()
                 }
-                hasPartialComposing = false
+                resetUtteranceTracking()
                 if (errorCode == VoiceContract.ERR_MODEL_MISSING) {
                     killSession("model_missing_ipc")
                     host.onVoiceModelMissing()
@@ -564,6 +592,7 @@ internal class VoiceSessionController(
         val nonce = sessionNonceGen.incrementAndGet()
         activeNonce = nonce
         failedStartNonce = 0L
+        resetUtteranceTracking()
         state = VoiceContract.STATE_LOADING
         host.onUpdateVoiceBarState(VoiceContract.STATE_LOADING)
         diag.record(DiagnosticsRingBuffer.EVT_VOICE_START, nonce)
@@ -608,8 +637,12 @@ internal class VoiceSessionController(
     fun interruptUtteranceOnManualInput() {
         if (isActiveListeningOrTranscribing) {
             if (hasPartialComposing) {
+                if (composingUtteranceId > lastCommittedUtteranceId) {
+                    lastCommittedUtteranceId = composingUtteranceId
+                }
                 host.onFinishPartialComposing()
                 hasPartialComposing = false
+                composingUtteranceId = -1
             }
             val svc = voiceService
             val nonceToInterrupt = activeNonce
@@ -627,7 +660,7 @@ internal class VoiceSessionController(
         activeNonce = 0L
         state = VoiceContract.STATE_IDLE
         sessionOverrideMode = null
-        hasPartialComposing = false
+        resetUtteranceTracking()
         lastToggleMs = 0L
         if (svc != null && nonce > 0L) {
             transport.runIpc { runCatching { svc.killAudioSession(nonce, reason) } }
