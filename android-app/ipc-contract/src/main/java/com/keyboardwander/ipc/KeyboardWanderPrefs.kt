@@ -25,6 +25,7 @@ data class KeyboardWanderPrefs(
     val fuzzyPinyinMask: Int = 0,             // Bitmask of 11 Fuzzy Pinyin pairs (FK_FUZZY_*)
     val candidateFontSp: Int = 20,            // 14..32 sp (senior-friendly candidate/recommendation cards)
     val bottomOffsetDp: Int = 46,             // 0..160 dp (clears HyperOS nav bar + supports SwiftKey high lift)
+    val sideEdgePaddingDp: Int = DEFAULT_SIDE_EDGE_PADDING_DP, // 0..20 dp symmetric phone-case bezel clearance
     val sideMarginLeftDp: Int = 0,            // 0..90 dp (SwiftKey left edge resize / one-handed right align)
     val sideMarginRightDp: Int = 0,           // 0..90 dp (SwiftKey right edge resize / one-handed left align)
     val longPressMs: Int = 340,               // 150..650
@@ -91,7 +92,8 @@ data class KeyboardWanderPrefs(
     }
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 11
+        const val CURRENT_SCHEMA_VERSION = 12
+        const val DEFAULT_SIDE_EDGE_PADDING_DP = 8
         const val VOICE_WHISPER = 1
         const val VOICE_ZIPFORMER = 2
         const val VOICE_HYBRID = 3
@@ -289,6 +291,8 @@ data class KeyboardWanderPrefs(
                 fuzzyPinyinMask = p.getProperty("fuzzyPinyinMask")?.toIntOrNull()?.and(0x7FF) ?: 0,
                 candidateFontSp = p.getProperty("candidateFontSp")?.toIntOrNull()?.coerceIn(14, 32) ?: 20,
                 bottomOffsetDp = p.getProperty("bottomOffsetDp")?.toIntOrNull()?.coerceIn(0, 160) ?: 46,
+                sideEdgePaddingDp = p.getProperty("sideEdgePaddingDp")?.toIntOrNull()?.coerceIn(0, 20)
+                    ?: DEFAULT_SIDE_EDGE_PADDING_DP,
                 sideMarginLeftDp = p.getProperty("sideMarginLeftDp")?.toIntOrNull()?.coerceIn(0, 90) ?: 0,
                 sideMarginRightDp = p.getProperty("sideMarginRightDp")?.toIntOrNull()?.coerceIn(0, 90) ?: 0,
                 longPressMs = p.getProperty("longPressMs")?.toIntOrNull()?.coerceIn(150, 650) ?: 340,
@@ -363,6 +367,7 @@ data class KeyboardWanderPrefs(
             setProperty("fuzzyPinyinMask", prefs.fuzzyPinyinMask.toString())
             setProperty("candidateFontSp", prefs.candidateFontSp.toString())
             setProperty("bottomOffsetDp", prefs.bottomOffsetDp.toString())
+            setProperty("sideEdgePaddingDp", prefs.sideEdgePaddingDp.coerceIn(0, 20).toString())
             setProperty("sideMarginLeftDp", prefs.sideMarginLeftDp.toString())
             setProperty("sideMarginRightDp", prefs.sideMarginRightDp.toString())
             setProperty("longPressMs", prefs.longPressMs.toString())

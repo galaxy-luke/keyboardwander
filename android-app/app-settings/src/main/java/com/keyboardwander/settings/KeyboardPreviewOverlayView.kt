@@ -164,19 +164,21 @@ class KeyboardPreviewOverlayView(context: Context) : View(context) {
 
         // 2. Candidate Card Strip (exact candidateFontSp height!)
         canvas.drawRect(0f, y, w, y + candH, candBarPaint)
+        val edgeDp = prefs.sideEdgePaddingDp.coerceIn(0, 20)
+        val barSidePx = maxOf(dp(6f), dp(2.5f + edgeDp))
         val candSamples = listOf("繁體", "好", "用", "漫遊", "謝謝")
         val hPad = dp((prefs.candidateFontSp * 0.65f).coerceIn(10f, 22f))
         val minCardW = dp((prefs.candidateFontSp * 2.55f).coerceIn(46f, 88f))
         val gap = dp(6f)
-        var cx = dp(6f)
+        var cx = barSidePx
         val cardTop = y + dp(4f)
         val cardBottom = y + candH - dp(4f)
         candSamples.forEachIndexed { i, word ->
             val isTop = i == 0
             textPaint.textSize = (if (isTop) (prefs.candidateFontSp + 1f).coerceAtMost(33f) else prefs.candidateFontSp.toFloat()) * spDensity
             val cardW = maxOf(minCardW, textPaint.measureText(word) + hPad * 2f)
-            if (cx < w - dp(6f)) {
-                rect.set(cx, cardTop, (cx + cardW).coerceAtMost(w - dp(4f)), cardBottom)
+            if (cx < w - barSidePx) {
+                rect.set(cx, cardTop, (cx + cardW).coerceAtMost(w - barSidePx), cardBottom)
                 val pillR = (cardBottom - cardTop) * 0.5f
                 canvas.drawRoundRect(rect, pillR, pillR, if (isTop) candTopPaint else candCardPaint)
                 textPaint.color = if (isTop) palette.candPrimaryText else palette.keyMainText
@@ -199,7 +201,8 @@ class KeyboardPreviewOverlayView(context: Context) : View(context) {
             add(listOf("ㄈ", "ㄌ", "ㄏ", "ㄒ", "ㄖ", "ㄙ", "ㄩ", "ㄝ", "ㄡ", "ㄥ", "⌫"))
             add(listOf("中/En", "123", "，", "空白 / 一聲", "。", "搜尋"))
         }
-        val padX = 2.5f * density
+        val padLeft = dp(2.5f + edgeDp + prefs.sideMarginLeftDp.coerceIn(0, 90))
+        val padRight = dp(2.5f + edgeDp + prefs.sideMarginRightDp.coerceIn(0, 90))
         val padY = 4f * density
         val kGap = 2.5f * density
         val rGap = 4.5f * density
@@ -216,11 +219,11 @@ class KeyboardPreviewOverlayView(context: Context) : View(context) {
                 FloatArray(row.size) { 1f }
             }
             val totalW = weights.sum()
-            val usableW = w - padX * 2f - kGap * (row.size - 1)
+            val usableW = (w - padLeft - padRight - kGap * (row.size - 1)).coerceAtLeast(1f)
             val unitW = usableW / totalW
             val top = y + padY + rIdx * (rowH + rGap)
             val bottom = top + rowH
-            var kx = padX
+            var kx = padLeft
             row.forEachIndexed { cIdx, lbl ->
                 val kw = unitW * weights[cIdx]
                 rect.set(kx, top, kx + kw, bottom)

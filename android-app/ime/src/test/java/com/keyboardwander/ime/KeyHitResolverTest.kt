@@ -103,4 +103,57 @@ class KeyHitResolverTest {
         assertEquals(-1, KeyHitResolver.findKeyIndex(listOf(entry5), 3f, 50f, insetPercent = 5))
         assertEquals(0, KeyHitResolver.findKeyIndex(listOf(entry5), 50f, 50f, insetPercent = 5))
     }
+
+    @Test
+    fun horizontalEdgePaddingAlignsBarsWithKeysAndPreservesOneHandedMargins() {
+        val density = 3f
+
+        val zero = KeyboardWanderImeService.computeHorizontalEdgePaddingPx(
+            sideEdgePaddingDp = 0,
+            sideMarginLeftDp = 0,
+            sideMarginRightDp = 0,
+            density = density,
+        )
+        assertEquals(0, zero.bodyLeftPx)
+        assertEquals(0, zero.bodyRightPx)
+        assertEquals(15, zero.barSidePx)
+        assertEquals(24, zero.voiceLeftPx)
+        assertEquals(30, zero.voiceRightPx)
+        assertEquals(24, zero.translateSidePx)
+        assertEquals(0, zero.bopomofoMarginPx)
+
+        val def = KeyboardWanderImeService.computeHorizontalEdgePaddingPx(
+            sideEdgePaddingDp = 8,
+            sideMarginLeftDp = 0,
+            sideMarginRightDp = 0,
+            density = density,
+        )
+        assertEquals(24, def.bodyLeftPx)
+        assertEquals(24, def.bodyRightPx)
+        assertEquals(31, def.barSidePx)
+        assertEquals(31, def.voiceLeftPx)
+        assertEquals(31, def.voiceRightPx)
+        assertEquals(31, def.translateSidePx)
+        assertEquals(24, def.bopomofoMarginPx)
+
+        val oneHanded = KeyboardWanderImeService.computeHorizontalEdgePaddingPx(
+            sideEdgePaddingDp = 8,
+            sideMarginLeftDp = 40,
+            sideMarginRightDp = 0,
+            density = density,
+        )
+        assertEquals(144, oneHanded.bodyLeftPx)
+        assertEquals(24, oneHanded.bodyRightPx)
+
+        val clamped = KeyboardWanderImeService.computeHorizontalEdgePaddingPx(
+            sideEdgePaddingDp = 99,
+            sideMarginLeftDp = -10,
+            sideMarginRightDp = 200,
+            density = density,
+        )
+        assertEquals(60, clamped.bodyLeftPx)
+        assertEquals(330, clamped.bodyRightPx)
+        assertEquals(67, clamped.barSidePx)
+        assertEquals(60, clamped.bopomofoMarginPx)
+    }
 }

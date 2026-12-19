@@ -170,6 +170,20 @@ class ErgonomicsAndGesturesSection(
         )
         prefRenderers.add { p -> updateHeightSlider(p.heightPercent) }
 
+        val updateSideEdgeSlider = AdvancedSectionUi.addHairlineSliderRow(
+            context = context,
+            parent = parent,
+            label = "左右防殼留白（邊緣保護空區）",
+            minVal = 0,
+            maxVal = 20,
+            initial = currentPrefs.sideEdgePaddingDp,
+            unit = " dp",
+            themeAppliers = themeAppliers,
+            onLiveChange = { v -> onLivePreview(prefsProvider().copy(sideEdgePaddingDp = v)) },
+            onCommitChange = { v -> onMutatePrefs { it.copy(sideEdgePaddingDp = v) } },
+        )
+        prefRenderers.add { p -> updateSideEdgeSlider(p.sideEdgePaddingDp) }
+
         val updateLeftMarginSlider = AdvancedSectionUi.addHairlineSliderRow(
             context = context,
             parent = parent,

@@ -71,6 +71,29 @@ class KeyboardWanderIpcUnitTest {
     }
 
     @Test
+    fun sideEdgePaddingDp_defaultsTo8_roundTripsAndClampsTo0Through20() {
+        assertEquals(8, KeyboardWanderPrefs().sideEdgePaddingDp)
+        assertEquals(8, KeyboardWanderPrefs.fromProperties(Properties()).sideEdgePaddingDp)
+
+        val legacyV11 = Properties().apply {
+            setProperty("schemaVersion", "11")
+            setProperty("heightPercent", "105")
+        }
+        assertEquals(8, KeyboardWanderPrefs.fromProperties(legacyV11).sideEdgePaddingDp)
+
+        for (valid in listOf(0, 14)) {
+            val saved = KeyboardWanderPrefs.toProperties(KeyboardWanderPrefs(sideEdgePaddingDp = valid))
+            assertEquals(valid, KeyboardWanderPrefs.fromProperties(saved).sideEdgePaddingDp)
+        }
+
+        val tooLow = Properties().apply { setProperty("sideEdgePaddingDp", "-3") }
+        assertEquals(0, KeyboardWanderPrefs.fromProperties(tooLow).sideEdgePaddingDp)
+
+        val tooHigh = Properties().apply { setProperty("sideEdgePaddingDp", "50") }
+        assertEquals(20, KeyboardWanderPrefs.fromProperties(tooHigh).sideEdgePaddingDp)
+    }
+
+    @Test
     fun emailHistoryValidationAndExtraction() {
         assertTrue(EmailHistoryStore.isValidEntry("luke@gmail.com"))
         assertTrue(EmailHistoryStore.isValidEntry("company.com.tw"))
@@ -216,7 +239,7 @@ class KeyboardWanderIpcUnitTest {
         val tmp = File.createTempFile("fk_prefs_v9_", ".properties")
         try {
             val props = KeyboardWanderPrefs.toProperties(custom)
-            assertEquals("11", props.getProperty("schemaVersion"))
+            assertEquals("12", props.getProperty("schemaVersion"))
             tmp.outputStream().use { props.store(it, "test v9") }
             val loaded = KeyboardWanderPrefs.loadFromFile(tmp)
             assertEquals(11, loaded.keyCornerRadiusDp)

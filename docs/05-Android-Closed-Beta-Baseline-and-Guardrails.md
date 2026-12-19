@@ -1,6 +1,6 @@
 # Android 封測期工程基線、版本矩陣、架構內購與防回歸百科
 
-> **文件定位**：本文件為 **鍵盤漫遊（Keyboard-Wander）** 在 **Android Google Play 封閉測試（Closed Testing）** 階段的單一完整參考手冊，涵蓋版本號與依賴矩陣、三行程架構、跨行程契約與 Play Billing 內購（加購／自願贊助）規格、資料資產清冊、已實作功能、工程與資安紅線、專案進度漂移，以及 `v0.6.1 → v1.4.3` 全歷史已修 Bug、系統衝突與防復發守則。
+> **文件定位**：本文件為 **鍵盤漫遊（Keyboard-Wander）** 在 **Android Google Play 封閉測試（Closed Testing）** 階段的單一完整參考手冊，涵蓋版本號與依賴矩陣、三行程架構、跨行程契約與 Play Billing 內購（加購／自願贊助）規格、資料資產清冊、已實作功能、工程與資安紅線、專案進度漂移，以及 `v0.6.1 → v1.4.4` 全歷史已修 Bug、系統衝突與防復發守則。
 > **使用原則**：凡未來提交任何新功能、修改建置／依賴／IPC／UI，或進行除錯時，必先參照本文件與 [AGENTS.md](../AGENTS.md)，嚴防重複踩雷或破壞物理隔離紅線。
 
 ---
@@ -11,9 +11,9 @@
 | :--- | :--- |
 | **適用階段** | Android Google Play 封閉測試（Closed Testing Baseline） |
 | **快照日期** | `2026-12-19` |
-| **Git 基準版本** | `48be74e`（`main` 分支，接續 `v1.4.2 (59)` 發版 `v1.4.3 (60)`） |
+| **Git 基準版本** | `d6ef767`（`main` 分支，接續 `v1.4.3 (60)` 發版 `v1.4.4 (61)`） |
 | **套件識別碼（永久鎖定）** | `com.keyboardwander.ime` |
-| **現行版號** | `versionName = "1.4.3"` ／ `versionCode = 60` |
+| **現行版號** | `versionName = "1.4.4"` ／ `versionCode = 61` |
 | **Store Listing 應用程式名稱** | 繁中 `鍵盤漫遊 Keyboard-Wander 隱私輸入法`｜英文 `Keyboard-Wander` |
 | **Store 類別與分級** | 工具（Tools）｜普遍級（Everyone / IARC 3+） |
 | **官網與更新總機** | `https://keyboardwander.kiliancraft.com`（隱私 `/privacy`、條款 `/terms`、聯絡 `/#contact`、更新清單 `/manifest.json`） |
@@ -27,7 +27,7 @@
 | :--- | :--- | :--- | :--- |
 | **早期開發期** | `FongKey` | `com.fongkey.ime` / `.fongkeybak` | `v0.6.0`（`5380a21`）～ `v1.3.0-android-release-ready`（`c704de7`） |
 | **過渡更名期** | `FengKey`（風之鍵盤） | `com.fengkey.ime` / `feng543-workshop.com` | `v1.3.0-fengkey-launch`（`2b89f09`） |
-| **現行永久鎖定** | **`Keyboard-Wander`（鍵盤漫遊）** | **`com.keyboardwander.ime`** / **`.keyboardwanderbak`** / **`keyboardwander.kiliancraft.com`** | `43373b0` 起至今 **`v1.4.3 (60)`** |
+| **現行永久鎖定** | **`Keyboard-Wander`（鍵盤漫遊）** | **`com.keyboardwander.ime`** / **`.keyboardwanderbak`** / **`keyboardwander.kiliancraft.com`** | `43373b0` 起至今 **`v1.4.4 (61)`** |
 
 ---
 
@@ -78,13 +78,13 @@
 | :--- | :--- | :---: | :--- |
 | **C Engine ABI** | [keyboard_wander_core.h](../core-engine/include/keyboard_wander_core.h) | **`FK_ABI_VERSION = 1`** | 結構體大小與版本雙重校驗；V1.1 分段改詞預定升至 `2`。 |
 | **零拷貝二進位詞庫** | [fkdict_reader.hpp](../core-engine/src/fkdict_reader.hpp) | **`format_version = 1`** | Magic `FKDICT01`、固定 `64 bytes` 標頭、`kind = 1`（Shorthand）/ `2`（SymSpellEn）/ `3`（Pinyin）。 |
-| **跨行程偏好設定** | [KeyboardWanderPrefs.kt](../android-app/ipc-contract/src/main/java/com/keyboardwander/ipc/KeyboardWanderPrefs.kt) | **`CURRENT_SCHEMA_VERSION = 10`** | 遷移實碼：`schema < 3` 啟用裝甲剪貼簿與翻譯鍵；`schema < 4` 啟用工具列與候選列自動收合；`schema < 7` 預設關閉 `zhuyinMixedEnglish`；`schema < 10` 一次遷移開啟 `showToolbarVoiceIcon = true` 並加入 `voiceCapsuleColor`（`1..4`）；V1.1 預定升至 `11`。 |
+| **跨行程偏好設定** | [KeyboardWanderPrefs.kt](../android-app/ipc-contract/src/main/java/com/keyboardwander/ipc/KeyboardWanderPrefs.kt) | **`CURRENT_SCHEMA_VERSION = 12`** | 遷移實碼：`schema < 3` 啟用裝甲剪貼簿與翻譯鍵；`schema < 4` 啟用工具列與候選列自動收合；`schema < 7` 預設關閉 `zhuyinMixedEnglish`；`schema < 10` 一次遷移開啟 `showToolbarVoiceIcon = true` 並加入 `voiceCapsuleColor`（`1..4`）；`schema 11` 加入 V1.1 注音三項預設開啟；`schema 12` 加入 `sideEdgePaddingDp`（`0..20 dp`，預設 `8 dp` 左右防手機殼保護留白，舊版升級自動套用）。 |
 | **語音 IPC 協定** | [VoiceContract.kt](../android-app/ipc-contract/src/main/java/com/keyboardwander/ipc/VoiceContract.kt) | **`PROTOCOL_VERSION = 4`** | 狀態 `0..5`（含手動 `4` 與靜默超時 `5`）、Phase `0/1`、錯誤碼 `1..5`、計量間隔 `45ms`/`40ms`、倒數窗 `3,500ms`。 |
 | **加密換機備份** | [KeyboardWanderBackupCodec.kt](../android-app/ipc-contract/src/main/java/com/keyboardwander/ipc/KeyboardWanderBackupCodec.kt) | **`SCHEMA_VERSION = 1`** | `.keyboardwanderbak`：56B `FKBAK01` AAD + Argon2id + XChaCha20-Poly1305 + 16B MAC，固定額外開銷 `FK_BACKUP_OVERHEAD_BYTES = 72`。 |
 | **個人加密資料庫** | [EncryptedUserDb.kt](../android-app/ipc-contract/src/main/java/com/keyboardwander/ipc/EncryptedUserDb.kt) | **`SCHEMA_VERSION = 1`** | `fk_user.db`（AES-256）；上限 `4,096` 筆 boosts、`500` 筆快捷（trigger ≤ 32、expansion ≤ 512）。 |
 | **Zero-PII Debug 報表** | [worker.js](../admin-console/src/worker.js) | **`keyboardwander-zero-pii-v1`** | 上限 `16 KB` JSON；Worker 僅白名單保留 `12` 個純數值指標欄位（`abi`, `cold_start_us`, `keystrokes`, `p50/p95/p99_us`, `mapped_bytes`, `arena_peak`, `opencc_loaded`, `armor_active`, `user_db_mode`, `errors`）。 |
 
-### 1.5 App 完整版本演進里程碑（`versionCode 19 → 60`）
+### 1.5 App 完整版本演進里程碑（`versionCode 19 → 61`）
 
 | 階段 | `versionCode` | `versionName` | 核心交付與修正里程碑 |
 | :--- | :---: | :--- | :--- |
@@ -101,7 +101,8 @@
 | **V1.1 全面升級** | `57` | `1.4.0` | 根治語音連切／播片凍結與關閉後打字累格（`acdd14e`）、移除 `[中/En]` 保護框統一由 `keyHitInsetPercent` 控制（`57e2cbf`）、大千聲韻母按反容錯 Track R ＋ `ReadingGrid` 長句分段改詞與可點擊浮動注音條 ＋ 首碼 1～2 字上下文習慣關聯 `ctx2`/`ctx1`（ABI v2、Prefs v11、`23ed8de`–`be3fb1a`）、深度 Code Review P0–P2 硬化修復（`9daa2f2`） |
 | **語音介面優化** | `58` | `1.4.1` | 固定語音收音狀態文字為「即時轉譯中」消除跳動、右側收音膠囊升級為 11 條細密純白流動波紋（靜音平整基線＋收音高動態行進波）與單測驗證 [VoiceBarView.kt](../android-app/ime/src/main/java/com/keyboardwander/ime/VoiceBarView.kt) |
 | **語音穩健＋官網改版** | `59` | `1.4.2` | 根治語音偶發停頓／換色系後無法收音／動態波紋失效、新增官網與問題回報入口（A+B 組合）、海鹽薄荷淺色商店素材與官網改版上線（`48be74e`，詳見 `§8.5`） |
-| **現行封測基線（雙軸審查硬化）** | **`60`** | **`1.4.3`** | 啟動逾時重綁改配新單調序號並先 `killAudioSession`、離線 Whisper/Zipformer 接上自適應環境底噪 `computeAdaptivePcmLevel`、強化 `GoogleSystemSpeechBridge` 雙看門狗與 `onEndOfSpeech` 停滯恢復、翻譯模式波紋脈衝、抽出 `OfficialLinksSection`（`/privacy`、`/terms` 乾淨網址）並全面合規 `SettingsFeedbackGuard` 與診斷彈窗限高量測 |
+| **雙軸審查硬化** | `60` | `1.4.3` | 啟動逾時重綁改配新單調序號並先 `killAudioSession`、離線 Whisper/Zipformer 接上自適應環境底噪 `computeAdaptivePcmLevel`、強化 `GoogleSystemSpeechBridge` 雙看門狗與 `onEndOfSpeech` 停滯恢復、翻譯模式波紋脈衝、抽出 `OfficialLinksSection`（`/privacy`、`/terms` 乾淨網址）並全面合規 `SettingsFeedbackGuard` 與診斷彈窗限高量測（`d6ef767`） |
+| **現行封測基線（左右防殼留白）** | **`61`** | **`1.4.4`** | 新增預設 `8 dp`、可調 `0..20 dp` 左右防手機殼對稱保護留白（Schema v12 `sideEdgePaddingDp`），統一對齊鍵盤主體、工具列、候選列、語音條、翻譯條、緊湊條與浮動注音膠囊並維持滿版底色無缺口，疊加單手模式邊距且同步納入 `displayCutout` 與 `28 dp` 邊緣手勢排除區＋設定頁滑桿與即時預覽 |
 
 ### 1.6 Release 簽章 Keystore 規格與 AAB 打包參數
 
@@ -292,7 +293,7 @@ flowchart TD
 * **雙語離線滑打**：英文 QWERTY 與注音（大千 41／倚天 26／許氏 26）離線滑行輸入，提供軌跡線開關與三段靈敏度。
 * **效率手勢**：空白鍵左右滑移游標、退格鍵（`⌫`）左滑整詞快速刪除、雙擊空白鍵句號、按鍵下拉直接輸入符號、長按毫秒調節（`150–650 ms`）、候選列兩側 `[◄]` / `[►]` 微調。
 * **`[123]` 八方向十字快捷盲撥**：8 方向可自由綁定 11 種動作（設定、翻譯、語音、手寫、剪貼、繁簡、隱身、調尺寸、切中排、表情、停用）。
-* **防誤觸保護與四邊現場拖拉**：全鍵盤統一可調式不可見按鍵內縮（`keyHitInsetPercent` `0..20%`，預設 `5%`，含防滑遲滯，統一涵蓋左下角 `[中/En]`）；SwiftKey 風格真鍵盤四邊拖拉高度、底部抬高（`0..160 dp`，預設 `46 dp`）與單手左右縮排（`0..90 dp`），即時數值膠囊置於紅框上方免手指遮擋。
+* **防誤觸保護與四邊現場拖拉**：全鍵盤統一可調式不可見按鍵內縮（`keyHitInsetPercent` `0..20%`，預設 `5%`，含防滑遲滯，統一涵蓋左下角 `[中/En]`）；左右防手機殼對稱保護留白（`sideEdgePaddingDp` `0..20 dp`，預設 `8 dp`，與鍵盤主體、工具列、候選列、語音條、翻譯條、緊湊條及浮動注音膠囊對齊且維持滿版底色無缺口，並同步納入 `displayCutout` 與邊緣手勢排除區）；SwiftKey 風格真鍵盤四邊拖拉高度、底部抬高（`0..160 dp`，預設 `46 dp`）與單手左右縮排（`0..90 dp`，疊加於防殼留白之上），即時數值膠囊置於紅框上方免手指遮擋。
 
 ### 4.3 主題、繁簡轉換與純離線配件
 

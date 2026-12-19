@@ -1325,6 +1325,21 @@ class KeyboardWanderImeService : InputMethodService() {
                 syncBodyPanelHeights(newH)
             }
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val exclusionPx = (28f * resources.displayMetrics.density).toInt()
+            bodyStack.addOnLayoutChangeListener { v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+                val w = right - left
+                val h = bottom - top
+                val oldW = oldRight - oldLeft
+                val oldH = oldBottom - oldTop
+                if (w > 0 && h > 0 && (w != oldW || h != oldH)) {
+                    v.systemGestureExclusionRects = listOf(
+                        Rect(0, 0, exclusionPx, h),
+                        Rect((w - exclusionPx).coerceAtLeast(0), 0, w, h),
+                    )
+                }
+            }
+        }
 
         compactVoiceStrip = CompactVoiceStripView(this).apply {
             listener = object : CompactVoiceStripView.Listener {
@@ -1522,15 +1537,18 @@ class KeyboardWanderImeService : InputMethodService() {
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             imeWindowRoot.setOnApplyWindowInsetsListener { _, insets ->
-                val nav = insets.getInsets(WindowInsets.Type.navigationBars())
-                rootContainer.setPadding(nav.left, 0, nav.right, 0)
-                systemNavBottomPx = nav.bottom
+                val navAndCutout = insets.getInsets(
+                    WindowInsets.Type.navigationBars() or WindowInsets.Type.displayCutout(),
+                )
+                rootContainer.setPadding(navAndCutout.left, 0, navAndCutout.right, 0)
+                systemNavBottomPx = insets.getInsets(WindowInsets.Type.navigationBars()).bottom
                 applyBottomSpacerHeight()
                 insets
             }
         }
 
         applyCurrentTheme()
+        applySideMargins()
         syncChromeVisibility()
         return imeWindowRoot
     }
@@ -1579,6 +1597,7 @@ class KeyboardWanderImeService : InputMethodService() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         applyCurrentTheme()
+        applySideMargins()
         syncBodyPanelHeights(resolveBodyPanelHeightPx())
     }
 
@@ -2314,10 +2333,50 @@ class KeyboardWanderImeService : InputMethodService() {
     private fun applySideMargins() {
         if (!::bodyStack.isInitialized) return
         val density = resources.displayMetrics.density
-        val leftPx = (prefs.sideMarginLeftDp.coerceIn(0, 90) * density).toInt()
-        val rightPx = (prefs.sideMarginRightDp.coerceIn(0, 90) * density).toInt()
-        if (bodyStack.paddingLeft != leftPx || bodyStack.paddingRight != rightPx) {
-            bodyStack.setPadding(leftPx, 0, rightPx, 0)
+        val pad = computeHorizontalEdgePaddingPx(
+            sideEdgePaddingDp = prefs.sideEdgePaddingDp,
+            sideMarginLeftDp = prefs.sideMarginLeftDp,
+            sideMarginRightDp = prefs.sideMarginRightDp,
+            density = density,
+        )
+        if (bodyStack.paddingLeft != pad.bodyLeftPx || bodyStack.paddingRight != pad.bodyRightPx) {
+            bodyStack.setPadding(pad.bodyLeftPx, 0, pad.bodyRightPx, 0)
+        }
+        val pad2 = (2f * density).toInt()
+        if (::topToolbar.isInitialized &&
+            (topToolbar.paddingLeft != pad.barSidePx || topToolbar.paddingRight != pad.barSidePx)
+        ) {
+            topToolbar.setPadding(pad.barSidePx, pad2, pad.barSidePx, pad2)
+        }
+        if (::candidateBar.isInitialized &&
+            (candidateBar.paddingLeft != pad.barSidePx || candidateBar.paddingRight != pad.barSidePx)
+        ) {
+            candidateBar.setPadding(pad.barSidePx, pad2, pad.barSidePx, pad2)
+        }
+        if (::voiceBar.isInitialized &&
+            (voiceBar.paddingLeft != pad.voiceLeftPx || voiceBar.paddingRight != pad.voiceRightPx)
+        ) {
+            voiceBar.setPadding(pad.voiceLeftPx, pad2, pad.voiceRightPx, pad2)
+        }
+        val pad5 = (5f * density).toInt()
+        if (::translateBar.isInitialized &&
+            (translateBar.paddingLeft != pad.translateSidePx || translateBar.paddingRight != pad.translateSidePx)
+        ) {
+            translateBar.setPadding(pad.translateSidePx, pad5, pad.translateSidePx, pad5)
+        }
+        val pad4 = (4f * density).toInt()
+        if (::compactVoiceStrip.isInitialized &&
+            (compactVoiceStrip.paddingLeft != pad.barSidePx || compactVoiceStrip.paddingRight != pad.barSidePx)
+        ) {
+            compactVoiceStrip.setPadding(pad.barSidePx, pad4, pad.barSidePx, pad5)
+        }
+        if (::bopomofoPillScroll.isInitialized) {
+            val lp = bopomofoPillScroll.layoutParams as? FrameLayout.LayoutParams
+            if (lp != null && (lp.marginStart != pad.bopomofoMarginPx || lp.marginEnd != pad.bopomofoMarginPx)) {
+                lp.marginStart = pad.bopomofoMarginPx
+                lp.marginEnd = pad.bopomofoMarginPx
+                bopomofoPillScroll.layoutParams = lp
+            }
         }
     }
 
@@ -4395,5 +4454,39 @@ class KeyboardWanderImeService : InputMethodService() {
 
     private fun runOnUiThreadSafe(block: () -> Unit) {
         mainHandler.post(block)
+    }
+
+    companion object {
+        internal data class HorizontalEdgePaddingPx(
+            val bodyLeftPx: Int,
+            val bodyRightPx: Int,
+            val barSidePx: Int,
+            val voiceLeftPx: Int,
+            val voiceRightPx: Int,
+            val translateSidePx: Int,
+            val bopomofoMarginPx: Int,
+        )
+
+        internal fun computeHorizontalEdgePaddingPx(
+            sideEdgePaddingDp: Int,
+            sideMarginLeftDp: Int,
+            sideMarginRightDp: Int,
+            density: Float,
+        ): HorizontalEdgePaddingPx {
+            val edgeDp = sideEdgePaddingDp.coerceIn(0, 20)
+            val leftDp = sideMarginLeftDp.coerceIn(0, 90)
+            val rightDp = sideMarginRightDp.coerceIn(0, 90)
+            val edgePx = (edgeDp * density).toInt()
+            val alignedKeyEdgePx = ((2.5f + edgeDp) * density).toInt()
+            return HorizontalEdgePaddingPx(
+                bodyLeftPx = ((edgeDp + leftDp) * density).toInt(),
+                bodyRightPx = ((edgeDp + rightDp) * density).toInt(),
+                barSidePx = maxOf((5f * density).toInt(), alignedKeyEdgePx),
+                voiceLeftPx = maxOf((8f * density).toInt(), alignedKeyEdgePx),
+                voiceRightPx = maxOf((10f * density).toInt(), alignedKeyEdgePx),
+                translateSidePx = maxOf((8f * density).toInt(), alignedKeyEdgePx),
+                bopomofoMarginPx = edgePx,
+            )
+        }
     }
 }
