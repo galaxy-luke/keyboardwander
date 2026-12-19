@@ -169,6 +169,7 @@ internal class GoogleSystemSpeechBridge(
             var revSeq = 0
             var lastPartial = ""
             var speechSeen = false
+            var endOfSpeechAtMs = 0L
             var readyReceived = false
             var listeningStateEmitted = false
             var lastActivityMs = SystemClock.elapsedRealtime()
@@ -203,20 +204,40 @@ internal class GoogleSystemSpeechBridge(
                 onScheduleIdleShutdown()
             }
 
+            fun isSessionLive(): Boolean =
+                activeSysNonce == sessionNonce && !isSessionKilled(sessionNonce) &&
+                    activeNonce.get() == sessionNonce && !finishRequested.get()
+
+            fun flushLastPartialAsFinal() {
+                if (lastPartial.isNotEmpty() && !isSessionKilled(sessionNonce)) {
+                    runCatching {
+                        callback.onTranscript(
+                            sessionNonce, utteranceId, revSeq + 1, VoiceContract.PHASE_FINAL_REPLACE,
+                            KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM, lastPartial, 0L,
+                        )
+                    }
+                    lastPartial = ""
+                }
+            }
+
+            fun resetUtteranceState(advanceUtterance: Boolean = true) {
+                if (advanceUtterance) utteranceId++
+                revSeq = 0
+                lastPartial = ""
+                speechSeen = false
+                endOfSpeechAtMs = 0L
+            }
+
             lateinit var createAndAttachRecognizer: () -> SpeechRecognizer?
             lateinit var startListeningNow: () -> Unit
-            lateinit var recoverRecognizer: (reason: String, delayMs: Long) -> Unit
+            lateinit var recoverRecognizer: (delayMs: Long) -> Unit
 
             fun armReadyWatchdog() {
                 cancelReadyWatchdog()
                 val wd = Runnable {
-                    if (activeSysNonce != sessionNonce || isSessionKilled(sessionNonce) ||
-                        activeNonce.get() != sessionNonce || finishRequested.get()
-                    ) {
-                        return@Runnable
-                    }
+                    if (!isSessionLive()) return@Runnable
                     if (!readyReceived) {
-                        recoverRecognizer("ready_timeout", 180L)
+                        recoverRecognizer(180L)
                     }
                 }
                 readyWatchdog = wd
@@ -226,11 +247,7 @@ internal class GoogleSystemSpeechBridge(
             fun scheduleNextListen(delayMs: Long) {
                 restartRunnable?.let { mainHandler.removeCallbacks(it) }
                 val r = Runnable {
-                    if (activeSysNonce != sessionNonce || isSessionKilled(sessionNonce) ||
-                        activeNonce.get() != sessionNonce || finishRequested.get()
-                    ) {
-                        return@Runnable
-                    }
+                    if (!isSessionLive()) return@Runnable
                     startListeningNow()
                 }
                 restartRunnable = r
@@ -240,24 +257,23 @@ internal class GoogleSystemSpeechBridge(
             startListeningNow = {
                 val rec = currentRec ?: createAndAttachRecognizer()
                 if (rec == null) {
-                    recoverRecognizer("create_null", 240L)
+                    recoverRecognizer(240L)
                 } else {
                     listening = true
                     readyReceived = false
+                    endOfSpeechAtMs = 0L
                     lastListenStartMs = SystemClock.elapsedRealtime()
                     armReadyWatchdog()
                     runCatching { rec.startListening(listenIntent) }.onFailure {
                         listening = false
                         cancelReadyWatchdog()
-                        recoverRecognizer("start_exception", 240L)
+                        recoverRecognizer(240L)
                     }
                 }
             }
 
-            recoverRecognizer = { _: String, delayMs: Long ->
-                if (activeSysNonce == sessionNonce && !isSessionKilled(sessionNonce) &&
-                    activeNonce.get() == sessionNonce && !finishRequested.get()
-                ) {
+            recoverRecognizer = { delayMs: Long ->
+                if (isSessionLive()) {
                     cancelReadyWatchdog()
                     restartRunnable?.let { mainHandler.removeCallbacks(it) }
                     restartRunnable = null
@@ -267,6 +283,7 @@ internal class GoogleSystemSpeechBridge(
                     recognizer = null
                     listening = false
                     readyReceived = false
+                    endOfSpeechAtMs = 0L
                     recoveryRetries++
                     if (recoveryRetries > 4) {
                         stopOnMainThread(sessionNonce)
@@ -278,13 +295,9 @@ internal class GoogleSystemSpeechBridge(
                         )
                     } else {
                         val r = Runnable {
-                            if (activeSysNonce != sessionNonce || isSessionKilled(sessionNonce) ||
-                                activeNonce.get() != sessionNonce || finishRequested.get()
-                            ) {
-                                return@Runnable
-                            }
+                            if (!isSessionLive()) return@Runnable
                             if (createAndAttachRecognizer() == null) {
-                                recoverRecognizer("recreate_null", 260L)
+                                recoverRecognizer(260L)
                             } else {
                                 startListeningNow()
                             }
@@ -320,6 +333,7 @@ internal class GoogleSystemSpeechBridge(
                             readyReceived = true
                             ensureListeningStateEmitted()
                             speechSeen = true
+                            endOfSpeechAtMs = 0L
                             lastActivityMs = SystemClock.elapsedRealtime()
                             lastCountdownRem = -1
                             runCatching { callback.onAudioLevel(sessionNonce, 58, true, -1) }
@@ -327,9 +341,12 @@ internal class GoogleSystemSpeechBridge(
 
                         override fun onRmsChanged(rmsdB: Float) {
                             if (activeSysNonce != sessionNonce || isSessionKilled(sessionNonce)) return
-                            cancelReadyWatchdog()
-                            readyReceived = true
-                            ensureListeningStateEmitted()
+                            if (!readyReceived) {
+                                if (!rmsdB.isFinite() || rmsdB <= 1.5f) return
+                                cancelReadyWatchdog()
+                                readyReceived = true
+                                ensureListeningStateEmitted()
+                            }
                             val now = SystemClock.elapsedRealtime()
                             if (now - lastLevelSentMs < VoiceContract.SYSTEM_RMS_EMIT_INTERVAL_MS) return
                             lastLevelSentMs = now
@@ -350,7 +367,11 @@ internal class GoogleSystemSpeechBridge(
                             }
                             val silentMs = now - lastActivityMs
                             val remSec = VoiceAudioMeter.computeGoogleCountdownSec(speechSeen, silentMs, silenceTimeoutMs)
-                            val liveSpeaking = speechSeen || level >= VoiceAudioMeter.SYSTEM_RMS_LIVE_WAVE_LEVEL
+                            val liveSpeaking = if (speechSeen) {
+                                level >= VoiceAudioMeter.WAVE_QUIET_FLOOR_LEVEL
+                            } else {
+                                level >= VoiceAudioMeter.SYSTEM_RMS_LIVE_WAVE_LEVEL
+                            }
                             runCatching { callback.onAudioLevel(sessionNonce, level, liveSpeaking, remSec) }
                         }
 
@@ -359,6 +380,7 @@ internal class GoogleSystemSpeechBridge(
                         override fun onEndOfSpeech() {
                             if (activeSysNonce != sessionNonce || isSessionKilled(sessionNonce)) return
                             speechSeen = false
+                            endOfSpeechAtMs = SystemClock.elapsedRealtime()
                         }
 
                         override fun onPartialResults(partialResults: Bundle?) {
@@ -407,10 +429,7 @@ internal class GoogleSystemSpeechBridge(
                                     )
                                 }
                             }
-                            utteranceId++
-                            revSeq = 0
-                            lastPartial = ""
-                            speechSeen = false
+                            resetUtteranceState(advanceUtterance = true)
                             consecutiveFastErrors = 0
                             recoveryRetries = 0
                             audioRetries = 0
@@ -429,35 +448,23 @@ internal class GoogleSystemSpeechBridge(
                             clearWatchdogs()
                             if (interruptRequested.get()) {
                                 interruptRequested.set(false)
-                                utteranceId++
-                                revSeq = 0
-                                lastPartial = ""
-                                speechSeen = false
-                                recoverRecognizer("interrupt_error", 80L)
+                                resetUtteranceState(advanceUtterance = true)
+                                recoverRecognizer(80L)
                                 return
                             }
                             if (finishRequested.get()) {
-                                if (lastPartial.isNotEmpty()) {
-                                    runCatching {
-                                        callback.onTranscript(
-                                            sessionNonce, utteranceId, revSeq + 1, VoiceContract.PHASE_FINAL_REPLACE,
-                                            KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM, lastPartial, 0L,
-                                        )
-                                    }
-                                }
+                                flushLastPartialAsFinal()
                                 finishToState(VoiceContract.STATE_PAUSED_MANUAL)
                                 return
                             }
                             val now = SystemClock.elapsedRealtime()
                             if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
-                                lastPartial = ""
-                                speechSeen = false
-                                revSeq = 0
+                                resetUtteranceState(advanceUtterance = false)
                                 val elapsed = now - lastListenStartMs
                                 if (!readyReceived || elapsed < 500L) {
                                     consecutiveFastErrors++
                                     val backoff = (220L + consecutiveFastErrors * 160L).coerceAtMost(700L)
-                                    recoverRecognizer("fast_empty_error_$error", backoff)
+                                    recoverRecognizer(backoff)
                                 } else {
                                     consecutiveFastErrors = 0
                                     if (now - lastActivityMs < silenceTimeoutMs) {
@@ -469,12 +476,12 @@ internal class GoogleSystemSpeechBridge(
                                 return
                             }
                             if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY || error == SpeechRecognizer.ERROR_CLIENT) {
-                                recoverRecognizer("busy_or_client_$error", 250L)
+                                recoverRecognizer(250L)
                                 return
                             }
                             if (error == SpeechRecognizer.ERROR_AUDIO && audioRetries < 1) {
                                 audioRetries++
-                                recoverRecognizer("transient_audio_route", 320L)
+                                recoverRecognizer(320L)
                                 return
                             }
 
@@ -507,23 +514,12 @@ internal class GoogleSystemSpeechBridge(
             }
 
             finishNow = {
-                if (lastPartial.isNotEmpty() && !isSessionKilled(sessionNonce)) {
-                    runCatching {
-                        callback.onTranscript(
-                            sessionNonce, utteranceId, revSeq + 1, VoiceContract.PHASE_FINAL_REPLACE,
-                            KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM, lastPartial, 0L,
-                        )
-                    }
-                    lastPartial = ""
-                }
+                flushLastPartialAsFinal()
                 finishToState(VoiceContract.STATE_PAUSED_MANUAL)
             }
             scheduleRestart = {
-                utteranceId++
-                revSeq = 0
-                lastPartial = ""
-                speechSeen = false
-                recoverRecognizer("interrupt_watchdog", 80L)
+                resetUtteranceState(advanceUtterance = true)
+                recoverRecognizer(80L)
             }
 
             val countdownTicker = object : Runnable {
@@ -535,27 +531,20 @@ internal class GoogleSystemSpeechBridge(
                     }
                     val now = SystemClock.elapsedRealtime()
                     val silentMs = now - lastActivityMs
-                    if ((speechSeen || lastPartial.isNotEmpty()) && listening && silentMs >= 4_500L) {
-                        if (lastPartial.isNotEmpty() && !isSessionKilled(sessionNonce)) {
-                            runCatching {
-                                callback.onTranscript(
-                                    sessionNonce, utteranceId, revSeq + 1, VoiceContract.PHASE_FINAL_REPLACE,
-                                    KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM, lastPartial, 0L,
-                                )
-                            }
-                        }
-                        utteranceId++
-                        revSeq = 0
-                        lastPartial = ""
-                        speechSeen = false
+                    val awaitingResult = listening && endOfSpeechAtMs > 0L
+                    val awaitingResultStall = awaitingResult && (now - endOfSpeechAtMs) >= 3_500L
+                    val activeSpeechStall = (speechSeen || lastPartial.isNotEmpty()) && listening && silentMs >= 4_500L
+                    if (awaitingResultStall || activeSpeechStall) {
+                        flushLastPartialAsFinal()
+                        resetUtteranceState(advanceUtterance = true)
                         lastActivityMs = now
                         lastCountdownRem = -1
-                        recoverRecognizer("utterance_stall", 120L)
+                        recoverRecognizer(120L)
                         mainHandler.postDelayed(this, 250L)
                         return
                     }
-                    val remSec = VoiceAudioMeter.computeGoogleCountdownSec(speechSeen, silentMs, silenceTimeoutMs)
-                    if (!speechSeen && silentMs >= silenceTimeoutMs && lastPartial.isEmpty()) {
+                    val remSec = VoiceAudioMeter.computeGoogleCountdownSec(speechSeen || awaitingResult, silentMs, silenceTimeoutMs)
+                    if (!speechSeen && !awaitingResult && silentMs >= silenceTimeoutMs && lastPartial.isEmpty()) {
                         finishToState(
                             if (finishRequested.get()) {
                                 VoiceContract.STATE_PAUSED_MANUAL

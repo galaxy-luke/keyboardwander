@@ -1,6 +1,6 @@
 # Android 封測期工程基線、版本矩陣、架構內購與防回歸百科
 
-> **文件定位**：本文件為 **鍵盤漫遊（Keyboard-Wander）** 在 **Android Google Play 封閉測試（Closed Testing）** 階段的單一完整參考手冊，涵蓋版本號與依賴矩陣、三行程架構、跨行程契約與 Play Billing 內購（加購／自願贊助）規格、資料資產清冊、已實作功能、工程與資安紅線、專案進度漂移，以及 `v0.6.1 → v1.4.2` 全歷史已修 Bug、系統衝突與防復發守則。
+> **文件定位**：本文件為 **鍵盤漫遊（Keyboard-Wander）** 在 **Android Google Play 封閉測試（Closed Testing）** 階段的單一完整參考手冊，涵蓋版本號與依賴矩陣、三行程架構、跨行程契約與 Play Billing 內購（加購／自願贊助）規格、資料資產清冊、已實作功能、工程與資安紅線、專案進度漂移，以及 `v0.6.1 → v1.4.3` 全歷史已修 Bug、系統衝突與防復發守則。
 > **使用原則**：凡未來提交任何新功能、修改建置／依賴／IPC／UI，或進行除錯時，必先參照本文件與 [AGENTS.md](../AGENTS.md)，嚴防重複踩雷或破壞物理隔離紅線。
 
 ---
@@ -11,9 +11,9 @@
 | :--- | :--- |
 | **適用階段** | Android Google Play 封閉測試（Closed Testing Baseline） |
 | **快照日期** | `2026-12-19` |
-| **Git 基準版本** | `ad1a139`（`main` 分支，接續 `v1.4.1 (58)` 準備發版 `v1.4.2 (59)`） |
+| **Git 基準版本** | `48be74e`（`main` 分支，接續 `v1.4.2 (59)` 發版 `v1.4.3 (60)`） |
 | **套件識別碼（永久鎖定）** | `com.keyboardwander.ime` |
-| **現行版號** | `versionName = "1.4.2"` ／ `versionCode = 59` |
+| **現行版號** | `versionName = "1.4.3"` ／ `versionCode = 60` |
 | **Store Listing 應用程式名稱** | 繁中 `鍵盤漫遊 Keyboard-Wander 隱私輸入法`｜英文 `Keyboard-Wander` |
 | **Store 類別與分級** | 工具（Tools）｜普遍級（Everyone / IARC 3+） |
 | **官網與更新總機** | `https://keyboardwander.kiliancraft.com`（隱私 `/privacy`、條款 `/terms`、聯絡 `/#contact`、更新清單 `/manifest.json`） |
@@ -27,7 +27,7 @@
 | :--- | :--- | :--- | :--- |
 | **早期開發期** | `FongKey` | `com.fongkey.ime` / `.fongkeybak` | `v0.6.0`（`5380a21`）～ `v1.3.0-android-release-ready`（`c704de7`） |
 | **過渡更名期** | `FengKey`（風之鍵盤） | `com.fengkey.ime` / `feng543-workshop.com` | `v1.3.0-fengkey-launch`（`2b89f09`） |
-| **現行永久鎖定** | **`Keyboard-Wander`（鍵盤漫遊）** | **`com.keyboardwander.ime`** / **`.keyboardwanderbak`** / **`keyboardwander.kiliancraft.com`** | `43373b0` 起至今 **`v1.4.2 (59)`** |
+| **現行永久鎖定** | **`Keyboard-Wander`（鍵盤漫遊）** | **`com.keyboardwander.ime`** / **`.keyboardwanderbak`** / **`keyboardwander.kiliancraft.com`** | `43373b0` 起至今 **`v1.4.3 (60)`** |
 
 ---
 
@@ -84,7 +84,7 @@
 | **個人加密資料庫** | [EncryptedUserDb.kt](../android-app/ipc-contract/src/main/java/com/keyboardwander/ipc/EncryptedUserDb.kt) | **`SCHEMA_VERSION = 1`** | `fk_user.db`（AES-256）；上限 `4,096` 筆 boosts、`500` 筆快捷（trigger ≤ 32、expansion ≤ 512）。 |
 | **Zero-PII Debug 報表** | [worker.js](../admin-console/src/worker.js) | **`keyboardwander-zero-pii-v1`** | 上限 `16 KB` JSON；Worker 僅白名單保留 `12` 個純數值指標欄位（`abi`, `cold_start_us`, `keystrokes`, `p50/p95/p99_us`, `mapped_bytes`, `arena_peak`, `opencc_loaded`, `armor_active`, `user_db_mode`, `errors`）。 |
 
-### 1.5 App 完整版本演進里程碑（`versionCode 19 → 58`）
+### 1.5 App 完整版本演進里程碑（`versionCode 19 → 60`）
 
 | 階段 | `versionCode` | `versionName` | 核心交付與修正里程碑 |
 | :--- | :---: | :--- | :--- |
@@ -99,7 +99,9 @@
 | **封測穩定化迭代** | `48`–`55` | `1.3.3`–`1.3.10` | Billing 競態與 API 37 挖孔、候選膠囊寬度與等化器動態、語音拆解與靜默超時修正、顯式引擎確認 UI、語音 IPC 重綁與精靈即時更新、Toast/Dialog 防連點、R8 ML Kit/Room 建構子保留、WorkManager/IPC 加固 |
 | **按鍵防誤觸優化** | `56` | `1.3.11` | 可調式不可見按鍵命中區內縮（預設 `5%`，`0..20%`）與防滑動遲滯 [KeyHitResolver.kt](../android-app/ime/src/main/java/com/keyboardwander/ime/KeyHitResolver.kt)、官網同步 |
 | **V1.1 全面升級** | `57` | `1.4.0` | 根治語音連切／播片凍結與關閉後打字累格（`acdd14e`）、移除 `[中/En]` 保護框統一由 `keyHitInsetPercent` 控制（`57e2cbf`）、大千聲韻母按反容錯 Track R ＋ `ReadingGrid` 長句分段改詞與可點擊浮動注音條 ＋ 首碼 1～2 字上下文習慣關聯 `ctx2`/`ctx1`（ABI v2、Prefs v11、`23ed8de`–`be3fb1a`）、深度 Code Review P0–P2 硬化修復（`9daa2f2`） |
-| **現行封測基線（語音介面優化）** | **`58`** | **`1.4.1`** | 固定語音收音狀態文字為「即時轉譯中」消除跳動、右側收音膠囊升級為 11 條細密純白流動波紋（靜音平整基線＋收音高動態行進波）與單測驗證 [VoiceBarView.kt](../android-app/ime/src/main/java/com/keyboardwander/ime/VoiceBarView.kt) |
+| **語音介面優化** | `58` | `1.4.1` | 固定語音收音狀態文字為「即時轉譯中」消除跳動、右側收音膠囊升級為 11 條細密純白流動波紋（靜音平整基線＋收音高動態行進波）與單測驗證 [VoiceBarView.kt](../android-app/ime/src/main/java/com/keyboardwander/ime/VoiceBarView.kt) |
+| **語音穩健＋官網改版** | `59` | `1.4.2` | 根治語音偶發停頓／換色系後無法收音／動態波紋失效、新增官網與問題回報入口（A+B 組合）、海鹽薄荷淺色商店素材與官網改版上線（`48be74e`，詳見 `§8.5`） |
+| **現行封測基線（雙軸審查硬化）** | **`60`** | **`1.4.3`** | 啟動逾時重綁改配新單調序號並先 `killAudioSession`、離線 Whisper/Zipformer 接上自適應環境底噪 `computeAdaptivePcmLevel`、強化 `GoogleSystemSpeechBridge` 雙看門狗與 `onEndOfSpeech` 停滯恢復、翻譯模式波紋脈衝、抽出 `OfficialLinksSection`（`/privacy`、`/terms` 乾淨網址）並全面合規 `SettingsFeedbackGuard` 與診斷彈窗限高量測 |
 
 ### 1.6 Release 簽章 Keystore 規格與 AAB 打包參數
 
@@ -299,7 +301,7 @@ flowchart TD
 
 ### 4.4 四模語音、離線手寫與即時翻譯（全隔離 `:offline_ai`）
 
-* **四模語音與高對比膠囊**：① Whisper-base 精準標點、② Zipformer-small 即時跳字、③ 兩段式雙擎混合、④ 用戶自主開啟之 Google／系統語音（透過 `GoogleSystemSpeechBridge` 保留於鍵盤 `VoiceBarView` 內不跳離 IME）；工具列 `[a文]` 右側常駐語音鈕（未載包半透明引導，密碼／裝甲自動隱藏）；4 色自選高對比收音膠囊（`>= 3.0:1` 含 5 條白波）、靜默自動停錄（`5–15 秒`，預設 `8 秒`）、緊湊雙列候選模式與顯式引擎確認 UI。
+* **四模語音與高對比膠囊**：① Whisper-base 精準標點、② Zipformer-small 即時跳字、③ 兩段式雙擎混合、④ 用戶自主開啟之 Google／系統語音（透過 `GoogleSystemSpeechBridge` 保留於鍵盤 `VoiceBarView` 內不跳離 IME）；工具列 `[a文]` 右側常駐語音鈕（未載包半透明引導，密碼／裝甲自動隱藏）；4 色自選高對比收音膠囊（`>= 3.0:1` 含 11 條細密純白動態聲波）、靜默自動停錄（`5–15 秒`，預設 `8 秒`）、緊湊雙列候選模式與顯式引擎確認 UI。
 * **離線手寫與翻譯**：全螢幕及鍵盤半透明疊寫、3 色筆跡、自動上屏毫秒（`400–1600 ms`）與自適應節奏、單字候選標註台灣注音讀音；10 國離線雙向即時翻譯（譯為 `zh` 時自動執行 OpenCC 轉台灣正體）。
 
 ### 4.5 四分頁設定中心與安全裝甲
@@ -530,6 +532,7 @@ flowchart TD
   3. **替換色系後無法收音**：[KeyboardWanderImeService.kt](../android-app/ime/src/main/java/com/keyboardwander/ime/KeyboardWanderImeService.kt) 將 `sessionNonceGen` 改以 `SystemClock.elapsedRealtime() shl 16` 起跳避免跨 `:ime` 重建序號歸零；[OfflineVoiceService.kt](../android-app/offline_ai/src/main/java/com/keyboardwander/offlineai/OfflineVoiceService.kt) 偵測 `callerPid` 變更或 `onUnbind()` 空閒時重置 `killedUpToNonce`、`killAudioSession` 改傳 `maxNonceToStop = killMark` 避免誤殺新會話，並於 Google 系統語音補上 best-effort `FOREGROUND_SERVICE_TYPE_MICROPHONE` 升級與離線跳板逾時重試；[SettingsActivity.kt](../android-app/app-settings/src/main/java/com/keyboardwander/settings/SettingsActivity.kt) 於 `onStop()` 透過 [SettingsDownloadCoordinator.kt](../android-app/app-settings/src/main/java/com/keyboardwander/settings/SettingsDownloadCoordinator.kt) 卸載閒置 ML Kit 服務繫結。
   4. **官網與問題回報入口（A+B）**：[ManifestUpdater.kt](../android-app/app-settings/src/main/java/com/keyboardwander/settings/ManifestUpdater.kt) 新增官方網址／聯絡／隱私／條款常數；[SettingsActivity.kt](../android-app/app-settings/src/main/java/com/keyboardwander/settings/SettingsActivity.kt) 於「操作教學」分頁底部新增「官方網站 ＆ 問題回報」卡片（「贊助」分頁維持 0 外部連結）；[ZeroPiiDebugSection.kt](../android-app/app-settings/src/main/java/com/keyboardwander/settings/ZeroPiiDebugSection.kt) 診斷報告主按鈕改為「複製並開官網回報」，保留次要 GitHub Issues 連結。
   5. **海鹽薄荷商店圖與官網**：[render_store_assets.mjs](../scripts/render_store_assets.mjs) 產出全淺色海鹽薄荷置頂圖（`1024×500`）與 7 張截圖（`1080×1920`），[web-site/](../web-site/index.html) 同步改版為海鹽薄荷淺色預設＋深海靜青深色切換與可點擊放大之截圖展示區。
+  6. **Code Review 補強修復**：啟動逾時重綁改配全新單調 `retryNonce` 並先 `killAudioSession`（[VoiceSessionController.kt](../android-app/ime/src/main/java/com/keyboardwander/ime/VoiceSessionController.kt)、[OfflineVoiceService.kt](../android-app/offline_ai/src/main/java/com/keyboardwander/offlineai/OfflineVoiceService.kt) `prev >= sessionNonce` 拒絕重複序號）；[VoiceAudioMeter.kt](../android-app/ipc-contract/src/main/java/com/keyboardwander/ipc/VoiceAudioMeter.kt) 新增 `computeAdaptivePcmLevel()` 實際套用於 Whisper／Zipformer 迴圈壓平室內底噪；[GoogleSystemSpeechBridge.kt](../android-app/offline_ai/src/main/java/com/keyboardwander/offlineai/GoogleSystemSpeechBridge.kt) 防止低能量 `onRmsChanged` 誤取消雙看門狗、補齊 `onEndOfSpeech` 後卡頓重啟與語句間靜音期波紋回落；[KeyboardWanderImeService.kt](../android-app/ime/src/main/java/com/keyboardwander/ime/KeyboardWanderImeService.kt) 讓翻譯模式同步驅動波紋脈衝；設定頁抽出 [OfficialLinksSection.kt](../android-app/app-settings/src/main/java/com/keyboardwander/settings/OfficialLinksSection.kt)（`/privacy`、`/terms` 乾淨網址）並將 [ZeroPiiDebugSection.kt](../android-app/app-settings/src/main/java/com/keyboardwander/settings/ZeroPiiDebugSection.kt) 全部彈窗／Toast 納入 `SettingsFeedbackGuard` 且修正 `busy` 競態與 `ScrollView` 量測上限。
 
 ---
 

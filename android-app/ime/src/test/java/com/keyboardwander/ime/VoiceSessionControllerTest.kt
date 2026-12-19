@@ -489,8 +489,16 @@ class VoiceSessionControllerTest {
     @Test
     fun startTimeoutAutoRebindsOnceAndRecoversWhenStuckInLoading() {
         var attempt = 0
-        val stalledSvc = FakeVoiceService { _, _, _ -> true }
-        val freshSvc = FakeVoiceService { _, _, _ -> true }
+        val stalledNonces = mutableListOf<Long>()
+        val freshNonces = mutableListOf<Long>()
+        val stalledSvc = FakeVoiceService { nonce, _, _ ->
+            stalledNonces += nonce
+            true
+        }
+        val freshSvc = FakeVoiceService { nonce, _, _ ->
+            freshNonces += nonce
+            true
+        }
         val transport = FakeTransport(micGranted = true) {
             attempt++
             if (attempt == 1) stalledSvc else freshSvc
@@ -500,16 +508,26 @@ class VoiceSessionControllerTest {
 
         ctrl.toggleVoice(KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM)
         assertEquals(VoiceContract.STATE_LOADING, ctrl.state)
+        assertEquals(1, stalledNonces.size)
         assertTrue("Expected startTimeoutRunnable to be scheduled", transport.pendingTimeout != null)
 
-        // First timeout triggers automatic rebind retry
+        // First timeout kills the stalled session, allocates a fresh nonce, and rebinds
         transport.pendingTimeout!!.run()
         assertEquals(2, transport.bindCalls)
+        assertEquals(1, stalledSvc.killCalls)
+        assertTrue("Expected start_timeout_retry kill reason, got: ${stalledSvc.killReasons}", stalledSvc.killReasons.contains("start_timeout_retry"))
         assertEquals(1, freshSvc.startCalls)
+        assertTrue(
+            "Expected retry nonce (${freshNonces.first()}) > initial nonce (${stalledNonces.first()})",
+            freshNonces.first() > stalledNonces.first(),
+        )
         assertEquals(VoiceContract.STATE_LOADING, ctrl.state)
 
-        // Second timeout on same nonce exits cleanly to PAUSED_MANUAL with clear message
+        // Second timeout kills the retried session, releases binding, and exits cleanly to PAUSED_MANUAL
         transport.pendingTimeout!!.run()
+        assertEquals(1, freshSvc.killCalls)
+        assertTrue("Expected start_timeout_give_up kill reason, got: ${freshSvc.killReasons}", freshSvc.killReasons.contains("start_timeout_give_up"))
+        assertEquals(2, transport.unbindCalls)
         assertEquals(VoiceContract.STATE_PAUSED_MANUAL, ctrl.state)
         assertTrue(
             "Expected start timeout message, got: ${host.lastMsg}",

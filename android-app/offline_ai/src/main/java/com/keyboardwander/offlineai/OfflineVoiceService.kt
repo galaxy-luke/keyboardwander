@@ -300,7 +300,7 @@ class OfflineVoiceService : Service() {
                     killedUpToNonce.set(0L)
                 }
                 val prev = activeNonce.get()
-                if (prev > sessionNonce || isSessionKilled(sessionNonce)) {
+                if (prev >= sessionNonce || isSessionKilled(sessionNonce)) {
                     rejectedStale = true
                 } else {
                     if (prev > 0L && prev < sessionNonce) {
@@ -643,7 +643,6 @@ class OfflineVoiceService : Service() {
                 }
 
                 val rms = stats.rms
-                val level0To100 = VoiceAudioMeter.computePerceptualPcmLevel(rms)
                 val now = SystemClock.elapsedRealtime()
 
                 val toCopy = minOf(read, MAX_LIVE_SAMPLES - liveLen)
@@ -688,7 +687,11 @@ class OfflineVoiceService : Service() {
                 } else if (rms.isFinite() && rms > 0f) {
                     ambientRms = (ambientRms * 0.92f + rms * 0.08f).coerceIn(0.004f, 0.025f)
                 }
-                val effectiveLevel = if (speechDetected) maxOf(level0To100, 38) else level0To100
+                val effectiveLevel = if (speechDetected) {
+                    maxOf(VoiceAudioMeter.computeAdaptivePcmLevel(rms, ambientRms), 38)
+                } else {
+                    VoiceAudioMeter.computeAdaptivePcmLevel(rms, ambientRms)
+                }
 
                 if (!hasAudioActivity && liveLen > PRE_ROLL_SAMPLES * 2 && !previewBusy.get() &&
                     now - lastHumanSpeechMs > 1_800L
@@ -1018,7 +1021,6 @@ class OfflineVoiceService : Service() {
                 }
 
                 val rms = stats.rms
-                val level = VoiceAudioMeter.computePerceptualPcmLevel(rms)
                 val shortSlice = if (read == VAD_WINDOW) null else chunkFloats.copyOf(read)
                 val slice = shortSlice ?: chunkFloats
                 val now = SystemClock.elapsedRealtime()
@@ -1031,12 +1033,18 @@ class OfflineVoiceService : Service() {
                             preLoadLen += toCopy
                         }
                         val preSpeech = VoiceAudioMeter.isPcmSpeechActive(rms, vadReady = false, vadDetected = false)
-                        if (preSpeech) lastHumanSpeechMs = now
+                        if (preSpeech) {
+                            lastHumanSpeechMs = now
+                        } else if (rms.isFinite() && rms > 0f) {
+                            ambientRms = (ambientRms * 0.92f + rms * 0.08f).coerceIn(0.004f, 0.025f)
+                        }
+                        val preLevel = VoiceAudioMeter.computeAdaptivePcmLevel(rms, ambientRms)
+                        val effectivePreLevel = if (preSpeech) maxOf(preLevel, 38) else preLevel
                         val silenceElapsed = now - lastHumanSpeechMs
                         val remSec = VoiceAudioMeter.computeSilenceRemainingSec(silenceElapsed, silenceTimeoutMs)
                         if (now - lastLevelEmitMs >= VoiceContract.LEVEL_EMIT_INTERVAL_MS) {
                             lastLevelEmitMs = now
-                            runCatching { callback.onAudioLevel(sessionNonce, level, preSpeech, remSec) }
+                            runCatching { callback.onAudioLevel(sessionNonce, effectivePreLevel, preSpeech, remSec) }
                         }
                         if (silenceElapsed >= silenceTimeoutMs) {
                             timedOut = true
@@ -1105,6 +1113,7 @@ class OfflineVoiceService : Service() {
                     if (!speechDetected && rms.isFinite() && rms > 0f) {
                         ambientRms = (ambientRms * 0.92f + rms * 0.08f).coerceIn(0.004f, 0.025f)
                     }
+                    val level = VoiceAudioMeter.computeAdaptivePcmLevel(rms, ambientRms)
 
                     var partialToEmit: String? = null
                     var finalToEmit: String? = null

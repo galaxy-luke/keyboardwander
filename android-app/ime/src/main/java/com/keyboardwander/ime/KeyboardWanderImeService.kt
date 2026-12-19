@@ -2342,6 +2342,9 @@ class KeyboardWanderImeService : InputMethodService() {
     private fun handleVoiceTranscript(phase: Int, text: String) {
         val ic = currentInputConnection ?: return
         val converted = convertVoiceOutput(text)
+        if (phase == VoiceContract.PHASE_PARTIAL && ::voiceBar.isInitialized) {
+            voiceBar.notifyTranscriptActivity()
+        }
         if (translateModeActive) {
             if (phase == VoiceContract.PHASE_PARTIAL) {
                 translateBar.setSourceDisplay(translateSourceBuf.toString(), converted, translating = false)
@@ -2351,9 +2354,6 @@ class KeyboardWanderImeService : InputMethodService() {
             return
         }
         if (phase == VoiceContract.PHASE_PARTIAL) {
-            if (::voiceBar.isInitialized) {
-                voiceBar.notifyTranscriptActivity()
-            }
             // Render streaming draft in muted grey + underline (MASTER-BLUEPRINT §3.1) until finalized
             val draft = SpannableString(converted).apply {
                 setSpan(ForegroundColorSpan(0xFF88929A.toInt()), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)

@@ -9,18 +9,20 @@ class OfficialLinksTest {
     @Test
     fun officialUrlsPointToExpectedHttpsEndpoints() {
         val base = "https://keyboardwander.kiliancraft.com"
+        assertEquals(base, OfficialLinks.WEBSITE_URL)
+        assertEquals("$base/#contact", OfficialLinks.CONTACT_URL)
+        assertEquals("$base/privacy", OfficialLinks.PRIVACY_URL)
+        assertEquals("$base/terms", OfficialLinks.TERMS_URL)
         assertEquals(base, ManifestUpdater.OFFICIAL_WEBSITE_URL)
-        assertEquals("$base/#contact", ManifestUpdater.OFFICIAL_CONTACT_URL)
-        assertEquals("$base/privacy.html", ManifestUpdater.OFFICIAL_PRIVACY_URL)
-        assertEquals("$base/terms.html", ManifestUpdater.OFFICIAL_TERMS_URL)
 
         listOf(
-            ManifestUpdater.OFFICIAL_WEBSITE_URL,
-            ManifestUpdater.OFFICIAL_CONTACT_URL,
-            ManifestUpdater.OFFICIAL_PRIVACY_URL,
-            ManifestUpdater.OFFICIAL_TERMS_URL,
+            OfficialLinks.WEBSITE_URL,
+            OfficialLinks.CONTACT_URL,
+            OfficialLinks.PRIVACY_URL,
+            OfficialLinks.TERMS_URL,
         ).forEach { url ->
-            assertTrue("Expected HTTPS official URL, got $url", url.startsWith("$base"))
+            assertTrue("Expected HTTPS official URL, got $url", url.startsWith(base))
+            assertTrue("Expected canonical clean URL without .html, got $url", !url.endsWith(".html"))
         }
     }
 }

@@ -575,6 +575,25 @@ class KeyboardWanderIpcUnitTest {
     }
 
     @Test
+    fun adaptivePcmLevelSuppressesRoomNoiseAndExpandsOnSpeech() {
+        // Steady indoor noise (0.016..0.022 around 0.018 ambient) MUST stay flat in 0..10 (< quiet floor 14)
+        for (noiseRms in listOf(0.016f, 0.018f, 0.022f)) {
+            val lvl = VoiceAudioMeter.computeAdaptivePcmLevel(noiseRms, ambientRms = 0.018f)
+            assertTrue("Expected quiet noise rms=$noiseRms <= 10, got $lvl", lvl in 0..10)
+            assertTrue("Expected quiet noise rms=$noiseRms < WAVE_QUIET_FLOOR_LEVEL", lvl < VoiceAudioMeter.WAVE_QUIET_FLOOR_LEVEL)
+        }
+
+        // Clear speaking voice expands decisively (>= 50)
+        val speechLvl = VoiceAudioMeter.computeAdaptivePcmLevel(0.06f, ambientRms = 0.018f)
+        assertTrue("Expected clear speech >= 50, got $speechLvl", speechLvl >= 50)
+
+        // NaN / Infinity safely returns 0
+        assertEquals(0, VoiceAudioMeter.computeAdaptivePcmLevel(Float.NaN, ambientRms = 0.018f))
+        assertEquals(0, VoiceAudioMeter.computeAdaptivePcmLevel(Float.POSITIVE_INFINITY, ambientRms = 0.018f))
+        assertEquals(0, VoiceAudioMeter.computeAdaptivePcmLevel(Float.NEGATIVE_INFINITY, ambientRms = 0.018f))
+    }
+
+    @Test
     fun schemaV11ZhuyinFeaturesDefaultTrueAndRoundTrip() {
         val def = KeyboardWanderPrefs()
         assertTrue(def.zhuyinOrderTolerance)

@@ -41,6 +41,22 @@ object VoiceAudioMeter {
     }
 
     /**
+     * Adaptive PCM RMS meter relative to tracked room ambient floor so steady indoor noise
+     * stays flat in 0..10 (below [WAVE_QUIET_FLOOR_LEVEL]) while real speech expands boldly across 24..100.
+     */
+    fun computeAdaptivePcmLevel(rms: Float, ambientRms: Float): Int {
+        if (!rms.isFinite() || rms <= 0f) return 0
+        val safeAmbient = if (ambientRms.isFinite()) ambientRms.coerceIn(0.004f, 0.025f) else 0.008f
+        val quietCeiling = maxOf(PCM_NOISE_FLOOR_RMS, safeAmbient * 1.45f)
+        if (rms <= quietCeiling) {
+            return ((rms / quietCeiling) * 10f).toInt().coerceIn(0, 10)
+        }
+        val excess = rms - quietCeiling
+        val norm = (excess / 0.13f).coerceIn(0f, 1f)
+        return (24f + norm.pow(0.62f) * 76f).toInt().coerceIn(24, 100)
+    }
+
+    /**
      * Maps Android SpeechRecognizer rmsdB (~ -2..10 dB) with ambient floor gating so
      * room hum (<= 2.2 dB) stays gently in 0..12 while real speech expands boldly across 18..100.
      */
