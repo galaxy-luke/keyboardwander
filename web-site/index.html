@@ -112,9 +112,9 @@
             <img src="/screenshots/02-eight-way-flick.png" alt="鍵盤漫遊海鹽薄荷介面：[123] 八向十字快捷盤" loading="lazy" />
             <figcaption>[123] 八向十字快捷盤<span>0.1 秒盲撥秒開常用工具</span></figcaption>
           </figure>
-          <figure class="shot-card" tabindex="0" role="button" aria-label="放大檢視：雙模語音與動態波紋">
-            <img src="/screenshots/03-offline-voice.png" alt="鍵盤漫遊海鹽薄荷介面：雙模語音與 11 條細密純白動態聲波" loading="lazy" />
-            <figcaption>雙模語音 ＆ 動態聲波<span>11 條細密純白即時收音波紋</span></figcaption>
+          <figure class="shot-card" tabindex="0" role="button" aria-label="放大檢視：3 階離線語音與動態波紋">
+            <img src="/screenshots/03-offline-voice.png" alt="鍵盤漫遊海鹽薄荷介面：3 階離線語音與 11 條細密純白動態聲波" loading="lazy" />
+            <figcaption>3 階離線語音 ＆ 動態聲波<span>11 條細密純白即時收音波紋</span></figcaption>
           </figure>
           <figure class="shot-card" tabindex="0" role="button" aria-label="放大檢視：全螢幕草書連寫與注音反查">
             <img src="/screenshots/04-fullscreen-handwriting.png" alt="鍵盤漫遊海鹽薄荷介面：全螢幕草書連寫與注音反查" loading="lazy" />
@@ -264,22 +264,22 @@
             </thead>
             <tbody>
               <tr>
-                <td><strong>Whisper-base int8</strong></td>
-                <td>MIT（OpenAI / sherpa-onnx）</td>
-                <td>~153 MB</td>
-                <td>高精準整句辨識、中英夾雜強、自動補上標點符號</td>
-              </tr>
-              <tr>
-                <td><strong>Zipformer-small 流式</strong></td>
+                <td><strong>第 1 階 · Zipformer-CTC 極速中文</strong></td>
                 <td>Apache-2.0（k2-fsa / sherpa-onnx）</td>
-                <td>~190 MB</td>
-                <td>超低延遲邊講邊即時跳字，適合快節奏口述</td>
+                <td>~350 MB</td>
+                <td>純中文準度極高、完全零幻覺、CPU 推論最快最省電</td>
               </tr>
               <tr>
-                <td><strong>兩段式混合語音</strong></td>
-                <td>Zipformer ＋ Whisper ＋ Silero VAD</td>
-                <td>雙包合裝</td>
-                <td>講話時 Zipformer 即時出字，停頓後 Whisper 精準標點覆寫</td>
+                <td><strong>第 2 階 · Whisper-small 標點多語</strong></td>
+                <td>MIT（OpenAI / sherpa-onnx）</td>
+                <td>~358 MB</td>
+                <td>自動補上標點符號、支援多國語言自動偵測與口語斷句</td>
+              </tr>
+              <tr>
+                <td><strong>第 3 階 · FireRedASR2-CTC 旗艦中英</strong></td>
+                <td>Apache-2.0（FireRedTeam / sherpa-onnx）</td>
+                <td>~740 MB</td>
+                <td>中英夾雜與抗口音準度最強、工業級零幻覺</td>
               </tr>
               <tr>
                 <td><strong>Google 系統語音（自主選用）</strong></td>
@@ -357,7 +357,7 @@
           <article class="card">
             <div class="step-num">2</div>
             <h3>自訂主題、輸入法、感應區與現場調尺寸</h3>
-            <p>在「基本」分頁可一鍵挑色系與啟動現場拖拉尺寸；在「進階 → 中文輸入法、鍵盤尺寸與手感」左右滑動切換注音／拼音／筆畫，並可微調按鍵防誤觸感應區內縮（0%–20%）、高度、底距與左右單手縮排。</p>
+            <p>在「基本」分頁可一鍵挑色系與啟動現場拖拉尺寸；在「進階 → 中文輸入法、鍵盤尺寸與手感」左右滑動切換注音／拼音／筆畫，並可微調按鍵防誤觸感應區內縮（0%–20%）、左右防誤觸邊距（預設 4 dp，0–20 dp 可調）、高度、底距與左右單手縮排。</p>
           </article>
           <article class="card">
             <div class="step-num">3</div>
@@ -367,7 +367,7 @@
           <article class="card">
             <div class="step-num">4</div>
             <h3>下載離線語音／手寫，或切換系統語音</h3>
-            <p>於「基本」分頁快速切換語音引擎，或至「進階 → 本機離線 AI 模型（語音 ＆ 手寫 ＆ 翻譯）」下載 100% 離線 Whisper／Zipformer 語音、手寫與 10 國翻譯包；鍵盤語音列亦內建即時聲波動態與引擎「確定啟用」切換面板。</p>
+            <p>於「基本」分頁快速切換語音引擎，或至「進階 → 本機離線 AI 模型（語音 ＆ 手寫 ＆ 翻譯）」下載 100% 離線 3 階語音（Zipformer-CTC／Whisper-small／FireRedASR2-CTC）、手寫與 10 國翻譯包；鍵盤語音列亦內建即時聲波動態與引擎「確定啟用」切換面板。</p>
           </article>
           <article class="card">
             <div class="step-num">5</div>
@@ -430,7 +430,7 @@
                 <tr>
                   <td><strong>切換離線語音 / Google 語音</strong></td>
                   <td><code>基本</code> 分頁語音區、<code>進階</code> → <code>本機離線 AI 模型</code>，或於鍵盤語音列點擊引擎膠囊按「確定啟用」</td>
-                  <td>預設離線 Whisper／Zipformer／混合模式；自主切換 Google 系統語音後仍保留於鍵盤內建語音列即時轉寫</td>
+                  <td>預設 3 階單引擎離線語音（極速中文／標點多語／旗艦中英）；自主切換 Google 系統語音後仍保留於鍵盤內建語音列即時轉寫</td>
                 </tr>
                 <tr>
                   <td><strong>全螢幕草書手寫</strong></td>

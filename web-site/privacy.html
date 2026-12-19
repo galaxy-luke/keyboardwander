@@ -47,7 +47,7 @@
 
     <h2>3. 語音、草書手寫與即時翻譯（資料安全第一性原則）</h2>
     <ul>
-      <li><strong>預設完全離線語音（100% 本機推論）：</strong>本 App 預設採用資料安全第一性原則，您可選配下載 MIT Whisper 或 Apache-2.0 Zipformer 離線語音包。僅在您主動開啟離線語音時才申請 <code>RECORD_AUDIO</code> 權限，辨識全程於隔離進程（<code>:offline_ai</code>）離線完成，音訊於辨識瞬間立即以原生記憶體歸零抹除，絕不錄音存檔、絕不上傳雲端。</li>
+      <li><strong>預設完全離線語音（100% 本機推論）：</strong>本 App 預設採用資料安全第一性原則，您可選配下載 Apache-2.0 Zipformer-CTC、MIT Whisper-small 或 Apache-2.0 FireRedASR2-CTC 三階離線語音包。僅在您主動開啟離線語音時才申請 <code>RECORD_AUDIO</code> 權限，辨識全程於隔離進程（<code>:offline_ai</code>）離線完成，音訊於辨識瞬間立即以原生記憶體歸零抹除，絕不錄音存檔、絕不上傳雲端。</li>
       <li><strong>自主開啟 Google 系統線上語音辨識（預設關閉）：</strong>我們絕不預設或背景啟用線上語音。若您因特殊名詞或個人習慣需要，可於設定頁自主切換開啟「系統／Google 語音輸入」，切換後語音辨識才會透過 Android 系統內建語音辨識服務於鍵盤內語音列即時轉寫，<strong>除該系統語音服務本身之外，本 App 本體不進行任何語音連線或蒐集</strong>。</li>
       <li><strong>離線手寫與翻譯（選配）：</strong>筆跡與待翻譯文字完全在裝置本地離線推論，不傳送至任何外部伺服器。</li>
     </ul>
