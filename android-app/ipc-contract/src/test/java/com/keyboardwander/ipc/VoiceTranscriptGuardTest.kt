@@ -120,4 +120,18 @@ class VoiceTranscriptGuardTest {
         assertTrue("Expected start near 1.34s (21440), got ${range.startSample}", range.startSample in 21_100..21_600)
         assertTrue("Expected end near 2.32s (37120), got ${range.endSampleExclusive}", range.endSampleExclusive in 37_000..37_500)
     }
+
+    @Test
+    fun sanitizeCtcText_removesCjkSpacesPreservesEnglishSpacesAndRejectsPunctuationOnly() {
+        assertEquals("今天天氣真好", VoiceTranscriptGuard.sanitizeCtcText("今 天 天 氣 真 好"))
+        assertEquals("打開 Google Maps", VoiceTranscriptGuard.sanitizeCtcText("打 開  Google  Maps "))
+        assertEquals("你好，世界！", VoiceTranscriptGuard.sanitizeCtcText("你 好 ， 世 界 ！"))
+        assertEquals("你好，世界！", VoiceTranscriptGuard.sanitizeCtcText("你\u3000好\t，\n世\u3000界！"))
+        assertEquals("𠮷", VoiceTranscriptGuard.sanitizeCtcText("𠮷"))
+        assertEquals("𠮷野家", VoiceTranscriptGuard.sanitizeCtcText("𠮷 野 家"))
+        assertEquals("Hello World", VoiceTranscriptGuard.sanitizeCtcText("  Hello   World  "))
+        assertEquals("好", VoiceTranscriptGuard.sanitizeCtcText("好"))
+        assertEquals("", VoiceTranscriptGuard.sanitizeCtcText("  ， 。 ！ "))
+        assertEquals("", VoiceTranscriptGuard.sanitizeCtcText(""))
+    }
 }

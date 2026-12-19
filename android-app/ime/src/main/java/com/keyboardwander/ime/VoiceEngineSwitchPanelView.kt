@@ -48,19 +48,19 @@ class VoiceEngineSwitchPanelView(context: Context) : LinearLayout(context) {
 
     private val choices = listOf(
         EngineChoice(
-            KeyboardWanderPrefs.VOICE_WHISPER,
-            "Whisper 離線精準版",
-            "100% 本機不聯網 · 整句高精度加標點",
+            KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC,
+            "第 1 階 · Zipformer 極速中文 (~350 MB)",
+            "100% 離線 · 純中文最準、零幻覺、最省電流暢",
         ),
         EngineChoice(
-            KeyboardWanderPrefs.VOICE_ZIPFORMER,
-            "Zipformer 離線即時版",
-            "100% 本機不聯網 · 邊說邊極速跳字",
+            KeyboardWanderPrefs.VOICE_WHISPER_SMALL,
+            "第 2 階 · Whisper-small 標點多語 (~358 MB)",
+            "100% 離線 · 自動加標點、多語系辨識",
         ),
         EngineChoice(
-            KeyboardWanderPrefs.VOICE_HYBRID,
-            "離線雙擎混合模式",
-            "100% 本機 · Zipformer 即時草稿 → Whisper 校正",
+            KeyboardWanderPrefs.VOICE_FIRERED_CTC,
+            "第 3 階 · FireRedASR2 旗艦中英 (~740 MB)",
+            "100% 離線 · 中英夾雜與抗口音最強、零幻覺",
         ),
         EngineChoice(
             KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM,
@@ -70,8 +70,8 @@ class VoiceEngineSwitchPanelView(context: Context) : LinearLayout(context) {
     )
 
     private var palette: ImeThemePalette = ThemeCatalog.resolve(ThemeCatalog.SYSTEM_AUTO_ID, isSystemDark = false)
-    private var activeMode: Int = KeyboardWanderPrefs.VOICE_WHISPER
-    private var selectedMode: Int = KeyboardWanderPrefs.VOICE_WHISPER
+    private var activeMode: Int = KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC
+    private var selectedMode: Int = KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC
 
     private val headerTitleTv: TextView
     private val currentBadgeTv: TextView
@@ -319,7 +319,7 @@ class VoiceEngineSwitchPanelView(context: Context) : LinearLayout(context) {
                 }
             }
             else -> {
-                confirmBtn.text = "確定啟用：${OfflineModelRegistry.engineConfirmLabel(selectedMode)}"
+                confirmBtn.text = "確定啟用：${OfflineModelRegistry.engineShortLabel(selectedMode)}"
                 confirmBtn.isEnabled = true
                 confirmBtn.alpha = 1f
                 confirmBtn.setTextColor(palette.accentText)

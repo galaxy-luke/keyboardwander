@@ -65,7 +65,7 @@ data class KeyboardWanderPrefs(
     val translateTargetLang: String = "en",   // Target language code (TranslateLanguageCatalog)
     val emailHistoryEnabled: Boolean = true,  // Remember used emails/domains locally for priority '@' suggestions
     val openccRegionalIdioms: Boolean = true, // true: tw2sp/s2twp (軟體↔软件), false: char-only
-    val voiceEngineMode: Int = VOICE_WHISPER, // 1 = MIT Whisper-base, 2 = Apache-2.0 Zipformer-small, 3 = Hybrid, 4 = Opt-in Google/System Voice IME
+    val voiceEngineMode: Int = VOICE_ZIPFORMER_CTC, // 1 = Apache-2.0 Zipformer-CTC, 2 = MIT Whisper-small, 3 = Apache-2.0 FireRedASR2-CTC, 4 = Opt-in Google/System Voice IME
     val voiceCompactMode: Boolean = true,     // Default: hide full keyboard during voice + 2-row candidates for max screen visibility
     val voiceSilenceTimeoutSec: Int = 8,      // 5..15s continuous no-human-speech auto-stop
     val voiceNoiseFilterLevel: Int = 2,       // 1 = relaxed (0.40), 2 = standard (0.55), 3 = strong (0.70)
@@ -92,11 +92,11 @@ data class KeyboardWanderPrefs(
     }
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 12
-        const val DEFAULT_SIDE_EDGE_PADDING_DP = 8
-        const val VOICE_WHISPER = 1
-        const val VOICE_ZIPFORMER = 2
-        const val VOICE_HYBRID = 3
+        const val CURRENT_SCHEMA_VERSION = 13
+        const val DEFAULT_SIDE_EDGE_PADDING_DP = 4
+        const val VOICE_ZIPFORMER_CTC = 1
+        const val VOICE_WHISPER_SMALL = 2
+        const val VOICE_FIRERED_CTC = 3
         const val VOICE_GOOGLE_SYSTEM = 4
         const val ZH_MODE_DAQIAN_41 = 0
         const val ZH_MODE_ZHUYIN_3X4 = 1
@@ -280,6 +280,24 @@ data class KeyboardWanderPrefs(
             val dstLang = p.getProperty("translateTargetLang")
                 ?.takeIf { TranslateLanguageCatalog.isValidCode(it) && it != srcLang }
                 ?: if (srcLang == "en") "zh" else "en"
+            val rawSideEdge = p.getProperty("sideEdgePaddingDp")?.toIntOrNull()
+            val migratedSideEdge = when {
+                rawSideEdge == null -> DEFAULT_SIDE_EDGE_PADDING_DP
+                schema < 13 && rawSideEdge == 8 -> DEFAULT_SIDE_EDGE_PADDING_DP
+                else -> rawSideEdge.coerceIn(0, 20)
+            }
+            val rawVoiceMode = p.getProperty("voiceEngineMode")?.toIntOrNull()
+            val migratedVoiceMode = if (schema < 13) {
+                when (rawVoiceMode) {
+                    1 -> VOICE_WHISPER_SMALL   // legacy Whisper-base -> Whisper-small
+                    2 -> VOICE_ZIPFORMER_CTC   // legacy Zipformer-small -> Zipformer-CTC 2025
+                    3 -> VOICE_FIRERED_CTC     // legacy Hybrid -> FireRedASR2-CTC
+                    4 -> VOICE_GOOGLE_SYSTEM
+                    else -> VOICE_ZIPFORMER_CTC
+                }
+            } else {
+                rawVoiceMode?.coerceIn(1, 4) ?: VOICE_ZIPFORMER_CTC
+            }
             return KeyboardWanderPrefs(
                 heightPercent = p.getProperty("heightPercent")?.toIntOrNull()?.coerceIn(75, 140) ?: 100,
                 fontScalePercent = p.getProperty("fontScalePercent")?.toIntOrNull()?.coerceIn(80, 140) ?: 100,
@@ -291,8 +309,7 @@ data class KeyboardWanderPrefs(
                 fuzzyPinyinMask = p.getProperty("fuzzyPinyinMask")?.toIntOrNull()?.and(0x7FF) ?: 0,
                 candidateFontSp = p.getProperty("candidateFontSp")?.toIntOrNull()?.coerceIn(14, 32) ?: 20,
                 bottomOffsetDp = p.getProperty("bottomOffsetDp")?.toIntOrNull()?.coerceIn(0, 160) ?: 46,
-                sideEdgePaddingDp = p.getProperty("sideEdgePaddingDp")?.toIntOrNull()?.coerceIn(0, 20)
-                    ?: DEFAULT_SIDE_EDGE_PADDING_DP,
+                sideEdgePaddingDp = migratedSideEdge,
                 sideMarginLeftDp = p.getProperty("sideMarginLeftDp")?.toIntOrNull()?.coerceIn(0, 90) ?: 0,
                 sideMarginRightDp = p.getProperty("sideMarginRightDp")?.toIntOrNull()?.coerceIn(0, 90) ?: 0,
                 longPressMs = p.getProperty("longPressMs")?.toIntOrNull()?.coerceIn(150, 650) ?: 340,
@@ -332,7 +349,7 @@ data class KeyboardWanderPrefs(
                 translateTargetLang = dstLang,
                 emailHistoryEnabled = p.getProperty("emailHistoryEnabled")?.toBooleanStrictOrNull() ?: true,
                 openccRegionalIdioms = p.getProperty("openccRegionalIdioms")?.toBooleanStrictOrNull() ?: true,
-                voiceEngineMode = p.getProperty("voiceEngineMode")?.toIntOrNull()?.coerceIn(1, 4) ?: VOICE_WHISPER,
+                voiceEngineMode = migratedVoiceMode,
                 voiceCompactMode = p.getProperty("voiceCompactMode")?.toBooleanStrictOrNull() ?: true,
                 voiceSilenceTimeoutSec = p.getProperty("voiceSilenceTimeoutSec")?.toIntOrNull()?.coerceIn(5, 15) ?: 8,
                 voiceNoiseFilterLevel = p.getProperty("voiceNoiseFilterLevel")?.toIntOrNull()?.coerceIn(1, 3) ?: 2,

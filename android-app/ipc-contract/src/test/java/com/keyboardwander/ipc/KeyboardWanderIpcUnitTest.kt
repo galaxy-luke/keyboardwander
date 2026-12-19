@@ -45,14 +45,36 @@ class KeyboardWanderIpcUnitTest {
     }
 
     @Test
-    fun voiceEngineMode_defaultsToOfflineWhisper_andSupportsOptInGoogleSystemMode() {
-        val defaultProps = java.util.Properties()
-        val defaultPrefs = KeyboardWanderPrefs.fromProperties(defaultProps)
-        assertEquals(KeyboardWanderPrefs.VOICE_WHISPER, defaultPrefs.voiceEngineMode)
+    fun voiceEngineMode_defaultsToZipformerCtc_migratesV12_andSupportsOptInGoogleSystemMode() {
+        val defaultPrefs = KeyboardWanderPrefs.fromProperties(Properties())
+        assertEquals(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC, defaultPrefs.voiceEngineMode)
+
+        val v12Whisper = Properties().apply {
+            setProperty("schemaVersion", "12")
+            setProperty("voiceEngineMode", "1")
+        }
+        assertEquals(KeyboardWanderPrefs.VOICE_WHISPER_SMALL, KeyboardWanderPrefs.fromProperties(v12Whisper).voiceEngineMode)
+
+        val v12Zip = Properties().apply {
+            setProperty("schemaVersion", "12")
+            setProperty("voiceEngineMode", "2")
+        }
+        assertEquals(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC, KeyboardWanderPrefs.fromProperties(v12Zip).voiceEngineMode)
+
+        val v12Hybrid = Properties().apply {
+            setProperty("schemaVersion", "12")
+            setProperty("voiceEngineMode", "3")
+        }
+        assertEquals(KeyboardWanderPrefs.VOICE_FIRERED_CTC, KeyboardWanderPrefs.fromProperties(v12Hybrid).voiceEngineMode)
+
+        val v12Google = Properties().apply {
+            setProperty("schemaVersion", "12")
+            setProperty("voiceEngineMode", "4")
+        }
+        assertEquals(KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM, KeyboardWanderPrefs.fromProperties(v12Google).voiceEngineMode)
 
         val googleProps = KeyboardWanderPrefs.toProperties(KeyboardWanderPrefs(voiceEngineMode = KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM))
-        val loadedGoogle = KeyboardWanderPrefs.fromProperties(googleProps)
-        assertEquals(KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM, loadedGoogle.voiceEngineMode)
+        assertEquals(KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM, KeyboardWanderPrefs.fromProperties(googleProps).voiceEngineMode)
     }
 
     @Test
@@ -71,17 +93,29 @@ class KeyboardWanderIpcUnitTest {
     }
 
     @Test
-    fun sideEdgePaddingDp_defaultsTo8_roundTripsAndClampsTo0Through20() {
-        assertEquals(8, KeyboardWanderPrefs().sideEdgePaddingDp)
-        assertEquals(8, KeyboardWanderPrefs.fromProperties(Properties()).sideEdgePaddingDp)
+    fun sideEdgePaddingDp_defaultsTo4_migratesLegacyV12Default8_andClampsTo0Through20() {
+        assertEquals(4, KeyboardWanderPrefs().sideEdgePaddingDp)
+        assertEquals(4, KeyboardWanderPrefs.fromProperties(Properties()).sideEdgePaddingDp)
 
         val legacyV11 = Properties().apply {
             setProperty("schemaVersion", "11")
             setProperty("heightPercent", "105")
         }
-        assertEquals(8, KeyboardWanderPrefs.fromProperties(legacyV11).sideEdgePaddingDp)
+        assertEquals(4, KeyboardWanderPrefs.fromProperties(legacyV11).sideEdgePaddingDp)
 
-        for (valid in listOf(0, 14)) {
+        val legacyV12Default = Properties().apply {
+            setProperty("schemaVersion", "12")
+            setProperty("sideEdgePaddingDp", "8")
+        }
+        assertEquals(4, KeyboardWanderPrefs.fromProperties(legacyV12Default).sideEdgePaddingDp)
+
+        val legacyV12Custom = Properties().apply {
+            setProperty("schemaVersion", "12")
+            setProperty("sideEdgePaddingDp", "12")
+        }
+        assertEquals(12, KeyboardWanderPrefs.fromProperties(legacyV12Custom).sideEdgePaddingDp)
+
+        for (valid in listOf(0, 8, 14)) {
             val saved = KeyboardWanderPrefs.toProperties(KeyboardWanderPrefs(sideEdgePaddingDp = valid))
             assertEquals(valid, KeyboardWanderPrefs.fromProperties(saved).sideEdgePaddingDp)
         }
@@ -219,7 +253,7 @@ class KeyboardWanderIpcUnitTest {
             glideTrailEnabled = false,
             glideSensitivity = 2,
             financialAutoArmorEnabled = false,
-            voiceEngineMode = KeyboardWanderPrefs.VOICE_HYBRID,
+            voiceEngineMode = KeyboardWanderPrefs.VOICE_FIRERED_CTC,
             toolbarAutoCollapse = false,
             showCandidateBar = false,
             candidateAutoCollapse = false,
@@ -239,7 +273,7 @@ class KeyboardWanderIpcUnitTest {
         val tmp = File.createTempFile("fk_prefs_v9_", ".properties")
         try {
             val props = KeyboardWanderPrefs.toProperties(custom)
-            assertEquals("12", props.getProperty("schemaVersion"))
+            assertEquals("13", props.getProperty("schemaVersion"))
             tmp.outputStream().use { props.store(it, "test v9") }
             val loaded = KeyboardWanderPrefs.loadFromFile(tmp)
             assertEquals(11, loaded.keyCornerRadiusDp)
@@ -254,7 +288,7 @@ class KeyboardWanderIpcUnitTest {
             assertEquals(false, loaded.glideTrailEnabled)
             assertEquals(2, loaded.glideSensitivity)
             assertEquals(false, loaded.financialAutoArmorEnabled)
-            assertEquals(KeyboardWanderPrefs.VOICE_HYBRID, loaded.voiceEngineMode)
+            assertEquals(KeyboardWanderPrefs.VOICE_FIRERED_CTC, loaded.voiceEngineMode)
             assertEquals(false, loaded.toolbarAutoCollapse)
             assertEquals(false, loaded.showCandidateBar)
             assertEquals(false, loaded.candidateAutoCollapse)
@@ -534,9 +568,9 @@ class KeyboardWanderIpcUnitTest {
 
         // Engine short/confirm labels cover every mode distinctly
         val shortLabels = listOf(
-            KeyboardWanderPrefs.VOICE_WHISPER,
-            KeyboardWanderPrefs.VOICE_ZIPFORMER,
-            KeyboardWanderPrefs.VOICE_HYBRID,
+            KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC,
+            KeyboardWanderPrefs.VOICE_WHISPER_SMALL,
+            KeyboardWanderPrefs.VOICE_FIRERED_CTC,
             KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM,
         ).map { OfflineModelRegistry.engineShortLabel(it) to OfflineModelRegistry.engineConfirmLabel(it) }
         assertEquals(4, shortLabels.map { it.first }.toSet().size)
@@ -668,6 +702,82 @@ class KeyboardWanderIpcUnitTest {
         assertEquals("北\u001fㄐ", decoded.boosts[1].key)
         assertEquals("捷運", decoded.boosts[1].phrase)
         assertEquals(2, decoded.boosts[1].count)
+    }
+
+    @Test
+    fun v13VoiceEngineModeRoundTripAndClampingAndRegistryValidation() {
+        for (mode in listOf(
+            KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC,
+            KeyboardWanderPrefs.VOICE_WHISPER_SMALL,
+            KeyboardWanderPrefs.VOICE_FIRERED_CTC,
+            KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM,
+        )) {
+            val props = KeyboardWanderPrefs.toProperties(KeyboardWanderPrefs(voiceEngineMode = mode))
+            assertEquals(mode, KeyboardWanderPrefs.fromProperties(props).voiceEngineMode)
+        }
+
+        val low = Properties().apply {
+            setProperty("schemaVersion", KeyboardWanderPrefs.CURRENT_SCHEMA_VERSION.toString())
+            setProperty("voiceEngineMode", "0")
+        }
+        val high = Properties().apply {
+            setProperty("schemaVersion", KeyboardWanderPrefs.CURRENT_SCHEMA_VERSION.toString())
+            setProperty("voiceEngineMode", "99")
+        }
+        assertEquals(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC, KeyboardWanderPrefs.fromProperties(low).voiceEngineMode)
+        assertEquals(KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM, KeyboardWanderPrefs.fromProperties(high).voiceEngineMode)
+
+        assertEquals("離線·極速", OfflineModelRegistry.engineShortLabel(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC))
+        assertEquals("離線·標點", OfflineModelRegistry.engineShortLabel(KeyboardWanderPrefs.VOICE_WHISPER_SMALL))
+        assertEquals("離線·旗艦", OfflineModelRegistry.engineShortLabel(KeyboardWanderPrefs.VOICE_FIRERED_CTC))
+        assertEquals("Google", OfflineModelRegistry.engineShortLabel(KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM))
+
+        assertEquals("極速", OfflineModelRegistry.engineBarPillLabel(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC))
+        assertEquals("標點", OfflineModelRegistry.engineBarPillLabel(KeyboardWanderPrefs.VOICE_WHISPER_SMALL))
+        assertEquals("旗艦", OfflineModelRegistry.engineBarPillLabel(KeyboardWanderPrefs.VOICE_FIRERED_CTC))
+        assertEquals("Google", OfflineModelRegistry.engineBarPillLabel(KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM))
+
+        assertTrue(OfflineModelRegistry.engineConfirmLabel(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC).contains("Zipformer"))
+        assertTrue(OfflineModelRegistry.engineConfirmLabel(KeyboardWanderPrefs.VOICE_WHISPER_SMALL).contains("Whisper-small"))
+        assertTrue(OfflineModelRegistry.engineConfirmLabel(KeyboardWanderPrefs.VOICE_FIRERED_CTC).contains("FireRedASR2"))
+        assertTrue(OfflineModelRegistry.engineDisplayName(KeyboardWanderPrefs.VOICE_FIRERED_CTC).contains("740 MB"))
+
+        val root = java.nio.file.Files.createTempDirectory("fk_reg_test").toFile()
+        try {
+            val zDir = File(root, OfflineModelRegistry.ZIPFORMER_CTC_DIR_REL).apply { mkdirs() }
+            assertFalse(OfflineModelRegistry.isValidZipformerCtcDir(zDir))
+            File(zDir, "model.int8.onnx").writeBytes(ByteArray(2048) { 1 })
+            File(zDir, "tokens.txt").writeText("0 a\n".repeat(64))
+            assertTrue(OfflineModelRegistry.isValidZipformerCtcDir(zDir))
+
+            val wDir = File(root, OfflineModelRegistry.WHISPER_SMALL_DIR_REL).apply { mkdirs() }
+            assertFalse(OfflineModelRegistry.isValidWhisperSmallDir(wDir))
+            File(wDir, "small-encoder.int8.onnx").writeBytes(ByteArray(2048) { 1 })
+            File(wDir, "small-decoder.int8.onnx").writeBytes(ByteArray(2048) { 2 })
+            File(wDir, "small-tokens.txt").writeText("0 a\n".repeat(64))
+            assertTrue(OfflineModelRegistry.isValidWhisperSmallDir(wDir))
+
+            val fDir = File(root, OfflineModelRegistry.FIRERED_CTC_DIR_REL).apply { mkdirs() }
+            assertFalse(OfflineModelRegistry.isValidFireRedCtcDir(fDir))
+            File(fDir, "model.int8.onnx").writeBytes(ByteArray(2048) { 3 })
+            File(fDir, "tokens.txt").writeText("0 a\n".repeat(64))
+            assertTrue(OfflineModelRegistry.isValidFireRedCtcDir(fDir))
+
+            val modelsRoot = File(root, "models")
+            val staleStaging = File(modelsRoot, ".staging_firered_ctc_123").apply { mkdirs() }
+            File(staleStaging, "model.int8.onnx").writeBytes(ByteArray(64))
+            val staleOld = File(modelsRoot, "whisper-small-int8.old_456").apply { mkdirs() }
+            File(staleOld, "old.bin").writeBytes(ByteArray(64))
+
+            OfflineModelRegistry.purgeOrphanedStagingDirsIn(modelsRoot)
+            assertFalse(staleStaging.exists())
+            assertFalse(staleOld.exists())
+            assertTrue(zDir.exists())
+            assertTrue(wDir.exists())
+            assertTrue(fDir.exists())
+        } finally {
+            root.deleteRecursively()
+        }
     }
 
     private fun contrastRatio(fg: Int, bg: Int): Double {

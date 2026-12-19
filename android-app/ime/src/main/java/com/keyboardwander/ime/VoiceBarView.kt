@@ -54,7 +54,7 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
 
     private var currentState = VoiceContract.STATE_IDLE
     private var lastCustomMessage: String? = null
-    private var currentEngineMode = KeyboardWanderPrefs.VOICE_WHISPER
+    private var currentEngineMode = KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC
     private var googleSystemMode = false
     private var confirmFlashText: String? = null
     private var confirmFlashUntilMs: Long = 0L
@@ -75,16 +75,16 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
             setImageDrawable(backIcon)
             scaleType = ImageView.ScaleType.CENTER
             contentDescription = "結束語音"
-            setPadding(dp(6f), 0, dp(8f), 0)
+            setPadding(dp(4f), 0, dp(6f), 0)
             setOnClickListener { listener?.onCloseVoiceBar() }
         }
 
         langPill = TextView(context).apply {
             text = "ZH 繁"
             gravity = Gravity.CENTER
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(dp(9f), dp(3f), dp(9f), dp(3f))
+            setPadding(dp(7f), dp(3f), dp(7f), dp(3f))
             background = GradientDrawable().apply {
                 cornerRadius = dp(14f).toFloat()
             }
@@ -92,12 +92,12 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
         }
 
         enginePill = TextView(context).apply {
-            text = "${OfflineModelRegistry.engineShortLabel(currentEngineMode)} ▾"
+            text = "${OfflineModelRegistry.engineBarPillLabel(currentEngineMode)} ▾"
             gravity = Gravity.CENTER
             maxLines = 1
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(dp(8f), dp(3f), dp(8f), dp(3f))
+            setPadding(dp(7f), dp(3f), dp(7f), dp(3f))
             contentDescription = "切換語音引擎"
             background = GradientDrawable().apply {
                 cornerRadius = dp(14f).toFloat()
@@ -107,10 +107,10 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
 
         statusText = TextView(context).apply {
             text = "即時轉譯中"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            setPadding(dp(8f), 0, dp(6f), 0)
+            setPadding(dp(6f), 0, dp(4f), 0)
         }
 
         settingsBtn = ImageView(context).apply {
@@ -127,17 +127,17 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
             setOnClickListener { listener?.onMicCircleClick() }
         }
 
-        addView(backBtn, LayoutParams(dp(32f), LayoutParams.MATCH_PARENT))
+        addView(backBtn, LayoutParams(dp(28f), LayoutParams.MATCH_PARENT))
         addView(langPill, LayoutParams(LayoutParams.WRAP_CONTENT, dp(28f)))
         addView(
             enginePill,
             LayoutParams(LayoutParams.WRAP_CONTENT, dp(28f)).apply {
-                marginStart = dp(5f)
+                marginStart = dp(4f)
             },
         )
         addView(statusText, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-        addView(settingsBtn, LayoutParams(dp(32f), dp(30f)).apply { marginEnd = dp(6f) })
-        addView(waveButton, LayoutParams(dp(74f), dp(32f)))
+        addView(settingsBtn, LayoutParams(dp(30f), dp(30f)).apply { marginEnd = dp(5f) })
+        addView(waveButton, LayoutParams(dp(64f), dp(32f)))
 
         applyTheme(palette)
     }
@@ -162,7 +162,7 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
     }
 
     private fun refreshEnginePillStyle() {
-        enginePill.text = "${OfflineModelRegistry.engineShortLabel(currentEngineMode)} ▾"
+        enginePill.text = "${OfflineModelRegistry.engineBarPillLabel(currentEngineMode)} ▾"
         if (googleSystemMode) {
             enginePill.setTextColor(palette.keyMainText)
             (enginePill.background as? GradientDrawable)?.apply {
@@ -246,7 +246,7 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
     companion object {
         internal fun resolveListeningStatusText(flashText: String?, silenceRemainingSec: Int): String = when {
             flashText != null -> flashText
-            silenceRemainingSec in 1..3 -> "（${silenceRemainingSec} 秒後自動關閉）"
+            silenceRemainingSec in 1..3 -> "${silenceRemainingSec} 秒後關閉"
             else -> "即時轉譯中"
         }
 

@@ -5,7 +5,7 @@ import kotlin.math.sqrt
 
 /**
  * Pure, unit-testable audio metering, noise-floor gating, and silence-countdown helpers
- * shared across all voice engines (Whisper, Zipformer, Hybrid, Google System SpeechRecognizer).
+ * shared across all voice engines (Zipformer-CTC, Whisper-small, FireRedASR2-CTC, Google System SpeechRecognizer).
  */
 object VoiceAudioMeter {
     const val PCM_NOISE_FLOOR_RMS = 0.012f
@@ -107,7 +107,7 @@ object VoiceAudioMeter {
         }
     }
 
-    /** Computes ceiling remaining silence seconds for offline Whisper/Zipformer/Hybrid engines. */
+    /** Computes ceiling remaining silence seconds for offline Zipformer-CTC / Whisper-small / FireRedASR2-CTC engines. */
     fun computeSilenceRemainingSec(silenceElapsedMs: Long, silenceTimeoutMs: Long): Int {
         val remMs = (silenceTimeoutMs - silenceElapsedMs).coerceAtLeast(0L)
         return ((remMs + 999L) / 1000L).toInt()

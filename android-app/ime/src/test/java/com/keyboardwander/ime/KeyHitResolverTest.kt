@@ -1,5 +1,6 @@
 package com.keyboardwander.ime
 
+import com.keyboardwander.ipc.KeyboardWanderPrefs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -121,6 +122,29 @@ class KeyHitResolverTest {
         assertEquals(30, zero.voiceRightPx)
         assertEquals(24, zero.translateSidePx)
         assertEquals(0, zero.bopomofoMarginPx)
+
+        val narrowDef = KeyboardWanderImeService.computeHorizontalEdgePaddingPx(
+            sideEdgePaddingDp = KeyboardWanderPrefs.DEFAULT_SIDE_EDGE_PADDING_DP,
+            sideMarginLeftDp = 0,
+            sideMarginRightDp = 0,
+            density = density,
+        )
+        assertEquals(12, narrowDef.bodyLeftPx)
+        assertEquals(12, narrowDef.bodyRightPx)
+        assertEquals(19, narrowDef.barSidePx)
+        assertEquals(24, narrowDef.voiceLeftPx)
+        assertEquals(30, narrowDef.voiceRightPx)
+        assertEquals(24, narrowDef.translateSidePx)
+        assertEquals(12, narrowDef.bopomofoMarginPx)
+
+        val narrowOneHanded = KeyboardWanderImeService.computeHorizontalEdgePaddingPx(
+            sideEdgePaddingDp = KeyboardWanderPrefs.DEFAULT_SIDE_EDGE_PADDING_DP,
+            sideMarginLeftDp = 20,
+            sideMarginRightDp = 10,
+            density = density,
+        )
+        assertEquals(72, narrowOneHanded.bodyLeftPx)
+        assertEquals(42, narrowOneHanded.bodyRightPx)
 
         val def = KeyboardWanderImeService.computeHorizontalEdgePaddingPx(
             sideEdgePaddingDp = 8,

@@ -18,11 +18,12 @@ import com.keyboardwander.ipc.KeyboardWanderPrefs
 import com.keyboardwander.ipc.OfflineModelRegistry
 import com.keyboardwander.ipc.SystemVoiceImeHelper
 import com.keyboardwander.ipc.TranslateLanguageCatalog
+import java.util.Locale
 
 /**
  * Modular Offline AI Models section for Advanced Settings (Category: `offline_ai`).
  * Manages:
- *  1. Offline Voice engines (Whisper / Zipformer / Hybrid / Opt-in Google System Voice)
+ *  1. Offline Voice engines (3-tier: Zipformer-CTC / Whisper-small / FireRedASR2-CTC + Opt-in Google System Voice)
  *  2. Voice Capsule high-contrast 4-color swatch selector (`voiceCapsuleColor` 1..4)
  *  3. Voice compact mode, silence timeout & noise filter threshold
  *  4. Offline ML Kit Digital Ink Handwriting download & settings
@@ -58,14 +59,16 @@ class OfflineAiModelsSection(
     private lateinit var translateSectionView: View
     private lateinit var voiceConfirmStrip: VoiceSwitchConfirmStrip
 
-    private lateinit var whisperStatusPill: TextView
-    private lateinit var zipformerStatusPill: TextView
+    private lateinit var zipformerCtcStatusPill: TextView
+    private lateinit var whisperSmallStatusPill: TextView
+    private lateinit var fireRedCtcStatusPill: TextView
     private lateinit var hwStatusPill: TextView
     private lateinit var voiceDownloadStatusTv: TextView
     private lateinit var voiceProgressBar: ProgressBar
     private lateinit var voiceCancelBtn: TextView
-    private lateinit var whisperActionBtn: TextView
-    private lateinit var zipformerActionBtn: TextView
+    private lateinit var zipformerCtcActionBtn: TextView
+    private lateinit var whisperSmallActionBtn: TextView
+    private lateinit var fireRedCtcActionBtn: TextView
 
     private lateinit var hwStatusDetail: TextView
     private lateinit var hwProgressBar: ProgressBar
@@ -103,7 +106,7 @@ class OfflineAiModelsSection(
             text = buildString {
                 append("• 資料安全第一性原則（預設完全離線）：App 預設不進行任何線上語音傳輸，您可以選擇下方 100% 完全離線語音，飛航模式也能隨時語音輸入。\n")
                 append("• 連線服務僅限 Google 系統語音：除您手動點擊下載離線模型包外，語音辨識連線服務僅限於您依個人需求「自主開啟系統／Google 線上語音辨識」時由 Google 系統服務處理，未開啟前絕不觸發連線。\n")
-                append("• 官方開源來源＋512-bit 驗證：離線語音取自 HuggingFace k2-fsa / sherpa-onnx（MIT Whisper / Apache-2.0 Zipformer），強制 HTTPS ＋ SHA-512 雜湊驗證，竄改 1 bit 即拒收。\n")
+                append("• 官方開源來源＋512-bit 驗證：離線語音取自 HuggingFace k2-fsa / sherpa-onnx（Apache-2.0 Zipformer-CTC / MIT Whisper-small / Apache-2.0 FireRedASR2-CTC），強制 HTTPS ＋ SHA-512 雜湊驗證，竄改 1 bit 即拒收。\n")
                 append("• 鍵盤實體斷網＋記憶體即時歸零：鍵盤進程 (:ime) 實體 0 網路權限，離線音訊辨識完立即原生 C++ 歸零抹除不落盤；密碼欄與金融裝甲自動停用所有語音。")
             }
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
@@ -133,17 +136,23 @@ class OfflineAiModelsSection(
             },
         )
 
-        whisperStatusPill = addModelStatusRow(
+        zipformerCtcStatusPill = addModelStatusRow(
             parent = parent,
-            title = "Whisper-base 語音模型 (~153 MB)",
-            subtitle = "MIT 開源 · 整句精準辨識＋自動標點（說完停頓一次出字，最推薦）",
-        ) { handleVoicePackAction(VoiceModelDownloader.Pack.WHISPER_BASE_INT8) }
+            title = "第 1 階 · Zipformer-CTC 極速中文 (~350 MB)",
+            subtitle = "Apache-2.0 · 優勢：純中文準度極高、完全零幻覺、CPU 推論最快最省電",
+        ) { handleVoicePackAction(VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH) }
 
-        zipformerStatusPill = addModelStatusRow(
+        whisperSmallStatusPill = addModelStatusRow(
             parent = parent,
-            title = "Zipformer-small 流式語音 (~190 MB)",
-            subtitle = "Apache-2.0 · 邊講邊即時跳字（超低延遲中英流式引擎，點擊此列或下方按鈕下載）",
-        ) { handleVoicePackAction(VoiceModelDownloader.Pack.ZIPFORMER_SMALL_ZH_EN) }
+            title = "第 2 階 · Whisper-small 標點多語 (~358 MB)",
+            subtitle = "MIT 開源 · 優勢：自動加標點符號、支援多國語言與口語斷句",
+        ) { handleVoicePackAction(VoiceModelDownloader.Pack.WHISPER_SMALL_INT8) }
+
+        fireRedCtcStatusPill = addModelStatusRow(
+            parent = parent,
+            title = "第 3 階 · FireRedASR2-CTC 旗艦中英 (~740 MB)",
+            subtitle = "Apache-2.0 · 優勢：中英夾雜與抗口音準度最強、工業級零幻覺",
+        ) { handleVoicePackAction(VoiceModelDownloader.Pack.FIRERED_ASR2_CTC) }
 
         hwStatusPill = addModelStatusRow(
             parent = parent,
@@ -194,24 +203,34 @@ class OfflineAiModelsSection(
             },
         )
 
-        whisperActionBtn = AdvancedSectionUi.makePrimaryButton(
+        zipformerCtcActionBtn = AdvancedSectionUi.makePrimaryButton(
             context = activity,
-            label = "安全下載 Whisper-base int8 語音包 (~153 MB)",
+            label = "安全下載 Zipformer-CTC 極速中文包 (~350 MB)",
             themeAppliers = themeAppliers,
         ) {
-            handleVoicePackAction(VoiceModelDownloader.Pack.WHISPER_BASE_INT8)
+            handleVoicePackAction(VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH)
         }
-        zipformerActionBtn = AdvancedSectionUi.makeSecondaryButton(
+        whisperSmallActionBtn = AdvancedSectionUi.makeSecondaryButton(
             context = activity,
-            label = "安全下載 Zipformer-small 流式語音包 (~190 MB)",
+            label = "安全下載 Whisper-small 標點多語包 (~358 MB)",
             icon = null,
             themeAppliers = themeAppliers,
             initialPalette = activePalette,
         ) {
-            handleVoicePackAction(VoiceModelDownloader.Pack.ZIPFORMER_SMALL_ZH_EN)
+            handleVoicePackAction(VoiceModelDownloader.Pack.WHISPER_SMALL_INT8)
         }
-        parent.addView(whisperActionBtn)
-        parent.addView(zipformerActionBtn)
+        fireRedCtcActionBtn = AdvancedSectionUi.makeSecondaryButton(
+            context = activity,
+            label = "安全下載 FireRedASR2-CTC 旗艦中英包 (~740 MB)",
+            icon = null,
+            themeAppliers = themeAppliers,
+            initialPalette = activePalette,
+        ) {
+            handleVoicePackAction(VoiceModelDownloader.Pack.FIRERED_ASR2_CTC)
+        }
+        parent.addView(zipformerCtcActionBtn)
+        parent.addView(whisperSmallActionBtn)
+        parent.addView(fireRedCtcActionBtn)
 
         // Silent clickable rows replacing vertical RadioGroup #1 (zero re-entrant side effects!)
         lateinit var updateVoiceEngineRows: (Int) -> Unit
@@ -219,10 +238,10 @@ class OfflineAiModelsSection(
             context = activity,
             parent = parent,
             options = listOf(
-                KeyboardWanderPrefs.VOICE_WHISPER to "使用 MIT Whisper-base（100% 完全離線・高精準標點）",
-                KeyboardWanderPrefs.VOICE_ZIPFORMER to "使用 Apache-2.0 Zipformer-small（100% 完全離線・極速即時跳字）",
-                KeyboardWanderPrefs.VOICE_HYBRID to "兩段式混合（100% 完全離線・Zipformer 即時草稿 → Whisper 覆寫）",
-                KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM to "系統／Google 線上語音（保留在鍵盤內介面；須自主開啟，僅語音交由 Google 服務）",
+                KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC to "第 1 階 · Zipformer-CTC 極速中文（~350 MB｜優勢：純中文最準、零幻覺、最省電流暢）",
+                KeyboardWanderPrefs.VOICE_WHISPER_SMALL to "第 2 階 · Whisper-small 標點多語（~358 MB｜優勢：自動加標點、多語系辨識）",
+                KeyboardWanderPrefs.VOICE_FIRERED_CTC to "第 3 階 · FireRedASR2-CTC 旗艦中英（~740 MB｜優勢：中英夾雜與抗口音最強、零幻覺）",
+                KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM to "系統／Google 線上語音（須自主開啟，僅語音串流交由 Google 系統服務處理）",
             ),
             selectedId = currentPrefs.voiceEngineMode,
             allowReselect = true,
@@ -238,7 +257,7 @@ class OfflineAiModelsSection(
                             .setTitle("此裝置缺少系統／Google 語音辨識服務")
                             .setMessage(
                                 "本機目前未偵測到可用的 Android RecognitionService（例如未安裝 Google App 或系統未內建語音辨識服務）。\n\n" +
-                                    "建議使用本 App 內建的 100% 離線語音包（Whisper / Zipformer），飛航模式也能隨時語音轉文字；或先於系統安裝 Google App 並開啟語音服務。",
+                                    "建議使用本 App 內建的 3 階 100% 離線語音包（Zipformer-CTC / Whisper-small / FireRedASR2-CTC），飛航模式也能隨時語音轉文字；或先於系統安裝 Google App 並開啟語音服務。",
                             )
                             .setPositiveButton("知道了", null)
                             .create()
@@ -249,15 +268,14 @@ class OfflineAiModelsSection(
                 stagedVoiceEngineMode = null
                 refreshVoiceConfirmUi()
                 if (!downloadCoordinator.currentState.voice.isBusy) {
-                    val pack = when {
-                        mode == KeyboardWanderPrefs.VOICE_ZIPFORMER -> VoiceModelDownloader.Pack.ZIPFORMER_SMALL_ZH_EN
-                        mode == KeyboardWanderPrefs.VOICE_HYBRID && !OfflineModelRegistry.isZipformerReady(activity) ->
-                            VoiceModelDownloader.Pack.ZIPFORMER_SMALL_ZH_EN
-                        else -> VoiceModelDownloader.Pack.WHISPER_BASE_INT8
+                    val pack = when (mode) {
+                        KeyboardWanderPrefs.VOICE_WHISPER_SMALL -> VoiceModelDownloader.Pack.WHISPER_SMALL_INT8
+                        KeyboardWanderPrefs.VOICE_FIRERED_CTC -> VoiceModelDownloader.Pack.FIRERED_ASR2_CTC
+                        else -> VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH
                     }
                     handleVoicePackAction(pack)
                 } else {
-                    SettingsFeedbackGuard.showToast(activity, "該語音包下載中，請稍候", Toast.LENGTH_SHORT)
+                    SettingsFeedbackGuard.showToast(activity, "目前已有語音包正在下載中，請稍候或先取消", Toast.LENGTH_SHORT)
                 }
                 return@addVerticalChoiceRows
             }
@@ -286,7 +304,7 @@ class OfflineAiModelsSection(
                     return@VoiceSwitchConfirmStrip
                 }
                 stagedVoiceEngineMode = null
-                if (targetMode in KeyboardWanderPrefs.VOICE_WHISPER..KeyboardWanderPrefs.VOICE_HYBRID) {
+                if (targetMode in KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC..KeyboardWanderPrefs.VOICE_FIRERED_CTC) {
                     uiStore.writePreferredOfflineVoiceMode(targetMode)
                 }
                 onMutatePrefs { it.copy(voiceEngineMode = targetMode) }
@@ -700,42 +718,60 @@ class OfflineAiModelsSection(
     }
 
     private fun renderVoiceDownloadState(voice: VoiceDownloadState) {
-        if (!::whisperStatusPill.isInitialized) return
+        if (!::zipformerCtcStatusPill.isInitialized) return
         refreshVoiceConfirmUi()
         val p = activePalette
-        val whisperReady = voice.whisperInstalled
-        val zipReady = voice.zipformerInstalled
-        styleStatusPill(whisperStatusPill, whisperReady, "已驗證就緒", "未下載")
-        styleStatusPill(zipformerStatusPill, zipReady, "已驗證就緒", "未下載")
+        val zCtcReady = voice.zipformerCtcInstalled
+        val wSmallReady = voice.whisperSmallInstalled
+        val fCtcReady = voice.fireRedCtcInstalled
+        styleStatusPill(zipformerCtcStatusPill, zCtcReady, "已驗證就緒", "未下載")
+        styleStatusPill(whisperSmallStatusPill, wSmallReady, "已驗證就緒", "未下載")
+        styleStatusPill(fireRedCtcStatusPill, fCtcReady, "已驗證就緒", "未下載")
 
         val busy = voice.isBusy
         val cancelling = voice.isCancelling
         val activePack = voice.activePack
 
-        whisperActionBtn.isEnabled = !busy
-        whisperActionBtn.alpha = if (busy) 0.55f else 1.0f
-        whisperActionBtn.text = when {
-            activePack == VoiceModelDownloader.Pack.WHISPER_BASE_INT8 -> "正在 HTTPS 下載並校驗 Whisper-base…"
-            whisperReady -> "刪除 Whisper-base 已下載檔案 (~153 MB)"
-            else -> "安全下載 Whisper-base int8 語音包 (~153 MB)"
+        zipformerCtcActionBtn.isEnabled = !busy
+        zipformerCtcActionBtn.alpha = if (busy) 0.55f else 1.0f
+        zipformerCtcActionBtn.text = when {
+            activePack == VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH -> "正在 HTTPS 下載並校驗 Zipformer-CTC…"
+            zCtcReady -> "刪除 Zipformer-CTC 已下載檔案 (~350 MB)"
+            else -> "安全下載 Zipformer-CTC 極速中文包 (~350 MB)"
         }
-        whisperActionBtn.setTextColor(if (whisperReady && !busy) p.warnText else p.accentText)
-        (whisperActionBtn.background as? GradientDrawable)?.apply {
-            setColor(if (whisperReady && !busy) p.warnBg else p.accentBg)
-            setStroke(if (whisperReady && !busy) dp(1f) else 0, p.warnText)
+        val zCtcWarn = zCtcReady && activePack != VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH
+        zipformerCtcActionBtn.setTextColor(if (zCtcWarn) p.warnText else p.accentText)
+        (zipformerCtcActionBtn.background as? GradientDrawable)?.apply {
+            setColor(if (zCtcWarn) p.warnBg else p.accentBg)
+            setStroke(if (zCtcWarn) dp(1f) else 0, p.warnText)
         }
 
-        zipformerActionBtn.isEnabled = !busy
-        zipformerActionBtn.alpha = if (busy) 0.55f else 1.0f
-        zipformerActionBtn.text = when {
-            activePack == VoiceModelDownloader.Pack.ZIPFORMER_SMALL_ZH_EN -> "正在 HTTPS 下載並校驗 Zipformer-small…"
-            zipReady -> "刪除 Zipformer-small 已下載檔案 (~190 MB)"
-            else -> "安全下載 Zipformer-small 流式語音包 (~190 MB)"
+        whisperSmallActionBtn.isEnabled = !busy
+        whisperSmallActionBtn.alpha = if (busy) 0.55f else 1.0f
+        whisperSmallActionBtn.text = when {
+            activePack == VoiceModelDownloader.Pack.WHISPER_SMALL_INT8 -> "正在 HTTPS 下載並校驗 Whisper-small…"
+            wSmallReady -> "刪除 Whisper-small 已下載檔案 (~358 MB)"
+            else -> "安全下載 Whisper-small 標點多語包 (~358 MB)"
         }
-        zipformerActionBtn.setTextColor(if (zipReady && !busy) p.warnText else p.appTextPrimary)
-        (zipformerActionBtn.background as? GradientDrawable)?.apply {
-            setColor(if (zipReady && !busy) p.warnBg else p.appSurface)
-            setStroke(dp(1f), if (zipReady && !busy) p.warnText else p.appBorder)
+        val wSmallWarn = wSmallReady && activePack != VoiceModelDownloader.Pack.WHISPER_SMALL_INT8
+        whisperSmallActionBtn.setTextColor(if (wSmallWarn) p.warnText else p.appTextPrimary)
+        (whisperSmallActionBtn.background as? GradientDrawable)?.apply {
+            setColor(if (wSmallWarn) p.warnBg else p.appSurface)
+            setStroke(dp(1f), if (wSmallWarn) p.warnText else p.appBorder)
+        }
+
+        fireRedCtcActionBtn.isEnabled = !busy
+        fireRedCtcActionBtn.alpha = if (busy) 0.55f else 1.0f
+        fireRedCtcActionBtn.text = when {
+            activePack == VoiceModelDownloader.Pack.FIRERED_ASR2_CTC -> "正在 HTTPS 下載並校驗 FireRedASR2-CTC…"
+            fCtcReady -> "刪除 FireRedASR2-CTC 已下載檔案 (~740 MB)"
+            else -> "安全下載 FireRedASR2-CTC 旗艦中英包 (~740 MB)"
+        }
+        val fCtcWarn = fCtcReady && activePack != VoiceModelDownloader.Pack.FIRERED_ASR2_CTC
+        fireRedCtcActionBtn.setTextColor(if (fCtcWarn) p.warnText else p.appTextPrimary)
+        (fireRedCtcActionBtn.background as? GradientDrawable)?.apply {
+            setColor(if (fCtcWarn) p.warnBg else p.appSurface)
+            setStroke(dp(1f), if (fCtcWarn) p.warnText else p.appBorder)
         }
 
         voiceCancelBtn.visibility = if (busy) View.VISIBLE else View.GONE
@@ -767,32 +803,34 @@ class OfflineAiModelsSection(
                 0
             }
             val label = voice.statusLine.ifEmpty { "正在建立 HTTPS 加密連線…" }
-            voiceDownloadStatusTv.text = "%s (%.1f / %.1f MB · %d%%)".format(label, doneMb, totMb, pct)
+            voiceDownloadStatusTv.text = String.format(Locale.US, "%s (%.1f / %.1f MB · %d%%)", label, doneMb, totMb, pct)
             voiceDownloadStatusTv.setTextColor(p.accentBg)
             return
         }
 
         val err = voice.lastError
         if (!err.isNullOrEmpty()) {
-            voiceDownloadStatusTv.text = "下載中止：$err（點擊按鈕即可自動續傳重試）"
+            voiceDownloadStatusTv.text = "下載中止：$err（點擊按鈕即可重新下載）"
             voiceDownloadStatusTv.setTextColor(p.warnText)
             return
         }
 
+        val showSuccessTint =
+            currentPrefs.voiceEngineMode != KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM &&
+                voice.statusLine.isNotEmpty() &&
+                voice.lastSuccessPack != null
         voiceDownloadStatusTv.text = when {
             currentPrefs.voiceEngineMode == KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM ->
                 SystemVoiceImeHelper.describeAvailability(activity)
             voice.statusLine.isNotEmpty() && voice.lastSuccessPack != null ->
                 voice.statusLine
-            voice.whisperInstalled && voice.zipformerInstalled ->
-                "兩款離線語音包均已通過 SHA-512 驗證，飛航模式也能隨時離線語音輸入。"
-            voice.whisperInstalled || voice.zipformerInstalled ->
-                "離線語音包已就緒！在鍵盤點工具列語音鈕或長壓逗號鍵即可開始 100% 離線語音輸入。"
+            voice.installedCount > 0 ->
+                "已就緒 ${voice.installedCount}/3 款離線語音包（均已通過 SHA-512 驗證），飛航模式也能隨時離線語音輸入。"
             else ->
                 "預設採用完全離線語音；未下載離線語音包前將禁止本機錄音，亦可自主依需求開啟系統／Google 語音服務。"
         }
         voiceDownloadStatusTv.setTextColor(
-            if (voice.lastSuccessPack != null) p.candPrimaryText else p.appTextSecondary,
+            if (showSuccessTint) p.candPrimaryText else p.appTextSecondary,
         )
     }
 
@@ -972,8 +1010,13 @@ class OfflineAiModelsSection(
                             "刪除後將釋放約 $sizeMb MB 儲存空間；若本機已無其他離線語音包，鍵盤將鎖定本機錄音直到重新下載（或自主切換至系統／Google 語音服務）。\n\n確定要刪除嗎？",
                     )
                     .setPositiveButton("確定刪除") { _, _ ->
-                        downloadCoordinator.deleteVoicePack(pack)
-                        SettingsFeedbackGuard.showToast(activity, "已刪除 ${pack.displayName} 檔案", Toast.LENGTH_SHORT)
+                        val ok = downloadCoordinator.deleteVoicePack(pack)
+                        val msg = if (ok) {
+                            "已刪除 ${pack.displayName} 檔案"
+                        } else {
+                            "刪除 ${pack.displayName} 失敗，請稍後重試"
+                        }
+                        SettingsFeedbackGuard.showToast(activity, msg, Toast.LENGTH_SHORT)
                     }
                     .setNegativeButton("取消", null)
                     .create()
@@ -988,7 +1031,15 @@ class OfflineAiModelsSection(
                 AlertDialog.Builder(activity)
                     .setTitle("下載離線語音模型包？")
                     .setMessage(
-                        "即將下載：${pack.displayName}（約 %.0f MB，${pack.licenseLabel}）\n\n".format(sizeMb) +
+                        String.format(
+                            Locale.US,
+                            "即將下載：%s（%s · 約 %.0f MB，%s）\n%s\n\n",
+                            pack.displayName,
+                            pack.tierLabel,
+                            sizeMb,
+                            pack.licenseLabel,
+                            pack.advantageText,
+                        ) +
                             "• 來源：HuggingFace k2-fsa / sherpa-onnx 官方開源庫\n" +
                             "• 驗證：HTTPS ＋ 強制 512-bit SHA-512 完整性雜湊校驗（建議於 Wi-Fi 環境）",
                     )

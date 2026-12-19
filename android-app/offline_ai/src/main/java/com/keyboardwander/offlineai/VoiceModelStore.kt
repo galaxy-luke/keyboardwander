@@ -2,26 +2,24 @@ package com.keyboardwander.offlineai
 
 import android.content.res.AssetManager
 import android.os.SystemClock
-import com.k2fsa.sherpa.onnx.EndpointConfig
-import com.k2fsa.sherpa.onnx.EndpointRule
+import com.k2fsa.sherpa.onnx.OfflineFireRedAsrCtcModelConfig
 import com.k2fsa.sherpa.onnx.OfflineModelConfig
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
 import com.k2fsa.sherpa.onnx.OfflineWhisperModelConfig
-import com.k2fsa.sherpa.onnx.OnlineModelConfig
-import com.k2fsa.sherpa.onnx.OnlineRecognizer
-import com.k2fsa.sherpa.onnx.OnlineRecognizerConfig
-import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
+import com.k2fsa.sherpa.onnx.OfflineZipformerCtcModelConfig
 import com.k2fsa.sherpa.onnx.SileroVadModelConfig
 import com.k2fsa.sherpa.onnx.Vad
 import com.k2fsa.sherpa.onnx.VadModelConfig
+import com.keyboardwander.ipc.KeyboardWanderPrefs
 import com.keyboardwander.ipc.VoiceTranscriptGuard
 import java.io.File
 import kotlin.math.abs
 
 /**
- * Thread-safe native sherpa-onnx model lifecycle manager (Silero VAD, Whisper-base, Zipformer-small).
- * Owns dedicated per-engine locks to prevent native Use-After-Free across capture, decode, and teardown.
+ * Thread-safe native sherpa-onnx model lifecycle manager for the unified 3-tier offline voice engines
+ * (Zipformer-CTC 2025, Whisper-small int8, FireRedASR2-CTC zh_en) plus Silero VAD.
+ * Holds at most ONE offline recognizer resident in RAM at any time.
  */
 internal class VoiceModelStore(
     private val assets: AssetManager,
@@ -31,37 +29,58 @@ internal class VoiceModelStore(
         const val VAD_WINDOW = 512 // 32ms at 16kHz (required by Silero VAD)
     }
 
-    private val whisperLock = Any()
-    private val zipformerLock = Any()
+    private val offlineLock = Any()
     private val vadLock = Any()
 
-    private var whisperRecognizer: OfflineRecognizer? = null
-    private var zipformerRecognizer: OnlineRecognizer? = null
-    private var loadedZipformerHybrid: Boolean = false
+    private var offlineRecognizer: OfflineRecognizer? = null
+    private var loadedEngineMode: Int = 0
+    @Volatile private var loadedEngineModeVolatile: Int = 0
     private var vad: Vad? = null
     private var loadedVadThreshold = -1f
+    @Volatile private var vadLoadedVolatile: Boolean = false
+    @Volatile private var loadedVadThresholdVolatile: Float = -1f
 
     @Volatile var lastTtftMs: Long = 0L
         private set
     @Volatile var lastRtfX100: Int = 0
         private set
 
-    fun isWhisperLoaded(): Boolean = synchronized(whisperLock) { whisperRecognizer != null }
+    fun isOfflineLoadedFor(engineMode: Int): Boolean =
+        engineMode != 0 && loadedEngineModeVolatile == engineMode
 
-    fun getLoadedZipformerFor(hybridMode: Boolean): OnlineRecognizer? = synchronized(zipformerLock) {
-        if (zipformerRecognizer != null && loadedZipformerHybrid == hybridMode) zipformerRecognizer else null
+    fun isVadLoaded(): Boolean = vadLoadedVolatile
+
+    fun isVadLoadedFor(threshold: Float): Boolean =
+        vadLoadedVolatile && abs(loadedVadThresholdVolatile - threshold) < 0.01f
+
+    fun acceptVadWaveform(frame: FloatArray): Boolean = synchronized(vadLock) {
+        val v = vad ?: return@synchronized false
+        v.acceptWaveform(frame)
+        v.isSpeechDetected()
     }
 
-    fun isVadLoaded(): Boolean = synchronized(vadLock) { vad != null }
-
-    fun isVadLoadedFor(threshold: Float): Boolean = synchronized(vadLock) {
-        vad != null && abs(loadedVadThreshold - threshold) < 0.01f
+    fun catchUpVadWaveform(buf: FloatArray, length: Int): Boolean = synchronized(vadLock) {
+        val v = vad ?: return@synchronized false
+        var off = 0
+        while (off + VAD_WINDOW <= length) {
+            val w = buf.copyOfRange(off, off + VAD_WINDOW)
+            try {
+                v.acceptWaveform(w)
+            } finally {
+                NativePcmWipe.scrub(w)
+            }
+            off += VAD_WINDOW
+        }
+        v.isSpeechDetected()
     }
 
-    fun <T> withVadLock(block: () -> T): T = synchronized(vadLock, block)
-
-    fun <T> withZipformerLock(block: (OnlineRecognizer?) -> T): T = synchronized(zipformerLock) {
-        block(zipformerRecognizer)
+    /** Returns `(samples, hasMoreSegments)` or `null` when VAD is unloaded or queue is empty. */
+    fun popVadSegment(): Pair<FloatArray, Boolean>? = synchronized(vadLock) {
+        val v = vad ?: return@synchronized null
+        if (v.empty()) return@synchronized null
+        val seg = v.front()
+        v.pop()
+        seg.samples to !v.empty()
     }
 
     fun resetVad() {
@@ -71,31 +90,38 @@ internal class VoiceModelStore(
     }
 
     fun releaseAll() {
-        synchronized(whisperLock) {
-            runCatching { whisperRecognizer?.release() }
-            whisperRecognizer = null
-        }
-        synchronized(zipformerLock) {
-            runCatching { zipformerRecognizer?.release() }
-            zipformerRecognizer = null
-            loadedZipformerHybrid = false
+        synchronized(offlineLock) {
+            loadedEngineModeVolatile = 0
+            loadedEngineMode = 0
+            runCatching { offlineRecognizer?.release() }
+            offlineRecognizer = null
         }
         synchronized(vadLock) {
+            vadLoadedVolatile = false
+            loadedVadThresholdVolatile = -1f
+            loadedVadThreshold = -1f
             runCatching { vad?.release() }
             vad = null
-            loadedVadThreshold = -1f
         }
     }
 
-    fun ensureSileroVad(threshold: Float): Vad? {
+    fun ensureSileroVad(
+        threshold: Float,
+        isCancelled: () -> Boolean = { false },
+    ): Boolean {
         synchronized(vadLock) {
+            if (isCancelled()) return false
             val existing = vad
             if (existing != null && abs(loadedVadThreshold - threshold) < 0.01f) {
                 existing.reset()
-                return existing
+                return true
             }
+            vadLoadedVolatile = false
+            loadedVadThresholdVolatile = -1f
+            loadedVadThreshold = -1f
             runCatching { existing?.release() }
             vad = null
+            if (isCancelled()) return false
             return runCatching {
                 val silero = SileroVadModelConfig(
                     model = "vad/silero_vad.onnx",
@@ -112,121 +138,90 @@ internal class VoiceModelStore(
                     provider = "cpu",
                     debug = false,
                 )
-                Vad(assets, cfg).also {
-                    vad = it
+                val created = Vad(assets, cfg)
+                if (isCancelled()) {
+                    runCatching { created.release() }
+                    false
+                } else {
+                    vad = created
                     loadedVadThreshold = threshold
+                    loadedVadThresholdVolatile = threshold
+                    vadLoadedVolatile = true
+                    true
                 }
-            }.getOrNull()
+            }.getOrDefault(false)
         }
     }
 
-    fun ensureWhisperRecognizer(
+    fun ensureOfflineRecognizer(
+        engineMode: Int,
         modelDir: File,
-        keepZipformer: Boolean = false,
         isCancelled: () -> Boolean = { false },
     ): Boolean {
-        synchronized(whisperLock) {
-            if (whisperRecognizer != null) return true
-        }
-        if (!keepZipformer) {
-            synchronized(zipformerLock) {
-                runCatching { zipformerRecognizer?.release() }
-                zipformerRecognizer = null
-                loadedZipformerHybrid = false
-            }
-        }
-        synchronized(whisperLock) {
-            if (whisperRecognizer != null) return true
+        synchronized(offlineLock) {
+            if (offlineRecognizer != null && loadedEngineMode == engineMode) return true
+            // Release any previously loaded engine BEFORE allocating the next one so switching
+            // between tiers (especially FireRedASR2-CTC ~740 MB) never double-allocates RAM.
+            loadedEngineModeVolatile = 0
+            loadedEngineMode = 0
+            runCatching { offlineRecognizer?.release() }
+            offlineRecognizer = null
             if (isCancelled()) return false
-            val whisperCfg = OfflineWhisperModelConfig(
-                encoder = File(modelDir, "base-encoder.int8.onnx").absolutePath,
-                decoder = File(modelDir, "base-decoder.int8.onnx").absolutePath,
-                language = "zh",
-                task = "transcribe",
-                tailPaddings = -1,
-            )
-            val modelCfg = OfflineModelConfig(
-                whisper = whisperCfg,
-                tokens = File(modelDir, "base-tokens.txt").absolutePath,
-                numThreads = 2,
-                debug = false,
-                provider = "cpu",
-            )
-            whisperRecognizer = OfflineRecognizer(
+
+            val modelCfg = when (engineMode) {
+                KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC -> OfflineModelConfig(
+                    zipformerCtc = OfflineZipformerCtcModelConfig(
+                        model = File(modelDir, "model.int8.onnx").absolutePath,
+                    ),
+                    tokens = File(modelDir, "tokens.txt").absolutePath,
+                    numThreads = 2,
+                    debug = false,
+                    provider = "cpu",
+                )
+                KeyboardWanderPrefs.VOICE_WHISPER_SMALL -> OfflineModelConfig(
+                    whisper = OfflineWhisperModelConfig(
+                        encoder = File(modelDir, "small-encoder.int8.onnx").absolutePath,
+                        decoder = File(modelDir, "small-decoder.int8.onnx").absolutePath,
+                        language = "",
+                        task = "transcribe",
+                        tailPaddings = -1,
+                    ),
+                    tokens = File(modelDir, "small-tokens.txt").absolutePath,
+                    numThreads = 2,
+                    debug = false,
+                    provider = "cpu",
+                )
+                KeyboardWanderPrefs.VOICE_FIRERED_CTC -> OfflineModelConfig(
+                    fireRedAsrCtc = OfflineFireRedAsrCtcModelConfig(
+                        model = File(modelDir, "model.int8.onnx").absolutePath,
+                    ),
+                    tokens = File(modelDir, "tokens.txt").absolutePath,
+                    numThreads = 2,
+                    debug = false,
+                    provider = "cpu",
+                )
+                else -> return false
+            }
+
+            val created = OfflineRecognizer(
                 assetManager = null,
                 config = OfflineRecognizerConfig(modelConfig = modelCfg),
             )
+            if (isCancelled()) {
+                runCatching { created.release() }
+                return false
+            }
+            offlineRecognizer = created
+            loadedEngineMode = engineMode
+            loadedEngineModeVolatile = engineMode
             return true
         }
     }
 
-    /**
-     * Loads Zipformer streaming recognizer.
-     * In Two-Pass Hybrid mode, uses tighter 0.45s trailing silence (MASTER-BLUEPRINT §3.1 ~0.4s)
-     * so Whisper refinement triggers briskly after a pause; pure streaming uses 0.9s.
-     */
-    fun ensureZipformerRecognizer(
-        modelDir: File,
-        keepWhisper: Boolean = false,
-        hybridMode: Boolean = false,
-        isCancelled: () -> Boolean = { false },
-    ): OnlineRecognizer? {
-        synchronized(zipformerLock) {
-            val cur = zipformerRecognizer
-            if (cur != null && loadedZipformerHybrid == hybridMode) return cur
-        }
-        if (!keepWhisper) {
-            synchronized(whisperLock) {
-                runCatching { whisperRecognizer?.release() }
-                whisperRecognizer = null
-            }
-        }
-        synchronized(zipformerLock) {
-            val cur = zipformerRecognizer
-            if (cur != null && loadedZipformerHybrid == hybridMode) return cur
-            if (cur != null) {
-                runCatching { cur.release() }
-                zipformerRecognizer = null
-            }
-            if (isCancelled()) return null
-            val files = modelDir.listFiles().orEmpty()
-            val enc = files.firstOrNull { it.name.contains("encoder") && it.name.endsWith(".onnx") }?.absolutePath.orEmpty()
-            val dec = files.firstOrNull { it.name.contains("decoder") && it.name.endsWith(".onnx") }?.absolutePath.orEmpty()
-            val join = files.firstOrNull { it.name.contains("joiner") && it.name.endsWith(".onnx") }?.absolutePath.orEmpty()
-            val tok = File(modelDir, "tokens.txt").absolutePath
-            if (enc.isEmpty() || dec.isEmpty() || join.isEmpty()) return null
-
-            val modelCfg = OnlineModelConfig(
-                transducer = OnlineTransducerModelConfig(encoder = enc, decoder = dec, joiner = join),
-                tokens = tok,
-                numThreads = 2,
-                debug = false,
-                provider = "cpu",
-            )
-            val trailingPauseSec = if (hybridMode) 0.45f else 0.90f
-            val endpointCfg = EndpointConfig(
-                rule1 = EndpointRule(false, 2.4f, 0.0f),
-                rule2 = EndpointRule(true, trailingPauseSec, 0.0f),
-                rule3 = EndpointRule(false, 0.0f, 15.0f),
-            )
-            return OnlineRecognizer(
-                assetManager = null,
-                config = OnlineRecognizerConfig(
-                    modelConfig = modelCfg,
-                    endpointConfig = endpointCfg,
-                    enableEndpoint = true,
-                    decodingMethod = "greedy_search",
-                ),
-            ).also {
-                zipformerRecognizer = it
-                loadedZipformerHybrid = hybridMode
-            }
-        }
-    }
-
-    fun decodeWhisperSamples(samples: FloatArray): String {
-        synchronized(whisperLock) {
-            val recog = whisperRecognizer ?: return ""
+    fun decodeOfflineSamples(samples: FloatArray, engineMode: Int): String {
+        synchronized(offlineLock) {
+            val recog = offlineRecognizer ?: return ""
+            if (loadedEngineMode != engineMode) return ""
             val t0 = SystemClock.elapsedRealtime()
             val stream = recog.createStream()
             return try {
@@ -237,13 +232,17 @@ internal class VoiceModelStore(
                 val audioMs = (samples.size * 1000L) / SAMPLE_RATE
                 lastTtftMs = decodeMs
                 lastRtfX100 = if (audioMs > 0) ((decodeMs * 100L) / audioMs).toInt() else 0
-                cleanTranscript(raw)
+                cleanTranscript(raw, engineMode)
             } finally {
                 stream.release()
             }
         }
     }
 
-    fun cleanTranscript(raw: String): String =
-        VoiceTranscriptGuard.sanitizeWhisperText(raw)
+    fun cleanTranscript(raw: String, engineMode: Int): String =
+        if (engineMode == KeyboardWanderPrefs.VOICE_WHISPER_SMALL) {
+            VoiceTranscriptGuard.sanitizeWhisperText(raw)
+        } else {
+            VoiceTranscriptGuard.sanitizeCtcText(raw)
+        }
 }

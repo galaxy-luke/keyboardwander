@@ -3,7 +3,7 @@ package com.keyboardwander.ipc;
 // Versioned forward-compatible voice callback (continuous listening, live partial preview, Silero VAD noise filter & 8s silence auto-stop).
 oneway interface IVoiceCallback {
     // phase: 0 = PARTIAL (live preview while speaking), 1 = FINAL_REPLACE (committed utterance)
-    // engineMode: 1 = WHISPER, 2 = ZIPFORMER, 3 = TWO_PASS, 4 = GOOGLE_SYSTEM
+    // engineMode: 1 = ZIPFORMER_CTC, 2 = WHISPER_SMALL, 3 = FIRERED_CTC, 4 = GOOGLE_SYSTEM
     void onTranscript(
         long sessionNonce,
         int utteranceId,

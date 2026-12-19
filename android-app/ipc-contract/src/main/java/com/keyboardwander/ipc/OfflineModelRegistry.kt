@@ -11,8 +11,14 @@ import java.io.File
  */
 object OfflineModelRegistry {
 
-    const val WHISPER_DIR_REL = "models/whisper-base-int8"
-    const val ZIPFORMER_DIR_REL = "models/zipformer-small-zh-en"
+    const val ZIPFORMER_CTC_DIR_REL = "models/zipformer-ctc-zh-2025"
+    const val WHISPER_SMALL_DIR_REL = "models/whisper-small-int8"
+    const val FIRERED_CTC_DIR_REL = "models/firered-asr2-ctc-zh-en"
+
+    private val LEGACY_MODEL_DIR_RELS = listOf(
+        "models/whisper-base-int8",
+        "models/zipformer-small-zh-en",
+    )
 
     private fun isDebuggableBuild(context: Context): Boolean =
         (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
@@ -23,91 +29,155 @@ object OfflineModelRegistry {
         um?.isUserUnlocked ?: true
     }.getOrDefault(false)
 
-    fun whisperInternalDir(context: Context): File = File(context.filesDir, WHISPER_DIR_REL)
+    fun zipformerCtcInternalDir(context: Context): File = File(context.filesDir, ZIPFORMER_CTC_DIR_REL)
 
-    fun zipformerInternalDir(context: Context): File = File(context.filesDir, ZIPFORMER_DIR_REL)
+    fun whisperSmallInternalDir(context: Context): File = File(context.filesDir, WHISPER_SMALL_DIR_REL)
 
-    fun resolveWhisperDir(context: Context): File? {
+    fun fireRedCtcInternalDir(context: Context): File = File(context.filesDir, FIRERED_CTC_DIR_REL)
+
+    private fun resolveDir(context: Context, relDir: String, validator: (File) -> Boolean): File? {
         if (!isUserUnlockedSafe(context)) return null
         return runCatching {
             val candidates = buildList {
-                add(whisperInternalDir(context))
+                add(File(context.filesDir, relDir))
                 if (isDebuggableBuild(context)) {
-                    context.getExternalFilesDir(null)?.let { add(File(it, WHISPER_DIR_REL)) }
+                    context.getExternalFilesDir(null)?.let { add(File(it, relDir)) }
                 }
             }
-            candidates.firstOrNull { isValidWhisperDir(it) }
+            candidates.firstOrNull { validator(it) }
         }.getOrNull()
     }
 
-    fun resolveZipformerDir(context: Context): File? {
-        if (!isUserUnlockedSafe(context)) return null
-        return runCatching {
-            val candidates = buildList {
-                add(zipformerInternalDir(context))
-                if (isDebuggableBuild(context)) {
-                    context.getExternalFilesDir(null)?.let { add(File(it, ZIPFORMER_DIR_REL)) }
-                }
-            }
-            candidates.firstOrNull { isValidZipformerDir(it) }
-        }.getOrNull()
+    fun resolveZipformerCtcDir(context: Context): File? =
+        resolveDir(context, ZIPFORMER_CTC_DIR_REL, ::isValidZipformerCtcDir)
+
+    fun resolveWhisperSmallDir(context: Context): File? =
+        resolveDir(context, WHISPER_SMALL_DIR_REL, ::isValidWhisperSmallDir)
+
+    fun resolveFireRedCtcDir(context: Context): File? =
+        resolveDir(context, FIRERED_CTC_DIR_REL, ::isValidFireRedCtcDir)
+
+    fun resolveDirForEngine(context: Context, engineMode: Int): File? = when (engineMode) {
+        KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC -> resolveZipformerCtcDir(context)
+        KeyboardWanderPrefs.VOICE_WHISPER_SMALL -> resolveWhisperSmallDir(context)
+        KeyboardWanderPrefs.VOICE_FIRERED_CTC -> resolveFireRedCtcDir(context)
+        else -> null
     }
 
-    fun isValidWhisperDir(dir: File): Boolean {
+    fun isValidZipformerCtcDir(dir: File): Boolean {
         if (!dir.isDirectory) return false
-        val enc = File(dir, "base-encoder.int8.onnx")
-        val dec = File(dir, "base-decoder.int8.onnx")
-        val tok = File(dir, "base-tokens.txt")
+        val model = File(dir, "model.int8.onnx")
+        val tok = File(dir, "tokens.txt")
+        return model.isFile && model.length() > 1024L &&
+            tok.isFile && tok.length() > 128L
+    }
+
+    fun isValidWhisperSmallDir(dir: File): Boolean {
+        if (!dir.isDirectory) return false
+        val enc = File(dir, "small-encoder.int8.onnx")
+        val dec = File(dir, "small-decoder.int8.onnx")
+        val tok = File(dir, "small-tokens.txt")
         return enc.isFile && enc.length() > 1024L &&
             dec.isFile && dec.length() > 1024L &&
             tok.isFile && tok.length() > 128L
     }
 
-    fun isValidZipformerDir(dir: File): Boolean {
+    fun isValidFireRedCtcDir(dir: File): Boolean {
         if (!dir.isDirectory) return false
+        val model = File(dir, "model.int8.onnx")
         val tok = File(dir, "tokens.txt")
-        if (!tok.isFile || tok.length() <= 128L) return false
-        val files = dir.listFiles().orEmpty()
-        val hasEnc = files.any { it.isFile && it.length() > 1024L && it.name.contains("encoder") && it.name.endsWith(".onnx") }
-        val hasDec = files.any { it.isFile && it.length() > 1024L && it.name.contains("decoder") && it.name.endsWith(".onnx") }
-        val hasJoin = files.any { it.isFile && it.length() > 1024L && it.name.contains("joiner") && it.name.endsWith(".onnx") }
-        return hasEnc && hasDec && hasJoin
+        return model.isFile && model.length() > 1024L &&
+            tok.isFile && tok.length() > 128L
     }
 
-    fun isWhisperReady(context: Context): Boolean = resolveWhisperDir(context) != null
+    fun isZipformerCtcReady(context: Context): Boolean = resolveZipformerCtcDir(context) != null
 
-    fun isZipformerReady(context: Context): Boolean = resolveZipformerDir(context) != null
+    fun isWhisperSmallReady(context: Context): Boolean = resolveWhisperSmallDir(context) != null
+
+    fun isFireRedCtcReady(context: Context): Boolean = resolveFireRedCtcDir(context) != null
 
     fun isEngineReady(context: Context, engineMode: Int): Boolean = when (engineMode) {
-        KeyboardWanderPrefs.VOICE_ZIPFORMER -> isZipformerReady(context)
-        KeyboardWanderPrefs.VOICE_HYBRID -> isZipformerReady(context) && isWhisperReady(context)
+        KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC -> isZipformerCtcReady(context)
+        KeyboardWanderPrefs.VOICE_WHISPER_SMALL -> isWhisperSmallReady(context)
+        KeyboardWanderPrefs.VOICE_FIRERED_CTC -> isFireRedCtcReady(context)
         KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM -> true
-        else -> isWhisperReady(context)
+        else -> false
     }
 
     fun isAnyVoiceModelReady(context: Context): Boolean =
-        isWhisperReady(context) || isZipformerReady(context)
+        isZipformerCtcReady(context) || isWhisperSmallReady(context) || isFireRedCtcReady(context)
 
-    fun engineDisplayName(engineMode: Int): String = when (engineMode) {
-        KeyboardWanderPrefs.VOICE_ZIPFORMER -> "Zipformer-small 流式語音包 (~190 MB)"
-        KeyboardWanderPrefs.VOICE_HYBRID -> "兩段式混合語音（需同時安裝 Zipformer 與 Whisper）"
-        KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM -> "系統／Google 線上語音服務（由用戶自主開啟）"
-        else -> "Whisper-base int8 離線語音包 (~153 MB)"
+    /** Best-effort reclamation of removed legacy v1.4.x voice packs once storage is unlocked. */
+    fun purgeLegacyVoiceModels(context: Context) {
+        if (!isUserUnlockedSafe(context)) return
+        runCatching {
+            for (rel in LEGACY_MODEL_DIR_RELS) {
+                val internal = File(context.filesDir, rel)
+                if (internal.exists()) internal.deleteRecursively()
+                if (isDebuggableBuild(context)) {
+                    context.getExternalFilesDir(null)?.let { extRoot ->
+                        val ext = File(extRoot, rel)
+                        if (ext.exists()) ext.deleteRecursively()
+                    }
+                }
+            }
+        }
     }
 
-    /** Compact pill badge label shared across IME voice bar & quick-switch confirmation UI. */
+    /**
+     * Sweeps orphaned `.staging_*` and `*.old_*` directories under `filesDir/models`.
+     * Call ONLY when no voice model download is in flight (e.g., right after acquiring download lock).
+     */
+    fun purgeOrphanedStagingDirs(context: Context) {
+        if (!isUserUnlockedSafe(context)) return
+        runCatching {
+            val modelsRoot = File(context.filesDir, "models")
+            purgeOrphanedStagingDirsIn(modelsRoot)
+        }
+    }
+
+    internal fun purgeOrphanedStagingDirsIn(modelsRoot: File) {
+        if (!modelsRoot.isDirectory) return
+        modelsRoot.listFiles().orEmpty().forEach { entry ->
+            val name = entry.name
+            if (name.startsWith(".staging_") || name.contains(".old_")) {
+                entry.deleteRecursively()
+            }
+        }
+    }
+
+    fun engineDisplayName(engineMode: Int): String = when (engineMode) {
+        KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC -> "Zipformer-CTC 極速中文包 (~350 MB)"
+        KeyboardWanderPrefs.VOICE_WHISPER_SMALL -> "Whisper-small 標點多語包 (~358 MB)"
+        KeyboardWanderPrefs.VOICE_FIRERED_CTC -> "FireRedASR2-CTC 旗艦中英包 (~740 MB)"
+        KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM -> "系統／Google 線上語音服務（由用戶自主開啟）"
+        else -> "Zipformer-CTC 極速中文包 (~350 MB)"
+    }
+
+    /** Compact pill badge label shared across IME quick-switch confirmation UI. */
     fun engineShortLabel(engineMode: Int): String = when (engineMode) {
-        KeyboardWanderPrefs.VOICE_ZIPFORMER -> "離線·Z"
-        KeyboardWanderPrefs.VOICE_HYBRID -> "離線·雙"
+        KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC -> "離線·極速"
+        KeyboardWanderPrefs.VOICE_WHISPER_SMALL -> "離線·標點"
+        KeyboardWanderPrefs.VOICE_FIRERED_CTC -> "離線·旗艦"
         KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM -> "Google"
-        else -> "離線·W"
+        else -> "離線·極速"
+    }
+
+    /** Ultra-compact pill label for narrow IME VoiceBarView so status text stays readable on 360dp phones. */
+    fun engineBarPillLabel(engineMode: Int): String = when (engineMode) {
+        KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC -> "極速"
+        KeyboardWanderPrefs.VOICE_WHISPER_SMALL -> "標點"
+        KeyboardWanderPrefs.VOICE_FIRERED_CTC -> "旗艦"
+        KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM -> "Google"
+        else -> "極速"
     }
 
     /** Explicit user-facing engine label shown on confirm buttons and active-state banners. */
     fun engineConfirmLabel(engineMode: Int): String = when (engineMode) {
-        KeyboardWanderPrefs.VOICE_ZIPFORMER -> "離線語音（Zipformer 即時）"
-        KeyboardWanderPrefs.VOICE_HYBRID -> "離線雙擎混合（Zipformer＋Whisper）"
+        KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC -> "離線語音（Zipformer 極速中文）"
+        KeyboardWanderPrefs.VOICE_WHISPER_SMALL -> "離線語音（Whisper-small 標點多語）"
+        KeyboardWanderPrefs.VOICE_FIRERED_CTC -> "離線語音（FireRedASR2 旗艦中英）"
         KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM -> "Google 系統語音"
-        else -> "離線語音（Whisper 精準）"
+        else -> "離線語音（Zipformer 極速中文）"
     }
 }

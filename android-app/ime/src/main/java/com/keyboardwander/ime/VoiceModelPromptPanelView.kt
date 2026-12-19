@@ -10,6 +10,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import com.keyboardwander.ipc.ImeThemePalette
+import com.keyboardwander.ipc.OfflineModelRegistry
 import com.keyboardwander.ipc.ThemeCatalog
 
 /**
@@ -26,6 +27,7 @@ class VoiceModelPromptPanelView(context: Context) : LinearLayout(context) {
 
     interface Listener {
         fun onGoDownloadClick()
+        fun onSwitchAlternateOfflineClick(engineMode: Int)
         fun onSwitchGoogleVoiceClick()
         fun onDismissClick()
     }
@@ -43,7 +45,10 @@ class VoiceModelPromptPanelView(context: Context) : LinearLayout(context) {
     private val trustBodyTv: TextView
     private val dismissBtn: TextView
     private val downloadBtn: TextView
+    private val altOfflineBtn: TextView
+    private var altOfflineMode: Int? = null
     private val googleVoiceBtn: TextView
+    private var googleVoiceReady: Boolean = true
 
     private fun dp(v: Float): Int =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, resources.displayMetrics).toInt()
@@ -77,7 +82,7 @@ class VoiceModelPromptPanelView(context: Context) : LinearLayout(context) {
         )
 
         missingBadgeTv = TextView(context).apply {
-            text = "缺少模型：Whisper-base int8 離線語音包 (~153 MB)"
+            text = "缺少模型：Zipformer-CTC 極速中文包 (~350 MB)"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(9f), dp(4f), dp(9f), dp(4f))
@@ -93,7 +98,7 @@ class VoiceModelPromptPanelView(context: Context) : LinearLayout(context) {
         trustBodyTv = TextView(context).apply {
             text = buildString {
                 append("資料安全第一性原則（App 預設完全離線）：\n")
-                append("• 您可以下載並選擇 100% 離線語音：來源為 HuggingFace k2-fsa / sherpa-onnx 官方開源庫（MIT Whisper / Apache-2.0 Zipformer），強制 HTTPS ＋ 512-bit SHA-512 驗證，下載後鍵盤進程實體 0 網路權限。\n")
+                append("• 您可以下載並選擇 100% 離線語音：來源為 HuggingFace k2-fsa / sherpa-onnx 官方開源庫（Apache-2.0 Zipformer-CTC / MIT Whisper-small / Apache-2.0 FireRedASR2-CTC），強制 HTTPS ＋ 512-bit SHA-512 驗證，下載後鍵盤進程實體 0 網路權限。\n")
                 append("• 即時抹除＋硬體加密：音訊辨識完立即原生 C++ 歸零抹除不落盤，密碼欄自動停用語音。\n")
                 append("• 連線服務邊界：若您沒有下載離線包，或有特殊需求，亦可自主點擊下方改用系統內建「Google 線上語音辨識」（僅此項目由 Google 系統語音服務處理）。")
             }
@@ -157,6 +162,25 @@ class VoiceModelPromptPanelView(context: Context) : LinearLayout(context) {
             },
         )
 
+        altOfflineBtn = TextView(context).apply {
+            text = ""
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
+            background = GradientDrawable().apply { cornerRadius = dp(9f).toFloat() }
+            visibility = View.GONE
+            setOnClickListener {
+                altOfflineMode?.let { mode -> listener?.onSwitchAlternateOfflineClick(mode) }
+            }
+        }
+        addView(
+            altOfflineBtn,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(6f)
+            },
+        )
+
         googleVoiceBtn = TextView(context).apply {
             text = "確定啟用：系統／Google 線上語音服務"
             gravity = Gravity.CENTER
@@ -171,11 +195,47 @@ class VoiceModelPromptPanelView(context: Context) : LinearLayout(context) {
         applyTheme(palette)
     }
 
-    fun setMissingModelInfo(selectedEngineName: String, alternateReadyName: String?) {
+    fun setMissingModelInfo(
+        selectedEngineName: String,
+        alternateReadyMode: Int?,
+        alternateReadyName: String?,
+        googleSpeechReady: Boolean,
+    ) {
+        altOfflineMode = alternateReadyMode
+        googleVoiceReady = googleSpeechReady
         missingBadgeTv.text = if (alternateReadyName != null) {
-            "目前選擇的「$selectedEngineName」未安裝（可前往下載，或至設定改用已就緒的 $alternateReadyName）"
+            "目前選擇的「$selectedEngineName」未安裝（可前往下載，或改用已就緒的 $alternateReadyName）"
         } else {
             "尚未安裝：$selectedEngineName（僅需下載一次，永久離線）"
+        }
+        if (alternateReadyMode != null && alternateReadyName != null) {
+            altOfflineBtn.text = "改用已就緒：${OfflineModelRegistry.engineShortLabel(alternateReadyMode)}"
+            altOfflineBtn.visibility = View.VISIBLE
+        } else {
+            altOfflineBtn.visibility = View.GONE
+        }
+        refreshGoogleButtonState(palette)
+    }
+
+    private fun refreshGoogleButtonState(p: ImeThemePalette) {
+        if (googleVoiceReady) {
+            googleVoiceBtn.text = "確定啟用：系統／Google 線上語音服務"
+            googleVoiceBtn.isEnabled = true
+            googleVoiceBtn.alpha = 1f
+            googleVoiceBtn.setTextColor(p.keyMainText)
+            (googleVoiceBtn.background as? GradientDrawable)?.apply {
+                setColor(p.fnKeyBg)
+                setStroke(dp(1f), p.appBorder)
+            }
+        } else {
+            googleVoiceBtn.text = "本機未偵測到系統／Google 語音服務"
+            googleVoiceBtn.isEnabled = false
+            googleVoiceBtn.alpha = 0.55f
+            googleVoiceBtn.setTextColor(p.keySubText)
+            (googleVoiceBtn.background as? GradientDrawable)?.apply {
+                setColor(p.fnKeyBg)
+                setStroke(0, android.graphics.Color.TRANSPARENT)
+            }
         }
     }
 
@@ -195,10 +255,11 @@ class VoiceModelPromptPanelView(context: Context) : LinearLayout(context) {
         (dismissBtn.background as? GradientDrawable)?.setColor(newPalette.fnKeyBg)
         downloadBtn.setTextColor(newPalette.accentText)
         (downloadBtn.background as? GradientDrawable)?.setColor(newPalette.accentBg)
-        googleVoiceBtn.setTextColor(newPalette.keyMainText)
-        (googleVoiceBtn.background as? GradientDrawable)?.apply {
-            setColor(newPalette.fnKeyBg)
-            setStroke(dp(1f), newPalette.appBorder)
+        altOfflineBtn.setTextColor(newPalette.candPrimaryText)
+        (altOfflineBtn.background as? GradientDrawable)?.apply {
+            setColor(newPalette.candPrimaryBg)
+            setStroke(dp(1f), newPalette.accentBg)
         }
+        refreshGoogleButtonState(newPalette)
     }
 }

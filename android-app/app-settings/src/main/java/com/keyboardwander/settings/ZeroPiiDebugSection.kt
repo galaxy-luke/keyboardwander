@@ -172,20 +172,26 @@ class ZeroPiiDebugSection(
             auditExecutor.execute {
                 try {
                     val targets = ArrayList<File>()
-                    OfflineModelRegistry.resolveWhisperDir(activity)?.let { dir ->
-                        listOf("base-encoder.int8.onnx", "base-decoder.int8.onnx", "base-tokens.txt").forEach { name ->
+                    OfflineModelRegistry.resolveZipformerCtcDir(activity)?.let { dir ->
+                        listOf("model.int8.onnx", "tokens.txt").forEach { name ->
                             File(dir, name).takeIf { it.isFile }?.let { targets.add(it) }
                         }
                     }
-                    OfflineModelRegistry.resolveZipformerDir(activity)?.listFiles()
-                        ?.filter { it.isFile && (it.name.endsWith(".onnx") || it.name == "tokens.txt") }
-                        ?.sortedBy { it.name }
-                        ?.forEach { targets.add(it) }
+                    OfflineModelRegistry.resolveWhisperSmallDir(activity)?.let { dir ->
+                        listOf("small-encoder.int8.onnx", "small-decoder.int8.onnx", "small-tokens.txt").forEach { name ->
+                            File(dir, name).takeIf { it.isFile }?.let { targets.add(it) }
+                        }
+                    }
+                    OfflineModelRegistry.resolveFireRedCtcDir(activity)?.let { dir ->
+                        listOf("model.int8.onnx", "tokens.txt").forEach { name ->
+                            File(dir, name).takeIf { it.isFile }?.let { targets.add(it) }
+                        }
+                    }
 
                     if (targets.isEmpty()) {
                         activity.runOnUiThread {
                             if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
-                            statusTv.text = "尚未下載離線語音模型包（Whisper / Zipformer），可於「離線語音、手寫與即時翻譯」下載後執行 512-bit 完整性核驗。"
+                            statusTv.text = "尚未下載離線語音模型包（Zipformer-CTC / Whisper-small / FireRedASR2-CTC），可於「本機離線 AI 模型（語音 ＆ 手寫 ＆ 翻譯）」下載後執行 512-bit 完整性核驗。"
                             hashOutputTv.visibility = android.view.View.GONE
                         }
                         return@execute
@@ -244,8 +250,9 @@ class ZeroPiiDebugSection(
             put("zhuyin_segment_edit", prefs.zhuyinSegmentEditEnabled)
             put("zhuyin_first_symbol_context_assoc", prefs.zhuyinFirstSymbolContextAssoc)
             put("voice_capsule_color", prefs.voiceCapsuleColor)
-            put("whisper_installed", OfflineModelRegistry.isWhisperReady(activity))
-            put("zipformer_installed", OfflineModelRegistry.isZipformerReady(activity))
+            put("zipformer_ctc_installed", OfflineModelRegistry.isZipformerCtcReady(activity))
+            put("whisper_small_installed", OfflineModelRegistry.isWhisperSmallReady(activity))
+            put("firered_ctc_installed", OfflineModelRegistry.isFireRedCtcReady(activity))
             put("vault_mounted", vaultStatus.mounted)
             put("vault_hw_tier", vaultStatus.hardwareTier)
             put("ime_numeric_metrics", imeMetricsObj)

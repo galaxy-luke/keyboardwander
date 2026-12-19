@@ -189,8 +189,11 @@ class SettingsActivity : Activity() {
 
         uiStore = SettingsUiStore(this)
         prefs = KeyboardWanderPrefs.load(this)
-        if (prefs.voiceEngineMode in KeyboardWanderPrefs.VOICE_WHISPER..KeyboardWanderPrefs.VOICE_HYBRID) {
+        if (prefs.voiceEngineMode in KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC..KeyboardWanderPrefs.VOICE_FIRERED_CTC) {
             uiStore.writePreferredOfflineVoiceMode(prefs.voiceEngineMode)
+        }
+        saveExecutor.execute {
+            OfflineModelRegistry.purgeLegacyVoiceModels(this@SettingsActivity)
         }
         activePalette = ThemeCatalog.resolve(prefs.themeId, isSystemDarkMode())
 
@@ -394,7 +397,7 @@ class SettingsActivity : Activity() {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 if (resumeSeq != mutationSeq) return@runOnUiThread
                 prefs = loaded
-                if (loaded.voiceEngineMode in KeyboardWanderPrefs.VOICE_WHISPER..KeyboardWanderPrefs.VOICE_HYBRID) {
+                if (loaded.voiceEngineMode in KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC..KeyboardWanderPrefs.VOICE_FIRERED_CTC) {
                     uiStore.writePreferredOfflineVoiceMode(loaded.voiceEngineMode)
                 }
                 val resolved = ThemeCatalog.resolve(loaded.themeId, isSystemDarkMode())
@@ -484,7 +487,7 @@ class SettingsActivity : Activity() {
         val seq = ++mutationSeq
         val next = transform(prefs)
         prefs = next
-        if (next.voiceEngineMode in KeyboardWanderPrefs.VOICE_WHISPER..KeyboardWanderPrefs.VOICE_HYBRID) {
+        if (next.voiceEngineMode in KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC..KeyboardWanderPrefs.VOICE_FIRERED_CTC) {
             uiStore.writePreferredOfflineVoiceMode(next.voiceEngineMode)
         }
         if (::previewOverlay.isInitialized) {
@@ -802,7 +805,7 @@ class SettingsActivity : Activity() {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 if (restoreSeq != mutationSeq) return@runOnUiThread
                 prefs = loaded
-                if (loaded.voiceEngineMode in KeyboardWanderPrefs.VOICE_WHISPER..KeyboardWanderPrefs.VOICE_HYBRID) {
+                if (loaded.voiceEngineMode in KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC..KeyboardWanderPrefs.VOICE_FIRERED_CTC) {
                     uiStore.writePreferredOfflineVoiceMode(loaded.voiceEngineMode)
                 }
                 val resolved = ThemeCatalog.resolve(loaded.themeId, isSystemDarkMode())
@@ -933,12 +936,16 @@ class SettingsActivity : Activity() {
             SettingsFeedbackGuard.showToast(this, "目前已有語音包正在下載中，請稍候或先取消", Toast.LENGTH_SHORT)
             return
         }
-        val sizeHint = if (pack == VoiceModelDownloader.Pack.ZIPFORMER_SMALL_ZH_EN) "~190 MB" else "~153 MB"
+        val effectiveSelectOnComplete =
+            (prefs.voiceEngineMode != KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM) &&
+                (selectOnComplete || !OfflineModelRegistry.isEngineReady(this, prefs.voiceEngineMode))
+        val sizeHint = "~${pack.approxMb} MB"
         SettingsFeedbackGuard.showDialog(this) {
             AlertDialog.Builder(this)
                 .setTitle("是否允許背景下載？")
                 .setMessage(
-                    "即將下載離線語音包：${pack.displayName}（$sizeHint）\n\n" +
+                    "即將下載離線語音包：${pack.displayName}（${pack.tierLabel} · $sizeHint）\n" +
+                        "${pack.advantageText}\n\n" +
                         "全程透過 HTTPS 下載並於本機執行 SHA-512 完整性驗證，下載完成即可 100% 離線語音輸入。\n\n" +
                         "• 允許背景下載：切回聊天或其他 App 時仍繼續背景下載，並於通知欄顯示即時進度。\n" +
                         "• 僅在前景下載：不跳通知權限請求，留在目前設定頁面完成下載。",
@@ -951,7 +958,7 @@ class SettingsActivity : Activity() {
                         pendingVoiceBgDownloadStart = { allowBg ->
                             downloadCoordinator.startVoiceDownload(
                                 pack = pack,
-                                selectOnComplete = selectOnComplete,
+                                selectOnComplete = effectiveSelectOnComplete,
                                 notifyBackgroundProgress = allowBg,
                             )
                         }
@@ -959,7 +966,7 @@ class SettingsActivity : Activity() {
                     } else {
                         downloadCoordinator.startVoiceDownload(
                             pack = pack,
-                            selectOnComplete = selectOnComplete,
+                            selectOnComplete = effectiveSelectOnComplete,
                             notifyBackgroundProgress = true,
                         )
                     }
@@ -967,7 +974,7 @@ class SettingsActivity : Activity() {
                 .setNeutralButton("僅在前景下載") { _, _ ->
                     downloadCoordinator.startVoiceDownload(
                         pack = pack,
-                        selectOnComplete = selectOnComplete,
+                        selectOnComplete = effectiveSelectOnComplete,
                         notifyBackgroundProgress = false,
                     )
                 }
@@ -1059,8 +1066,9 @@ class SettingsActivity : Activity() {
     private fun currentVoiceAvailability(state: DownloadUiState = downloadCoordinator.currentState): VoiceAvailability {
         val speechReady = runCatching { SystemVoiceImeHelper.isSpeechServiceReady(this) }.getOrDefault(false)
         return VoiceAvailability(
-            whisperInstalled = state.voice.whisperInstalled || OfflineModelRegistry.isWhisperReady(this),
-            zipformerInstalled = state.voice.zipformerInstalled || OfflineModelRegistry.isZipformerReady(this),
+            zipformerCtcInstalled = OfflineModelRegistry.isZipformerCtcReady(this),
+            whisperSmallInstalled = OfflineModelRegistry.isWhisperSmallReady(this),
+            fireRedCtcInstalled = OfflineModelRegistry.isFireRedCtcReady(this),
             speechServiceReady = speechReady,
         )
     }

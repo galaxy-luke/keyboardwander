@@ -8,17 +8,18 @@ import com.keyboardwander.ipc.ThemeCatalog
  * Runtime availability snapshot of voice recognition backends.
  */
 data class VoiceAvailability(
-    val whisperInstalled: Boolean,
-    val zipformerInstalled: Boolean,
+    val zipformerCtcInstalled: Boolean,
+    val whisperSmallInstalled: Boolean,
+    val fireRedCtcInstalled: Boolean,
     val speechServiceReady: Boolean,
 ) {
     val anyOfflineReady: Boolean
-        get() = whisperInstalled || zipformerInstalled
+        get() = zipformerCtcInstalled || whisperSmallInstalled || fireRedCtcInstalled
 
     fun isModeReady(mode: Int): Boolean = when (mode) {
-        KeyboardWanderPrefs.VOICE_WHISPER -> whisperInstalled
-        KeyboardWanderPrefs.VOICE_ZIPFORMER -> zipformerInstalled
-        KeyboardWanderPrefs.VOICE_HYBRID -> whisperInstalled && zipformerInstalled
+        KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC -> zipformerCtcInstalled
+        KeyboardWanderPrefs.VOICE_WHISPER_SMALL -> whisperSmallInstalled
+        KeyboardWanderPrefs.VOICE_FIRERED_CTC -> fireRedCtcInstalled
         KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM -> speechServiceReady
         else -> false
     }
@@ -93,15 +94,15 @@ data class BasicViewState(
     val toolbarAutoCollapseChecked: Boolean,
     val toolbarHiddenBadge: String?,
     val hapticEnabled: Boolean,
-    // Card 5: Dual voice source & offline dual packs
+    // Card 5: Dual voice source & 3-tier offline packs
     val voiceEngineMode: Int,
     val voiceSource: VoiceSource,
     val isGoogleVoiceActive: Boolean,
     val offlinePacksDimmed: Boolean,
-    val voiceHybridBadge: String?,
     val activeOfflineVoiceMode: Int?,
-    val whisperSelected: Boolean,
-    val zipformerSelected: Boolean,
+    val zipformerCtcSelected: Boolean,
+    val whisperSmallSelected: Boolean,
+    val fireRedCtcSelected: Boolean,
     val preferredOfflineVoiceMode: Int,
     val voiceAvailability: VoiceAvailability,
 )
@@ -258,11 +259,6 @@ object BasicSettingsProjection {
             VoiceSource.OFFLINE
         }
         val isGoogleActive = voiceSource == VoiceSource.GOOGLE
-        val voiceHybridBadge = if (prefs.voiceEngineMode == KeyboardWanderPrefs.VOICE_HYBRID) {
-            "目前：進階雙擎混合"
-        } else {
-            null
-        }
         val activeOfflineVoiceMode = if (!isGoogleActive) prefs.voiceEngineMode else null
 
         return BasicViewState(
@@ -302,10 +298,10 @@ object BasicSettingsProjection {
             voiceSource = voiceSource,
             isGoogleVoiceActive = isGoogleActive,
             offlinePacksDimmed = isGoogleActive,
-            voiceHybridBadge = voiceHybridBadge,
             activeOfflineVoiceMode = activeOfflineVoiceMode,
-            whisperSelected = prefs.voiceEngineMode == KeyboardWanderPrefs.VOICE_WHISPER,
-            zipformerSelected = prefs.voiceEngineMode == KeyboardWanderPrefs.VOICE_ZIPFORMER,
+            zipformerCtcSelected = prefs.voiceEngineMode == KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC,
+            whisperSmallSelected = prefs.voiceEngineMode == KeyboardWanderPrefs.VOICE_WHISPER_SMALL,
+            fireRedCtcSelected = prefs.voiceEngineMode == KeyboardWanderPrefs.VOICE_FIRERED_CTC,
             preferredOfflineVoiceMode = safePreferredOffline,
             voiceAvailability = voiceAvailability,
         )
@@ -615,8 +611,9 @@ object BasicSettingsProjection {
                 }
                 val resolvedOfflineMode = when {
                     voiceAvailability.isModeReady(currentOfflinePref) -> currentOfflinePref
-                    voiceAvailability.whisperInstalled -> KeyboardWanderPrefs.VOICE_WHISPER
-                    voiceAvailability.zipformerInstalled -> KeyboardWanderPrefs.VOICE_ZIPFORMER
+                    voiceAvailability.zipformerCtcInstalled -> KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC
+                    voiceAvailability.fireRedCtcInstalled -> KeyboardWanderPrefs.VOICE_FIRERED_CTC
+                    voiceAvailability.whisperSmallInstalled -> KeyboardWanderPrefs.VOICE_WHISPER_SMALL
                     else -> currentOfflinePref
                 }
                 ProjectionMutation(
@@ -635,28 +632,18 @@ object BasicSettingsProjection {
         voiceAvailability: VoiceAvailability,
         targetMode: Int,
     ): ProjectionMutation {
-        val isTargetPack = targetMode == KeyboardWanderPrefs.VOICE_WHISPER ||
-            targetMode == KeyboardWanderPrefs.VOICE_ZIPFORMER
+        val isTargetPack = targetMode in KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC..KeyboardWanderPrefs.VOICE_FIRERED_CTC
         if (!isTargetPack) {
             return noOp(safePreferredOffline, blockedMessage = "不支援的離線語音包")
         }
         if (!voiceAvailability.isModeReady(targetMode)) {
             return noOp(safePreferredOffline, blockedMessage = "該離線語音包尚未下載安裝")
         }
-        val prevMode = prefs.voiceEngineMode
-        val wasHybrid = prevMode == KeyboardWanderPrefs.VOICE_HYBRID
-        val revert: ((KeyboardWanderPrefs) -> KeyboardWanderPrefs)? =
-            if (wasHybrid) {
-                { cur -> cur.copy(voiceEngineMode = KeyboardWanderPrefs.VOICE_HYBRID) }
-            } else {
-                null
-            }
-        val undoLabel = if (wasHybrid) "已切換為單一離線語音（原：進階雙擎混合）" else null
         return ProjectionMutation(
             applyToPrefs = { cur -> cur.copy(voiceEngineMode = targetMode) },
-            revertPrefs = revert,
+            revertPrefs = null,
             nextPreferredOfflineVoiceMode = targetMode,
-            undoLabel = undoLabel,
+            undoLabel = null,
         )
     }
 
@@ -727,11 +714,11 @@ object BasicSettingsProjection {
         return null
     }
 
-    private fun sanitizeOfflineVoiceMode(mode: Int): Int =
-        if (mode in KeyboardWanderPrefs.VOICE_WHISPER..KeyboardWanderPrefs.VOICE_HYBRID) {
+    internal fun sanitizeOfflineVoiceMode(mode: Int): Int =
+        if (mode in KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC..KeyboardWanderPrefs.VOICE_FIRERED_CTC) {
             mode
         } else {
-            KeyboardWanderPrefs.VOICE_WHISPER
+            KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC
         }
 
     private fun noOp(preferredOffline: Int, blockedMessage: String?): ProjectionMutation =

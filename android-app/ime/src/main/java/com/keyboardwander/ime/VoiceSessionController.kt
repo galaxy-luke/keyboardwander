@@ -125,7 +125,7 @@ internal class VoiceSessionController(
         private set
     var activeNonce: Long = 0L
         private set
-    var activeEngineMode: Int = KeyboardWanderPrefs.VOICE_WHISPER
+    var activeEngineMode: Int = KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC
         private set
     private var sessionOverrideMode: Int? = null
     var hasPartialComposing: Boolean = false

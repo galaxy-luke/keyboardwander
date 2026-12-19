@@ -1,8 +1,9 @@
 package com.keyboardwander.ipc
 
 /**
- * Pure Kotlin Whisper hallucination sanitizer and Hybrid (Zipformer + Whisper) reconciliation guard.
- * Zero Android, network, or ML dependencies (safe for :ipc-contract, :offline_ai, and air-gapped :ime).
+ * Pure Kotlin offline voice transcript sanitizer (Whisper hallucination filter & CTC spacing normalizer)
+ * plus legacy reconciliation helpers. Zero Android, network, or ML dependencies (safe for :ipc-contract,
+ * :offline_ai, and air-gapped :ime).
  */
 object VoiceTranscriptGuard {
     const val HYBRID_MIN_CJK_CHARS_FOR_WHISPER = 5
@@ -11,7 +12,7 @@ object VoiceTranscriptGuard {
 
     private val WHISPER_SPECIAL_TOKEN_REGEX = Regex("""<\|[^|>]{1,32}\|>""")
     private val MUSIC_NOTE_REGEX = Regex("""[♪♫♬]+""")
-    private val WHITESPACE_REGEX = Regex("""\s+""")
+    private val WHITESPACE_REGEX = Regex("""(?U)\s+""")
 
     // Intentionally matches bracketed tags only so natural speech like "為什麼會有字幕啊" stays intact.
     private val BRACKETED_NON_SPEECH_REGEX = Regex(
@@ -39,10 +40,17 @@ object VoiceTranscriptGuard {
     fun extractCoreText(text: String): String {
         if (text.isEmpty()) return ""
         val sb = StringBuilder(text.length)
-        for (ch in text) {
-            if (ch.isLetterOrDigit()) {
-                sb.append(if (ch in 'A'..'Z') ch + 32 else ch)
+        var i = 0
+        while (i < text.length) {
+            val cp = Character.codePointAt(text, i)
+            if (Character.isLetterOrDigit(cp)) {
+                if (cp in 'A'.code..'Z'.code) {
+                    sb.append((cp + 32).toChar())
+                } else {
+                    sb.appendCodePoint(cp)
+                }
             }
+            i += Character.charCount(cp)
         }
         return sb.toString()
     }
@@ -54,7 +62,7 @@ object VoiceTranscriptGuard {
         cleaned = BRACKETED_NON_SPEECH_REGEX.replace(cleaned, " ")
         cleaned = WHITESPACE_REGEX.replace(cleaned, " ").trim()
         if (cleaned.isEmpty()) return ""
-        if (cleaned.none { it.isLetterOrDigit() }) return ""
+        if (cleaned.codePoints().noneMatch { Character.isLetterOrDigit(it) }) return ""
         for (bad in HALLUCINATION_SUBSTRINGS) {
             if (cleaned.contains(bad, ignoreCase = true)) return ""
         }
@@ -69,11 +77,44 @@ object VoiceTranscriptGuard {
         return cleaned
     }
 
+    /**
+     * Normalizes CTC offline ASR text: collapses Unicode whitespace (including U+3000), strips spaces
+     * between CJK ideographs and/or CJK fullwidth punctuation (preserving English word boundaries and
+     * CJK↔Latin/digit spaces like "打開 Google Maps"), and drops punctuation-only outputs.
+     */
+    fun sanitizeCtcText(raw: String): String {
+        if (raw.isEmpty()) return ""
+        val collapsed = WHITESPACE_REGEX.replace(raw, " ").trim()
+        if (collapsed.isEmpty()) return ""
+        val sb = StringBuilder(collapsed.length)
+        var i = 0
+        while (i < collapsed.length) {
+            val cp = Character.codePointAt(collapsed, i)
+            if (cp == ' '.code && i > 0 && i + 1 < collapsed.length) {
+                val prevCp = Character.codePointBefore(collapsed, i)
+                val nextCp = Character.codePointAt(collapsed, i + 1)
+                val dropSpace = (isCjkIdeograph(prevCp) && isCjkIdeograph(nextCp)) ||
+                    (isCjkIdeograph(prevCp) && isCjkPunctuation(nextCp)) ||
+                    (isCjkPunctuation(prevCp) && isCjkIdeograph(nextCp)) ||
+                    (isCjkPunctuation(prevCp) && isCjkPunctuation(nextCp))
+                if (dropSpace) {
+                    i++
+                    continue
+                }
+            }
+            sb.appendCodePoint(cp)
+            i += Character.charCount(cp)
+        }
+        val cleaned = sb.toString().trim()
+        if (cleaned.isEmpty() || cleaned.codePoints().noneMatch { Character.isLetterOrDigit(it) }) return ""
+        return cleaned
+    }
+
     fun shouldSkipWhisperRefinement(zipformerDraft: String, activeSpeechMs: Long): Boolean {
         val core = extractCoreText(zipformerDraft)
         if (core.isEmpty()) return false
         if (activeSpeechMs < HYBRID_MIN_ACTIVE_SPEECH_MS_FOR_WHISPER) return true
-        val cjkCount = core.count { isCjkIdeograph(it) }
+        val cjkCount = countCjkIdeographs(core)
         return if (cjkCount > 0) {
             cjkCount < HYBRID_MIN_CJK_CHARS_FOR_WHISPER && core.length < HYBRID_MIN_CORE_CHARS_FOR_WHISPER
         } else {
@@ -104,8 +145,8 @@ object VoiceTranscriptGuard {
             return cleanDraft
         }
 
-        val zCjkRatio = zCore.count { isCjkIdeograph(it) }.toFloat() / zCore.length
-        val wCjkRatio = wCore.count { isCjkIdeograph(it) }.toFloat() / wCore.length
+        val zCjkRatio = countCjkIdeographs(zCore).toFloat() / zCore.codePointCount(0, zCore.length)
+        val wCjkRatio = countCjkIdeographs(wCore).toFloat() / wCore.codePointCount(0, wCore.length)
         if (zCjkRatio >= 0.60f && wCjkRatio < 0.40f) return cleanDraft
 
         return cleanWhisper
@@ -248,12 +289,26 @@ object VoiceTranscriptGuard {
         return sb.toString()
     }
 
-    private fun isCjkIdeograph(ch: Char): Boolean {
-        val code = ch.code
-        return code in 0x4E00..0x9FFF ||
-            code in 0x3400..0x4DBF ||
-            code in 0xF900..0xFAFF
+    private fun countCjkIdeographs(text: String): Int {
+        var count = 0
+        var i = 0
+        while (i < text.length) {
+            val cp = Character.codePointAt(text, i)
+            if (isCjkIdeograph(cp)) count++
+            i += Character.charCount(cp)
+        }
+        return count
     }
+
+    private fun isCjkIdeograph(cp: Int): Boolean =
+        cp in 0x4E00..0x9FFF ||
+            cp in 0x3400..0x4DBF ||
+            cp in 0xF900..0xFAFF ||
+            cp in 0x20000..0x323AF ||
+            cp in 0x2F800..0x2FA1F
+
+    private fun isCjkPunctuation(cp: Int): Boolean =
+        cp in 0x3001..0x303F || cp in 0xFF01..0xFF60
 
     private fun containsJapaneseKana(text: String): Boolean =
         text.any { it.code in 0x3040..0x30FF || it.code in 0x31F0..0x31FF }

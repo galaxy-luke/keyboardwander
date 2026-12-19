@@ -23,26 +23,24 @@ import com.keyboardwander.ipc.KeyboardWanderPrefs
 import com.keyboardwander.ipc.OfflineModelRegistry
 import com.keyboardwander.ipc.VoiceAudioMeter
 import com.keyboardwander.ipc.VoiceContract
-import com.keyboardwander.ipc.VoiceTranscriptGuard
-import com.k2fsa.sherpa.onnx.OnlineRecognizer
-import com.k2fsa.sherpa.onnx.OnlineStream
-import com.k2fsa.sherpa.onnx.Vad
 import java.io.File
 import java.util.concurrent.BlockingQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.RejectedExecutionHandler
 import java.util.concurrent.ThreadFactory
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Isolated Continuous Voice Orchestrator Service (android:process=":offline_ai", exported=false).
  *
  * Modularized into single-responsibility collaborators:
- *  - [VoiceModelStore]: per-engine locks & lifecycle for Silero VAD, Whisper-base, Zipformer-small.
+ *  - [VoiceModelStore]: unified single-resident-engine lifecycle for Silero VAD & 3 offline ASR tiers.
  *  - [PcmAudioCapturer]: lock-free AudioRecord + optional NoiseSuppressor + PCM16/RMS/pre-roll scrubbing helpers.
  *  - [GoogleSystemSpeechBridge]: main-thread opt-in Android/Google SpeechRecognizer bridge.
  *
@@ -67,6 +65,8 @@ class OfflineVoiceService : Service() {
         private const val MAX_LIVE_SAMPLES = SAMPLE_RATE * 15
         private const val PRE_ROLL_SAMPLES = SAMPLE_RATE / 2
         private const val PREVIEW_INTERVAL_MS = 450L
+        private const val PREVIEW_INTERVAL_WHISPER_MS = 700L
+        private const val PREVIEW_INTERVAL_FIRERED_MS = 750L
         private const val MIN_PREVIEW_SAMPLES = (SAMPLE_RATE * 0.35f).toInt()
         private const val MIN_COMMIT_SAMPLES = (SAMPLE_RATE * 0.22f).toInt()
         private const val IDLE_TTL_MS = 45_000L
@@ -76,6 +76,7 @@ class OfflineVoiceService : Service() {
             name: String,
             androidPriority: Int,
             queue: BlockingQueue<Runnable> = LinkedBlockingQueue(),
+            rejectedHandler: RejectedExecutionHandler = ThreadPoolExecutor.DiscardPolicy(),
         ): ThreadPoolExecutor = ThreadPoolExecutor(
             1,
             1,
@@ -88,13 +89,32 @@ class OfflineVoiceService : Service() {
                     r.run()
                 }, name)
             },
-            ThreadPoolExecutor.DiscardPolicy(),
+            rejectedHandler,
         )
+
+        private fun hasAudiblePeakRms(samples: FloatArray): Boolean {
+            val win = (SAMPLE_RATE * 16 / 1000).coerceAtLeast(1)
+            var peakSq = 0.0
+            var pos = 0
+            while (pos < samples.size) {
+                val end = minOf(pos + win, samples.size)
+                var sq = 0.0
+                for (i in pos until end) {
+                    val f = samples[i]
+                    if (f.isFinite()) sq += (f * f)
+                }
+                val rmsSq = sq / (end - pos)
+                if (rmsSq > peakSq) peakSq = rmsSq
+                pos = end
+            }
+            return peakSq >= (0.004 * 0.004)
+        }
     }
 
     private class CancellableDecodeTask(
         val sessionNonce: Long,
         val isTail: Boolean = false,
+        val isPreview: Boolean = false,
         private val onRun: () -> Unit,
         private val onCancel: () -> Unit,
     ) : Runnable {
@@ -113,7 +133,14 @@ class OfflineVoiceService : Service() {
 
     private val captureWorker = namedSingleWorker("fk-voice-cap", Process.THREAD_PRIORITY_AUDIO)
     private val decodeQueue = LinkedBlockingQueue<Runnable>()
-    private val decodeWorker = namedSingleWorker("fk-voice-dec", Process.THREAD_PRIORITY_BACKGROUND, decodeQueue)
+    private val decodeWorker = namedSingleWorker(
+        name = "fk-voice-dec",
+        androidPriority = Process.THREAD_PRIORITY_BACKGROUND,
+        queue = decodeQueue,
+        rejectedHandler = RejectedExecutionHandler { r, _ ->
+            (r as? CancellableDecodeTask)?.cancelAndScrub()
+        },
+    )
     private val modelLoader = namedSingleWorker("fk-voice-load", Process.THREAD_PRIORITY_BACKGROUND)
     private val stopSignalWorker = namedSingleWorker("fk-voice-stop", Process.THREAD_PRIORITY_DEFAULT)
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -179,11 +206,29 @@ class OfflineVoiceService : Service() {
             task.cancelAndScrub()
             return
         }
-        if (!task.isTail) {
+        if (task.isPreview) {
+            if (decodeQueue.any { it is CancellableDecodeTask && !it.isPreview }) {
+                task.cancelAndScrub()
+                return
+            }
             while (decodeQueue.size >= MAX_PENDING_DECODE_TASKS) {
-                val oldest = decodeQueue.firstOrNull { it is CancellableDecodeTask && !it.isTail } as? CancellableDecodeTask
-                if (oldest != null && decodeQueue.remove(oldest)) {
-                    oldest.cancelAndScrub()
+                val oldestPreview = decodeQueue.firstOrNull {
+                    it is CancellableDecodeTask && it.isPreview
+                } as? CancellableDecodeTask
+                if (oldestPreview != null && decodeQueue.remove(oldestPreview)) {
+                    oldestPreview.cancelAndScrub()
+                } else {
+                    task.cancelAndScrub()
+                    return
+                }
+            }
+        } else if (!task.isTail) {
+            while (decodeQueue.size >= MAX_PENDING_DECODE_TASKS) {
+                val oldestPreview = decodeQueue.firstOrNull {
+                    it is CancellableDecodeTask && it.isPreview
+                } as? CancellableDecodeTask
+                if (oldestPreview != null && decodeQueue.remove(oldestPreview)) {
+                    oldestPreview.cancelAndScrub()
                 } else {
                     break
                 }
@@ -221,27 +266,15 @@ class OfflineVoiceService : Service() {
             mainHandler.removeCallbacks(idleShutdownRunnable)
 
             val vadThresh = (vadThresholdX100.coerceIn(30, 85)) / 100f
-            val isHybrid = (engineMode == KeyboardWanderPrefs.VOICE_HYBRID)
-            val useZipformer = (engineMode == KeyboardWanderPrefs.VOICE_ZIPFORMER)
-            val zipDir = if (useZipformer || isHybrid) resolveZipformerModelDir() else null
-            val whispDir = if (!useZipformer || isHybrid) resolveWhisperModelDir() else null
+            val modelDir = OfflineModelRegistry.resolveDirForEngine(this@OfflineVoiceService, engineMode) ?: return
 
             modelLoader.execute {
-                if (serviceDestroyed.get() || activeNonce.get() != 0L || recording.get()) return@execute
+                val cancelled = { serviceDestroyed.get() || activeNonce.get() != 0L || recording.get() }
+                if (cancelled()) return@execute
                 try {
-                    modelStore.ensureSileroVad(vadThresh)
-                    when {
-                        isHybrid && zipDir != null && whispDir != null -> {
-                            modelStore.ensureZipformerRecognizer(zipDir, keepWhisper = true, hybridMode = true)
-                            modelStore.ensureWhisperRecognizer(whispDir, keepZipformer = true)
-                        }
-                        useZipformer && zipDir != null -> {
-                            modelStore.ensureZipformerRecognizer(zipDir, keepWhisper = false, hybridMode = false)
-                        }
-                        whispDir != null -> {
-                            modelStore.ensureWhisperRecognizer(whispDir, keepZipformer = false)
-                        }
-                    }
+                    modelStore.ensureSileroVad(vadThresh, isCancelled = cancelled)
+                    if (cancelled()) return@execute
+                    modelStore.ensureOfflineRecognizer(engineMode, modelDir, isCancelled = cancelled)
                 } catch (t: Throwable) {
                     Log.w(TAG, "prewarm model load exception: ${t.javaClass.simpleName}: ${t.message}")
                 }
@@ -272,22 +305,12 @@ class OfflineVoiceService : Service() {
             }
 
             val useGoogleSystem = (engineMode == KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM)
-            val isHybrid = (engineMode == KeyboardWanderPrefs.VOICE_HYBRID)
-            val useZipformer = (engineMode == KeyboardWanderPrefs.VOICE_ZIPFORMER)
-            val zipDir = if (!useGoogleSystem && (useZipformer || isHybrid)) resolveZipformerModelDir() else null
-            val whispDir = if (!useGoogleSystem && (!useZipformer || isHybrid)) resolveWhisperModelDir() else null
-            if (!useGoogleSystem) {
-                val missingMsg = when {
-                    isHybrid && (zipDir == null || whispDir == null) -> "兩段式混合模式需同時安裝 Zipformer 與 Whisper 模型"
-                    useZipformer && zipDir == null -> "Zipformer-small model missing"
-                    !useZipformer && !isHybrid && whispDir == null -> "Whisper-base int8 model missing"
-                    else -> null
-                }
-                if (missingMsg != null) {
-                    errorCount++
-                    runCatching { callback.onError(sessionNonce, VoiceContract.ERR_MODEL_MISSING, missingMsg) }
-                    return false
-                }
+            val modelDir = if (!useGoogleSystem) OfflineModelRegistry.resolveDirForEngine(this@OfflineVoiceService, engineMode) else null
+            if (!useGoogleSystem && modelDir == null) {
+                errorCount++
+                val missingMsg = "${OfflineModelRegistry.engineDisplayName(engineMode)} 未安裝"
+                runCatching { callback.onError(sessionNonce, VoiceContract.ERR_MODEL_MISSING, missingMsg) }
+                return false
             }
 
             mainHandler.removeCallbacks(idleShutdownRunnable)
@@ -384,12 +407,8 @@ class OfflineVoiceService : Service() {
                 }
                 when {
                     useGoogleSystem -> googleSpeechBridge.startSession(sessionNonce, convertToTaiwanTrad, timeoutMs, callback)
-                    isHybrid && zipDir != null && whispDir != null ->
-                        runZipformerContinuousSession(sessionNonce, zipDir, timeoutMs, vadThresh, callback, whisperDirForHybrid = whispDir)
-                    useZipformer && zipDir != null ->
-                        runZipformerContinuousSession(sessionNonce, zipDir, timeoutMs, vadThresh, callback, whisperDirForHybrid = null)
-                    whispDir != null ->
-                        runWhisperContinuousSession(sessionNonce, whispDir, timeoutMs, vadThresh, callback)
+                    modelDir != null ->
+                        runOfflineContinuousSession(sessionNonce, engineMode, modelDir, timeoutMs, vadThresh, callback)
                 }
             }
             return true
@@ -453,11 +472,12 @@ class OfflineVoiceService : Service() {
 
         override fun getStatusJson(): String {
             assertSameUid()
-            val whisperReady = resolveWhisperModelDir() != null
-            val zipReady = resolveZipformerModelDir() != null
+            val zipformerCtcReady = OfflineModelRegistry.isZipformerCtcReady(this@OfflineVoiceService)
+            val whisperSmallReady = OfflineModelRegistry.isWhisperSmallReady(this@OfflineVoiceService)
+            val fireRedCtcReady = OfflineModelRegistry.isFireRedCtcReady(this@OfflineVoiceService)
             val vadLoaded = modelStore.isVadLoaded()
-            return "{\"protocol\":${VoiceContract.PROTOCOL_VERSION},\"whisper_ready\":$whisperReady," +
-                "\"zipformer_ready\":$zipReady,\"vad_loaded\":$vadLoaded," +
+            return "{\"protocol\":${VoiceContract.PROTOCOL_VERSION},\"zipformer_ctc_ready\":$zipformerCtcReady," +
+                "\"whisper_small_ready\":$whisperSmallReady,\"firered_ctc_ready\":$fireRedCtcReady,\"vad_loaded\":$vadLoaded," +
                 "\"last_ttft_ms\":${modelStore.lastTtftMs},\"last_rtf_x100\":${modelStore.lastRtfX100},\"errors\":$errorCount}"
         }
     }
@@ -551,13 +571,19 @@ class OfflineVoiceService : Service() {
         super.onDestroy()
     }
 
-    private fun runWhisperContinuousSession(
+    private fun runOfflineContinuousSession(
         sessionNonce: Long,
+        engineMode: Int,
         modelDir: File,
         silenceTimeoutMs: Long,
         vadThreshold: Float,
         callback: IVoiceCallback,
     ) {
+        val previewIntervalMs = when (engineMode) {
+            KeyboardWanderPrefs.VOICE_WHISPER_SMALL -> PREVIEW_INTERVAL_WHISPER_MS
+            KeyboardWanderPrefs.VOICE_FIRERED_CTC -> PREVIEW_INTERVAL_FIRERED_MS
+            else -> PREVIEW_INTERVAL_MS
+        }
         val liveBuf = FloatArray(MAX_LIVE_SAMPLES)
         val chunkShorts = ShortArray(VAD_WINDOW)
         val chunkFloats = FloatArray(VAD_WINDOW)
@@ -566,25 +592,37 @@ class OfflineVoiceService : Service() {
         var tailTaskEnqueued = false
         val modelsReady = AtomicBoolean(false)
         val modelFailed = AtomicBoolean(false)
-        var vadInst: Vad? = null
+        val modelFailCode = AtomicInteger(VoiceContract.ERR_MODEL_MISSING)
+        val modelFailDetail = AtomicReference<String?>(null)
+        val vadReady = AtomicBoolean(false)
+        val decodeErrorEmitted = AtomicBoolean(false)
+        var enqueuedCommit = false
 
         try {
-            val alreadyLoaded = modelStore.isWhisperLoaded() && modelStore.isVadLoadedFor(vadThreshold)
+            val alreadyLoaded = modelStore.isOfflineLoadedFor(engineMode) && modelStore.isVadLoadedFor(vadThreshold)
             if (alreadyLoaded) {
-                vadInst = modelStore.ensureSileroVad(vadThreshold)
+                vadReady.set(modelStore.ensureSileroVad(vadThreshold, isCancelled = { isSessionKilled(sessionNonce) }))
                 modelsReady.set(true)
             } else {
                 modelLoader.execute {
                     try {
-                        val ok = modelStore.ensureWhisperRecognizer(
+                        val cancelled = { isSessionKilled(sessionNonce) }
+                        val ok = modelStore.ensureOfflineRecognizer(
+                            engineMode = engineMode,
                             modelDir = modelDir,
-                            keepZipformer = false,
-                            isCancelled = { isSessionKilled(sessionNonce) },
+                            isCancelled = cancelled,
                         )
-                        vadInst = if (ok) modelStore.ensureSileroVad(vadThreshold) else null
-                        if (!ok) modelFailed.set(true)
+                        if (ok) {
+                            vadReady.set(modelStore.ensureSileroVad(vadThreshold, isCancelled = cancelled))
+                        } else if (!cancelled()) {
+                            modelFailCode.set(VoiceContract.ERR_MODEL_MISSING)
+                            modelFailDetail.set("離線語音模型檔案缺失")
+                            modelFailed.set(true)
+                        }
                     } catch (t: Throwable) {
-                        Log.e(TAG, "Whisper/VAD model load exception: ${t.javaClass.simpleName}: ${t.message}", t)
+                        Log.e(TAG, "Offline ASR/VAD model load exception: ${t.javaClass.simpleName}: ${t.message}", t)
+                        modelFailCode.set(VoiceContract.ERR_ENGINE_ERR)
+                        modelFailDetail.set("模型載入失敗（記憶體不足或引擎異常）")
                         modelFailed.set(true)
                     } finally {
                         modelsReady.set(true)
@@ -618,7 +656,9 @@ class OfflineVoiceService : Service() {
                 if (modelFailed.get()) {
                     if (!isSessionKilled(sessionNonce)) {
                         errorCount++
-                        runCatching { callback.onError(sessionNonce, VoiceContract.ERR_MODEL_MISSING, "Whisper model load failed") }
+                        val code = modelFailCode.get()
+                        val detail = modelFailDetail.get() ?: "Offline voice model load failed"
+                        runCatching { callback.onError(sessionNonce, code, detail) }
                     }
                     return
                 }
@@ -626,7 +666,7 @@ class OfflineVoiceService : Service() {
                     NativePcmWipe.scrub(liveBuf, liveLen)
                     liveLen = 0
                     hasAudioActivity = false
-                    modelStore.withVadLock { vadInst?.reset() }
+                    modelStore.resetVad()
                 }
 
                 val read = rec.read(chunkShorts, 0, chunkShorts.size)
@@ -652,40 +692,28 @@ class OfflineVoiceService : Service() {
                     liveLen += toCopy
                 }
 
-                val v = if (modelsReady.get()) vadInst else null
+                val isVadReady = modelsReady.get() && vadReady.get() && modelStore.isVadLoaded()
                 var vadDetected = false
-                if (v != null) {
+                if (isVadReady) {
                     if (!vadCaughtUp) {
                         vadCaughtUp = true
-                        modelStore.withVadLock {
-                            var off = 0
-                            while (off + VAD_WINDOW <= liveLen) {
-                                val w = liveBuf.copyOfRange(off, off + VAD_WINDOW)
-                                v.acceptWaveform(w)
-                                NativePcmWipe.scrub(w)
-                                off += VAD_WINDOW
-                            }
-                            vadDetected = v.isSpeechDetected()
-                        }
+                        vadDetected = modelStore.catchUpVadWaveform(liveBuf, liveLen)
                     } else {
                         val shortFrame = if (read == VAD_WINDOW) null else chunkFloats.copyOf(read)
                         val frame = shortFrame ?: chunkFloats
                         try {
-                            modelStore.withVadLock {
-                                v.acceptWaveform(frame)
-                                vadDetected = v.isSpeechDetected()
-                            }
+                            vadDetected = modelStore.acceptVadWaveform(frame)
                         } finally {
                             if (shortFrame != null) NativePcmWipe.scrub(shortFrame)
                         }
                     }
                 }
 
-                val speechDetected = VoiceAudioMeter.isPcmSpeechActive(rms, vadReady = v != null, vadDetected = vadDetected)
+                val speechDetected = VoiceAudioMeter.isPcmSpeechActive(rms, vadReady = isVadReady, vadDetected = vadDetected)
                 if (speechDetected) {
                     lastHumanSpeechMs = now
                     hasAudioActivity = true
-                } else if (rms.isFinite() && rms > 0f) {
+                } else if (rms.isFinite() && rms > 0f && (isVadReady || rms <= VoiceAudioMeter.PCM_NOISE_FLOOR_RMS)) {
                     ambientRms = (ambientRms * 0.92f + rms * 0.08f).coerceIn(0.004f, 0.025f)
                 }
                 val effectiveLevel = if (speechDetected) {
@@ -701,7 +729,7 @@ class OfflineVoiceService : Service() {
                 }
 
                 if (modelsReady.get() && hasAudioActivity && liveLen >= MIN_PREVIEW_SAMPLES &&
-                    now - lastPreviewMs >= PREVIEW_INTERVAL_MS
+                    now - lastPreviewMs >= previewIntervalMs && !interruptRequested.get()
                 ) {
                     val previewRange = VoiceAudioMeter.findActiveSpeechRange(
                         samples = liveBuf,
@@ -711,6 +739,7 @@ class OfflineVoiceService : Service() {
                     )
                     if (previewRange != null &&
                         previewRange.endSampleExclusive - previewRange.startSample >= MIN_PREVIEW_SAMPLES &&
+                        !interruptRequested.get() &&
                         previewBusy.compareAndSet(false, true)
                     ) {
                         lastPreviewMs = now
@@ -722,20 +751,24 @@ class OfflineVoiceService : Service() {
                                 CancellableDecodeTask(
                                     sessionNonce = sessionNonce,
                                     isTail = false,
+                                    isPreview = true,
                                     onRun = {
                                         try {
                                             if (isSessionKilled(sessionNonce) || activeNonce.get() != sessionNonce) return@CancellableDecodeTask
-                                            val text = modelStore.decodeWhisperSamples(snapshot)
+                                            val text = modelStore.decodeOfflineSamples(snapshot, engineMode)
                                             if (text.isNotEmpty() && isSessionStillDeliverable(sessionNonce) &&
                                                 recording.get() && utteranceEpoch.get() == epochSnap
                                             ) {
                                                 runCatching {
                                                     callback.onTranscript(
                                                         sessionNonce, epochSnap, rev, VoiceContract.PHASE_PARTIAL,
-                                                        KeyboardWanderPrefs.VOICE_WHISPER, text, modelStore.lastTtftMs,
+                                                        engineMode, text, modelStore.lastTtftMs,
                                                     )
                                                 }
                                             }
+                                        } catch (t: Throwable) {
+                                            errorCount++
+                                            Log.e(TAG, "Preview decode failed: ${t.javaClass.simpleName}: ${t.message}", t)
                                         } finally {
                                             NativePcmWipe.scrub(snapshot)
                                             previewBusy.set(false)
@@ -754,30 +787,42 @@ class OfflineVoiceService : Service() {
                     }
                 }
 
-                if (v != null) {
-                    while (!isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce) {
-                        val samples: FloatArray = modelStore.withVadLock {
-                            if (v.empty()) return@withVadLock FloatArray(0)
-                            val seg = v.front()
-                            v.pop()
-                            seg.samples
+                if (isVadReady && !interruptRequested.get()) {
+                    var multiSegDrain = false
+                    while (!isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce && !interruptRequested.get()) {
+                        val popped = modelStore.popVadSegment() ?: break
+                        val samples = popped.first
+                        val hasMore = popped.second
+                        if (hasMore) multiSegDrain = true
+                        if (samples.isEmpty()) {
+                            if (!hasMore) {
+                                NativePcmWipe.scrub(liveBuf, liveLen)
+                                liveLen = 0
+                                hasAudioActivity = false
+                            }
+                            break
                         }
-                        if (samples.isEmpty()) break
-                        val useFullBuf = hasAudioActivity && liveLen >= MIN_COMMIT_SAMPLES
+                        val useFullBuf = !multiSegDrain && !hasMore && hasAudioActivity &&
+                            liveLen in MIN_COMMIT_SAMPLES until MAX_LIVE_SAMPLES
                         val commitSamples = if (useFullBuf) liveBuf.copyOf(liveLen) else samples.copyOf()
                         NativePcmWipe.scrub(samples)
-                        NativePcmWipe.scrub(liveBuf, liveLen)
-                        liveLen = 0
-                        hasAudioActivity = false
+                        if (useFullBuf || !hasMore) {
+                            NativePcmWipe.scrub(liveBuf, liveLen)
+                            liveLen = 0
+                            hasAudioActivity = false
+                        }
                         if (commitSamples.size >= MIN_COMMIT_SAMPLES && !decodeWorker.isShutdown) {
                             val epochForSeg = utteranceEpoch.getAndIncrement()
                             val ambientRmsSnap = ambientRms
+                            enqueuedCommit = true
                             runCatching { callback.onStateChanged(sessionNonce, VoiceContract.STATE_TRANSCRIBING) }
                             enqueueDecodeTask(
                                 CancellableDecodeTask(
                                     sessionNonce = sessionNonce,
                                     isTail = false,
+                                    isPreview = false,
                                     onRun = {
+                                        var commitFailed = false
                                         try {
                                             if (isSessionKilled(sessionNonce) || activeNonce.get() != sessionNonce) return@CancellableDecodeTask
                                             val speechRange = VoiceAudioMeter.findActiveSpeechRange(
@@ -785,14 +830,17 @@ class OfflineVoiceService : Service() {
                                                 length = commitSamples.size,
                                                 sampleRate = SAMPLE_RATE,
                                                 ambientRms = ambientRmsSnap,
-                                            ) ?: return@CancellableDecodeTask
-                                            val trimmed = if (speechRange.startSample == 0 && speechRange.endSampleExclusive == commitSamples.size) {
-                                                commitSamples
-                                            } else {
-                                                commitSamples.copyOfRange(speechRange.startSample, speechRange.endSampleExclusive)
+                                            )
+                                            val trimmed = when {
+                                                speechRange == null && engineMode == KeyboardWanderPrefs.VOICE_WHISPER_SMALL &&
+                                                    !hasAudiblePeakRms(commitSamples) -> return@CancellableDecodeTask
+                                                speechRange == null -> commitSamples
+                                                speechRange.startSample == 0 && speechRange.endSampleExclusive == commitSamples.size ->
+                                                    commitSamples
+                                                else -> commitSamples.copyOfRange(speechRange.startSample, speechRange.endSampleExclusive)
                                             }
                                             val text = try {
-                                                modelStore.decodeWhisperSamples(trimmed)
+                                                modelStore.decodeOfflineSamples(trimmed, engineMode)
                                             } finally {
                                                 if (trimmed !== commitSamples) NativePcmWipe.scrub(trimmed)
                                             }
@@ -800,19 +848,34 @@ class OfflineVoiceService : Service() {
                                                 runCatching {
                                                     callback.onTranscript(
                                                         sessionNonce, epochForSeg, 999, VoiceContract.PHASE_FINAL_REPLACE,
-                                                        KeyboardWanderPrefs.VOICE_WHISPER, text, modelStore.lastTtftMs,
+                                                        engineMode, text, modelStore.lastTtftMs,
                                                     )
+                                                }
+                                            }
+                                        } catch (t: Throwable) {
+                                            commitFailed = true
+                                            errorCount++
+                                            decodeErrorEmitted.set(true)
+                                            Log.e(TAG, "Commit decode failed: ${t.javaClass.simpleName}: ${t.message}", t)
+                                            if (!isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce) {
+                                                runCatching {
+                                                    callback.onError(sessionNonce, VoiceContract.ERR_ENGINE_ERR, "語音辨識發生異常（可能記憶體不足）")
                                                 }
                                             }
                                         } finally {
                                             NativePcmWipe.scrub(commitSamples)
-                                            if (!isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce && recording.get()) {
+                                            if (!commitFailed && !isSessionKilled(sessionNonce) &&
+                                                activeNonce.get() == sessionNonce && recording.get()
+                                            ) {
                                                 runCatching { callback.onStateChanged(sessionNonce, VoiceContract.STATE_LISTENING) }
                                             }
                                         }
                                     },
                                     onCancel = {
                                         NativePcmWipe.scrub(commitSamples)
+                                        if (!isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce && recording.get()) {
+                                            runCatching { callback.onStateChanged(sessionNonce, VoiceContract.STATE_LISTENING) }
+                                        }
                                     },
                                 ),
                             )
@@ -844,7 +907,7 @@ class OfflineVoiceService : Service() {
             } else {
                 VoiceContract.STATE_PAUSED_MANUAL
             }
-            if (!isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce &&
+            if (!isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce && !modelFailed.get() &&
                 hasAudioActivity && liveLen >= MIN_COMMIT_SAMPLES && !decodeWorker.isShutdown
             ) {
                 val tail = liveBuf.copyOf(liveLen)
@@ -856,24 +919,41 @@ class OfflineVoiceService : Service() {
                     CancellableDecodeTask(
                         sessionNonce = sessionNonce,
                         isTail = true,
+                        isPreview = false,
                         onRun = {
+                            var tailFailed = false
                             try {
                                 if (isSessionKilled(sessionNonce) || activeNonce.get() != sessionNonce) return@CancellableDecodeTask
-                                modelStore.ensureWhisperRecognizer(modelDir, isCancelled = { isSessionKilled(sessionNonce) })
+                                val ok = modelStore.ensureOfflineRecognizer(
+                                    engineMode,
+                                    modelDir,
+                                    isCancelled = { isSessionKilled(sessionNonce) },
+                                )
+                                if (!ok) {
+                                    if (!isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce) {
+                                        tailFailed = true
+                                        decodeErrorEmitted.set(true)
+                                        errorCount++
+                                        runCatching { callback.onError(sessionNonce, VoiceContract.ERR_MODEL_MISSING, "離線語音模型檔案缺失") }
+                                    }
+                                    return@CancellableDecodeTask
+                                }
                                 if (isSessionKilled(sessionNonce) || activeNonce.get() != sessionNonce) return@CancellableDecodeTask
                                 val speechRange = VoiceAudioMeter.findActiveSpeechRange(
                                     samples = tail,
                                     length = tail.size,
                                     sampleRate = SAMPLE_RATE,
                                     ambientRms = ambientRmsSnap,
-                                ) ?: return@CancellableDecodeTask
-                                val trimmedTail = if (speechRange.startSample == 0 && speechRange.endSampleExclusive == tail.size) {
-                                    tail
-                                } else {
-                                    tail.copyOfRange(speechRange.startSample, speechRange.endSampleExclusive)
+                                )
+                                val trimmedTail = when {
+                                    speechRange == null && engineMode == KeyboardWanderPrefs.VOICE_WHISPER_SMALL ->
+                                        return@CancellableDecodeTask
+                                    speechRange == null -> tail
+                                    speechRange.startSample == 0 && speechRange.endSampleExclusive == tail.size -> tail
+                                    else -> tail.copyOfRange(speechRange.startSample, speechRange.endSampleExclusive)
                                 }
                                 val text = try {
-                                    modelStore.decodeWhisperSamples(trimmedTail)
+                                    modelStore.decodeOfflineSamples(trimmedTail, engineMode)
                                 } finally {
                                     if (trimmedTail !== tail) NativePcmWipe.scrub(trimmedTail)
                                 }
@@ -881,13 +961,25 @@ class OfflineVoiceService : Service() {
                                     runCatching {
                                         callback.onTranscript(
                                             sessionNonce, ep, 999, VoiceContract.PHASE_FINAL_REPLACE,
-                                            KeyboardWanderPrefs.VOICE_WHISPER, text, modelStore.lastTtftMs,
+                                            engineMode, text, modelStore.lastTtftMs,
                                         )
+                                    }
+                                }
+                            } catch (t: Throwable) {
+                                tailFailed = true
+                                errorCount++
+                                decodeErrorEmitted.set(true)
+                                Log.e(TAG, "Tail decode failed: ${t.javaClass.simpleName}: ${t.message}", t)
+                                if (!isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce) {
+                                    runCatching {
+                                        callback.onError(sessionNonce, VoiceContract.ERR_ENGINE_ERR, "語音辨識發生異常（可能記憶體不足）")
                                     }
                                 }
                             } finally {
                                 NativePcmWipe.scrub(tail)
-                                if (!isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce) {
+                                if (!tailFailed && !decodeErrorEmitted.get() &&
+                                    !isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce
+                                ) {
                                     runCatching { callback.onStateChanged(sessionNonce, exitState) }
                                 }
                                 synchronized(sessionLock) {
@@ -905,7 +997,38 @@ class OfflineVoiceService : Service() {
                         },
                     ),
                 )
-            } else if (!isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce) {
+            } else if (!isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce && !modelFailed.get() &&
+                enqueuedCommit && !decodeWorker.isShutdown
+            ) {
+                tailTaskEnqueued = true
+                enqueueDecodeTask(
+                    CancellableDecodeTask(
+                        sessionNonce = sessionNonce,
+                        isTail = true,
+                        isPreview = false,
+                        onRun = {
+                            try {
+                                if (!decodeErrorEmitted.get() && !isSessionKilled(sessionNonce) &&
+                                    activeNonce.get() == sessionNonce
+                                ) {
+                                    runCatching { callback.onStateChanged(sessionNonce, exitState) }
+                                }
+                            } finally {
+                                synchronized(sessionLock) {
+                                    if (activeNonce.get() == sessionNonce) activeNonce.set(0L)
+                                }
+                                scheduleIdleShutdown()
+                            }
+                        },
+                        onCancel = {
+                            synchronized(sessionLock) {
+                                if (activeNonce.get() == sessionNonce) activeNonce.set(0L)
+                            }
+                            scheduleIdleShutdown()
+                        },
+                    ),
+                )
+            } else if (!isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce && !decodeErrorEmitted.get()) {
                 runCatching { callback.onStateChanged(sessionNonce, exitState) }
             }
         } catch (t: Throwable) {
@@ -915,476 +1038,6 @@ class OfflineVoiceService : Service() {
             }
         } finally {
             NativePcmWipe.scrub(liveBuf)
-            NativePcmWipe.scrub(chunkShorts)
-            NativePcmWipe.scrub(chunkFloats)
-            modelStore.resetVad()
-            audioCapturer.releaseOnCaptureThread()
-            var shouldDemote = false
-            synchronized(sessionLock) {
-                if (activeNonce.get() == sessionNonce) {
-                    shouldDemote = true
-                    if (!tailTaskEnqueued) activeNonce.set(0L)
-                }
-            }
-            if (shouldDemote) {
-                requestDemoteForegroundAsync(if (tailTaskEnqueued) sessionNonce else 0L)
-            }
-            if (!tailTaskEnqueued) {
-                scheduleIdleShutdown()
-            }
-        }
-    }
-
-    private fun runZipformerContinuousSession(
-        sessionNonce: Long,
-        modelDir: File,
-        silenceTimeoutMs: Long,
-        vadThreshold: Float,
-        callback: IVoiceCallback,
-        whisperDirForHybrid: File? = null,
-    ) {
-        val isHybrid = whisperDirForHybrid != null
-        val emitMode = if (isHybrid) KeyboardWanderPrefs.VOICE_HYBRID else KeyboardWanderPrefs.VOICE_ZIPFORMER
-        val chunkShorts = ShortArray(VAD_WINDOW)
-        val chunkFloats = FloatArray(VAD_WINDOW)
-        val preLoadBuf = FloatArray(MAX_LIVE_SAMPLES)
-        var preLoadLen = 0
-        val hybridLiveBuf = if (isHybrid) FloatArray(MAX_LIVE_SAMPLES) else null
-        var hybridLiveLen = 0
-        var tailTaskEnqueued = false
-        var timedOut = false
-        var stream: OnlineStream? = null
-        var recog: OnlineRecognizer? = null
-        var vadInst: Vad? = null
-        val zipReadyFlag = AtomicBoolean(false)
-        val modelFailed = AtomicBoolean(false)
-
-        try {
-            val zipAlreadyLoaded = modelStore.getLoadedZipformerFor(isHybrid)
-            val whispOkOrUnneeded = !isHybrid || modelStore.isWhisperLoaded()
-            val vadAlreadyLoaded = modelStore.isVadLoadedFor(vadThreshold)
-            if (zipAlreadyLoaded != null && whispOkOrUnneeded && vadAlreadyLoaded) {
-                recog = zipAlreadyLoaded
-                vadInst = modelStore.ensureSileroVad(vadThreshold)
-                zipReadyFlag.set(true)
-            } else {
-                modelLoader.execute {
-                    try {
-                        val loadedZip = modelStore.ensureZipformerRecognizer(
-                            modelDir = modelDir,
-                            keepWhisper = isHybrid,
-                            hybridMode = isHybrid,
-                            isCancelled = { isSessionKilled(sessionNonce) },
-                        )
-                        if (loadedZip == null) {
-                            modelFailed.set(true)
-                        } else {
-                            recog = loadedZip
-                            vadInst = runCatching { modelStore.ensureSileroVad(vadThreshold) }
-                                .onFailure { Log.w(TAG, "Silero VAD load failed in Zipformer mode: ${it.message}") }
-                                .getOrNull()
-                            zipReadyFlag.set(true)
-                            if (whisperDirForHybrid != null) {
-                                runCatching {
-                                    modelStore.ensureWhisperRecognizer(
-                                        modelDir = whisperDirForHybrid,
-                                        keepZipformer = true,
-                                        isCancelled = { isSessionKilled(sessionNonce) },
-                                    )
-                                }.onFailure {
-                                    Log.w(TAG, "Hybrid Whisper load failed (continuing with Zipformer): ${it.message}")
-                                }
-                            }
-                        }
-                    } catch (t: Throwable) {
-                        Log.e(TAG, "Zipformer model load exception: ${t.javaClass.simpleName}: ${t.message}", t)
-                        modelFailed.set(true)
-                    }
-                }
-            }
-
-            if (activeNonce.get() != sessionNonce || isSessionKilled(sessionNonce)) return
-            val rec: AudioRecord = audioCapturer.startRecording {
-                activeNonce.get() != sessionNonce || isSessionKilled(sessionNonce)
-            } ?: run {
-                if (activeNonce.get() == sessionNonce && !isSessionKilled(sessionNonce)) {
-                    errorCount++
-                    runCatching { callback.onError(sessionNonce, VoiceContract.ERR_ENGINE_ERR, "AudioRecord init failed") }
-                }
-                return
-            }
-            runCatching { callback.onStateChanged(sessionNonce, VoiceContract.STATE_LISTENING) }
-
-            var totalNonZero = 0
-            var zeroFrames = 0
-            var rev = 0
-            var lastText = ""
-            var lastHumanSpeechMs = SystemClock.elapsedRealtime()
-            var lastLevelEmitMs = 0L
-            var ambientRms = 0.008f
-
-            while (recording.get() && !finishRequested.get() && activeNonce.get() == sessionNonce && !isSessionKilled(sessionNonce)) {
-                if (modelFailed.get()) {
-                    if (!isSessionKilled(sessionNonce)) {
-                        errorCount++
-                        runCatching { callback.onError(sessionNonce, VoiceContract.ERR_MODEL_MISSING, "Zipformer model incomplete") }
-                    }
-                    return
-                }
-                if (interruptRequested.compareAndSet(true, false)) {
-                    val activeRecog = recog
-                    val activeStream = stream
-                    if (activeRecog != null && activeStream != null) {
-                        modelStore.withZipformerLock { loaded ->
-                            if (loaded === activeRecog) activeRecog.reset(activeStream)
-                        }
-                    }
-                    NativePcmWipe.scrub(preLoadBuf, preLoadLen)
-                    preLoadLen = 0
-                    modelStore.withVadLock { vadInst?.reset() }
-                    if (hybridLiveBuf != null && hybridLiveLen > 0) {
-                        NativePcmWipe.scrub(hybridLiveBuf, hybridLiveLen)
-                        hybridLiveLen = 0
-                    }
-                    lastText = ""
-                }
-
-                val read = rec.read(chunkShorts, 0, chunkShorts.size)
-                if (read <= 0) break
-
-                val stats = PcmAudioCapturer.pcm16ToFloatsAndRms(chunkShorts, read, chunkFloats)
-                totalNonZero += stats.nonZeroSamples
-                if (totalNonZero == 0) {
-                    zeroFrames++
-                    if (zeroFrames >= 32) {
-                        errorCount++
-                        runCatching { callback.onError(sessionNonce, VoiceContract.ERR_AUDIO_ZERO_BLOCKED, "All-zero PCM for 1s") }
-                        return
-                    }
-                }
-
-                val rms = stats.rms
-                val shortSlice = if (read == VAD_WINDOW) null else chunkFloats.copyOf(read)
-                val slice = shortSlice ?: chunkFloats
-                val now = SystemClock.elapsedRealtime()
-
-                try {
-                    if (!zipReadyFlag.get() || recog == null) {
-                        val toCopy = minOf(slice.size, MAX_LIVE_SAMPLES - preLoadLen)
-                        if (toCopy > 0) {
-                            System.arraycopy(slice, 0, preLoadBuf, preLoadLen, toCopy)
-                            preLoadLen += toCopy
-                        }
-                        val preSpeech = VoiceAudioMeter.isPcmSpeechActive(rms, vadReady = false, vadDetected = false)
-                        if (preSpeech) {
-                            lastHumanSpeechMs = now
-                        } else if (rms.isFinite() && rms > 0f) {
-                            ambientRms = (ambientRms * 0.92f + rms * 0.08f).coerceIn(0.004f, 0.025f)
-                        }
-                        val preLevel = VoiceAudioMeter.computeAdaptivePcmLevel(rms, ambientRms)
-                        val effectivePreLevel = if (preSpeech) maxOf(preLevel, 38) else preLevel
-                        val silenceElapsed = now - lastHumanSpeechMs
-                        val remSec = VoiceAudioMeter.computeSilenceRemainingSec(silenceElapsed, silenceTimeoutMs)
-                        if (now - lastLevelEmitMs >= VoiceContract.LEVEL_EMIT_INTERVAL_MS) {
-                            lastLevelEmitMs = now
-                            runCatching { callback.onAudioLevel(sessionNonce, effectivePreLevel, preSpeech, remSec) }
-                        }
-                        if (silenceElapsed >= silenceTimeoutMs) {
-                            timedOut = true
-                            break
-                        }
-                        continue
-                    }
-
-                    val activeRecog = recog!!
-                    if (stream == null) {
-                        stream = modelStore.withZipformerLock { loaded ->
-                            if (loaded !== activeRecog) null else activeRecog.createStream("")
-                        }
-                        val activeStream = stream ?: break
-                        if (preLoadLen > 0) {
-                            val preSlice = preLoadBuf.copyOf(preLoadLen)
-                            modelStore.withZipformerLock { loaded ->
-                                if (loaded === activeRecog) {
-                                    activeStream.acceptWaveform(preSlice, SAMPLE_RATE)
-                                    while (activeRecog.isReady(activeStream)) activeRecog.decode(activeStream)
-                                    val t = activeRecog.getResult(activeStream).text.trim()
-                                    if (t.isNotEmpty() && t != lastText) {
-                                        lastText = t
-                                    }
-                                }
-                            }
-                            if (hybridLiveBuf != null) {
-                                val hc = minOf(preSlice.size, MAX_LIVE_SAMPLES - hybridLiveLen)
-                                if (hc > 0) {
-                                    System.arraycopy(preSlice, 0, hybridLiveBuf, hybridLiveLen, hc)
-                                    hybridLiveLen += hc
-                                }
-                            }
-                            NativePcmWipe.scrub(preSlice)
-                            NativePcmWipe.scrub(preLoadBuf, preLoadLen)
-                            preLoadLen = 0
-                            if (lastText.isNotEmpty() && !isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce) {
-                                rev++
-                                lastHumanSpeechMs = now
-                                runCatching {
-                                    callback.onTranscript(
-                                        sessionNonce, utteranceEpoch.get(), rev, VoiceContract.PHASE_PARTIAL,
-                                        emitMode, lastText, 0L,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    val activeStream = stream!!
-
-                    val v = vadInst
-                    val vadDetected = if (v != null) {
-                        modelStore.withVadLock {
-                            v.acceptWaveform(slice)
-                            while (!v.empty()) {
-                                val seg = v.front()
-                                v.pop()
-                                NativePcmWipe.scrub(seg.samples)
-                            }
-                            v.isSpeechDetected()
-                        }
-                    } else {
-                        false
-                    }
-                    val speechDetected = VoiceAudioMeter.isPcmSpeechActive(rms, vadReady = v != null, vadDetected = vadDetected)
-                    if (!speechDetected && rms.isFinite() && rms > 0f) {
-                        ambientRms = (ambientRms * 0.92f + rms * 0.08f).coerceIn(0.004f, 0.025f)
-                    }
-                    val level = VoiceAudioMeter.computeAdaptivePcmLevel(rms, ambientRms)
-
-                    var partialToEmit: String? = null
-                    var finalToEmit: String? = null
-                    modelStore.withZipformerLock { loaded ->
-                        if (loaded === activeRecog) {
-                            activeStream.acceptWaveform(slice, SAMPLE_RATE)
-                            while (activeRecog.isReady(activeStream)) activeRecog.decode(activeStream)
-                            val text = activeRecog.getResult(activeStream).text.trim()
-                            if (text.isNotEmpty() && text != lastText) {
-                                lastText = text
-                                partialToEmit = text
-                            }
-                            if (activeRecog.isEndpoint(activeStream) && lastText.isNotEmpty()) {
-                                finalToEmit = lastText
-                                lastText = ""
-                                activeRecog.reset(activeStream)
-                            }
-                        }
-                    }
-
-                    if (speechDetected || partialToEmit != null || lastText.isNotEmpty()) {
-                        lastHumanSpeechMs = now
-                    }
-
-                    if (hybridLiveBuf != null) {
-                        if (finalToEmit == null && lastText.isEmpty() && !speechDetected &&
-                            hybridLiveLen > PRE_ROLL_SAMPLES * 2 && now - lastHumanSpeechMs > 1_800L
-                        ) {
-                            hybridLiveLen = PcmAudioCapturer.compactPreRoll(hybridLiveBuf, hybridLiveLen, PRE_ROLL_SAMPLES)
-                        }
-                        val toCopy = minOf(slice.size, MAX_LIVE_SAMPLES - hybridLiveLen)
-                        if (toCopy > 0) {
-                            System.arraycopy(slice, 0, hybridLiveBuf, hybridLiveLen, toCopy)
-                            hybridLiveLen += toCopy
-                        }
-                    }
-
-                    if (partialToEmit != null && !isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce) {
-                        rev++
-                        runCatching {
-                            callback.onTranscript(
-                                sessionNonce, utteranceEpoch.get(), rev, VoiceContract.PHASE_PARTIAL,
-                                emitMode, partialToEmit!!, 0L,
-                            )
-                        }
-                    }
-                    if (finalToEmit != null && !isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce) {
-                        val ep = utteranceEpoch.getAndIncrement()
-                        val fallbackDraft = finalToEmit!!
-                        val speechRange = if (isHybrid && hybridLiveBuf != null && hybridLiveLen >= MIN_COMMIT_SAMPLES) {
-                            VoiceAudioMeter.findActiveSpeechRange(
-                                samples = hybridLiveBuf,
-                                length = hybridLiveLen,
-                                sampleRate = SAMPLE_RATE,
-                                ambientRms = ambientRms,
-                            )
-                        } else {
-                            null
-                        }
-                        val activeSpeechMs = speechRange?.activeSpeechMs ?: 0L
-                        val shouldRunWhisper = isHybrid && speechRange != null &&
-                            !VoiceTranscriptGuard.shouldSkipWhisperRefinement(fallbackDraft, activeSpeechMs) &&
-                            !decodeWorker.isShutdown
-                        if (shouldRunWhisper) {
-                            val trimmedSnapshot = hybridLiveBuf!!.copyOfRange(
-                                speechRange!!.startSample,
-                                speechRange.endSampleExclusive,
-                            )
-                            NativePcmWipe.scrub(hybridLiveBuf, hybridLiveLen)
-                            hybridLiveLen = 0
-                            enqueueDecodeTask(
-                                CancellableDecodeTask(
-                                    sessionNonce = sessionNonce,
-                                    isTail = false,
-                                    onRun = {
-                                        try {
-                                            if (isSessionKilled(sessionNonce) || activeNonce.get() != sessionNonce) return@CancellableDecodeTask
-                                            val rawWhisper = modelStore.decodeWhisperSamples(trimmedSnapshot)
-                                            val refined = VoiceTranscriptGuard.reconcileHybridPreOpenCc(fallbackDraft, rawWhisper)
-                                            if (refined.isNotEmpty() && isSessionStillDeliverable(sessionNonce)) {
-                                                runCatching {
-                                                    callback.onTranscript(
-                                                        sessionNonce, ep, 999, VoiceContract.PHASE_FINAL_REPLACE,
-                                                        KeyboardWanderPrefs.VOICE_HYBRID, refined, modelStore.lastTtftMs,
-                                                    )
-                                                }
-                                            }
-                                        } finally {
-                                            NativePcmWipe.scrub(trimmedSnapshot)
-                                        }
-                                    },
-                                    onCancel = {
-                                        NativePcmWipe.scrub(trimmedSnapshot)
-                                    },
-                                ),
-                            )
-                        } else {
-                            if (hybridLiveBuf != null && hybridLiveLen > 0) {
-                                NativePcmWipe.scrub(hybridLiveBuf, hybridLiveLen)
-                                hybridLiveLen = 0
-                            }
-                            runCatching {
-                                callback.onTranscript(
-                                    sessionNonce, ep, 999, VoiceContract.PHASE_FINAL_REPLACE,
-                                    emitMode, fallbackDraft, 0L,
-                                )
-                            }
-                        }
-                    }
-
-                    val silenceElapsed = now - lastHumanSpeechMs
-                    val remSec = VoiceAudioMeter.computeSilenceRemainingSec(silenceElapsed, silenceTimeoutMs)
-                    if (now - lastLevelEmitMs >= VoiceContract.LEVEL_EMIT_INTERVAL_MS) {
-                        lastLevelEmitMs = now
-                        val activeWave = speechDetected || partialToEmit != null
-                        val effectiveLevel = when {
-                            partialToEmit != null -> maxOf(level, 54)
-                            speechDetected -> maxOf(level, 38)
-                            else -> level
-                        }
-                        runCatching { callback.onAudioLevel(sessionNonce, effectiveLevel, activeWave, remSec) }
-                    }
-                    if (silenceElapsed >= silenceTimeoutMs) {
-                        timedOut = true
-                        break
-                    }
-                } finally {
-                    if (shortSlice != null) NativePcmWipe.scrub(shortSlice)
-                }
-            }
-
-            audioCapturer.releaseOnCaptureThread()
-            if (activeNonce.get() == sessionNonce) {
-                requestDemoteForegroundAsync(sessionNonce)
-            }
-            val exitState = if (timedOut && !finishRequested.get()) {
-                VoiceContract.STATE_CLOSED_SILENCE_TIMEOUT
-            } else {
-                VoiceContract.STATE_PAUSED_MANUAL
-            }
-            if (lastText.isNotEmpty() && !isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce) {
-                val ep = utteranceEpoch.getAndIncrement()
-                val fallbackTail = lastText
-                val speechRange = if (isHybrid && hybridLiveBuf != null && hybridLiveLen >= MIN_COMMIT_SAMPLES) {
-                    VoiceAudioMeter.findActiveSpeechRange(
-                        samples = hybridLiveBuf,
-                        length = hybridLiveLen,
-                        sampleRate = SAMPLE_RATE,
-                        ambientRms = ambientRms,
-                    )
-                } else {
-                    null
-                }
-                val activeSpeechMs = speechRange?.activeSpeechMs ?: 0L
-                val shouldRunWhisper = isHybrid && speechRange != null &&
-                    !VoiceTranscriptGuard.shouldSkipWhisperRefinement(fallbackTail, activeSpeechMs) &&
-                    !decodeWorker.isShutdown
-                if (shouldRunWhisper) {
-                    val trimmedTail = hybridLiveBuf!!.copyOfRange(
-                        speechRange!!.startSample,
-                        speechRange.endSampleExclusive,
-                    )
-                    NativePcmWipe.scrub(hybridLiveBuf, hybridLiveLen)
-                    hybridLiveLen = 0
-                    runCatching { callback.onStateChanged(sessionNonce, VoiceContract.STATE_TRANSCRIBING) }
-                    tailTaskEnqueued = true
-                    enqueueDecodeTask(
-                        CancellableDecodeTask(
-                            sessionNonce = sessionNonce,
-                            isTail = true,
-                            onRun = {
-                                try {
-                                    if (isSessionKilled(sessionNonce) || activeNonce.get() != sessionNonce) return@CancellableDecodeTask
-                                    val rawWhisper = modelStore.decodeWhisperSamples(trimmedTail)
-                                    val refined = VoiceTranscriptGuard.reconcileHybridPreOpenCc(fallbackTail, rawWhisper)
-                                    if (refined.isNotEmpty() && isSessionStillDeliverable(sessionNonce)) {
-                                        runCatching {
-                                            callback.onTranscript(
-                                                sessionNonce, ep, 999, VoiceContract.PHASE_FINAL_REPLACE,
-                                                KeyboardWanderPrefs.VOICE_HYBRID, refined, modelStore.lastTtftMs,
-                                            )
-                                        }
-                                    }
-                                } finally {
-                                    NativePcmWipe.scrub(trimmedTail)
-                                    if (!isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce) {
-                                        runCatching { callback.onStateChanged(sessionNonce, exitState) }
-                                    }
-                                    synchronized(sessionLock) {
-                                        if (activeNonce.get() == sessionNonce) activeNonce.set(0L)
-                                    }
-                                    scheduleIdleShutdown()
-                                }
-                            },
-                            onCancel = {
-                                NativePcmWipe.scrub(trimmedTail)
-                                synchronized(sessionLock) {
-                                    if (activeNonce.get() == sessionNonce) activeNonce.set(0L)
-                                }
-                                scheduleIdleShutdown()
-                            },
-                        ),
-                    )
-                } else {
-                    if (hybridLiveBuf != null && hybridLiveLen > 0) {
-                        NativePcmWipe.scrub(hybridLiveBuf, hybridLiveLen)
-                        hybridLiveLen = 0
-                    }
-                    runCatching {
-                        callback.onTranscript(
-                            sessionNonce, ep, 999, VoiceContract.PHASE_FINAL_REPLACE,
-                            emitMode, fallbackTail, 0L,
-                        )
-                        callback.onStateChanged(sessionNonce, exitState)
-                    }
-                }
-            } else if (!isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce) {
-                runCatching { callback.onStateChanged(sessionNonce, exitState) }
-            }
-        } catch (t: Throwable) {
-            errorCount++
-            if (!isSessionKilled(sessionNonce)) {
-                runCatching { callback.onError(sessionNonce, VoiceContract.ERR_ENGINE_ERR, t.javaClass.simpleName) }
-            }
-        } finally {
-            modelStore.withZipformerLock { runCatching { stream?.release() } }
-            NativePcmWipe.scrub(preLoadBuf)
-            if (hybridLiveBuf != null) NativePcmWipe.scrub(hybridLiveBuf)
             NativePcmWipe.scrub(chunkShorts)
             NativePcmWipe.scrub(chunkFloats)
             modelStore.resetVad()
@@ -1434,12 +1087,6 @@ class OfflineVoiceService : Service() {
         mainHandler.removeCallbacks(idleShutdownRunnable)
         mainHandler.postDelayed(idleShutdownRunnable, IDLE_TTL_MS)
     }
-
-    private fun resolveWhisperModelDir(): File? =
-        OfflineModelRegistry.resolveWhisperDir(this)
-
-    private fun resolveZipformerModelDir(): File? =
-        OfflineModelRegistry.resolveZipformerDir(this)
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

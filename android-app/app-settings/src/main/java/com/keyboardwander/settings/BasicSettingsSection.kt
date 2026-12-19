@@ -129,17 +129,18 @@ class BasicSettingsSection(
 
     // Card 5: Voice & Handwriting
     private lateinit var card5View: LinearLayout
-    private lateinit var voiceHybridBadge: TextView
     private lateinit var renderVoiceSourcePills: (VoiceSource?, ImeThemePalette) -> Unit
     private val voiceSourcePills = LinkedHashMap<VoiceSource, TextView>()
     private var lockedVoiceSource: VoiceSource? = null
     private lateinit var voiceSourceHintTv: TextView
     private lateinit var voiceConfirmStrip: VoiceSwitchConfirmStrip
     private lateinit var voicePacksContainer: LinearLayout
-    private lateinit var zipformerRowLabel: TextView
-    private lateinit var zipformerPill: TextView
-    private lateinit var whisperRowLabel: TextView
-    private lateinit var whisperPill: TextView
+    private lateinit var zipformerCtcRowLabel: TextView
+    private lateinit var zipformerCtcPill: TextView
+    private lateinit var whisperSmallRowLabel: TextView
+    private lateinit var whisperSmallPill: TextView
+    private lateinit var fireRedCtcRowLabel: TextView
+    private lateinit var fireRedCtcPill: TextView
     private lateinit var voiceDlContainer: LinearLayout
     private lateinit var voiceDlStatusTv: TextView
     private lateinit var voiceCancelBtn: TextView
@@ -289,9 +290,6 @@ class BasicSettingsSection(
         styleCard4Dynamic(currentPalette)
 
         // Card 5
-        val hybridBadge = state.voiceHybridBadge
-        voiceHybridBadge.text = hybridBadge.orEmpty()
-        voiceHybridBadge.visibility = if (hybridBadge != null) View.VISIBLE else View.GONE
         styleCard5Dynamic(currentPalette)
     }
 
@@ -942,13 +940,11 @@ class BasicSettingsSection(
     }
 
     // -------------------------------------------------------------------------
-    // Card 5: Offline Voice Dual-Source & Dual-Pack + Handwriting Row
+    // Card 5: Offline Voice Dual-Source & 3-Tier Offline Packs + Handwriting Row
     // -------------------------------------------------------------------------
     private fun buildCard5VoiceAndHandwriting(parent: LinearLayout) {
         card5View = makeCard()
         val header = makeCardHeaderRow("離線語音與手寫")
-        voiceHybridBadge = makeBadgeView { onJumpToAdvanced("offline_ai", "voice") }
-        header.addView(voiceHybridBadge)
         card5View.addView(header)
 
         renderVoiceSourcePills = buildSegmentedBar(
@@ -1012,63 +1008,93 @@ class BasicSettingsSection(
         }
         card5View.addView(voiceSourceHintTv)
 
-        // Dual offline voice packs container: NEVER hidden in Google mode (only desaturated via alpha)
+        // 3-tier offline voice packs container: NEVER hidden in Google mode (only desaturated via alpha)
         voicePacksContainer = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
         }
 
-        lateinit var zRowRef: LinearLayout
-        val (zRow, zLabel, zPill) = buildPackRow {
+        lateinit var zCtcRowRef: LinearLayout
+        val (zCtcRow, zCtcLabel, zCtcPill) = buildPackRow {
             val dl = lastDownloadState?.voice
             if (dl?.isBusy == true) {
                 SettingsFeedbackGuard.showToast(
                     context = activity,
                     message = "目前已有語音包下載中，請稍候或先取消",
                     duration = Toast.LENGTH_SHORT,
-                    lockView = zRowRef,
+                    lockView = zCtcRowRef,
                 )
                 return@buildPackRow
             }
-            val installed = dl?.zipformerInstalled ?: lastViewState?.voiceAvailability?.zipformerInstalled ?: false
+            val installed = dl?.zipformerCtcInstalled ?: lastViewState?.voiceAvailability?.zipformerCtcInstalled ?: false
             if (installed) {
-                stageVoiceAction(BasicAction.SelectOfflineVoicePack(KeyboardWanderPrefs.VOICE_ZIPFORMER))
+                stageVoiceAction(BasicAction.SelectOfflineVoicePack(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC))
             } else {
                 stagedVoiceMode = null
                 stagedVoiceAction = null
-                onStartVoiceDownload(VoiceModelDownloader.Pack.ZIPFORMER_SMALL_ZH_EN)
+                styleCard5Dynamic(currentPalette)
+                onStartVoiceDownload(VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH)
             }
         }
-        zRowRef = zRow
-        zipformerRowLabel = zLabel
-        zipformerPill = zPill
-        voicePacksContainer.addView(zRow)
+        zCtcRowRef = zCtcRow
+        zipformerCtcRowLabel = zCtcLabel
+        zipformerCtcPill = zCtcPill
+        voicePacksContainer.addView(zCtcRow)
         voicePacksContainer.addView(makeHairline())
 
-        lateinit var wRowRef: LinearLayout
-        val (wRow, wLabel, wPill) = buildPackRow {
+        lateinit var wSmallRowRef: LinearLayout
+        val (wSmallRow, wSmallLabel, wSmallPill) = buildPackRow {
             val dl = lastDownloadState?.voice
             if (dl?.isBusy == true) {
                 SettingsFeedbackGuard.showToast(
                     context = activity,
                     message = "目前已有語音包下載中，請稍候或先取消",
                     duration = Toast.LENGTH_SHORT,
-                    lockView = wRowRef,
+                    lockView = wSmallRowRef,
                 )
                 return@buildPackRow
             }
-            val installed = dl?.whisperInstalled ?: lastViewState?.voiceAvailability?.whisperInstalled ?: false
+            val installed = dl?.whisperSmallInstalled ?: lastViewState?.voiceAvailability?.whisperSmallInstalled ?: false
             if (installed) {
-                stageVoiceAction(BasicAction.SelectOfflineVoicePack(KeyboardWanderPrefs.VOICE_WHISPER))
+                stageVoiceAction(BasicAction.SelectOfflineVoicePack(KeyboardWanderPrefs.VOICE_WHISPER_SMALL))
             } else {
                 stagedVoiceMode = null
                 stagedVoiceAction = null
-                onStartVoiceDownload(VoiceModelDownloader.Pack.WHISPER_BASE_INT8)
+                styleCard5Dynamic(currentPalette)
+                onStartVoiceDownload(VoiceModelDownloader.Pack.WHISPER_SMALL_INT8)
             }
         }
-        wRowRef = wRow
-        whisperRowLabel = wLabel
-        whisperPill = wPill
-        voicePacksContainer.addView(wRow)
+        wSmallRowRef = wSmallRow
+        whisperSmallRowLabel = wSmallLabel
+        whisperSmallPill = wSmallPill
+        voicePacksContainer.addView(wSmallRow)
+        voicePacksContainer.addView(makeHairline())
+
+        lateinit var fCtcRowRef: LinearLayout
+        val (fCtcRow, fCtcLabel, fCtcPill) = buildPackRow {
+            val dl = lastDownloadState?.voice
+            if (dl?.isBusy == true) {
+                SettingsFeedbackGuard.showToast(
+                    context = activity,
+                    message = "目前已有語音包下載中，請稍候或先取消",
+                    duration = Toast.LENGTH_SHORT,
+                    lockView = fCtcRowRef,
+                )
+                return@buildPackRow
+            }
+            val installed = dl?.fireRedCtcInstalled ?: lastViewState?.voiceAvailability?.fireRedCtcInstalled ?: false
+            if (installed) {
+                stageVoiceAction(BasicAction.SelectOfflineVoicePack(KeyboardWanderPrefs.VOICE_FIRERED_CTC))
+            } else {
+                stagedVoiceMode = null
+                stagedVoiceAction = null
+                styleCard5Dynamic(currentPalette)
+                onStartVoiceDownload(VoiceModelDownloader.Pack.FIRERED_ASR2_CTC)
+            }
+        }
+        fCtcRowRef = fCtcRow
+        fireRedCtcRowLabel = fCtcLabel
+        fireRedCtcPill = fCtcPill
+        voicePacksContainer.addView(fCtcRow)
 
         // Voice download progress + cancel strip
         voiceDlContainer = LinearLayout(activity).apply {
@@ -1180,8 +1206,9 @@ class BasicSettingsSection(
         val base = vs.voiceAvailability
         if (dl == null) return base
         return base.copy(
-            whisperInstalled = dl.whisperInstalled,
-            zipformerInstalled = dl.zipformerInstalled,
+            zipformerCtcInstalled = dl.zipformerCtcInstalled,
+            whisperSmallInstalled = dl.whisperSmallInstalled,
+            fireRedCtcInstalled = dl.fireRedCtcInstalled,
         )
     }
 
@@ -1259,7 +1286,7 @@ class BasicSettingsSection(
         val vs = lastViewState
         val dl = lastDownloadState
         val voiceDl = dl?.voice
-        val activeMode = vs?.voiceEngineMode ?: KeyboardWanderPrefs.VOICE_WHISPER
+        val activeMode = vs?.voiceEngineMode ?: KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC
         val liveAvail = vs?.let { effectiveVoiceAvailability(it, voiceDl) }
         val activeReady = isVoiceModeReady(activeMode, liveAvail)
         val pendingMode = stagedVoiceMode?.takeIf { it != activeMode && isVoiceModeReady(it, liveAvail) }
@@ -1277,7 +1304,6 @@ class BasicSettingsSection(
             pill.alpha = if (isLocked) 0.45f else 1.0f
         }
         voiceConfirmStrip.render(activeMode, activeReady, pendingMode, p)
-        styleBadge(voiceHybridBadge, p, warn = false)
 
         val dimmed = (pendingMode ?: activeMode) == KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM
         voicePacksContainer.alpha = if (dimmed) 0.62f else 1.0f
@@ -1285,44 +1311,62 @@ class BasicSettingsSection(
         voiceSourceHintTv.text = when {
             pendingMode != null -> "已預選切換目標，請點擊上方「確定啟用」才會真正切換"
             vs?.isGoogleVoiceActive == true -> "目前使用 Google 語音（下方離線語音包目前非使用中，點選可切換或下載）"
-            vs != null && !vs.voiceAvailability.anyOfflineReady -> "尚未安裝離線語音包；可點選下方任一語音包下載"
+            liveAvail != null && !liveAvail.anyOfflineReady -> "尚未安裝離線語音包；可點選下方任一語音包下載"
+            !activeReady -> "目前設定的語音包尚未下載；請點選已安裝包並按「確定啟用」或下載目前語音包"
             else -> "100% 本機離線語音運作中；點選已安裝包並按「確定啟用」即可切換"
         }
 
-        val zipInstalled = voiceDl?.zipformerInstalled ?: vs?.voiceAvailability?.zipformerInstalled ?: false
-        val whisperInstalled = voiceDl?.whisperInstalled ?: vs?.voiceAvailability?.whisperInstalled ?: false
-        val zipDownloading = voiceDl?.isBusy == true && voiceDl.activePack == VoiceModelDownloader.Pack.ZIPFORMER_SMALL_ZH_EN
-        val whisperDownloading = voiceDl?.isBusy == true && voiceDl.activePack == VoiceModelDownloader.Pack.WHISPER_BASE_INT8
+        val zCtcInstalled = voiceDl?.zipformerCtcInstalled ?: vs?.voiceAvailability?.zipformerCtcInstalled ?: false
+        val wSmallInstalled = voiceDl?.whisperSmallInstalled ?: vs?.voiceAvailability?.whisperSmallInstalled ?: false
+        val fCtcInstalled = voiceDl?.fireRedCtcInstalled ?: vs?.voiceAvailability?.fireRedCtcInstalled ?: false
+        val zCtcDownloading = voiceDl?.isBusy == true && voiceDl.activePack == VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH
+        val wSmallDownloading = voiceDl?.isBusy == true && voiceDl.activePack == VoiceModelDownloader.Pack.WHISPER_SMALL_INT8
+        val fCtcDownloading = voiceDl?.isBusy == true && voiceDl.activePack == VoiceModelDownloader.Pack.FIRERED_ASR2_CTC
 
         formatTitleSubtitle(
-            zipformerRowLabel,
-            "即時串流版 (~190 MB)：邊說邊跳字",
-            "Apache-2.0 · Zipformer-small 中英流式引擎",
+            zipformerCtcRowLabel,
+            "第 1 階 · 極速中文版 (~350 MB)",
+            "Apache-2.0 · Zipformer-CTC｜優勢：純中文最準、零幻覺、最省電流暢",
             p,
         )
         formatTitleSubtitle(
-            whisperRowLabel,
-            "整句精準版 (~153 MB)：說完停頓整句校正加標點",
-            "MIT 開源 · Whisper-base 高準度與自動標點",
+            whisperSmallRowLabel,
+            "第 2 階 · 標點多語版 (~358 MB)",
+            "MIT 開源 · Whisper-small｜優勢：自動加標點符號、支援多國語言",
+            p,
+        )
+        formatTitleSubtitle(
+            fireRedCtcRowLabel,
+            "第 3 階 · 旗艦中英版 (~740 MB)",
+            "Apache-2.0 · FireRedASR2-CTC｜優勢：中英夾雜與抗口音最強、零幻覺",
             p,
         )
 
         styleVoicePackPill(
-            pill = zipformerPill,
-            downloading = zipDownloading,
-            cancelling = zipDownloading && (voiceDl?.isCancelling == true),
-            installed = zipInstalled,
-            selected = vs?.zipformerSelected == true,
-            pending = pendingMode == KeyboardWanderPrefs.VOICE_ZIPFORMER,
+            pill = zipformerCtcPill,
+            downloading = zCtcDownloading,
+            cancelling = zCtcDownloading && (voiceDl?.isCancelling == true),
+            installed = zCtcInstalled,
+            selected = vs?.zipformerCtcSelected == true,
+            pending = pendingMode == KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC,
             p = p,
         )
         styleVoicePackPill(
-            pill = whisperPill,
-            downloading = whisperDownloading,
-            cancelling = whisperDownloading && (voiceDl?.isCancelling == true),
-            installed = whisperInstalled,
-            selected = vs?.whisperSelected == true,
-            pending = pendingMode == KeyboardWanderPrefs.VOICE_WHISPER,
+            pill = whisperSmallPill,
+            downloading = wSmallDownloading,
+            cancelling = wSmallDownloading && (voiceDl?.isCancelling == true),
+            installed = wSmallInstalled,
+            selected = vs?.whisperSmallSelected == true,
+            pending = pendingMode == KeyboardWanderPrefs.VOICE_WHISPER_SMALL,
+            p = p,
+        )
+        styleVoicePackPill(
+            pill = fireRedCtcPill,
+            downloading = fCtcDownloading,
+            cancelling = fCtcDownloading && (voiceDl?.isCancelling == true),
+            installed = fCtcInstalled,
+            selected = vs?.fireRedCtcSelected == true,
+            pending = pendingMode == KeyboardWanderPrefs.VOICE_FIRERED_CTC,
             p = p,
         )
 

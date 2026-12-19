@@ -99,6 +99,8 @@ class VoiceSessionControllerTest {
         val stateHistory = mutableListOf<Pair<Int, String?>>()
         val transcriptEvents = mutableListOf<Triple<Int, Int, String>>()
         var finishPartialCount = 0
+        var missingCalls = 0
+        var timeoutClosedCalls = 0
         var lastState: Int = VoiceContract.STATE_IDLE
         var lastMsg: String? = null
 
@@ -112,7 +114,9 @@ class VoiceSessionControllerTest {
         override fun isDeviceLockedSafe(): Boolean = false
         override fun isArmorOrPasswordLocked(): Boolean = false
         override fun onPrepareStartUi(targetMode: Int) {}
-        override fun onVoiceModelMissing() {}
+        override fun onVoiceModelMissing() {
+            missingCalls++
+        }
         override fun onUpdateVoiceBarState(state: Int, customMessage: String?) {
             lastState = state
             lastMsg = customMessage
@@ -126,7 +130,9 @@ class VoiceSessionControllerTest {
         override fun onFinishPartialComposing() {
             finishPartialCount++
         }
-        override fun onSilenceTimeoutClosed() {}
+        override fun onSilenceTimeoutClosed() {
+            timeoutClosedCalls++
+        }
         override fun onServiceRestartedToast(message: String) {}
         override fun onTrimMemoryAfterVoiceStop() {}
     }
@@ -326,15 +332,14 @@ class VoiceSessionControllerTest {
     fun prewarmBindingUpgradesToImportantWithoutDroppingServiceBeforeBind() {
         val tempRoot = Files.createTempDirectory("fk_voice_prewarm_test").toFile()
         try {
-            val whisperDir = File(tempRoot, OfflineModelRegistry.WHISPER_DIR_REL).apply { mkdirs() }
-            File(whisperDir, "base-encoder.int8.onnx").writeBytes(ByteArray(2048) { 1 })
-            File(whisperDir, "base-decoder.int8.onnx").writeBytes(ByteArray(2048) { 2 })
-            File(whisperDir, "base-tokens.txt").writeText("0 a\n".repeat(64))
+            val zipCtcDir = File(tempRoot, OfflineModelRegistry.ZIPFORMER_CTC_DIR_REL).apply { mkdirs() }
+            File(zipCtcDir, "model.int8.onnx").writeBytes(ByteArray(2048) { 1 })
+            File(zipCtcDir, "tokens.txt").writeText("0 a\n".repeat(64))
 
             val ctx = FakeOfflineContext(tempRoot)
             val svc = FakeVoiceService { _, _, _ -> true }
             val transport = FakeTransport(micGranted = true) { svc }
-            val host = FakeHost(KeyboardWanderPrefs(voiceEngineMode = KeyboardWanderPrefs.VOICE_WHISPER))
+            val host = FakeHost(KeyboardWanderPrefs(voiceEngineMode = KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC))
             val ctrl = VoiceSessionController(ctx, AtomicLong(0L), DiagnosticsRingBuffer(), host, transport)
 
             // Run one offline session so isOfflineVoiceRecentlyUsed() is true, then close & unbind on idle.
@@ -584,18 +589,11 @@ class VoiceSessionControllerTest {
     }
 
     private fun withFakeHybridContext(block: (FakeOfflineContext) -> Unit) {
-        val tempRoot = Files.createTempDirectory("fk_voice_hybrid_test").toFile()
+        val tempRoot = Files.createTempDirectory("fk_voice_offline_test").toFile()
         try {
-            val whisperDir = File(tempRoot, OfflineModelRegistry.WHISPER_DIR_REL).apply { mkdirs() }
-            File(whisperDir, "base-encoder.int8.onnx").writeBytes(ByteArray(2048) { 1 })
-            File(whisperDir, "base-decoder.int8.onnx").writeBytes(ByteArray(2048) { 2 })
-            File(whisperDir, "base-tokens.txt").writeText("0 a\n".repeat(64))
-
-            val zipDir = File(tempRoot, OfflineModelRegistry.ZIPFORMER_DIR_REL).apply { mkdirs() }
-            File(zipDir, "encoder-epoch-99.onnx").writeBytes(ByteArray(2048) { 1 })
-            File(zipDir, "decoder-epoch-99.onnx").writeBytes(ByteArray(2048) { 2 })
-            File(zipDir, "joiner-epoch-99.onnx").writeBytes(ByteArray(2048) { 3 })
-            File(zipDir, "tokens.txt").writeText("0 a\n".repeat(64))
+            val fireRedDir = File(tempRoot, OfflineModelRegistry.FIRERED_CTC_DIR_REL).apply { mkdirs() }
+            File(fireRedDir, "model.int8.onnx").writeBytes(ByteArray(2048) { 1 })
+            File(fireRedDir, "tokens.txt").writeText("0 a\n".repeat(64))
 
             block(FakeOfflineContext(tempRoot))
         } finally {
@@ -616,14 +614,14 @@ class VoiceSessionControllerTest {
         val host = FakeHost()
         val ctrl = VoiceSessionController(ctx, AtomicLong(0L), DiagnosticsRingBuffer(), host, transport)
 
-        ctrl.toggleVoice(KeyboardWanderPrefs.VOICE_HYBRID)
+        ctrl.toggleVoice(KeyboardWanderPrefs.VOICE_FIRERED_CTC)
         val cb = capturedCb!!
 
-        cb.onTranscript(capturedNonce, 1, 1, VoiceContract.PHASE_PARTIAL, KeyboardWanderPrefs.VOICE_HYBRID, "今天天氣很不錯", 0L)
-        cb.onTranscript(capturedNonce, 2, 1, VoiceContract.PHASE_PARTIAL, KeyboardWanderPrefs.VOICE_HYBRID, "我們出去走走", 0L)
+        cb.onTranscript(capturedNonce, 1, 1, VoiceContract.PHASE_PARTIAL, KeyboardWanderPrefs.VOICE_FIRERED_CTC, "今天天氣很不錯", 0L)
+        cb.onTranscript(capturedNonce, 2, 1, VoiceContract.PHASE_PARTIAL, KeyboardWanderPrefs.VOICE_FIRERED_CTC, "我們出去走走", 0L)
         // Delayed final for utterance 1 must be dropped without overwriting utterance 2's partial draft
-        cb.onTranscript(capturedNonce, 1, 999, VoiceContract.PHASE_FINAL_REPLACE, KeyboardWanderPrefs.VOICE_HYBRID, "今天天氣很不錯。", 250L)
-        cb.onTranscript(capturedNonce, 2, 999, VoiceContract.PHASE_FINAL_REPLACE, KeyboardWanderPrefs.VOICE_HYBRID, "我們出去走走。", 280L)
+        cb.onTranscript(capturedNonce, 1, 999, VoiceContract.PHASE_FINAL_REPLACE, KeyboardWanderPrefs.VOICE_FIRERED_CTC, "今天天氣很不錯。", 250L)
+        cb.onTranscript(capturedNonce, 2, 999, VoiceContract.PHASE_FINAL_REPLACE, KeyboardWanderPrefs.VOICE_FIRERED_CTC, "我們出去走走。", 280L)
 
         assertEquals(1, host.finishPartialCount)
         assertEquals(
@@ -649,17 +647,17 @@ class VoiceSessionControllerTest {
         val host = FakeHost()
         val ctrl = VoiceSessionController(ctx, AtomicLong(0L), DiagnosticsRingBuffer(), host, transport)
 
-        ctrl.toggleVoice(KeyboardWanderPrefs.VOICE_HYBRID)
+        ctrl.toggleVoice(KeyboardWanderPrefs.VOICE_FIRERED_CTC)
         val cb = capturedCb!!
         cb.onStateChanged(capturedNonce, VoiceContract.STATE_LISTENING)
-        cb.onTranscript(capturedNonce, 3, 1, VoiceContract.PHASE_PARTIAL, KeyboardWanderPrefs.VOICE_HYBRID, "狀態", 0L)
+        cb.onTranscript(capturedNonce, 3, 1, VoiceContract.PHASE_PARTIAL, KeyboardWanderPrefs.VOICE_FIRERED_CTC, "狀態", 0L)
 
         ctrl.interruptUtteranceOnManualInput()
         assertEquals(1, host.finishPartialCount)
         assertFalse(ctrl.hasPartialComposing)
 
-        cb.onTranscript(capturedNonce, 3, 999, VoiceContract.PHASE_FINAL_REPLACE, KeyboardWanderPrefs.VOICE_HYBRID, "中太中太", 300L)
-        cb.onTranscript(capturedNonce, 4, 1, VoiceContract.PHASE_PARTIAL, KeyboardWanderPrefs.VOICE_HYBRID, "下一個", 0L)
+        cb.onTranscript(capturedNonce, 3, 999, VoiceContract.PHASE_FINAL_REPLACE, KeyboardWanderPrefs.VOICE_FIRERED_CTC, "中太中太", 300L)
+        cb.onTranscript(capturedNonce, 4, 1, VoiceContract.PHASE_PARTIAL, KeyboardWanderPrefs.VOICE_FIRERED_CTC, "下一個", 0L)
 
         assertEquals(
             listOf(
@@ -668,5 +666,61 @@ class VoiceSessionControllerTest {
             ),
             host.transcriptEvents,
         )
+    }
+
+    @Test
+    fun whisperSmallReady_missingModel_errModelMissing_silenceTimeout_andFinishWhileListening() {
+        val tempRoot = Files.createTempDirectory("fk_voice_whisper_small_test").toFile()
+        try {
+            val ctxMissing = FakeOfflineContext(tempRoot)
+            val svc = FakeVoiceService { _, _, _ -> true }
+            val transportMissing = FakeTransport(micGranted = true) { svc }
+            val hostMissing = FakeHost()
+            val ctrlMissing = VoiceSessionController(ctxMissing, AtomicLong(0L), DiagnosticsRingBuffer(), hostMissing, transportMissing)
+            ctrlMissing.toggleVoice(KeyboardWanderPrefs.VOICE_WHISPER_SMALL)
+            assertEquals(0, transportMissing.bindCalls)
+            assertEquals(VoiceContract.STATE_IDLE, ctrlMissing.state)
+            assertEquals(1, hostMissing.missingCalls)
+
+            // Now create valid Whisper-small pack files
+            val wDir = File(tempRoot, OfflineModelRegistry.WHISPER_SMALL_DIR_REL).apply { mkdirs() }
+            File(wDir, "small-encoder.int8.onnx").writeBytes(ByteArray(2048) { 1 })
+            File(wDir, "small-decoder.int8.onnx").writeBytes(ByteArray(2048) { 2 })
+            File(wDir, "small-tokens.txt").writeText("0 a\n".repeat(64))
+
+            var capturedNonce = 0L
+            var capturedCb: IVoiceCallback? = null
+            val svcReady = FakeVoiceService { nonce, _, cb ->
+                capturedNonce = nonce
+                capturedCb = cb
+                true
+            }
+            val transport = FakeTransport(micGranted = true) { svcReady }
+            val host = FakeHost()
+            val ctrl = VoiceSessionController(ctxMissing, AtomicLong(0L), DiagnosticsRingBuffer(), host, transport)
+
+            ctrl.toggleVoice(KeyboardWanderPrefs.VOICE_WHISPER_SMALL)
+            assertEquals(KeyboardWanderPrefs.VOICE_WHISPER_SMALL, ctrl.activeEngineMode)
+            capturedCb!!.onStateChanged(capturedNonce, VoiceContract.STATE_LISTENING)
+
+            // toggleVoice() during STATE_LISTENING triggers finishSession
+            transport.nowMs += 400L
+            ctrl.toggleVoice()
+            assertEquals(1, svcReady.finishCalls)
+
+            // STATE_CLOSED_SILENCE_TIMEOUT transitions cleanly back to IDLE
+            capturedCb!!.onStateChanged(capturedNonce, VoiceContract.STATE_CLOSED_SILENCE_TIMEOUT)
+            assertEquals(VoiceContract.STATE_IDLE, ctrl.state)
+            assertEquals(1, host.timeoutClosedCalls)
+
+            // ERR_MODEL_MISSING invokes onVoiceModelMissing
+            transport.nowMs += 400L
+            ctrl.toggleVoice(KeyboardWanderPrefs.VOICE_WHISPER_SMALL)
+            capturedCb!!.onError(capturedNonce, VoiceContract.ERR_MODEL_MISSING, "missing")
+            assertEquals(1, host.missingCalls)
+            assertEquals(VoiceContract.STATE_IDLE, ctrl.state)
+        } finally {
+            tempRoot.deleteRecursively()
+        }
     }
 }

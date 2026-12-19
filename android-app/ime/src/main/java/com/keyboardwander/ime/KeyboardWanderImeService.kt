@@ -55,7 +55,6 @@ import com.keyboardwander.ipc.SettingsIntentExtras
 import com.keyboardwander.ipc.SystemVoiceImeHelper
 import com.keyboardwander.ipc.ThemeCatalog
 import com.keyboardwander.ipc.VoiceContract
-import com.keyboardwander.ipc.VoiceTranscriptGuard
 import java.io.File
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.LinkedBlockingQueue
@@ -186,8 +185,6 @@ class KeyboardWanderImeService : InputMethodService() {
     private var currentComposingPreview: String = ""
     private var lastMissingTranslateLangs: List<String> = emptyList()
     private var lastVoicePartialConverted: String = ""
-    private var lastHybridDraftUtteranceId: Int = -1
-    private var lastHybridDraftConverted: String = ""
     private val txReqIdGen = AtomicLong(1L)
     @Volatile private var txLastAppliedReqId: Long = 0L
     private var txService: ITranslateService? = null
@@ -1152,6 +1149,11 @@ class KeyboardWanderImeService : InputMethodService() {
                 override fun onGoDownloadClick() {
                     closeVoiceModelPromptPanel()
                     openSettingsFromKeyboard(scrollToVoice = true)
+                }
+
+                override fun onSwitchAlternateOfflineClick(engineMode: Int) {
+                    closeVoiceModelPromptPanel()
+                    confirmSwitchVoiceEngineFromIme(engineMode)
                 }
 
                 override fun onSwitchGoogleVoiceClick() {
@@ -2410,8 +2412,6 @@ class KeyboardWanderImeService : InputMethodService() {
 
     private fun clearVoiceDraftCache() {
         lastVoicePartialConverted = ""
-        lastHybridDraftUtteranceId = -1
-        lastHybridDraftConverted = ""
     }
 
     private fun handleVoiceTranscript(utteranceId: Int, phase: Int, engineMode: Int, text: String) {
@@ -2422,10 +2422,6 @@ class KeyboardWanderImeService : InputMethodService() {
         }
         if (phase == VoiceContract.PHASE_PARTIAL) {
             lastVoicePartialConverted = converted
-            if (engineMode == KeyboardWanderPrefs.VOICE_HYBRID) {
-                lastHybridDraftUtteranceId = utteranceId
-                lastHybridDraftConverted = converted
-            }
             if (translateModeActive) {
                 translateBar.setSourceDisplay(translateSourceBuf.toString(), converted, translating = false)
                 return
@@ -2438,22 +2434,13 @@ class KeyboardWanderImeService : InputMethodService() {
             ic.setComposingText(draft, 1)
             refreshNextWordPredictions(converted)
         } else {
-            val finalConverted = if (
-                engineMode == KeyboardWanderPrefs.VOICE_HYBRID &&
-                lastHybridDraftUtteranceId == utteranceId &&
-                lastHybridDraftConverted.isNotEmpty()
-            ) {
-                VoiceTranscriptGuard.reconcileSameScriptHybrid(lastHybridDraftConverted, converted)
-            } else {
-                converted
-            }
             clearVoiceDraftCache()
             if (translateModeActive) {
-                appendToTranslateSource(finalConverted, immediate = true)
+                appendToTranslateSource(converted, immediate = true)
                 return
             }
-            ic.commitText(finalConverted, 1)
-            refreshNextWordPredictions(finalConverted)
+            ic.commitText(converted, 1)
+            refreshNextWordPredictions(converted)
         }
     }
 
@@ -2689,22 +2676,20 @@ class KeyboardWanderImeService : InputMethodService() {
         closeEmojiPanel()
         commitActiveComposingIfAny()
         val selectedName = OfflineModelRegistry.engineDisplayName(prefs.voiceEngineMode)
-        val altEngine = when {
-            prefs.voiceEngineMode == KeyboardWanderPrefs.VOICE_HYBRID && OfflineModelRegistry.isWhisperReady(this) ->
-                KeyboardWanderPrefs.VOICE_WHISPER
-            prefs.voiceEngineMode == KeyboardWanderPrefs.VOICE_HYBRID && OfflineModelRegistry.isZipformerReady(this) ->
-                KeyboardWanderPrefs.VOICE_ZIPFORMER
-            prefs.voiceEngineMode == KeyboardWanderPrefs.VOICE_ZIPFORMER -> KeyboardWanderPrefs.VOICE_WHISPER
-            else -> KeyboardWanderPrefs.VOICE_ZIPFORMER
-        }
-        val altName = if (OfflineModelRegistry.isEngineReady(this, altEngine)) {
-            OfflineModelRegistry.engineDisplayName(altEngine)
-        } else {
-            null
-        }
+        val altEngine = listOf(
+            KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC,
+            KeyboardWanderPrefs.VOICE_WHISPER_SMALL,
+            KeyboardWanderPrefs.VOICE_FIRERED_CTC,
+        ).firstOrNull { it != prefs.voiceEngineMode && OfflineModelRegistry.isEngineReady(this, it) }
+        val altName = altEngine?.let { OfflineModelRegistry.engineDisplayName(it) }
         voicePromptOpen = true
         syncBodyPanelHeights(resolveBodyPanelHeightPx())
-        voicePromptPanel.setMissingModelInfo(selectedName, altName)
+        voicePromptPanel.setMissingModelInfo(
+            selectedEngineName = selectedName,
+            alternateReadyMode = altEngine,
+            alternateReadyName = altName,
+            googleSpeechReady = SystemVoiceImeHelper.isSpeechServiceReady(this),
+        )
         keyboardView.visibility = View.INVISIBLE
         voicePromptPanel.visibility = View.VISIBLE
     }

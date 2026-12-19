@@ -15,9 +15,9 @@ class VoiceBarLogicTest {
         assertEquals("即時轉譯中", VoiceBarView.resolveListeningStatusText(flashText = null, silenceRemainingSec = 5))
         assertFalse(VoiceBarView.resolveListeningStatusText(null, -1).contains("收音轉譯"))
 
-        assertEquals("（3 秒後自動關閉）", VoiceBarView.resolveListeningStatusText(null, 3))
-        assertEquals("（2 秒後自動關閉）", VoiceBarView.resolveListeningStatusText(null, 2))
-        assertEquals("（1 秒後自動關閉）", VoiceBarView.resolveListeningStatusText(null, 1))
+        assertEquals("3 秒後關閉", VoiceBarView.resolveListeningStatusText(null, 3))
+        assertEquals("2 秒後關閉", VoiceBarView.resolveListeningStatusText(null, 2))
+        assertEquals("1 秒後關閉", VoiceBarView.resolveListeningStatusText(null, 1))
 
         assertEquals(
             "已啟用 Whisper",

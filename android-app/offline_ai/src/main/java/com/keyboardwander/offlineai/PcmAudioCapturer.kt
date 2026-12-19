@@ -9,7 +9,7 @@ import kotlin.math.sqrt
 
 /**
  * Hardware-assisted 16kHz mono PCM capture pipeline with lock-free init/stop signaling
- * and zero-retention PCM scrubbing helpers shared across Whisper, Zipformer, and Hybrid sessions.
+ * and zero-retention PCM scrubbing helpers shared across Zipformer-CTC, Whisper-small, and FireRedASR2-CTC sessions.
  */
 internal class PcmAudioCapturer(
     private val sessionLock: Any,
