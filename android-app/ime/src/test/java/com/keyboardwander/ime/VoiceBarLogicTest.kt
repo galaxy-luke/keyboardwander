@@ -31,22 +31,23 @@ class VoiceBarLogicTest {
 
     @Test
     fun targetLevelStaysFlatWhenQuietAndExpandsOnSpeech() {
-        val threshold = VoiceAudioMeter.SYSTEM_RMS_LIVE_WAVE_LEVEL
+        val floor = VoiceAudioMeter.WAVE_QUIET_FLOOR_LEVEL
         assertEquals(0f, VoiceBarView.computeTargetLevel(0, speechDetected = false), 0.0001f)
         assertEquals(0f, VoiceBarView.computeTargetLevel(10, speechDetected = false), 0.0001f)
-        assertEquals(0f, VoiceBarView.computeTargetLevel(threshold - 1, speechDetected = false), 0.0001f)
+        assertEquals(0f, VoiceBarView.computeTargetLevel(floor - 1, speechDetected = false), 0.0001f)
 
-        // Even with speechDetected = true, levels below live-wave threshold stay inside the 0.16f flat deadzone.
-        val softDetected = VoiceBarView.computeTargetLevel(threshold - 1, speechDetected = true)
-        assertTrue("Expected soft level below 0.16f deadzone, got $softDetected", softDetected < 0.16f)
+        // Quiet-unflagged spikes at or above quiet floor gently ripple above the 0.16f deadzone.
+        val gentleRipple = VoiceBarView.computeTargetLevel(floor, speechDetected = false)
+        assertTrue("Expected gentle ripple >= 0.20f, got $gentleRipple", gentleRipple >= 0.20f)
 
-        // At/above live-wave threshold with speechDetected = true, jumps to >= 0.36f and scales monotonically to 1.0f.
-        val onset = VoiceBarView.computeTargetLevel(threshold, speechDetected = true)
-        val mid = VoiceBarView.computeTargetLevel(30, speechDetected = true)
+        // Active speech ALWAYS clears the 0.16f deadzone even when device rmsdB reports low levels.
+        val softDetected = VoiceBarView.computeTargetLevel(5, speechDetected = true)
+        assertTrue("Expected soft active speech >= 0.46f, got $softDetected", softDetected >= 0.46f)
+
+        val mid = VoiceBarView.computeTargetLevel(40, speechDetected = true)
         val loud = VoiceBarView.computeTargetLevel(80, speechDetected = true)
         val peak = VoiceBarView.computeTargetLevel(100, speechDetected = true)
-        assertTrue("Expected onset >= 0.36f, got $onset", onset >= 0.36f)
-        assertTrue("Expected mid >= onset ($mid vs $onset)", mid >= onset)
+        assertTrue("Expected mid > soft ($mid vs $softDetected)", mid > softDetected)
         assertTrue("Expected loud > mid ($loud vs $mid)", loud > mid)
         assertEquals(1.0f, peak, 0.0001f)
     }

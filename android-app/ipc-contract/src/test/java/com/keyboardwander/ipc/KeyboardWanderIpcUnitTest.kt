@@ -559,6 +559,22 @@ class KeyboardWanderIpcUnitTest {
     }
 
     @Test
+    fun adaptiveSystemRmsLevelStaysFlatOnAmbientAndRisesOnSpeech() {
+        // Ambient steady hum stays <= 10
+        assertTrue(VoiceAudioMeter.computeAdaptiveSystemRmsLevel(-1.5f, ambientRmsDb = -1.5f) <= 10)
+        assertTrue(VoiceAudioMeter.computeAdaptiveSystemRmsLevel(-0.5f, ambientRmsDb = -1.5f) <= 10)
+
+        // Speech rising +2.5 dB over -1.5 dB ambient jumps sharply (>= 45) even though raw rmsdB is still <= 2.2 dB!
+        val softSpeech = VoiceAudioMeter.computeAdaptiveSystemRmsLevel(1.0f, ambientRmsDb = -1.5f)
+        assertTrue("Expected adaptive speech >= 45 for +2.5dB rise, got $softSpeech", softSpeech >= 45)
+
+        // NaN / Infinity safely returns 0
+        assertEquals(0, VoiceAudioMeter.computeAdaptiveSystemRmsLevel(Float.NaN, ambientRmsDb = 0f))
+        assertEquals(0, VoiceAudioMeter.computeAdaptiveSystemRmsLevel(Float.POSITIVE_INFINITY, ambientRmsDb = 0f))
+        assertEquals(0, VoiceAudioMeter.computeAdaptiveSystemRmsLevel(Float.NEGATIVE_INFINITY, ambientRmsDb = 0f))
+    }
+
+    @Test
     fun schemaV11ZhuyinFeaturesDefaultTrueAndRoundTrip() {
         val def = KeyboardWanderPrefs()
         assertTrue(def.zhuyinOrderTolerance)

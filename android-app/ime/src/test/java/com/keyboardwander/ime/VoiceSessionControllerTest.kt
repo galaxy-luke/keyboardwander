@@ -485,4 +485,77 @@ class VoiceSessionControllerTest {
             svc.killReasons.contains("stale_start_cancelled"),
         )
     }
+
+    @Test
+    fun startTimeoutAutoRebindsOnceAndRecoversWhenStuckInLoading() {
+        var attempt = 0
+        val stalledSvc = FakeVoiceService { _, _, _ -> true }
+        val freshSvc = FakeVoiceService { _, _, _ -> true }
+        val transport = FakeTransport(micGranted = true) {
+            attempt++
+            if (attempt == 1) stalledSvc else freshSvc
+        }
+        val host = FakeHost()
+        val ctrl = VoiceSessionController(ContextWrapper(null), AtomicLong(0L), DiagnosticsRingBuffer(), host, transport)
+
+        ctrl.toggleVoice(KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM)
+        assertEquals(VoiceContract.STATE_LOADING, ctrl.state)
+        assertTrue("Expected startTimeoutRunnable to be scheduled", transport.pendingTimeout != null)
+
+        // First timeout triggers automatic rebind retry
+        transport.pendingTimeout!!.run()
+        assertEquals(2, transport.bindCalls)
+        assertEquals(1, freshSvc.startCalls)
+        assertEquals(VoiceContract.STATE_LOADING, ctrl.state)
+
+        // Second timeout on same nonce exits cleanly to PAUSED_MANUAL with clear message
+        transport.pendingTimeout!!.run()
+        assertEquals(VoiceContract.STATE_PAUSED_MANUAL, ctrl.state)
+        assertTrue(
+            "Expected start timeout message, got: ${host.lastMsg}",
+            host.lastMsg?.contains("逾時") == true,
+        )
+    }
+
+    @Test
+    fun audioLevelPromotesLoadingStateToListeningAndCancelsStartTimeout() {
+        var capturedNonce = 0L
+        var capturedCb: IVoiceCallback? = null
+        val svc = FakeVoiceService { nonce, _, cb ->
+            capturedNonce = nonce
+            capturedCb = cb
+            true
+        }
+        val transport = FakeTransport(micGranted = true) { svc }
+        val host = FakeHost()
+        val ctrl = VoiceSessionController(ContextWrapper(null), AtomicLong(0L), DiagnosticsRingBuffer(), host, transport)
+
+        ctrl.toggleVoice(KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM)
+        assertEquals(VoiceContract.STATE_LOADING, ctrl.state)
+        assertTrue(transport.pendingTimeout != null)
+
+        capturedCb!!.onAudioLevel(capturedNonce, 45, true, -1)
+
+        assertEquals(VoiceContract.STATE_LISTENING, ctrl.state)
+        assertTrue("startTimeoutRunnable should be cancelled once audio flows", transport.pendingTimeout == null)
+    }
+
+    @Test
+    fun killSessionClearsToggleDebounceForImmediateRestart() {
+        val svc = FakeVoiceService { _, _, _ -> true }
+        val transport = FakeTransport(micGranted = true) { svc }
+        val host = FakeHost()
+        val ctrl = VoiceSessionController(ContextWrapper(null), AtomicLong(0L), DiagnosticsRingBuffer(), host, transport)
+
+        ctrl.toggleVoice()
+        assertEquals(VoiceContract.STATE_LOADING, ctrl.state)
+        ctrl.killSession("open_settings")
+        assertEquals(VoiceContract.STATE_IDLE, ctrl.state)
+
+        // Immediate reopen (even within 50ms) succeeds cleanly after killSession
+        transport.nowMs += 50L
+        ctrl.toggleVoice()
+        assertEquals(VoiceContract.STATE_LOADING, ctrl.state)
+        assertEquals(2, svc.startCalls)
+    }
 }

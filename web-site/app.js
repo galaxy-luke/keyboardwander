@@ -1,5 +1,5 @@
 (() => {
-  // 1. Theme Toggle: default to "light" (04 Atelier Gouache), optional "dark" (Evening Indigo)
+  // 1. Theme Toggle: default to "light" (Breeze Mint), optional "dark" (Deep Sea Teal)
   const root = document.documentElement;
   const saved = (() => {
     try { return localStorage.getItem("keyboardwander_web_theme"); } catch { return null; }
@@ -11,7 +11,7 @@
   if (toggleBtn) {
     const syncLabel = () => {
       const cur = root.getAttribute("data-theme") === "dark" ? "dark" : "light";
-      toggleBtn.textContent = cur === "dark" ? "繪本淺色" : "暮色深色";
+      toggleBtn.textContent = cur === "dark" ? "海鹽薄荷" : "深海靜青";
     };
     syncLabel();
     toggleBtn.addEventListener("click", () => {
@@ -20,6 +20,47 @@
       root.setAttribute("data-theme", next);
       try { localStorage.setItem("keyboardwander_web_theme", next); } catch {}
       syncLabel();
+    });
+  }
+
+  // 1b. Screenshot Lightbox Gallery
+  const lightbox = document.getElementById("shotLightbox");
+  const lightboxImg = document.getElementById("lightboxImg");
+  const lightboxCaption = document.getElementById("lightboxCaption");
+  const lightboxClose = document.getElementById("lightboxClose");
+  if (lightbox && lightboxImg && lightboxCaption && lightboxClose) {
+    const closeLightbox = () => {
+      lightbox.hidden = true;
+      lightboxImg.src = "";
+      lightboxImg.alt = "";
+      lightboxCaption.textContent = "";
+    };
+    const openLightbox = (img, captionText) => {
+      lightboxImg.src = img.currentSrc || img.src;
+      lightboxImg.alt = img.alt || captionText;
+      lightboxCaption.textContent = captionText;
+      lightbox.hidden = false;
+      lightboxClose.focus();
+    };
+    document.querySelectorAll(".shot-card").forEach((card) => {
+      const img = card.querySelector("img");
+      const cap = card.querySelector("figcaption");
+      if (!img) return;
+      const label = cap ? cap.textContent.trim() : (img.alt || "");
+      card.addEventListener("click", () => openLightbox(img, label));
+      card.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          openLightbox(img, label);
+        }
+      });
+    });
+    lightboxClose.addEventListener("click", closeLightbox);
+    lightbox.addEventListener("click", (e) => {
+      if (e.target === lightbox) closeLightbox();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !lightbox.hidden) closeLightbox();
     });
   }
 

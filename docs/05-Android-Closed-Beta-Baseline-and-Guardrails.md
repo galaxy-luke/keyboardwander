@@ -1,6 +1,6 @@
 # Android 封測期工程基線、版本矩陣、架構內購與防回歸百科
 
-> **文件定位**：本文件為 **鍵盤漫遊（Keyboard-Wander）** 在 **Android Google Play 封閉測試（Closed Testing）** 階段的單一完整參考手冊，涵蓋版本號與依賴矩陣、三行程架構、跨行程契約與 Play Billing 內購（加購／自願贊助）規格、資料資產清冊、已實作功能、工程與資安紅線、專案進度漂移，以及 `v0.6.1 → v1.4.1` 全歷史已修 Bug、系統衝突與防復發守則。
+> **文件定位**：本文件為 **鍵盤漫遊（Keyboard-Wander）** 在 **Android Google Play 封閉測試（Closed Testing）** 階段的單一完整參考手冊，涵蓋版本號與依賴矩陣、三行程架構、跨行程契約與 Play Billing 內購（加購／自願贊助）規格、資料資產清冊、已實作功能、工程與資安紅線、專案進度漂移，以及 `v0.6.1 → v1.4.2` 全歷史已修 Bug、系統衝突與防復發守則。
 > **使用原則**：凡未來提交任何新功能、修改建置／依賴／IPC／UI，或進行除錯時，必先參照本文件與 [AGENTS.md](../AGENTS.md)，嚴防重複踩雷或破壞物理隔離紅線。
 
 ---
@@ -11,9 +11,9 @@
 | :--- | :--- |
 | **適用階段** | Android Google Play 封閉測試（Closed Testing Baseline） |
 | **快照日期** | `2026-12-19` |
-| **Git 基準版本** | `56e4c31`（`main` 分支，累計 `90` 筆 commits ＋ `v1.4.1` 發版） |
+| **Git 基準版本** | `ad1a139`（`main` 分支，接續 `v1.4.1 (58)` 準備發版 `v1.4.2 (59)`） |
 | **套件識別碼（永久鎖定）** | `com.keyboardwander.ime` |
-| **現行版號** | `versionName = "1.4.1"` ／ `versionCode = 58` |
+| **現行版號** | `versionName = "1.4.2"` ／ `versionCode = 59` |
 | **Store Listing 應用程式名稱** | 繁中 `鍵盤漫遊 Keyboard-Wander 隱私輸入法`｜英文 `Keyboard-Wander` |
 | **Store 類別與分級** | 工具（Tools）｜普遍級（Everyone / IARC 3+） |
 | **官網與更新總機** | `https://keyboardwander.kiliancraft.com`（隱私 `/privacy`、條款 `/terms`、聯絡 `/#contact`、更新清單 `/manifest.json`） |
@@ -27,7 +27,7 @@
 | :--- | :--- | :--- | :--- |
 | **早期開發期** | `FongKey` | `com.fongkey.ime` / `.fongkeybak` | `v0.6.0`（`5380a21`）～ `v1.3.0-android-release-ready`（`c704de7`） |
 | **過渡更名期** | `FengKey`（風之鍵盤） | `com.fengkey.ime` / `feng543-workshop.com` | `v1.3.0-fengkey-launch`（`2b89f09`） |
-| **現行永久鎖定** | **`Keyboard-Wander`（鍵盤漫遊）** | **`com.keyboardwander.ime`** / **`.keyboardwanderbak`** / **`keyboardwander.kiliancraft.com`** | `43373b0` 起至今 **`v1.4.1 (58)`** |
+| **現行永久鎖定** | **`Keyboard-Wander`（鍵盤漫遊）** | **`com.keyboardwander.ime`** / **`.keyboardwanderbak`** / **`keyboardwander.kiliancraft.com`** | `43373b0` 起至今 **`v1.4.2 (59)`** |
 
 ---
 
@@ -517,6 +517,19 @@ flowchart TD
   5. 移除 `onTrimMemoryAfterVoiceStop()`、`onFinishInputView()` 與 `closeHandwritingPad()` 中的 `engine?.trimMemory(1)`，僅保留系統 `onTrimMemory(level >= TRIM_MEMORY_BACKGROUND)` 觸發之快取修剪。
   6. 將 `OfflineVoiceService.IDLE_TTL_MS` 縮短為 `45_000L`（`:ime` `idleUnbindRunnable` 為 `50_000L`），並於 `:ime` 與 `:offline_ai` 實作 `onTrimMemory(level >= TRIM_MEMORY_RUNNING_LOW)` 提前釋放閒置模型／服務繫結。
 * **異動檔案與實機回歸項目**：[IHandwritingService.aidl](../android-app/ipc-contract/src/main/aidl/com/keyboardwander/ipc/IHandwritingService.aidl)、[ITranslateService.aidl](../android-app/ipc-contract/src/main/aidl/com/keyboardwander/ipc/ITranslateService.aidl)、[KeyboardWanderPrefs.kt](../android-app/ipc-contract/src/main/java/com/keyboardwander/ipc/KeyboardWanderPrefs.kt)、[VoiceSessionController.kt](../android-app/ime/src/main/java/com/keyboardwander/ime/VoiceSessionController.kt)、[KeyboardWanderImeService.kt](../android-app/ime/src/main/java/com/keyboardwander/ime/KeyboardWanderImeService.kt)、[VoiceTrampolineActivity.kt](../android-app/offline_ai/src/main/java/com/keyboardwander/offlineai/VoiceTrampolineActivity.kt)、[PcmAudioCapturer.kt](../android-app/offline_ai/src/main/java/com/keyboardwander/offlineai/PcmAudioCapturer.kt)、[VoiceModelStore.kt](../android-app/offline_ai/src/main/java/com/keyboardwander/offlineai/VoiceModelStore.kt)、[OfflineVoiceService.kt](../android-app/offline_ai/src/main/java/com/keyboardwander/offlineai/OfflineVoiceService.kt)、[VoiceSessionControllerTest.kt](../android-app/ime/src/test/java/com/keyboardwander/ime/VoiceSessionControllerTest.kt)、[KeyboardWanderIpcUnitTest.kt](../android-app/ipc-contract/src/test/java/com/keyboardwander/ipc/KeyboardWanderIpcUnitTest.kt)。實機回歸仍須補測「邊播 YouTube 連續長壓 `,` 開關 10 次以上，零觸控凍結與延遲」，以及「關閉語音後立即打字 10 鍵，首鍵無卡頓」。
+
+### 8.5 `v1.4.2 (59)`：語音偶發停頓／換色系後無法收音／動態波紋失效根治 ＋ 官網聯絡入口（A+B）＋ 海鹽薄荷視覺翻新
+
+* **觸發情境與現象**：
+  1. 收音動態波紋偶爾完全不動或無起伏；
+  2. 語音辨識偶發停頓不收音，過一會才恢復；
+  3. 進入設定替換色系並返回後，突然完全無法收音／辨識，過約 45 秒才恢復。
+* **根因與已落地修復**：
+  1. **動態波紋失效**：[VoiceBarView.kt](../android-app/ime/src/main/java/com/keyboardwander/ime/VoiceBarView.kt) 移除受系統動畫縮放影響的 `ValueAnimator`，改用 `postOnAnimation` vsync 迴圈並於 `updateLevel`、`onVisibilityChanged`、`onWindowVisibilityChanged`、`notifyTranscriptActivity()` 主動喚醒；[VoiceAudioMeter.kt](../android-app/ipc-contract/src/main/java/com/keyboardwander/ipc/VoiceAudioMeter.kt) 新增 `WAVE_QUIET_FLOOR_LEVEL = 14` 與自適應環境底噪 `computeAdaptiveSystemRmsLevel()`，搭配 `computeTargetLevel` 保證發聲時穩定高於 `0.16f` 死區，靜音時保持平穩細線。
+  2. **語音辨識停頓／假死**：[GoogleSystemSpeechBridge.kt](../android-app/offline_ai/src/main/java/com/keyboardwander/offlineai/GoogleSystemSpeechBridge.kt) 新增 `readyWatchdog`（`2.2s`）、語句停滯偵測（`4.5s`）、`recoverRecognizer()` 重建實例（避免緊密重用壞掉的 `SpeechRecognizer`）、`onPartialResults` 同步脈衝波紋與 `120–140ms` 重啟退避；[VoiceSessionController.kt](../android-app/ime/src/main/java/com/keyboardwander/ime/VoiceSessionController.kt) 補上 `startTimeoutRunnable`（Google `6s`／離線 `12s` 自動重綁重試）、`onAudioLevel` 推進 `STATE_LOADING → STATE_LISTENING`、`isBinderAlive` 檢查與 `killSession` 重設 debounce。
+  3. **替換色系後無法收音**：[KeyboardWanderImeService.kt](../android-app/ime/src/main/java/com/keyboardwander/ime/KeyboardWanderImeService.kt) 將 `sessionNonceGen` 改以 `SystemClock.elapsedRealtime() shl 16` 起跳避免跨 `:ime` 重建序號歸零；[OfflineVoiceService.kt](../android-app/offline_ai/src/main/java/com/keyboardwander/offlineai/OfflineVoiceService.kt) 偵測 `callerPid` 變更或 `onUnbind()` 空閒時重置 `killedUpToNonce`、`killAudioSession` 改傳 `maxNonceToStop = killMark` 避免誤殺新會話，並於 Google 系統語音補上 best-effort `FOREGROUND_SERVICE_TYPE_MICROPHONE` 升級與離線跳板逾時重試；[SettingsActivity.kt](../android-app/app-settings/src/main/java/com/keyboardwander/settings/SettingsActivity.kt) 於 `onStop()` 透過 [SettingsDownloadCoordinator.kt](../android-app/app-settings/src/main/java/com/keyboardwander/settings/SettingsDownloadCoordinator.kt) 卸載閒置 ML Kit 服務繫結。
+  4. **官網與問題回報入口（A+B）**：[ManifestUpdater.kt](../android-app/app-settings/src/main/java/com/keyboardwander/settings/ManifestUpdater.kt) 新增官方網址／聯絡／隱私／條款常數；[SettingsActivity.kt](../android-app/app-settings/src/main/java/com/keyboardwander/settings/SettingsActivity.kt) 於「操作教學」分頁底部新增「官方網站 ＆ 問題回報」卡片（「贊助」分頁維持 0 外部連結）；[ZeroPiiDebugSection.kt](../android-app/app-settings/src/main/java/com/keyboardwander/settings/ZeroPiiDebugSection.kt) 診斷報告主按鈕改為「複製並開官網回報」，保留次要 GitHub Issues 連結。
+  5. **海鹽薄荷商店圖與官網**：[render_store_assets.mjs](../scripts/render_store_assets.mjs) 產出全淺色海鹽薄荷置頂圖（`1024×500`）與 7 張截圖（`1080×1920`），[web-site/](../web-site/index.html) 同步改版為海鹽薄荷淺色預設＋深海靜青深色切換與可點擊放大之截圖展示區。
 
 ---
 

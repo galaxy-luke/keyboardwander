@@ -30,6 +30,9 @@ object ManifestUpdater {
     const val DEFAULT_MANIFEST_URL =
         "https://keyboardwander.kiliancraft.com/manifest.json"
     const val OFFICIAL_WEBSITE_URL = "https://keyboardwander.kiliancraft.com"
+    const val OFFICIAL_CONTACT_URL = "https://keyboardwander.kiliancraft.com/#contact"
+    const val OFFICIAL_PRIVACY_URL = "https://keyboardwander.kiliancraft.com/privacy.html"
+    const val OFFICIAL_TERMS_URL = "https://keyboardwander.kiliancraft.com/terms.html"
     const val GITHUB_RELEASES_URL = "https://github.com/galaxy-luke/keyboardwander/releases"
 
     private const val HOTFIX_PREFS_FILE = "fk_declarative_hotfix.json"

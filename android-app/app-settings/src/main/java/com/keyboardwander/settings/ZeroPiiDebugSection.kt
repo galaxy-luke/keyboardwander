@@ -262,9 +262,11 @@ class ZeroPiiDebugSection(
                     val jsonText = buildZeroPiiJson()
                     activity.runOnUiThread {
                         if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
-                        val sv = ScrollView(activity).apply {
-                            setPadding(dp(18f), dp(10f), dp(18f), dp(6f))
+                        val container = LinearLayout(activity).apply {
+                            orientation = LinearLayout.VERTICAL
+                            setPadding(dp(18f), dp(8f), dp(18f), dp(4f))
                         }
+                        val sv = ScrollView(activity)
                         val tv = TextView(activity).apply {
                             text = jsonText
                             typeface = Typeface.MONOSPACE
@@ -272,19 +274,40 @@ class ZeroPiiDebugSection(
                             setTextIsSelectable(true)
                         }
                         sv.addView(tv)
+                        val githubLink = TextView(activity).apply {
+                            text = "進階：複製並改用 GitHub Issues 回報 ↗"
+                            gravity = Gravity.CENTER_HORIZONTAL
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                            typeface = Typeface.DEFAULT_BOLD
+                            setPadding(dp(4f), dp(10f), dp(4f), dp(4f))
+                        }
+                        container.addView(
+                            sv,
+                            LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.MATCH_PARENT,
+                                0,
+                                1f,
+                            ),
+                        )
+                        container.addView(
+                            githubLink,
+                            LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.MATCH_PARENT,
+                                LinearLayout.LayoutParams.WRAP_CONTENT,
+                            ),
+                        )
 
-                        AlertDialog.Builder(activity)
+                        val dialog = AlertDialog.Builder(activity)
                             .setTitle("零個資診斷報告（請先親眼確認）")
                             .setMessage("以下即為完整技術資料，絕無任何打字內容、個人字典、剪貼簿或帳號資訊：")
-                            .setView(sv)
-                            .setPositiveButton("複製並開 GitHub 回報") { _, _ ->
+                            .setView(container)
+                            .setPositiveButton("複製並開官網回報") { _, _ ->
                                 copyText("Keyboard-Wander Zero-PII Debug", jsonText)
-                                Toast.makeText(activity, "已複製零個資診斷 JSON，可直接貼入 GitHub Issue", Toast.LENGTH_LONG).show()
-                                val issueUrl = "https://github.com/galaxy-luke/keyboardwander/issues/new?title=" +
-                                    Uri.encode("[Bug Report] Keyboard-Wander Diagnostic") +
-                                    "&body=" + Uri.encode("```json\n$jsonText\n```\n\n請補充重現步驟：")
+                                Toast.makeText(activity, "已複製零個資診斷 JSON，可直接貼入官網「聯絡我們」表單", Toast.LENGTH_LONG).show()
                                 runCatching {
-                                    activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(issueUrl)))
+                                    activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ManifestUpdater.OFFICIAL_CONTACT_URL)))
+                                }.onFailure {
+                                    Toast.makeText(activity, "找不到可用的瀏覽器，請手動前往：${ManifestUpdater.OFFICIAL_CONTACT_URL}", Toast.LENGTH_LONG).show()
                                 }
                             }
                             .setNeutralButton("僅複製 JSON") { _, _ ->
@@ -292,7 +315,22 @@ class ZeroPiiDebugSection(
                                 Toast.makeText(activity, "已複製診斷 JSON", Toast.LENGTH_SHORT).show()
                             }
                             .setNegativeButton("關閉", null)
-                            .show()
+                            .create()
+
+                        githubLink.setOnClickListener {
+                            copyText("Keyboard-Wander Zero-PII Debug", jsonText)
+                            Toast.makeText(activity, "已複製零個資診斷 JSON，可直接貼入 GitHub Issue", Toast.LENGTH_LONG).show()
+                            dialog.dismiss()
+                            val issueUrl = "https://github.com/galaxy-luke/keyboardwander/issues/new?title=" +
+                                Uri.encode("[Bug Report] Keyboard-Wander Diagnostic") +
+                                "&body=" + Uri.encode("```json\n$jsonText\n```\n\n請補充重現步驟：")
+                            runCatching {
+                                activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(issueUrl)))
+                            }.onFailure {
+                                Toast.makeText(activity, "找不到可用的瀏覽器，請手動前往 GitHub Issues", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                        dialog.show()
                     }
                 } finally {
                     busy.set(false)

@@ -168,9 +168,34 @@ internal class VoiceSessionController(
         }
     }
 
+    private val startTimeoutRunnable: Runnable = Runnable {
+        host.runOnUiThreadSafe {
+            if (state == VoiceContract.STATE_LOADING && activeNonce > 0L) {
+                val stalledNonce = activeNonce
+                cancelStartTimeout()
+                if (rebindAttemptedNonce != stalledNonce) {
+                    rebindForRetry(stalledNonce)
+                } else {
+                    state = VoiceContract.STATE_PAUSED_MANUAL
+                    activeNonce = 0L
+                    failedStartNonce = 0L
+                    sessionOverrideMode = null
+                    hasPartialComposing = false
+                    lastToggleMs = 0L
+                    host.onUpdateVoiceBarState(VoiceContract.STATE_PAUSED_MANUAL, "語音啟動逾時，請再點一次重試")
+                }
+            }
+        }
+    }
+
+    private fun cancelStartTimeout() {
+        transport.cancelTimeout(startTimeoutRunnable)
+    }
+
     private fun releaseBinding() {
         bindGeneration++
         transport.cancelTimeout(bindTimeoutRunnable)
+        transport.cancelTimeout(startTimeoutRunnable)
         unlinkDeathRecipient()
         voiceService = null
         if (voiceBound) {
@@ -363,6 +388,7 @@ internal class VoiceSessionController(
                 if (ttftMs > 0L) {
                     diag.record(DiagnosticsRingBuffer.EVT_VOICE_TTFT_MS, sessionNonce, ttftMs.toInt())
                 }
+                transport.cancelTimeout(startTimeoutRunnable)
                 hasPartialComposing = (phase == VoiceContract.PHASE_PARTIAL)
                 host.onTranscript(phase, engineMode, text, ttftMs)
             }
@@ -375,6 +401,7 @@ internal class VoiceSessionController(
                 }
                 when (newState) {
                     VoiceContract.STATE_CLOSED_SILENCE_TIMEOUT -> {
+                        transport.cancelTimeout(startTimeoutRunnable)
                         if (hasPartialComposing) {
                             host.onFinishPartialComposing()
                         }
@@ -387,6 +414,7 @@ internal class VoiceSessionController(
                         host.onSilenceTimeoutClosed()
                     }
                     VoiceContract.STATE_PAUSED_MANUAL -> {
+                        transport.cancelTimeout(startTimeoutRunnable)
                         state = VoiceContract.STATE_PAUSED_MANUAL
                         if (hasPartialComposing) {
                             host.onFinishPartialComposing()
@@ -395,6 +423,9 @@ internal class VoiceSessionController(
                         host.onUpdateVoiceBarState(VoiceContract.STATE_PAUSED_MANUAL)
                     }
                     else -> {
+                        if (newState != VoiceContract.STATE_LOADING) {
+                            transport.cancelTimeout(startTimeoutRunnable)
+                        }
                         state = newState
                         host.onUpdateVoiceBarState(newState)
                     }
@@ -410,6 +441,11 @@ internal class VoiceSessionController(
         ) {
             host.runOnUiThreadSafe {
                 if (sessionNonce != activeNonce) return@runOnUiThreadSafe
+                transport.cancelTimeout(startTimeoutRunnable)
+                if (state == VoiceContract.STATE_LOADING) {
+                    state = VoiceContract.STATE_LISTENING
+                    host.onUpdateVoiceBarState(VoiceContract.STATE_LISTENING)
+                }
                 host.onAudioLevel(level0To100, speechDetected, silenceRemainingSec)
             }
         }
@@ -420,6 +456,7 @@ internal class VoiceSessionController(
                 val matchesFailedStart = (sessionNonce > 0L && sessionNonce == failedStartNonce)
                 if (!matchesActive && !matchesFailedStart) return@runOnUiThreadSafe
                 if (matchesFailedStart) failedStartNonce = 0L
+                transport.cancelTimeout(startTimeoutRunnable)
                 diag.record(DiagnosticsRingBuffer.EVT_VOICE_ERROR, sessionNonce, errorCode)
                 if (hasPartialComposing) {
                     host.onFinishPartialComposing()
@@ -529,9 +566,16 @@ internal class VoiceSessionController(
         host.onUpdateVoiceBarState(VoiceContract.STATE_LOADING)
         diag.record(DiagnosticsRingBuffer.EVT_VOICE_START, nonce)
 
-        if (voiceService != null && boundImportant) {
+        val existingSvc = voiceService
+        val binderAlive = existingSvc != null && runCatching {
+            existingSvc.asBinder()?.isBinderAlive != false
+        }.getOrDefault(true)
+        if (existingSvc != null && boundImportant && binderAlive) {
             launchOnBoundService(nonce)
         } else {
+            if (voiceBound && !binderAlive) {
+                releaseBinding()
+            }
             bindServiceSafe(important = true)
         }
     }
@@ -576,11 +620,13 @@ internal class VoiceSessionController(
     fun killSession(reason: String, notifyIdleUi: Boolean = true) {
         val svc = voiceService
         val nonce = activeNonce
+        transport.cancelTimeout(startTimeoutRunnable)
         diag.record(DiagnosticsRingBuffer.EVT_VOICE_STOP, nonce)
         activeNonce = 0L
         state = VoiceContract.STATE_IDLE
         sessionOverrideMode = null
         hasPartialComposing = false
+        lastToggleMs = 0L
         if (svc != null && nonce > 0L) {
             transport.runIpc { runCatching { svc.killAudioSession(nonce, reason) } }
         }
@@ -670,6 +716,12 @@ internal class VoiceSessionController(
         val silenceSec = prefs.voiceSilenceTimeoutSec
         val vadX100 = prefs.vadThresholdX100()
         val cb = voiceCallback
+        val startTimeoutMs = if (engineMode == KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM) {
+            START_TIMEOUT_GOOGLE_MS
+        } else {
+            START_TIMEOUT_OFFLINE_MS
+        }
+        transport.scheduleTimeout(startTimeoutMs, startTimeoutRunnable)
         transport.runIpc {
             val result = runCatching {
                 svc.startSession(
@@ -704,6 +756,7 @@ internal class VoiceSessionController(
                 if (result.getOrDefault(false) == false) {
                     // Preserve failedStartNonce so a oneway IVoiceCallback.onError(nonce, ...)
                     // queued by OfflineVoiceService before returning false still updates the exact error!
+                    transport.cancelTimeout(startTimeoutRunnable)
                     failedStartNonce = nonce
                     state = VoiceContract.STATE_PAUSED_MANUAL
                     activeNonce = 0L
@@ -715,6 +768,8 @@ internal class VoiceSessionController(
 
     companion object {
         internal const val BIND_TIMEOUT_MS = 8_000L
+        internal const val START_TIMEOUT_GOOGLE_MS = 6_000L
+        internal const val START_TIMEOUT_OFFLINE_MS = 12_000L
         internal const val TOGGLE_DEBOUNCE_MS = 350L
     }
 }

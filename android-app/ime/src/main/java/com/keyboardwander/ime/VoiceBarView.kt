@@ -1,6 +1,5 @@
 package com.keyboardwander.ime
 
-import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -13,7 +12,6 @@ import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
-import android.view.animation.AccelerateDecelerateInterpolator
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -256,10 +254,13 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
             val clamped = level0To100.coerceIn(0, 100)
             val norm = clamped / 100f
             return when {
-                !speechDetected && clamped < VoiceAudioMeter.SYSTEM_RMS_LIVE_WAVE_LEVEL -> 0f
-                clamped < VoiceAudioMeter.SYSTEM_RMS_LIVE_WAVE_LEVEL -> norm * 0.18f
-                speechDetected && norm < 0.36f -> 0.36f
-                else -> norm
+                !speechDetected && clamped < VoiceAudioMeter.WAVE_QUIET_FLOOR_LEVEL -> 0f
+                !speechDetected -> {
+                    val t = ((clamped - VoiceAudioMeter.WAVE_QUIET_FLOOR_LEVEL).toFloat() /
+                        (100 - VoiceAudioMeter.WAVE_QUIET_FLOOR_LEVEL)).coerceIn(0f, 1f)
+                    (0.20f + t * 0.80f).coerceIn(0.20f, 1.0f)
+                }
+                else -> (0.46f + norm * 0.54f).coerceIn(0.46f, 1.0f)
             }
         }
     }
@@ -268,7 +269,7 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
         if (currentState != VoiceContract.STATE_LISTENING && currentState != VoiceContract.STATE_TRANSCRIBING) return
         waveButton.updateLevel(level0To100, speechDetected)
         if (currentState == VoiceContract.STATE_LISTENING) {
-            if (speechDetected && level0To100 >= VoiceAudioMeter.SYSTEM_RMS_LIVE_WAVE_LEVEL) {
+            if (speechDetected && level0To100 >= VoiceAudioMeter.WAVE_QUIET_FLOOR_LEVEL) {
                 confirmFlashText = null
                 confirmFlashUntilMs = 0L
             }
@@ -277,6 +278,12 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
             if (statusText.text != nextText) {
                 statusText.text = nextText
             }
+        }
+    }
+
+    fun notifyTranscriptActivity() {
+        if (currentState == VoiceContract.STATE_LISTENING || currentState == VoiceContract.STATE_TRANSCRIBING) {
+            waveButton.pulseSpeechActivity()
         }
     }
 
@@ -294,7 +301,25 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
         private var lastLevelRxMs = 0L
         private var animStartMs = 0L
         private var pulseFraction = 0f
-        private var listeningAnimator: ValueAnimator? = null
+        private var tickerRunning = false
+        private val frameTicker: Runnable = object : Runnable {
+            override fun run() {
+                if (!tickerRunning) return
+                if (state != VoiceContract.STATE_LISTENING ||
+                    !isAttachedToWindow ||
+                    visibility != View.VISIBLE ||
+                    windowVisibility != View.VISIBLE
+                ) {
+                    tickerRunning = false
+                    return
+                }
+                val tSec = ((SystemClock.elapsedRealtime() - animStartMs).coerceAtLeast(0L)) / 1000.0
+                pulseFraction = (0.5 - 0.5 * kotlin.math.cos(tSec * Math.PI / 0.9)).toFloat()
+                stepEnvelope()
+                invalidate()
+                postOnAnimation(this)
+            }
+        }
 
         private val capsulePaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -343,43 +368,48 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
                 speechActive = false
                 energyTrail.fill(0f)
                 lastTrailShiftMs = 0L
-                stopListeningAnimator()
-            } else if (isAttachedToWindow) {
-                startListeningAnimator()
+                stopListeningLoop()
+            } else {
+                syncLoopRunning()
             }
             if (stateChanged || newState == VoiceContract.STATE_LISTENING) {
                 invalidate()
             }
         }
 
-        private fun startListeningAnimator() {
-            if (listeningAnimator != null) return
-            animStartMs = android.os.SystemClock.elapsedRealtime()
-            listeningAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 900L
-                repeatCount = ValueAnimator.INFINITE
-                repeatMode = ValueAnimator.REVERSE
-                interpolator = AccelerateDecelerateInterpolator()
-                addUpdateListener { anim ->
-                    pulseFraction = anim.animatedValue as Float
-                    stepEnvelope()
-                    invalidate()
-                }
-                start()
+        private fun syncLoopRunning() {
+            val shouldRun = (state == VoiceContract.STATE_LISTENING &&
+                isAttachedToWindow &&
+                visibility == View.VISIBLE &&
+                windowVisibility == View.VISIBLE)
+            if (shouldRun) {
+                startListeningLoop()
+            } else {
+                stopListeningLoop()
             }
         }
 
-        private fun stopListeningAnimator() {
-            listeningAnimator?.cancel()
-            listeningAnimator = null
+        private fun startListeningLoop() {
+            if (tickerRunning) return
+            tickerRunning = true
+            if (animStartMs == 0L) {
+                animStartMs = SystemClock.elapsedRealtime()
+            }
+            removeCallbacks(frameTicker)
+            postOnAnimation(frameTicker)
+        }
+
+        private fun stopListeningLoop() {
+            tickerRunning = false
+            removeCallbacks(frameTicker)
             pulseFraction = 0f
         }
 
         private fun stepEnvelope() {
-            val now = android.os.SystemClock.elapsedRealtime()
+            val now = SystemClock.elapsedRealtime()
             // Automatically decay toward flat quiet baseline if no fresh audio packet arrived recently
-            if (lastLevelRxMs > 0L && now - lastLevelRxMs > 180L) {
-                targetLevel *= 0.70f
+            if (lastLevelRxMs > 0L && now - lastLevelRxMs > 360L) {
+                targetLevel *= 0.82f
                 if (targetLevel < 0.02f) {
                     targetLevel = 0f
                     speechActive = false
@@ -404,14 +434,25 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
         private var lastRxThrottleMs = 0L
 
         fun updateLevel(lvl: Int, speech: Boolean) {
-            val now = android.os.SystemClock.elapsedRealtime()
+            val now = SystemClock.elapsedRealtime()
             if (now - lastRxThrottleMs < 25L && !speech) return
             lastRxThrottleMs = now
             lastLevelRxMs = now
             speechActive = speech
-            // Keep quiet/background noise strictly flat below the live-wave threshold so
+            // Keep quiet/background noise strictly flat below the quiet floor so
             // active voice capture stands out with dramatic dynamic contrast.
             targetLevel = computeTargetLevel(lvl, speech)
+            syncLoopRunning()
+            invalidate()
+        }
+
+        fun pulseSpeechActivity() {
+            val now = SystemClock.elapsedRealtime()
+            lastLevelRxMs = now
+            speechActive = true
+            targetLevel = maxOf(targetLevel, 0.68f)
+            syncLoopRunning()
+            invalidate()
         }
 
         private val barCount = 11
@@ -427,14 +468,22 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
 
         override fun onAttachedToWindow() {
             super.onAttachedToWindow()
-            if (state == VoiceContract.STATE_LISTENING) {
-                startListeningAnimator()
-            }
+            syncLoopRunning()
         }
 
         override fun onDetachedFromWindow() {
-            stopListeningAnimator()
+            stopListeningLoop()
             super.onDetachedFromWindow()
+        }
+
+        override fun onVisibilityChanged(changedView: View, visibility: Int) {
+            super.onVisibilityChanged(changedView, visibility)
+            syncLoopRunning()
+        }
+
+        override fun onWindowVisibilityChanged(visibility: Int) {
+            super.onWindowVisibilityChanged(visibility)
+            syncLoopRunning()
         }
 
         override fun onDraw(canvas: Canvas) {

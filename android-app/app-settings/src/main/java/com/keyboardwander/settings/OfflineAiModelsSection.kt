@@ -548,7 +548,7 @@ class OfflineAiModelsSection(
             typeface = Typeface.DEFAULT_BOLD
         }
         val subTv = TextView(activity).apply {
-            text = "收音期間恆亮並顯示 5 條純白等化器聲波，點選膠囊即可結束收音"
+            text = "收音期間恆亮並顯示細密純白動態聲波，點選膠囊即可結束收音"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setPadding(0, dp(2f), 0, dp(8f))
         }

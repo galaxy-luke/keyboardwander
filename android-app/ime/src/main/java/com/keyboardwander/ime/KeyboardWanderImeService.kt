@@ -517,7 +517,7 @@ class KeyboardWanderImeService : InputMethodService() {
     private var lastUndoDeletedText: String? = null
 
     // Isolated :offline_ai AIDL client
-    private val sessionNonceGen = AtomicLong(1L)
+    private val sessionNonceGen = AtomicLong(SystemClock.elapsedRealtime().coerceAtLeast(1L) shl 16)
     private var voiceTempShowKeyboard: Boolean = false
     @Volatile private var cachedVoiceReadyMode: Int = -1
     @Volatile private var cachedVoiceReady: Boolean = false
@@ -2351,6 +2351,9 @@ class KeyboardWanderImeService : InputMethodService() {
             return
         }
         if (phase == VoiceContract.PHASE_PARTIAL) {
+            if (::voiceBar.isInitialized) {
+                voiceBar.notifyTranscriptActivity()
+            }
             // Render streaming draft in muted grey + underline (MASTER-BLUEPRINT §3.1) until finalized
             val draft = SpannableString(converted).apply {
                 setSpan(ForegroundColorSpan(0xFF88929A.toInt()), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)

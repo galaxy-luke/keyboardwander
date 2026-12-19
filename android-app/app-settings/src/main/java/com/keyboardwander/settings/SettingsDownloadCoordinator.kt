@@ -448,6 +448,17 @@ class DownloadStateMachine(
         translateGateway.unbind()
     }
 
+    fun unbindIdleMlKitServices() {
+        val hwBusy = synchronized(lock) { state.handwriting.inFlight || hwPendingOperation }
+        if (!hwBusy) {
+            handwritingGateway.unbind()
+        }
+        val txBusy = synchronized(lock) { state.translate.isDownloading }
+        if (!txBusy) {
+            translateGateway.unbind()
+        }
+    }
+
     fun refreshVoiceState() {
         val whisperReady = voiceGateway.isWhisperInstalled()
         val zipformerReady = voiceGateway.isZipformerInstalled()
@@ -1362,6 +1373,10 @@ class SettingsDownloadCoordinator(
 
     fun detach() {
         machine.detach()
+    }
+
+    fun unbindIdleMlKitServices() {
+        machine.unbindIdleMlKitServices()
     }
 
     fun refreshAll() {

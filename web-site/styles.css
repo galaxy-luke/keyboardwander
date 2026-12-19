@@ -1,54 +1,54 @@
 /* Keyboard-Wander (鍵盤漫遊) — keyboardwander.kiliancraft.com
- * Theme 04: Atelier Gouache (法式水彩繪本) + warm Evening Indigo optional dark mode.
+ * Theme: Breeze Mint (海鹽薄荷) light default + Deep Sea Teal (深海靜青) optional dark mode.
  * Zero third-party fonts, zero external trackers, WCAG AA contrast (>= 4.5:1).
  */
 :root {
-  --bg: #FAF6F0;
+  --bg: #F6FAF9;
   --surface: #FFFFFF;
-  --surface-2: #EEE6DB;
-  --border: #C5CCCF;
-  --text: #1F2837;
-  --text-muted: #505B6D;
-  --accent: #2B4C7E;
-  --accent-strong: #1E365C;
+  --surface-2: #E6F0ED;
+  --border: #D2E3DE;
+  --text: #12201E;
+  --text-muted: #455D59;
+  --accent: #0F766E;
+  --accent-strong: #0B5D56;
   --accent-ink: #FFFFFF;
-  --accent-soft: #DCE6F0;
-  --sage-bg: #DFEAE3;
-  --sage-ink: #1F392C;
-  --clay-bg: #F2DFD8;
-  --clay-ink: #44221C;
-  --amber: #A66E2E;
-  --amber-soft: #F4E6CC;
-  --amber-text: #452B0E;
-  --danger: #B8294B;
+  --accent-soft: #DDF3EF;
+  --sage-bg: #E1F2EE;
+  --sage-ink: #0F5E57;
+  --clay-bg: #FCE7EC;
+  --clay-ink: #9F1239;
+  --amber: #B45309;
+  --amber-soft: #FEF3C7;
+  --amber-text: #92400E;
+  --danger: #E11D48;
   --radius: 14px;
   --radius-sm: 10px;
-  --shadow: 0 6px 18px rgba(31, 40, 55, 0.06);
-  --font-head: "Noto Serif TC", "Songti TC", "PMingLiU", Georgia, serif;
+  --shadow: 0 6px 18px rgba(18, 32, 30, 0.06);
+  --font-head: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, -apple-system, sans-serif;
   --font-body: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, -apple-system, sans-serif;
   color-scheme: light;
 }
 
 :root[data-theme="dark"] {
-  --bg: #21272F;
-  --surface: #2B333D;
-  --surface-2: #313A45;
-  --border: #4B5663;
-  --text: #F1ECE1;
-  --text-muted: #C2C7CE;
-  --accent: #D9846F;
-  --accent-strong: #E49A87;
-  --accent-ink: #1D1512;
-  --accent-soft: #3A464D;
-  --sage-bg: #2F3F38;
-  --sage-ink: #DFECE3;
-  --clay-bg: #3F3634;
-  --clay-ink: #F5EAE0;
-  --amber: #D9A45B;
-  --amber-soft: #3E3629;
-  --amber-text: #F5DFB6;
-  --danger: #F28B9C;
-  --shadow: 0 10px 26px rgba(0, 0, 0, 0.24);
+  --bg: #0D1615;
+  --surface: #13211F;
+  --surface-2: #1A2C29;
+  --border: #253C38;
+  --text: #ECF5F3;
+  --text-muted: #98B5B0;
+  --accent: #2DD4BF;
+  --accent-strong: #5EEAD4;
+  --accent-ink: #06221F;
+  --accent-soft: #133531;
+  --sage-bg: #152D29;
+  --sage-ink: #A7F3D0;
+  --clay-bg: #321C22;
+  --clay-ink: #FDA4AF;
+  --amber: #F59E0B;
+  --amber-soft: #332510;
+  --amber-text: #FDE68A;
+  --danger: #FB7185;
+  --shadow: 0 10px 26px rgba(0, 0, 0, 0.30);
   color-scheme: dark;
 }
 
@@ -628,15 +628,125 @@ textarea { min-block-size: 128px; resize: vertical; }
   flex-wrap: wrap;
 }
 
+/* Screenshots Gallery & Lightbox */
+.screenshots-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 18px;
+}
+.shot-card {
+  margin: 0;
+  padding: 12px;
+  border-radius: var(--radius);
+  border: 1.2px solid var(--border);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  cursor: zoom-in;
+  transition: transform 0.16s ease, border-color 0.16s ease;
+}
+.shot-card:hover,
+.shot-card:focus-visible {
+  transform: translateY(-2px);
+  border-color: var(--accent);
+  outline: none;
+}
+.shot-card img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 9 / 16;
+  object-fit: cover;
+  border-radius: calc(var(--radius) - 4px);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+}
+.shot-card figcaption {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--text);
+  text-align: center;
+  line-height: 1.4;
+}
+.shot-card figcaption span {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  background: rgba(6, 22, 20, 0.86);
+  backdrop-filter: blur(6px);
+}
+.lightbox[hidden] {
+  display: none;
+}
+.lightbox-img {
+  max-width: min(92vw, 480px);
+  max-height: 82vh;
+  width: auto;
+  height: auto;
+  border-radius: 16px;
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+.lightbox-caption {
+  color: #ECF5F3;
+  font-size: 0.95rem;
+  font-weight: 700;
+  text-align: center;
+}
+.lightbox-close {
+  position: fixed;
+  top: 18px;
+  right: 22px;
+  width: 42px;
+  height: 42px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 255, 255, 0.35);
+  background: rgba(13, 22, 21, 0.82);
+  color: #ECF5F3;
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+}
+.lightbox-close:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
 @media (max-width: 860px) {
   .hero-grid, .contact-grid {
     grid-template-columns: 1fr;
   }
   .nav-links { display: none; }
+  .screenshots-grid {
+    display: flex;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    padding-bottom: 8px;
+  }
+  .shot-card {
+    flex: 0 0 70%;
+    scroll-snap-align: center;
+  }
 }
 
 @media (forced-colors: active) {
-  .card, .hero-card, .proc-node, .btn, .pill {
+  .card, .hero-card, .proc-node, .btn, .pill, .shot-card {
     border: 1px solid CanvasText;
   }
 }

@@ -18,6 +18,9 @@ object VoiceAudioMeter {
     /** Level threshold (~2.5 dB) for live equalizer speech animation once utterance is active. */
     const val SYSTEM_RMS_LIVE_WAVE_LEVEL = 22
 
+    /** Quiet floor below which idle ambient sound keeps the equalizer baseline flat. */
+    const val WAVE_QUIET_FLOOR_LEVEL = 14
+
     /**
      * Maps normalized PCM RMS (0.0..1.0) to a noise-gated perceptual 0..100 meter:
      *  - Ambient silence / unclear murmur (<= 0.012) stays softly in 0..10 (tiny gentle wave).
@@ -49,6 +52,27 @@ object VoiceAudioMeter {
         }
         val norm = ((rmsdB - 2.2f) / 7.3f).coerceIn(0f, 1f)
         return (18f + norm.pow(0.65f) * 82f).toInt().coerceIn(18, 100)
+    }
+
+    /**
+     * Adaptive SpeechRecognizer rmsdB mapper relative to tracked room ambient floor so quiet
+     * devices/mics (e.g. rmsdB peaking at 1.0..2.0 dB over -1.5 dB room noise) still drive crisp
+     * live equalizer dynamics while steady ambient hum stays flat in 0..10.
+     */
+    fun computeAdaptiveSystemRmsLevel(rmsdB: Float, ambientRmsDb: Float): Int {
+        if (!rmsdB.isFinite()) return 0
+        val absLevel = computeSystemRmsLevel(rmsdB)
+        val safeAmbient = if (ambientRmsDb.isFinite()) ambientRmsDb.coerceIn(-2.0f, 4.5f) else 0.0f
+        val delta = rmsdB - safeAmbient
+        if (delta <= 1.2f && rmsdB <= 2.2f) {
+            return absLevel.coerceAtMost(10)
+        }
+        val relLevel = if (delta > 1.2f) {
+            (24f + ((delta - 1.2f) / 5.3f).coerceIn(0f, 1f).pow(0.62f) * 76f).toInt().coerceIn(24, 100)
+        } else {
+            0
+        }
+        return maxOf(absLevel, relLevel).coerceIn(0, 100)
     }
 
     /**

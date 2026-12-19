@@ -120,6 +120,7 @@ class OfflineVoiceService : Service() {
     private val sessionLock = Any()
     private val activeNonce = AtomicLong(0L)
     private val killedUpToNonce = AtomicLong(0L)
+    private val lastClientPid = AtomicInteger(0)
     private val utteranceEpoch = AtomicInteger(1)
     private val recording = AtomicBoolean(false)
     private val finishRequested = AtomicBoolean(false)
@@ -293,7 +294,11 @@ class OfflineVoiceService : Service() {
             var stopSignal: Runnable? = null
             var killedPrevNonce = 0L
             var rejectedStale = false
+            val callerPid = Binder.getCallingPid()
             synchronized(sessionLock) {
+                if (lastClientPid.getAndSet(callerPid) != callerPid && activeNonce.get() == 0L) {
+                    killedUpToNonce.set(0L)
+                }
                 val prev = activeNonce.get()
                 if (prev > sessionNonce || isSessionKilled(sessionNonce)) {
                     rejectedStale = true
@@ -321,7 +326,11 @@ class OfflineVoiceService : Service() {
             googleSpeechBridge.requestStopAsync(exceptNonce = sessionNonce)
 
             var waitForTrampolineLatch: CountDownLatch? = null
-            if (!useGoogleSystem && !tryPromoteMicrophoneFgs()) {
+            if (useGoogleSystem) {
+                // Best-effort microphone FGS promotion so Android 14-16 / HyperOS keeps proxied mic alive
+                // when SettingsActivity transitions into background right before voice dictation.
+                tryPromoteMicrophoneFgs()
+            } else if (!tryPromoteMicrophoneFgs()) {
                 val latch = CountDownLatch(1)
                 synchronized(sessionLock) {
                     releaseFgsPromoteLatchLocked()
@@ -365,8 +374,12 @@ class OfflineVoiceService : Service() {
 
             captureWorker.execute {
                 if (waitForTrampolineLatch != null) {
-                    runCatching { waitForTrampolineLatch.await(1_200L, TimeUnit.MILLISECONDS) }
+                    val promoted = runCatching { waitForTrampolineLatch.await(1_200L, TimeUnit.MILLISECONDS) }.getOrDefault(false)
                     if (isSessionKilled(sessionNonce) || activeNonce.get() != sessionNonce) return@execute
+                    if (!promoted) {
+                        // Retry direct FGS promotion in case BAL dropped the translucent trampoline.
+                        tryPromoteMicrophoneFgs()
+                    }
                 }
                 when {
                     useGoogleSystem -> googleSpeechBridge.startSession(sessionNonce, convertToTaiwanTrad, timeoutMs, callback)
@@ -433,7 +446,7 @@ class OfflineVoiceService : Service() {
             }
             stopSignal?.let { stopSignalWorker.execute(it) }
             requestDemoteForegroundAsync(0L)
-            googleSpeechBridge.requestStopAsync()
+            googleSpeechBridge.requestStopAsync(maxNonceToStop = killMark)
             scheduleIdleShutdown()
         }
 
@@ -483,6 +496,15 @@ class OfflineVoiceService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder = binder
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        synchronized(sessionLock) {
+            if (!recording.get() && activeNonce.get() == 0L && !serviceDestroyed.get()) {
+                killedUpToNonce.set(0L)
+            }
+        }
+        return false
+    }
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
@@ -585,6 +607,7 @@ class OfflineVoiceService : Service() {
             var zeroFramesAtStart = 0
             var lastHumanSpeechMs = SystemClock.elapsedRealtime()
             var lastLevelEmitMs = 0L
+            var ambientRms = 0.008f
             var lastPreviewMs = 0L
             var revCounter = 0
             var vadCaughtUp = alreadyLoaded
@@ -662,7 +685,10 @@ class OfflineVoiceService : Service() {
                 if (speechDetected) {
                     lastHumanSpeechMs = now
                     hasAudioActivity = true
+                } else if (rms.isFinite() && rms > 0f) {
+                    ambientRms = (ambientRms * 0.92f + rms * 0.08f).coerceIn(0.004f, 0.025f)
                 }
+                val effectiveLevel = if (speechDetected) maxOf(level0To100, 38) else level0To100
 
                 if (!hasAudioActivity && liveLen > PRE_ROLL_SAMPLES * 2 && !previewBusy.get() &&
                     now - lastHumanSpeechMs > 1_800L
@@ -770,7 +796,7 @@ class OfflineVoiceService : Service() {
                 val remainingSec = VoiceAudioMeter.computeSilenceRemainingSec(silenceElapsed, silenceTimeoutMs)
                 if (now - lastLevelEmitMs >= VoiceContract.LEVEL_EMIT_INTERVAL_MS) {
                     lastLevelEmitMs = now
-                    runCatching { callback.onAudioLevel(sessionNonce, level0To100, speechDetected, remainingSec) }
+                    runCatching { callback.onAudioLevel(sessionNonce, effectiveLevel, speechDetected, remainingSec) }
                 }
                 if (silenceElapsed >= silenceTimeoutMs) {
                     timedOut = true
@@ -949,6 +975,7 @@ class OfflineVoiceService : Service() {
             var lastText = ""
             var lastHumanSpeechMs = SystemClock.elapsedRealtime()
             var lastLevelEmitMs = 0L
+            var ambientRms = 0.008f
 
             while (recording.get() && !finishRequested.get() && activeNonce.get() == sessionNonce && !isSessionKilled(sessionNonce)) {
                 if (modelFailed.get()) {
@@ -1075,6 +1102,9 @@ class OfflineVoiceService : Service() {
                         false
                     }
                     val speechDetected = VoiceAudioMeter.isPcmSpeechActive(rms, vadReady = v != null, vadDetected = vadDetected)
+                    if (!speechDetected && rms.isFinite() && rms > 0f) {
+                        ambientRms = (ambientRms * 0.92f + rms * 0.08f).coerceIn(0.004f, 0.025f)
+                    }
 
                     var partialToEmit: String? = null
                     var finalToEmit: String? = null
@@ -1171,7 +1201,13 @@ class OfflineVoiceService : Service() {
                     val remSec = VoiceAudioMeter.computeSilenceRemainingSec(silenceElapsed, silenceTimeoutMs)
                     if (now - lastLevelEmitMs >= VoiceContract.LEVEL_EMIT_INTERVAL_MS) {
                         lastLevelEmitMs = now
-                        runCatching { callback.onAudioLevel(sessionNonce, level, speechDetected, remSec) }
+                        val activeWave = speechDetected || partialToEmit != null
+                        val effectiveLevel = when {
+                            partialToEmit != null -> maxOf(level, 54)
+                            speechDetected -> maxOf(level, 38)
+                            else -> level
+                        }
+                        runCatching { callback.onAudioLevel(sessionNonce, effectiveLevel, activeWave, remSec) }
                     }
                     if (silenceElapsed >= silenceTimeoutMs) {
                         timedOut = true
