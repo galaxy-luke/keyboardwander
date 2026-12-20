@@ -64,6 +64,48 @@
     });
   }
 
+  // 1c. One-click Copy Buttons (e.g. USDT EVM Sponsorship Address)
+  document.querySelectorAll("[data-copy-target]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const targetId = btn.getAttribute("data-copy-target");
+      const statusId = btn.getAttribute("data-copy-status");
+      const targetEl = targetId ? document.getElementById(targetId) : null;
+      const statusEl = statusId ? document.getElementById(statusId) : null;
+      const text = targetEl ? targetEl.textContent.trim() : "";
+      if (!text) return;
+
+      let copied = false;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(text);
+          copied = true;
+        }
+      } catch {}
+
+      if (!copied) {
+        try {
+          const ta = document.createElement("textarea");
+          ta.value = text;
+          ta.setAttribute("readonly", "");
+          ta.style.position = "fixed";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.select();
+          copied = document.execCommand("copy");
+          document.body.removeChild(ta);
+        } catch {}
+      }
+
+      if (statusEl) {
+        statusEl.textContent = copied ? "已複製錢包地址 ✓" : "請長按上方地址手動複製";
+        clearTimeout(btn._copyTimer);
+        btn._copyTimer = setTimeout(() => {
+          statusEl.textContent = "";
+        }, 3200);
+      }
+    });
+  });
+
   // 2. Contact Us Form -> Cloudflare Worker + D1 (POST /api/contact)
   const form = document.getElementById("contactForm");
   if (!form) return;

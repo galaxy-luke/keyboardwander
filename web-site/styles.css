@@ -410,6 +410,79 @@ section {
   color: var(--amber-text);
 }
 
+/* Crypto Wallet Sponsorship Card */
+.net-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-block-end: 12px;
+}
+.net-pills .pill {
+  font-size: 0.76rem;
+  padding: 3px 9px;
+}
+.wallet-box {
+  background: var(--surface);
+  border: 1.2px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  margin-block-end: 12px;
+  max-inline-size: 100%;
+}
+.wallet-box code {
+  display: block;
+  background: transparent;
+  border: none;
+  padding: 0;
+  font-size: 0.82rem;
+  font-weight: 700;
+  line-height: 1.45;
+  word-break: break-all;
+  user-select: all;
+}
+.copy-feedback {
+  align-self: center;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--accent-strong);
+}
+:root[data-theme="dark"] .copy-feedback {
+  color: var(--accent);
+}
+.qr-toggle {
+  margin-block-end: 10px;
+}
+.qr-toggle summary {
+  cursor: pointer;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--accent-strong);
+  user-select: none;
+}
+:root[data-theme="dark"] .qr-toggle summary {
+  color: var(--accent);
+}
+.qr-frame {
+  display: inline-flex;
+  margin-block-start: 10px;
+  padding: 10px;
+  border-radius: 12px;
+  background: #FFFFFF;
+  border: 1.2px solid var(--border);
+  box-shadow: var(--shadow);
+}
+.qr-frame img {
+  display: block;
+  max-inline-size: 100%;
+  block-size: auto;
+}
+.wallet-warn {
+  margin: 0;
+  font-size: 0.8rem !important;
+  line-height: 1.5;
+  opacity: 0.92;
+}
+
 /* Architecture Diagram */
 .arch-box {
   background: var(--surface-2);

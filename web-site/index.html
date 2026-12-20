@@ -457,7 +457,7 @@
           <h2>支持鍵盤漫遊持續維護（純自願 · 零訂閱陷阱）</h2>
           <p>鍵盤漫遊核心功能永久免費、鍵盤本體永遠 0 廣告。您的自願贊助將全數用於長期維護開源離線語音／詞庫、抗量子更新基礎設施與新系統相容性；贊助純屬鼓勵開發，不會亦無需解鎖任何 App 內功能。</p>
         </div>
-        <div class="grid-2">
+        <div class="grid-3">
           <article class="card tone-sky">
             <span class="tag amber">國際刷卡 · 多國貨幣 · 0% 平台抽成</span>
             <h3>透過 Ko-fi 請開發者喝杯咖啡</h3>
@@ -467,6 +467,34 @@
             <div class="cta-row">
               <a class="btn btn-primary" href="https://ko-fi.com/kiliancraft" target="_blank" rel="noopener noreferrer">前往 Ko-fi 支持（ko-fi.com/kiliancraft） ↗</a>
             </div>
+          </article>
+          <article class="card tone-sage">
+            <span class="tag">加密貨幣 · EVM 多鏈 · USDT</span>
+            <h3>USDT 加密貨幣自願贊助</h3>
+            <p style="margin-bottom:10px;">
+              同一個 EVM 錢包地址支援下列三條主流網路（可直接複製地址或展開 QR Code 掃碼）：
+            </p>
+            <div class="net-pills" aria-label="支援的 USDT 網路">
+              <span class="pill">Ethereum (ERC-20)</span>
+              <span class="pill">BNB Smart Chain (BEP-20)</span>
+              <span class="pill">Avalanche C-Chain</span>
+            </div>
+            <div class="wallet-box">
+              <code id="usdtAddress">0x2b4C9A3402fd0F79b52547f1D30D133d0d585f68</code>
+            </div>
+            <div class="cta-row" style="margin-bottom:10px;">
+              <button class="btn btn-primary" type="button" data-copy-target="usdtAddress" data-copy-status="usdtCopyStatus">複製錢包地址</button>
+              <span id="usdtCopyStatus" class="copy-feedback" role="status" aria-live="polite"></span>
+            </div>
+            <details class="qr-toggle">
+              <summary>顯示收款 QR Code（三鏈共用地址）</summary>
+              <div class="qr-frame">
+                <img src="/usdt-evm-qr.svg" width="168" height="168" loading="lazy" alt="USDT EVM 多鏈收款地址 0x2b4C9A3402fd0F79b52547f1D30D133d0d585f68 QR Code" />
+              </div>
+            </details>
+            <p class="wallet-warn">
+              ⚠️ 請僅透過 Ethereum、BNB Smart Chain 或 Avalanche C-Chain 網路轉入 USDT；使用其他不相容網路將導致資產永久遺失。
+            </p>
           </article>
           <article class="card">
             <span class="tag">Android App 內建 · 一次性小額</span>
