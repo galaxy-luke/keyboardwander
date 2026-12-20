@@ -50,6 +50,11 @@ class VoiceEngineSwitchPanelView(context: Context) : LinearLayout(context) {
 
     private val choices = listOf(
         EngineChoice(
+            KeyboardWanderPrefs.VOICE_STREAMING_ZH,
+            "串流 · Streaming 即時中文 (~25 MB)",
+            "100% 離線 · 真正邊講邊逐字出字、超省記憶體與電力",
+        ),
+        EngineChoice(
             KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC,
             "第 1 階 · Zipformer 極速中文 (~350 MB)",
             "100% 離線 · 純中文最準、零幻覺、最省電流暢",

@@ -249,7 +249,7 @@ class SettingsActivity : Activity() {
             screenOffReceiverRegistered = true
         }
         prefs = KeyboardWanderPrefs.load(this)
-        if (prefs.voiceEngineMode in KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC..KeyboardWanderPrefs.VOICE_FIRERED_CTC) {
+        if (KeyboardWanderPrefs.isOfflineVoiceMode(prefs.voiceEngineMode)) {
             uiStore.writePreferredOfflineVoiceMode(prefs.voiceEngineMode)
         }
         saveExecutor.execute {
@@ -466,7 +466,7 @@ class SettingsActivity : Activity() {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 if (resumeSeq != mutationSeq) return@runOnUiThread
                 prefs = loaded
-                if (loaded.voiceEngineMode in KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC..KeyboardWanderPrefs.VOICE_FIRERED_CTC) {
+                if (KeyboardWanderPrefs.isOfflineVoiceMode(loaded.voiceEngineMode)) {
                     uiStore.writePreferredOfflineVoiceMode(loaded.voiceEngineMode)
                 }
                 val resolved = ThemeCatalog.resolve(loaded.themeId, isSystemDarkMode())
@@ -570,7 +570,7 @@ class SettingsActivity : Activity() {
         val seq = ++mutationSeq
         val next = transform(prefs)
         prefs = next
-        if (next.voiceEngineMode in KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC..KeyboardWanderPrefs.VOICE_FIRERED_CTC) {
+        if (KeyboardWanderPrefs.isOfflineVoiceMode(next.voiceEngineMode)) {
             uiStore.writePreferredOfflineVoiceMode(next.voiceEngineMode)
         }
         if (::previewOverlay.isInitialized) {
@@ -930,7 +930,7 @@ class SettingsActivity : Activity() {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 if (restoreSeq != mutationSeq) return@runOnUiThread
                 prefs = loaded
-                if (loaded.voiceEngineMode in KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC..KeyboardWanderPrefs.VOICE_FIRERED_CTC) {
+                if (KeyboardWanderPrefs.isOfflineVoiceMode(loaded.voiceEngineMode)) {
                     uiStore.writePreferredOfflineVoiceMode(loaded.voiceEngineMode)
                 }
                 val resolved = ThemeCatalog.resolve(loaded.themeId, isSystemDarkMode())
@@ -1200,6 +1200,7 @@ class SettingsActivity : Activity() {
             whisperSmallInstalled = OfflineModelRegistry.isWhisperSmallReady(this),
             fireRedCtcInstalled = OfflineModelRegistry.isFireRedCtcReady(this),
             speechServiceReady = cachedSpeechServiceReady,
+            streamingZhInstalled = OfflineModelRegistry.isStreamingZhReady(this),
         )
     }
 

@@ -442,6 +442,7 @@ class ZeroPiiDebugSection(
             put("voice_spoken_punct_enabled", prefs.voiceSpokenPunctuationEnabled)
             put("voice_noise_filter_level", prefs.voiceNoiseFilterLevel)
             put("voice_capsule_color", prefs.voiceCapsuleColor)
+            put("streaming_zh_installed", OfflineModelRegistry.isStreamingZhReady(activity))
             put("zipformer_ctc_installed", OfflineModelRegistry.isZipformerCtcReady(activity))
             put("whisper_small_installed", OfflineModelRegistry.isWhisperSmallReady(activity))
             put("firered_ctc_installed", OfflineModelRegistry.isFireRedCtcReady(activity))

@@ -34,6 +34,7 @@ class PerfHudView(context: Context) : TextView(context) {
         internal const val DIRTY_HIGH_MB = 120.0
 
         internal fun voiceEngineShortLabel(mode: Int): String = when (mode) {
+            KeyboardWanderPrefs.VOICE_STREAMING_ZH -> "串流"
             KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC -> "極速"
             KeyboardWanderPrefs.VOICE_WHISPER_SMALL -> "標點"
             KeyboardWanderPrefs.VOICE_FIRERED_CTC -> "旗艦"

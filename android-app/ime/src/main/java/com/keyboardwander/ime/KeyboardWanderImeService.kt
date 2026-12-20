@@ -2973,6 +2973,7 @@ class KeyboardWanderImeService : InputMethodService() {
         commitActiveComposingIfAny()
         val selectedName = OfflineModelRegistry.engineDisplayName(prefs.voiceEngineMode)
         val altEngine = listOf(
+            KeyboardWanderPrefs.VOICE_STREAMING_ZH,
             KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC,
             KeyboardWanderPrefs.VOICE_WHISPER_SMALL,
             KeyboardWanderPrefs.VOICE_FIRERED_CTC,

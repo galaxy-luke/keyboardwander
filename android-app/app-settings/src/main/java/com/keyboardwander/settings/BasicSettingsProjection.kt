@@ -12,11 +12,13 @@ data class VoiceAvailability(
     val whisperSmallInstalled: Boolean,
     val fireRedCtcInstalled: Boolean,
     val speechServiceReady: Boolean,
+    val streamingZhInstalled: Boolean = false,
 ) {
     val anyOfflineReady: Boolean
-        get() = zipformerCtcInstalled || whisperSmallInstalled || fireRedCtcInstalled
+        get() = streamingZhInstalled || zipformerCtcInstalled || whisperSmallInstalled || fireRedCtcInstalled
 
     fun isModeReady(mode: Int): Boolean = when (mode) {
+        KeyboardWanderPrefs.VOICE_STREAMING_ZH -> streamingZhInstalled
         KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC -> zipformerCtcInstalled
         KeyboardWanderPrefs.VOICE_WHISPER_SMALL -> whisperSmallInstalled
         KeyboardWanderPrefs.VOICE_FIRERED_CTC -> fireRedCtcInstalled
@@ -134,6 +136,7 @@ data class BasicViewState(
     val zipformerCtcSelected: Boolean,
     val whisperSmallSelected: Boolean,
     val fireRedCtcSelected: Boolean,
+    val streamingZhSelected: Boolean = false,
     val preferredOfflineVoiceMode: Int,
     val voiceAvailability: VoiceAvailability,
 )
@@ -365,6 +368,7 @@ object BasicSettingsProjection {
             zipformerCtcSelected = prefs.voiceEngineMode == KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC,
             whisperSmallSelected = prefs.voiceEngineMode == KeyboardWanderPrefs.VOICE_WHISPER_SMALL,
             fireRedCtcSelected = prefs.voiceEngineMode == KeyboardWanderPrefs.VOICE_FIRERED_CTC,
+            streamingZhSelected = prefs.voiceEngineMode == KeyboardWanderPrefs.VOICE_STREAMING_ZH,
             preferredOfflineVoiceMode = safePreferredOffline,
             voiceAvailability = voiceAvailability,
         )
@@ -707,7 +711,7 @@ object BasicSettingsProjection {
         voiceAvailability: VoiceAvailability,
         source: VoiceSource,
     ): ProjectionMutation {
-        val currentOfflinePref = if (prefs.voiceEngineMode in 1..3) {
+        val currentOfflinePref = if (KeyboardWanderPrefs.isOfflineVoiceMode(prefs.voiceEngineMode)) {
             prefs.voiceEngineMode
         } else {
             safePreferredOffline
@@ -740,6 +744,7 @@ object BasicSettingsProjection {
                 }
                 val resolvedOfflineMode = when {
                     voiceAvailability.isModeReady(currentOfflinePref) -> currentOfflinePref
+                    voiceAvailability.streamingZhInstalled -> KeyboardWanderPrefs.VOICE_STREAMING_ZH
                     voiceAvailability.zipformerCtcInstalled -> KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC
                     voiceAvailability.fireRedCtcInstalled -> KeyboardWanderPrefs.VOICE_FIRERED_CTC
                     voiceAvailability.whisperSmallInstalled -> KeyboardWanderPrefs.VOICE_WHISPER_SMALL
@@ -761,7 +766,7 @@ object BasicSettingsProjection {
         voiceAvailability: VoiceAvailability,
         targetMode: Int,
     ): ProjectionMutation {
-        val isTargetPack = targetMode in KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC..KeyboardWanderPrefs.VOICE_FIRERED_CTC
+        val isTargetPack = KeyboardWanderPrefs.isOfflineVoiceMode(targetMode)
         if (!isTargetPack) {
             return noOp(safePreferredOffline, blockedMessage = "不支援的離線語音包")
         }
@@ -853,7 +858,7 @@ object BasicSettingsProjection {
     }
 
     internal fun sanitizeOfflineVoiceMode(mode: Int): Int =
-        if (mode in KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC..KeyboardWanderPrefs.VOICE_FIRERED_CTC) {
+        if (KeyboardWanderPrefs.isOfflineVoiceMode(mode)) {
             mode
         } else {
             KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC

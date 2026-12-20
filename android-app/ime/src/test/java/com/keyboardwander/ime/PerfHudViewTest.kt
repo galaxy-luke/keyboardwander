@@ -46,6 +46,7 @@ class PerfHudViewTest {
             hasVoiceDiag = false,
         )
         assertTrue(empty.contains(":ai 語音:待機 │ 尚無離線語音數據"))
+        assertEquals("串流", PerfHudView.voiceEngineShortLabel(KeyboardWanderPrefs.VOICE_STREAMING_ZH))
 
         val err = PerfHudView.formatTwoLineHud(
             dirtyMb = 81.0,

@@ -36,6 +36,7 @@ internal data class VoiceDiagSnapshot(
 internal object PerfMetricsFormatter {
 
     fun voiceEngineLabel(mode: Int): String = when (mode) {
+        KeyboardWanderPrefs.VOICE_STREAMING_ZH -> "串流 Streaming Zipformer"
         KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC -> "極速 Zipformer-CTC"
         KeyboardWanderPrefs.VOICE_WHISPER_SMALL -> "標點 Whisper-small"
         KeyboardWanderPrefs.VOICE_FIRERED_CTC -> "旗艦 FireRedASR2-CTC"

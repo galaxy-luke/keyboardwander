@@ -169,9 +169,9 @@ internal class VoiceSessionController(
     private fun shouldAutoPrewarmNow(mode: Int): Boolean =
         state == VoiceContract.STATE_IDLE &&
             isOfflineVoiceRecentlyUsed() &&
-            // Only auto-prewarm Tier 1 (Zipformer-CTC); skip heavier Whisper-small & FireRedASR2-CTC
-            // so opening the keyboard to type never triggers zRAM paging lag.
-            mode == KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC &&
+            // Only auto-prewarm lightweight engines (Streaming 25 MB & Zipformer-CTC); skip heavier
+            // Whisper-small & FireRedASR2-CTC so opening the keyboard to type never triggers zRAM paging lag.
+            (mode == KeyboardWanderPrefs.VOICE_STREAMING_ZH || mode == KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC) &&
             transport.hasEnoughRamForPrewarm() &&
             !host.isArmorOrPasswordLocked() &&
             host.isUserUnlockedSafe()

@@ -70,7 +70,7 @@ data class KeyboardWanderPrefs(
     val translateTargetLang: String = "en",   // Target language code (TranslateLanguageCatalog)
     val emailHistoryEnabled: Boolean = true,  // Remember used emails/domains locally for priority '@' suggestions
     val openccRegionalIdioms: Boolean = true, // true: tw2sp/s2twp (軟體↔软件), false: char-only
-    val voiceEngineMode: Int = VOICE_ZIPFORMER_CTC, // 1 = Apache-2.0 Zipformer-CTC, 2 = MIT Whisper-small, 3 = Apache-2.0 FireRedASR2-CTC, 4 = Opt-in Google/System Voice IME
+    val voiceEngineMode: Int = VOICE_ZIPFORMER_CTC, // 1 = Apache-2.0 Zipformer-CTC, 2 = MIT Whisper-small, 3 = Apache-2.0 FireRedASR2-CTC, 4 = Opt-in Google/System Voice IME, 5 = Apache-2.0 Streaming Zipformer-zh-14M
     val voiceCompactMode: Boolean = true,     // Default: hide full keyboard during voice + 2-row candidates for max screen visibility
     val voiceSilenceTimeoutSec: Int = 8,      // 5..15s continuous no-human-speech auto-stop
     val voiceNoiseFilterLevel: Int = 2,       // 1 = relaxed (0.35), 2 = standard (0.45), 3 = strong (0.62)
@@ -106,6 +106,16 @@ data class KeyboardWanderPrefs(
         const val VOICE_WHISPER_SMALL = 2
         const val VOICE_FIRERED_CTC = 3
         const val VOICE_GOOGLE_SYSTEM = 4
+        const val VOICE_STREAMING_ZH = 5
+
+        fun isOfflineVoiceMode(mode: Int): Boolean =
+            mode == VOICE_ZIPFORMER_CTC ||
+                mode == VOICE_WHISPER_SMALL ||
+                mode == VOICE_FIRERED_CTC ||
+                mode == VOICE_STREAMING_ZH
+
+        fun isValidVoiceMode(mode: Int): Boolean =
+            isOfflineVoiceMode(mode) || mode == VOICE_GOOGLE_SYSTEM
         const val ZH_MODE_DAQIAN_41 = 0
         const val ZH_MODE_ZHUYIN_3X4 = 1
         const val ZH_MODE_STROKE = 2
@@ -328,7 +338,7 @@ data class KeyboardWanderPrefs(
                     else -> VOICE_ZIPFORMER_CTC
                 }
             } else {
-                rawVoiceMode?.coerceIn(1, 4) ?: VOICE_ZIPFORMER_CTC
+                rawVoiceMode?.takeIf { isValidVoiceMode(it) } ?: VOICE_ZIPFORMER_CTC
             }
             return KeyboardWanderPrefs(
                 heightPercent = p.getProperty("heightPercent")?.toIntOrNull()?.coerceIn(75, 140) ?: 100,

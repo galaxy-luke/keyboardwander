@@ -18,6 +18,7 @@ class BasicSettingsProjectionTest {
         whisperSmallInstalled = true,
         fireRedCtcInstalled = true,
         speechServiceReady = true,
+        streamingZhInstalled = true,
     )
 
     @Test
@@ -438,6 +439,39 @@ class BasicSettingsProjectionTest {
         assertTrue(whisperView.whisperSmallSelected)
         assertFalse(whisperView.zipformerCtcSelected)
         assertFalse(whisperView.fireRedCtcSelected)
+        assertFalse(whisperView.streamingZhSelected)
+
+        // Selecting Streaming Zipformer-zh-14M (mode 5) works cleanly without Google/range collision
+        val selectStreaming = BasicSettingsProjection.applyAction(
+            afterWhisper,
+            selectWhisper.nextPreferredOfflineVoiceMode,
+            allReadyVoice,
+            BasicAction.SelectOfflineVoicePack(KeyboardWanderPrefs.VOICE_STREAMING_ZH),
+        )
+        assertNull(selectStreaming.blockedMessage)
+        assertEquals(KeyboardWanderPrefs.VOICE_STREAMING_ZH, selectStreaming.nextPreferredOfflineVoiceMode)
+        val afterStreaming = selectStreaming.applyToPrefs(afterWhisper)
+        val streamingView = BasicSettingsProjection.project(afterStreaming, selectStreaming.nextPreferredOfflineVoiceMode, allReadyVoice)
+        assertTrue(streamingView.streamingZhSelected)
+        assertFalse(streamingView.isGoogleVoiceActive)
+        assertEquals(KeyboardWanderPrefs.VOICE_STREAMING_ZH, streamingView.activeOfflineVoiceMode)
+
+        // Switching to Google and back preserves VOICE_STREAMING_ZH preference
+        val toGoogle = BasicSettingsProjection.applyAction(
+            afterStreaming,
+            selectStreaming.nextPreferredOfflineVoiceMode,
+            allReadyVoice,
+            BasicAction.SelectVoiceSource(VoiceSource.GOOGLE),
+        )
+        assertEquals(KeyboardWanderPrefs.VOICE_STREAMING_ZH, toGoogle.nextPreferredOfflineVoiceMode)
+        val googleFromStream = toGoogle.applyToPrefs(afterStreaming)
+        val backOffline = BasicSettingsProjection.applyAction(
+            googleFromStream,
+            toGoogle.nextPreferredOfflineVoiceMode,
+            allReadyVoice,
+            BasicAction.SelectVoiceSource(VoiceSource.OFFLINE),
+        )
+        assertEquals(KeyboardWanderPrefs.VOICE_STREAMING_ZH, backOffline.applyToPrefs(googleFromStream).voiceEngineMode)
     }
 
     @Test

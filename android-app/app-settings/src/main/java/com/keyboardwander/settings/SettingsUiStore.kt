@@ -55,12 +55,13 @@ class SettingsUiStore internal constructor(
     }
 
     /**
-     * Returns the user's preferred offline voice engine mode in 1..3
-     * (1=Zipformer-CTC, 2=Whisper-small, 3=FireRedASR2-CTC). Defaults to [KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC] (1).
+     * Returns the user's preferred offline voice engine mode
+     * (1=Zipformer-CTC, 2=Whisper-small, 3=FireRedASR2-CTC, 5=Streaming Zipformer-zh-14M).
+     * Defaults to [KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC] (1).
      */
     fun readPreferredOfflineVoiceMode(): Int {
         val raw = prefs.getInt(KEY_PREFERRED_OFFLINE_VOICE_MODE, KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC)
-        return if (raw in OFFLINE_VOICE_MODE_MIN..OFFLINE_VOICE_MODE_MAX) {
+        return if (KeyboardWanderPrefs.isOfflineVoiceMode(raw)) {
             raw
         } else {
             KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC
@@ -68,11 +69,11 @@ class SettingsUiStore internal constructor(
     }
 
     /**
-     * Persists [mode] only when it is an offline voice mode in 1..3.
+     * Persists [mode] only when it is an offline voice mode (1, 2, 3, or 5).
      * Opt-in Google/system mode (4) or invalid values are ignored so offline preference is preserved.
      */
     fun writePreferredOfflineVoiceMode(mode: Int) {
-        if (mode !in OFFLINE_VOICE_MODE_MIN..OFFLINE_VOICE_MODE_MAX) return
+        if (!KeyboardWanderPrefs.isOfflineVoiceMode(mode)) return
         prefs.edit().putInt(KEY_PREFERRED_OFFLINE_VOICE_MODE, mode).apply()
     }
 
@@ -85,8 +86,5 @@ class SettingsUiStore internal constructor(
 
         const val TAB_BASIC = 0
         const val TAB_ADVANCED = 1
-
-        private const val OFFLINE_VOICE_MODE_MIN = KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC // 1
-        private const val OFFLINE_VOICE_MODE_MAX = KeyboardWanderPrefs.VOICE_FIRERED_CTC   // 3
     }
 }

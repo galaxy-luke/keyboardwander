@@ -14,6 +14,7 @@ class SettingsDownloadCoordinatorTest {
         var zipformerCtcInstalled = false
         var whisperSmallInstalled = false
         var fireRedCtcInstalled = false
+        var streamingZhInstalled = false
         var downloading = false
         var cancelling = false
         var activePack: VoiceModelDownloader.Pack? = null
@@ -23,6 +24,7 @@ class SettingsDownloadCoordinatorTest {
         override fun isZipformerCtcInstalled(): Boolean = zipformerCtcInstalled
         override fun isWhisperSmallInstalled(): Boolean = whisperSmallInstalled
         override fun isFireRedCtcInstalled(): Boolean = fireRedCtcInstalled
+        override fun isStreamingZhInstalled(): Boolean = streamingZhInstalled
         override fun isDownloading(): Boolean = downloading
         override fun isCancelling(): Boolean = downloading && cancelling
         override fun activeDownloadPack(): VoiceModelDownloader.Pack? = if (downloading) activePack else null
@@ -56,6 +58,7 @@ class SettingsDownloadCoordinatorTest {
 
         override fun deletePack(pack: VoiceModelDownloader.Pack): Boolean {
             when (pack) {
+                VoiceModelDownloader.Pack.STREAMING_ZIPFORMER_ZH -> streamingZhInstalled = false
                 VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH -> zipformerCtcInstalled = false
                 VoiceModelDownloader.Pack.WHISPER_SMALL_INT8 -> whisperSmallInstalled = false
                 VoiceModelDownloader.Pack.FIRERED_ASR2_CTC -> fireRedCtcInstalled = false
@@ -72,6 +75,7 @@ class SettingsDownloadCoordinatorTest {
         fun completeSuccess() {
             val pack = activePack ?: return
             when (pack) {
+                VoiceModelDownloader.Pack.STREAMING_ZIPFORMER_ZH -> streamingZhInstalled = true
                 VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH -> zipformerCtcInstalled = true
                 VoiceModelDownloader.Pack.WHISPER_SMALL_INT8 -> whisperSmallInstalled = true
                 VoiceModelDownloader.Pack.FIRERED_ASR2_CTC -> fireRedCtcInstalled = true

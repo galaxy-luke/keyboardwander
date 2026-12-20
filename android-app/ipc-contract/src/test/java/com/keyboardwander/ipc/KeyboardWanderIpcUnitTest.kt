@@ -711,10 +711,13 @@ class KeyboardWanderIpcUnitTest {
             KeyboardWanderPrefs.VOICE_WHISPER_SMALL,
             KeyboardWanderPrefs.VOICE_FIRERED_CTC,
             KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM,
+            KeyboardWanderPrefs.VOICE_STREAMING_ZH,
         )) {
             val props = KeyboardWanderPrefs.toProperties(KeyboardWanderPrefs(voiceEngineMode = mode))
             assertEquals(mode, KeyboardWanderPrefs.fromProperties(props).voiceEngineMode)
         }
+        assertTrue(KeyboardWanderPrefs.isOfflineVoiceMode(KeyboardWanderPrefs.VOICE_STREAMING_ZH))
+        assertFalse(KeyboardWanderPrefs.isOfflineVoiceMode(KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM))
 
         val low = Properties().apply {
             setProperty("schemaVersion", KeyboardWanderPrefs.CURRENT_SCHEMA_VERSION.toString())
@@ -725,22 +728,26 @@ class KeyboardWanderIpcUnitTest {
             setProperty("voiceEngineMode", "99")
         }
         assertEquals(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC, KeyboardWanderPrefs.fromProperties(low).voiceEngineMode)
-        assertEquals(KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM, KeyboardWanderPrefs.fromProperties(high).voiceEngineMode)
+        assertEquals(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC, KeyboardWanderPrefs.fromProperties(high).voiceEngineMode)
 
         assertEquals("離線·極速", OfflineModelRegistry.engineShortLabel(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC))
         assertEquals("離線·標點", OfflineModelRegistry.engineShortLabel(KeyboardWanderPrefs.VOICE_WHISPER_SMALL))
         assertEquals("離線·旗艦", OfflineModelRegistry.engineShortLabel(KeyboardWanderPrefs.VOICE_FIRERED_CTC))
+        assertEquals("離線·串流", OfflineModelRegistry.engineShortLabel(KeyboardWanderPrefs.VOICE_STREAMING_ZH))
         assertEquals("Google", OfflineModelRegistry.engineShortLabel(KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM))
 
         assertEquals("極速", OfflineModelRegistry.engineBarPillLabel(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC))
         assertEquals("標點", OfflineModelRegistry.engineBarPillLabel(KeyboardWanderPrefs.VOICE_WHISPER_SMALL))
         assertEquals("旗艦", OfflineModelRegistry.engineBarPillLabel(KeyboardWanderPrefs.VOICE_FIRERED_CTC))
+        assertEquals("串流", OfflineModelRegistry.engineBarPillLabel(KeyboardWanderPrefs.VOICE_STREAMING_ZH))
         assertEquals("Google", OfflineModelRegistry.engineBarPillLabel(KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM))
 
         assertTrue(OfflineModelRegistry.engineConfirmLabel(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC).contains("Zipformer"))
         assertTrue(OfflineModelRegistry.engineConfirmLabel(KeyboardWanderPrefs.VOICE_WHISPER_SMALL).contains("Whisper-small"))
         assertTrue(OfflineModelRegistry.engineConfirmLabel(KeyboardWanderPrefs.VOICE_FIRERED_CTC).contains("FireRedASR2"))
+        assertTrue(OfflineModelRegistry.engineConfirmLabel(KeyboardWanderPrefs.VOICE_STREAMING_ZH).contains("Streaming"))
         assertTrue(OfflineModelRegistry.engineDisplayName(KeyboardWanderPrefs.VOICE_FIRERED_CTC).contains("740 MB"))
+        assertTrue(OfflineModelRegistry.engineDisplayName(KeyboardWanderPrefs.VOICE_STREAMING_ZH).contains("25 MB"))
 
         val root = java.nio.file.Files.createTempDirectory("fk_reg_test").toFile()
         try {
@@ -762,6 +769,14 @@ class KeyboardWanderIpcUnitTest {
             File(fDir, "model.int8.onnx").writeBytes(ByteArray(2048) { 3 })
             File(fDir, "tokens.txt").writeText("0 a\n".repeat(64))
             assertTrue(OfflineModelRegistry.isValidFireRedCtcDir(fDir))
+
+            val sDir = File(root, OfflineModelRegistry.STREAMING_ZH_DIR_REL).apply { mkdirs() }
+            assertFalse(OfflineModelRegistry.isValidStreamingZhDir(sDir))
+            File(sDir, "encoder-epoch-99-avg-1.int8.onnx").writeBytes(ByteArray(2048) { 4 })
+            File(sDir, "decoder-epoch-99-avg-1.int8.onnx").writeBytes(ByteArray(2048) { 5 })
+            File(sDir, "joiner-epoch-99-avg-1.int8.onnx").writeBytes(ByteArray(2048) { 6 })
+            File(sDir, "tokens.txt").writeText("0 a\n".repeat(64))
+            assertTrue(OfflineModelRegistry.isValidStreamingZhDir(sDir))
 
             val modelsRoot = File(root, "models")
             val staleStaging = File(modelsRoot, ".staging_firered_ctc_123").apply { mkdirs() }

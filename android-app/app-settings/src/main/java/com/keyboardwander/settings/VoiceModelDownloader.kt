@@ -48,6 +48,43 @@ object VoiceModelDownloader {
         val totalBytes: Long,
         val files: List<VerifiedFile>,
     ) {
+        STREAMING_ZIPFORMER_ZH(
+            id = "streaming_zh",
+            displayName = "Streaming Zipformer 串流即時中文",
+            tierLabel = "串流 · 逐字即時",
+            approxMb = 25,
+            engineMode = KeyboardWanderPrefs.VOICE_STREAMING_ZH,
+            licenseLabel = "Apache-2.0 · 逐字串流超省電",
+            advantageText = "優勢：真正邊講邊逐字出字、僅約 25 MB 超省 RAM 與電力（純中文）",
+            destRelDir = OfflineModelRegistry.STREAMING_ZH_DIR_REL,
+            totalBytes = 21_621_684L + 1_888_682L + 1_795_562L + 48_697L,
+            files = listOf(
+                VerifiedFile(
+                    name = "encoder-epoch-99-avg-1.int8.onnx",
+                    url = "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-zh-14M-2023-02-23/resolve/main/encoder-epoch-99-avg-1.int8.onnx",
+                    expectedBytes = 21_621_684L,
+                    sha512Hex = "fa4badf3bb390977ea8cf2aa51902bf71e9e0285d2b2528428c26eae863a8ed7601bd0854a75deffb6574cd0449712fcb0aae3072b1b908ac30a4e497e604d50",
+                ),
+                VerifiedFile(
+                    name = "decoder-epoch-99-avg-1.int8.onnx",
+                    url = "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-zh-14M-2023-02-23/resolve/main/decoder-epoch-99-avg-1.int8.onnx",
+                    expectedBytes = 1_888_682L,
+                    sha512Hex = "59a10b86ad1bb3b1af24f692c3f6c3d6d4e416190deb6aaf690f69bc3fb0a52aeff542d35a843a9763db57e05a2b2fcff6cac229b712ca6059d9995cc303b024",
+                ),
+                VerifiedFile(
+                    name = "joiner-epoch-99-avg-1.int8.onnx",
+                    url = "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-zh-14M-2023-02-23/resolve/main/joiner-epoch-99-avg-1.int8.onnx",
+                    expectedBytes = 1_795_562L,
+                    sha512Hex = "59060fb1540c54e6f2f965f5c4a144e068f85b52ff4db28ef2a3fa000dfde86b9e3a0ec4ac2fb54b754f91ea50b6e7d1e82abb45163bf946d030ef16e6058611",
+                ),
+                VerifiedFile(
+                    name = "tokens.txt",
+                    url = "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-zh-14M-2023-02-23/resolve/main/tokens.txt",
+                    expectedBytes = 48_697L,
+                    sha512Hex = "14ff1bd0ec80f442c85d6de70f5676b6c229b2d4bc4298ea178209b3575c218fb5d03bfdee0150cf390406b6f3d08fbc25ee19543c08c3af628cd0fc91fc0ce2",
+                ),
+            ),
+        ),
         ZIPFORMER_CTC_ZH(
             id = "zipformer_ctc",
             displayName = "Zipformer-CTC 極速中文",
@@ -340,6 +377,7 @@ object VoiceModelDownloader {
     }
 
     private fun isValidPackDir(pack: Pack, dir: File): Boolean = when (pack) {
+        Pack.STREAMING_ZIPFORMER_ZH -> OfflineModelRegistry.isValidStreamingZhDir(dir)
         Pack.ZIPFORMER_CTC_ZH -> OfflineModelRegistry.isValidZipformerCtcDir(dir)
         Pack.WHISPER_SMALL_INT8 -> OfflineModelRegistry.isValidWhisperSmallDir(dir)
         Pack.FIRERED_ASR2_CTC -> OfflineModelRegistry.isValidFireRedCtcDir(dir)

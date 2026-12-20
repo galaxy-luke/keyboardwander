@@ -141,6 +141,8 @@ class BasicSettingsSection(
     private lateinit var voiceSourceHintTv: TextView
     private lateinit var voiceConfirmStrip: VoiceSwitchConfirmStrip
     private lateinit var voicePacksContainer: LinearLayout
+    private lateinit var streamingZhRowLabel: TextView
+    private lateinit var streamingZhPill: TextView
     private lateinit var zipformerCtcRowLabel: TextView
     private lateinit var zipformerCtcPill: TextView
     private lateinit var whisperSmallRowLabel: TextView
@@ -1140,6 +1142,34 @@ class BasicSettingsSection(
             orientation = LinearLayout.VERTICAL
         }
 
+        lateinit var sZhRowRef: LinearLayout
+        val (sZhRow, sZhLabel, sZhPill) = buildPackRow {
+            val dl = lastDownloadState?.voice
+            if (dl?.isBusy == true) {
+                SettingsFeedbackGuard.showToast(
+                    context = activity,
+                    message = "目前已有語音包下載中，請稍候或先取消",
+                    duration = Toast.LENGTH_SHORT,
+                    lockView = sZhRowRef,
+                )
+                return@buildPackRow
+            }
+            val installed = dl?.streamingZhInstalled ?: lastViewState?.voiceAvailability?.streamingZhInstalled ?: false
+            if (installed) {
+                stageVoiceAction(BasicAction.SelectOfflineVoicePack(KeyboardWanderPrefs.VOICE_STREAMING_ZH))
+            } else {
+                stagedVoiceMode = null
+                stagedVoiceAction = null
+                styleCard5Dynamic(currentPalette)
+                onStartVoiceDownload(VoiceModelDownloader.Pack.STREAMING_ZIPFORMER_ZH)
+            }
+        }
+        sZhRowRef = sZhRow
+        streamingZhRowLabel = sZhLabel
+        streamingZhPill = sZhPill
+        voicePacksContainer.addView(sZhRow)
+        voicePacksContainer.addView(makeHairline())
+
         lateinit var zCtcRowRef: LinearLayout
         val (zCtcRow, zCtcLabel, zCtcPill) = buildPackRow {
             val dl = lastDownloadState?.voice
@@ -1336,6 +1366,7 @@ class BasicSettingsSection(
             zipformerCtcInstalled = dl.zipformerCtcInstalled,
             whisperSmallInstalled = dl.whisperSmallInstalled,
             fireRedCtcInstalled = dl.fireRedCtcInstalled,
+            streamingZhInstalled = dl.streamingZhInstalled,
         )
     }
 
@@ -1443,13 +1474,21 @@ class BasicSettingsSection(
             else -> "100% 本機離線語音運作中；點選已安裝包並按「確定啟用」即可切換"
         }
 
+        val sZhInstalled = voiceDl?.streamingZhInstalled ?: vs?.voiceAvailability?.streamingZhInstalled ?: false
         val zCtcInstalled = voiceDl?.zipformerCtcInstalled ?: vs?.voiceAvailability?.zipformerCtcInstalled ?: false
         val wSmallInstalled = voiceDl?.whisperSmallInstalled ?: vs?.voiceAvailability?.whisperSmallInstalled ?: false
         val fCtcInstalled = voiceDl?.fireRedCtcInstalled ?: vs?.voiceAvailability?.fireRedCtcInstalled ?: false
+        val sZhDownloading = voiceDl?.isBusy == true && voiceDl.activePack == VoiceModelDownloader.Pack.STREAMING_ZIPFORMER_ZH
         val zCtcDownloading = voiceDl?.isBusy == true && voiceDl.activePack == VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH
         val wSmallDownloading = voiceDl?.isBusy == true && voiceDl.activePack == VoiceModelDownloader.Pack.WHISPER_SMALL_INT8
         val fCtcDownloading = voiceDl?.isBusy == true && voiceDl.activePack == VoiceModelDownloader.Pack.FIRERED_ASR2_CTC
 
+        formatTitleSubtitle(
+            streamingZhRowLabel,
+            "串流 · 逐字即時版 (~25 MB)",
+            "Apache-2.0 · Streaming Zipformer｜優勢：邊講邊逐字顯示、超省 RAM（純中文）",
+            p,
+        )
         formatTitleSubtitle(
             zipformerCtcRowLabel,
             "第 1 階 · 極速中文版 (~350 MB)",
@@ -1469,6 +1508,15 @@ class BasicSettingsSection(
             p,
         )
 
+        styleVoicePackPill(
+            pill = streamingZhPill,
+            downloading = sZhDownloading,
+            cancelling = sZhDownloading && (voiceDl?.isCancelling == true),
+            installed = sZhInstalled,
+            selected = vs?.streamingZhSelected == true,
+            pending = pendingMode == KeyboardWanderPrefs.VOICE_STREAMING_ZH,
+            p = p,
+        )
         styleVoicePackPill(
             pill = zipformerCtcPill,
             downloading = zCtcDownloading,

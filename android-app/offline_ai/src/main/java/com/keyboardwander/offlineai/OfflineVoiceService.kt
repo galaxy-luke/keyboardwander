@@ -18,6 +18,7 @@ import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
 import android.util.Log
+import com.k2fsa.sherpa.onnx.OnlineStream
 import com.keyboardwander.ipc.IVoiceCallback
 import com.keyboardwander.ipc.IVoiceService
 import com.keyboardwander.ipc.KeyboardWanderPrefs
@@ -81,6 +82,8 @@ class OfflineVoiceService : Service() {
         private const val FIRERED_PREVIEW_SLOW_CUTOFF_MS = 2_000L
         private const val MIN_PREVIEW_SAMPLES = (SAMPLE_RATE * 0.25f).toInt()
         private const val MIN_COMMIT_SAMPLES = (SAMPLE_RATE * 0.22f).toInt()
+        private const val STREAM_RING_CAPACITY_SAMPLES = SAMPLE_RATE * 10 // 10s ring buffer (~640 KB)
+        private const val STREAM_DRAIN_CHUNK_SAMPLES = 4_096 // ~256ms max per decode slice
         private const val IDLE_TTL_MS = 45_000L
         private const val MAX_PENDING_DECODE_TASKS = 2
         private const val MAX_PENDING_COMMIT_TASKS = 4
@@ -352,7 +355,11 @@ class OfflineVoiceService : Service() {
                         )
                     }
                     if (cancelled()) return@execute
-                    modelStore.ensureOfflineRecognizer(engineMode, modelDir, isCancelled = cancelled)
+                    if (engineMode == KeyboardWanderPrefs.VOICE_STREAMING_ZH) {
+                        modelStore.ensureOnlineRecognizer(engineMode, modelDir, isCancelled = cancelled)
+                    } else {
+                        modelStore.ensureOfflineRecognizer(engineMode, modelDir, isCancelled = cancelled)
+                    }
                 } catch (t: Throwable) {
                     Log.w(TAG, "prewarm model load exception: ${t.javaClass.simpleName}: ${t.message}")
                 }
@@ -489,6 +496,8 @@ class OfflineVoiceService : Service() {
                 }
                 when {
                     useGoogleSystem -> googleSpeechBridge.startSession(sessionNonce, convertToTaiwanTrad, timeoutMs, callback)
+                    modelDir != null && engineMode == KeyboardWanderPrefs.VOICE_STREAMING_ZH ->
+                        runStreamingContinuousSession(sessionNonce, engineMode, modelDir, timeoutMs, vadThresh, callback)
                     modelDir != null ->
                         runOfflineContinuousSession(sessionNonce, engineMode, modelDir, timeoutMs, vadThresh, callback)
                 }
@@ -558,12 +567,14 @@ class OfflineVoiceService : Service() {
             val zipformerCtcReady = OfflineModelRegistry.isZipformerCtcReady(this@OfflineVoiceService)
             val whisperSmallReady = OfflineModelRegistry.isWhisperSmallReady(this@OfflineVoiceService)
             val fireRedCtcReady = OfflineModelRegistry.isFireRedCtcReady(this@OfflineVoiceService)
+            val streamingZhReady = OfflineModelRegistry.isStreamingZhReady(this@OfflineVoiceService)
             val vadLoaded = modelStore.isVadLoaded()
             return JSONObject().apply {
                 put("protocol", VoiceContract.PROTOCOL_VERSION)
                 put("zipformer_ctc_ready", zipformerCtcReady)
                 put("whisper_small_ready", whisperSmallReady)
                 put("firered_ctc_ready", fireRedCtcReady)
+                put("streaming_zh_ready", streamingZhReady)
                 put("vad_loaded", vadLoaded)
                 put("last_ttft_ms", modelStore.lastTtftMs)
                 put("last_rtf_x100", modelStore.lastRtfX100)
@@ -662,6 +673,577 @@ class OfflineVoiceService : Service() {
             modelStore.releaseAll()
         }
         super.onDestroy()
+    }
+
+    private fun runStreamingContinuousSession(
+        sessionNonce: Long,
+        engineMode: Int,
+        modelDir: File,
+        silenceTimeoutMs: Long,
+        vadThreshold: Float,
+        callback: IVoiceCallback,
+    ) {
+        val streamRingLock = Any()
+        val pendingRing = FloatArray(STREAM_RING_CAPACITY_SAMPLES)
+        var ringHead = 0
+        var ringTail = 0
+        var ringCount = 0
+        val chunkShorts = ShortArray(VAD_WINDOW)
+        val chunkFloats = FloatArray(VAD_WINDOW)
+        var timedOut = false
+        var tailTaskEnqueued = false
+        val asrReady = AtomicBoolean(false)
+        val modelFailed = AtomicBoolean(false)
+        val modelErrorEmitted = AtomicBoolean(false)
+        val modelFailCode = AtomicInteger(VoiceContract.ERR_MODEL_MISSING)
+        val modelFailDetail = AtomicReference<String?>(null)
+        val vadReady = AtomicBoolean(false)
+        val decodeErrorEmitted = AtomicBoolean(false)
+        val drainScheduled = AtomicBoolean(false)
+        val interruptSeq = AtomicInteger(0)
+        val handledInterruptSeq = AtomicInteger(0)
+        val revCounter = AtomicInteger(0)
+        val epochSpeechStartMs = AtomicLong(0L)
+        val totalDecodeMs = AtomicLong(0L)
+        val totalAudioMs = AtomicLong(0L)
+        val streamRef = AtomicReference<OnlineStream?>(null)
+        // Owned exclusively by decodeWorker once assigned.
+        var lastEmittedText = ""
+        var emittedPartialInEpoch = false
+        var activeEpoch = utteranceEpoch.get()
+        var firstSpeechTtftRecorded = false
+
+        fun pushPcmToRing(src: FloatArray, len: Int) {
+            synchronized(streamRingLock) {
+                var off = 0
+                var remaining = len
+                while (remaining > 0) {
+                    if (ringCount == pendingRing.size) {
+                        // Drop oldest frame only if decodeWorker stalls far behind real-time.
+                        ringHead = (ringHead + 1) % pendingRing.size
+                        ringCount--
+                    }
+                    val spaceAtEnd = pendingRing.size - ringTail
+                    val writable = minOf(remaining, spaceAtEnd, pendingRing.size - ringCount)
+                    System.arraycopy(src, off, pendingRing, ringTail, writable)
+                    ringTail = (ringTail + writable) % pendingRing.size
+                    ringCount += writable
+                    off += writable
+                    remaining -= writable
+                }
+            }
+        }
+
+        fun popPcmFromRing(maxSamples: Int): FloatArray? = synchronized(streamRingLock) {
+            if (ringCount == 0) return@synchronized null
+            val take = minOf(ringCount, maxSamples)
+            val out = FloatArray(take)
+            var copied = 0
+            while (copied < take) {
+                val contig = minOf(take - copied, pendingRing.size - ringHead)
+                System.arraycopy(pendingRing, ringHead, out, copied, contig)
+                // Scrub popped samples immediately (zero retention).
+                java.util.Arrays.fill(pendingRing, ringHead, ringHead + contig, 0f)
+                ringHead = (ringHead + contig) % pendingRing.size
+                copied += contig
+            }
+            ringCount -= take
+            out
+        }
+
+        fun clearRingLocked() {
+            NativePcmWipe.scrub(pendingRing)
+            ringHead = 0
+            ringTail = 0
+            ringCount = 0
+        }
+
+        fun hasRingSamples(): Boolean = synchronized(streamRingLock) { ringCount > 0 }
+
+        fun releaseStreamOnWorker() {
+            val s = streamRef.getAndSet(null) ?: return
+            runCatching { s.release() }
+        }
+
+        fun resetLocalUtteranceState(bumpEpoch: Boolean) {
+            lastEmittedText = ""
+            emittedPartialInEpoch = false
+            firstSpeechTtftRecorded = false
+            epochSpeechStartMs.set(0L)
+            if (bumpEpoch) {
+                activeEpoch = utteranceEpoch.getAndIncrement()
+            }
+        }
+
+        fun ensureStreamOnWorker(): OnlineStream? {
+            streamRef.get()?.let { return it }
+            val created = modelStore.createOnlineStream(engineMode) ?: return null
+            streamRef.set(created)
+            return created
+        }
+
+        fun processOnlineChunkOnWorker(chunk: FloatArray?, finishStream: Boolean) {
+            val stream = ensureStreamOnWorker() ?: return
+            val res = modelStore.feedAndDecodeOnline(
+                stream = stream,
+                samples = chunk ?: FloatArray(0),
+                engineMode = engineMode,
+                finishStream = finishStream,
+            ) ?: return
+            if (chunk != null && chunk.isNotEmpty()) {
+                val dMs = totalDecodeMs.addAndGet(res.decodeMs)
+                val aMs = totalAudioMs.addAndGet((chunk.size * 1000L) / SAMPLE_RATE)
+                if (aMs > 0L) {
+                    modelStore.updateStreamingMetrics(rtfX100 = ((dMs * 100L) / aMs).toInt())
+                }
+            }
+            val text = res.text
+            if (res.isEndpoint) {
+                if (text.isNotEmpty()) {
+                    if (!firstSpeechTtftRecorded) {
+                        val t0 = epochSpeechStartMs.get()
+                        if (t0 > 0L) {
+                            modelStore.updateStreamingMetrics(
+                                ttftMs = (SystemClock.elapsedRealtime() - t0).coerceAtLeast(1L),
+                            )
+                            firstSpeechTtftRecorded = true
+                        }
+                    }
+                    lastErrorCode = ""
+                    lastErrorDiag = ""
+                    persistVoiceDiagSnapshot(engineMode, "", "")
+                    if (isSessionStillDeliverable(sessionNonce)) {
+                        runCatching {
+                            callback.onTranscript(
+                                sessionNonce, activeEpoch, 999, VoiceContract.PHASE_FINAL_REPLACE,
+                                engineMode, text, modelStore.lastTtftMs,
+                            )
+                        }
+                    }
+                    resetLocalUtteranceState(bumpEpoch = true)
+                } else if (emittedPartialInEpoch) {
+                    if (isSessionStillDeliverable(sessionNonce)) {
+                        runCatching {
+                            callback.onTranscript(
+                                sessionNonce, activeEpoch, 999, VoiceContract.PHASE_FINAL_REPLACE,
+                                engineMode, "", modelStore.lastTtftMs,
+                            )
+                        }
+                    }
+                    resetLocalUtteranceState(bumpEpoch = true)
+                } else {
+                    resetLocalUtteranceState(bumpEpoch = false)
+                }
+                return
+            }
+
+            if (finishStream) {
+                if (text.isNotEmpty() || emittedPartialInEpoch) {
+                    lastErrorCode = ""
+                    lastErrorDiag = ""
+                    persistVoiceDiagSnapshot(engineMode, "", "")
+                    if (isSessionStillDeliverable(sessionNonce)) {
+                        runCatching {
+                            callback.onTranscript(
+                                sessionNonce, activeEpoch, 999, VoiceContract.PHASE_FINAL_REPLACE,
+                                engineMode, text, modelStore.lastTtftMs,
+                            )
+                        }
+                    }
+                }
+                resetLocalUtteranceState(bumpEpoch = true)
+                return
+            }
+
+            if (text.isNotEmpty() && text != lastEmittedText &&
+                isSessionStillDeliverable(sessionNonce) && recording.get()
+            ) {
+                if (!firstSpeechTtftRecorded) {
+                    val t0 = epochSpeechStartMs.get()
+                    if (t0 > 0L) {
+                        modelStore.updateStreamingMetrics(
+                            ttftMs = (SystemClock.elapsedRealtime() - t0).coerceAtLeast(1L),
+                        )
+                        firstSpeechTtftRecorded = true
+                    }
+                }
+                lastEmittedText = text
+                emittedPartialInEpoch = true
+                val rev = revCounter.incrementAndGet()
+                runCatching {
+                    callback.onTranscript(
+                        sessionNonce, activeEpoch, rev, VoiceContract.PHASE_PARTIAL,
+                        engineMode, text, modelStore.lastTtftMs,
+                    )
+                }
+            }
+        }
+
+        fun scheduleDrainIfReady() {
+            if (!asrReady.get() || modelFailed.get() || decodeErrorEmitted.get() ||
+                finishRequested.get() || decodeWorker.isShutdown
+            ) return
+            if (!drainScheduled.compareAndSet(false, true)) return
+            decodeWorker.execute(
+                CancellableDecodeTask(
+                    sessionNonce = sessionNonce,
+                    isTail = false,
+                    isPreview = false,
+                    onRun = {
+                        try {
+                            if (isSessionKilled(sessionNonce) || activeNonce.get() != sessionNonce || modelFailed.get()) {
+                                return@CancellableDecodeTask
+                            }
+                            val curInt = interruptSeq.get()
+                            if (handledInterruptSeq.getAndSet(curInt) != curInt) {
+                                synchronized(streamRingLock) { clearRingLocked() }
+                                streamRef.get()?.let { modelStore.resetOnlineStream(it) }
+                                activeEpoch = utteranceEpoch.get()
+                                lastEmittedText = ""
+                                emittedPartialInEpoch = false
+                                firstSpeechTtftRecorded = false
+                                epochSpeechStartMs.set(0L)
+                                totalDecodeMs.set(0L)
+                                totalAudioMs.set(0L)
+                                return@CancellableDecodeTask
+                            }
+                            val chunk = popPcmFromRing(STREAM_DRAIN_CHUNK_SAMPLES) ?: return@CancellableDecodeTask
+                            try {
+                                processOnlineChunkOnWorker(chunk, finishStream = false)
+                            } finally {
+                                NativePcmWipe.scrub(chunk)
+                            }
+                        } catch (t: Throwable) {
+                            decodeErrorEmitted.set(true)
+                            Log.e(TAG, "Streaming decode failed: ${t.javaClass.simpleName}: ${t.message}", t)
+                            val classified = recordVoiceFailure(t, engineMode, stage = "stream")
+                            if (!isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce) {
+                                runCatching {
+                                    callback.onError(sessionNonce, VoiceContract.ERR_ENGINE_ERR, classified.userMessage)
+                                }
+                            }
+                        } finally {
+                            drainScheduled.set(false)
+                            if (!decodeErrorEmitted.get() && !finishRequested.get() &&
+                                !isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce &&
+                                hasRingSamples()
+                            ) {
+                                scheduleDrainIfReady()
+                            }
+                        }
+                    },
+                    onCancel = {
+                        drainScheduled.set(false)
+                    },
+                ),
+            )
+        }
+
+        val alreadyLoaded = modelStore.isOnlineLoadedFor(engineMode) && modelStore.isVadLoadedFor(vadThreshold)
+        val modelLoadLatch = CountDownLatch(if (alreadyLoaded) 0 else 1)
+
+        try {
+            if (alreadyLoaded) {
+                vadReady.set(modelStore.ensureSileroVad(vadThreshold, isCancelled = { isSessionKilled(sessionNonce) }))
+                asrReady.set(true)
+                runCatching { decodeWorker.execute { persistVoiceDiagSnapshot(engineMode, "", "") } }
+            } else if (modelLoader.isShutdown) {
+                asrReady.set(true)
+                modelLoadLatch.countDown()
+            } else {
+                modelLoader.execute {
+                    try {
+                        val cancelled = { isSessionKilled(sessionNonce) }
+                        vadReady.set(modelStore.ensureSileroVad(vadThreshold, isCancelled = cancelled))
+                        if (cancelled()) return@execute
+                        val ok = modelStore.ensureOnlineRecognizer(
+                            engineMode = engineMode,
+                            modelDir = modelDir,
+                            isCancelled = cancelled,
+                        )
+                        if (ok) {
+                            persistVoiceDiagSnapshot(engineMode, "", "")
+                        } else if (!cancelled()) {
+                            modelFailCode.set(VoiceContract.ERR_MODEL_MISSING)
+                            modelFailDetail.set("串流語音模型檔案缺失")
+                            modelFailed.set(true)
+                        }
+                    } catch (t: Throwable) {
+                        Log.e(TAG, "Streaming ASR/VAD model load exception: ${t.javaClass.simpleName}: ${t.message}", t)
+                        val classified = recordVoiceFailure(t, engineMode, stage = "load")
+                        modelFailCode.set(VoiceContract.ERR_ENGINE_ERR)
+                        modelFailDetail.set(classified.userMessage)
+                        modelFailed.set(true)
+                    } finally {
+                        asrReady.set(true)
+                        modelLoadLatch.countDown()
+                    }
+                }
+            }
+
+            if (activeNonce.get() != sessionNonce || isSessionKilled(sessionNonce)) return
+            val rec: AudioRecord = audioCapturer.startRecording {
+                activeNonce.get() != sessionNonce || isSessionKilled(sessionNonce)
+            } ?: run {
+                if (activeNonce.get() == sessionNonce && !isSessionKilled(sessionNonce)) {
+                    errorCount++
+                    runCatching { callback.onError(sessionNonce, VoiceContract.ERR_ENGINE_ERR, "AudioRecord init failed") }
+                }
+                return
+            }
+            runCatching { callback.onStateChanged(sessionNonce, VoiceContract.STATE_LISTENING) }
+
+            var totalNonZero = 0
+            var zeroFramesAtStart = 0
+            var lastHumanSpeechMs = SystemClock.elapsedRealtime()
+            var lastLevelEmitMs = 0L
+            var ambientRms = 0.008f
+            var hasAudioActivity = false
+
+            while (recording.get() && !finishRequested.get() && !decodeErrorEmitted.get() &&
+                activeNonce.get() == sessionNonce && !isSessionKilled(sessionNonce)
+            ) {
+                if (modelFailed.get()) {
+                    if (!isSessionKilled(sessionNonce) && modelErrorEmitted.compareAndSet(false, true)) {
+                        val code = modelFailCode.get()
+                        if (code == VoiceContract.ERR_MODEL_MISSING) errorCount++
+                        val detail = modelFailDetail.get() ?: "模型載入失敗"
+                        runCatching { callback.onError(sessionNonce, code, detail) }
+                    }
+                    return
+                }
+                if (interruptRequested.compareAndSet(true, false)) {
+                    synchronized(streamRingLock) { clearRingLocked() }
+                    interruptSeq.incrementAndGet()
+                    hasAudioActivity = false
+                    epochSpeechStartMs.set(0L)
+                    modelStore.resetVad()
+                    scheduleDrainIfReady()
+                }
+
+                val read = rec.read(chunkShorts, 0, chunkShorts.size)
+                if (read < 0) {
+                    if (recording.get() && !finishRequested.get() && activeNonce.get() == sessionNonce &&
+                        !isSessionKilled(sessionNonce)
+                    ) {
+                        errorCount++
+                        runCatching {
+                            callback.onError(sessionNonce, VoiceContract.ERR_ENGINE_ERR, "麥克風讀取異常 ($read)")
+                        }
+                    }
+                    break
+                }
+                if (read == 0) break
+
+                val stats = PcmAudioCapturer.pcm16ToFloatsAndRms(chunkShorts, read, chunkFloats)
+                totalNonZero += stats.nonZeroSamples
+                if (totalNonZero == 0) {
+                    zeroFramesAtStart++
+                    if (zeroFramesAtStart >= 32) {
+                        errorCount++
+                        runCatching { callback.onError(sessionNonce, VoiceContract.ERR_AUDIO_ZERO_BLOCKED, "All-zero PCM for 1s") }
+                        return
+                    }
+                }
+
+                val rms = stats.rms
+                val now = SystemClock.elapsedRealtime()
+                val isVadReady = vadReady.get() && modelStore.isVadLoaded()
+                var vadDetected = false
+                if (isVadReady) {
+                    val shortFrame = if (read == VAD_WINDOW) null else chunkFloats.copyOf(read)
+                    val frame = shortFrame ?: chunkFloats
+                    try {
+                        vadDetected = modelStore.acceptVadWaveform(frame)
+                    } finally {
+                        if (shortFrame != null) NativePcmWipe.scrub(shortFrame)
+                    }
+                }
+
+                val speechDetected = VoiceAudioMeter.isPcmSpeechActive(rms, vadReady = isVadReady, vadDetected = vadDetected)
+                if (speechDetected) {
+                    lastHumanSpeechMs = now
+                    hasAudioActivity = true
+                    epochSpeechStartMs.compareAndSet(0L, now)
+                } else if (rms.isFinite() && rms > 0f &&
+                    rms <= if (isVadReady) VoiceAudioMeter.PCM_SOFT_CEILING_RMS else VoiceAudioMeter.PCM_NOISE_FLOOR_RMS
+                ) {
+                    ambientRms = (ambientRms * 0.96f + rms * 0.04f).coerceIn(0.004f, 0.020f)
+                }
+                val effectiveLevel = if (speechDetected) {
+                    maxOf(VoiceAudioMeter.computeAdaptivePcmLevel(rms, ambientRms), 38)
+                } else {
+                    VoiceAudioMeter.computeAdaptivePcmLevel(rms, ambientRms)
+                }
+
+                pushPcmToRing(chunkFloats, read)
+                scheduleDrainIfReady()
+
+                val silenceElapsed = now - lastHumanSpeechMs
+                val remainingSec = VoiceAudioMeter.computeSilenceRemainingSec(silenceElapsed, silenceTimeoutMs)
+                if (now - lastLevelEmitMs >= VoiceContract.LEVEL_EMIT_INTERVAL_MS) {
+                    lastLevelEmitMs = now
+                    runCatching { callback.onAudioLevel(sessionNonce, effectiveLevel, speechDetected, remainingSec) }
+                }
+                if (silenceElapsed >= silenceTimeoutMs) {
+                    timedOut = true
+                    break
+                }
+            }
+
+            audioCapturer.releaseOnCaptureThread()
+            if (activeNonce.get() == sessionNonce) {
+                requestDemoteForegroundAsync(sessionNonce)
+            }
+
+            val exitState = if (timedOut && !finishRequested.get()) {
+                VoiceContract.STATE_CLOSED_SILENCE_TIMEOUT
+            } else {
+                VoiceContract.STATE_PAUSED_MANUAL
+            }
+
+            if (!isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce && !modelFailed.get() &&
+                !decodeErrorEmitted.get() && !decodeWorker.isShutdown
+            ) {
+                if (hasAudioActivity || hasRingSamples()) {
+                    runCatching { callback.onStateChanged(sessionNonce, VoiceContract.STATE_TRANSCRIBING) }
+                }
+                tailTaskEnqueued = true
+                enqueueDecodeTask(
+                    CancellableDecodeTask(
+                        sessionNonce = sessionNonce,
+                        isTail = true,
+                        isPreview = false,
+                        onRun = {
+                            var tailFailed = false
+                            try {
+                                val loadWaitDeadlineMs = SystemClock.elapsedRealtime() + 15_000L
+                                while (modelLoadLatch.count > 0L) {
+                                    if (isSessionKilled(sessionNonce) || activeNonce.get() != sessionNonce) {
+                                        return@CancellableDecodeTask
+                                    }
+                                    if (SystemClock.elapsedRealtime() >= loadWaitDeadlineMs) break
+                                    runCatching { modelLoadLatch.await(100L, TimeUnit.MILLISECONDS) }
+                                }
+                                if (isSessionKilled(sessionNonce) || activeNonce.get() != sessionNonce) {
+                                    return@CancellableDecodeTask
+                                }
+                                if (modelFailed.get()) {
+                                    tailFailed = true
+                                    decodeErrorEmitted.set(true)
+                                    if (modelErrorEmitted.compareAndSet(false, true)) {
+                                        val code = modelFailCode.get()
+                                        if (code == VoiceContract.ERR_MODEL_MISSING) errorCount++
+                                        val detail = modelFailDetail.get() ?: "模型載入失敗"
+                                        runCatching { callback.onError(sessionNonce, code, detail) }
+                                    }
+                                    return@CancellableDecodeTask
+                                }
+                                val ok = modelStore.ensureOnlineRecognizer(
+                                    engineMode,
+                                    modelDir,
+                                    isCancelled = { isSessionKilled(sessionNonce) || modelFailed.get() },
+                                )
+                                if (!ok) {
+                                    if (!isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce && !modelFailed.get()) {
+                                        tailFailed = true
+                                        decodeErrorEmitted.set(true)
+                                        errorCount++
+                                        runCatching { callback.onError(sessionNonce, VoiceContract.ERR_MODEL_MISSING, "串流語音模型檔案缺失") }
+                                    }
+                                    return@CancellableDecodeTask
+                                }
+                                while (!isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce) {
+                                    val chunk = popPcmFromRing(STREAM_DRAIN_CHUNK_SAMPLES) ?: break
+                                    try {
+                                        processOnlineChunkOnWorker(chunk, finishStream = false)
+                                    } finally {
+                                        NativePcmWipe.scrub(chunk)
+                                    }
+                                }
+                                if (!isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce &&
+                                    (hasAudioActivity || emittedPartialInEpoch || streamRef.get() != null)
+                                ) {
+                                    processOnlineChunkOnWorker(null, finishStream = true)
+                                }
+                            } catch (t: Throwable) {
+                                tailFailed = true
+                                decodeErrorEmitted.set(true)
+                                Log.e(TAG, "Streaming tail failed: ${t.javaClass.simpleName}: ${t.message}", t)
+                                val classified = recordVoiceFailure(t, engineMode, stage = "tail")
+                                if (!isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce) {
+                                    runCatching {
+                                        callback.onError(sessionNonce, VoiceContract.ERR_ENGINE_ERR, classified.userMessage)
+                                    }
+                                }
+                            } finally {
+                                releaseStreamOnWorker()
+                                synchronized(streamRingLock) { clearRingLocked() }
+                                if (!tailFailed && !decodeErrorEmitted.get() &&
+                                    !isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce
+                                ) {
+                                    runCatching { callback.onStateChanged(sessionNonce, exitState) }
+                                }
+                                synchronized(sessionLock) {
+                                    if (activeNonce.get() == sessionNonce) {
+                                        activeNonce.set(0L)
+                                        activeEngineModeHint = 0
+                                    }
+                                }
+                                scheduleIdleShutdown()
+                            }
+                        },
+                        onCancel = {
+                            releaseStreamOnWorker()
+                            synchronized(streamRingLock) { clearRingLocked() }
+                            synchronized(sessionLock) {
+                                if (activeNonce.get() == sessionNonce) {
+                                    activeNonce.set(0L)
+                                    activeEngineModeHint = 0
+                                }
+                            }
+                            scheduleIdleShutdown()
+                        },
+                    ),
+                )
+            } else if (!isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce && !decodeErrorEmitted.get()) {
+                runCatching { callback.onStateChanged(sessionNonce, exitState) }
+            }
+        } catch (t: Throwable) {
+            errorCount++
+            if (!isSessionKilled(sessionNonce)) {
+                runCatching { callback.onError(sessionNonce, VoiceContract.ERR_ENGINE_ERR, t.javaClass.simpleName) }
+            }
+        } finally {
+            if (!tailTaskEnqueued) {
+                if (!decodeWorker.isShutdown) {
+                    runCatching { decodeWorker.execute { releaseStreamOnWorker() } }
+                } else {
+                    releaseStreamOnWorker()
+                }
+                synchronized(streamRingLock) { clearRingLocked() }
+            }
+            NativePcmWipe.scrub(chunkShorts)
+            NativePcmWipe.scrub(chunkFloats)
+            modelStore.resetVad()
+            audioCapturer.releaseOnCaptureThread()
+            var shouldDemote = false
+            synchronized(sessionLock) {
+                if (activeNonce.get() == sessionNonce) {
+                    shouldDemote = true
+                    if (!tailTaskEnqueued) {
+                        activeNonce.set(0L)
+                        activeEngineModeHint = 0
+                    }
+                }
+            }
+            if (shouldDemote) {
+                requestDemoteForegroundAsync(if (tailTaskEnqueued) sessionNonce else 0L)
+            }
+            if (!tailTaskEnqueued) {
+                scheduleIdleShutdown()
+            }
+        }
     }
 
     private fun runOfflineContinuousSession(
