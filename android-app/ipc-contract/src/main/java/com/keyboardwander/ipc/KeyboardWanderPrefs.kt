@@ -77,6 +77,7 @@ data class KeyboardWanderPrefs(
     val voiceCapsuleColor: Int = 1,           // 1 = 警示紅 (#E11D48), 2 = 亮海青 (#0284C7), 3 = 訊號翠綠 (#059669), 4 = 暖亮橘 (#EA580C)
     val voiceSpokenPunctuationEnabled: Boolean = false, // Spoken punctuation conversion (default OFF)
     val voicePunctPromptDismissed: Boolean = false,     // True once user answers the first-time voice punctuation prompt
+    val voiceStreamingHintDismissed: Boolean = false, // True once user dismisses the Streaming-zh download recommendation
     val voiceBuiltinPunctMask: Int = VOICE_PUNCT_MASK_ALL, // 8-bit mask for built-in spoken punctuation symbols
     val handwritingInkColor: Int = 1,         // 1 = SwiftKey Magenta (#E040FB), 2 = Cyan (#4FC3F7), 3 = White (#FFFFFF)
     val handwritingShowBopomofo: Boolean = true, // Annotate single-char handwriting candidates with Zhuyin reading
@@ -403,6 +404,7 @@ data class KeyboardWanderPrefs(
                 voiceCapsuleColor = p.getProperty("voiceCapsuleColor")?.toIntOrNull()?.coerceIn(1, 4) ?: 1,
                 voiceSpokenPunctuationEnabled = p.getProperty("voiceSpokenPunctuationEnabled")?.toBooleanStrictOrNull() ?: false,
                 voicePunctPromptDismissed = p.getProperty("voicePunctPromptDismissed")?.toBooleanStrictOrNull() ?: false,
+                voiceStreamingHintDismissed = p.getProperty("voiceStreamingHintDismissed")?.toBooleanStrictOrNull() ?: false,
                 voiceBuiltinPunctMask = p.getProperty("voiceBuiltinPunctMask")?.toIntOrNull()?.and(VOICE_PUNCT_MASK_ALL) ?: VOICE_PUNCT_MASK_ALL,
                 handwritingInkColor = p.getProperty("handwritingInkColor")?.toIntOrNull()?.coerceIn(1, 3) ?: 1,
                 handwritingShowBopomofo = p.getProperty("handwritingShowBopomofo")?.toBooleanStrictOrNull() ?: true,
@@ -486,6 +488,7 @@ data class KeyboardWanderPrefs(
             setProperty("voiceCapsuleColor", prefs.voiceCapsuleColor.coerceIn(1, 4).toString())
             setProperty("voiceSpokenPunctuationEnabled", prefs.voiceSpokenPunctuationEnabled.toString())
             setProperty("voicePunctPromptDismissed", prefs.voicePunctPromptDismissed.toString())
+            setProperty("voiceStreamingHintDismissed", prefs.voiceStreamingHintDismissed.toString())
             setProperty("voiceBuiltinPunctMask", prefs.voiceBuiltinPunctMask.and(VOICE_PUNCT_MASK_ALL).toString())
             setProperty("handwritingInkColor", prefs.handwritingInkColor.toString())
             setProperty("handwritingShowBopomofo", prefs.handwritingShowBopomofo.toString())

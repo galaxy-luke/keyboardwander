@@ -824,6 +824,7 @@ class KeyboardWanderIpcUnitTest {
         assertEquals(100, defaults.keySoundPitchPercent)
         assertFalse(defaults.voiceSpokenPunctuationEnabled)
         assertFalse(defaults.voicePunctPromptDismissed)
+        assertFalse(defaults.voiceStreamingHintDismissed)
         assertEquals(KeyboardWanderPrefs.VOICE_PUNCT_MASK_ALL, defaults.voiceBuiltinPunctMask)
 
         val tmp = File.createTempFile("fk_feedback_vpunct_test", ".properties")
@@ -835,6 +836,7 @@ class KeyboardWanderIpcUnitTest {
                 keySoundPitchPercent = 112,
                 voiceSpokenPunctuationEnabled = true,
                 voicePunctPromptDismissed = true,
+                voiceStreamingHintDismissed = true,
                 voiceBuiltinPunctMask = KeyboardWanderPrefs.VOICE_PUNCT_COMMA or KeyboardWanderPrefs.VOICE_PUNCT_NEWLINE,
             )
             val props = KeyboardWanderPrefs.toProperties(custom)
@@ -846,6 +848,7 @@ class KeyboardWanderIpcUnitTest {
             assertEquals(112, loaded.keySoundPitchPercent)
             assertTrue(loaded.voiceSpokenPunctuationEnabled)
             assertTrue(loaded.voicePunctPromptDismissed)
+            assertTrue(loaded.voiceStreamingHintDismissed)
             assertEquals(
                 KeyboardWanderPrefs.VOICE_PUNCT_COMMA or KeyboardWanderPrefs.VOICE_PUNCT_NEWLINE,
                 loaded.voiceBuiltinPunctMask,

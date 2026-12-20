@@ -139,11 +139,19 @@ class KeyboardWanderImeService : InputMethodService() {
     private lateinit var handwritingPad: HandwritingPadView
     private lateinit var voicePromptPanel: VoiceModelPromptPanelView
     private lateinit var voiceEngineSwitchPanel: VoiceEngineSwitchPanelView
+    private enum class VoicePromptMode {
+        NONE,
+        STREAMING_RECOMMEND,
+        SPOKEN_PUNCT,
+    }
+
     private lateinit var voicePunctPromptStrip: LinearLayout
     private lateinit var voicePunctPromptText: TextView
     private lateinit var voicePunctEnableBtn: TextView
     private lateinit var voicePunctDismissBtn: TextView
     private lateinit var voicePunctCustomBtn: TextView
+    private var activeVoicePromptMode: VoicePromptMode = VoicePromptMode.NONE
+    private var streamingHintHiddenThisSession: Boolean = false
     private lateinit var resizeReadoutBar: FrameLayout
     private lateinit var resizeReadoutPill: TextView
     private lateinit var resizeOverlay: KeyboardResizeOverlayView
@@ -1287,7 +1295,19 @@ class KeyboardWanderImeService : InputMethodService() {
             setPadding((9f * dPrompt).toInt(), (4f * dPrompt).toInt(), (9f * dPrompt).toInt(), (4f * dPrompt).toInt())
             background = GradientDrawable().apply { cornerRadius = 999f * dPrompt }
             setOnClickListener {
-                setVoiceSpokenPunctuationEnabledFromIme(enabled = true, dismissPrompt = true)
+                when (activeVoicePromptMode) {
+                    VoicePromptMode.STREAMING_RECOMMEND -> {
+                        streamingHintHiddenThisSession = true
+                        syncVoicePunctPromptStrip(
+                            (::voiceController.isInitialized && voiceController.isOpen) ||
+                                (::voiceBar.isInitialized && voiceBar.visibility == View.VISIBLE),
+                        )
+                        openSettingsFromKeyboard(scrollToVoice = true)
+                    }
+                    VoicePromptMode.SPOKEN_PUNCT ->
+                        setVoiceSpokenPunctuationEnabledFromIme(enabled = true, dismissPrompt = true)
+                    VoicePromptMode.NONE -> Unit
+                }
             }
         }
         voicePunctDismissBtn = TextView(this).apply {
@@ -1298,7 +1318,12 @@ class KeyboardWanderImeService : InputMethodService() {
             setPadding((8f * dPrompt).toInt(), (4f * dPrompt).toInt(), (8f * dPrompt).toInt(), (4f * dPrompt).toInt())
             background = GradientDrawable().apply { cornerRadius = 999f * dPrompt }
             setOnClickListener {
-                setVoiceSpokenPunctuationEnabledFromIme(enabled = false, dismissPrompt = true)
+                when (activeVoicePromptMode) {
+                    VoicePromptMode.STREAMING_RECOMMEND -> dismissVoiceStreamingHintFromIme()
+                    VoicePromptMode.SPOKEN_PUNCT ->
+                        setVoiceSpokenPunctuationEnabledFromIme(enabled = false, dismissPrompt = true)
+                    VoicePromptMode.NONE -> Unit
+                }
             }
         }
         voicePunctCustomBtn = TextView(this).apply {
@@ -2703,15 +2728,54 @@ class KeyboardWanderImeService : InputMethodService() {
 
     private fun syncVoicePunctPromptStrip(voiceOpen: Boolean) {
         if (!::voicePunctPromptStrip.isInitialized) return
-        val shouldShow = voiceOpen &&
-            !prefs.voiceSpokenPunctuationEnabled &&
-            !prefs.voicePunctPromptDismissed &&
+        val canShowAny = voiceOpen &&
             !armorActive &&
             !isPasswordField &&
             !manualIncognito &&
             isUserUnlockedSafe() &&
             !voiceEngineSwitchOpen
-        voicePunctPromptStrip.visibility = if (shouldShow) View.VISIBLE else View.GONE
+        val nextMode = when {
+            !canShowAny -> VoicePromptMode.NONE
+            !prefs.voiceStreamingHintDismissed &&
+                !streamingHintHiddenThisSession &&
+                prefs.voiceEngineMode != KeyboardWanderPrefs.VOICE_STREAMING_ZH &&
+                !OfflineModelRegistry.isStreamingZhReady(this) -> VoicePromptMode.STREAMING_RECOMMEND
+            !prefs.voiceSpokenPunctuationEnabled &&
+                !prefs.voicePunctPromptDismissed -> VoicePromptMode.SPOKEN_PUNCT
+            else -> VoicePromptMode.NONE
+        }
+        if (nextMode != activeVoicePromptMode) {
+            activeVoicePromptMode = nextMode
+            when (nextMode) {
+                VoicePromptMode.STREAMING_RECOMMEND -> {
+                    voicePunctPromptText.text = "推薦「串流 · 逐字即時版 (~25 MB)」：邊講邊逐字出字、超省電（純中文）"
+                    voicePunctEnableBtn.text = "下載"
+                    voicePunctDismissBtn.text = "暫不"
+                    voicePunctCustomBtn.visibility = View.GONE
+                }
+                VoicePromptMode.SPOKEN_PUNCT -> {
+                    voicePunctPromptText.text = "開啟「口說標點」？唸逗號／句號／換行自動轉符號"
+                    voicePunctEnableBtn.text = "開啟"
+                    voicePunctDismissBtn.text = "暫不"
+                    voicePunctCustomBtn.visibility = View.VISIBLE
+                }
+                VoicePromptMode.NONE -> Unit
+            }
+        }
+        voicePunctPromptStrip.visibility = if (nextMode != VoicePromptMode.NONE) View.VISIBLE else View.GONE
+    }
+
+    private fun dismissVoiceStreamingHintFromIme() {
+        prefs = prefs.copy(voiceStreamingHintDismissed = true)
+        streamingHintHiddenThisSession = true
+        val voiceOpenNow = ((::voiceController.isInitialized && voiceController.isOpen) ||
+            (::voiceBar.isInitialized && voiceBar.visibility == View.VISIBLE))
+        syncVoicePunctPromptStrip(voiceOpenNow)
+        ioExecutor.execute {
+            KeyboardWanderPrefs.updateAtomic(this@KeyboardWanderImeService) { cur ->
+                cur.copy(voiceStreamingHintDismissed = true)
+            }
+        }
     }
 
     private fun setVoiceSpokenPunctuationEnabledFromIme(enabled: Boolean, dismissPrompt: Boolean) {
