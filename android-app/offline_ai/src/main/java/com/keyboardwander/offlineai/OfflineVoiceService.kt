@@ -976,7 +976,9 @@ class OfflineVoiceService : Service() {
                             val epochForSeg = utteranceEpoch.getAndIncrement()
                             val ambientRmsSnap = ambientRms
                             enqueuedCommit = true
-                            runCatching { callback.onStateChanged(sessionNonce, VoiceContract.STATE_TRANSCRIBING) }
+                            // Keep UI steadily in STATE_LISTENING (red live waveform) during mid-session VAD
+                            // commits since the mic remains actively capturing; reserve STATE_TRANSCRIBING (...)
+                            // strictly for end-of-session tail flush after recording stops.
                             enqueueDecodeTask(
                                 CancellableDecodeTask(
                                     sessionNonce = sessionNonce,
