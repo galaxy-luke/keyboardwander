@@ -634,7 +634,7 @@ class AdvancedSettingsSection(
             id = "offline_ai",
             icon = SettingsIcon.MIC,
             title = "本機離線 AI 模型（語音 ＆ 手寫 ＆ 翻譯）",
-            subtitle = "3 階離線語音（Zipformer / Whisper / FireRed）· 收音膠囊配色 · 草書手寫 · 10 國翻譯",
+            subtitle = "離線語音（串流 / 極速 / 標點 / 旗艦）· 10 色波紋 · 手寫 · 10 國翻譯",
             defaultExpanded = false,
         ) { body ->
             offlineAiModelsSection.buildInto(body)

@@ -323,11 +323,19 @@ class ErgonomicsAndGesturesSection(
         )
         prefRenderers.add { p -> updateLongPressSlider(p.longPressMs) }
 
+        addBoundSwitch(
+            parent = parent,
+            title = "空白區智慧邊界感應（8 方向比重，防壓空）",
+            subtitle = "開啟時（預設）按到按鍵間灰色空白區不再吃鍵，會依按壓點周圍 8 方向（上下左右＋四斜角）與各鍵重疊比重自動判定按鍵；關閉則回復「防誤觸空白吸收」模式。",
+            selector = { it.keyGapBoundarySensing },
+            mutator = { cur, on -> cur.copy(keyGapBoundarySensing = on) },
+        )
+
         val updateHitInsetSlider = AdvancedSectionUi.addHairlineSliderRow(
             context = context,
             parent = parent,
             label = "按鍵防誤觸感應區內縮（外觀不變）",
-            subtitle = "視覺按鈕尺寸完全不變，僅將觸控感應區向內縮（預設 5%），降低點到邊緣誤觸鄰鍵機率；設為 0% 為全區感應。",
+            subtitle = "視覺按鈕尺寸完全不變。僅於關閉「空白區智慧邊界感應」時作為防誤觸死區吸收（預設 5%）；設為 0% 為全區感應。",
             minVal = 0,
             maxVal = 20,
             initial = currentPrefs.keyHitInsetPercent,

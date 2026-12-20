@@ -215,7 +215,10 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
     }
 
     fun setVoiceCapsuleColor(colorIndex: Int) {
-        waveButton.setCapsuleColor(KeyboardWanderPrefs.resolveVoiceCapsuleColor(colorIndex))
+        waveButton.setCapsuleStyle(
+            fillColor = KeyboardWanderPrefs.resolveVoiceCapsuleColor(colorIndex),
+            barColor = KeyboardWanderPrefs.resolveVoiceCapsuleBarColor(colorIndex),
+        )
     }
 
     fun updateState(state: Int, customMessage: String? = null) {
@@ -327,6 +330,9 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
         }
 
         private val capsulePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val capsuleStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+        }
         private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
@@ -339,9 +345,11 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
         }
         private val micStamp = CanvasIconStamp(ImeIcon.MIC)
         private val capsuleRect = RectF()
+        private val strokeRect = RectF()
         private val haloRect = RectF()
 
-        private var capsuleFillColor = KeyboardWanderPrefs.resolveVoiceCapsuleColor(1)
+        private var capsuleFillColor = KeyboardWanderPrefs.resolveVoiceCapsuleColor(KeyboardWanderPrefs.DEFAULT_VOICE_CAPSULE_COLOR)
+        private var capsuleBarColor = KeyboardWanderPrefs.resolveVoiceCapsuleBarColor(KeyboardWanderPrefs.DEFAULT_VOICE_CAPSULE_COLOR)
         private var colFgIdle = 0xFF12201E.toInt()
         private var colCapsuleBusy = 0xFFD4E6E1.toInt()
         private var colCapsulePaused = 0xFFD4E6E1.toInt()
@@ -349,9 +357,10 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
 
         private fun dpF(v: Float): Float = v * density
 
-        fun setCapsuleColor(color: Int) {
-            if (capsuleFillColor != color) {
-                capsuleFillColor = color
+        fun setCapsuleStyle(fillColor: Int, barColor: Int) {
+            if (capsuleFillColor != fillColor || capsuleBarColor != barColor) {
+                capsuleFillColor = fillColor
+                capsuleBarColor = barColor
                 invalidate()
             }
         }
@@ -508,22 +517,48 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
                     val tSec = ((android.os.SystemClock.elapsedRealtime() - animStartMs).coerceAtLeast(0L)) / 1000.0
                     val voiceEnergy = ((smoothedLevel - 0.16f) / 0.84f).coerceIn(0f, 1f)
 
+                    val isPastel = (capsuleBarColor != Color.WHITE)
+
                     // Outer halo glows brighter when voice is actively captured
                     val haloPad = inset * (1f - (pulseFraction * 0.5f + voiceEnergy * 0.5f).coerceIn(0f, 1f)) * 0.5f
                     haloRect.set(haloPad, haloPad, w - haloPad, h - haloPad)
                     val haloRadius = haloRect.height() * 0.5f
-                    haloPaint.color = capsuleFillColor
-                    haloPaint.alpha = ((0.20f + 0.14f * pulseFraction + 0.28f * voiceEnergy) * 255f).toInt().coerceIn(0, 255)
+                    haloPaint.color = if (isPastel) capsuleBarColor else capsuleFillColor
+                    val haloAlpha = if (isPastel) {
+                        0.10f + 0.08f * pulseFraction + 0.16f * voiceEnergy
+                    } else {
+                        0.20f + 0.14f * pulseFraction + 0.28f * voiceEnergy
+                    }
+                    haloPaint.alpha = (haloAlpha * 255f).toInt().coerceIn(0, 255)
                     canvas.drawRoundRect(haloRect, haloRadius, haloRadius, haloPaint)
 
-                    // Always-lit high-contrast capsule fill
+                    // Always-lit high-contrast capsule fill (+ subtle outline on light pastel capsules)
                     capsulePaint.color = capsuleFillColor
                     canvas.drawRoundRect(capsuleRect, capsuleRadius, capsuleRadius, capsulePaint)
+                    if (isPastel) {
+                        val sw = dpF(1.0f)
+                        capsuleStrokePaint.strokeWidth = sw
+                        capsuleStrokePaint.color = Color.argb(
+                            104,
+                            Color.red(capsuleBarColor),
+                            Color.green(capsuleBarColor),
+                            Color.blue(capsuleBarColor),
+                        )
+                        val half = sw * 0.5f
+                        strokeRect.set(
+                            capsuleRect.left + half,
+                            capsuleRect.top + half,
+                            capsuleRect.right - half,
+                            capsuleRect.bottom - half,
+                        )
+                        val strokeRadius = strokeRect.height() * 0.5f
+                        canvas.drawRoundRect(strokeRect, strokeRadius, strokeRadius, capsuleStrokePaint)
+                    }
 
-                    // 11 fine, dense pure-white (#FFFFFF) equalizer bars:
+                    // 11 fine, dense high-contrast equalizer bars paired to the capsule background:
                     //  - Quiet / no voice: ultra-flat, calm baseline near center
                     //  - Active speech: high-contrast traveling wave rippling across all 11 bars
-                    barPaint.color = Color.WHITE
+                    barPaint.color = capsuleBarColor
                     barPaint.strokeWidth = dpF(1.5f).coerceAtMost(innerH * 0.07f)
                     val spacing = dpF(4.4f).coerceAtMost(capsuleRect.width() * 0.068f)
                     val quietMinHalfH = dpF(0.45f)

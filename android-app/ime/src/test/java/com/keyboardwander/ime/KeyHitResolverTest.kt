@@ -44,6 +44,65 @@ class KeyHitResolverTest {
     }
 
     @Test
+    fun boundarySensingResolvesAllEightDirectionsAndNeverDropsGapTaps() {
+        // 3x3 grid of 100x100 keys with 10px horizontal gap & 12px vertical gap (5% inset moat on each)
+        val keys = ArrayList<KeyHitResolver.KeyHitEntry>(9)
+        for (r in 0 until 3) {
+            for (c in 0 until 3) {
+                val vl = c * 110f
+                val vt = r * 112f
+                val vr = vl + 100f
+                val vb = vt + 100f
+                val hb = KeyHitResolver.computeHitBounds(vl, vt, vr, vb, rowHeight = 100f, insetPercent = 5, minHitSizePx = 32f)
+                keys.add(KeyHitResolver.KeyHitEntry(hb.left, hb.top, hb.right, hb.bottom, vl, vt, vr, vb))
+            }
+        }
+        // Corner junction around center key (idx=4, [110..210, 112..212]):
+        // NW junction center = (105, 106); leaning slightly SE hits center key (4), NW hits (0), NE hits (1), SW hits (3)
+        assertEquals(0, KeyHitResolver.findKeyIndex(keys, 103f, 104f, insetPercent = 5, boundarySensing = true, rowHeightPx = 100f))
+        assertEquals(1, KeyHitResolver.findKeyIndex(keys, 107f, 104f, insetPercent = 5, boundarySensing = true, rowHeightPx = 100f))
+        assertEquals(3, KeyHitResolver.findKeyIndex(keys, 103f, 108f, insetPercent = 5, boundarySensing = true, rowHeightPx = 100f))
+        assertEquals(4, KeyHitResolver.findKeyIndex(keys, 107f, 108f, insetPercent = 5, boundarySensing = true, rowHeightPx = 100f))
+
+        // SE junction around center key (idx=4): center = (215, 218); leaning SE hits bottom-right key (8), S/E/SW/NE resolve cleanly
+        assertEquals(8, KeyHitResolver.findKeyIndex(keys, 218f, 221f, insetPercent = 5, boundarySensing = true, rowHeightPx = 100f))
+        assertEquals(7, KeyHitResolver.findKeyIndex(keys, 212f, 221f, insetPercent = 5, boundarySensing = true, rowHeightPx = 100f))
+        assertEquals(5, KeyHitResolver.findKeyIndex(keys, 218f, 215f, insetPercent = 5, boundarySensing = true, rowHeightPx = 100f))
+
+        // Visual edge inside 5% moat hits its own key instead of returning -1
+        assertEquals(4, KeyHitResolver.findKeyIndex(keys, 112f, 160f, insetPercent = 5, boundarySensing = true, rowHeightPx = 100f))
+        // Cardinal horizontal & vertical gaps
+        assertEquals(3, KeyHitResolver.findKeyIndex(keys, 103f, 160f, insetPercent = 5, boundarySensing = true, rowHeightPx = 100f))
+        assertEquals(4, KeyHitResolver.findKeyIndex(keys, 107f, 160f, insetPercent = 5, boundarySensing = true, rowHeightPx = 100f))
+        assertEquals(1, KeyHitResolver.findKeyIndex(keys, 160f, 104f, insetPercent = 5, boundarySensing = true, rowHeightPx = 100f))
+        assertEquals(4, KeyHitResolver.findKeyIndex(keys, 160f, 108f, insetPercent = 5, boundarySensing = true, rowHeightPx = 100f))
+    }
+
+    @Test
+    fun boundarySensingFavorsDownwardStaggeredKeyAndProtectsNarrowKeyNextToSpacebar() {
+        // Staggered row: Q [0..100, 0..100], W [110..210, 0..100], staggered A [50..150, 112..212]
+        val staggered = listOf(
+            KeyHitResolver.KeyHitEntry(5f, 5f, 95f, 95f, 0f, 0f, 100f, 100f),
+            KeyHitResolver.KeyHitEntry(115f, 5f, 205f, 95f, 110f, 0f, 210f, 100f),
+            KeyHitResolver.KeyHitEntry(55f, 117f, 145f, 207f, 50f, 112f, 150f, 212f),
+        )
+        // Gap at (105, 108) sits directly above staggered key A -> highest overlap proportion picks A (index 2)
+        assertEquals(2, KeyHitResolver.findKeyIndex(staggered, 105f, 108f, insetPercent = 5, boundarySensing = true, rowHeightPx = 100f))
+
+        // Tiny narrow key [66..80] next to wide Spacebar [90..490]
+        val narrowVsWide = listOf(
+            KeyHitResolver.KeyHitEntry(68f, 5f, 78f, 95f, 66f, 0f, 80f, 100f),
+            KeyHitResolver.KeyHitEntry(95f, 5f, 485f, 95f, 90f, 0f, 490f, 100f),
+        )
+        // 2px from tiny key -> tiny key wins (0); 2px from Spacebar -> Spacebar wins (1)
+        assertEquals(0, KeyHitResolver.findKeyIndex(narrowVsWide, 82f, 50f, insetPercent = 5, boundarySensing = true, rowHeightPx = 100f))
+        assertEquals(1, KeyHitResolver.findKeyIndex(narrowVsWide, 88f, 50f, insetPercent = 5, boundarySensing = true, rowHeightPx = 100f))
+
+        // Outer perimeter padding beyond sensing patch still snaps cleanly to nearest edge key
+        assertEquals(1, KeyHitResolver.findKeyIndex(narrowVsWide, 560f, 50f, insetPercent = 5, boundarySensing = true, rowHeightPx = 100f))
+    }
+
+    @Test
     fun zeroPercentInsetUsesNearestEdgeSoWideSpacebarIsNotStolenByNarrowNeighbor() {
         // Narrow comma key [0..80] and wide Spacebar [90..490], gap [80..90]
         val entries = listOf(

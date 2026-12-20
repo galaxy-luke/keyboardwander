@@ -30,7 +30,7 @@ import java.util.concurrent.ExecutorService
  * Modular Offline AI Models section for Advanced Settings (Category: `offline_ai`).
  * Manages:
  *  1. Offline Voice engines (3-tier: Zipformer-CTC / Whisper-small / FireRedASR2-CTC + Opt-in Google System Voice)
- *  2. Voice Capsule high-contrast 4-color swatch selector (`voiceCapsuleColor` 1..4)
+ *  2. Voice Capsule high-contrast 10-color swatch selector (`voiceCapsuleColor` 1..10, default 5 = 海鹽薄荷)
  *  3. Voice compact mode, silence timeout & noise filter threshold
  *  4. Offline ML Kit Digital Ink Handwriting download & settings
  *  5. All 10 Offline ML Kit Translation language packs
@@ -373,7 +373,7 @@ class OfflineAiModelsSection(
         }
         prefRenderers.add { p -> updateCompactRows(if (p.voiceCompactMode) 1 else 0) }
 
-        // New 4-color high-contrast Voice Capsule Color swatch row (voiceCapsuleColor 1..4)
+        // 10-color high-contrast Voice Capsule / waveform background swatch grid (default 海鹽薄荷)
         buildVoiceCapsuleColorRow(parent)
 
         val updateSilenceSlider = AdvancedSectionUi.addHairlineSliderRow(
@@ -595,23 +595,23 @@ class OfflineAiModelsSection(
             setPadding(0, dp(10f), 0, dp(10f))
         }
         val titleTv = TextView(activity).apply {
-            text = "收音膠囊亮色（語音狀態條右側高對比指示）"
+            text = "收音膠囊／波紋底色（10 種色系，預設海鹽薄荷）"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             typeface = Typeface.DEFAULT_BOLD
         }
         val subTv = TextView(activity).apply {
-            text = "收音期間恆亮並顯示細密純白動態聲波，點選膠囊即可結束收音"
+            text = "收音期間恆亮並顯示 11 條高對比動態聲波，點選膠囊即可結束收音"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setPadding(0, dp(2f), 0, dp(8f))
         }
-        val row = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+        val grid = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
         }
 
         data class SwatchViews(
             val colorIndex: Int,
             val fillColor: Int,
+            val barColor: Int,
             val card: LinearLayout,
             val swatchPill: TextView,
             val labelTv: TextView,
@@ -623,61 +623,91 @@ class OfflineAiModelsSection(
             val clamped = selectedIdx.coerceIn(1, KeyboardWanderPrefs.VOICE_CAPSULE_COLORS.size)
             for (item in items) {
                 val active = item.colorIndex == clamped
+                val isPastel = item.barColor != Color.WHITE
+                val accentStroke = if (isPastel) item.barColor else item.fillColor
+                val subtleOutline = Color.argb(
+                    100,
+                    Color.red(item.barColor),
+                    Color.green(item.barColor),
+                    Color.blue(item.barColor),
+                )
                 (item.card.background as? GradientDrawable)?.apply {
-                    cornerRadius = dp(12f).toFloat()
+                    cornerRadius = dp(10f).toFloat()
                     setColor(if (active) p.candPrimaryBg else p.appSurface)
-                    setStroke(if (active) dp(2f) else dp(1f), if (active) item.fillColor else p.appBorder)
+                    setStroke(if (active) dp(2f) else dp(1f), if (active) accentStroke else p.appBorder)
                 }
                 (item.swatchPill.background as? GradientDrawable)?.apply {
                     cornerRadius = dp(999f).toFloat()
                     setColor(item.fillColor)
-                    setStroke(if (active) dp(1.5f) else 0, Color.WHITE)
+                    when {
+                        active -> setStroke(dp(1.5f), if (isPastel) item.barColor else Color.WHITE)
+                        isPastel -> setStroke(dp(1f), subtleOutline)
+                        else -> setStroke(0, Color.TRANSPARENT)
+                    }
                 }
+                item.swatchPill.setTextColor(item.barColor)
                 item.swatchPill.text = if (active) "✓ |||||" else "|||||"
                 item.labelTv.setTextColor(if (active) p.appTextPrimary else p.appTextSecondary)
                 item.labelTv.typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             }
         }
 
-        KeyboardWanderPrefs.VOICE_CAPSULE_COLORS.forEachIndexed { idx0, colorInt ->
-            val colorIdx = idx0 + 1
-            val colorName = KeyboardWanderPrefs.VOICE_CAPSULE_COLOR_NAMES.getOrElse(idx0) { "色系 $colorIdx" }
-            val card = LinearLayout(activity).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                setPadding(dp(4f), dp(8f), dp(4f), dp(8f))
-                background = GradientDrawable().apply { cornerRadius = dp(12f).toFloat() }
-                isClickable = true
-                isFocusable = true
-                contentDescription = colorName
-                setOnClickListener {
-                    currentPrefs = currentPrefs.copy(voiceCapsuleColor = colorIdx)
-                    styleSwatches(activePalette, colorIdx)
-                    onMutatePrefs { cur -> cur.copy(voiceCapsuleColor = colorIdx) }
+        val rows = KeyboardWanderPrefs.VOICE_CAPSULE_DISPLAY_ORDER.chunked(5)
+        rows.forEachIndexed { rowIdx, rowColorIndices ->
+            val row = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            rowColorIndices.forEachIndexed { colIdx, colorIdx ->
+                val fillColor = KeyboardWanderPrefs.resolveVoiceCapsuleColor(colorIdx)
+                val barColor = KeyboardWanderPrefs.resolveVoiceCapsuleBarColor(colorIdx)
+                val colorName = KeyboardWanderPrefs.voiceCapsuleColorName(colorIdx)
+                val isDefault = (colorIdx == KeyboardWanderPrefs.DEFAULT_VOICE_CAPSULE_COLOR)
+                val card = LinearLayout(activity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    setPadding(dp(4f), dp(7f), dp(4f), dp(7f))
+                    background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat() }
+                    isClickable = true
+                    isFocusable = true
+                    contentDescription = if (isDefault) "$colorName（預設）" else colorName
+                    setOnClickListener {
+                        currentPrefs = currentPrefs.copy(voiceCapsuleColor = colorIdx)
+                        styleSwatches(activePalette, colorIdx)
+                        onMutatePrefs { cur -> cur.copy(voiceCapsuleColor = colorIdx) }
+                    }
                 }
+                val swatchPill = TextView(activity).apply {
+                    text = "|||||"
+                    gravity = Gravity.CENTER
+                    maxLines = 1
+                    setTextColor(barColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+                    typeface = Typeface.DEFAULT_BOLD
+                    background = GradientDrawable().apply { cornerRadius = dp(999f).toFloat() }
+                }
+                val labelTv = TextView(activity).apply {
+                    text = colorName
+                    gravity = Gravity.CENTER
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                    setPadding(0, dp(4f), 0, 0)
+                }
+                card.addView(swatchPill, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(22f)))
+                card.addView(labelTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+                items.add(SwatchViews(colorIdx, fillColor, barColor, card, swatchPill, labelTv))
+                row.addView(
+                    card,
+                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        if (colIdx > 0) marginStart = dp(4f)
+                    },
+                )
             }
-            val swatchPill = TextView(activity).apply {
-                text = "|||||"
-                gravity = Gravity.CENTER
-                setTextColor(Color.WHITE)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                typeface = Typeface.DEFAULT_BOLD
-                background = GradientDrawable().apply { cornerRadius = dp(999f).toFloat() }
-            }
-            val labelTv = TextView(activity).apply {
-                text = colorName
-                gravity = Gravity.CENTER
-                maxLines = 1
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                setPadding(0, dp(5f), 0, 0)
-            }
-            card.addView(swatchPill, LinearLayout.LayoutParams(dp(56f), dp(24f)))
-            card.addView(labelTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-            items.add(SwatchViews(colorIdx, colorInt, card, swatchPill, labelTv))
-            row.addView(
-                card,
-                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    if (idx0 > 0) marginStart = dp(6f)
+            grid.addView(
+                row,
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    if (rowIdx > 0) topMargin = dp(6f)
                 },
             )
         }
@@ -693,7 +723,7 @@ class OfflineAiModelsSection(
 
         block.addView(titleTv)
         block.addView(subTv)
-        block.addView(row)
+        block.addView(grid)
         parent.addView(block)
         parent.addView(AdvancedSectionUi.makeHairline(activity, themeAppliers))
     }

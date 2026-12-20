@@ -81,6 +81,11 @@ class KeyboardWanderIpcUnitTest {
     fun keyHitInsetPercent_defaultsTo5_roundTripsAndClampsTo0Through20() {
         val def = KeyboardWanderPrefs.fromProperties(Properties())
         assertEquals(5, def.keyHitInsetPercent)
+        assertTrue(def.keyGapBoundarySensing)
+
+        val savedGapOff = KeyboardWanderPrefs.toProperties(KeyboardWanderPrefs(keyGapBoundarySensing = false))
+        assertFalse(KeyboardWanderPrefs.fromProperties(savedGapOff).keyGapBoundarySensing)
+        assertTrue(KeyboardWanderPrefs.fromProperties(Properties().apply { setProperty("schemaVersion", "13") }).keyGapBoundarySensing)
 
         val saved = KeyboardWanderPrefs.toProperties(KeyboardWanderPrefs(keyHitInsetPercent = 12))
         assertEquals(12, KeyboardWanderPrefs.fromProperties(saved).keyHitInsetPercent)
@@ -273,7 +278,7 @@ class KeyboardWanderIpcUnitTest {
         val tmp = File.createTempFile("fk_prefs_v9_", ".properties")
         try {
             val props = KeyboardWanderPrefs.toProperties(custom)
-            assertEquals("13", props.getProperty("schemaVersion"))
+            assertEquals("14", props.getProperty("schemaVersion"))
             tmp.outputStream().use { props.store(it, "test v9") }
             val loaded = KeyboardWanderPrefs.loadFromFile(tmp)
             assertEquals(11, loaded.keyCornerRadiusDp)
@@ -380,7 +385,8 @@ class KeyboardWanderIpcUnitTest {
         }
         val migrated = KeyboardWanderPrefs.fromProperties(v9Props)
         assertTrue(migrated.showToolbarVoiceIcon)
-        assertEquals(1, migrated.voiceCapsuleColor)
+        assertEquals(KeyboardWanderPrefs.DEFAULT_VOICE_CAPSULE_COLOR, migrated.voiceCapsuleColor)
+        assertEquals(KeyboardWanderPrefs.VOICE_CAPSULE_COLOR_SEA_SALT_MINT, migrated.voiceCapsuleColor)
 
         val v10ExplicitOff = Properties().apply {
             setProperty("schemaVersion", "10")
@@ -397,36 +403,56 @@ class KeyboardWanderIpcUnitTest {
         }
         assertEquals(1, KeyboardWanderPrefs.fromProperties(outOfRangeLow).voiceCapsuleColor)
 
-        val outOfRangeHigh = Properties().apply {
-            setProperty("schemaVersion", "10")
-            setProperty("voiceCapsuleColor", "9")
+        val validHigh = Properties().apply {
+            setProperty("schemaVersion", "13")
+            setProperty("voiceCapsuleColor", "10")
         }
-        assertEquals(4, KeyboardWanderPrefs.fromProperties(outOfRangeHigh).voiceCapsuleColor)
+        assertEquals(10, KeyboardWanderPrefs.fromProperties(validHigh).voiceCapsuleColor)
+
+        val outOfRangeHigh = Properties().apply {
+            setProperty("schemaVersion", "13")
+            setProperty("voiceCapsuleColor", "99")
+        }
+        assertEquals(10, KeyboardWanderPrefs.fromProperties(outOfRangeHigh).voiceCapsuleColor)
 
         val roundTrip = KeyboardWanderPrefs.fromProperties(
             KeyboardWanderPrefs.toProperties(
-                KeyboardWanderPrefs(showToolbarVoiceIcon = false, voiceCapsuleColor = 2),
+                KeyboardWanderPrefs(showToolbarVoiceIcon = false, voiceCapsuleColor = 8),
             ),
         )
         assertFalse(roundTrip.showToolbarVoiceIcon)
-        assertEquals(2, roundTrip.voiceCapsuleColor)
+        assertEquals(8, roundTrip.voiceCapsuleColor)
     }
 
     @Test
-    fun voiceCapsuleColorsPassWcagNonTextContrastAgainstWhite() {
-        assertEquals(4, KeyboardWanderPrefs.VOICE_CAPSULE_COLORS.size)
-        assertEquals(4, KeyboardWanderPrefs.VOICE_CAPSULE_COLOR_NAMES.size)
-        val white = 0xFFFFFFFF.toInt()
+    fun voiceCapsuleColorsPassWcagNonTextContrast() {
+        assertEquals(10, KeyboardWanderPrefs.VOICE_CAPSULE_COLORS.size)
+        assertEquals(10, KeyboardWanderPrefs.VOICE_CAPSULE_BAR_COLORS.size)
+        assertEquals(10, KeyboardWanderPrefs.VOICE_CAPSULE_COLOR_NAMES.size)
+        assertEquals(
+            (1..10).toSet(),
+            KeyboardWanderPrefs.VOICE_CAPSULE_DISPLAY_ORDER.toSet(),
+        )
+        assertEquals(10, KeyboardWanderPrefs.VOICE_CAPSULE_DISPLAY_ORDER.size)
+        assertEquals(
+            KeyboardWanderPrefs.DEFAULT_VOICE_CAPSULE_COLOR,
+            KeyboardWanderPrefs.VOICE_CAPSULE_DISPLAY_ORDER.first(),
+        )
         for ((idx, bgColor) in KeyboardWanderPrefs.VOICE_CAPSULE_COLORS.withIndex()) {
-            val ratio = contrastRatio(white, bgColor)
+            val fgColor = KeyboardWanderPrefs.VOICE_CAPSULE_BAR_COLORS[idx]
+            val ratio = contrastRatio(fgColor, bgColor)
+            val minRatio = if (idx >= 4) 4.5 else 3.0
             assertTrue(
-                "Voice capsule color #${idx + 1} contrast=$ratio < 3.0",
-                ratio >= 3.0,
+                "Voice capsule color #${idx + 1} (${KeyboardWanderPrefs.VOICE_CAPSULE_COLOR_NAMES[idx]}) contrast=$ratio < $minRatio",
+                ratio >= minRatio,
             )
         }
         assertEquals(KeyboardWanderPrefs.VOICE_CAPSULE_COLORS[0], KeyboardWanderPrefs.resolveVoiceCapsuleColor(0))
-        assertEquals(KeyboardWanderPrefs.VOICE_CAPSULE_COLORS[3], KeyboardWanderPrefs.resolveVoiceCapsuleColor(9))
+        assertEquals(KeyboardWanderPrefs.VOICE_CAPSULE_COLORS[9], KeyboardWanderPrefs.resolveVoiceCapsuleColor(99))
+        assertEquals(0xFF0B524B.toInt(), KeyboardWanderPrefs.resolveVoiceCapsuleBarColor(KeyboardWanderPrefs.VOICE_CAPSULE_COLOR_SEA_SALT_MINT))
+        assertEquals("海鹽薄荷", KeyboardWanderPrefs.voiceCapsuleColorName(KeyboardWanderPrefs.DEFAULT_VOICE_CAPSULE_COLOR))
         assertEquals("警示紅", KeyboardWanderPrefs.voiceCapsuleColorName(1))
+        assertEquals("天空霧藍", KeyboardWanderPrefs.voiceCapsuleColorName(10))
     }
 
     @Test
@@ -460,7 +486,7 @@ class KeyboardWanderIpcUnitTest {
         val legacyPrefs = KeyboardWanderPrefs.fromProperties(legacyProps)
         assertEquals(115, legacyPrefs.heightPercent)
         assertTrue(legacyPrefs.showToolbarVoiceIcon)
-        assertEquals(1, legacyPrefs.voiceCapsuleColor)
+        assertEquals(KeyboardWanderPrefs.DEFAULT_VOICE_CAPSULE_COLOR, legacyPrefs.voiceCapsuleColor)
 
         val v10Serialized = KeyboardWanderPrefs.toProperties(
             KeyboardWanderPrefs(

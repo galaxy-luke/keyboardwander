@@ -86,6 +86,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
     private var rows: List<List<KeySpec>> = rebuildRows()
     private val keyBoxes = ArrayList<KeyBox>(72)
     private val keyHitEntries = ArrayList<KeyHitResolver.KeyHitEntry>(72)
+    private var cachedRowHeightPx = 0f
 
     // Gesture & pointer state
     private var activePointerId = MotionEvent.INVALID_POINTER_ID
@@ -538,6 +539,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
         val usableW = w - padX * 2f
         val usableH = h - padTop - padBottom
         val rowH = (usableH - rowGap * (rows.size - 1)) / rows.size
+        cachedRowHeightPx = rowH
         val insetPercent = prefs.keyHitInsetPercent.coerceIn(0, 20)
         val minHitSizePx = 16f * density
 
@@ -571,6 +573,10 @@ class KeyboardCanvasView(context: Context) : View(context) {
                         hitTop = hb.top,
                         hitRight = hb.right,
                         hitBottom = hb.bottom,
+                        visLeft = rect.left,
+                        visTop = rect.top,
+                        visRight = rect.right,
+                        visBottom = rect.bottom,
                     ),
                 )
                 cursorX += kw + keyGap
@@ -611,7 +617,14 @@ class KeyboardCanvasView(context: Context) : View(context) {
     }
 
     private fun findKeyAt(x: Float, y: Float): KeyBox? {
-        val idx = KeyHitResolver.findKeyIndex(keyHitEntries, x, y, prefs.keyHitInsetPercent)
+        val idx = KeyHitResolver.findKeyIndex(
+            entries = keyHitEntries,
+            x = x,
+            y = y,
+            insetPercent = prefs.keyHitInsetPercent,
+            boundarySensing = prefs.keyGapBoundarySensing,
+            rowHeightPx = cachedRowHeightPx,
+        )
         return if (idx in keyBoxes.indices) keyBoxes[idx] else null
     }
 
@@ -1394,8 +1407,9 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 // Sticky anti-slip hysteresis: slight thumb roll near key edge stays locked on the
                 // original pressed key; only deliberate movement into another character key's inner
                 // hit zone switches target (never jumping off functional keys or snapping via dead-zone).
-                if (!flickDownActive && !longPressFired && !box.spec.isFunctional && !box.hitRect.contains(curX, curY)) {
-                    val moveHysteresisPx = if (prefs.keyHitInsetPercent > 0) 6f * density else 4f * density
+                val stayBounds = if (prefs.keyGapBoundarySensing) box.rect else box.hitRect
+                if (!flickDownActive && !longPressFired && !box.spec.isFunctional && !stayBounds.contains(curX, curY)) {
+                    val moveHysteresisPx = if (!prefs.keyGapBoundarySensing && prefs.keyHitInsetPercent > 0) 6f * density else 4f * density
                     if (hypot(curX - downX, curY - downY) >= moveHysteresisPx) {
                         val hovered = findKeyAt(curX, curY)
                         if (hovered != null && hovered !== pressedBox &&

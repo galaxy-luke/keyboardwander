@@ -18,7 +18,8 @@ data class KeyboardWanderPrefs(
     val heightPercent: Int = 100,             // 75..140
     val fontScalePercent: Int = 100,          // 80..140
     val keyCornerRadiusDp: Int = 5,           // 0..14 dp customizable keycap corner radius
-    val keyHitInsetPercent: Int = 5,          // 0..20 % invisible per-side key hit-area inset (visual size unchanged)
+    val keyHitInsetPercent: Int = 5,          // 0..20 % invisible per-side key hit-area inset (active moat absorption when keyGapBoundarySensing is false)
+    val keyGapBoundarySensing: Boolean = true, // true = 8-direction overlap-weighted gap sensing (zero missed taps); false = legacy moat absorption
     val resizeEditorMode: Int = 0,            // 0 = numeric sliders, 1 = SwiftKey-style live visual drag
     val zhInputMode: Int = ZH_MODE_DAQIAN_41, // 0=Daqian41, 1=Zhuyin3x4, 2=5-Stroke, 3=FullPinyin, 4=DoublePinyin, 5=ETen26, 6=Hsu26
     val doublePinyinScheme: Int = 1,          // 1 = 小鶴, 2 = 自然碼, 3 = 微軟, 4 = 國標/智能ABC
@@ -74,7 +75,7 @@ data class KeyboardWanderPrefs(
     val voiceCompactMode: Boolean = true,     // Default: hide full keyboard during voice + 2-row candidates for max screen visibility
     val voiceSilenceTimeoutSec: Int = 8,      // 5..15s continuous no-human-speech auto-stop
     val voiceNoiseFilterLevel: Int = 2,       // 1 = relaxed (0.35), 2 = standard (0.45), 3 = strong (0.62)
-    val voiceCapsuleColor: Int = 1,           // 1 = 警示紅 (#E11D48), 2 = 亮海青 (#0284C7), 3 = 訊號翠綠 (#059669), 4 = 暖亮橘 (#EA580C)
+    val voiceCapsuleColor: Int = DEFAULT_VOICE_CAPSULE_COLOR, // 1..10 (default 5 = 海鹽薄荷)
     val voiceSpokenPunctuationEnabled: Boolean = false, // Spoken punctuation conversion (default OFF)
     val voicePunctPromptDismissed: Boolean = false,     // True once user answers the first-time voice punctuation prompt
     val voiceStreamingHintDismissed: Boolean = false, // True once user dismisses the Streaming-zh download recommendation
@@ -101,7 +102,7 @@ data class KeyboardWanderPrefs(
     }
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 13
+        const val CURRENT_SCHEMA_VERSION = 14
         const val DEFAULT_SIDE_EDGE_PADDING_DP = 4
         const val VOICE_ZIPFORMER_CTC = 1
         const val VOICE_WHISPER_SMALL = 2
@@ -132,6 +133,13 @@ data class KeyboardWanderPrefs(
         const val VOICE_CAPSULE_COLOR_CYAN = 2
         const val VOICE_CAPSULE_COLOR_GREEN = 3
         const val VOICE_CAPSULE_COLOR_ORANGE = 4
+        const val VOICE_CAPSULE_COLOR_SEA_SALT_MINT = 5
+        const val VOICE_CAPSULE_COLOR_MINT_GREEN = 6
+        const val VOICE_CAPSULE_COLOR_SAKURA_PINK = 7
+        const val VOICE_CAPSULE_COLOR_CREAM_BEIGE = 8
+        const val VOICE_CAPSULE_COLOR_LAVENDER = 9
+        const val VOICE_CAPSULE_COLOR_MIST_BLUE = 10
+        const val DEFAULT_VOICE_CAPSULE_COLOR = VOICE_CAPSULE_COLOR_SEA_SALT_MINT
 
         const val HAPTIC_WAVE_CRISP = 0
         const val HAPTIC_WAVE_TACTILE_DUAL = 1
@@ -154,14 +162,38 @@ data class KeyboardWanderPrefs(
         const val VOICE_PUNCT_MASK_ALL = 0xFF
 
         /**
-         * High-contrast listening capsule fill colors (indices 1..4).
-         * All 4 colors satisfy WCAG 2.1 non-text contrast >= 3.0:1 against #FFFFFF equalizer bars.
+         * Listening capsule fill colors (indices 1..10; 1..4 preserved for backward compatibility).
+         * Every color pairs with [VOICE_CAPSULE_BAR_COLORS] and satisfies WCAG 2.1 non-text
+         * contrast >= 3.0:1 (pastel colors 5..10 exceed >= 5.3:1).
          */
         val VOICE_CAPSULE_COLORS: List<Int> = listOf(
-            0xFFE11D48.toInt(), // 1: 警示紅 (4.70:1)
-            0xFF0284C7.toInt(), // 2: 亮海青 (4.10:1)
-            0xFF059669.toInt(), // 3: 訊號翠綠 (3.77:1)
-            0xFFEA580C.toInt(), // 4: 暖亮橘 (3.56:1)
+            0xFFE11D48.toInt(), // 1: 警示紅 (vs #FFFFFF = 4.70:1)
+            0xFF0284C7.toInt(), // 2: 亮海青 (vs #FFFFFF = 4.10:1)
+            0xFF059669.toInt(), // 3: 訊號翠綠 (vs #FFFFFF = 3.77:1)
+            0xFFEA580C.toInt(), // 4: 暖亮橘 (vs #FFFFFF = 3.56:1)
+            0xFFA8DCD2.toInt(), // 5: 海鹽薄荷 (default, vs #0B524B = 5.96:1)
+            0xFF9BEAC2.toInt(), // 6: 薄荷綠 (vs #065F46 = 5.47:1)
+            0xFFF9C5D5.toInt(), // 7: 櫻花粉 (vs #9A1B4D = 5.30:1)
+            0xFFF3E3C3.toInt(), // 8: 奶油米黃 (vs #6E4412 = 6.64:1)
+            0xFFD8CCF8.toInt(), // 9: 薰衣草紫 (vs #4C1D95 = 7.26:1)
+            0xFFBFDDFB.toInt(), // 10: 天空霧藍 (vs #1E40AF = 6.21:1)
+        )
+
+        /**
+         * Paired equalizer-bar & checkmark foreground colors matching [VOICE_CAPSULE_COLORS].
+         * Vivid capsules (1..4) use pure white; pastel capsules (5..10) use deep matching ink.
+         */
+        val VOICE_CAPSULE_BAR_COLORS: List<Int> = listOf(
+            0xFFFFFFFF.toInt(), // 1: 警示紅
+            0xFFFFFFFF.toInt(), // 2: 亮海青
+            0xFFFFFFFF.toInt(), // 3: 訊號翠綠
+            0xFFFFFFFF.toInt(), // 4: 暖亮橘
+            0xFF0B524B.toInt(), // 5: 海鹽薄荷
+            0xFF065F46.toInt(), // 6: 薄荷綠
+            0xFF9A1B4D.toInt(), // 7: 櫻花粉
+            0xFF6E4412.toInt(), // 8: 奶油米黃
+            0xFF4C1D95.toInt(), // 9: 薰衣草紫
+            0xFF1E40AF.toInt(), // 10: 天空霧藍
         )
 
         val VOICE_CAPSULE_COLOR_NAMES: List<String> = listOf(
@@ -169,10 +201,22 @@ data class KeyboardWanderPrefs(
             "亮海青",
             "訊號翠綠",
             "暖亮橘",
+            "海鹽薄荷",
+            "薄荷綠",
+            "櫻花粉",
+            "奶油米黃",
+            "薰衣草紫",
+            "天空霧藍",
         )
+
+        /** Display order in Settings swatch grid (default 海鹽薄荷 first, pastel row then vivid row). */
+        val VOICE_CAPSULE_DISPLAY_ORDER: List<Int> = listOf(5, 6, 7, 8, 9, 10, 1, 2, 3, 4)
 
         fun resolveVoiceCapsuleColor(colorIndex: Int): Int =
             VOICE_CAPSULE_COLORS[colorIndex.coerceIn(1, VOICE_CAPSULE_COLORS.size) - 1]
+
+        fun resolveVoiceCapsuleBarColor(colorIndex: Int): Int =
+            VOICE_CAPSULE_BAR_COLORS[colorIndex.coerceIn(1, VOICE_CAPSULE_BAR_COLORS.size) - 1]
 
         fun voiceCapsuleColorName(colorIndex: Int): String =
             VOICE_CAPSULE_COLOR_NAMES[colorIndex.coerceIn(1, VOICE_CAPSULE_COLOR_NAMES.size) - 1]
@@ -346,6 +390,7 @@ data class KeyboardWanderPrefs(
                 fontScalePercent = p.getProperty("fontScalePercent")?.toIntOrNull()?.coerceIn(80, 140) ?: 100,
                 keyCornerRadiusDp = p.getProperty("keyCornerRadiusDp")?.toIntOrNull()?.coerceIn(0, 14) ?: 5,
                 keyHitInsetPercent = p.getProperty("keyHitInsetPercent")?.toIntOrNull()?.coerceIn(0, 20) ?: 5,
+                keyGapBoundarySensing = p.getProperty("keyGapBoundarySensing")?.toBooleanStrictOrNull() ?: true,
                 resizeEditorMode = p.getProperty("resizeEditorMode")?.toIntOrNull()?.coerceIn(0, 1) ?: 0,
                 zhInputMode = p.getProperty("zhInputMode")?.toIntOrNull()?.coerceIn(0, 6) ?: ZH_MODE_DAQIAN_41,
                 doublePinyinScheme = p.getProperty("doublePinyinScheme")?.toIntOrNull()?.coerceIn(1, 4) ?: DOUBLE_PINYIN_XIAOHE,
@@ -401,7 +446,7 @@ data class KeyboardWanderPrefs(
                 voiceCompactMode = p.getProperty("voiceCompactMode")?.toBooleanStrictOrNull() ?: true,
                 voiceSilenceTimeoutSec = p.getProperty("voiceSilenceTimeoutSec")?.toIntOrNull()?.coerceIn(5, 15) ?: 8,
                 voiceNoiseFilterLevel = p.getProperty("voiceNoiseFilterLevel")?.toIntOrNull()?.coerceIn(1, 3) ?: 2,
-                voiceCapsuleColor = p.getProperty("voiceCapsuleColor")?.toIntOrNull()?.coerceIn(1, 4) ?: 1,
+                voiceCapsuleColor = p.getProperty("voiceCapsuleColor")?.toIntOrNull()?.coerceIn(1, VOICE_CAPSULE_COLORS.size) ?: DEFAULT_VOICE_CAPSULE_COLOR,
                 voiceSpokenPunctuationEnabled = p.getProperty("voiceSpokenPunctuationEnabled")?.toBooleanStrictOrNull() ?: false,
                 voicePunctPromptDismissed = p.getProperty("voicePunctPromptDismissed")?.toBooleanStrictOrNull() ?: false,
                 voiceStreamingHintDismissed = p.getProperty("voiceStreamingHintDismissed")?.toBooleanStrictOrNull() ?: false,
@@ -430,6 +475,7 @@ data class KeyboardWanderPrefs(
             setProperty("fontScalePercent", prefs.fontScalePercent.toString())
             setProperty("keyCornerRadiusDp", prefs.keyCornerRadiusDp.toString())
             setProperty("keyHitInsetPercent", prefs.keyHitInsetPercent.coerceIn(0, 20).toString())
+            setProperty("keyGapBoundarySensing", prefs.keyGapBoundarySensing.toString())
             setProperty("resizeEditorMode", prefs.resizeEditorMode.toString())
             setProperty("zhInputMode", prefs.zhInputMode.toString())
             setProperty("doublePinyinScheme", prefs.doublePinyinScheme.toString())
@@ -485,7 +531,7 @@ data class KeyboardWanderPrefs(
             setProperty("voiceCompactMode", prefs.voiceCompactMode.toString())
             setProperty("voiceSilenceTimeoutSec", prefs.voiceSilenceTimeoutSec.toString())
             setProperty("voiceNoiseFilterLevel", prefs.voiceNoiseFilterLevel.toString())
-            setProperty("voiceCapsuleColor", prefs.voiceCapsuleColor.coerceIn(1, 4).toString())
+            setProperty("voiceCapsuleColor", prefs.voiceCapsuleColor.coerceIn(1, VOICE_CAPSULE_COLORS.size).toString())
             setProperty("voiceSpokenPunctuationEnabled", prefs.voiceSpokenPunctuationEnabled.toString())
             setProperty("voicePunctPromptDismissed", prefs.voicePunctPromptDismissed.toString())
             setProperty("voiceStreamingHintDismissed", prefs.voiceStreamingHintDismissed.toString())
