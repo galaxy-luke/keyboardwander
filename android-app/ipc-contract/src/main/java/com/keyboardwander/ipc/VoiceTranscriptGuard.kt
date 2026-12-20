@@ -13,11 +13,11 @@ object VoiceTranscriptGuard {
     private val WHISPER_SPECIAL_TOKEN_REGEX = Regex("""<\|[^|>]{1,32}\|>""")
     private val CTC_SPECIAL_TOKEN_REGEX = Regex("""<\s*(?:sil|blk|eps|blank|unk|/?s)\s*>""", RegexOption.IGNORE_CASE)
     private val MUSIC_NOTE_REGEX = Regex("""[♪♫♬]+""")
-    private val WHITESPACE_REGEX = Regex("""(?U)\s+""")
 
     // Intentionally matches bracketed tags only so natural speech like "為什麼會有字幕啊" stays intact.
+    // NOTE: Android's ICU regex engine rejects (?U) and backslash-escaped non-ASCII punctuation; keep pure ICU-safe syntax.
     private val BRACKETED_NON_SPEECH_REGEX = Regex(
-        """[(\（\[【「『]\s*(?:字幕|音樂|音乐|背景音樂|背景音乐|笑聲|笑声|笑|掌聲|掌声|鼓掌|沉默|無聲|无声|靜音|静音|嘆氣|叹气|咳嗽|雜音|杂音|噪音|音樂聲|音乐声|音效|片頭|片头|片尾|旁白|喘氣|喘气|呼吸聲|呼吸声|拍手|歡呼|欢呼|subtitles?|music|applause|laughter|laughing|silence|silent|blank_audio|inaudible|noise|sigh|cough|cheering|clapping|no_speech)[^)\）\]】」』]{0,16}[)\）\]】」』]""",
+        """[(\[（【「『]\s*(?:字幕|音樂|音乐|背景音樂|背景音乐|笑聲|笑声|笑|掌聲|掌声|鼓掌|沉默|無聲|无声|靜音|静音|嘆氣|叹气|咳嗽|雜音|杂音|噪音|音樂聲|音乐声|音效|片頭|片头|片尾|旁白|喘氣|喘气|呼吸聲|呼吸声|拍手|歡呼|欢呼|subtitles?|music|applause|laughter|laughing|silence|silent|blank_audio|inaudible|noise|sigh|cough|cheering|clapping|no_speech)[^)\]）】」』]{0,16}[)\]）】」』]""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -68,7 +68,7 @@ object VoiceTranscriptGuard {
         var cleaned = WHISPER_SPECIAL_TOKEN_REGEX.replace(raw, " ")
         cleaned = MUSIC_NOTE_REGEX.replace(cleaned, " ")
         cleaned = BRACKETED_NON_SPEECH_REGEX.replace(cleaned, " ")
-        cleaned = WHITESPACE_REGEX.replace(cleaned, " ").trim()
+        cleaned = collapseUnicodeWhitespace(cleaned)
         if (cleaned.isEmpty()) return ""
         if (cleaned.codePoints().noneMatch { Character.isLetterOrDigit(it) }) return ""
         for (bad in HALLUCINATION_SUBSTRINGS) {
@@ -101,7 +101,7 @@ object VoiceTranscriptGuard {
     fun sanitizeCtcText(raw: String): String {
         if (raw.isEmpty()) return ""
         val withoutSpecial = CTC_SPECIAL_TOKEN_REGEX.replace(raw, " ")
-        val collapsed = WHITESPACE_REGEX.replace(withoutSpecial, " ").trim()
+        val collapsed = collapseUnicodeWhitespace(withoutSpecial)
         if (collapsed.isEmpty()) return ""
         val sb = StringBuilder(collapsed.length)
         var i = 0
@@ -315,6 +315,28 @@ object VoiceTranscriptGuard {
             i += Character.charCount(cp)
         }
         return count
+    }
+
+    private fun collapseUnicodeWhitespace(text: String): String {
+        if (text.isEmpty()) return ""
+        val sb = StringBuilder(text.length)
+        var pendingSpace = false
+        var i = 0
+        while (i < text.length) {
+            val cp = Character.codePointAt(text, i)
+            val isWs = Character.isWhitespace(cp) || Character.isSpaceChar(cp) || cp == 0xFEFF
+            if (isWs) {
+                if (sb.isNotEmpty()) pendingSpace = true
+            } else {
+                if (pendingSpace) {
+                    sb.append(' ')
+                    pendingSpace = false
+                }
+                sb.appendCodePoint(cp)
+            }
+            i += Character.charCount(cp)
+        }
+        return sb.toString()
     }
 
     private fun isCjkIdeograph(cp: Int): Boolean =

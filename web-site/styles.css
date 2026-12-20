@@ -53,7 +53,10 @@
 }
 
 *, *::before, *::after { box-sizing: border-box; }
-html { scroll-behavior: smooth; }
+html {
+  scroll-behavior: smooth;
+  overflow-x: clip;
+}
 body {
   margin: 0;
   font-family: var(--font-body);
@@ -61,13 +64,18 @@ body {
   color: var(--text);
   line-height: 1.68;
   -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
 }
 
 h1, h2, h3, .brand {
   font-family: var(--font-head);
 }
 
-a { color: var(--accent); text-decoration: none; }
+a {
+  color: var(--accent);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
 a:hover { text-decoration: underline; }
 
 code {
@@ -78,6 +86,9 @@ code {
   padding: 2px 6px;
   border-radius: 6px;
   border: 1px solid var(--border);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  max-inline-size: 100%;
 }
 
 .container {
@@ -109,7 +120,9 @@ code {
   font-weight: 800;
   font-size: 1.1rem;
   letter-spacing: -0.01em;
+  min-inline-size: 0;
 }
+.brand svg { flex-shrink: 0; }
 .brand:hover { text-decoration: none; }
 .brand-sub {
   font-family: var(--font-body);
@@ -139,6 +152,8 @@ code {
   font-size: 0.82rem;
   font-weight: 700;
   cursor: pointer;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 .theme-btn:hover { border-color: var(--accent); }
 
@@ -155,6 +170,13 @@ code {
   grid-template-columns: 1.16fr 0.84fr;
   gap: 32px;
   align-items: center;
+}
+.hero-grid > *,
+.contact-grid > *,
+.grid-2 > *,
+.grid-3 > *,
+.arch-grid > * {
+  min-inline-size: 0;
 }
 .eyebrow {
   display: inline-flex;
@@ -334,7 +356,7 @@ section {
 }
 .grid-2 {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
   gap: 16px;
 }
 .card {
@@ -399,7 +421,7 @@ section {
 }
 .arch-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
   gap: 14px;
   margin-block-start: 14px;
 }
@@ -435,6 +457,8 @@ section {
 /* Table */
 .table-wrap {
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  max-inline-size: 100%;
   border: 1.2px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
@@ -567,6 +591,8 @@ textarea { min-block-size: 128px; resize: vertical; }
 .license-item[open] summary::before { transform: rotate(90deg); }
 .license-title {
   flex: 1;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
   color: var(--text);
   font-size: 0.96rem;
 }
@@ -742,6 +768,30 @@ textarea { min-block-size: 128px; resize: vertical; }
   .shot-card {
     flex: 0 0 70%;
     scroll-snap-align: center;
+  }
+}
+
+@media (max-width: 520px) {
+  .container {
+    padding-inline: 16px;
+  }
+  .nav-inner {
+    gap: 10px;
+  }
+  .brand {
+    font-size: 0.98rem;
+    gap: 8px;
+  }
+  .brand-sub {
+    display: block;
+    font-size: 0.72rem;
+    line-height: 1.15;
+  }
+  .card, .arch-box {
+    padding: 16px;
+  }
+  .license-item summary {
+    flex-wrap: wrap;
   }
 }
 

@@ -132,7 +132,7 @@ class VoiceTranscriptGuardTest {
         assertEquals("今天天氣真好", VoiceTranscriptGuard.sanitizeCtcText("今 天 天 氣 真 好"))
         assertEquals("打開 Google Maps", VoiceTranscriptGuard.sanitizeCtcText("打 開  Google  Maps "))
         assertEquals("你好，世界！", VoiceTranscriptGuard.sanitizeCtcText("你 好 ， 世 界 ！"))
-        assertEquals("你好，世界！", VoiceTranscriptGuard.sanitizeCtcText("你\u3000好\t，\n世\u3000界！"))
+        assertEquals("你好，世界！", VoiceTranscriptGuard.sanitizeCtcText("你\u3000好\t，\n世\u00A0界\uFEFF！"))
         assertEquals("𠮷", VoiceTranscriptGuard.sanitizeCtcText("𠮷"))
         assertEquals("𠮷野家", VoiceTranscriptGuard.sanitizeCtcText("𠮷 野 家"))
         assertEquals("Hello World", VoiceTranscriptGuard.sanitizeCtcText("  Hello   World  "))
@@ -190,5 +190,30 @@ class VoiceTranscriptGuardTest {
         )
         assertEquals("CFG", cfg.code)
         assertTrue(cfg.shouldReleaseRecognizer)
+    }
+
+    @Test
+    fun allRegexPatterns_areAndroidIcuCompatible() {
+        val fields = VoiceTranscriptGuard::class.java.declaredFields
+        var checked = 0
+        for (f in fields) {
+            if (f.type == Regex::class.java) {
+                f.isAccessible = true
+                val pattern = (f.get(VoiceTranscriptGuard) as Regex).pattern
+                checked++
+                assertFalse("Android ICU rejects (?U) flag in ${f.name}: $pattern", pattern.contains("(?U)"))
+                assertFalse("Android ICU rejects (?...U) flag in ${f.name}: $pattern", Regex("""\(\?[a-zA-Z]*U""").containsMatchIn(pattern))
+                for (i in 0 until pattern.length - 1) {
+                    if (pattern[i] == '\\') {
+                        val next = pattern[i + 1]
+                        assertTrue(
+                            "Avoid backslash-escaped non-ASCII char in ${f.name}: \\$next",
+                            next.code < 0x80,
+                        )
+                    }
+                }
+            }
+        }
+        assertTrue("Expected Regex fields in VoiceTranscriptGuard", checked >= 4)
     }
 }
