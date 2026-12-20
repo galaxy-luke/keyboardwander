@@ -31,8 +31,12 @@ data class KeyboardWanderPrefs(
     val longPressMs: Int = 340,               // 150..650
     val hapticEnabled: Boolean = true,
     val hapticDurationMs: Int = 14,           // 5..40 ms tactile pulse duration
-    val keySoundEnabled: Boolean = false,     // Off by default; native low-latency key tap sound
+    val hapticAmplitudePercent: Int = 65,     // 10..100 % vibration intensity (scaled when hardware supports amplitude control)
+    val hapticWaveformMode: Int = HAPTIC_WAVE_CRISP, // 0 = crisp one-shot, 1 = tactile dual pulse, 2 = soft ramp
+    val keySoundEnabled: Boolean = false,     // Off by default; native or synthesized low-latency key tap sound
     val keySoundVolume: Int = 50,             // 0..100 % relative key tap sound volume
+    val keySoundProfile: Int = SOUND_PROFILE_SYSTEM, // 0=System, 1=SoftTap, 2=MechRed, 3=MechBrown, 4=MechBlue
+    val keySoundPitchPercent: Int = 100,      // 80..125 % key sound pitch / tonal brightness
     val glideTypingEnabled: Boolean = true,   // Offline English QWERTY swipe/glide typing
     val zhuyinGlideEnabled: Boolean = true,   // Offline Zhuyin glide typing (Daqian 41 / ETen 26 / Hsu 26)
     val glideTrailEnabled: Boolean = true,    // Show smooth fading trail while gliding
@@ -71,6 +75,9 @@ data class KeyboardWanderPrefs(
     val voiceSilenceTimeoutSec: Int = 8,      // 5..15s continuous no-human-speech auto-stop
     val voiceNoiseFilterLevel: Int = 2,       // 1 = relaxed (0.40), 2 = standard (0.55), 3 = strong (0.70)
     val voiceCapsuleColor: Int = 1,           // 1 = 警示紅 (#E11D48), 2 = 亮海青 (#0284C7), 3 = 訊號翠綠 (#059669), 4 = 暖亮橘 (#EA580C)
+    val voiceSpokenPunctuationEnabled: Boolean = false, // Spoken punctuation conversion (default OFF)
+    val voicePunctPromptDismissed: Boolean = false,     // True once user answers the first-time voice punctuation prompt
+    val voiceBuiltinPunctMask: Int = VOICE_PUNCT_MASK_ALL, // 8-bit mask for built-in spoken punctuation symbols
     val handwritingInkColor: Int = 1,         // 1 = SwiftKey Magenta (#E040FB), 2 = Cyan (#4FC3F7), 3 = White (#FFFFFF)
     val handwritingShowBopomofo: Boolean = true, // Annotate single-char handwriting candidates with Zhuyin reading
     val handwritingAutoCommitMs: Int = 700,   // 400..1600ms pause after last stroke -> auto-commit & clear canvas
@@ -114,6 +121,26 @@ data class KeyboardWanderPrefs(
         const val VOICE_CAPSULE_COLOR_CYAN = 2
         const val VOICE_CAPSULE_COLOR_GREEN = 3
         const val VOICE_CAPSULE_COLOR_ORANGE = 4
+
+        const val HAPTIC_WAVE_CRISP = 0
+        const val HAPTIC_WAVE_TACTILE_DUAL = 1
+        const val HAPTIC_WAVE_SOFT = 2
+
+        const val SOUND_PROFILE_SYSTEM = 0
+        const val SOUND_PROFILE_SOFT_TAP = 1
+        const val SOUND_PROFILE_MECH_RED = 2
+        const val SOUND_PROFILE_MECH_BROWN = 3
+        const val SOUND_PROFILE_MECH_BLUE = 4
+
+        const val VOICE_PUNCT_COMMA = 1 shl 0
+        const val VOICE_PUNCT_PERIOD = 1 shl 1
+        const val VOICE_PUNCT_QUESTION = 1 shl 2
+        const val VOICE_PUNCT_EXCLAIM = 1 shl 3
+        const val VOICE_PUNCT_COLON = 1 shl 4
+        const val VOICE_PUNCT_SEMICOLON = 1 shl 5
+        const val VOICE_PUNCT_ENUM_COMMA = 1 shl 6
+        const val VOICE_PUNCT_NEWLINE = 1 shl 7
+        const val VOICE_PUNCT_MASK_ALL = 0xFF
 
         /**
          * High-contrast listening capsule fill colors (indices 1..4).
@@ -320,8 +347,12 @@ data class KeyboardWanderPrefs(
                 longPressMs = p.getProperty("longPressMs")?.toIntOrNull()?.coerceIn(150, 650) ?: 340,
                 hapticEnabled = p.getProperty("hapticEnabled")?.toBooleanStrictOrNull() ?: true,
                 hapticDurationMs = p.getProperty("hapticDurationMs")?.toIntOrNull()?.coerceIn(5, 40) ?: 14,
+                hapticAmplitudePercent = p.getProperty("hapticAmplitudePercent")?.toIntOrNull()?.coerceIn(10, 100) ?: 65,
+                hapticWaveformMode = p.getProperty("hapticWaveformMode")?.toIntOrNull()?.coerceIn(0, 2) ?: HAPTIC_WAVE_CRISP,
                 keySoundEnabled = p.getProperty("keySoundEnabled")?.toBooleanStrictOrNull() ?: false,
                 keySoundVolume = p.getProperty("keySoundVolume")?.toIntOrNull()?.coerceIn(0, 100) ?: 50,
+                keySoundProfile = p.getProperty("keySoundProfile")?.toIntOrNull()?.coerceIn(0, 4) ?: SOUND_PROFILE_SYSTEM,
+                keySoundPitchPercent = p.getProperty("keySoundPitchPercent")?.toIntOrNull()?.coerceIn(80, 125) ?: 100,
                 glideTypingEnabled = p.getProperty("glideTypingEnabled")?.toBooleanStrictOrNull() ?: true,
                 zhuyinGlideEnabled = p.getProperty("zhuyinGlideEnabled")?.toBooleanStrictOrNull() ?: true,
                 glideTrailEnabled = p.getProperty("glideTrailEnabled")?.toBooleanStrictOrNull() ?: true,
@@ -360,6 +391,9 @@ data class KeyboardWanderPrefs(
                 voiceSilenceTimeoutSec = p.getProperty("voiceSilenceTimeoutSec")?.toIntOrNull()?.coerceIn(5, 15) ?: 8,
                 voiceNoiseFilterLevel = p.getProperty("voiceNoiseFilterLevel")?.toIntOrNull()?.coerceIn(1, 3) ?: 2,
                 voiceCapsuleColor = p.getProperty("voiceCapsuleColor")?.toIntOrNull()?.coerceIn(1, 4) ?: 1,
+                voiceSpokenPunctuationEnabled = p.getProperty("voiceSpokenPunctuationEnabled")?.toBooleanStrictOrNull() ?: false,
+                voicePunctPromptDismissed = p.getProperty("voicePunctPromptDismissed")?.toBooleanStrictOrNull() ?: false,
+                voiceBuiltinPunctMask = p.getProperty("voiceBuiltinPunctMask")?.toIntOrNull()?.and(VOICE_PUNCT_MASK_ALL) ?: VOICE_PUNCT_MASK_ALL,
                 handwritingInkColor = p.getProperty("handwritingInkColor")?.toIntOrNull()?.coerceIn(1, 3) ?: 1,
                 handwritingShowBopomofo = p.getProperty("handwritingShowBopomofo")?.toBooleanStrictOrNull() ?: true,
                 handwritingAutoCommitMs = p.getProperty("handwritingAutoCommitMs")?.toIntOrNull()?.coerceIn(400, 1600) ?: 700,
@@ -396,8 +430,12 @@ data class KeyboardWanderPrefs(
             setProperty("longPressMs", prefs.longPressMs.toString())
             setProperty("hapticEnabled", prefs.hapticEnabled.toString())
             setProperty("hapticDurationMs", prefs.hapticDurationMs.toString())
+            setProperty("hapticAmplitudePercent", prefs.hapticAmplitudePercent.coerceIn(10, 100).toString())
+            setProperty("hapticWaveformMode", prefs.hapticWaveformMode.coerceIn(0, 2).toString())
             setProperty("keySoundEnabled", prefs.keySoundEnabled.toString())
             setProperty("keySoundVolume", prefs.keySoundVolume.toString())
+            setProperty("keySoundProfile", prefs.keySoundProfile.coerceIn(0, 4).toString())
+            setProperty("keySoundPitchPercent", prefs.keySoundPitchPercent.coerceIn(80, 125).toString())
             setProperty("glideTypingEnabled", prefs.glideTypingEnabled.toString())
             setProperty("zhuyinGlideEnabled", prefs.zhuyinGlideEnabled.toString())
             setProperty("glideTrailEnabled", prefs.glideTrailEnabled.toString())
@@ -436,6 +474,9 @@ data class KeyboardWanderPrefs(
             setProperty("voiceSilenceTimeoutSec", prefs.voiceSilenceTimeoutSec.toString())
             setProperty("voiceNoiseFilterLevel", prefs.voiceNoiseFilterLevel.toString())
             setProperty("voiceCapsuleColor", prefs.voiceCapsuleColor.coerceIn(1, 4).toString())
+            setProperty("voiceSpokenPunctuationEnabled", prefs.voiceSpokenPunctuationEnabled.toString())
+            setProperty("voicePunctPromptDismissed", prefs.voicePunctPromptDismissed.toString())
+            setProperty("voiceBuiltinPunctMask", prefs.voiceBuiltinPunctMask.and(VOICE_PUNCT_MASK_ALL).toString())
             setProperty("handwritingInkColor", prefs.handwritingInkColor.toString())
             setProperty("handwritingShowBopomofo", prefs.handwritingShowBopomofo.toString())
             setProperty("handwritingAutoCommitMs", prefs.handwritingAutoCommitMs.toString())

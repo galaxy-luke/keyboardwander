@@ -1,0 +1,387 @@
+package com.keyboardwander.ipc
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.media.SoundPool
+import android.os.Build
+import android.os.VibrationAttributes
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import android.view.HapticFeedbackConstants
+import android.view.View
+import java.io.File
+import java.io.FileOutputStream
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * Shared Direct-Boot-safe tactile haptic & synthesized mechanical sound player
+ * used by both :ime (air-gapped) and :app-settings (preset/slider preview).
+ *
+ * Strictly zero network / telemetry / ad / billing / WebView / ML references (Gate 4C1 clean).
+ */
+class KeyFeedbackPlayer(context: Context) {
+
+    private val appContext: Context = context.applicationContext ?: context
+    private val deCacheDir: File = File(
+        appContext.createDeviceProtectedStorageContext().cacheDir,
+        "fk_keysounds_${KeySoundSynthesizer.SYNTH_CACHE_VERSION}",
+    )
+
+    private val audioManager: AudioManager? =
+        runCatching { appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }.getOrNull()
+
+    private val vibrator: Vibrator? = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val vm = appContext.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+            vm?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            appContext.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        }
+    }.getOrNull()
+
+    private val hasHardwareVibrator: Boolean = runCatching { vibrator?.hasVibrator() == true }.getOrDefault(false)
+    private val hasAmplitudeControl: Boolean = runCatching {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && vibrator?.hasAmplitudeControl() == true
+    }.getOrDefault(false)
+
+    private val sonificationAudioAttrs: AudioAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+        .build()
+
+    private val touchVibrationAttrs: VibrationAttributes? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH)
+        } else {
+            null
+        }
+
+    // Cached VibrationEffect keyed by (ms, amp, waveMode) -> zero allocations on typing hot path
+    @Volatile private var cachedMs: Long = -1L
+    @Volatile private var cachedAmp: Int = -1
+    @Volatile private var cachedWaveMode: Int = -1
+    @Volatile private var cachedEffect: VibrationEffect? = null
+
+    // Lazy SoundPool state (never allocated when muted or SYSTEM sound profile is selected)
+    private val soundLock = Any()
+    private var soundPool: SoundPool? = null
+    private var loadedProfile: Int = -1
+    private val slotSoundIds = IntArray(KeySoundSynthesizer.SLOT_COUNT)
+    private val slotReady = BooleanArray(KeySoundSynthesizer.SLOT_COUNT)
+    private var pendingPreviewProfile: Int = -1
+    private var pendingPreviewSlot: Int = -1
+    private var pendingPreviewVol: Float = 0f
+    private var pendingPreviewRate: Float = 1f
+    private var isShutdown: Boolean = false
+
+    private val jitterCounter = AtomicLong(0L)
+    private val pendingSeq = AtomicInteger(0)
+    private val feedbackExecutor: ExecutorService = ThreadPoolExecutor(
+        1,
+        1,
+        0L,
+        TimeUnit.MILLISECONDS,
+        LinkedBlockingQueue(),
+        { r ->
+            Thread(r, "fk-key-feedback").apply {
+                isDaemon = true
+                priority = Thread.MAX_PRIORITY
+            }
+        },
+        ThreadPoolExecutor.DiscardPolicy(),
+    )
+
+    fun shutdown() {
+        synchronized(soundLock) {
+            isShutdown = true
+            pendingPreviewProfile = -1
+            pendingPreviewSlot = -1
+            runCatching { soundPool?.release() }
+            soundPool = null
+            loadedProfile = -1
+            slotSoundIds.fill(0)
+            slotReady.fill(false)
+        }
+        feedbackExecutor.shutdownNow()
+    }
+
+    fun triggerKeyFeedback(
+        view: View?,
+        prefs: KeyboardWanderPrefs,
+        slot: Int,
+        suppressSound: Boolean = false,
+    ) {
+        val doHaptic = prefs.hapticEnabled
+        val doSound = !suppressSound && prefs.keySoundEnabled && prefs.keySoundVolume > 0
+        if (!doHaptic && !doSound) return
+
+        val safeSlot = slot.coerceIn(0, KeySoundSynthesizer.SLOT_COUNT - 1)
+        val ms = if (doHaptic) prefs.hapticDurationMs.coerceIn(5, 40).toLong() else 0L
+        val ampPct = prefs.hapticAmplitudePercent.coerceIn(10, 100)
+        val waveMode = prefs.hapticWaveformMode.coerceIn(0, 2)
+        val vib = vibrator
+        val useDirectVib = doHaptic && vib != null && hasHardwareVibrator && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+        if (doHaptic && !useDirectVib && view != null) {
+            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        }
+        if (!useDirectVib && !doSound) return
+
+        val profile = prefs.keySoundProfile.coerceIn(0, 4)
+        val vol = if (doSound) prefs.keySoundVolume.coerceIn(0, 100) / 100f else 0f
+        val baseRate = prefs.keySoundPitchPercent.coerceIn(80, 125) / 100f
+        val seq = pendingSeq.incrementAndGet()
+
+        feedbackExecutor.execute {
+            if (seq != pendingSeq.get()) return@execute
+            if (useDirectVib) {
+                playHapticInternal(vib!!, ms, ampPct, waveMode)
+            }
+            if (doSound) {
+                playSoundInternal(profile, safeSlot, vol, baseRate, applyJitter = true, allowPendingPreview = false)
+            }
+        }
+    }
+
+    fun previewHaptic(view: View?, prefs: KeyboardWanderPrefs) {
+        val ms = prefs.hapticDurationMs.coerceIn(5, 40).toLong()
+        val ampPct = prefs.hapticAmplitudePercent.coerceIn(10, 100)
+        val waveMode = prefs.hapticWaveformMode.coerceIn(0, 2)
+        val vib = vibrator
+        val useDirectVib = vib != null && hasHardwareVibrator && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+        if (!useDirectVib) {
+            view?.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            return
+        }
+        val seq = pendingSeq.incrementAndGet()
+        feedbackExecutor.execute {
+            if (seq != pendingSeq.get()) return@execute
+            playHapticInternal(vib!!, ms, ampPct, waveMode)
+        }
+    }
+
+    fun previewSound(prefs: KeyboardWanderPrefs, slot: Int = KeySoundSynthesizer.SLOT_STANDARD) {
+        val vol = prefs.keySoundVolume.coerceIn(0, 100).let { if (it == 0) 50 else it } / 100f
+        val profile = prefs.keySoundProfile.coerceIn(0, 4)
+        val baseRate = prefs.keySoundPitchPercent.coerceIn(80, 125) / 100f
+        val safeSlot = slot.coerceIn(0, KeySoundSynthesizer.SLOT_COUNT - 1)
+        val seq = pendingSeq.incrementAndGet()
+        feedbackExecutor.execute {
+            if (seq != pendingSeq.get()) return@execute
+            playSoundInternal(profile, safeSlot, vol, baseRate, applyJitter = false, allowPendingPreview = true)
+        }
+    }
+
+    private fun obtainEffect(ms: Long, ampPct: Int, waveMode: Int): VibrationEffect {
+        val effectiveAmp = if (hasAmplitudeControl) {
+            ((ampPct * 255) / 100).coerceIn(1, 255)
+        } else {
+            VibrationEffect.DEFAULT_AMPLITUDE
+        }
+        val existing = cachedEffect
+        if (existing != null && cachedMs == ms && cachedAmp == effectiveAmp && cachedWaveMode == waveMode) {
+            return existing
+        }
+        val created = when (waveMode) {
+            KeyboardWanderPrefs.HAPTIC_WAVE_TACTILE_DUAL -> {
+                val primaryMs = (ms * 60 / 100).coerceAtLeast(4L)
+                val reboundMs = (ms * 35 / 100).coerceAtLeast(3L)
+                if (hasAmplitudeControl) {
+                    val reboundAmp = (effectiveAmp * 45 / 100).coerceAtLeast(1)
+                    VibrationEffect.createWaveform(
+                        longArrayOf(0L, primaryMs, 10L, reboundMs),
+                        intArrayOf(0, effectiveAmp, 0, reboundAmp),
+                        -1,
+                    )
+                } else {
+                    VibrationEffect.createWaveform(longArrayOf(0L, primaryMs, 12L, reboundMs), -1)
+                }
+            }
+
+            KeyboardWanderPrefs.HAPTIC_WAVE_SOFT -> {
+                if (hasAmplitudeControl) {
+                    val step1 = (ms * 30 / 100).coerceAtLeast(2L)
+                    val step2 = (ms * 45 / 100).coerceAtLeast(3L)
+                    val step3 = (ms - step1 - step2).coerceAtLeast(2L)
+                    val a1 = (effectiveAmp * 45 / 100).coerceAtLeast(1)
+                    val a3 = (effectiveAmp * 35 / 100).coerceAtLeast(1)
+                    VibrationEffect.createWaveform(
+                        longArrayOf(0L, step1, step2, step3),
+                        intArrayOf(0, a1, effectiveAmp, a3),
+                        -1,
+                    )
+                } else {
+                    VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE)
+                }
+            }
+
+            else -> VibrationEffect.createOneShot(ms, effectiveAmp)
+        }
+        cachedMs = ms
+        cachedAmp = effectiveAmp
+        cachedWaveMode = waveMode
+        cachedEffect = created
+        return created
+    }
+
+    private fun playHapticInternal(vib: Vibrator, ms: Long, ampPct: Int, waveMode: Int) {
+        runCatching {
+            val effect = obtainEffect(ms, ampPct, waveMode)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && touchVibrationAttrs != null) {
+                vib.vibrate(effect, touchVibrationAttrs)
+            } else {
+                @Suppress("DEPRECATION")
+                vib.vibrate(effect, sonificationAudioAttrs)
+            }
+        }
+    }
+
+    private fun playSoundInternal(
+        profile: Int,
+        slot: Int,
+        vol: Float,
+        baseRate: Float,
+        applyJitter: Boolean,
+        allowPendingPreview: Boolean,
+    ) {
+        val am = audioManager ?: return
+        val ringerNormal = runCatching { am.ringerMode == AudioManager.RINGER_MODE_NORMAL }.getOrDefault(false)
+        if (!ringerNormal) return
+
+        if (!KeySoundSynthesizer.isSynthesizedProfile(profile)) {
+            val fx = when (slot) {
+                KeySoundSynthesizer.SLOT_DELETE -> AudioManager.FX_KEYPRESS_DELETE
+                KeySoundSynthesizer.SLOT_SPACE -> AudioManager.FX_KEYPRESS_SPACEBAR
+                KeySoundSynthesizer.SLOT_ENTER -> AudioManager.FX_KEYPRESS_RETURN
+                else -> AudioManager.FX_KEYPRESS_STANDARD
+            }
+            runCatching { am.playSoundEffect(fx, vol) }
+            return
+        }
+
+        val rate = if (applyJitter) {
+            val c = jitterCounter.incrementAndGet()
+            // Subtle deterministic +/-3% micro-jitter avoids robotic repetition during rapid typing
+            val delta = ((c * 37L) % 7L - 3L) * 0.01f
+            (baseRate + delta).coerceIn(0.5f, 2.0f)
+        } else {
+            baseRate.coerceIn(0.5f, 2.0f)
+        }
+
+        val poolToPlay: SoundPool?
+        val soundIdToPlay: Int
+        synchronized(soundLock) {
+            if (isShutdown) return
+            val pool = ensureSoundPoolAndLoadLocked(profile)
+            if (pool == null) return
+            if (loadedProfile == profile && slotReady[slot] && slotSoundIds[slot] != 0) {
+                poolToPlay = pool
+                soundIdToPlay = slotSoundIds[slot]
+            } else {
+                if (allowPendingPreview) {
+                    pendingPreviewProfile = profile
+                    pendingPreviewSlot = slot
+                    pendingPreviewVol = vol
+                    pendingPreviewRate = rate
+                }
+                return
+            }
+        }
+        runCatching {
+            poolToPlay?.play(soundIdToPlay, vol, vol, 1, 0, rate)
+        }
+    }
+
+    private fun ensureSoundPoolAndLoadLocked(profile: Int): SoundPool? {
+        if (isShutdown) return null
+        var pool = soundPool
+        if (pool == null) {
+            pool = runCatching {
+                SoundPool.Builder()
+                    .setMaxStreams(6)
+                    .setAudioAttributes(sonificationAudioAttrs)
+                    .build()
+                    .also { created ->
+                        created.setOnLoadCompleteListener { sp, sampleId, status ->
+                            if (status != 0) return@setOnLoadCompleteListener
+                            var fireVol = 0f
+                            var fireRate = 1f
+                            var shouldFire = false
+                            synchronized(soundLock) {
+                                if (isShutdown || sp !== soundPool) return@setOnLoadCompleteListener
+                                val idx = slotSoundIds.indexOf(sampleId)
+                                if (idx >= 0) {
+                                    slotReady[idx] = true
+                                    if (pendingPreviewProfile == loadedProfile && pendingPreviewSlot == idx) {
+                                        shouldFire = true
+                                        fireVol = pendingPreviewVol
+                                        fireRate = pendingPreviewRate
+                                        pendingPreviewProfile = -1
+                                        pendingPreviewSlot = -1
+                                    }
+                                }
+                            }
+                            if (shouldFire) {
+                                val ringerNormal = runCatching {
+                                    audioManager?.ringerMode == AudioManager.RINGER_MODE_NORMAL
+                                }.getOrDefault(false)
+                                if (ringerNormal) {
+                                    runCatching { sp.play(sampleId, fireVol, fireVol, 1, 0, fireRate) }
+                                }
+                            }
+                        }
+                    }
+            }.getOrNull() ?: return null
+            soundPool = pool
+        }
+
+        if (loadedProfile == profile) return pool
+
+        // Unload previous profile slots so RAM stays <= ~200 KB
+        for (i in 0 until KeySoundSynthesizer.SLOT_COUNT) {
+            val oldId = slotSoundIds[i]
+            if (oldId != 0) {
+                runCatching { pool.unload(oldId) }
+                slotSoundIds[i] = 0
+            }
+            slotReady[i] = false
+        }
+        loadedProfile = profile
+        pendingPreviewProfile = -1
+        pendingPreviewSlot = -1
+
+        runCatching { deCacheDir.mkdirs() }
+        for (slot in 0 until KeySoundSynthesizer.SLOT_COUNT) {
+            val wavFile = ensureWavCached(profile, slot) ?: continue
+            val id = runCatching { pool.load(wavFile.absolutePath, 1) }.getOrDefault(0)
+            slotSoundIds[slot] = id
+        }
+        return pool
+    }
+
+    private fun ensureWavCached(profile: Int, slot: Int): File? {
+        val target = File(deCacheDir, "p${profile}_s${slot}.wav")
+        if (target.isFile && target.length() > 44L) return target
+        return runCatching {
+            val wavBytes = KeySoundSynthesizer.synthesizeWav(profile, slot)
+            val tmp = File(deCacheDir, "p${profile}_s${slot}.${System.nanoTime()}.tmp")
+            FileOutputStream(tmp).use { fos ->
+                fos.write(wavBytes)
+                fos.flush()
+            }
+            if (!tmp.renameTo(target)) {
+                tmp.delete()
+                if (target.isFile && target.length() > 44L) return@runCatching target
+                return@runCatching null
+            }
+            target
+        }.getOrNull()
+    }
+}

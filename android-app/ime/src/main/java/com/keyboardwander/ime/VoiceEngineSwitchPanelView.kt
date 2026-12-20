@@ -27,6 +27,8 @@ class VoiceEngineSwitchPanelView(context: Context) : LinearLayout(context) {
         fun onConfirmEngine(mode: Int)
         fun onGoDownloadEngine()
         fun onDismissSwitchPanel()
+        fun onToggleSpokenPunctuation(enabled: Boolean) {}
+        fun onOpenSpokenPunctuationSettings() {}
     }
 
     var listener: Listener? = null
@@ -72,10 +74,15 @@ class VoiceEngineSwitchPanelView(context: Context) : LinearLayout(context) {
     private var palette: ImeThemePalette = ThemeCatalog.resolve(ThemeCatalog.SYSTEM_AUTO_ID, isSystemDark = false)
     private var activeMode: Int = KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC
     private var selectedMode: Int = KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC
+    private var spokenPunctEnabled: Boolean = false
 
     private val headerTitleTv: TextView
     private val currentBadgeTv: TextView
     private val rowsContainer: LinearLayout
+    private val punctRow: LinearLayout
+    private val punctLabelTv: TextView
+    private val punctToggleBtn: TextView
+    private val punctSettingsBtn: TextView
     private val cancelBtn: TextView
     private val confirmBtn: TextView
     private val optionUis = ArrayList<OptionRowUi>(choices.size)
@@ -175,7 +182,52 @@ class VoiceEngineSwitchPanelView(context: Context) : LinearLayout(context) {
         addView(
             scroll,
             LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f).apply {
-                bottomMargin = dp(8f)
+                bottomMargin = dp(6f)
+            },
+        )
+
+        punctRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10f), dp(6f), dp(8f), dp(6f))
+            background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat() }
+        }
+        punctLabelTv = TextView(context).apply {
+            text = "語音口說標點（逗號／句號／換行／自訂）"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        punctToggleBtn = TextView(context).apply {
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(9f), dp(4f), dp(9f), dp(4f))
+            background = GradientDrawable().apply { cornerRadius = dp(999f).toFloat() }
+            setOnClickListener {
+                val next = !spokenPunctEnabled
+                spokenPunctEnabled = next
+                refreshSelectionUi()
+                listener?.onToggleSpokenPunctuation(next)
+            }
+        }
+        punctSettingsBtn = TextView(context).apply {
+            text = "設定"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(8f), dp(4f), dp(8f), dp(4f))
+            background = GradientDrawable().apply { cornerRadius = dp(999f).toFloat() }
+            setOnClickListener { listener?.onOpenSpokenPunctuationSettings() }
+        }
+        punctRow.addView(punctLabelTv, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6f) })
+        punctRow.addView(punctToggleBtn, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(5f) })
+        punctRow.addView(punctSettingsBtn, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+        addView(
+            punctRow,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(6f)
             },
         )
 
@@ -209,9 +261,10 @@ class VoiceEngineSwitchPanelView(context: Context) : LinearLayout(context) {
         applyTheme(palette)
     }
 
-    fun prepareForDisplay(currentMode: Int) {
+    fun prepareForDisplay(currentMode: Int, spokenPunctuationEnabled: Boolean = spokenPunctEnabled) {
         activeMode = currentMode
         selectedMode = currentMode
+        spokenPunctEnabled = spokenPunctuationEnabled
         val googleReady = SystemVoiceImeHelper.isSpeechServiceReady(context)
         for (item in optionUis) {
             item.ready = if (item.choice.mode == KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM) {
@@ -220,6 +273,11 @@ class VoiceEngineSwitchPanelView(context: Context) : LinearLayout(context) {
                 OfflineModelRegistry.isEngineReady(context, item.choice.mode)
             }
         }
+        refreshSelectionUi()
+    }
+
+    fun setSpokenPunctuationEnabled(enabled: Boolean) {
+        spokenPunctEnabled = enabled
         refreshSelectionUi()
     }
 
@@ -286,6 +344,19 @@ class VoiceEngineSwitchPanelView(context: Context) : LinearLayout(context) {
 
         cancelBtn.setTextColor(palette.keyMainText)
         (cancelBtn.background as? GradientDrawable)?.setColor(palette.fnKeyBg)
+
+        (punctRow.background as? GradientDrawable)?.apply {
+            setColor(palette.keyBg)
+            setStroke(dp(1f), palette.appBorder)
+        }
+        punctLabelTv.setTextColor(palette.keyMainText)
+        punctToggleBtn.text = if (spokenPunctEnabled) "已開啟" else "已關閉"
+        punctToggleBtn.setTextColor(if (spokenPunctEnabled) palette.accentText else palette.keySubText)
+        (punctToggleBtn.background as? GradientDrawable)?.apply {
+            setColor(if (spokenPunctEnabled) palette.accentBg else palette.fnKeyBg)
+        }
+        punctSettingsBtn.setTextColor(palette.candPrimaryText)
+        (punctSettingsBtn.background as? GradientDrawable)?.setColor(palette.candPrimaryBg)
 
         when {
             !isReady && isGoogle -> {

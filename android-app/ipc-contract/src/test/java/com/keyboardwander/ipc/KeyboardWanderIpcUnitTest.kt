@@ -800,6 +800,79 @@ class KeyboardWanderIpcUnitTest {
         }
     }
 
+    @Test
+    fun hapticSoundAndVoicePunctPrefsRoundTripAndClamp() {
+        val defaults = KeyboardWanderPrefs()
+        assertEquals(65, defaults.hapticAmplitudePercent)
+        assertEquals(KeyboardWanderPrefs.HAPTIC_WAVE_CRISP, defaults.hapticWaveformMode)
+        assertEquals(KeyboardWanderPrefs.SOUND_PROFILE_SYSTEM, defaults.keySoundProfile)
+        assertEquals(100, defaults.keySoundPitchPercent)
+        assertFalse(defaults.voiceSpokenPunctuationEnabled)
+        assertFalse(defaults.voicePunctPromptDismissed)
+        assertEquals(KeyboardWanderPrefs.VOICE_PUNCT_MASK_ALL, defaults.voiceBuiltinPunctMask)
+
+        val tmp = File.createTempFile("fk_feedback_vpunct_test", ".properties")
+        try {
+            val custom = KeyboardWanderPrefs(
+                hapticAmplitudePercent = 90,
+                hapticWaveformMode = KeyboardWanderPrefs.HAPTIC_WAVE_TACTILE_DUAL,
+                keySoundProfile = KeyboardWanderPrefs.SOUND_PROFILE_MECH_BROWN,
+                keySoundPitchPercent = 112,
+                voiceSpokenPunctuationEnabled = true,
+                voicePunctPromptDismissed = true,
+                voiceBuiltinPunctMask = KeyboardWanderPrefs.VOICE_PUNCT_COMMA or KeyboardWanderPrefs.VOICE_PUNCT_NEWLINE,
+            )
+            val props = KeyboardWanderPrefs.toProperties(custom)
+            tmp.outputStream().use { props.store(it, null) }
+            val loaded = KeyboardWanderPrefs.loadFromFile(tmp)
+            assertEquals(90, loaded.hapticAmplitudePercent)
+            assertEquals(KeyboardWanderPrefs.HAPTIC_WAVE_TACTILE_DUAL, loaded.hapticWaveformMode)
+            assertEquals(KeyboardWanderPrefs.SOUND_PROFILE_MECH_BROWN, loaded.keySoundProfile)
+            assertEquals(112, loaded.keySoundPitchPercent)
+            assertTrue(loaded.voiceSpokenPunctuationEnabled)
+            assertTrue(loaded.voicePunctPromptDismissed)
+            assertEquals(
+                KeyboardWanderPrefs.VOICE_PUNCT_COMMA or KeyboardWanderPrefs.VOICE_PUNCT_NEWLINE,
+                loaded.voiceBuiltinPunctMask,
+            )
+
+            // Out-of-range values clamp safely
+            tmp.writeText(
+                "schemaVersion=13\nhapticAmplitudePercent=999\nhapticWaveformMode=9\n" +
+                    "keySoundProfile=7\nkeySoundPitchPercent=20\nvoiceBuiltinPunctMask=65535\n",
+            )
+            val clamped = KeyboardWanderPrefs.loadFromFile(tmp)
+            assertEquals(100, clamped.hapticAmplitudePercent)
+            assertEquals(2, clamped.hapticWaveformMode)
+            assertEquals(4, clamped.keySoundProfile)
+            assertEquals(80, clamped.keySoundPitchPercent)
+            assertEquals(KeyboardWanderPrefs.VOICE_PUNCT_MASK_ALL, clamped.voiceBuiltinPunctMask)
+        } finally {
+            tmp.delete()
+        }
+    }
+
+    @Test
+    fun voicePunctGroupNormalizationAndBackupCodecPreserveWhitespaceAndNewline() {
+        assertEquals(EncryptedUserDb.GROUP_VOICE_PUNCT, EncryptedUserDb.normalizeGroup("voice_punct"))
+        assertEquals(EncryptedUserDb.GROUP_VOICE_PUNCT, EncryptedUserDb.normalizeGroup(" VOICE_PUNCT "))
+
+        val snapshot = KeyboardWanderBackupCodec.BackupSnapshot(
+            shortcuts = listOf(
+                EncryptedUserDb.ShortcutEntry(EncryptedUserDb.GROUP_VOICE_PUNCT, "空行", "\n"),
+                EncryptedUserDb.ShortcutEntry(EncryptedUserDb.GROUP_VOICE_PUNCT, "空格", " "),
+                EncryptedUserDb.ShortcutEntry(EncryptedUserDb.GROUP_ZH_TW, "addr", "  台北市  "),
+            ),
+        )
+        val encoded = KeyboardWanderBackupCodec.encodeToUtf8(snapshot)
+        val decoded = KeyboardWanderBackupCodec.decodeFromUtf8(encoded)
+        assertNotNull(decoded)
+        assertEquals(3, decoded!!.shortcuts.size)
+        assertEquals("\n", decoded.shortcuts[0].expansion)
+        assertEquals(" ", decoded.shortcuts[1].expansion)
+        assertEquals("台北市", decoded.shortcuts[2].expansion)
+    }
+
     private fun contrastRatio(fg: Int, bg: Int): Double {
         val l1 = relativeLuminance(fg)
         val l2 = relativeLuminance(bg)

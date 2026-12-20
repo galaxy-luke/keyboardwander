@@ -22,6 +22,7 @@ import android.os.UserManager
 import android.text.InputType
 import android.text.SpannableString
 import android.text.Spanned
+import android.text.TextUtils
 import android.text.style.BackgroundColorSpan
 import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
@@ -55,6 +56,7 @@ import com.keyboardwander.ipc.SettingsIntentExtras
 import com.keyboardwander.ipc.SystemVoiceImeHelper
 import com.keyboardwander.ipc.ThemeCatalog
 import com.keyboardwander.ipc.VoiceContract
+import com.keyboardwander.ipc.VoiceSpokenPunctuationEngine
 import java.io.File
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.LinkedBlockingQueue
@@ -132,6 +134,11 @@ class KeyboardWanderImeService : InputMethodService() {
     private lateinit var handwritingPad: HandwritingPadView
     private lateinit var voicePromptPanel: VoiceModelPromptPanelView
     private lateinit var voiceEngineSwitchPanel: VoiceEngineSwitchPanelView
+    private lateinit var voicePunctPromptStrip: LinearLayout
+    private lateinit var voicePunctPromptText: TextView
+    private lateinit var voicePunctEnableBtn: TextView
+    private lateinit var voicePunctDismissBtn: TextView
+    private lateinit var voicePunctCustomBtn: TextView
     private lateinit var resizeReadoutBar: FrameLayout
     private lateinit var resizeReadoutPill: TextView
     private lateinit var resizeOverlay: KeyboardResizeOverlayView
@@ -170,6 +177,7 @@ class KeyboardWanderImeService : InputMethodService() {
     private var cachedEmailHistory: List<String> = emptyList()
     private var cachedPinnedClips: List<String> = emptyList()
     private var cachedPersonalShortcuts: List<EncryptedUserDb.ShortcutEntry> = emptyList()
+    private var cachedVoicePunctRules: List<VoiceSpokenPunctuationEngine.CustomRule> = emptyList()
     private var activeShortcutMatches: List<String> = emptyList()
     @Volatile private var lastLoadedShortcutsDbMtime: Long = Long.MIN_VALUE
     @Volatile private var inputSessionSeq: Long = 0L
@@ -680,12 +688,18 @@ class KeyboardWanderImeService : InputMethodService() {
             }
             eng.setUserDbMode(NativeCoreEngine.USER_DB_ENCRYPTED_RW)
             val dbStamp = EncryptedUserDb.dbLastModified(this)
-            val shortcuts = EncryptedUserDb.loadShortcuts(this)
+            val allShortcuts = EncryptedUserDb.loadShortcuts(this)
+            val typingShortcuts = allShortcuts.filter { it.group != EncryptedUserDb.GROUP_VOICE_PUNCT }
+            val voicePunctRules = allShortcuts
+                .filter { it.group == EncryptedUserDb.GROUP_VOICE_PUNCT }
+                .take(EncryptedUserDb.MAX_VOICE_PUNCT_RULES)
+                .map { VoiceSpokenPunctuationEngine.CustomRule(it.trigger, it.expansion) }
             lastLoadedShortcutsDbMtime = dbStamp
             userDbMounted = true
             flushPendingBoostsAsync()
             mainHandler.post {
-                cachedPersonalShortcuts = shortcuts
+                cachedPersonalShortcuts = typingShortcuts
+                cachedVoicePunctRules = voicePunctRules
                 if (!isLearningBlocked() && !isPasswordField && !isDeviceLockedSafe()) {
                     eng.setArmorMode(false)
                 }
@@ -1231,7 +1245,74 @@ class KeyboardWanderImeService : InputMethodService() {
                 override fun onDismissSwitchPanel() {
                     closeVoiceEngineSwitchPanel()
                 }
+
+                override fun onToggleSpokenPunctuation(enabled: Boolean) {
+                    setVoiceSpokenPunctuationEnabledFromIme(enabled, dismissPrompt = true)
+                }
+
+                override fun onOpenSpokenPunctuationSettings() {
+                    closeVoiceEngineSwitchPanel()
+                    openSettingsFromKeyboard(scrollToVoicePunct = true)
+                }
             }
+        }
+
+        val dPrompt = resources.displayMetrics.density
+        voicePunctPromptText = TextView(this).apply {
+            text = "開啟「口說標點」？唸逗號／句號／換行自動轉符號"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        voicePunctEnableBtn = TextView(this).apply {
+            text = "開啟"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding((9f * dPrompt).toInt(), (4f * dPrompt).toInt(), (9f * dPrompt).toInt(), (4f * dPrompt).toInt())
+            background = GradientDrawable().apply { cornerRadius = 999f * dPrompt }
+            setOnClickListener {
+                setVoiceSpokenPunctuationEnabledFromIme(enabled = true, dismissPrompt = true)
+            }
+        }
+        voicePunctDismissBtn = TextView(this).apply {
+            text = "暫不"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding((8f * dPrompt).toInt(), (4f * dPrompt).toInt(), (8f * dPrompt).toInt(), (4f * dPrompt).toInt())
+            background = GradientDrawable().apply { cornerRadius = 999f * dPrompt }
+            setOnClickListener {
+                setVoiceSpokenPunctuationEnabledFromIme(enabled = false, dismissPrompt = true)
+            }
+        }
+        voicePunctCustomBtn = TextView(this).apply {
+            text = "自訂"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding((8f * dPrompt).toInt(), (4f * dPrompt).toInt(), (8f * dPrompt).toInt(), (4f * dPrompt).toInt())
+            background = GradientDrawable().apply { cornerRadius = 999f * dPrompt }
+            setOnClickListener {
+                openSettingsFromKeyboard(scrollToVoicePunct = true)
+            }
+        }
+        voicePunctPromptStrip = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+            setPadding((10f * dPrompt).toInt(), (5f * dPrompt).toInt(), (8f * dPrompt).toInt(), (5f * dPrompt).toInt())
+            addView(voicePunctPromptText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = (6f * dPrompt).toInt()
+            })
+            addView(voicePunctEnableBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = (4f * dPrompt).toInt()
+            })
+            addView(voicePunctDismissBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = (4f * dPrompt).toInt()
+            })
+            addView(voicePunctCustomBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
 
         val resizePadX = (10f * resources.displayMetrics.density).toInt()
@@ -1468,6 +1549,13 @@ class KeyboardWanderImeService : InputMethodService() {
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, headerH),
         )
         rootContainer.addView(
+            voicePunctPromptStrip,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+        rootContainer.addView(
             translateBar,
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -1681,6 +1769,16 @@ class KeyboardWanderImeService : InputMethodService() {
         emojiPanel.applyTheme(palette)
         voicePromptPanel.applyTheme(palette)
         voiceEngineSwitchPanel.applyTheme(palette)
+        if (::voicePunctPromptStrip.isInitialized) {
+            voicePunctPromptStrip.setBackgroundColor(palette.candPrimaryBg)
+            voicePunctPromptText.setTextColor(palette.candPrimaryText)
+            voicePunctEnableBtn.setTextColor(palette.accentText)
+            (voicePunctEnableBtn.background as? GradientDrawable)?.setColor(palette.accentBg)
+            voicePunctDismissBtn.setTextColor(palette.keyMainText)
+            (voicePunctDismissBtn.background as? GradientDrawable)?.setColor(palette.fnKeyBg)
+            voicePunctCustomBtn.setTextColor(palette.keyMainText)
+            (voicePunctCustomBtn.background as? GradientDrawable)?.setColor(palette.keyBg)
+        }
         resizeOverlay.applyTheme(palette)
         if (::bopomofoPillScroll.isInitialized) {
             val borderPx = (1f * resources.displayMetrics.density).toInt().coerceAtLeast(1)
@@ -1859,6 +1957,7 @@ class KeyboardWanderImeService : InputMethodService() {
         )
         topToolbar.setArmorActive(sensitive)
         voiceBar.setVoiceCapsuleColor(prefs.voiceCapsuleColor)
+        keyboardView.suppressKeySound = ::voiceController.isInitialized && voiceController.isActiveListeningOrTranscribing
         // Apply voice layout mode AFTER sensitive check kills voice (eliminates 1-frame flicker in password box)
         applyVoiceLayoutMode(voiceOpen = ::voiceController.isInitialized && voiceController.isOpen)
         applyCandidateBarSizing()
@@ -1908,9 +2007,17 @@ class KeyboardWanderImeService : InputMethodService() {
                 dbExecutor.execute {
                     val dbStamp = EncryptedUserDb.dbLastModified(this)
                     if (dbStamp != lastLoadedShortcutsDbMtime) {
-                        val fresh = EncryptedUserDb.loadShortcuts(this)
+                        val allFresh = EncryptedUserDb.loadShortcuts(this)
+                        val typingFresh = allFresh.filter { it.group != EncryptedUserDb.GROUP_VOICE_PUNCT }
+                        val punctFresh = allFresh
+                            .filter { it.group == EncryptedUserDb.GROUP_VOICE_PUNCT }
+                            .take(EncryptedUserDb.MAX_VOICE_PUNCT_RULES)
+                            .map { VoiceSpokenPunctuationEngine.CustomRule(it.trigger, it.expansion) }
                         lastLoadedShortcutsDbMtime = dbStamp
-                        mainHandler.post { cachedPersonalShortcuts = fresh }
+                        mainHandler.post {
+                            cachedPersonalShortcuts = typingFresh
+                            cachedVoicePunctRules = punctFresh
+                        }
                     }
                 }
             }
@@ -2135,6 +2242,10 @@ class KeyboardWanderImeService : InputMethodService() {
             }
             perfHud.setVoiceStateTag(tag)
         }
+        if (::keyboardView.isInitialized) {
+            keyboardView.suppressKeySound =
+                state == VoiceContract.STATE_LISTENING || state == VoiceContract.STATE_TRANSCRIBING
+        }
         applyVoiceLayoutMode(voiceOpen)
     }
 
@@ -2191,6 +2302,7 @@ class KeyboardWanderImeService : InputMethodService() {
             else -> candidateBar.hasDisplayContent()
         }
         candidateBar.visibility = if (showCandidatesNow) View.VISIBLE else View.GONE
+        syncVoicePunctPromptStrip(voiceOpen)
         if ((voiceOpen || handwritingOpen) && ::bopomofoPillScroll.isInitialized &&
             bopomofoPillScroll.visibility == View.VISIBLE
         ) {
@@ -2502,36 +2614,94 @@ class KeyboardWanderImeService : InputMethodService() {
     private fun handleVoiceTranscript(utteranceId: Int, phase: Int, engineMode: Int, text: String) {
         val ic = currentInputConnection ?: return
         val converted = convertVoiceOutput(text)
+        val customRules = if (isLearningBlocked() || isPasswordField) emptyList() else cachedVoicePunctRules
+        val processed = VoiceSpokenPunctuationEngine.apply(
+            text = converted,
+            enabled = prefs.voiceSpokenPunctuationEnabled,
+            builtinMask = prefs.voiceBuiltinPunctMask,
+            customRules = customRules,
+            allowNewline = enterIsNewlineMode,
+            precedingChar = lastCommittedTail.lastOrNull(),
+        )
         if (phase == VoiceContract.PHASE_PARTIAL && ::voiceBar.isInitialized) {
             voiceBar.notifyTranscriptActivity()
         }
         if (phase == VoiceContract.PHASE_PARTIAL) {
-            lastVoicePartialConverted = converted
+            lastVoicePartialConverted = processed
             if (translateModeActive) {
-                translateBar.setSourceDisplay(translateSourceBuf.toString(), converted, translating = false)
+                translateBar.setSourceDisplay(
+                    translateSourceBuf.toString(),
+                    processed.replace("\n", " ↵ "),
+                    translating = false,
+                )
                 return
             }
             // Render streaming draft in muted grey + underline (MASTER-BLUEPRINT §3.1) until finalized
-            val draft = SpannableString(converted).apply {
+            val displayPreview = processed.replace("\n", " ↵ ")
+            val draft = SpannableString(displayPreview).apply {
                 setSpan(ForegroundColorSpan(0xFF88929A.toInt()), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 setSpan(UnderlineSpan(), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
             ic.setComposingText(draft, 1)
         } else {
             clearVoiceDraftCache()
-            if (translateModeActive) {
-                appendToTranslateSource(converted, immediate = true)
+            if (processed.isEmpty()) {
+                if (!translateModeActive) {
+                    ic.setComposingText("", 1)
+                }
                 return
             }
-            ic.commitText(converted, 1)
-            recordLocalCommittedTail(converted)
-            refreshNextWordPredictions(converted)
+            if (translateModeActive) {
+                appendToTranslateSource(processed, immediate = true)
+                return
+            }
+            ic.commitText(processed, 1)
+            recordLocalCommittedTail(processed)
+            refreshNextWordPredictions(processed)
+        }
+    }
+
+    private fun syncVoicePunctPromptStrip(voiceOpen: Boolean) {
+        if (!::voicePunctPromptStrip.isInitialized) return
+        val shouldShow = voiceOpen &&
+            !prefs.voiceSpokenPunctuationEnabled &&
+            !prefs.voicePunctPromptDismissed &&
+            !armorActive &&
+            !isPasswordField &&
+            !manualIncognito &&
+            isUserUnlockedSafe() &&
+            !voiceEngineSwitchOpen
+        voicePunctPromptStrip.visibility = if (shouldShow) View.VISIBLE else View.GONE
+    }
+
+    private fun setVoiceSpokenPunctuationEnabledFromIme(enabled: Boolean, dismissPrompt: Boolean) {
+        prefs = prefs.copy(
+            voiceSpokenPunctuationEnabled = enabled,
+            voicePunctPromptDismissed = prefs.voicePunctPromptDismissed || dismissPrompt,
+        )
+        if (::voiceEngineSwitchPanel.isInitialized) {
+            voiceEngineSwitchPanel.setSpokenPunctuationEnabled(enabled)
+        }
+        val voiceOpenNow = ((::voiceController.isInitialized && voiceController.isOpen) ||
+            (::voiceBar.isInitialized && voiceBar.visibility == View.VISIBLE))
+        syncVoicePunctPromptStrip(voiceOpenNow)
+        ioExecutor.execute {
+            KeyboardWanderPrefs.updateAtomic(this@KeyboardWanderImeService) { cur ->
+                cur.copy(
+                    voiceSpokenPunctuationEnabled = enabled,
+                    voicePunctPromptDismissed = cur.voicePunctPromptDismissed || dismissPrompt,
+                )
+            }
+        }
+        if (enabled && ::topToolbar.isInitialized) {
+            topToolbar.showStatus("已開啟語音口說標點", autoDismissMs = 2000L)
         }
     }
 
     private fun openSettingsFromKeyboard(
         scrollToHandwriting: Boolean = false,
         scrollToVoice: Boolean = false,
+        scrollToVoicePunct: Boolean = false,
         scrollToTranslate: Boolean = false,
         scrollToClipboard: Boolean = false,
         missingTranslateLangs: List<String> = lastMissingTranslateLangs,
@@ -2548,6 +2718,7 @@ class KeyboardWanderImeService : InputMethodService() {
                 component = ComponentName(packageName, "com.keyboardwander.settings.SettingsActivity")
                 if (scrollToHandwriting) putExtra(SettingsIntentExtras.EXTRA_SCROLL_TO_HANDWRITING, true)
                 if (scrollToVoice) putExtra(SettingsIntentExtras.EXTRA_SCROLL_TO_VOICE, true)
+                if (scrollToVoicePunct) putExtra(SettingsIntentExtras.EXTRA_SCROLL_TO_VOICE_PUNCT, true)
                 if (scrollToTranslate) {
                     putExtra(SettingsIntentExtras.EXTRA_SCROLL_TO_TRANSLATE, true)
                     putStringArrayListExtra(
@@ -2813,7 +2984,7 @@ class KeyboardWanderImeService : InputMethodService() {
         }
         voiceEngineSwitchOpen = true
         syncBodyPanelHeights(resolveBodyPanelHeightPx())
-        voiceEngineSwitchPanel.prepareForDisplay(currentMode)
+        voiceEngineSwitchPanel.prepareForDisplay(currentMode, prefs.voiceSpokenPunctuationEnabled)
         keyboardView.visibility = View.INVISIBLE
         voiceEngineSwitchPanel.visibility = View.VISIBLE
         val voiceOpenNow = ((::voiceController.isInitialized && voiceController.isOpen) ||

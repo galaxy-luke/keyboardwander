@@ -57,6 +57,8 @@ class BasicSettingsSection(
     private val onRetryFailedTranslateBatch: () -> Unit,
     private val onRequestWizardPermissions: () -> Unit,
     private val onRefreshWizardStatus: () -> Unit = {},
+    private val onPreviewHaptic: (KeyboardWanderPrefs) -> Unit = {},
+    private val onPreviewSound: (KeyboardWanderPrefs) -> Unit = {},
 ) {
     private val basicThemeAppliers = ArrayList<(ImeThemePalette) -> Unit>()
     private var currentPalette: ImeThemePalette = ThemeCatalog.resolve(ThemeCatalog.SYSTEM_AUTO_ID, false)
@@ -125,7 +127,11 @@ class BasicSettingsSection(
     private lateinit var smartAssistHiddenBadge: TextView
     private lateinit var toolbarAutoCollapseSwitch: KeyboardWanderToggleSwitch
     private lateinit var toolbarHiddenBadge: TextView
-    private lateinit var hapticSwitch: KeyboardWanderToggleSwitch
+    private lateinit var hapticCustomBadge: TextView
+    private lateinit var renderHapticPills: (HapticTier?, ImeThemePalette) -> Unit
+    private lateinit var soundCustomBadge: TextView
+    private lateinit var renderSoundPillsRow1: (SoundTier?, ImeThemePalette) -> Unit
+    private lateinit var renderSoundPillsRow2: (SoundTier?, ImeThemePalette) -> Unit
 
     // Card 5: Voice & Handwriting
     private lateinit var card5View: LinearLayout
@@ -286,7 +292,10 @@ class BasicSettingsSection(
         toolbarHiddenBadge.text = state.toolbarHiddenBadge.orEmpty()
         toolbarHiddenBadge.visibility = if (state.toolbarHiddenBadge != null) View.VISIBLE else View.GONE
 
-        hapticSwitch.isChecked = state.hapticEnabled
+        hapticCustomBadge.text = state.hapticCustomBadge.orEmpty()
+        hapticCustomBadge.visibility = if (state.hapticCustomBadge != null) View.VISIBLE else View.GONE
+        soundCustomBadge.text = state.soundCustomBadge.orEmpty()
+        soundCustomBadge.visibility = if (state.soundCustomBadge != null) View.VISIBLE else View.GONE
         styleCard4Dynamic(currentPalette)
 
         // Card 5
@@ -920,23 +929,141 @@ class BasicSettingsSection(
             onBasicAction(BasicAction.SetToolbarAutoCollapse(checked))
         }
 
-        hapticSwitch = addSwitchRow(
-            parent = card,
-            title = "按鍵震動回饋",
-            subtitle = "按鍵點擊時提供輕微觸覺回饋",
-            addHairlineAfter = false,
-        ) { checked ->
-            onBasicAction(BasicAction.SetHapticEnabled(checked))
+        val hapticHeader = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(10f), 0, dp(6f))
         }
+        val hapticTitleTv = TextView(activity).apply {
+            text = "按鍵震動手感"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val hapticAdvLink = TextView(activity).apply {
+            text = "進階微調 ›"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            setOnClickListener { onJumpToAdvanced("ergonomics", null) }
+        }
+        hapticCustomBadge = makeBadgeView { onJumpToAdvanced("ergonomics", null) }
+        basicThemeAppliers.add { p ->
+            hapticTitleTv.setTextColor(p.appTextPrimary)
+            hapticAdvLink.setTextColor(p.accentBg)
+        }
+        hapticHeader.addView(hapticTitleTv)
+        hapticHeader.addView(
+            hapticCustomBadge,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginStart = dp(8f)
+            },
+        )
+        hapticHeader.addView(View(activity), LinearLayout.LayoutParams(0, 1, 1f))
+        hapticHeader.addView(hapticAdvLink)
+        card.addView(hapticHeader)
+
+        renderHapticPills = buildSegmentedBar(
+            card,
+            HapticTier.entries.map { it to it.label },
+        ) { tier ->
+            onBasicAction(BasicAction.SelectHapticTier(tier))
+            if (tier.enabled) {
+                val base = lastPrefs ?: KeyboardWanderPrefs()
+                onPreviewHaptic(
+                    base.copy(
+                        hapticEnabled = true,
+                        hapticDurationMs = tier.durationMs,
+                        hapticAmplitudePercent = tier.amplitudePercent,
+                        hapticWaveformMode = tier.waveformMode,
+                    ),
+                )
+            }
+        }
+        card.addView(
+            makeHairline().apply {
+                (layoutParams as LinearLayout.LayoutParams).topMargin = dp(10f)
+            },
+        )
+
+        val soundHeader = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(10f), 0, dp(6f))
+        }
+        val soundTitleTv = TextView(activity).apply {
+            text = "按鍵音效（含機械軸合成音）"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val soundAdvLink = TextView(activity).apply {
+            text = "進階微調 ›"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            setOnClickListener { onJumpToAdvanced("ergonomics", null) }
+        }
+        soundCustomBadge = makeBadgeView { onJumpToAdvanced("ergonomics", null) }
+        basicThemeAppliers.add { p ->
+            soundTitleTv.setTextColor(p.appTextPrimary)
+            soundAdvLink.setTextColor(p.accentBg)
+        }
+        soundHeader.addView(soundTitleTv)
+        soundHeader.addView(
+            soundCustomBadge,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginStart = dp(8f)
+            },
+        )
+        soundHeader.addView(View(activity), LinearLayout.LayoutParams(0, 1, 1f))
+        soundHeader.addView(soundAdvLink)
+        card.addView(soundHeader)
+
+        val onSoundTierClick: (SoundTier) -> Unit = { tier ->
+            onBasicAction(BasicAction.SelectSoundTier(tier))
+            if (tier.enabled) {
+                val base = lastPrefs ?: KeyboardWanderPrefs()
+                onPreviewSound(
+                    base.copy(
+                        keySoundEnabled = true,
+                        keySoundProfile = tier.profile,
+                        keySoundVolume = if (base.keySoundVolume == 0) 50 else base.keySoundVolume,
+                    ),
+                )
+            }
+        }
+        renderSoundPillsRow1 = buildSegmentedBar(
+            card,
+            listOf(SoundTier.MUTE, SoundTier.SYSTEM, SoundTier.SOFT).map { it to it.label },
+            onSelect = onSoundTierClick,
+        )
+        val soundRowSpacer = View(activity).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(6f))
+        }
+        card.addView(soundRowSpacer)
+        renderSoundPillsRow2 = buildSegmentedBar(
+            card,
+            listOf(SoundTier.RED, SoundTier.BROWN, SoundTier.BLUE).map { it to it.label },
+            onSelect = onSoundTierClick,
+        )
 
         parent.addView(card)
     }
 
     private fun styleCard4Dynamic(p: ImeThemePalette) {
+        val state = lastViewState
         styleBadge(candidateHiddenBadge, p, warn = true)
         styleBadge(smartAssistPartialBadge, p, warn = false)
         styleBadge(smartAssistHiddenBadge, p, warn = true)
         styleBadge(toolbarHiddenBadge, p, warn = true)
+        styleBadge(hapticCustomBadge, p, warn = false)
+        styleBadge(soundCustomBadge, p, warn = false)
+        if (::renderHapticPills.isInitialized) {
+            renderHapticPills(state?.selectedHapticTier, p)
+        }
+        if (::renderSoundPillsRow1.isInitialized) {
+            renderSoundPillsRow1(state?.selectedSoundTier, p)
+        }
+        if (::renderSoundPillsRow2.isInitialized) {
+            renderSoundPillsRow2(state?.selectedSoundTier, p)
+        }
     }
 
     // -------------------------------------------------------------------------

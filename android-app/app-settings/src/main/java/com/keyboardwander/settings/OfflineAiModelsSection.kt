@@ -6,19 +6,25 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.text.InputType
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
+import com.keyboardwander.ipc.EncryptedUserDb
 import com.keyboardwander.ipc.ImeThemePalette
 import com.keyboardwander.ipc.KeyboardWanderPrefs
 import com.keyboardwander.ipc.OfflineModelRegistry
 import com.keyboardwander.ipc.SystemVoiceImeHelper
 import com.keyboardwander.ipc.TranslateLanguageCatalog
+import com.keyboardwander.ipc.VoiceSpokenPunctuationEngine
 import java.util.Locale
+import java.util.concurrent.ExecutorService
 
 /**
  * Modular Offline AI Models section for Advanced Settings (Category: `offline_ai`).
@@ -35,6 +41,7 @@ import java.util.Locale
  */
 class OfflineAiModelsSection(
     private val activity: Activity,
+    private val ioExecutor: ExecutorService,
     private val downloadCoordinator: SettingsDownloadCoordinator,
     private val uiStore: SettingsUiStore,
     initialPalette: ImeThemePalette,
@@ -55,6 +62,10 @@ class OfflineAiModelsSection(
     private var lastRenderedTranslatePalette: ImeThemePalette? = null
 
     private lateinit var voiceSectionView: View
+    private lateinit var voicePunctSectionView: View
+    private lateinit var voicePunctListContainer: LinearLayout
+    private lateinit var voicePunctEmptyHint: TextView
+    private var lastLoadedVoicePunctRules: List<EncryptedUserDb.ShortcutEntry> = emptyList()
     private lateinit var hwSectionView: View
     private lateinit var translateSectionView: View
     private lateinit var voiceConfirmStrip: VoiceSwitchConfirmStrip
@@ -370,6 +381,9 @@ class OfflineAiModelsSection(
             onMutatePrefs { it.copy(voiceNoiseFilterLevel = lvl) }
         }
         prefRenderers.add { p -> updateNoiseFilter(p.voiceNoiseFilterLevel) }
+
+        // ==================== Voice Spoken Punctuation Sub-Section ====================
+        buildVoiceSpokenPunctuationSection(parent)
 
         // ==================== Handwriting Sub-Section ====================
         hwSectionView = AdvancedSectionUi.makeSectionTitle(
@@ -694,9 +708,260 @@ class OfflineAiModelsSection(
 
     fun getAnchorView(sectionHint: String?): View? = when (sectionHint) {
         "voice" -> if (::voiceSectionView.isInitialized) voiceSectionView else null
+        "voice_punct" -> if (::voicePunctSectionView.isInitialized) voicePunctSectionView else null
         "handwriting" -> if (::hwSectionView.isInitialized) hwSectionView else null
         "translate" -> if (::translateSectionView.isInitialized) translateSectionView else null
         else -> if (::voiceSectionView.isInitialized) voiceSectionView else null
+    }
+
+    private fun buildVoiceSpokenPunctuationSection(parent: LinearLayout) {
+        voicePunctSectionView = AdvancedSectionUi.makeSectionTitle(
+            context = activity,
+            title = "語音口說標點與自訂關聯",
+            icon = SettingsIcon.MIC,
+            themeAppliers = themeAppliers,
+            initialPalette = activePalette,
+        )
+        parent.addView(voicePunctSectionView)
+
+        val masterSw = AdvancedSectionUi.addHairlineSwitchRow(
+            context = activity,
+            parent = parent,
+            title = "開啟語音口說符號判斷（預設關閉）",
+            subtitle = "唸出「逗號、句號、換行」或自訂語詞時自動轉為對應符號；離線三階語音與 Google 語音共用",
+            initial = currentPrefs.voiceSpokenPunctuationEnabled,
+            themeAppliers = themeAppliers,
+        ) { on ->
+            onMutatePrefs { cur ->
+                cur.copy(
+                    voiceSpokenPunctuationEnabled = on,
+                    voicePunctPromptDismissed = if (on) true else cur.voicePunctPromptDismissed,
+                )
+            }
+        }
+        prefRenderers.add { p -> masterSw.isChecked = p.voiceSpokenPunctuationEnabled }
+
+        val builtinLabel = TextView(activity).apply {
+            text = "內建口說標點（可個別開關）"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, dp(10f), 0, dp(6f))
+        }
+        themeAppliers.add { p -> builtinLabel.setTextColor(p.appTextPrimary) }
+        parent.addView(builtinLabel)
+
+        val chipPairs = ArrayList<Pair<Int, TextView>>(VoiceSpokenPunctuationEngine.BUILTIN_SPECS.size)
+        val styleBuiltinChips: (Int, ImeThemePalette) -> Unit = { mask, p ->
+            for ((bit, tv) in chipPairs) {
+                val active = (mask and bit) != 0
+                tv.setTextColor(if (active) p.accentText else p.appTextPrimary)
+                tv.typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                (tv.background as? GradientDrawable)?.apply {
+                    setColor(if (active) p.accentBg else p.appSurface)
+                    setStroke(if (active) 0 else dp(1f), p.appBorder)
+                }
+            }
+        }
+        VoiceSpokenPunctuationEngine.BUILTIN_SPECS.chunked(4).forEachIndexed { rowIdx, chunk ->
+            val chipRow = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            chunk.forEachIndexed { colIdx, spec ->
+                val chip = TextView(activity).apply {
+                    text = spec.label
+                    gravity = Gravity.CENTER
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    setPadding(dp(4f), dp(8f), dp(4f), dp(8f))
+                    background = GradientDrawable().apply { cornerRadius = dp(9f).toFloat() }
+                    setOnClickListener {
+                        val curMask = prefsProvider().voiceBuiltinPunctMask
+                        val nextMask = curMask xor spec.bit
+                        onMutatePrefs { it.copy(voiceBuiltinPunctMask = nextMask and KeyboardWanderPrefs.VOICE_PUNCT_MASK_ALL) }
+                    }
+                }
+                chipPairs.add(spec.bit to chip)
+                chipRow.addView(
+                    chip,
+                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        if (colIdx > 0) marginStart = dp(5f)
+                    },
+                )
+            }
+            parent.addView(
+                chipRow,
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    if (rowIdx > 0) topMargin = dp(6f)
+                },
+            )
+        }
+        themeAppliers.add { p -> styleBuiltinChips(currentPrefs.voiceBuiltinPunctMask, p) }
+        prefRenderers.add { p -> styleBuiltinChips(p.voiceBuiltinPunctMask, activePalette) }
+
+        val customLabel = TextView(activity).apply {
+            text = "自訂特定字語 → 符號／文字關聯（加密保存）"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, dp(14f), 0, dp(3f))
+        }
+        val customSub = TextView(activity).apply {
+            text = "使用 SQLCipher AES-256 加密存放（最多 ${EncryptedUserDb.MAX_VOICE_PUNCT_RULES} 條，含 .keyboardwanderbak 備份）；密碼框與金融裝甲自動停用。"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.8f)
+            setPadding(0, 0, 0, dp(8f))
+        }
+        val spokenInput = EditText(activity).apply {
+            hint = "口說觸發詞（例：左括號、斜線、艾特、我的信箱）"
+            inputType = InputType.TYPE_CLASS_TEXT
+            setSingleLine(true)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setPadding(dp(11f), dp(9f), dp(11f), dp(9f))
+            background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat() }
+        }
+        val outputInput = EditText(activity).apply {
+            hint = "轉換符號或文字（例：（、/、@，輸入 \\n 代表換行）"
+            inputType = InputType.TYPE_CLASS_TEXT
+            setSingleLine(true)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setPadding(dp(11f), dp(9f), dp(11f), dp(9f))
+            background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat() }
+        }
+        val addBtn = AdvancedSectionUi.makePrimaryButton(
+            context = activity,
+            label = "新增／更新自訂語音關聯",
+            themeAppliers = themeAppliers,
+        ) {
+            val trigger = spokenInput.text.toString().trim()
+            val rawOut = outputInput.text.toString()
+            val unescaped = VoiceSpokenPunctuationEngine.unescapeUserOutput(rawOut)
+            if (trigger.isEmpty() || unescaped.isEmpty()) {
+                SettingsFeedbackGuard.showToast(activity, "請同時輸入觸發詞與轉換內容", Toast.LENGTH_SHORT)
+                return@makePrimaryButton
+            }
+            ioExecutor.execute {
+                val ok = EncryptedUserDb.upsertVoicePunctRule(activity, trigger, unescaped)
+                activity.runOnUiThread {
+                    if (ok) {
+                        spokenInput.setText("")
+                        outputInput.setText("")
+                        SettingsFeedbackGuard.showToast(activity, "已加密儲存：$trigger → ${VoiceSpokenPunctuationEngine.formatOutputForDisplay(unescaped)}", Toast.LENGTH_SHORT)
+                        refreshVoicePunctRules()
+                    } else {
+                        SettingsFeedbackGuard.showToast(activity, "裝置鎖定或儲存失敗，請解鎖後再試", Toast.LENGTH_SHORT)
+                    }
+                }
+            }
+        }
+        voicePunctListContainer = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(6f), 0, dp(4f))
+        }
+        voicePunctEmptyHint = TextView(activity).apply {
+            text = "尚未新增自訂語音關聯規則（上方 8 種常用標點開啟總開關即生效）"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(dp(2f), dp(4f), dp(2f), dp(4f))
+        }
+        themeAppliers.add { p ->
+            customLabel.setTextColor(p.appTextPrimary)
+            customSub.setTextColor(p.appTextSecondary)
+            spokenInput.setTextColor(p.appTextPrimary)
+            spokenInput.setHintTextColor(p.appTextSecondary)
+            (spokenInput.background as? GradientDrawable)?.apply {
+                setColor(p.appSurface)
+                setStroke(dp(1f), p.appBorder)
+            }
+            outputInput.setTextColor(p.appTextPrimary)
+            outputInput.setHintTextColor(p.appTextSecondary)
+            (outputInput.background as? GradientDrawable)?.apply {
+                setColor(p.appSurface)
+                setStroke(dp(1f), p.appBorder)
+            }
+            voicePunctEmptyHint.setTextColor(p.appTextSecondary)
+            renderVoicePunctRulesList(lastLoadedVoicePunctRules, p)
+        }
+
+        parent.addView(customLabel)
+        parent.addView(customSub)
+        parent.addView(
+            spokenInput,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(6f)
+            },
+        )
+        parent.addView(
+            outputInput,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(8f)
+            },
+        )
+        parent.addView(addBtn)
+        parent.addView(voicePunctListContainer)
+        parent.addView(AdvancedSectionUi.makeHairline(activity, themeAppliers))
+        refreshVoicePunctRules()
+    }
+
+    fun refreshVoicePunctRules() {
+        if (!::voicePunctListContainer.isInitialized) return
+        ioExecutor.execute {
+            val rules = EncryptedUserDb.loadVoicePunctRules(activity)
+            activity.runOnUiThread {
+                lastLoadedVoicePunctRules = rules
+                renderVoicePunctRulesList(rules, activePalette)
+            }
+        }
+    }
+
+    private fun renderVoicePunctRulesList(items: List<EncryptedUserDb.ShortcutEntry>, p: ImeThemePalette) {
+        if (!::voicePunctListContainer.isInitialized) return
+        voicePunctListContainer.removeAllViews()
+        if (items.isEmpty()) {
+            voicePunctListContainer.addView(voicePunctEmptyHint)
+            return
+        }
+        for (rule in items) {
+            val row = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(5f), 0, dp(5f))
+            }
+            val textTv = TextView(activity).apply {
+                val formatted = VoiceSpokenPunctuationEngine.formatOutputForDisplay(rule.expansion)
+                text = "「${rule.trigger}」 → $formatted"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                setTextColor(p.appTextPrimary)
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+            }
+            val delBtn = TextView(activity).apply {
+                text = "刪除"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(p.warnText)
+                setPadding(dp(9f), dp(4f), dp(9f), dp(4f))
+                background = GradientDrawable().apply {
+                    setColor(p.warnBg)
+                    cornerRadius = dp(8f).toFloat()
+                }
+                setOnClickListener {
+                    ioExecutor.execute {
+                        val deleted = EncryptedUserDb.deleteVoicePunctRule(activity, rule.trigger)
+                        activity.runOnUiThread {
+                            if (deleted) {
+                                refreshVoicePunctRules()
+                            } else {
+                                SettingsFeedbackGuard.showToast(activity, "刪除失敗，請稍後再試", Toast.LENGTH_SHORT)
+                            }
+                        }
+                    }
+                }
+            }
+            row.addView(textTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(8f)
+            })
+            row.addView(delBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            voicePunctListContainer.addView(row)
+        }
     }
 
     private fun isVoiceModeReadyNow(mode: Int): Boolean =

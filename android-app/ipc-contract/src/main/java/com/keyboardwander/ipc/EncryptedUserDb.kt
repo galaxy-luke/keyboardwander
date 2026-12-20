@@ -39,6 +39,8 @@ object EncryptedUserDb {
     const val GROUP_EN = "en"
     const val GROUP_ZH_TW = "zh_tw"
     const val GROUP_ZH_CN = "zh_cn"
+    const val GROUP_VOICE_PUNCT = "voice_punct"
+    const val MAX_VOICE_PUNCT_RULES = 64
 
     val ALL_GROUPS: List<Pair<String, String>> = listOf(
         GROUP_ALL to "所有語言",
@@ -391,6 +393,7 @@ object EncryptedUserDb {
         GROUP_EN -> GROUP_EN
         GROUP_ZH_TW -> GROUP_ZH_TW
         GROUP_ZH_CN -> GROUP_ZH_CN
+        GROUP_VOICE_PUNCT -> GROUP_VOICE_PUNCT
         else -> GROUP_ALL
     }
 
@@ -545,7 +548,7 @@ object EncryptedUserDb {
     ): Boolean {
         val g = normalizeGroup(group)
         val trigger = rawTrigger.trim().lowercase()
-        val expansion = rawExpansion.trim()
+        val expansion = if (g == GROUP_VOICE_PUNCT) rawExpansion else rawExpansion.trim()
         if (trigger.isEmpty() || trigger.length > MAX_TRIGGER_LEN) return false
         if (expansion.isEmpty() || expansion.length > MAX_EXPANSION_LEN) return false
         val now = System.currentTimeMillis()
@@ -577,6 +580,15 @@ object EncryptedUserDb {
             db.delete("personal_shortcut", "group_code = ? AND trigger_key = ?", arrayOf(g, t)) > 0
         } ?: false
     }
+
+    fun loadVoicePunctRules(context: Context): List<ShortcutEntry> =
+        loadShortcuts(context, groupFilter = GROUP_VOICE_PUNCT).take(MAX_VOICE_PUNCT_RULES)
+
+    fun upsertVoicePunctRule(context: Context, rawTrigger: String, rawOutput: String): Boolean =
+        upsertShortcut(context, GROUP_VOICE_PUNCT, rawTrigger, rawOutput)
+
+    fun deleteVoicePunctRule(context: Context, trigger: String): Boolean =
+        deleteShortcut(context, GROUP_VOICE_PUNCT, trigger)
 
     fun exportPayload(context: Context): Pair<List<BoostEntry>, List<ShortcutEntry>>? {
         return withEncryptedDb(context) { db, _ ->
@@ -635,7 +647,7 @@ object EncryptedUserDb {
                 for (s in shortcuts.take(MAX_SHORTCUTS)) {
                     val g = normalizeGroup(s.group)
                     val t = s.trigger.trim().lowercase()
-                    val e = s.expansion.trim()
+                    val e = if (g == GROUP_VOICE_PUNCT) s.expansion else s.expansion.trim()
                     if (t.isEmpty() || e.isEmpty() || t.length > MAX_TRIGGER_LEN || e.length > MAX_EXPANSION_LEN) continue
                     val cv = ContentValues().apply {
                         put("group_code", g)

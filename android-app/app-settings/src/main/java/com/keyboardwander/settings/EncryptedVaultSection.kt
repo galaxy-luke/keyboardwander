@@ -333,10 +333,15 @@ class EncryptedVaultSection(
         if (!::statusBadgeTv.isInitialized) return
         ioExecutor.execute {
             val status = EncryptedUserDb.getStatus(activity)
-            val list = EncryptedUserDb.loadShortcuts(
+            val rawList = EncryptedUserDb.loadShortcuts(
                 activity,
                 groupFilter = if (selectedGroup == EncryptedUserDb.GROUP_ALL) null else selectedGroup,
             )
+            val list = if (selectedGroup == EncryptedUserDb.GROUP_ALL) {
+                rawList.filter { it.group != EncryptedUserDb.GROUP_VOICE_PUNCT }
+            } else {
+                rawList
+            }
             activity.runOnUiThread {
                 statusBadgeTv.text = when {
                     status.mounted ->

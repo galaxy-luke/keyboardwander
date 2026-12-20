@@ -46,6 +46,33 @@ enum class VoiceSource {
     GOOGLE,
 }
 
+enum class HapticTier(
+    val label: String,
+    val enabled: Boolean,
+    val durationMs: Int,
+    val amplitudePercent: Int,
+    val waveformMode: Int,
+) {
+    OFF("關閉", false, 14, 65, KeyboardWanderPrefs.HAPTIC_WAVE_CRISP),
+    LIGHT("輕觸", true, 8, 35, KeyboardWanderPrefs.HAPTIC_WAVE_CRISP),
+    CRISP("清脆", true, 14, 65, KeyboardWanderPrefs.HAPTIC_WAVE_CRISP),
+    FIRM("紮實", true, 22, 90, KeyboardWanderPrefs.HAPTIC_WAVE_CRISP),
+    TACTILE("段落", true, 16, 75, KeyboardWanderPrefs.HAPTIC_WAVE_TACTILE_DUAL),
+}
+
+enum class SoundTier(
+    val label: String,
+    val enabled: Boolean,
+    val profile: Int,
+) {
+    MUTE("靜音", false, KeyboardWanderPrefs.SOUND_PROFILE_SYSTEM),
+    SYSTEM("系統", true, KeyboardWanderPrefs.SOUND_PROFILE_SYSTEM),
+    SOFT("柔音", true, KeyboardWanderPrefs.SOUND_PROFILE_SOFT_TAP),
+    RED("紅軸", true, KeyboardWanderPrefs.SOUND_PROFILE_MECH_RED),
+    BROWN("茶軸", true, KeyboardWanderPrefs.SOUND_PROFILE_MECH_BROWN),
+    BLUE("青軸", true, KeyboardWanderPrefs.SOUND_PROFILE_MECH_BLUE),
+}
+
 data class AdvancedThemePreview(
     val themeId: String,
     val displayName: String,
@@ -94,6 +121,10 @@ data class BasicViewState(
     val toolbarAutoCollapseChecked: Boolean,
     val toolbarHiddenBadge: String?,
     val hapticEnabled: Boolean,
+    val selectedHapticTier: HapticTier?,
+    val hapticCustomBadge: String?,
+    val selectedSoundTier: SoundTier?,
+    val soundCustomBadge: String?,
     // Card 5: Dual voice source & 3-tier offline packs
     val voiceEngineMode: Int,
     val voiceSource: VoiceSource,
@@ -118,6 +149,8 @@ sealed interface BasicAction {
     data class SetSmartAssist(val enabled: Boolean) : BasicAction
     data class SetToolbarAutoCollapse(val enabled: Boolean) : BasicAction
     data class SetHapticEnabled(val enabled: Boolean) : BasicAction
+    data class SelectHapticTier(val tier: HapticTier) : BasicAction
+    data class SelectSoundTier(val tier: SoundTier) : BasicAction
     data class SelectVoiceSource(val source: VoiceSource) : BasicAction
     data class SelectOfflineVoicePack(val mode: Int) : BasicAction
 }
@@ -140,6 +173,7 @@ enum class DeepLinkAnchor {
     BASIC_CARD_6_TRANSLATE,
     ADV_GESTURES_CLIPBOARD,
     ADV_OFFLINE_AI_VOICE,
+    ADV_OFFLINE_AI_VOICE_PUNCT,
     ADV_OFFLINE_AI_TRANSLATE,
 }
 
@@ -252,6 +286,31 @@ object BasicSettingsProjection {
         val toolbarAutoCollapseChecked = prefs.showTopToolbar && prefs.toolbarAutoCollapse
         val toolbarHiddenBadge = if (!prefs.showTopToolbar) "進階已隱藏工具列" else null
 
+        val selectedHapticTier = when {
+            !prefs.hapticEnabled -> HapticTier.OFF
+            else -> HapticTier.entries.firstOrNull {
+                it.enabled &&
+                    it.durationMs == prefs.hapticDurationMs &&
+                    it.amplitudePercent == prefs.hapticAmplitudePercent &&
+                    it.waveformMode == prefs.hapticWaveformMode
+            }
+        }
+        val hapticCustomBadge = if (prefs.hapticEnabled && selectedHapticTier == null) {
+            "進階自訂（${prefs.hapticDurationMs}ms · ${prefs.hapticAmplitudePercent}%）"
+        } else {
+            null
+        }
+        val selectedSoundTier = if (!prefs.keySoundEnabled || prefs.keySoundVolume == 0) {
+            SoundTier.MUTE
+        } else {
+            SoundTier.entries.firstOrNull { it.enabled && it.profile == prefs.keySoundProfile }
+        }
+        val soundCustomBadge = if (prefs.keySoundEnabled && prefs.keySoundVolume > 0 && prefs.keySoundPitchPercent != 100) {
+            "音調 ${prefs.keySoundPitchPercent}%"
+        } else {
+            null
+        }
+
         // Card 5
         val voiceSource = if (prefs.voiceEngineMode == KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM) {
             VoiceSource.GOOGLE
@@ -294,6 +353,10 @@ object BasicSettingsProjection {
             toolbarAutoCollapseChecked = toolbarAutoCollapseChecked,
             toolbarHiddenBadge = toolbarHiddenBadge,
             hapticEnabled = prefs.hapticEnabled,
+            selectedHapticTier = selectedHapticTier,
+            hapticCustomBadge = hapticCustomBadge,
+            selectedSoundTier = selectedSoundTier,
+            soundCustomBadge = soundCustomBadge,
             voiceEngineMode = prefs.voiceEngineMode,
             voiceSource = voiceSource,
             isGoogleVoiceActive = isGoogleActive,
@@ -556,6 +619,72 @@ object BasicSettingsProjection {
                 undoLabel = null,
             )
 
+            is BasicAction.SelectHapticTier -> {
+                val tier = action.tier
+                val prevEnabled = prefs.hapticEnabled
+                val prevMs = prefs.hapticDurationMs
+                val prevAmp = prefs.hapticAmplitudePercent
+                val prevWave = prefs.hapticWaveformMode
+                val wasCustom = prevEnabled && HapticTier.entries.none {
+                    it.enabled && it.durationMs == prevMs && it.amplitudePercent == prevAmp && it.waveformMode == prevWave
+                }
+                val revert: ((KeyboardWanderPrefs) -> KeyboardWanderPrefs)? =
+                    if (wasCustom) {
+                        { cur ->
+                            cur.copy(
+                                hapticEnabled = prevEnabled,
+                                hapticDurationMs = prevMs,
+                                hapticAmplitudePercent = prevAmp,
+                                hapticWaveformMode = prevWave,
+                            )
+                        }
+                    } else {
+                        null
+                    }
+                val undoLabel = if (revert != null) {
+                    "已套用震動「${tier.label}」（原：${prevMs}ms · ${prevAmp}%）"
+                } else {
+                    null
+                }
+                ProjectionMutation(
+                    applyToPrefs = { cur ->
+                        if (!tier.enabled) {
+                            cur.copy(hapticEnabled = false)
+                        } else {
+                            cur.copy(
+                                hapticEnabled = true,
+                                hapticDurationMs = tier.durationMs,
+                                hapticAmplitudePercent = tier.amplitudePercent,
+                                hapticWaveformMode = tier.waveformMode,
+                            )
+                        }
+                    },
+                    revertPrefs = revert,
+                    nextPreferredOfflineVoiceMode = safePreferredOffline,
+                    undoLabel = undoLabel,
+                )
+            }
+
+            is BasicAction.SelectSoundTier -> {
+                val tier = action.tier
+                ProjectionMutation(
+                    applyToPrefs = { cur ->
+                        if (!tier.enabled) {
+                            cur.copy(keySoundEnabled = false)
+                        } else {
+                            cur.copy(
+                                keySoundEnabled = true,
+                                keySoundProfile = tier.profile,
+                                keySoundVolume = if (cur.keySoundVolume == 0) 50 else cur.keySoundVolume,
+                            )
+                        }
+                    },
+                    revertPrefs = null,
+                    nextPreferredOfflineVoiceMode = safePreferredOffline,
+                    undoLabel = null,
+                )
+            }
+
             is BasicAction.SelectVoiceSource -> handleVoiceSourceAction(
                 prefs = prefs,
                 safePreferredOffline = safePreferredOffline,
@@ -649,7 +778,7 @@ object BasicSettingsProjection {
 
     /**
      * Pure deep-link router for :ime / notification intents.
-     * Priority: CLIPBOARD > TRANSLATE > VOICE > HANDWRITING.
+     * Priority: CLIPBOARD > TRANSLATE > VOICE_PUNCT > VOICE > HANDWRITING.
      */
     fun resolveDeepLink(
         scrollToClipboard: Boolean,
@@ -658,6 +787,7 @@ object BasicSettingsProjection {
         scrollToVoice: Boolean,
         anyVoiceModelReady: Boolean,
         scrollToHandwriting: Boolean,
+        scrollToVoicePunct: Boolean = false,
     ): DeepLinkTarget? {
         if (scrollToClipboard) {
             return DeepLinkTarget(
@@ -685,6 +815,14 @@ object BasicSettingsProjection {
                     sectionHint = "translate",
                 )
             }
+        }
+        if (scrollToVoicePunct) {
+            return DeepLinkTarget(
+                primaryTab = TAB_ADVANCED,
+                anchor = DeepLinkAnchor.ADV_OFFLINE_AI_VOICE_PUNCT,
+                advancedCategoryId = "offline_ai",
+                sectionHint = "voice_punct",
+            )
         }
         if (scrollToVoice) {
             return if (!anyVoiceModelReady) {

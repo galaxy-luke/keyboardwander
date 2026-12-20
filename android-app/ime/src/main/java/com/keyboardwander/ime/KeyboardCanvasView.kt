@@ -52,6 +52,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
     }
 
     var listener: Listener? = null
+    var suppressKeySound: Boolean = false
     private val feedbackHelper = FeedbackHelper(context)
 
     private data class KeyBox(
@@ -1172,7 +1173,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 glideCount = 0
                 glideEligibleDown = false
                 if (box != null) {
-                    feedbackHelper.triggerKeyFeedback(this, prefs, box.spec.action)
+                    feedbackHelper.triggerKeyFeedback(this, prefs, box.spec.action, suppressSound = suppressKeySound)
                     val c = box.spec.code
                     val enGlideOk = mode == KeyboardMode.QWERTY_EN && prefs.glideTypingEnabled &&
                         box.spec.action == KeyAction.CHAR &&

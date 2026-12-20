@@ -36,6 +36,8 @@ class ErgonomicsAndGesturesSection(
     private val onLivePreview: (KeyboardWanderPrefs) -> Unit = {},
     private val onPreviewOverlayChanged: (enabled: Boolean, alpha: Float) -> Unit = { _, _ -> },
     private val onLaunchLiveResize: () -> Unit = {},
+    private val onPreviewHaptic: (KeyboardWanderPrefs) -> Unit = {},
+    private val onPreviewSound: (KeyboardWanderPrefs) -> Unit = {},
 ) {
     private val themeAppliers = ArrayList<(ImeThemePalette) -> Unit>()
     private val prefRenderers = ArrayList<(KeyboardWanderPrefs) -> Unit>()
@@ -503,32 +505,143 @@ class ErgonomicsAndGesturesSection(
         addBoundSwitch(
             parent = parent,
             title = "按鍵震動回饋",
-            subtitle = "打字與長按手勢提供輕快觸覺反饋",
+            subtitle = "打字與長按手勢提供輕快觸覺反饋（關閉即完全不震動）",
             selector = { it.hapticEnabled },
             mutator = { cur, on -> cur.copy(hapticEnabled = on) },
         )
 
+        val hapticWaveLabel = TextView(context).apply {
+            text = "震動波形模式"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, dp(8f), 0, dp(4f))
+        }
+        themeAppliers.add { p -> hapticWaveLabel.setTextColor(p.appTextPrimary) }
+        parent.addView(hapticWaveLabel)
+        val updateHapticWave = AdvancedSectionUi.addHorizontalPillGroup(
+            context = context,
+            parent = parent,
+            options = listOf(
+                KeyboardWanderPrefs.HAPTIC_WAVE_CRISP to "單擊俐落",
+                KeyboardWanderPrefs.HAPTIC_WAVE_TACTILE_DUAL to "段落雙脈衝",
+                KeyboardWanderPrefs.HAPTIC_WAVE_SOFT to "柔和觸底",
+            ),
+            selectedId = currentPrefs.hapticWaveformMode,
+            themeAppliers = themeAppliers,
+            paletteProvider = { activePalette },
+        ) { wave ->
+            onMutatePrefs { it.copy(hapticWaveformMode = wave) }
+            onPreviewHaptic(prefsProvider().copy(hapticEnabled = true, hapticWaveformMode = wave))
+        }
+        prefRenderers.add { p -> updateHapticWave(p.hapticWaveformMode) }
+
+        val updateHapticAmpSlider = AdvancedSectionUi.addHairlineSliderRow(
+            context = context,
+            parent = parent,
+            label = "震動強度（強弱）",
+            minVal = 10,
+            maxVal = 100,
+            initial = currentPrefs.hapticAmplitudePercent,
+            unit = "%",
+            themeAppliers = themeAppliers,
+            onLiveChange = { v -> onLivePreview(prefsProvider().copy(hapticAmplitudePercent = v)) },
+            onCommitChange = { v ->
+                onMutatePrefs { it.copy(hapticAmplitudePercent = v) }
+                onPreviewHaptic(prefsProvider().copy(hapticEnabled = true, hapticAmplitudePercent = v))
+            },
+        )
+        prefRenderers.add { p -> updateHapticAmpSlider(p.hapticAmplitudePercent) }
+
         val updateHapticSlider = AdvancedSectionUi.addHairlineSliderRow(
             context = context,
             parent = parent,
-            label = "震動回饋時長（毫秒）",
+            label = "震動回饋時長（長短／毫秒）",
             minVal = 5,
             maxVal = 40,
             initial = currentPrefs.hapticDurationMs,
             unit = " ms",
             themeAppliers = themeAppliers,
             onLiveChange = { v -> onLivePreview(prefsProvider().copy(hapticDurationMs = v)) },
-            onCommitChange = { v -> onMutatePrefs { it.copy(hapticDurationMs = v) } },
+            onCommitChange = { v ->
+                onMutatePrefs { it.copy(hapticDurationMs = v) }
+                onPreviewHaptic(prefsProvider().copy(hapticEnabled = true, hapticDurationMs = v))
+            },
         )
         prefRenderers.add { p -> updateHapticSlider(p.hapticDurationMs) }
 
         addBoundSwitch(
             parent = parent,
             title = "按鍵音效",
-            subtitle = "使用低延遲系統原生按鍵音，會自動遵循手機靜音／震動模式",
+            subtitle = "支援系統原生音與零版權機械軸合成音，遵循手機靜音模式且語音收音時自動靜音",
             selector = { it.keySoundEnabled },
             mutator = { cur, on -> cur.copy(keySoundEnabled = on) },
         )
+
+        val soundProfileHeader = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(8f), 0, dp(4f))
+        }
+        val soundProfileLabel = TextView(context).apply {
+            text = "按鍵音色（物理鍵盤／常見音效）"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val previewSoundBtn = TextView(context).apply {
+            text = "試聽按鍵音"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(10f), dp(4f), dp(10f), dp(4f))
+            background = GradientDrawable().apply { cornerRadius = dp(999f).toFloat() }
+            setOnClickListener {
+                val p = prefsProvider()
+                onPreviewSound(
+                    p.copy(
+                        keySoundEnabled = true,
+                        keySoundVolume = if (p.keySoundVolume == 0) 50 else p.keySoundVolume,
+                    ),
+                )
+            }
+        }
+        themeAppliers.add { p ->
+            soundProfileLabel.setTextColor(p.appTextPrimary)
+            previewSoundBtn.setTextColor(p.candPrimaryText)
+            (previewSoundBtn.background as? GradientDrawable)?.setColor(p.candPrimaryBg)
+        }
+        soundProfileHeader.addView(soundProfileLabel, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        soundProfileHeader.addView(previewSoundBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        parent.addView(soundProfileHeader)
+
+        val updateSoundProfile = AdvancedSectionUi.addHorizontalPillGroup(
+            context = context,
+            parent = parent,
+            options = listOf(
+                KeyboardWanderPrefs.SOUND_PROFILE_SYSTEM to "系統",
+                KeyboardWanderPrefs.SOUND_PROFILE_SOFT_TAP to "柔音",
+                KeyboardWanderPrefs.SOUND_PROFILE_MECH_RED to "紅軸",
+                KeyboardWanderPrefs.SOUND_PROFILE_MECH_BROWN to "茶軸",
+                KeyboardWanderPrefs.SOUND_PROFILE_MECH_BLUE to "青軸",
+            ),
+            selectedId = currentPrefs.keySoundProfile,
+            themeAppliers = themeAppliers,
+            paletteProvider = { activePalette },
+        ) { profile ->
+            onMutatePrefs { cur ->
+                cur.copy(
+                    keySoundProfile = profile,
+                    keySoundVolume = if (cur.keySoundVolume == 0) 50 else cur.keySoundVolume,
+                )
+            }
+            val p = prefsProvider()
+            onPreviewSound(
+                p.copy(
+                    keySoundEnabled = true,
+                    keySoundProfile = profile,
+                    keySoundVolume = if (p.keySoundVolume == 0) 50 else p.keySoundVolume,
+                ),
+            )
+        }
+        prefRenderers.add { p -> updateSoundProfile(p.keySoundProfile) }
 
         val updateKeySoundSlider = AdvancedSectionUi.addHairlineSliderRow(
             context = context,
@@ -540,9 +653,31 @@ class ErgonomicsAndGesturesSection(
             unit = "%",
             themeAppliers = themeAppliers,
             onLiveChange = { v -> onLivePreview(prefsProvider().copy(keySoundVolume = v)) },
-            onCommitChange = { v -> onMutatePrefs { it.copy(keySoundVolume = v) } },
+            onCommitChange = { v ->
+                onMutatePrefs { it.copy(keySoundVolume = v) }
+                if (v > 0) {
+                    onPreviewSound(prefsProvider().copy(keySoundEnabled = true, keySoundVolume = v))
+                }
+            },
         )
         prefRenderers.add { p -> updateKeySoundSlider(p.keySoundVolume) }
+
+        val updateKeyPitchSlider = AdvancedSectionUi.addHairlineSliderRow(
+            context = context,
+            parent = parent,
+            label = "按鍵音調手感（低沉 ↔ 清脆）",
+            minVal = 80,
+            maxVal = 125,
+            initial = currentPrefs.keySoundPitchPercent,
+            unit = "%",
+            themeAppliers = themeAppliers,
+            onLiveChange = { v -> onLivePreview(prefsProvider().copy(keySoundPitchPercent = v)) },
+            onCommitChange = { v ->
+                onMutatePrefs { it.copy(keySoundPitchPercent = v) }
+                onPreviewSound(prefsProvider().copy(keySoundEnabled = true, keySoundPitchPercent = v))
+            },
+        )
+        prefRenderers.add { p -> updateKeyPitchSlider(p.keySoundPitchPercent) }
 
         addBoundSwitch(
             parent = parent,

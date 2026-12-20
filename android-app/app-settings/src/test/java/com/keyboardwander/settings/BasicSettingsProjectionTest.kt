@@ -660,6 +660,77 @@ class BasicSettingsProjectionTest {
         assertEquals(KeyboardWanderPrefs.VOICE_FIRERED_CTC, SettingsUiStore(spHyb).readPreferredOfflineVoiceMode())
     }
 
+    @Test
+    fun hapticAndSoundTiers_projectCustomBadgesAndRevertFieldLevel() {
+        val customHaptic = KeyboardWanderPrefs(
+            hapticEnabled = true,
+            hapticDurationMs = 19,
+            hapticAmplitudePercent = 82,
+            hapticWaveformMode = KeyboardWanderPrefs.HAPTIC_WAVE_SOFT,
+            keySoundEnabled = true,
+            keySoundProfile = KeyboardWanderPrefs.SOUND_PROFILE_MECH_RED,
+            keySoundVolume = 60,
+            keySoundPitchPercent = 115,
+            recentEmojisCsv = "🔥",
+        )
+        val view = BasicSettingsProjection.project(customHaptic, 1, allReadyVoice)
+        assertNull(view.selectedHapticTier)
+        assertEquals("進階自訂（19ms · 82%）", view.hapticCustomBadge)
+        assertEquals(SoundTier.RED, view.selectedSoundTier)
+        assertEquals("音調 115%", view.soundCustomBadge)
+
+        val mut = BasicSettingsProjection.applyAction(
+            prefs = customHaptic,
+            preferredOfflineVoiceMode = 1,
+            voiceAvailability = allReadyVoice,
+            action = BasicAction.SelectHapticTier(HapticTier.TACTILE),
+        )
+        assertNotNull(mut.revertPrefs)
+        assertNotNull(mut.undoLabel)
+        val applied = mut.applyToPrefs(customHaptic)
+        assertEquals(HapticTier.TACTILE.durationMs, applied.hapticDurationMs)
+        assertEquals(HapticTier.TACTILE.amplitudePercent, applied.hapticAmplitudePercent)
+        assertEquals(HapticTier.TACTILE.waveformMode, applied.hapticWaveformMode)
+        assertEquals(HapticTier.TACTILE, BasicSettingsProjection.project(applied, 1, allReadyVoice).selectedHapticTier)
+
+        val reverted = mut.revertPrefs!!.invoke(applied.copy(recentEmojisCsv = "🔥,✨"))
+        assertEquals(19, reverted.hapticDurationMs)
+        assertEquals(82, reverted.hapticAmplitudePercent)
+        assertEquals(KeyboardWanderPrefs.HAPTIC_WAVE_SOFT, reverted.hapticWaveformMode)
+        assertEquals("🔥,✨", reverted.recentEmojisCsv)
+
+        // Selecting an audible sound tier when volume is 0 automatically lifts volume to 50%
+        val mutedVolPrefs = KeyboardWanderPrefs(keySoundEnabled = false, keySoundVolume = 0)
+        val soundMut = BasicSettingsProjection.applyAction(
+            prefs = mutedVolPrefs,
+            preferredOfflineVoiceMode = 1,
+            voiceAvailability = allReadyVoice,
+            action = BasicAction.SelectSoundTier(SoundTier.BLUE),
+        )
+        val afterSound = soundMut.applyToPrefs(mutedVolPrefs)
+        assertTrue(afterSound.keySoundEnabled)
+        assertEquals(KeyboardWanderPrefs.SOUND_PROFILE_MECH_BLUE, afterSound.keySoundProfile)
+        assertEquals(50, afterSound.keySoundVolume)
+    }
+
+    @Test
+    fun resolveDeepLink_routesVoicePunctToOfflineAiSection() {
+        val target = BasicSettingsProjection.resolveDeepLink(
+            scrollToClipboard = false,
+            scrollToTranslate = false,
+            missingTranslateLangs = emptyList(),
+            scrollToVoice = false,
+            anyVoiceModelReady = false,
+            scrollToHandwriting = false,
+            scrollToVoicePunct = true,
+        )
+        assertNotNull(target)
+        assertEquals(BasicSettingsProjection.TAB_ADVANCED, target!!.primaryTab)
+        assertEquals(DeepLinkAnchor.ADV_OFFLINE_AI_VOICE_PUNCT, target.anchor)
+        assertEquals("offline_ai", target.advancedCategoryId)
+        assertEquals("voice_punct", target.sectionHint)
+    }
+
     private class InMemorySharedPreferences : SharedPreferences {
         private val data = LinkedHashMap<String, Any?>()
         fun putIntDirect(key: String, value: Int) { data[key] = value }

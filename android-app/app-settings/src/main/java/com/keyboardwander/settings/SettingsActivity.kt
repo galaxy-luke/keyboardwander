@@ -38,6 +38,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import com.keyboardwander.ipc.ImeThemePalette
+import com.keyboardwander.ipc.KeyFeedbackPlayer
 import com.keyboardwander.ipc.KeyboardWanderPrefs
 import com.keyboardwander.ipc.OfflineModelRegistry
 import com.keyboardwander.ipc.SettingsIntentExtras
@@ -124,6 +125,7 @@ class SettingsActivity : Activity() {
     private var basicSection: BasicSettingsSection? = null
     private var advancedSection: AdvancedSettingsSection? = null
     private var sponsorSection: SupportAndSponsorSection? = null
+    private var feedbackPlayer: KeyFeedbackPlayer? = null
     private var guideTabInflated: Boolean = false
     private var websiteTabInflated: Boolean = false
     private var sponsorTabInflated: Boolean = false
@@ -486,6 +488,8 @@ class SettingsActivity : Activity() {
         advancedSection?.onDestroy()
         sponsorSection?.destroy()
         sponsorSection = null
+        feedbackPlayer?.shutdown()
+        feedbackPlayer = null
         saveExecutor.shutdown()
         super.onDestroy()
     }
@@ -669,6 +673,12 @@ class SettingsActivity : Activity() {
                             refreshWizardStatusSnapshot()
                             renderVisibleTabWizardStatus()
                         },
+                        onPreviewHaptic = { previewPrefs ->
+                            obtainFeedbackPlayer().previewHaptic(mainFrame, previewPrefs)
+                        },
+                        onPreviewSound = { previewPrefs ->
+                            obtainFeedbackPlayer().previewSound(previewPrefs)
+                        },
                     )
                     basicSection = section
                     tabBasicContainer.addView(section.rootView)
@@ -713,6 +723,12 @@ class SettingsActivity : Activity() {
                         },
                         onRequestVoiceDownload = { pack ->
                             requestVoicePackDownload(pack, selectOnComplete = false)
+                        },
+                        onPreviewHaptic = { previewPrefs ->
+                            obtainFeedbackPlayer().previewHaptic(mainFrame, previewPrefs)
+                        },
+                        onPreviewSound = { previewPrefs ->
+                            obtainFeedbackPlayer().previewSound(previewPrefs)
                         },
                     )
                     pendingRestoredAdvExpandedIds?.let { ids ->
@@ -876,6 +892,9 @@ class SettingsActivity : Activity() {
         ).show()
     }
 
+    private fun obtainFeedbackPlayer(): KeyFeedbackPlayer =
+        feedbackPlayer ?: KeyFeedbackPlayer(this).also { feedbackPlayer = it }
+
     // -------------------------------------------------------------------------
     // Deep-Link Routing (Consumes Extras to Prevent Rotation Re-Trigger)
     // -------------------------------------------------------------------------
@@ -884,8 +903,9 @@ class SettingsActivity : Activity() {
         val scrollClip = intent.getBooleanExtra(SettingsIntentExtras.EXTRA_SCROLL_TO_CLIPBOARD, false)
         val scrollTx = intent.getBooleanExtra(SettingsIntentExtras.EXTRA_SCROLL_TO_TRANSLATE, false)
         val scrollVoice = intent.getBooleanExtra(SettingsIntentExtras.EXTRA_SCROLL_TO_VOICE, false)
+        val scrollVoicePunct = intent.getBooleanExtra(SettingsIntentExtras.EXTRA_SCROLL_TO_VOICE_PUNCT, false)
         val scrollHw = intent.getBooleanExtra(SettingsIntentExtras.EXTRA_SCROLL_TO_HANDWRITING, false)
-        if (!scrollClip && !scrollTx && !scrollVoice && !scrollHw) return null
+        if (!scrollClip && !scrollTx && !scrollVoice && !scrollVoicePunct && !scrollHw) return null
 
         val missingLangs = intent.getStringArrayListExtra(SettingsIntentExtras.EXTRA_MISSING_LANGS)
             ?: intent.getStringArrayExtra(SettingsIntentExtras.EXTRA_MISSING_LANGS)?.toList()
@@ -896,6 +916,7 @@ class SettingsActivity : Activity() {
         intent.removeExtra(SettingsIntentExtras.EXTRA_SCROLL_TO_TRANSLATE)
         intent.removeExtra(SettingsIntentExtras.EXTRA_MISSING_LANGS)
         intent.removeExtra(SettingsIntentExtras.EXTRA_SCROLL_TO_VOICE)
+        intent.removeExtra(SettingsIntentExtras.EXTRA_SCROLL_TO_VOICE_PUNCT)
         intent.removeExtra(SettingsIntentExtras.EXTRA_SCROLL_TO_HANDWRITING)
         setIntent(intent)
 
@@ -906,6 +927,7 @@ class SettingsActivity : Activity() {
             scrollToVoice = scrollVoice,
             anyVoiceModelReady = OfflineModelRegistry.isAnyVoiceModelReady(this),
             scrollToHandwriting = scrollHw,
+            scrollToVoicePunct = scrollVoicePunct,
         )
     }
 

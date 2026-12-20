@@ -503,6 +503,8 @@ class AdvancedSettingsSection(
     private val onPaletteSelected: (ImeThemePalette) -> Unit = {},
     private val onBackupRestored: () -> Unit = {},
     private val onRequestVoiceDownload: ((VoiceModelDownloader.Pack) -> Unit)? = null,
+    private val onPreviewHaptic: (KeyboardWanderPrefs) -> Unit = {},
+    private val onPreviewSound: (KeyboardWanderPrefs) -> Unit = {},
 ) {
     private val themeAppliers = ArrayList<(ImeThemePalette) -> Unit>()
     private var activePalette: ImeThemePalette = initialPalette
@@ -542,6 +544,8 @@ class AdvancedSettingsSection(
             onLivePreview = onLivePreview,
             onPreviewOverlayChanged = onPreviewOverlayChanged,
             onLaunchLiveResize = onLaunchLiveResize,
+            onPreviewHaptic = onPreviewHaptic,
+            onPreviewSound = onPreviewSound,
         )
 
         flickCustomizerSection = FlickCustomizerSection(
@@ -562,6 +566,7 @@ class AdvancedSettingsSection(
 
         offlineAiModelsSection = OfflineAiModelsSection(
             activity = activity,
+            ioExecutor = ioExecutor,
             downloadCoordinator = downloadCoordinator,
             uiStore = uiStore,
             initialPalette = activePalette,
@@ -650,6 +655,7 @@ class AdvancedSettingsSection(
                 paletteProvider = { activePalette },
                 onRestoredCallback = {
                     ergonomicsAndGesturesSection.refreshDynamicLists()
+                    offlineAiModelsSection.refreshVoicePunctRules()
                     onBackupRestored()
                 },
             )

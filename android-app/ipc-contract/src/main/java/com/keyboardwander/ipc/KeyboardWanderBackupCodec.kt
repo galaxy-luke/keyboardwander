@@ -136,7 +136,8 @@ object KeyboardWanderBackupCodec {
                     val o = scArr.optJSONObject(i) ?: continue
                     val g = EncryptedUserDb.normalizeGroup(o.optString("g", EncryptedUserDb.GROUP_ALL))
                     val t = o.optString("t", "").trim().lowercase()
-                    val e = o.optString("e", "").trim()
+                    val rawE = o.optString("e", "")
+                    val e = if (g == EncryptedUserDb.GROUP_VOICE_PUNCT) rawE else rawE.trim()
                     if (t.isNotEmpty() && e.isNotEmpty()) {
                         shortcuts.add(EncryptedUserDb.ShortcutEntry(g, t, e))
                     }
