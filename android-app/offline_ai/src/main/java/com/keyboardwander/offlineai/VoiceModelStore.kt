@@ -59,10 +59,12 @@ internal class VoiceModelStore(
         private set
     @Volatile var lastRtfX100: Int = 0
         private set
+    @Volatile private var cachedCpuProviderSpec: String? = null
 
     private fun resolveCpuProviderSpec(): String {
+        cachedCpuProviderSpec?.let { return it }
         val dir = ortConfigDir ?: return "cpu"
-        return runCatching {
+        val resolved = runCatching {
             if (!dir.exists()) dir.mkdirs()
             val legacy = File(dir, LEGACY_ORT_CPU_NOSPIN_FILE)
             if (legacy.isFile) runCatching { legacy.delete() }
@@ -77,6 +79,10 @@ internal class VoiceModelStore(
                 "cpu"
             }
         }.getOrDefault("cpu")
+        if (resolved != "cpu") {
+            cachedCpuProviderSpec = resolved
+        }
+        return resolved
     }
 
     fun isOfflineLoadedFor(engineMode: Int): Boolean =

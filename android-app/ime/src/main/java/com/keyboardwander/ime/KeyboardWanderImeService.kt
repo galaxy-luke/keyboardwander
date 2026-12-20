@@ -55,6 +55,7 @@ import com.keyboardwander.ipc.PinnedClipboardStore
 import com.keyboardwander.ipc.SettingsIntentExtras
 import com.keyboardwander.ipc.SystemVoiceImeHelper
 import com.keyboardwander.ipc.ThemeCatalog
+import com.keyboardwander.ipc.UserUnlockCache
 import com.keyboardwander.ipc.VoiceContract
 import com.keyboardwander.ipc.VoiceSpokenPunctuationEngine
 import java.io.File
@@ -119,6 +120,10 @@ class KeyboardWanderImeService : InputMethodService() {
     private var lastBopomofoRenderKey: String = ""
     private var activePaletteCache: ImeThemePalette =
         ThemeCatalog.resolve(ThemeCatalog.SYSTEM_AUTO_ID, isSystemDark = false)
+    private var lastAppliedPalette: ImeThemePalette? = null
+    private var lastAppliedVoiceCapsuleColor: Int = -1
+    private var cachedKeyguardManager: KeyguardManager? = null
+    @Volatile private var openCcPrewarmed: Boolean = false
     private lateinit var fullScreenInkCanvas: HandwritingPadView.InkCanvasView
     private lateinit var rootContainer: LinearLayout
     private lateinit var perfHud: PerfHudView
@@ -189,8 +194,13 @@ class KeyboardWanderImeService : InputMethodService() {
     private var userUnlockedReceiverRegistered: Boolean = false
     private val userUnlockedReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == Intent.ACTION_USER_UNLOCKED) {
-                hotMountEncryptedUserDbAsync()
+            when (intent?.action) {
+                Intent.ACTION_USER_UNLOCKED -> hotMountEncryptedUserDbAsync()
+                Intent.ACTION_SCREEN_OFF -> dbExecutor.execute {
+                    EncryptedUserDb.closeSessionCache()
+                    EmailHistoryStore.clearKeyCache()
+                    PinnedClipboardStore.clearKeyCache()
+                }
             }
         }
     }
@@ -559,6 +569,7 @@ class KeyboardWanderImeService : InputMethodService() {
     override fun onCreate() {
         super.onCreate()
         val t0 = SystemClock.elapsedRealtime()
+        cachedKeyguardManager = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
         val unlocked = isUserUnlockedSafe()
         val openccDeDir = ensureOpenCcDeDir()
         engine = runCatching {
@@ -647,8 +658,11 @@ class KeyboardWanderImeService : InputMethodService() {
             arg1 = if (engine != null) 1 else 0,
         )
 
-        // Direct Boot (BFU) -> CE SQLCipher AES-256 hot-mount lifecycle
-        val unlockFilter = IntentFilter(Intent.ACTION_USER_UNLOCKED)
+        // Direct Boot (BFU) -> CE SQLCipher AES-256 hot-mount lifecycle + screen-off key/DB hygiene
+        val unlockFilter = IntentFilter().apply {
+            addAction(Intent.ACTION_USER_UNLOCKED)
+            addAction(Intent.ACTION_SCREEN_OFF)
+        }
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 registerReceiver(userUnlockedReceiver, unlockFilter, Context.RECEIVER_NOT_EXPORTED)
@@ -1693,7 +1707,7 @@ class KeyboardWanderImeService : InputMethodService() {
             }
         }
 
-        applyCurrentTheme()
+        applyCurrentTheme(force = true)
         applySideMargins()
         syncChromeVisibility()
         return imeWindowRoot
@@ -1750,10 +1764,16 @@ class KeyboardWanderImeService : InputMethodService() {
     private fun isSystemDarkMode(): Boolean =
         (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
 
-    private fun applyCurrentTheme() {
+    private fun applyCurrentTheme(force: Boolean = false) {
         val palette: ImeThemePalette = ThemeCatalog.resolve(prefs.themeId, isSystemDarkMode())
+        val capsuleColor = prefs.voiceCapsuleColor
+        if (!force && palette == lastAppliedPalette && capsuleColor == lastAppliedVoiceCapsuleColor) {
+            return
+        }
         activePaletteCache = palette
         if (!::rootContainer.isInitialized) return
+        lastAppliedPalette = palette
+        lastAppliedVoiceCapsuleColor = capsuleColor
         rootContainer.setBackgroundColor(palette.imeBg)
         bottomSpacer.setBackgroundColor(palette.imeBg)
         topToolbar.applyTheme(palette)
@@ -1978,24 +1998,36 @@ class KeyboardWanderImeService : InputMethodService() {
             cachedEmailHistory = emptyList()
             cachedPinnedClips = emptyList()
         } else {
-            val loadEmail = prefs.emailHistoryEnabled
-            val loadPinned = prefs.clipboardHistoryEnabled
-            if (!loadEmail) cachedEmailHistory = emptyList()
-            if (!loadPinned) cachedPinnedClips = emptyList()
-            if (loadEmail || loadPinned) {
-                ioExecutor.execute {
-                    val emails = if (loadEmail) EmailHistoryStore.loadEntries(this) else emptyList()
-                    val pinned = if (loadPinned) PinnedClipboardStore.loadPinned(this) else emptyList()
+            // Lazy-load encrypted email/pinned stores strictly when needed (avoid disk/KeyStore stats on every chat field)
+            if (!prefs.emailHistoryEnabled) cachedEmailHistory = emptyList()
+            if (!prefs.clipboardHistoryEnabled) cachedPinnedClips = emptyList()
+            val needEmailNow = prefs.emailHistoryEnabled && isEmailInput
+            val needPinnedNow = prefs.clipboardHistoryEnabled && clipboardPanelOpen
+            if (needEmailNow || needPinnedNow) {
+                dbExecutor.execute {
+                    val emails = if (needEmailNow) EmailHistoryStore.loadEntries(this) else null
+                    val pinned = if (needPinnedNow) PinnedClipboardStore.loadPinned(this) else null
                     mainHandler.post {
                         if (inputSessionSeq != sessionSeq || armorActive || isPasswordField) return@post
-                        cachedEmailHistory = emails
-                        cachedPinnedClips = pinned
+                        if (emails != null) cachedEmailHistory = emails
+                        if (pinned != null) cachedPinnedClips = pinned
                         if (isEmailInput && !hasActiveComposing) {
                             tryRefreshEmailSuggestions("")
                         }
                         if (clipboardPanelOpen) {
                             refreshClipboardUi()
                         }
+                    }
+                }
+            }
+            if (!openCcPrewarmed && unlockedNow && prefs.showToolbarVoiceIcon) {
+                openCcPrewarmed = true
+                val engRef = engine
+                val regional = prefs.openccRegionalIdioms
+                if (engRef != null) {
+                    dbExecutor.execute {
+                        val modeId = if (regional) NativeCoreEngine.OPENCC_S_TO_TWP else NativeCoreEngine.OPENCC_S_TO_TW
+                        runCatching { engRef.convertText(modeId, "好") }
                     }
                 }
             }
@@ -2183,6 +2215,11 @@ class KeyboardWanderImeService : InputMethodService() {
             if (::strokeEngine.isInitialized && mode != KeyboardMode.STROKE_5) {
                 strokeEngine.trimMemory()
             }
+            dbExecutor.execute {
+                EncryptedUserDb.closeSessionCache()
+                EmailHistoryStore.clearKeyCache()
+                PinnedClipboardStore.clearKeyCache()
+            }
             mainHandler.removeCallbacks(idleUnbindRunnable)
             unbindIdleOfflineServices()
         }
@@ -2210,6 +2247,9 @@ class KeyboardWanderImeService : InputMethodService() {
         engine = null
         ioExecutor.shutdown()
         dbExecutor.shutdown()
+        EncryptedUserDb.closeSessionCache()
+        EmailHistoryStore.clearKeyCache()
+        PinnedClipboardStore.clearKeyCache()
         super.onDestroy()
     }
 
@@ -3344,6 +3384,15 @@ class KeyboardWanderImeService : InputMethodService() {
             keyboardView.visibility = View.INVISIBLE
             clipboardPanel.visibility = View.VISIBLE
             topToolbar.setClipboardActive(true)
+            val openSeq = inputSessionSeq
+            dbExecutor.execute {
+                val pinned = PinnedClipboardStore.loadPinned(this@KeyboardWanderImeService)
+                mainHandler.post {
+                    if (inputSessionSeq != openSeq || armorActive || isPasswordField) return@post
+                    cachedPinnedClips = pinned
+                    if (clipboardPanelOpen) refreshClipboardUi()
+                }
+            }
         }
     }
 
@@ -3566,7 +3615,22 @@ class KeyboardWanderImeService : InputMethodService() {
                     appendToTranslateSource(key.literal, immediate = true)
                     return
                 }
-                if (key.literal == "@") typedAtInCurrentField = true
+                if (key.literal == "@") {
+                    typedAtInCurrentField = true
+                    if (prefs.emailHistoryEnabled && !armorActive && !isPasswordField && cachedEmailHistory.isEmpty()) {
+                        val atSeq = inputSessionSeq
+                        dbExecutor.execute {
+                            val loaded = EmailHistoryStore.loadEntries(this@KeyboardWanderImeService)
+                            mainHandler.post {
+                                if (inputSessionSeq != atSeq || armorActive || isPasswordField) return@post
+                                cachedEmailHistory = loaded
+                                if (typedAtInCurrentField && !hasActiveComposing) {
+                                    tryRefreshEmailSuggestions("")
+                                }
+                            }
+                        }
+                    }
+                }
                 if (key.literal in setOf(",", ";", "，", "。", "；", "、")) {
                     maybeRecordEmailBeforeCursor()
                 }
@@ -4738,13 +4802,12 @@ class KeyboardWanderImeService : InputMethodService() {
             )
     }
 
-    private fun isUserUnlockedSafe(): Boolean {
-        val um = getSystemService(Context.USER_SERVICE) as? UserManager ?: return false
-        return um.isUserUnlocked
-    }
+    private fun isUserUnlockedSafe(): Boolean =
+        UserUnlockCache.isUserUnlocked(this, fallbackWhenServiceMissing = false)
 
     private fun isDeviceLockedSafe(): Boolean {
-        val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager ?: return false
+        val km = cachedKeyguardManager ?: (getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager)
+            .also { cachedKeyguardManager = it } ?: return false
         return km.isDeviceLocked
     }
 

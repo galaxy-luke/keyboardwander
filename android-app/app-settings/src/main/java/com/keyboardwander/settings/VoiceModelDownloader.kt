@@ -351,6 +351,7 @@ object VoiceModelDownloader {
         var ok = true
         if (internalDir.exists()) ok = internalDir.deleteRecursively() && ok
         if (extDir != null && extDir.exists()) ok = extDir.deleteRecursively() && ok
+        OfflineModelRegistry.invalidateCache()
         return ok
     }
 
@@ -467,6 +468,7 @@ object VoiceModelDownloader {
                         throw IllegalStateException("模型檔案完整性檢查未通過")
                     }
                     if (backupDir.exists()) backupDir.deleteRecursively()
+                    OfflineModelRegistry.invalidateCache()
                 } catch (e: Exception) {
                     if (movedToBackup && backupDir.exists() && !finalDir.exists()) {
                         backupDir.renameTo(finalDir)

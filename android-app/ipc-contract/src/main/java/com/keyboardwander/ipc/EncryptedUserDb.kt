@@ -13,6 +13,8 @@ import net.zetetic.database.sqlcipher.SQLiteDatabase
 import java.io.File
 import java.io.FileOutputStream
 import java.io.RandomAccessFile
+import java.nio.file.Files
+import java.nio.file.attribute.BasicFileAttributes
 import java.security.KeyStore
 import java.security.SecureRandom
 import javax.crypto.Cipher
@@ -72,6 +74,18 @@ object EncryptedUserDb {
     private val inProcessLock = Any()
     @Volatile private var nativeLoaded = false
     @Volatile private var lastErrorDetail: String? = null
+    // Persistent SQLCipher handle & stamp-validated caches eliminate repeated StrongBox + 256k-iter PBKDF2
+    // opens while the device is unlocked. Closed immediately on screen-off / background trim / destroy / wipeAll.
+    private var cachedDb: SQLiteDatabase? = null
+    private var cachedDbPath: String? = null
+    private var cachedDbFileKey: Any? = null
+    private var cachedDbTier: String = ""
+    @Volatile private var cachedStatusKey: String? = null
+    @Volatile private var cachedStatusStamp: Long = Long.MIN_VALUE
+    @Volatile private var cachedStatusValue: DbStatus? = null
+    @Volatile private var cachedShortcutsKey: String? = null
+    @Volatile private var cachedShortcutsStamp: Long = Long.MIN_VALUE
+    @Volatile private var cachedAllShortcuts: List<ShortcutEntry>? = null
 
     data class BoostEntry(
         val ns: String,
@@ -96,9 +110,45 @@ object EncryptedUserDb {
 
     fun lastError(): String? = lastErrorDetail
 
-    fun isUserUnlocked(context: Context): Boolean {
-        val um = context.getSystemService(Context.USER_SERVICE) as? UserManager ?: return false
-        return um.isUserUnlocked
+    fun isUserUnlocked(context: Context): Boolean =
+        UserUnlockCache.isUserUnlocked(context, fallbackWhenServiceMissing = false)
+
+    fun closeSessionCache() {
+        synchronized(inProcessLock) {
+            closeCachedDbLocked()
+            invalidateReadCachesLocked()
+        }
+    }
+
+    private fun closeCachedDbLocked() {
+        val db = cachedDb
+        cachedDb = null
+        cachedDbPath = null
+        cachedDbFileKey = null
+        cachedDbTier = ""
+        if (db != null) {
+            runCatching { db.close() }
+        }
+    }
+
+    private fun invalidateReadCachesLocked() {
+        cachedStatusKey = null
+        cachedStatusStamp = Long.MIN_VALUE
+        cachedStatusValue = null
+        cachedShortcutsKey = null
+        cachedShortcutsStamp = Long.MIN_VALUE
+        cachedAllShortcuts = null
+    }
+
+    private fun dbFileKey(f: File): Any? =
+        if (!f.isFile) null else runCatching {
+            Files.readAttributes(f.toPath(), BasicFileAttributes::class.java).fileKey()
+        }.getOrNull()
+
+    private fun dbStampForDir(dir: File): Long {
+        val dbFile = File(dir, DB_FILE_NAME)
+        if (!dbFile.isFile) return 0L
+        return dbFile.lastModified() xor (dbFile.length() shl 20)
     }
 
     private fun ceFilesDir(context: Context): File? {
@@ -292,17 +342,51 @@ object EncryptedUserDb {
         return runCatching {
             ensureSqlCipherLoaded()
             withCrossProcessLock(dir) {
-                val (passphrase, tier) = getOrCreateDbPassphraseLocked(context, dir)
                 val dbFile = File(dir, DB_FILE_NAME)
-                var db: SQLiteDatabase? = null
+                val targetPath = dbFile.absolutePath
+                val curFileKey = dbFileKey(dbFile)
+                val existing = cachedDb
+                val canReuse = existing != null &&
+                    existing.isOpen &&
+                    cachedDbPath == targetPath &&
+                    dbFile.isFile &&
+                    (cachedDbFileKey == null || curFileKey == null || cachedDbFileKey == curFileKey)
+
+                val db: SQLiteDatabase
+                val tier: String
+                if (canReuse) {
+                    db = existing!!
+                    tier = cachedDbTier
+                } else {
+                    closeCachedDbLocked()
+                    val (passphrase, resolvedTier) = getOrCreateDbPassphraseLocked(context, dir)
+                    val opened = try {
+                        SQLiteDatabase.openOrCreateDatabase(dbFile, passphrase, null, null, null)
+                    } finally {
+                        passphrase.fill(0)
+                    }
+                    try {
+                        ensureSchemaLocked(opened)
+                    } catch (t: Throwable) {
+                        runCatching { opened.close() }
+                        throw t
+                    }
+                    cachedDb = opened
+                    cachedDbPath = targetPath
+                    cachedDbFileKey = dbFileKey(dbFile)
+                    cachedDbTier = resolvedTier
+                    db = opened
+                    tier = resolvedTier
+                }
+
+                lastErrorDetail = null
                 try {
-                    db = SQLiteDatabase.openOrCreateDatabase(dbFile, passphrase, null, null, null)
-                    ensureSchemaLocked(db)
-                    lastErrorDetail = null
                     block(db, tier)
-                } finally {
-                    runCatching { db?.close() }
-                    passphrase.fill(0)
+                } catch (t: Throwable) {
+                    // Drop the cached handle on unexpected SQLite failure so the next call recovers cleanly
+                    closeCachedDbLocked()
+                    invalidateReadCachesLocked()
+                    throw t
                 }
             }
         }.onFailure { err ->
@@ -321,6 +405,7 @@ object EncryptedUserDb {
     }
 
     private fun ensureSchemaLocked(db: SQLiteDatabase) {
+        execPragmaQuery(db, "PRAGMA busy_timeout = 3000;")
         execPragmaQuery(db, "PRAGMA secure_delete = ON;")
         execPragmaQuery(db, "PRAGMA journal_mode = TRUNCATE;")
         if (db.version < SCHEMA_VERSION) {
@@ -398,16 +483,22 @@ object EncryptedUserDb {
     }
 
     fun getStatus(context: Context): DbStatus {
+        val dir = ceFilesDir(context)
+        if (dir != null) {
+            val stamp = dbStampForDir(dir)
+            val snap = cachedStatusValue
+            if (snap != null && cachedStatusKey == dir.absolutePath && cachedStatusStamp == stamp) {
+                return snap
+            }
+        }
         return withEncryptedDb(context) { db, tier ->
-            var boosts = 0
-            var shortcuts = 0
-            db.rawQuery("SELECT COUNT(*) FROM selection_boost", null).use { c ->
-                if (c.moveToFirst()) boosts = c.getInt(0)
+            val status = queryStatusLocked(db, tier)
+            if (dir != null) {
+                cachedStatusKey = dir.absolutePath
+                cachedStatusStamp = dbStampForDir(dir)
+                cachedStatusValue = status
             }
-            db.rawQuery("SELECT COUNT(*) FROM personal_shortcut", null).use { c ->
-                if (c.moveToFirst()) shortcuts = c.getInt(0)
-            }
-            DbStatus(mounted = true, hardwareTier = tier, boostCount = boosts, shortcutCount = shortcuts)
+            status
         } ?: DbStatus(
             mounted = false,
             hardwareTier = if (isUserUnlocked(context) && !context.isDeviceProtectedStorage) "InitError" else "BFU/Locked",
@@ -415,6 +506,80 @@ object EncryptedUserDb {
             shortcutCount = 0,
             errorDetail = lastErrorDetail,
         )
+    }
+
+    private fun queryStatusLocked(db: SQLiteDatabase, tier: String): DbStatus {
+        var boosts = 0
+        var shortcuts = 0
+        db.rawQuery("SELECT COUNT(*) FROM selection_boost", null).use { c ->
+            if (c.moveToFirst()) boosts = c.getInt(0)
+        }
+        db.rawQuery("SELECT COUNT(*) FROM personal_shortcut", null).use { c ->
+            if (c.moveToFirst()) shortcuts = c.getInt(0)
+        }
+        return DbStatus(mounted = true, hardwareTier = tier, boostCount = boosts, shortcutCount = shortcuts)
+    }
+
+    private fun queryAllShortcutsLocked(db: SQLiteDatabase): List<ShortcutEntry> {
+        val out = ArrayList<ShortcutEntry>()
+        db.rawQuery(
+            "SELECT group_code, trigger_key, expansion FROM personal_shortcut " +
+                "ORDER BY updated_at DESC LIMIT ?",
+            arrayOf(MAX_SHORTCUTS.toString()),
+        ).use { c ->
+            while (c.moveToNext()) {
+                out.add(
+                    ShortcutEntry(
+                        group = c.getString(0),
+                        trigger = c.getString(1),
+                        expansion = c.getString(2),
+                    ),
+                )
+            }
+        }
+        return out
+    }
+
+    /** Loads status + filtered shortcuts under a single lock/handle (used by EncryptedVaultSection). */
+    fun loadVaultSnapshot(context: Context, groupFilter: String? = null): Pair<DbStatus, List<ShortcutEntry>> {
+        val dir = ceFilesDir(context)
+        val normFilter = groupFilter?.let { normalizeGroup(it) }
+        if (dir != null) {
+            val stamp = dbStampForDir(dir)
+            val st = cachedStatusValue
+            val sc = cachedAllShortcuts
+            if (st != null && sc != null &&
+                cachedStatusKey == dir.absolutePath && cachedStatusStamp == stamp &&
+                cachedShortcutsKey == dir.absolutePath && cachedShortcutsStamp == stamp
+            ) {
+                val filtered = if (normFilter != null) sc.filter { it.group == normFilter } else sc
+                return st to filtered
+            }
+        }
+        val loaded = withEncryptedDb(context) { db, tier ->
+            val st = queryStatusLocked(db, tier)
+            val allSc = queryAllShortcutsLocked(db)
+            if (dir != null) {
+                val postStamp = dbStampForDir(dir)
+                cachedStatusKey = dir.absolutePath
+                cachedStatusStamp = postStamp
+                cachedStatusValue = st
+                cachedShortcutsKey = dir.absolutePath
+                cachedShortcutsStamp = postStamp
+                cachedAllShortcuts = allSc
+            }
+            val filtered = if (normFilter != null) allSc.filter { it.group == normFilter } else allSc
+            st to filtered
+        }
+        return loaded ?: (
+            DbStatus(
+                mounted = false,
+                hardwareTier = if (isUserUnlocked(context) && !context.isDeviceProtectedStorage) "InitError" else "BFU/Locked",
+                boostCount = 0,
+                shortcutCount = 0,
+                errorDetail = lastErrorDetail,
+            ) to emptyList()
+            )
     }
 
     fun loadTopBoosts(context: Context, limit: Int = 2048): List<BoostEntry> {
@@ -494,6 +659,7 @@ object EncryptedUserDb {
                     arrayOf(MAX_BOOST_ROWS),
                 )
                 db.setTransactionSuccessful()
+                invalidateReadCachesLocked()
                 true
             } finally {
                 db.endTransaction()
@@ -505,38 +671,29 @@ object EncryptedUserDb {
         return withEncryptedDb(context) { db, _ ->
             db.execSQL("DELETE FROM selection_boost")
             db.execSQL("VACUUM")
+            invalidateReadCachesLocked()
             true
         } ?: false
     }
 
     fun loadShortcuts(context: Context, groupFilter: String? = null): List<ShortcutEntry> {
+        val dir = ceFilesDir(context)
+        val normFilter = groupFilter?.let { normalizeGroup(it) }
+        if (dir != null) {
+            val stamp = dbStampForDir(dir)
+            val snap = cachedAllShortcuts
+            if (snap != null && cachedShortcutsKey == dir.absolutePath && cachedShortcutsStamp == stamp) {
+                return if (normFilter != null) snap.filter { it.group == normFilter } else snap
+            }
+        }
         return withEncryptedDb(context) { db, _ ->
-            val out = ArrayList<ShortcutEntry>()
-            val cursor = if (groupFilter != null) {
-                db.rawQuery(
-                    "SELECT group_code, trigger_key, expansion FROM personal_shortcut " +
-                        "WHERE group_code = ? ORDER BY updated_at DESC LIMIT ?",
-                    arrayOf(normalizeGroup(groupFilter), MAX_SHORTCUTS.toString()),
-                )
-            } else {
-                db.rawQuery(
-                    "SELECT group_code, trigger_key, expansion FROM personal_shortcut " +
-                        "ORDER BY updated_at DESC LIMIT ?",
-                    arrayOf(MAX_SHORTCUTS.toString()),
-                )
+            val all = queryAllShortcutsLocked(db)
+            if (dir != null) {
+                cachedShortcutsKey = dir.absolutePath
+                cachedShortcutsStamp = dbStampForDir(dir)
+                cachedAllShortcuts = all
             }
-            cursor.use { c ->
-                while (c.moveToNext()) {
-                    out.add(
-                        ShortcutEntry(
-                            group = c.getString(0),
-                            trigger = c.getString(1),
-                            expansion = c.getString(2),
-                        ),
-                    )
-                }
-            }
-            out
+            if (normFilter != null) all.filter { it.group == normFilter } else all
         } ?: emptyList()
     }
 
@@ -569,6 +726,7 @@ object EncryptedUserDb {
                 """.trimIndent(),
                 arrayOf(MAX_SHORTCUTS),
             )
+            invalidateReadCachesLocked()
             true
         } ?: false
     }
@@ -577,7 +735,9 @@ object EncryptedUserDb {
         val g = normalizeGroup(group)
         val t = trigger.trim().lowercase()
         return withEncryptedDb(context) { db, _ ->
-            db.delete("personal_shortcut", "group_code = ? AND trigger_key = ?", arrayOf(g, t)) > 0
+            val deleted = db.delete("personal_shortcut", "group_code = ? AND trigger_key = ?", arrayOf(g, t)) > 0
+            if (deleted) invalidateReadCachesLocked()
+            deleted
         } ?: false
     }
 
@@ -676,6 +836,7 @@ object EncryptedUserDb {
                     arrayOf(MAX_SHORTCUTS),
                 )
                 db.setTransactionSuccessful()
+                invalidateReadCachesLocked()
                 true
             } finally {
                 db.endTransaction()
@@ -687,6 +848,8 @@ object EncryptedUserDb {
         val dir = ceFilesDir(context) ?: return
         runCatching {
             withCrossProcessLock(dir) {
+                closeCachedDbLocked()
+                invalidateReadCachesLocked()
                 secureDelete(File(dir, DB_FILE_NAME))
                 secureDelete(File(dir, "$DB_FILE_NAME-journal"))
                 secureDelete(File(dir, "$DB_FILE_NAME-wal"))

@@ -332,11 +332,8 @@ class EncryptedVaultSection(
     fun refresh() {
         if (!::statusBadgeTv.isInitialized) return
         ioExecutor.execute {
-            val status = EncryptedUserDb.getStatus(activity)
-            val rawList = EncryptedUserDb.loadShortcuts(
-                activity,
-                groupFilter = if (selectedGroup == EncryptedUserDb.GROUP_ALL) null else selectedGroup,
-            )
+            val groupFilter = if (selectedGroup == EncryptedUserDb.GROUP_ALL) null else selectedGroup
+            val (status, rawList) = EncryptedUserDb.loadVaultSnapshot(activity, groupFilter = groupFilter)
             val list = if (selectedGroup == EncryptedUserDb.GROUP_ALL) {
                 rawList.filter { it.group != EncryptedUserDb.GROUP_VOICE_PUNCT }
             } else {

@@ -147,6 +147,36 @@ class VoiceSpokenPunctuationEngineTest {
     }
 
     @Test
+    fun unambiguousHomophones_convertWhileCommonPhrasesStayIntact() {
+        assertEquals(
+            "你好，明天見。注意：蘋果、香蕉",
+            VoiceSpokenPunctuationEngine.apply(
+                text = "你好豆號明天見據號注意帽號蘋果頓號香蕉",
+                enabled = true,
+                builtinMask = KeyboardWanderPrefs.VOICE_PUNCT_MASK_ALL,
+            ),
+        )
+        assertEquals(
+            "你好，明天见。注意：苹果、香蕉",
+            VoiceSpokenPunctuationEngine.apply(
+                text = "你好斗号明天见巨号注意貌号苹果盾号香蕉",
+                enabled = true,
+                builtinMask = KeyboardWanderPrefs.VOICE_PUNCT_MASK_ALL,
+            ),
+        )
+        // High-frequency everyday words MUST NOT be misclassified as punctuation
+        val everyday = "我都好，向你問好，東西已經分好了。"
+        assertEquals(
+            everyday,
+            VoiceSpokenPunctuationEngine.apply(
+                text = everyday,
+                enabled = true,
+                builtinMask = KeyboardWanderPrefs.VOICE_PUNCT_MASK_ALL,
+            ),
+        )
+    }
+
+    @Test
     fun unescapeAndDisplayHelpers_handleNewlinesAndTabs() {
         val unescaped = VoiceSpokenPunctuationEngine.unescapeUserOutput("第一行\\n\\t第二行\\\\結尾")
         assertEquals("第一行\n\t第二行\\結尾", unescaped)

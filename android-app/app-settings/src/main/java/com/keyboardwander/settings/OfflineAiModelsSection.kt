@@ -728,7 +728,7 @@ class OfflineAiModelsSection(
             context = activity,
             parent = parent,
             title = "開啟語音口說符號判斷（預設關閉）",
-            subtitle = "唸出「逗號、句號、換行」或自訂語詞時自動轉為對應符號；離線三階語音與 Google 語音共用",
+            subtitle = "唸出「逗號、句號、換行」或自訂語詞時自動轉符號（極速／旗艦 CTC 不自動加標點，開啟本項即可口說輸入；若想依語氣自動斷句請用 Whisper-small 標點多語包）",
             initial = currentPrefs.voiceSpokenPunctuationEnabled,
             themeAppliers = themeAppliers,
         ) { on ->

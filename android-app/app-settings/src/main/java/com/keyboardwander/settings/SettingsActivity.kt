@@ -3,8 +3,10 @@ package com.keyboardwander.settings
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -37,10 +39,13 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import com.keyboardwander.ipc.EmailHistoryStore
+import com.keyboardwander.ipc.EncryptedUserDb
 import com.keyboardwander.ipc.ImeThemePalette
 import com.keyboardwander.ipc.KeyFeedbackPlayer
 import com.keyboardwander.ipc.KeyboardWanderPrefs
 import com.keyboardwander.ipc.OfflineModelRegistry
+import com.keyboardwander.ipc.PinnedClipboardStore
 import com.keyboardwander.ipc.SettingsIntentExtras
 import com.keyboardwander.ipc.SystemVoiceImeHelper
 import com.keyboardwander.ipc.ThemeCatalog
@@ -76,6 +81,7 @@ class SettingsActivity : Activity() {
         private const val REQ_WIZARD_PERMS = 1001
         private const val REQ_VOICE_BG_NOTIFY = 1002
         private const val UNDO_BANNER_TIMEOUT_MS = 5000L
+        private const val PREFS_SAVE_DEBOUNCE_MS = 150L
     }
 
     private data class PendingUndo(
@@ -93,8 +99,41 @@ class SettingsActivity : Activity() {
         0L,
         TimeUnit.MILLISECONDS,
         LinkedBlockingQueue(),
+        { r -> Thread(r, "fk-settings-prefs").apply { isDaemon = true } },
         ThreadPoolExecutor.DiscardPolicy(),
     )
+    // Dedicated low-priority executor for SQLCipher / KeyStore I/O so prefs persistence never stalls behind StrongBox.
+    private val dbIoExecutor: ExecutorService = ThreadPoolExecutor(
+        1,
+        1,
+        0L,
+        TimeUnit.MILLISECONDS,
+        LinkedBlockingQueue(),
+        { r ->
+            Thread(r, "fk-settings-db").apply {
+                isDaemon = true
+                priority = Thread.MIN_PRIORITY
+            }
+        },
+        ThreadPoolExecutor.DiscardPolicy(),
+    )
+    private var cachedImm: InputMethodManager? = null
+    @Volatile private var cachedSpeechServiceReady: Boolean = false
+    private var screenOffReceiverRegistered: Boolean = false
+    private val screenOffReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == Intent.ACTION_SCREEN_OFF) {
+                flushPendingPrefsSave()
+                dbIoExecutor.execute {
+                    EncryptedUserDb.closeSessionCache()
+                    EmailHistoryStore.clearKeyCache()
+                    PinnedClipboardStore.clearKeyCache()
+                }
+            }
+        }
+    }
+    private val pendingPrefsTransforms = ArrayList<(KeyboardWanderPrefs) -> KeyboardWanderPrefs>()
+    private val pendingSaveRunnable = Runnable { flushPendingPrefsSave() }
 
     private val shellThemeAppliers = ArrayList<(ImeThemePalette) -> Unit>()
     private val guideThemeAppliers = ArrayList<(ImeThemePalette) -> Unit>()
@@ -195,6 +234,20 @@ class SettingsActivity : Activity() {
         }
 
         uiStore = SettingsUiStore(this)
+        cachedImm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        cachedSpeechServiceReady = runCatching {
+            SystemVoiceImeHelper.isSpeechServiceReady(this, forceRefresh = true)
+        }.getOrDefault(false)
+        runCatching {
+            val filter = IntentFilter(Intent.ACTION_SCREEN_OFF)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(screenOffReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                registerReceiver(screenOffReceiver, filter)
+            }
+            screenOffReceiverRegistered = true
+        }
         prefs = KeyboardWanderPrefs.load(this)
         if (prefs.voiceEngineMode in KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC..KeyboardWanderPrefs.VOICE_FIRERED_CTC) {
             uiStore.writePreferredOfflineVoiceMode(prefs.voiceEngineMode)
@@ -396,6 +449,10 @@ class SettingsActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        OfflineModelRegistry.invalidateCache()
+        cachedSpeechServiceReady = runCatching {
+            SystemVoiceImeHelper.isSpeechServiceReady(this, forceRefresh = true)
+        }.getOrDefault(false)
         refreshWizardStatusAndRender()
         scheduleWizardStatusRecheck()
         downloadCoordinator.refreshAll()
@@ -457,11 +514,13 @@ class SettingsActivity : Activity() {
     }
 
     override fun onPause() {
+        flushPendingPrefsSave()
         mainHandler.removeCallbacks(wizardRecheckRunnable)
         super.onPause()
     }
 
     override fun onStop() {
+        flushPendingPrefsSave()
         unregisterImeSettingsObserver()
         mainHandler.removeCallbacks(wizardRecheckRunnable)
         if (::downloadCoordinator.isInitialized) {
@@ -471,9 +530,15 @@ class SettingsActivity : Activity() {
     }
 
     override fun onDestroy() {
+        flushPendingPrefsSave()
         SettingsFeedbackGuard.clearForActivity(this)
         unregisterImeSettingsObserver()
+        if (screenOffReceiverRegistered) {
+            runCatching { unregisterReceiver(screenOffReceiver) }
+            screenOffReceiverRegistered = false
+        }
         mainHandler.removeCallbacks(wizardRecheckRunnable)
+        mainHandler.removeCallbacks(pendingSaveRunnable)
         if (::mainFrame.isInitialized) {
             mainFrame.removeCallbacks(undoDismissRunnable)
             pendingShowImeRunnable?.let { mainFrame.removeCallbacks(it) }
@@ -490,7 +555,11 @@ class SettingsActivity : Activity() {
         sponsorSection = null
         feedbackPlayer?.shutdown()
         feedbackPlayer = null
+        dbIoExecutor.shutdown()
         saveExecutor.shutdown()
+        EncryptedUserDb.closeSessionCache()
+        EmailHistoryStore.clearKeyCache()
+        PinnedClipboardStore.clearKeyCache()
         super.onDestroy()
     }
 
@@ -515,8 +584,29 @@ class SettingsActivity : Activity() {
             renderVisibleTab()
         }
 
+        pendingPrefsTransforms.add(transform)
+        mainHandler.removeCallbacks(pendingSaveRunnable)
+        mainHandler.postDelayed(pendingSaveRunnable, PREFS_SAVE_DEBOUNCE_MS)
+    }
+
+    private fun flushPendingPrefsSave() {
+        mainHandler.removeCallbacks(pendingSaveRunnable)
+        if (pendingPrefsTransforms.isEmpty()) return
+        val batch = ArrayList(pendingPrefsTransforms)
+        pendingPrefsTransforms.clear()
+        val seq = mutationSeq
+        if (saveExecutor.isShutdown) {
+            runCatching {
+                KeyboardWanderPrefs.updateAtomic(this@SettingsActivity) { cur ->
+                    batch.fold(cur) { acc, fn -> fn(acc) }
+                }
+            }
+            return
+        }
         saveExecutor.execute {
-            val persisted = KeyboardWanderPrefs.updateAtomic(this@SettingsActivity, transform)
+            val persisted = KeyboardWanderPrefs.updateAtomic(this@SettingsActivity) { cur ->
+                batch.fold(cur) { acc, fn -> fn(acc) }
+            }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 if (seq == mutationSeq) {
@@ -688,7 +778,7 @@ class SettingsActivity : Activity() {
                 if (advancedSection == null) {
                     val section = AdvancedSettingsSection(
                         activity = this,
-                        ioExecutor = saveExecutor,
+                        ioExecutor = dbIoExecutor,
                         downloadCoordinator = downloadCoordinator,
                         uiStore = uiStore,
                         isDebuggable = isDebuggable,
@@ -831,6 +921,8 @@ class SettingsActivity : Activity() {
     }
 
     private fun handleBackupRestored() {
+        mainHandler.removeCallbacks(pendingSaveRunnable)
+        pendingPrefsTransforms.clear()
         val restoreSeq = ++mutationSeq
         saveExecutor.execute {
             val loaded = KeyboardWanderPrefs.load(this@SettingsActivity)
@@ -1072,7 +1164,7 @@ class SettingsActivity : Activity() {
     }
 
     private fun refreshWizardStatusSnapshot() {
-        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        val imm = cachedImm ?: (getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager).also { cachedImm = it }
         val currentInfoPkg = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             runCatching { imm?.currentInputMethodInfo?.packageName }.getOrNull()
         } else {
@@ -1103,12 +1195,11 @@ class SettingsActivity : Activity() {
     }
 
     private fun currentVoiceAvailability(state: DownloadUiState = downloadCoordinator.currentState): VoiceAvailability {
-        val speechReady = runCatching { SystemVoiceImeHelper.isSpeechServiceReady(this) }.getOrDefault(false)
         return VoiceAvailability(
             zipformerCtcInstalled = OfflineModelRegistry.isZipformerCtcReady(this),
             whisperSmallInstalled = OfflineModelRegistry.isWhisperSmallReady(this),
             fireRedCtcInstalled = OfflineModelRegistry.isFireRedCtcReady(this),
-            speechServiceReady = speechReady,
+            speechServiceReady = cachedSpeechServiceReady,
         )
     }
 

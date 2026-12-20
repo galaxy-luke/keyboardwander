@@ -16,6 +16,7 @@ import com.keyboardwander.ipc.EmailHistoryStore
 import com.keyboardwander.ipc.ImeThemePalette
 import com.keyboardwander.ipc.KeyboardWanderPrefs
 import com.keyboardwander.ipc.PinnedClipboardStore
+import java.util.concurrent.ExecutorService
 
 /**
  * Modular Ergonomics & Gestures/Clipboard/Email sections for Advanced Settings
@@ -27,6 +28,7 @@ import com.keyboardwander.ipc.PinnedClipboardStore
  */
 class ErgonomicsAndGesturesSection(
     private val context: Context,
+    private val ioExecutor: ExecutorService? = null,
     initialPalette: ImeThemePalette,
     initialPrefs: KeyboardWanderPrefs,
     initialPreviewEnabled: Boolean = false,
@@ -809,10 +811,11 @@ class ErgonomicsAndGesturesSection(
             setOnClickListener {
                 val raw = addPinInput.text.toString().trim()
                 if (raw.isNotEmpty()) {
-                    PinnedClipboardStore.pinItem(context, raw)
                     addPinInput.setText("")
-                    refreshPinnedClipsList()
-                    Toast.makeText(context, "已以 AES-256-GCM 硬體加密釘選", Toast.LENGTH_SHORT).show()
+                    runDbAsync({ PinnedClipboardStore.pinItem(context, raw) }) {
+                        refreshPinnedClipsList()
+                        Toast.makeText(context, "已以 AES-256-GCM 硬體加密釘選", Toast.LENGTH_SHORT).show()
+                    }
                 }
             }
         }
@@ -858,9 +861,10 @@ class ErgonomicsAndGesturesSection(
                 themeAppliers = themeAppliers,
                 initialPalette = activePalette,
             ) {
-                PinnedClipboardStore.clearAllPinned(context)
-                refreshPinnedClipsList()
-                Toast.makeText(context, "已安全清空全部釘選片語", Toast.LENGTH_SHORT).show()
+                runDbAsync({ PinnedClipboardStore.clearAllPinned(context) }) {
+                    refreshPinnedClipsList()
+                    Toast.makeText(context, "已安全清空全部釘選片語", Toast.LENGTH_SHORT).show()
+                }
             },
         )
 
@@ -895,12 +899,14 @@ class ErgonomicsAndGesturesSection(
             background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat() }
             setOnClickListener {
                 val raw = addEmailInput.text.toString().trim()
-                if (EmailHistoryStore.recordEntry(context, raw)) {
-                    addEmailInput.setText("")
-                    refreshEmailHistoryList()
-                    Toast.makeText(context, "已加入信箱優先清單：$raw", Toast.LENGTH_SHORT).show()
-                } else {
-                    Toast.makeText(context, "請輸入有效的信箱或網域", Toast.LENGTH_SHORT).show()
+                runDbAsync({ EmailHistoryStore.recordEntry(context, raw) }) { ok ->
+                    if (ok) {
+                        addEmailInput.setText("")
+                        refreshEmailHistoryList()
+                        Toast.makeText(context, "已加入信箱優先清單：$raw", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(context, "請輸入有效的信箱或網域", Toast.LENGTH_SHORT).show()
+                    }
                 }
             }
         }
@@ -946,9 +952,10 @@ class ErgonomicsAndGesturesSection(
                 themeAppliers = themeAppliers,
                 initialPalette = activePalette,
             ) {
-                EmailHistoryStore.clearAll(context)
-                refreshEmailHistoryList()
-                Toast.makeText(context, "已清空全部信箱歷史紀錄", Toast.LENGTH_SHORT).show()
+                runDbAsync({ EmailHistoryStore.clearAll(context) }) {
+                    refreshEmailHistoryList()
+                    Toast.makeText(context, "已清空全部信箱歷史紀錄", Toast.LENGTH_SHORT).show()
+                }
             },
         )
 
@@ -1041,11 +1048,38 @@ class ErgonomicsAndGesturesSection(
         }
     }
 
+    private fun <T> runDbAsync(work: () -> T, onDone: (T) -> Unit) {
+        val exec = ioExecutor
+        if (exec == null || exec.isShutdown) {
+            onDone(work())
+            return
+        }
+        runCatching {
+            exec.execute {
+                val res = work()
+                val hostView = when {
+                    ::pinnedClipsContainer.isInitialized -> pinnedClipsContainer
+                    ::emailListContainer.isInitialized -> emailListContainer
+                    else -> null
+                }
+                if (hostView != null) {
+                    hostView.post { onDone(res) }
+                }
+            }
+        }
+    }
+
     private fun refreshPinnedClipsList() {
+        if (!::pinnedClipsContainer.isInitialized) return
+        runDbAsync({ PinnedClipboardStore.loadPinned(context) }) { items ->
+            renderPinnedClipsList(items)
+        }
+    }
+
+    private fun renderPinnedClipsList(items: List<String>) {
         if (!::pinnedClipsContainer.isInitialized) return
         pinnedClipsContainer.removeAllViews()
         val p = activePalette
-        val items = PinnedClipboardStore.loadPinned(context)
         if (items.isEmpty()) {
             val emptyTv = TextView(context).apply {
                 text = "尚無已釘選片語。可於上方新增，或在鍵盤剪貼簿面板中點擊卡片右上角釘選圖示（以 KeyStore AES-256-GCM 加密）。"
@@ -1079,8 +1113,9 @@ class ErgonomicsAndGesturesSection(
                     cornerRadius = dp(8f).toFloat()
                 }
                 setOnClickListener {
-                    PinnedClipboardStore.unpinItem(context, entry)
-                    refreshPinnedClipsList()
+                    runDbAsync({ PinnedClipboardStore.unpinItem(context, entry) }) { updated ->
+                        renderPinnedClipsList(updated)
+                    }
                 }
             }
             row.addView(tv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -1091,9 +1126,15 @@ class ErgonomicsAndGesturesSection(
 
     private fun refreshEmailHistoryList() {
         if (!::emailListContainer.isInitialized) return
+        runDbAsync({ EmailHistoryStore.loadEntries(context) }) { entries ->
+            renderEmailHistoryList(entries)
+        }
+    }
+
+    private fun renderEmailHistoryList(entries: List<String>) {
+        if (!::emailListContainer.isInitialized) return
         emailListContainer.removeAllViews()
         val p = activePalette
-        val entries = EmailHistoryStore.loadEntries(context)
         if (entries.isEmpty()) {
             val emptyTv = TextView(context).apply {
                 text = "目前尚無記憶的信箱。在一般輸入框打完完整信箱，或於上方手動新增，即會列於此並優先推薦。"
@@ -1126,8 +1167,9 @@ class ErgonomicsAndGesturesSection(
                     cornerRadius = dp(8f).toFloat()
                 }
                 setOnClickListener {
-                    EmailHistoryStore.deleteEntry(context, entry)
-                    refreshEmailHistoryList()
+                    runDbAsync({ EmailHistoryStore.deleteEntry(context, entry) }) { updated ->
+                        renderEmailHistoryList(updated)
+                    }
                 }
             }
             row.addView(tv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))

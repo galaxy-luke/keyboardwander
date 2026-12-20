@@ -1,6 +1,9 @@
 package com.keyboardwander.ipc
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.SoundPool
@@ -36,6 +39,35 @@ class KeyFeedbackPlayer(context: Context) {
 
     private val audioManager: AudioManager? =
         runCatching { appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }.getOrNull()
+
+    // Cached ringer mode updated via system broadcast -> ZERO AudioManager Binder IPC per keystroke
+    @Volatile private var cachedRingerNormal: Boolean =
+        runCatching { audioManager?.ringerMode == AudioManager.RINGER_MODE_NORMAL }.getOrDefault(false)
+    @Volatile private var ringerReceiverRegistered: Boolean = false
+    private val ringerReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == AudioManager.RINGER_MODE_CHANGED_ACTION) {
+                val mode = intent.getIntExtra(
+                    AudioManager.EXTRA_RINGER_MODE,
+                    audioManager?.ringerMode ?: AudioManager.RINGER_MODE_NORMAL,
+                )
+                cachedRingerNormal = (mode == AudioManager.RINGER_MODE_NORMAL)
+            }
+        }
+    }
+
+    init {
+        runCatching {
+            val filter = IntentFilter(AudioManager.RINGER_MODE_CHANGED_ACTION)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                appContext.registerReceiver(ringerReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                appContext.registerReceiver(ringerReceiver, filter)
+            }
+            ringerReceiverRegistered = true
+        }
+    }
 
     private val vibrator: Vibrator? = runCatching {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -76,6 +108,8 @@ class KeyFeedbackPlayer(context: Context) {
     private var loadedProfile: Int = -1
     private val slotSoundIds = IntArray(KeySoundSynthesizer.SLOT_COUNT)
     private val slotReady = BooleanArray(KeySoundSynthesizer.SLOT_COUNT)
+    private val cachedWavPaths = Array(5) { arrayOfNulls<File>(KeySoundSynthesizer.SLOT_COUNT) }
+    @Volatile private var cacheDirEnsured: Boolean = false
     private var pendingPreviewProfile: Int = -1
     private var pendingPreviewSlot: Int = -1
     private var pendingPreviewVol: Float = 0f
@@ -83,7 +117,8 @@ class KeyFeedbackPlayer(context: Context) {
     private var isShutdown: Boolean = false
 
     private val jitterCounter = AtomicLong(0L)
-    private val pendingSeq = AtomicInteger(0)
+    private val pendingHapticSeq = AtomicInteger(0)
+    private val pendingSoundSeq = AtomicInteger(0)
     private val feedbackExecutor: ExecutorService = ThreadPoolExecutor(
         1,
         1,
@@ -93,24 +128,33 @@ class KeyFeedbackPlayer(context: Context) {
         { r ->
             Thread(r, "fk-key-feedback").apply {
                 isDaemon = true
-                priority = Thread.MAX_PRIORITY
+                priority = Thread.NORM_PRIORITY
             }
         },
         ThreadPoolExecutor.DiscardPolicy(),
     )
 
     fun shutdown() {
+        if (ringerReceiverRegistered) {
+            runCatching { appContext.unregisterReceiver(ringerReceiver) }
+            ringerReceiverRegistered = false
+        }
+        val poolToRelease: SoundPool?
         synchronized(soundLock) {
             isShutdown = true
             pendingPreviewProfile = -1
             pendingPreviewSlot = -1
-            runCatching { soundPool?.release() }
+            poolToRelease = soundPool
             soundPool = null
             loadedProfile = -1
             slotSoundIds.fill(0)
             slotReady.fill(false)
         }
         feedbackExecutor.shutdownNow()
+        // Release outside soundLock so UI onDestroy() never blocks on background synthesis/load
+        if (poolToRelease != null) {
+            runCatching { poolToRelease.release() }
+        }
     }
 
     fun triggerKeyFeedback(
@@ -120,7 +164,8 @@ class KeyFeedbackPlayer(context: Context) {
         suppressSound: Boolean = false,
     ) {
         val doHaptic = prefs.hapticEnabled
-        val doSound = !suppressSound && prefs.keySoundEnabled && prefs.keySoundVolume > 0
+        val ringerMayBeNormal = !ringerReceiverRegistered || cachedRingerNormal
+        val doSound = !suppressSound && prefs.keySoundEnabled && prefs.keySoundVolume > 0 && ringerMayBeNormal
         if (!doHaptic && !doSound) return
 
         val safeSlot = slot.coerceIn(0, KeySoundSynthesizer.SLOT_COUNT - 1)
@@ -137,14 +182,14 @@ class KeyFeedbackPlayer(context: Context) {
         val profile = prefs.keySoundProfile.coerceIn(0, 4)
         val vol = if (doSound) prefs.keySoundVolume.coerceIn(0, 100) / 100f else 0f
         val baseRate = prefs.keySoundPitchPercent.coerceIn(80, 125) / 100f
-        val seq = pendingSeq.incrementAndGet()
+        val hSeq = if (useDirectVib) pendingHapticSeq.incrementAndGet() else 0
+        val sSeq = if (doSound) pendingSoundSeq.incrementAndGet() else 0
 
         feedbackExecutor.execute {
-            if (seq != pendingSeq.get()) return@execute
-            if (useDirectVib) {
+            if (useDirectVib && hSeq == pendingHapticSeq.get()) {
                 playHapticInternal(vib!!, ms, ampPct, waveMode)
             }
-            if (doSound) {
+            if (doSound && sSeq == pendingSoundSeq.get()) {
                 playSoundInternal(profile, safeSlot, vol, baseRate, applyJitter = true, allowPendingPreview = false)
             }
         }
@@ -160,9 +205,9 @@ class KeyFeedbackPlayer(context: Context) {
             view?.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
             return
         }
-        val seq = pendingSeq.incrementAndGet()
+        val seq = pendingHapticSeq.incrementAndGet()
         feedbackExecutor.execute {
-            if (seq != pendingSeq.get()) return@execute
+            if (seq != pendingHapticSeq.get()) return@execute
             playHapticInternal(vib!!, ms, ampPct, waveMode)
         }
     }
@@ -172,9 +217,9 @@ class KeyFeedbackPlayer(context: Context) {
         val profile = prefs.keySoundProfile.coerceIn(0, 4)
         val baseRate = prefs.keySoundPitchPercent.coerceIn(80, 125) / 100f
         val safeSlot = slot.coerceIn(0, KeySoundSynthesizer.SLOT_COUNT - 1)
-        val seq = pendingSeq.incrementAndGet()
+        val seq = pendingSoundSeq.incrementAndGet()
         feedbackExecutor.execute {
-            if (seq != pendingSeq.get()) return@execute
+            if (seq != pendingSoundSeq.get()) return@execute
             playSoundInternal(profile, safeSlot, vol, baseRate, applyJitter = false, allowPendingPreview = true)
         }
     }
@@ -252,7 +297,12 @@ class KeyFeedbackPlayer(context: Context) {
         allowPendingPreview: Boolean,
     ) {
         val am = audioManager ?: return
-        val ringerNormal = runCatching { am.ringerMode == AudioManager.RINGER_MODE_NORMAL }.getOrDefault(false)
+        val ringerNormal = if (ringerReceiverRegistered) {
+            cachedRingerNormal
+        } else {
+            runCatching { am.ringerMode == AudioManager.RINGER_MODE_NORMAL }.getOrDefault(false)
+                .also { cachedRingerNormal = it }
+        }
         if (!ringerNormal) return
 
         if (!KeySoundSynthesizer.isSynthesizedProfile(profile)) {
@@ -275,31 +325,78 @@ class KeyFeedbackPlayer(context: Context) {
             baseRate.coerceIn(0.5f, 2.0f)
         }
 
-        val poolToPlay: SoundPool?
-        val soundIdToPlay: Int
+        // Fast path: profile already loaded in SoundPool (zero synthesis, zero disk I/O)
+        val fastPool: SoundPool?
+        val fastSoundId: Int
+        val needLoadProfile: Boolean
         synchronized(soundLock) {
             if (isShutdown) return
-            val pool = ensureSoundPoolAndLoadLocked(profile)
-            if (pool == null) return
-            if (loadedProfile == profile && slotReady[slot] && slotSoundIds[slot] != 0) {
-                poolToPlay = pool
-                soundIdToPlay = slotSoundIds[slot]
-            } else {
-                if (allowPendingPreview) {
-                    pendingPreviewProfile = profile
-                    pendingPreviewSlot = slot
-                    pendingPreviewVol = vol
-                    pendingPreviewRate = rate
+            val existing = soundPool
+            if (existing != null && loadedProfile == profile) {
+                if (slotReady[slot] && slotSoundIds[slot] != 0) {
+                    fastPool = existing
+                    fastSoundId = slotSoundIds[slot]
+                    needLoadProfile = false
+                } else {
+                    if (allowPendingPreview) {
+                        pendingPreviewProfile = profile
+                        pendingPreviewSlot = slot
+                        pendingPreviewVol = vol
+                        pendingPreviewRate = rate
+                    }
+                    return
                 }
-                return
+            } else {
+                fastPool = null
+                fastSoundId = 0
+                needLoadProfile = true
             }
         }
-        runCatching {
-            poolToPlay?.play(soundIdToPlay, vol, vol, 1, 0, rate)
+        if (!needLoadProfile) {
+            runCatching { fastPool?.play(fastSoundId, vol, vol, 1, 0, rate) }
+            return
+        }
+
+        // Synthesize & cache WAV files strictly OUTSIDE soundLock so shutdown()/UI never stalls
+        val wavFiles = prepareProfileWavFiles(profile)
+        synchronized(soundLock) {
+            if (isShutdown) return
+            val pool = ensureSoundPoolAndLoadLocked(profile, wavFiles) ?: return
+            if (loadedProfile == profile && slotReady[slot] && slotSoundIds[slot] != 0) {
+                val sid = slotSoundIds[slot]
+                runCatching { pool.play(sid, vol, vol, 1, 0, rate) }
+            } else if (allowPendingPreview) {
+                pendingPreviewProfile = profile
+                pendingPreviewSlot = slot
+                pendingPreviewVol = vol
+                pendingPreviewRate = rate
+            }
         }
     }
 
-    private fun ensureSoundPoolAndLoadLocked(profile: Int): SoundPool? {
+    private fun prepareProfileWavFiles(profile: Int): Array<File?> {
+        if (!cacheDirEnsured) {
+            runCatching { deCacheDir.mkdirs() }
+            cacheDirEnsured = true
+        }
+        val out = arrayOfNulls<File>(KeySoundSynthesizer.SLOT_COUNT)
+        val profileIdx = profile.coerceIn(0, cachedWavPaths.size - 1)
+        for (slot in 0 until KeySoundSynthesizer.SLOT_COUNT) {
+            val cached = cachedWavPaths[profileIdx][slot]
+            if (cached != null) {
+                out[slot] = cached
+            } else {
+                val ensured = ensureWavCached(profile, slot)
+                if (ensured != null) {
+                    cachedWavPaths[profileIdx][slot] = ensured
+                    out[slot] = ensured
+                }
+            }
+        }
+        return out
+    }
+
+    private fun ensureSoundPoolAndLoadLocked(profile: Int, wavFiles: Array<File?>): SoundPool? {
         if (isShutdown) return null
         var pool = soundPool
         if (pool == null) {
@@ -329,9 +426,12 @@ class KeyFeedbackPlayer(context: Context) {
                                 }
                             }
                             if (shouldFire) {
-                                val ringerNormal = runCatching {
-                                    audioManager?.ringerMode == AudioManager.RINGER_MODE_NORMAL
-                                }.getOrDefault(false)
+                                val ringerNormal = if (ringerReceiverRegistered) {
+                                    cachedRingerNormal
+                                } else {
+                                    runCatching { audioManager?.ringerMode == AudioManager.RINGER_MODE_NORMAL }
+                                        .getOrDefault(false)
+                                }
                                 if (ringerNormal) {
                                     runCatching { sp.play(sampleId, fireVol, fireVol, 1, 0, fireRate) }
                                 }
@@ -357,9 +457,8 @@ class KeyFeedbackPlayer(context: Context) {
         pendingPreviewProfile = -1
         pendingPreviewSlot = -1
 
-        runCatching { deCacheDir.mkdirs() }
         for (slot in 0 until KeySoundSynthesizer.SLOT_COUNT) {
-            val wavFile = ensureWavCached(profile, slot) ?: continue
+            val wavFile = wavFiles[slot] ?: continue
             val id = runCatching { pool.load(wavFile.absolutePath, 1) }.getOrDefault(0)
             slotSoundIds[slot] = id
         }

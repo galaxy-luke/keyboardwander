@@ -107,8 +107,10 @@ class PerfHudView(context: Context) : TextView(context) {
     private val bgSampler = object : Runnable {
         override fun run() {
             if (!monitoring) return
-            sampleOnBackgroundThread()
-            bgHandler?.postDelayed(this, 1500L)
+            if (windowVisibility == View.VISIBLE) {
+                sampleOnBackgroundThread()
+            }
+            bgHandler?.postDelayed(this, 3000L)
         }
     }
 

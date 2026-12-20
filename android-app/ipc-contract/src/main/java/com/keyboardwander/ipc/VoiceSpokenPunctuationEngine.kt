@@ -27,18 +27,20 @@ object VoiceSpokenPunctuationEngine {
             bit = KeyboardWanderPrefs.VOICE_PUNCT_COMMA,
             label = "逗號 ，",
             output = "，",
-            triggers = listOf("逗號", "逗号"),
+            // Include rare unambiguous CTC homophones only (never add "都好" / "逗好" to avoid false positives).
+            triggers = listOf("逗號", "逗号", "豆號", "斗號", "豆号", "斗号"),
         ),
         BuiltinSpec(
             bit = KeyboardWanderPrefs.VOICE_PUNCT_PERIOD,
             label = "句號 。",
             output = "。",
-            triggers = listOf("句號", "句号"),
+            triggers = listOf("句號", "句号", "據號", "具號", "巨號", "据号", "具号", "巨号"),
         ),
         BuiltinSpec(
             bit = KeyboardWanderPrefs.VOICE_PUNCT_QUESTION,
             label = "問號 ？",
             output = "？",
+            // Intentionally omit "問好" so greetings like "向你問好" remain untouched.
             triggers = listOf("問號", "问号"),
         ),
         BuiltinSpec(
@@ -51,19 +53,20 @@ object VoiceSpokenPunctuationEngine {
             bit = KeyboardWanderPrefs.VOICE_PUNCT_COLON,
             label = "冒號 ：",
             output = "：",
-            triggers = listOf("冒號", "冒号"),
+            triggers = listOf("冒號", "冒号", "帽號", "貌號", "帽号", "貌号"),
         ),
         BuiltinSpec(
             bit = KeyboardWanderPrefs.VOICE_PUNCT_SEMICOLON,
             label = "分號 ；",
             output = "；",
+            // Intentionally omit "分好" so phrases like "已經分好了" remain untouched.
             triggers = listOf("分號", "分号"),
         ),
         BuiltinSpec(
             bit = KeyboardWanderPrefs.VOICE_PUNCT_ENUM_COMMA,
             label = "頓號 、",
             output = "、",
-            triggers = listOf("頓號", "顿号"),
+            triggers = listOf("頓號", "顿号", "鈍號", "盾號", "钝号", "盾号"),
         ),
         BuiltinSpec(
             bit = KeyboardWanderPrefs.VOICE_PUNCT_NEWLINE,

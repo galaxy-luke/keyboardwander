@@ -13,6 +13,14 @@ import android.os.Build
 object SystemVoiceImeHelper {
 
     private const val ACTION_RECOGNITION_SERVICE = "android.speech.RecognitionService"
+    private const val CACHE_TTL_NS = 30_000_000_000L
+
+    private data class MatchCache(val match: RecognitionMatch?, val expiresAtNs: Long)
+    @Volatile private var matchCache: MatchCache? = null
+
+    fun invalidateCache() {
+        matchCache = null
+    }
 
     private val GOOGLE_RECOGNITION_PKGS = listOf(
         "com.google.android.googlequicksearchbox",
@@ -27,10 +35,16 @@ object SystemVoiceImeHelper {
         val isGoogle: Boolean,
     )
 
-    fun isSpeechServiceReady(context: Context): Boolean =
-        findPreferredRecognitionService(context) != null
+    fun isSpeechServiceReady(context: Context, forceRefresh: Boolean = false): Boolean =
+        findPreferredRecognitionService(context, forceRefresh = forceRefresh) != null
 
-    fun findPreferredRecognitionService(context: Context): RecognitionMatch? {
+    fun findPreferredRecognitionService(context: Context, forceRefresh: Boolean = false): RecognitionMatch? {
+        val nowNs = System.nanoTime()
+        if (!forceRefresh) {
+            matchCache?.let { snap ->
+                if (nowNs < snap.expiresAtNs) return snap.match
+            }
+        }
         val pm = context.packageManager
         val intent = Intent(ACTION_RECOGNITION_SERVICE)
         val services = runCatching {
@@ -66,6 +80,7 @@ object SystemVoiceImeHelper {
                 )
             }
         }
+        matchCache = MatchCache(bestMatch, nowNs + CACHE_TTL_NS)
         return bestMatch
     }
 

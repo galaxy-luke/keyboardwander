@@ -42,6 +42,11 @@ object EmailHistoryStore {
     private val inProcessLock = Any()
     private data class EmailCache(val dirPath: String, val stamp: Long, val entries: List<String>)
     @Volatile private var cache: EmailCache? = null
+    @Volatile private var cachedKey: SecretKey? = null
+
+    fun clearKeyCache() {
+        cachedKey = null
+    }
 
     private fun fileStamp(dir: File): Long {
         val enc = File(dir, ENC_FILE_NAME)
@@ -55,11 +60,8 @@ object EmailHistoryStore {
         cache = null
     }
 
-    private fun isUnlocked(context: Context): Boolean {
-        // Fail-closed: if UserManager is unavailable during early boot, never touch CE storage!
-        val um = context.getSystemService(Context.USER_SERVICE) as? UserManager ?: return false
-        return um.isUserUnlocked
-    }
+    private fun isUnlocked(context: Context): Boolean =
+        UserUnlockCache.isUserUnlocked(context, fallbackWhenServiceMissing = false)
 
     private fun ceFilesDir(context: Context): File? {
         if (context.isDeviceProtectedStorage) return null
@@ -67,10 +69,16 @@ object EmailHistoryStore {
         return runCatching { context.filesDir }.getOrNull()
     }
 
-    private fun getOrCreateAesKey(): SecretKey {
+    private fun getOrCreateAesKey(forceRefresh: Boolean = false): SecretKey {
+        if (!forceRefresh) {
+            cachedKey?.let { return it }
+        }
         val ks = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
         val existing = ks.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry
-        if (existing != null) return existing.secretKey
+        if (existing != null) {
+            cachedKey = existing.secretKey
+            return existing.secretKey
+        }
 
         val kg = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE_PROVIDER)
         val spec = KeyGenParameterSpec.Builder(
@@ -82,31 +90,47 @@ object EmailHistoryStore {
             .setKeySize(256)
             .build()
         kg.init(spec)
-        return kg.generateKey()
+        return kg.generateKey().also { cachedKey = it }
     }
 
     private fun encryptUtf8(plaintext: String): ByteArray {
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateAesKey())
-        val iv = cipher.iv // 12-byte KeyStore-generated random IV
-        val ciphertext = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
-        val out = ByteArray(iv.size + ciphertext.size)
-        System.arraycopy(iv, 0, out, 0, iv.size)
-        System.arraycopy(ciphertext, 0, out, iv.size, ciphertext.size)
-        return out
+        fun runOnce(forceRefresh: Boolean): ByteArray {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateAesKey(forceRefresh))
+            val iv = cipher.iv // 12-byte KeyStore-generated random IV
+            val ciphertext = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
+            val out = ByteArray(iv.size + ciphertext.size)
+            System.arraycopy(iv, 0, out, 0, iv.size)
+            System.arraycopy(ciphertext, 0, out, iv.size, ciphertext.size)
+            return out
+        }
+        return try {
+            runOnce(forceRefresh = false)
+        } catch (_: Throwable) {
+            cachedKey = null
+            runOnce(forceRefresh = true)
+        }
     }
 
     private fun decryptUtf8(blob: ByteArray): String? {
         if (blob.size <= GCM_IV_BYTES + 16) return null
         val iv = blob.copyOfRange(0, GCM_IV_BYTES)
         val ciphertext = blob.copyOfRange(GCM_IV_BYTES, blob.size)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, getOrCreateAesKey(), GCMParameterSpec(GCM_TAG_BITS, iv))
-        val plainBytes = cipher.doFinal(ciphertext)
+        fun runOnce(forceRefresh: Boolean): String {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, getOrCreateAesKey(forceRefresh), GCMParameterSpec(GCM_TAG_BITS, iv))
+            val plainBytes = cipher.doFinal(ciphertext)
+            return try {
+                String(plainBytes, Charsets.UTF_8)
+            } finally {
+                plainBytes.fill(0)
+            }
+        }
         return try {
-            String(plainBytes, Charsets.UTF_8)
-        } finally {
-            plainBytes.fill(0)
+            runOnce(forceRefresh = false)
+        } catch (_: Throwable) {
+            cachedKey = null
+            runCatching { runOnce(forceRefresh = true) }.getOrNull()
         }
     }
 

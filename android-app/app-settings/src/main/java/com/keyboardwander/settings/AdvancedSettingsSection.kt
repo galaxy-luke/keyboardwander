@@ -535,6 +535,7 @@ class AdvancedSettingsSection(
     init {
         ergonomicsAndGesturesSection = ErgonomicsAndGesturesSection(
             context = activity,
+            ioExecutor = ioExecutor,
             initialPalette = activePalette,
             initialPrefs = currentPrefs,
             initialPreviewEnabled = initialPreviewEnabled,

@@ -216,6 +216,7 @@ class ZeroPiiDebugSection(
 
     fun renderPrefs(prefs: KeyboardWanderPrefs) {
         val enabled = prefs.debugPerfHudEnabled
+        val turnedOnNow = enabled && !perfMonitorEnabled
         perfMonitorEnabled = enabled
         syncingPrefs = true
         try {
@@ -226,7 +227,8 @@ class ZeroPiiDebugSection(
             syncingPrefs = false
         }
         perfPanelCard?.visibility = if (enabled) android.view.View.VISIBLE else android.view.View.GONE
-        if (enabled) {
+        // Only query SQLCipher status when toggled ON (never on every unrelated slider/switch edit!)
+        if (turnedOnNow) {
             refreshPerfMetricsAsync()
         }
     }
@@ -432,6 +434,13 @@ class ZeroPiiDebugSection(
             put("zhuyin_order_tolerance", prefs.zhuyinOrderTolerance)
             put("zhuyin_segment_edit", prefs.zhuyinSegmentEditEnabled)
             put("zhuyin_first_symbol_context_assoc", prefs.zhuyinFirstSymbolContextAssoc)
+            put("perf_hud_enabled", prefs.debugPerfHudEnabled)
+            put("haptic_enabled", prefs.hapticEnabled)
+            put("haptic_waveform_mode", prefs.hapticWaveformMode)
+            put("key_sound_enabled", prefs.keySoundEnabled)
+            put("key_sound_profile", prefs.keySoundProfile)
+            put("voice_spoken_punct_enabled", prefs.voiceSpokenPunctuationEnabled)
+            put("voice_noise_filter_level", prefs.voiceNoiseFilterLevel)
             put("voice_capsule_color", prefs.voiceCapsuleColor)
             put("zipformer_ctc_installed", OfflineModelRegistry.isZipformerCtcReady(activity))
             put("whisper_small_installed", OfflineModelRegistry.isWhisperSmallReady(activity))

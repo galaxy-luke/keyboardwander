@@ -20,14 +20,20 @@ object OfflineModelRegistry {
         "models/zipformer-small-zh-en",
     )
 
+    private const val DIR_CACHE_TTL_NS = 15_000_000_000L
+    private data class DirCacheEntry(val dir: File, val expiresAtNs: Long)
+    private val dirCache = java.util.concurrent.ConcurrentHashMap<String, DirCacheEntry>()
+
+    fun invalidateCache() {
+        dirCache.clear()
+    }
+
     private fun isDebuggableBuild(context: Context): Boolean =
         (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
 
     /** Direct Boot (BFU) guard: CE filesDir throws IllegalStateException before first user unlock! */
-    private fun isUserUnlockedSafe(context: Context): Boolean = runCatching {
-        val um = context.getSystemService(Context.USER_SERVICE) as? UserManager
-        um?.isUserUnlocked ?: true
-    }.getOrDefault(false)
+    private fun isUserUnlockedSafe(context: Context): Boolean =
+        UserUnlockCache.isUserUnlocked(context, fallbackWhenServiceMissing = true)
 
     fun zipformerCtcInternalDir(context: Context): File = File(context.filesDir, ZIPFORMER_CTC_DIR_REL)
 
@@ -37,7 +43,13 @@ object OfflineModelRegistry {
 
     private fun resolveDir(context: Context, relDir: String, validator: (File) -> Boolean): File? {
         if (!isUserUnlockedSafe(context)) return null
-        return runCatching {
+        val cacheKey = runCatching { "${context.filesDir.absolutePath}|$relDir" }.getOrDefault(relDir)
+        val nowNs = System.nanoTime()
+        dirCache[cacheKey]?.let { entry ->
+            if (nowNs < entry.expiresAtNs && entry.dir.isDirectory) return entry.dir
+            dirCache.remove(cacheKey)
+        }
+        val resolved = runCatching {
             val candidates = buildList {
                 add(File(context.filesDir, relDir))
                 if (isDebuggableBuild(context)) {
@@ -46,6 +58,11 @@ object OfflineModelRegistry {
             }
             candidates.firstOrNull { validator(it) }
         }.getOrNull()
+        // Only cache positive hits so newly installed models in another process are detected immediately.
+        if (resolved != null) {
+            dirCache[cacheKey] = DirCacheEntry(resolved, nowNs + DIR_CACHE_TTL_NS)
+        }
+        return resolved
     }
 
     fun resolveZipformerCtcDir(context: Context): File? =
