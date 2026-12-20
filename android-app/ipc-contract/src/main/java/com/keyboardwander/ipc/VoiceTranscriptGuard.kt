@@ -11,6 +11,7 @@ object VoiceTranscriptGuard {
     const val HYBRID_MIN_ACTIVE_SPEECH_MS_FOR_WHISPER = 1_200L
 
     private val WHISPER_SPECIAL_TOKEN_REGEX = Regex("""<\|[^|>]{1,32}\|>""")
+    private val CTC_SPECIAL_TOKEN_REGEX = Regex("""<\s*(?:sil|blk|eps|blank|unk|/?s)\s*>""", RegexOption.IGNORE_CASE)
     private val MUSIC_NOTE_REGEX = Regex("""[♪♫♬]+""")
     private val WHITESPACE_REGEX = Regex("""(?U)\s+""")
 
@@ -99,7 +100,8 @@ object VoiceTranscriptGuard {
      */
     fun sanitizeCtcText(raw: String): String {
         if (raw.isEmpty()) return ""
-        val collapsed = WHITESPACE_REGEX.replace(raw, " ").trim()
+        val withoutSpecial = CTC_SPECIAL_TOKEN_REGEX.replace(raw, " ")
+        val collapsed = WHITESPACE_REGEX.replace(withoutSpecial, " ").trim()
         if (collapsed.isEmpty()) return ""
         val sb = StringBuilder(collapsed.length)
         var i = 0

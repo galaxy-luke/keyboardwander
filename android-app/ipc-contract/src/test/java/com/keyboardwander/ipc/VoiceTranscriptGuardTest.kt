@@ -137,7 +137,58 @@ class VoiceTranscriptGuardTest {
         assertEquals("𠮷野家", VoiceTranscriptGuard.sanitizeCtcText("𠮷 野 家"))
         assertEquals("Hello World", VoiceTranscriptGuard.sanitizeCtcText("  Hello   World  "))
         assertEquals("好", VoiceTranscriptGuard.sanitizeCtcText("好"))
+        assertEquals("有推動作用", VoiceTranscriptGuard.sanitizeCtcText("有 推 動 作 用 <sil> <sil>"))
+        assertEquals("打開 Google Maps", VoiceTranscriptGuard.sanitizeCtcText("<sil> 打 開 <blk> Google Maps </s>"))
+        assertEquals("", VoiceTranscriptGuard.sanitizeCtcText("<sil> <blk> </s>"))
         assertEquals("", VoiceTranscriptGuard.sanitizeCtcText("  ， 。 ！ "))
         assertEquals("", VoiceTranscriptGuard.sanitizeCtcText(""))
+    }
+
+    @Test
+    fun voiceErrorClassifier_classifiesOomOrtShapeAndStripsPathsAndNonAscii() {
+        val oomFireRed = VoiceErrorClassifier.classify(
+            RuntimeException("OfflineRecognizer_decode: Failed to allocate memory for /data/user/0/pkg/model.int8.onnx 測試"),
+            KeyboardWanderPrefs.VOICE_FIRERED_CTC,
+            stage = "commit",
+        )
+        assertEquals("OOM", oomFireRed.code)
+        assertEquals("旗艦記憶體不足，請切極速", oomFireRed.userMessage)
+        assertTrue(oomFireRed.shouldReleaseRecognizer)
+        assertFalse(oomFireRed.diagSummary.contains("/data/user"))
+        assertFalse(oomFireRed.diagSummary.contains("測試"))
+        assertTrue(oomFireRed.diagSummary.contains("<path>"))
+
+        val oomZip = VoiceErrorClassifier.classify(
+            OutOfMemoryError("std::bad_alloc"),
+            KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC,
+            stage = "load",
+        )
+        assertEquals("OOM", oomZip.code)
+        assertEquals("記憶體不足，請重試 [OOM]", oomZip.userMessage)
+        assertTrue(oomZip.shouldReleaseRecognizer)
+
+        val shape = VoiceErrorClassifier.classify(
+            RuntimeException("OfflineRecognizer_decode: Invalid Conv output dimension 0"),
+            KeyboardWanderPrefs.VOICE_FIRERED_CTC,
+            stage = "commit",
+        )
+        assertEquals("SHAPE", shape.code)
+        assertFalse(shape.shouldReleaseRecognizer)
+
+        val ort = VoiceErrorClassifier.classify(
+            RuntimeException("OfflineRecognizer_decode: Non-zero status code returned"),
+            KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC,
+            stage = "tail",
+        )
+        assertEquals("ORT", ort.code)
+        assertTrue(ort.shouldReleaseRecognizer)
+
+        val cfg = VoiceErrorClassifier.classify(
+            IllegalArgumentException("Invalid OfflineRecognizerConfig: failed to create"),
+            KeyboardWanderPrefs.VOICE_WHISPER_SMALL,
+            stage = "load",
+        )
+        assertEquals("CFG", cfg.code)
+        assertTrue(cfg.shouldReleaseRecognizer)
     }
 }

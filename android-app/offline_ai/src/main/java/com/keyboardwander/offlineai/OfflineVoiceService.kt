@@ -23,6 +23,8 @@ import com.keyboardwander.ipc.KeyboardWanderPrefs
 import com.keyboardwander.ipc.OfflineModelRegistry
 import com.keyboardwander.ipc.VoiceAudioMeter
 import com.keyboardwander.ipc.VoiceContract
+import com.keyboardwander.ipc.VoiceErrorClassifier
+import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.BlockingQueue
 import java.util.concurrent.CountDownLatch
@@ -172,8 +174,38 @@ class OfflineVoiceService : Service() {
     @Volatile private var activeSessionIsGoogleSystem: Boolean = false
     @Volatile private var activeEngineModeHint: Int = 0
     @Volatile private var errorCount: Int = 0
+    @Volatile private var lastErrorCode: String = ""
+    @Volatile private var lastErrorDiag: String = ""
     @Volatile private var fgsPromoteNonce: Long = 0L
     @Volatile private var fgsPromoteLatch: CountDownLatch? = null
+
+    private fun recordVoiceFailure(
+        t: Throwable,
+        engineMode: Int,
+        stage: String,
+        allowRelease: Boolean = true,
+    ): VoiceErrorClassifier.ClassifiedError {
+        val classified = VoiceErrorClassifier.classify(t, engineMode, stage)
+        errorCount++
+        lastErrorCode = classified.code
+        lastErrorDiag = classified.diagSummary
+        if (allowRelease && classified.shouldReleaseRecognizer) {
+            modelStore.releaseOfflineOnly()
+        }
+        runCatching {
+            val diagJson = JSONObject().apply {
+                put("engine_mode", engineMode)
+                put("error_code", classified.code)
+                put("diag", classified.diagSummary)
+                put("errors", errorCount)
+                put("ttft_ms", modelStore.lastTtftMs)
+                put("rtf_x100", modelStore.lastRtfX100)
+                put("ts_epoch_s", System.currentTimeMillis() / 1000L)
+            }.toString()
+            KeyboardWanderPrefs.writeVoiceDiagSnapshot(this@OfflineVoiceService, diagJson)
+        }
+        return classified
+    }
 
     private val idleShutdownRunnable = Runnable {
         if (!recording.get() && activeNonce.get() == 0L && !serviceDestroyed.get()) {
@@ -510,9 +542,18 @@ class OfflineVoiceService : Service() {
             val whisperSmallReady = OfflineModelRegistry.isWhisperSmallReady(this@OfflineVoiceService)
             val fireRedCtcReady = OfflineModelRegistry.isFireRedCtcReady(this@OfflineVoiceService)
             val vadLoaded = modelStore.isVadLoaded()
-            return "{\"protocol\":${VoiceContract.PROTOCOL_VERSION},\"zipformer_ctc_ready\":$zipformerCtcReady," +
-                "\"whisper_small_ready\":$whisperSmallReady,\"firered_ctc_ready\":$fireRedCtcReady,\"vad_loaded\":$vadLoaded," +
-                "\"last_ttft_ms\":${modelStore.lastTtftMs},\"last_rtf_x100\":${modelStore.lastRtfX100},\"errors\":$errorCount}"
+            return JSONObject().apply {
+                put("protocol", VoiceContract.PROTOCOL_VERSION)
+                put("zipformer_ctc_ready", zipformerCtcReady)
+                put("whisper_small_ready", whisperSmallReady)
+                put("firered_ctc_ready", fireRedCtcReady)
+                put("vad_loaded", vadLoaded)
+                put("last_ttft_ms", modelStore.lastTtftMs)
+                put("last_rtf_x100", modelStore.lastRtfX100)
+                put("errors", errorCount)
+                if (lastErrorCode.isNotEmpty()) put("last_error_code", lastErrorCode)
+                if (lastErrorDiag.isNotEmpty()) put("last_error_diag", lastErrorDiag)
+            }.toString()
         }
     }
 
@@ -632,6 +673,7 @@ class OfflineVoiceService : Service() {
         var tailTaskEnqueued = false
         val modelsReady = AtomicBoolean(false)
         val modelFailed = AtomicBoolean(false)
+        val modelErrorEmitted = AtomicBoolean(false)
         val modelFailCode = AtomicInteger(VoiceContract.ERR_MODEL_MISSING)
         val modelFailDetail = AtomicReference<String?>(null)
         val vadReady = AtomicBoolean(false)
@@ -642,11 +684,16 @@ class OfflineVoiceService : Service() {
         var previewDisabledForSession = false
         var enqueuedCommit = false
 
+        val alreadyLoaded = modelStore.isOfflineLoadedFor(engineMode) && modelStore.isVadLoadedFor(vadThreshold)
+        val modelLoadLatch = CountDownLatch(if (alreadyLoaded) 0 else 1)
+
         try {
-            val alreadyLoaded = modelStore.isOfflineLoadedFor(engineMode) && modelStore.isVadLoadedFor(vadThreshold)
             if (alreadyLoaded) {
                 vadReady.set(modelStore.ensureSileroVad(vadThreshold, isCancelled = { isSessionKilled(sessionNonce) }))
                 modelsReady.set(true)
+            } else if (modelLoader.isShutdown) {
+                modelsReady.set(true)
+                modelLoadLatch.countDown()
             } else {
                 modelLoader.execute {
                     try {
@@ -665,11 +712,13 @@ class OfflineVoiceService : Service() {
                         }
                     } catch (t: Throwable) {
                         Log.e(TAG, "Offline ASR/VAD model load exception: ${t.javaClass.simpleName}: ${t.message}", t)
+                        val classified = recordVoiceFailure(t, engineMode, stage = "load")
                         modelFailCode.set(VoiceContract.ERR_ENGINE_ERR)
-                        modelFailDetail.set("模型載入失敗（記憶體不足或引擎異常）")
+                        modelFailDetail.set(classified.userMessage)
                         modelFailed.set(true)
                     } finally {
                         modelsReady.set(true)
+                        modelLoadLatch.countDown()
                     }
                 }
             }
@@ -699,10 +748,10 @@ class OfflineVoiceService : Service() {
                 activeNonce.get() == sessionNonce && !isSessionKilled(sessionNonce)
             ) {
                 if (modelFailed.get()) {
-                    if (!isSessionKilled(sessionNonce)) {
-                        errorCount++
+                    if (!isSessionKilled(sessionNonce) && modelErrorEmitted.compareAndSet(false, true)) {
                         val code = modelFailCode.get()
-                        val detail = modelFailDetail.get() ?: "Offline voice model load failed"
+                        if (code == VoiceContract.ERR_MODEL_MISSING) errorCount++
+                        val detail = modelFailDetail.get() ?: "模型載入失敗"
                         runCatching { callback.onError(sessionNonce, code, detail) }
                     }
                     return
@@ -854,10 +903,10 @@ class OfflineVoiceService : Service() {
                                                 }
                                             }
                                         } catch (t: Throwable) {
-                                            errorCount++
                                             previewDisabledForSession = true
                                             lastPreviewDurationMs.set(SystemClock.elapsedRealtime() - runStartMs)
                                             Log.e(TAG, "Preview decode failed: ${t.javaClass.simpleName}: ${t.message}", t)
+                                            recordVoiceFailure(t, engineMode, stage = "preview", allowRelease = false)
                                         } finally {
                                             lastPreviewFinishedMs.set(SystemClock.elapsedRealtime())
                                             NativePcmWipe.scrub(snapshot)
@@ -973,12 +1022,12 @@ class OfflineVoiceService : Service() {
                                             }
                                         } catch (t: Throwable) {
                                             commitFailed = true
-                                            errorCount++
                                             decodeErrorEmitted.set(true)
                                             Log.e(TAG, "Commit decode failed: ${t.javaClass.simpleName}: ${t.message}", t)
+                                            val classified = recordVoiceFailure(t, engineMode, stage = "commit")
                                             if (!isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce) {
                                                 runCatching {
-                                                    callback.onError(sessionNonce, VoiceContract.ERR_ENGINE_ERR, "語音辨識發生異常（可能記憶體不足）")
+                                                    callback.onError(sessionNonce, VoiceContract.ERR_ENGINE_ERR, classified.userMessage)
                                                 }
                                             }
                                         } finally {
@@ -1049,7 +1098,26 @@ class OfflineVoiceService : Service() {
                             var tailFailed = false
                             activeCommitRunning.set(true)
                             try {
-                                if (isSessionKilled(sessionNonce) || activeNonce.get() != sessionNonce || modelFailed.get()) {
+                                val loadWaitDeadlineMs = SystemClock.elapsedRealtime() + 15_000L
+                                while (modelLoadLatch.count > 0L) {
+                                    if (isSessionKilled(sessionNonce) || activeNonce.get() != sessionNonce) {
+                                        return@CancellableDecodeTask
+                                    }
+                                    if (SystemClock.elapsedRealtime() >= loadWaitDeadlineMs) break
+                                    runCatching { modelLoadLatch.await(100L, TimeUnit.MILLISECONDS) }
+                                }
+                                if (isSessionKilled(sessionNonce) || activeNonce.get() != sessionNonce) {
+                                    return@CancellableDecodeTask
+                                }
+                                if (modelFailed.get()) {
+                                    tailFailed = true
+                                    decodeErrorEmitted.set(true)
+                                    if (modelErrorEmitted.compareAndSet(false, true)) {
+                                        val code = modelFailCode.get()
+                                        if (code == VoiceContract.ERR_MODEL_MISSING) errorCount++
+                                        val detail = modelFailDetail.get() ?: "模型載入失敗"
+                                        runCatching { callback.onError(sessionNonce, code, detail) }
+                                    }
                                     return@CancellableDecodeTask
                                 }
                                 val ok = modelStore.ensureOfflineRecognizer(
@@ -1117,12 +1185,12 @@ class OfflineVoiceService : Service() {
                                 }
                             } catch (t: Throwable) {
                                 tailFailed = true
-                                errorCount++
                                 decodeErrorEmitted.set(true)
                                 Log.e(TAG, "Tail decode failed: ${t.javaClass.simpleName}: ${t.message}", t)
+                                val classified = recordVoiceFailure(t, engineMode, stage = "tail")
                                 if (!isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce) {
                                     runCatching {
-                                        callback.onError(sessionNonce, VoiceContract.ERR_ENGINE_ERR, "語音辨識發生異常（可能記憶體不足）")
+                                        callback.onError(sessionNonce, VoiceContract.ERR_ENGINE_ERR, classified.userMessage)
                                     }
                                 }
                             } finally {

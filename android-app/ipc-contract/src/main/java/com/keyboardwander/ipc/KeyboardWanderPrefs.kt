@@ -142,6 +142,8 @@ data class KeyboardWanderPrefs(
         private const val LOCK_NAME = "fk_prefs.lock"
         private const val METRICS_FILE_NAME = "fk_ime_metrics.json"
         private const val METRICS_LOCK_NAME = "fk_ime_metrics.lock"
+        private const val VOICE_DIAG_FILE_NAME = "fk_voice_diag.json"
+        private const val VOICE_DIAG_LOCK_NAME = "fk_voice_diag.lock"
         private const val RESIZE_TRIGGER_FILE = "fk_open_resize.flag"
 
         internal data class FileStamp(
@@ -160,6 +162,7 @@ data class KeyboardWanderPrefs(
 
         private val prefsLock = Any()
         private val metricsLock = Any()
+        private val voiceDiagLock = Any()
         private data class PrefsCache(val path: String, val stamp: FileStamp, val value: KeyboardWanderPrefs)
         @Volatile private var prefsCache: PrefsCache? = null
 
@@ -183,6 +186,7 @@ data class KeyboardWanderPrefs(
 
         private fun prefsFile(context: Context): File = File(deFilesDir(context), FILE_NAME)
         private fun metricsFile(context: Context): File = File(deFilesDir(context), METRICS_FILE_NAME)
+        private fun voiceDiagFile(context: Context): File = File(deFilesDir(context), VOICE_DIAG_FILE_NAME)
 
         private inline fun <T> withCrossProcessLock(
             inProcessMutex: Any,
@@ -508,6 +512,21 @@ data class KeyboardWanderPrefs(
 
         fun readImeMetricsSnapshot(context: Context): String {
             val f = metricsFile(context)
+            return if (f.isFile) runCatching { f.readText() }.getOrDefault("{}") else "{}"
+        }
+
+        fun writeVoiceDiagSnapshot(context: Context, json: String) {
+            runCatching {
+                val dir = deFilesDir(context)
+                val target = File(dir, VOICE_DIAG_FILE_NAME)
+                withCrossProcessLock(voiceDiagLock, dir, VOICE_DIAG_LOCK_NAME) {
+                    writeAtomicLocked(target) { fos -> fos.write(json.toByteArray(Charsets.UTF_8)) }
+                }
+            }
+        }
+
+        fun readVoiceDiagSnapshot(context: Context): String {
+            val f = voiceDiagFile(context)
             return if (f.isFile) runCatching { f.readText() }.getOrDefault("{}") else "{}"
         }
 

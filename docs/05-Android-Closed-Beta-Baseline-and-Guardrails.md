@@ -1,7 +1,7 @@
 # Android 封測期工程基線、版本矩陣、架構內購與防回歸百科
 
-> **文件定位**：本文件為 **鍵盤漫遊（Keyboard-Wander）** 在 **Android Google Play 封閉測試（Closed Testing）** 階段的單一完整參考手冊，涵蓋版本號與依賴矩陣、三行程架構、跨行程契約與 Play Billing 內購（加購／自願贊助）規格、資料資產清冊、已實作功能、工程與資安紅線、專案進度漂移，以及 `v0.6.1 → v1.4.6` 全歷史已修 Bug、系統衝突與防復發守則。
-> **使用原則**：凡未來提交任何新功能、修改建置／依賴／IPC／UI，或進行除錯時，必先參照本文件與 [AGENTS.md](../AGENTS.md)，嚴防重複踩雷或破壞物理隔離紅線。（最新基線：`v1.4.7 / versionCode 64`）
+> **文件定位**：本文件為 **鍵盤漫遊（Keyboard-Wander）** 在 **Android Google Play 封閉測試（Closed Testing）** 階段的單一完整參考手冊，涵蓋版本號與依賴矩陣、三行程架構、跨行程契約與 Play Billing 內購（加購／自願贊助）規格、資料資產清冊、已實作功能、工程與資安紅線、專案進度漂移，以及 `v0.6.1 → v1.4.8` 全歷史已修 Bug、系統衝突與防復發守則。
+> **使用原則**：凡未來提交任何新功能、修改建置／依賴／IPC／UI，或進行除錯時，必先參照本文件與 [AGENTS.md](../AGENTS.md)，嚴防重複踩雷或破壞物理隔離紅線。（最新基線：`v1.4.8 / versionCode 65`）
 
 ---
 
@@ -11,9 +11,9 @@
 | :--- | :--- |
 | **適用階段** | Android Google Play 封閉測試（Closed Testing Baseline） |
 | **快照日期** | `2026-12-20` |
-| **Git 基準版本** | `bdabcec`（`main` 分支，接續 `v1.4.6 (63)` 與官網同步發版 `v1.4.7 (64)`） |
+| **Git 基準版本** | `1c3438b`（`main` 分支，接續 `v1.4.7 (64)` 發版 `v1.4.8 (65)`） |
 | **套件識別碼（永久鎖定）** | `com.keyboardwander.ime` |
-| **現行版號** | `versionName = "1.4.7"` ／ `versionCode = 64` |
+| **現行版號** | `versionName = "1.4.8"` ／ `versionCode = 65` |
 | **Store Listing 應用程式名稱** | 繁中 `鍵盤漫遊 Keyboard-Wander 隱私輸入法`｜英文 `Keyboard-Wander` |
 | **Store 類別與分級** | 工具（Tools）｜普遍級（Everyone / IARC 3+） |
 | **官網與更新總機** | `https://keyboardwander.kiliancraft.com`（隱私 `/privacy`、條款 `/terms`、聯絡 `/#contact`、更新清單 `/manifest.json`） |
@@ -27,7 +27,7 @@
 | :--- | :--- | :--- | :--- |
 | **早期開發期** | `FongKey` | `com.fongkey.ime` / `.fongkeybak` | `v0.6.0`（`5380a21`）～ `v1.3.0-android-release-ready`（`c704de7`） |
 | **過渡更名期** | `FengKey`（風之鍵盤） | `com.fengkey.ime` / `feng543-workshop.com` | `v1.3.0-fengkey-launch`（`2b89f09`） |
-| **現行永久鎖定** | **`Keyboard-Wander`（鍵盤漫遊）** | **`com.keyboardwander.ime`** / **`.keyboardwanderbak`** / **`keyboardwander.kiliancraft.com`** | `43373b0` 起至今 **`v1.4.7 (64)`** |
+| **現行永久鎖定** | **`Keyboard-Wander`（鍵盤漫遊）** | **`com.keyboardwander.ime`** / **`.keyboardwanderbak`** / **`keyboardwander.kiliancraft.com`** | `43373b0` 起至今 **`v1.4.8 (65)`** |
 
 ---
 
@@ -84,7 +84,7 @@
 | **個人加密資料庫** | [EncryptedUserDb.kt](../android-app/ipc-contract/src/main/java/com/keyboardwander/ipc/EncryptedUserDb.kt) | **`SCHEMA_VERSION = 1`** | `fk_user.db`（AES-256）；上限 `4,096` 筆 boosts、`500` 筆快捷（trigger ≤ 32、expansion ≤ 512）。 |
 | **Zero-PII Debug 報表** | [worker.js](../admin-console/src/worker.js) | **`keyboardwander-zero-pii-v1`** | 上限 `16 KB` JSON；Worker 僅白名單保留 `12` 個純數值指標欄位（`abi`, `cold_start_us`, `keystrokes`, `p50/p95/p99_us`, `mapped_bytes`, `arena_peak`, `opencc_loaded`, `armor_active`, `user_db_mode`, `errors`）。 |
 
-### 1.5 App 完整版本演進里程碑（`versionCode 19 → 63`）
+### 1.5 App 完整版本演進里程碑（`versionCode 19 → 65`）
 
 | 階段 | `versionCode` | `versionName` | 核心交付與修正里程碑 |
 | :--- | :---: | :--- | :--- |
@@ -105,7 +105,8 @@
 | **左右防殼留白** | `61` | `1.4.4` | 新增預設 `8 dp`、可調 `0..20 dp` 左右防手機殼對稱保護留白（Schema v12 `sideEdgePaddingDp`），統一對齊鍵盤主體、工具列、候選列、語音條、翻譯條、緊湊條與浮動注音膠囊並維持滿版底色無缺口，疊加單手模式邊距且同步納入 `displayCutout` 與 `28 dp` 邊緣手勢排除區＋設定頁滑桿與即時預覽（`3334294`） |
 | **離線雙擎語音防幻覺** | `62` | `1.4.5` | 根治離線雙擎（`離線·雙`）預覽正確但確認後被 Whisper 覆寫成無關字／重複幻覺問題：新增 `VoiceTranscriptGuard` 括號雜訊標籤清洗與重複迴圈偵測、短詞／短語音（`< 5` 字或 `< 1.2s`）直出 Zipformer、PCM 靜音裁切（`VoiceAudioMeter.findActiveSpeechRange`）、`:ime` OpenCC 後同語系對帳守門，並補齊 `VoiceSessionController` 非同步 `utteranceId` 排序防覆寫與翻譯模式草稿提交 |
 | **3 階離線語音＋4 dp 邊距** | `63` | `1.4.6` | 升級為 **3 階單引擎離線語音**（附優勢說明並自動清除舊 v1.4.x 語音包）：`Zipformer-CTC 2025`（~350 MB，Apache-2.0）、`Whisper-small int8`（~358 MB，MIT）、`FireRedASR2-CTC zh_en`（~740 MB，Apache-2.0）；左右防誤觸邊距預設收窄為 `4 dp`（Schema v13 遷移保留自訂值）；完成全量 Code Review 加固（`038ca7d`） |
-| **現行封測基線（打字流暢＋語音深度加固）** | **`64`** | **`1.4.7`** | 深度稽核並修復打字遲頓與語音辨識問題：`OpenCcBridge` 雙槽快取根治簡體每字雙重重載字典、零配置二分搜尋 `lookupAssocSuffixesFast()` 加速首碼聯想與 `predictNext()`、收斂 `any_reverse_seen_` 與 Track B2 span DP、`:ime` `lastCommittedTail` 快取取代熱路徑 `getTextBeforeCursor(6, 0)` IPC、分離低優先 `dbExecutor`、減少 `TopToolbarView`/`CandidateBarView`/`KeyboardCanvasView`/`VoiceBarView` 冗餘重繪；`:offline_ai` 啟用 ORT `allow_spinning=0`、預覽完成時間自適應冷卻與慢機停用（Whisper/FireRed）、修復 `prewarm` 重置 VAD／`liveBuf` 過早清空／`ambientRms` 污染、Whisper `language_candidates="zh,en,ja,ko"` 與日韓幻覺過濾、`GoogleSystemSpeechBridge` 實例守衛與重試止損、`VoiceSessionController` 世代連線與空最終結果清草稿（僅預熱 `Zipformer-CTC`、3 分鐘、可用 RAM >= 1.5 GB）、`pcm_wipe.cpp` 64-bit 加速、`VoiceModelDownloader` 異步斷線與 HTTP 416 重試（**87 / 87 JVM 測試通過**） |
+| **打字流暢＋語音深度加固** | `64` | `1.4.7` | 深度稽核並修復打字遲頓與語音辨識問題：`OpenCcBridge` 雙槽快取根治簡體每字雙重重載字典、零配置二分搜尋 `lookupAssocSuffixesFast()` 加速首碼聯想與 `predictNext()`、收斂 `any_reverse_seen_` 與 Track B2 span DP、`:ime` `lastCommittedTail` 快取取代熱路徑 `getTextBeforeCursor(6, 0)` IPC、分離低優先 `dbExecutor`、減少 `TopToolbarView`/`CandidateBarView`/`KeyboardCanvasView`/`VoiceBarView` 冗餘重繪；`:offline_ai` 啟用 ORT `allow_spinning=0`、預覽完成時間自適應冷卻與慢機停用（Whisper/FireRed）、修復 `prewarm` 重置 VAD／`liveBuf` 過早清空／`ambientRms` 污染、Whisper `language_candidates="zh,en,ja,ko"` 與日韓幻覺過濾、`GoogleSystemSpeechBridge` 實例守衛與重試止損、`VoiceSessionController` 世代連線與空最終結果清草稿（僅預熱 `Zipformer-CTC`、3 分鐘、可用 RAM >= 1.5 GB）、`pcm_wipe.cpp` 64-bit 加速、`VoiceModelDownloader` 異步斷線與 HTTP 416 重試（`1c3438b`，87 / 87 JVM 測試通過） |
+| **現行封測基線（ORT 1.28.2 ARM64 記憶體抑制＋旗艦語音穩定化）** | **`65`** | **`1.4.8`** | 根治 `sherpa-onnx` v2.0.4 / ORT 1.28.2 ARM64 KleidiAI＋權重預打包導致 FireRedASR2-CTC（`旗艦 ▾`）記憶體暴漲 3.1× 觸發 `Ort::Exception` 異常：`VoiceModelStore` 於 `ort_cpu_mobile.config` 啟用 `session.disable_prepacking=1`、`mlas.disable_kleidiai=1` 與 `allow_spinning=0`（ARM64 記憶體降約 50%、冷啟動提速約 63%），補上短語音 `< 150 ms` 補零保護避免 4× Conv2d 下採樣崩潰與異常釋放 `releaseOfflineOnly()`；`OfflineVoiceService` 新增 `modelLoadLatch` 與 `modelErrorEmitted` 消除載入與尾段解碼競態；`VoiceTranscriptGuard.sanitizeCtcText()` 補清 `<sil>` / `<blk>` / `</s>`；新增純零個資 `VoiceErrorClassifier` 與設定頁 `voice_diag` 欄位回報精簡不截斷錯誤碼（`[OOM]` / `[ORT]` / `[SHAPE]` / `[CFG]`）（**88 / 88 JVM 測試通過**） |
 
 ### 1.6 Release 簽章 Keystore 規格與 AAB 打包參數
 

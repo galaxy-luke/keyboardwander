@@ -234,6 +234,8 @@ class ZeroPiiDebugSection(
         val prefs = KeyboardWanderPrefs.load(activity)
         val imeMetricsRaw = KeyboardWanderPrefs.readImeMetricsSnapshot(activity)
         val imeMetricsObj = runCatching { JSONObject(imeMetricsRaw) }.getOrElse { JSONObject() }
+        val voiceDiagRaw = KeyboardWanderPrefs.readVoiceDiagSnapshot(activity)
+        val voiceDiagObj = runCatching { JSONObject(voiceDiagRaw) }.getOrElse { JSONObject() }
         val vaultStatus = EncryptedUserDb.getStatus(activity)
 
         val root = JSONObject().apply {
@@ -256,6 +258,7 @@ class ZeroPiiDebugSection(
             put("vault_mounted", vaultStatus.mounted)
             put("vault_hw_tier", vaultStatus.hardwareTier)
             put("ime_numeric_metrics", imeMetricsObj)
+            put("voice_diag", voiceDiagObj)
         }
         return root.toString(2)
     }

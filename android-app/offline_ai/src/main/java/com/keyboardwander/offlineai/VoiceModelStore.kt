@@ -28,10 +28,19 @@ internal class VoiceModelStore(
     companion object {
         const val SAMPLE_RATE = 16_000
         const val VAD_WINDOW = 512 // 32ms at 16kHz (required by Silero VAD)
-        private const val ORT_CPU_NOSPIN_FILE = "ort_cpu_nospin.config"
+        private const val MIN_VALID_DECODE_SAMPLES = 800 // 50ms
+        private const val MIN_CONV_SAFE_SAMPLES = 2_400 // 150ms (~13 fbank frames, safe for 4x Conv2d subsampling)
+        private const val LEGACY_ORT_CPU_NOSPIN_FILE = "ort_cpu_nospin.config"
+        private const val ORT_CPU_CONFIG_FILE = "ort_cpu_mobile.config"
         private const val WHISPER_LANGUAGE_CANDIDATES = "zh,en,ja,ko"
-        private const val ORT_CPU_NOSPIN_CONTENT =
-            "SessionConfig.session.intra_op.allow_spinning=0\n" +
+        // Upstream sherpa-onnx#4557 (ORT 1.28.2 ARM64): KleidiAI + MLAS weight prepacking bloats
+        // int8 models to ~3.1x on-disk RAM (~2.3 GiB for 740 MB FireRedASR2-CTC), causing OOM on phones.
+        // Disabling prepacking + KleidiAI cuts RAM by ~50% and load time by ~63% with near-identical decode speed,
+        // while disabling thread spin-wait prevents ONNX worker threads from stalling IME touch responsiveness.
+        private const val ORT_CPU_CONFIG_CONTENT =
+            "SessionConfig.session.disable_prepacking=1\n" +
+                "SessionConfig.mlas.disable_kleidiai=1\n" +
+                "SessionConfig.session.intra_op.allow_spinning=0\n" +
                 "SessionConfig.session.inter_op.allow_spinning=0\n"
     }
 
@@ -55,9 +64,11 @@ internal class VoiceModelStore(
         val dir = ortConfigDir ?: return "cpu"
         return runCatching {
             if (!dir.exists()) dir.mkdirs()
-            val cfgFile = File(dir, ORT_CPU_NOSPIN_FILE)
-            if (!cfgFile.isFile || cfgFile.readText(Charsets.UTF_8) != ORT_CPU_NOSPIN_CONTENT) {
-                cfgFile.writeText(ORT_CPU_NOSPIN_CONTENT, Charsets.UTF_8)
+            val legacy = File(dir, LEGACY_ORT_CPU_NOSPIN_FILE)
+            if (legacy.isFile) runCatching { legacy.delete() }
+            val cfgFile = File(dir, ORT_CPU_CONFIG_FILE)
+            if (!cfgFile.isFile || cfgFile.readText(Charsets.UTF_8) != ORT_CPU_CONFIG_CONTENT) {
+                cfgFile.writeText(ORT_CPU_CONFIG_CONTENT, Charsets.UTF_8)
             }
             val abs = cfgFile.absolutePath
             if (cfgFile.isFile && cfgFile.canRead() && cfgFile.length() > 0L && !abs.contains(':')) {
@@ -134,13 +145,17 @@ internal class VoiceModelStore(
         }
     }
 
-    fun releaseAll() {
+    fun releaseOfflineOnly() {
         synchronized(offlineLock) {
             loadedEngineModeVolatile = 0
             loadedEngineMode = 0
             runCatching { offlineRecognizer?.release() }
             offlineRecognizer = null
         }
+    }
+
+    fun releaseAll() {
+        releaseOfflineOnly()
         synchronized(vadLock) {
             vadLoadedVolatile = false
             loadedVadThresholdVolatile = -1f
@@ -267,9 +282,18 @@ internal class VoiceModelStore(
     }
 
     fun decodeOfflineSamples(samples: FloatArray, engineMode: Int): String {
+        if (samples.size < MIN_VALID_DECODE_SAMPLES) return ""
         synchronized(offlineLock) {
             val recog = offlineRecognizer ?: return ""
             if (loadedEngineMode != engineMode) return ""
+            val padded: FloatArray? = if (samples.size < MIN_CONV_SAFE_SAMPLES) {
+                FloatArray(MIN_CONV_SAFE_SAMPLES).also { dst ->
+                    System.arraycopy(samples, 0, dst, 0, samples.size)
+                }
+            } else {
+                null
+            }
+            val feedSamples = padded ?: samples
             val t0 = SystemClock.elapsedRealtime()
             val stream = recog.createStream()
             return try {
@@ -278,16 +302,17 @@ internal class VoiceModelStore(
                     // phrases are not misdetected as unrelated scripts while keeping multilingual support.
                     stream.setOption("language_candidates", WHISPER_LANGUAGE_CANDIDATES)
                 }
-                stream.acceptWaveform(samples, SAMPLE_RATE)
+                stream.acceptWaveform(feedSamples, SAMPLE_RATE)
                 recog.decode(stream)
                 val raw = recog.getResult(stream).text.trim()
                 val decodeMs = SystemClock.elapsedRealtime() - t0
-                val audioMs = (samples.size * 1000L) / SAMPLE_RATE
+                val audioMs = (feedSamples.size * 1000L) / SAMPLE_RATE
                 lastTtftMs = decodeMs
                 lastRtfX100 = if (audioMs > 0) ((decodeMs * 100L) / audioMs).toInt() else 0
                 cleanTranscript(raw, engineMode)
             } finally {
                 stream.release()
+                if (padded != null) NativePcmWipe.scrub(padded)
             }
         }
     }
