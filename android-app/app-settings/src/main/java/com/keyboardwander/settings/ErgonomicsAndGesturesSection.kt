@@ -456,6 +456,14 @@ class ErgonomicsAndGesturesSection(
 
         addBoundSwitch(
             parent = parent,
+            title = "依各 App 獨立記憶中英與繁簡狀態",
+            subtitle = "各個 App 分別記住上次使用的中／英與繁／簡模式（僅存於記憶體、不寫入硬碟，密碼／網址／無痕欄不會覆蓋記憶）",
+            selector = { it.perAppLanguageMemory },
+            mutator = { cur, on -> cur.copy(perAppLanguageMemory = on) },
+        )
+
+        addBoundSwitch(
+            parent = parent,
             title = "頂部工具列自動收合（有複製或輸入即展開）",
             subtitle = "空白框預設收合；複製文字、打字或啟用工具時立即展開",
             selector = { it.toolbarAutoCollapse },

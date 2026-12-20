@@ -51,7 +51,7 @@ import java.util.concurrent.TimeUnit
 /**
  * Main Container Settings Shell (runs in default process, physically separated from :ime and :offline_ai).
  *
- * Hosts 4 top-level tabs (`基本` | `進階` | `操作教學` | `贊助`) with lazy tab inflation,
+ * Hosts 5 top-level tabs (`基本` | `進階` | `教學` | `官網` | `贊助`) with lazy tab inflation,
  * atomic delta persistence (`KeyboardWanderPrefs.updateAtomic` + `mutationSeq`),
  * a native bottom 5-second single-step undo banner, and unified download coordination.
  */
@@ -66,7 +66,8 @@ class SettingsActivity : Activity() {
         private const val TAB_BASIC = 0
         private const val TAB_ADVANCED = 1
         private const val TAB_GUIDE = 2
-        private const val TAB_SPONSOR = 3
+        private const val TAB_WEBSITE = 3
+        private const val TAB_SPONSOR = 4
 
         private const val STATE_SELECTED_TAB = "state_selected_tab"
         private const val STATE_ADV_EXPANDED_IDS = "state_adv_expanded_ids"
@@ -96,12 +97,14 @@ class SettingsActivity : Activity() {
 
     private val shellThemeAppliers = ArrayList<(ImeThemePalette) -> Unit>()
     private val guideThemeAppliers = ArrayList<(ImeThemePalette) -> Unit>()
+    private val websiteThemeAppliers = ArrayList<(ImeThemePalette) -> Unit>()
     private val sponsorThemeAppliers = ArrayList<(ImeThemePalette) -> Unit>()
 
     private var activePalette: ImeThemePalette = ThemeCatalog.resolve(ThemeCatalog.SYSTEM_AUTO_ID, false)
     private var lastAppliedBasicPalette: ImeThemePalette? = null
     private var lastAppliedAdvancedPalette: ImeThemePalette? = null
     private var lastAppliedGuidePalette: ImeThemePalette? = null
+    private var lastAppliedWebsitePalette: ImeThemePalette? = null
     private var lastAppliedSponsorPalette: ImeThemePalette? = null
 
     private var prefs: KeyboardWanderPrefs = KeyboardWanderPrefs()
@@ -113,14 +116,16 @@ class SettingsActivity : Activity() {
     private lateinit var tabBasicContainer: LinearLayout
     private lateinit var tabAdvancedContainer: LinearLayout
     private lateinit var tabGuideContainer: LinearLayout
+    private lateinit var tabWebsiteContainer: LinearLayout
     private lateinit var tabSponsorContainer: LinearLayout
-    private val tabButtons = ArrayList<TextView>(4)
+    private val tabButtons = ArrayList<TextView>(5)
     private var selectedTabIndex: Int = TAB_BASIC
 
     private var basicSection: BasicSettingsSection? = null
     private var advancedSection: AdvancedSettingsSection? = null
     private var sponsorSection: SupportAndSponsorSection? = null
     private var guideTabInflated: Boolean = false
+    private var websiteTabInflated: Boolean = false
     private var sponsorTabInflated: Boolean = false
     private var pendingRestoredAdvExpandedIds: ArrayList<String>? = null
 
@@ -227,6 +232,10 @@ class SettingsActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
         }
+        tabWebsiteContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
         tabSponsorContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
@@ -234,6 +243,7 @@ class SettingsActivity : Activity() {
         rootContainer.addView(tabBasicContainer)
         rootContainer.addView(tabAdvancedContainer)
         rootContainer.addView(tabGuideContainer)
+        rootContainer.addView(tabWebsiteContainer)
         rootContainer.addView(tabSponsorContainer)
 
         mainScrollView = ScrollView(this).apply {
@@ -719,6 +729,12 @@ class SettingsActivity : Activity() {
                     guideTabInflated = true
                 }
             }
+            TAB_WEBSITE -> {
+                if (!websiteTabInflated) {
+                    buildWebsiteTab(tabWebsiteContainer)
+                    websiteTabInflated = true
+                }
+            }
             TAB_SPONSOR -> {
                 if (!sponsorTabInflated) {
                     buildSponsorTab(tabSponsorContainer)
@@ -740,6 +756,7 @@ class SettingsActivity : Activity() {
         tabBasicContainer.visibility = if (target == TAB_BASIC) View.VISIBLE else View.GONE
         tabAdvancedContainer.visibility = if (target == TAB_ADVANCED) View.VISIBLE else View.GONE
         tabGuideContainer.visibility = if (target == TAB_GUIDE) View.VISIBLE else View.GONE
+        tabWebsiteContainer.visibility = if (target == TAB_WEBSITE) View.VISIBLE else View.GONE
         tabSponsorContainer.visibility = if (target == TAB_SPONSOR) View.VISIBLE else View.GONE
 
         refreshTabBarStyles()
@@ -1134,6 +1151,12 @@ class SettingsActivity : Activity() {
                     lastAppliedGuidePalette = palette
                 }
             }
+            TAB_WEBSITE -> {
+                if (websiteTabInflated && lastAppliedWebsitePalette != palette) {
+                    for (applier in websiteThemeAppliers) applier(palette)
+                    lastAppliedWebsitePalette = palette
+                }
+            }
             TAB_SPONSOR -> {
                 if (sponsorTabInflated && lastAppliedSponsorPalette != palette) {
                     for (applier in sponsorThemeAppliers) applier(palette)
@@ -1149,7 +1172,7 @@ class SettingsActivity : Activity() {
     }
 
     // -------------------------------------------------------------------------
-    // Top Brand Header & 4-Tab Bar (基本 | 進階 | 操作教學 | 贊助)
+    // Top Brand Header & 5-Tab Bar (基本 | 進階 | 教學 | 官網 | 贊助)
     // -------------------------------------------------------------------------
     private fun buildBrandHeader(parent: LinearLayout) {
         val bar = LinearLayout(this).apply {
@@ -1224,7 +1247,7 @@ class SettingsActivity : Activity() {
             ).apply { bottomMargin = dp(14f) }
         }
         tabButtons.clear()
-        val titles = listOf("基本", "進階", "操作教學", "贊助")
+        val titles = listOf("基本", "進階", "教學", "官網", "贊助")
         titles.forEachIndexed { idx, title ->
             val btn = TextView(this).apply {
                 text = title
@@ -1232,7 +1255,7 @@ class SettingsActivity : Activity() {
                 maxLines = 1
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                 typeface = Typeface.DEFAULT_BOLD
-                setPadding(dp(5f), dp(8f), dp(5f), dp(8f))
+                setPadding(dp(4f), dp(8f), dp(4f), dp(8f))
                 background = GradientDrawable().apply { cornerRadius = dp(9f).toFloat() }
                 setOnClickListener { selectSettingsTab(idx, persistPrimaryTab = true) }
             }
@@ -1240,9 +1263,9 @@ class SettingsActivity : Activity() {
             val lp = LinearLayout.LayoutParams(
                 0,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
-                if (idx == TAB_SPONSOR) 0.88f else 1f,
+                1f,
             ).apply {
-                if (idx == TAB_SPONSOR) marginStart = dp(4f)
+                if (idx == TAB_SPONSOR) marginStart = dp(3f)
             }
             bar.addView(btn, lp)
         }
@@ -1375,12 +1398,17 @@ class SettingsActivity : Activity() {
             }
             parent.addView(card)
         }
-
-        OfficialLinksSection(this, guideThemeAppliers).buildInto(parent)
     }
 
     // -------------------------------------------------------------------------
-    // Tab 3: Single Dedicated High-Contrast Sponsor Tab (贊助)
+    // Tab 3: Dedicated Official Website & Support Tab (官網)
+    // -------------------------------------------------------------------------
+    private fun buildWebsiteTab(parent: LinearLayout) {
+        OfficialLinksSection(this, websiteThemeAppliers).buildInto(parent)
+    }
+
+    // -------------------------------------------------------------------------
+    // Tab 4: Single Dedicated High-Contrast Sponsor Tab (贊助)
     // -------------------------------------------------------------------------
     private fun buildSponsorTab(parent: LinearLayout) {
         val card = LinearLayout(this).apply {

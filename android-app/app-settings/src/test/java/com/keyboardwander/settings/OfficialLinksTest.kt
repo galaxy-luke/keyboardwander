@@ -13,6 +13,8 @@ class OfficialLinksTest {
         assertEquals("$base/#contact", OfficialLinks.CONTACT_URL)
         assertEquals("$base/privacy", OfficialLinks.PRIVACY_URL)
         assertEquals("$base/terms", OfficialLinks.TERMS_URL)
+        assertEquals("https://github.com/galaxy-luke/keyboardwander/issues", OfficialLinks.GITHUB_ISSUES_URL)
+        assertEquals("keyboardwander@kiliancraft.com", OfficialLinks.SUPPORT_EMAIL)
         assertEquals(base, ManifestUpdater.OFFICIAL_WEBSITE_URL)
 
         listOf(

@@ -780,6 +780,26 @@ class KeyboardWanderIpcUnitTest {
         }
     }
 
+    @Test
+    fun perAppLanguageMemoryDefaultsTrueAndPersistsRoundTrip() {
+        assertTrue(KeyboardWanderPrefs().perAppLanguageMemory)
+        val tmp = File.createTempFile("fk_per_app_lang_test", ".properties")
+        try {
+            tmp.writeText("schemaVersion=13\n")
+            assertTrue(KeyboardWanderPrefs.loadFromFile(tmp).perAppLanguageMemory)
+
+            val offProps = KeyboardWanderPrefs.toProperties(KeyboardWanderPrefs(perAppLanguageMemory = false))
+            tmp.outputStream().use { offProps.store(it, null) }
+            assertFalse(KeyboardWanderPrefs.loadFromFile(tmp).perAppLanguageMemory)
+
+            val onProps = KeyboardWanderPrefs.toProperties(KeyboardWanderPrefs(perAppLanguageMemory = true))
+            tmp.outputStream().use { onProps.store(it, null) }
+            assertTrue(KeyboardWanderPrefs.loadFromFile(tmp).perAppLanguageMemory)
+        } finally {
+            tmp.delete()
+        }
+    }
+
     private fun contrastRatio(fg: Int, bg: Int): Double {
         val l1 = relativeLuminance(fg)
         val l2 = relativeLuminance(bg)

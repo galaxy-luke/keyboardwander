@@ -144,6 +144,9 @@ class KeyboardWanderImeService : InputMethodService() {
     private var shiftState: ShiftState = ShiftState.OFF
     private var lastShiftTapMs: Long = 0L
     private var simplifiedMode: Boolean = false
+    private val perAppLangCache = PerAppInputStateCache()
+    private var currentAppPackageName: String? = null
+    private var currentFieldAllowsLanguageMemory: Boolean = false
     private var armorActive: Boolean = false
     private var manualIncognito: Boolean = false
     private var hasTypedInSession: Boolean = false
@@ -1768,7 +1771,6 @@ class KeyboardWanderImeService : InputMethodService() {
             cachedVoiceReadyMode == engineModeNow -> cachedVoiceReady
             else -> false
         }
-        topToolbar.setSimplifiedMode(simplifiedMode)
         topToolbar.showStatus(null)
         voiceTempShowKeyboard = false
         hasTypedInSession = false
@@ -1791,16 +1793,46 @@ class KeyboardWanderImeService : InputMethodService() {
 
         isPasswordField = isPasswordInputField(info)
         val isNumericField = isNumericInputField(info)
+        val isAsciiOnly = isAsciiOnlyField(info)
+        financialArmorCategory = if (prefs.financialAutoArmorEnabled) {
+            FinancialArmorRegistry.matchCategory(info?.packageName)
+        } else {
+            null
+        }
+        val sensitive = isSensitiveInputField(info) || financialArmorCategory != null ||
+            !isUserUnlockedSafe() || isDeviceLockedSafe()
+        armorActive = sensitive
+
+        if (!prefs.perAppLanguageMemory) {
+            perAppLangCache.clear()
+        }
+        currentAppPackageName = info?.packageName
+        currentFieldAllowsLanguageMemory = !isNumericField && !isPasswordField && !isAsciiOnly &&
+            !sensitive && !manualIncognito && !currentAppPackageName.isNullOrBlank()
+        val rememberedAppLang = perAppLangCache.lookup(
+            packageName = currentAppPackageName,
+            enabled = prefs.perAppLanguageMemory,
+            eligibleField = currentFieldAllowsLanguageMemory,
+        )
+        if (prefs.perAppLanguageMemory) {
+            simplifiedMode = rememberedAppLang?.simplifiedMode ?: false
+        }
+        topToolbar.setSimplifiedMode(simplifiedMode)
+        if (::voiceBar.isInitialized) voiceBar.setSimplifiedMode(simplifiedMode)
+        engine?.setOpenCcMode(activeOpenCcModeId())
+
         mode = when {
             isNumericField -> KeyboardMode.NUMPAD
             isPasswordField -> KeyboardMode.QWERTY_PASSWORD
-            isAsciiOnlyField(info) -> KeyboardMode.QWERTY_EN
+            isAsciiOnly -> KeyboardMode.QWERTY_EN
+            rememberedAppLang != null ->
+                if (rememberedAppLang.englishMode) KeyboardMode.QWERTY_EN else preferredChineseMode()
             else -> preferredChineseMode()
         }
         if (isPasswordField) {
             lastAlphaMode = KeyboardMode.QWERTY_PASSWORD
         } else if (lastAlphaMode == KeyboardMode.QWERTY_PASSWORD) {
-            lastAlphaMode = if (isAsciiOnlyField(info)) KeyboardMode.QWERTY_EN else preferredChineseMode()
+            lastAlphaMode = if (isAsciiOnly) KeyboardMode.QWERTY_EN else preferredChineseMode()
         }
         if (mode == KeyboardMode.DAQIAN_41 || mode == KeyboardMode.ZHUYIN_ETEN26 ||
             mode == KeyboardMode.ZHUYIN_HSU26 || mode == KeyboardMode.ZHUYIN_3X4 ||
@@ -1812,14 +1844,6 @@ class KeyboardWanderImeService : InputMethodService() {
         shiftState = ShiftState.OFF
         lastShiftTapMs = 0L
 
-        financialArmorCategory = if (prefs.financialAutoArmorEnabled) {
-            FinancialArmorRegistry.matchCategory(info?.packageName)
-        } else {
-            null
-        }
-        val sensitive = isSensitiveInputField(info) || financialArmorCategory != null ||
-            !isUserUnlockedSafe() || isDeviceLockedSafe()
-        armorActive = sensitive
         if (financialArmorCategory != null && !isPasswordField) {
             topToolbar.showStatus("金融裝甲已自動啟用（${financialArmorCategory}）")
         }
@@ -3207,6 +3231,7 @@ class KeyboardWanderImeService : InputMethodService() {
                 lastAlphaMode = mode
                 shiftState = ShiftState.OFF
                 lastShiftTapMs = 0L
+                recordCurrentAppLanguageState()
                 if (mode == KeyboardMode.QWERTY_EN && showingNextPredictions) {
                     showingNextPredictions = false
                     currentNextPredictions = emptyList()
@@ -3999,6 +4024,7 @@ class KeyboardWanderImeService : InputMethodService() {
         keyboardView.applyPrefs(prefs)
         mode = preferredChineseMode()
         lastAlphaMode = mode
+        recordCurrentAppLanguageState()
         ioExecutor.execute {
             KeyboardWanderPrefs.updateAtomic(this@KeyboardWanderImeService) { cur -> cur.copy(zhInputMode = nextZhPref) }
         }
@@ -4428,17 +4454,35 @@ class KeyboardWanderImeService : InputMethodService() {
         }
     }
 
+    private fun activeOpenCcModeId(): Int = if (simplifiedMode) {
+        if (prefs.openccRegionalIdioms) NativeCoreEngine.OPENCC_TW_TO_SP else NativeCoreEngine.OPENCC_TW_TO_S
+    } else {
+        NativeCoreEngine.OPENCC_OFF
+    }
+
+    private fun isCurrentAlphaEnglish(): Boolean =
+        mode == KeyboardMode.QWERTY_EN ||
+            ((mode == KeyboardMode.SYMBOLS_123 || mode == KeyboardMode.SYMBOLS_MORE) &&
+                lastAlphaMode == KeyboardMode.QWERTY_EN)
+
+    private fun recordCurrentAppLanguageState() {
+        perAppLangCache.record(
+            packageName = currentAppPackageName,
+            englishMode = isCurrentAlphaEnglish(),
+            simplifiedMode = simplifiedMode,
+            enabled = prefs.perAppLanguageMemory,
+            eligibleField = currentFieldAllowsLanguageMemory && !armorActive && !manualIncognito && !isPasswordField,
+        )
+    }
+
     private fun toggleTradSimp() {
         simplifiedMode = !simplifiedMode
-        val modeId = if (simplifiedMode) {
-            if (prefs.openccRegionalIdioms) NativeCoreEngine.OPENCC_TW_TO_SP else NativeCoreEngine.OPENCC_TW_TO_S
-        } else {
-            NativeCoreEngine.OPENCC_OFF
-        }
+        val modeId = activeOpenCcModeId()
         engine?.setOpenCcMode(modeId)
         topToolbar.setSimplifiedMode(simplifiedMode)
         if (::voiceBar.isInitialized) voiceBar.setSimplifiedMode(simplifiedMode)
         if (::handwritingPad.isInitialized) handwritingPad.setSimplifiedMode(simplifiedMode)
+        recordCurrentAppLanguageState()
         syncKeyboardLayout()
         diag.record(DiagnosticsRingBuffer.EVT_OPENCC_TOGGLED, arg0 = modeId)
     }

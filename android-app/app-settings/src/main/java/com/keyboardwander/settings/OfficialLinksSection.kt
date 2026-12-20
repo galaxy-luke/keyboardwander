@@ -1,10 +1,14 @@
 package com.keyboardwander.settings
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Build
 import android.util.TypedValue
 import android.view.Gravity
 import android.widget.LinearLayout
@@ -20,6 +24,8 @@ object OfficialLinks {
     const val CONTACT_URL = "https://keyboardwander.kiliancraft.com/#contact"
     const val PRIVACY_URL = "https://keyboardwander.kiliancraft.com/privacy"
     const val TERMS_URL = "https://keyboardwander.kiliancraft.com/terms"
+    const val GITHUB_ISSUES_URL = "https://github.com/galaxy-luke/keyboardwander/issues"
+    const val SUPPORT_EMAIL = "keyboardwander@kiliancraft.com"
 }
 
 /**
@@ -43,8 +49,8 @@ internal fun openExternalBrowserUrl(
 }
 
 /**
- * Plan A: Official Website & Contact Us card rendered at the bottom of the Gesture Guide tab.
- * Uses external browser Intents only; the Sponsor tab stays strictly free of external links.
+ * Dedicated Official Website & Support tab content (Tab 3: 官網).
+ * Uses external browser Intents only (zero embedded WebView); keeps the Sponsor tab strictly free of external links.
  */
 internal class OfficialLinksSection(
     private val activity: Activity,
@@ -54,48 +60,133 @@ internal class OfficialLinksSection(
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, activity.resources.displayMetrics).toInt()
 
     fun buildInto(parent: LinearLayout) {
-        val contactCard = LinearLayout(activity).apply {
+        val mainCard = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14f), dp(14f), dp(14f), dp(12f))
-            background = GradientDrawable().apply { cornerRadius = dp(14f).toFloat() }
+            setPadding(dp(14f), dp(14f), dp(14f), dp(14f))
+            background = GradientDrawable().apply { cornerRadius = dp(16f).toFloat() }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             ).apply {
-                topMargin = dp(6f)
-                bottomMargin = dp(14f)
+                bottomMargin = dp(10f)
             }
         }
-        val contactTitle = TextView(activity).apply {
-            text = "官方網站 ＆ 問題回報"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+        val titleTv = TextView(activity).apply {
+            text = "鍵盤漫遊官方網站 ＆ 問題回報"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
             typeface = Typeface.DEFAULT_BOLD
         }
-        val contactDesc = TextView(activity).apply {
-            text = "遇到使用問題、功能建議，或需檢視完整隱私白皮書與最新版本公告，歡迎前往官網「聯絡我們」留言回報（以外部瀏覽器開啟，鍵盤本體維持物理零聯網）。"
+        val descTv = TextView(activity).apply {
+            text = "檢視完整產品特色、更新公告與抗量子安全白皮書，或前往官網「聯絡我們」留言回報。以下皆透過系統外部瀏覽器開啟，App 不內嵌 WebView，鍵盤本體維持物理零聯網。"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f)
             setLineSpacing(dp(2f).toFloat(), 1f)
-            setPadding(0, dp(4f), 0, dp(10f))
+            setPadding(0, dp(4f), 0, dp(12f))
         }
-        val contactPrimaryBtn = TextView(activity).apply {
-            text = "前往官網「聯絡我們」回報 ↗"
+        val websitePrimaryBtn = TextView(activity).apply {
+            text = "開啟鍵盤漫遊官方網站 ↗"
             gravity = Gravity.CENTER
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.8f)
             typeface = Typeface.DEFAULT_BOLD
             minimumHeight = dp(44f)
             setPadding(dp(14f), dp(10f), dp(14f), dp(10f))
             background = GradientDrawable().apply { cornerRadius = dp(11f).toFloat() }
-            setOnClickListener { openExternalBrowserUrl(activity, OfficialLinks.CONTACT_URL) }
+            setOnClickListener { openExternalBrowserUrl(activity, OfficialLinks.WEBSITE_URL) }
         }
-        val websiteSecondaryBtn = TextView(activity).apply {
-            text = "開啟鍵盤漫遊官方網站 ↗"
+        val contactSecondaryBtn = TextView(activity).apply {
+            text = "前往官網「聯絡我們」回報問題 ↗"
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
             minimumHeight = dp(42f)
             setPadding(dp(14f), dp(9f), dp(14f), dp(9f))
             background = GradientDrawable().apply { cornerRadius = dp(11f).toFloat() }
-            setOnClickListener { openExternalBrowserUrl(activity, OfficialLinks.WEBSITE_URL) }
+            setOnClickListener { openExternalBrowserUrl(activity, OfficialLinks.CONTACT_URL) }
+        }
+        val githubSecondaryBtn = TextView(activity).apply {
+            text = "前往 GitHub Issues 問題追蹤 ↗"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.DEFAULT_BOLD
+            minimumHeight = dp(42f)
+            setPadding(dp(14f), dp(9f), dp(14f), dp(9f))
+            background = GradientDrawable().apply { cornerRadius = dp(11f).toFloat() }
+            setOnClickListener { openExternalBrowserUrl(activity, OfficialLinks.GITHUB_ISSUES_URL, "GitHub Issues") }
+        }
+
+        mainCard.addView(titleTv)
+        mainCard.addView(descTv)
+        mainCard.addView(
+            websitePrimaryBtn,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = dp(8f) },
+        )
+        mainCard.addView(
+            contactSecondaryBtn,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = dp(8f) },
+        )
+        mainCard.addView(
+            githubSecondaryBtn,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+
+        val infoCard = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14f), dp(14f), dp(14f), dp(12f))
+            background = GradientDrawable().apply { cornerRadius = dp(16f).toFloat() }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                bottomMargin = dp(14f)
+            }
+        }
+        val infoTitle = TextView(activity).apply {
+            text = "官方聯絡資訊 ＆ 隱私條款"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val pkgInfo = runCatching { activity.packageManager.getPackageInfo(activity.packageName, 0) }.getOrNull()
+        val versionName = pkgInfo?.versionName ?: "unknown"
+        val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            pkgInfo?.longVersionCode ?: 0L
+        } else {
+            @Suppress("DEPRECATION")
+            (pkgInfo?.versionCode ?: 0).toLong()
+        }
+        val metaTv = TextView(activity).apply {
+            text = "目前版本：v$versionName ($versionCode)\n" +
+                "官方網站：${OfficialLinks.WEBSITE_URL}\n" +
+                "客服信箱：${OfficialLinks.SUPPORT_EMAIL}\n" +
+                "提示：回報異常時可先至「進階 → 抗量子雙簽章更新核驗 ＆ 零個資回報」一鍵複製零個資診斷 JSON。"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setLineSpacing(dp(2.5f).toFloat(), 1f)
+            setPadding(0, dp(6f), 0, dp(10f))
+        }
+        val copyEmailBtn = TextView(activity).apply {
+            text = "複製客服信箱（${OfficialLinks.SUPPORT_EMAIL}）"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            minimumHeight = dp(40f)
+            setPadding(dp(12f), dp(8f), dp(12f), dp(8f))
+            background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat() }
+            setOnClickListener {
+                val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                cm?.setPrimaryClip(ClipData.newPlainText("Keyboard-Wander Support Email", OfficialLinks.SUPPORT_EMAIL))
+                SettingsFeedbackGuard.showToast(
+                    activity,
+                    "已複製客服信箱：${OfficialLinks.SUPPORT_EMAIL}",
+                    Toast.LENGTH_SHORT,
+                )
+            }
         }
         val legalRow = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -104,18 +195,18 @@ internal class OfficialLinksSection(
         }
         val privacyLink = TextView(activity).apply {
             text = "隱私權政策 ↗"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(10f), dp(4f), dp(10f), dp(4f))
             setOnClickListener { openExternalBrowserUrl(activity, OfficialLinks.PRIVACY_URL) }
         }
         val legalDot = TextView(activity).apply {
             text = "·"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
         }
         val termsLink = TextView(activity).apply {
             text = "使用條款與授權 ↗"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(10f), dp(4f), dp(10f), dp(4f))
             setOnClickListener { openExternalBrowserUrl(activity, OfficialLinks.TERMS_URL) }
@@ -124,42 +215,43 @@ internal class OfficialLinksSection(
         legalRow.addView(legalDot)
         legalRow.addView(termsLink)
 
-        contactCard.addView(contactTitle)
-        contactCard.addView(contactDesc)
-        contactCard.addView(
-            contactPrimaryBtn,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { bottomMargin = dp(8f) },
-        )
-        contactCard.addView(
-            websiteSecondaryBtn,
+        infoCard.addView(infoTitle)
+        infoCard.addView(metaTv)
+        infoCard.addView(
+            copyEmailBtn,
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             ),
         )
-        contactCard.addView(legalRow)
+        infoCard.addView(legalRow)
 
         themeAppliers.add { p ->
-            (contactCard.background as? GradientDrawable)?.apply {
-                setColor(p.appSurface)
-                setStroke(dp(1f), p.appBorder)
+            for (card in listOf(mainCard, infoCard)) {
+                (card.background as? GradientDrawable)?.apply {
+                    setColor(p.appSurface)
+                    setStroke(dp(1f), p.appBorder)
+                }
             }
-            contactTitle.setTextColor(p.appTextPrimary)
-            contactDesc.setTextColor(p.appTextSecondary)
-            contactPrimaryBtn.setTextColor(p.accentText)
-            (contactPrimaryBtn.background as? GradientDrawable)?.setColor(p.accentBg)
-            websiteSecondaryBtn.setTextColor(p.appTextPrimary)
-            (websiteSecondaryBtn.background as? GradientDrawable)?.apply {
-                setColor(p.appBg)
-                setStroke(dp(1f), p.appBorder)
+            titleTv.setTextColor(p.appTextPrimary)
+            descTv.setTextColor(p.appTextSecondary)
+            websitePrimaryBtn.setTextColor(p.accentText)
+            (websitePrimaryBtn.background as? GradientDrawable)?.setColor(p.accentBg)
+            for (btn in listOf(contactSecondaryBtn, githubSecondaryBtn, copyEmailBtn)) {
+                btn.setTextColor(p.appTextPrimary)
+                (btn.background as? GradientDrawable)?.apply {
+                    setColor(p.appBg)
+                    setStroke(dp(1f), p.appBorder)
+                }
             }
+            infoTitle.setTextColor(p.appTextPrimary)
+            metaTv.setTextColor(p.appTextSecondary)
             privacyLink.setTextColor(p.accentBg)
             legalDot.setTextColor(p.appTextSecondary)
             termsLink.setTextColor(p.accentBg)
         }
-        parent.addView(contactCard)
+
+        parent.addView(mainCard)
+        parent.addView(infoCard)
     }
 }

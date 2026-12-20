@@ -53,6 +53,7 @@ data class KeyboardWanderPrefs(
     val zhuyinFirstSymbolContextAssoc: Boolean = true, // Context-aware prev 1-2 char association on 1st Bopomofo symbol
     val englishSuggestionsEnabled: Boolean = true, // Show English spelling suggestion cards (OFF = raw direct char output)
     val englishAutoCorrect: Boolean = false,  // Off by default: Space keeps literal typed letters (e.g. 'fo' stays 'fo')
+    val perAppLanguageMemory: Boolean = true, // Remember per-app CN/EN & Trad/Simp state in RAM only (Zero-PII)
     val showToolbarVoiceIcon: Boolean = true, // Shown by default to the right of [a文] on TopToolbar; hidden in password/armor modes
     val numberRowZhuyin: Boolean = false,     // Permanent 1-0 row above Daqian 41-key
     val numberRowEnglish: Boolean = false,    // Permanent 1-0 row above English QWERTY
@@ -341,6 +342,7 @@ data class KeyboardWanderPrefs(
                 zhuyinFirstSymbolContextAssoc = p.getProperty("zhuyinFirstSymbolContextAssoc")?.toBooleanStrictOrNull() ?: true,
                 englishSuggestionsEnabled = p.getProperty("englishSuggestionsEnabled")?.toBooleanStrictOrNull() ?: true,
                 englishAutoCorrect = p.getProperty("englishAutoCorrect")?.toBooleanStrictOrNull() ?: false,
+                perAppLanguageMemory = p.getProperty("perAppLanguageMemory")?.toBooleanStrictOrNull() ?: true,
                 showToolbarVoiceIcon = toolbarVoiceDefault,
                 numberRowZhuyin = p.getProperty("numberRowZhuyin")?.toBooleanStrictOrNull() ?: false,
                 numberRowEnglish = p.getProperty("numberRowEnglish")?.toBooleanStrictOrNull() ?: false,
@@ -416,6 +418,7 @@ data class KeyboardWanderPrefs(
             setProperty("zhuyinFirstSymbolContextAssoc", prefs.zhuyinFirstSymbolContextAssoc.toString())
             setProperty("englishSuggestionsEnabled", prefs.englishSuggestionsEnabled.toString())
             setProperty("englishAutoCorrect", prefs.englishAutoCorrect.toString())
+            setProperty("perAppLanguageMemory", prefs.perAppLanguageMemory.toString())
             setProperty("showToolbarVoiceIcon", prefs.showToolbarVoiceIcon.toString())
             setProperty("numberRowZhuyin", prefs.numberRowZhuyin.toString())
             setProperty("numberRowEnglish", prefs.numberRowEnglish.toString())
