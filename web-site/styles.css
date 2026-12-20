@@ -411,6 +411,37 @@ section {
 }
 
 /* Crypto Wallet Sponsorship Card */
+.crypto-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-block-end: 12px;
+}
+.crypto-tab {
+  appearance: none;
+  background: var(--surface);
+  color: var(--text);
+  border: 1.2px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 7px 8px;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: center;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.crypto-tab:hover {
+  border-color: var(--accent);
+}
+.crypto-tab.is-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+.crypto-panel[hidden] {
+  display: none;
+}
 .net-pills {
   display: flex;
   flex-wrap: wrap;

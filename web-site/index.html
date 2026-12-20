@@ -469,32 +469,84 @@
             </div>
           </article>
           <article class="card tone-sage">
-            <span class="tag">加密貨幣 · EVM 多鏈 · USDT</span>
+            <span class="tag">加密貨幣 · 5 條主流鏈 · USDT</span>
             <h3>USDT 加密貨幣自願贊助</h3>
             <p style="margin-bottom:10px;">
-              同一個 EVM 錢包地址支援下列三條主流網路（可直接複製地址或展開 QR Code 掃碼）：
+              請先選擇您要轉帳的區塊鏈網路，再複製對應地址或展開 QR Code 掃碼：
             </p>
-            <div class="net-pills" aria-label="支援的 USDT 網路">
-              <span class="pill">Ethereum (ERC-20)</span>
-              <span class="pill">BNB Smart Chain (BEP-20)</span>
-              <span class="pill">Avalanche C-Chain</span>
+            <div class="crypto-tabs" role="tablist" aria-label="選擇 USDT 收款網路">
+              <button class="crypto-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="usdtPanelEvm" data-crypto-tab="evm">EVM 三鏈</button>
+              <button class="crypto-tab" type="button" role="tab" aria-selected="false" aria-controls="usdtPanelTron" data-crypto-tab="tron">TRON</button>
+              <button class="crypto-tab" type="button" role="tab" aria-selected="false" aria-controls="usdtPanelSol" data-crypto-tab="sol">Solana</button>
             </div>
-            <div class="wallet-box">
-              <code id="usdtAddress">0x2b4C9A3402fd0F79b52547f1D30D133d0d585f68</code>
-            </div>
-            <div class="cta-row" style="margin-bottom:10px;">
-              <button class="btn btn-primary" type="button" data-copy-target="usdtAddress" data-copy-status="usdtCopyStatus">複製錢包地址</button>
-              <span id="usdtCopyStatus" class="copy-feedback" role="status" aria-live="polite"></span>
-            </div>
-            <details class="qr-toggle">
-              <summary>顯示收款 QR Code（三鏈共用地址）</summary>
-              <div class="qr-frame">
-                <img src="/usdt-evm-qr.svg" width="168" height="168" loading="lazy" alt="USDT EVM 多鏈收款地址 0x2b4C9A3402fd0F79b52547f1D30D133d0d585f68 QR Code" />
+
+            <div id="usdtPanelEvm" class="crypto-panel" role="tabpanel" data-crypto-panel="evm">
+              <div class="net-pills" aria-label="EVM 支援網路">
+                <span class="pill">Ethereum (ERC-20)</span>
+                <span class="pill">BNB Chain (BEP-20)</span>
+                <span class="pill">Avalanche C</span>
               </div>
-            </details>
-            <p class="wallet-warn">
-              ⚠️ 請僅透過 Ethereum、BNB Smart Chain 或 Avalanche C-Chain 網路轉入 USDT；使用其他不相容網路將導致資產永久遺失。
-            </p>
+              <div class="wallet-box">
+                <code id="usdtAddressEvm">0x8c3a5dcb0d4c97ce08ce29e8438b779e6984bb1c</code>
+              </div>
+              <div class="cta-row" style="margin-bottom:10px;">
+                <button class="btn btn-primary" type="button" data-copy-target="usdtAddressEvm" data-copy-status="usdtCopyStatusEvm">複製 EVM 地址</button>
+                <span id="usdtCopyStatusEvm" class="copy-feedback" role="status" aria-live="polite"></span>
+              </div>
+              <details class="qr-toggle">
+                <summary>顯示收款 QR Code（Ethereum / BNB / Avalanche C 共用）</summary>
+                <div class="qr-frame">
+                  <img src="/usdt-evm-qr.svg" width="168" height="168" loading="lazy" alt="USDT EVM 收款地址 0x8c3a5dcb0d4c97ce08ce29e8438b779e6984bb1c QR Code" />
+                </div>
+              </details>
+              <p class="wallet-warn">
+                ⚠️ 僅支援接收 Ethereum、BNB Chain 或 Avalanche C-Chain 網路的 USDT；使用其他不相容網路將導致資產永久遺失。
+              </p>
+            </div>
+
+            <div id="usdtPanelTron" class="crypto-panel" role="tabpanel" data-crypto-panel="tron" hidden>
+              <div class="net-pills" aria-label="TRON 支援網路">
+                <span class="pill">TRON (TRC-20)</span>
+              </div>
+              <div class="wallet-box">
+                <code id="usdtAddressTron">TXnSeVxiUSnLseUaksyii7NVpwpydDAGy1</code>
+              </div>
+              <div class="cta-row" style="margin-bottom:10px;">
+                <button class="btn btn-primary" type="button" data-copy-target="usdtAddressTron" data-copy-status="usdtCopyStatusTron">複製 TRON 地址</button>
+                <span id="usdtCopyStatusTron" class="copy-feedback" role="status" aria-live="polite"></span>
+              </div>
+              <details class="qr-toggle">
+                <summary>顯示收款 QR Code（TRON TRC-20）</summary>
+                <div class="qr-frame">
+                  <img src="/usdt-tron-qr.svg" width="168" height="168" loading="lazy" alt="USDT TRON 收款地址 TXnSeVxiUSnLseUaksyii7NVpwpydDAGy1 QR Code" />
+                </div>
+              </details>
+              <p class="wallet-warn">
+                ⚠️ 僅支援接收 TRON (TRC-20) 網路資產；使用其他不相容網路將導致資產永久遺失。
+              </p>
+            </div>
+
+            <div id="usdtPanelSol" class="crypto-panel" role="tabpanel" data-crypto-panel="sol" hidden>
+              <div class="net-pills" aria-label="Solana 支援網路">
+                <span class="pill">Solana (SPL)</span>
+              </div>
+              <div class="wallet-box">
+                <code id="usdtAddressSol">rjnQpEMrmgSkWhN9iUgAZNrK9N9fnD1LjBx4SavR6h4</code>
+              </div>
+              <div class="cta-row" style="margin-bottom:10px;">
+                <button class="btn btn-primary" type="button" data-copy-target="usdtAddressSol" data-copy-status="usdtCopyStatusSol">複製 Solana 地址</button>
+                <span id="usdtCopyStatusSol" class="copy-feedback" role="status" aria-live="polite"></span>
+              </div>
+              <details class="qr-toggle">
+                <summary>顯示收款 QR Code（Solana SPL）</summary>
+                <div class="qr-frame">
+                  <img src="/usdt-sol-qr.svg" width="168" height="168" loading="lazy" alt="USDT Solana 收款地址 rjnQpEMrmgSkWhN9iUgAZNrK9N9fnD1LjBx4SavR6h4 QR Code" />
+                </div>
+              </details>
+              <p class="wallet-warn">
+                ⚠️ 僅支援接收 Solana (SPL) 網路資產；使用其他不相容網路將導致資產永久遺失。
+              </p>
+            </div>
           </article>
           <article class="card">
             <span class="tag">Android App 內建 · 一次性小額</span>

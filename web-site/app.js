@@ -64,7 +64,26 @@
     });
   }
 
-  // 1c. One-click Copy Buttons (e.g. USDT EVM Sponsorship Address)
+  // 1c. Crypto Network Tabs (EVM / TRON / Solana)
+  const cryptoTabs = document.querySelectorAll("[data-crypto-tab]");
+  const cryptoPanels = document.querySelectorAll("[data-crypto-panel]");
+  if (cryptoTabs.length && cryptoPanels.length) {
+    cryptoTabs.forEach((tab) => {
+      tab.addEventListener("click", () => {
+        const key = tab.getAttribute("data-crypto-tab");
+        cryptoTabs.forEach((t) => {
+          const active = t === tab;
+          t.classList.toggle("is-active", active);
+          t.setAttribute("aria-selected", active ? "true" : "false");
+        });
+        cryptoPanels.forEach((panel) => {
+          panel.hidden = panel.getAttribute("data-crypto-panel") !== key;
+        });
+      });
+    });
+  }
+
+  // 1d. One-click Copy Buttons (e.g. USDT Sponsorship Addresses)
   document.querySelectorAll("[data-copy-target]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const targetId = btn.getAttribute("data-copy-target");
