@@ -318,9 +318,10 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
                 stepEnvelope()
                 invalidate()
                 if (smoothedLevel < 0.005f && targetLevel == 0f) {
-                    postDelayed(this, 60L)
+                    postDelayed(this, 80L)
                 } else {
-                    postOnAnimation(this)
+                    // Cap active waveform redraws to ~30 FPS (prevents 120Hz CPU burn in :ime during voice decode)
+                    postDelayed(this, 33L)
                 }
             }
         }
@@ -400,7 +401,7 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
                 animStartMs = SystemClock.elapsedRealtime()
             }
             removeCallbacks(frameTicker)
-            postOnAnimation(frameTicker)
+            post(frameTicker)
         }
 
         private fun stopListeningLoop() {

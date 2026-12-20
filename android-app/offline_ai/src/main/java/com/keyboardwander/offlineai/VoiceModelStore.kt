@@ -42,6 +42,13 @@ internal class VoiceModelStore(
                 "SessionConfig.mlas.disable_kleidiai=1\n" +
                 "SessionConfig.session.intra_op.allow_spinning=0\n" +
                 "SessionConfig.session.inter_op.allow_spinning=0\n"
+
+        /**
+         * Scale ORT intra-op threads cleanly for modern 8-core ARM64 SoCs (with allow_spinning=0)
+         * without starving foreground UI or background media playback.
+         */
+        internal fun resolveOptimalDecodeThreads(availableProcessors: Int = Runtime.getRuntime().availableProcessors()): Int =
+            if (availableProcessors >= 8) 3 else 2
     }
 
     private val offlineLock = Any()
@@ -196,10 +203,10 @@ internal class VoiceModelStore(
                 val silero = SileroVadModelConfig(
                     model = "vad/silero_vad.onnx",
                     threshold = threshold,
-                    minSilenceDuration = 0.60f,
+                    minSilenceDuration = 0.48f,
                     minSpeechDuration = 0.06f,
                     windowSize = VAD_WINDOW,
-                    maxSpeechDuration = 14.0f,
+                    maxSpeechDuration = 8.0f,
                 )
                 val cfg = VadModelConfig(
                     sileroVadModelConfig = silero,
@@ -239,13 +246,14 @@ internal class VoiceModelStore(
             if (isCancelled()) return false
 
             val providerSpec = resolveCpuProviderSpec()
+            val decodeThreads = resolveOptimalDecodeThreads()
             val modelCfg = when (engineMode) {
                 KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC -> OfflineModelConfig(
                     zipformerCtc = OfflineZipformerCtcModelConfig(
                         model = File(modelDir, "model.int8.onnx").absolutePath,
                     ),
                     tokens = File(modelDir, "tokens.txt").absolutePath,
-                    numThreads = 2,
+                    numThreads = decodeThreads,
                     debug = false,
                     provider = providerSpec,
                 )
@@ -258,7 +266,7 @@ internal class VoiceModelStore(
                         tailPaddings = -1,
                     ),
                     tokens = File(modelDir, "small-tokens.txt").absolutePath,
-                    numThreads = 2,
+                    numThreads = decodeThreads,
                     debug = false,
                     provider = providerSpec,
                 )
@@ -267,7 +275,7 @@ internal class VoiceModelStore(
                         model = File(modelDir, "model.int8.onnx").absolutePath,
                     ),
                     tokens = File(modelDir, "tokens.txt").absolutePath,
-                    numThreads = 2,
+                    numThreads = decodeThreads,
                     debug = false,
                     provider = providerSpec,
                 )

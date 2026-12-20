@@ -71,12 +71,12 @@ class OfflineVoiceService : Service() {
         private const val VAD_PREROLL_LEAD_SAMPLES = (SAMPLE_RATE * 0.30f).toInt()
         private const val VAD_RING_CAPACITY_SAMPLES = SAMPLE_RATE * 18
         private const val PREVIEW_INTERVAL_MS = 450L
-        private const val PREVIEW_INTERVAL_WHISPER_MS = 1_000L
-        private const val PREVIEW_INTERVAL_FIRERED_MS = 600L
-        private const val MAX_PREVIEW_COOLDOWN_MS = 4_000L
-        private const val MAX_PREVIEW_SAMPLES_ZIPFORMER = SAMPLE_RATE * 7
-        private const val MAX_PREVIEW_SAMPLES_WHISPER = SAMPLE_RATE * 4
-        private const val MAX_PREVIEW_SAMPLES_FIRERED = SAMPLE_RATE * 5
+        private const val PREVIEW_INTERVAL_WHISPER_MS = 900L
+        private const val PREVIEW_INTERVAL_FIRERED_MS = 550L
+        private const val MAX_PREVIEW_COOLDOWN_MS = 2_200L
+        private const val MAX_PREVIEW_SAMPLES_ZIPFORMER = SAMPLE_RATE * 8
+        private const val MAX_PREVIEW_SAMPLES_WHISPER = SAMPLE_RATE * 5
+        private const val MAX_PREVIEW_SAMPLES_FIRERED = SAMPLE_RATE * 8
         private const val WHISPER_PREVIEW_SLOW_CUTOFF_MS = 2_000L
         private const val FIRERED_PREVIEW_SLOW_CUTOFF_MS = 2_000L
         private const val MIN_PREVIEW_SAMPLES = (SAMPLE_RATE * 0.25f).toInt()
@@ -169,7 +169,6 @@ class OfflineVoiceService : Service() {
     private val interruptRequested = AtomicBoolean(false)
     private val previewBusy = AtomicBoolean(false)
     private val activeCommitRunning = AtomicBoolean(false)
-    private val slowPreviewEngines = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
     private val serviceDestroyed = AtomicBoolean(false)
 
     private lateinit var modelStore: VoiceModelStore
@@ -699,6 +698,7 @@ class OfflineVoiceService : Service() {
         val decodeErrorEmitted = AtomicBoolean(false)
         val lastPreviewFinishedMs = AtomicLong(0L)
         val lastPreviewDurationMs = AtomicLong(0L)
+        val utterancePreviewPaused = AtomicBoolean(false)
         val previewEmittedEpoch = AtomicInteger(-1)
         var previewDisabledForSession = false
         var enqueuedCommit = false
@@ -785,6 +785,8 @@ class OfflineVoiceService : Service() {
                     liveLen = 0
                     hasAudioActivity = false
                     lastPreviewFinishedMs.set(0L)
+                    lastPreviewDurationMs.set(0L)
+                    utterancePreviewPaused.set(false)
                     vadRing.reset { NativePcmWipe.scrub(it) }
                     modelStore.resetVad()
                 }
@@ -875,7 +877,7 @@ class OfflineVoiceService : Service() {
                     else -> Long.MAX_VALUE
                 }
                 val enginePreviewTooSlow = previewDisabledForSession ||
-                    slowPreviewEngines.contains(engineMode) ||
+                    utterancePreviewPaused.get() ||
                     lastPreviewDurationMs.get() > enginePreviewCutoffMs
                 val hasQueuedCommit = activeCommitRunning.get() ||
                     decodeQueue.any { it is CancellableDecodeTask && !it.isPreview }
@@ -920,7 +922,9 @@ class OfflineVoiceService : Service() {
                                                     engineMode == KeyboardWanderPrefs.VOICE_FIRERED_CTC) &&
                                                 durMs > enginePreviewCutoffMs
                                             ) {
-                                                slowPreviewEngines.add(engineMode)
+                                                // Pause previews ONLY for the current heavy utterance so the next
+                                                // sentence automatically resumes live streaming preview.
+                                                utterancePreviewPaused.set(true)
                                             }
                                             if (text.isNotEmpty() && isSessionStillDeliverable(sessionNonce) &&
                                                 recording.get() && utteranceEpoch.get() == epochSnap
@@ -970,6 +974,8 @@ class OfflineVoiceService : Service() {
                                 liveLen = 0
                                 hasAudioActivity = false
                                 lastPreviewFinishedMs.set(0L)
+                                lastPreviewDurationMs.set(0L)
+                                utterancePreviewPaused.set(false)
                             }
                             break
                         }
@@ -990,6 +996,8 @@ class OfflineVoiceService : Service() {
                                 hasAudioActivity = false
                             }
                             lastPreviewFinishedMs.set(0L)
+                            lastPreviewDurationMs.set(0L)
+                            utterancePreviewPaused.set(false)
                         }
                         if (commitSamples.size >= MIN_COMMIT_SAMPLES && !decodeWorker.isShutdown) {
                             val epochForSeg = utteranceEpoch.getAndIncrement()
