@@ -705,6 +705,7 @@ class OfflineVoiceService : Service() {
             if (alreadyLoaded) {
                 vadReady.set(modelStore.ensureSileroVad(vadThreshold, isCancelled = { isSessionKilled(sessionNonce) }))
                 modelsReady.set(true)
+                runCatching { decodeWorker.execute { persistVoiceDiagSnapshot(engineMode, "", "") } }
             } else if (modelLoader.isShutdown) {
                 modelsReady.set(true)
                 modelLoadLatch.countDown()
@@ -719,6 +720,7 @@ class OfflineVoiceService : Service() {
                         )
                         if (ok) {
                             vadReady.set(modelStore.ensureSileroVad(vadThreshold, isCancelled = cancelled))
+                            persistVoiceDiagSnapshot(engineMode, "", "")
                         } else if (!cancelled()) {
                             modelFailCode.set(VoiceContract.ERR_MODEL_MISSING)
                             modelFailDetail.set("離線語音模型檔案缺失")

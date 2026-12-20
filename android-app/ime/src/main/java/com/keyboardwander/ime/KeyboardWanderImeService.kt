@@ -1452,11 +1452,13 @@ class KeyboardWanderImeService : InputMethodService() {
             setBackgroundColor(Color.parseColor("#0D0F13"))
         }
 
-        val hudH = (22f * resources.displayMetrics.density).toInt()
         val headerH = (36f * resources.displayMetrics.density).toInt()
         rootContainer.addView(
             perfHud,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, hudH),
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ),
         )
         rootContainer.addView(
             topHeaderStack,
