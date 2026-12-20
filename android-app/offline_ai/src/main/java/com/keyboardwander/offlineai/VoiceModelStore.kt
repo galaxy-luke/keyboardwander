@@ -121,18 +121,20 @@ internal class VoiceModelStore(
     }
 
     data class VadPoppedSegment(
+        val startSample: Long,
         val samples: FloatArray,
         val hasMoreQueued: Boolean,
         val speechInProgress: Boolean,
     )
 
-    /** Pops the next completed segment along with queue & in-progress flags, or `null` when empty. */
+    /** Pops the next completed segment along with sample start, queue & in-progress flags, or `null` when empty. */
     fun popVadSegment(): VadPoppedSegment? = synchronized(vadLock) {
         val v = vad ?: return@synchronized null
         if (v.empty()) return@synchronized null
         val seg = v.front()
         v.pop()
         VadPoppedSegment(
+            startSample = seg.start,
             samples = seg.samples,
             hasMoreQueued = !v.empty(),
             speechInProgress = v.isSpeechDetected(),
@@ -189,7 +191,7 @@ internal class VoiceModelStore(
                     model = "vad/silero_vad.onnx",
                     threshold = threshold,
                     minSilenceDuration = 0.60f,
-                    minSpeechDuration = 0.12f,
+                    minSpeechDuration = 0.06f,
                     windowSize = VAD_WINDOW,
                     maxSpeechDuration = 14.0f,
                 )

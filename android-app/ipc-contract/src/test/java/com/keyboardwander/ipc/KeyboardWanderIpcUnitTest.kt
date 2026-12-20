@@ -873,6 +873,13 @@ class KeyboardWanderIpcUnitTest {
         assertEquals("台北市", decoded.shortcuts[2].expansion)
     }
 
+    @Test
+    fun vadThresholdX100_usesResponsiveOnsetCalibration() {
+        assertEquals(35, KeyboardWanderPrefs(voiceNoiseFilterLevel = 1).vadThresholdX100())
+        assertEquals(45, KeyboardWanderPrefs(voiceNoiseFilterLevel = 2).vadThresholdX100())
+        assertEquals(62, KeyboardWanderPrefs(voiceNoiseFilterLevel = 3).vadThresholdX100())
+    }
+
     private fun contrastRatio(fg: Int, bg: Int): Double {
         val l1 = relativeLuminance(fg)
         val l2 = relativeLuminance(bg)

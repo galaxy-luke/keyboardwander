@@ -73,7 +73,7 @@ data class KeyboardWanderPrefs(
     val voiceEngineMode: Int = VOICE_ZIPFORMER_CTC, // 1 = Apache-2.0 Zipformer-CTC, 2 = MIT Whisper-small, 3 = Apache-2.0 FireRedASR2-CTC, 4 = Opt-in Google/System Voice IME
     val voiceCompactMode: Boolean = true,     // Default: hide full keyboard during voice + 2-row candidates for max screen visibility
     val voiceSilenceTimeoutSec: Int = 8,      // 5..15s continuous no-human-speech auto-stop
-    val voiceNoiseFilterLevel: Int = 2,       // 1 = relaxed (0.40), 2 = standard (0.55), 3 = strong (0.70)
+    val voiceNoiseFilterLevel: Int = 2,       // 1 = relaxed (0.35), 2 = standard (0.45), 3 = strong (0.62)
     val voiceCapsuleColor: Int = 1,           // 1 = 警示紅 (#E11D48), 2 = 亮海青 (#0284C7), 3 = 訊號翠綠 (#059669), 4 = 暖亮橘 (#EA580C)
     val voiceSpokenPunctuationEnabled: Boolean = false, // Spoken punctuation conversion (default OFF)
     val voicePunctPromptDismissed: Boolean = false,     // True once user answers the first-time voice punctuation prompt
@@ -94,9 +94,9 @@ data class KeyboardWanderPrefs(
     val flickDownLeft: String = QuickFlickCatalog.DEFAULT_DOWN_LEFT,
 ) {
     fun vadThresholdX100(): Int = when (voiceNoiseFilterLevel) {
-        1 -> 40
-        3 -> 70
-        else -> 55
+        1 -> 35
+        3 -> 62
+        else -> 45
     }
 
     companion object {

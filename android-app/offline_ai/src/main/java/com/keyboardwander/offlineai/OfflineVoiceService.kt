@@ -25,6 +25,7 @@ import com.keyboardwander.ipc.OfflineModelRegistry
 import com.keyboardwander.ipc.VoiceAudioMeter
 import com.keyboardwander.ipc.VoiceContract
 import com.keyboardwander.ipc.VoiceErrorClassifier
+import com.keyboardwander.ipc.VoicePreRollRingBuffer
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.BlockingQueue
@@ -67,16 +68,18 @@ class OfflineVoiceService : Service() {
         private const val VAD_WINDOW = VoiceModelStore.VAD_WINDOW
         private const val MAX_LIVE_SAMPLES = SAMPLE_RATE * 15
         private const val PRE_ROLL_SAMPLES = SAMPLE_RATE / 2
-        private const val PREVIEW_INTERVAL_MS = 650L
-        private const val PREVIEW_INTERVAL_WHISPER_MS = 1_300L
-        private const val PREVIEW_INTERVAL_FIRERED_MS = 1_000L
+        private const val VAD_PREROLL_LEAD_SAMPLES = (SAMPLE_RATE * 0.30f).toInt()
+        private const val VAD_RING_CAPACITY_SAMPLES = SAMPLE_RATE * 18
+        private const val PREVIEW_INTERVAL_MS = 450L
+        private const val PREVIEW_INTERVAL_WHISPER_MS = 1_000L
+        private const val PREVIEW_INTERVAL_FIRERED_MS = 600L
         private const val MAX_PREVIEW_COOLDOWN_MS = 4_000L
         private const val MAX_PREVIEW_SAMPLES_ZIPFORMER = SAMPLE_RATE * 7
         private const val MAX_PREVIEW_SAMPLES_WHISPER = SAMPLE_RATE * 4
         private const val MAX_PREVIEW_SAMPLES_FIRERED = SAMPLE_RATE * 5
         private const val WHISPER_PREVIEW_SLOW_CUTOFF_MS = 2_000L
         private const val FIRERED_PREVIEW_SLOW_CUTOFF_MS = 2_000L
-        private const val MIN_PREVIEW_SAMPLES = (SAMPLE_RATE * 0.35f).toInt()
+        private const val MIN_PREVIEW_SAMPLES = (SAMPLE_RATE * 0.25f).toInt()
         private const val MIN_COMMIT_SAMPLES = (SAMPLE_RATE * 0.22f).toInt()
         private const val IDLE_TTL_MS = 45_000L
         private const val MAX_PENDING_DECODE_TASKS = 2
@@ -102,12 +105,13 @@ class OfflineVoiceService : Service() {
             rejectedHandler,
         )
 
-        private fun hasAudiblePeakRms(samples: FloatArray): Boolean {
+        private fun hasAudiblePeakRms(samples: FloatArray, length: Int = samples.size): Boolean {
+            val validLen = length.coerceIn(0, samples.size)
             val win = (SAMPLE_RATE * 16 / 1000).coerceAtLeast(1)
             var peakSq = 0.0
             var pos = 0
-            while (pos < samples.size) {
-                val end = minOf(pos + win, samples.size)
+            while (pos < validLen) {
+                val end = minOf(pos + win, validLen)
                 var sq = 0.0
                 for (i in pos until end) {
                     val f = samples[i]
@@ -477,7 +481,7 @@ class OfflineVoiceService : Service() {
 
             captureWorker.execute {
                 if (waitForTrampolineLatch != null) {
-                    val promoted = runCatching { waitForTrampolineLatch.await(1_200L, TimeUnit.MILLISECONDS) }.getOrDefault(false)
+                    val promoted = runCatching { waitForTrampolineLatch.await(350L, TimeUnit.MILLISECONDS) }.getOrDefault(false)
                     if (isSessionKilled(sessionNonce) || activeNonce.get() != sessionNonce) return@execute
                     if (!promoted) {
                         // Retry direct FGS promotion in case BAL dropped the translucent trampoline.
@@ -680,12 +684,13 @@ class OfflineVoiceService : Service() {
             else -> MAX_PREVIEW_SAMPLES_ZIPFORMER
         }
         val liveBuf = FloatArray(MAX_LIVE_SAMPLES)
+        val vadRing = VoicePreRollRingBuffer(VAD_RING_CAPACITY_SAMPLES)
         val chunkShorts = ShortArray(VAD_WINDOW)
         val chunkFloats = FloatArray(VAD_WINDOW)
         var liveLen = 0
         var timedOut = false
         var tailTaskEnqueued = false
-        val modelsReady = AtomicBoolean(false)
+        val asrReady = AtomicBoolean(false)
         val modelFailed = AtomicBoolean(false)
         val modelErrorEmitted = AtomicBoolean(false)
         val modelFailCode = AtomicInteger(VoiceContract.ERR_MODEL_MISSING)
@@ -704,22 +709,25 @@ class OfflineVoiceService : Service() {
         try {
             if (alreadyLoaded) {
                 vadReady.set(modelStore.ensureSileroVad(vadThreshold, isCancelled = { isSessionKilled(sessionNonce) }))
-                modelsReady.set(true)
+                asrReady.set(true)
                 runCatching { decodeWorker.execute { persistVoiceDiagSnapshot(engineMode, "", "") } }
             } else if (modelLoader.isShutdown) {
-                modelsReady.set(true)
+                asrReady.set(true)
                 modelLoadLatch.countDown()
             } else {
                 modelLoader.execute {
                     try {
                         val cancelled = { isSessionKilled(sessionNonce) }
+                        // Load lightweight Silero VAD (~1.8 MB, ~30 ms) FIRST so speech onset is tracked
+                        // immediately while the heavier 350-740 MB ASR recognizer initializes.
+                        vadReady.set(modelStore.ensureSileroVad(vadThreshold, isCancelled = cancelled))
+                        if (cancelled()) return@execute
                         val ok = modelStore.ensureOfflineRecognizer(
                             engineMode = engineMode,
                             modelDir = modelDir,
                             isCancelled = cancelled,
                         )
                         if (ok) {
-                            vadReady.set(modelStore.ensureSileroVad(vadThreshold, isCancelled = cancelled))
                             persistVoiceDiagSnapshot(engineMode, "", "")
                         } else if (!cancelled()) {
                             modelFailCode.set(VoiceContract.ERR_MODEL_MISSING)
@@ -733,7 +741,7 @@ class OfflineVoiceService : Service() {
                         modelFailDetail.set(classified.userMessage)
                         modelFailed.set(true)
                     } finally {
-                        modelsReady.set(true)
+                        asrReady.set(true)
                         modelLoadLatch.countDown()
                     }
                 }
@@ -777,6 +785,7 @@ class OfflineVoiceService : Service() {
                     liveLen = 0
                     hasAudioActivity = false
                     lastPreviewFinishedMs.set(0L)
+                    vadRing.reset { NativePcmWipe.scrub(it) }
                     modelStore.resetVad()
                 }
 
@@ -814,16 +823,18 @@ class OfflineVoiceService : Service() {
                     liveLen += toCopy
                 }
 
-                val isVadReady = modelsReady.get() && vadReady.get() && modelStore.isVadLoaded()
+                val isVadReady = vadReady.get() && modelStore.isVadLoaded()
                 var vadDetected = false
                 if (isVadReady) {
                     if (!vadCaughtUp) {
                         vadCaughtUp = true
+                        vadRing.append(liveBuf, 0, liveLen)
                         vadDetected = modelStore.catchUpVadWaveform(liveBuf, liveLen)
                     } else {
                         val shortFrame = if (read == VAD_WINDOW) null else chunkFloats.copyOf(read)
                         val frame = shortFrame ?: chunkFloats
                         try {
+                            vadRing.append(frame, 0, frame.size)
                             vadDetected = modelStore.acceptVadWaveform(frame)
                         } finally {
                             if (shortFrame != null) NativePcmWipe.scrub(shortFrame)
@@ -847,7 +858,8 @@ class OfflineVoiceService : Service() {
                     VoiceAudioMeter.computeAdaptivePcmLevel(rms, ambientRms)
                 }
 
-                if (!hasAudioActivity && liveLen > PRE_ROLL_SAMPLES * 2 && !previewBusy.get() &&
+                // Never discard early opening audio while the ASR recognizer is still cold-loading!
+                if (asrReady.get() && !hasAudioActivity && liveLen > PRE_ROLL_SAMPLES * 2 && !previewBusy.get() &&
                     now - lastHumanSpeechMs > 1_800L
                 ) {
                     liveLen = PcmAudioCapturer.compactPreRoll(liveBuf, liveLen, PRE_ROLL_SAMPLES)
@@ -867,7 +879,7 @@ class OfflineVoiceService : Service() {
                     lastPreviewDurationMs.get() > enginePreviewCutoffMs
                 val hasQueuedCommit = activeCommitRunning.get() ||
                     decodeQueue.any { it is CancellableDecodeTask && !it.isPreview }
-                if (modelsReady.get() && hasAudioActivity && liveLen in MIN_PREVIEW_SAMPLES..maxPreviewSamples &&
+                if (asrReady.get() && hasAudioActivity && liveLen in MIN_PREVIEW_SAMPLES..maxPreviewSamples &&
                     !enginePreviewTooSlow && !finishRequested.get() && !hasQueuedCommit &&
                     now - lastPreviewFinishedMs.get() >= previewCooldownMs && !interruptRequested.get()
                 ) {
@@ -876,13 +888,16 @@ class OfflineVoiceService : Service() {
                         length = liveLen,
                         sampleRate = SAMPLE_RATE,
                         ambientRms = ambientRms,
+                        headPadMs = 320,
+                        tailPadMs = 220,
                     )
-                    if (previewRange != null &&
-                        previewRange.endSampleExclusive - previewRange.startSample in MIN_PREVIEW_SAMPLES..maxPreviewSamples &&
+                    val pStart = previewRange?.startSample ?: 0
+                    val pEnd = previewRange?.endSampleExclusive ?: liveLen
+                    if (pEnd - pStart in MIN_PREVIEW_SAMPLES..maxPreviewSamples &&
                         !interruptRequested.get() && !finishRequested.get() &&
                         previewBusy.compareAndSet(false, true)
                     ) {
-                        val snapshot = liveBuf.copyOfRange(previewRange.startSample, previewRange.endSampleExclusive)
+                        val snapshot = liveBuf.copyOfRange(pStart, pEnd)
                         val epochSnap = utteranceEpoch.get()
                         val rev = ++revCounter
                         if (!decodeWorker.isShutdown) {
@@ -943,7 +958,7 @@ class OfflineVoiceService : Service() {
                     }
                 }
 
-                if (isVadReady && !interruptRequested.get()) {
+                if (isVadReady && asrReady.get() && !interruptRequested.get()) {
                     while (!isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce && !interruptRequested.get()) {
                         val popped = modelStore.popVadSegment() ?: break
                         val samples = popped.samples
@@ -958,9 +973,13 @@ class OfflineVoiceService : Service() {
                             }
                             break
                         }
-                        // Decode the exact Silero VAD segment directly; discard tiny < MIN_COMMIT_SAMPLES
-                        // click glitches instead of falling back to seconds of prior silence in liveBuf.
-                        val commitSamples = samples.copyOf()
+                        // Prepend up to 300ms of pre-roll directly from vadRing using exact SpeechSegment.start
+                        // so soft initial 1-2 syllables are never clipped by Silero VAD onset lag.
+                        val commitSamples = vadRing.prependPreRoll(
+                            segmentStart = popped.startSample,
+                            segmentSamples = samples,
+                            leadSamples = VAD_PREROLL_LEAD_SAMPLES,
+                        )
                         NativePcmWipe.scrub(samples)
                         if (!hasMore) {
                             if (speechInProgress) {
@@ -974,7 +993,6 @@ class OfflineVoiceService : Service() {
                         }
                         if (commitSamples.size >= MIN_COMMIT_SAMPLES && !decodeWorker.isShutdown) {
                             val epochForSeg = utteranceEpoch.getAndIncrement()
-                            val ambientRmsSnap = ambientRms
                             enqueuedCommit = true
                             // Keep UI steadily in STATE_LISTENING (red live waveform) during mid-session VAD
                             // commits since the mic remains actively capturing; reserve STATE_TRANSCRIBING (...)
@@ -989,37 +1007,24 @@ class OfflineVoiceService : Service() {
                                         activeCommitRunning.set(true)
                                         try {
                                             if (isSessionKilled(sessionNonce) || activeNonce.get() != sessionNonce) return@CancellableDecodeTask
-                                            val speechRange = VoiceAudioMeter.findActiveSpeechRange(
-                                                samples = commitSamples,
-                                                length = commitSamples.size,
-                                                sampleRate = SAMPLE_RATE,
-                                                ambientRms = ambientRmsSnap,
-                                            )
-                                            val trimmed = when {
-                                                speechRange == null && engineMode == KeyboardWanderPrefs.VOICE_WHISPER_SMALL &&
-                                                    !hasAudiblePeakRms(commitSamples) -> {
-                                                    if (previewEmittedEpoch.compareAndSet(epochForSeg, -1) &&
-                                                        isSessionStillDeliverable(sessionNonce)
-                                                    ) {
-                                                        runCatching {
-                                                            callback.onTranscript(
-                                                                sessionNonce, epochForSeg, 999, VoiceContract.PHASE_FINAL_REPLACE,
-                                                                engineMode, "", 0L,
-                                                            )
-                                                        }
+                                            // Do NOT double-trim Silero VAD segments with an RMS gate;
+                                            // only guard Whisper-small against decoding pure silence hallucinations.
+                                            if (engineMode == KeyboardWanderPrefs.VOICE_WHISPER_SMALL &&
+                                                !hasAudiblePeakRms(commitSamples)
+                                            ) {
+                                                if (previewEmittedEpoch.compareAndSet(epochForSeg, -1) &&
+                                                    isSessionStillDeliverable(sessionNonce)
+                                                ) {
+                                                    runCatching {
+                                                        callback.onTranscript(
+                                                            sessionNonce, epochForSeg, 999, VoiceContract.PHASE_FINAL_REPLACE,
+                                                            engineMode, "", 0L,
+                                                        )
                                                     }
-                                                    return@CancellableDecodeTask
                                                 }
-                                                speechRange == null -> commitSamples
-                                                speechRange.startSample == 0 && speechRange.endSampleExclusive == commitSamples.size ->
-                                                    commitSamples
-                                                else -> commitSamples.copyOfRange(speechRange.startSample, speechRange.endSampleExclusive)
+                                                return@CancellableDecodeTask
                                             }
-                                            val text = try {
-                                                modelStore.decodeOfflineSamples(trimmed, engineMode)
-                                            } finally {
-                                                if (trimmed !== commitSamples) NativePcmWipe.scrub(trimmed)
-                                            }
+                                            val text = modelStore.decodeOfflineSamples(commitSamples, engineMode)
                                             lastErrorCode = ""
                                             lastErrorDiag = ""
                                             persistVoiceDiagSnapshot(engineMode, "", "")
@@ -1102,8 +1107,9 @@ class OfflineVoiceService : Service() {
             } else {
                 VoiceContract.STATE_PAUSED_MANUAL
             }
+            val tailAudible = hasAudioActivity || hasAudiblePeakRms(liveBuf, liveLen)
             if (!isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce && !modelFailed.get() &&
-                !decodeErrorEmitted.get() && hasAudioActivity && liveLen >= MIN_COMMIT_SAMPLES && !decodeWorker.isShutdown
+                !decodeErrorEmitted.get() && tailAudible && liveLen >= MIN_COMMIT_SAMPLES && !decodeWorker.isShutdown
             ) {
                 val tail = liveBuf.copyOf(liveLen)
                 val ambientRmsSnap = ambientRms
@@ -1161,6 +1167,8 @@ class OfflineVoiceService : Service() {
                                     length = tail.size,
                                     sampleRate = SAMPLE_RATE,
                                     ambientRms = ambientRmsSnap,
+                                    headPadMs = if (engineMode == KeyboardWanderPrefs.VOICE_WHISPER_SMALL) 320 else 360,
+                                    tailPadMs = 240,
                                 )
                                 val trimmedTail = when {
                                     speechRange == null && engineMode == KeyboardWanderPrefs.VOICE_WHISPER_SMALL &&
@@ -1293,6 +1301,7 @@ class OfflineVoiceService : Service() {
             }
         } finally {
             NativePcmWipe.scrub(liveBuf)
+            vadRing.reset { NativePcmWipe.scrub(it) }
             NativePcmWipe.scrub(chunkShorts)
             NativePcmWipe.scrub(chunkFloats)
             modelStore.resetVad()
