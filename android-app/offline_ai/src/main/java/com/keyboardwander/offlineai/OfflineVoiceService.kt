@@ -11,6 +11,7 @@ import android.content.pm.ServiceInfo
 import android.media.AudioRecord
 import android.os.Binder
 import android.os.Build
+import android.os.Debug
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -179,6 +180,29 @@ class OfflineVoiceService : Service() {
     @Volatile private var fgsPromoteNonce: Long = 0L
     @Volatile private var fgsPromoteLatch: CountDownLatch? = null
 
+    private fun persistVoiceDiagSnapshot(
+        engineMode: Int,
+        errorCode: String,
+        diagSummary: String,
+    ) {
+        runCatching {
+            val mi = Debug.MemoryInfo()
+            Debug.getMemoryInfo(mi)
+            val diagJson = JSONObject().apply {
+                put("engine_mode", engineMode)
+                put("error_code", errorCode)
+                put("diag", diagSummary)
+                put("errors", errorCount)
+                put("ttft_ms", modelStore.lastTtftMs)
+                put("rtf_x100", modelStore.lastRtfX100)
+                put("mem_pss_kb", mi.totalPss)
+                put("mem_dirty_kb", mi.totalPrivateDirty)
+                put("ts_epoch_s", System.currentTimeMillis() / 1000L)
+            }.toString()
+            KeyboardWanderPrefs.writeVoiceDiagSnapshot(this@OfflineVoiceService, diagJson)
+        }
+    }
+
     private fun recordVoiceFailure(
         t: Throwable,
         engineMode: Int,
@@ -189,20 +213,10 @@ class OfflineVoiceService : Service() {
         errorCount++
         lastErrorCode = classified.code
         lastErrorDiag = classified.diagSummary
+        // Sample :offline_ai memory BEFORE releasing recognizer so OOM/peak diagnostics stay accurate
+        persistVoiceDiagSnapshot(engineMode, classified.code, classified.diagSummary)
         if (allowRelease && classified.shouldReleaseRecognizer) {
             modelStore.releaseOfflineOnly()
-        }
-        runCatching {
-            val diagJson = JSONObject().apply {
-                put("engine_mode", engineMode)
-                put("error_code", classified.code)
-                put("diag", classified.diagSummary)
-                put("errors", errorCount)
-                put("ttft_ms", modelStore.lastTtftMs)
-                put("rtf_x100", modelStore.lastRtfX100)
-                put("ts_epoch_s", System.currentTimeMillis() / 1000L)
-            }.toString()
-            KeyboardWanderPrefs.writeVoiceDiagSnapshot(this@OfflineVoiceService, diagJson)
         }
         return classified
     }
@@ -1002,6 +1016,9 @@ class OfflineVoiceService : Service() {
                                             } finally {
                                                 if (trimmed !== commitSamples) NativePcmWipe.scrub(trimmed)
                                             }
+                                            lastErrorCode = ""
+                                            lastErrorDiag = ""
+                                            persistVoiceDiagSnapshot(engineMode, "", "")
                                             if (isSessionStillDeliverable(sessionNonce)) {
                                                 if (text.isNotEmpty()) {
                                                     previewEmittedEpoch.compareAndSet(epochForSeg, -1)
@@ -1165,6 +1182,9 @@ class OfflineVoiceService : Service() {
                                 } finally {
                                     if (trimmedTail !== tail) NativePcmWipe.scrub(trimmedTail)
                                 }
+                                lastErrorCode = ""
+                                lastErrorDiag = ""
+                                persistVoiceDiagSnapshot(engineMode, "", "")
                                 if (isSessionStillDeliverable(sessionNonce)) {
                                     if (text.isNotEmpty()) {
                                         previewEmittedEpoch.compareAndSet(ep, -1)

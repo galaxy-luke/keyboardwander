@@ -34,11 +34,19 @@ import java.util.concurrent.atomic.AtomicBoolean
 class ZeroPiiDebugSection(
     private val activity: Activity,
     private val themeAppliers: MutableList<(ImeThemePalette) -> Unit>,
+    private val initialPerfMonitorEnabled: Boolean = false,
+    private val onTogglePerfMonitor: (Boolean) -> Unit = {},
 ) {
     private val auditExecutor = Executors.newSingleThreadExecutor()
     private val busy = AtomicBoolean(false)
+    private val perfRefreshBusy = AtomicBoolean(false)
     private lateinit var statusTv: TextView
     private lateinit var hashOutputTv: TextView
+    private var perfMonitorSwitch: KeyboardWanderToggleSwitch? = null
+    private var perfPanelCard: LinearLayout? = null
+    private var perfMetricsTv: TextView? = null
+    private var perfMonitorEnabled: Boolean = initialPerfMonitorEnabled
+    private var syncingPrefs: Boolean = false
 
     fun shutdown() {
         runCatching { auditExecutor.shutdownNow() }
@@ -112,8 +120,181 @@ class ZeroPiiDebugSection(
         parent.addView(
             reportBtn,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(8f)
+            },
+        )
+
+        perfMonitorSwitch = AdvancedSectionUi.addHairlineSwitchRow(
+            context = activity,
+            parent = parent,
+            title = "效能偵測開關（即時數值檢視）",
+            subtitle = "開啟後於鍵盤最上方顯示即時 RAM / CPU / 語音監測列，並於下方展開核心延遲與語音推論數值（純數字、零個資）",
+            initial = perfMonitorEnabled,
+            themeAppliers = themeAppliers,
+        ) { on ->
+            if (syncingPrefs) return@addHairlineSwitchRow
+            perfMonitorEnabled = on
+            perfPanelCard?.visibility = if (on) android.view.View.VISIBLE else android.view.View.GONE
+            onTogglePerfMonitor(on)
+            if (on) {
+                refreshPerfMetricsAsync()
+            }
+        }
+
+        val pCard = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+            background = GradientDrawable().apply { cornerRadius = dp(12f).toFloat() }
+            visibility = if (perfMonitorEnabled) android.view.View.VISIBLE else android.view.View.GONE
+        }
+        val pHeaderRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val pTitleTv = TextView(activity).apply {
+            text = "即時效能數值（純數字・零打字紀錄）"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val pRefreshBtn = TextView(activity).apply {
+            text = "重新整理"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(10f), dp(4f), dp(10f), dp(4f))
+            background = GradientDrawable().apply { cornerRadius = dp(999f).toFloat() }
+            setOnClickListener { refreshPerfMetricsAsync() }
+        }
+        pHeaderRow.addView(pTitleTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        pHeaderRow.addView(
+            pRefreshBtn,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT),
+        )
+        val pMetricsTv = TextView(activity).apply {
+            text = "載入最新效能數值中…"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.MONOSPACE
+            setLineSpacing(dp(2f).toFloat(), 1f)
+            setPadding(0, dp(8f), 0, dp(4f))
+            setTextIsSelectable(true)
+        }
+        val pHintTv = TextView(activity).apply {
+            text = "提示：喚出鍵盤時頂部會即時顯示 RAM / CPU / 語音狀態；收起鍵盤或結束語音後點「重新整理」即可檢視最新統計。"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setLineSpacing(dp(1.5f).toFloat(), 1f)
+            setPadding(0, dp(2f), 0, 0)
+        }
+        pCard.addView(pHeaderRow)
+        pCard.addView(pMetricsTv)
+        pCard.addView(pHintTv)
+        perfPanelCard = pCard
+        perfMetricsTv = pMetricsTv
+        themeAppliers.add { p ->
+            pTitleTv.setTextColor(p.candPrimaryText)
+            pMetricsTv.setTextColor(p.appTextPrimary)
+            pHintTv.setTextColor(p.appTextSecondary)
+            pRefreshBtn.setTextColor(p.appTextPrimary)
+            (pRefreshBtn.background as? GradientDrawable)?.apply {
+                setColor(p.appSurface)
+                setStroke(dp(1f), p.appBorder)
+            }
+            (pCard.background as? GradientDrawable)?.apply {
+                setColor(p.appBg)
+                setStroke(dp(1f), p.appBorder)
+            }
+        }
+        parent.addView(
+            pCard,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(4f)
                 bottomMargin = dp(6f)
             },
+        )
+        if (perfMonitorEnabled) {
+            refreshPerfMetricsAsync()
+        }
+    }
+
+    fun renderPrefs(prefs: KeyboardWanderPrefs) {
+        val enabled = prefs.debugPerfHudEnabled
+        perfMonitorEnabled = enabled
+        syncingPrefs = true
+        try {
+            if (perfMonitorSwitch?.isChecked != enabled) {
+                perfMonitorSwitch?.isChecked = enabled
+            }
+        } finally {
+            syncingPrefs = false
+        }
+        perfPanelCard?.visibility = if (enabled) android.view.View.VISIBLE else android.view.View.GONE
+        if (enabled) {
+            refreshPerfMetricsAsync()
+        }
+    }
+
+    fun refreshPerfMetricsIfEnabled() {
+        if (perfMonitorEnabled) {
+            refreshPerfMetricsAsync()
+        }
+    }
+
+    private fun refreshPerfMetricsAsync() {
+        if (!perfRefreshBusy.compareAndSet(false, true)) return
+        runCatching {
+            auditExecutor.execute {
+                try {
+                    val imeRaw = KeyboardWanderPrefs.readImeMetricsSnapshot(activity)
+                    val voiceRaw = KeyboardWanderPrefs.readVoiceDiagSnapshot(activity)
+                    val vaultStatus = EncryptedUserDb.getStatus(activity)
+                    val ime = parseImePerfSnapshot(imeRaw)
+                    val voice = parseVoiceDiagSnapshot(voiceRaw)
+                    val summary = PerfMetricsFormatter.formatSummary(
+                        ime = ime,
+                        voice = voice,
+                        vaultMounted = vaultStatus.mounted,
+                        vaultHwTier = vaultStatus.hardwareTier,
+                    )
+                    activity.runOnUiThread {
+                        if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                        perfMetricsTv?.text = summary
+                    }
+                } finally {
+                    perfRefreshBusy.set(false)
+                }
+            }
+        }.onFailure { perfRefreshBusy.set(false) }
+    }
+
+    private fun parseImePerfSnapshot(raw: String): ImePerfSnapshot? {
+        val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return null
+        if (obj.length() == 0) return null
+        return ImePerfSnapshot(
+            abi = obj.optInt("abi", 0),
+            coldStartUs = obj.optLong("cold_start_us", 0L),
+            keystrokes = obj.optLong("keystrokes", 0L),
+            p50Us = obj.optLong("p50_us", 0L),
+            p95Us = obj.optLong("p95_us", 0L),
+            p99Us = obj.optLong("p99_us", 0L),
+            mappedBytes = obj.optLong("mapped_bytes", 0L),
+            arenaPeak = obj.optLong("arena_peak", 0L),
+            openccLoaded = obj.optInt("opencc_loaded", 0) != 0,
+            armorActive = obj.optInt("armor_active", 0) != 0,
+            userDbMode = obj.optInt("user_db_mode", 0),
+            errors = obj.optLong("errors", 0L),
+        )
+    }
+
+    private fun parseVoiceDiagSnapshot(raw: String): VoiceDiagSnapshot? {
+        val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return null
+        if (obj.length() == 0) return null
+        return VoiceDiagSnapshot(
+            engineMode = obj.optInt("engine_mode", 0),
+            errorCode = obj.optString("error_code", ""),
+            diag = obj.optString("diag", ""),
+            errors = obj.optLong("errors", 0L),
+            ttftMs = obj.optLong("ttft_ms", 0L),
+            rtfX100 = obj.optInt("rtf_x100", 0),
+            memPssKb = obj.optInt("mem_pss_kb", 0),
+            memDirtyKb = obj.optInt("mem_dirty_kb", 0),
         )
     }
 

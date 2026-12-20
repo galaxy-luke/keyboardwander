@@ -1757,8 +1757,7 @@ class KeyboardWanderImeService : InputMethodService() {
         syncPinyinEngineConfig()
         applyCurrentTheme()
         keyboardView.applyPrefs(prefs)
-        val isDebuggable = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
-        perfHud.setHudActive(isDebuggable && prefs.debugPerfHudEnabled)
+        perfHud.setHudActive(prefs.debugPerfHudEnabled)
         val unlockedNow = isUserUnlockedSafe()
         val engineModeNow = prefs.voiceEngineMode
         val voiceReadyNow = when {

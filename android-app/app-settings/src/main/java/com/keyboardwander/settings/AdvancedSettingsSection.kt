@@ -520,7 +520,6 @@ class AdvancedSettingsSection(
     private var zeroPiiSection: ZeroPiiDebugSection? = null
     private lateinit var noticesSection: ThirdPartyNoticesSection
 
-    private var debugHudSwitch: KeyboardWanderToggleSwitch? = null
     private var metricsView: TextView? = null
     private var devExpanded: Boolean = false
 
@@ -678,12 +677,17 @@ class AdvancedSettingsSection(
             id = "pqc_updates",
             icon = SettingsIcon.SHIELD_CHECK,
             title = "抗量子雙簽章更新核驗 ＆ 零個資回報",
-            subtitle = "BLAKE3-512 / SHA-512 · Ed25519 + NIST ML-DSA-65 · 透明診斷",
+            subtitle = "BLAKE3-512 / SHA-512 · 透明診斷 JSON · 即時效能偵測",
             defaultExpanded = false,
+            onExpand = { zeroPiiSection?.refreshPerfMetricsIfEnabled() },
         ) { body ->
             zeroPiiSection = ZeroPiiDebugSection(
                 activity = activity,
                 themeAppliers = themeAppliers,
+                initialPerfMonitorEnabled = currentPrefs.debugPerfHudEnabled,
+                onTogglePerfMonitor = { on ->
+                    onMutatePrefs { cur -> cur.copy(debugPerfHudEnabled = on) }
+                },
             ).also { it.buildInto(body) }
         }
 
@@ -721,7 +725,7 @@ class AdvancedSettingsSection(
         flickCustomizerSection.renderPrefs(prefs)
         themeGallerySection.renderPrefs(prefs)
         offlineAiModelsSection.renderPrefs(prefs)
-        debugHudSwitch?.isChecked = prefs.debugPerfHudEnabled
+        zeroPiiSection?.renderPrefs(prefs)
     }
 
     fun renderDownloads(state: DownloadUiState) {
@@ -767,6 +771,7 @@ class AdvancedSettingsSection(
             val m = KeyboardWanderPrefs.readImeMetricsSnapshot(activity)
             mv.text = if (m == "{}") "尚未收起鍵盤，請於上方試打區輸入並收起鍵盤後更新效能指標。" else m
         }
+        zeroPiiSection?.refreshPerfMetricsIfEnabled()
     }
 
     fun onDestroy() {
@@ -1054,17 +1059,6 @@ class AdvancedSettingsSection(
                 Toast.makeText(activity, "已複製：$cmd", Toast.LENGTH_SHORT).show()
             },
         )
-
-        debugHudSwitch = AdvancedSectionUi.addHairlineSwitchRow(
-            context = activity,
-            parent = devBodyContainer,
-            title = "Debug 即時效能監測列",
-            subtitle = "於鍵盤最上方即時顯示 RAM 與 CPU 佔用（僅數字，零打字紀錄）",
-            initial = currentPrefs.debugPerfHudEnabled,
-            themeAppliers = themeAppliers,
-        ) { on ->
-            onMutatePrefs { cur -> cur.copy(debugPerfHudEnabled = on) }
-        }
 
         val mv = TextView(activity).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
