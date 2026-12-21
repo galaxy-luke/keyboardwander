@@ -8,7 +8,7 @@
 extern "C" {
 #endif
 
-#define FK_ABI_VERSION 3u
+#define FK_ABI_VERSION 4u
 #define FK_MAX_CANDIDATES 32u
 #define FK_MAX_MOUNTED_PACKS 8u
 
@@ -190,7 +190,7 @@ typedef struct fk_metrics {
   uint32_t active_packs_count;
   uint32_t dictpatch_loaded;
   uint32_t style_profile;
-  uint32_t _metrics_pad;
+  uint32_t ngram_loaded;
 } fk_metrics_t;
 
 /* Returns FK_ABI_VERSION. */
@@ -343,6 +343,8 @@ fk_status_t fk_engine_unmount_pack(fk_engine_t* engine, const char* pack_id);
 fk_status_t fk_engine_apply_dictpatch(fk_engine_t* engine, const fk_asset_ref_t* patch_ref);
 void fk_engine_clear_dictpatch(fk_engine_t* engine);
 void fk_engine_set_style_profile(fk_engine_t* engine, fk_style_profile_t style);
+fk_status_t fk_engine_load_ngram_table(fk_engine_t* engine, const fk_asset_ref_t* ngram_ref);
+void fk_engine_clear_ngram_table(fk_engine_t* engine);
 fk_status_t fk_engine_get_nbest(
     const fk_engine_t* engine,
     uint32_t max_n,

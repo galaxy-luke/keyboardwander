@@ -12,6 +12,7 @@
 #include "keyboard_wander_core.h"
 #include "gramambular2/reading_grid.h"
 #include "mapped_file.hpp"
+#include "ngram_table.hpp"
 #include "numeric_classifier.hpp"
 #include "opencc_bridge.hpp"
 #include "overlay_dict.hpp"
@@ -59,6 +60,8 @@ class KeyboardWanderEngine {
   fk_status_t applyDictPatch(const fk_asset_ref_t& ref);
   void clearDictPatch();
   void setStyleProfile(fk_style_profile_t style);
+  fk_status_t loadNgramTable(const fk_asset_ref_t& ref);
+  void clearNgramTable();
   fk_status_t getNBest(uint32_t max_n, fk_nbest_entry_t* out_entries, uint32_t* out_count) const;
   void getMetrics(fk_metrics_t* out) const;
 
@@ -197,12 +200,16 @@ class KeyboardWanderEngine {
   };
   std::vector<MountedPack> mounted_packs_;
   OverlayDict dictpatch_;
+  NgramTable ngram_;
   uint32_t style_profile_ = FK_STYLE_BALANCED;
 
   void applyOverlayDict(const OverlayDict& dict, const std::string& reading_key,
                         float weight_scale, bool is_dictpatch,
                         std::vector<std::string>* protected_texts);
   void applyNumericClassifierBoost(const std::string& reading_key);
+  bool runBigramLatticeWalk(std::string* out_sentence, double* out_score,
+                            std::string* out_reading_key,
+                            bool* out_has_multichar, bool* out_tail_multichar) const;
 
   // Telemetry (pure numeric, zero PII)
   uint64_t cold_start_us_ = 0;

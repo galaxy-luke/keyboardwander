@@ -41,7 +41,7 @@ class NativeCoreEngine private constructor(
     )
 
     companion object {
-        const val EXPECTED_ABI_VERSION = 3
+        const val EXPECTED_ABI_VERSION = 4
 
         const val STYLE_BALANCED = 0
         const val STYLE_CHAT = 1
@@ -237,6 +237,8 @@ class NativeCoreEngine private constructor(
         @JvmStatic private external fun nativeApplyDictPatchPath(handle: Long, path: String): Int
         @JvmStatic private external fun nativeClearDictPatch(handle: Long)
         @JvmStatic private external fun nativeSetStyleProfile(handle: Long, style: Int)
+        @JvmStatic private external fun nativeLoadNgramTablePath(handle: Long, path: String): Int
+        @JvmStatic private external fun nativeClearNgramTable(handle: Long)
     }
 
     fun abiVersion(): Int = nativeAbiVersion()
@@ -467,6 +469,17 @@ class NativeCoreEngine private constructor(
     fun setStyleProfile(style: Int) = synchronized(lock) {
         val h = handle
         if (h != 0L) nativeSetStyleProfile(h, style)
+    }
+
+    fun loadNgramTablePath(path: String): Boolean = synchronized(lock) {
+        val h = handle
+        if (h == 0L || path.isBlank()) return false
+        nativeLoadNgramTablePath(h, path) == 0
+    }
+
+    fun clearNgramTable() = synchronized(lock) {
+        val h = handle
+        if (h != 0L) nativeClearNgramTable(h)
     }
 
     override fun close() {

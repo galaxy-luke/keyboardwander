@@ -317,6 +317,25 @@ void fk_engine_set_style_profile(fk_engine_t* engine, fk_style_profile_t style) 
   }
 }
 
+fk_status_t fk_engine_load_ngram_table(fk_engine_t* engine, const fk_asset_ref_t* ngram_ref) {
+  if (!engine || !ngram_ref) return FK_ERR_INVALID_ARG;
+  try {
+    return engine->impl.loadNgramTable(*ngram_ref);
+  } catch (const std::bad_alloc&) {
+    return FK_ERR_OOM;
+  } catch (...) {
+    return FK_ERR_LOAD_FAILED;
+  }
+}
+
+void fk_engine_clear_ngram_table(fk_engine_t* engine) {
+  if (!engine) return;
+  try {
+    engine->impl.clearNgramTable();
+  } catch (...) {
+  }
+}
+
 fk_status_t fk_engine_get_nbest(const fk_engine_t* engine, uint32_t max_n,
                                 fk_nbest_entry_t* out_entries, uint32_t* out_count) {
   if (!engine || !out_entries || !out_count) return FK_ERR_INVALID_ARG;

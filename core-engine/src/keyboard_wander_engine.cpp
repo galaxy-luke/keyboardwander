@@ -870,6 +870,56 @@ void KeyboardWanderEngine::rebuildCandidates() {
     if (grid_->length() > 0 && (reading_buf_.isEmpty() || pushed_temp || no_toneless_shorthand_)) {
       auto walk = grid_->walk();
       if (!walk.nodes.empty()) {
+        std::string bi_sentence;
+        std::string bi_reading_key;
+        double bi_score = 0.0;
+        bool bi_has_multi = false;
+        bool bi_tail_multi = false;
+        if (ngram_.isLoaded() && !segment_cursor_active_ && grid_->length() >= 2 &&
+            grid_->length() <= 64 &&
+            runBigramLatticeWalk(&bi_sentence, &bi_score, &bi_reading_key,
+                                 &bi_has_multi, &bi_tail_multi)) {
+          track_a_has_full_valid = true;
+          track_a_sentence = std::move(bi_sentence);
+          track_a_total_score = bi_score;
+          track_a_syl_count = (!reading_buf_.isEmpty() && !pushed_temp)
+                                   ? (grid_->length() + 1u)
+                                   : grid_->length();
+          track_a_has_multichar_node = bi_has_multi;
+          track_a_tail_is_multichar = bi_tail_multi;
+          active_walk_sentence_ = track_a_sentence;
+          active_reading_key_ = std::move(bi_reading_key);
+          active_seg_utf16_start_ = 0;
+          active_seg_utf16_end_ = 0;
+          std::vector<std::pair<size_t, std::string>> prefix_by_end;
+          prefix_by_end.emplace_back(0, "");
+          size_t pos_acc = 0;
+          std::string pfx;
+          for (const auto& node : walk.nodes) {
+            pfx += node->value();
+            pos_acc += node->spanningLength();
+            prefix_by_end.emplace_back(pos_acc, pfx);
+          }
+          auto raw_tails = grid_->candidatesAt(grid_->length());
+          const size_t total_grid_len = grid_->length();
+          for (const auto& c : raw_tails) {
+            if (c.reading.empty()) continue;
+            const size_t span_len = 1u + static_cast<size_t>(std::count(c.reading.begin(), c.reading.end(), '-'));
+            if (span_len > total_grid_len) continue;
+            const size_t prefix_len = total_grid_len - span_len;
+            if (prefix_len == 0) {
+              full_tail_cands.push_back(c.value);
+            } else {
+              for (const auto& kv : prefix_by_end) {
+                if (kv.first == prefix_len) {
+                  full_tail_cands.push_back(kv.second + c.value);
+                  break;
+                }
+              }
+            }
+            if (full_tail_cands.size() >= 24) break;
+          }
+        } else {
         track_a_has_full_valid = true;
         track_a_total_score = 0.0;
         track_a_syl_count = (!reading_buf_.isEmpty() && !pushed_temp)
@@ -916,6 +966,7 @@ void KeyboardWanderEngine::rebuildCandidates() {
             }
           }
           if (full_tail_cands.size() >= 24) break;
+        }
         }
       }
     }
@@ -3205,6 +3256,124 @@ void KeyboardWanderEngine::setStyleProfile(fk_style_profile_t style) {
   }
 }
 
+fk_status_t KeyboardWanderEngine::loadNgramTable(const fk_asset_ref_t& ref) {
+  NgramTable candidate;
+  bool ok = false;
+  if (ref.fd >= 0) {
+    ok = candidate.openFromFd(ref.fd, ref.offset, ref.length);
+  } else if (ref.path && ref.path[0] != '\0') {
+    ok = candidate.openFromPath(ref.path);
+  } else {
+    return FK_ERR_INVALID_ARG;
+  }
+  if (!ok) return FK_ERR_LOAD_FAILED;
+  ngram_ = std::move(candidate);
+  return FK_OK;
+}
+
+void KeyboardWanderEngine::clearNgramTable() {
+  ngram_.close();
+}
+
+bool KeyboardWanderEngine::runBigramLatticeWalk(std::string* out_sentence,
+                                                double* out_score,
+                                                std::string* out_reading_key,
+                                                bool* out_has_multichar,
+                                                bool* out_tail_multichar) const {
+  if (!ngram_.isLoaded() || !grid_ || !out_sentence || !out_score || !out_reading_key) {
+    return false;
+  }
+  const size_t L = grid_->length();
+  if (L < 2 || L > 64) return false;
+
+  struct DpState {
+    double score;
+    int prev_pos;
+    int prev_state;
+    std::string word;
+    std::string reading;
+    size_t span_len;
+  };
+
+  constexpr size_t kMaxCandsPerSpan = 4u;
+  constexpr size_t kMaxStatesPerPos = 8u;
+  std::vector<std::vector<DpState>> dp(L + 1u);
+  dp[0].push_back(DpState{0.0, -1, -1, armor_mode_ ? "" : preceding_prev1_, "", 0u});
+
+  const auto& spans = grid_->spans();
+  for (size_t pos = 0; pos < L; ++pos) {
+    if (dp[pos].empty()) continue;
+    const auto& span = spans[pos];
+    for (size_t slen = 1u; slen <= span.maxLength() && pos + slen <= L; ++slen) {
+      const auto& node = span.nodeOf(slen);
+      if (!node) continue;
+      size_t taken = 0;
+      for (const auto& u : node->unigrams()) {
+        const std::string& val = u.value();
+        if (val.empty() || isRawBopomofoGlyph(val) || val.rfind("MACRO@", 0) == 0) continue;
+        double best_sc = -1e18;
+        int best_prev = -1;
+        for (size_t pi = 0; pi < dp[pos].size(); ++pi) {
+          const auto& prev = dp[pos][pi];
+          double bi = 0.0;
+          if (!prev.word.empty()) {
+            bi = static_cast<double>(ngram_.scoreEdge(prev.word, val, style_profile_));
+          }
+          double cand_sc = prev.score + u.score() + bi;
+          if (cand_sc > best_sc) {
+            best_sc = cand_sc;
+            best_prev = static_cast<int>(pi);
+          }
+        }
+        if (best_prev >= 0) {
+          dp[pos + slen].push_back(DpState{best_sc, static_cast<int>(pos), best_prev,
+                                           val, node->reading(), slen});
+        }
+        if (++taken >= kMaxCandsPerSpan) break;
+      }
+    }
+    if (dp[pos + 1u].size() > kMaxStatesPerPos) {
+      std::sort(dp[pos + 1u].begin(), dp[pos + 1u].end(),
+                [](const DpState& a, const DpState& b) { return a.score > b.score; });
+      dp[pos + 1u].resize(kMaxStatesPerPos);
+    }
+  }
+
+  if (dp[L].empty()) return false;
+  size_t best_end = 0;
+  for (size_t i = 1; i < dp[L].size(); ++i) {
+    if (dp[L][i].score > dp[L][best_end].score) best_end = i;
+  }
+
+  std::vector<const DpState*> chain;
+  int cur_pos = static_cast<int>(L);
+  int cur_st = static_cast<int>(best_end);
+  while (cur_pos > 0 && cur_st >= 0) {
+    const DpState& st = dp[static_cast<size_t>(cur_pos)][static_cast<size_t>(cur_st)];
+    chain.push_back(&st);
+    cur_pos = st.prev_pos;
+    cur_st = st.prev_state;
+  }
+  if (chain.empty()) return false;
+  std::reverse(chain.begin(), chain.end());
+
+  out_sentence->clear();
+  out_reading_key->clear();
+  *out_score = dp[L][best_end].score;
+  bool any_multi = false;
+  for (const auto* st : chain) {
+    out_sentence->append(st->word);
+    if (!st->reading.empty()) {
+      if (!out_reading_key->empty()) out_reading_key->push_back('-');
+      out_reading_key->append(st->reading);
+    }
+    if (st->span_len >= 2u) any_multi = true;
+  }
+  if (out_has_multichar) *out_has_multichar = any_multi;
+  if (out_tail_multichar) *out_tail_multichar = (chain.back()->span_len >= 2u);
+  return !out_sentence->empty();
+}
+
 fk_status_t KeyboardWanderEngine::getNBest(uint32_t max_n, fk_nbest_entry_t* out_entries,
                                            uint32_t* out_count) const {
   if (!out_entries || !out_count || max_n == 0u) return FK_ERR_INVALID_ARG;
@@ -3242,7 +3411,7 @@ void KeyboardWanderEngine::getMetrics(fk_metrics_t* out) const {
     out->decode_p99_us = 0;
   }
 
-  uint64_t overlay_bytes = dictpatch_.mappedBytes();
+  uint64_t overlay_bytes = dictpatch_.mappedBytes() + ngram_.mappedBytes();
   for (const auto& p : mounted_packs_) {
     if (p.dict) overlay_bytes += p.dict->mappedBytes();
   }
@@ -3258,7 +3427,7 @@ void KeyboardWanderEngine::getMetrics(fk_metrics_t* out) const {
   out->active_packs_count = static_cast<uint32_t>(mounted_packs_.size());
   out->dictpatch_loaded = dictpatch_.isLoaded() ? 1u : 0u;
   out->style_profile = style_profile_;
-  out->_metrics_pad = 0u;
+  out->ngram_loaded = ngram_.isLoaded() ? 1u : 0u;
 }
 
 }  // namespace keyboard_wander

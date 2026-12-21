@@ -709,6 +709,13 @@ class KeyboardWanderImeService : InputMethodService() {
                 eng.importUserBoost(b.ns, b.key, b.phrase, b.count)
             }
             eng.setUserDbMode(NativeCoreEngine.USER_DB_ENCRYPTED_RW)
+            // Phase 2B: Safely mmap-mount locally verified CE overlay packs (never touched in BFU/DE mode).
+            val mountPlan = OverlayPackMountRegistry.resolveMountPlan(filesDir)
+            mountPlan.dictPatch?.let { eng.applyDictPatchPath(it.absolutePath) }
+            mountPlan.ngramTable?.let { eng.loadNgramTablePath(it.absolutePath) }
+            mountPlan.topicPacks.forEachIndexed { idx, (packId, file) ->
+                eng.mountPackPath(packId, file.absolutePath, priority = 100 - idx, weightX100 = 100)
+            }
             val dbStamp = EncryptedUserDb.dbLastModified(this)
             val allShortcuts = EncryptedUserDb.loadShortcuts(this)
             val typingShortcuts = allShortcuts.filter { it.group != EncryptedUserDb.GROUP_VOICE_PUNCT }

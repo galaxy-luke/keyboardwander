@@ -532,7 +532,7 @@ Java_com_keyboardwander_coreffi_NativeCoreEngine_nativeGetMetricsJson(JNIEnv* en
       "{\"abi\":%u,\"cold_start_us\":%llu,\"keystrokes\":%llu,\"p50_us\":%llu,"
       "\"p95_us\":%llu,\"p99_us\":%llu,\"mapped_bytes\":%llu,\"arena_peak\":%llu,"
       "\"opencc_loaded\":%u,\"armor_active\":%u,\"user_db_mode\":%u,\"errors\":%u,"
-      "\"active_packs\":%u,\"dictpatch_loaded\":%u,\"style_profile\":%u}",
+      "\"active_packs\":%u,\"dictpatch_loaded\":%u,\"style_profile\":%u,\"ngram_loaded\":%u}",
       m.abi_version,
       static_cast<unsigned long long>(m.cold_start_us),
       static_cast<unsigned long long>(m.total_keystrokes),
@@ -542,7 +542,7 @@ Java_com_keyboardwander_coreffi_NativeCoreEngine_nativeGetMetricsJson(JNIEnv* en
       static_cast<unsigned long long>(m.mapped_dict_bytes),
       static_cast<unsigned long long>(m.arena_peak_bytes),
       m.opencc_loaded, m.armor_active, m.user_db_mode, m.error_count,
-      m.active_packs_count, m.dictpatch_loaded, m.style_profile);
+      m.active_packs_count, m.dictpatch_loaded, m.style_profile, m.ngram_loaded);
   if (n <= 0) return utf8ToJString(env, "{}", 2);
   size_t out_n = (static_cast<size_t>(n) < sizeof(buf)) ? static_cast<size_t>(n) : (sizeof(buf) - 1u);
   return utf8ToJString(env, buf, out_n);
@@ -592,6 +592,23 @@ Java_com_keyboardwander_coreffi_NativeCoreEngine_nativeSetStyleProfile(
   if (handle == 0L) return;
   fk_engine_set_style_profile(reinterpret_cast<fk_engine_t*>(handle),
                               static_cast<fk_style_profile_t>(style));
+}
+
+JNIEXPORT jint JNICALL
+Java_com_keyboardwander_coreffi_NativeCoreEngine_nativeLoadNgramTablePath(
+    JNIEnv* env, jclass /*clazz*/, jlong handle, jstring jPath) {
+  if (handle == 0L || !jPath) return FK_ERR_INVALID_ARG;
+  std::string path = jStringToUtf8(env, jPath);
+  fk_asset_ref_t ref{path.c_str(), -1, 0, 0};
+  return static_cast<jint>(fk_engine_load_ngram_table(
+      reinterpret_cast<fk_engine_t*>(handle), &ref));
+}
+
+JNIEXPORT void JNICALL
+Java_com_keyboardwander_coreffi_NativeCoreEngine_nativeClearNgramTable(
+    JNIEnv* /*env*/, jclass /*clazz*/, jlong handle) {
+  if (handle == 0L) return;
+  fk_engine_clear_ngram_table(reinterpret_cast<fk_engine_t*>(handle));
 }
 
 JNIEXPORT jbyteArray JNICALL

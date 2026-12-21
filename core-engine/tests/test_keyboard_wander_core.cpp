@@ -9,6 +9,7 @@
 
 #include "../src/fkdict_reader.hpp"
 #include "keyboard_wander_core.h"
+#include "../src/ngram_table.hpp"
 #include "../src/overlay_dict.hpp"
 
 namespace {
@@ -485,7 +486,7 @@ int main(int argc, char** argv) {
 
   // 12. V1.1 Core Upgrades: ABI v2, Track R, Interactive Segment Editing & 1st-Symbol Context Assoc
   {
-    check(fk_abi_version() == 3u, "Phase 2A: fk_abi_version() == 3");
+    check(fk_abi_version() == 4u, "Phase 2B: fk_abi_version() == 4");
 
     // 12a. Track R: Daqian 41-key out-of-order transposition tolerance
     fk_engine_reset(eng);
@@ -854,6 +855,79 @@ int main(int argc, char** argv) {
     fk_engine_set_style_profile(eng, FK_STYLE_BALANCED);
     std::remove(kTopicPath);
     std::remove(kPatchPath);
+  }
+
+  // 14. Phase 2B Upgrades: Zero-Copy NgramTable (kind=6) Bigram Lattice DP & Style Switching
+  {
+    const char* kNgramPath = "/tmp/fk_test_ngram.fkdict";
+    {
+      std::vector<keyboard_wander::NgramEdge> edges;
+      auto pushEdge = [&](const char* prev, const char* cur, int16_t chat_q, int16_t formal_q) {
+        keyboard_wander::NgramEdge e{};
+        e.prev_hash = keyboard_wander::fnv1a64(prev, std::strlen(prev));
+        e.cur_hash = keyboard_wander::fnv1a64(cur, std::strlen(cur));
+        e.chat_x100 = chat_q;
+        e.formal_x100 = formal_q;
+        e.flags = 0;
+        edges.push_back(e);
+      };
+      // Under FORMAL style, prefer 權利 after 基本; under CHAT style, prefer 權力 after 基本.
+      pushEdge("基本", "權利", -300, 600);
+      pushEdge("基本", "權力", 600, -300);
+      // Cross-boundary preceding_prev1_ test: "先" + "在" vs "再"
+      pushEdge("先", "再", 500, 500);
+      std::sort(edges.begin(), edges.end(), [](const auto& a, const auto& b) {
+        if (a.prev_hash != b.prev_hash) return a.prev_hash < b.prev_hash;
+        return a.cur_hash < b.cur_hash;
+      });
+      keyboard_wander::FkDictHeader hdr{};
+      std::memcpy(hdr.magic, keyboard_wander::kFkDictMagic, 8);
+      hdr.format_version = keyboard_wander::kFkDictFormatVersion;
+      hdr.min_abi_version = 4u;
+      hdr.kind = keyboard_wander::kFkDictKindNgram;
+      hdr.table0_offset = 64u;
+      hdr.table0_count = static_cast<uint32_t>(edges.size());
+      hdr.strpool_offset = 64u + static_cast<uint32_t>(edges.size() * sizeof(keyboard_wander::NgramEdge));
+      hdr.strpool_size = 0u;
+      std::ofstream out(kNgramPath, std::ios::binary);
+      out.write(reinterpret_cast<const char*>(&hdr), sizeof(hdr));
+      out.write(reinterpret_cast<const char*>(edges.data()),
+                static_cast<std::streamsize>(edges.size() * sizeof(keyboard_wander::NgramEdge)));
+    }
+
+    fk_asset_ref_t ng_ref{kNgramPath, -1, 0, 0};
+    check(fk_engine_load_ngram_table(eng, &ng_ref) == FK_OK,
+          "Phase 2B Ngram: load kind=6 returns FK_OK");
+
+    fk_metrics_t m4{};
+    m4.struct_size = sizeof(m4);
+    check(fk_engine_get_metrics(eng, &m4) == FK_OK && m4.ngram_loaded == 1u,
+          "Phase 2B Ngram: metrics reports ngram_loaded == 1");
+
+    fk_engine_set_style_profile(eng, FK_STYLE_FORMAL);
+    fk_engine_reset(eng);
+    auto rFormalNg = typeKeys(eng, "ru 1p3fm06xu4");  // ㄐㄧㄅㄣˇㄑㄩㄢˊㄌㄧˋ -> 基本權利
+    check(rFormalNg.candidate_count > 0 && std::strcmp(rFormalNg.candidates[0].text, "基本權利") == 0,
+          "Phase 2B Ngram: FK_STYLE_FORMAL selects 基本權利 via bigram DP");
+
+    fk_engine_set_style_profile(eng, FK_STYLE_CHAT);
+    fk_engine_reset(eng);
+    auto rChatNg = typeKeys(eng, "ru 1p3fm06xu4");  // ㄐㄧㄅㄣˇㄑㄩㄢˊㄌㄧˋ -> 基本權力
+    check(rChatNg.candidate_count > 0 && std::strcmp(rChatNg.candidates[0].text, "基本權力") == 0,
+          "Phase 2B Ngram: FK_STYLE_CHAT selects 基本權力 via bigram DP");
+
+    // Cross-boundary preceding_prev1_ test must NOT fire in Armor Mode
+    fk_engine_reset(eng);
+    fk_engine_set_armor_mode(eng, 1);
+    const char* kXian = "先";
+    fk_engine_set_preceding_context(eng, kXian, std::strlen(kXian));
+    auto rArmorNg = typeKeys(eng, "y94ru04");  // ㄗㄞˋㄐㄧㄢˋ
+    check(rArmorNg.candidate_count > 0, "Phase 2B Ngram: armor mode decodes safely without context");
+    fk_engine_set_armor_mode(eng, 0);
+
+    fk_engine_clear_ngram_table(eng);
+    fk_engine_set_style_profile(eng, FK_STYLE_BALANCED);
+    std::remove(kNgramPath);
   }
 
   fk_engine_destroy(eng);
