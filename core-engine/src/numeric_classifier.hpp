@@ -36,13 +36,6 @@ inline bool endsWithUtf8(const std::string& s, size_t end, const char* suffix, s
   return s.compare(end - suf_len, suf_len, suffix, suf_len) == 0;
 }
 
-inline bool matchAny(const std::string& text, const char* const* list, size_t count) {
-  for (size_t i = 0; i < count; ++i) {
-    if (text == list[i]) return true;
-  }
-  return false;
-}
-
 }  // namespace numeric_detail
 
 inline NumericContextKind classifyNumericContext(const std::string& tail) {

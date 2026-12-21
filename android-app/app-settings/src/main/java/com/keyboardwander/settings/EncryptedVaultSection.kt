@@ -531,6 +531,7 @@ class EncryptedVaultSection(
                 rawList
             }
             activity.runOnUiThread {
+                if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                 statusBadgeTv.text = when {
                     status.mounted ->
                         "SQLCipher AES-256 · ${status.hardwareTier} 已掛載 · 學習詞頻 ${status.boostCount} 筆 · 個人字典 ${status.shortcutCount} 筆"

@@ -41,6 +41,7 @@ def clamp_i16(v: float) -> int:
 
 def load_tsv_edges(path: pathlib.Path, edges: dict[tuple[int, int], tuple[int, int]]) -> int:
     count = 0
+    overwritten = 0
     for raw in path.read_text(encoding="utf-8").splitlines():
         line = raw.strip()
         if not line or line.startswith("#"):
@@ -54,8 +55,12 @@ def load_tsv_edges(path: pathlib.Path, edges: dict[tuple[int, int], tuple[int, i
         chat_d = float(parts[2])
         formal_d = float(parts[3]) if len(parts) >= 4 else chat_d
         key = (fnv1a_64(prev_tok.encode("utf-8")), fnv1a_64(cur_tok.encode("utf-8")))
+        if key in edges:
+            overwritten += 1
         edges[key] = (clamp_i16(chat_d), clamp_i16(formal_d))
         count += 1
+    if overwritten:
+        print(f"[warn] {path}: overwrote {overwritten} duplicate bigram edge(s)")
     return count
 
 

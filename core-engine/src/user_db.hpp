@@ -261,6 +261,18 @@ class InMemoryUserDb final : public IUserDb {
         else ++iter;
       }
     }
+    // Prune any queued events whose composite key was evicted from counts_.
+    pending_queue_.erase(
+        std::remove_if(pending_queue_.begin(), pending_queue_.end(),
+                       [&](const PendingEvent& e) {
+                         std::string k;
+                         k.reserve(e.ns.size() + e.key.size() + e.phrase.size() + 2u);
+                         k.append(e.ns).push_back('\x1f');
+                         k.append(e.key).push_back('\x1f');
+                         k.append(e.phrase);
+                         return counts_.find(k) == counts_.end();
+                       }),
+        pending_queue_.end());
     rebuildCtxIndexFromCounts();
   }
 

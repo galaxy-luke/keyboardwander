@@ -325,18 +325,22 @@
           category: cat,
           version: $("pkgVersion").value.trim() || "1.0.0",
           license: $("pkgLicense").value.trim() || "MIT",
+          size_bytes: 0,
           download_url: pkgUrl,
-          sha512: $("pkgSha512").value.trim(),
-          blake3_512: $("pkgBlake3").value.trim(),
         };
+        const sha512Val = $("pkgSha512").value.trim();
+        const blake3Val = $("pkgBlake3").value.trim();
+        if (sha512Val) entry.sha512 = sha512Val;
+        if (blake3Val) entry.blake3_512 = blake3Val;
         if (kindMap[cat]) entry.fkdict_kind = kindMap[cat];
         packages.push(entry);
       }
       const manifest = {
         manifest_version: Number($("manifestVer").value) || 1,
-        generated_at_utc: new Date().toISOString(),
+        published_at: new Date().toISOString(),
         app_release: {
           android_latest: $("androidLatest").value.trim(),
+          android_min_recommended: "1.4.0",
           store_urls: { android: "https://keyboardwander.kiliancraft.com" },
         },
         announcements: [
@@ -351,6 +355,7 @@
         ],
         hotfix_config: {
           hotfix_id: $("hotfixId").value.trim() || "none",
+          disable_ane_on_ios_models: [],
           disable_vulkan_on_android_socs: socs,
         },
         packages,

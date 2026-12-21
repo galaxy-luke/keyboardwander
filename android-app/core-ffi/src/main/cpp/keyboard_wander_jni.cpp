@@ -506,6 +506,10 @@ Java_com_keyboardwander_coreffi_NativeCoreEngine_nativeRemoveUserBoost(
   std::string ns = jStringToUtf8(env, jNs);
   std::string key = jStringToUtf8(env, jKey);
   std::string phrase = jStringToUtf8(env, jPhrase);
+  if (ns.find('\0') != std::string::npos || key.find('\0') != std::string::npos ||
+      phrase.find('\0') != std::string::npos) {
+    return FK_ERR_INVALID_ARG;
+  }
   return static_cast<jint>(fk_engine_remove_user_boost(
       reinterpret_cast<fk_engine_t*>(handle), ns.c_str(), key.c_str(), phrase.c_str()));
 }

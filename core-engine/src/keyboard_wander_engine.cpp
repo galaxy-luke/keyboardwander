@@ -365,7 +365,12 @@ void KeyboardWanderEngine::setPrecedingContext(const char* preceding_utf8, size_
   if (in_len <= kMaxPrecedingTailBytes) {
     preceding_tail_.assign(preceding_utf8, in_len);
   } else {
-    preceding_tail_.assign(preceding_utf8 + (in_len - kMaxPrecedingTailBytes), kMaxPrecedingTailBytes);
+    size_t start = in_len - kMaxPrecedingTailBytes;
+    // Align forward to a valid UTF-8 codepoint lead byte (skip continuation bytes 10xxxxxx).
+    while (start < in_len && (static_cast<uint8_t>(preceding_utf8[start]) & 0xC0u) == 0x80u) {
+      ++start;
+    }
+    preceding_tail_.assign(preceding_utf8 + start, in_len - start);
   }
 }
 
@@ -907,10 +912,11 @@ void KeyboardWanderEngine::rebuildCandidates() {
         double bi_score = 0.0;
         bool bi_has_multi = false;
         bool bi_tail_multi = false;
+        std::vector<std::pair<size_t, std::string>> bi_prefix_by_end;
         if (ngram_.isLoaded() && !segment_cursor_active_ && segment_overrides_.empty() &&
             grid_->length() >= 2 && grid_->length() <= 64 &&
             runBigramLatticeWalk(&bi_sentence, &bi_score, &bi_reading_key,
-                                 &bi_has_multi, &bi_tail_multi)) {
+                                 &bi_has_multi, &bi_tail_multi, &bi_prefix_by_end)) {
           track_a_has_full_valid = true;
           track_a_sentence = std::move(bi_sentence);
           track_a_total_score = bi_score;
@@ -923,15 +929,6 @@ void KeyboardWanderEngine::rebuildCandidates() {
           active_reading_key_ = std::move(bi_reading_key);
           active_seg_utf16_start_ = 0;
           active_seg_utf16_end_ = 0;
-          std::vector<std::pair<size_t, std::string>> prefix_by_end;
-          prefix_by_end.emplace_back(0, "");
-          size_t pos_acc = 0;
-          std::string pfx;
-          for (const auto& node : walk.nodes) {
-            pfx += node->value();
-            pos_acc += node->spanningLength();
-            prefix_by_end.emplace_back(pos_acc, pfx);
-          }
           auto raw_tails = grid_->candidatesAt(grid_->length());
           const size_t total_grid_len = grid_->length();
           for (const auto& c : raw_tails) {
@@ -942,7 +939,7 @@ void KeyboardWanderEngine::rebuildCandidates() {
             if (prefix_len == 0) {
               full_tail_cands.push_back(c.value);
             } else {
-              for (const auto& kv : prefix_by_end) {
+              for (const auto& kv : bi_prefix_by_end) {
                 if (kv.first == prefix_len) {
                   full_tail_cands.push_back(kv.second + c.value);
                   break;
@@ -3332,11 +3329,10 @@ void KeyboardWanderEngine::clearNgramTable() {
   ngram_.close();
 }
 
-bool KeyboardWanderEngine::runBigramLatticeWalk(std::string* out_sentence,
-                                                double* out_score,
-                                                std::string* out_reading_key,
-                                                bool* out_has_multichar,
-                                                bool* out_tail_multichar) const {
+bool KeyboardWanderEngine::runBigramLatticeWalk(
+    std::string* out_sentence, double* out_score, std::string* out_reading_key,
+    bool* out_has_multichar, bool* out_tail_multichar,
+    std::vector<std::pair<size_t, std::string>>* out_prefix_by_end) const {
   if (!ngram_.isLoaded() || !grid_ || !out_sentence || !out_score || !out_reading_key) {
     return false;
   }
@@ -3416,10 +3412,19 @@ bool KeyboardWanderEngine::runBigramLatticeWalk(std::string* out_sentence,
 
   out_sentence->clear();
   out_reading_key->clear();
+  if (out_prefix_by_end) {
+    out_prefix_by_end->clear();
+    out_prefix_by_end->emplace_back(0u, "");
+  }
   *out_score = dp[L][best_end].score;
   bool any_multi = false;
+  size_t pos_acc = 0u;
   for (const auto* st : chain) {
     out_sentence->append(st->word);
+    pos_acc += st->span_len;
+    if (out_prefix_by_end) {
+      out_prefix_by_end->emplace_back(pos_acc, *out_sentence);
+    }
     if (!st->reading.empty()) {
       if (!out_reading_key->empty()) out_reading_key->push_back('-');
       out_reading_key->append(st->reading);

@@ -203,4 +203,6 @@ flowchart LR
 - **最新驗證**：
   - `run_pc_gates.sh`（`task-680`）：PASS（`0 failures`、0 網路符號、hygiene PASS、`corpus_tw_200` `96.79% / 79.00% / p99 161 µs / Dict Dirty 0 KB`、`corpus_tw_v2` `94.15% / 72.86% / Numeric 30/30 / p99 211 µs / Dict Dirty 0 KB`）。
   - Android 單元測試 + NDK + Minified Release AAB + Gate 4（`task-681` + `task-691`）：`:ipc-contract` / `:app-settings` / `:ime` 單測與 Debug/Release Gate 4A / 4B / 4C1（`334` class）/ 4C2 / 4C3 全數 PASS。
-- **保留待後續順手整理（低風險）**：`M14`（`admin-console/public/index.html` 與 `manifest.example.json` 時間鍵名對齊）、`L1–L3`、`L5`、`L8`、`L10`、`L12–L13`、以及 `docs/05` 歷史章節敘述精修。
+- **後續微調清潔提交（已完成）**：已一併修完 `M14`（`admin-console/public/index.html` 對齊 `published_at` / `android_min_recommended` / `disable_ane_on_ios_models` / `size_bytes`，省略空白雜湊）、`L1`（`full_tail_cands` 改用 Bigram DP 前綴）、`L2`（`preceding_tail_` UTF-8 字元起位元組對齊與移除 `matchAny`）、`L3`（`evictIfNeeded()` 同步清除 `pending_queue_`）、`L5`（`nativeRemoveUserBoost` 攔截 `\0`）、`L8`（`EncryptedVaultSection.refresh()` 補 `isFinishing || isDestroyed` 檢查）、`L13`（`build_ngram_fkdict.py` 重複邊警告）及 `docs/05` 舊章節數值同步。
+  - 驗證（`task-730` + `task-731`）：Python/JS 語法、`verify_repo_hygiene.py`、`run_pc_gates.sh`（`0 failures`、`Dict mmap Dirty 0 KB`、`corpus_tw_200` `p99 169 µs`、`corpus_tw_v2` `p99 196 µs`）、`:app-settings:testDebugUnitTest`、NDK 雙 ABI 與 Debug/Release Gate 4A / 4B / 4C1（`334` class）/ 4C2 / 4C3 及 `:app:bundleRelease` 全數 PASS。
+- **仍留待接線／外部條件**：`L10`（`extraFieldsJson` > 64 KB 策略，待多端互通啟用時處理）、`L12`（`OfflineRerankService.modelLoaded`，待取得寬鬆 `int8` 重排模型時補驗簽接線），`VoiceModelDownloader` 備份搬移 fallback，以及 §1 的 4 項外部資源任務。

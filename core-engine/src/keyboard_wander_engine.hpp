@@ -213,7 +213,8 @@ class KeyboardWanderEngine {
   void applyNumericClassifierBoost(const std::string& reading_key);
   bool runBigramLatticeWalk(std::string* out_sentence, double* out_score,
                             std::string* out_reading_key,
-                            bool* out_has_multichar, bool* out_tail_multichar) const;
+                            bool* out_has_multichar, bool* out_tail_multichar,
+                            std::vector<std::pair<size_t, std::string>>* out_prefix_by_end = nullptr) const;
 
   // Telemetry (pure numeric, zero PII)
   uint64_t cold_start_us_ = 0;

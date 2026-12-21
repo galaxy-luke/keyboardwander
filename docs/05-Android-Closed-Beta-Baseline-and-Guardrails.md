@@ -1,7 +1,7 @@
 # Android 封測期工程基線、版本矩陣、架構內購與防回歸百科
 
-> **文件定位**：本文件為 **鍵盤漫遊（Keyboard-Wander）** 在 **Android Google Play 封閉測試（Closed Testing）** 階段的單一完整參考手冊，涵蓋版本號與依賴矩陣、三行程架構、跨行程契約與 Play Billing 內購（加購／自願贊助）規格、資料資產清冊、已實作功能、工程與資安紅線、專案進度漂移，以及 `v0.6.1 → v1.4.12` 全歷史已修 Bug、系統衝突與防復發守則。
-> **使用原則**：凡未來提交任何新功能、修改建置／依賴／IPC／UI，或進行除錯時，必先參照本文件與 [AGENTS.md](../AGENTS.md)，嚴防重複踩雷或破壞物理隔離紅線。（最新基線：`v1.4.21 / versionCode 78`）
+> **文件定位**：本文件為 **鍵盤漫遊（Keyboard-Wander）** 在 **Android Google Play 封閉測試（Closed Testing）** 階段的單一完整參考手冊，涵蓋版本號與依賴矩陣、三行程架構、跨行程契約與 Play Billing 內購（加購／自願贊助）規格、資料資產清冊、已實作功能、工程與資安紅線、專案進度漂移，以及歷史已修 Bug、系統衝突與防復發守則。
+> **使用原則**：凡未來提交任何新功能、修改建置／依賴／IPC／UI，或進行除錯時，必先參照本文件與 [AGENTS.md](../AGENTS.md)，嚴防重複踩雷或破壞物理隔離紅線。（最新基線：`v1.4.21 / versionCode 78`；Phase 1–3D 系統強化與 Review 修復詳見 [06-System-Hardening-Architecture-and-Progress.md](./06-System-Hardening-Architecture-and-Progress.md)）
 
 ---
 
@@ -11,7 +11,7 @@
 | :--- | :--- |
 | **適用階段** | Android Google Play 封閉測試（Closed Testing Baseline） |
 | **快照日期** | `2026-12-21` |
-| **Git 基準版本** | `2f674a6`（`main` 分支，接續 `v1.4.20 (77)` 發版 `v1.4.21 (78)`） |
+| **Git 基準版本** | `2f674a6`（`v1.4.21 / 78` 發版基線；其後 Phase 1–3D 系統強化與 Review 修復見 [06-System-Hardening-Architecture-and-Progress.md](./06-System-Hardening-Architecture-and-Progress.md)） |
 | **套件識別碼（永久鎖定）** | `com.keyboardwander.ime` |
 | **現行版號** | `versionName = "1.4.21"` ／ `versionCode = 78` |
 | **Store Listing 應用程式名稱** | 繁中 `鍵盤漫遊 Keyboard-Wander 隱私輸入法`｜英文 `Keyboard-Wander` |
@@ -160,7 +160,7 @@ flowchart TD
         SET --> DL
     end
 
-    IPC[":ipc-contract (DE Prefs v10 / CE SQLCipher 4.22.0 / 6 AIDL)"]
+    IPC[":ipc-contract (DE Prefs v15 / CE SQLCipher 4.22.0 / 8 AIDL)"]
     CPP["core-engine (C++20: McBopomofo + PinyinEngine + SymSpell + OpenCC + libsodium + BLAKE3 + liboqs)"]
 
     CORE_FFI --> CPP
@@ -284,7 +284,7 @@ flowchart TD
 * **離線雙簽章工具（[tools/fk_signer.cpp](../tools/fk_signer.cpp)）**：產生 `Ed25519 + ML-DSA-65` 金鑰對與簽署 `manifest.json`。
 * **開發輔助腳本（`scripts/`）**：[verify_device_gates.ps1](../scripts/verify_device_gates.ps1)、[push_whisper_model.ps1](../scripts/push_whisper_model.ps1)、[push_zipformer_model.ps1](../scripts/push_zipformer_model.ps1)、[setup_third_party.sh](../scripts/setup_third_party.sh)。
 * **設計與商店資產**：[DESIGN.md](../DESIGN.md)（22 套主題完整 Hex 與對比規格）、[04-Google-Play-Store-Listing.md](./04-Google-Play-Store-Listing.md)、`store-assets/`（`keyboard-wander-logo-zen.svg`、`play-icon-512.png`、`play-feature-graphic-1024x500.png`、7 張截圖 `01`～`07`）。
-* **自動化測試套件（共 6 支 Android JVM 測試 ＋ 2 支 C++ 測試／壓測）**：
+* **自動化測試套件（Android JVM 單元測試＋C++ 測試／壓測＋`verify_repo_hygiene.py`）**：
   * Android JVM：`KeyboardWanderIpcUnitTest.kt`（`:ipc-contract`）、`KeyHitResolverTest.kt` 與 `VoiceSessionControllerTest.kt`（`:ime`）、`BasicSettingsProjectionTest.kt` 與 `FeedbackThrottleTest.kt` 與 `SettingsDownloadCoordinatorTest.kt`（`:app-settings`）。
   * C++：`test_keyboard_wander_core.cpp`、`bench_tw_corpus.cpp`（搭配 `corpus_tw_200.jsonl`）。
 
@@ -294,8 +294,8 @@ flowchart TD
 | :--- | :--- | :--- |
 | **冷啟動與映射體積** | `cold_start_us = 3,296 µs`（~3.3 ms）｜`mapped_dict_bytes = 16,301,423 B` | 零拷貝 `mmap` 冷啟動 `<= 70 ms` |
 | **Gate 1（準確率）** | `full_char_acc = 96.7895%`｜`full_sent_top1 = 79`｜`shorthand_top3 = 90`｜`mixed_en_top3 = 98` | 達標並保留於每次 C++ 驗證 |
-| **Gate 2（解碼延遲）** | `p50_us = 9 µs`｜`p95_us = 128 µs`｜`p99_us = 149 µs` | `p99 < 300 µs` |
-| **Gate 3（記憶體佔用）** | `total_private_dirty_kb = 1,032 KB`｜`dict_private_dirty_kb = 0 KB`｜`vm_hwm_kb = 19,732 KB` | 詞庫映射 0 KB 髒頁 |
+| **Gate 2（解碼延遲）** | `p50_us = 10 µs`｜`p95_us = 127 µs`｜`p99_us = 161 µs` | `p99 < 300 µs`（`da498a4` 實測） |
+| **Gate 3（記憶體佔用）** | `total_private_dirty_kb = 1,340 KB`｜`dict_private_dirty_kb = 0 KB`｜`vm_hwm_kb = 20,048 KB` | 詞庫映射 0 KB 髒頁（`da498a4` 實測） |
 
 ---
 
@@ -364,7 +364,7 @@ flowchart TD
 
 ### 6.1 目前進度狀態
 
-* ✅ **已完成並進入 Android 封測（Stage 0 ＋ Stage 1 幾乎完成，`v1.3.11 / 56`）**：C++ 核心引擎通過 PC Gate 1–4；Android 三行程完整版、Play Billing 9.2.1、商店資產包與 Cloudflare Workers/D1/R2/Zero Trust 後台皆已就緒。
+* ✅ **已完成並進入 Android 封測（Stage 0 ＋ Stage 1 ＋ Phase 1–3D 系統強化，`v1.4.21 / 78`）**：C++ 核心引擎（ABI v6）通過 PC Gate 1–4；Android 三行程完整版（Prefs v15 / EncryptedUserDb v2 / 8 AIDL）、Play Billing 9.2.1、商店資產包與 Cloudflare Workers/D1/R2/Zero Trust 後台皆已就緒（最新明細見 `docs/06`）。
 * ⏳ **封測／正式上架前尚待補齊項目**：
   1. **釘死抗量子根公鑰**：[ManifestUpdater.kt](../android-app/app-settings/src/main/java/com/keyboardwander/settings/ManifestUpdater.kt) 的 `PINNED_ED25519_PK_B64` 與 `PINNED_MLDSA65_PK_B64` 目前為空字串（Fail-Closed 保護中），啟用雲端清單前須本機執行 `fk_signer keygen` 並填入公鑰。
   2. **Play Console 封測驗證與內購商品啟用**：個人帳號須跑滿封閉測試規則，並在後台建立啟用 3 個同名消耗型商品 ID（`keyboardwander_tip_coffee` / `boba` / `armor`）。
@@ -379,7 +379,7 @@ flowchart TD
 
 ---
 
-## 第七章：全歷史已修復 Bug、系統衝突與防復發守則（`v0.6.1 → v1.3.11`）
+## 第七章：歷史封測前已修復 Bug、系統衝突與防復發守則（`v0.6.1 → v1.3.11` 封存紀錄）
 
 ### 領域 A：AGP 9.5.3、Gradle 9.6、R8 Full Mode、ML Kit 與 WorkManager 地雷
 
