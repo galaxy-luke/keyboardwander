@@ -50,23 +50,13 @@ class VoiceEngineSwitchPanelView(context: Context) : LinearLayout(context) {
 
     private val choices = listOf(
         EngineChoice(
-            KeyboardWanderPrefs.VOICE_STREAMING_ZH,
-            "串流 · Streaming 純串流極省電 (~25 MB)",
-            "100% 離線 · 可單獨極省電使用；可於設定手動開啟二階段即時快顯",
-        ),
-        EngineChoice(
             KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC,
-            "第 1 階 · Zipformer 極速中文 (~350 MB)",
-            "100% 離線 · 純中文最準、零幻覺、最省電流暢",
-        ),
-        EngineChoice(
-            KeyboardWanderPrefs.VOICE_WHISPER_SMALL,
-            "第 2 階 · Whisper-small 標點多語 (~358 MB)",
-            "100% 離線 · 自動加標點、多語系辨識",
+            "中階 · Zipformer-CTC 中文主力 (~350 MB)",
+            "100% 離線 · 純中文準度高、零幻覺、省電輕量（預設）",
         ),
         EngineChoice(
             KeyboardWanderPrefs.VOICE_FIRERED_CTC,
-            "第 3 階 · FireRedASR2 旗艦中英 (~740 MB)",
+            "旗艦 · FireRedASR2 高精中英 (~740 MB)",
             "100% 離線 · 中英夾雜與抗口音最強、零幻覺",
         ),
         EngineChoice(

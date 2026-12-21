@@ -8,8 +8,8 @@ import kotlin.math.sqrt
 
 /**
  * Low-latency 16kHz mono PCM capture pipeline with lock-free init/stop signaling
- * and zero-retention PCM scrubbing helpers shared across Zipformer-CTC, Whisper-small,
- * FireRedASR2-CTC, and Streaming Zipformer sessions.
+ * and zero-retention PCM scrubbing helpers shared across Zipformer-CTC and
+ * FireRedASR2-CTC sessions.
  *
  * Intentionally avoids attaching hardware NoiseSuppressor on top of VOICE_RECOGNITION:
  * OEM/Qualcomm NS adds DSP startup delay and attenuates soft opening consonants (first 100-250ms),

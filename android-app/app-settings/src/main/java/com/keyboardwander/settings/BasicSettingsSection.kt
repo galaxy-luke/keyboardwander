@@ -141,12 +141,8 @@ class BasicSettingsSection(
     private lateinit var voiceSourceHintTv: TextView
     private lateinit var voiceConfirmStrip: VoiceSwitchConfirmStrip
     private lateinit var voicePacksContainer: LinearLayout
-    private lateinit var streamingZhRowLabel: TextView
-    private lateinit var streamingZhPill: TextView
     private lateinit var zipformerCtcRowLabel: TextView
     private lateinit var zipformerCtcPill: TextView
-    private lateinit var whisperSmallRowLabel: TextView
-    private lateinit var whisperSmallPill: TextView
     private lateinit var fireRedCtcRowLabel: TextView
     private lateinit var fireRedCtcPill: TextView
     private lateinit var voiceDlContainer: LinearLayout
@@ -1137,38 +1133,10 @@ class BasicSettingsSection(
         }
         card5View.addView(voiceSourceHintTv)
 
-        // 3-tier offline voice packs container: NEVER hidden in Google mode (only desaturated via alpha)
+        // 2 offline voice packs container (Zipformer-CTC ~350 MB Mid / FireRedASR2-CTC ~740 MB High): NEVER hidden in Google mode
         voicePacksContainer = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
         }
-
-        lateinit var sZhRowRef: LinearLayout
-        val (sZhRow, sZhLabel, sZhPill) = buildPackRow {
-            val dl = lastDownloadState?.voice
-            if (dl?.isBusy == true) {
-                SettingsFeedbackGuard.showToast(
-                    context = activity,
-                    message = "目前已有語音包下載中，請稍候或先取消",
-                    duration = Toast.LENGTH_SHORT,
-                    lockView = sZhRowRef,
-                )
-                return@buildPackRow
-            }
-            val installed = dl?.streamingZhInstalled ?: lastViewState?.voiceAvailability?.streamingZhInstalled ?: false
-            if (installed) {
-                stageVoiceAction(BasicAction.SelectOfflineVoicePack(KeyboardWanderPrefs.VOICE_STREAMING_ZH))
-            } else {
-                stagedVoiceMode = null
-                stagedVoiceAction = null
-                styleCard5Dynamic(currentPalette)
-                onStartVoiceDownload(VoiceModelDownloader.Pack.STREAMING_ZIPFORMER_ZH)
-            }
-        }
-        sZhRowRef = sZhRow
-        streamingZhRowLabel = sZhLabel
-        streamingZhPill = sZhPill
-        voicePacksContainer.addView(sZhRow)
-        voicePacksContainer.addView(makeHairline())
 
         lateinit var zCtcRowRef: LinearLayout
         val (zCtcRow, zCtcLabel, zCtcPill) = buildPackRow {
@@ -1196,34 +1164,6 @@ class BasicSettingsSection(
         zipformerCtcRowLabel = zCtcLabel
         zipformerCtcPill = zCtcPill
         voicePacksContainer.addView(zCtcRow)
-        voicePacksContainer.addView(makeHairline())
-
-        lateinit var wSmallRowRef: LinearLayout
-        val (wSmallRow, wSmallLabel, wSmallPill) = buildPackRow {
-            val dl = lastDownloadState?.voice
-            if (dl?.isBusy == true) {
-                SettingsFeedbackGuard.showToast(
-                    context = activity,
-                    message = "目前已有語音包下載中，請稍候或先取消",
-                    duration = Toast.LENGTH_SHORT,
-                    lockView = wSmallRowRef,
-                )
-                return@buildPackRow
-            }
-            val installed = dl?.whisperSmallInstalled ?: lastViewState?.voiceAvailability?.whisperSmallInstalled ?: false
-            if (installed) {
-                stageVoiceAction(BasicAction.SelectOfflineVoicePack(KeyboardWanderPrefs.VOICE_WHISPER_SMALL))
-            } else {
-                stagedVoiceMode = null
-                stagedVoiceAction = null
-                styleCard5Dynamic(currentPalette)
-                onStartVoiceDownload(VoiceModelDownloader.Pack.WHISPER_SMALL_INT8)
-            }
-        }
-        wSmallRowRef = wSmallRow
-        whisperSmallRowLabel = wSmallLabel
-        whisperSmallPill = wSmallPill
-        voicePacksContainer.addView(wSmallRow)
         voicePacksContainer.addView(makeHairline())
 
         lateinit var fCtcRowRef: LinearLayout
@@ -1364,9 +1304,7 @@ class BasicSettingsSection(
         if (dl == null) return base
         return base.copy(
             zipformerCtcInstalled = dl.zipformerCtcInstalled,
-            whisperSmallInstalled = dl.whisperSmallInstalled,
             fireRedCtcInstalled = dl.fireRedCtcInstalled,
-            streamingZhInstalled = dl.streamingZhInstalled,
         )
     }
 
@@ -1474,49 +1412,24 @@ class BasicSettingsSection(
             else -> "100% 本機離線語音運作中；點選已安裝包並按「確定啟用」即可切換"
         }
 
-        val sZhInstalled = voiceDl?.streamingZhInstalled ?: vs?.voiceAvailability?.streamingZhInstalled ?: false
         val zCtcInstalled = voiceDl?.zipformerCtcInstalled ?: vs?.voiceAvailability?.zipformerCtcInstalled ?: false
-        val wSmallInstalled = voiceDl?.whisperSmallInstalled ?: vs?.voiceAvailability?.whisperSmallInstalled ?: false
         val fCtcInstalled = voiceDl?.fireRedCtcInstalled ?: vs?.voiceAvailability?.fireRedCtcInstalled ?: false
-        val sZhDownloading = voiceDl?.isBusy == true && voiceDl.activePack == VoiceModelDownloader.Pack.STREAMING_ZIPFORMER_ZH
         val zCtcDownloading = voiceDl?.isBusy == true && voiceDl.activePack == VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH
-        val wSmallDownloading = voiceDl?.isBusy == true && voiceDl.activePack == VoiceModelDownloader.Pack.WHISPER_SMALL_INT8
         val fCtcDownloading = voiceDl?.isBusy == true && voiceDl.activePack == VoiceModelDownloader.Pack.FIRERED_ASR2_CTC
 
         formatTitleSubtitle(
-            streamingZhRowLabel,
-            "串流 · 逐字即時版 (~25 MB)",
-            "Apache-2.0 · Streaming Zipformer｜優勢：邊講邊逐字顯示、超省 RAM（純中文）",
-            p,
-        )
-        formatTitleSubtitle(
             zipformerCtcRowLabel,
-            "第 1 階 · 極速中文版 (~350 MB)",
-            "Apache-2.0 · Zipformer-CTC｜優勢：純中文最準、零幻覺、最省電流暢",
-            p,
-        )
-        formatTitleSubtitle(
-            whisperSmallRowLabel,
-            "第 2 階 · 標點多語版 (~358 MB)",
-            "MIT 開源 · Whisper-small｜優勢：自動加標點符號、支援多國語言",
+            "中階 · 中文主力版 (~350 MB)",
+            "Apache-2.0 · Zipformer-CTC 2025｜優勢：純中文準度高、零幻覺、省電輕量（預設）",
             p,
         )
         formatTitleSubtitle(
             fireRedCtcRowLabel,
-            "第 3 階 · 旗艦中英版 (~740 MB)",
+            "旗艦 · 高精中英版 (~740 MB)",
             "Apache-2.0 · FireRedASR2-CTC｜優勢：中英夾雜與抗口音最強、零幻覺",
             p,
         )
 
-        styleVoicePackPill(
-            pill = streamingZhPill,
-            downloading = sZhDownloading,
-            cancelling = sZhDownloading && (voiceDl?.isCancelling == true),
-            installed = sZhInstalled,
-            selected = vs?.streamingZhSelected == true,
-            pending = pendingMode == KeyboardWanderPrefs.VOICE_STREAMING_ZH,
-            p = p,
-        )
         styleVoicePackPill(
             pill = zipformerCtcPill,
             downloading = zCtcDownloading,
@@ -1524,15 +1437,6 @@ class BasicSettingsSection(
             installed = zCtcInstalled,
             selected = vs?.zipformerCtcSelected == true,
             pending = pendingMode == KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC,
-            p = p,
-        )
-        styleVoicePackPill(
-            pill = whisperSmallPill,
-            downloading = wSmallDownloading,
-            cancelling = wSmallDownloading && (voiceDl?.isCancelling == true),
-            installed = wSmallInstalled,
-            selected = vs?.whisperSmallSelected == true,
-            pending = pendingMode == KeyboardWanderPrefs.VOICE_WHISPER_SMALL,
             p = p,
         )
         styleVoicePackPill(

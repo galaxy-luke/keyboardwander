@@ -336,9 +336,9 @@ class VoiceSessionControllerTest {
     fun prewarmBindingUpgradesToImportantWithoutDroppingServiceBeforeBind() {
         val tempRoot = Files.createTempDirectory("fk_voice_prewarm_test").toFile()
         try {
-            val zipCtcDir = File(tempRoot, OfflineModelRegistry.ZIPFORMER_CTC_DIR_REL).apply { mkdirs() }
-            File(zipCtcDir, "model.int8.onnx").writeBytes(ByteArray(2048) { 1 })
-            File(zipCtcDir, "tokens.txt").writeText("0 a\n".repeat(64))
+            val zDir = File(tempRoot, OfflineModelRegistry.ZIPFORMER_CTC_DIR_REL).apply { mkdirs() }
+            File(zDir, "model.int8.onnx").writeBytes(ByteArray(2048) { 1 })
+            File(zDir, "tokens.txt").writeText("0 a\n".repeat(64))
 
             val ctx = FakeOfflineContext(tempRoot)
             val svc = FakeVoiceService { _, _, _ -> true }
@@ -673,24 +673,22 @@ class VoiceSessionControllerTest {
     }
 
     @Test
-    fun whisperSmallReady_missingModel_errModelMissing_silenceTimeout_andFinishWhileListening() {
-        val tempRoot = Files.createTempDirectory("fk_voice_whisper_small_test").toFile()
+    fun zipformerCtcReady_missingModel_errModelMissing_silenceTimeout_andFinishWhileListening() {
+        val tempRoot = Files.createTempDirectory("fk_voice_zipformer_ctc_test").toFile()
         try {
             val ctxMissing = FakeOfflineContext(tempRoot)
             val svc = FakeVoiceService { _, _, _ -> true }
             val transportMissing = FakeTransport(micGranted = true) { svc }
             val hostMissing = FakeHost()
             val ctrlMissing = VoiceSessionController(ctxMissing, AtomicLong(0L), DiagnosticsRingBuffer(), hostMissing, transportMissing)
-            ctrlMissing.toggleVoice(KeyboardWanderPrefs.VOICE_WHISPER_SMALL)
+            ctrlMissing.toggleVoice(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC)
             assertEquals(0, transportMissing.bindCalls)
             assertEquals(VoiceContract.STATE_IDLE, ctrlMissing.state)
             assertEquals(1, hostMissing.missingCalls)
 
-            // Now create valid Whisper-small pack files
-            val wDir = File(tempRoot, OfflineModelRegistry.WHISPER_SMALL_DIR_REL).apply { mkdirs() }
-            File(wDir, "small-encoder.int8.onnx").writeBytes(ByteArray(2048) { 1 })
-            File(wDir, "small-decoder.int8.onnx").writeBytes(ByteArray(2048) { 2 })
-            File(wDir, "small-tokens.txt").writeText("0 a\n".repeat(64))
+            val zDir = File(tempRoot, OfflineModelRegistry.ZIPFORMER_CTC_DIR_REL).apply { mkdirs() }
+            File(zDir, "model.int8.onnx").writeBytes(ByteArray(2048) { 1 })
+            File(zDir, "tokens.txt").writeText("0 a\n".repeat(64))
 
             var capturedNonce = 0L
             var capturedCb: IVoiceCallback? = null
@@ -703,8 +701,8 @@ class VoiceSessionControllerTest {
             val host = FakeHost()
             val ctrl = VoiceSessionController(ctxMissing, AtomicLong(0L), DiagnosticsRingBuffer(), host, transport)
 
-            ctrl.toggleVoice(KeyboardWanderPrefs.VOICE_WHISPER_SMALL)
-            assertEquals(KeyboardWanderPrefs.VOICE_WHISPER_SMALL, ctrl.activeEngineMode)
+            ctrl.toggleVoice(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC)
+            assertEquals(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC, ctrl.activeEngineMode)
             capturedCb!!.onStateChanged(capturedNonce, VoiceContract.STATE_LISTENING)
 
             // toggleVoice() during STATE_LISTENING triggers finishSession
@@ -719,7 +717,7 @@ class VoiceSessionControllerTest {
 
             // ERR_MODEL_MISSING invokes onVoiceModelMissing
             transport.nowMs += 400L
-            ctrl.toggleVoice(KeyboardWanderPrefs.VOICE_WHISPER_SMALL)
+            ctrl.toggleVoice(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC)
             capturedCb!!.onError(capturedNonce, VoiceContract.ERR_MODEL_MISSING, "missing")
             assertEquals(1, host.missingCalls)
             assertEquals(VoiceContract.STATE_IDLE, ctrl.state)
@@ -729,15 +727,15 @@ class VoiceSessionControllerTest {
     }
 
     @Test
-    fun prewarmSkipsFireRedAndExpiresAfterThreeMinutes() {
+    fun prewarmSkipsFireRedAndAllowsZipformerWithinThreeMinutes() {
         val tempRoot = Files.createTempDirectory("fk_voice_prewarm_policy_test").toFile()
         try {
-            val zDir = File(tempRoot, OfflineModelRegistry.ZIPFORMER_CTC_DIR_REL).apply { mkdirs() }
-            File(zDir, "model.int8.onnx").writeBytes(ByteArray(2048) { 1 })
-            File(zDir, "tokens.txt").writeText("0 a\n".repeat(64))
             val fDir = File(tempRoot, OfflineModelRegistry.FIRERED_CTC_DIR_REL).apply { mkdirs() }
             File(fDir, "model.int8.onnx").writeBytes(ByteArray(2048) { 2 })
             File(fDir, "tokens.txt").writeText("0 a\n".repeat(64))
+            val zDir = File(tempRoot, OfflineModelRegistry.ZIPFORMER_CTC_DIR_REL).apply { mkdirs() }
+            File(zDir, "model.int8.onnx").writeBytes(ByteArray(2048) { 1 })
+            File(zDir, "tokens.txt").writeText("0 a\n".repeat(64))
 
             val ctx = FakeOfflineContext(tempRoot)
             val svc = FakeVoiceService { _, _, _ -> true }
@@ -754,43 +752,17 @@ class VoiceSessionControllerTest {
             ctrl.prewarmIfReady(sensitive = false, voiceReadyNow = true)
             assertEquals(0, svc.prewarmCalls)
 
-            // Whisper-small (~358 MB encoder/decoder) also skips auto-prewarm to prevent typing lag.
-            val wDir = File(tempRoot, OfflineModelRegistry.WHISPER_SMALL_DIR_REL).apply { mkdirs() }
-            File(wDir, "small-encoder.int8.onnx").writeBytes(ByteArray(2048) { 3 })
-            File(wDir, "small-decoder.int8.onnx").writeBytes(ByteArray(2048) { 4 })
-            File(wDir, "small-tokens.txt").writeText("0 a\n".repeat(64))
-            host.prefs = KeyboardWanderPrefs(voiceEngineMode = KeyboardWanderPrefs.VOICE_WHISPER_SMALL)
-            ctrl.prewarmIfReady(sensitive = false, voiceReadyNow = true)
-            assertEquals(0, svc.prewarmCalls)
-
-            // Switch to Zipformer-CTC within 3 minutes -> prewarm allowed.
+            // Mid-tier Zipformer-CTC (~350 MB) remains prewarm-eligible up to 3 minutes.
             host.prefs = KeyboardWanderPrefs(voiceEngineMode = KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC)
             transport.nowMs += 60_000L
             ctrl.prewarmIfReady(sensitive = false, voiceReadyNow = true)
-            assertTrue("Expected Zipformer prewarm within 3 min", svc.prewarmCalls >= 1)
+            assertTrue("Expected Zipformer-CTC prewarm within 3 min", svc.prewarmCalls >= 1)
 
-            // Advance past 3-minute recency window -> Zipformer-CTC auto-prewarm stops.
             val beforeExpired = svc.prewarmCalls
             transport.nowMs += VoiceSessionController.PREWARM_RECENT_WINDOW_MS + 1_000L
             ctrl.unbindIfIdle()
             ctrl.prewarmIfReady(sensitive = false, voiceReadyNow = true)
             assertEquals(beforeExpired, svc.prewarmCalls)
-
-            // Lightweight Streaming Zipformer (~25 MB) remains prewarm-eligible up to 15 minutes.
-            val sDir = File(tempRoot, OfflineModelRegistry.STREAMING_ZH_DIR_REL).apply { mkdirs() }
-            File(sDir, "encoder-epoch-99-avg-1.int8.onnx").writeBytes(ByteArray(2048) { 1 })
-            File(sDir, "decoder-epoch-99-avg-1.int8.onnx").writeBytes(ByteArray(2048) { 1 })
-            File(sDir, "joiner-epoch-99-avg-1.int8.onnx").writeBytes(ByteArray(2048) { 1 })
-            File(sDir, "tokens.txt").writeText("0 a\n".repeat(64))
-            host.prefs = KeyboardWanderPrefs(voiceEngineMode = KeyboardWanderPrefs.VOICE_STREAMING_ZH)
-            ctrl.prewarmIfReady(sensitive = false, voiceReadyNow = true)
-            assertTrue("Expected Streaming Zipformer prewarm within 15 min", svc.prewarmCalls > beforeExpired)
-
-            val beforeStreamExpired = svc.prewarmCalls
-            transport.nowMs += VoiceSessionController.PREWARM_RECENT_WINDOW_STREAMING_MS + 1_000L
-            ctrl.unbindIfIdle()
-            ctrl.prewarmIfReady(sensitive = false, voiceReadyNow = true)
-            assertEquals(beforeStreamExpired, svc.prewarmCalls)
         } finally {
             tempRoot.deleteRecursively()
         }
@@ -831,143 +803,6 @@ class VoiceSessionControllerTest {
             cb.onTranscript(capturedNonce, 2, 999, VoiceContract.PHASE_FINAL_REPLACE, KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC, "舊第二句", 20L)
             assertTrue(ctrl.hasPartialComposing)
             assertEquals(2, host.transcriptEvents.size)
-        } finally {
-            tempRoot.deleteRecursively()
-        }
-    }
-
-    @Test
-    fun twoPassContinuousSpeechBuffersNextStage1PartialUntilStage2FinalCommits() = withFakeHybridContext { ctx ->
-        var capturedNonce = 0L
-        var capturedCb: IVoiceCallback? = null
-        val svc = FakeVoiceService { nonce, _, cb ->
-            capturedNonce = nonce
-            capturedCb = cb
-            true
-        }
-        val transport = FakeTransport(micGranted = true) { svc }
-        val host = FakeHost(prefs = KeyboardWanderPrefs(voiceEngineMode = KeyboardWanderPrefs.VOICE_FIRERED_CTC))
-        val ctrl = VoiceSessionController(ctx, AtomicLong(0L), DiagnosticsRingBuffer(), host, transport)
-
-        ctrl.toggleVoice(KeyboardWanderPrefs.VOICE_FIRERED_CTC)
-        val cb = capturedCb!!
-
-        // Stage-1 (25MB Streaming) displays utterance 1 fast preview immediately
-        cb.onTranscript(capturedNonce, 1, 1, VoiceContract.PHASE_PARTIAL, KeyboardWanderPrefs.VOICE_STREAMING_ZH, "買裡的電池", 250L)
-        // Continuous speech: user already started utterance 2 BEFORE Stage-2 finishes refining utterance 1
-        cb.onTranscript(capturedNonce, 2, 1, VoiceContract.PHASE_PARTIAL, KeyboardWanderPrefs.VOICE_STREAMING_ZH, "平衡模", 180L)
-        cb.onTranscript(capturedNonce, 2, 2, VoiceContract.PHASE_PARTIAL, KeyboardWanderPrefs.VOICE_STREAMING_ZH, "平衡模式", 180L)
-
-        // Utterance 1 MUST NOT have been prematurely committed raw; safety timeout is armed
-        assertEquals(0, host.finishPartialCount)
-        assertEquals(1, host.transcriptEvents.size)
-        assertTrue("Expected deferred partial timeout to be armed", transport.pendingTimeout != null)
-
-        // Stage-2 (FireRedASR2-CTC) delivers refined utterance 1 -> commits utterance 1 AND immediately displays buffered utterance 2!
-        cb.onTranscript(capturedNonce, 1, 999, VoiceContract.PHASE_FINAL_REPLACE, KeyboardWanderPrefs.VOICE_FIRERED_CTC, "MyASUS 裡的電池", 680L)
-        assertEquals(0, host.finishPartialCount)
-        assertTrue("Deferred partial timeout should be cancelled once Stage-2 commits", transport.pendingTimeout == null)
-        assertTrue(ctrl.hasPartialComposing)
-
-        // Stage-2 finishes utterance 2 cleanly
-        cb.onTranscript(capturedNonce, 2, 999, VoiceContract.PHASE_FINAL_REPLACE, KeyboardWanderPrefs.VOICE_FIRERED_CTC, "平衡模式與壽命", 540L)
-        assertFalse(ctrl.hasPartialComposing)
-
-        assertEquals(
-            listOf(
-                Triple(1, VoiceContract.PHASE_PARTIAL, "買裡的電池"),
-                Triple(1, VoiceContract.PHASE_FINAL_REPLACE, "MyASUS 裡的電池"),
-                Triple(2, VoiceContract.PHASE_PARTIAL, "平衡模式"),
-                Triple(2, VoiceContract.PHASE_FINAL_REPLACE, "平衡模式與壽命"),
-            ),
-            host.transcriptEvents,
-        )
-    }
-
-    @Test
-    fun twoPassDeferredPartialFlushesCleanlyIfStage2TimesOut() = withFakeHybridContext { ctx ->
-        var capturedNonce = 0L
-        var capturedCb: IVoiceCallback? = null
-        val svc = FakeVoiceService { nonce, _, cb ->
-            capturedNonce = nonce
-            capturedCb = cb
-            true
-        }
-        val transport = FakeTransport(micGranted = true) { svc }
-        val host = FakeHost(prefs = KeyboardWanderPrefs(voiceEngineMode = KeyboardWanderPrefs.VOICE_FIRERED_CTC))
-        val ctrl = VoiceSessionController(ctx, AtomicLong(0L), DiagnosticsRingBuffer(), host, transport)
-
-        ctrl.toggleVoice(KeyboardWanderPrefs.VOICE_FIRERED_CTC)
-        val cb = capturedCb!!
-        cb.onTranscript(capturedNonce, 1, 1, VoiceContract.PHASE_PARTIAL, KeyboardWanderPrefs.VOICE_STREAMING_ZH, "第一句草稿", 200L)
-        cb.onTranscript(capturedNonce, 2, 1, VoiceContract.PHASE_PARTIAL, KeyboardWanderPrefs.VOICE_STREAMING_ZH, "第二句草稿", 180L)
-        assertTrue(transport.pendingTimeout != null)
-
-        // Fire safety timeout -> commits utterance 1 draft and displays utterance 2 immediately
-        transport.pendingTimeout!!.run()
-        assertEquals(1, host.finishPartialCount)
-        // Late Stage-2 final for utterance 1 must now be dropped safely
-        cb.onTranscript(capturedNonce, 1, 999, VoiceContract.PHASE_FINAL_REPLACE, KeyboardWanderPrefs.VOICE_FIRERED_CTC, "遲到定稿", 2500L)
-
-        assertEquals(
-            listOf(
-                Triple(1, VoiceContract.PHASE_PARTIAL, "第一句草稿"),
-                Triple(2, VoiceContract.PHASE_PARTIAL, "第二句草稿"),
-            ),
-            host.transcriptEvents,
-        )
-    }
-
-    @Test
-    fun twoPassPrewarmWarmsOnlyTinyStreamingModelForHeavyEngines() {
-        val tempRoot = Files.createTempDirectory("fk_voice_twopass_prewarm_test").toFile()
-        try {
-            val fDir = File(tempRoot, OfflineModelRegistry.FIRERED_CTC_DIR_REL).apply { mkdirs() }
-            File(fDir, "model.int8.onnx").writeBytes(ByteArray(2048) { 1 })
-            File(fDir, "tokens.txt").writeText("0 a\n".repeat(64))
-            val sDir = File(tempRoot, OfflineModelRegistry.STREAMING_ZH_DIR_REL).apply { mkdirs() }
-            File(sDir, "encoder-epoch-99-avg-1.int8.onnx").writeBytes(ByteArray(2048) { 1 })
-            File(sDir, "decoder-epoch-99-avg-1.int8.onnx").writeBytes(ByteArray(2048) { 1 })
-            File(sDir, "joiner-epoch-99-avg-1.int8.onnx").writeBytes(ByteArray(2048) { 1 })
-            File(sDir, "tokens.txt").writeText("0 a\n".repeat(64))
-
-            val prewarmedModes = mutableListOf<Int>()
-            val svc = object : IVoiceService.Default() {
-                override fun getProtocolVersion(): Int = VoiceContract.PROTOCOL_VERSION
-                override fun prewarm(engineMode: Int, vadThresholdX100: Int) {
-                    prewarmedModes += engineMode
-                }
-                override fun startSession(
-                    sessionNonce: Long,
-                    engineMode: Int,
-                    convertToTaiwanTrad: Boolean,
-                    silenceTimeoutSec: Int,
-                    vadThresholdX100: Int,
-                    callback: IVoiceCallback?,
-                ): Boolean = true
-            }
-            val transport = FakeTransport(micGranted = true) { svc }
-            val host = FakeHost(
-                prefs = KeyboardWanderPrefs(
-                    voiceEngineMode = KeyboardWanderPrefs.VOICE_FIRERED_CTC,
-                    voiceStreamingFastPreviewEnabled = true,
-                ),
-            )
-            val ctrl = VoiceSessionController(FakeOfflineContext(tempRoot), AtomicLong(0L), DiagnosticsRingBuffer(), host, transport)
-
-            ctrl.toggleVoice(KeyboardWanderPrefs.VOICE_FIRERED_CTC)
-            ctrl.killSession("done")
-            ctrl.unbindIfIdle()
-
-            ctrl.prewarmIfReady(sensitive = false, voiceReadyNow = true)
-            assertEquals(listOf(KeyboardWanderPrefs.VOICE_STREAMING_ZH), prewarmedModes)
-
-            // With default opt-in flag OFF (false), heavy engines do NOT prewarm Streaming even when installed
-            prewarmedModes.clear()
-            host.prefs = KeyboardWanderPrefs(voiceEngineMode = KeyboardWanderPrefs.VOICE_FIRERED_CTC)
-            ctrl.unbindIfIdle()
-            ctrl.prewarmIfReady(sensitive = false, voiceReadyNow = true)
-            assertTrue(prewarmedModes.isEmpty())
         } finally {
             tempRoot.deleteRecursively()
         }

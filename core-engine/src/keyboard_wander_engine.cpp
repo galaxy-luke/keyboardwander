@@ -2900,14 +2900,16 @@ void KeyboardWanderEngine::ensureZhuyinSyllableIndex() {
                 score = std::strtof(num_buf, nullptr);
               }
               std::string reading_key(line, sp1);
-              auto syl = Formosa::Mandarin::BPMF::FromComposedString(reading_key);
-              if (!syl.isEmpty() && isStandaloneValidBopomofo(syl)) {
-                auto it = best_by_syl.find(reading_key);
-                if (it == best_by_syl.end()) {
+              auto it = best_by_syl.find(reading_key);
+              if (it != best_by_syl.end()) {
+                if (score > it->second.best_score) {
+                  it->second.best_score = score;
+                }
+              } else {
+                auto syl = Formosa::Mandarin::BPMF::FromComposedString(reading_key);
+                if (!syl.isEmpty() && isStandaloneValidBopomofo(syl)) {
                   best_by_syl.emplace(std::move(reading_key),
                                       ZhuyinSyllableEntry{syl, score, syl.hasToneMarker()});
-                } else if (score > it->second.best_score) {
-                  it->second.best_score = score;
                 }
               }
             }

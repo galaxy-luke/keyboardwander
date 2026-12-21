@@ -189,7 +189,7 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
     }
 
     fun setSimplifiedMode(simplified: Boolean) {
-        langPill.text = if (simplified) "ZH 简" else "ZH 繁"
+        langPill.text = if (simplified) "ZH 簡" else "ZH 繁"
     }
 
     fun setEngineMode(engineMode: Int) {

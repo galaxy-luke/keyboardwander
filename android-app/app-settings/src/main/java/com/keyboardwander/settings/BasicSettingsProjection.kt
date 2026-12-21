@@ -9,18 +9,14 @@ import com.keyboardwander.ipc.ThemeCatalog
  */
 data class VoiceAvailability(
     val zipformerCtcInstalled: Boolean,
-    val whisperSmallInstalled: Boolean,
     val fireRedCtcInstalled: Boolean,
     val speechServiceReady: Boolean,
-    val streamingZhInstalled: Boolean = false,
 ) {
     val anyOfflineReady: Boolean
-        get() = streamingZhInstalled || zipformerCtcInstalled || whisperSmallInstalled || fireRedCtcInstalled
+        get() = zipformerCtcInstalled || fireRedCtcInstalled
 
     fun isModeReady(mode: Int): Boolean = when (mode) {
-        KeyboardWanderPrefs.VOICE_STREAMING_ZH -> streamingZhInstalled
         KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC -> zipformerCtcInstalled
-        KeyboardWanderPrefs.VOICE_WHISPER_SMALL -> whisperSmallInstalled
         KeyboardWanderPrefs.VOICE_FIRERED_CTC -> fireRedCtcInstalled
         KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM -> speechServiceReady
         else -> false
@@ -127,16 +123,14 @@ data class BasicViewState(
     val hapticCustomBadge: String?,
     val selectedSoundTier: SoundTier?,
     val soundCustomBadge: String?,
-    // Card 5: Dual voice source & 3-tier offline packs
+    // Card 5: Dual voice source & 2 offline packs (Zipformer-CTC ~350 MB Mid / FireRedASR2-CTC ~740 MB High)
     val voiceEngineMode: Int,
     val voiceSource: VoiceSource,
     val isGoogleVoiceActive: Boolean,
     val offlinePacksDimmed: Boolean,
     val activeOfflineVoiceMode: Int?,
     val zipformerCtcSelected: Boolean,
-    val whisperSmallSelected: Boolean,
     val fireRedCtcSelected: Boolean,
-    val streamingZhSelected: Boolean = false,
     val preferredOfflineVoiceMode: Int,
     val voiceAvailability: VoiceAvailability,
 )
@@ -366,9 +360,7 @@ object BasicSettingsProjection {
             offlinePacksDimmed = isGoogleActive,
             activeOfflineVoiceMode = activeOfflineVoiceMode,
             zipformerCtcSelected = prefs.voiceEngineMode == KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC,
-            whisperSmallSelected = prefs.voiceEngineMode == KeyboardWanderPrefs.VOICE_WHISPER_SMALL,
             fireRedCtcSelected = prefs.voiceEngineMode == KeyboardWanderPrefs.VOICE_FIRERED_CTC,
-            streamingZhSelected = prefs.voiceEngineMode == KeyboardWanderPrefs.VOICE_STREAMING_ZH,
             preferredOfflineVoiceMode = safePreferredOffline,
             voiceAvailability = voiceAvailability,
         )
@@ -744,10 +736,8 @@ object BasicSettingsProjection {
                 }
                 val resolvedOfflineMode = when {
                     voiceAvailability.isModeReady(currentOfflinePref) -> currentOfflinePref
-                    voiceAvailability.streamingZhInstalled -> KeyboardWanderPrefs.VOICE_STREAMING_ZH
                     voiceAvailability.zipformerCtcInstalled -> KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC
                     voiceAvailability.fireRedCtcInstalled -> KeyboardWanderPrefs.VOICE_FIRERED_CTC
-                    voiceAvailability.whisperSmallInstalled -> KeyboardWanderPrefs.VOICE_WHISPER_SMALL
                     else -> currentOfflinePref
                 }
                 ProjectionMutation(

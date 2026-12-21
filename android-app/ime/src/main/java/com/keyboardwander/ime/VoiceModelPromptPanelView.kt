@@ -82,7 +82,7 @@ class VoiceModelPromptPanelView(context: Context) : LinearLayout(context) {
         )
 
         missingBadgeTv = TextView(context).apply {
-            text = "缺少模型：Zipformer-CTC 極速中文包 (~350 MB)"
+            text = "缺少模型：Zipformer-CTC 中階中文包 (~350 MB)"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(9f), dp(4f), dp(9f), dp(4f))
@@ -98,7 +98,7 @@ class VoiceModelPromptPanelView(context: Context) : LinearLayout(context) {
         trustBodyTv = TextView(context).apply {
             text = buildString {
                 append("資料安全第一性原則（App 預設完全離線）：\n")
-                append("• 推薦優先下載「串流 · 逐字即時版 (~25 MB)」：Apache-2.0 開源，真正邊講邊逐字出字、體積最小且最省記憶體與電力（純中文零幻覺）；另可依需求加裝 Zipformer-CTC（極速中文）、Whisper-small（自動標點多語）或 FireRedASR2-CTC（旗艦中英）。\n")
+                append("• 提供兩款 100% 離線語音包：中階「Zipformer-CTC 中文主力 (~350 MB)」（Apache-2.0，純中文零幻覺、省電輕量）與旗艦「FireRedASR2-CTC 高精中英 (~740 MB)」（Apache-2.0，中英夾雜與抗口音最強、零幻覺）。\n")
                 append("• 來源為 HuggingFace k2-fsa / sherpa-onnx 官方開源庫，強制 HTTPS ＋ 512-bit SHA-512 驗證，下載後鍵盤進程實體 0 網路權限。\n")
                 append("• 即時抹除＋硬體加密：音訊辨識完立即原生 C++ 歸零抹除不落盤，密碼欄自動停用語音。\n")
                 append("• 連線服務邊界：若您沒有下載離線包，或有特殊需求，亦可自主點擊下方改用系統內建「Google 線上語音辨識」（僅此項目由 Google 系統語音服務處理）。")

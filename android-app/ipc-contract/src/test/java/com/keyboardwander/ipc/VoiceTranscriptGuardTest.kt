@@ -146,54 +146,6 @@ class VoiceTranscriptGuardTest {
     }
 
     @Test
-    fun resolveTwoPassFinal_neverLetsStage1VetoCtcAndOnlyFallsBackWhenWhisperFilteredEmpty() {
-        // Stage-2 FireRedASR2-CTC & Zipformer-CTC unconditionally override Stage-1 14M errors (ZERO interference!)
-        assertEquals(
-            "MyASUS 裡的電池保養模式 4.05V",
-            VoiceTranscriptGuard.resolveTwoPassFinal(
-                stage1Draft = "買裡的電池保養模式四月零五噸",
-                stage2Text = "MyASUS 裡 的 電 池 保 養 模 式 4.05V",
-                stage2EngineMode = KeyboardWanderPrefs.VOICE_FIRERED_CTC,
-            ),
-        )
-        assertEquals(
-            "攝氏十六度氟化氫氣體",
-            VoiceTranscriptGuard.resolveTwoPassFinal(
-                stage1Draft = "設施十六度⺡化氫氣體",
-                stage2Text = "攝 氏 十 六 度 氟 化 氫 氣 體",
-                stage2EngineMode = KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC,
-            ),
-        )
-        // If CTC Stage-2 detects pure silence/noise, clear Stage-1 noise artifact cleanly
-        assertEquals(
-            "",
-            VoiceTranscriptGuard.resolveTwoPassFinal(
-                stage1Draft = "呃",
-                stage2Text = "<sil>",
-                stage2EngineMode = KeyboardWanderPrefs.VOICE_FIRERED_CTC,
-            ),
-        )
-        // Whisper-small accepts valid refinement even when Stage-1 Mandarin model missed English completely
-        assertEquals(
-            "MyASUS 電池保養模式。",
-            VoiceTranscriptGuard.resolveTwoPassFinal(
-                stage1Draft = "買裡電池保養",
-                stage2Text = "MyASUS 電池保養模式。",
-                stage2EngineMode = KeyboardWanderPrefs.VOICE_WHISPER_SMALL,
-            ),
-        )
-        // Whisper-small hallucination filtered to empty -> falls back to Stage-1 draft instead of losing speech
-        assertEquals(
-            "今天天氣很好",
-            VoiceTranscriptGuard.resolveTwoPassFinal(
-                stage1Draft = "今天天氣很好",
-                stage2Text = "謝謝觀看",
-                stage2EngineMode = KeyboardWanderPrefs.VOICE_WHISPER_SMALL,
-            ),
-        )
-    }
-
-    @Test
     fun voiceErrorClassifier_classifiesOomOrtShapeAndStripsPathsAndNonAscii() {
         val oomFireRed = VoiceErrorClassifier.classify(
             RuntimeException("OfflineRecognizer_decode: Failed to allocate memory for /data/user/0/pkg/model.int8.onnx 測試"),
@@ -207,14 +159,14 @@ class VoiceTranscriptGuardTest {
         assertFalse(oomFireRed.diagSummary.contains("測試"))
         assertTrue(oomFireRed.diagSummary.contains("<path>"))
 
-        val oomZip = VoiceErrorClassifier.classify(
+        val oomMid = VoiceErrorClassifier.classify(
             OutOfMemoryError("std::bad_alloc"),
             KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC,
             stage = "load",
         )
-        assertEquals("OOM", oomZip.code)
-        assertEquals("記憶體不足，請重試 [OOM]", oomZip.userMessage)
-        assertTrue(oomZip.shouldReleaseRecognizer)
+        assertEquals("OOM", oomMid.code)
+        assertEquals("記憶體不足，請重試 [OOM]", oomMid.userMessage)
+        assertTrue(oomMid.shouldReleaseRecognizer)
 
         val shape = VoiceErrorClassifier.classify(
             RuntimeException("OfflineRecognizer_decode: Invalid Conv output dimension 0"),
@@ -226,7 +178,7 @@ class VoiceTranscriptGuardTest {
 
         val ort = VoiceErrorClassifier.classify(
             RuntimeException("OfflineRecognizer_decode: Non-zero status code returned"),
-            KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC,
+            KeyboardWanderPrefs.VOICE_FIRERED_CTC,
             stage = "tail",
         )
         assertEquals("ORT", ort.code)
@@ -234,7 +186,7 @@ class VoiceTranscriptGuardTest {
 
         val cfg = VoiceErrorClassifier.classify(
             IllegalArgumentException("Invalid OfflineRecognizerConfig: failed to create"),
-            KeyboardWanderPrefs.VOICE_WHISPER_SMALL,
+            KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC,
             stage = "load",
         )
         assertEquals("CFG", cfg.code)

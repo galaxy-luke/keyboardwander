@@ -2,20 +2,11 @@ package com.keyboardwander.offlineai
 
 import android.content.res.AssetManager
 import android.os.SystemClock
-import com.k2fsa.sherpa.onnx.EndpointConfig
-import com.k2fsa.sherpa.onnx.EndpointRule
-import com.k2fsa.sherpa.onnx.FeatureConfig
 import com.k2fsa.sherpa.onnx.OfflineFireRedAsrCtcModelConfig
 import com.k2fsa.sherpa.onnx.OfflineModelConfig
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
-import com.k2fsa.sherpa.onnx.OfflineWhisperModelConfig
 import com.k2fsa.sherpa.onnx.OfflineZipformerCtcModelConfig
-import com.k2fsa.sherpa.onnx.OnlineModelConfig
-import com.k2fsa.sherpa.onnx.OnlineRecognizer
-import com.k2fsa.sherpa.onnx.OnlineRecognizerConfig
-import com.k2fsa.sherpa.onnx.OnlineStream
-import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
 import com.k2fsa.sherpa.onnx.SileroVadModelConfig
 import com.k2fsa.sherpa.onnx.Vad
 import com.k2fsa.sherpa.onnx.VadModelConfig
@@ -25,13 +16,10 @@ import java.io.File
 import kotlin.math.abs
 
 /**
- * Thread-safe native sherpa-onnx model lifecycle manager for offline ASR tiers
- * (Zipformer-CTC 2025, Whisper-small int8, FireRedASR2-CTC zh_en), streaming Zipformer-zh-14M,
- * and Silero VAD.
+ * Thread-safe native sherpa-onnx model lifecycle manager for the two offline CTC ASR models
+ * (Zipformer-CTC 2025 ~350 MB Mid/default & FireRedASR2-CTC zh_en ~740 MB High) plus Silero VAD.
  *
- * Uses separate locks for [offlineRecognizer] and [onlineRecognizer] so Two-Pass Fast Display
- * (25 MB Streaming Stage-1 + Heavy Offline Stage-2) can run concurrently without lock contention,
- * while strictly releasing unused models when co-residency is not requested.
+ * Strictly holds at most ONE offline ASR recognizer resident in RAM at any time.
  */
 internal class VoiceModelStore(
     private val assets: AssetManager,
@@ -42,10 +30,8 @@ internal class VoiceModelStore(
         const val VAD_WINDOW = 512 // 32ms at 16kHz (required by Silero VAD)
         private const val MIN_VALID_DECODE_SAMPLES = 800 // 50ms
         private const val MIN_CONV_SAFE_SAMPLES = 2_400 // 150ms (~13 fbank frames, safe for 4x Conv2d subsampling)
-        private const val ONLINE_TAIL_PAD_SAMPLES = 4_800 // 300ms silence flush for streaming transducer tail
         private const val LEGACY_ORT_CPU_NOSPIN_FILE = "ort_cpu_nospin.config"
         private const val ORT_CPU_CONFIG_FILE = "ort_cpu_mobile.config"
-        private const val WHISPER_LANGUAGE_CANDIDATES = "zh,en,ja,ko"
         // Upstream sherpa-onnx#4557 (ORT 1.28.2 ARM64): KleidiAI + MLAS weight prepacking bloats
         // int8 models to ~3.1x on-disk RAM (~2.3 GiB for 740 MB FireRedASR2-CTC), causing OOM on phones.
         // Disabling prepacking + KleidiAI cuts RAM by ~50% and load time by ~63% with near-identical decode speed,
@@ -62,25 +48,14 @@ internal class VoiceModelStore(
          */
         internal fun resolveOptimalDecodeThreads(availableProcessors: Int = Runtime.getRuntime().availableProcessors()): Int =
             if (availableProcessors >= 8) 3 else 2
-
-        /**
-         * Lightweight 25 MB streaming Zipformer-zh-14M achieves ~0.10-0.12x RTF with 2 threads
-         * while avoiding CPU contention when running alongside Stage-2 offline refinement.
-         */
-        internal fun resolveStreamingDecodeThreads(): Int = 2
     }
 
-    // Never nest offlineLock and onlineLock; always acquire sequentially if releasing both.
-    private val offlineLock = Any()
-    private val onlineLock = Any()
+    private val recognizerLock = Any()
     private val vadLock = Any()
 
     private var offlineRecognizer: OfflineRecognizer? = null
     private var loadedEngineMode: Int = 0
     @Volatile private var loadedEngineModeVolatile: Int = 0
-    private var onlineRecognizer: OnlineRecognizer? = null
-    private var loadedOnlineEngineMode: Int = 0
-    @Volatile private var loadedOnlineEngineModeVolatile: Int = 0
     private var vad: Vad? = null
     private var loadedVadThreshold = -1f
     @Volatile private var vadLoadedVolatile: Boolean = false
@@ -119,16 +94,8 @@ internal class VoiceModelStore(
     fun isOfflineLoadedFor(engineMode: Int): Boolean =
         engineMode != 0 && loadedEngineModeVolatile == engineMode
 
-    fun isOnlineLoadedFor(engineMode: Int): Boolean =
-        engineMode != 0 && loadedOnlineEngineModeVolatile == engineMode
-
     fun isRecognizerLoadedFor(engineMode: Int): Boolean =
-        isOfflineLoadedFor(engineMode) || isOnlineLoadedFor(engineMode)
-
-    fun updateStreamingMetrics(ttftMs: Long? = null, rtfX100: Int? = null) {
-        if (ttftMs != null) lastTtftMs = ttftMs.coerceAtLeast(0L)
-        if (rtfX100 != null) lastRtfX100 = rtfX100.coerceAtLeast(0)
-    }
+        isOfflineLoadedFor(engineMode)
 
     fun isVadLoaded(): Boolean = vadLoadedVolatile
 
@@ -202,28 +169,10 @@ internal class VoiceModelStore(
         offlineRecognizer = null
     }
 
-    private fun releaseOnlineLocked() {
-        loadedOnlineEngineModeVolatile = 0
-        loadedOnlineEngineMode = 0
-        runCatching { onlineRecognizer?.release() }
-        onlineRecognizer = null
-    }
-
-    fun releaseOfflineRecognizer() {
-        synchronized(offlineLock) {
+    fun releaseOfflineOnly() {
+        synchronized(recognizerLock) {
             releaseOfflineLocked()
         }
-    }
-
-    fun releaseOnlineRecognizer() {
-        synchronized(onlineLock) {
-            releaseOnlineLocked()
-        }
-    }
-
-    fun releaseOfflineOnly() {
-        releaseOfflineRecognizer()
-        releaseOnlineRecognizer()
     }
 
     fun releaseAll() {
@@ -260,8 +209,8 @@ internal class VoiceModelStore(
                 val silero = SileroVadModelConfig(
                     model = "vad/silero_vad.onnx",
                     threshold = threshold,
-                    minSilenceDuration = 0.48f,
-                    minSpeechDuration = 0.06f,
+                    minSilenceDuration = 0.58f,
+                    minSpeechDuration = 0.10f,
                     windowSize = VAD_WINDOW,
                     maxSpeechDuration = 8.0f,
                 )
@@ -290,13 +239,12 @@ internal class VoiceModelStore(
     fun ensureOfflineRecognizer(
         engineMode: Int,
         modelDir: File,
-        keepOnlineCoResident: Boolean = false,
         isCancelled: () -> Boolean = { false },
     ): Boolean {
-        if (!keepOnlineCoResident) {
-            releaseOnlineRecognizer()
-        }
-        synchronized(offlineLock) {
+        if (engineMode != KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC &&
+            engineMode != KeyboardWanderPrefs.VOICE_FIRERED_CTC
+        ) return false
+        synchronized(recognizerLock) {
             if (offlineRecognizer != null && loadedEngineMode == engineMode) return true
             releaseOfflineLocked()
             if (isCancelled()) return false
@@ -309,19 +257,6 @@ internal class VoiceModelStore(
                         model = File(modelDir, "model.int8.onnx").absolutePath,
                     ),
                     tokens = File(modelDir, "tokens.txt").absolutePath,
-                    numThreads = decodeThreads,
-                    debug = false,
-                    provider = providerSpec,
-                )
-                KeyboardWanderPrefs.VOICE_WHISPER_SMALL -> OfflineModelConfig(
-                    whisper = OfflineWhisperModelConfig(
-                        encoder = File(modelDir, "small-encoder.int8.onnx").absolutePath,
-                        decoder = File(modelDir, "small-decoder.int8.onnx").absolutePath,
-                        language = "",
-                        task = "transcribe",
-                        tailPaddings = -1,
-                    ),
-                    tokens = File(modelDir, "small-tokens.txt").absolutePath,
                     numThreads = decodeThreads,
                     debug = false,
                     provider = providerSpec,
@@ -353,118 +288,9 @@ internal class VoiceModelStore(
         }
     }
 
-    fun ensureOnlineRecognizer(
-        engineMode: Int,
-        modelDir: File,
-        keepOfflineCoResident: Boolean = false,
-        isCancelled: () -> Boolean = { false },
-    ): Boolean {
-        if (engineMode != KeyboardWanderPrefs.VOICE_STREAMING_ZH) return false
-        if (!keepOfflineCoResident) {
-            releaseOfflineRecognizer()
-        }
-        synchronized(onlineLock) {
-            if (onlineRecognizer != null && loadedOnlineEngineMode == engineMode) return true
-            releaseOnlineLocked()
-            if (isCancelled()) return false
-
-            val providerSpec = resolveCpuProviderSpec()
-            val decodeThreads = resolveStreamingDecodeThreads()
-            val transducer = OnlineTransducerModelConfig(
-                encoder = File(modelDir, "encoder-epoch-99-avg-1.int8.onnx").absolutePath,
-                decoder = File(modelDir, "decoder-epoch-99-avg-1.int8.onnx").absolutePath,
-                joiner = File(modelDir, "joiner-epoch-99-avg-1.int8.onnx").absolutePath,
-            )
-            val modelCfg = OnlineModelConfig(
-                transducer = transducer,
-                tokens = File(modelDir, "tokens.txt").absolutePath,
-                numThreads = decodeThreads,
-                debug = false,
-                provider = providerSpec,
-            )
-            val endpointCfg = EndpointConfig(
-                rule1 = EndpointRule(mustContainNonSilence = false, minTrailingSilence = 2.4f, minUtteranceLength = 0.0f),
-                rule2 = EndpointRule(mustContainNonSilence = true, minTrailingSilence = 0.9f, minUtteranceLength = 0.0f),
-                rule3 = EndpointRule(mustContainNonSilence = false, minTrailingSilence = 0.0f, minUtteranceLength = 15.0f),
-            )
-            val cfg = OnlineRecognizerConfig(
-                featConfig = FeatureConfig(sampleRate = SAMPLE_RATE, featureDim = 80),
-                modelConfig = modelCfg,
-                endpointConfig = endpointCfg,
-                enableEndpoint = true,
-                decodingMethod = "greedy_search",
-            )
-            val created = OnlineRecognizer(assetManager = null, config = cfg)
-            if (isCancelled()) {
-                runCatching { created.release() }
-                return false
-            }
-            onlineRecognizer = created
-            loadedOnlineEngineMode = engineMode
-            loadedOnlineEngineModeVolatile = engineMode
-            return true
-        }
-    }
-
-    data class OnlineStepResult(
-        val text: String,
-        val isEndpoint: Boolean,
-        val decodeMs: Long,
-    )
-
-    fun createOnlineStream(engineMode: Int): OnlineStream? = synchronized(onlineLock) {
-        val recog = onlineRecognizer ?: return@synchronized null
-        if (loadedOnlineEngineMode != engineMode) return@synchronized null
-        recog.createStream("")
-    }
-
-    fun resetOnlineStream(stream: OnlineStream) {
-        synchronized(onlineLock) {
-            runCatching { onlineRecognizer?.reset(stream) }
-        }
-    }
-
-    fun feedAndDecodeOnline(
-        stream: OnlineStream,
-        samples: FloatArray,
-        engineMode: Int,
-        finishStream: Boolean = false,
-        checkEndpoint: Boolean = true,
-    ): OnlineStepResult? = synchronized(onlineLock) {
-        val recog = onlineRecognizer ?: return@synchronized null
-        if (loadedOnlineEngineMode != engineMode) return@synchronized null
-        val t0 = SystemClock.elapsedRealtime()
-        if (samples.isNotEmpty()) {
-            stream.acceptWaveform(samples, SAMPLE_RATE)
-        }
-        if (finishStream) {
-            val tailPad = FloatArray(ONLINE_TAIL_PAD_SAMPLES)
-            try {
-                stream.acceptWaveform(tailPad, SAMPLE_RATE)
-            } finally {
-                NativePcmWipe.scrub(tailPad)
-            }
-            stream.inputFinished()
-        }
-        while (recog.isReady(stream)) {
-            recog.decode(stream)
-        }
-        val raw = recog.getResult(stream).text.trim()
-        val endpoint = if (finishStream || !checkEndpoint) false else recog.isEndpoint(stream)
-        if (endpoint) {
-            recog.reset(stream)
-        }
-        val decodeMs = (SystemClock.elapsedRealtime() - t0).coerceAtLeast(0L)
-        OnlineStepResult(
-            text = cleanTranscript(raw, engineMode),
-            isEndpoint = endpoint,
-            decodeMs = decodeMs,
-        )
-    }
-
     fun decodeOfflineSamples(samples: FloatArray, engineMode: Int): String {
         if (samples.size < MIN_VALID_DECODE_SAMPLES) return ""
-        synchronized(offlineLock) {
+        synchronized(recognizerLock) {
             val recog = offlineRecognizer ?: return ""
             if (loadedEngineMode != engineMode) return ""
             val padded: FloatArray? = if (samples.size < MIN_CONV_SAFE_SAMPLES) {
@@ -478,11 +304,6 @@ internal class VoiceModelStore(
             val t0 = SystemClock.elapsedRealtime()
             val stream = recog.createStream()
             return try {
-                if (engineMode == KeyboardWanderPrefs.VOICE_WHISPER_SMALL) {
-                    // Constrain Whisper auto-detection to core supported languages so short Chinese
-                    // phrases are not misdetected as unrelated scripts while keeping multilingual support.
-                    stream.setOption("language_candidates", WHISPER_LANGUAGE_CANDIDATES)
-                }
                 stream.acceptWaveform(feedSamples, SAMPLE_RATE)
                 recog.decode(stream)
                 val raw = recog.getResult(stream).text.trim()
@@ -490,7 +311,7 @@ internal class VoiceModelStore(
                 val audioMs = (feedSamples.size * 1000L) / SAMPLE_RATE
                 lastTtftMs = decodeMs
                 lastRtfX100 = if (audioMs > 0) ((decodeMs * 100L) / audioMs).toInt() else 0
-                cleanTranscript(raw, engineMode)
+                cleanTranscript(raw)
             } finally {
                 stream.release()
                 if (padded != null) NativePcmWipe.scrub(padded)
@@ -498,10 +319,5 @@ internal class VoiceModelStore(
         }
     }
 
-    fun cleanTranscript(raw: String, engineMode: Int): String =
-        if (engineMode == KeyboardWanderPrefs.VOICE_WHISPER_SMALL) {
-            VoiceTranscriptGuard.sanitizeWhisperText(raw)
-        } else {
-            VoiceTranscriptGuard.sanitizeCtcText(raw)
-        }
+    fun cleanTranscript(raw: String): String = VoiceTranscriptGuard.sanitizeCtcText(raw)
 }

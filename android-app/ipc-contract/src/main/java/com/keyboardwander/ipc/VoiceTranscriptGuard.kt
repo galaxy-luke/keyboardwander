@@ -127,26 +127,6 @@ object VoiceTranscriptGuard {
         return cleaned
     }
 
-    /**
-     * Resolves Two-Pass final transcript without letting the lightweight Stage-1 streaming model
-     * interfere with or veto the high-accuracy Stage-2 engine:
-     *  - CTC engines (Zipformer-CTC / FireRedASR2-CTC) are zero-hallucination: unconditionally return Stage-2.
-     *  - Whisper-small runs independent hallucination filtering only; falls back to Stage-1 draft solely when
-     *    Whisper was filtered down to empty text so genuine speech is never silently erased.
-     */
-    fun resolveTwoPassFinal(
-        stage1Draft: String,
-        stage2Text: String,
-        stage2EngineMode: Int,
-    ): String {
-        return if (stage2EngineMode == KeyboardWanderPrefs.VOICE_WHISPER_SMALL) {
-            val cleanedStage2 = sanitizeWhisperText(stage2Text)
-            if (cleanedStage2.isNotEmpty()) cleanedStage2 else sanitizeCtcText(stage1Draft)
-        } else {
-            sanitizeCtcText(stage2Text)
-        }
-    }
-
     fun shouldSkipWhisperRefinement(zipformerDraft: String, activeSpeechMs: Long): Boolean {
         val core = extractCoreText(zipformerDraft)
         if (core.isEmpty()) return false

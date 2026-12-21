@@ -15,10 +15,8 @@ class BasicSettingsProjectionTest {
 
     private val allReadyVoice = VoiceAvailability(
         zipformerCtcInstalled = true,
-        whisperSmallInstalled = true,
         fireRedCtcInstalled = true,
         speechServiceReady = true,
-        streamingZhInstalled = true,
     )
 
     @Test
@@ -359,28 +357,26 @@ class BasicSettingsProjectionTest {
     }
 
     @Test
-    fun voiceProjectionAndActions_threeTierOfflineSwitchGoogleDimAndGuardRails() {
+    fun voiceProjectionAndActions_twoOfflineModelsGoogleDimAndGuardRails() {
         // Guard: Google unavailable -> blocked, voiceEngineMode unchanged
         val noGoogle = VoiceAvailability(
             zipformerCtcInstalled = true,
-            whisperSmallInstalled = false,
             fireRedCtcInstalled = false,
             speechServiceReady = false,
         )
-        val zCtcPrefs = KeyboardWanderPrefs(voiceEngineMode = KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC)
+        val zipformerPrefs = KeyboardWanderPrefs(voiceEngineMode = KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC)
         val blockedGoogle = BasicSettingsProjection.applyAction(
-            zCtcPrefs,
+            zipformerPrefs,
             KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC,
             noGoogle,
             BasicAction.SelectVoiceSource(VoiceSource.GOOGLE),
         )
         assertNotNull(blockedGoogle.blockedMessage)
-        assertEquals(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC, blockedGoogle.applyToPrefs(zCtcPrefs).voiceEngineMode)
+        assertEquals(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC, blockedGoogle.applyToPrefs(zipformerPrefs).voiceEngineMode)
 
         // Guard: 0 offline models -> switching to Offline blocked, remains VOICE_GOOGLE_SYSTEM
         val zeroModelsWithGoogle = VoiceAvailability(
             zipformerCtcInstalled = false,
-            whisperSmallInstalled = false,
             fireRedCtcInstalled = false,
             speechServiceReady = true,
         )
@@ -403,7 +399,7 @@ class BasicSettingsProjectionTest {
         )
         assertNull(switchGoogle.blockedMessage)
         assertEquals(KeyboardWanderPrefs.VOICE_FIRERED_CTC, switchGoogle.nextPreferredOfflineVoiceMode)
-        val nowGoogle = switchGoogle.applyToPrefs(zCtcPrefs)
+        val nowGoogle = switchGoogle.applyToPrefs(zipformerPrefs)
         assertEquals(KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM, nowGoogle.voiceEngineMode)
         val googleView = BasicSettingsProjection.project(
             nowGoogle,
@@ -424,54 +420,38 @@ class BasicSettingsProjectionTest {
         assertNull(switchBackOffline.blockedMessage)
         assertEquals(KeyboardWanderPrefs.VOICE_FIRERED_CTC, switchBackOffline.applyToPrefs(nowGoogle).voiceEngineMode)
 
-        // Selecting Tier 2 Whisper-small updates selection flags & preferredOfflineVoiceMode
-        val selectWhisper = BasicSettingsProjection.applyAction(
-            zCtcPrefs,
-            KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC,
+        // Selecting Zipformer-CTC 2025 (mode 1) works cleanly
+        val selectZipformer = BasicSettingsProjection.applyAction(
+            KeyboardWanderPrefs(voiceEngineMode = KeyboardWanderPrefs.VOICE_FIRERED_CTC),
+            KeyboardWanderPrefs.VOICE_FIRERED_CTC,
             allReadyVoice,
-            BasicAction.SelectOfflineVoicePack(KeyboardWanderPrefs.VOICE_WHISPER_SMALL),
+            BasicAction.SelectOfflineVoicePack(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC),
         )
-        assertNull(selectWhisper.blockedMessage)
-        assertNull(selectWhisper.revertPrefs)
-        assertEquals(KeyboardWanderPrefs.VOICE_WHISPER_SMALL, selectWhisper.nextPreferredOfflineVoiceMode)
-        val afterWhisper = selectWhisper.applyToPrefs(zCtcPrefs)
-        val whisperView = BasicSettingsProjection.project(afterWhisper, selectWhisper.nextPreferredOfflineVoiceMode, allReadyVoice)
-        assertTrue(whisperView.whisperSmallSelected)
-        assertFalse(whisperView.zipformerCtcSelected)
-        assertFalse(whisperView.fireRedCtcSelected)
-        assertFalse(whisperView.streamingZhSelected)
+        assertNull(selectZipformer.blockedMessage)
+        assertEquals(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC, selectZipformer.nextPreferredOfflineVoiceMode)
+        val afterZipformer = selectZipformer.applyToPrefs(zipformerPrefs)
+        val zipformerView = BasicSettingsProjection.project(afterZipformer, selectZipformer.nextPreferredOfflineVoiceMode, allReadyVoice)
+        assertTrue(zipformerView.zipformerCtcSelected)
+        assertFalse(zipformerView.fireRedCtcSelected)
+        assertFalse(zipformerView.isGoogleVoiceActive)
+        assertEquals(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC, zipformerView.activeOfflineVoiceMode)
 
-        // Selecting Streaming Zipformer-zh-14M (mode 5) works cleanly without Google/range collision
-        val selectStreaming = BasicSettingsProjection.applyAction(
-            afterWhisper,
-            selectWhisper.nextPreferredOfflineVoiceMode,
-            allReadyVoice,
-            BasicAction.SelectOfflineVoicePack(KeyboardWanderPrefs.VOICE_STREAMING_ZH),
-        )
-        assertNull(selectStreaming.blockedMessage)
-        assertEquals(KeyboardWanderPrefs.VOICE_STREAMING_ZH, selectStreaming.nextPreferredOfflineVoiceMode)
-        val afterStreaming = selectStreaming.applyToPrefs(afterWhisper)
-        val streamingView = BasicSettingsProjection.project(afterStreaming, selectStreaming.nextPreferredOfflineVoiceMode, allReadyVoice)
-        assertTrue(streamingView.streamingZhSelected)
-        assertFalse(streamingView.isGoogleVoiceActive)
-        assertEquals(KeyboardWanderPrefs.VOICE_STREAMING_ZH, streamingView.activeOfflineVoiceMode)
-
-        // Switching to Google and back preserves VOICE_STREAMING_ZH preference
+        // Switching to Google and back preserves VOICE_ZIPFORMER_CTC preference
         val toGoogle = BasicSettingsProjection.applyAction(
-            afterStreaming,
-            selectStreaming.nextPreferredOfflineVoiceMode,
+            afterZipformer,
+            selectZipformer.nextPreferredOfflineVoiceMode,
             allReadyVoice,
             BasicAction.SelectVoiceSource(VoiceSource.GOOGLE),
         )
-        assertEquals(KeyboardWanderPrefs.VOICE_STREAMING_ZH, toGoogle.nextPreferredOfflineVoiceMode)
-        val googleFromStream = toGoogle.applyToPrefs(afterStreaming)
+        assertEquals(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC, toGoogle.nextPreferredOfflineVoiceMode)
+        val googleFromZipformer = toGoogle.applyToPrefs(afterZipformer)
         val backOffline = BasicSettingsProjection.applyAction(
-            googleFromStream,
+            googleFromZipformer,
             toGoogle.nextPreferredOfflineVoiceMode,
             allReadyVoice,
             BasicAction.SelectVoiceSource(VoiceSource.OFFLINE),
         )
-        assertEquals(KeyboardWanderPrefs.VOICE_STREAMING_ZH, backOffline.applyToPrefs(googleFromStream).voiceEngineMode)
+        assertEquals(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC, backOffline.applyToPrefs(googleFromZipformer).voiceEngineMode)
     }
 
     @Test
@@ -595,6 +575,14 @@ class BasicSettingsProjectionTest {
         )
         assertEquals(
             KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC,
+            BasicSettingsProjection.sanitizeOfflineVoiceMode(2),
+        )
+        assertEquals(
+            KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC,
+            BasicSettingsProjection.sanitizeOfflineVoiceMode(5),
+        )
+        assertEquals(
+            KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC,
             BasicSettingsProjection.sanitizeOfflineVoiceMode(KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM),
         )
         assertEquals(
@@ -603,43 +591,48 @@ class BasicSettingsProjectionTest {
         )
 
         val googlePrefs = KeyboardWanderPrefs(voiceEngineMode = KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM)
-        // Zipformer > FireRed > Whisper when preferred mode is uninstalled
-        val onlyFireRedAndWhisper = VoiceAvailability(
+        val onlyFireRed = VoiceAvailability(
             zipformerCtcInstalled = false,
-            whisperSmallInstalled = true,
             fireRedCtcInstalled = true,
             speechServiceReady = true,
         )
         val fallbackToFireRed = BasicSettingsProjection.applyAction(
             prefs = googlePrefs,
             preferredOfflineVoiceMode = KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC,
-            voiceAvailability = onlyFireRedAndWhisper,
+            voiceAvailability = onlyFireRed,
             action = BasicAction.SelectVoiceSource(VoiceSource.OFFLINE),
         )
         assertNull(fallbackToFireRed.blockedMessage)
         assertEquals(KeyboardWanderPrefs.VOICE_FIRERED_CTC, fallbackToFireRed.applyToPrefs(googlePrefs).voiceEngineMode)
 
-        val onlyWhisper = VoiceAvailability(
-            zipformerCtcInstalled = false,
-            whisperSmallInstalled = true,
+        val onlyZipformer = VoiceAvailability(
+            zipformerCtcInstalled = true,
             fireRedCtcInstalled = false,
             speechServiceReady = true,
         )
-        val fallbackToWhisper = BasicSettingsProjection.applyAction(
+        val fallbackToZipformer = BasicSettingsProjection.applyAction(
             prefs = googlePrefs,
             preferredOfflineVoiceMode = KeyboardWanderPrefs.VOICE_FIRERED_CTC,
-            voiceAvailability = onlyWhisper,
+            voiceAvailability = onlyZipformer,
             action = BasicAction.SelectVoiceSource(VoiceSource.OFFLINE),
         )
-        assertEquals(KeyboardWanderPrefs.VOICE_WHISPER_SMALL, fallbackToWhisper.applyToPrefs(googlePrefs).voiceEngineMode)
+        assertEquals(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC, fallbackToZipformer.applyToPrefs(googlePrefs).voiceEngineMode)
 
         val blockedUninstalled = BasicSettingsProjection.applyAction(
             prefs = googlePrefs,
             preferredOfflineVoiceMode = KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC,
-            voiceAvailability = onlyWhisper,
+            voiceAvailability = onlyZipformer,
             action = BasicAction.SelectOfflineVoicePack(KeyboardWanderPrefs.VOICE_FIRERED_CTC),
         )
         assertNotNull(blockedUninstalled.blockedMessage)
+
+        val blockedRemovedMode = BasicSettingsProjection.applyAction(
+            prefs = googlePrefs,
+            preferredOfflineVoiceMode = KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC,
+            voiceAvailability = allReadyVoice,
+            action = BasicAction.SelectOfflineVoicePack(5),
+        )
+        assertNotNull(blockedRemovedMode.blockedMessage)
 
         val blockedGoogleId = BasicSettingsProjection.applyAction(
             prefs = googlePrefs,
@@ -659,39 +652,33 @@ class BasicSettingsProjectionTest {
 
         val directFromGoogle = BasicSettingsProjection.applyAction(
             prefs = googlePrefs,
-            preferredOfflineVoiceMode = KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC,
-            voiceAvailability = onlyWhisper,
-            action = BasicAction.SelectOfflineVoicePack(KeyboardWanderPrefs.VOICE_WHISPER_SMALL),
+            preferredOfflineVoiceMode = KeyboardWanderPrefs.VOICE_FIRERED_CTC,
+            voiceAvailability = onlyZipformer,
+            action = BasicAction.SelectOfflineVoicePack(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC),
         )
         assertNull(directFromGoogle.blockedMessage)
-        assertEquals(KeyboardWanderPrefs.VOICE_WHISPER_SMALL, directFromGoogle.applyToPrefs(googlePrefs).voiceEngineMode)
-        assertEquals(KeyboardWanderPrefs.VOICE_WHISPER_SMALL, directFromGoogle.nextPreferredOfflineVoiceMode)
+        assertEquals(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC, directFromGoogle.applyToPrefs(googlePrefs).voiceEngineMode)
+        assertEquals(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC, directFromGoogle.nextPreferredOfflineVoiceMode)
     }
 
     @Test
-    fun settingsUiStore_migratesLegacyV12PreferredOfflineVoiceModeOnce() {
-        val sp = InMemorySharedPreferences().apply {
-            putIntDirect(SettingsUiStore.KEY_PREFERRED_OFFLINE_VOICE_MODE, 1) // legacy Whisper-base
+    fun settingsUiStore_migratesLegacyPreferredOfflineVoiceModesToZipformerOrFireRed() {
+        for (legacy in listOf(2, 5, 99)) {
+            val sp = InMemorySharedPreferences().apply {
+                putIntDirect(SettingsUiStore.KEY_PREFERRED_OFFLINE_VOICE_MODE, legacy)
+            }
+            val store = SettingsUiStore(sp)
+            assertEquals(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC, store.readPreferredOfflineVoiceMode())
+            assertEquals(
+                SettingsUiStore.CURRENT_UI_SCHEMA_VERSION,
+                sp.getInt(SettingsUiStore.KEY_UI_SCHEMA_VERSION, 0),
+            )
         }
-        val store1 = SettingsUiStore(sp)
-        assertEquals(KeyboardWanderPrefs.VOICE_WHISPER_SMALL, store1.readPreferredOfflineVoiceMode())
-        assertEquals(
-            SettingsUiStore.CURRENT_UI_SCHEMA_VERSION,
-            sp.getInt(SettingsUiStore.KEY_UI_SCHEMA_VERSION, 0),
-        )
-        // Re-initializing must NOT double-swap 2 -> 1
-        val store1Again = SettingsUiStore(sp)
-        assertEquals(KeyboardWanderPrefs.VOICE_WHISPER_SMALL, store1Again.readPreferredOfflineVoiceMode())
 
-        val spZip = InMemorySharedPreferences().apply {
-            putIntDirect(SettingsUiStore.KEY_PREFERRED_OFFLINE_VOICE_MODE, 2) // legacy Zipformer-small
+        val spFireRed = InMemorySharedPreferences().apply {
+            putIntDirect(SettingsUiStore.KEY_PREFERRED_OFFLINE_VOICE_MODE, 3)
         }
-        assertEquals(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC, SettingsUiStore(spZip).readPreferredOfflineVoiceMode())
-
-        val spHyb = InMemorySharedPreferences().apply {
-            putIntDirect(SettingsUiStore.KEY_PREFERRED_OFFLINE_VOICE_MODE, 3) // legacy Hybrid
-        }
-        assertEquals(KeyboardWanderPrefs.VOICE_FIRERED_CTC, SettingsUiStore(spHyb).readPreferredOfflineVoiceMode())
+        assertEquals(KeyboardWanderPrefs.VOICE_FIRERED_CTC, SettingsUiStore(spFireRed).readPreferredOfflineVoiceMode())
     }
 
     @Test

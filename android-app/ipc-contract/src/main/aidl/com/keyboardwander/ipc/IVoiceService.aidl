@@ -11,7 +11,7 @@ interface IVoiceService {
     oneway void prewarm(int engineMode, int vadThresholdX100);
 
     // Starts a continuous voice session (offline PCM + Silero VAD, or opt-in Google System SpeechRecognizer).
-    // engineMode: 1 = ZIPFORMER_CTC (Apache-2.0), 2 = WHISPER_SMALL (MIT), 3 = FIRERED_CTC (Apache-2.0), 4 = GOOGLE_SYSTEM
+    // engineMode: 1 = ZIPFORMER_CTC (Apache-2.0, Mid/default), 3 = FIRERED_CTC (Apache-2.0, High), 4 = GOOGLE_SYSTEM (opt-in)
     // silenceTimeoutSec: auto-close after N continuous seconds with zero human speech (default 8)
     // vadThresholdX100: 40 (relaxed) / 55 (standard) / 70 (strong noise filter)
     boolean startSession(

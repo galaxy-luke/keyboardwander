@@ -49,51 +49,14 @@ object VoiceModelDownloader {
         val totalBytes: Long,
         val files: List<VerifiedFile>,
     ) {
-        STREAMING_ZIPFORMER_ZH(
-            id = "streaming_zh",
-            displayName = "Streaming Zipformer 串流即時中文",
-            tierLabel = "串流 · 逐字即時",
-            approxMb = 25,
-            engineMode = KeyboardWanderPrefs.VOICE_STREAMING_ZH,
-            licenseLabel = "Apache-2.0 · 逐字串流超省電",
-            advantageText = "優勢：真正邊講邊逐字出字、僅約 25 MB 超省 RAM 與電力（純中文）",
-            destRelDir = OfflineModelRegistry.STREAMING_ZH_DIR_REL,
-            totalBytes = 21_621_684L + 1_888_682L + 1_795_562L + 48_697L,
-            files = listOf(
-                VerifiedFile(
-                    name = "encoder-epoch-99-avg-1.int8.onnx",
-                    url = "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-zh-14M-2023-02-23/resolve/main/encoder-epoch-99-avg-1.int8.onnx",
-                    expectedBytes = 21_621_684L,
-                    sha512Hex = "fa4badf3bb390977ea8cf2aa51902bf71e9e0285d2b2528428c26eae863a8ed7601bd0854a75deffb6574cd0449712fcb0aae3072b1b908ac30a4e497e604d50",
-                ),
-                VerifiedFile(
-                    name = "decoder-epoch-99-avg-1.int8.onnx",
-                    url = "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-zh-14M-2023-02-23/resolve/main/decoder-epoch-99-avg-1.int8.onnx",
-                    expectedBytes = 1_888_682L,
-                    sha512Hex = "59a10b86ad1bb3b1af24f692c3f6c3d6d4e416190deb6aaf690f69bc3fb0a52aeff542d35a843a9763db57e05a2b2fcff6cac229b712ca6059d9995cc303b024",
-                ),
-                VerifiedFile(
-                    name = "joiner-epoch-99-avg-1.int8.onnx",
-                    url = "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-zh-14M-2023-02-23/resolve/main/joiner-epoch-99-avg-1.int8.onnx",
-                    expectedBytes = 1_795_562L,
-                    sha512Hex = "59060fb1540c54e6f2f965f5c4a144e068f85b52ff4db28ef2a3fa000dfde86b9e3a0ec4ac2fb54b754f91ea50b6e7d1e82abb45163bf946d030ef16e6058611",
-                ),
-                VerifiedFile(
-                    name = "tokens.txt",
-                    url = "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-zh-14M-2023-02-23/resolve/main/tokens.txt",
-                    expectedBytes = 48_697L,
-                    sha512Hex = "14ff1bd0ec80f442c85d6de70f5676b6c229b2d4bc4298ea178209b3575c218fb5d03bfdee0150cf390406b6f3d08fbc25ee19543c08c3af628cd0fc91fc0ce2",
-                ),
-            ),
-        ),
         ZIPFORMER_CTC_ZH(
             id = "zipformer_ctc",
-            displayName = "Zipformer-CTC 極速中文",
-            tierLabel = "第 1 階 · 極速中文",
+            displayName = "Zipformer-CTC 中階中文",
+            tierLabel = "中階 · 中文主力",
             approxMb = 350,
             engineMode = KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC,
             licenseLabel = "Apache-2.0 · 零幻覺極速",
-            advantageText = "優勢：純中文準度極高、完全零幻覺、CPU 推論最快最省電",
+            advantageText = "優勢：純中文準度高、完全零幻覺、CPU 推論快且較省 RAM（預設）",
             destRelDir = OfflineModelRegistry.ZIPFORMER_CTC_DIR_REL,
             totalBytes = 367_074_356L + 13_366L,
             files = listOf(
@@ -111,41 +74,10 @@ object VoiceModelDownloader {
                 ),
             ),
         ),
-        WHISPER_SMALL_INT8(
-            id = "whisper_small",
-            displayName = "Whisper-small 標點多語",
-            tierLabel = "第 2 階 · 標點多語",
-            approxMb = 358,
-            engineMode = KeyboardWanderPrefs.VOICE_WHISPER_SMALL,
-            licenseLabel = "MIT 開源 · 自動標點",
-            advantageText = "優勢：自動加標點符號、支援多國語言與口語斷句",
-            destRelDir = OfflineModelRegistry.WHISPER_SMALL_DIR_REL,
-            totalBytes = 112_442_483L + 262_226_114L + 816_730L,
-            files = listOf(
-                VerifiedFile(
-                    name = "small-encoder.int8.onnx",
-                    url = "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-small/resolve/main/small-encoder.int8.onnx",
-                    expectedBytes = 112_442_483L,
-                    sha512Hex = "623a10548211011f534b913571e75647d5d364a561f6c1eae44a8ec85862d191b3b34a9db4dcb65419274c1272a7e3db435d7f7467030cf335752199d342e292",
-                ),
-                VerifiedFile(
-                    name = "small-decoder.int8.onnx",
-                    url = "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-small/resolve/main/small-decoder.int8.onnx",
-                    expectedBytes = 262_226_114L,
-                    sha512Hex = "7eb77b94236f1c9e99f2595bbfda451d0724d418d7ea1547ed1834afaeed5ae940f79b5fbdf72e40088b0d2cff72cd64ed9d05b3d65495e3e415058a64136085",
-                ),
-                VerifiedFile(
-                    name = "small-tokens.txt",
-                    url = "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-small/resolve/main/small-tokens.txt",
-                    expectedBytes = 816_730L,
-                    sha512Hex = "45d974f47530631b42aa2bae0bd58369d8f6ab8cee5344f8baa8562581c6871cae32cb43e071f58396f9f80d7bf25bab67545e3f12db8a503a2465eaa654e38e",
-                ),
-            ),
-        ),
         FIRERED_ASR2_CTC(
             id = "firered_ctc",
             displayName = "FireRedASR2-CTC 旗艦中英",
-            tierLabel = "第 3 階 · 旗艦中英",
+            tierLabel = "旗艦 · 高精中英",
             approxMb = 740,
             engineMode = KeyboardWanderPrefs.VOICE_FIRERED_CTC,
             licenseLabel = "Apache-2.0 · 旗艦高精度",
@@ -392,9 +324,7 @@ object VoiceModelDownloader {
     }
 
     private fun isValidPackDir(pack: Pack, dir: File): Boolean = when (pack) {
-        Pack.STREAMING_ZIPFORMER_ZH -> OfflineModelRegistry.isValidStreamingZhDir(dir)
         Pack.ZIPFORMER_CTC_ZH -> OfflineModelRegistry.isValidZipformerCtcDir(dir)
-        Pack.WHISPER_SMALL_INT8 -> OfflineModelRegistry.isValidWhisperSmallDir(dir)
         Pack.FIRERED_ASR2_CTC -> OfflineModelRegistry.isValidFireRedCtcDir(dir)
     }
 

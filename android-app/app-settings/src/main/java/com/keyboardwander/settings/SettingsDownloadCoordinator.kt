@@ -29,9 +29,7 @@ interface AvailableSpaceProvider {
  */
 interface VoiceDownloadGateway {
     fun isZipformerCtcInstalled(): Boolean
-    fun isWhisperSmallInstalled(): Boolean
     fun isFireRedCtcInstalled(): Boolean
-    fun isStreamingZhInstalled(): Boolean = false
     fun isDownloading(): Boolean
     fun isCancelling(): Boolean
     fun activeDownloadPack(): VoiceModelDownloader.Pack?
@@ -101,9 +99,7 @@ enum class VoiceDownloadStatus {
 
 data class VoiceDownloadState(
     val zipformerCtcInstalled: Boolean = false,
-    val whisperSmallInstalled: Boolean = false,
     val fireRedCtcInstalled: Boolean = false,
-    val streamingZhInstalled: Boolean = false,
     val status: VoiceDownloadStatus = VoiceDownloadStatus.IDLE,
     val activePack: VoiceModelDownloader.Pack? = null,
     val downloadedBytes: Long = 0L,
@@ -119,18 +115,14 @@ data class VoiceDownloadState(
         get() = status == VoiceDownloadStatus.CANCELLING
 
     val installedCount: Int
-        get() = (if (streamingZhInstalled) 1 else 0) +
-            (if (zipformerCtcInstalled) 1 else 0) +
-            (if (whisperSmallInstalled) 1 else 0) +
+        get() = (if (zipformerCtcInstalled) 1 else 0) +
             (if (fireRedCtcInstalled) 1 else 0)
 
     val anyInstalled: Boolean
-        get() = streamingZhInstalled || zipformerCtcInstalled || whisperSmallInstalled || fireRedCtcInstalled
+        get() = zipformerCtcInstalled || fireRedCtcInstalled
 
     fun isPackInstalled(pack: VoiceModelDownloader.Pack): Boolean = when (pack) {
-        VoiceModelDownloader.Pack.STREAMING_ZIPFORMER_ZH -> streamingZhInstalled
         VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH -> zipformerCtcInstalled
-        VoiceModelDownloader.Pack.WHISPER_SMALL_INT8 -> whisperSmallInstalled
         VoiceModelDownloader.Pack.FIRERED_ASR2_CTC -> fireRedCtcInstalled
     }
 }
@@ -244,16 +236,12 @@ class DownloadStateMachine(
                 match
             }
             val zipformerCtcReady = voiceGateway.isZipformerCtcInstalled()
-            val whisperSmallReady = voiceGateway.isWhisperSmallInstalled()
             val fireRedCtcReady = voiceGateway.isFireRedCtcInstalled()
-            val streamingZhReady = voiceGateway.isStreamingZhInstalled()
             updateState { cur ->
                 cur.copy(
                     voice = cur.voice.copy(
                         zipformerCtcInstalled = zipformerCtcReady,
-                        whisperSmallInstalled = whisperSmallReady,
                         fireRedCtcInstalled = fireRedCtcReady,
-                        streamingZhInstalled = streamingZhReady,
                         status = VoiceDownloadStatus.IDLE,
                         activePack = null,
                         downloadedBytes = 0L,
@@ -276,16 +264,12 @@ class DownloadStateMachine(
                 pendingSelectOnCompletePack = null
             }
             val zipformerCtcReady = voiceGateway.isZipformerCtcInstalled()
-            val whisperSmallReady = voiceGateway.isWhisperSmallInstalled()
             val fireRedCtcReady = voiceGateway.isFireRedCtcInstalled()
-            val streamingZhReady = voiceGateway.isStreamingZhInstalled()
             updateState { cur ->
                 cur.copy(
                     voice = cur.voice.copy(
                         zipformerCtcInstalled = zipformerCtcReady,
-                        whisperSmallInstalled = whisperSmallReady,
                         fireRedCtcInstalled = fireRedCtcReady,
-                        streamingZhInstalled = streamingZhReady,
                         status = VoiceDownloadStatus.IDLE,
                         activePack = null,
                         downloadedBytes = 0L,
@@ -304,16 +288,12 @@ class DownloadStateMachine(
                 pendingSelectOnCompletePack = null
             }
             val zipformerCtcReady = voiceGateway.isZipformerCtcInstalled()
-            val whisperSmallReady = voiceGateway.isWhisperSmallInstalled()
             val fireRedCtcReady = voiceGateway.isFireRedCtcInstalled()
-            val streamingZhReady = voiceGateway.isStreamingZhInstalled()
             updateState { cur ->
                 cur.copy(
                     voice = cur.voice.copy(
                         zipformerCtcInstalled = zipformerCtcReady,
-                        whisperSmallInstalled = whisperSmallReady,
                         fireRedCtcInstalled = fireRedCtcReady,
-                        streamingZhInstalled = streamingZhReady,
                         status = VoiceDownloadStatus.IDLE,
                         activePack = null,
                         downloadedBytes = 0L,
@@ -498,9 +478,7 @@ class DownloadStateMachine(
 
     fun refreshVoiceState() {
         val zipformerCtcReady = voiceGateway.isZipformerCtcInstalled()
-        val whisperSmallReady = voiceGateway.isWhisperSmallInstalled()
         val fireRedCtcReady = voiceGateway.isFireRedCtcInstalled()
-        val streamingZhReady = voiceGateway.isStreamingZhInstalled()
         val isDownloading = voiceGateway.isDownloading()
         val isCancelling = voiceGateway.isCancelling()
         val activePack = voiceGateway.activeDownloadPack()
@@ -511,9 +489,7 @@ class DownloadStateMachine(
                 val pack = snap?.pack ?: activePack ?: cur.voice.activePack
                 cur.voice.copy(
                     zipformerCtcInstalled = zipformerCtcReady,
-                    whisperSmallInstalled = whisperSmallReady,
                     fireRedCtcInstalled = fireRedCtcReady,
-                    streamingZhInstalled = streamingZhReady,
                     status = if (isCancelling) VoiceDownloadStatus.CANCELLING else VoiceDownloadStatus.DOWNLOADING,
                     activePack = pack,
                     downloadedBytes = snap?.downloadedBytes ?: cur.voice.downloadedBytes,
@@ -528,9 +504,7 @@ class DownloadStateMachine(
             } else {
                 cur.voice.copy(
                     zipformerCtcInstalled = zipformerCtcReady,
-                    whisperSmallInstalled = whisperSmallReady,
                     fireRedCtcInstalled = fireRedCtcReady,
-                    streamingZhInstalled = streamingZhReady,
                     status = VoiceDownloadStatus.IDLE,
                     activePack = null,
                     downloadedBytes = 0L,
@@ -612,18 +586,14 @@ class DownloadStateMachine(
         }
         val deleted = voiceGateway.deletePack(pack)
         val zipformerCtcReady = voiceGateway.isZipformerCtcInstalled()
-        val whisperSmallReady = voiceGateway.isWhisperSmallInstalled()
         val fireRedCtcReady = voiceGateway.isFireRedCtcInstalled()
-        val streamingZhReady = voiceGateway.isStreamingZhInstalled()
 
         // Update cached availability state BEFORE notifying prefs adapter so synchronous re-renders see disk truth.
         updateState { cur ->
             cur.copy(
                 voice = cur.voice.copy(
                     zipformerCtcInstalled = zipformerCtcReady,
-                    whisperSmallInstalled = whisperSmallReady,
                     fireRedCtcInstalled = fireRedCtcReady,
-                    streamingZhInstalled = streamingZhReady,
                     statusLine = "",
                     lastError = null,
                     lastSuccessPack = null,
@@ -634,10 +604,8 @@ class DownloadStateMachine(
         val curMode = voicePrefsAdapter.currentVoiceEngineMode()
         if (pack.engineMode == curMode) {
             val fallbackMode = when {
-                streamingZhReady -> KeyboardWanderPrefs.VOICE_STREAMING_ZH
                 zipformerCtcReady -> KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC
                 fireRedCtcReady -> KeyboardWanderPrefs.VOICE_FIRERED_CTC
-                whisperSmallReady -> KeyboardWanderPrefs.VOICE_WHISPER_SMALL
                 else -> null
             }
             if (fallbackMode != null) {
@@ -933,9 +901,7 @@ class SettingsDownloadCoordinator(
 
     private val voiceGateway = object : VoiceDownloadGateway {
         override fun isZipformerCtcInstalled(): Boolean = OfflineModelRegistry.isZipformerCtcReady(appContext)
-        override fun isWhisperSmallInstalled(): Boolean = OfflineModelRegistry.isWhisperSmallReady(appContext)
         override fun isFireRedCtcInstalled(): Boolean = OfflineModelRegistry.isFireRedCtcReady(appContext)
-        override fun isStreamingZhInstalled(): Boolean = OfflineModelRegistry.isStreamingZhReady(appContext)
         override fun isDownloading(): Boolean = VoiceModelDownloader.isDownloading()
         override fun isCancelling(): Boolean = VoiceModelDownloader.isCancelling()
         override fun activeDownloadPack(): VoiceModelDownloader.Pack? = VoiceModelDownloader.activeDownloadPack()

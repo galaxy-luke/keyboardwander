@@ -73,15 +73,13 @@ data class KeyboardWanderPrefs(
     val translateTargetLang: String = "en",   // Target language code (TranslateLanguageCatalog)
     val emailHistoryEnabled: Boolean = true,  // Remember used emails/domains locally for priority '@' suggestions
     val openccRegionalIdioms: Boolean = true, // true: tw2sp/s2twp (軟體↔软件), false: char-only
-    val voiceEngineMode: Int = VOICE_ZIPFORMER_CTC, // 1 = Apache-2.0 Zipformer-CTC, 2 = MIT Whisper-small, 3 = Apache-2.0 FireRedASR2-CTC, 4 = Opt-in Google/System Voice IME, 5 = Apache-2.0 Streaming Zipformer-zh-14M
-    val voiceStreamingFastPreviewEnabled: Boolean = false, // Opt-in Two-Pass (default OFF): when enabled, uses 25MB Streaming Zipformer as Stage-1 fast live display for heavy offline engines (auto-disabled on low RAM)
+    val voiceEngineMode: Int = VOICE_ZIPFORMER_CTC, // 1 = Apache-2.0 Zipformer-CTC 2025 (~350 MB, Mid/default), 3 = Apache-2.0 FireRedASR2-CTC (~740 MB, High), 4 = Opt-in Google/System Voice IME
     val voiceCompactMode: Boolean = true,     // Default: hide full keyboard during voice + 2-row candidates for max screen visibility
     val voiceSilenceTimeoutSec: Int = 8,      // 5..15s continuous no-human-speech auto-stop
     val voiceNoiseFilterLevel: Int = 2,       // 1 = relaxed (0.35), 2 = standard (0.45), 3 = strong (0.62)
     val voiceCapsuleColor: Int = DEFAULT_VOICE_CAPSULE_COLOR, // 1..10 (default 5 = 海鹽薄荷)
     val voiceSpokenPunctuationEnabled: Boolean = false, // Spoken punctuation conversion (default OFF)
     val voicePunctPromptDismissed: Boolean = false,     // True once user answers the first-time voice punctuation prompt
-    val voiceStreamingHintDismissed: Boolean = false, // True once user dismisses the Streaming-zh download recommendation
     val voiceBuiltinPunctMask: Int = VOICE_PUNCT_MASK_ALL, // 8-bit mask for built-in spoken punctuation symbols
     val handwritingInkColor: Int = 1,         // 1 = SwiftKey Magenta (#E040FB), 2 = Cyan (#4FC3F7), 3 = White (#FFFFFF)
     val handwritingShowBopomofo: Boolean = true, // Annotate single-char handwriting candidates with Zhuyin reading
@@ -105,19 +103,14 @@ data class KeyboardWanderPrefs(
     }
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 17
+        const val CURRENT_SCHEMA_VERSION = 18
         const val DEFAULT_SIDE_EDGE_PADDING_DP = 4
         const val VOICE_ZIPFORMER_CTC = 1
-        const val VOICE_WHISPER_SMALL = 2
         const val VOICE_FIRERED_CTC = 3
         const val VOICE_GOOGLE_SYSTEM = 4
-        const val VOICE_STREAMING_ZH = 5
 
         fun isOfflineVoiceMode(mode: Int): Boolean =
-            mode == VOICE_ZIPFORMER_CTC ||
-                mode == VOICE_WHISPER_SMALL ||
-                mode == VOICE_FIRERED_CTC ||
-                mode == VOICE_STREAMING_ZH
+            mode == VOICE_ZIPFORMER_CTC || mode == VOICE_FIRERED_CTC
 
         fun isValidVoiceMode(mode: Int): Boolean =
             isOfflineVoiceMode(mode) || mode == VOICE_GOOGLE_SYSTEM
@@ -377,12 +370,13 @@ data class KeyboardWanderPrefs(
                 else -> rawSideEdge.coerceIn(0, 20)
             }
             val rawVoiceMode = p.getProperty("voiceEngineMode")?.toIntOrNull()
-            val migratedVoiceMode = if (schema < 13) {
+            // Schema v18 removes legacy Whisper-small (2) and Streaming Zipformer-14M (5); keep ONLY
+            // Zipformer-CTC 2025 (1, Mid/default) and FireRedASR2-CTC (3, High) + opt-in Google (4).
+            val migratedVoiceMode = if (schema < 18) {
                 when (rawVoiceMode) {
-                    1 -> VOICE_WHISPER_SMALL   // legacy Whisper-base -> Whisper-small
-                    2 -> VOICE_ZIPFORMER_CTC   // legacy Zipformer-small -> Zipformer-CTC 2025
-                    3 -> VOICE_FIRERED_CTC     // legacy Hybrid -> FireRedASR2-CTC
-                    4 -> VOICE_GOOGLE_SYSTEM
+                    VOICE_ZIPFORMER_CTC -> VOICE_ZIPFORMER_CTC
+                    VOICE_FIRERED_CTC -> VOICE_FIRERED_CTC
+                    VOICE_GOOGLE_SYSTEM -> VOICE_GOOGLE_SYSTEM
                     else -> VOICE_ZIPFORMER_CTC
                 }
             } else {
@@ -448,15 +442,12 @@ data class KeyboardWanderPrefs(
                 emailHistoryEnabled = p.getProperty("emailHistoryEnabled")?.toBooleanStrictOrNull() ?: true,
                 openccRegionalIdioms = p.getProperty("openccRegionalIdioms")?.toBooleanStrictOrNull() ?: true,
                 voiceEngineMode = migratedVoiceMode,
-                voiceStreamingFastPreviewEnabled =
-                    if (schema < 17) false else (p.getProperty("voiceStreamingFastPreviewEnabled")?.toBooleanStrictOrNull() ?: false),
                 voiceCompactMode = p.getProperty("voiceCompactMode")?.toBooleanStrictOrNull() ?: true,
                 voiceSilenceTimeoutSec = p.getProperty("voiceSilenceTimeoutSec")?.toIntOrNull()?.coerceIn(5, 15) ?: 8,
                 voiceNoiseFilterLevel = p.getProperty("voiceNoiseFilterLevel")?.toIntOrNull()?.coerceIn(1, 3) ?: 2,
                 voiceCapsuleColor = p.getProperty("voiceCapsuleColor")?.toIntOrNull()?.coerceIn(1, VOICE_CAPSULE_COLORS.size) ?: DEFAULT_VOICE_CAPSULE_COLOR,
                 voiceSpokenPunctuationEnabled = p.getProperty("voiceSpokenPunctuationEnabled")?.toBooleanStrictOrNull() ?: false,
                 voicePunctPromptDismissed = p.getProperty("voicePunctPromptDismissed")?.toBooleanStrictOrNull() ?: false,
-                voiceStreamingHintDismissed = p.getProperty("voiceStreamingHintDismissed")?.toBooleanStrictOrNull() ?: false,
                 voiceBuiltinPunctMask = p.getProperty("voiceBuiltinPunctMask")?.toIntOrNull()?.and(VOICE_PUNCT_MASK_ALL) ?: VOICE_PUNCT_MASK_ALL,
                 handwritingInkColor = p.getProperty("handwritingInkColor")?.toIntOrNull()?.coerceIn(1, 3) ?: 1,
                 handwritingShowBopomofo = p.getProperty("handwritingShowBopomofo")?.toBooleanStrictOrNull() ?: true,
@@ -537,14 +528,12 @@ data class KeyboardWanderPrefs(
             setProperty("emailHistoryEnabled", prefs.emailHistoryEnabled.toString())
             setProperty("openccRegionalIdioms", prefs.openccRegionalIdioms.toString())
             setProperty("voiceEngineMode", prefs.voiceEngineMode.toString())
-            setProperty("voiceStreamingFastPreviewEnabled", prefs.voiceStreamingFastPreviewEnabled.toString())
             setProperty("voiceCompactMode", prefs.voiceCompactMode.toString())
             setProperty("voiceSilenceTimeoutSec", prefs.voiceSilenceTimeoutSec.toString())
             setProperty("voiceNoiseFilterLevel", prefs.voiceNoiseFilterLevel.toString())
             setProperty("voiceCapsuleColor", prefs.voiceCapsuleColor.coerceIn(1, VOICE_CAPSULE_COLORS.size).toString())
             setProperty("voiceSpokenPunctuationEnabled", prefs.voiceSpokenPunctuationEnabled.toString())
             setProperty("voicePunctPromptDismissed", prefs.voicePunctPromptDismissed.toString())
-            setProperty("voiceStreamingHintDismissed", prefs.voiceStreamingHintDismissed.toString())
             setProperty("voiceBuiltinPunctMask", prefs.voiceBuiltinPunctMask.and(VOICE_PUNCT_MASK_ALL).toString())
             setProperty("handwritingInkColor", prefs.handwritingInkColor.toString())
             setProperty("handwritingShowBopomofo", prefs.handwritingShowBopomofo.toString())

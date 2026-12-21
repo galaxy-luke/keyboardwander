@@ -1197,10 +1197,8 @@ class SettingsActivity : Activity() {
     private fun currentVoiceAvailability(state: DownloadUiState = downloadCoordinator.currentState): VoiceAvailability {
         return VoiceAvailability(
             zipformerCtcInstalled = OfflineModelRegistry.isZipformerCtcReady(this),
-            whisperSmallInstalled = OfflineModelRegistry.isWhisperSmallReady(this),
             fireRedCtcInstalled = OfflineModelRegistry.isFireRedCtcReady(this),
             speechServiceReady = cachedSpeechServiceReady,
-            streamingZhInstalled = OfflineModelRegistry.isStreamingZhReady(this),
         )
     }
 

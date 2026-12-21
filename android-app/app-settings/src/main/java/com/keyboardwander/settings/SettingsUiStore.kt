@@ -26,9 +26,8 @@ class SettingsUiStore internal constructor(
         if (prefs.contains(KEY_PREFERRED_OFFLINE_VOICE_MODE)) {
             val legacyMode = prefs.getInt(KEY_PREFERRED_OFFLINE_VOICE_MODE, KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC)
             val migratedMode = when (legacyMode) {
-                1 -> KeyboardWanderPrefs.VOICE_WHISPER_SMALL   // legacy Whisper-base -> Whisper-small
-                2 -> KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC   // legacy Zipformer-small -> Zipformer-CTC
-                3 -> KeyboardWanderPrefs.VOICE_FIRERED_CTC     // legacy Hybrid -> FireRedASR2-CTC
+                KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC -> KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC
+                KeyboardWanderPrefs.VOICE_FIRERED_CTC -> KeyboardWanderPrefs.VOICE_FIRERED_CTC
                 else -> KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC
             }
             editor.putInt(KEY_PREFERRED_OFFLINE_VOICE_MODE, migratedMode)
@@ -56,7 +55,7 @@ class SettingsUiStore internal constructor(
 
     /**
      * Returns the user's preferred offline voice engine mode
-     * (1=Zipformer-CTC, 2=Whisper-small, 3=FireRedASR2-CTC, 5=Streaming Zipformer-zh-14M).
+     * (1=Zipformer-CTC 2025 Mid/default, 3=FireRedASR2-CTC High).
      * Defaults to [KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC] (1).
      */
     fun readPreferredOfflineVoiceMode(): Int {
@@ -69,7 +68,7 @@ class SettingsUiStore internal constructor(
     }
 
     /**
-     * Persists [mode] only when it is an offline voice mode (1, 2, 3, or 5).
+     * Persists [mode] only when it is an offline voice mode (1 or 3).
      * Opt-in Google/system mode (4) or invalid values are ignored so offline preference is preserved.
      */
     fun writePreferredOfflineVoiceMode(mode: Int) {
@@ -82,7 +81,7 @@ class SettingsUiStore internal constructor(
         const val KEY_LAST_PRIMARY_TAB = "last_primary_tab"
         const val KEY_PREFERRED_OFFLINE_VOICE_MODE = "preferred_offline_voice_mode"
         const val KEY_UI_SCHEMA_VERSION = "ui_schema_version"
-        const val CURRENT_UI_SCHEMA_VERSION = 13
+        const val CURRENT_UI_SCHEMA_VERSION = 14
 
         const val TAB_BASIC = 0
         const val TAB_ADVANCED = 1

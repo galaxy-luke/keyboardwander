@@ -141,7 +141,6 @@ class KeyboardWanderImeService : InputMethodService() {
     private lateinit var voiceEngineSwitchPanel: VoiceEngineSwitchPanelView
     private enum class VoicePromptMode {
         NONE,
-        STREAMING_RECOMMEND,
         SPOKEN_PUNCT,
     }
 
@@ -151,7 +150,6 @@ class KeyboardWanderImeService : InputMethodService() {
     private lateinit var voicePunctDismissBtn: TextView
     private lateinit var voicePunctCustomBtn: TextView
     private var activeVoicePromptMode: VoicePromptMode = VoicePromptMode.NONE
-    private var streamingHintHiddenThisSession: Boolean = false
     private lateinit var resizeReadoutBar: FrameLayout
     private lateinit var resizeReadoutPill: TextView
     private lateinit var resizeOverlay: KeyboardResizeOverlayView
@@ -174,7 +172,7 @@ class KeyboardWanderImeService : InputMethodService() {
     private var isPasswordField: Boolean = false
     private var appImeAction: Int = EditorInfo.IME_ACTION_NONE
     private var enterIsNewlineMode: Boolean = true
-    private var hasActiveComposing: Boolean = false
+    @Volatile private var hasActiveComposing: Boolean = false
     private var currentSyllableCount: Int = 0
     private var currentActiveSyllableCursor: Int = 0
     private var currentSegmentEditActive: Boolean = false
@@ -821,7 +819,14 @@ class KeyboardWanderImeService : InputMethodService() {
             pendingBoosts.clear()
         }
         dbExecutor.execute {
+            val beforeStamp = EncryptedUserDb.dbLastModified(this)
             EncryptedUserDb.recordBoostBatch(this, batch)
+            // Only advance our own DB stamp when we were already synced before this write, so
+            // external Settings edits still reload while self-writes skip redundant lock storms.
+            if (beforeStamp == lastLoadedBoostsDbStamp && synchronized(pendingBoostLock) { pendingBoosts.isEmpty() }) {
+                val afterStamp = EncryptedUserDb.dbLastModified(this)
+                if (afterStamp > 0L) lastLoadedBoostsDbStamp = afterStamp
+            }
         }
     }
 
@@ -1364,14 +1369,6 @@ class KeyboardWanderImeService : InputMethodService() {
             background = GradientDrawable().apply { cornerRadius = 999f * dPrompt }
             setOnClickListener {
                 when (activeVoicePromptMode) {
-                    VoicePromptMode.STREAMING_RECOMMEND -> {
-                        streamingHintHiddenThisSession = true
-                        syncVoicePunctPromptStrip(
-                            (::voiceController.isInitialized && voiceController.isOpen) ||
-                                (::voiceBar.isInitialized && voiceBar.visibility == View.VISIBLE),
-                        )
-                        openSettingsFromKeyboard(scrollToVoice = true)
-                    }
                     VoicePromptMode.SPOKEN_PUNCT ->
                         setVoiceSpokenPunctuationEnabledFromIme(enabled = true, dismissPrompt = true)
                     VoicePromptMode.NONE -> Unit
@@ -1387,7 +1384,6 @@ class KeyboardWanderImeService : InputMethodService() {
             background = GradientDrawable().apply { cornerRadius = 999f * dPrompt }
             setOnClickListener {
                 when (activeVoicePromptMode) {
-                    VoicePromptMode.STREAMING_RECOMMEND -> dismissVoiceStreamingHintFromIme()
                     VoicePromptMode.SPOKEN_PUNCT ->
                         setVoiceSpokenPunctuationEnabledFromIme(enabled = false, dismissPrompt = true)
                     VoicePromptMode.NONE -> Unit
@@ -2063,8 +2059,10 @@ class KeyboardWanderImeService : InputMethodService() {
         if (financialArmorCategory != null && !isPasswordField) {
             topToolbar.showStatus("金融裝甲已自動啟用（${financialArmorCategory}）")
         }
-        if (sensitive && ::voiceController.isInitialized && voiceController.isOpen) {
-            voiceController.killSession("password_or_locked")
+        if (::voiceController.isInitialized && voiceController.isOpen &&
+            (sensitive || (!prefs.showToolbarVoiceIcon && voiceController.state == VoiceContract.STATE_PAUSED_MANUAL))
+        ) {
+            voiceController.killSession(if (sensitive) "password_or_locked" else "toolbar_voice_disabled")
         }
         topToolbar.configureToolbar(
             showArrows = prefs.showCursorArrows,
@@ -2118,12 +2116,13 @@ class KeyboardWanderImeService : InputMethodService() {
                     }
                 }
             }
-            if (!openCcPrewarmed && unlockedNow && prefs.showToolbarVoiceIcon) {
+            if (!openCcPrewarmed && unlockedNow && prefs.showToolbarVoiceIcon && !hasActiveComposing) {
                 openCcPrewarmed = true
                 val engRef = engine
                 val regional = prefs.openccRegionalIdioms
                 if (engRef != null) {
                     dbExecutor.execute {
+                        if (hasActiveComposing) return@execute
                         val modeId = if (regional) NativeCoreEngine.OPENCC_S_TO_TWP else NativeCoreEngine.OPENCC_S_TO_TW
                         runCatching { engRef.convertText(modeId, "好") }
                     }
@@ -2736,6 +2735,12 @@ class KeyboardWanderImeService : InputMethodService() {
 
     private fun openResizeOverlay() {
         if (!::resizeOverlay.isInitialized) return
+        if (::voiceController.isInitialized && voiceController.isOpen) {
+            voiceController.killSession("open_resize")
+        }
+        if (::voiceBar.isInitialized && voiceBar.visibility == View.VISIBLE) {
+            updateVoiceBarState(VoiceContract.STATE_IDLE)
+        }
         closeVoiceModelPromptPanel()
         closeVoiceEngineSwitchPanel()
         closeHandwritingPad()
@@ -2927,10 +2932,6 @@ class KeyboardWanderImeService : InputMethodService() {
             !voiceEngineSwitchOpen
         val nextMode = when {
             !canShowAny -> VoicePromptMode.NONE
-            !prefs.voiceStreamingHintDismissed &&
-                !streamingHintHiddenThisSession &&
-                prefs.voiceEngineMode != KeyboardWanderPrefs.VOICE_STREAMING_ZH &&
-                !OfflineModelRegistry.isStreamingZhReady(this) -> VoicePromptMode.STREAMING_RECOMMEND
             !prefs.voiceSpokenPunctuationEnabled &&
                 !prefs.voicePunctPromptDismissed -> VoicePromptMode.SPOKEN_PUNCT
             else -> VoicePromptMode.NONE
@@ -2938,12 +2939,6 @@ class KeyboardWanderImeService : InputMethodService() {
         if (nextMode != activeVoicePromptMode) {
             activeVoicePromptMode = nextMode
             when (nextMode) {
-                VoicePromptMode.STREAMING_RECOMMEND -> {
-                    voicePunctPromptText.text = "推薦「串流 · 逐字即時版 (~25 MB)」：邊講邊逐字出字、超省電（純中文）"
-                    voicePunctEnableBtn.text = "下載"
-                    voicePunctDismissBtn.text = "暫不"
-                    voicePunctCustomBtn.visibility = View.GONE
-                }
                 VoicePromptMode.SPOKEN_PUNCT -> {
                     voicePunctPromptText.text = "開啟「口說標點」？唸逗號／句號／換行自動轉符號"
                     voicePunctEnableBtn.text = "開啟"
@@ -2954,19 +2949,6 @@ class KeyboardWanderImeService : InputMethodService() {
             }
         }
         voicePunctPromptStrip.visibility = if (nextMode != VoicePromptMode.NONE) View.VISIBLE else View.GONE
-    }
-
-    private fun dismissVoiceStreamingHintFromIme() {
-        prefs = prefs.copy(voiceStreamingHintDismissed = true)
-        streamingHintHiddenThisSession = true
-        val voiceOpenNow = ((::voiceController.isInitialized && voiceController.isOpen) ||
-            (::voiceBar.isInitialized && voiceBar.visibility == View.VISIBLE))
-        syncVoicePunctPromptStrip(voiceOpenNow)
-        ioExecutor.execute {
-            KeyboardWanderPrefs.updateAtomic(this@KeyboardWanderImeService) { cur ->
-                cur.copy(voiceStreamingHintDismissed = true)
-            }
-        }
     }
 
     private fun setVoiceSpokenPunctuationEnabledFromIme(enabled: Boolean, dismissPrompt: Boolean) {
@@ -3228,9 +3210,7 @@ class KeyboardWanderImeService : InputMethodService() {
         commitActiveComposingIfAny()
         val selectedName = OfflineModelRegistry.engineDisplayName(prefs.voiceEngineMode)
         val altEngine = listOf(
-            KeyboardWanderPrefs.VOICE_STREAMING_ZH,
             KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC,
-            KeyboardWanderPrefs.VOICE_WHISPER_SMALL,
             KeyboardWanderPrefs.VOICE_FIRERED_CTC,
         ).firstOrNull { it != prefs.voiceEngineMode && OfflineModelRegistry.isEngineReady(this, it) }
         val altName = altEngine?.let { OfflineModelRegistry.engineDisplayName(it) }
@@ -3630,6 +3610,12 @@ class KeyboardWanderImeService : InputMethodService() {
         if (clipboardPanelOpen) {
             closeClipboardPanel()
         } else {
+            if (::voiceController.isInitialized && voiceController.isOpen) {
+                voiceController.killSession("open_clipboard")
+            }
+            if (::voiceBar.isInitialized && voiceBar.visibility == View.VISIBLE) {
+                updateVoiceBarState(VoiceContract.STATE_IDLE)
+            }
             closeVoiceModelPromptPanel()
             closeVoiceEngineSwitchPanel()
             closeHandwritingPad()
@@ -3640,6 +3626,7 @@ class KeyboardWanderImeService : InputMethodService() {
             keyboardView.visibility = View.INVISIBLE
             clipboardPanel.visibility = View.VISIBLE
             topToolbar.setClipboardActive(true)
+            syncChromeVisibility()
             val openSeq = inputSessionSeq
             dbExecutor.execute {
                 val pinned = PinnedClipboardStore.loadPinned(this@KeyboardWanderImeService)
@@ -3655,7 +3642,7 @@ class KeyboardWanderImeService : InputMethodService() {
     private fun closeClipboardPanel() {
         clipboardPanelOpen = false
         if (::clipboardPanel.isInitialized) clipboardPanel.visibility = View.GONE
-        if (::keyboardView.isInitialized && !handwritingOpen && !voicePromptOpen && !voiceEngineSwitchOpen) {
+        if (::keyboardView.isInitialized && !handwritingOpen && !voicePromptOpen && !voiceEngineSwitchOpen && !emojiPanelOpen) {
             keyboardView.visibility = View.VISIBLE
         }
         if (::topToolbar.isInitialized) topToolbar.setClipboardActive(false)
@@ -4630,6 +4617,12 @@ class KeyboardWanderImeService : InputMethodService() {
         }
         commitActiveComposingIfAny()
         clearStrokeComposing(commitTop = true)
+        if (::voiceController.isInitialized && voiceController.isOpen) {
+            voiceController.killSession("open_emoji")
+        }
+        if (::voiceBar.isInitialized && voiceBar.visibility == View.VISIBLE) {
+            updateVoiceBarState(VoiceContract.STATE_IDLE)
+        }
         closeResizeOverlay()
         closeClipboardPanel()
         closeHandwritingPad()

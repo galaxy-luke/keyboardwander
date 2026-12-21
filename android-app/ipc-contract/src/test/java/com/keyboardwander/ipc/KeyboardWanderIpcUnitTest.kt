@@ -45,33 +45,35 @@ class KeyboardWanderIpcUnitTest {
     }
 
     @Test
-    fun voiceEngineMode_defaultsToZipformerCtc_migratesV12_andSupportsOptInGoogleSystemMode() {
+    fun voiceEngineMode_defaultsToZipformerCtc_migratesLegacyModes_andSupportsOptInGoogleSystemMode() {
         val defaultPrefs = KeyboardWanderPrefs.fromProperties(Properties())
         assertEquals(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC, defaultPrefs.voiceEngineMode)
 
-        val v12Whisper = Properties().apply {
-            setProperty("schemaVersion", "12")
+        // Schema v17 -> v18 migrates removed modes (2=Whisper-small, 5=Streaming-zh-14M) to VOICE_ZIPFORMER_CTC (1)
+        for (legacy in listOf("2", "5", "99")) {
+            val props = Properties().apply {
+                setProperty("schemaVersion", "17")
+                setProperty("voiceEngineMode", legacy)
+            }
+            assertEquals(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC, KeyboardWanderPrefs.fromProperties(props).voiceEngineMode)
+        }
+        val v17Zipformer = Properties().apply {
+            setProperty("schemaVersion", "17")
             setProperty("voiceEngineMode", "1")
         }
-        assertEquals(KeyboardWanderPrefs.VOICE_WHISPER_SMALL, KeyboardWanderPrefs.fromProperties(v12Whisper).voiceEngineMode)
+        assertEquals(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC, KeyboardWanderPrefs.fromProperties(v17Zipformer).voiceEngineMode)
 
-        val v12Zip = Properties().apply {
-            setProperty("schemaVersion", "12")
-            setProperty("voiceEngineMode", "2")
-        }
-        assertEquals(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC, KeyboardWanderPrefs.fromProperties(v12Zip).voiceEngineMode)
-
-        val v12Hybrid = Properties().apply {
-            setProperty("schemaVersion", "12")
+        val v17FireRed = Properties().apply {
+            setProperty("schemaVersion", "17")
             setProperty("voiceEngineMode", "3")
         }
-        assertEquals(KeyboardWanderPrefs.VOICE_FIRERED_CTC, KeyboardWanderPrefs.fromProperties(v12Hybrid).voiceEngineMode)
+        assertEquals(KeyboardWanderPrefs.VOICE_FIRERED_CTC, KeyboardWanderPrefs.fromProperties(v17FireRed).voiceEngineMode)
 
-        val v12Google = Properties().apply {
-            setProperty("schemaVersion", "12")
+        val v17Google = Properties().apply {
+            setProperty("schemaVersion", "17")
             setProperty("voiceEngineMode", "4")
         }
-        assertEquals(KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM, KeyboardWanderPrefs.fromProperties(v12Google).voiceEngineMode)
+        assertEquals(KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM, KeyboardWanderPrefs.fromProperties(v17Google).voiceEngineMode)
 
         val googleProps = KeyboardWanderPrefs.toProperties(KeyboardWanderPrefs(voiceEngineMode = KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM))
         assertEquals(KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM, KeyboardWanderPrefs.fromProperties(googleProps).voiceEngineMode)
@@ -608,15 +610,14 @@ class KeyboardWanderIpcUnitTest {
         assertEquals("com.keyboardwander.offlineai.OfflineVoiceService", VoiceContract.SERVICE_CLASS_NAME)
         assertEquals(5, VoiceContract.STATE_CLOSED_SILENCE_TIMEOUT)
 
-        // Engine short/confirm labels cover every mode distinctly
+        // Engine short/confirm labels cover every kept mode distinctly (2 offline + opt-in Google)
         val shortLabels = listOf(
             KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC,
-            KeyboardWanderPrefs.VOICE_WHISPER_SMALL,
             KeyboardWanderPrefs.VOICE_FIRERED_CTC,
             KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM,
         ).map { OfflineModelRegistry.engineShortLabel(it) to OfflineModelRegistry.engineConfirmLabel(it) }
-        assertEquals(4, shortLabels.map { it.first }.toSet().size)
-        assertEquals(4, shortLabels.map { it.second }.toSet().size)
+        assertEquals(3, shortLabels.map { it.first }.toSet().size)
+        assertEquals(3, shortLabels.map { it.second }.toSet().size)
         assertEquals("Google", OfflineModelRegistry.engineShortLabel(KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM))
     }
 
@@ -769,33 +770,22 @@ class KeyboardWanderIpcUnitTest {
     }
 
     @Test
-    fun v13VoiceEngineModeRoundTripAndClampingAndRegistryValidation() {
+    fun v18VoiceEngineModeRoundTripAndClampingAndRegistryValidation() {
         for (mode in listOf(
             KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC,
-            KeyboardWanderPrefs.VOICE_WHISPER_SMALL,
             KeyboardWanderPrefs.VOICE_FIRERED_CTC,
             KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM,
-            KeyboardWanderPrefs.VOICE_STREAMING_ZH,
         )) {
             val props = KeyboardWanderPrefs.toProperties(KeyboardWanderPrefs(voiceEngineMode = mode))
             assertEquals(mode, KeyboardWanderPrefs.fromProperties(props).voiceEngineMode)
         }
-        assertTrue(KeyboardWanderPrefs.isOfflineVoiceMode(KeyboardWanderPrefs.VOICE_STREAMING_ZH))
+        assertTrue(KeyboardWanderPrefs.isOfflineVoiceMode(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC))
+        assertTrue(KeyboardWanderPrefs.isOfflineVoiceMode(KeyboardWanderPrefs.VOICE_FIRERED_CTC))
         assertFalse(KeyboardWanderPrefs.isOfflineVoiceMode(KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM))
-
-        // Schema v17 Two-Pass fast preview flag defaults OFF (opt-in) and migrates pre-v17 to false
-        assertFalse(KeyboardWanderPrefs().voiceStreamingFastPreviewEnabled)
-        val enabledProps = KeyboardWanderPrefs.toProperties(
-            KeyboardWanderPrefs(voiceStreamingFastPreviewEnabled = true),
-        )
-        assertTrue(KeyboardWanderPrefs.fromProperties(enabledProps).voiceStreamingFastPreviewEnabled)
-        val legacyV15 = Properties().apply { setProperty("schemaVersion", "15") }
-        assertFalse(KeyboardWanderPrefs.fromProperties(legacyV15).voiceStreamingFastPreviewEnabled)
-        val legacyV16Enabled = Properties().apply {
-            setProperty("schemaVersion", "16")
-            setProperty("voiceStreamingFastPreviewEnabled", "true")
-        }
-        assertFalse(KeyboardWanderPrefs.fromProperties(legacyV16Enabled).voiceStreamingFastPreviewEnabled)
+        assertFalse(KeyboardWanderPrefs.isOfflineVoiceMode(2))
+        assertFalse(KeyboardWanderPrefs.isOfflineVoiceMode(5))
+        assertFalse(KeyboardWanderPrefs.isValidVoiceMode(2))
+        assertFalse(KeyboardWanderPrefs.isValidVoiceMode(5))
 
         val low = Properties().apply {
             setProperty("schemaVersion", KeyboardWanderPrefs.CURRENT_SCHEMA_VERSION.toString())
@@ -808,53 +798,32 @@ class KeyboardWanderIpcUnitTest {
         assertEquals(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC, KeyboardWanderPrefs.fromProperties(low).voiceEngineMode)
         assertEquals(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC, KeyboardWanderPrefs.fromProperties(high).voiceEngineMode)
 
-        assertEquals("離線·極速", OfflineModelRegistry.engineShortLabel(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC))
-        assertEquals("離線·標點", OfflineModelRegistry.engineShortLabel(KeyboardWanderPrefs.VOICE_WHISPER_SMALL))
+        assertEquals("離線·中階", OfflineModelRegistry.engineShortLabel(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC))
         assertEquals("離線·旗艦", OfflineModelRegistry.engineShortLabel(KeyboardWanderPrefs.VOICE_FIRERED_CTC))
-        assertEquals("離線·串流", OfflineModelRegistry.engineShortLabel(KeyboardWanderPrefs.VOICE_STREAMING_ZH))
         assertEquals("Google", OfflineModelRegistry.engineShortLabel(KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM))
 
-        assertEquals("極速", OfflineModelRegistry.engineBarPillLabel(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC))
-        assertEquals("標點", OfflineModelRegistry.engineBarPillLabel(KeyboardWanderPrefs.VOICE_WHISPER_SMALL))
+        assertEquals("中階", OfflineModelRegistry.engineBarPillLabel(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC))
         assertEquals("旗艦", OfflineModelRegistry.engineBarPillLabel(KeyboardWanderPrefs.VOICE_FIRERED_CTC))
-        assertEquals("串流", OfflineModelRegistry.engineBarPillLabel(KeyboardWanderPrefs.VOICE_STREAMING_ZH))
         assertEquals("Google", OfflineModelRegistry.engineBarPillLabel(KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM))
 
         assertTrue(OfflineModelRegistry.engineConfirmLabel(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC).contains("Zipformer"))
-        assertTrue(OfflineModelRegistry.engineConfirmLabel(KeyboardWanderPrefs.VOICE_WHISPER_SMALL).contains("Whisper-small"))
         assertTrue(OfflineModelRegistry.engineConfirmLabel(KeyboardWanderPrefs.VOICE_FIRERED_CTC).contains("FireRedASR2"))
-        assertTrue(OfflineModelRegistry.engineConfirmLabel(KeyboardWanderPrefs.VOICE_STREAMING_ZH).contains("Streaming"))
+        assertTrue(OfflineModelRegistry.engineDisplayName(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC).contains("350 MB"))
         assertTrue(OfflineModelRegistry.engineDisplayName(KeyboardWanderPrefs.VOICE_FIRERED_CTC).contains("740 MB"))
-        assertTrue(OfflineModelRegistry.engineDisplayName(KeyboardWanderPrefs.VOICE_STREAMING_ZH).contains("25 MB"))
 
         val root = java.nio.file.Files.createTempDirectory("fk_reg_test").toFile()
         try {
             val zDir = File(root, OfflineModelRegistry.ZIPFORMER_CTC_DIR_REL).apply { mkdirs() }
             assertFalse(OfflineModelRegistry.isValidZipformerCtcDir(zDir))
-            File(zDir, "model.int8.onnx").writeBytes(ByteArray(2048) { 1 })
+            File(zDir, "model.int8.onnx").writeBytes(ByteArray(2048) { 2 })
             File(zDir, "tokens.txt").writeText("0 a\n".repeat(64))
             assertTrue(OfflineModelRegistry.isValidZipformerCtcDir(zDir))
-
-            val wDir = File(root, OfflineModelRegistry.WHISPER_SMALL_DIR_REL).apply { mkdirs() }
-            assertFalse(OfflineModelRegistry.isValidWhisperSmallDir(wDir))
-            File(wDir, "small-encoder.int8.onnx").writeBytes(ByteArray(2048) { 1 })
-            File(wDir, "small-decoder.int8.onnx").writeBytes(ByteArray(2048) { 2 })
-            File(wDir, "small-tokens.txt").writeText("0 a\n".repeat(64))
-            assertTrue(OfflineModelRegistry.isValidWhisperSmallDir(wDir))
 
             val fDir = File(root, OfflineModelRegistry.FIRERED_CTC_DIR_REL).apply { mkdirs() }
             assertFalse(OfflineModelRegistry.isValidFireRedCtcDir(fDir))
             File(fDir, "model.int8.onnx").writeBytes(ByteArray(2048) { 3 })
             File(fDir, "tokens.txt").writeText("0 a\n".repeat(64))
             assertTrue(OfflineModelRegistry.isValidFireRedCtcDir(fDir))
-
-            val sDir = File(root, OfflineModelRegistry.STREAMING_ZH_DIR_REL).apply { mkdirs() }
-            assertFalse(OfflineModelRegistry.isValidStreamingZhDir(sDir))
-            File(sDir, "encoder-epoch-99-avg-1.int8.onnx").writeBytes(ByteArray(2048) { 4 })
-            File(sDir, "decoder-epoch-99-avg-1.int8.onnx").writeBytes(ByteArray(2048) { 5 })
-            File(sDir, "joiner-epoch-99-avg-1.int8.onnx").writeBytes(ByteArray(2048) { 6 })
-            File(sDir, "tokens.txt").writeText("0 a\n".repeat(64))
-            assertTrue(OfflineModelRegistry.isValidStreamingZhDir(sDir))
 
             val modelsRoot = File(root, "models")
             val staleStaging = File(modelsRoot, ".staging_firered_ctc_123").apply { mkdirs() }
@@ -866,8 +835,12 @@ class KeyboardWanderIpcUnitTest {
             assertFalse(staleStaging.exists())
             assertFalse(staleOld.exists())
             assertTrue(zDir.exists())
-            assertTrue(wDir.exists())
             assertTrue(fDir.exists())
+
+            assertTrue(OfflineModelRegistry.LEGACY_MODEL_DIR_RELS.contains("models/whisper-small-int8"))
+            assertTrue(OfflineModelRegistry.LEGACY_MODEL_DIR_RELS.contains("models/streaming-zipformer-zh-14m"))
+            assertFalse(OfflineModelRegistry.LEGACY_MODEL_DIR_RELS.contains(OfflineModelRegistry.ZIPFORMER_CTC_DIR_REL))
+            assertFalse(OfflineModelRegistry.LEGACY_MODEL_DIR_RELS.contains(OfflineModelRegistry.FIRERED_CTC_DIR_REL))
         } finally {
             root.deleteRecursively()
         }
@@ -902,7 +875,6 @@ class KeyboardWanderIpcUnitTest {
         assertEquals(100, defaults.keySoundPitchPercent)
         assertFalse(defaults.voiceSpokenPunctuationEnabled)
         assertFalse(defaults.voicePunctPromptDismissed)
-        assertFalse(defaults.voiceStreamingHintDismissed)
         assertEquals(KeyboardWanderPrefs.VOICE_PUNCT_MASK_ALL, defaults.voiceBuiltinPunctMask)
 
         val tmp = File.createTempFile("fk_feedback_vpunct_test", ".properties")
@@ -914,7 +886,6 @@ class KeyboardWanderIpcUnitTest {
                 keySoundPitchPercent = 112,
                 voiceSpokenPunctuationEnabled = true,
                 voicePunctPromptDismissed = true,
-                voiceStreamingHintDismissed = true,
                 voiceBuiltinPunctMask = KeyboardWanderPrefs.VOICE_PUNCT_COMMA or KeyboardWanderPrefs.VOICE_PUNCT_NEWLINE,
             )
             val props = KeyboardWanderPrefs.toProperties(custom)
@@ -926,7 +897,6 @@ class KeyboardWanderIpcUnitTest {
             assertEquals(112, loaded.keySoundPitchPercent)
             assertTrue(loaded.voiceSpokenPunctuationEnabled)
             assertTrue(loaded.voicePunctPromptDismissed)
-            assertTrue(loaded.voiceStreamingHintDismissed)
             assertEquals(
                 KeyboardWanderPrefs.VOICE_PUNCT_COMMA or KeyboardWanderPrefs.VOICE_PUNCT_NEWLINE,
                 loaded.voiceBuiltinPunctMask,

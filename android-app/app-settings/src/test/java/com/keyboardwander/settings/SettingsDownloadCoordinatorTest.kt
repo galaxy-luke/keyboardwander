@@ -12,9 +12,7 @@ class SettingsDownloadCoordinatorTest {
 
     private class FakeVoiceGateway : VoiceDownloadGateway {
         var zipformerCtcInstalled = false
-        var whisperSmallInstalled = false
         var fireRedCtcInstalled = false
-        var streamingZhInstalled = false
         var downloading = false
         var cancelling = false
         var activePack: VoiceModelDownloader.Pack? = null
@@ -22,9 +20,7 @@ class SettingsDownloadCoordinatorTest {
         var activeCallback: VoiceModelDownloader.Callback? = null
 
         override fun isZipformerCtcInstalled(): Boolean = zipformerCtcInstalled
-        override fun isWhisperSmallInstalled(): Boolean = whisperSmallInstalled
         override fun isFireRedCtcInstalled(): Boolean = fireRedCtcInstalled
-        override fun isStreamingZhInstalled(): Boolean = streamingZhInstalled
         override fun isDownloading(): Boolean = downloading
         override fun isCancelling(): Boolean = downloading && cancelling
         override fun activeDownloadPack(): VoiceModelDownloader.Pack? = if (downloading) activePack else null
@@ -58,9 +54,7 @@ class SettingsDownloadCoordinatorTest {
 
         override fun deletePack(pack: VoiceModelDownloader.Pack): Boolean {
             when (pack) {
-                VoiceModelDownloader.Pack.STREAMING_ZIPFORMER_ZH -> streamingZhInstalled = false
                 VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH -> zipformerCtcInstalled = false
-                VoiceModelDownloader.Pack.WHISPER_SMALL_INT8 -> whisperSmallInstalled = false
                 VoiceModelDownloader.Pack.FIRERED_ASR2_CTC -> fireRedCtcInstalled = false
             }
             return true
@@ -75,9 +69,7 @@ class SettingsDownloadCoordinatorTest {
         fun completeSuccess() {
             val pack = activePack ?: return
             when (pack) {
-                VoiceModelDownloader.Pack.STREAMING_ZIPFORMER_ZH -> streamingZhInstalled = true
                 VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH -> zipformerCtcInstalled = true
-                VoiceModelDownloader.Pack.WHISPER_SMALL_INT8 -> whisperSmallInstalled = true
                 VoiceModelDownloader.Pack.FIRERED_ASR2_CTC -> fireRedCtcInstalled = true
             }
             downloading = false
@@ -189,8 +181,8 @@ class SettingsDownloadCoordinatorTest {
         assertEquals(VoiceDownloadStatus.DOWNLOADING, h.machine.currentState.voice.status)
         assertEquals(VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH, h.machine.currentState.voice.activePack)
 
-        h.voice.emitProgress(50_000_000L, "HTTPS 下載中")
-        assertEquals(50_000_000L, h.machine.currentState.voice.downloadedBytes)
+        h.voice.emitProgress(10_000_000L, "HTTPS 下載中")
+        assertEquals(10_000_000L, h.machine.currentState.voice.downloadedBytes)
 
         // Cancel transitions to CANCELLING -> IDLE
         h.machine.cancelVoiceDownload()
@@ -217,22 +209,15 @@ class SettingsDownloadCoordinatorTest {
         assertTrue(h.machine.currentState.voice.fireRedCtcInstalled)
         assertEquals(KeyboardWanderPrefs.VOICE_FIRERED_CTC, h.prefs.mode)
 
-        // Download Whisper-small with selectOnComplete = false -> does NOT switch active engine away from FireRed
-        assertTrue(h.machine.startVoiceDownload(VoiceModelDownloader.Pack.WHISPER_SMALL_INT8, selectOnComplete = false))
+        // Download Zipformer-CTC with selectOnComplete = false -> does NOT switch active engine away from FireRed
+        assertTrue(h.machine.startVoiceDownload(VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH, selectOnComplete = false))
         h.voice.completeSuccess()
-        assertTrue(h.machine.currentState.voice.whisperSmallInstalled)
+        assertTrue(h.machine.currentState.voice.zipformerCtcInstalled)
         assertEquals(KeyboardWanderPrefs.VOICE_FIRERED_CTC, h.prefs.mode)
 
-        // Deleting currently active FireRed falls back to installed Whisper-small
+        // Deleting currently active FireRed falls back to installed Zipformer-CTC
         assertTrue(h.machine.deleteVoicePack(VoiceModelDownloader.Pack.FIRERED_ASR2_CTC))
         assertFalse(h.machine.currentState.voice.fireRedCtcInstalled)
-        assertEquals(KeyboardWanderPrefs.VOICE_WHISPER_SMALL, h.prefs.mode)
-
-        // Deleting active Whisper-small when Zipformer-CTC is installed falls back to Zipformer-CTC
-        h.voice.zipformerCtcInstalled = true
-        h.voice.whisperSmallInstalled = true
-        h.prefs.mode = KeyboardWanderPrefs.VOICE_WHISPER_SMALL
-        assertTrue(h.machine.deleteVoicePack(VoiceModelDownloader.Pack.WHISPER_SMALL_INT8))
         assertEquals(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC, h.prefs.mode)
     }
 
@@ -371,10 +356,9 @@ class SettingsDownloadCoordinatorTest {
     @Test
     fun voice_deleteLastActiveClearsSuccessState_updatesStateBeforeFallback_andGuardsBusy() {
         val h = Harness()
-        // Install Zipformer & FireRed, delete active Zipformer -> prefers FireRed and updates state BEFORE prefs callback
+        // Install Zipformer-CTC & FireRed, delete active Zipformer-CTC -> prefers FireRed and updates state BEFORE prefs callback
         h.voice.zipformerCtcInstalled = true
         h.voice.fireRedCtcInstalled = true
-        h.voice.whisperSmallInstalled = true
         h.prefs.mode = KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC
         h.machine.refreshVoiceState()
 
@@ -393,17 +377,12 @@ class SettingsDownloadCoordinatorTest {
         assertEquals(KeyboardWanderPrefs.VOICE_FIRERED_CTC, spyingPrefs.mode)
         assertEquals(false, observedInstalledWhenPrefsUpdated)
 
-        // Delete inactive pack -> active mode unchanged
-        assertTrue(machine.deleteVoicePack(VoiceModelDownloader.Pack.WHISPER_SMALL_INT8))
-        assertEquals(KeyboardWanderPrefs.VOICE_FIRERED_CTC, spyingPrefs.mode)
-
         // Deleting while busy returns false
         assertTrue(machine.startVoiceDownload(VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH, selectOnComplete = false))
         assertFalse(machine.deleteVoicePack(VoiceModelDownloader.Pack.FIRERED_ASR2_CTC))
-        // Stale error/success from another pack is ignored while active download is in flight
         h.voice.completeSuccess()
 
-        // Delete down to 0/3 clears lastSuccessPack & statusLine
+        // Delete down to 0/2 clears lastSuccessPack & statusLine
         assertTrue(machine.deleteVoicePack(VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH))
         assertTrue(machine.deleteVoicePack(VoiceModelDownloader.Pack.FIRERED_ASR2_CTC))
         assertEquals(0, machine.currentState.voice.installedCount)
