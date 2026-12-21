@@ -486,7 +486,7 @@ int main(int argc, char** argv) {
 
   // 12. V1.1 Core Upgrades: ABI v2, Track R, Interactive Segment Editing & 1st-Symbol Context Assoc
   {
-    check(fk_abi_version() == 5u, "Phase 3: fk_abi_version() == 5");
+    check(fk_abi_version() == 6u, "Phase 3C: fk_abi_version() == 6");
 
     // 12a. Track R: Daqian 41-key out-of-order transposition tolerance
     fk_engine_reset(eng);
@@ -915,6 +915,50 @@ int main(int argc, char** argv) {
     auto rChatNg = typeKeys(eng, "ru 1p3fm06xu4");  // ㄐㄧㄅㄣˇㄑㄩㄢˊㄌㄧˋ -> 基本權力
     check(rChatNg.candidate_count > 0 && std::strcmp(rChatNg.candidates[0].text, "基本權力") == 0,
           "Phase 2B Ngram: FK_STYLE_CHAT selects 基本權力 via bigram DP");
+
+    fk_metrics_t m4b{};
+    m4b.struct_size = sizeof(m4b);
+    check(fk_engine_get_metrics(eng, &m4b) == FK_OK && m4b.ngram_hit_rate_permille > 0u,
+          "Phase 3C Ngram: ngram_hit_rate_permille > 0 after bigram DP");
+
+    // 2D spatial neighbor-key fallback (FK_FLAG_HAS_COORDS): "gello" with 'g' touch drifted
+    // strongly right toward 'h' (0.56 vs g=0.50, h=0.60) must rank "hello" Top-1.
+    fk_engine_reset(eng);
+    const char* gello = "gello";
+    fk_response_t rSp{};
+    for (size_t i = 0; gello[i] != '\0'; ++i) {
+      fk_key_event_t ev{};
+      ev.struct_size = sizeof(ev);
+      ev.event_type = FK_KEY_CHAR;
+      ev.keycode = static_cast<uint32_t>(gello[i]);
+      ev.flags = FK_FLAG_ENGLISH_MODE | ((i == 0u) ? FK_FLAG_HAS_COORDS : 0u);
+      if (i == 0u) {
+        ev.norm_x = 0.56f;  // between g(0.50) and h(0.60), closer to h
+        ev.norm_y = 0.50f;
+      }
+      fk_engine_process_key(eng, &ev, &rSp);
+    }
+    check(rSp.candidate_count > 0 && std::strcmp(rSp.candidates[0].text, "hello") == 0,
+          "Phase 3C Spatial: off-center 'g' toward 'h' rescues 'gello' -> 'hello' Top-1");
+
+    // Exact English word must NEVER be hijacked by spatial coordinates
+    fk_engine_reset(eng);
+    const char* jello = "jello";
+    fk_response_t rExact{};
+    for (size_t i = 0; jello[i] != '\0'; ++i) {
+      fk_key_event_t ev{};
+      ev.struct_size = sizeof(ev);
+      ev.event_type = FK_KEY_CHAR;
+      ev.keycode = static_cast<uint32_t>(jello[i]);
+      ev.flags = FK_FLAG_ENGLISH_MODE | ((i == 0u) ? FK_FLAG_HAS_COORDS : 0u);
+      if (i == 0u) {
+        ev.norm_x = 0.64f;
+        ev.norm_y = 0.50f;
+      }
+      fk_engine_process_key(eng, &ev, &rExact);
+    }
+    check(rExact.candidate_count > 0 && std::strcmp(rExact.candidates[0].text, "jello") == 0,
+          "Phase 3C Spatial: exact word 'jello' stays Top-1");
 
     // Cross-boundary preceding_prev1_ test must NOT fire in Armor Mode
     fk_engine_reset(eng);

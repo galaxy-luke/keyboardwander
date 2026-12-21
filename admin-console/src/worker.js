@@ -231,6 +231,7 @@ export default {
         "abi", "cold_start_us", "keystrokes", "p50_us", "p95_us", "p99_us",
         "mapped_bytes", "arena_peak", "opencc_loaded", "armor_active", "user_db_mode", "errors",
         "active_packs", "dictpatch_loaded", "ngram_loaded", "style_profile",
+        "ngram_hit_rate_permille",
       ];
       const cleanMetrics = {};
       for (const k of allowedMetricKeys) {

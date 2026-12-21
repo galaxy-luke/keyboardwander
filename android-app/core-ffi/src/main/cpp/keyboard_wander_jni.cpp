@@ -543,7 +543,8 @@ Java_com_keyboardwander_coreffi_NativeCoreEngine_nativeGetMetricsJson(JNIEnv* en
       "{\"abi\":%u,\"cold_start_us\":%llu,\"keystrokes\":%llu,\"p50_us\":%llu,"
       "\"p95_us\":%llu,\"p99_us\":%llu,\"mapped_bytes\":%llu,\"arena_peak\":%llu,"
       "\"opencc_loaded\":%u,\"armor_active\":%u,\"user_db_mode\":%u,\"errors\":%u,"
-      "\"active_packs\":%u,\"dictpatch_loaded\":%u,\"style_profile\":%u,\"ngram_loaded\":%u}",
+      "\"active_packs\":%u,\"dictpatch_loaded\":%u,\"style_profile\":%u,"
+      "\"ngram_loaded\":%u,\"ngram_hit_rate_permille\":%u}",
       m.abi_version,
       static_cast<unsigned long long>(m.cold_start_us),
       static_cast<unsigned long long>(m.total_keystrokes),
@@ -553,7 +554,8 @@ Java_com_keyboardwander_coreffi_NativeCoreEngine_nativeGetMetricsJson(JNIEnv* en
       static_cast<unsigned long long>(m.mapped_dict_bytes),
       static_cast<unsigned long long>(m.arena_peak_bytes),
       m.opencc_loaded, m.armor_active, m.user_db_mode, m.error_count,
-      m.active_packs_count, m.dictpatch_loaded, m.style_profile, m.ngram_loaded);
+      m.active_packs_count, m.dictpatch_loaded, m.style_profile,
+      m.ngram_loaded, m.ngram_hit_rate_permille);
   if (n <= 0) return utf8ToJString(env, "{}", 2);
   size_t out_n = (static_cast<size_t>(n) < sizeof(buf)) ? static_cast<size_t>(n) : (sizeof(buf) - 1u);
   return utf8ToJString(env, buf, out_n);

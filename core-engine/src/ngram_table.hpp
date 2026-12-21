@@ -52,15 +52,21 @@ class NgramTable {
   void close() {
     edges_ = nullptr;
     edge_count_ = 0;
+    queries_ = 0;
+    hits_ = 0;
     mapped_.close();
   }
 
   bool isLoaded() const { return edges_ != nullptr && edge_count_ > 0; }
   size_t edgeCount() const { return edge_count_; }
   size_t mappedBytes() const { return mapped_.length(); }
+  uint32_t hitRatePermille() const {
+    return (queries_ > 0u) ? static_cast<uint32_t>((hits_ * 1000ull) / queries_) : 0u;
+  }
 
   float scoreEdge(std::string_view prev, std::string_view cur, uint32_t style_profile) const {
     if (!isLoaded() || prev.empty() || cur.empty()) return 0.0f;
+    ++queries_;
     const uint64_t ph = fnv1a64(prev.data(), prev.size());
     const uint64_t ch = fnv1a64(cur.data(), cur.size());
     size_t lo = 0;
@@ -75,6 +81,7 @@ class NgramTable {
       }
     }
     if (lo < edge_count_ && edges_[lo].prev_hash == ph && edges_[lo].cur_hash == ch) {
+      ++hits_;
       const auto& e = edges_[lo];
       if (style_profile == FK_STYLE_CHAT) {
         return static_cast<float>(e.chat_x100) / 100.0f;
@@ -114,6 +121,8 @@ class NgramTable {
   ReadOnlyMappedFile mapped_;
   const NgramEdge* edges_ = nullptr;
   size_t edge_count_ = 0;
+  mutable uint64_t queries_ = 0;
+  mutable uint64_t hits_ = 0;
 };
 
 }  // namespace keyboard_wander

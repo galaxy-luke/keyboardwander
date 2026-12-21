@@ -31,7 +31,7 @@ object OverlayPackStore {
     const val HEADER_BYTES = 64
     const val FORMAT_VERSION = 1
     /** Mirrors `NativeCoreEngine.EXPECTED_ABI_VERSION` without loading native libs during JVM tests. */
-    const val SUPPORTED_MAX_ABI_VERSION = 5
+    const val SUPPORTED_MAX_ABI_VERSION = 6
     const val KIND_TOPIC_PACK = 4
     const val KIND_DICTPATCH = 5
     const val KIND_NGRAM = 6

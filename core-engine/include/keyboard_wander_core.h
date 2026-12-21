@@ -8,7 +8,7 @@
 extern "C" {
 #endif
 
-#define FK_ABI_VERSION 5u
+#define FK_ABI_VERSION 6u
 #define FK_MAX_CANDIDATES 32u
 #define FK_MAX_MOUNTED_PACKS 8u
 
@@ -191,6 +191,7 @@ typedef struct fk_metrics {
   uint32_t dictpatch_loaded;
   uint32_t style_profile;
   uint32_t ngram_loaded;
+  uint32_t ngram_hit_rate_permille;
 } fk_metrics_t;
 
 /* Returns FK_ABI_VERSION. */

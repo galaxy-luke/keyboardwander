@@ -286,6 +286,7 @@ class ZeroPiiDebugSection(
             dictPatchLoaded = obj.optInt("dictpatch_loaded", 0) != 0,
             ngramLoaded = obj.optInt("ngram_loaded", 0) != 0,
             styleProfile = obj.optInt("style_profile", 0),
+            ngramHitRatePermille = obj.optInt("ngram_hit_rate_permille", 0),
         )
     }
 

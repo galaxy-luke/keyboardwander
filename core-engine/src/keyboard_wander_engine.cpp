@@ -722,6 +722,30 @@ void KeyboardWanderEngine::rebuildCandidates() {
     if (symspell_.isLoaded() && isAsciiAlphaString(raw_ascii_)) {
       SymSpellMmapEngine::Suggestion sugs[12];
       size_t n = symspell_.lookup(raw_ascii_, sugs, 12);
+      const bool has_exact = (n > 0 && sugs[0].distance == 0);
+      if (!has_exact && !no_auto_correct_ && raw_ascii_.size() >= 3 &&
+          key_history_.size() == raw_ascii_.size() &&
+          raw_ascii_.size() <= SymSpellMmapEngine::kMaxWordLen) {
+        float xs[SymSpellMmapEngine::kMaxWordLen];
+        float ys[SymSpellMmapEngine::kMaxWordLen];
+        uint8_t valid[SymSpellMmapEngine::kMaxWordLen];
+        bool any_coord = false;
+        for (size_t i = 0; i < raw_ascii_.size(); ++i) {
+          xs[i] = key_history_[i].norm_x;
+          ys[i] = key_history_[i].norm_y;
+          valid[i] = key_history_[i].has_coords;
+          if (valid[i]) any_coord = true;
+        }
+        if (any_coord) {
+          SymSpellMmapEngine::Suggestion sp_sugs[6];
+          size_t sp_n = symspell_.lookupSpatialNeighbor(raw_ascii_, xs, ys, valid, sp_sugs, 6);
+          for (size_t i = 0; i < sp_n; ++i) {
+            std::string w = applyShiftCase(std::string(sp_sugs[i].word), raw_ascii_);
+            float sc = 8.5f + static_cast<float>(sp_sugs[i].log_freq_x100) / 1000.0f;
+            pushCand(w, FK_CAND_ENGLISH_FUZZY, sc);
+          }
+        }
+      }
       for (size_t i = 0; i < n; ++i) {
         std::string w = applyShiftCase(std::string(sugs[i].word), raw_ascii_);
         uint32_t src = (sugs[i].distance == 0) ? FK_CAND_ENGLISH_EXACT : FK_CAND_ENGLISH_FUZZY;
@@ -2111,7 +2135,13 @@ fk_status_t KeyboardWanderEngine::processKey(const fk_key_event_t& ev, fk_respon
         clearComposingState();
       }
       char ch = static_cast<char>(ev.keycode & 0x7Fu);
-      key_history_.push_back(KeyRecord{FK_KEY_CHAR, static_cast<uint32_t>(ch), ev.flags});
+      uint8_t has_c = ((ev.flags & FK_FLAG_HAS_COORDS) != 0u &&
+                       ev.norm_x >= 0.0f && ev.norm_x <= 1.0f &&
+                       ev.norm_y >= 0.0f && ev.norm_y <= 1.0f)
+                          ? 1u
+                          : 0u;
+      key_history_.push_back(
+          KeyRecord{FK_KEY_CHAR, static_cast<uint32_t>(ch), ev.flags, ev.norm_x, ev.norm_y, has_c});
       applySingleCharToState(ch, ev.flags);
       rebuildCandidates();
       break;
@@ -3436,6 +3466,7 @@ void KeyboardWanderEngine::getMetrics(fk_metrics_t* out) const {
   out->dictpatch_loaded = dictpatch_.isLoaded() ? 1u : 0u;
   out->style_profile = style_profile_;
   out->ngram_loaded = ngram_.isLoaded() ? 1u : 0u;
+  out->ngram_hit_rate_permille = ngram_.hitRatePermille();
 }
 
 }  // namespace keyboard_wander

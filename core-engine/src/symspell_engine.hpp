@@ -222,6 +222,126 @@ class SymSpellMmapEngine {
     return to_copy;
   }
 
+  // Zero-heap 2D spatial neighbor-key exact fallback when normal lookup has no exact hit.
+  // Inspects only keystrokes flagged with valid normalized [0,1] touch coordinates, substitutes
+  // a single drifted QWERTY letter with an adjacent key, and verifies exact dictionary membership.
+  size_t lookupSpatialNeighbor(std::string_view raw_input, const float* norm_xs,
+                               const float* norm_ys, const uint8_t* has_coords,
+                               Suggestion* out, size_t max_out) const {
+    if (!hdr_ || !norm_xs || !norm_ys || !has_coords || !out || max_out == 0) return 0;
+    const size_t n = raw_input.size();
+    if (n < 3 || n > kMaxWordLen) return 0;
+
+    char lower[kMaxWordLen];
+    for (size_t i = 0; i < n; ++i) {
+      unsigned char c = static_cast<unsigned char>(raw_input[i]);
+      if (!std::isalpha(c)) return 0;
+      lower[i] = static_cast<char>(std::tolower(c));
+    }
+
+    static constexpr float kKeyX[26] = {
+        /* a */ 0.10f, /* b */ 0.60f, /* c */ 0.40f, /* d */ 0.30f, /* e */ 0.25f,
+        /* f */ 0.40f, /* g */ 0.50f, /* h */ 0.60f, /* i */ 0.75f, /* j */ 0.70f,
+        /* k */ 0.80f, /* l */ 0.90f, /* m */ 0.80f, /* n */ 0.70f, /* o */ 0.85f,
+        /* p */ 0.95f, /* q */ 0.05f, /* r */ 0.35f, /* s */ 0.20f, /* t */ 0.45f,
+        /* u */ 0.65f, /* v */ 0.50f, /* w */ 0.15f, /* x */ 0.30f, /* y */ 0.55f,
+        /* z */ 0.20f,
+    };
+    static constexpr float kKeyY[26] = {
+        /* a */ 0.50f, /* b */ 0.83f, /* c */ 0.83f, /* d */ 0.50f, /* e */ 0.17f,
+        /* f */ 0.50f, /* g */ 0.50f, /* h */ 0.50f, /* i */ 0.17f, /* j */ 0.50f,
+        /* k */ 0.50f, /* l */ 0.50f, /* m */ 0.83f, /* n */ 0.83f, /* o */ 0.17f,
+        /* p */ 0.17f, /* q */ 0.17f, /* r */ 0.17f, /* s */ 0.50f, /* t */ 0.17f,
+        /* u */ 0.17f, /* v */ 0.83f, /* w */ 0.17f, /* x */ 0.83f, /* y */ 0.17f,
+        /* z */ 0.83f,
+    };
+
+    auto keyDistSq = [&](int letterIdx, float x, float y) -> float {
+      float dx = (kKeyX[letterIdx] - x) * 10.0f;
+      float dy = (kKeyY[letterIdx] - y) * 3.5f;
+      return dx * dx + dy * dy;
+    };
+
+    struct RankedHit {
+      Suggestion sug;
+      float spatial_delta;  // lower is stronger evidence toward alt key
+    };
+    constexpr size_t kCap = 12;
+    RankedHit hits[kCap];
+    size_t hit_count = 0;
+
+    auto findExactWord = [&](std::string_view cand, Suggestion* dst) -> bool {
+      const HashEntry* he = findHash(fnv1a64(cand.data(), cand.size()));
+      if (!he) return false;
+      uint64_t end64 = std::min<uint64_t>(
+          static_cast<uint64_t>(he->posting_start) + he->posting_count, posting_count_);
+      for (uint64_t k = he->posting_start; k < end64; ++k) {
+        uint32_t wid = 0;
+        std::memcpy(&wid, postings_bytes_ + k * sizeof(uint32_t), sizeof(uint32_t));
+        if (wid >= word_count_) continue;
+        const WordEntry& we = words_[wid];
+        if (we.str_len != cand.size()) continue;
+        if (static_cast<uint64_t>(we.str_offset) + we.str_len > strpool_size_) continue;
+        std::string_view w(strpool_ + we.str_offset, we.str_len);
+        if (w == cand) {
+          *dst = Suggestion{w, 1, we.log_freq_x100, wid};
+          return true;
+        }
+      }
+      return false;
+    };
+
+    for (size_t i = 0; i < n; ++i) {
+      if (!has_coords[i]) continue;
+      float tx = norm_xs[i];
+      float ty = norm_ys[i];
+      if (tx < 0.0f || tx > 1.0f || ty < 0.0f || ty > 1.0f) continue;
+      int cur = lower[i] - 'a';
+      if (cur < 0 || cur >= 26) continue;
+      float cur_d_sq = keyDistSq(cur, tx, ty);
+      char saved = lower[i];
+      for (int alt = 0; alt < 26; ++alt) {
+        if (alt == cur) continue;
+        float alt_d_sq = keyDistSq(alt, tx, ty);
+        if (alt_d_sq > 0.90f * 0.90f || alt_d_sq >= cur_d_sq * 1.60f) continue;
+        lower[i] = static_cast<char>('a' + alt);
+        Suggestion s{};
+        if (!findExactWord(std::string_view(lower, n), &s)) continue;
+        float delta = alt_d_sq - cur_d_sq;
+        bool dup = false;
+        for (size_t j = 0; j < hit_count; ++j) {
+          if (hits[j].sug.word_id == s.word_id) {
+            if (delta < hits[j].spatial_delta) hits[j].spatial_delta = delta;
+            dup = true;
+            break;
+          }
+        }
+        if (!dup) {
+          if (hit_count < kCap) {
+            hits[hit_count++] = RankedHit{s, delta};
+          } else {
+            size_t worst = 0;
+            for (size_t j = 1; j < kCap; ++j) {
+              if (hits[j].spatial_delta > hits[worst].spatial_delta) worst = j;
+            }
+            if (delta < hits[worst].spatial_delta) hits[worst] = RankedHit{s, delta};
+          }
+        }
+      }
+      lower[i] = saved;
+    }
+
+    std::sort(hits, hits + hit_count, [](const RankedHit& a, const RankedHit& b) {
+      if (std::fabs(a.spatial_delta - b.spatial_delta) > 1e-4f) {
+        return a.spatial_delta < b.spatial_delta;
+      }
+      return a.sug.word_id < b.sug.word_id;
+    });
+    size_t to_copy = std::min(hit_count, max_out);
+    for (size_t i = 0; i < to_copy; ++i) out[i] = hits[i].sug;
+    return to_copy;
+  }
+
   // Zero-heap offline QWERTY glide/swipe word decoder over mmap'd fk_symspell_en.fkdict.
   // xs/ys are normalized [0..1] coordinates relative to the 3-row QWERTY letter grid.
   // sensitivity: 0 = precise (tighter radius), 1 = standard, 2 = sensitive (wider tolerance).

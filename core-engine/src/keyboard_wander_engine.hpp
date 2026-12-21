@@ -81,6 +81,9 @@ class KeyboardWanderEngine {
     uint32_t event_type;
     uint32_t keycode;
     uint32_t flags;
+    float norm_x = 0.0f;
+    float norm_y = 0.0f;
+    uint8_t has_coords = 0u;
   };
 
   struct SegmentOverride {

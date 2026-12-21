@@ -41,7 +41,7 @@ class NativeCoreEngine private constructor(
     )
 
     companion object {
-        const val EXPECTED_ABI_VERSION = 5
+        const val EXPECTED_ABI_VERSION = 6
 
         const val STYLE_BALANCED = 0
         const val STYLE_CHAT = 1
