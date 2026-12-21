@@ -1,7 +1,7 @@
 # Android 封測期工程基線、版本矩陣、架構內購與防回歸百科
 
 > **文件定位**：本文件為 **鍵盤漫遊（Keyboard-Wander）** 在 **Android Google Play 封閉測試（Closed Testing）** 階段的單一完整參考手冊，涵蓋版本號與依賴矩陣、三行程架構、跨行程契約與 Play Billing 內購（加購／自願贊助）規格、資料資產清冊、已實作功能、工程與資安紅線、專案進度漂移，以及 `v0.6.1 → v1.4.12` 全歷史已修 Bug、系統衝突與防復發守則。
-> **使用原則**：凡未來提交任何新功能、修改建置／依賴／IPC／UI，或進行除錯時，必先參照本文件與 [AGENTS.md](../AGENTS.md)，嚴防重複踩雷或破壞物理隔離紅線。（最新基線：`v1.4.12 / versionCode 69`）
+> **使用原則**：凡未來提交任何新功能、修改建置／依賴／IPC／UI，或進行除錯時，必先參照本文件與 [AGENTS.md](../AGENTS.md)，嚴防重複踩雷或破壞物理隔離紅線。（最新基線：`v1.4.21 / versionCode 78`）
 
 ---
 
@@ -10,10 +10,10 @@
 | 項目 | 現行封測基線值 |
 | :--- | :--- |
 | **適用階段** | Android Google Play 封閉測試（Closed Testing Baseline） |
-| **快照日期** | `2026-12-20` |
-| **Git 基準版本** | `9fd0efa`（`main` 分支，接續 `v1.4.11 (68)` 發版 `v1.4.12 (69)`） |
+| **快照日期** | `2026-12-21` |
+| **Git 基準版本** | `2f674a6`（`main` 分支，接續 `v1.4.20 (77)` 發版 `v1.4.21 (78)`） |
 | **套件識別碼（永久鎖定）** | `com.keyboardwander.ime` |
-| **現行版號** | `versionName = "1.4.12"` ／ `versionCode = 69` |
+| **現行版號** | `versionName = "1.4.21"` ／ `versionCode = 78` |
 | **Store Listing 應用程式名稱** | 繁中 `鍵盤漫遊 Keyboard-Wander 隱私輸入法`｜英文 `Keyboard-Wander` |
 | **Store 類別與分級** | 工具（Tools）｜普遍級（Everyone / IARC 3+） |
 | **官網與更新總機** | `https://keyboardwander.kiliancraft.com`（隱私 `/privacy`、條款 `/terms`、聯絡 `/#contact`、更新清單 `/manifest.json`） |
@@ -27,7 +27,7 @@
 | :--- | :--- | :--- | :--- |
 | **早期開發期** | `FongKey` | `com.fongkey.ime` / `.fongkeybak` | `v0.6.0`（`5380a21`）～ `v1.3.0-android-release-ready`（`c704de7`） |
 | **過渡更名期** | `FengKey`（風之鍵盤） | `com.fengkey.ime` / `feng543-workshop.com` | `v1.3.0-fengkey-launch`（`2b89f09`） |
-| **現行永久鎖定** | **`Keyboard-Wander`（鍵盤漫遊）** | **`com.keyboardwander.ime`** / **`.keyboardwanderbak`** / **`keyboardwander.kiliancraft.com`** | `43373b0` 起至今 **`v1.4.12 (69)`** |
+| **現行永久鎖定** | **`Keyboard-Wander`（鍵盤漫遊）** | **`com.keyboardwander.ime`** / **`.keyboardwanderbak`** / **`keyboardwander.kiliancraft.com`** | `43373b0` 起至今 **`v1.4.21 (78)`** |
 
 ---
 
@@ -78,13 +78,13 @@
 | :--- | :--- | :---: | :--- |
 | **C Engine ABI** | [keyboard_wander_core.h](../core-engine/include/keyboard_wander_core.h) | **`FK_ABI_VERSION = 1`** | 結構體大小與版本雙重校驗；V1.1 分段改詞預定升至 `2`。 |
 | **零拷貝二進位詞庫** | [fkdict_reader.hpp](../core-engine/src/fkdict_reader.hpp) | **`format_version = 1`** | Magic `FKDICT01`、固定 `64 bytes` 標頭、`kind = 1`（Shorthand）/ `2`（SymSpellEn）/ `3`（Pinyin）。 |
-| **跨行程偏好設定** | [KeyboardWanderPrefs.kt](../android-app/ipc-contract/src/main/java/com/keyboardwander/ipc/KeyboardWanderPrefs.kt) | **`CURRENT_SCHEMA_VERSION = 13`** | 遷移實碼：`schema < 3` 啟用裝甲剪貼簿與翻譯鍵；`schema < 4` 啟用工具列與候選列自動收合；`schema < 7` 預設關閉 `zhuyinMixedEnglish`；`schema < 10` 一次遷移開啟 `showToolbarVoiceIcon = true` 並加入 `voiceCapsuleColor`（`1..4`）；`schema 11` 加入 V1.1 注音三項預設開啟；`schema 12` 加入 `sideEdgePaddingDp`；`schema < 13` 一次遷移 `sideEdgePaddingDp` 舊預設 `8 -> 4 dp`（保留自訂值）與 3 階單引擎 `voiceEngineMode`（`1->2, 2->1, 3->3, 4->4`）。 |
+| **跨行程偏好設定** | [KeyboardWanderPrefs.kt](../android-app/ipc-contract/src/main/java/com/keyboardwander/ipc/KeyboardWanderPrefs.kt) | **`CURRENT_SCHEMA_VERSION = 14`** | 遷移實碼：`schema < 3` 啟用裝甲剪貼簿與翻譯鍵；`schema < 4` 啟用工具列與候選列自動收合；`schema < 7` 預設關閉 `zhuyinMixedEnglish`；`schema < 10` 一次遷移開啟 `showToolbarVoiceIcon = true` 並加入 `voiceCapsuleColor`；`schema 11` 加入 V1.1 注音三項預設開啟；`schema 12` 加入 `sideEdgePaddingDp`；`schema < 13` 遷移 `sideEdgePaddingDp` 舊預設 `8 -> 4 dp` 與 3 階單引擎 `voiceEngineMode`；`schema 14` 擴充觸覺／機械音效預設、口語標點與加密規則、每 App 中英／繁簡記憶、`Streaming Zipformer-zh-14M`（`VOICE_STREAMING_ZH = 5`）、10 組收音膠囊配色（預設海鹽薄荷 `5`）與 8 方向縫隙邊界偵測 `keyGapBoundarySensing`。 |
 | **語音 IPC 協定** | [VoiceContract.kt](../android-app/ipc-contract/src/main/java/com/keyboardwander/ipc/VoiceContract.kt) | **`PROTOCOL_VERSION = 4`** | 狀態 `0..5`（含手動 `4` 與靜默超時 `5`）、Phase `0/1`、錯誤碼 `1..5`、計量間隔 `45ms`/`40ms`、倒數窗 `3,500ms`。 |
 | **加密換機備份** | [KeyboardWanderBackupCodec.kt](../android-app/ipc-contract/src/main/java/com/keyboardwander/ipc/KeyboardWanderBackupCodec.kt) | **`SCHEMA_VERSION = 1`** | `.keyboardwanderbak`：56B `FKBAK01` AAD + Argon2id + XChaCha20-Poly1305 + 16B MAC，固定額外開銷 `FK_BACKUP_OVERHEAD_BYTES = 72`。 |
 | **個人加密資料庫** | [EncryptedUserDb.kt](../android-app/ipc-contract/src/main/java/com/keyboardwander/ipc/EncryptedUserDb.kt) | **`SCHEMA_VERSION = 1`** | `fk_user.db`（AES-256）；上限 `4,096` 筆 boosts、`500` 筆快捷（trigger ≤ 32、expansion ≤ 512）。 |
 | **Zero-PII Debug 報表** | [worker.js](../admin-console/src/worker.js) | **`keyboardwander-zero-pii-v1`** | 上限 `16 KB` JSON；Worker 僅白名單保留 `12` 個純數值指標欄位（`abi`, `cold_start_us`, `keystrokes`, `p50/p95/p99_us`, `mapped_bytes`, `arena_peak`, `opencc_loaded`, `armor_active`, `user_db_mode`, `errors`）。 |
 
-### 1.5 App 完整版本演進里程碑（`versionCode 19 → 69`）
+### 1.5 App 完整版本演進里程碑（`versionCode 19 → 78`）
 
 | 階段 | `versionCode` | `versionName` | 核心交付與修正里程碑 |
 | :--- | :---: | :--- | :--- |
@@ -110,7 +110,15 @@
 | **修復 Android ICU Regex 導致離線語音 `NoClassDefFoundError`** | `66` | `1.4.9` | 透過 `v1.4.8` `voice_diag`（`tail:NOCLASSD:NoClassDefFoundError:ll0`）與 R8 `mapping.txt` 精準定位並根治 `v1.4.6` 起三階離線語音於實機解碼後全數失敗的致命缺陷：[VoiceTranscriptGuard.kt](../android-app/ipc-contract/src/main/java/com/keyboardwander/ipc/VoiceTranscriptGuard.kt) 的 `Regex("(?U)\\s+")` 在桌面 OpenJDK 測試通過，但 Android ART 的 ICU4C 正則引擎不支援 `(?U)` 旗標，導致 `<clinit>` 拋出 `PatternSyntaxException` → 後續每次辨識皆噴 `NoClassDefFoundError`；移除 `(?U)` 改以純 Kotlin `collapseUnicodeWhitespace()` 零正則摺疊 Unicode 空白（含 `U+00A0` / `U+3000` / `U+FEFF`）、清除 `BRACKETED_NON_SPEECH_REGEX` 中非 ASCII 字元的無效反斜線逸出（`\（`/`\）`），並於 [VoiceTranscriptGuardTest.kt](../android-app/ipc-contract/src/test/java/com/keyboardwander/ipc/VoiceTranscriptGuardTest.kt) 新增反射守門測試禁止所有正則出現 `(?U)` 或反斜線逸出非 ASCII 字元（`cd0a6d9`，89 / 89 JVM 測試通過） |
 | **進階設定即時效能偵測開關與雙進程數值面板** | `67` | `1.4.10` | 於進階設定「抗量子雙簽章更新核驗 ＆ 零個資回報」大項目（[ZeroPiiDebugSection.kt](../android-app/app-settings/src/main/java/com/keyboardwander/settings/ZeroPiiDebugSection.kt)、[PerfMetricsFormatter.kt](../android-app/app-settings/src/main/java/com/keyboardwander/settings/PerfMetricsFormatter.kt)）新增預設關閉之「效能偵測開關（即時數值檢視）」：開啟時於設定頁展開純數字零個資即時效能摘要卡（涵蓋 `:ime` 冷啟動／按鍵數／p50・p95・p99 延遲／詞庫 mmap／SQLCipher 層級與 `:offline_ai` 語音引擎／TTFT／RTF／PSS 與 Dirty 記憶體／錯誤診斷碼，附一鍵重新整理）並同步解除 [KeyboardWanderImeService.kt](../android-app/ime/src/main/java/com/keyboardwander/ime/KeyboardWanderImeService.kt) `PerfHudView` 僅限 Debug 版限制（關閉即隱藏並停掉背景執行緒）；[OfflineVoiceService.kt](../android-app/offline_ai/src/main/java/com/keyboardwander/offlineai/OfflineVoiceService.kt) 於成功解碼與失敗時均寫入含 `:offline_ai` `mem_pss_kb` / `mem_dirty_kb` 之零個資 `voice_diag` 快照（`251be9d`，92 / 92 JVM 測試通過） |
 | **雙行雙進程即時效能 HUD ＋ Android 17 門檻校正** | `68` | `1.4.11` | 升級 [PerfHudView.kt](../android-app/ime/src/main/java/com/keyboardwander/ime/PerfHudView.kt) 為精簡不截斷之雙行雙進程監測列（第 1 行 `:ime` Dirty／Gfx／PSS 與 CPU%；第 2 行即時讀取 `voice_diag` 顯示 `:ai` 引擎／語音狀態／PSS・Dirty 記憶體／TTFT・RTF 或錯誤碼），並將 `:ime` 著色門檻校正為符合 Android 17 基準（`< 80M 綠 / 80–120M 黃 / >= 120M 紅`）；[OfflineVoiceService.kt](../android-app/offline_ai/src/main/java/com/keyboardwander/offlineai/OfflineVoiceService.kt) 於模型載入完成即寫入記憶體快照；新增 [PerfHudViewTest.kt](../android-app/ime/src/test/java/com/keyboardwander/ime/PerfHudViewTest.kt)（`9fd0efa`，94 / 94 JVM 測試通過） |
-| **現行封測基線（收音期間維持紅色動態波紋不閃跳）** | **`69`** | **`1.4.12`** | 優化 [OfflineVoiceService.kt](../android-app/offline_ai/src/main/java/com/keyboardwander/offlineai/OfflineVoiceService.kt) 離線語音狀態切換：麥克風持續收音期間的 VAD 分段定稿不再將 UI 切往 `STATE_TRANSCRIBING`（消除「紅波紋 ⇄ 黑底三白點 `•••`」來回閃跳造成誤以為斷麥的干擾），僅於啟動載入模型（`STATE_LOADING`）與停止收音尾段結算（`STATE_TRANSCRIBING`）時顯示 `•••`（**94 / 94 JVM 測試通過**） |
+| **收音穩波紋基線** | `69` | `1.4.12` | 優化 [OfflineVoiceService.kt](../android-app/offline_ai/src/main/java/com/keyboardwander/offlineai/OfflineVoiceService.kt) 離線語音狀態切換：麥克風持續收音期間的 VAD 分段定稿不再切往 `STATE_TRANSCRIBING`，消除紅波紋與 `•••` 閃跳（`719b7bb`）。 |
+| **每 App 記憶＋官網分頁** | `70` | `1.4.13` | 新增每 App 中英／繁簡 RAM-only 記憶（`perAppLanguageMemory`）與獨立官方網站分頁（`8faf895`）。 |
+| **觸覺音效＋口語標點** | `71` | `1.4.14` | 新增觸覺波形／機械按鍵音效預設（`hapticWaveformMode`、`keySoundProfile`）與離線語音口語標點加密規則引擎（`359e510`）。 |
+| **VAD 前滾動與CTC修正** | `72` | `1.4.15` | 恢復 `300 ms` pre-roll、移除 CTC 重複裁切並加速 Silero VAD 起音偵測（`5fed1c2`）。 |
+| **快取解耦與效能優化** | `73` | `1.4.16` | 快取已解鎖 DB／KeyStore／IPC 控制碼、解耦執行緒池、修復 `KeyFeedbackPlayer` 與 CTC 標點同音字（`cd4f0b1`）。 |
+| **VAD/ORT 執行緒調優** | `74` | `1.4.17` | 移除永久預覽黑名單、收緊 VAD 切塊、動態縮放 ORT 執行緒並將 `VoiceBarView` 限幀至 `30 FPS`（`df6d297`）。 |
+| **串流即時離線語音** | `75`–`76` | `1.4.18`–`1.4.19` | 新增第 4 套離線語音包 **`Streaming Zipformer-zh-14M`**（~25 MB，Apache-2.0，`VOICE_STREAMING_ZH = 5`），並於開啟語音時主動推薦下載（`3f1ceda`、`015eccd`）。 |
+| **10 組膠囊色＋8 向偵測** | `77` | `1.4.20` | 擴充為 10 組配對收音膠囊配色（預設海鹽薄荷 `5`）並新增 8 方向縫隙邊界偵測 [KeyHitResolver.kt](../android-app/ime/src/main/java/com/keyboardwander/ime/KeyHitResolver.kt) `keyGapBoundarySensing`（`e793a06`）。 |
+| **現行封測基線（首字防截斷）** | **`78`** | **`1.4.21`** | 消除離線語音首字截斷並加快串流即時起音輸出（`2f674a6`）。 |
 
 ### 1.6 Release 簽章 Keystore 規格與 AAB 打包參數
 
@@ -263,6 +271,7 @@ flowchart TD
 
 | 模型套件 | 授權與下載來源 | 確切檔案與位元組大小 | 驗證機制 |
 | :--- | :--- | :--- | :--- |
+| **Streaming Zipformer-zh-14M** | Apache-2.0（HuggingFace `csukuangfj/sherpa-onnx-streaming-zipformer-zh-14M-2023-02-23`） | 約 `25 MB`：`encoder-epoch-99-avg-1.int8.onnx` (`21,621,684 B`)、`decoder-epoch-99-avg-1.int8.onnx` (`1,888,682 B`)、`joiner-epoch-99-avg-1.int8.onnx` (`1,795,562 B`)、`tokens.txt` (`48,697 B`) | 同下，強制 HTTPS-only ＋ 逐檔 512-bit SHA-512 校驗通過後原子搬移至 `filesDir/models/streaming-zipformer-zh-14m`（逐字即時串流超省電）。 |
 | **Zipformer-CTC 2025 zh** | Apache-2.0（HuggingFace `csukuangfj/sherpa-onnx-zipformer-ctc-zh-int8-2025-07-03`） | 約 `350 MB`：`model.int8.onnx` (`367,074,356 B`)、`tokens.txt` (`13,366 B`) | [VoiceModelDownloader.kt](../android-app/app-settings/src/main/java/com/keyboardwander/settings/VoiceModelDownloader.kt) 強制 HTTPS-only ＋ 逐檔 512-bit SHA-512 校驗，通過後原子搬移至 `filesDir/models/zipformer-ctc-zh-2025`。 |
 | **Whisper-small int8** | MIT（HuggingFace `csukuangfj/sherpa-onnx-whisper-small`） | 約 `358 MB`：`small-encoder.int8.onnx` (`112,442,483 B`)、`small-decoder.int8.onnx` (`262,226,114 B`)、`small-tokens.txt` (`816,730 B`) | 同上，強制 HTTPS-only ＋ 逐檔 512-bit SHA-512 校驗通過後原子搬移至 `filesDir/models/whisper-small-int8`（自動標點＋多語偵測）。 |
 | **FireRedASR2-CTC zh_en** | Apache-2.0（HuggingFace `csukuangfj2/sherpa-onnx-fire-red-asr2-ctc-zh_en-int8-2026-02-25`） | 約 `740 MB`：`model.int8.onnx` (`775,861,420 B`)、`tokens.txt` (`79,172 B`) | 同上，強制 HTTPS-only ＋ 逐檔 512-bit SHA-512 校驗通過後原子搬移至 `filesDir/models/firered-asr2-ctc-zh-en`（旗艦中英夾雜＋抗口音）。 |
@@ -364,9 +373,9 @@ flowchart TD
 
 ### 6.2 已知文件與工作區狀態漂移提醒
 
-* **版本號漂移**：[THIRD_PARTY_LICENSES.md](../THIRD_PARTY_LICENSES.md) 第 18 行仍標註 `sqlcipher-android:4.6.1`，實際程式已升至 `4.22.0`（且 `sherpa-onnx` 為 `2.0.4`、Billing 為 `9.2.1`、WorkManager 為 `2.12.0`），下次更新法律文件時需同步校對。
-* **藍圖描述差異**：`MASTER-BLUEPRINT.md` 原文提及 `librime` 與設定頁 AdMob，實作上分別為自研 MIT 零拷貝 `PinyinEngine` 與「僅預留 `app-ads.txt` 尚未接 SDK」。
-* **本機未提交工作區紀錄**：`MASTER-BLUEPRINT.md`（V1.1 註記修改）、`docs/designs/basic_advanced_settings_and_voice_ui.md`（**該設計已實作於 `v1.3.x` 尚未 commit 歸檔**）、`docs/designs/zhuyin_transposition_and_segment_editing.md`（V1.1 規格）與 `design-demos/*-preview.html`。
+* **版本號漂移（已於 `2026-12-21` 修正）**：[THIRD_PARTY_LICENSES.md](../THIRD_PARTY_LICENSES.md) 已同步至 `sqlcipher-android:4.22.0`、`androidx.sqlite:sqlite:2.7.1`、`sherpa-onnx:2.0.4`、`billing:9.2.1`、`work-runtime:2.12.0` 與全部 4 套離線語音包，並納入 `scripts/verify_repo_hygiene.py` 自動檢查。
+* **藍圖描述差異**：`MASTER-BLUEPRINT.md` 原文提及 `librime` 與設定頁 AdMob，實作上分別為自研 MIT 零拷貝 `PinyinEngine` 與「僅預留 `app-ads.txt` 尚未接 SDK」（已於藍圖補註）。
+* **系統面強化完整規劃**：Phase 1 → Phase 4 系統面升級規格詳見 [system_hardening_and_decoding_upgrade.md](./designs/system_hardening_and_decoding_upgrade.md)。
 
 ---
 

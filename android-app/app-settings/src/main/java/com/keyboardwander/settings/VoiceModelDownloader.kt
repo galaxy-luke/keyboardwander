@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import com.keyboardwander.coreffi.NativeCrypto
 import com.keyboardwander.ipc.KeyboardWanderPrefs
 import com.keyboardwander.ipc.OfflineModelRegistry
 import com.keyboardwander.ipc.SettingsIntentExtras
@@ -173,7 +174,21 @@ object VoiceModelDownloader {
         val url: String,
         val expectedBytes: Long,
         val sha512Hex: String,
+        val mirrorUrls: List<String> = emptyList(),
+        val blake3Hex512: String? = null,
     )
+
+    internal fun resolveCandidateUrls(spec: VerifiedFile): List<String> =
+        buildList {
+            if (spec.url.isNotBlank()) add(spec.url.trim())
+            spec.mirrorUrls.forEach { m ->
+                val trimmed = m.trim()
+                if (trimmed.isNotEmpty() && !contains(trimmed)) add(trimmed)
+            }
+        }
+
+    internal fun isStrictHttpsUrl(url: String): Boolean =
+        runCatching { URL(url).protocol.equals("https", ignoreCase = true) }.getOrDefault(false)
 
     data class ProgressSnapshot(
         val pack: Pack,
@@ -550,34 +565,63 @@ object VoiceModelDownloader {
         onStatus: (String, Long) -> Unit,
         onBytesRead: (Long) -> Unit,
     ): Long {
-        val maxAttempts = 3
+        val candidates = resolveCandidateUrls(spec)
+        if (candidates.isEmpty()) {
+            throw IllegalStateException("缺少可用的模型下載來源")
+        }
+        val maxAttemptsPerSource = if (candidates.size == 1) 3 else 2
         var lastErr: Exception? = null
-        for (attempt in 1..maxAttempts) {
-            if (cancelFlag.get()) throw CancelledException()
-            try {
-                if (attempt > 1) {
-                    val existing = if (destFile.isFile) destFile.length() else 0L
-                    onStatus("網路波動，自動續傳重試 ($attempt/$maxAttempts)：${spec.name}", existing)
-                    try {
-                        Thread.sleep(900L * attempt)
-                    } catch (_: InterruptedException) {
-                        if (cancelFlag.get()) throw CancelledException()
-                        throw IOException("下載重試中斷")
-                    }
-                }
-                val totalBytes = downloadSingleAttemptResumable(myId, spec, destFile, cancelFlag, onBytesRead)
-                onStatus("正在校驗 512-bit SHA-512：${spec.name}", totalBytes)
-                verifyFileSha512(destFile, spec.sha512Hex)
-                return totalBytes
-            } catch (ce: CancelledException) {
-                throw ce
-            } catch (se: SecurityException) {
+        var previousUrl: String? = null
+        for ((srcIdx, candidateUrl) in candidates.withIndex()) {
+            if (!isStrictHttpsUrl(candidateUrl)) {
+                lastErr = SecurityException("拒絕非 HTTPS 不安全連線：$candidateUrl")
+                continue
+            }
+            if (previousUrl != null && previousUrl != candidateUrl && destFile.exists()) {
+                // Never concatenate partial bytes across different origins/mirrors.
                 destFile.delete()
-                throw se
-            } catch (e: Exception) {
+            }
+            previousUrl = candidateUrl
+            for (attempt in 1..maxAttemptsPerSource) {
                 if (cancelFlag.get()) throw CancelledException()
-                lastErr = e
-                if (attempt == maxAttempts) break
+                try {
+                    if (srcIdx > 0 && attempt == 1) {
+                        onStatus("主來源暫時無法連線，切換鏡像備援：${spec.name}", 0L)
+                    } else if (attempt > 1) {
+                        val existing = if (destFile.isFile) destFile.length() else 0L
+                        onStatus("網路波動，自動續傳重試 ($attempt/$maxAttemptsPerSource)：${spec.name}", existing)
+                        try {
+                            Thread.sleep(900L * attempt)
+                        } catch (_: InterruptedException) {
+                            if (cancelFlag.get()) throw CancelledException()
+                            throw IOException("下載重試中斷")
+                        }
+                    }
+                    val totalBytes = downloadSingleAttemptResumable(
+                        myId = myId,
+                        spec = spec,
+                        initialUrl = candidateUrl,
+                        destFile = destFile,
+                        cancelFlag = cancelFlag,
+                        onBytesRead = onBytesRead,
+                    )
+                    onStatus("正在校驗 512-bit SHA-512：${spec.name}", totalBytes)
+                    verifyFileSha512(destFile, spec.sha512Hex)
+                    val expectedBlake3 = spec.blake3Hex512
+                    if (!expectedBlake3.isNullOrBlank()) {
+                        onStatus("正在校驗 512-bit BLAKE3：${spec.name}", totalBytes)
+                        verifyFileBlake3(destFile, expectedBlake3)
+                    }
+                    return totalBytes
+                } catch (ce: CancelledException) {
+                    throw ce
+                } catch (se: SecurityException) {
+                    destFile.delete()
+                    throw se
+                } catch (e: Exception) {
+                    if (cancelFlag.get()) throw CancelledException()
+                    lastErr = e
+                }
             }
         }
         destFile.delete()
@@ -587,6 +631,7 @@ object VoiceModelDownloader {
     private fun downloadSingleAttemptResumable(
         myId: Long,
         spec: VerifiedFile,
+        initialUrl: String,
         destFile: File,
         cancelFlag: AtomicBoolean,
         onBytesRead: (Long) -> Unit,
@@ -600,7 +645,7 @@ object VoiceModelDownloader {
             return existingBytes
         }
 
-        var currentUrl = spec.url
+        var currentUrl = initialUrl
         var conn: HttpsURLConnection? = null
         try {
             var redirects = 0
@@ -710,6 +755,18 @@ object VoiceModelDownloader {
         if (!actualHex.equals(expectedSha512Hex, ignoreCase = true)) {
             file.delete()
             throw SecurityException("SHA-512 雜湊校驗失敗（檔案可能已損毀或遭竄改），已中止並刪除！")
+        }
+    }
+
+    private fun verifyFileBlake3(file: File, expectedBlake3Hex512: String) {
+        val actualHex = NativeCrypto.blake3File512(file.absolutePath)
+            ?: run {
+                file.delete()
+                throw SecurityException("BLAKE3 雜湊計算失敗，已中止並刪除！")
+            }
+        if (!actualHex.equals(expectedBlake3Hex512, ignoreCase = true)) {
+            file.delete()
+            throw SecurityException("BLAKE3 雜湊校驗失敗（檔案可能已損毀或遭竄改），已中止並刪除！")
         }
     }
 }

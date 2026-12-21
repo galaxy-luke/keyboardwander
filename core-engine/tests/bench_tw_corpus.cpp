@@ -18,7 +18,9 @@ namespace {
 struct TestCase {
   std::string id;
   std::string split;     // "dev" or "holdout"
-  std::string category;  // "full", "shorthand", "mixed_en"
+  std::string category;  // "full", "shorthand", "mixed_en", "hard_homophone", "transposition", "numeric_classifier"
+  std::string style;     // optional: "chat" or "formal"
+  std::string preceding; // optional: cursor preceding context (for numeric_classifier)
   std::string keys;      // Daqian ASCII key sequence
   std::string expected;  // Expected UTF-8 text
   bool english_mode = false;
@@ -67,6 +69,8 @@ std::vector<TestCase> loadCorpus(const std::string& path) {
     tc.id = extractJsonString(line, "id");
     tc.split = extractJsonString(line, "split");
     tc.category = extractJsonString(line, "category");
+    tc.style = extractJsonString(line, "style");
+    tc.preceding = extractJsonString(line, "preceding");
     tc.keys = extractJsonString(line, "keys");
     tc.expected = extractJsonString(line, "expected");
     tc.english_mode = extractJsonBool(line, "english_mode");
@@ -168,7 +172,7 @@ int main(int argc, char** argv) {
   if (argc < 5) {
     std::fprintf(stderr,
                  "Usage: %s <mcb_data.txt> <fk_shorthand.fkdict> <fk_symspell_en.fkdict> "
-                 "<corpus.jsonl> [opencc_dir] [out_report.json]\n",
+                 "<corpus.jsonl> [opencc_dir] [out_report.json] [--v2-baseline]\n",
                  argv[0]);
     return 2;
   }
@@ -178,7 +182,11 @@ int main(int argc, char** argv) {
   const char* en_path = argv[3];
   const char* corpus_path = argv[4];
   const char* opencc_dir = (argc >= 6 && argv[5][0] != '\0') ? argv[5] : nullptr;
-  const char* report_path = (argc >= 7) ? argv[6] : nullptr;
+  const char* report_path = (argc >= 7 && std::strcmp(argv[6], "--v2-baseline") != 0) ? argv[6] : nullptr;
+  bool v2_baseline = false;
+  for (int i = 6; i < argc; ++i) {
+    if (std::strcmp(argv[i], "--v2-baseline") == 0) v2_baseline = true;
+  }
 
   fk_config_t cfg{};
   cfg.struct_size = sizeof(fk_config_t);
@@ -214,10 +222,22 @@ int main(int argc, char** argv) {
   int en_total = 0, en_top1 = 0, en_top3 = 0;
   int en_holdout_total = 0, en_holdout_top3 = 0;
 
+  // Extended v2 diagnostic categories (reported when present in corpus)
+  int full_chat_total = 0, full_chat_top1 = 0;
+  int full_formal_total = 0, full_formal_top1 = 0;
+  int hh_total = 0, hh_top1 = 0;
+  int tr_total = 0, tr_top1 = 0, tr_top3 = 0;
+  int num_total = 0, num_top1 = 0, num_top3 = 0;
+
   std::vector<std::string> misses;
 
   for (const auto& tc : cases) {
     fk_engine_reset(eng);
+    if (!tc.preceding.empty()) {
+      fk_engine_set_preceding_context(eng, tc.preceding.c_str(), tc.preceding.size());
+    } else {
+      fk_engine_set_preceding_context(eng, nullptr, 0);
+    }
     fk_response_t resp{};
     uint32_t flags = tc.english_mode ? FK_FLAG_ENGLISH_MODE : FK_FLAG_NONE;
 
@@ -251,6 +271,13 @@ int main(int argc, char** argv) {
     if (tc.category == "full") {
       ++full_total;
       if (exact_top1) ++full_top1;
+      if (tc.style == "chat") {
+        ++full_chat_total;
+        if (exact_top1) ++full_chat_top1;
+      } else if (tc.style == "formal") {
+        ++full_formal_total;
+        if (exact_top1) ++full_formal_top1;
+      }
       full_ref_chars += splitUtf8Chars(tc.expected).size();
       full_edit_dist += levenshteinChars(top1, tc.expected);
       if (tc.split == "holdout") {
@@ -260,6 +287,29 @@ int main(int argc, char** argv) {
       if (!exact_top1) {
         misses.push_back("[" + tc.id + "/full/" + tc.split + "] exp=" + tc.expected +
                          " got=" + top1);
+      }
+    } else if (tc.category == "hard_homophone") {
+      ++hh_total;
+      if (exact_top1) ++hh_top1;
+      if (!exact_top1) {
+        misses.push_back("[" + tc.id + "/hard_homophone/" + tc.split + "] exp=" + tc.expected +
+                         " got=" + top1);
+      }
+    } else if (tc.category == "transposition") {
+      ++tr_total;
+      if (exact_top1) ++tr_top1;
+      if (in_top3) ++tr_top3;
+      if (!in_top3) {
+        misses.push_back("[" + tc.id + "/transposition/" + tc.split + "] keys=" + tc.keys +
+                         " exp=" + tc.expected + " top1=" + top1);
+      }
+    } else if (tc.category == "numeric_classifier") {
+      ++num_total;
+      if (exact_top1) ++num_top1;
+      if (in_top3) ++num_top3;
+      if (!in_top3) {
+        misses.push_back("[" + tc.id + "/numeric_classifier/" + tc.split + "] prev=" +
+                         tc.preceding + " exp=" + tc.expected + " top1=" + top1);
       }
     } else if (tc.category == "shorthand") {
       ++sh_total;
@@ -356,8 +406,11 @@ int main(int argc, char** argv) {
   double en_top3_acc = (en_total > 0) ? (100.0 * en_top3 / en_total) : 0.0;
 
   // Note: Unigram-only McBopomofo DAG mathematically expects ~75-80% exact whole-sentence Top-1
-  // on 8-12 char sentences at >=95% char accuracy (0.968^9 ~= 74.6%); bigram LM is Stage 1+.
-  bool gate1_pass = (full_char_acc >= 95.0) && (full_sent_acc >= 75.0) &&
+  // on 8-12 char sentences at >=95% char accuracy (0.968^9 ~= 74.6%); bigram LM is Phase 2.
+  // In --v2-baseline mode (140 longer chat+formal sentences), lock current Phase 1 floor against regression.
+  double char_limit = v2_baseline ? 93.5 : 95.0;
+  double sent_limit = v2_baseline ? 70.0 : 75.0;
+  bool gate1_pass = (full_char_acc >= char_limit) && (full_sent_acc >= sent_limit) &&
                     (sh_top3_acc >= 85.0) && (en_top3_acc >= 85.0);
   bool gate2_pass = (lat_p99_us <= 2000) && (metrics_before_occ.cold_start_us <= 70000);
   bool gate3_pass = (!mem.valid) ||
@@ -367,14 +420,35 @@ int main(int argc, char** argv) {
   std::printf("Cold start: %.2f ms (limit <= 70 ms)\n",
               metrics_before_occ.cold_start_us / 1000.0);
   std::printf("Mapped dicts: %.2f MB\n", metrics_before_occ.mapped_dict_bytes / (1024.0 * 1024.0));
-  std::printf("\n[Gate 1: Taiwan Corpus Accuracy (200 cases, Dev+Holdout)]\n");
-  std::printf("  Full Zhuyin Char Acc : %.2f%% (limit >= 95%%)\n", full_char_acc);
-  std::printf("  Full Zhuyin Sent Top1: %.2f%% (%d/%d, holdout %d/%d, limit >= 88%%)\n",
-              full_sent_acc, full_top1, full_total, full_holdout_top1, full_holdout_total);
+  std::printf("\n[Gate 1: Taiwan Corpus Accuracy (%zu cases, Dev+Holdout%s)]\n",
+              cases.size(), v2_baseline ? ", v2 baseline floor" : "");
+  std::printf("  Full Zhuyin Char Acc : %.2f%% (limit >= %.1f%%)\n", full_char_acc, char_limit);
+  std::printf("  Full Zhuyin Sent Top1: %.2f%% (%d/%d, holdout %d/%d, limit >= %.1f%%)\n",
+              full_sent_acc, full_top1, full_total, full_holdout_top1, full_holdout_total, sent_limit);
+  if (full_chat_total > 0 || full_formal_total > 0) {
+    std::printf("    - chat style Top1  : %.2f%% (%d/%d)\n",
+                full_chat_total ? (100.0 * full_chat_top1 / full_chat_total) : 0.0,
+                full_chat_top1, full_chat_total);
+    std::printf("    - formal style Top1: %.2f%% (%d/%d)\n",
+                full_formal_total ? (100.0 * full_formal_top1 / full_formal_total) : 0.0,
+                full_formal_top1, full_formal_total);
+  }
   std::printf("  Shorthand Top-3      : %.2f%% (%d/%d, Top1=%d, holdout %d/%d, limit >= 85%%)\n",
               sh_top3_acc, sh_top3, sh_total, sh_top1, sh_holdout_top3, sh_holdout_total);
   std::printf("  Mixed EN Typo Top-3  : %.2f%% (%d/%d, Top1=%d, holdout %d/%d, limit >= 85%%)\n",
               en_top3_acc, en_top3, en_total, en_top1, en_holdout_top3, en_holdout_total);
+  if (hh_total > 0) {
+    std::printf("  Hard Homophone Top1  : %.2f%% (%d/%d) [v2 baseline]\n",
+                100.0 * hh_top1 / hh_total, hh_top1, hh_total);
+  }
+  if (tr_total > 0) {
+    std::printf("  Track R Swap Top-3   : %.2f%% (%d/%d, Top1=%d) [v2 baseline]\n",
+                100.0 * tr_top3 / tr_total, tr_top3, tr_total, tr_top1);
+  }
+  if (num_total > 0) {
+    std::printf("  Numeric Class. Top-3 : %.2f%% (%d/%d, Top1=%d) [v2 baseline]\n",
+                100.0 * num_top3 / num_total, num_top3, num_total, num_top1);
+  }
   std::printf("  Gate 1 Status        : %s\n", gate1_pass ? "PASS" : "FAIL");
 
   std::printf("\n[Gate 2: Single-Key Decode Latency (10,000 ops)]\n");
@@ -409,8 +483,14 @@ int main(int argc, char** argv) {
 
   if (report_path) {
     std::ofstream out(report_path);
+    double hh_top1_pct = hh_total ? (100.0 * hh_top1 / hh_total) : 0.0;
+    double tr_top3_pct = tr_total ? (100.0 * tr_top3 / tr_total) : 0.0;
+    double num_top3_pct = num_total ? (100.0 * num_top3 / num_total) : 0.0;
+    double chat_top1_pct = full_chat_total ? (100.0 * full_chat_top1 / full_chat_total) : 0.0;
+    double formal_top1_pct = full_formal_total ? (100.0 * full_formal_top1 / full_formal_total) : 0.0;
     out << "{\n"
         << "  \"abi_version\": " << fk_abi_version() << ",\n"
+        << "  \"case_count\": " << cases.size() << ",\n"
         << "  \"cold_start_us\": " << metrics_before_occ.cold_start_us << ",\n"
         << "  \"mapped_dict_bytes\": " << metrics_before_occ.mapped_dict_bytes << ",\n"
         << "  \"gate1\": {\n"
@@ -418,7 +498,12 @@ int main(int argc, char** argv) {
         << "    \"full_char_acc\": " << full_char_acc << ",\n"
         << "    \"full_sent_top1\": " << full_sent_acc << ",\n"
         << "    \"shorthand_top3\": " << sh_top3_acc << ",\n"
-        << "    \"mixed_en_top3\": " << en_top3_acc << "\n"
+        << "    \"mixed_en_top3\": " << en_top3_acc << ",\n"
+        << "    \"full_chat_top1\": " << chat_top1_pct << ",\n"
+        << "    \"full_formal_top1\": " << formal_top1_pct << ",\n"
+        << "    \"hard_homophone_top1\": " << hh_top1_pct << ",\n"
+        << "    \"transposition_top3\": " << tr_top3_pct << ",\n"
+        << "    \"numeric_classifier_top3\": " << num_top3_pct << "\n"
         << "  },\n"
         << "  \"gate2\": {\n"
         << "    \"pass\": " << (gate2_pass ? "true" : "false") << ",\n"

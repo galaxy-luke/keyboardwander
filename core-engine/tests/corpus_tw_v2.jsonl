@@ -1,0 +1,340 @@
+{"id": "full_001", "split": "dev", "category": "full", "style": "chat", "keys": "rup wu0 wu0 fu4cp3cl3", "expected": "今天天氣很好", "english_mode": false}
+{"id": "full_002", "split": "dev", "category": "full", "style": "chat", "keys": "su3t 1l3xk7a87", "expected": "你吃飽了嗎", "english_mode": false}
+{"id": "full_003", "split": "dev", "category": "full", "style": "chat", "keys": "2/3u6vu84y94xu06xji4", "expected": "等一下再聯絡", "english_mode": false}
+{"id": "full_004", "split": "dev", "category": "full", "style": "chat", "keys": "ji3vu04y94y94ru,6mp4g;4", "expected": "我現在在捷運上", "english_mode": false}
+{"id": "full_005", "split": "dev", "category": "full", "style": "chat", "keys": "au/6wu0 yl3g;4d9 cjo4", "expected": "明天早上開會", "english_mode": false}
+{"id": "full_006", "split": "dev", "category": "full", "style": "chat", "keys": "5k4ek7bj03wu3cp3cl3m/4", "expected": "這個軟體很好用", "english_mode": false}
+{"id": "full_007", "split": "dev", "category": "full", "style": "chat", "keys": "g.3ru ru4u4wu31j6e.4", "expected": "手機記憶體不夠", "english_mode": false}
+{"id": "full_008", "split": "dev", "category": "full", "style": "chat", "keys": "ru42k72l4xk4nk4", "expected": "記得倒垃圾", "english_mode": false}
+{"id": "full_009", "split": "dev", "category": "full", "style": "chat", "keys": "ji3c04w8 u4fu3fm4", "expected": "我和他一起去", "english_mode": false}
+{"id": "full_010", "split": "dev", "category": "full", "style": "chat", "keys": "5k4ek7rm,6nk4cp35j/4ul4", "expected": "這個角色很重要", "english_mode": false}
+{"id": "full_011", "split": "dev", "category": "full", "style": "chat", "keys": "a93u4wul6su.6y93dj4", "expected": "買一條牛仔褲", "english_mode": false}
+{"id": "full_012", "split": "dev", "category": "full", "style": "chat", "keys": "vu84ek7vu/ fu6ru04au04", "expected": "下個星期見面", "english_mode": false}
+{"id": "full_013", "split": "dev", "category": "full", "style": "chat", "keys": "1j4cl3u4n7j032u03cjo6", "expected": "不好意思晚點回", "english_mode": false}
+{"id": "full_014", "split": "dev", "category": "full", "style": "chat", "keys": "ao6jp4wu6rul eo3ji3", "expected": "沒問題交給我", "english_mode": false}
+{"id": "full_015", "split": "dev", "category": "full", "style": "chat", "keys": "j03g;4t gk6ak7cl3", "expected": "晚上吃什麼好", "english_mode": false}
+{"id": "full_016", "split": "dev", "category": "full", "style": "chat", "keys": "1; ji3a93u41o 5p s93", "expected": "幫我買一杯珍奶", "english_mode": false}
+{"id": "full_017", "split": "dev", "category": "full", "style": "chat", "keys": "el wu,3qul42u/4cl3xk7", "expected": "高鐵票訂好了", "english_mode": false}
+{"id": "full_018", "split": "dev", "category": "full", "style": "chat", "keys": "w961o3rup wu0 u.4vu84m3", "expected": "台北今天又下雨", "english_mode": false}
+{"id": "full_019", "split": "dev", "category": "full", "style": "chat", "keys": "e; vu8410 5jp31o4cjo6ru8 ", "expected": "剛下班準備回家", "english_mode": false}
+{"id": "full_020", "split": "dev", "category": "full", "style": "chat", "keys": "5k4ru8 d8 zo wu/ 1j6hji4", "expected": "這家咖啡廳不錯", "english_mode": false}
+{"id": "full_021", "split": "dev", "category": "full", "style": "chat", "keys": "y xul4u3ru/ ru4tj xk7", "expected": "資料已經寄出了", "english_mode": false}
+{"id": "full_022", "split": "dev", "category": "full", "style": "chat", "keys": "au4a831j6ul4el4nj41u,6bp6", "expected": "密碼不要告訴別人", "english_mode": false}
+{"id": "full_023", "split": "dev", "category": "full", "style": "chat", "keys": "j;3xj4cl3vu;42j04vu04xk7", "expected": "網路好像斷線了", "english_mode": false}
+{"id": "full_024", "split": "dev", "category": "full", "style": "chat", "keys": "2u04sl32;4ru ul4tj/6d9 ", "expected": "電腦當機要重開", "english_mode": false}
+{"id": "full_025", "split": "dev", "category": "full", "style": "chat", "keys": "ji32/32/32832u04cj84eo3su3", "expected": "我等等打電話給你", "english_mode": false}
+{"id": "full_026", "split": "dev", "category": "full", "style": "chat", "keys": "5k4ek75. ai4u.3dj/4a87", "expected": "這個週末有空嗎", "english_mode": false}
+{"id": "full_027", "split": "dev", "category": "full", "style": "chat", "keys": "w94e03vu,4su32k71; a;6", "expected": "太感謝你的幫忙", "english_mode": false}
+{"id": "full_028", "split": "dev", "category": "full", "style": "chat", "keys": "bp6ej/ 54cjo4z8 503cp3dj94", "expected": "人工智慧發展很快", "english_mode": false}
+{"id": "full_029", "split": "dev", "category": "full", "style": "chat", "keys": "2;304vu84y93j06t/6xk7", "expected": "檔案下載完成了", "english_mode": false}
+{"id": "full_030", "split": "dev", "category": "full", "style": "chat", "keys": "vu0 5k4u;4au/6wu0 y94xul6", "expected": "先這樣明天再聊", "english_mode": false}
+{"id": "full_031", "split": "dev", "category": "full", "style": "chat", "keys": "5p 2k7ru832k7w94dj8 5; ", "expected": "真的假的太誇張", "english_mode": false}
+{"id": "full_032", "split": "dev", "category": "full", "style": "chat", "keys": "ji3e; 2l4ru8 vu. vu6u6vu84", "expected": "我剛到家休息一下", "english_mode": false}
+{"id": "full_033", "split": "dev", "category": "full", "style": "chat", "keys": "yjo4rup4ej/ yji41u3rul4a;6", "expected": "最近工作比較忙", "english_mode": false}
+{"id": "full_034", "split": "dev", "category": "full", "style": "chat", "keys": "284ru8 vup dj3xk7yl32u03gjo4", "expected": "大家辛苦了早點睡", "english_mode": false}
+{"id": "full_035", "split": "dev", "category": "full", "style": "chat", "keys": "vm ul4ji31; a;62942j/ vu a87", "expected": "需要我幫忙帶東西嗎", "english_mode": false}
+{"id": "full_036", "split": "dev", "category": "full", "style": "chat", "keys": "5k4ek7jp4wu6cp3ru0320 ", "expected": "這個問題很簡單", "english_mode": false}
+{"id": "full_037", "split": "dev", "category": "full", "style": "chat", "keys": "ji3ap7m, fu 2u03104t z04", "expected": "我們約七點半吃飯", "english_mode": false}
+{"id": "full_038", "split": "dev", "category": "full", "style": "chat", "keys": "wu/6tk jo4u.32u03s065l3", "expected": "停車位有點難找", "english_mode": false}
+{"id": "full_039", "split": "dev", "category": "full", "style": "chat", "keys": "fu/3jp4u6vu845k4yp3ak7y.3", "expected": "請問一下這怎麼走", "english_mode": false}
+{"id": "full_040", "split": "dev", "category": "full", "style": "chat", "keys": "vul3vup fu6tk 5j4u40 fm06", "expected": "小心騎車注意安全", "english_mode": false}
+{"id": "full_041", "split": "dev", "category": "full", "style": "chat", "keys": "g.3ru dj94ao62u04ul4tj/ 2u04", "expected": "手機快沒電要充電", "english_mode": false}
+{"id": "full_042", "split": "dev", "category": "full", "style": "chat", "keys": "5k41j42u04u/3cp3cl3d04", "expected": "這部電影很好看", "english_mode": false}
+{"id": "full_043", "split": "dev", "category": "full", "style": "chat", "keys": "ji3u3ru/ y94xj4g;4xk7", "expected": "我已經在路上了", "english_mode": false}
+{"id": "full_044", "split": "dev", "category": "full", "style": "chat", "keys": "194wji 1; ji3d04u6vu84", "expected": "拜託幫我看一下", "english_mode": false}
+{"id": "full_045", "split": "dev", "category": "full", "style": "chat", "keys": "j06fm06ao6u.3jp4wu6", "expected": "完全沒有問題", "english_mode": false}
+{"id": "full_046", "split": "dev", "category": "full", "style": "chat", "keys": "xl3103gji au/6wu0 ul41l4el4", "expected": "老闆說明天要報告", "english_mode": false}
+{"id": "full_047", "split": "dev", "category": "full", "style": "chat", "keys": "5k4ru04g4ji3x96tj3xu3", "expected": "這件事我來處理", "english_mode": false}
+{"id": "full_048", "split": "dev", "category": "full", "style": "chat", "keys": "cl3ru.31j6ru04yjo4rup4cl3a87", "expected": "好久不見最近好嗎", "english_mode": false}
+{"id": "full_049", "split": "dev", "category": "full", "style": "chat", "keys": "d9 cjo4g6ru0 e932l4n0 2u03", "expected": "開會時間改到三點", "english_mode": false}
+{"id": "full_050", "split": "dev", "category": "full", "style": "chat", "keys": "ji3a83g;4eji4fm45l3su3", "expected": "我馬上過去找你", "english_mode": false}
+{"id": "full_051", "split": "holdout", "category": "full", "style": "chat", "keys": "au/6wu0 yl3g;4ru.32u03104d9 cjo4", "expected": "明天早上九點半開會", "english_mode": false}
+{"id": "full_052", "split": "holdout", "category": "full", "style": "chat", "keys": "rup wu0 n9 tk cjo4j032l4g6zp 5j/ ", "expected": "今天塞車會晚到十分鐘", "english_mode": false}
+{"id": "full_053", "split": "holdout", "category": "full", "style": "chat", "keys": "5k4ek7t/6g456vu/6nj42j4cp3dj94", "expected": "這個程式執行速度很快", "english_mode": false}
+{"id": "full_054", "split": "holdout", "category": "full", "style": "chat", "keys": "vu4wj/3e/ vup 5 c.4gjp4cp32ji ", "expected": "系統更新之後順很多", "english_mode": false}
+{"id": "full_055", "split": "holdout", "category": "full", "style": "chat", "keys": "fu/31; ji3fm,4bp4u6vu84so4bj/6", "expected": "請幫我確認一下內容", "english_mode": false}
+{"id": "full_056", "split": "holdout", "category": "full", "style": "chat", "keys": "j3h0 vu;3t su.6b.4au04c96g41u042; ", "expected": "午餐想吃牛肉麵還是便當", "english_mode": false}
+{"id": "full_057", "split": "holdout", "category": "full", "style": "chat", "keys": "w96j0 2k7wu0 fu45p 2k71u04cj84cp3284", "expected": "台灣的天氣真的變化很大", "english_mode": false}
+{"id": "full_058", "split": "holdout", "category": "full", "style": "chat", "keys": "xu6vu04m3up 1u04g4tl z; 1u04", "expected": "離線語音辨識超方便", "english_mode": false}
+{"id": "full_059", "split": "holdout", "category": "full", "style": "chat", "keys": "1l3cj4up3n 1j4s/6g;4tj06y xul4", "expected": "保護隱私不能上傳資料", "english_mode": false}
+{"id": "full_060", "split": "holdout", "category": "full", "style": "chat", "keys": "5k4w96g.3ru u/6aj4ru,3vu 2j4cp3el ", "expected": "這台手機螢幕解析度很高", "english_mode": false}
+{"id": "full_061", "split": "holdout", "category": "full", "style": "chat", "keys": "ji3ap7vu845. fm4w96s06j06xu;3wu0 ", "expected": "我們下週去台南玩兩天", "english_mode": false}
+{"id": "full_062", "split": "holdout", "category": "full", "style": "chat", "keys": "z042u04z;6ru0 u3ru/ m42u/4cl3xk7", "expected": "飯店房間已經預訂好了", "english_mode": false}
+{"id": "full_063", "split": "holdout", "category": "full", "style": "chat", "keys": "ru42k7294gp zp45/4c04ru041l3d83", "expected": "記得帶身分證和健保卡", "english_mode": false}
+{"id": "full_064", "split": "holdout", "category": "full", "style": "chat", "keys": "5k4ek75j0 04rup42j4u.32u03xji4c.4", "expected": "這個專案進度有點落後", "english_mode": false}
+{"id": "full_065", "split": "holdout", "category": "full", "style": "chat", "keys": "dk4cj4ul fu.6vu84vu/ fu6rul zj41031p3", "expected": "客戶要求下星期交付版本", "english_mode": false}
+{"id": "full_066", "split": "holdout", "category": "full", "style": "chat", "keys": "hk4g4ru,6eji3fm061j4wj/ eji4xk7", "expected": "測試結果全部通過了", "english_mode": false}
+{"id": "full_067", "split": "holdout", "category": "full", "style": "chat", "keys": "ji3vu0 fm41u04xu4g; 2u04xu/31l eji3", "expected": "我先去便利商店領包裹", "english_mode": false}
+{"id": "full_068", "split": "holdout", "category": "full", "style": "chat", "keys": "j94nj/4m06u3ru/ 2l4x.6vu84xk7", "expected": "外送員已經到樓下了", "english_mode": false}
+{"id": "full_069", "split": "holdout", "category": "full", "style": "chat", "keys": "5k4g.3ek vm06xm4zo t;6cl3wu/ ", "expected": "這首歌旋律非常好聽", "english_mode": false}
+{"id": "full_070", "split": "holdout", "category": "full", "style": "chat", "keys": "au/6wu0 ru42k7294m3n03tj ap6", "expected": "明天記得帶雨傘出門", "english_mode": false}
+{"id": "full_071", "split": "holdout", "category": "full", "style": "chat", "keys": "d8 zo 1j6ul4ru8 w;6fm41u/ vu,4vu,4", "expected": "咖啡不要加糖去冰謝謝", "english_mode": false}
+{"id": "full_072", "split": "holdout", "category": "full", "style": "chat", "keys": "up6c;65j035;4g.3vm4zo42ji gl3fu06", "expected": "銀行轉帳手續費多少錢", "english_mode": false}
+{"id": "full_073", "split": "holdout", "category": "full", "style": "chat", "keys": "z8 qul4hjp6y94rm41u3rul4cj061l3", "expected": "發票存載具比較環保", "english_mode": false}
+{"id": "full_074", "split": "holdout", "category": "full", "style": "chat", "keys": "x/3fu4jp 2j4wul6el xu;32j41u3rul4g/32u04", "expected": "冷氣溫度調高兩度比較省電", "english_mode": false}
+{"id": "full_075", "split": "holdout", "category": "full", "style": "chat", "keys": "5. ai4y94ru8 5jo rm4d04vul3gji ", "expected": "週末在家追劇看小說", "english_mode": false}
+{"id": "full_076", "split": "holdout", "category": "full", "style": "chat", "keys": "ru04gp z;6rup wu0 bp6wk41u,62ji ", "expected": "健身房今天人特別多", "english_mode": false}
+{"id": "full_077", "split": "holdout", "category": "full", "style": "chat", "keys": "yji6wu0 l6u,4rup wu0 cl3vu;3gjo4rul4", "expected": "昨天熬夜今天好想睡覺", "english_mode": false}
+{"id": "full_078", "split": "holdout", "category": "full", "style": "chat", "keys": "5k4ek7gj bj4z83283y45p dj94", "expected": "這個輸入法打字真快", "english_mode": false}
+{"id": "full_079", "split": "holdout", "category": "full", "style": "chat", "keys": "y xul4dj41o4zp4u3ru/ ru8 au4j06t/6", "expected": "資料庫備份已經加密完成", "english_mode": false}
+{"id": "full_080", "split": "holdout", "category": "full", "style": "chat", "keys": "fu/31j6ul4j;4ru4ej0 2/ nji3ap6", "expected": "請不要忘記關燈鎖門", "english_mode": false}
+{"id": "full_081", "split": "holdout", "category": "full", "style": "chat", "keys": "j03g;4fu 2u03y94tk 504tj d.3q/4au04", "expected": "晚上七點在車站出口碰面", "english_mode": false}
+{"id": "full_082", "split": "holdout", "category": "full", "style": "chat", "keys": "5k4ru0 h0 wu/ vm ul4wu6fu06m4m, ", "expected": "這間餐廳需要提前預約", "english_mode": false}
+{"id": "full_083", "split": "holdout", "category": "full", "style": "chat", "keys": "su32k7ru04u4zo t;6g6m/4", "expected": "你的建議非常實用", "english_mode": false}
+{"id": "full_084", "split": "holdout", "category": "full", "style": "chat", "keys": "vu0 ru4xj4vu84x965 c.4y94wl3xjp4", "expected": "先記錄下來之後再討論", "english_mode": false}
+{"id": "full_085", "split": "holdout", "category": "full", "style": "chat", "keys": "5k45; 5l4qu04q9 2k7cp3u.3fu4zp ", "expected": "這張照片拍得很有氣氛", "english_mode": false}
+{"id": "full_086", "split": "holdout", "category": "full", "style": "chat", "keys": "au/6wu0 fu4jp y.4ru;4ul42ji tj0 u zj6", "expected": "明天氣溫驟降要多穿衣服", "english_mode": false}
+{"id": "full_087", "split": "holdout", "category": "full", "style": "chat", "keys": "ej/ tk 284e94c96ul42/3j3zp 5j/ ", "expected": "公車大概還要等五分鐘", "english_mode": false}
+{"id": "full_088", "split": "holdout", "category": "full", "style": "chat", "keys": "ji3e; e; tj062;304eo3su3xk7", "expected": "我剛剛傳檔案給你了", "english_mode": false}
+{"id": "full_089", "split": "holdout", "category": "full", "style": "chat", "keys": "5k4ek7ej/ s/6gk4ru42k7cp3wu, vup ", "expected": "這個功能設計得很貼心", "english_mode": false}
+{"id": "full_090", "split": "holdout", "category": "full", "style": "chat", "keys": "vu j;4u6fu,4gjp4xu4rup4vu/6", "expected": "希望一切順利進行", "english_mode": false}
+{"id": "full_091", "split": "holdout", "category": "full", "style": "chat", "keys": "vu,4vu,4su3rup wu0 wk41u,6t. dj/4eji4x96", "expected": "謝謝你今天特別抽空過來", "english_mode": false}
+{"id": "full_092", "split": "holdout", "category": "full", "style": "chat", "keys": "vup g.3ru 2k72u04t6vm4c;6xu4cp3fu;6", "expected": "新手機的電池續航力很強", "english_mode": false}
+{"id": "full_093", "split": "holdout", "category": "full", "style": "chat", "keys": "d9 m06bj03wu3b;4d9 z8 e/4u.3vul4xm4", "expected": "開源軟體讓開發更有效率", "english_mode": false}
+{"id": "full_094", "split": "holdout", "category": "full", "style": "chat", "keys": "5k4zp4fu4cj84gj vu,32k7cp3vu;6vu4", "expected": "這份企劃書寫得很詳細", "english_mode": false}
+{"id": "full_095", "split": "holdout", "category": "full", "style": "chat", "keys": "284ru8 2jo45k4ek7z; vu;4u.3u4ru04a87", "expected": "大家對這個方向有意見嗎", "english_mode": false}
+{"id": "full_096", "split": "holdout", "category": "full", "style": "chat", "keys": "gl jo6vu. 5/4u6vu84ru.4dk3u3g;4vu04", "expected": "稍微修正一下就可以上線", "english_mode": false}
+{"id": "full_097", "split": "holdout", "category": "full", "style": "chat", "keys": "e; e; 2u45p4su3u.3e03rm,62l4a87", "expected": "剛剛地震你有感覺到嗎", "english_mode": false}
+{"id": "full_098", "split": "holdout", "category": "full", "style": "chat", "keys": "j032u03y94u4fu3t vul u,4", "expected": "晚點再一起吃宵夜", "english_mode": false}
+{"id": "full_099", "split": "holdout", "category": "full", "style": "chat", "keys": "5j4su3g/ b4dj94xk4gp wu3ru04d; ", "expected": "祝你生日快樂身體健康", "english_mode": false}
+{"id": "full_100", "split": "holdout", "category": "full", "style": "chat", "keys": "au/6wu0 ru04xj4g;4vul3vup ", "expected": "明天見路上小心", "english_mode": false}
+{"id": "full_x_001", "split": "dev", "category": "full", "style": "chat", "keys": "su3y94e04a862/3vu84ul4t z04a87", "expected": "你在幹嘛等下要吃飯嗎", "english_mode": false}
+{"id": "full_x_002", "split": "dev", "category": "full", "style": "chat", "keys": "5k4ek7tl y04ji3u,3vu;3a93u6ek7", "expected": "這個超讚我也想買一個", "english_mode": false}
+{"id": "full_x_003", "split": "dev", "category": "full", "style": "chat", "keys": "o su3rup wu0 yp3ak7s84ak7j03cjo6x96", "expected": "欸你今天怎麼那麼晚回來", "english_mode": false}
+{"id": "full_x_004", "split": "dev", "category": "full", "style": "chat", "keys": "njo61u042. dk3u3d04su3rm,62u/4ru.4cl3", "expected": "隨便都可以看你決定就好", "english_mode": false}
+{"id": "full_x_005", "split": "dev", "category": "full", "style": "chat", "keys": "e; 1j4vul3vup gjo45l6xk71l4fu041l4fu04", "expected": "剛不小心睡著了抱歉抱歉", "english_mode": false}
+{"id": "full_x_006", "split": "dev", "category": "full", "style": "chat", "keys": "ji3u3ru/ 2l4ap6d.3xk7su3vu84x96187", "expected": "我已經到門口了你下來吧", "english_mode": false}
+{"id": "full_x_007", "split": "dev", "category": "full", "style": "chat", "keys": "au/6wu0 1j6m/4g;410 5p 2k7w94d9 vup ", "expected": "明天不用上班真的太開心", "english_mode": false}
+{"id": "full_x_008", "split": "dev", "category": "full", "style": "chat", "keys": "s84ru0 2u04q962jo4q962l41l42ul4xk7", "expected": "那間店排隊排到爆掉了", "english_mode": false}
+{"id": "full_x_009", "split": "dev", "category": "full", "style": "chat", "keys": "1; ji3xu.6u6zp4j03u42u03eji4fm4s86", "expected": "幫我留一份晚一點過去拿", "english_mode": false}
+{"id": "full_x_010", "split": "dev", "category": "full", "style": "chat", "keys": "c8 xji e; e; y94a;6vu04y94h96d042l4", "expected": "哈囉剛剛在忙現在才看到", "english_mode": false}
+{"id": "full_x_011", "split": "dev", "category": "full", "style": "formal", "keys": "1p3vu4wj/3h93m/41p3ru xu6vu04ru8 au4ru84e.4", "expected": "本系統採用本機離線加密架構", "english_mode": false}
+{"id": "full_x_012", "split": "dev", "category": "full", "style": "formal", "keys": "gj; z; m4ru4m6vu84m,4tj fu0 gj3ck6yji4vu,6u4", "expected": "雙方預計於下月初簽署合作協議", "english_mode": false}
+{"id": "full_x_013", "split": "dev", "category": "full", "style": "formal", "keys": "fu/3m6ru,653b4fu6fu06wu6rul yjo45j/ gp3t861l4el4", "expected": "請於截止日期前提交最終審查報告", "english_mode": false}
+{"id": "full_x_014", "split": "dev", "category": "full", "style": "formal", "keys": "1p3h4e/ vup vu. zj42ji vu;4u35 vul4s/6qu/6ru/3", "expected": "本次更新修復多項已知效能瓶頸", "english_mode": false}
+{"id": "full_x_015", "split": "dev", "category": "full", "style": "formal", "keys": "nji3u.3ek4bp6gk42u/4ru, tj3hjp6m6ru8 au4y xul4dj4", "expected": "所有個人設定皆儲存於加密資料庫", "english_mode": false}
+{"id": "full_x_016", "split": "dev", "category": "full", "style": "formal", "keys": "cjo4u4ru4xj4ru; m6au/6b4g;4j3wj/3u ru4z8 ", "expected": "會議紀錄將於明日上午統一寄發", "english_mode": false}
+{"id": "full_x_017", "split": "dev", "category": "full", "style": "formal", "keys": "u rm4vu; ej0 z83ejo 104xu3y xul41l3cj4yji4u,4", "expected": "依據相關法規辦理資料保護作業", "english_mode": false}
+{"id": "full_x_018", "split": "dev", "category": "full", "style": "formal", "keys": "h96j41l41ul3u3j06t/6ru42j4so41j4ru ck6t/6vm4", "expected": "財務報表已完成季度內部稽核程序", "english_mode": false}
+{"id": "full_x_019", "split": "dev", "category": "full", "style": "formal", "keys": "qu/6ej vu03g45/3wu3u06t6vu84ru;4tl eji4n0 t/6", "expected": "評估顯示整體延遲下降超過三成", "english_mode": false}
+{"id": "full_x_020", "split": "dev", "category": "full", "style": "formal", "keys": "u06z8 wj062jo45/4t6vm4u. cj84ru4u4wu3g3m/4xm4", "expected": "研發團隊正持續優化記憶體使用率", "english_mode": false}
+{"id": "full_x_021", "split": "holdout", "category": "full", "style": "chat", "keys": "5k4xu3194wu0 ul41j6ul4u4fu3fm4t cji3eji ", "expected": "這禮拜天要不要一起去吃火鍋", "english_mode": false}
+{"id": "full_x_022", "split": "holdout", "category": "full", "style": "chat", "keys": "su3g.3ru g41j6g4u.4ao62u04ej0 ru xk7", "expected": "你手機是不是又沒電關機了", "english_mode": false}
+{"id": "full_x_023", "split": "holdout", "category": "full", "style": "chat", "keys": "cl3x87ji35 2l4xk71j6m/4y94su04ji3xk7", "expected": "好啦我知道了不用再唸我了", "english_mode": false}
+{"id": "full_x_024", "split": "holdout", "category": "full", "style": "chat", "keys": "rup wu0 x/32l41l4tj ap6ru42k72ji tj0 u6ru04", "expected": "今天冷到爆出門記得多穿一件", "english_mode": false}
+{"id": "full_x_025", "split": "holdout", "category": "full", "style": "chat", "keys": "e; n9 y94xj4g;4dk3s/6ul4y942/3ji3u6vu84", "expected": "剛塞在路上可能要再等我一下", "english_mode": false}
+{"id": "full_x_026", "split": "holdout", "category": "full", "style": "chat", "keys": "5k4ek7e/3wj65p 2k7cl3cl3vul4i7", "expected": "這個梗圖真的好好笑喔", "english_mode": false}
+{"id": "full_x_027", "split": "holdout", "category": "full", "style": "chat", "keys": "j032u03cjo6ru8 gjp41u04a932u03gjo3eji3cjo6x96", "expected": "晚點回家順便買點水果回來", "english_mode": false}
+{"id": "full_x_028", "split": "holdout", "category": "full", "style": "chat", "keys": "ji3e; e; h96vu;32l4ul4g7z;4y945ji g;4", "expected": "我剛剛才想到鑰匙放在桌上", "english_mode": false}
+{"id": "full_x_029", "split": "holdout", "category": "full", "style": "chat", "keys": "w94tk3xk71875k4u;4rm b06c96dk3u3eji4", "expected": "太扯了吧這樣居然還可以過", "english_mode": false}
+{"id": "full_x_030", "split": "holdout", "category": "full", "style": "chat", "keys": "1u,6j;4xk72/3u6vu84c96ul4fm4ru, vul3q/6u.3", "expected": "別忘了等一下還要去接小朋友", "english_mode": false}
+{"id": "full_x_031", "split": "holdout", "category": "full", "style": "formal", "keys": "1p304gk4ru6dj841j4ap6y m06vu,6wul6m3g6t/6dj/4ej03", "expected": "本案涉及跨部門資源協調與時程控管", "english_mode": false}
+{"id": "full_x_032", "split": "holdout", "category": "full", "style": "formal", "keys": "jo6cj4yji4u,4m4ru4m6xu/6tp6xu;32u0354n42u0356vu/6", "expected": "維護作業預計於凌晨兩點至四點執行", "english_mode": false}
+{"id": "full_x_033", "split": "holdout", "category": "full", "style": "formal", "keys": "bji4u.3bp4ck6u6jp4cj0 u/6xu06vu4ru4gj45 m06vup4vu; ", "expected": "若有任何疑問歡迎聯繫技術支援信箱", "english_mode": false}
+{"id": "full_x_034", "split": "holdout", "category": "full", "style": "formal", "keys": "1p3jp6ru04rup3ej/ 5j0 04so41j4t/6m06t86m,4g3m/4", "expected": "本文件僅供專案內部成員查閱使用", "english_mode": false}
+{"id": "full_x_035", "split": "holdout", "category": "full", "style": "formal", "keys": "fu/3fm,4bp4nji3u.3hk4g404xu4ru, u3wj/ eji4u045/4", "expected": "請確認所有測試案例皆已通過驗證", "english_mode": false}
+{"id": "full_x_036", "split": "holdout", "category": "full", "style": "formal", "keys": "ej/ u/4g; u3t/6sji4m61p35. j3fu06j06t/6rul cji4", "expected": "供應商已承諾於本週五前完成交貨", "english_mode": false}
+{"id": "full_x_037", "split": "holdout", "category": "full", "style": "formal", "keys": "jo4fm,41l35;4cl40 fm06ru04u42u/4fu6e/ vup au4a83", "expected": "為確保帳號安全建議定期更新密碼", "english_mode": false}
+{"id": "full_x_038", "split": "holdout", "category": "full", "style": "formal", "keys": "vup 1031p3284zj6e93g042ji ej/ tj3xu3m3jp32u/4vu/4", "expected": "新版本大幅改善多工處理與穩定性", "english_mode": false}
+{"id": "full_x_039", "split": "holdout", "category": "full", "style": "formal", "keys": "wj/3ru4y xul4vu03g4g3m/45k3xu.6hjp6xm4jp32u/4t/65;3", "expected": "統計資料顯示使用者留存率穩定成長", "english_mode": false}
+{"id": "full_x_040", "split": "holdout", "category": "full", "style": "formal", "keys": "ji3ap7ru; t6vm4fu/ wu/ cjo6djo41u/4u. vu0 vu. 5/4jp4wu6", "expected": "我們將持續傾聽回饋並優先修正問題", "english_mode": false}
+{"id": "hh_001", "split": "dev", "category": "hard_homophone", "keys": "z03u/4jp4wu6", "expected": "反映問題", "english_mode": false}
+{"id": "hh_002", "split": "dev", "category": "hard_homophone", "keys": "cj84vm,6z03u/4", "expected": "化學反應", "english_mode": false}
+{"id": "hh_003", "split": "dev", "category": "hard_homophone", "keys": "ru 1p3fm06xu4", "expected": "基本權利", "english_mode": false}
+{"id": "hh_004", "split": "dev", "category": "hard_homophone", "keys": "x04m/4fm06xu4", "expected": "濫用權力", "english_mode": false}
+{"id": "hh_005", "split": "dev", "category": "hard_homophone", "keys": "1u4vm yjp g.3", "expected": "必須遵守", "english_mode": false}
+{"id": "hh_006", "split": "dev", "category": "hard_homophone", "keys": "g/ cji61u4vm qup3", "expected": "生活必需品", "english_mode": false}
+{"id": "hh_007", "split": "dev", "category": "hard_homophone", "keys": "rul3rul 5;420 ", "expected": "繳交帳單", "english_mode": false}
+{"id": "hh_008", "split": "dev", "category": "hard_homophone", "keys": "5;4cl4au4a83", "expected": "帳號密碼", "english_mode": false}
+{"id": "hh_009", "split": "dev", "category": "hard_homophone", "keys": "zo t;6562k7", "expected": "非常值得", "english_mode": false}
+{"id": "hh_010", "split": "dev", "category": "hard_homophone", "keys": "u/ e9 dk3u3", "expected": "應該可以", "english_mode": false}
+{"id": "hh_011", "split": "dev", "category": "hard_homophone", "keys": "tj/6vup fu32j/4", "expected": "重新啟動", "english_mode": false}
+{"id": "hh_012", "split": "dev", "category": "hard_homophone", "keys": "fm,4bp4so4bj/6", "expected": "確認內容", "english_mode": false}
+{"id": "hh_013", "split": "dev", "category": "hard_homophone", "keys": "rul 294g4vu;4", "expected": "交代事項", "english_mode": false}
+{"id": "hh_014", "split": "dev", "category": "hard_homophone", "keys": "2j4eji4s06ej0 ", "expected": "度過難關", "english_mode": false}
+{"id": "hh_015", "split": "dev", "category": "hard_homophone", "keys": "u3ru/ j06t/6", "expected": "已經完成", "english_mode": false}
+{"id": "hh_016", "split": "dev", "category": "hard_homophone", "keys": "y94ru04au04", "expected": "再見面", "english_mode": false}
+{"id": "hh_017", "split": "dev", "category": "hard_homophone", "keys": "y94104ej/ g4", "expected": "在辦公室", "english_mode": false}
+{"id": "hh_018", "split": "dev", "category": "hard_homophone", "keys": "ql32k7cp3dj94", "expected": "跑得很快", "english_mode": false}
+{"id": "hh_019", "split": "dev", "category": "hard_homophone", "keys": "a04a042k7y.3", "expected": "慢慢地走", "english_mode": false}
+{"id": "hh_020", "split": "dev", "category": "hard_homophone", "keys": "ji32k7g.3ru ", "expected": "我的手機", "english_mode": false}
+{"id": "hh_021", "split": "holdout", "category": "hard_homophone", "keys": "5/4g4g/ au/6", "expected": "正式聲明", "english_mode": false}
+{"id": "hh_022", "split": "holdout", "category": "hard_homophone", "keys": "t/6g4hji4j4", "expected": "程式錯誤", "english_mode": false}
+{"id": "hh_023", "split": "holdout", "category": "hard_homophone", "keys": "t/6g4rul wj/ ", "expected": "城市交通", "english_mode": false}
+{"id": "hh_024", "split": "holdout", "category": "hard_homophone", "keys": "wj/6g656vu/6", "expected": "同時執行", "english_mode": false}
+{"id": "hh_025", "split": "holdout", "category": "hard_homophone", "keys": "ej/ n wj/6g4", "expected": "公司同事", "english_mode": false}
+{"id": "hh_026", "split": "holdout", "category": "hard_homophone", "keys": "vm ul4vu,65j4", "expected": "需要協助", "english_mode": false}
+{"id": "hh_027", "split": "holdout", "category": "hard_homophone", "keys": "ru4vm456vu/6", "expected": "繼續執行", "english_mode": false}
+{"id": "hh_028", "split": "holdout", "category": "hard_homophone", "keys": "2u/420 rup k6", "expected": "訂單金額", "english_mode": false}
+{"id": "hh_029", "split": "holdout", "category": "hard_homophone", "keys": "ejo 2u/4g4vu;4", "expected": "規定事項", "english_mode": false}
+{"id": "hh_030", "split": "holdout", "category": "hard_homophone", "keys": "jo6t654vm4", "expected": "維持秩序", "english_mode": false}
+{"id": "hh_031", "split": "holdout", "category": "hard_homophone", "keys": "0 5j; bj03wu3", "expected": "安裝軟體", "english_mode": false}
+{"id": "hh_032", "split": "holdout", "category": "hard_homophone", "keys": "5/3xu3y xul4", "expected": "整理資料", "english_mode": false}
+{"id": "hh_033", "split": "holdout", "category": "hard_homophone", "keys": "1u4au03j4cjo4", "expected": "避免誤會", "english_mode": false}
+{"id": "hh_034", "split": "holdout", "category": "hard_homophone", "keys": "1l3xu.6ru4xj4", "expected": "保留記錄", "english_mode": false}
+{"id": "hh_035", "split": "holdout", "category": "hard_homophone", "keys": "283qi4ru4xj4", "expected": "打破紀錄", "english_mode": false}
+{"id": "hh_036", "split": "holdout", "category": "hard_homophone", "keys": "qo4ck6g6t/6", "expected": "配合時程", "english_mode": false}
+{"id": "hh_037", "split": "holdout", "category": "hard_homophone", "keys": "ru,653g6ru0 ", "expected": "截止時間", "english_mode": false}
+{"id": "hh_038", "split": "holdout", "category": "hard_homophone", "keys": "zj6ck61ul 5jp3", "expected": "符合標準", "english_mode": false}
+{"id": "hh_039", "split": "holdout", "category": "hard_homophone", "keys": "u/3vu;3z04jo6", "expected": "影響範圍", "english_mode": false}
+{"id": "hh_040", "split": "holdout", "category": "hard_homophone", "keys": "qu/6ej ru,6eji3", "expected": "評估結果", "english_mode": false}
+{"id": "tr_001", "split": "dev", "category": "transposition", "keys": "k54", "expected": "這", "english_mode": false}
+{"id": "tr_002", "split": "dev", "category": "transposition", "keys": "lc3", "expected": "好", "english_mode": false}
+{"id": "tr_003", "split": "dev", "category": "transposition", "keys": ";ej ", "expected": "光", "english_mode": false}
+{"id": "tr_004", "split": "dev", "category": "transposition", "keys": "02u4", "expected": "電", "english_mode": false}
+{"id": "tr_005", "split": "dev", "category": "transposition", "keys": "0wu ", "expected": "天", "english_mode": false}
+{"id": "tr_006", "split": "dev", "category": "transposition", "keys": "us3", "expected": "你", "english_mode": false}
+{"id": "tr_007", "split": "dev", "category": "transposition", "keys": "ij3", "expected": "我", "english_mode": false}
+{"id": "tr_008", "split": "dev", "category": "transposition", "keys": "pc3", "expected": "很", "english_mode": false}
+{"id": "tr_009", "split": "dev", "category": "transposition", "keys": "9dj4", "expected": "快", "english_mode": false}
+{"id": "tr_010", "split": "dev", "category": "transposition", "keys": "o2j4", "expected": "對", "english_mode": false}
+{"id": "tr_011", "split": "dev", "category": "transposition", "keys": "oa6", "expected": "沒", "english_mode": false}
+{"id": "tr_012", "split": "dev", "category": "transposition", "keys": "9y4", "expected": "在", "english_mode": false}
+{"id": "tr_013", "split": "dev", "category": "transposition", "keys": "0d4", "expected": "看", "english_mode": false}
+{"id": "tr_014", "split": "dev", "category": "transposition", "keys": "igj ", "expected": "說", "english_mode": false}
+{"id": "tr_015", "split": "dev", "category": "transposition", "keys": "ke7", "expected": "個", "english_mode": false}
+{"id": "tr_016", "split": "holdout", "category": "transposition", "keys": ";vu3", "expected": "想", "english_mode": false}
+{"id": "tr_017", "split": "holdout", "category": "transposition", "keys": "lu4", "expected": "要", "english_mode": false}
+{"id": "tr_018", "split": "holdout", "category": "transposition", "keys": ".ru4", "expected": "就", "english_mode": false}
+{"id": "tr_019", "split": "holdout", "category": "transposition", "keys": "i2j ", "expected": "多", "english_mode": false}
+{"id": "tr_020", "split": "holdout", "category": "transposition", "keys": "lg3", "expected": "少", "english_mode": false}
+{"id": "tr_021", "split": "holdout", "category": "transposition", "keys": "ocj6", "expected": "回", "english_mode": false}
+{"id": "tr_022", "split": "holdout", "category": "transposition", "keys": "9x6", "expected": "來", "english_mode": false}
+{"id": "tr_023", "split": "holdout", "category": "transposition", "keys": "9d ", "expected": "開", "english_mode": false}
+{"id": "tr_024", "split": "holdout", "category": "transposition", "keys": "9a3", "expected": "買", "english_mode": false}
+{"id": "tr_025", "split": "holdout", "category": "transposition", "keys": "/5j ", "expected": "中", "english_mode": false}
+{"id": "tr_026", "split": "holdout", "category": "transposition", "keys": "mf4", "expected": "去", "english_mode": false}
+{"id": "tr_027", "split": "holdout", "category": "transposition", "keys": "iyj4", "expected": "做", "english_mode": false}
+{"id": "tr_028", "split": "holdout", "category": "transposition", "keys": "813", "expected": "把", "english_mode": false}
+{"id": "tr_029", "split": "holdout", "category": "transposition", "keys": ";b4", "expected": "讓", "english_mode": false}
+{"id": "tr_030", "split": "holdout", "category": "transposition", "keys": "iej4", "expected": "過", "english_mode": false}
+{"id": "num_001", "split": "dev", "category": "numeric_classifier", "preceding": "216", "keys": "vu;4", "expected": "巷", "english_mode": false}
+{"id": "num_002", "split": "dev", "category": "numeric_classifier", "preceding": "共3", "keys": "vu;4", "expected": "項", "english_mode": false}
+{"id": "num_003", "split": "dev", "category": "numeric_classifier", "preceding": "共5", "keys": "1u3", "expected": "筆", "english_mode": false}
+{"id": "num_004", "split": "dev", "category": "numeric_classifier", "preceding": "3", "keys": "1u3", "expected": "比", "english_mode": false}
+{"id": "num_005", "split": "dev", "category": "numeric_classifier", "preceding": "第2", "keys": "103", "expected": "版", "english_mode": false}
+{"id": "num_006", "split": "dev", "category": "numeric_classifier", "preceding": "第3", "keys": "h4", "expected": "次", "english_mode": false}
+{"id": "num_007", "split": "dev", "category": "numeric_classifier", "preceding": "12", "keys": "x.6", "expected": "樓", "english_mode": false}
+{"id": "num_008", "split": "dev", "category": "numeric_classifier", "preceding": "50", "keys": "cl4", "expected": "號", "english_mode": false}
+{"id": "num_009", "split": "dev", "category": "numeric_classifier", "preceding": "100", "keys": "m06", "expected": "元", "english_mode": false}
+{"id": "num_010", "split": "dev", "category": "numeric_classifier", "preceding": "第1", "keys": "5; ", "expected": "章", "english_mode": false}
+{"id": "num_011", "split": "dev", "category": "numeric_classifier", "preceding": "第4", "keys": "ru,6", "expected": "節", "english_mode": false}
+{"id": "num_012", "split": "dev", "category": "numeric_classifier", "preceding": "共8", "keys": "ek7", "expected": "個", "english_mode": false}
+{"id": "num_013", "split": "dev", "category": "numeric_classifier", "preceding": "3", "keys": "su06", "expected": "年", "english_mode": false}
+{"id": "num_014", "split": "dev", "category": "numeric_classifier", "preceding": "5", "keys": "m,4", "expected": "月", "english_mode": false}
+{"id": "num_015", "split": "dev", "category": "numeric_classifier", "preceding": "20", "keys": "b4", "expected": "日", "english_mode": false}
+{"id": "num_016", "split": "holdout", "category": "numeric_classifier", "preceding": "18", "keys": "vu;4", "expected": "巷", "english_mode": false}
+{"id": "num_017", "split": "holdout", "category": "numeric_classifier", "preceding": "有4", "keys": "vu;4", "expected": "項", "english_mode": false}
+{"id": "num_018", "split": "holdout", "category": "numeric_classifier", "preceding": "共12", "keys": "1u3", "expected": "筆", "english_mode": false}
+{"id": "num_019", "split": "holdout", "category": "numeric_classifier", "preceding": "2", "keys": "1u3", "expected": "比", "english_mode": false}
+{"id": "num_020", "split": "holdout", "category": "numeric_classifier", "preceding": "第5", "keys": "103", "expected": "版", "english_mode": false}
+{"id": "num_021", "split": "holdout", "category": "numeric_classifier", "preceding": "第1", "keys": "h4", "expected": "次", "english_mode": false}
+{"id": "num_022", "split": "holdout", "category": "numeric_classifier", "preceding": "7", "keys": "x.6", "expected": "樓", "english_mode": false}
+{"id": "num_023", "split": "holdout", "category": "numeric_classifier", "preceding": "102", "keys": "cl4", "expected": "號", "english_mode": false}
+{"id": "num_024", "split": "holdout", "category": "numeric_classifier", "preceding": "250", "keys": "m06", "expected": "元", "english_mode": false}
+{"id": "num_025", "split": "holdout", "category": "numeric_classifier", "preceding": "第2", "keys": "5; ", "expected": "章", "english_mode": false}
+{"id": "num_026", "split": "holdout", "category": "numeric_classifier", "preceding": "第3", "keys": "ru,6", "expected": "節", "english_mode": false}
+{"id": "num_027", "split": "holdout", "category": "numeric_classifier", "preceding": "共6", "keys": "ek7", "expected": "個", "english_mode": false}
+{"id": "num_028", "split": "holdout", "category": "numeric_classifier", "preceding": "2", "keys": "2j04", "expected": "段", "english_mode": false}
+{"id": "num_029", "split": "holdout", "category": "numeric_classifier", "preceding": "25", "keys": "njo4", "expected": "歲", "english_mode": false}
+{"id": "num_030", "split": "holdout", "category": "numeric_classifier", "preceding": "10", "keys": "ru04", "expected": "件", "english_mode": false}
+{"id": "sh_001", "split": "dev", "category": "shorthand", "keys": "sg1g", "expected": "你是不是", "english_mode": false}
+{"id": "sh_002", "split": "dev", "category": "shorthand", "keys": "1cun", "expected": "不好意思", "english_mode": false}
+{"id": "sh_003", "split": "dev", "category": "shorthand", "keys": "ajw", "expected": "沒問題", "english_mode": false}
+{"id": "sh_004", "split": "dev", "category": "shorthand", "keys": "jga", "expected": "為什麼", "english_mode": false}
+{"id": "sh_005", "split": "dev", "category": "shorthand", "keys": "ya1", "expected": "怎麼辦", "english_mode": false}
+{"id": "sh_006", "split": "dev", "category": "shorthand", "keys": "j52", "expected": "我知道", "english_mode": false}
+{"id": "sh_007", "split": "dev", "category": "shorthand", "keys": "152", "expected": "不知道", "english_mode": false}
+{"id": "sh_008", "split": "dev", "category": "shorthand", "keys": "aev", "expected": "沒關係", "english_mode": false}
+{"id": "sh_009", "split": "dev", "category": "shorthand", "keys": "21f", "expected": "對不起", "english_mode": false}
+{"id": "sh_010", "split": "dev", "category": "shorthand", "keys": "2uv", "expected": "等一下", "english_mode": false}
+{"id": "sh_011", "split": "dev", "category": "shorthand", "keys": "g1g", "expected": "是不是", "english_mode": false}
+{"id": "sh_012", "split": "dev", "category": "shorthand", "keys": "uau", "expected": "有沒有", "english_mode": false}
+{"id": "sh_013", "split": "dev", "category": "shorthand", "keys": "uj", "expected": "因為", "english_mode": false}
+{"id": "sh_014", "split": "dev", "category": "shorthand", "keys": "u5", "expected": "一直", "english_mode": false}
+{"id": "sh_015", "split": "dev", "category": "shorthand", "keys": "ju", "expected": "我要", "english_mode": false}
+{"id": "sh_016", "split": "dev", "category": "shorthand", "keys": "rw", "expected": "今天", "english_mode": false}
+{"id": "sh_017", "split": "dev", "category": "shorthand", "keys": "aw", "expected": "明天", "english_mode": false}
+{"id": "sh_018", "split": "dev", "category": "shorthand", "keys": "gr", "expected": "時間", "english_mode": false}
+{"id": "sh_019", "split": "dev", "category": "shorthand", "keys": "jw", "expected": "問題", "english_mode": false}
+{"id": "sh_020", "split": "dev", "category": "shorthand", "keys": "2r", "expected": "大家", "english_mode": false}
+{"id": "sh_021", "split": "dev", "category": "shorthand", "keys": "vv", "expected": "謝謝", "english_mode": false}
+{"id": "sh_022", "split": "dev", "category": "shorthand", "keys": "bw", "expected": "軟體", "english_mode": false}
+{"id": "sh_023", "split": "dev", "category": "shorthand", "keys": "gr", "expected": "手機", "english_mode": false}
+{"id": "sh_024", "split": "dev", "category": "shorthand", "keys": "2s", "expected": "電腦", "english_mode": false}
+{"id": "sh_025", "split": "dev", "category": "shorthand", "keys": "wj", "expected": "台灣", "english_mode": false}
+{"id": "sh_026", "split": "holdout", "category": "shorthand", "keys": "52a", "expected": "真的嗎", "english_mode": false}
+{"id": "sh_027", "split": "holdout", "category": "shorthand", "keys": "1ds", "expected": "不可能", "english_mode": false}
+{"id": "sh_028", "split": "holdout", "category": "shorthand", "keys": "uedu", "expected": "應該可以", "english_mode": false}
+{"id": "sh_029", "split": "holdout", "category": "shorthand", "keys": "t12", "expected": "差不多", "english_mode": false}
+{"id": "sh_030", "split": "holdout", "category": "shorthand", "keys": "uvy", "expected": "一下子", "english_mode": false}
+{"id": "sh_031", "split": "holdout", "category": "shorthand", "keys": "a1z", "expected": "沒辦法", "english_mode": false}
+{"id": "sh_032", "split": "holdout", "category": "shorthand", "keys": "1cj", "expected": "不好玩", "english_mode": false}
+{"id": "sh_033", "split": "holdout", "category": "shorthand", "keys": "cr1r", "expected": "好久不見", "english_mode": false}
+{"id": "sh_034", "split": "holdout", "category": "shorthand", "keys": "uxgz", "expected": "一路順風", "english_mode": false}
+{"id": "sh_035", "split": "holdout", "category": "shorthand", "keys": "gwrd", "expected": "身體健康", "english_mode": false}
+{"id": "sh_036", "split": "holdout", "category": "shorthand", "keys": "be5c", "expected": "人工智慧", "english_mode": false}
+{"id": "sh_037", "split": "holdout", "category": "shorthand", "keys": "gbz", "expected": "輸入法", "english_mode": false}
+{"id": "sh_038", "split": "holdout", "category": "shorthand", "keys": "ruw", "expected": "記憶體", "english_mode": false}
+{"id": "sh_039", "split": "holdout", "category": "shorthand", "keys": "dc", "expected": "開會", "english_mode": false}
+{"id": "sh_040", "split": "holdout", "category": "shorthand", "keys": "v1", "expected": "下班", "english_mode": false}
+{"id": "sh_041", "split": "holdout", "category": "shorthand", "keys": "g1", "expected": "上班", "english_mode": false}
+{"id": "sh_042", "split": "holdout", "category": "shorthand", "keys": "cr", "expected": "回家", "english_mode": false}
+{"id": "sh_043", "split": "holdout", "category": "shorthand", "keys": "tz", "expected": "吃飯", "english_mode": false}
+{"id": "sh_044", "split": "holdout", "category": "shorthand", "keys": "vc", "expected": "喜歡", "english_mode": false}
+{"id": "sh_045", "split": "holdout", "category": "shorthand", "keys": "ev", "expected": "感謝", "english_mode": false}
+{"id": "sh_046", "split": "holdout", "category": "shorthand", "keys": "vu", "expected": "需要", "english_mode": false}
+{"id": "sh_047", "split": "holdout", "category": "shorthand", "keys": "2b", "expected": "當然", "english_mode": false}
+{"id": "sh_048", "split": "holdout", "category": "shorthand", "keys": "wb", "expected": "突然", "english_mode": false}
+{"id": "sh_049", "split": "holdout", "category": "shorthand", "keys": "-f", "expected": "而且", "english_mode": false}
+{"id": "sh_050", "split": "holdout", "category": "shorthand", "keys": "0f", "expected": "安全", "english_mode": false}
+{"id": "en_001", "split": "dev", "category": "mixed_en", "keys": "meetign", "expected": "meeting", "english_mode": false}
+{"id": "en_002", "split": "dev", "category": "mixed_en", "keys": "meeting", "expected": "meeting", "english_mode": false}
+{"id": "en_003", "split": "dev", "category": "mixed_en", "keys": "helo", "expected": "hello", "english_mode": false}
+{"id": "en_004", "split": "dev", "category": "mixed_en", "keys": "thnaks", "expected": "thanks", "english_mode": false}
+{"id": "en_005", "split": "dev", "category": "mixed_en", "keys": "plase", "expected": "please", "english_mode": false}
+{"id": "en_006", "split": "dev", "category": "mixed_en", "keys": "pyhton", "expected": "python", "english_mode": false}
+{"id": "en_007", "split": "dev", "category": "mixed_en", "keys": "dokcer", "expected": "docker", "english_mode": false}
+{"id": "en_008", "split": "dev", "category": "mixed_en", "keys": "andriod", "expected": "android", "english_mode": false}
+{"id": "en_009", "split": "dev", "category": "mixed_en", "keys": "iphoen", "expected": "iphone", "english_mode": false}
+{"id": "en_010", "split": "dev", "category": "mixed_en", "keys": "porject", "expected": "project", "english_mode": false}
+{"id": "en_011", "split": "dev", "category": "mixed_en", "keys": "scheudle", "expected": "schedule", "english_mode": false}
+{"id": "en_012", "split": "dev", "category": "mixed_en", "keys": "tomorow", "expected": "tomorrow", "english_mode": false}
+{"id": "en_013", "split": "dev", "category": "mixed_en", "keys": "cofee", "expected": "coffee", "english_mode": false}
+{"id": "en_014", "split": "dev", "category": "mixed_en", "keys": "lucnh", "expected": "lunch", "english_mode": false}
+{"id": "en_015", "split": "dev", "category": "mixed_en", "keys": "emial", "expected": "email", "english_mode": false}
+{"id": "en_016", "split": "dev", "category": "mixed_en", "keys": "udpate", "expected": "update", "english_mode": false}
+{"id": "en_017", "split": "dev", "category": "mixed_en", "keys": "sevrer", "expected": "server", "english_mode": false}
+{"id": "en_018", "split": "dev", "category": "mixed_en", "keys": "github", "expected": "github", "english_mode": false}
+{"id": "en_019", "split": "dev", "category": "mixed_en", "keys": "deisgn", "expected": "design", "english_mode": false}
+{"id": "en_020", "split": "dev", "category": "mixed_en", "keys": "reveiw", "expected": "review", "english_mode": false}
+{"id": "en_021", "split": "dev", "category": "mixed_en", "keys": "line", "expected": "line", "english_mode": false}
+{"id": "en_022", "split": "dev", "category": "mixed_en", "keys": "ok", "expected": "ok", "english_mode": false}
+{"id": "en_023", "split": "dev", "category": "mixed_en", "keys": "bug", "expected": "bug", "english_mode": false}
+{"id": "en_024", "split": "dev", "category": "mixed_en", "keys": "app", "expected": "app", "english_mode": false}
+{"id": "en_025", "split": "dev", "category": "mixed_en", "keys": "good", "expected": "good", "english_mode": false}
+{"id": "en_026", "split": "holdout", "category": "mixed_en", "keys": "keybaord", "expected": "keyboard", "english_mode": false}
+{"id": "en_027", "split": "holdout", "category": "mixed_en", "keys": "offlien", "expected": "offline", "english_mode": false}
+{"id": "en_028", "split": "holdout", "category": "mixed_en", "keys": "privcay", "expected": "privacy", "english_mode": false}
+{"id": "en_029", "split": "holdout", "category": "mixed_en", "keys": "batteyr", "expected": "battery", "english_mode": false}
+{"id": "en_030", "split": "holdout", "category": "mixed_en", "keys": "mesage", "expected": "message", "english_mode": false}
+{"id": "en_031", "split": "holdout", "category": "mixed_en", "keys": "weekned", "expected": "weekend", "english_mode": false}
+{"id": "en_032", "split": "holdout", "category": "mixed_en", "keys": "mornign", "expected": "morning", "english_mode": false}
+{"id": "en_033", "split": "holdout", "category": "mixed_en", "keys": "tonihgt", "expected": "tonight", "english_mode": false}
+{"id": "en_034", "split": "holdout", "category": "mixed_en", "keys": "confrim", "expected": "confirm", "english_mode": false}
+{"id": "en_035", "split": "holdout", "category": "mixed_en", "keys": "relase", "expected": "release", "english_mode": false}
+{"id": "en_036", "split": "holdout", "category": "mixed_en", "keys": "fetaure", "expected": "feature", "english_mode": false}
+{"id": "en_037", "split": "holdout", "category": "mixed_en", "keys": "verison", "expected": "version", "english_mode": false}
+{"id": "en_038", "split": "holdout", "category": "mixed_en", "keys": "tetsing", "expected": "testing", "english_mode": false}
+{"id": "en_039", "split": "holdout", "category": "mixed_en", "keys": "netwrok", "expected": "network", "english_mode": false}
+{"id": "en_040", "split": "holdout", "category": "mixed_en", "keys": "borwser", "expected": "browser", "english_mode": false}
+{"id": "en_041", "split": "holdout", "category": "mixed_en", "keys": "acocunt", "expected": "account", "english_mode": false}
+{"id": "en_042", "split": "holdout", "category": "mixed_en", "keys": "proifle", "expected": "profile", "english_mode": false}
+{"id": "en_043", "split": "holdout", "category": "mixed_en", "keys": "settign", "expected": "setting", "english_mode": false}
+{"id": "en_044", "split": "holdout", "category": "mixed_en", "keys": "suport", "expected": "support", "english_mode": false}
+{"id": "en_045", "split": "holdout", "category": "mixed_en", "keys": "probelm", "expected": "problem", "english_mode": false}
+{"id": "en_046", "split": "holdout", "category": "mixed_en", "keys": "teh", "expected": "the", "english_mode": true}
+{"id": "en_047", "split": "holdout", "category": "mixed_en", "keys": "form", "expected": "from", "english_mode": true}
+{"id": "en_048", "split": "holdout", "category": "mixed_en", "keys": "wiht", "expected": "with", "english_mode": true}
+{"id": "en_049", "split": "holdout", "category": "mixed_en", "keys": "chekc", "expected": "check", "english_mode": true}
+{"id": "en_050", "split": "holdout", "category": "mixed_en", "keys": "biuld", "expected": "build", "english_mode": true}
