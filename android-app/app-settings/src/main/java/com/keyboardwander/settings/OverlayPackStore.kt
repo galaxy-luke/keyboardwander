@@ -13,7 +13,7 @@ import java.security.MessageDigest
  *
  * Security & Integrity invariants:
  *  - Zero executable code: validates exact 64-byte `FKDICT01` header for `kind` 4/5/6 only.
- *  - Enforces file bounds (`64B..32MB`), `format_version == 1`, `min_abi_version <= 6`,
+ *  - Enforces file bounds (`64B..32MB`), `format_version == 1`, `min_abi_version <= 7`,
  *    overflow-safe table/strpool bounds, AND verifies `payload_sha256[8]` over bytes `[64..size)`.
  *  - Atomic promote with `.prev/<name>.prev` backup enabling 1-click rollback (swappable).
  *  - Sidecar directories (`.meta/`, `.prev/`) are ignored by `:ime`'s `OverlayPackMountRegistry`.
@@ -31,7 +31,7 @@ object OverlayPackStore {
     const val HEADER_BYTES = 64
     const val FORMAT_VERSION = 1
     /** Mirrors `NativeCoreEngine.EXPECTED_ABI_VERSION` without loading native libs during JVM tests. */
-    const val SUPPORTED_MAX_ABI_VERSION = 6
+    const val SUPPORTED_MAX_ABI_VERSION = 7
     const val KIND_TOPIC_PACK = 4
     const val KIND_DICTPATCH = 5
     const val KIND_NGRAM = 6

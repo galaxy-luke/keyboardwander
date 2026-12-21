@@ -42,7 +42,7 @@
           <div class="eyebrow">海鹽薄荷 · Breeze Mint · Android 物理零聯網鍵盤</div>
           <h1>鍵盤漫遊 Keyboard-Wander<br />你的每一句話，只屬於你。</h1>
           <p class="lead">
-            將台灣道地注音簡拼、按反容錯、長句分段改詞、數字量詞語境選字、<code>均 / 聊 / 書</code> 風格切換、多元拼音雙拼、中英離線滑行與 4 階即時離線語音融為一體。
+            將台灣道地注音簡拼、按反容錯、長句分段改詞、數字量詞語境選字、<code>均 / 聊 / 書</code> 風格切換、加密個人自造詞庫與純文字外部字典匯入、多元拼音雙拼、中英離線滑行與 4 階即時離線語音融為一體。
             秉持資料安全第一性原則：預設 100% 離線不連網、絕不上線外傳，僅於您自主需求時切換 Google 系統語音。
           </p>
           <div class="pledge-row">
@@ -171,9 +171,9 @@
             <p>工具列一鍵切換 <code>[繁 / 簡]</code>，除了字形轉換，更支援台灣／大陸慣用詞自動互轉（例如「軟體 ↔ 软件」）。</p>
           </article>
           <article class="card">
-            <span class="tag">透明可控 ＆ 擴充詞包</span>
-            <h3>單筆忘詞、宣告式 .fkdict 詞包與一鍵回滾</h3>
-            <p>候選詞<strong>長按即可單筆忘記學習權重</strong>，金庫頁支援搜尋與刪除已學詞彙；設定頁可本機匯入純資料型 <code>TopicPack</code> / <code>DictPatch</code> / <code>NgramTable</code>（強制校驗 <code>payload_sha256</code> 與 ABI，並顯示 <code>BLAKE3-512</code> / <code>SHA-512</code> 稽核指紋），鍵盤唯讀 <code>mmap</code> 掛載且保留 <code>.prev</code> 供一鍵回滾。</p>
+            <span class="tag">個人詞庫 ＆ 擴充詞包</span>
+            <h3>個人自造詞庫、純文字外部匯入與單筆忘詞</h3>
+            <p>支援<strong>個人自造詞庫（最高 10,000 筆、直接參與整句自動選字）</strong>與<strong>純文字外部字典自動偵測匯入</strong>（<code>kw-dict-v1</code> CSV/TSV/JSON、新酷音、自然、小麥、微軟 TXT、Rime、Gboard ZIP、Apple plist；僅於記憶體解析、絕不讀取外部 SQLite 或閉源二進位檔，匯入即以 SQLCipher AES-256 加密）。候選詞<strong>長按即可單筆忘記學習權重</strong>，並支援本機匯入 <code>TopicPack</code> / <code>DictPatch</code> / <code>NgramTable</code>（<code>.fkdict</code>）與一鍵回滾。</p>
           </article>
           <article class="card">
             <span class="tag">手感音效 ＆ 記憶隔離</span>
@@ -244,7 +244,7 @@
           <article class="card">
             <span class="tag">AES-256 + StrongBox</span>
             <h3>SQLCipher 加密個人字典 ＆ .keyboardwanderbak 換機備份</h3>
-            <p>個人快捷詞庫與學習詞頻全程存於 <strong>SQLCipher AES-256</strong>（硬體 StrongBox / TEE 金鑰保護），絕不產生明文快照；換機匯出 <code>.keyboardwanderbak</code> 採 <strong>Argon2id + XChaCha20-Poly1305</strong> 端對端加密，無需任何雲端帳號。</p>
+            <p>個人自造詞庫（10,000 筆）、快捷片語與學習詞頻全程存於 <strong>SQLCipher AES-256</strong>（硬體 StrongBox / TEE 金鑰保護），絕不產生明文快照；純文字外部字典僅於記憶體解析不寫暫存明文，並於裝甲態／鎖屏即時歸零。換機匯出 <code>.keyboardwanderbak</code> 採 <strong>Argon2id + XChaCha20-Poly1305</strong> 端對端加密（含個人自造詞），無需任何雲端帳號。</p>
           </article>
           <article class="card">
             <span class="tag">自動裝甲防護</span>
@@ -394,7 +394,7 @@
           <article class="card">
             <div class="step-num">5</div>
             <h3>中英關聯字微調 ＆ 加密個人字典</h3>
-            <p>在「進階 → 中文輸入法、鍵盤尺寸與手感」個別開關中文聯想、注音無聲調／首碼簡拼、英文建議與自動校正；於「進階 → 加密個人字典 ＆ 換機備份」管理快捷碼與匯出加密 <code>.keyboardwanderbak</code>。</p>
+            <p>在「進階 → 中文輸入法、鍵盤尺寸與手感」個別開關中文聯想、注音無聲調／首碼簡拼、英文建議與自動校正；於「進階 → 加密個人字典 ＆ 換機備份」管理個人自造詞庫、匯入純文字外部字典（自動偵測與預覽確認）、快捷碼與匯出加密 <code>.keyboardwanderbak</code>。</p>
           </article>
           <article class="card" id="download">
             <div class="step-num">6</div>
@@ -463,6 +463,11 @@
                   <td><strong>觸覺波形、機械音效 ＆ 口語標點</strong></td>
                   <td><code>進階</code> → <code>中文輸入法、鍵盤尺寸與手感</code>、<code>基本</code> 語音膠囊色與口語標點規則區</td>
                   <td>可自訂觸覺波形、機械音效預設、10 組收音膠囊配色（預設海鹽薄荷），以及離線語音口語標點加密規則</td>
+                </tr>
+                <tr>
+                  <td><strong>個人自造詞庫 ＆ 外部純文字字典匯入（<code>kw-dict-v1</code>）</strong></td>
+                  <td><code>進階</code> → <code>加密個人字典 ＆ 換機備份</code></td>
+                  <td>支援手動新增個人整句自造詞（留空自動補音）與純文字多格式自動偵測匯入；預覽後可選合併或覆蓋舊外部詞，亦可一鍵清除外部匯入詞；絕不讀取 <code>.db</code> 或閉源二進位檔</td>
                 </tr>
                 <tr>
                   <td><strong>宣告式擴充詞包與熱修 (.fkdict)</strong></td>

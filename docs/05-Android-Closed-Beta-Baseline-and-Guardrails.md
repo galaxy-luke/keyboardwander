@@ -1,7 +1,7 @@
 # Android 封測期工程基線、版本矩陣、架構內購與防回歸百科
 
 > **文件定位**：本文件為 **鍵盤漫遊（Keyboard-Wander）** 在 **Android Google Play 封閉測試（Closed Testing）** 階段的單一完整參考手冊，涵蓋版本號與依賴矩陣、三行程架構、跨行程契約與 Play Billing 內購（加購／自願贊助）規格、資料資產清冊、已實作功能、工程與資安紅線、專案進度漂移，以及歷史已修 Bug、系統衝突與防復發守則。
-> **使用原則**：凡未來提交任何新功能、修改建置／依賴／IPC／UI，或進行除錯時，必先參照本文件與 [AGENTS.md](../AGENTS.md)，嚴防重複踩雷或破壞物理隔離紅線。（最新基線：`v1.4.21 / versionCode 78`；Phase 1–3D 系統強化與 Review 修復詳見 [06-System-Hardening-Architecture-and-Progress.md](./06-System-Hardening-Architecture-and-Progress.md)）
+> **使用原則**：凡未來提交任何新功能、修改建置／依賴／IPC／UI，或進行除錯時，必先參照本文件與 [AGENTS.md](../AGENTS.md)，嚴防重複踩雷或破壞物理隔離紅線。（最新基線：`v1.5.3 / versionCode 82`，含 `ABI v7` / `EncryptedUserDb v3` / 純文字外部個人字典匯入規格 [07-External-Dictionary-Format-Spec.md](./07-External-Dictionary-Format-Spec.md)，Phase 1–3D 強化詳見 [06-System-Hardening-Architecture-and-Progress.md](./06-System-Hardening-Architecture-and-Progress.md)）
 
 ---
 
@@ -11,9 +11,9 @@
 | :--- | :--- |
 | **適用階段** | Android Google Play 封閉測試（Closed Testing Baseline） |
 | **快照日期** | `2026-12-21` |
-| **Git 基準版本** | `2f674a6`（`v1.4.21 / 78` 發版基線；其後 Phase 1–3D 系統強化與 Review 修復見 [06-System-Hardening-Architecture-and-Progress.md](./06-System-Hardening-Architecture-and-Progress.md)） |
+| **Git 基準版本** | `v1.5.3 / 82`（承接 `831c7cd`；`v1.4.21 / 78` 以後之 Phase 1–3D 系統強化與審查修復見 [06-System-Hardening-Architecture-and-Progress.md](./06-System-Hardening-Architecture-and-Progress.md)） |
 | **套件識別碼（永久鎖定）** | `com.keyboardwander.ime` |
-| **現行版號** | `versionName = "1.4.21"` ／ `versionCode = 78` |
+| **現行版號** | `versionName = "1.5.3"` ／ `versionCode = 82` |
 | **Store Listing 應用程式名稱** | 繁中 `鍵盤漫遊 Keyboard-Wander 隱私輸入法`｜英文 `Keyboard-Wander` |
 | **Store 類別與分級** | 工具（Tools）｜普遍級（Everyone / IARC 3+） |
 | **官網與更新總機** | `https://keyboardwander.kiliancraft.com`（隱私 `/privacy`、條款 `/terms`、聯絡 `/#contact`、更新清單 `/manifest.json`） |
@@ -27,7 +27,7 @@
 | :--- | :--- | :--- | :--- |
 | **早期開發期** | `FongKey` | `com.fongkey.ime` / `.fongkeybak` | `v0.6.0`（`5380a21`）～ `v1.3.0-android-release-ready`（`c704de7`） |
 | **過渡更名期** | `FengKey`（風之鍵盤） | `com.fengkey.ime` / `feng543-workshop.com` | `v1.3.0-fengkey-launch`（`2b89f09`） |
-| **現行永久鎖定** | **`Keyboard-Wander`（鍵盤漫遊）** | **`com.keyboardwander.ime`** / **`.keyboardwanderbak`** / **`keyboardwander.kiliancraft.com`** | `43373b0` 起至今 **`v1.4.21 (78)`** |
+| **現行永久鎖定** | **`Keyboard-Wander`（鍵盤漫遊）** | **`com.keyboardwander.ime`** / **`.keyboardwanderbak`** / **`keyboardwander.kiliancraft.com`** | `43373b0` 起至今 **`v1.5.3 (82)`** |
 
 ---
 
@@ -76,15 +76,15 @@
 
 | 契約／格式名稱 | 定義位置 | 現行版本 | 格式規格與升版遷移規則 |
 | :--- | :--- | :---: | :--- |
-| **C Engine ABI** | [keyboard_wander_core.h](../core-engine/include/keyboard_wander_core.h) | **`FK_ABI_VERSION = 6`** | 結構體大小與版本雙重校驗；`v2` V1.1 分段改詞、`v3` `TopicPack`/`DictPatch`/`get_nbest`、`v4` `NgramTable` (`kind=6`) 雙風格 Bigram DP、`v5`（Phase 3）新增 `fk_engine_remove_user_boost` 單筆忘記學習權重、`v6`（Phase 3C）新增 `fk_metrics_t.ngram_hit_rate_permille`。 |
+| **C Engine ABI** | [keyboard_wander_core.h](../core-engine/include/keyboard_wander_core.h) | **`FK_ABI_VERSION = 7`** | 結構體大小與版本雙重校驗；`v2` V1.1 分段改詞、`v3` `TopicPack`/`DictPatch`/`get_nbest`、`v4` `NgramTable` (`kind=6`) 雙風格 Bigram DP、`v5`（Phase 3）新增 `fk_engine_remove_user_boost` 單筆忘記學習權重、`v6`（Phase 3C）新增 `fk_metrics_t.ngram_hit_rate_permille`、`v7`（`v1.5.3`）新增 `fk_engine_set_user_phrases` / `fk_engine_clear_user_phrases` 加密來源記憶體個人詞庫。 |
 | **零拷貝二進位詞庫** | [fkdict_reader.hpp](../core-engine/src/fkdict_reader.hpp) | **`format_version = 1`** | Magic `FKDICT01`、固定 `64 bytes` 標頭、`kind = 1`（Shorthand）/ `2`（SymSpellEn）/ `3`（Pinyin）/ `4`（TopicPack）/ `5`（DictPatch）/ `6`（NgramTable）。 |
 | **跨行程偏好設定** | [KeyboardWanderPrefs.kt](../android-app/ipc-contract/src/main/java/com/keyboardwander/ipc/KeyboardWanderPrefs.kt) | **`CURRENT_SCHEMA_VERSION = 15`** | 遷移實碼：`schema < 3` 啟用裝甲剪貼簿與翻譯鍵；`schema < 4` 啟用工具列與候選列自動收合；`schema < 7` 預設關閉 `zhuyinMixedEnglish`；`schema < 10` 一次遷移開啟 `showToolbarVoiceIcon = true` 並加入 `voiceCapsuleColor`；`schema 11` 加入 V1.1 注音三項預設開啟；`schema 12` 加入 `sideEdgePaddingDp`；`schema < 13` 遷移 `sideEdgePaddingDp` 舊預設 `8 -> 4 dp` 與 3 階單引擎 `voiceEngineMode`；`schema 14` 擴充觸覺／機械音效預設、口語標點與加密規則、每 App 中英／繁簡記憶、`Streaming Zipformer-zh-14M`（`VOICE_STREAMING_ZH = 5`）、10 組收音膠囊配色（預設海鹽薄荷 `5`）與 8 方向縫隙邊界偵測 `keyGapBoundarySensing`；`schema 15` 新增預設關閉之 `zhuyinShowRawKeys`（未完成音節顯示原始按鍵）與 `offlinePunctSuggestEnabled`（非破壞性離線一鍵補標點建議 chip）。 |
 | **語音 IPC 協定** | [VoiceContract.kt](../android-app/ipc-contract/src/main/java/com/keyboardwander/ipc/VoiceContract.kt) | **`PROTOCOL_VERSION = 4`** | 狀態 `0..5`（含手動 `4` 與靜默超時 `5`）、Phase `0/1`、錯誤碼 `1..5`、計量間隔 `45ms`/`40ms`、倒數窗 `3,500ms`。 |
 | **加密換機備份** | [KeyboardWanderBackupCodec.kt](../android-app/ipc-contract/src/main/java/com/keyboardwander/ipc/KeyboardWanderBackupCodec.kt) | **`SCHEMA_VERSION = 1`** | `.keyboardwanderbak`：56B `FKBAK01` AAD + Argon2id + XChaCha20-Poly1305 + 16B MAC，固定額外開銷 `FK_BACKUP_OVERHEAD_BYTES = 72`。 |
-| **個人加密資料庫** | [EncryptedUserDb.kt](../android-app/ipc-contract/src/main/java/com/keyboardwander/ipc/EncryptedUserDb.kt) | **`SCHEMA_VERSION = 2`** | `fk_user.db`（AES-256）；核心 `InMemoryUserDb.kMaxEntries = 8,192`（Phase 3 提升並支援單筆忘記）、`500` 筆快捷（trigger ≤ 32、expansion ≤ 512）。 |
+| **個人加密資料庫** | [EncryptedUserDb.kt](../android-app/ipc-contract/src/main/java/com/keyboardwander/ipc/EncryptedUserDb.kt) | **`SCHEMA_VERSION = 3`** | `fk_user.db`（AES-256）；核心 `InMemoryUserDb.kMaxEntries = 8,192`（Phase 3 提升並支援單筆忘記）、`500` 筆快捷（trigger ≤ 32、expansion ≤ 512）；`v3`（`v1.5.3`）新增 `user_phrase` 資料表（上限 `MAX_USER_PHRASES = 10,000`、`MAX_USER_PHRASES_UTF8_BYTES = 1,900,000`）與外部純文字字典匯入轉接器（詳見 [07-External-Dictionary-Format-Spec.md](./07-External-Dictionary-Format-Spec.md)）。 |
 | **Zero-PII Debug 報表** | [worker.js](../admin-console/src/worker.js) | **`keyboardwander-zero-pii-v1`** | 上限 `16 KB` JSON；Worker 僅白名單保留 `17` 個純數值指標欄位（原 12 個＋`active_packs`、`dictpatch_loaded`、`ngram_loaded`、`style_profile`、`ngram_hit_rate_permille`）。 |
 
-### 1.5 App 完整版本演進里程碑（`versionCode 19 → 78`）
+### 1.5 App 完整版本演進里程碑（`versionCode 19 → 82`）
 
 | 階段 | `versionCode` | `versionName` | 核心交付與修正里程碑 |
 | :--- | :---: | :--- | :--- |
@@ -118,7 +118,11 @@
 | **VAD/ORT 執行緒調優** | `74` | `1.4.17` | 移除永久預覽黑名單、收緊 VAD 切塊、動態縮放 ORT 執行緒並將 `VoiceBarView` 限幀至 `30 FPS`（`df6d297`）。 |
 | **串流即時離線語音** | `75`–`76` | `1.4.18`–`1.4.19` | 新增第 4 套離線語音包 **`Streaming Zipformer-zh-14M`**（~25 MB，Apache-2.0，`VOICE_STREAMING_ZH = 5`），並於開啟語音時主動推薦下載（`3f1ceda`、`015eccd`）。 |
 | **10 組膠囊色＋8 向偵測** | `77` | `1.4.20` | 擴充為 10 組配對收音膠囊配色（預設海鹽薄荷 `5`）並新增 8 方向縫隙邊界偵測 [KeyHitResolver.kt](../android-app/ime/src/main/java/com/keyboardwander/ime/KeyHitResolver.kt) `keyGapBoundarySensing`（`e793a06`）。 |
-| **現行封測基線（首字防截斷）** | **`78`** | **`1.4.21`** | 消除離線語音首字截斷並加快串流即時起音輸出（`2f674a6`）。 |
+| **首字防截斷** | `78` | `1.4.21` | 消除離線語音首字截斷並加快串流即時起音輸出（`2f674a6`）。 |
+| **Phase 1–3D 升版** | `79` | `1.5.0` | 完成 Phase 1–3D 系統強化、Review 修復、22 佈景 WCAG AA 對比稽核與網站同步後升版（`9845c3f`）。 |
+| **第一輪審查修復** | `80` | `1.5.1` | 恢復 `AudioRecord` 1 秒緩衝、硬化 `protect_top1` 防重排／防覆寫不變量與修正註解文案（`acfa1be`）。 |
+| **Track R 修復** | `81` | `1.5.2` | 防止 Track R 聲母顛倒搶走無聲調多音節詞（`831c7cd`）。 |
+| **現行封測基線（個人自造詞庫＆外部匯入）** | **`82`** | **`1.5.3`** | ABI v7 個人自造詞庫（10,000 筆、參與整句選字）、SQLCipher v3 與純文字外部詞庫自動偵測匯入（`kw-dict-v1` CSV/TSV/JSON、新酷音、自然、小麥、微軟、Rime、Gboard、Apple plist）、窄範圍 Track R 空白鍵修正與 M1–M4 / M4c 審查硬化。 |
 
 ### 1.6 Release 簽章 Keystore 規格與 AAB 打包參數
 
@@ -364,7 +368,7 @@ flowchart TD
 
 ### 6.1 目前進度狀態
 
-* ✅ **已完成並進入 Android 封測（Stage 0 ＋ Stage 1 ＋ Phase 1–3D 系統強化，`v1.4.21 / 78`）**：C++ 核心引擎（ABI v6）通過 PC Gate 1–4；Android 三行程完整版（Prefs v15 / EncryptedUserDb v2 / 8 AIDL）、Play Billing 9.2.1、商店資產包與 Cloudflare Workers/D1/R2/Zero Trust 後台皆已就緒（最新明細見 `docs/06`）。
+* ✅ **已完成並進入 Android 封測（Stage 0 ＋ Stage 1 ＋ Phase 1–3D ＋ `v1.5.3 / 82`）**：C++ 核心引擎（ABI v7）通過 PC Gate 1–4；Android 三行程完整版（Prefs v15 / EncryptedUserDb v3 / 8 AIDL）、Play Billing 9.2.1、商店資產包與 Cloudflare Workers/D1/R2/Zero Trust 後台皆已就緒（最新明細見 `docs/06`）。
 * ⏳ **封測／正式上架前尚待補齊項目**：
   1. **釘死抗量子根公鑰**：[ManifestUpdater.kt](../android-app/app-settings/src/main/java/com/keyboardwander/settings/ManifestUpdater.kt) 的 `PINNED_ED25519_PK_B64` 與 `PINNED_MLDSA65_PK_B64` 目前為空字串（Fail-Closed 保護中），啟用雲端清單前須本機執行 `fk_signer keygen` 並填入公鑰。
   2. **Play Console 封測驗證與內購商品啟用**：個人帳號須跑滿封閉測試規則，並在後台建立啟用 3 個同名消耗型商品 ID（`keyboardwander_tip_coffee` / `boba` / `armor`）。

@@ -522,6 +522,31 @@ Java_com_keyboardwander_coreffi_NativeCoreEngine_nativeClearUserBoosts(JNIEnv* /
   }
 }
 
+JNIEXPORT jint JNICALL
+Java_com_keyboardwander_coreffi_NativeCoreEngine_nativeSetUserPhrases(
+    JNIEnv* env, jclass /*clazz*/, jlong handle, jstring jUtf8Lines) {
+  if (handle == 0L || !jUtf8Lines) return FK_ERR_INVALID_ARG;
+  std::string lines = jStringToUtf8(env, jUtf8Lines);
+  if (lines.find('\0') != std::string::npos) {
+    fk_secure_zero(lines.data(), lines.size());
+    return FK_ERR_INVALID_ARG;
+  }
+  fk_status_t st = fk_engine_set_user_phrases(
+      reinterpret_cast<fk_engine_t*>(handle), lines.data(), lines.size());
+  if (!lines.empty()) {
+    fk_secure_zero(lines.data(), lines.size());
+  }
+  return static_cast<jint>(st);
+}
+
+JNIEXPORT void JNICALL
+Java_com_keyboardwander_coreffi_NativeCoreEngine_nativeClearUserPhrases(
+    JNIEnv* /*env*/, jclass /*clazz*/, jlong handle) {
+  if (handle != 0L) {
+    fk_engine_clear_user_phrases(reinterpret_cast<fk_engine_t*>(handle));
+  }
+}
+
 JNIEXPORT jstring JNICALL
 Java_com_keyboardwander_coreffi_NativeCoreEngine_nativePopLearnedEvent(JNIEnv* env, jclass /*clazz*/,
                                                                 jlong handle) {

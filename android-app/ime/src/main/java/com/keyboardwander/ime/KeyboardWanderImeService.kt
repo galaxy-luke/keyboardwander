@@ -184,6 +184,8 @@ class KeyboardWanderImeService : InputMethodService() {
     private var lastTypedZhKey: Char? = null
     private var pendingPunctSuggestion: String? = null
     @Volatile private var lastLoadedBoostsDbStamp: Long = Long.MIN_VALUE
+    @Volatile private var lastLoadedUserPhrasesDbStamp: Long = Long.MIN_VALUE
+    @Volatile private var lastLoadedUserPhrasesFingerprint: String = ""
     private var showingNextPredictions: Boolean = false
     private var currentNextPredictions: List<String> = emptyList()
     private var showingEmailSuggestions: Boolean = false
@@ -212,6 +214,9 @@ class KeyboardWanderImeService : InputMethodService() {
             when (intent?.action) {
                 Intent.ACTION_USER_UNLOCKED -> hotMountEncryptedUserDbAsync()
                 Intent.ACTION_SCREEN_OFF -> dbExecutor.execute {
+                    engine?.clearUserPhrases()
+                    lastLoadedUserPhrasesDbStamp = Long.MIN_VALUE
+                    lastLoadedUserPhrasesFingerprint = ""
                     EncryptedUserDb.closeSessionCache()
                     EmailHistoryStore.clearKeyCache()
                     PinnedClipboardStore.clearKeyCache()
@@ -745,10 +750,13 @@ class KeyboardWanderImeService : InputMethodService() {
             for (b in boosts) {
                 eng.importUserBoost(b.ns, b.key, b.phrase, b.count)
             }
+            val dbStamp = EncryptedUserDb.dbLastModified(this)
+            val phraseFp = EncryptedUserDb.getUserPhraseFingerprint(this).orEmpty()
+            val userPhrases = EncryptedUserDb.loadUserPhrases(this, EncryptedUserDb.MAX_USER_PHRASES)
+            val phrasesOk = eng.setUserPhrases(EncryptedUserDb.formatForMcBopomofo(userPhrases))
             eng.setUserDbMode(NativeCoreEngine.USER_DB_ENCRYPTED_RW)
             // Phase 2B/3B: Safely mmap-mount locally verified CE overlay packs (never touched in BFU/DE mode).
             syncOverlayPacksOnDbThread(eng, OverlayPackMountRegistry.computeStamp(filesDir))
-            val dbStamp = EncryptedUserDb.dbLastModified(this)
             val allShortcuts = EncryptedUserDb.loadShortcuts(this)
             val typingShortcuts = allShortcuts.filter { it.group != EncryptedUserDb.GROUP_VOICE_PUNCT }
             val voicePunctRules = allShortcuts
@@ -757,6 +765,10 @@ class KeyboardWanderImeService : InputMethodService() {
                 .map { VoiceSpokenPunctuationEngine.CustomRule(it.trigger, it.expansion) }
             lastLoadedShortcutsDbMtime = dbStamp
             lastLoadedBoostsDbStamp = dbStamp
+            if (phrasesOk) {
+                lastLoadedUserPhrasesDbStamp = dbStamp
+                lastLoadedUserPhrasesFingerprint = phraseFp
+            }
             userDbMounted = true
             flushPendingBoostsAsync()
             mainHandler.post {
@@ -2156,6 +2168,23 @@ class KeyboardWanderImeService : InputMethodService() {
                             }
                         }
                     }
+                    val phraseDbStamp = EncryptedUserDb.dbLastModified(this)
+                    if (phraseDbStamp != lastLoadedUserPhrasesDbStamp && !isLearningBlocked() && !isDeviceLockedSafe()) {
+                        val fp = EncryptedUserDb.getUserPhraseFingerprint(this)
+                        if (fp != null && fp == lastLoadedUserPhrasesFingerprint) {
+                            lastLoadedUserPhrasesDbStamp = phraseDbStamp
+                        } else {
+                            val freshPhrases = EncryptedUserDb.loadUserPhrases(this, EncryptedUserDb.MAX_USER_PHRASES)
+                            val engRef = engine
+                            if (engRef != null) {
+                                val ok = engRef.setUserPhrases(EncryptedUserDb.formatForMcBopomofo(freshPhrases))
+                                if (ok) {
+                                    lastLoadedUserPhrasesFingerprint = fp.orEmpty()
+                                    lastLoadedUserPhrasesDbStamp = phraseDbStamp
+                                }
+                            }
+                        }
+                    }
                     val packsStamp = OverlayPackMountRegistry.computeStamp(filesDir)
                     if (packsStamp != lastLoadedPacksStamp) {
                         engine?.let { eng -> syncOverlayPacksOnDbThread(eng, packsStamp) }
@@ -2321,6 +2350,11 @@ class KeyboardWanderImeService : InputMethodService() {
         if (level >= TRIM_MEMORY_BACKGROUND) {
             val coreLevel = if (level >= TRIM_MEMORY_COMPLETE) 2 else 1
             engine?.trimMemory(coreLevel)
+            if (coreLevel >= 2) {
+                lastLoadedBoostsDbStamp = Long.MIN_VALUE
+                lastLoadedUserPhrasesDbStamp = Long.MIN_VALUE
+                lastLoadedUserPhrasesFingerprint = ""
+            }
             if (::strokeEngine.isInitialized && mode != KeyboardMode.STROKE_5) {
                 strokeEngine.trimMemory()
             }

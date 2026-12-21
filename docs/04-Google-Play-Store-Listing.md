@@ -16,21 +16,38 @@
   >
   > **【全能中文與雙語輸入體驗】**
   > • **多元注音配置**：標準大千 41 鍵（支援首碼聲母簡拼快打，如 `ㄋㄕㄅㄕ` → 你是不是）、倚天 26 鍵、許氏 26 鍵、3×4 九宮格。
+  > • **智慧容錯與台灣語境選字**：支援聲韻母按反容錯、長句分段改詞、數字量詞語境選字（`216 巷`／`共 3 項`／`第 2 版`）、每 App `均 / 聊 / 書` 風格切換、8 方向比重邊界感應與英文 2D 鄰鍵精準備援。
   > • **完整拼音與五筆畫**：全拼音、4 種主流雙拼（小鶴／自然碼／微軟／國標）、11 組模糊音自由勾選，以及 2.9 萬字五筆畫輸入。
   > • **中英離線滑行輸入**：支援英文 QWERTY 與注音（大千／倚天 26／許氏 26）滑行連打，三段靈敏度可調。
   > • **兩岸詞彙繁簡互轉**：工具列一鍵 `[繁 / 簡]`，內建 OpenCC 兩岸慣用詞轉換（軟體 ↔ 软件）。
-  > • **高效率神級手勢**：空白鍵左右滑移游標、退格鍵左滑整詞刪除、8 向十字盲撥快捷盤、SwiftKey 風格鍵盤現場拖拉調高度、無段大字體與 22 套精選深淺主題。
+  > • **高效率神級手勢**：空白鍵左右滑移游標、退格鍵左滑整詞刪除、8 向十字盲撥快捷盤、SwiftKey 風格鍵盤現場拖拉調高度、無段大字體與 22 套精選深淺主題（WCAG AA 對比）。
   >
-  > **【資料安全第一性原則：預設離線語音，亦可自主開啟 Google 系統語音】**
-  > • **完全離線語音包（預設原則）**：可選下載 MIT Whisper-base（高精準標點）、Apache-2.0 Zipformer-small（極速即時跳字）與兩段式混合模式，搭配 Silero VAD 降噪，辨識完畢原生記憶體立即歸零，飛航模式也能用。
+  > **【資料安全第一性原則：預設 4 階離線語音，亦可自主開啟 Google 系統語音】**
+  > • **完全離線 4 階單引擎語音包（預設原則）**：可選下載 Apache-2.0 Streaming Zipformer-zh-14M（~25 MB 串流即時跳字）、Zipformer-CTC（極速中文零幻覺）、MIT Whisper-small（標點多語）與 Apache-2.0 FireRedASR2-CTC（旗艦中英），搭配 10 組收音膠囊配色、口語標點與 Silero VAD 降噪；辨識完畢原生記憶體立即歸零，飛航模式也能用。
   > • **自主選用 Google 系統線上語音**：若您不想下載模型或需要系統雲端詞庫，亦可依需求於設定自主開啟「系統／Google 語音服務」；僅於您主動啟用該模式時才會由 Android 系統語音服務連線辨識，其餘時候保持離線。
   > • **全螢幕離線草書手寫 ＆ 即時雙語翻譯**：選配下載模型後飛航模式即可使用，生僻字手寫自動標註注音讀音。
   >
-  > **【銀行金庫級 ＋ 抗量子安全防護】**
+  > **【銀行金庫級 ＋ 個人自造詞庫與外部純文字字典匯入】**
   > • **鍵盤本體物理零聯網**：輸入法獨立行程（`:ime`）完全不含網路庫、廣告 SDK、內購 SDK 或追蹤碼，並支援開機鎖屏解鎖前（Direct Boot）唯讀保護；僅主設定頁在您手動下載模型或自願一次性打賞（Google Play 結帳）時才使用網路。
-  > • **金融／密碼框自動裝甲**：進入密碼框、銀行、行動支付、加密錢包與密碼管家 App 自動凍結學詞與剪貼紀錄。
-  > • **AES-256 本地加密個人字典 ＆ 零帳號換機備份**：使用 SQLCipher + 硬體 KeyStore（StrongBox / TEE）加密；匯出 `.keyboardwanderbak` 採 Argon2id + XChaCha20-Poly1305 端對端加密。
+  > • **個人自造詞庫（上限 10,000 筆）**：直接參與注音整句自動選字，支援手動新增（留空自動補注音）、長按候選詞單筆忘記學習權重，以及純資料 `.fkdict` 宣告式擴充詞包與一鍵回滾。
+  > • **純文字外部字典自動偵測匯入（`kw-dict-v1`）**：免密碼支援 `kw-dict-v1` CSV/TSV/JSON、新酷音、自然、小麥、微軟 TXT、Rime、Gboard ZIP 與 Apple plist；僅於記憶體解析公開純文字（絕不讀取外部 SQLite 或閉源二進位檔），匯入後立即以 SQLCipher AES-256 加密落盤。
+  > • **金融／密碼框自動裝甲**：進入密碼框、銀行、行動支付、加密錢包與密碼管家 App 自動凍結學詞、隱藏個人自造詞與剪貼紀錄。
+  > • **AES-256 本地加密個人字典 ＆ 零帳號換機備份**：使用 SQLCipher + 硬體 KeyStore（StrongBox / TEE）加密；匯出 `.keyboardwanderbak` 採 Argon2id + XChaCha20-Poly1305 端對端加密（含個人自造詞）。
   > • **認證來源 ＋ 抗量子雙簽章核驗**：離線套件皆經 512-bit BLAKE3 / SHA-512 完整性雜湊與 Ed25519 ＋ NIST FIPS 204 ML-DSA-65 抗量子雙簽章驗證。
+
+### 本次版本更新日誌（What's New — `v1.5.3 / versionCode 82`）
+
+**繁體中文（`zh-TW`，500 字內）**：
+> • 新增「個人自造詞庫」（上限 10,000 筆），直接參與注音整句自動選字，留空可自動補注音。
+> • 新增純文字外部字典自動偵測匯入（支援 kw-dict-v1 CSV/TSV/JSON、新酷音、自然、小麥、微軟 TXT、Rime、Gboard ZIP、Apple plist）；僅於記憶體解析、絕不讀取外部 SQLite 或閉源二進位檔，匯入即以 SQLCipher AES-256 加密落盤並支援覆蓋／清除外部詞。
+> • `.keyboardwanderbak` 加密備份同步納入個人自造詞（向下相容舊版備份）。
+> • 優化注音無聲調多音節詞空白鍵行為（所見即所得送出 Top-1，且不影響正常一聲輸入）。
+> • 密碼框、離線裝甲與鎖屏時即時隱藏並歸零記憶體中的個人自造詞緩衝；強化多項格式驗證與穩定性。
+
+**English (`en-US`, 500 chars max)**:
+> • Added Personal User Phrases (up to 10,000 entries) integrated into full-sentence Zhuyin decoding, with offline auto-reading.
+> • Added in-memory pure-text external dict import (kw-dict-v1 CSV/TSV/JSON, Chewing, Nature, McBopomofo, MS TXT, Rime, Gboard ZIP, Apple plist). No external SQLite or closed binaries; encrypted via SQLCipher AES-256.
+> • Included user phrases in `.keyboardwanderbak` backups & fixed Spacebar commit on toneless phrases.
 
 ### English (`en-US`)
 - **App Name**: `Keyboard-Wander`

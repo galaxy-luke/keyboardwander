@@ -487,7 +487,7 @@ int main(int argc, char** argv) {
 
   // 12. V1.1 Core Upgrades: ABI v2, Track R, Interactive Segment Editing & 1st-Symbol Context Assoc
   {
-    check(fk_abi_version() == 6u, "Phase 3C: fk_abi_version() == 6");
+    check(fk_abi_version() == FK_ABI_VERSION, "Phase 3C: fk_abi_version() == FK_ABI_VERSION");
 
     // 12a. Track R: Daqian 41-key out-of-order transposition tolerance
     fk_engine_reset(eng);
@@ -531,8 +531,8 @@ int main(int argc, char** argv) {
     check(rNoTol.candidate_count == 0 || std::strcmp(rNoTol.candidates[0].text, "這") != 0,
           "V1.1 Track R: FK_FLAG_NO_ORDER_TOLERANCE disables reordering for k54");
 
-    // Track R vs toneless 2-syllable phrases: typing ㄨㄛ + ㄕ (no tone) must prefer 我是 (not 說),
-    // while keeping 說 available as a Top-3 fallback; same for 我的/我國/也許/研究.
+    // Track R vs toneless multi-syllable phrases (2-5 syllables): typing ㄨㄛ + ㄕ (no tone) must
+    // prefer 我是 (not 說), commit 我是 on first Space, and keep 說 available as a Top-3 fallback.
     auto checkTonelessBeatsTrackR = [&](const char* keys, const char* expect_reading,
                                         const char* expect_top1, const char* expect_fallback,
                                         const char* label) {
@@ -545,12 +545,66 @@ int main(int argc, char** argv) {
       int fb_idx = findCandidateIndex(r, expect_fallback);
       check(fb_idx >= 1 && fb_idx < 3,
             (std::string(label) + " Track R fallback in Top-3").c_str());
+      auto rSpace = sendKey(eng, FK_KEY_SPACE, ' ');
+      check(rSpace.committed_len > 0 && std::strcmp(rSpace.committed_text, expect_top1) == 0,
+            (std::string(label) + " Space commits Top-1").c_str());
     };
     checkTonelessBeatsTrackR("jig", "ㄨㄛㄕ", "我是", "說", "Track R guard: jig(ㄨㄛㄕ)->我是/說");
     checkTonelessBeatsTrackR("ji2", "ㄨㄛㄉ", "我的", "多", "Track R guard: ji2(ㄨㄛㄉ)->我的/多");
     checkTonelessBeatsTrackR("jie", "ㄨㄛㄍ", "我國", "國", "Track R guard: jie(ㄨㄛㄍ)->我國/國");
     checkTonelessBeatsTrackR("u,v", "ㄧㄝㄒ", "也許", "些", "Track R guard: u,v(ㄧㄝㄒ)->也許/些");
     checkTonelessBeatsTrackR("u0r", "ㄧㄢㄐ", "研究", "間", "Track R guard: u0r(ㄧㄢㄐ)->研究/間");
+    checkTonelessBeatsTrackR("05j", "ㄢㄓㄨ", "按住", "專", "Track R guard: 05j(ㄢㄓㄨ)->按住/專");
+
+    // 3-syllable toneless phrase vs Track R consonant reversal
+    {
+      fk_engine_reset(eng);
+      auto r3 = typeKeys(eng, "-ji2k");  // ㄦㄨㄛㄉㄜ -> 而我的
+      check(r3.reading_text && std::strcmp(r3.reading_text, "ㄦㄨㄛㄉㄜ") == 0,
+            "Track R guard 3-syl: -ji2k reading_text == ㄦㄨㄛㄉㄜ");
+      check(r3.candidate_count > 0 && std::strcmp(r3.candidates[0].text, "而我的") == 0,
+            "Track R guard 3-syl: -ji2k Top-1 == 而我的");
+      auto r3Space = sendKey(eng, FK_KEY_SPACE, ' ');
+      check(r3Space.committed_len > 0 && std::strcmp(r3Space.committed_text, "而我的") == 0,
+            "Track R guard 3-syl: -ji2k Space commits 而我的");
+    }
+
+    // Tone-1 Spacebar non-regression: narrow Track R suppression exemption MUST NOT break normal Tone-1 typing
+    {
+      fk_engine_reset(eng);
+      typeKeys(eng, "rupwu0");  // 今天 (auto-committed ㄐㄧㄣ + uncommitted ㄊㄧㄢ)
+      auto rSp = sendKey(eng, FK_KEY_SPACE, ' ');
+      check(rSp.committed_len == 0u,
+            "Tone-1 Space non-regression: rupwu0 + Space does not commit");
+      auto rCont = typeKeys(eng, "wu0 fu4");
+      check(rCont.candidate_count > 0 && std::strcmp(rCont.candidates[0].text, "今天天氣") == 0,
+            "Tone-1 Space non-regression: rupwu0<Space>wu0 fu4 -> 今天天氣");
+
+      fk_engine_reset(eng);
+      auto rSd = typeKeys(eng, "g/20");  // ㄕㄥㄉㄢ -> 聖誕 (strong_toneless_b2, no Track R)
+      check(rSd.candidate_count > 0 && std::strcmp(rSd.candidates[0].text, "聖誕") == 0,
+            "Tone-1 Space non-regression: g/20(ㄕㄥㄉㄢ) Top-1 == 聖誕");
+      auto rSdSp = sendKey(eng, FK_KEY_SPACE, ' ');
+      check(rSdSp.committed_len == 0u,
+            "Tone-1 Space non-regression: g/20(ㄕㄥㄉㄢ) + Space keeps Tone-1 ㄉㄢ (does not commit 聖誕)");
+    }
+
+    // Mixed-English arbitration lock (default flags = 0, mixed-English enabled):
+    // low-frequency exact words yield to strong verified toneless Chinese; high-frequency exact words lead.
+    {
+      fk_engine_reset(eng);
+      auto rCob = typeKeys(eng, "cob");
+      check(rCob.candidate_count > 0 && std::strcmp(rCob.candidates[0].text, "黑人") == 0,
+            "Mixed-EN arbitration: cob -> Top-1 == 黑人");
+      int cob_idx = findCandidateIndex(rCob, "cob");
+      check(cob_idx >= 1 && cob_idx < 3,
+            "Mixed-EN arbitration: cob kept in Top-3");
+
+      fk_engine_reset(eng);
+      auto rJob = typeKeys(eng, "job");
+      check(rJob.candidate_count > 0 && std::strcmp(rJob.candidates[0].text, "job") == 0,
+            "Mixed-EN arbitration: job -> Top-1 == job");
+    }
 
     // Regression checks: normal connected typing & shorthand stay untouched
     fk_engine_reset(eng);
@@ -1095,9 +1149,9 @@ int main(int argc, char** argv) {
 
       fk_asset_ref_t p1{kOverlapPath, -1, 0, 0};
       fk_asset_ref_t p2{kProtPath, -1, 0, 0};
-      check(fk_engine_mount_pack(eng, "overlap_add", &p1, 100u, 2u) == FK_OK,
+      check(fk_engine_mount_pack(eng, "overlap_add", &p1, 2, 100) == FK_OK,
             "Review M4c: mount overlapping TopicPack add");
-      check(fk_engine_mount_pack(eng, "prot_pin", &p2, 100u, 1u) == FK_OK,
+      check(fk_engine_mount_pack(eng, "prot_pin", &p2, 1, 100) == FK_OK,
             "Review M4b/M4c: mount protect_top1 TopicPack");
 
       // Import high user boost on rival 今天 while protected 筋天 has 0 boost
@@ -1161,6 +1215,75 @@ int main(int argc, char** argv) {
     auto rAfter = sendChar(eng, 'e');
     check(rAfter.candidate_count == 0 || std::strcmp(rAfter.candidates[0].text, "歌劇院") != 0,
           "Phase 3 Forget: forgotten ctx2 boost no longer surfaces at Top-1");
+  }
+
+  // 16. ABI v7: In-memory encrypted-origin user phrases (McBopomofoLM::loadUserPhrases)
+  {
+    check(fk_abi_version() == 7u, "ABI v7: fk_abi_version() == 7");
+    const char kCustomPhrase[] = "鍵漫測詞 ㄐㄧㄢˋ-ㄇㄢˋ-ㄘㄜˋ-ㄘˊ\n";
+    // Reject embedded NUL byte
+    const char kWithNul[] = {'a', ' ', 'b', '\0', '\n'};
+    check(fk_engine_set_user_phrases(eng, kWithNul, sizeof(kWithNul)) == FK_ERR_INVALID_ARG,
+          "ABI v7: set_user_phrases rejects embedded NUL");
+    // Reject oversized buffer (> 2 MiB)
+    std::string huge(2u * 1024u * 1024u + 1u, 'x');
+    check(fk_engine_set_user_phrases(eng, huge.data(), huge.size()) == FK_ERR_INVALID_ARG,
+          "ABI v7: set_user_phrases rejects > 2 MiB");
+
+    check(fk_engine_set_user_phrases(eng, kCustomPhrase, std::strlen(kCustomPhrase)) == FK_OK,
+          "ABI v7: set_user_phrases loads coined phrase");
+    // Full sentence: 我用鍵漫測詞打字 (no spaces needed after toned syllables)
+    // ㄨㄛˇ(ji3) ㄩㄥˋ(m/4) ㄐㄧㄢˋ(ru04) ㄇㄢˋ(a04) ㄘㄜˋ(hk4) ㄘˊ(h6) ㄉㄚˇ(283) ㄗˋ(y4)
+    const std::string kSentKeys = "ji3m/4ru04a04hk4h6283y4";
+    fk_engine_reset(eng);
+    auto rLoaded = typeKeys(eng, kSentKeys);
+    std::printf("  [debug] ABI v7 user phrase sentence top1='%s'\n",
+                rLoaded.candidate_count > 0 ? rLoaded.candidates[0].text : "");
+    check(rLoaded.candidate_count > 0 &&
+              std::string(rLoaded.candidates[0].text).find("鍵漫測詞") != std::string::npos,
+          "ABI v7: coined user phrase appears mid-sentence in ReadingGrid decode");
+
+    // Armor mode hides user phrases immediately, and disabling armor restores them
+    fk_engine_set_armor_mode(eng, 1);
+    fk_engine_reset(eng);
+    auto rArmor = typeKeys(eng, kSentKeys);
+    check(rArmor.candidate_count == 0 ||
+              std::string(rArmor.candidates[0].text).find("鍵漫測詞") == std::string::npos,
+          "ABI v7: armor mode hides user phrases");
+    fk_engine_set_armor_mode(eng, 0);
+    fk_engine_reset(eng);
+    auto rRestored = typeKeys(eng, kSentKeys);
+    check(rRestored.candidate_count > 0 &&
+              std::string(rRestored.candidates[0].text).find("鍵漫測詞") != std::string::npos,
+          "ABI v7: disabling armor mode restores user phrases");
+
+    // clear_user_phrases wipes and unbinds user phrases
+    fk_engine_clear_user_phrases(eng);
+    fk_engine_reset(eng);
+    auto rCleared = typeKeys(eng, kSentKeys);
+    check(rCleared.candidate_count == 0 ||
+              std::string(rCleared.candidates[0].text).find("鍵漫測詞") == std::string::npos,
+          "ABI v7: clear_user_phrases removes user phrase from decode");
+
+    // trim_memory(2) clears user phrases cleanly
+    check(fk_engine_set_user_phrases(eng, kCustomPhrase, std::strlen(kCustomPhrase)) == FK_OK,
+          "ABI v7: reload user phrase before trim_memory(2)");
+    fk_engine_trim_memory(eng, 2);
+    fk_engine_reset(eng);
+    auto rTrimmed = typeKeys(eng, kSentKeys);
+    check(rTrimmed.candidate_count == 0 ||
+              std::string(rTrimmed.candidates[0].text).find("鍵漫測詞") == std::string::npos,
+          "ABI v7: trim_memory(2) clears user phrases");
+
+    // detach_user_db clears user phrases cleanly (Review M2)
+    check(fk_engine_set_user_phrases(eng, kCustomPhrase, std::strlen(kCustomPhrase)) == FK_OK,
+          "ABI v7: reload user phrase before detach_user_db");
+    fk_engine_detach_user_db(eng);
+    fk_engine_reset(eng);
+    auto rDetached = typeKeys(eng, kSentKeys);
+    check(rDetached.candidate_count == 0 ||
+              std::string(rDetached.candidates[0].text).find("鍵漫測詞") == std::string::npos,
+          "Review M2: detach_user_db clears user phrases");
   }
 
   fk_engine_destroy(eng);

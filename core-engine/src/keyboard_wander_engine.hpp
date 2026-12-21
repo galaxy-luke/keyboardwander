@@ -44,6 +44,8 @@ class KeyboardWanderEngine {
   fk_status_t importUserBoost(const char* ns, const char* key, const char* phrase, uint32_t count);
   fk_status_t removeUserBoost(const char* ns, const char* key, const char* phrase);
   void clearUserBoosts();
+  fk_status_t setUserPhrases(const char* utf8_lines, size_t len);
+  void clearUserPhrases();
   int32_t popLearnedEvent(char* utf8_out, size_t out_capacity);
   void trimMemory(int level);
   int32_t lookupReading(const char* utf8_char, size_t in_len, char* utf8_out, size_t out_capacity);
@@ -161,6 +163,8 @@ class KeyboardWanderEngine {
   bool zhuyin_syllable_index_built_ = false;
   bool armor_mode_ = false;
   bool db_read_only_ = false;
+  // Backing buffer owned by engine; MUST outlive McBopomofoLM::userPhrases_ views.
+  std::string user_phrases_buf_;
 
   // Active composing state
   std::vector<KeyRecord> key_history_;
@@ -186,6 +190,7 @@ class KeyboardWanderEngine {
   size_t edit_cursor_ = 0;
   std::vector<SegmentOverride> segment_overrides_;
   bool track_r_won_top1_ = false;
+  bool strong_toneless_suppressed_track_r_ = false;
   std::string track_r_reading_display_;
   std::string first_bopomofo_sym_;
   std::string active_walk_sentence_;

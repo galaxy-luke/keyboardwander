@@ -149,6 +149,26 @@ void fk_engine_clear_user_boosts(fk_engine_t* engine) {
   }
 }
 
+fk_status_t fk_engine_set_user_phrases(fk_engine_t* engine, const char* utf8_lines, size_t len) {
+  if (!engine) return FK_ERR_INVALID_ARG;
+  if (len > 0u && !utf8_lines) return FK_ERR_INVALID_ARG;
+  try {
+    return engine->impl.setUserPhrases(utf8_lines, len);
+  } catch (const std::bad_alloc&) {
+    return FK_ERR_OOM;
+  } catch (...) {
+    return FK_ERR_LOAD_FAILED;
+  }
+}
+
+void fk_engine_clear_user_phrases(fk_engine_t* engine) {
+  if (!engine) return;
+  try {
+    engine->impl.clearUserPhrases();
+  } catch (...) {
+  }
+}
+
 int32_t fk_engine_pop_learned_event(fk_engine_t* engine, char* utf8_out, size_t out_capacity) {
   if (!engine) return FK_ERR_INVALID_ARG;
   try {

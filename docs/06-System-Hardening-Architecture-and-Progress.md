@@ -21,15 +21,15 @@
 
 ---
 
-## 2. 跨層版本與契約總表
+## 2. 跨層版本與契約總表（同步現行 `v1.5.3 / 82` 契約）
 
 | 層級 | 權威檔案 | 當前版本／常數 | 關鍵不變量 |
 | :--- | :--- | :---: | :--- |
-| **App 基線** | `android-app/app/build.gradle.kts` | `1.4.21 (78)` | 本輪未升版、未 push |
-| **C Engine ABI** | [keyboard_wander_core.h](../core-engine/include/keyboard_wander_core.h) | **`FK_ABI_VERSION = 6`** | 結構體大小與版本雙重校驗；對齊 `NativeCoreEngine.EXPECTED_ABI_VERSION = 6` 與 `OverlayPackStore.SUPPORTED_MAX_ABI_VERSION = 6` |
+| **App 基線** | `android-app/app/build.gradle.kts` | `1.5.3 (82)` | §1 紀錄原 `2f674a6 → 52b489c` 歷史段落，本表追蹤現行發版契約 |
+| **C Engine ABI** | [keyboard_wander_core.h](../core-engine/include/keyboard_wander_core.h) | **`FK_ABI_VERSION = 7`** | 結構體大小與版本雙重校驗；對齊 `NativeCoreEngine.EXPECTED_ABI_VERSION = 7` 與 `OverlayPackStore.SUPPORTED_MAX_ABI_VERSION = 7`（`v1.5.3` 新增 `fk_engine_set_user_phrases` / `fk_engine_clear_user_phrases`） |
 | **二進位詞庫格式** | [fkdict_reader.hpp](../core-engine/src/fkdict_reader.hpp) | **`format_version = 1`** | `FKDICT01` 固定 64B 標頭；`kind = 1` Shorthand / `2` SymSpellEn / `3` Pinyin / `4` TopicPack / `5` DictPatch / `6` NgramTable；含 `payload_sha256[8]` |
 | **偏好設定 Schema** | [KeyboardWanderPrefs.kt](../android-app/ipc-contract/src/main/java/com/keyboardwander/ipc/KeyboardWanderPrefs.kt) | **`CURRENT_SCHEMA_VERSION = 15`** | 原子寫入＋跨行程 `FileChannel` 鎖＋`v14→v15` 預設關閉 `zhuyinShowRawKeys` 與 `offlinePunctSuggestEnabled` |
-| **個人加密資料庫** | [EncryptedUserDb.kt](../android-app/ipc-contract/src/main/java/com/keyboardwander/ipc/EncryptedUserDb.kt) / [user_db.hpp](../core-engine/src/user_db.hpp) | **`SCHEMA_VERSION = 2`** | SQLCipher AES-256（CE 區）、`MAX_BOOST_ROWS = 6,144`、`InMemoryUserDb.kMaxEntries = 8,192`、支援單筆檢視與精準忘記（`:ime` 重載上限已對齊 `MAX_BOOST_ROWS`） |
+| **個人加密資料庫** | [EncryptedUserDb.kt](../android-app/ipc-contract/src/main/java/com/keyboardwander/ipc/EncryptedUserDb.kt) / [user_db.hpp](../core-engine/src/user_db.hpp) | **`SCHEMA_VERSION = 3`** | SQLCipher AES-256（CE 區）、`MAX_BOOST_ROWS = 6,144`、`InMemoryUserDb.kMaxEntries = 8,192`、支援單筆檢視與精準忘記；`v3`（`v1.5.3`）新增 `user_phrase` 資料表（上限 `10,000` 筆 / `1,900,000` bytes UTF-8） |
 | **加密換機備份** | [KeyboardWanderBackupCodec.kt](../android-app/ipc-contract/src/main/java/com/keyboardwander/ipc/KeyboardWanderBackupCodec.kt) | **`SCHEMA_VERSION = 1`** | Argon2id + XChaCha20-Poly1305；新增 `extraFieldsJson`（上限 64 鍵 / 64 KB，禁止覆寫已知欄位） |
 | **離線重排 IPC** | [RerankContract.kt](../android-app/ipc-contract/src/main/java/com/keyboardwander/ipc/RerankContract.kt) | **`PROTOCOL_VERSION = 1`** | `HARD_TIMEOUT_MS = 100L`、`MAX_CANDIDATES = 8`、`MAX_PRECEDING_CHARS = 64`、嚴格雙射排列與單調 `nonce` 驗證 |
 | **Zero-PII 報表** | [worker.js](../admin-console/src/worker.js) | **`keyboardwander-zero-pii-v1`** | 白名單僅接受 **17** 個純數值指標欄位（含 `active_packs`、`dictpatch_loaded`、`ngram_loaded`、`style_profile`、`ngram_hit_rate_permille`） |
@@ -41,7 +41,7 @@
 ```mermaid
 flowchart LR
   subgraph CORE["core-engine (純 C++20 / 零網路 / 0 KB 詞庫髒頁)"]
-    ENG["KeyboardWanderEngine<br/>ABI v6"]
+    ENG["KeyboardWanderEngine<br/>ABI v7"]
     FKD["FKDICT01 mmap(PROT_READ)<br/>靜態 + TopicPack(4) + DictPatch(5) + Ngram(6)"]
     NC["numeric_classifier.hpp<br/>數字量詞語境加權"]
     SP["SymSpellMmapEngine<br/>2D 鄰鍵精準備援 (FK_FLAG_HAS_COORDS)"]

@@ -197,7 +197,11 @@ internal object SettingsFeedbackGuard {
         return true
     }
 
-    fun showDialog(activity: Activity, builder: () -> AlertDialog): AlertDialog? {
+    fun showDialog(
+        activity: Activity,
+        onDismiss: (() -> Unit)? = null,
+        builder: () -> AlertDialog,
+    ): AlertDialog? {
         if (activity.isFinishing || activity.isDestroyed) return null
         val now = SystemClock.uptimeMillis()
         val showing = activeDialogRef?.get()?.isShowing == true
@@ -210,6 +214,7 @@ internal object SettingsFeedbackGuard {
                 activeDialogRef = null
                 activeDialogOwnerActivityId = null
             }
+            onDismiss?.invoke()
         }
         activeDialogRef = WeakReference(dialog)
         activeDialogOwnerActivityId = ownerId

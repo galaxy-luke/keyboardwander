@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2026122101,
-  "published_at": "2026-12-21T02:45:00Z",
+  "manifest_version": 2026122102,
+  "published_at": "2026-12-21T09:35:00Z",
   "app_release": {
-    "android_latest": "1.5.2",
+    "android_latest": "1.5.3",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -11,11 +11,11 @@
   },
   "announcements": [
     {
-      "id": "ann-2026-12-21-phase2b",
+      "id": "ann-2026-12-21-v153",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊：已啟用 BLAKE3-512 與 NIST ML-DSA-65 抗量子混合雙簽章",
-      "body_zh_hant": "鍵盤本體維持 0 聯網、0 廣告、0 追蹤；所有更新與離線語音／詞庫包均可在設定頁實測 512-bit 雜湊完整性。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.3：個人自造詞庫、純文字外部字典匯入與抗量子雙簽章",
+      "body_zh_hant": "新增加密個人自造詞庫（上限 10,000 筆、參與整句選字）、純文字外部字典自動偵測匯入（kw-dict-v1）與注音無聲調空白鍵體驗優化；鍵盤本體維持 0 聯網、0 廣告、0 追蹤。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }

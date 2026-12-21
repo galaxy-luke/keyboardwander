@@ -185,4 +185,4 @@ flowchart TD
 
 > **V1.1 注音核心體驗升級（已實作）**：大千 41 鍵「聲韻母按反」自動重排容錯（`ㄜㄓˋ` → `這`）、長句分段改詞（複用 `ReadingGrid` 游標與段落覆寫不整句清空），以及首碼注音「前 1～2 字上下文習慣性關聯」（結合 `AssociatedPhrasesV2` 與 `SQLCipher` 習慣轉移），完整設計與驗收規格見 [zhuyin_transposition_and_segment_editing.md](docs/designs/zhuyin_transposition_and_segment_editing.md)。
 >
-> **現行 Android 封測實況註記（`v1.4.21 / versionCode 78`）**：① 拼音／雙拼實際採自研 MIT 零拷貝 `mmap` `PinyinEngine`（未引入 `librime`）；② 設定頁 AdMob 橫幅目前僅預留 `app-ads.txt` 佔位尚未接入 SDK；③ 系統面 Phase 1 → Phase 4 強化藍圖（排除香港粵語與雙碼注音實驗鍵位，全棧維持 100% 寬鬆可商用授權）詳見 [system_hardening_and_decoding_upgrade.md](docs/designs/system_hardening_and_decoding_upgrade.md)。
+> **現行 Android 封測實況註記（`v1.5.3 / versionCode 82`）**：① 拼音／雙拼實際採自研 MIT 零拷貝 `mmap` `PinyinEngine`（未引入 `librime`）；② 設定頁 AdMob 橫幅目前僅預留 `app-ads.txt` 佔位尚未接入 SDK；③ 系統面 Phase 1 → Phase 4 強化藍圖（排除香港粵語與雙碼注音實驗鍵位，全棧維持 100% 寬鬆可商用授權）詳見 [system_hardening_and_decoding_upgrade.md](docs/designs/system_hardening_and_decoding_upgrade.md)；④ `v1.5.3` 已實裝 `FK_ABI_VERSION = 7` / `EncryptedUserDb SCHEMA_VERSION = 3` 加密個人自造詞庫與純文字外部字典匯入規範（見 [07-External-Dictionary-Format-Spec.md](docs/07-External-Dictionary-Format-Spec.md)）。

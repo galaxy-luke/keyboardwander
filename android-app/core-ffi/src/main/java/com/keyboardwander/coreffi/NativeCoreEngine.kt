@@ -41,7 +41,7 @@ class NativeCoreEngine private constructor(
     )
 
     companion object {
-        const val EXPECTED_ABI_VERSION = 6
+        const val EXPECTED_ABI_VERSION = 7
 
         const val STYLE_BALANCED = 0
         const val STYLE_CHAT = 1
@@ -230,6 +230,8 @@ class NativeCoreEngine private constructor(
             phrase: String,
         ): Int
         @JvmStatic private external fun nativeClearUserBoosts(handle: Long)
+        @JvmStatic private external fun nativeSetUserPhrases(handle: Long, utf8Lines: String): Int
+        @JvmStatic private external fun nativeClearUserPhrases(handle: Long)
         @JvmStatic private external fun nativePopLearnedEvent(handle: Long): String?
         @JvmStatic private external fun nativeGetMetricsJson(handle: Long): String
         @JvmStatic private external fun nativeMountPackPath(
@@ -414,6 +416,17 @@ class NativeCoreEngine private constructor(
     fun clearUserBoosts() = synchronized(lock) {
         val h = handle
         if (h != 0L) nativeClearUserBoosts(h)
+    }
+
+    fun setUserPhrases(utf8Lines: String): Boolean = synchronized(lock) {
+        val h = handle
+        if (h == 0L) return false
+        nativeSetUserPhrases(h, utf8Lines) == 0
+    }
+
+    fun clearUserPhrases() = synchronized(lock) {
+        val h = handle
+        if (h != 0L) nativeClearUserPhrases(h)
     }
 
     private fun parseLearnedEvent(raw: String): Triple<String, String, String>? {

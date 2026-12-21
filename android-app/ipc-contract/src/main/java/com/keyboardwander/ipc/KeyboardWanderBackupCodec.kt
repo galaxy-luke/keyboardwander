@@ -20,6 +20,7 @@ object KeyboardWanderBackupCodec {
         "prefsProperties",
         "boosts",
         "shortcuts",
+        "userPhrases",
         "pinnedClips",
         "emailHistory",
     )
@@ -30,6 +31,7 @@ object KeyboardWanderBackupCodec {
         val prefsProperties: String = "",
         val boosts: List<EncryptedUserDb.BoostEntry> = emptyList(),
         val shortcuts: List<EncryptedUserDb.ShortcutEntry> = emptyList(),
+        val userPhrases: List<EncryptedUserDb.UserPhraseEntry> = emptyList(),
         val pinnedClips: List<String> = emptyList(),
         val emailHistory: List<String> = emptyList(),
         /** Unknown top-level JSON fields preserved verbatim for forward/cross-platform interop. */
@@ -39,6 +41,7 @@ object KeyboardWanderBackupCodec {
     fun captureFromDevice(context: Context): BackupSnapshot {
         val prefsProps = KeyboardWanderPrefs.exportPropertiesString(context)
         val dbPair = EncryptedUserDb.exportPayload(context)
+        val phrases = EncryptedUserDb.exportUserPhrases(context)
         val pinned = PinnedClipboardStore.loadPinned(context)
         val emails = EmailHistoryStore.loadEntries(context)
         return BackupSnapshot(
@@ -47,6 +50,7 @@ object KeyboardWanderBackupCodec {
             prefsProperties = prefsProps,
             boosts = dbPair?.first.orEmpty(),
             shortcuts = dbPair?.second.orEmpty(),
+            userPhrases = phrases,
             pinnedClips = pinned,
             emailHistory = emails,
         )
@@ -64,6 +68,14 @@ object KeyboardWanderBackupCodec {
             replaceExisting = replaceExisting,
         )
         if (!dbOk) return false
+        if (replaceExisting || snapshot.userPhrases.isNotEmpty()) {
+            val phraseOk = EncryptedUserDb.importUserPhrases(
+                context = context,
+                phrases = snapshot.userPhrases,
+                replaceExisting = replaceExisting,
+            )
+            if (!phraseOk) return false
+        }
         if (replaceExisting) {
             PinnedClipboardStore.clearAllPinned(context)
         }
@@ -107,6 +119,18 @@ object KeyboardWanderBackupCodec {
             )
         }
         root.put("shortcuts", scArr)
+
+        val upArr = JSONArray()
+        for (u in snapshot.userPhrases) {
+            upArr.put(
+                JSONObject()
+                    .put("p", u.phrase)
+                    .put("r", u.reading)
+                    .put("w", u.weight)
+                    .put("s", u.source),
+            )
+        }
+        root.put("userPhrases", upArr)
 
         val pinArr = JSONArray()
         for (p in snapshot.pinnedClips) pinArr.put(p)
@@ -175,6 +199,19 @@ object KeyboardWanderBackupCodec {
                 }
             }
 
+            val userPhrases = ArrayList<EncryptedUserDb.UserPhraseEntry>()
+            val upArr = root.optJSONArray("userPhrases")
+            if (upArr != null) {
+                for (i in 0 until minOf(upArr.length(), EncryptedUserDb.MAX_USER_PHRASES)) {
+                    val o = upArr.optJSONObject(i) ?: continue
+                    val p = EncryptedUserDb.sanitizePhraseToken(o.optString("p", "")) ?: continue
+                    val r = EncryptedUserDb.sanitizeReadingToken(o.optString("r", "")) ?: continue
+                    val w = o.optInt("w", 100).coerceIn(1, 1_000_000)
+                    val s = EncryptedUserDb.normalizePhraseSource(o.optString("s", EncryptedUserDb.SOURCE_MANUAL))
+                    userPhrases.add(EncryptedUserDb.UserPhraseEntry(p, r, w, s))
+                }
+            }
+
             val pinned = ArrayList<String>()
             val pinArr = root.optJSONArray("pinnedClips")
             if (pinArr != null) {
@@ -216,6 +253,7 @@ object KeyboardWanderBackupCodec {
                 prefsProperties = prefsProps,
                 boosts = boosts,
                 shortcuts = shortcuts,
+                userPhrases = userPhrases,
                 pinnedClips = pinned,
                 emailHistory = emails,
                 extraFieldsJson = safeExtras,

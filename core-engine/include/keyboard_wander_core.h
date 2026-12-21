@@ -8,7 +8,7 @@
 extern "C" {
 #endif
 
-#define FK_ABI_VERSION 6u
+#define FK_ABI_VERSION 7u
 #define FK_MAX_CANDIDATES 32u
 #define FK_MAX_MOUNTED_PACKS 8u
 
@@ -254,6 +254,17 @@ fk_status_t fk_engine_remove_user_boost(
 
 /* Clears all in-memory user frequency boosts (e.g. user cleared learned dictionary). */
 void fk_engine_clear_user_boosts(fk_engine_t* engine);
+
+/* Loads encrypted-origin personal user phrases strictly in RAM (format: "phrase reading\n",
+   reading separated by '-'). Engine owns a private copy wiped on clear/destroy/trimMemory(2)
+   and hidden whenever armor mode is active. Max 2 MiB; rejects embedded NUL bytes. */
+fk_status_t fk_engine_set_user_phrases(
+    fk_engine_t* engine,
+    const char* utf8_lines,
+    size_t len);
+
+/* Unbinds and securely zeroes the in-memory personal user phrase buffer. */
+void fk_engine_clear_user_phrases(fk_engine_t* engine);
 
 /* Pops the last non-frozen learned (ns\x1fkey\x1fphrase) tuple for async encrypted SQLCipher persistence.
    Returns bytes written (0 if none pending) or negative fk_status_t on error. */

@@ -39,13 +39,19 @@ class EncryptedVaultSection(
     companion object {
         const val REQ_EXPORT_BACKUP = 4101
         const val REQ_IMPORT_BACKUP = 4102
+        const val REQ_IMPORT_EXTERNAL_DICT = 4103
     }
 
     private lateinit var statusBadgeTv: TextView
     private lateinit var shortcutListContainer: LinearLayout
+    private lateinit var userPhraseSearchEt: EditText
+    private lateinit var userPhraseListContainer: LinearLayout
     private lateinit var boostSearchEt: EditText
     private lateinit var boostListContainer: LinearLayout
     private lateinit var backupStatusTv: TextView
+    private lateinit var externalImportStatusTv: TextView
+    @Volatile private var cachedDataTxtReadingsRef: java.lang.ref.SoftReference<Map<String, String>>? = null
+    private val externalImportBusy = java.util.concurrent.atomic.AtomicBoolean(false)
     private val groupChipViews = ArrayList<Pair<String, TextView>>()
     private val boostNsChipViews = ArrayList<Pair<String, TextView>>()
     private var selectedGroup: String = EncryptedUserDb.GROUP_ALL
@@ -242,6 +248,220 @@ class EncryptedVaultSection(
         }
         parent.addView(
             shortcutListContainer,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(8f)
+            },
+        )
+
+        // Personal User Phrases (participate directly in McBopomofo full-sentence decoding)
+        val phraseTitleTv = TextView(activity).apply {
+            text = "個人自造詞庫（參與整句自動選字 · 上限 10,000 筆）"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, dp(10f), 0, dp(6f))
+        }
+        themeAppliers.add { p -> phraseTitleTv.setTextColor(p.appTextPrimary) }
+        parent.addView(phraseTitleTv)
+
+        val phraseInputCard = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+            background = GradientDrawable().apply { cornerRadius = dp(12f).toFloat() }
+        }
+        val phraseWordEt = EditText(activity).apply {
+            hint = "詞彙（例：鍵盤漫遊）"
+            isSingleLine = true
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setPadding(dp(10f), dp(7f), dp(10f), dp(7f))
+            background = GradientDrawable().apply { cornerRadius = dp(9f).toFloat() }
+        }
+        val phraseReadingEt = EditText(activity).apply {
+            hint = "注音（空白或 - 分隔，可留空自動補音）"
+            isSingleLine = true
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setPadding(dp(10f), dp(7f), dp(10f), dp(7f))
+            background = GradientDrawable().apply { cornerRadius = dp(9f).toFloat() }
+        }
+        val addPhraseBtn = makeActionButton("加入整句個人詞庫", accent = true) {
+            val rawWord = phraseWordEt.text.toString().trim()
+            val rawRead = phraseReadingEt.text.toString().trim()
+            if (rawWord.isEmpty()) {
+                SettingsFeedbackGuard.showToast(activity, "請填寫詞彙", Toast.LENGTH_SHORT)
+                return@makeActionButton
+            }
+            ioExecutor.execute {
+                val resolvedReading = if (rawRead.isEmpty()) {
+                    val map = loadDataTxtReadings()
+                    ExternalDictImporter.inferAutoReading(rawWord) { map[it].orEmpty() }
+                } else {
+                    ExternalDictImporter.normalizeBopomofoReading(rawRead)
+                }
+                if (resolvedReading.isNullOrEmpty()) {
+                    activity.runOnUiThread {
+                        if (!activity.isFinishing && !activity.isDestroyed) {
+                            SettingsFeedbackGuard.showToast(activity, "注音格式無效或無法自動補音，請手動填寫正確台灣注音。", Toast.LENGTH_LONG)
+                        }
+                    }
+                    return@execute
+                }
+                val ok = EncryptedUserDb.upsertUserPhrase(
+                    context = activity,
+                    rawPhrase = rawWord,
+                    rawReading = resolvedReading,
+                    weight = 100,
+                    source = EncryptedUserDb.SOURCE_MANUAL,
+                )
+                activity.runOnUiThread {
+                    if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                    if (ok) {
+                        phraseWordEt.setText("")
+                        phraseReadingEt.setText("")
+                        refresh()
+                        SettingsFeedbackGuard.showToast(activity, "已加入：$rawWord ($resolvedReading)")
+                    } else {
+                        SettingsFeedbackGuard.showToast(activity, "寫入失敗（請確認詞彙不含空白且裝置已解鎖）", Toast.LENGTH_LONG)
+                    }
+                }
+            }
+        }
+        phraseInputCard.addView(
+            phraseWordEt,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(6f)
+            },
+        )
+        phraseInputCard.addView(
+            phraseReadingEt,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(8f)
+            },
+        )
+        phraseInputCard.addView(addPhraseBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        themeAppliers.add { p ->
+            (phraseInputCard.background as? GradientDrawable)?.apply {
+                setColor(p.appSurface)
+                setStroke(dp(1f), p.appBorder)
+            }
+            for (et in listOf(phraseWordEt, phraseReadingEt)) {
+                et.setTextColor(p.appTextPrimary)
+                et.setHintTextColor(p.appTextSecondary)
+                (et.background as? GradientDrawable)?.apply {
+                    setColor(p.appBg)
+                    setStroke(dp(1f), p.appBorder)
+                }
+            }
+        }
+        parent.addView(
+            phraseInputCard,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(6f)
+            },
+        )
+
+        val phraseSearchRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(6f))
+        }
+        userPhraseSearchEt = EditText(activity).apply {
+            hint = "搜尋個人自造詞或注音（留空顯示前 30 筆）"
+            isSingleLine = true
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setPadding(dp(10f), dp(7f), dp(10f), dp(7f))
+            background = GradientDrawable().apply { cornerRadius = dp(9f).toFloat() }
+        }
+        themeAppliers.add { p ->
+            userPhraseSearchEt.setTextColor(p.appTextPrimary)
+            userPhraseSearchEt.setHintTextColor(p.appTextSecondary)
+            (userPhraseSearchEt.background as? GradientDrawable)?.apply {
+                setColor(p.appSurface)
+                setStroke(dp(1f), p.appBorder)
+            }
+        }
+        val phraseSearchBtn = makeActionButton("查詢", accent = false) {
+            refreshUserPhraseInspector()
+        }
+        phraseSearchRow.addView(
+            userPhraseSearchEt,
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8f) },
+        )
+        phraseSearchRow.addView(
+            phraseSearchBtn,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT),
+        )
+        parent.addView(phraseSearchRow)
+
+        userPhraseListContainer = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
+            background = GradientDrawable().apply { cornerRadius = dp(12f).toFloat() }
+        }
+        themeAppliers.add { p ->
+            (userPhraseListContainer.background as? GradientDrawable)?.apply {
+                setColor(p.appSurface)
+                setStroke(dp(1f), p.appBorder)
+            }
+        }
+        parent.addView(
+            userPhraseListContainer,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(8f)
+            },
+        )
+
+        // External Plain-Text Dictionary Import (strictly separate from encrypted .keyboardwanderbak restore)
+        val externalCard = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+            background = GradientDrawable().apply { cornerRadius = dp(12f).toFloat() }
+        }
+        val externalTitleTv = TextView(activity).apply {
+            text = "匯入外部個人詞庫（純文字自動偵測）"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        externalImportStatusTv = TextView(activity).apply {
+            text = "免密碼、與加密換機備份分流。僅在記憶體內解析公開純文字格式（kw-dict-v1 CSV/TSV/JSON、新酷音/自然 CSV、小麥/微軟 TXT、Rime YAML/userdb、Gboard ZIP、Apple plist），匯入後立即加密存入 SQLCipher，絕不讀取 SQLite 或閉源二進位檔。"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setLineSpacing(dp(2f).toFloat(), 1f)
+            setPadding(0, dp(4f), 0, dp(8f))
+        }
+        val externalImportBtn = makeActionButton("選擇外部詞庫檔匯入（自動偵測）", accent = true) {
+            launchExternalDictSafPicker()
+        }
+        val externalActionsRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(6f), 0, 0)
+        }
+        val specBtn = makeActionButton("檢視 CSV / JSON 規範", accent = false) {
+            showExternalFormatSpecDialog()
+        }
+        val clearExtBtn = makeActionButton("清除外部匯入詞", accent = false) {
+            confirmClearExternalPhrases()
+        }
+        externalActionsRow.addView(
+            specBtn,
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8f) },
+        )
+        externalActionsRow.addView(
+            clearExtBtn,
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
+        )
+        externalCard.addView(externalTitleTv)
+        externalCard.addView(externalImportStatusTv)
+        externalCard.addView(externalImportBtn)
+        externalCard.addView(externalActionsRow)
+        themeAppliers.add { p ->
+            externalTitleTv.setTextColor(p.candPrimaryText)
+            externalImportStatusTv.setTextColor(p.appTextPrimary)
+            (externalCard.background as? GradientDrawable)?.apply {
+                setColor(p.candPrimaryBg)
+                setStroke(dp(1f), p.appBorder)
+            }
+        }
+        parent.addView(
+            externalCard,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 bottomMargin = dp(8f)
             },
@@ -520,6 +740,99 @@ class EncryptedVaultSection(
         }
     }
 
+    private fun loadDataTxtReadings(): Map<String, String> {
+        cachedDataTxtReadingsRef?.get()?.let { return it }
+        val loaded = runCatching {
+            activity.assets.open("dicts/data.txt").use { input ->
+                ExternalDictImporter.loadCharReadingMapFromDataTxt(input)
+            }
+        }.getOrDefault(emptyMap())
+        if (loaded.isNotEmpty()) {
+            cachedDataTxtReadingsRef = java.lang.ref.SoftReference(loaded)
+        }
+        return loaded
+    }
+
+    private fun refreshUserPhraseInspector() {
+        if (!::userPhraseListContainer.isInitialized) return
+        val query = if (::userPhraseSearchEt.isInitialized) userPhraseSearchEt.text.toString() else ""
+        ioExecutor.execute {
+            val entries = EncryptedUserDb.queryUserPhrases(
+                context = activity,
+                searchQuery = query,
+                limit = 30,
+            )
+            activity.runOnUiThread {
+                if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                renderUserPhraseList(entries)
+            }
+        }
+    }
+
+    private fun renderUserPhraseList(items: List<EncryptedUserDb.UserPhraseEntry>) {
+        if (!::userPhraseListContainer.isInitialized) return
+        userPhraseListContainer.removeAllViews()
+        val p = paletteProvider()
+        if (items.isEmpty()) {
+            userPhraseListContainer.addView(
+                TextView(activity).apply {
+                    text = "目前無符合條件的個人自造詞（新增或匯入後，將直接參與整句自動選字）。"
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    setTextColor(p.appTextSecondary)
+                    setPadding(dp(2f), dp(6f), dp(2f), dp(6f))
+                },
+            )
+            return
+        }
+        for (item in items) {
+            val row = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(5f), 0, dp(5f))
+            }
+            val pill = TextView(activity).apply {
+                text = if (item.source == EncryptedUserDb.SOURCE_EXTERNAL) "外部" else "手動"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(p.candPrimaryText)
+                setPadding(dp(6f), dp(2f), dp(6f), dp(2f))
+                background = GradientDrawable().apply {
+                    setColor(p.candPrimaryBg)
+                    cornerRadius = dp(6f).toFloat()
+                }
+            }
+            val tv = TextView(activity).apply {
+                text = "${item.phrase}  ·  ${item.reading}（${item.weight}）"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                setTextColor(p.appTextPrimary)
+                setPadding(dp(8f), 0, dp(8f), 0)
+            }
+            val delBtn = TextView(activity).apply {
+                text = "刪除"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(p.appTextSecondary)
+                setPadding(dp(8f), dp(4f), dp(8f), dp(4f))
+                setOnClickListener {
+                    ioExecutor.execute {
+                        val removed = EncryptedUserDb.deleteUserPhrase(activity, item.phrase, item.reading)
+                        activity.runOnUiThread {
+                            if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                            if (removed) {
+                                SettingsFeedbackGuard.showToast(activity, "已刪除：${item.phrase}")
+                            }
+                            refresh()
+                        }
+                    }
+                }
+            }
+            row.addView(pill, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            row.addView(tv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(delBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            userPhraseListContainer.addView(row)
+        }
+    }
+
     fun refresh() {
         if (!::statusBadgeTv.isInitialized) return
         ioExecutor.execute {
@@ -534,13 +847,14 @@ class EncryptedVaultSection(
                 if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                 statusBadgeTv.text = when {
                     status.mounted ->
-                        "SQLCipher AES-256 · ${status.hardwareTier} 已掛載 · 學習詞頻 ${status.boostCount} 筆 · 個人字典 ${status.shortcutCount} 筆"
+                        "SQLCipher AES-256 · ${status.hardwareTier} 已掛載 · 個人詞庫 ${status.userPhraseCount} 筆 · 學習詞頻 ${status.boostCount} 筆 · 快捷片語 ${status.shortcutCount} 筆"
                     status.errorDetail != null ->
                         "金庫初始化異常：${status.errorDetail}"
                     else ->
                         "裝置鎖定中（離線裝甲唯讀態）"
                 }
                 renderShortcutList(list)
+                refreshUserPhraseInspector()
                 refreshBoostInspector()
             }
         }
@@ -670,20 +984,230 @@ class EncryptedVaultSection(
         }
     }
 
+    private fun launchExternalDictSafPicker() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+        }
+        runCatching {
+            @Suppress("DEPRECATION")
+            activity.startActivityForResult(intent, REQ_IMPORT_EXTERNAL_DICT)
+        }.onFailure {
+            SettingsFeedbackGuard.showToast(activity, "無法開啟系統檔案選擇器", Toast.LENGTH_SHORT)
+        }
+    }
+
+    private fun resolveDisplayName(uri: Uri): String {
+        return runCatching {
+            activity.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else ""
+            }.orEmpty()
+        }.getOrDefault("")
+    }
+
+    private fun setExternalImportStatus(msg: String) {
+        if (::externalImportStatusTv.isInitialized) {
+            externalImportStatusTv.text = msg
+        }
+    }
+
+    private fun parseAndPreviewExternalDict(uri: Uri) {
+        if (!externalImportBusy.compareAndSet(false, true)) {
+            SettingsFeedbackGuard.showToast(activity, "正在處理外部詞庫匯入中，請稍候…")
+            return
+        }
+        setExternalImportStatus("正在記憶體內偵測格式並驗證詞條…")
+        ioExecutor.execute {
+            val result = runCatching {
+                val fileName = resolveDisplayName(uri)
+                val bytes = activity.contentResolver.openInputStream(uri)?.use { input ->
+                    val out = java.io.ByteArrayOutputStream()
+                    val buf = ByteArray(16 * 1024)
+                    var total = 0
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n <= 0) break
+                        total += n
+                        if (total > ExternalDictImporter.MAX_FILE_BYTES) {
+                            throw IllegalStateException("檔案超過安全大小上限 (5 MB)")
+                        }
+                        out.write(buf, 0, n)
+                    }
+                    out.toByteArray()
+                } ?: throw IllegalStateException("無法讀取選取檔案")
+                val readingMap = loadDataTxtReadings()
+                ExternalDictImporter.parseBytes(
+                    bytes = bytes,
+                    fileName = fileName,
+                    readingLookup = { ch -> readingMap[ch].orEmpty() },
+                )
+            }
+            activity.runOnUiThread {
+                if (activity.isFinishing || activity.isDestroyed) {
+                    externalImportBusy.set(false)
+                    return@runOnUiThread
+                }
+                result.onFailure { e ->
+                    externalImportBusy.set(false)
+                    val msg = "匯入失敗：${e.message ?: e.javaClass.simpleName}"
+                    setExternalImportStatus(msg)
+                    SettingsFeedbackGuard.showToast(activity, msg, Toast.LENGTH_LONG)
+                }.onSuccess { parsed ->
+                    when (parsed) {
+                        is ExternalDictImporter.ParseResult.Failure -> {
+                            externalImportBusy.set(false)
+                            setExternalImportStatus("已拒收：${parsed.reason}")
+                            SettingsFeedbackGuard.showToast(activity, parsed.reason, Toast.LENGTH_LONG)
+                        }
+                        is ExternalDictImporter.ParseResult.Success -> {
+                            showExternalImportConfirmDialog(parsed.preview)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun showExternalImportConfirmDialog(preview: ExternalDictImporter.ImportPreview) {
+        val summary = buildString {
+            append("偵測格式：").append(preview.detectedFormat).append('\n')
+            append("有效自造詞：").append(preview.phrases.size).append(" 筆\n")
+            append("有效快捷片語：").append(preview.shortcuts.size).append(" 筆\n")
+            if (preview.skippedCount > 0) {
+                append("已略過：").append(preview.skippedCount).append(" 筆\n")
+            }
+            for (w in preview.warnings) {
+                append("• ").append(w).append('\n')
+            }
+            append("\n前 5 筆預覽：\n")
+            var shown = 0
+            for (p in preview.phrases) {
+                if (shown >= 5) break
+                append("  詞 ").append(p.phrase).append(" → ").append(p.reading)
+                    .append(" (").append(p.weight).append(")\n")
+                shown++
+            }
+            for (s in preview.shortcuts) {
+                if (shown >= 5) break
+                append("  捷徑 ").append(s.trigger).append(" → ").append(s.expansion).append('\n')
+                shown++
+            }
+        }.trimEnd()
+
+        var committed = false
+        fun commit(replaceExternal: Boolean) {
+            committed = true
+            setExternalImportStatus("正在加密寫入 SQLCipher 個人詞庫…")
+            ioExecutor.execute {
+                val counts = try {
+                    EncryptedUserDb.importExternalBatch(
+                        context = activity,
+                        phrases = preview.phrases,
+                        shortcuts = preview.shortcuts,
+                        replaceExternalPhrases = replaceExternal,
+                    )
+                } finally {
+                    externalImportBusy.set(false)
+                }
+                activity.runOnUiThread {
+                    if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                    if (counts == null) {
+                        val msg = "寫入失敗（請確認裝置已解鎖）"
+                        setExternalImportStatus(msg)
+                        SettingsFeedbackGuard.showToast(activity, msg, Toast.LENGTH_LONG)
+                    } else {
+                        val modeLabel = if (replaceExternal) "覆蓋舊外部詞" else "合併匯入"
+                        val msg = "$modeLabel 完成：自造詞 ${counts.first} 筆 · 快捷片語 ${counts.second} 筆（將於下次喚出鍵盤自動生效）"
+                        setExternalImportStatus(msg)
+                        SettingsFeedbackGuard.showToast(activity, msg, Toast.LENGTH_LONG)
+                        refresh()
+                    }
+                }
+            }
+        }
+
+        val dialog = SettingsFeedbackGuard.showDialog(
+            activity = activity,
+            onDismiss = {
+                if (!committed) {
+                    externalImportBusy.set(false)
+                    setExternalImportStatus("已取消匯入（未修改現有詞庫）。")
+                }
+            },
+        ) {
+            AlertDialog.Builder(activity)
+                .setTitle("確認匯入外部詞庫")
+                .setMessage(summary)
+                .setPositiveButton("合併匯入") { _, _ -> commit(replaceExternal = false) }
+                .setNeutralButton("覆蓋舊外部詞") { _, _ -> commit(replaceExternal = true) }
+                .setNegativeButton("取消") { _, _ ->
+                    setExternalImportStatus("已取消匯入（未修改現有詞庫）。")
+                }
+                .create()
+        }
+        if (dialog == null) {
+            externalImportBusy.set(false)
+        }
+    }
+
+    private fun showExternalFormatSpecDialog() {
+        val body = buildString {
+            append("建議使用 UTF-8 編碼之 kw-dict-v1 純文字格式（CSV / TSV 或 JSON）。\n")
+            append("本 App 自動接受：kw-dict-v1、新酷音 user_dict.csv、自然 CSV、小麥/微軟 TXT、Rime YAML/userdb、Gboard ZIP、Apple plist。\n")
+            append("基於合規與資安原則，不支援閉源二進位或外部 SQLite (.db / .czy / .scel / .upt)。\n\n")
+            append("【CSV 範本】\n").append(ExternalDictImporter.SAMPLE_CSV_SPEC).append("\n\n")
+            append("【JSON 範本】\n").append(ExternalDictImporter.SAMPLE_JSON_SPEC)
+        }
+        SettingsFeedbackGuard.showDialog(activity) {
+            AlertDialog.Builder(activity)
+                .setTitle("kw-dict-v1 外部詞庫格式規範")
+                .setMessage(body)
+                .setPositiveButton("了解", null)
+                .create()
+        }
+    }
+
+    private fun confirmClearExternalPhrases() {
+        SettingsFeedbackGuard.showDialog(activity) {
+            AlertDialog.Builder(activity)
+                .setTitle("清除外部匯入詞？")
+                .setMessage("將僅刪除來源標記為「外部」的自造詞（保留手動新增的詞彙、快捷片語與自動學習詞頻）。")
+                .setPositiveButton("確定清除") { _, _ ->
+                    ioExecutor.execute {
+                        val deleted = EncryptedUserDb.clearExternalUserPhrases(activity)
+                        activity.runOnUiThread {
+                            if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                            val msg = "已清除 $deleted 筆外部匯入自造詞"
+                            setExternalImportStatus(msg)
+                            SettingsFeedbackGuard.showToast(activity, msg)
+                            refresh()
+                        }
+                    }
+                }
+                .setNegativeButton("取消", null)
+                .create()
+        }
+    }
+
     fun handleActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
-        if (requestCode != REQ_EXPORT_BACKUP && requestCode != REQ_IMPORT_BACKUP) return false
+        if (requestCode != REQ_EXPORT_BACKUP &&
+            requestCode != REQ_IMPORT_BACKUP &&
+            requestCode != REQ_IMPORT_EXTERNAL_DICT
+        ) return false
         val uri = data?.data
         if (resultCode != Activity.RESULT_OK || uri == null) {
             pendingExportPassword = null
             return true
         }
-        if (requestCode == REQ_EXPORT_BACKUP) {
-            val pw = pendingExportPassword
-            pendingExportPassword = null
-            if (pw.isNullOrEmpty()) return true
-            performEncryptedExport(uri, pw)
-        } else {
-            promptImportPasswordAndRestore(uri)
+        when (requestCode) {
+            REQ_EXPORT_BACKUP -> {
+                val pw = pendingExportPassword
+                pendingExportPassword = null
+                if (pw.isNullOrEmpty()) return true
+                performEncryptedExport(uri, pw)
+            }
+            REQ_IMPORT_BACKUP -> promptImportPasswordAndRestore(uri)
+            REQ_IMPORT_EXTERNAL_DICT -> parseAndPreviewExternalDict(uri)
         }
         return true
     }
@@ -703,7 +1227,7 @@ class EncryptedVaultSection(
                     out.write(encrypted)
                     out.flush()
                 } ?: throw IllegalStateException("無法寫入選擇的檔案")
-                "備份成功 (${encrypted.size / 1024} KB · 詞頻 ${snap.boosts.size} 筆 · 個人字典 ${snap.shortcuts.size} 筆)"
+                "備份成功 (${encrypted.size / 1024} KB · 自造詞 ${snap.userPhrases.size} 筆 · 詞頻 ${snap.boosts.size} 筆 · 快捷片語 ${snap.shortcuts.size} 筆)"
             }.getOrElse { e -> "備份失敗：${e.message}" }
             activity.runOnUiThread {
                 backupStatusTv.text = resultMsg
@@ -764,7 +1288,7 @@ class EncryptedVaultSection(
                         if (!restored) {
                             throw IllegalStateException("加密個人資料庫寫入失敗（請確認裝置已解鎖）")
                         }
-                        "還原成功（詞頻 ${snap.boosts.size} 筆 · 個人字典 ${snap.shortcuts.size} 筆 · 釘選 ${snap.pinnedClips.size} 筆）"
+                        "還原成功（自造詞 ${snap.userPhrases.size} 筆 · 詞頻 ${snap.boosts.size} 筆 · 快捷片語 ${snap.shortcuts.size} 筆 · 釘選 ${snap.pinnedClips.size} 筆）"
                     }
                     activity.runOnUiThread {
                         if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread

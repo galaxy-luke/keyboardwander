@@ -234,7 +234,9 @@ KeyboardWanderEngine::KeyboardWanderEngine()
       toneless_buf_(Formosa::Mandarin::BopomofoKeyboardLayout::StandardLayout()),
       user_db_(std::make_unique<InMemoryUserDb>()) {}
 
-KeyboardWanderEngine::~KeyboardWanderEngine() = default;
+KeyboardWanderEngine::~KeyboardWanderEngine() {
+  clearUserPhrases();
+}
 
 bool KeyboardWanderEngine::openAsset(const fk_asset_ref_t& ref, ReadOnlyMappedFile* out) {
   if (ref.fd >= 0 && ref.length > 0) {
@@ -345,6 +347,7 @@ void KeyboardWanderEngine::clearComposingState() {
   edit_cursor_ = 0;
   segment_overrides_.clear();
   track_r_won_top1_ = false;
+  strong_toneless_suppressed_track_r_ = false;
   track_r_reading_display_.clear();
   first_bopomofo_sym_.clear();
   active_walk_sentence_.clear();
@@ -388,6 +391,14 @@ void KeyboardWanderEngine::setArmorMode(bool enabled) {
     preceding_prev2_.clear();
     preceding_tail_.clear();
   }
+  if (lm_) {
+    if (armor_mode_) {
+      const size_t zero_len = 0u;
+      lm_->loadUserPhrases(nullptr, zero_len);
+    } else if (!user_phrases_buf_.empty()) {
+      lm_->loadUserPhrases(user_phrases_buf_.data(), user_phrases_buf_.size());
+    }
+  }
   if (user_db_) user_db_->setLearningFrozen(armor_mode_ || db_read_only_);
 }
 
@@ -421,6 +432,7 @@ fk_status_t KeyboardWanderEngine::attachUserDb(const char* /*base_path*/, const 
 
 void KeyboardWanderEngine::detachUserDb() {
   db_read_only_ = true;
+  clearUserPhrases();
   if (user_db_) {
     user_db_->setMode(UserDbMode::kReadOnly);
     user_db_->setLearningFrozen(true);
@@ -457,6 +469,44 @@ void KeyboardWanderEngine::clearUserBoosts() {
   if (user_db_) user_db_->clearMemoryCache();
 }
 
+fk_status_t KeyboardWanderEngine::setUserPhrases(const char* utf8_lines, size_t len) {
+  if (!lm_) return FK_ERR_NOT_READY;
+  constexpr size_t kMaxUserPhrasesBytes = 2u * 1024u * 1024u;
+  if (len > kMaxUserPhrasesBytes) return FK_ERR_INVALID_ARG;
+  if (len > 0u && (!utf8_lines || std::memchr(utf8_lines, '\0', len) != nullptr)) {
+    return FK_ERR_INVALID_ARG;
+  }
+
+  // Drop UserPhrasesLM string_view references BEFORE mutating user_phrases_buf_.
+  const size_t zero_len = 0u;
+  lm_->loadUserPhrases(nullptr, zero_len);
+  if (!user_phrases_buf_.empty()) {
+    fk_secure_zero(user_phrases_buf_.data(), user_phrases_buf_.size());
+  }
+  if (len == 0u) {
+    user_phrases_buf_.clear();
+    user_phrases_buf_.shrink_to_fit();
+    return FK_OK;
+  }
+  user_phrases_buf_.assign(utf8_lines, len);
+  if (!armor_mode_) {
+    lm_->loadUserPhrases(user_phrases_buf_.data(), user_phrases_buf_.size());
+  }
+  return FK_OK;
+}
+
+void KeyboardWanderEngine::clearUserPhrases() {
+  if (lm_) {
+    const size_t zero_len = 0u;
+    lm_->loadUserPhrases(nullptr, zero_len);
+  }
+  if (!user_phrases_buf_.empty()) {
+    fk_secure_zero(user_phrases_buf_.data(), user_phrases_buf_.size());
+    user_phrases_buf_.clear();
+    user_phrases_buf_.shrink_to_fit();
+  }
+}
+
 int32_t KeyboardWanderEngine::popLearnedEvent(char* utf8_out, size_t out_capacity) {
   if (!utf8_out || out_capacity == 0) return FK_ERR_INVALID_ARG;
   utf8_out[0] = '\0';
@@ -486,6 +536,9 @@ void KeyboardWanderEngine::trimMemory(int level) {
   }
   if (level >= 2 && user_db_) {
     user_db_->clearMemoryCache();
+  }
+  if (level >= 2) {
+    clearUserPhrases();
   }
   if (level >= 2 && zhuyin_syllable_index_built_) {
     std::vector<ZhuyinSyllableEntry>().swap(zhuyin_syllables_);
@@ -1013,6 +1066,7 @@ void KeyboardWanderEngine::rebuildCandidates() {
   }
 
   track_r_won_top1_ = false;
+  strong_toneless_suppressed_track_r_ = false;
   track_r_reading_display_.clear();
   TrackRResult track_r;
   if (zhuyin_layout_ == FK_ZHUYIN_STANDARD && !no_order_tolerance_ && any_reverse_seen_ &&
@@ -1424,7 +1478,10 @@ void KeyboardWanderEngine::rebuildCandidates() {
   // Arbitration:
   // 1. Strong English: no tones typed, Track A is NOT strong, and SymSpell found exact or 1-edit
   //    English word (for 3+ letter words or ultra-common 2-letter words like "ok"/"go"/"hi")
-  //    without a stronger direct shorthand phrase.
+  //    without a stronger direct shorthand phrase. Additionally, when a strong verified
+  //    multi-syllable (2-5 syllables) toneless Chinese phrase exists (strong_toneless_b2),
+  //    English only leads if it is a high-frequency exact dictionary word (high_freq_en_exact,
+  //    e.g. "job"/"joe"/"ups"); lower-frequency exact/fuzzy words (e.g. "cob"/"sob") yield.
   bool english_leads =
       (en_count > 0) && !any_tone_typed_ && !track_a_strong &&
       ((high_freq_en_exact && (raw_ascii_.size() >= 4 || !sh_has_direct)) ||
@@ -1448,12 +1505,13 @@ void KeyboardWanderEngine::rebuildCandidates() {
   const bool strong_toneless_b2 =
       !any_tone_typed_ && has_verified_multi_toneless && !toneless_cands.empty() &&
       toneless_cands[0].score > -6.0f;
-  const bool track_r_beats_a =
+  const bool track_r_would_beat_a =
       track_r.valid && !strong_toneless_sh &&
-      !(strong_toneless_b2 && track_r.has_consonant_reversal) &&
       (!track_a_has_full_valid ||
        (track_r.syllable_count < track_a_syl_count && !track_a_tail_is_multichar &&
         track_r.total_score > track_a_total_score - 0.5));
+  const bool track_r_beats_a =
+      track_r_would_beat_a && !(strong_toneless_b2 && track_r.has_consonant_reversal);
 
   // Part 3: Three-tier Context-Aware First-Symbol Association (prev2/prev1 + first Bopomofo sym)
   std::vector<CandItem> ctx_cands;
@@ -1530,6 +1588,9 @@ void KeyboardWanderEngine::rebuildCandidates() {
   }
 
   const bool ctx_assoc_active = !ctx_cands.empty();
+  if (!ctx_assoc_active && track_r_would_beat_a && !track_r_beats_a) {
+    strong_toneless_suppressed_track_r_ = true;
+  }
 
   if (ctx_assoc_active) {
     for (const auto& c : ctx_cands) {
@@ -1646,7 +1707,9 @@ void KeyboardWanderEngine::rebuildCandidates() {
   // Personal frequency learning boost (frozen in Armor Mode):
   // Promote user-selected items cleanly to the front WITHOUT comparing heterogeneous raw scores
   // across Track A (-15.0), tail (-1.0), and English (+6.0) — preserves exact arbitration order for unboosted items!
-  // Also preserve explicit Track R secondary fallback when Track A won (multi-char phrase vs reversed char).
+  // Also preserve explicit Track R secondary fallback at slot 1 when Track A won, shorthand is empty,
+  // or a strong multi-syllable toneless phrase (2-5 syllables) beat shorthand; when initial-code
+  // shorthand leads, append after Top-3 shorthand cards instead.
   if (!ctx_assoc_active && !track_r_beats_a && track_r.valid && !track_r.top_sentence.empty()) {
     const bool tighter_than_a =
         !track_a_has_full_valid || track_r.syllable_count < track_a_syl_count;
@@ -2099,7 +2162,9 @@ fk_status_t KeyboardWanderEngine::processKey(const fk_key_event_t& ev, fk_respon
             !current_candidates_.empty() &&
             current_candidates_[0].source == FK_CAND_ZHUYIN_SHORTHAND);
       bool can_be_tone1 =
-          !(track_r_won_top1_ && !any_tone_typed_) && (is_single_valid_syllable || is_multi_valid_tone1);
+          !(track_r_won_top1_ && !any_tone_typed_) &&
+          !(strong_toneless_suppressed_track_r_ && !any_tone_typed_) &&
+          (is_single_valid_syllable || is_multi_valid_tone1);
       if (can_be_tone1) {
         if (segment_cursor_active_ && grid_) {
           segment_cursor_active_ = false;

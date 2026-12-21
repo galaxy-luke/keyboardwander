@@ -64,8 +64,14 @@ object EncryptedUserDb {
     private const val KEY_ALIAS_TEE = "keyboardwander_sqlcipher_wrap_tee_v1"
     private const val GCM_IV_BYTES = 12
     private const val GCM_TAG_BITS = 128
-    private const val SCHEMA_VERSION = 2
+    private const val SCHEMA_VERSION = 3
     const val MAX_BOOST_ROWS = 6144
+    const val MAX_USER_PHRASES = 10_000
+    const val MAX_USER_PHRASES_UTF8_BYTES = 1_900_000
+    const val MAX_PHRASE_LEN = 32
+    const val MAX_READING_LEN = 128
+    const val SOURCE_MANUAL = "manual"
+    const val SOURCE_EXTERNAL = "external"
     private const val MAX_SHORTCUTS = 500
     private const val MAX_TRIGGER_LEN = 32
     private const val MAX_EXPANSION_LEN = 512
@@ -100,12 +106,20 @@ object EncryptedUserDb {
         val expansion: String,
     )
 
+    data class UserPhraseEntry(
+        val phrase: String,
+        val reading: String,
+        val weight: Int = 100,
+        val source: String = SOURCE_MANUAL,
+    )
+
     data class DbStatus(
         val mounted: Boolean,
         val hardwareTier: String,
         val boostCount: Int,
         val shortcutCount: Int,
         val errorDetail: String? = null,
+        val userPhraseCount: Int = 0,
     )
 
     fun lastError(): String? = lastErrorDetail
@@ -446,6 +460,24 @@ object EncryptedUserDb {
                     );
                     """.trimIndent(),
                 )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS user_phrase (
+                        phrase TEXT NOT NULL,
+                        reading TEXT NOT NULL,
+                        weight INTEGER NOT NULL DEFAULT 100,
+                        source TEXT NOT NULL DEFAULT 'manual',
+                        updated_at INTEGER NOT NULL,
+                        PRIMARY KEY (phrase, reading)
+                    );
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE INDEX IF NOT EXISTS idx_user_phrase_rank
+                    ON user_phrase(weight DESC, updated_at DESC);
+                    """.trimIndent(),
+                )
                 db.version = SCHEMA_VERSION
                 db.setTransactionSuccessful()
             } finally {
@@ -482,6 +514,73 @@ object EncryptedUserDb {
         else -> GROUP_ALL
     }
 
+    fun normalizePhraseSource(source: String): String =
+        if (source.trim().lowercase() == SOURCE_EXTERNAL) SOURCE_EXTERNAL else SOURCE_MANUAL
+
+    /**
+     * Validates and trims a personal phrase value before DB storage or McBopomofo formatting.
+     * Rejects empty, oversized, whitespace, NUL, and control characters so lines remain well-formed.
+     */
+    fun sanitizePhraseToken(raw: String): String? {
+        val s = raw.trim()
+        if (s.isEmpty() || s.length > MAX_PHRASE_LEN) return null
+        if (s.startsWith('#') || s.startsWith("MACRO@")) return null
+        for (ch in s) {
+            if (ch <= ' ' || ch == '\u007f' || ch == '\u3000') return null
+        }
+        return s
+    }
+
+    /**
+     * Validates a hyphen-separated Bopomofo reading key for McBopomofoLM (e.g. "ㄐㄧㄢˋ-ㄇㄢˋ").
+     * Strictly allows Bopomofo symbols U+3105..U+3129 plus tone marks {ˊ, ˇ, ˋ, ˙} and '-'.
+     */
+    fun sanitizeReadingToken(raw: String): String? {
+        val s = raw.trim()
+        if (s.isEmpty() || s.length > MAX_READING_LEN) return null
+        if (s.startsWith('-') || s.endsWith('-')) return null
+        val syllables = s.split('-')
+        if (syllables.isEmpty() || syllables.size > 16) return null
+        for (syl in syllables) {
+            if (syl.isEmpty() || syl.length > 4) return null
+            var toneCount = 0
+            var symCount = 0
+            for (idx in syl.indices) {
+                when (syl[idx]) {
+                    in '\u3105'..'\u3129' -> symCount++
+                    'ˊ', 'ˇ', 'ˋ', '˙' -> {
+                        if (idx != syl.lastIndex) return null
+                        toneCount++
+                    }
+                    else -> return null
+                }
+            }
+            if (symCount == 0 || toneCount > 1) return null
+        }
+        return s
+    }
+
+    /** Pure serializer producing McBopomofoLM::loadUserPhrases() in-memory lines ("phrase reading\n"),
+     *  bounded strictly by [maxUtf8Bytes] (< C++ 2 MiB hard cap) so highest-priority rows stay loaded. */
+    fun formatForMcBopomofo(
+        entries: List<UserPhraseEntry>,
+        maxUtf8Bytes: Int = MAX_USER_PHRASES_UTF8_BYTES,
+    ): String {
+        if (entries.isEmpty() || maxUtf8Bytes <= 0) return ""
+        val sb = StringBuilder(minOf(entries.size * 28, maxUtf8Bytes))
+        var usedBytes = 0
+        for (entry in entries) {
+            val p = sanitizePhraseToken(entry.phrase) ?: continue
+            val r = sanitizeReadingToken(entry.reading) ?: continue
+            val line = "$p $r\n"
+            val lineBytes = line.toByteArray(Charsets.UTF_8).size
+            if (usedBytes + lineBytes > maxUtf8Bytes) break
+            sb.append(line)
+            usedBytes += lineBytes
+        }
+        return sb.toString()
+    }
+
     fun getStatus(context: Context): DbStatus {
         val dir = ceFilesDir(context)
         if (dir != null) {
@@ -511,13 +610,23 @@ object EncryptedUserDb {
     private fun queryStatusLocked(db: SQLiteDatabase, tier: String): DbStatus {
         var boosts = 0
         var shortcuts = 0
+        var userPhrases = 0
         db.rawQuery("SELECT COUNT(*) FROM selection_boost", null).use { c ->
             if (c.moveToFirst()) boosts = c.getInt(0)
         }
         db.rawQuery("SELECT COUNT(*) FROM personal_shortcut", null).use { c ->
             if (c.moveToFirst()) shortcuts = c.getInt(0)
         }
-        return DbStatus(mounted = true, hardwareTier = tier, boostCount = boosts, shortcutCount = shortcuts)
+        db.rawQuery("SELECT COUNT(*) FROM user_phrase", null).use { c ->
+            if (c.moveToFirst()) userPhrases = c.getInt(0)
+        }
+        return DbStatus(
+            mounted = true,
+            hardwareTier = tier,
+            boostCount = boosts,
+            shortcutCount = shortcuts,
+            userPhraseCount = userPhrases,
+        )
     }
 
     private fun queryAllShortcutsLocked(db: SQLiteDatabase): List<ShortcutEntry> {
@@ -826,15 +935,19 @@ object EncryptedUserDb {
                 put("updated_at", now)
             }
             db.insertWithOnConflict("personal_shortcut", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
-            db.execSQL(
-                """
-                DELETE FROM personal_shortcut
-                WHERE rowid NOT IN (
-                    SELECT rowid FROM personal_shortcut ORDER BY updated_at DESC LIMIT ?
+            if (g != GROUP_VOICE_PUNCT) {
+                db.execSQL(
+                    """
+                    DELETE FROM personal_shortcut
+                    WHERE group_code != ? AND rowid NOT IN (
+                        SELECT rowid FROM personal_shortcut
+                        WHERE group_code != ?
+                        ORDER BY updated_at DESC LIMIT ?
+                    )
+                    """.trimIndent(),
+                    arrayOf<Any>(GROUP_VOICE_PUNCT, GROUP_VOICE_PUNCT, MAX_SHORTCUTS),
                 )
-                """.trimIndent(),
-                arrayOf(MAX_SHORTCUTS),
-            )
+            }
             invalidateReadCachesLocked()
             true
         } ?: false
@@ -858,6 +971,288 @@ object EncryptedUserDb {
 
     fun deleteVoicePunctRule(context: Context, trigger: String): Boolean =
         deleteShortcut(context, GROUP_VOICE_PUNCT, trigger)
+
+    /** Lightweight fingerprint so :ime skips reloading 10k user phrases on unrelated selection_boost writes. */
+    fun getUserPhraseFingerprint(context: Context): String? {
+        return withEncryptedDb(context) { db, _ ->
+            db.rawQuery(
+                "SELECT COUNT(*), COALESCE(MAX(updated_at), 0), COALESCE(SUM(weight), 0) FROM user_phrase",
+                null,
+            ).use { c ->
+                if (c.moveToFirst()) "${c.getInt(0)}:${c.getLong(1)}:${c.getLong(2)}" else "0:0:0"
+            }
+        }
+    }
+
+    fun loadUserPhrases(context: Context, limit: Int = MAX_USER_PHRASES): List<UserPhraseEntry> {
+        val capped = limit.coerceIn(1, MAX_USER_PHRASES)
+        return withEncryptedDb(context) { db, _ ->
+            val out = ArrayList<UserPhraseEntry>()
+            db.rawQuery(
+                "SELECT phrase, reading, weight, source FROM user_phrase " +
+                    "ORDER BY CASE WHEN source = 'manual' THEN 0 ELSE 1 END ASC, weight DESC, updated_at DESC LIMIT ?",
+                arrayOf(capped.toString()),
+            ).use { c ->
+                while (c.moveToNext()) {
+                    out.add(
+                        UserPhraseEntry(
+                            phrase = c.getString(0),
+                            reading = c.getString(1),
+                            weight = c.getInt(2).coerceIn(1, 1_000_000),
+                            source = normalizePhraseSource(c.getString(3)),
+                        ),
+                    )
+                }
+            }
+            out
+        } ?: emptyList()
+    }
+
+    fun queryUserPhrases(
+        context: Context,
+        searchQuery: String = "",
+        sourceFilter: String? = null,
+        limit: Int = 40,
+    ): List<UserPhraseEntry> {
+        val capped = limit.coerceIn(1, 200)
+        val q = searchQuery.trim()
+        val src = sourceFilter?.trim()?.takeIf { it == SOURCE_MANUAL || it == SOURCE_EXTERNAL }
+        return withEncryptedDb(context) { db, _ ->
+            val clauses = ArrayList<String>()
+            val args = ArrayList<String>()
+            if (src != null) {
+                clauses.add("source = ?")
+                args.add(src)
+            }
+            if (q.isNotEmpty()) {
+                val escaped = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+                val pattern = "%$escaped%"
+                clauses.add("(phrase LIKE ? ESCAPE '\\' OR reading LIKE ? ESCAPE '\\')")
+                args.add(pattern)
+                args.add(pattern)
+            }
+            val whereSql = if (clauses.isEmpty()) "" else "WHERE " + clauses.joinToString(" AND ")
+            args.add(capped.toString())
+            val out = ArrayList<UserPhraseEntry>()
+            db.rawQuery(
+                "SELECT phrase, reading, weight, source FROM user_phrase $whereSql " +
+                    "ORDER BY weight DESC, updated_at DESC LIMIT ?",
+                args.toTypedArray(),
+            ).use { c ->
+                while (c.moveToNext()) {
+                    out.add(
+                        UserPhraseEntry(
+                            phrase = c.getString(0),
+                            reading = c.getString(1),
+                            weight = c.getInt(2).coerceIn(1, 1_000_000),
+                            source = normalizePhraseSource(c.getString(3)),
+                        ),
+                    )
+                }
+            }
+            out
+        } ?: emptyList()
+    }
+
+    fun upsertUserPhrase(
+        context: Context,
+        rawPhrase: String,
+        rawReading: String,
+        weight: Int = 100,
+        source: String = SOURCE_MANUAL,
+    ): Boolean {
+        val p = sanitizePhraseToken(rawPhrase) ?: return false
+        val r = sanitizeReadingToken(rawReading) ?: return false
+        val w = weight.coerceIn(1, 1_000_000)
+        val s = normalizePhraseSource(source)
+        val now = System.currentTimeMillis()
+        return withEncryptedDb(context) { db, _ ->
+            db.beginTransaction()
+            try {
+                db.execSQL(
+                    """
+                    INSERT INTO user_phrase(phrase, reading, weight, source, updated_at)
+                    VALUES (?, ?, ?, ?, ?)
+                    ON CONFLICT(phrase, reading) DO UPDATE SET
+                        weight = MAX(weight, excluded.weight),
+                        source = CASE WHEN user_phrase.source = 'manual' THEN 'manual' ELSE excluded.source END,
+                        updated_at = excluded.updated_at
+                    """.trimIndent(),
+                    arrayOf<Any>(p, r, w, s, now),
+                )
+                db.execSQL(
+                    """
+                    DELETE FROM user_phrase WHERE rowid IN (
+                        SELECT rowid FROM user_phrase
+                        ORDER BY CASE WHEN source = 'manual' THEN 0 ELSE 1 END ASC, weight DESC, updated_at DESC
+                        LIMIT -1 OFFSET ?
+                    )
+                    """.trimIndent(),
+                    arrayOf(MAX_USER_PHRASES),
+                )
+                db.setTransactionSuccessful()
+                invalidateReadCachesLocked()
+                true
+            } finally {
+                db.endTransaction()
+            }
+        } ?: false
+    }
+
+    fun deleteUserPhrase(context: Context, rawPhrase: String, rawReading: String): Boolean {
+        val p = sanitizePhraseToken(rawPhrase) ?: return false
+        val r = sanitizeReadingToken(rawReading) ?: return false
+        return withEncryptedDb(context) { db, _ ->
+            val deleted = db.delete(
+                "user_phrase",
+                "phrase = ? AND reading = ?",
+                arrayOf(p, r),
+            ) > 0
+            if (deleted) invalidateReadCachesLocked()
+            deleted
+        } ?: false
+    }
+
+    fun clearExternalUserPhrases(context: Context): Int {
+        return withEncryptedDb(context) { db, _ ->
+            val deleted = db.delete("user_phrase", "source = ?", arrayOf(SOURCE_EXTERNAL))
+            if (deleted > 0) invalidateReadCachesLocked()
+            deleted
+        } ?: 0
+    }
+
+    /**
+     * Atomically imports external plain-text phrases & shortcuts into the encrypted CE vault.
+     * When [replaceExternalPhrases] is true, removes only rows with source='external' first,
+     * preserving manual phrases, manual shortcuts, and learned boosts.
+     * Returns (insertedPhrases, insertedShortcuts), or null if DB is unavailable/locked.
+     */
+    fun importExternalBatch(
+        context: Context,
+        phrases: List<UserPhraseEntry>,
+        shortcuts: List<ShortcutEntry>,
+        replaceExternalPhrases: Boolean = false,
+    ): Pair<Int, Int>? {
+        val now = System.currentTimeMillis()
+        return withEncryptedDb(context) { db, _ ->
+            var phraseInserted = 0
+            var shortcutInserted = 0
+            db.beginTransaction()
+            try {
+                if (replaceExternalPhrases) {
+                    db.delete("user_phrase", "source = ?", arrayOf(SOURCE_EXTERNAL))
+                }
+                for (item in phrases.take(MAX_USER_PHRASES)) {
+                    val p = sanitizePhraseToken(item.phrase) ?: continue
+                    val r = sanitizeReadingToken(item.reading) ?: continue
+                    val w = item.weight.coerceIn(1, 1_000_000)
+                    db.execSQL(
+                        """
+                        INSERT INTO user_phrase(phrase, reading, weight, source, updated_at)
+                        VALUES (?, ?, ?, ?, ?)
+                        ON CONFLICT(phrase, reading) DO UPDATE SET
+                            weight = MAX(weight, excluded.weight),
+                            source = CASE WHEN user_phrase.source = 'manual' THEN 'manual' ELSE excluded.source END,
+                            updated_at = excluded.updated_at
+                        """.trimIndent(),
+                        arrayOf<Any>(p, r, w, SOURCE_EXTERNAL, now),
+                    )
+                    phraseInserted++
+                }
+                for (sc in shortcuts.take(MAX_SHORTCUTS)) {
+                    val g = normalizeGroup(sc.group)
+                    if (g == GROUP_VOICE_PUNCT) continue
+                    val t = sc.trigger.trim().lowercase()
+                    val e = sc.expansion.trim()
+                    if (t.isEmpty() || e.isEmpty() || t.length > MAX_TRIGGER_LEN || e.length > MAX_EXPANSION_LEN) continue
+                    val cv = ContentValues().apply {
+                        put("group_code", g)
+                        put("trigger_key", t)
+                        put("expansion", e)
+                        put("updated_at", now)
+                    }
+                    db.insertWithOnConflict("personal_shortcut", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+                    shortcutInserted++
+                }
+                db.execSQL(
+                    """
+                    DELETE FROM user_phrase WHERE rowid IN (
+                        SELECT rowid FROM user_phrase
+                        ORDER BY CASE WHEN source = 'manual' THEN 0 ELSE 1 END ASC, weight DESC, updated_at DESC
+                        LIMIT -1 OFFSET ?
+                    )
+                    """.trimIndent(),
+                    arrayOf(MAX_USER_PHRASES),
+                )
+                db.execSQL(
+                    """
+                    DELETE FROM personal_shortcut
+                    WHERE group_code != ? AND rowid NOT IN (
+                        SELECT rowid FROM personal_shortcut
+                        WHERE group_code != ?
+                        ORDER BY updated_at DESC LIMIT ?
+                    )
+                    """.trimIndent(),
+                    arrayOf<Any>(GROUP_VOICE_PUNCT, GROUP_VOICE_PUNCT, MAX_SHORTCUTS),
+                )
+                db.setTransactionSuccessful()
+                invalidateReadCachesLocked()
+                phraseInserted to shortcutInserted
+            } finally {
+                db.endTransaction()
+            }
+        }
+    }
+
+    fun exportUserPhrases(context: Context): List<UserPhraseEntry> = loadUserPhrases(context, MAX_USER_PHRASES)
+
+    fun importUserPhrases(
+        context: Context,
+        phrases: List<UserPhraseEntry>,
+        replaceExisting: Boolean = false,
+    ): Boolean {
+        val now = System.currentTimeMillis()
+        return withEncryptedDb(context) { db, _ ->
+            db.beginTransaction()
+            try {
+                if (replaceExisting) {
+                    db.execSQL("DELETE FROM user_phrase")
+                }
+                for (item in phrases.take(MAX_USER_PHRASES)) {
+                    val p = sanitizePhraseToken(item.phrase) ?: continue
+                    val r = sanitizeReadingToken(item.reading) ?: continue
+                    val w = item.weight.coerceIn(1, 1_000_000)
+                    val s = normalizePhraseSource(item.source)
+                    db.execSQL(
+                        """
+                        INSERT INTO user_phrase(phrase, reading, weight, source, updated_at)
+                        VALUES (?, ?, ?, ?, ?)
+                        ON CONFLICT(phrase, reading) DO UPDATE SET
+                            weight = MAX(weight, excluded.weight),
+                            source = CASE WHEN user_phrase.source = 'manual' THEN 'manual' ELSE excluded.source END,
+                            updated_at = excluded.updated_at
+                        """.trimIndent(),
+                        arrayOf<Any>(p, r, w, s, now),
+                    )
+                }
+                db.execSQL(
+                    """
+                    DELETE FROM user_phrase WHERE rowid IN (
+                        SELECT rowid FROM user_phrase
+                        ORDER BY CASE WHEN source = 'manual' THEN 0 ELSE 1 END ASC, weight DESC, updated_at DESC
+                        LIMIT -1 OFFSET ?
+                    )
+                    """.trimIndent(),
+                    arrayOf(MAX_USER_PHRASES),
+                )
+                db.setTransactionSuccessful()
+                invalidateReadCachesLocked()
+                true
+            } finally {
+                db.endTransaction()
+            }
+        } ?: false
+    }
 
     fun exportPayload(context: Context): Pair<List<BoostEntry>, List<ShortcutEntry>>? {
         return withEncryptedDb(context) { db, _ ->
@@ -938,11 +1333,13 @@ object EncryptedUserDb {
                 db.execSQL(
                     """
                     DELETE FROM personal_shortcut
-                    WHERE rowid NOT IN (
-                        SELECT rowid FROM personal_shortcut ORDER BY updated_at DESC LIMIT ?
+                    WHERE group_code != ? AND rowid NOT IN (
+                        SELECT rowid FROM personal_shortcut
+                        WHERE group_code != ?
+                        ORDER BY updated_at DESC LIMIT ?
                     )
                     """.trimIndent(),
-                    arrayOf(MAX_SHORTCUTS),
+                    arrayOf<Any>(GROUP_VOICE_PUNCT, GROUP_VOICE_PUNCT, MAX_SHORTCUTS),
                 )
                 db.setTransactionSuccessful()
                 invalidateReadCachesLocked()
