@@ -21,6 +21,7 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
 
     interface Listener {
         fun onCandidateClick(index: Int)
+        fun onCandidateLongClick(index: Int, phrase: String): Boolean = false
         fun onConfirmClearAll()
         fun onCancelClearAll()
     }
@@ -67,6 +68,12 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
     private val sharedCardClick = OnClickListener { v ->
         val idx = (v.tag as? Int) ?: return@OnClickListener
         listener?.onCandidateClick(idx)
+    }
+
+    private val sharedCardLongClick = OnLongClickListener { v ->
+        val idx = (v.tag as? Int) ?: return@OnLongClickListener false
+        val phrase = lastCandidates.getOrNull(idx) ?: return@OnLongClickListener false
+        listener?.onCandidateLongClick(idx, phrase) ?: false
     }
 
     private var candidateFontSp: Int = 20
@@ -316,6 +323,7 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
             addView(mainTv, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
             addView(subTv, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
             setOnClickListener(sharedCardClick)
+            setOnLongClickListener(sharedCardLongClick)
         }
         row.addView(container)
         return CardSlot(container, mainTv, subTv, bg).also { pool.add(it) }

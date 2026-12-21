@@ -858,6 +858,7 @@ class KeyboardWanderImeService : InputMethodService() {
             onNoticeChanged = { syncChromeVisibility() }
             listener = object : TopToolbarView.Listener {
                 override fun onToggleTradSimp() = toggleTradSimp()
+                override fun onCycleStyleProfile() = cycleStyleProfile()
                 override fun onToggleIncognito() = toggleIncognitoMode()
                 override fun onVoiceButtonClick() = toggleOfflineVoice()
                 override fun onClipboardToggleClick() = toggleClipboardPanel()
@@ -922,6 +923,8 @@ class KeyboardWanderImeService : InputMethodService() {
             onContentChanged = { syncChromeVisibility() }
             listener = object : CandidateBarView.Listener {
                 override fun onCandidateClick(index: Int) = handleCandidateSelected(index)
+                override fun onCandidateLongClick(index: Int, phrase: String): Boolean =
+                    handleCandidateForget(phrase)
                 override fun onConfirmClearAll() = performClearAllText()
                 override fun onCancelClearAll() {
                     topToolbar.showStatus(null)
@@ -1973,6 +1976,7 @@ class KeyboardWanderImeService : InputMethodService() {
         }
         engine?.setStyleProfile(currentStyleProfile)
         topToolbar.setSimplifiedMode(simplifiedMode)
+        topToolbar.setStyleProfile(currentStyleProfile)
         if (::voiceBar.isInitialized) voiceBar.setSimplifiedMode(simplifiedMode)
         engine?.setOpenCcMode(activeOpenCcModeId())
 
@@ -4809,6 +4813,50 @@ class KeyboardWanderImeService : InputMethodService() {
         recordCurrentAppLanguageState()
         syncKeyboardLayout()
         diag.record(DiagnosticsRingBuffer.EVT_OPENCC_TOGGLED, arg0 = modeId)
+    }
+
+    private fun cycleStyleProfile() {
+        currentStyleProfile = (currentStyleProfile + 1) % 3
+        engine?.setStyleProfile(currentStyleProfile)
+        topToolbar.setStyleProfile(currentStyleProfile)
+        recordCurrentAppLanguageState()
+        val label = when (currentStyleProfile) {
+            NativeCoreEngine.STYLE_CHAT -> "風格：聊天口語"
+            NativeCoreEngine.STYLE_FORMAL -> "風格：書面正式"
+            else -> "風格：均衡"
+        }
+        topToolbar.showStatus(label, autoDismissMs = 1_400L)
+    }
+
+    private fun handleCandidateForget(phrase: String): Boolean {
+        if (phrase.isBlank() || isLearningBlocked() || isPasswordField ||
+            !isUserUnlockedSafe() || isDeviceLockedSafe() ||
+            showingGlideAlternatives || showingStrokeCandidates || showingNextPredictions
+        ) {
+            return false
+        }
+        dbExecutor.execute {
+            val matches = EncryptedUserDb.queryBoosts(
+                context = this,
+                searchQuery = phrase,
+                limit = 10,
+            ).filter { it.phrase == phrase }
+            var removedCount = 0
+            for (m in matches) {
+                if (EncryptedUserDb.deleteBoost(this, m.ns, m.key, m.phrase)) {
+                    engine?.removeUserBoost(m.ns, m.key, m.phrase)
+                    removedCount++
+                }
+            }
+            if (removedCount > 0) {
+                lastLoadedShortcutsDbMtime = EncryptedUserDb.dbLastModified(this)
+            }
+            mainHandler.post {
+                val msg = if (removedCount > 0) "已忘記學習：$phrase" else "無此詞學習紀錄"
+                topToolbar.showStatus(msg, autoDismissMs = 1_600L)
+            }
+        }
+        return true
     }
 
     private fun toggleOfflineVoice(overrideEngineMode: Int? = null) {

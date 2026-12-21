@@ -13,6 +13,7 @@
 -keep class com.keyboardwander.offlineai.OfflineVoiceService { *; }
 -keep class com.keyboardwander.offlineai.OfflineHandwritingService { *; }
 -keep class com.keyboardwander.offlineai.OfflineTranslateService { *; }
+-keep class com.keyboardwander.offlineai.OfflineRerankService { *; }
 -keep class com.keyboardwander.offlineai.VoiceTrampolineActivity { *; }
 
 # CRITICAL (AGP 8+/9+ R8 Full Mode):
