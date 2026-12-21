@@ -26,7 +26,7 @@
 
   <main class="prose">
     <h1>鍵盤漫遊（Keyboard-Wander）隱私權政策</h1>
-    <p><strong>最後更新日期：</strong>2026 年 12 月 19 日 · <strong>適用套件：</strong><code>com.keyboardwander.ime</code>（Android）及 <code>keyboardwander.kiliancraft.com</code></p>
+    <p><strong>最後更新日期：</strong>2026 年 12 月 21 日 · <strong>適用套件：</strong><code>com.keyboardwander.ime</code>（Android）及 <code>keyboardwander.kiliancraft.com</code></p>
 
     <h2>1. 核心承諾：鍵盤本體物理零聯網、100% 絕不竊取個資</h2>
     <p>
@@ -43,11 +43,12 @@
       <li><strong>個人字典與詞頻加密：</strong>您的個人快捷片語與學習詞頻全程以 <strong>SQLCipher AES-256</strong> 加密存放在裝置受保護區域，金鑰由 Android 硬體 KeyStore（StrongBox / TEE）保護，並強制停用系統雲端備份（<code>android:allowBackup="false"</code>）。</li>
       <li><strong>密碼與金融自動裝甲：</strong>在密碼欄、OTP 驗證碼、無痕模式，或偵測到銀行／行動支付／加密錢包／密碼管家 App 時，自動凍結詞頻學習與剪貼紀錄。</li>
       <li><strong>換機加密備份（<code>.keyboardwanderbak</code>）：</strong>由您主動匯出與自行保存，採 Argon2id + XChaCha20-Poly1305 端對端加密，開發者無法解密您的備份檔。</li>
+      <li><strong>每 App 語言／風格記憶與本機擴充詞包：</strong>每 App 的中英／繁簡與風格切換記憶（均／聊／書）僅存於記憶體（RAM），不寫入硬碟、絕不上傳；選配匯入之 <code>.fkdict</code> 擴充詞包為純資料檔（無可執行程式碼），須通過 <code>payload_sha256</code> 與 ABI 校驗，僅於裝置解鎖後以唯讀 <code>mmap</code> 掛載並支援一鍵回滾。</li>
     </ul>
 
     <h2>3. 語音、草書手寫與即時翻譯（資料安全第一性原則）</h2>
     <ul>
-      <li><strong>預設完全離線語音（100% 本機推論）：</strong>本 App 預設採用資料安全第一性原則，您可選配下載 Apache-2.0 Zipformer-CTC、MIT Whisper-small 或 Apache-2.0 FireRedASR2-CTC 三階離線語音包。僅在您主動開啟離線語音時才申請 <code>RECORD_AUDIO</code> 權限，辨識全程於隔離進程（<code>:offline_ai</code>）離線完成，音訊於辨識瞬間立即以原生記憶體歸零抹除，絕不錄音存檔、絕不上傳雲端。</li>
+      <li><strong>預設完全離線語音（100% 本機推論）：</strong>本 App 預設採用資料安全第一性原則，您可選配下載 Apache-2.0 Streaming Zipformer-zh-14M、Apache-2.0 Zipformer-CTC、MIT Whisper-small 或 Apache-2.0 FireRedASR2-CTC 四階離線語音包。僅在您主動開啟離線語音時才申請 <code>RECORD_AUDIO</code> 權限，辨識全程於隔離進程（<code>:offline_ai</code>）離線完成，音訊於辨識瞬間立即以原生記憶體歸零抹除，絕不錄音存檔、絕不上傳雲端。</li>
       <li><strong>自主開啟 Google 系統線上語音辨識（預設關閉）：</strong>我們絕不預設或背景啟用線上語音。若您因特殊名詞或個人習慣需要，可於設定頁自主切換開啟「系統／Google 語音輸入」，切換後語音辨識才會透過 Android 系統內建語音辨識服務於鍵盤內語音列即時轉寫，<strong>除該系統語音服務本身之外，本 App 本體不進行任何語音連線或蒐集</strong>。</li>
       <li><strong>離線手寫與翻譯（選配）：</strong>筆跡與待翻譯文字完全在裝置本地離線推論，不傳送至任何外部伺服器。</li>
     </ul>
