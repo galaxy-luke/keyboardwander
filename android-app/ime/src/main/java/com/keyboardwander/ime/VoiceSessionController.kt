@@ -163,18 +163,21 @@ internal class VoiceSessionController(
     val isActiveListeningOrTranscribing: Boolean
         get() = state == VoiceContract.STATE_LISTENING || state == VoiceContract.STATE_TRANSCRIBING
 
-    fun isOfflineVoiceRecentlyUsed(): Boolean =
-        lastOfflineUsedMs > 0L && (transport.uptimeMs() - lastOfflineUsedMs) <= PREWARM_RECENT_WINDOW_MS
+    fun isOfflineVoiceRecentlyUsed(windowMs: Long = PREWARM_RECENT_WINDOW_MS): Boolean =
+        lastOfflineUsedMs > 0L && (transport.uptimeMs() - lastOfflineUsedMs) <= windowMs
 
-    private fun shouldAutoPrewarmNow(mode: Int): Boolean =
-        state == VoiceContract.STATE_IDLE &&
-            isOfflineVoiceRecentlyUsed() &&
-            // Only auto-prewarm lightweight engines (Streaming 25 MB & Zipformer-CTC); skip heavier
-            // Whisper-small & FireRedASR2-CTC so opening the keyboard to type never triggers zRAM paging lag.
-            (mode == KeyboardWanderPrefs.VOICE_STREAMING_ZH || mode == KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC) &&
+    private fun shouldAutoPrewarmNow(mode: Int): Boolean {
+        val windowMs = when (mode) {
+            KeyboardWanderPrefs.VOICE_STREAMING_ZH -> PREWARM_RECENT_WINDOW_STREAMING_MS
+            KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC -> PREWARM_RECENT_WINDOW_MS
+            else -> return false
+        }
+        return state == VoiceContract.STATE_IDLE &&
+            isOfflineVoiceRecentlyUsed(windowMs) &&
             transport.hasEnoughRamForPrewarm() &&
             !host.isArmorOrPasswordLocked() &&
             host.isUserUnlockedSafe()
+    }
 
     private val bindTimeoutRunnable = Runnable {
         host.runOnUiThreadSafe {
@@ -868,5 +871,6 @@ internal class VoiceSessionController(
         internal const val START_TIMEOUT_OFFLINE_MS = 12_000L
         internal const val TOGGLE_DEBOUNCE_MS = 350L
         internal const val PREWARM_RECENT_WINDOW_MS = 3L * 60_000L
+        internal const val PREWARM_RECENT_WINDOW_STREAMING_MS = 15L * 60_000L
     }
 }

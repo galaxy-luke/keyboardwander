@@ -769,12 +769,28 @@ class VoiceSessionControllerTest {
             ctrl.prewarmIfReady(sensitive = false, voiceReadyNow = true)
             assertTrue("Expected Zipformer prewarm within 3 min", svc.prewarmCalls >= 1)
 
-            // Advance past 3-minute recency window -> auto-prewarm stops.
+            // Advance past 3-minute recency window -> Zipformer-CTC auto-prewarm stops.
             val beforeExpired = svc.prewarmCalls
             transport.nowMs += VoiceSessionController.PREWARM_RECENT_WINDOW_MS + 1_000L
             ctrl.unbindIfIdle()
             ctrl.prewarmIfReady(sensitive = false, voiceReadyNow = true)
             assertEquals(beforeExpired, svc.prewarmCalls)
+
+            // Lightweight Streaming Zipformer (~25 MB) remains prewarm-eligible up to 15 minutes.
+            val sDir = File(tempRoot, OfflineModelRegistry.STREAMING_ZH_DIR_REL).apply { mkdirs() }
+            File(sDir, "encoder-epoch-99-avg-1.int8.onnx").writeBytes(ByteArray(2048) { 1 })
+            File(sDir, "decoder-epoch-99-avg-1.int8.onnx").writeBytes(ByteArray(2048) { 1 })
+            File(sDir, "joiner-epoch-99-avg-1.int8.onnx").writeBytes(ByteArray(2048) { 1 })
+            File(sDir, "tokens.txt").writeText("0 a\n".repeat(64))
+            host.prefs = KeyboardWanderPrefs(voiceEngineMode = KeyboardWanderPrefs.VOICE_STREAMING_ZH)
+            ctrl.prewarmIfReady(sensitive = false, voiceReadyNow = true)
+            assertTrue("Expected Streaming Zipformer prewarm within 15 min", svc.prewarmCalls > beforeExpired)
+
+            val beforeStreamExpired = svc.prewarmCalls
+            transport.nowMs += VoiceSessionController.PREWARM_RECENT_WINDOW_STREAMING_MS + 1_000L
+            ctrl.unbindIfIdle()
+            ctrl.prewarmIfReady(sensitive = false, voiceReadyNow = true)
+            assertEquals(beforeStreamExpired, svc.prewarmCalls)
         } finally {
             tempRoot.deleteRecursively()
         }

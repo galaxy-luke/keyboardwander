@@ -46,11 +46,11 @@ import java.util.concurrent.atomic.AtomicReference
  *
  * Modularized into single-responsibility collaborators:
  *  - [VoiceModelStore]: unified single-resident-engine lifecycle for Silero VAD & 3 offline ASR tiers.
- *  - [PcmAudioCapturer]: lock-free AudioRecord + optional NoiseSuppressor + PCM16/RMS/pre-roll scrubbing helpers.
+ *  - [PcmAudioCapturer]: lock-free AudioRecord (VOICE_RECOGNITION, no NS startup clipping) + PCM16/RMS/pre-roll scrubbing helpers.
  *  - [GoogleSystemSpeechBridge]: main-thread opt-in Android/Google SpeechRecognizer bridge.
  *
  * Zero-Retention & Threading Invariants:
- *  - AudioRecord & NoiseSuppressor are released EXCLUSIVELY on captureWorker's finally block.
+ *  - AudioRecord is released EXCLUSIVELY on captureWorker's finally block.
  *  - Every PCM array (including cancelled/dropped queued decode tasks) is wiped via [NativePcmWipe.scrub].
  */
 class OfflineVoiceService : Service() {
@@ -69,7 +69,7 @@ class OfflineVoiceService : Service() {
         private const val VAD_WINDOW = VoiceModelStore.VAD_WINDOW
         private const val MAX_LIVE_SAMPLES = SAMPLE_RATE * 15
         private const val PRE_ROLL_SAMPLES = SAMPLE_RATE / 2
-        private const val VAD_PREROLL_LEAD_SAMPLES = (SAMPLE_RATE * 0.30f).toInt()
+        private const val VAD_PREROLL_LEAD_SAMPLES = (SAMPLE_RATE * 0.50f).toInt()
         private const val VAD_RING_CAPACITY_SAMPLES = SAMPLE_RATE * 18
         private const val PREVIEW_INTERVAL_MS = 450L
         private const val PREVIEW_INTERVAL_WHISPER_MS = 900L
@@ -80,7 +80,7 @@ class OfflineVoiceService : Service() {
         private const val MAX_PREVIEW_SAMPLES_FIRERED = SAMPLE_RATE * 8
         private const val WHISPER_PREVIEW_SLOW_CUTOFF_MS = 2_000L
         private const val FIRERED_PREVIEW_SLOW_CUTOFF_MS = 2_000L
-        private const val MIN_PREVIEW_SAMPLES = (SAMPLE_RATE * 0.25f).toInt()
+        private const val MIN_PREVIEW_SAMPLES = (SAMPLE_RATE * 0.20f).toInt()
         private const val MIN_COMMIT_SAMPLES = (SAMPLE_RATE * 0.22f).toInt()
         private const val STREAM_RING_CAPACITY_SAMPLES = SAMPLE_RATE * 10 // 10s ring buffer (~640 KB)
         private const val STREAM_DRAIN_CHUNK_SAMPLES = 4_096 // ~256ms max per decode slice
@@ -1467,14 +1467,20 @@ class OfflineVoiceService : Service() {
                     !enginePreviewTooSlow && !finishRequested.get() && !hasQueuedCommit &&
                     now - lastPreviewFinishedMs.get() >= previewCooldownMs && !interruptRequested.get()
                 ) {
-                    val previewRange = VoiceAudioMeter.findActiveSpeechRange(
-                        samples = liveBuf,
-                        length = liveLen,
-                        sampleRate = SAMPLE_RATE,
-                        ambientRms = ambientRms,
-                        headPadMs = 320,
-                        tailPadMs = 220,
-                    )
+                    // Do NOT RMS-trim CTC previews (Zipformer-CTC / FireRedASR2-CTC) so soft opening
+                    // consonants (h/s/sh/x/f/p/t/k) are never clipped; keep RMS trim strictly for Whisper.
+                    val previewRange = if (engineMode == KeyboardWanderPrefs.VOICE_WHISPER_SMALL) {
+                        VoiceAudioMeter.findActiveSpeechRange(
+                            samples = liveBuf,
+                            length = liveLen,
+                            sampleRate = SAMPLE_RATE,
+                            ambientRms = ambientRms,
+                            headPadMs = 500,
+                            tailPadMs = 220,
+                        )
+                    } else {
+                        null
+                    }
                     val pStart = previewRange?.startSample ?: 0
                     val pEnd = previewRange?.endSampleExclusive ?: liveLen
                     if (pEnd - pStart in MIN_PREVIEW_SAMPLES..maxPreviewSamples &&
@@ -1752,32 +1758,36 @@ class OfflineVoiceService : Service() {
                                     return@CancellableDecodeTask
                                 }
                                 if (isSessionKilled(sessionNonce) || activeNonce.get() != sessionNonce) return@CancellableDecodeTask
-                                val speechRange = VoiceAudioMeter.findActiveSpeechRange(
-                                    samples = tail,
-                                    length = tail.size,
-                                    sampleRate = SAMPLE_RATE,
-                                    ambientRms = ambientRmsSnap,
-                                    headPadMs = if (engineMode == KeyboardWanderPrefs.VOICE_WHISPER_SMALL) 320 else 360,
-                                    tailPadMs = 240,
-                                )
-                                val trimmedTail = when {
-                                    speechRange == null && engineMode == KeyboardWanderPrefs.VOICE_WHISPER_SMALL &&
-                                        !hasAudiblePeakRms(tail) -> {
-                                        if (previewEmittedEpoch.compareAndSet(ep, -1) &&
-                                            isSessionStillDeliverable(sessionNonce)
-                                        ) {
-                                            runCatching {
-                                                callback.onTranscript(
-                                                    sessionNonce, ep, 999, VoiceContract.PHASE_FINAL_REPLACE,
-                                                    engineMode, "", 0L,
-                                                )
+                                // Skip RMS head-trimming for CTC models so soft initial syllables are preserved.
+                                val trimmedTail = if (engineMode == KeyboardWanderPrefs.VOICE_WHISPER_SMALL) {
+                                    val speechRange = VoiceAudioMeter.findActiveSpeechRange(
+                                        samples = tail,
+                                        length = tail.size,
+                                        sampleRate = SAMPLE_RATE,
+                                        ambientRms = ambientRmsSnap,
+                                        headPadMs = 500,
+                                        tailPadMs = 240,
+                                    )
+                                    when {
+                                        speechRange == null && !hasAudiblePeakRms(tail) -> {
+                                            if (previewEmittedEpoch.compareAndSet(ep, -1) &&
+                                                isSessionStillDeliverable(sessionNonce)
+                                            ) {
+                                                runCatching {
+                                                    callback.onTranscript(
+                                                        sessionNonce, ep, 999, VoiceContract.PHASE_FINAL_REPLACE,
+                                                        engineMode, "", 0L,
+                                                    )
+                                                }
                                             }
+                                            return@CancellableDecodeTask
                                         }
-                                        return@CancellableDecodeTask
+                                        speechRange == null -> tail
+                                        speechRange.startSample == 0 && speechRange.endSampleExclusive == tail.size -> tail
+                                        else -> tail.copyOfRange(speechRange.startSample, speechRange.endSampleExclusive)
                                     }
-                                    speechRange == null -> tail
-                                    speechRange.startSample == 0 && speechRange.endSampleExclusive == tail.size -> tail
-                                    else -> tail.copyOfRange(speechRange.startSample, speechRange.endSampleExclusive)
+                                } else {
+                                    tail
                                 }
                                 val text = try {
                                     modelStore.decodeOfflineSamples(trimmedTail, engineMode)

@@ -3,13 +3,17 @@ package com.keyboardwander.offlineai
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
-import android.media.audiofx.NoiseSuppressor
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.sqrt
 
 /**
- * Hardware-assisted 16kHz mono PCM capture pipeline with lock-free init/stop signaling
- * and zero-retention PCM scrubbing helpers shared across Zipformer-CTC, Whisper-small, and FireRedASR2-CTC sessions.
+ * Low-latency 16kHz mono PCM capture pipeline with lock-free init/stop signaling
+ * and zero-retention PCM scrubbing helpers shared across Zipformer-CTC, Whisper-small,
+ * FireRedASR2-CTC, and Streaming Zipformer sessions.
+ *
+ * Intentionally avoids attaching hardware NoiseSuppressor on top of VOICE_RECOGNITION:
+ * OEM/Qualcomm NS adds DSP startup delay and attenuates soft opening consonants (first 100-250ms),
+ * while VOICE_RECOGNITION + Silero VAD already filter background noise cleanly.
  */
 internal class PcmAudioCapturer(
     private val sessionLock: Any,
@@ -22,7 +26,6 @@ internal class PcmAudioCapturer(
 
     private class CaptureHandle(
         val rec: AudioRecord,
-        val ns: NoiseSuppressor?,
     ) {
         val stopReleaseLock = Any()
         @Volatile var released = false
@@ -30,7 +33,7 @@ internal class PcmAudioCapturer(
 
     private var activeHandle: CaptureHandle? = null
 
-    /** Constructs AudioRecord + optional NoiseSuppressor and starts recording OUTSIDE [sessionLock]. */
+    /** Constructs AudioRecord and starts recording OUTSIDE [sessionLock]. */
     fun startRecording(isCancelled: () -> Boolean): AudioRecord? {
         if (isCancelled()) return null
         val sampleRate = VoiceModelStore.SAMPLE_RATE
@@ -38,13 +41,13 @@ internal class PcmAudioCapturer(
             sampleRate,
             AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT,
-        ).coerceAtLeast(sampleRate / 4 * 2)
+        ).coerceAtLeast(sampleRate / 8 * 2) // >= 125ms base -> >= 250ms total buffer
         val rec = AudioRecord(
             MediaRecorder.AudioSource.VOICE_RECOGNITION,
             sampleRate,
             AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT,
-            minBuf * 4,
+            minBuf * 2,
         )
         if (rec.state != AudioRecord.STATE_INITIALIZED) {
             runCatching { rec.release() }
@@ -54,14 +57,7 @@ internal class PcmAudioCapturer(
             runCatching { rec.release() }
             return null
         }
-        val ns = runCatching {
-            if (NoiseSuppressor.isAvailable()) {
-                NoiseSuppressor.create(rec.audioSessionId)?.apply { enabled = true }
-            } else {
-                null
-            }
-        }.getOrNull()
-        val handle = CaptureHandle(rec, ns)
+        val handle = CaptureHandle(rec)
         var cancelledBeforePublish = false
         synchronized(sessionLock) {
             if (isCancelled()) {
@@ -72,7 +68,6 @@ internal class PcmAudioCapturer(
             }
         }
         if (cancelledBeforePublish) {
-            runCatching { ns?.release() }
             runCatching { rec.release() }
             return null
         }
@@ -118,7 +113,6 @@ internal class PcmAudioCapturer(
             synchronized(h.stopReleaseLock) {
                 if (!h.released) {
                     h.released = true
-                    runCatching { h.ns?.release() }
                     runCatching { h.rec.stop() }
                     runCatching { h.rec.release() }
                 }
