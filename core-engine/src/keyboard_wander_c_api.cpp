@@ -268,4 +268,63 @@ fk_status_t fk_engine_get_metrics(const fk_engine_t* engine, fk_metrics_t* out_m
   }
 }
 
+fk_status_t fk_engine_mount_pack(fk_engine_t* engine, const char* pack_id,
+                                 const fk_asset_ref_t* pack_ref, int32_t priority,
+                                 int32_t weight_x100) {
+  if (!engine || !pack_id || !pack_ref) return FK_ERR_INVALID_ARG;
+  try {
+    return engine->impl.mountPack(pack_id, *pack_ref, priority, weight_x100);
+  } catch (const std::bad_alloc&) {
+    return FK_ERR_OOM;
+  } catch (...) {
+    return FK_ERR_LOAD_FAILED;
+  }
+}
+
+fk_status_t fk_engine_unmount_pack(fk_engine_t* engine, const char* pack_id) {
+  if (!engine || !pack_id) return FK_ERR_INVALID_ARG;
+  try {
+    return engine->impl.unmountPack(pack_id);
+  } catch (...) {
+    return FK_ERR_LOAD_FAILED;
+  }
+}
+
+fk_status_t fk_engine_apply_dictpatch(fk_engine_t* engine, const fk_asset_ref_t* patch_ref) {
+  if (!engine || !patch_ref) return FK_ERR_INVALID_ARG;
+  try {
+    return engine->impl.applyDictPatch(*patch_ref);
+  } catch (const std::bad_alloc&) {
+    return FK_ERR_OOM;
+  } catch (...) {
+    return FK_ERR_LOAD_FAILED;
+  }
+}
+
+void fk_engine_clear_dictpatch(fk_engine_t* engine) {
+  if (!engine) return;
+  try {
+    engine->impl.clearDictPatch();
+  } catch (...) {
+  }
+}
+
+void fk_engine_set_style_profile(fk_engine_t* engine, fk_style_profile_t style) {
+  if (!engine) return;
+  try {
+    engine->impl.setStyleProfile(style);
+  } catch (...) {
+  }
+}
+
+fk_status_t fk_engine_get_nbest(const fk_engine_t* engine, uint32_t max_n,
+                                fk_nbest_entry_t* out_entries, uint32_t* out_count) {
+  if (!engine || !out_entries || !out_count) return FK_ERR_INVALID_ARG;
+  try {
+    return engine->impl.getNBest(max_n, out_entries, out_count);
+  } catch (...) {
+    return FK_ERR_LOAD_FAILED;
+  }
+}
+
 }  // extern "C"

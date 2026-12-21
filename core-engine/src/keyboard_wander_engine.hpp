@@ -12,7 +12,9 @@
 #include "keyboard_wander_core.h"
 #include "gramambular2/reading_grid.h"
 #include "mapped_file.hpp"
+#include "numeric_classifier.hpp"
 #include "opencc_bridge.hpp"
+#include "overlay_dict.hpp"
 #include "pinyin_engine.hpp"
 #include "scratch_arena.hpp"
 #include "shorthand_engine.hpp"
@@ -51,6 +53,13 @@ class KeyboardWanderEngine {
   fk_status_t decodeZhuyinGlide(const float* xs, const float* ys, size_t point_count,
                                 uint32_t sensitivity, uint32_t flags, fk_response_t* out_resp);
   int32_t lookupPinyin(const char* utf8_char, size_t in_len, char* utf8_out, size_t out_capacity);
+  fk_status_t mountPack(const char* pack_id, const fk_asset_ref_t& ref,
+                        int32_t priority, int32_t weight_x100);
+  fk_status_t unmountPack(const char* pack_id);
+  fk_status_t applyDictPatch(const fk_asset_ref_t& ref);
+  void clearDictPatch();
+  void setStyleProfile(fk_style_profile_t style);
+  fk_status_t getNBest(uint32_t max_n, fk_nbest_entry_t* out_entries, uint32_t* out_count) const;
   void getMetrics(fk_metrics_t* out) const;
 
  private:
@@ -176,7 +185,24 @@ class KeyboardWanderEngine {
   uint16_t active_seg_utf16_end_ = 0;
   std::string preceding_prev2_;
   std::string preceding_prev1_;
+  std::string preceding_tail_;
+  std::string active_reading_key_;
   std::vector<CandItem> current_candidates_;
+
+  struct MountedPack {
+    std::string pack_id;
+    std::unique_ptr<OverlayDict> dict;
+    int32_t priority = 0;
+    int32_t weight_x100 = 100;
+  };
+  std::vector<MountedPack> mounted_packs_;
+  OverlayDict dictpatch_;
+  uint32_t style_profile_ = FK_STYLE_BALANCED;
+
+  void applyOverlayDict(const OverlayDict& dict, const std::string& reading_key,
+                        float weight_scale, bool is_dictpatch,
+                        std::vector<std::string>* protected_texts);
+  void applyNumericClassifierBoost(const std::string& reading_key);
 
   // Telemetry (pure numeric, zero PII)
   uint64_t cold_start_us_ = 0;

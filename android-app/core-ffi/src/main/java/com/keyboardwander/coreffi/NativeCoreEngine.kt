@@ -41,7 +41,11 @@ class NativeCoreEngine private constructor(
     )
 
     companion object {
-        const val EXPECTED_ABI_VERSION = 2
+        const val EXPECTED_ABI_VERSION = 3
+
+        const val STYLE_BALANCED = 0
+        const val STYLE_CHAT = 1
+        const val STYLE_FORMAL = 2
 
         const val KEY_CHAR = 0
         const val KEY_SPACE = 1
@@ -222,6 +226,17 @@ class NativeCoreEngine private constructor(
         @JvmStatic private external fun nativeClearUserBoosts(handle: Long)
         @JvmStatic private external fun nativePopLearnedEvent(handle: Long): String?
         @JvmStatic private external fun nativeGetMetricsJson(handle: Long): String
+        @JvmStatic private external fun nativeMountPackPath(
+            handle: Long,
+            packId: String,
+            path: String,
+            priority: Int,
+            weightX100: Int,
+        ): Int
+        @JvmStatic private external fun nativeUnmountPack(handle: Long, packId: String): Int
+        @JvmStatic private external fun nativeApplyDictPatchPath(handle: Long, path: String): Int
+        @JvmStatic private external fun nativeClearDictPatch(handle: Long)
+        @JvmStatic private external fun nativeSetStyleProfile(handle: Long, style: Int)
     }
 
     fun abiVersion(): Int = nativeAbiVersion()
@@ -419,6 +434,39 @@ class NativeCoreEngine private constructor(
     fun getMetricsJson(): String = synchronized(lock) {
         val h = handle
         if (h != 0L) nativeGetMetricsJson(h) else "{}"
+    }
+
+    fun mountPackPath(
+        packId: String,
+        path: String,
+        priority: Int = 0,
+        weightX100: Int = 100,
+    ): Boolean = synchronized(lock) {
+        val h = handle
+        if (h == 0L || packId.isBlank() || path.isBlank()) return false
+        nativeMountPackPath(h, packId, path, priority, weightX100) == 0
+    }
+
+    fun unmountPack(packId: String): Boolean = synchronized(lock) {
+        val h = handle
+        if (h == 0L || packId.isBlank()) return false
+        nativeUnmountPack(h, packId) == 0
+    }
+
+    fun applyDictPatchPath(path: String): Boolean = synchronized(lock) {
+        val h = handle
+        if (h == 0L || path.isBlank()) return false
+        nativeApplyDictPatchPath(h, path) == 0
+    }
+
+    fun clearDictPatch() = synchronized(lock) {
+        val h = handle
+        if (h != 0L) nativeClearDictPatch(h)
+    }
+
+    fun setStyleProfile(style: Int) = synchronized(lock) {
+        val h = handle
+        if (h != 0L) nativeSetStyleProfile(h, style)
     }
 
     override fun close() {

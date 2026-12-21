@@ -1,0 +1,164 @@
+#ifndef KEYBOARD_WANDER_OVERLAY_DICT_HPP_
+#define KEYBOARD_WANDER_OVERLAY_DICT_HPP_
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "fkdict_reader.hpp"
+#include "keyboard_wander_core.h"
+#include "mapped_file.hpp"
+
+namespace keyboard_wander {
+
+// Zero-copy mmap reader for declarative TopicPack (kind = 4) and DictPatch (kind = 5).
+// Format uses the standard 64-byte FkDictHeader (magic="FKDICT01", format_version=1).
+// table0 stores OverlayEntry records sorted ascending by key_hash (fnv1a64 of reading key).
+// 0 KB private dirty RAM; O(log N) binary lookup (< 1 us).
+#pragma pack(push, 1)
+struct OverlayEntry {
+  uint64_t key_hash;
+  uint32_t text_off;
+  uint16_t text_len;
+  int16_t score_delta_x100;  // Positive boosts, negative demotes (fixed-point * 100)
+  uint8_t action;            // 0 = boost/add, 1 = block/suppress, 2 = protect_top1
+  uint8_t style_mask;        // 0 = all styles, bit 0 (1) = chat, bit 1 (2) = formal
+  uint16_t flags;            // Reserved (must be 0)
+};
+#pragma pack(pop)
+
+static_assert(sizeof(OverlayEntry) == 20, "OverlayEntry must be exactly 20 bytes");
+
+constexpr uint8_t kOverlayActionBoostOrAdd = 0u;
+constexpr uint8_t kOverlayActionBlock = 1u;
+constexpr uint8_t kOverlayActionProtectTop1 = 2u;
+
+struct OverlayHit {
+  std::string_view text;
+  float score_delta;
+  uint8_t action;
+  uint8_t style_mask;
+};
+
+class OverlayDict {
+ public:
+  bool openFromPath(const char* path, uint32_t expected_kind) {
+    close();
+    if (!mapped_.openPath(path)) return false;
+    if (!bind(expected_kind)) {
+      close();
+      return false;
+    }
+    return true;
+  }
+
+  bool openFromFd(int fd, uint64_t offset, uint64_t length, uint32_t expected_kind) {
+    close();
+    if (!mapped_.openFdSlice(fd, offset, length)) return false;
+    if (!bind(expected_kind)) {
+      close();
+      return false;
+    }
+    return true;
+  }
+
+  void close() {
+    entries_ = nullptr;
+    entry_count_ = 0;
+    strpool_ = nullptr;
+    strpool_size_ = 0;
+    kind_ = 0;
+    mapped_.close();
+  }
+
+  bool isLoaded() const { return entries_ != nullptr && entry_count_ > 0; }
+  uint32_t kind() const { return kind_; }
+  size_t mappedBytes() const { return mapped_.length(); }
+
+  void lookup(const std::string& reading_key, uint32_t style_profile,
+              std::vector<OverlayHit>* out) const {
+    if (!isLoaded() || reading_key.empty() || !out) return;
+    uint64_t h = fnv1a64(reading_key.data(), reading_key.size());
+    size_t lo = 0;
+    size_t hi = entry_count_;
+    while (lo < hi) {
+      size_t mid = lo + (hi - lo) / 2;
+      if (entries_[mid].key_hash < h) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    for (size_t i = lo; i < entry_count_ && entries_[i].key_hash == h; ++i) {
+      const auto& e = entries_[i];
+      if (!matchesStyle(e.style_mask, style_profile)) continue;
+      if (e.text_len == 0 || static_cast<uint64_t>(e.text_off) + e.text_len > strpool_size_) {
+        continue;
+      }
+      out->push_back(OverlayHit{
+          std::string_view(strpool_ + e.text_off, e.text_len),
+          static_cast<float>(e.score_delta_x100) / 100.0f,
+          e.action,
+          e.style_mask,
+      });
+    }
+  }
+
+ private:
+  static bool matchesStyle(uint8_t style_mask, uint32_t style_profile) {
+    if (style_mask == 0u || style_profile == FK_STYLE_BALANCED) return true;
+    if (style_profile == FK_STYLE_CHAT) return (style_mask & 0x01u) != 0u;
+    if (style_profile == FK_STYLE_FORMAL) return (style_mask & 0x02u) != 0u;
+    return true;
+  }
+
+  bool bind(uint32_t expected_kind) {
+    const uint8_t* data = mapped_.bytes();
+    const size_t size = mapped_.length();
+    const FkDictHeader* hdr = nullptr;
+    if (!validateFkDictHeader(data, size, expected_kind, &hdr)) return false;
+
+    const uint64_t table_bytes = static_cast<uint64_t>(hdr->table0_count) * sizeof(OverlayEntry);
+    if (hdr->table0_count > 0 &&
+        static_cast<uint64_t>(hdr->table0_offset) + table_bytes > size) {
+      return false;
+    }
+    if (hdr->table0_count == 0) {
+      // Allow empty patch header safely only as no-op valid patch? Require >= 1 entry.
+      return false;
+    }
+
+    const auto* entries = reinterpret_cast<const OverlayEntry*>(data + hdr->table0_offset);
+    const char* pool = reinterpret_cast<const char*>(data + hdr->strpool_offset);
+    // Validate sort order & string bounds upfront on load (prevents UB/OOB during binary search)
+    for (uint32_t i = 0; i < hdr->table0_count; ++i) {
+      if (i > 0 && entries[i].key_hash < entries[i - 1].key_hash) return false;
+      if (static_cast<uint64_t>(entries[i].text_off) + entries[i].text_len > hdr->strpool_size) {
+        return false;
+      }
+      if (entries[i].action > kOverlayActionProtectTop1) return false;
+    }
+
+    entries_ = entries;
+    entry_count_ = hdr->table0_count;
+    strpool_ = pool;
+    strpool_size_ = hdr->strpool_size;
+    kind_ = expected_kind;
+    return true;
+  }
+
+  ReadOnlyMappedFile mapped_;
+  const OverlayEntry* entries_ = nullptr;
+  size_t entry_count_ = 0;
+  const char* strpool_ = nullptr;
+  size_t strpool_size_ = 0;
+  uint32_t kind_ = 0;
+};
+
+}  // namespace keyboard_wander
+
+#endif  // KEYBOARD_WANDER_OVERLAY_DICT_HPP_

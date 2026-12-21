@@ -240,6 +240,7 @@ int main(int argc, char** argv) {
     }
     fk_response_t resp{};
     uint32_t flags = tc.english_mode ? FK_FLAG_ENGLISH_MODE : FK_FLAG_NONE;
+    std::string committed_accum;
 
     for (char ch : tc.keys) {
       fk_key_event_t ev{};
@@ -253,16 +254,23 @@ int main(int argc, char** argv) {
         ev.keycode = static_cast<uint32_t>(static_cast<unsigned char>(ch));
       }
       fk_engine_process_key(eng, &ev, &resp);
+      if (resp.committed_len > 0 && resp.committed_text) {
+        committed_accum.append(resp.committed_text, resp.committed_len);
+      }
     }
 
-    std::string top1 = (resp.candidate_count > 0) ? resp.candidates[0].text : resp.composing_text;
-    bool in_top3 = false;
-    for (uint32_t i = 0; i < resp.candidate_count && i < 3; ++i) {
-      std::string cand = resp.candidates[i].text;
-      if (cand == tc.expected ||
-          (tc.category == "mixed_en" && toLowerAscii(cand) == toLowerAscii(tc.expected))) {
-        in_top3 = true;
-        break;
+    std::string active_tail =
+        (resp.candidate_count > 0) ? resp.candidates[0].text : resp.composing_text;
+    std::string top1 = committed_accum + active_tail;
+    bool in_top3 = (!committed_accum.empty() && top1 == tc.expected);
+    if (!in_top3) {
+      for (uint32_t i = 0; i < resp.candidate_count && i < 3; ++i) {
+        std::string cand = committed_accum + resp.candidates[i].text;
+        if (cand == tc.expected ||
+            (tc.category == "mixed_en" && toLowerAscii(cand) == toLowerAscii(tc.expected))) {
+          in_top3 = true;
+          break;
+        }
       }
     }
     bool exact_top1 = (top1 == tc.expected) ||

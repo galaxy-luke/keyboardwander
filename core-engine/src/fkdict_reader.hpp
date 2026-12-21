@@ -13,6 +13,9 @@ constexpr uint32_t kFkDictFormatVersion = 1u;
 constexpr uint32_t kFkDictKindShorthand = 1u;
 constexpr uint32_t kFkDictKindSymSpellEn = 2u;
 constexpr uint32_t kFkDictKindPinyin = 3u;
+constexpr uint32_t kFkDictKindTopicPack = 4u;
+constexpr uint32_t kFkDictKindDictPatch = 5u;
+constexpr uint32_t kFkDictKindNgram = 6u;
 
 #pragma pack(push, 1)
 struct FkDictHeader {

@@ -348,6 +348,7 @@ void KeyboardWanderEngine::clearComposingState() {
   track_r_reading_display_.clear();
   first_bopomofo_sym_.clear();
   active_walk_sentence_.clear();
+  active_reading_key_.clear();
   active_seg_utf16_start_ = 0;
   active_seg_utf16_end_ = 0;
 }
@@ -356,15 +357,23 @@ void KeyboardWanderEngine::setPrecedingContext(const char* preceding_utf8, size_
   if (armor_mode_ || !preceding_utf8 || in_len == 0) {
     preceding_prev1_.clear();
     preceding_prev2_.clear();
+    preceding_tail_.clear();
     return;
   }
   extractLastTwoNonSpaceUtf8Chars(preceding_utf8, in_len, &preceding_prev1_, &preceding_prev2_);
+  constexpr size_t kMaxPrecedingTailBytes = 24u;
+  if (in_len <= kMaxPrecedingTailBytes) {
+    preceding_tail_.assign(preceding_utf8, in_len);
+  } else {
+    preceding_tail_.assign(preceding_utf8 + (in_len - kMaxPrecedingTailBytes), kMaxPrecedingTailBytes);
+  }
 }
 
 void KeyboardWanderEngine::reset() {
   clearComposingState();
   preceding_prev1_.clear();
   preceding_prev2_.clear();
+  preceding_tail_.clear();
 }
 
 void KeyboardWanderEngine::setArmorMode(bool enabled) {
@@ -372,6 +381,7 @@ void KeyboardWanderEngine::setArmorMode(bool enabled) {
   if (armor_mode_) {
     preceding_prev1_.clear();
     preceding_prev2_.clear();
+    preceding_tail_.clear();
   }
   if (user_db_) user_db_->setLearningFrozen(armor_mode_ || db_read_only_);
 }
@@ -879,6 +889,13 @@ void KeyboardWanderEngine::rebuildCandidates() {
           }
         }
         active_walk_sentence_ = track_a_sentence;
+        active_reading_key_.clear();
+        for (const auto& node : walk.nodes) {
+          const std::string nr = node->reading();
+          if (nr.empty()) continue;
+          if (!active_reading_key_.empty()) active_reading_key_.push_back('-');
+          active_reading_key_ += nr;
+        }
         active_seg_utf16_start_ = 0;
         active_seg_utf16_end_ = 0;
         auto raw_tails = grid_->candidatesAt(grid_->length());
@@ -907,6 +924,10 @@ void KeyboardWanderEngine::rebuildCandidates() {
     }
   } else {
     active_walk_sentence_.clear();
+    active_reading_key_.clear();
+    if (!reading_buf_.isEmpty()) {
+      active_reading_key_ = reading_buf_.composedString();
+    }
     active_seg_utf16_start_ = 0;
     active_seg_utf16_end_ = 0;
   }
@@ -1559,6 +1580,29 @@ void KeyboardWanderEngine::rebuildCandidates() {
       pushCand(track_r.top_sentence, FK_CAND_ZHUYIN_FULL, static_cast<float>(track_r.total_score));
     }
   }
+  // Phase 2A: Declarative DictPatch & TopicPack overlays (0 KB dirty mmap, filtered by style_profile_)
+  if (!active_reading_key_.empty() && !english_mode_active_ && !pinyin_mode_active_ &&
+      !ctx_assoc_active && segment_overrides_.empty()) {
+    std::vector<std::string> protected_texts;
+    if (dictpatch_.isLoaded()) {
+      applyOverlayDict(dictpatch_, active_reading_key_, 1.0f, true, &protected_texts);
+    }
+    for (const auto& pack : mounted_packs_) {
+      if (pack.dict && pack.dict->isLoaded()) {
+        float w = static_cast<float>(pack.weight_x100) / 100.0f;
+        if (w <= 0.0f) w = 1.0f;
+        applyOverlayDict(*pack.dict, active_reading_key_, w, false, &protected_texts);
+      }
+    }
+  }
+
+  // Phase 2A: Context-aware numeric + classifier boost (zero allocation, frozen in Armor Mode)
+  if (!armor_mode_ && !english_mode_active_ && !pinyin_mode_active_ && !ctx_assoc_active &&
+      segment_overrides_.empty() && !preceding_tail_.empty() && grid_ && grid_->length() <= 1 &&
+      reading_buf_.isEmpty() && !active_reading_key_.empty()) {
+    applyNumericClassifierBoost(active_reading_key_);
+  }
+
   if (!ctx_assoc_active && segment_overrides_.empty() && user_db_ &&
       !user_db_->isLearningFrozen() && current_candidates_.size() > 1) {
     struct RankedCand {
@@ -2992,6 +3036,189 @@ int32_t KeyboardWanderEngine::lookupPinyin(const char* utf8_char, size_t in_len,
   return static_cast<int32_t>(py.size());
 }
 
+void KeyboardWanderEngine::applyOverlayDict(const OverlayDict& dict,
+                                            const std::string& reading_key,
+                                            float weight_scale,
+                                            bool is_dictpatch,
+                                            std::vector<std::string>* protected_texts) {
+  std::vector<OverlayHit> hits;
+  dict.lookup(reading_key, style_profile_, &hits);
+  if (hits.empty()) return;
+
+  auto isProtected = [&](const std::string& t) -> bool {
+    if (!protected_texts) return false;
+    return std::find(protected_texts->begin(), protected_texts->end(), t) !=
+           protected_texts->end();
+  };
+
+  for (const auto& hit : hits) {
+    std::string phrase(hit.text);
+    if (phrase.empty()) continue;
+
+    if (hit.action == kOverlayActionBlock) {
+      if (!is_dictpatch && isProtected(phrase)) continue;
+      current_candidates_.erase(
+          std::remove_if(current_candidates_.begin(), current_candidates_.end(),
+                         [&](const CandItem& c) { return c.text == phrase; }),
+          current_candidates_.end());
+      continue;
+    }
+
+    auto it = std::find_if(current_candidates_.begin(), current_candidates_.end(),
+                           [&](const CandItem& c) { return c.text == phrase; });
+    if (hit.action == kOverlayActionProtectTop1) {
+      if (it != current_candidates_.end()) {
+        CandItem item = std::move(*it);
+        current_candidates_.erase(it);
+        item.score += hit.score_delta * weight_scale;
+        current_candidates_.insert(current_candidates_.begin(), std::move(item));
+      } else if (current_candidates_.size() < FK_MAX_CANDIDATES) {
+        current_candidates_.insert(
+            current_candidates_.begin(),
+            CandItem{phrase, FK_CAND_ZHUYIN_FULL, 10.0f + hit.score_delta * weight_scale});
+      }
+      if (protected_texts && !isProtected(phrase)) {
+        protected_texts->push_back(std::move(phrase));
+      }
+    } else {
+      // kOverlayActionBoostOrAdd
+      if (it != current_candidates_.end()) {
+        it->score += hit.score_delta * weight_scale;
+        if (hit.score_delta > 0.0f && it != current_candidates_.begin() &&
+            it->score > current_candidates_.front().score) {
+          CandItem promoted = std::move(*it);
+          current_candidates_.erase(it);
+          current_candidates_.insert(current_candidates_.begin(), std::move(promoted));
+        }
+      } else if (current_candidates_.size() < FK_MAX_CANDIDATES && hit.score_delta >= 0.0f) {
+        float sc = hit.score_delta * weight_scale;
+        size_t ins = (!current_candidates_.empty() && sc <= current_candidates_.front().score)
+                         ? std::min<size_t>(1u, current_candidates_.size())
+                         : 0u;
+        current_candidates_.insert(current_candidates_.begin() + static_cast<ptrdiff_t>(ins),
+                                   CandItem{std::move(phrase), FK_CAND_ZHUYIN_FULL, sc});
+      }
+    }
+  }
+}
+
+void KeyboardWanderEngine::applyNumericClassifierBoost(const std::string& reading_key) {
+  const NumericContextKind ctx = classifyNumericContext(preceding_tail_);
+  if (ctx == NumericContextKind::kNone || current_candidates_.size() < 2) return;
+
+  struct ScoredCand {
+    CandItem item;
+    int bonus;
+    size_t orig_idx;
+  };
+  bool any_bonus = false;
+  std::vector<ScoredCand> ranked;
+  ranked.reserve(current_candidates_.size());
+  for (size_t i = 0; i < current_candidates_.size(); ++i) {
+    int bonus = 0;
+    if (current_candidates_[i].source == FK_CAND_ZHUYIN_FULL) {
+      bonus = numericClassifierBonus(ctx, reading_key, current_candidates_[i].text);
+      if (bonus > 0) any_bonus = true;
+    }
+    ranked.push_back(ScoredCand{std::move(current_candidates_[i]), bonus, i});
+  }
+  if (any_bonus) {
+    std::stable_sort(ranked.begin(), ranked.end(),
+                     [](const ScoredCand& a, const ScoredCand& b) {
+                       if (a.bonus != b.bonus) return a.bonus > b.bonus;
+                       return a.orig_idx < b.orig_idx;
+                     });
+  }
+  current_candidates_.clear();
+  for (auto& r : ranked) {
+    current_candidates_.push_back(std::move(r.item));
+  }
+}
+
+fk_status_t KeyboardWanderEngine::mountPack(const char* pack_id, const fk_asset_ref_t& ref,
+                                            int32_t priority, int32_t weight_x100) {
+  if (!pack_id || pack_id[0] == '\0') return FK_ERR_INVALID_ARG;
+  if (std::strlen(pack_id) > 64u) return FK_ERR_INVALID_ARG;
+  std::string id(pack_id);
+
+  auto dict = std::make_unique<OverlayDict>();
+  bool ok = false;
+  if (ref.fd >= 0) {
+    ok = dict->openFromFd(ref.fd, ref.offset, ref.length, kFkDictKindTopicPack);
+  } else if (ref.path && ref.path[0] != '\0') {
+    ok = dict->openFromPath(ref.path, kFkDictKindTopicPack);
+  } else {
+    return FK_ERR_INVALID_ARG;
+  }
+  if (!ok) return FK_ERR_LOAD_FAILED;
+
+  auto existing = std::find_if(mounted_packs_.begin(), mounted_packs_.end(),
+                               [&](const MountedPack& p) { return p.pack_id == id; });
+  if (existing != mounted_packs_.end()) {
+    existing->dict = std::move(dict);
+    existing->priority = priority;
+    existing->weight_x100 = (weight_x100 > 0) ? weight_x100 : 100;
+  } else {
+    if (mounted_packs_.size() >= FK_MAX_MOUNTED_PACKS) return FK_ERR_OOM;
+    mounted_packs_.push_back(
+        MountedPack{std::move(id), std::move(dict), priority,
+                    (weight_x100 > 0) ? weight_x100 : 100});
+  }
+  std::sort(mounted_packs_.begin(), mounted_packs_.end(),
+            [](const MountedPack& a, const MountedPack& b) { return a.priority > b.priority; });
+  return FK_OK;
+}
+
+fk_status_t KeyboardWanderEngine::unmountPack(const char* pack_id) {
+  if (!pack_id || pack_id[0] == '\0') return FK_ERR_INVALID_ARG;
+  std::string id(pack_id);
+  auto prev = mounted_packs_.size();
+  mounted_packs_.erase(
+      std::remove_if(mounted_packs_.begin(), mounted_packs_.end(),
+                     [&](const MountedPack& p) { return p.pack_id == id; }),
+      mounted_packs_.end());
+  return (mounted_packs_.size() != prev) ? FK_OK : FK_ERR_NOT_READY;
+}
+
+fk_status_t KeyboardWanderEngine::applyDictPatch(const fk_asset_ref_t& ref) {
+  OverlayDict candidate;
+  bool ok = false;
+  if (ref.fd >= 0) {
+    ok = candidate.openFromFd(ref.fd, ref.offset, ref.length, kFkDictKindDictPatch);
+  } else if (ref.path && ref.path[0] != '\0') {
+    ok = candidate.openFromPath(ref.path, kFkDictKindDictPatch);
+  } else {
+    return FK_ERR_INVALID_ARG;
+  }
+  if (!ok) return FK_ERR_LOAD_FAILED;
+  dictpatch_ = std::move(candidate);
+  return FK_OK;
+}
+
+void KeyboardWanderEngine::clearDictPatch() {
+  dictpatch_.close();
+}
+
+void KeyboardWanderEngine::setStyleProfile(fk_style_profile_t style) {
+  if (style == FK_STYLE_CHAT || style == FK_STYLE_FORMAL || style == FK_STYLE_BALANCED) {
+    style_profile_ = static_cast<uint32_t>(style);
+  }
+}
+
+fk_status_t KeyboardWanderEngine::getNBest(uint32_t max_n, fk_nbest_entry_t* out_entries,
+                                           uint32_t* out_count) const {
+  if (!out_entries || !out_count || max_n == 0u) return FK_ERR_INVALID_ARG;
+  uint32_t n = static_cast<uint32_t>(
+      std::min<size_t>(static_cast<size_t>(max_n), current_candidates_.size()));
+  for (uint32_t i = 0; i < n; ++i) {
+    out_entries[i].text = current_candidates_[i].text.c_str();
+    out_entries[i].text_len = static_cast<uint32_t>(current_candidates_[i].text.size());
+    out_entries[i].score = current_candidates_[i].score;
+  }
+  *out_count = n;
+  return FK_OK;
+}
+
 void KeyboardWanderEngine::getMetrics(fk_metrics_t* out) const {
   if (!out || out->struct_size != sizeof(fk_metrics_t)) return;
   out->abi_version = FK_ABI_VERSION;
@@ -3015,15 +3242,23 @@ void KeyboardWanderEngine::getMetrics(fk_metrics_t* out) const {
     out->decode_p99_us = 0;
   }
 
+  uint64_t overlay_bytes = dictpatch_.mappedBytes();
+  for (const auto& p : mounted_packs_) {
+    if (p.dict) overlay_bytes += p.dict->mappedBytes();
+  }
   out->mapped_dict_bytes = mcb_mapped_.length() + assoc_mapped_.length() +
                            shorthand_.mappedBytes() + symspell_.mappedBytes() +
-                           pinyin_.mappedBytes();
+                           pinyin_.mappedBytes() + overlay_bytes;
   out->arena_capacity_bytes = arena_.capacity();
   out->arena_peak_bytes = arena_.peak();
   out->opencc_loaded = opencc_.isLoaded() ? 1u : 0u;
   out->armor_active = (user_db_ && user_db_->isLearningFrozen()) ? 1u : 0u;
   out->user_db_mode = user_db_ ? static_cast<uint32_t>(user_db_->mode()) : 0u;
   out->error_count = error_count_;
+  out->active_packs_count = static_cast<uint32_t>(mounted_packs_.size());
+  out->dictpatch_loaded = dictpatch_.isLoaded() ? 1u : 0u;
+  out->style_profile = style_profile_;
+  out->_metrics_pad = 0u;
 }
 
 }  // namespace keyboard_wander

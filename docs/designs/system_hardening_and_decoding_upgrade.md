@@ -97,11 +97,15 @@
 * `gradlew :ipc-contract:testDebugUnitTest :app-settings:testDebugUnitTest :ime:testDebugUnitTest :app:verifyStage0Isolation` → **BUILD SUCCESSFUL**（Gate 4A/4B/4C1/4C2/4C3 全數 PASS；318 `.class` 0 禁用參照；14 個 ELF 皆 >= 16 KB 對齊）。
 * `bash core-engine/tests/run_pc_gates.sh` → `test_keyboard_wander_core` **0 failures**、0 網路符號；`corpus_tw_200.jsonl` 維持 **PASS**（字準率 `96.79%`、整句 `79.00%`、簡拼 Top-3 `90.00%`、混英 Top-3 `98.00%`、`p99 = 146 µs`、詞庫髒頁 `0 KB`）。
 
-### 4.2 新版 340 句分層基準 `corpus_tw_v2.jsonl` 揭露的三大 Phase 2 實證缺口
-* `Full Zhuyin Char Acc`：`94.08%`（`Sent Top1 = 72.14%`，101/140，`p99 = 148 µs`，`Dict Dirty = 0 KB`）
-* **書面 vs 口語落差**：`chat style Top1 = 75.00% (90/120)` vs **`formal style Top1 = 55.00% (11/20)`**（例如 `嫉妒→季度`、`接處存→皆儲存`、`提教→提交`）— 證明 Phase 2 輕量 `Bigram/Trigram` 統計表投資報酬率極高。
-* **Hard Homophone Top1**：`87.50% (35/40)`（`反映問題→反應問題`、`基本權利→基本權力`、`慢慢地走→慢慢的走`）。
-* **Track R 聲韻母按反 Top-3**：`66.67% (20/30, Top1=20)` — **抓到真實 Bug**：`tr_003`（`光` `ㄤㄍㄨ+Space`）、`tr_005`（`天` `ㄢㄊㄧ+Space`）、`tr_014`（`說` `ㄛㄕㄨ+Space`）等一聲按反組字回傳空字串，將於 Phase 2 優先定位修復。
-* **Numeric + Classifier Top-3**：`86.67% (26/30, Top1=17)`（`216 + ㄒㄧㄤˋ` 誤選 `相` 非 `巷`、`共3 + ㄒㄧㄤˋ` 誤選 `相` 非 `項`）— 直接驗證 Phase 2 數字量詞語境加權表的實質收益。
+### 4.2 新版 340 句分層基準 `corpus_tw_v2.jsonl`（Phase 1 基線 → Phase 2A 實測對比）
 
-*(Phase 1 分層基準暫以 `--v2-baseline` 鎖定防退化下限 `char >= 93.5%` / `sent >= 70.0%`，待 Phase 2 落地後逐項調升門檻。)*
+| 指標類別 | Phase 1 基線 | **Phase 2A 實測** | 備註 |
+| :--- | :---: | :---: | :--- |
+| `Full Zhuyin Char Acc` | `94.08%` | **`94.15%`** | 修正 `bench_tw_corpus` `committed_accum` 後 `full_x_003` 恢復通過 |
+| `Full Zhuyin Sent Top1` | `72.14% (101/140)` | **`72.86% (102/140)`** | `chat = 75.83% (91/120)`、`formal = 55.00% (11/20)`（待 Phase 2B N-gram 提升） |
+| `Hard Homophone Top1` | `87.50% (35/40)` | **`87.50% (35/40)`** | 待 Phase 2B 輕量 Bigram 統計層解決 |
+| `Track R Swap Top-3` | `66.67% (20/30)` | **`80.00% (24/30, Top1=24)`** | 確認 `e;j + Space` 提交 `光` 為預期契約；剩餘如 `igj (喔十五)` 屬保護多字詞規則 |
+| **`Numeric Class. Top-3 / Top-1`** | `86.67% (26/30, Top1=17)` | **`100.00% (30/30, Top1=30)`** | 淨室 [numeric_classifier.hpp](../../core-engine/src/numeric_classifier.hpp) 全面命中 `dev + holdout` |
+| `p99` 延遲 / `Dict Dirty` | `153 µs` / `0 KB` | **`165 µs` / `0 KB`** | `Total Private_Dirty = 1,280 KB`、`Cold start = 3.19 ms` |
+
+*(Phase 2A 已落地：`FK_ABI_VERSION = 3`、`fkdict kind = 4/5/6`、[overlay_dict.hpp](../../core-engine/src/overlay_dict.hpp)、[build_overlay_fkdict.py](../../lexicon-pipeline/build_overlay_fkdict.py)、`mountPack`/`unmountPack`/`applyDictPatch`/`setStyleProfile`/`getNBest` 與 `:core-ffi` JNI 橋接，全數通過 PC Gate 1–4 與 Android Gate 4A–4C3。)*

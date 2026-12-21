@@ -1,10 +1,15 @@
+#include <algorithm>
 #include <cassert>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
 #include <string>
+#include <tuple>
 #include <vector>
 
+#include "../src/fkdict_reader.hpp"
 #include "keyboard_wander_core.h"
+#include "../src/overlay_dict.hpp"
 
 namespace {
 
@@ -480,7 +485,7 @@ int main(int argc, char** argv) {
 
   // 12. V1.1 Core Upgrades: ABI v2, Track R, Interactive Segment Editing & 1st-Symbol Context Assoc
   {
-    check(fk_abi_version() == 2u, "V1.1: fk_abi_version() == 2");
+    check(fk_abi_version() == 3u, "Phase 2A: fk_abi_version() == 3");
 
     // 12a. Track R: Daqian 41-key out-of-order transposition tolerance
     fk_engine_reset(eng);
@@ -703,6 +708,152 @@ int main(int argc, char** argv) {
               std::strcmp(rAfterEvict.candidates[0].text, "科學園區") == 0 &&
               rAfterEvict.candidates[0].source == FK_CAND_CONTEXT_ASSOC,
           "Batch 6 P0#1: ctx2 index survives >4096 eviction rebuild cleanly");
+  }
+
+  // 13. Phase 2A Upgrades: Numeric+Classifier Context, TopicPack (kind=4), DictPatch (kind=5), Style & N-Best
+  {
+    // 13a. Numeric + classifier context scoring
+    fk_engine_reset(eng);
+    fk_engine_set_preceding_context(eng, "216", 3);
+    auto rXiang = typeKeys(eng, "vu;4");  // ㄒㄧㄤˋ after "216" -> 巷
+    check(rXiang.candidate_count > 0 && std::strcmp(rXiang.candidates[0].text, "巷") == 0,
+          "Phase 2A Numeric: 216 + ㄒㄧㄤˋ -> Top-1 == 巷");
+
+    fk_engine_reset(eng);
+    const char* kGong3 = "共3";
+    fk_engine_set_preceding_context(eng, kGong3, std::strlen(kGong3));
+    auto rXiangItem = typeKeys(eng, "vu;4");  // ㄒㄧㄤˋ after "共3" -> 項
+    check(rXiangItem.candidate_count > 0 && std::strcmp(rXiangItem.candidates[0].text, "項") == 0,
+          "Phase 2A Numeric: 共3 + ㄒㄧㄤˋ -> Top-1 == 項");
+
+    fk_engine_reset(eng);
+    fk_engine_set_preceding_context(eng, "3", 1);
+    auto rScoreBi = typeKeys(eng, "1u3");  // ㄅㄧˇ after single digit "3" -> 比
+    check(rScoreBi.candidate_count > 0 && std::strcmp(rScoreBi.candidates[0].text, "比") == 0,
+          "Phase 2A Numeric: 3 + ㄅㄧˇ -> Top-1 == 比");
+
+    fk_engine_reset(eng);
+    const char* kGong5 = "共5";
+    fk_engine_set_preceding_context(eng, kGong5, std::strlen(kGong5));
+    auto rCountBi = typeKeys(eng, "1u3");  // ㄅㄧˇ after "共5" -> 筆
+    check(rCountBi.candidate_count > 0 && std::strcmp(rCountBi.candidates[0].text, "筆") == 0,
+          "Phase 2A Numeric: 共5 + ㄅㄧˇ -> Top-1 == 筆");
+
+    fk_engine_reset(eng);
+    const char* kDi2 = "第2";
+    fk_engine_set_preceding_context(eng, kDi2, std::strlen(kDi2));
+    auto rBan = typeKeys(eng, "103");  // ㄅㄢˇ after "第2" -> 版
+    check(rBan.candidate_count > 0 && std::strcmp(rBan.candidates[0].text, "版") == 0,
+          "Phase 2A Numeric: 第2 + ㄅㄢˇ -> Top-1 == 版");
+
+    // Armor mode MUST suppress numeric context reading
+    fk_engine_reset(eng);
+    fk_engine_set_armor_mode(eng, 1);
+    fk_engine_set_preceding_context(eng, "216", 3);
+    auto rArmorXiang = typeKeys(eng, "vu;4");
+    check(rArmorXiang.candidate_count > 0 && std::strcmp(rArmorXiang.candidates[0].text, "巷") != 0,
+          "Phase 2A Numeric: armor mode disables numeric classifier boost");
+    fk_engine_set_armor_mode(eng, 0);
+
+    // Helper to write a valid FKDICT01 overlay file in /tmp for TopicPack / DictPatch tests
+    auto writeOverlayFile = [](const char* path, uint32_t kind,
+                               const std::vector<std::tuple<std::string, std::string, int16_t, uint8_t, uint8_t>>& items) {
+      std::string pool;
+      std::vector<keyboard_wander::OverlayEntry> rows;
+      for (const auto& [reading, text, delta_x100, action, style_mask] : items) {
+        keyboard_wander::OverlayEntry e{};
+        e.key_hash = keyboard_wander::fnv1a64(reading.data(), reading.size());
+        e.text_off = static_cast<uint32_t>(pool.size());
+        e.text_len = static_cast<uint16_t>(text.size());
+        e.score_delta_x100 = delta_x100;
+        e.action = action;
+        e.style_mask = style_mask;
+        e.flags = 0;
+        pool.append(text);
+        rows.push_back(e);
+      }
+      std::sort(rows.begin(), rows.end(), [](const auto& a, const auto& b) {
+        return a.key_hash < b.key_hash;
+      });
+      uint32_t table0_off = 64u;
+      uint32_t raw_end = table0_off + static_cast<uint32_t>(rows.size() * sizeof(keyboard_wander::OverlayEntry));
+      uint32_t strpool_off = (raw_end + 63u) & ~63u;
+      keyboard_wander::FkDictHeader hdr{};
+      std::memcpy(hdr.magic, keyboard_wander::kFkDictMagic, 8);
+      hdr.format_version = keyboard_wander::kFkDictFormatVersion;
+      hdr.min_abi_version = 3u;
+      hdr.kind = kind;
+      hdr.table0_offset = table0_off;
+      hdr.table0_count = static_cast<uint32_t>(rows.size());
+      hdr.strpool_offset = strpool_off;
+      hdr.strpool_size = static_cast<uint32_t>(pool.size());
+
+      std::ofstream out(path, std::ios::binary);
+      out.write(reinterpret_cast<const char*>(&hdr), sizeof(hdr));
+      out.write(reinterpret_cast<const char*>(rows.data()),
+                static_cast<std::streamsize>(rows.size() * sizeof(keyboard_wander::OverlayEntry)));
+      std::vector<char> pad(strpool_off - raw_end, 0);
+      if (!pad.empty()) out.write(pad.data(), static_cast<std::streamsize>(pad.size()));
+      out.write(pool.data(), static_cast<std::streamsize>(pool.size()));
+    };
+
+    const char* kTopicPath = "/tmp/fk_test_topic_pack.fkdict";
+    const char* kPatchPath = "/tmp/fk_test_dictpatch.fkdict";
+    writeOverlayFile(kTopicPath, keyboard_wander::kFkDictKindTopicPack, {
+        {"ㄐㄧˋ-ㄌㄨˋ", "會議紀錄", 900, keyboard_wander::kOverlayActionProtectTop1, 2u},  // formal only
+        {"ㄐㄧㄣ-ㄊㄧㄢ", "金天", 900, keyboard_wander::kOverlayActionProtectTop1, 1u},     // chat only
+    });
+    writeOverlayFile(kPatchPath, keyboard_wander::kFkDictKindDictPatch, {
+        {"ㄐㄧㄣ-ㄊㄧㄢ", "今天", 0, keyboard_wander::kOverlayActionBlock, 0u},
+        {"ㄐㄧㄣ-ㄊㄧㄢ", "筋天", 900, keyboard_wander::kOverlayActionProtectTop1, 0u},
+    });
+
+    // 13b. TopicPack mount, style filtering & unmount
+    fk_asset_ref_t topic_ref{kTopicPath, -1, 0, 0};
+    check(fk_engine_mount_pack(eng, "test_pack", &topic_ref, 10, 100) == FK_OK,
+          "Phase 2A TopicPack: mount kind=4 returns FK_OK");
+    fk_engine_set_style_profile(eng, FK_STYLE_CHAT);
+    fk_engine_reset(eng);
+    auto rChatPack = typeKeys(eng, "rup wu0");  // ㄐㄧㄣㄊㄧㄢ
+    check(rChatPack.candidate_count > 0 && std::strcmp(rChatPack.candidates[0].text, "金天") == 0,
+          "Phase 2A TopicPack: FK_STYLE_CHAT promotes chat-only entry 金天 to Top-1");
+    fk_engine_set_style_profile(eng, FK_STYLE_FORMAL);
+    fk_engine_reset(eng);
+    auto rFormalPack = typeKeys(eng, "rup wu0");
+    check(rFormalPack.candidate_count > 0 && std::strcmp(rFormalPack.candidates[0].text, "今天") == 0,
+          "Phase 2A TopicPack: FK_STYLE_FORMAL skips chat-only entry 金天");
+
+    // 13c. DictPatch block + protect + clear
+    fk_asset_ref_t patch_ref{kPatchPath, -1, 0, 0};
+    check(fk_engine_apply_dictpatch(eng, &patch_ref) == FK_OK,
+          "Phase 2A DictPatch: apply kind=5 returns FK_OK");
+    fk_engine_reset(eng);
+    auto rPatched = typeKeys(eng, "rup wu0");
+    check(rPatched.candidate_count > 0 && std::strcmp(rPatched.candidates[0].text, "筋天") == 0,
+          "Phase 2A DictPatch: protects 筋天 at Top-1");
+    check(!hasCandidate(rPatched, "今天"),
+          "Phase 2A DictPatch: blocks 今天 from candidates");
+
+    // 13d. Get N-Best & metrics telemetry
+    fk_nbest_entry_t nbest[4] = {};
+    uint32_t nb_count = 0;
+    check(fk_engine_get_nbest(eng, 4u, nbest, &nb_count) == FK_OK && nb_count >= 1u &&
+              std::strcmp(nbest[0].text, "筋天") == 0,
+          "Phase 2A N-Best: returns top ranked candidates for :offline_ai reranking");
+
+    fk_metrics_t m3{};
+    m3.struct_size = sizeof(m3);
+    check(fk_engine_get_metrics(eng, &m3) == FK_OK &&
+              m3.active_packs_count == 1u && m3.dictpatch_loaded == 1u &&
+              m3.style_profile == static_cast<uint32_t>(FK_STYLE_FORMAL),
+          "Phase 2A Metrics: reports active_packs=1, dictpatch=1, style=FORMAL");
+
+    fk_engine_clear_dictpatch(eng);
+    check(fk_engine_unmount_pack(eng, "test_pack") == FK_OK,
+          "Phase 2A TopicPack: unmount returns FK_OK");
+    fk_engine_set_style_profile(eng, FK_STYLE_BALANCED);
+    std::remove(kTopicPath);
+    std::remove(kPatchPath);
   }
 
   fk_engine_destroy(eng);

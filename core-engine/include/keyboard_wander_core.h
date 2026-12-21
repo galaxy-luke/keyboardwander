@@ -8,8 +8,9 @@
 extern "C" {
 #endif
 
-#define FK_ABI_VERSION 2u
+#define FK_ABI_VERSION 3u
 #define FK_MAX_CANDIDATES 32u
+#define FK_MAX_MOUNTED_PACKS 8u
 
 typedef struct fk_engine fk_engine_t;
 
@@ -158,6 +159,18 @@ typedef struct fk_response {
   uint8_t _resp_pad[3];
 } fk_response_t;
 
+typedef enum fk_style_profile {
+  FK_STYLE_BALANCED = 0, /* Neutral default weights */
+  FK_STYLE_CHAT = 1,     /* Colloquial messaging bias */
+  FK_STYLE_FORMAL = 2,   /* Formal writing / docs / email bias */
+} fk_style_profile_t;
+
+typedef struct fk_nbest_entry {
+  const char* text; /* UTF-8, engine-arena owned until next call */
+  uint32_t text_len;
+  float score;
+} fk_nbest_entry_t;
+
 /* Pure numeric, zero-PII diagnostic metrics (safe for local ring buffer & debug report). */
 typedef struct fk_metrics {
   uint32_t struct_size;
@@ -174,6 +187,10 @@ typedef struct fk_metrics {
   uint32_t armor_active;
   uint32_t user_db_mode; /* 0 = MEMORY, 1 = READONLY, 2 = READWRITE_ENCRYPTED */
   uint32_t error_count;
+  uint32_t active_packs_count;
+  uint32_t dictpatch_loaded;
+  uint32_t style_profile;
+  uint32_t _metrics_pad;
 } fk_metrics_t;
 
 /* Returns FK_ABI_VERSION. */
@@ -313,6 +330,24 @@ int32_t fk_engine_lookup_pinyin(
 
 /* Retrieves zero-PII numeric performance and memory telemetry. */
 fk_status_t fk_engine_get_metrics(const fk_engine_t* engine, fk_metrics_t* out_metrics);
+
+/* Phase 2A (ABI v3): Declarative zero-copy TopicPack (kind=4) & DictPatch (kind=5) mounting,
+   writing-style profile bias, and N-best extraction for optional :offline_ai reranking. */
+fk_status_t fk_engine_mount_pack(
+    fk_engine_t* engine,
+    const char* pack_id,
+    const fk_asset_ref_t* pack_ref,
+    int32_t priority,
+    int32_t weight_x100);
+fk_status_t fk_engine_unmount_pack(fk_engine_t* engine, const char* pack_id);
+fk_status_t fk_engine_apply_dictpatch(fk_engine_t* engine, const fk_asset_ref_t* patch_ref);
+void fk_engine_clear_dictpatch(fk_engine_t* engine);
+void fk_engine_set_style_profile(fk_engine_t* engine, fk_style_profile_t style);
+fk_status_t fk_engine_get_nbest(
+    const fk_engine_t* engine,
+    uint32_t max_n,
+    fk_nbest_entry_t* out_entries,
+    uint32_t* out_count);
 
 /* =========================================================================
    libsodium (ISC) Native Backup & Signature Primitives (Zero Network Symbols)

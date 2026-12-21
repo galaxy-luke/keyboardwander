@@ -526,12 +526,13 @@ Java_com_keyboardwander_coreffi_NativeCoreEngine_nativeGetMetricsJson(JNIEnv* en
   if (fk_engine_get_metrics(reinterpret_cast<const fk_engine_t*>(handle), &m) != FK_OK) {
     return utf8ToJString(env, "{}", 2);
   }
-  char buf[512];
+  char buf[640];
   int n = std::snprintf(
       buf, sizeof(buf),
       "{\"abi\":%u,\"cold_start_us\":%llu,\"keystrokes\":%llu,\"p50_us\":%llu,"
       "\"p95_us\":%llu,\"p99_us\":%llu,\"mapped_bytes\":%llu,\"arena_peak\":%llu,"
-      "\"opencc_loaded\":%u,\"armor_active\":%u,\"user_db_mode\":%u,\"errors\":%u}",
+      "\"opencc_loaded\":%u,\"armor_active\":%u,\"user_db_mode\":%u,\"errors\":%u,"
+      "\"active_packs\":%u,\"dictpatch_loaded\":%u,\"style_profile\":%u}",
       m.abi_version,
       static_cast<unsigned long long>(m.cold_start_us),
       static_cast<unsigned long long>(m.total_keystrokes),
@@ -540,10 +541,57 @@ Java_com_keyboardwander_coreffi_NativeCoreEngine_nativeGetMetricsJson(JNIEnv* en
       static_cast<unsigned long long>(m.decode_p99_us),
       static_cast<unsigned long long>(m.mapped_dict_bytes),
       static_cast<unsigned long long>(m.arena_peak_bytes),
-      m.opencc_loaded, m.armor_active, m.user_db_mode, m.error_count);
+      m.opencc_loaded, m.armor_active, m.user_db_mode, m.error_count,
+      m.active_packs_count, m.dictpatch_loaded, m.style_profile);
   if (n <= 0) return utf8ToJString(env, "{}", 2);
   size_t out_n = (static_cast<size_t>(n) < sizeof(buf)) ? static_cast<size_t>(n) : (sizeof(buf) - 1u);
   return utf8ToJString(env, buf, out_n);
+}
+
+JNIEXPORT jint JNICALL
+Java_com_keyboardwander_coreffi_NativeCoreEngine_nativeMountPackPath(
+    JNIEnv* env, jclass /*clazz*/, jlong handle, jstring jPackId, jstring jPath,
+    jint priority, jint weightX100) {
+  if (handle == 0L || !jPackId || !jPath) return FK_ERR_INVALID_ARG;
+  std::string packId = jStringToUtf8(env, jPackId);
+  std::string path = jStringToUtf8(env, jPath);
+  fk_asset_ref_t ref{path.c_str(), -1, 0, 0};
+  return static_cast<jint>(fk_engine_mount_pack(
+      reinterpret_cast<fk_engine_t*>(handle), packId.c_str(), &ref, priority, weightX100));
+}
+
+JNIEXPORT jint JNICALL
+Java_com_keyboardwander_coreffi_NativeCoreEngine_nativeUnmountPack(
+    JNIEnv* env, jclass /*clazz*/, jlong handle, jstring jPackId) {
+  if (handle == 0L || !jPackId) return FK_ERR_INVALID_ARG;
+  std::string packId = jStringToUtf8(env, jPackId);
+  return static_cast<jint>(fk_engine_unmount_pack(
+      reinterpret_cast<fk_engine_t*>(handle), packId.c_str()));
+}
+
+JNIEXPORT jint JNICALL
+Java_com_keyboardwander_coreffi_NativeCoreEngine_nativeApplyDictPatchPath(
+    JNIEnv* env, jclass /*clazz*/, jlong handle, jstring jPath) {
+  if (handle == 0L || !jPath) return FK_ERR_INVALID_ARG;
+  std::string path = jStringToUtf8(env, jPath);
+  fk_asset_ref_t ref{path.c_str(), -1, 0, 0};
+  return static_cast<jint>(fk_engine_apply_dictpatch(
+      reinterpret_cast<fk_engine_t*>(handle), &ref));
+}
+
+JNIEXPORT void JNICALL
+Java_com_keyboardwander_coreffi_NativeCoreEngine_nativeClearDictPatch(
+    JNIEnv* /*env*/, jclass /*clazz*/, jlong handle) {
+  if (handle == 0L) return;
+  fk_engine_clear_dictpatch(reinterpret_cast<fk_engine_t*>(handle));
+}
+
+JNIEXPORT void JNICALL
+Java_com_keyboardwander_coreffi_NativeCoreEngine_nativeSetStyleProfile(
+    JNIEnv* /*env*/, jclass /*clazz*/, jlong handle, jint style) {
+  if (handle == 0L) return;
+  fk_engine_set_style_profile(reinterpret_cast<fk_engine_t*>(handle),
+                              static_cast<fk_style_profile_t>(style));
 }
 
 JNIEXPORT jbyteArray JNICALL
