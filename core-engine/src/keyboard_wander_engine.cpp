@@ -440,6 +440,14 @@ fk_status_t KeyboardWanderEngine::importUserBoost(const char* ns, const char* ke
   return FK_OK;
 }
 
+fk_status_t KeyboardWanderEngine::removeUserBoost(const char* ns, const char* key,
+                                                  const char* phrase) {
+  if (!ns || !key || !phrase || !ns[0] || !key[0] || !phrase[0]) return FK_ERR_INVALID_ARG;
+  if (!user_db_) return FK_ERR_NOT_READY;
+  user_db_->removeSelection(ns, key, phrase);
+  return FK_OK;
+}
+
 void KeyboardWanderEngine::clearUserBoosts() {
   if (user_db_) user_db_->clearMemoryCache();
 }

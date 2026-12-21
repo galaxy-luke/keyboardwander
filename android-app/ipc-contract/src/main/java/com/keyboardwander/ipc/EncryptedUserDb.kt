@@ -676,6 +676,74 @@ object EncryptedUserDb {
         } ?: false
     }
 
+    /**
+     * Searches learned word/context boosts inside the encrypted CE vault (FLAG_SECURE UI only).
+     * Uses strictly parameterized SQL queries; zero plaintext files created.
+     */
+    fun queryBoosts(
+        context: Context,
+        nsFilter: String? = null,
+        searchQuery: String = "",
+        limit: Int = 30,
+    ): List<BoostEntry> {
+        val capped = limit.coerceIn(1, 200)
+        val q = searchQuery.trim()
+        val ns = nsFilter?.trim()?.takeIf { it.isNotEmpty() }
+        return withEncryptedDb(context) { db, _ ->
+            val clauses = ArrayList<String>()
+            val args = ArrayList<String>()
+            if (ns != null) {
+                if (ns == "ctx") {
+                    clauses.add("(ns = ? OR ns = ?)")
+                    args.add(NS_CTX1)
+                    args.add(NS_CTX2)
+                } else {
+                    clauses.add("ns = ?")
+                    args.add(ns)
+                }
+            }
+            if (q.isNotEmpty()) {
+                val pattern = "%$q%"
+                clauses.add("(phrase LIKE ? OR reading_key LIKE ?)")
+                args.add(pattern)
+                args.add(pattern)
+            }
+            val whereSql = if (clauses.isEmpty()) "" else "WHERE " + clauses.joinToString(" AND ")
+            args.add(capped.toString())
+            val out = ArrayList<BoostEntry>()
+            db.rawQuery(
+                "SELECT ns, reading_key, phrase, boost_count FROM selection_boost $whereSql ORDER BY boost_count DESC, updated_at DESC LIMIT ?",
+                args.toTypedArray(),
+            ).use { c ->
+                while (c.moveToNext()) {
+                    out.add(
+                        BoostEntry(
+                            ns = c.getString(0),
+                            key = c.getString(1),
+                            phrase = c.getString(2),
+                            count = c.getInt(3).coerceAtLeast(1),
+                        ),
+                    )
+                }
+            }
+            out
+        } ?: emptyList()
+    }
+
+    /** Deletes a single learned frequency/habit entry and invalidates read caches. */
+    fun deleteBoost(context: Context, ns: String, key: String, phrase: String): Boolean {
+        if (ns.isEmpty() || key.isEmpty() || phrase.isEmpty()) return false
+        return withEncryptedDb(context) { db, _ ->
+            val deleted = db.delete(
+                "selection_boost",
+                "ns = ? AND reading_key = ? AND phrase = ?",
+                arrayOf(ns, key, phrase),
+            ) > 0
+            if (deleted) invalidateReadCachesLocked()
+            deleted
+        } ?: false
+    }
+
     fun loadShortcuts(context: Context, groupFilter: String? = null): List<ShortcutEntry> {
         val dir = ceFilesDir(context)
         val normFilter = groupFilter?.let { normalizeGroup(it) }

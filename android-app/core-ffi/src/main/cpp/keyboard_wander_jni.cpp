@@ -499,6 +499,17 @@ Java_com_keyboardwander_coreffi_NativeCoreEngine_nativeImportUserBoost(JNIEnv* e
                               phrase.c_str(), static_cast<uint32_t>(count));
 }
 
+JNIEXPORT jint JNICALL
+Java_com_keyboardwander_coreffi_NativeCoreEngine_nativeRemoveUserBoost(
+    JNIEnv* env, jclass /*clazz*/, jlong handle, jstring jNs, jstring jKey, jstring jPhrase) {
+  if (handle == 0L || !jNs || !jKey || !jPhrase) return FK_ERR_INVALID_ARG;
+  std::string ns = jStringToUtf8(env, jNs);
+  std::string key = jStringToUtf8(env, jKey);
+  std::string phrase = jStringToUtf8(env, jPhrase);
+  return static_cast<jint>(fk_engine_remove_user_boost(
+      reinterpret_cast<fk_engine_t*>(handle), ns.c_str(), key.c_str(), phrase.c_str()));
+}
+
 JNIEXPORT void JNICALL
 Java_com_keyboardwander_coreffi_NativeCoreEngine_nativeClearUserBoosts(JNIEnv* /*env*/, jclass /*clazz*/,
                                                                 jlong handle) {

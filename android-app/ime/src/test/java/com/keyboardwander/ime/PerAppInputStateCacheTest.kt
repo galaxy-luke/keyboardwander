@@ -127,4 +127,45 @@ class PerAppInputStateCacheTest {
         assertNull(cache.lookup(null, enabled = true, eligibleField = true))
         assertNull(cache.lookup("", enabled = true, eligibleField = true))
     }
+
+    @Test
+    fun remembersStyleProfileAndClampsInvalidValues() {
+        val cache = PerAppInputStateCache()
+        cache.record(
+            packageName = "com.example.mail",
+            englishMode = false,
+            simplifiedMode = false,
+            enabled = true,
+            eligibleField = true,
+            styleProfile = PerAppInputStateCache.STYLE_FORMAL,
+        )
+        cache.record(
+            packageName = "com.example.chat",
+            englishMode = false,
+            simplifiedMode = false,
+            enabled = true,
+            eligibleField = true,
+            styleProfile = PerAppInputStateCache.STYLE_CHAT,
+        )
+        cache.record(
+            packageName = "com.example.weird",
+            englishMode = false,
+            simplifiedMode = false,
+            enabled = true,
+            eligibleField = true,
+            styleProfile = 99,
+        )
+        assertEquals(
+            PerAppInputStateCache.STYLE_FORMAL,
+            cache.lookup("com.example.mail", enabled = true, eligibleField = true)?.styleProfile,
+        )
+        assertEquals(
+            PerAppInputStateCache.STYLE_CHAT,
+            cache.lookup("com.example.chat", enabled = true, eligibleField = true)?.styleProfile,
+        )
+        assertEquals(
+            PerAppInputStateCache.STYLE_BALANCED,
+            cache.lookup("com.example.weird", enabled = true, eligibleField = true)?.styleProfile,
+        )
+    }
 }

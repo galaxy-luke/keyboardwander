@@ -41,7 +41,7 @@ class NativeCoreEngine private constructor(
     )
 
     companion object {
-        const val EXPECTED_ABI_VERSION = 4
+        const val EXPECTED_ABI_VERSION = 5
 
         const val STYLE_BALANCED = 0
         const val STYLE_CHAT = 1
@@ -223,6 +223,12 @@ class NativeCoreEngine private constructor(
             phrase: String,
             count: Int,
         )
+        @JvmStatic private external fun nativeRemoveUserBoost(
+            handle: Long,
+            ns: String,
+            key: String,
+            phrase: String,
+        ): Int
         @JvmStatic private external fun nativeClearUserBoosts(handle: Long)
         @JvmStatic private external fun nativePopLearnedEvent(handle: Long): String?
         @JvmStatic private external fun nativeGetMetricsJson(handle: Long): String
@@ -397,6 +403,12 @@ class NativeCoreEngine private constructor(
     fun importUserBoost(ns: String, key: String, phrase: String, count: Int) = synchronized(lock) {
         val h = handle
         if (h != 0L && count > 0) nativeImportUserBoost(h, ns, key, phrase, count)
+    }
+
+    fun removeUserBoost(ns: String, key: String, phrase: String): Boolean = synchronized(lock) {
+        val h = handle
+        if (h == 0L || ns.isEmpty() || key.isEmpty() || phrase.isEmpty()) return false
+        nativeRemoveUserBoost(h, ns, key, phrase) == 0
     }
 
     fun clearUserBoosts() = synchronized(lock) {

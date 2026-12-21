@@ -486,7 +486,7 @@ int main(int argc, char** argv) {
 
   // 12. V1.1 Core Upgrades: ABI v2, Track R, Interactive Segment Editing & 1st-Symbol Context Assoc
   {
-    check(fk_abi_version() == 4u, "Phase 2B: fk_abi_version() == 4");
+    check(fk_abi_version() == 5u, "Phase 3: fk_abi_version() == 5");
 
     // 12a. Track R: Daqian 41-key out-of-order transposition tolerance
     fk_engine_reset(eng);
@@ -928,6 +928,35 @@ int main(int argc, char** argv) {
     fk_engine_clear_ngram_table(eng);
     fk_engine_set_style_profile(eng, FK_STYLE_BALANCED);
     std::remove(kNgramPath);
+  }
+
+  // 15. Phase 3 Upgrades: Single-Entry Forget (zh + ctx2) & Armor Freeze Guard
+  {
+    fk_engine_reset(eng);
+    fk_engine_import_user_boost(eng, "ctx2", "台中\x1fㄍ", "歌劇院", 5u);
+    const char* kTaichung = "台中";
+    fk_engine_set_preceding_context(eng, kTaichung, std::strlen(kTaichung));
+    auto rBefore = sendChar(eng, 'e');  // ㄍ
+    check(rBefore.candidate_count > 0 && std::strcmp(rBefore.candidates[0].text, "歌劇院") == 0,
+          "Phase 3 Forget: imported ctx2 boost puts 歌劇院 at Top-1");
+
+    // Armor mode MUST block removeUserBoost
+    fk_engine_set_armor_mode(eng, 1);
+    fk_engine_remove_user_boost(eng, "ctx2", "台中\x1fㄍ", "歌劇院");
+    fk_engine_set_armor_mode(eng, 0);
+    fk_engine_reset(eng);
+    fk_engine_set_preceding_context(eng, kTaichung, std::strlen(kTaichung));
+    auto rArmorKeep = sendChar(eng, 'e');
+    check(rArmorKeep.candidate_count > 0 && std::strcmp(rArmorKeep.candidates[0].text, "歌劇院") == 0,
+          "Phase 3 Forget: armor mode blocks mutating/removing user boosts");
+
+    check(fk_engine_remove_user_boost(eng, "ctx2", "台中\x1fㄍ", "歌劇院") == FK_OK,
+          "Phase 3 Forget: removeUserBoost returns FK_OK");
+    fk_engine_reset(eng);
+    fk_engine_set_preceding_context(eng, kTaichung, std::strlen(kTaichung));
+    auto rAfter = sendChar(eng, 'e');
+    check(rAfter.candidate_count == 0 || std::strcmp(rAfter.candidates[0].text, "歌劇院") != 0,
+          "Phase 3 Forget: forgotten ctx2 boost no longer surfaces at Top-1");
   }
 
   fk_engine_destroy(eng);

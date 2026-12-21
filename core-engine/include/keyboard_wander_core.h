@@ -8,7 +8,7 @@
 extern "C" {
 #endif
 
-#define FK_ABI_VERSION 4u
+#define FK_ABI_VERSION 5u
 #define FK_MAX_CANDIDATES 32u
 #define FK_MAX_MOUNTED_PACKS 8u
 
@@ -243,6 +243,13 @@ fk_status_t fk_engine_import_user_boost(
     const char* key,
     const char* phrase,
     uint32_t count);
+
+/* Removes one learned user boost entry from memory (e.g. user clicked "forget"). */
+fk_status_t fk_engine_remove_user_boost(
+    fk_engine_t* engine,
+    const char* ns,
+    const char* key,
+    const char* phrase);
 
 /* Clears all in-memory user frequency boosts (e.g. user cleared learned dictionary). */
 void fk_engine_clear_user_boosts(fk_engine_t* engine);

@@ -53,17 +53,21 @@ class IUserDb {
   virtual std::vector<std::pair<std::string, uint32_t>> queryByNsKey(
       const std::string& ns, const std::string& key, size_t max_results) const = 0;
 
+  // Removes one persisted/learned boost entry (no-op when frozen or absent).
+  virtual bool removeSelection(const std::string& ns, const std::string& key,
+                               const std::string& phrase) = 0;
+
   virtual void clearMemoryCache() = 0;
 };
 
 class InMemoryUserDb final : public IUserDb {
  public:
-  static constexpr size_t kMaxEntries = 4096;
+  static constexpr size_t kMaxEntries = 8192;
   static constexpr size_t kMaxPendingEvents = 32;
 
   UserDbMode mode() const override { return mode_; }
   void setMode(UserDbMode mode) override { mode_ = mode; }
-  uint32_t schemaVersion() const override { return 1u; }
+  uint32_t schemaVersion() const override { return 2u; }
   void setLearningFrozen(bool frozen) override { frozen_ = frozen; }
   bool isLearningFrozen() const override { return frozen_; }
 
@@ -151,6 +155,40 @@ class InMemoryUserDb final : public IUserDb {
     });
     if (out.size() > max_results) out.resize(max_results);
     return out;
+  }
+
+  bool removeSelection(const std::string& ns, const std::string& key,
+                       const std::string& phrase) override {
+    if (frozen_ || ns.empty() || key.empty() || phrase.empty()) return false;
+    std::string k;
+    k.reserve(ns.size() + key.size() + phrase.size() + 2);
+    k.append(ns).push_back('\x1f');
+    k.append(key).push_back('\x1f');
+    k.append(phrase);
+    auto it = counts_.find(k);
+    if (it == counts_.end()) return false;
+    counts_.erase(it);
+    if (ns == "ctx1" || ns == "ctx2") {
+      std::string idx_key;
+      idx_key.reserve(ns.size() + 1u + key.size());
+      idx_key.append(ns).push_back('\x1f');
+      idx_key.append(key);
+      auto cit = ctx_index_.find(idx_key);
+      if (cit != ctx_index_.end()) {
+        auto& vec = cit->second;
+        vec.erase(std::remove_if(vec.begin(), vec.end(),
+                                 [&](const auto& kv) { return kv.first == phrase; }),
+                  vec.end());
+        if (vec.empty()) ctx_index_.erase(cit);
+      }
+    }
+    pending_queue_.erase(
+        std::remove_if(pending_queue_.begin(), pending_queue_.end(),
+                       [&](const PendingEvent& e) {
+                         return e.ns == ns && e.key == key && e.phrase == phrase;
+                       }),
+        pending_queue_.end());
+    return true;
   }
 
   void clearMemoryCache() override {

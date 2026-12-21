@@ -164,6 +164,7 @@ class KeyboardWanderImeService : InputMethodService() {
     private var shiftState: ShiftState = ShiftState.OFF
     private var lastShiftTapMs: Long = 0L
     private var simplifiedMode: Boolean = false
+    private var currentStyleProfile: Int = NativeCoreEngine.STYLE_BALANCED
     private val perAppLangCache = PerAppInputStateCache()
     private var currentAppPackageName: String? = null
     private var currentFieldAllowsLanguageMemory: Boolean = false
@@ -1966,7 +1967,11 @@ class KeyboardWanderImeService : InputMethodService() {
         )
         if (prefs.perAppLanguageMemory) {
             simplifiedMode = rememberedAppLang?.simplifiedMode ?: false
+            currentStyleProfile = rememberedAppLang?.styleProfile ?: NativeCoreEngine.STYLE_BALANCED
+        } else {
+            currentStyleProfile = NativeCoreEngine.STYLE_BALANCED
         }
+        engine?.setStyleProfile(currentStyleProfile)
         topToolbar.setSimplifiedMode(simplifiedMode)
         if (::voiceBar.isInitialized) voiceBar.setSimplifiedMode(simplifiedMode)
         engine?.setOpenCcMode(activeOpenCcModeId())
@@ -2077,6 +2082,17 @@ class KeyboardWanderImeService : InputMethodService() {
                             .filter { it.group == EncryptedUserDb.GROUP_VOICE_PUNCT }
                             .take(EncryptedUserDb.MAX_VOICE_PUNCT_RULES)
                             .map { VoiceSpokenPunctuationEngine.CustomRule(it.trigger, it.expansion) }
+                        // Phase 3: Also sync learned boosts so entries forgotten in Vault UI disappear immediately.
+                        val hasQueuedBoosts = synchronized(pendingBoostLock) { pendingBoosts.isNotEmpty() }
+                        if (!hasQueuedBoosts) {
+                            val freshBoosts = EncryptedUserDb.loadTopBoosts(this, 2048)
+                            engine?.let { eng ->
+                                eng.clearUserBoosts()
+                                for (b in freshBoosts) {
+                                    eng.importUserBoost(b.ns, b.key, b.phrase, b.count)
+                                }
+                            }
+                        }
                         lastLoadedShortcutsDbMtime = dbStamp
                         mainHandler.post {
                             cachedPersonalShortcuts = typingFresh
@@ -4779,6 +4795,7 @@ class KeyboardWanderImeService : InputMethodService() {
             simplifiedMode = simplifiedMode,
             enabled = prefs.perAppLanguageMemory,
             eligibleField = currentFieldAllowsLanguageMemory && !armorActive && !manualIncognito && !isPasswordField,
+            styleProfile = currentStyleProfile,
         )
     }
 

@@ -43,9 +43,13 @@ class EncryptedVaultSection(
 
     private lateinit var statusBadgeTv: TextView
     private lateinit var shortcutListContainer: LinearLayout
+    private lateinit var boostSearchEt: EditText
+    private lateinit var boostListContainer: LinearLayout
     private lateinit var backupStatusTv: TextView
     private val groupChipViews = ArrayList<Pair<String, TextView>>()
+    private val boostNsChipViews = ArrayList<Pair<String, TextView>>()
     private var selectedGroup: String = EncryptedUserDb.GROUP_ALL
+    private var selectedBoostNs: String = "all"
     private var pendingExportPassword: String? = null
 
     private fun dp(v: Float): Int =
@@ -243,6 +247,97 @@ class EncryptedVaultSection(
             },
         )
 
+        // Learned Words Inspector (single-entry forget, FLAG_SECURE UI only)
+        val boostTitleTv = TextView(activity).apply {
+            text = "已學詞彙檢視（單筆忘記）"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, dp(10f), 0, dp(6f))
+        }
+        themeAppliers.add { p -> boostTitleTv.setTextColor(p.appTextPrimary) }
+        parent.addView(boostTitleTv)
+
+        val boostNsRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(6f))
+        }
+        for ((code, label) in listOf("all" to "全部", "zh" to "注音", "ctx" to "習慣聯想", "py" to "拼音")) {
+            val chip = TextView(activity).apply {
+                text = label
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(8f), dp(5f), dp(8f), dp(5f))
+                background = GradientDrawable().apply { cornerRadius = dp(999f).toFloat() }
+                setOnClickListener {
+                    selectedBoostNs = code
+                    styleBoostNsChips()
+                    refreshBoostInspector()
+                }
+            }
+            boostNsChipViews.add(code to chip)
+            boostNsRow.addView(
+                chip,
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = dp(6f)
+                },
+            )
+        }
+        themeAppliers.add { styleBoostNsChips() }
+        parent.addView(boostNsRow)
+
+        val boostSearchRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(6f))
+        }
+        boostSearchEt = EditText(activity).apply {
+            hint = "搜尋已學字詞或讀音（可留空顯示前 30 筆）"
+            isSingleLine = true
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setPadding(dp(10f), dp(7f), dp(10f), dp(7f))
+            background = GradientDrawable().apply { cornerRadius = dp(9f).toFloat() }
+        }
+        themeAppliers.add { p ->
+            boostSearchEt.setTextColor(p.appTextPrimary)
+            boostSearchEt.setHintTextColor(p.appTextSecondary)
+            (boostSearchEt.background as? GradientDrawable)?.apply {
+                setColor(p.appSurface)
+                setStroke(dp(1f), p.appBorder)
+            }
+        }
+        val searchBtn = makeActionButton("查詢", accent = false) {
+            refreshBoostInspector()
+        }
+        boostSearchRow.addView(
+            boostSearchEt,
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8f) },
+        )
+        boostSearchRow.addView(
+            searchBtn,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT),
+        )
+        parent.addView(boostSearchRow)
+
+        boostListContainer = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
+            background = GradientDrawable().apply { cornerRadius = dp(12f).toFloat() }
+        }
+        themeAppliers.add { p ->
+            (boostListContainer.background as? GradientDrawable)?.apply {
+                setColor(p.appSurface)
+                setStroke(dp(1f), p.appBorder)
+            }
+        }
+        parent.addView(
+            boostListContainer,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(8f)
+            },
+        )
+
         // Clear Learned Frequencies Button
         parent.addView(makeActionButton("清除所有自動學習詞頻（保留個人字典）", accent = false) {
             AlertDialog.Builder(activity)
@@ -329,6 +424,102 @@ class EncryptedVaultSection(
         }
     }
 
+    private fun styleBoostNsChips() {
+        val p = paletteProvider()
+        for ((code, chip) in boostNsChipViews) {
+            val active = code == selectedBoostNs
+            chip.setTextColor(if (active) p.accentText else p.appTextSecondary)
+            (chip.background as? GradientDrawable)?.apply {
+                setColor(if (active) p.accentBg else p.appSurface)
+                setStroke(if (active) 0 else dp(1f), p.appBorder)
+            }
+        }
+    }
+
+    private fun refreshBoostInspector() {
+        if (!::boostListContainer.isInitialized) return
+        val query = if (::boostSearchEt.isInitialized) boostSearchEt.text.toString() else ""
+        val nsFilter = if (selectedBoostNs == "all") null else selectedBoostNs
+        ioExecutor.execute {
+            val entries = EncryptedUserDb.queryBoosts(
+                context = activity,
+                nsFilter = nsFilter,
+                searchQuery = query,
+                limit = 30,
+            )
+            activity.runOnUiThread {
+                if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                renderBoostList(entries)
+            }
+        }
+    }
+
+    private fun renderBoostList(items: List<EncryptedUserDb.BoostEntry>) {
+        if (!::boostListContainer.isInitialized) return
+        boostListContainer.removeAllViews()
+        val p = paletteProvider()
+        if (items.isEmpty()) {
+            boostListContainer.addView(
+                TextView(activity).apply {
+                    text = "目前無符合條件的自動學習紀錄。"
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    setTextColor(p.appTextSecondary)
+                    setPadding(dp(2f), dp(6f), dp(2f), dp(6f))
+                },
+            )
+            return
+        }
+        val nsLabel = mapOf("zh" to "注音", "py" to "拼音", "ctx1" to "聯想1", "ctx2" to "聯想2")
+        for (item in items) {
+            val row = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(5f), 0, dp(5f))
+            }
+            val pill = TextView(activity).apply {
+                text = nsLabel[item.ns] ?: item.ns
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(p.candPrimaryText)
+                setPadding(dp(6f), dp(2f), dp(6f), dp(2f))
+                background = GradientDrawable().apply {
+                    setColor(p.candPrimaryBg)
+                    cornerRadius = dp(6f).toFloat()
+                }
+            }
+            val displayKey = item.key.replace('\u001f', '·')
+            val tv = TextView(activity).apply {
+                text = "${item.phrase}（${item.count} 次）  ·  $displayKey"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                setTextColor(p.appTextPrimary)
+                setPadding(dp(8f), 0, dp(8f), 0)
+            }
+            val forgetBtn = TextView(activity).apply {
+                text = "忘記"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(p.appTextSecondary)
+                setPadding(dp(8f), dp(4f), dp(8f), dp(4f))
+                setOnClickListener {
+                    ioExecutor.execute {
+                        val removed = EncryptedUserDb.deleteBoost(activity, item.ns, item.key, item.phrase)
+                        activity.runOnUiThread {
+                            if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                            if (removed) {
+                                SettingsFeedbackGuard.showToast(activity, "已忘記：${item.phrase}")
+                            }
+                            refresh()
+                        }
+                    }
+                }
+            }
+            row.addView(pill, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            row.addView(tv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(forgetBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            boostListContainer.addView(row)
+        }
+    }
+
     fun refresh() {
         if (!::statusBadgeTv.isInitialized) return
         ioExecutor.execute {
@@ -349,6 +540,7 @@ class EncryptedVaultSection(
                         "裝置鎖定中（離線裝甲唯讀態）"
                 }
                 renderShortcutList(list)
+                refreshBoostInspector()
             }
         }
     }

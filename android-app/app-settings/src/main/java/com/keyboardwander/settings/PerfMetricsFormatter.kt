@@ -16,6 +16,10 @@ internal data class ImePerfSnapshot(
     val armorActive: Boolean,
     val userDbMode: Int,
     val errors: Long,
+    val activePacks: Int = 0,
+    val dictPatchLoaded: Boolean = false,
+    val ngramLoaded: Boolean = false,
+    val styleProfile: Int = 0,
 )
 
 internal data class VoiceDiagSnapshot(
@@ -51,6 +55,12 @@ internal object PerfMetricsFormatter {
         else -> "模式 $mode"
     }
 
+    fun styleProfileLabel(style: Int): String = when (style) {
+        1 -> "聊天口語"
+        2 -> "書面正式"
+        else -> "均衡"
+    }
+
     fun formatSummary(
         ime: ImePerfSnapshot?,
         voice: VoiceDiagSnapshot?,
@@ -67,6 +77,7 @@ internal object PerfMetricsFormatter {
             sb.append("冷啟動：${ime.coldStartUs} µs · 累計按鍵：${ime.keystrokes} 次\n")
             sb.append("延遲：p50 ${ime.p50Us} / p95 ${ime.p95Us} / p99 ${ime.p99Us} µs\n")
             sb.append("詞庫 mmap：$mappedMb · Arena：${ime.arenaPeak} B · ABI v${ime.abi}\n")
+            sb.append("詞包：${ime.activePacks} 個 · 熱修：${if (ime.dictPatchLoaded) "已套用" else "無"} · N-gram：${if (ime.ngramLoaded) "已載入" else "未載入"} · 風格：${styleProfileLabel(ime.styleProfile)}\n")
             sb.append("OpenCC：${if (ime.openccLoaded) "已載入" else "未載入"} · 裝甲：${if (ime.armorActive) "啟用" else "待機"} · 錯誤：${ime.errors}\n")
             sb.append("個人詞庫：$vaultTag\n")
         }

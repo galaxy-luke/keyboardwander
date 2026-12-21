@@ -282,6 +282,10 @@ class ZeroPiiDebugSection(
             armorActive = obj.optInt("armor_active", 0) != 0,
             userDbMode = obj.optInt("user_db_mode", 0),
             errors = obj.optLong("errors", 0L),
+            activePacks = obj.optInt("active_packs", 0),
+            dictPatchLoaded = obj.optInt("dictpatch_loaded", 0) != 0,
+            ngramLoaded = obj.optInt("ngram_loaded", 0) != 0,
+            styleProfile = obj.optInt("style_profile", 0),
         )
     }
 

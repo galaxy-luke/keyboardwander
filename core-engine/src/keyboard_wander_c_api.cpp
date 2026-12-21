@@ -131,6 +131,16 @@ fk_status_t fk_engine_import_user_boost(fk_engine_t* engine, const char* ns, con
   }
 }
 
+fk_status_t fk_engine_remove_user_boost(fk_engine_t* engine, const char* ns, const char* key,
+                                        const char* phrase) {
+  if (!engine || !ns || !key || !phrase) return FK_ERR_INVALID_ARG;
+  try {
+    return engine->impl.removeUserBoost(ns, key, phrase);
+  } catch (...) {
+    return FK_ERR_LOAD_FAILED;
+  }
+}
+
 void fk_engine_clear_user_boosts(fk_engine_t* engine) {
   if (!engine) return;
   try {

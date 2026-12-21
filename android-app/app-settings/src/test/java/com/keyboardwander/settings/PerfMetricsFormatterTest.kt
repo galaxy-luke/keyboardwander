@@ -23,6 +23,10 @@ class PerfMetricsFormatterTest {
                 armorActive = false,
                 userDbMode = 2,
                 errors = 0,
+                activePacks = 2,
+                dictPatchLoaded = true,
+                ngramLoaded = true,
+                styleProfile = 2,
             ),
             voice = VoiceDiagSnapshot(
                 engineMode = KeyboardWanderPrefs.VOICE_FIRERED_CTC,
@@ -41,6 +45,7 @@ class PerfMetricsFormatterTest {
         assertTrue(text.contains("累計按鍵：42 次"))
         assertTrue(text.contains("p50 320 / p95 1850 / p99 2400 µs"))
         assertTrue(text.contains("24.5 MB"))
+        assertTrue(text.contains("詞包：2 個 · 熱修：已套用 · N-gram：已載入 · 風格：書面正式"))
         assertTrue(text.contains("SQLCipher 加密 (StrongBox)"))
         assertTrue(text.contains("旗艦 FireRedASR2-CTC"))
         assertTrue(text.contains("TTFT：1716 ms"))

@@ -42,6 +42,7 @@ class KeyboardWanderEngine {
   void detachUserDb();
   void setUserDbMode(uint32_t mode);
   fk_status_t importUserBoost(const char* ns, const char* key, const char* phrase, uint32_t count);
+  fk_status_t removeUserBoost(const char* ns, const char* key, const char* phrase);
   void clearUserBoosts();
   int32_t popLearnedEvent(char* utf8_out, size_t out_capacity);
   void trimMemory(int level);
