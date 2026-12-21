@@ -531,6 +531,27 @@ int main(int argc, char** argv) {
     check(rNoTol.candidate_count == 0 || std::strcmp(rNoTol.candidates[0].text, "這") != 0,
           "V1.1 Track R: FK_FLAG_NO_ORDER_TOLERANCE disables reordering for k54");
 
+    // Track R vs toneless 2-syllable phrases: typing ㄨㄛ + ㄕ (no tone) must prefer 我是 (not 說),
+    // while keeping 說 available as a Top-3 fallback; same for 我的/我國/也許/研究.
+    auto checkTonelessBeatsTrackR = [&](const char* keys, const char* expect_reading,
+                                        const char* expect_top1, const char* expect_fallback,
+                                        const char* label) {
+      fk_engine_reset(eng);
+      auto r = typeKeys(eng, keys);
+      check(r.reading_text && std::strcmp(r.reading_text, expect_reading) == 0,
+            (std::string(label) + " reading_text").c_str());
+      check(r.candidate_count > 0 && std::strcmp(r.candidates[0].text, expect_top1) == 0,
+            (std::string(label) + " Top-1").c_str());
+      int fb_idx = findCandidateIndex(r, expect_fallback);
+      check(fb_idx >= 1 && fb_idx < 3,
+            (std::string(label) + " Track R fallback in Top-3").c_str());
+    };
+    checkTonelessBeatsTrackR("jig", "ㄨㄛㄕ", "我是", "說", "Track R guard: jig(ㄨㄛㄕ)->我是/說");
+    checkTonelessBeatsTrackR("ji2", "ㄨㄛㄉ", "我的", "多", "Track R guard: ji2(ㄨㄛㄉ)->我的/多");
+    checkTonelessBeatsTrackR("jie", "ㄨㄛㄍ", "我國", "國", "Track R guard: jie(ㄨㄛㄍ)->我國/國");
+    checkTonelessBeatsTrackR("u,v", "ㄧㄝㄒ", "也許", "些", "Track R guard: u,v(ㄧㄝㄒ)->也許/些");
+    checkTonelessBeatsTrackR("u0r", "ㄧㄢㄐ", "研究", "間", "Track R guard: u0r(ㄧㄢㄐ)->研究/間");
+
     // Regression checks: normal connected typing & shorthand stay untouched
     fk_engine_reset(eng);
     auto rZhiDao = typeKeys(eng, "52l4");

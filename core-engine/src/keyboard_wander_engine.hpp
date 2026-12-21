@@ -94,6 +94,7 @@ class KeyboardWanderEngine {
 
   struct TrackRResult {
     bool valid = false;
+    bool has_consonant_reversal = false;
     std::string top_sentence;
     double total_score = -1e9;
     size_t syllable_count = 0;

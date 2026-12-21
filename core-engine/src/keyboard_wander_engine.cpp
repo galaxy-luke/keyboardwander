@@ -1445,8 +1445,12 @@ void KeyboardWanderEngine::rebuildCandidates() {
 
   const bool strong_toneless_sh =
       !any_tone_typed_ && !sh_cands.empty() && sh_cands[0].score > -6.0f;
+  const bool strong_toneless_b2 =
+      !any_tone_typed_ && has_verified_multi_toneless && !toneless_cands.empty() &&
+      toneless_cands[0].score > -6.0f;
   const bool track_r_beats_a =
       track_r.valid && !strong_toneless_sh &&
+      !(strong_toneless_b2 && track_r.has_consonant_reversal) &&
       (!track_a_has_full_valid ||
        (track_r.syllable_count < track_a_syl_count && !track_a_tail_is_multichar &&
         track_r.total_score > track_a_total_score - 0.5));
@@ -1555,7 +1559,8 @@ void KeyboardWanderEngine::rebuildCandidates() {
     for (size_t i = 0; i < sh_cands.size() && i < 4; ++i) {
       pushCand(sh_cands[i].text, FK_CAND_ZHUYIN_SHORTHAND, sh_cands[i].score);
     }
-  } else if (english_leads && !has_exact_toneless_phrase) {
+  } else if (english_leads && !has_exact_toneless_phrase &&
+             !(strong_toneless_b2 && !high_freq_en_exact)) {
     for (size_t i = 0; i < en_count && i < 6; ++i) {
       std::string w = applyShiftCase(std::string(en_sugs[i].word), raw_ascii_);
       uint32_t src = (en_sugs[i].distance == 0) ? FK_CAND_ENGLISH_EXACT : FK_CAND_ENGLISH_FUZZY;
@@ -1645,7 +1650,7 @@ void KeyboardWanderEngine::rebuildCandidates() {
   if (!ctx_assoc_active && !track_r_beats_a && track_r.valid && !track_r.top_sentence.empty()) {
     const bool tighter_than_a =
         !track_a_has_full_valid || track_r.syllable_count < track_a_syl_count;
-    if (any_tone_typed_ || sh_cands.empty()) {
+    if (any_tone_typed_ || sh_cands.empty() || (strong_toneless_b2 && multi_toneless_beats_sh)) {
       if (tighter_than_a) {
         CandItem r_fallback{track_r.top_sentence, FK_CAND_ZHUYIN_FULL,
                             static_cast<float>(track_r.total_score)};
@@ -2425,6 +2430,9 @@ KeyboardWanderEngine::TrackRResult KeyboardWanderEngine::evaluateTrackR() const 
       if (hasAnyTonedMandarinUnigram(lm_, merged)) {
         if (r_readings.empty() && !cur.hasConsonant() && !cur.hasVowel() && cur.hasMiddleVowel()) {
           leading_medial_reading = cur.composedString();
+        }
+        if (incoming.hasConsonant()) {
+          out.has_consonant_reversal = true;
         }
         std::string merged_keys = layout->keySequenceFromSyllable(merged);
         if (merged_keys.empty()) return out;
