@@ -52,7 +52,7 @@ class VoiceEngineSwitchPanelView(context: Context) : LinearLayout(context) {
         EngineChoice(
             KeyboardWanderPrefs.VOICE_STREAMING_ZH,
             "串流 · Streaming 純串流極省電 (~25 MB)",
-            "100% 離線 · 可單獨極省電使用；搭配主引擎自動充當第 1 關即時快顯",
+            "100% 離線 · 可單獨極省電使用；可於設定手動開啟二階段即時快顯",
         ),
         EngineChoice(
             KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC,

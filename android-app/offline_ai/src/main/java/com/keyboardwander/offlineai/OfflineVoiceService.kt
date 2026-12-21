@@ -1792,7 +1792,14 @@ class OfflineVoiceService : Service() {
                         }
                         pushStage1Pcm(chunkFloats, read)
                     } else if (stage1UtteranceActive) {
-                        pushStage1Pcm(chunkFloats, read)
+                        // Silero VAD pops within ~480ms of silence; if >1s passed with no VAD segment
+                        // (e.g. brief cough/click), return to 0-CPU silence pre-roll immediately.
+                        if (now - lastHumanSpeechMs < 1_000L) {
+                            pushStage1Pcm(chunkFloats, read)
+                        } else {
+                            stage1UtteranceActive = false
+                            stage1PreRoll?.append(chunkFloats, 0, read)
+                        }
                     } else {
                         stage1PreRoll?.append(chunkFloats, 0, read)
                     }
@@ -1815,7 +1822,10 @@ class OfflineVoiceService : Service() {
                     lastPreviewDurationMs.get() > enginePreviewCutoffMs
                 val hasQueuedCommit = activeCommitRunning.get() ||
                     decodeQueue.any { it is CancellableDecodeTask && !it.isPreview }
-                if (!stage1ActiveNow && asrReady.get() && hasAudioActivity &&
+                // Skip launching a heavy preview once the user has paused (>350ms silence) so we never
+                // waste a 700-1000ms Whisper/FireRed preview right before Silero VAD (480ms) fires the final commit!
+                val activelySpeakingForPreview = (now - lastHumanSpeechMs) <= 350L
+                if (!stage1ActiveNow && asrReady.get() && hasAudioActivity && activelySpeakingForPreview &&
                     liveLen in MIN_PREVIEW_SAMPLES..maxPreviewSamples &&
                     !enginePreviewTooSlow && !finishRequested.get() && !hasQueuedCommit &&
                     now - lastPreviewFinishedMs.get() >= previewCooldownMs && !interruptRequested.get()

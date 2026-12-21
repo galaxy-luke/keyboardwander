@@ -961,6 +961,13 @@ class VoiceSessionControllerTest {
 
             ctrl.prewarmIfReady(sensitive = false, voiceReadyNow = true)
             assertEquals(listOf(KeyboardWanderPrefs.VOICE_STREAMING_ZH), prewarmedModes)
+
+            // With default opt-in flag OFF (false), heavy engines do NOT prewarm Streaming even when installed
+            prewarmedModes.clear()
+            host.prefs = KeyboardWanderPrefs(voiceEngineMode = KeyboardWanderPrefs.VOICE_FIRERED_CTC)
+            ctrl.unbindIfIdle()
+            ctrl.prewarmIfReady(sensitive = false, voiceReadyNow = true)
+            assertTrue(prewarmedModes.isEmpty())
         } finally {
             tempRoot.deleteRecursively()
         }

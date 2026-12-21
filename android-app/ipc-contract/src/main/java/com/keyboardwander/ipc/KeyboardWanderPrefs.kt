@@ -74,7 +74,7 @@ data class KeyboardWanderPrefs(
     val emailHistoryEnabled: Boolean = true,  // Remember used emails/domains locally for priority '@' suggestions
     val openccRegionalIdioms: Boolean = true, // true: tw2sp/s2twp (軟體↔软件), false: char-only
     val voiceEngineMode: Int = VOICE_ZIPFORMER_CTC, // 1 = Apache-2.0 Zipformer-CTC, 2 = MIT Whisper-small, 3 = Apache-2.0 FireRedASR2-CTC, 4 = Opt-in Google/System Voice IME, 5 = Apache-2.0 Streaming Zipformer-zh-14M
-    val voiceStreamingFastPreviewEnabled: Boolean = true, // Two-Pass: use 25MB Streaming Zipformer as Stage-1 fast live display for heavy offline engines (auto-disabled on low RAM)
+    val voiceStreamingFastPreviewEnabled: Boolean = false, // Opt-in Two-Pass (default OFF): when enabled, uses 25MB Streaming Zipformer as Stage-1 fast live display for heavy offline engines (auto-disabled on low RAM)
     val voiceCompactMode: Boolean = true,     // Default: hide full keyboard during voice + 2-row candidates for max screen visibility
     val voiceSilenceTimeoutSec: Int = 8,      // 5..15s continuous no-human-speech auto-stop
     val voiceNoiseFilterLevel: Int = 2,       // 1 = relaxed (0.35), 2 = standard (0.45), 3 = strong (0.62)
@@ -105,7 +105,7 @@ data class KeyboardWanderPrefs(
     }
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 16
+        const val CURRENT_SCHEMA_VERSION = 17
         const val DEFAULT_SIDE_EDGE_PADDING_DP = 4
         const val VOICE_ZIPFORMER_CTC = 1
         const val VOICE_WHISPER_SMALL = 2
@@ -448,7 +448,8 @@ data class KeyboardWanderPrefs(
                 emailHistoryEnabled = p.getProperty("emailHistoryEnabled")?.toBooleanStrictOrNull() ?: true,
                 openccRegionalIdioms = p.getProperty("openccRegionalIdioms")?.toBooleanStrictOrNull() ?: true,
                 voiceEngineMode = migratedVoiceMode,
-                voiceStreamingFastPreviewEnabled = p.getProperty("voiceStreamingFastPreviewEnabled")?.toBooleanStrictOrNull() ?: true,
+                voiceStreamingFastPreviewEnabled =
+                    if (schema < 17) false else (p.getProperty("voiceStreamingFastPreviewEnabled")?.toBooleanStrictOrNull() ?: false),
                 voiceCompactMode = p.getProperty("voiceCompactMode")?.toBooleanStrictOrNull() ?: true,
                 voiceSilenceTimeoutSec = p.getProperty("voiceSilenceTimeoutSec")?.toIntOrNull()?.coerceIn(5, 15) ?: 8,
                 voiceNoiseFilterLevel = p.getProperty("voiceNoiseFilterLevel")?.toIntOrNull()?.coerceIn(1, 3) ?: 2,

@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2026122103,
-  "published_at": "2026-12-21T10:45:00Z",
+  "manifest_version": 2026122104,
+  "published_at": "2026-12-21T13:22:00Z",
   "app_release": {
-    "android_latest": "1.5.4",
+    "android_latest": "1.5.5",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -11,11 +11,11 @@
   },
   "announcements": [
     {
-      "id": "ann-2026-12-21-v154",
+      "id": "ann-2026-12-21-v155",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.4：雙關小模型即時快顯語音與全面省電優化",
-      "body_zh_hant": "25 MB 串流小模型升級支援第 1 關即時快顯（搭配極速／標點／旗艦主引擎停頓單次精修，0 干擾且省電 50%+）；同步優化語音聲波休眠、靜音零推論與 OpenCC 快取；鍵盤本體維持 0 聯網、0 廣告、0 追蹤。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.5：二階段語音改為預設關閉與額外省電優化",
+      "body_zh_hant": "二階段小模型即時快顯改為預設關閉（需手動於設定開啟），單引擎模式停止超過 350 ms 不再啟動多餘重型預覽，雜音靜音 1 秒立即休眠；鍵盤本體維持 0 聯網、0 廣告、0 追蹤。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }

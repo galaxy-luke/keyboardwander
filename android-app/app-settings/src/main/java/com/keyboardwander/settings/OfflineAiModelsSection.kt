@@ -151,8 +151,8 @@ class OfflineAiModelsSection(
 
         streamingZhStatusPill = addModelStatusRow(
             parent = parent,
-            title = "串流 · Streaming Zipformer 純串流／第 1 關快顯 (~25 MB)",
-            subtitle = "Apache-2.0 · 優勢：可單獨極省電逐字出字；裝有主引擎時自動擔任第 1 關即時快顯（停頓交主引擎單次精修）",
+            title = "串流 · Streaming Zipformer 純串流／二階段快顯 (~25 MB)",
+            subtitle = "Apache-2.0 · 優勢：可單獨極省電逐字出字；亦可於下方手動開啟二階段快顯，停頓交主引擎單次精修",
         ) { handleVoicePackAction(VoiceModelDownloader.Pack.STREAMING_ZIPFORMER_ZH) }
 
         zipformerCtcStatusPill = addModelStatusRow(
@@ -267,7 +267,7 @@ class OfflineAiModelsSection(
             context = activity,
             parent = parent,
             options = listOf(
-                KeyboardWanderPrefs.VOICE_STREAMING_ZH to "串流 · Streaming 純串流極省電（~25 MB｜單獨使用最省電；搭配主引擎自動擔任第 1 關快顯）",
+                KeyboardWanderPrefs.VOICE_STREAMING_ZH to "串流 · Streaming 純串流極省電（~25 MB｜單獨使用最省電；可於下方手動開啟二階段快顯）",
                 KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC to "第 1 階 · Zipformer-CTC 極速中文（~350 MB｜優勢：純中文最準、零幻覺、最省電流暢）",
                 KeyboardWanderPrefs.VOICE_WHISPER_SMALL to "第 2 階 · Whisper-small 標點多語（~358 MB｜優勢：自動加標點、多語系辨識）",
                 KeyboardWanderPrefs.VOICE_FIRERED_CTC to "第 3 階 · FireRedASR2-CTC 旗艦中英（~740 MB｜優勢：中英夾雜與抗口音最強、零幻覺）",
@@ -359,8 +359,8 @@ class OfflineAiModelsSection(
         val fastPreviewSw = AdvancedSectionUi.addHairlineSwitchRow(
             context = activity,
             parent = parent,
-            title = "小模型即時快顯（雙關模式：串流預覽 → 主引擎停頓精修）",
-            subtitle = "使用極速／標點／旗艦且已裝 25 MB 串流包時，先由小模型毫秒逐字顯示、停頓後主引擎單次精修（比重複重算省電且 0 干擾；可用記憶體不足 1.5 GB 自動退回單引擎）",
+            title = "二階段語音：小模型即時快顯（預設關閉）",
+            subtitle = "手動開啟後，使用極速／標點／旗艦且已裝 25 MB 串流包時，先由小模型毫秒逐字顯示、停頓後主引擎單次精修（0 干擾；可用記憶體不足 1.5 GB 自動退回單引擎）",
             initial = currentPrefs.voiceStreamingFastPreviewEnabled,
             themeAppliers = themeAppliers,
         ) { on ->
