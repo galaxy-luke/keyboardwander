@@ -180,6 +180,8 @@ class KeyboardWanderImeService : InputMethodService() {
     private var currentSegmentEditActive: Boolean = false
     private var currentSegmentedReading: String = ""
     private var currentReadingText: String = ""
+    private val rawComposingKeys = StringBuilder()
+    private var pendingPunctSuggestion: String? = null
     private var showingNextPredictions: Boolean = false
     private var currentNextPredictions: List<String> = emptyList()
     private var showingEmailSuggestions: Boolean = false
@@ -2522,10 +2524,18 @@ class KeyboardWanderImeService : InputMethodService() {
 
         val syllables = SegmentEditUiHelper.parseSegmentedReading(segmentedReading, reading)
         if (syllables.isEmpty()) return
+        val rawSuffix = if (prefs.zhuyinShowRawKeys && !armorActive && !isPasswordField &&
+            !segmentEditActive && rawComposingKeys.isNotEmpty()
+        ) {
+            " [$rawComposingKeys]"
+        } else {
+            ""
+        }
         val interactive = syllables.size >= 2 && syllableCount >= 2 && prefs.zhuyinSegmentEditEnabled
         val renderKey = buildString {
             append(interactive).append('|').append(syllableCount).append('|')
             append(activeCursor).append('|').append(segmentEditActive).append('|')
+            append(rawSuffix).append('|')
             for (s in syllables) append(s).append('|')
         }
         if (renderKey == lastBopomofoRenderKey && bopomofoPillScroll.visibility == View.VISIBLE) {
@@ -2535,9 +2545,11 @@ class KeyboardWanderImeService : InputMethodService() {
         lastBopomofoRenderKey = renderKey
         val p = activePaletteCache
 
+        var usedChipCount = 1
         if (!interactive) {
             val chip = obtainBopomofoChip(0)
-            if (chip.text != reading) chip.text = reading
+            val display = if (rawSuffix.isNotEmpty()) reading + rawSuffix else reading
+            if (chip.text != display) chip.text = display
             chip.tag = null
             chip.isClickable = false
             (chip.background as? GradientDrawable)?.setColor(Color.TRANSPARENT)
@@ -2567,7 +2579,19 @@ class KeyboardWanderImeService : InputMethodService() {
                 if (chip.visibility != View.VISIBLE) chip.visibility = View.VISIBLE
                 if (isActive) activeChipView = chip
             }
-            for (i in syllables.size until bopomofoChips.size) {
+            usedChipCount = syllables.size
+            if (rawSuffix.isNotEmpty()) {
+                val rawChip = obtainBopomofoChip(usedChipCount)
+                val rawLabel = rawSuffix.trim()
+                if (rawChip.text != rawLabel) rawChip.text = rawLabel
+                rawChip.tag = null
+                rawChip.isClickable = false
+                (rawChip.background as? GradientDrawable)?.setColor(Color.TRANSPARENT)
+                rawChip.setTextColor(p.keySubText)
+                if (rawChip.visibility != View.VISIBLE) rawChip.visibility = View.VISIBLE
+                usedChipCount++
+            }
+            for (i in usedChipCount until bopomofoChips.size) {
                 if (bopomofoChips[i].visibility != View.GONE) bopomofoChips[i].visibility = View.GONE
             }
             if (activeChipView != null) {
@@ -3769,6 +3793,9 @@ class KeyboardWanderImeService : InputMethodService() {
                     return
                 }
                 if (hasActiveComposing) {
+                    if (rawComposingKeys.isNotEmpty()) {
+                        rawComposingKeys.setLength(rawComposingKeys.length - 1)
+                    }
                     val resp = engine?.processKey(NativeCoreEngine.KEY_BACKSPACE, 0, normX, normY, tsMs)
                     if (resp != null) applyEngineResponse(resp)
                 } else if (translateModeActive && translateSourceBuf.isNotEmpty()) {
@@ -3933,6 +3960,11 @@ class KeyboardWanderImeService : InputMethodService() {
                     (if (shiftState != ShiftState.OFF) NativeCoreEngine.FLAG_SHIFT else 0) or
                     NativeCoreEngine.FLAG_HAS_COORDS
                 syncPrecedingContextForFirstKey(isZhuyinMode)
+                if (isZhuyinMode) {
+                    if (rawComposingKeys.length < 32) rawComposingKeys.append(key)
+                } else {
+                    rawComposingKeys.setLength(0)
+                }
                 val resp = engine?.processKey(NativeCoreEngine.KEY_CHAR, key.code, normX, normY, tsMs, flags)
                 if (resp != null) {
                     applyEngineResponse(resp)
@@ -3990,7 +4022,23 @@ class KeyboardWanderImeService : InputMethodService() {
             return
         }
         if (showingNextPredictions && !hasActiveComposing) {
+            val punct = pendingPunctSuggestion
+            if (punct != null && index == 0) {
+                pendingPunctSuggestion = null
+                showingNextPredictions = false
+                currentNextPredictions = emptyList()
+                interruptVoicePartialIfNeeded()
+                if (translateModeActive) {
+                    appendToTranslateSource(punct, immediate = true)
+                } else {
+                    currentInputConnection?.commitText(punct, 1)
+                    recordLocalCommittedTail(punct)
+                }
+                candidateBar.setCandidates(emptyList())
+                return
+            }
             val picked = currentNextPredictions.getOrNull(index) ?: return
+            pendingPunctSuggestion = null
             interruptVoicePartialIfNeeded()
             if (translateModeActive) {
                 appendToTranslateSource(picked, immediate = true)
@@ -4141,6 +4189,9 @@ class KeyboardWanderImeService : InputMethodService() {
             } else {
                 null
             }
+            if (resp.syllableCount > currentSyllableCount) {
+                rawComposingKeys.setLength(0)
+            }
             hasActiveComposing = true
             currentSyllableCount = resp.syllableCount
             currentActiveSyllableCursor = resp.activeSyllableCursor
@@ -4226,6 +4277,7 @@ class KeyboardWanderImeService : InputMethodService() {
                 ic.setComposingText("", 1)
             }
             hasActiveComposing = false
+            rawComposingKeys.setLength(0)
             currentSyllableCount = 0
             currentActiveSyllableCursor = 0
             currentSegmentEditActive = false
@@ -4297,11 +4349,17 @@ class KeyboardWanderImeService : InputMethodService() {
     }
 
     private fun refreshNextWordPredictions(justCommitted: String? = null) {
+        pendingPunctSuggestion = null
         if (armorActive || hasActiveComposing) return
         val isNonChineseKeyboard = (mode == KeyboardMode.QWERTY_EN ||
             mode == KeyboardMode.QWERTY_PASSWORD || mode == KeyboardMode.NUMPAD)
         val committedHasCjk = justCommitted?.any { it.code >= 0x3400 } == true
-        if ((isNonChineseKeyboard && !committedHasCjk) || !prefs.zhNextWordPredictions || !prefs.showCandidateBar) {
+        val canPredictNext = !(isNonChineseKeyboard && !committedHasCjk) &&
+            prefs.zhNextWordPredictions && prefs.showCandidateBar
+        val canSuggestPunct = prefs.offlinePunctSuggestEnabled && prefs.showCandidateBar &&
+            !isPasswordField && !isEmailInput && !isAsciiOnlyInput &&
+            !(isNonChineseKeyboard && !committedHasCjk)
+        if (!canPredictNext && !canSuggestPunct) {
             showingNextPredictions = false
             currentNextPredictions = emptyList()
             if (!showingEmailSuggestions && !showingGlideAlternatives) {
@@ -4309,13 +4367,39 @@ class KeyboardWanderImeService : InputMethodService() {
             }
             return
         }
-        val preceding = justCommitted?.takeIf { it.isNotEmpty() }
-            ?: currentInputConnection?.getTextBeforeCursor(8, 0)?.toString().orEmpty()
-        val preds = engine?.predictNext(preceding).orEmpty()
-        if (preds.isNotEmpty()) {
+        val beforeClause = if (canSuggestPunct) {
+            currentInputConnection?.getTextBeforeCursor(32, 0)?.toString().orEmpty()
+        } else {
+            ""
+        }
+        val punctChip = if (canSuggestPunct) {
+            val clause = beforeClause.ifBlank { justCommitted.orEmpty() }
+            OfflinePunctuationSuggester.suggest(
+                rawClause = clause,
+                armorActive = armorActive,
+                isPasswordField = isPasswordField,
+                isUrlOrEmailField = isEmailInput || isAsciiOnlyInput,
+            )?.let { sug ->
+                pendingPunctSuggestion = sug.appendPunct
+                "補「${sug.appendPunct}」"
+            }
+        } else {
+            null
+        }
+        val preds = if (canPredictNext) {
+            val preceding = justCommitted?.takeIf { it.isNotEmpty() }
+                ?: beforeClause.takeLast(8).ifEmpty {
+                    currentInputConnection?.getTextBeforeCursor(8, 0)?.toString().orEmpty()
+                }
+            engine?.predictNext(preceding).orEmpty()
+        } else {
+            emptyList()
+        }
+        val combined = if (punctChip != null) listOf(punctChip) + preds else preds
+        if (combined.isNotEmpty()) {
             showingNextPredictions = true
-            currentNextPredictions = preds
-            candidateBar.setCandidates(preds)
+            currentNextPredictions = combined
+            candidateBar.setCandidates(combined)
         } else {
             showingNextPredictions = false
             currentNextPredictions = emptyList()
@@ -4626,6 +4710,8 @@ class KeyboardWanderImeService : InputMethodService() {
         val wasComposing = hasActiveComposing
         engine?.reset()
         hasActiveComposing = false
+        rawComposingKeys.setLength(0)
+        pendingPunctSuggestion = null
         currentSyllableCount = 0
         currentActiveSyllableCursor = 0
         currentSegmentEditActive = false

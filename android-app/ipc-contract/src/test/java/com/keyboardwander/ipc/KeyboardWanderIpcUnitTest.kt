@@ -278,7 +278,7 @@ class KeyboardWanderIpcUnitTest {
         val tmp = File.createTempFile("fk_prefs_v9_", ".properties")
         try {
             val props = KeyboardWanderPrefs.toProperties(custom)
-            assertEquals("14", props.getProperty("schemaVersion"))
+            assertEquals(KeyboardWanderPrefs.CURRENT_SCHEMA_VERSION.toString(), props.getProperty("schemaVersion"))
             tmp.outputStream().use { props.store(it, "test v9") }
             val loaded = KeyboardWanderPrefs.loadFromFile(tmp)
             assertEquals(11, loaded.keyCornerRadiusDp)
@@ -702,6 +702,28 @@ class KeyboardWanderIpcUnitTest {
         assertFalse(roundTripped.zhuyinOrderTolerance)
         assertFalse(roundTripped.zhuyinSegmentEditEnabled)
         assertFalse(roundTripped.zhuyinFirstSymbolContextAssoc)
+    }
+
+    @Test
+    fun schemaV15OptionalRawKeysAndPunctSuggestDefaultFalseAndRoundTrip() {
+        val def = KeyboardWanderPrefs()
+        assertFalse(def.zhuyinShowRawKeys)
+        assertFalse(def.offlinePunctSuggestEnabled)
+
+        val v14Legacy = Properties().apply {
+            setProperty("schemaVersion", "14")
+        }
+        val migrated = KeyboardWanderPrefs.fromProperties(v14Legacy)
+        assertFalse(migrated.zhuyinShowRawKeys)
+        assertFalse(migrated.offlinePunctSuggestEnabled)
+
+        val explicitOn = KeyboardWanderPrefs(
+            zhuyinShowRawKeys = true,
+            offlinePunctSuggestEnabled = true,
+        )
+        val roundTripped = KeyboardWanderPrefs.fromProperties(KeyboardWanderPrefs.toProperties(explicitOn))
+        assertTrue(roundTripped.zhuyinShowRawKeys)
+        assertTrue(roundTripped.offlinePunctSuggestEnabled)
     }
 
     @Test

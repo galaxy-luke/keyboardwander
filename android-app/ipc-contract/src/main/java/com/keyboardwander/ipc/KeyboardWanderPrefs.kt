@@ -56,6 +56,8 @@ data class KeyboardWanderPrefs(
     val zhuyinOrderTolerance: Boolean = true,   // Daqian 41-key out-of-order transposition tolerance (Track R)
     val zhuyinSegmentEditEnabled: Boolean = true, // Interactive ReadingGrid segment editing in long sentences
     val zhuyinFirstSymbolContextAssoc: Boolean = true, // Context-aware prev 1-2 char association on 1st Bopomofo symbol
+    val zhuyinShowRawKeys: Boolean = false,     // Show raw ASCII keys beside incomplete Zhuyin syllable preview (default OFF)
+    val offlinePunctSuggestEnabled: Boolean = false, // Optional non-destructive 1-tap offline punctuation chip (default OFF)
     val englishSuggestionsEnabled: Boolean = true, // Show English spelling suggestion cards (OFF = raw direct char output)
     val englishAutoCorrect: Boolean = false,  // Off by default: Space keeps literal typed letters (e.g. 'fo' stays 'fo')
     val perAppLanguageMemory: Boolean = true, // Remember per-app CN/EN & Trad/Simp state in RAM only (Zero-PII)
@@ -102,7 +104,7 @@ data class KeyboardWanderPrefs(
     }
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 14
+        const val CURRENT_SCHEMA_VERSION = 15
         const val DEFAULT_SIDE_EDGE_PADDING_DP = 4
         const val VOICE_ZIPFORMER_CTC = 1
         const val VOICE_WHISPER_SMALL = 2
@@ -427,6 +429,8 @@ data class KeyboardWanderPrefs(
                 zhuyinOrderTolerance = p.getProperty("zhuyinOrderTolerance")?.toBooleanStrictOrNull() ?: true,
                 zhuyinSegmentEditEnabled = p.getProperty("zhuyinSegmentEditEnabled")?.toBooleanStrictOrNull() ?: true,
                 zhuyinFirstSymbolContextAssoc = p.getProperty("zhuyinFirstSymbolContextAssoc")?.toBooleanStrictOrNull() ?: true,
+                zhuyinShowRawKeys = p.getProperty("zhuyinShowRawKeys")?.toBooleanStrictOrNull() ?: false,
+                offlinePunctSuggestEnabled = p.getProperty("offlinePunctSuggestEnabled")?.toBooleanStrictOrNull() ?: false,
                 englishSuggestionsEnabled = p.getProperty("englishSuggestionsEnabled")?.toBooleanStrictOrNull() ?: true,
                 englishAutoCorrect = p.getProperty("englishAutoCorrect")?.toBooleanStrictOrNull() ?: false,
                 perAppLanguageMemory = p.getProperty("perAppLanguageMemory")?.toBooleanStrictOrNull() ?: true,
@@ -512,6 +516,8 @@ data class KeyboardWanderPrefs(
             setProperty("zhuyinOrderTolerance", prefs.zhuyinOrderTolerance.toString())
             setProperty("zhuyinSegmentEditEnabled", prefs.zhuyinSegmentEditEnabled.toString())
             setProperty("zhuyinFirstSymbolContextAssoc", prefs.zhuyinFirstSymbolContextAssoc.toString())
+            setProperty("zhuyinShowRawKeys", prefs.zhuyinShowRawKeys.toString())
+            setProperty("offlinePunctSuggestEnabled", prefs.offlinePunctSuggestEnabled.toString())
             setProperty("englishSuggestionsEnabled", prefs.englishSuggestionsEnabled.toString())
             setProperty("englishAutoCorrect", prefs.englishAutoCorrect.toString())
             setProperty("perAppLanguageMemory", prefs.perAppLanguageMemory.toString())
