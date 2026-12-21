@@ -67,7 +67,7 @@ class OverlayDict {
   }
 
   void close() {
-    entries_ = nullptr;
+    entries_bytes_ = nullptr;
     entry_count_ = 0;
     strpool_ = nullptr;
     strpool_size_ = 0;
@@ -75,7 +75,7 @@ class OverlayDict {
     mapped_.close();
   }
 
-  bool isLoaded() const { return entries_ != nullptr && entry_count_ > 0; }
+  bool isLoaded() const { return entries_bytes_ != nullptr && entry_count_ > 0; }
   uint32_t kind() const { return kind_; }
   size_t mappedBytes() const { return mapped_.length(); }
 
@@ -87,14 +87,15 @@ class OverlayDict {
     size_t hi = entry_count_;
     while (lo < hi) {
       size_t mid = lo + (hi - lo) / 2;
-      if (entries_[mid].key_hash < h) {
+      if (readEntry(mid).key_hash < h) {
         lo = mid + 1;
       } else {
         hi = mid;
       }
     }
-    for (size_t i = lo; i < entry_count_ && entries_[i].key_hash == h; ++i) {
-      const auto& e = entries_[i];
+    for (size_t i = lo; i < entry_count_; ++i) {
+      const OverlayEntry e = readEntry(i);
+      if (e.key_hash != h) break;
       if (!matchesStyle(e.style_mask, style_profile)) continue;
       if (e.text_len == 0 || static_cast<uint64_t>(e.text_off) + e.text_len > strpool_size_) {
         continue;
@@ -109,6 +110,10 @@ class OverlayDict {
   }
 
  private:
+  OverlayEntry readEntry(size_t index) const {
+    return readUnalignedPod<OverlayEntry>(entries_bytes_ + index * sizeof(OverlayEntry));
+  }
+
   static bool matchesStyle(uint8_t style_mask, uint32_t style_profile) {
     if (style_mask == 0u || style_profile == FK_STYLE_BALANCED) return true;
     if (style_profile == FK_STYLE_CHAT) return (style_mask & 0x01u) != 0u;
@@ -121,29 +126,27 @@ class OverlayDict {
     const size_t size = mapped_.length();
     const FkDictHeader* hdr = nullptr;
     if (!validateFkDictHeader(data, size, expected_kind, &hdr)) return false;
+    if (hdr->table1_count != 0u || hdr->table2_count != 0u) return false;
 
     const uint64_t table_bytes = static_cast<uint64_t>(hdr->table0_count) * sizeof(OverlayEntry);
-    if (hdr->table0_count > 0 &&
-        static_cast<uint64_t>(hdr->table0_offset) + table_bytes > size) {
-      return false;
-    }
-    if (hdr->table0_count == 0) {
-      // Allow empty patch header safely only as no-op valid patch? Require >= 1 entry.
-      return false;
-    }
+    if (hdr->table0_count == 0) return false;
+    if (static_cast<uint64_t>(hdr->table0_offset) + table_bytes > size) return false;
 
-    const auto* entries = reinterpret_cast<const OverlayEntry*>(data + hdr->table0_offset);
+    const uint8_t* entries_bytes = data + hdr->table0_offset;
     const char* pool = reinterpret_cast<const char*>(data + hdr->strpool_offset);
-    // Validate sort order & string bounds upfront on load (prevents UB/OOB during binary search)
+    // Validate sort order & string bounds upfront using unaligned-safe memcpy reads
+    uint64_t prev_hash = 0;
     for (uint32_t i = 0; i < hdr->table0_count; ++i) {
-      if (i > 0 && entries[i].key_hash < entries[i - 1].key_hash) return false;
-      if (static_cast<uint64_t>(entries[i].text_off) + entries[i].text_len > hdr->strpool_size) {
+      const OverlayEntry e = readUnalignedPod<OverlayEntry>(entries_bytes + i * sizeof(OverlayEntry));
+      if (i > 0 && e.key_hash < prev_hash) return false;
+      if (static_cast<uint64_t>(e.text_off) + e.text_len > hdr->strpool_size) {
         return false;
       }
-      if (entries[i].action > kOverlayActionProtectTop1) return false;
+      if (e.action > kOverlayActionProtectTop1) return false;
+      prev_hash = e.key_hash;
     }
 
-    entries_ = entries;
+    entries_bytes_ = entries_bytes;
     entry_count_ = hdr->table0_count;
     strpool_ = pool;
     strpool_size_ = hdr->strpool_size;
@@ -152,7 +155,7 @@ class OverlayDict {
   }
 
   ReadOnlyMappedFile mapped_;
-  const OverlayEntry* entries_ = nullptr;
+  const uint8_t* entries_bytes_ = nullptr;
   size_t entry_count_ = 0;
   const char* strpool_ = nullptr;
   size_t strpool_size_ = 0;

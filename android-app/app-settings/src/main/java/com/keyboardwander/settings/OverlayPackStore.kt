@@ -13,7 +13,7 @@ import java.security.MessageDigest
  *
  * Security & Integrity invariants:
  *  - Zero executable code: validates exact 64-byte `FKDICT01` header for `kind` 4/5/6 only.
- *  - Enforces file bounds (`64B..32MB`), `format_version == 1`, `min_abi_version <= 5`,
+ *  - Enforces file bounds (`64B..32MB`), `format_version == 1`, `min_abi_version <= 6`,
  *    overflow-safe table/strpool bounds, AND verifies `payload_sha256[8]` over bytes `[64..size)`.
  *  - Atomic promote with `.prev/<name>.prev` backup enabling 1-click rollback (swappable).
  *  - Sidecar directories (`.meta/`, `.prev/`) are ignored by `:ime`'s `OverlayPackMountRegistry`.
@@ -40,6 +40,7 @@ object OverlayPackStore {
     const val MAX_OVERLAY_BYTES = 32L * 1024L * 1024L
 
     private val MAGIC = "FKDICT01".toByteArray(Charsets.US_ASCII)
+    private val storeLock = Any()
     private val INVALID_TOPIC_ID_REGEX = Regex("[^a-z0-9_-]+")
     private val ALLOWED_TARGET_NAME_REGEX = Regex("^(active_dictpatch\\.fkdict|active_ngram\\.fkdict|topic_[a-z0-9_-]{1,48}\\.fkdict)$")
 
@@ -174,14 +175,66 @@ object OverlayPackStore {
         if (table0Offset < HEADER_BYTES || table0Offset > size || (size - table0Offset) / stride < table0Count) {
             return InspectResult.Invalid("table0 區段邊界越界")
         }
-        if (table1Count > 0L && (table1Offset < HEADER_BYTES || table1Offset >= size)) {
-            return InspectResult.Invalid("table1 區段邊界越界")
+        if (table1Count != 0L || table2Count != 0L) {
+            return InspectResult.Invalid("擴充包不允許額外區段（table1/table2 須為空）")
         }
-        if (table2Count > 0L && (table2Offset < HEADER_BYTES || table2Offset >= size)) {
-            return InspectResult.Invalid("table2 區段邊界越界")
+        if (kind == KIND_NGRAM && (table0Offset % 8L) != 0L) {
+            return InspectResult.Invalid("NgramTable table0 偏移未達 8-byte 對齊")
         }
         if (strpoolSize > 0L && (strpoolOffset < HEADER_BYTES || strpoolOffset > size || size - strpoolOffset < strpoolSize)) {
             return InspectResult.Invalid("strpool 區段邊界越界")
+        }
+
+        // Validate entry sort order, action enum, and string bounds matching C++ bind() invariants.
+        FileInputStream(file).use { input ->
+            var skipRem = table0Offset
+            while (skipRem > 0L) {
+                val skipped = input.skip(skipRem)
+                if (skipped <= 0L) {
+                    if (input.read() < 0) return InspectResult.Invalid("table0 讀取失敗")
+                    skipRem -= 1L
+                } else {
+                    skipRem -= skipped
+                }
+            }
+            val rowBuf = ByteArray(stride.toInt())
+            val rowBb = ByteBuffer.wrap(rowBuf).order(ByteOrder.LITTLE_ENDIAN)
+            var prevHash = 0uL
+            var prevCur = 0uL
+            for (idx in 0L until table0Count) {
+                var got = 0
+                while (got < rowBuf.size) {
+                    val n = input.read(rowBuf, got, rowBuf.size - got)
+                    if (n <= 0) return InspectResult.Invalid("table0 資料截斷")
+                    got += n
+                }
+                rowBb.position(0)
+                if (kind == KIND_NGRAM) {
+                    val ph = rowBb.long.toULong()
+                    val ch = rowBb.long.toULong()
+                    if (idx > 0L && (ph < prevHash || (ph == prevHash && ch <= prevCur))) {
+                        return InspectResult.Invalid("NgramTable 未嚴格遞增或含重複邊")
+                    }
+                    prevHash = ph
+                    prevCur = ch
+                } else {
+                    val kh = rowBb.long.toULong()
+                    val textOff = rowBb.int.toLong() and 0xFFFFFFFFL
+                    val textLen = rowBb.short.toLong() and 0xFFFFL
+                    rowBb.short // score_delta_x100
+                    val action = rowBb.get().toInt() and 0xFF
+                    if (idx > 0L && kh < prevHash) {
+                        return InspectResult.Invalid("擴充包索引未依 key_hash 排序")
+                    }
+                    if (textOff + textLen > strpoolSize) {
+                        return InspectResult.Invalid("擴充包文字偏移超出 strpool 邊界")
+                    }
+                    if (action > 2) {
+                        return InspectResult.Invalid("擴充包包含未知 action=$action")
+                    }
+                    prevHash = kh
+                }
+            }
         }
 
         val actualSha8 = digest.digest().copyOfRange(0, 8)
@@ -223,70 +276,112 @@ object OverlayPackStore {
             return InstallOutcome(false, message = "目標檔名不合法")
         }
 
-        val packsDir = File(filesDir, PACKS_DIR_REL).apply { mkdirs() }
-        val metaDir = File(packsDir, META_DIR_NAME).apply { mkdirs() }
-        val prevDir = File(packsDir, PREV_DIR_NAME).apply { mkdirs() }
+        return synchronized(storeLock) {
+            val packsDir = File(filesDir, PACKS_DIR_REL).apply { mkdirs() }
+            val metaDir = File(packsDir, META_DIR_NAME).apply { mkdirs() }
+            val prevDir = File(packsDir, PREV_DIR_NAME).apply { mkdirs() }
 
-        if (info.kind == KIND_TOPIC_PACK) {
-            val targetExists = File(packsDir, targetName).isFile
-            val existingTopics = packsDir.listFiles().orEmpty().count { f ->
-                f.isFile && f.name.startsWith(TOPIC_PREFIX) && f.name.endsWith(FKDICT_SUFFIX)
-            }
-            if (!targetExists && existingTopics >= MAX_TOPIC_PACKS) {
-                return InstallOutcome(false, message = "主題詞包已達上限（最多 $MAX_TOPIC_PACKS 個），請先移除舊詞包。")
-            }
-        }
-
-        val targetFile = File(packsDir, targetName)
-        val metaFile = File(metaDir, "$targetName.json")
-        val prevFile = File(prevDir, "$targetName.prev")
-        val prevMetaFile = File(prevDir, "$targetName.meta.json")
-        val stagingFile = File(packsDir, ".staging_${System.nanoTime()}.tmp")
-
-        return try {
-            FileInputStream(sourceFile).use { input ->
-                FileOutputStream(stagingFile).use { out ->
-                    input.copyTo(out, bufferSize = 64 * 1024)
-                    out.flush()
-                    runCatching { out.fd.sync() }
+            if (info.kind == KIND_TOPIC_PACK) {
+                val targetExists = File(packsDir, targetName).isFile
+                val existingTopics = packsDir.listFiles().orEmpty().count { f ->
+                    f.isFile && f.name.startsWith(TOPIC_PREFIX) && f.name.endsWith(FKDICT_SUFFIX)
+                }
+                if (!targetExists && existingTopics >= MAX_TOPIC_PACKS) {
+                    return@synchronized InstallOutcome(false, message = "主題詞包已達上限（最多 $MAX_TOPIC_PACKS 個），請先移除舊詞包。")
                 }
             }
-            if (targetFile.isFile) {
-                prevFile.delete()
-                if (!targetFile.renameTo(prevFile)) {
-                    targetFile.copyTo(prevFile, overwrite = true)
-                    targetFile.delete()
-                }
-                if (metaFile.isFile) {
-                    prevMetaFile.delete()
-                    if (!metaFile.renameTo(prevMetaFile)) {
-                        metaFile.copyTo(prevMetaFile, overwrite = true)
-                        metaFile.delete()
+
+            val targetFile = File(packsDir, targetName)
+            val metaFile = File(metaDir, "$targetName.json")
+            val prevFile = File(prevDir, "$targetName.prev")
+            val prevMetaFile = File(prevDir, "$targetName.meta.json")
+            val stagingFile = File(packsDir, ".staging_${System.nanoTime()}.tmp")
+            val hadTarget = targetFile.isFile
+            val hadMeta = metaFile.isFile
+            var movedTargetToPrev = false
+            var movedMetaToPrev = false
+            val savedOldPrev = File(prevDir, ".old_${targetName}.${System.nanoTime()}.prev")
+            val savedOldPrevMeta = File(prevDir, ".old_${targetName}.${System.nanoTime()}.meta")
+            val hadOldPrev = prevFile.isFile
+            val hadOldPrevMeta = prevMetaFile.isFile
+
+            try {
+                FileInputStream(sourceFile).use { input ->
+                    FileOutputStream(stagingFile).use { out ->
+                        input.copyTo(out, bufferSize = 64 * 1024)
+                        out.flush()
+                        runCatching { out.fd.sync() }
                     }
                 }
+                if (hadTarget) {
+                    if (hadOldPrev) {
+                        prevFile.renameTo(savedOldPrev)
+                    }
+                    if (!targetFile.renameTo(prevFile)) {
+                        targetFile.copyTo(prevFile, overwrite = true)
+                        targetFile.delete()
+                    }
+                    movedTargetToPrev = true
+                    if (hadMeta) {
+                        if (hadOldPrevMeta) {
+                            prevMetaFile.renameTo(savedOldPrevMeta)
+                        }
+                        if (!metaFile.renameTo(prevMetaFile)) {
+                            metaFile.copyTo(prevMetaFile, overwrite = true)
+                            metaFile.delete()
+                        }
+                        movedMetaToPrev = true
+                    }
+                }
+                if (!stagingFile.renameTo(targetFile)) {
+                    stagingFile.copyTo(targetFile, overwrite = true)
+                    stagingFile.delete()
+                }
+                val metaText = encodeMetaJson(
+                    mapOf(
+                        "kind" to info.kind,
+                        "entryCount" to info.entryCount,
+                        "minAbiVersion" to info.minAbiVersion,
+                        "sha256PrefixHex" to info.sha256PrefixHex,
+                        "blake3PrefixHex" to blake3Hex512.trim().take(24),
+                        "sha512PrefixHex" to sha512Hex.trim().take(24),
+                        "sourceUrl" to sourceUrl.trim().take(256),
+                        "licenseLabel" to licenseLabel.trim().take(128),
+                        "installedAtMs" to System.currentTimeMillis(),
+                    ),
+                )
+                writeAtomicText(metaFile, metaText)
+                runCatching { if (savedOldPrev.exists()) savedOldPrev.delete() }
+                runCatching { if (savedOldPrevMeta.exists()) savedOldPrevMeta.delete() }
+                InstallOutcome(true, targetName, "已驗證並掛載 ${info.kindLabel}（${info.entryCount} 筆）")
+            } catch (t: Throwable) {
+                runCatching { stagingFile.delete() }
+                if (movedTargetToPrev && prevFile.isFile) {
+                    runCatching {
+                        targetFile.delete()
+                        if (!prevFile.renameTo(targetFile)) {
+                            prevFile.copyTo(targetFile, overwrite = true)
+                        }
+                        if (hadOldPrev && savedOldPrev.isFile) {
+                            prevFile.delete()
+                            savedOldPrev.renameTo(prevFile)
+                        }
+                    }
+                }
+                if (movedMetaToPrev && prevMetaFile.isFile) {
+                    runCatching {
+                        metaFile.delete()
+                        if (!prevMetaFile.renameTo(metaFile)) {
+                            prevMetaFile.copyTo(metaFile, overwrite = true)
+                        }
+                        if (hadOldPrevMeta && savedOldPrevMeta.isFile) {
+                            prevMetaFile.delete()
+                            savedOldPrevMeta.renameTo(prevMetaFile)
+                        }
+                    }
+                }
+                InstallOutcome(false, message = "安裝失敗：${t.message ?: t.javaClass.simpleName}")
             }
-            if (!stagingFile.renameTo(targetFile)) {
-                stagingFile.copyTo(targetFile, overwrite = true)
-                stagingFile.delete()
-            }
-            val metaText = encodeMetaJson(
-                mapOf(
-                    "kind" to info.kind,
-                    "entryCount" to info.entryCount,
-                    "minAbiVersion" to info.minAbiVersion,
-                    "sha256PrefixHex" to info.sha256PrefixHex,
-                    "blake3PrefixHex" to blake3Hex512.trim().take(24),
-                    "sha512PrefixHex" to sha512Hex.trim().take(24),
-                    "sourceUrl" to sourceUrl.trim().take(256),
-                    "licenseLabel" to licenseLabel.trim().take(128),
-                    "installedAtMs" to System.currentTimeMillis(),
-                ),
-            )
-            writeAtomicText(metaFile, metaText)
-            InstallOutcome(true, targetName, "已驗證並掛載 ${info.kindLabel}（${info.entryCount} 筆）")
-        } catch (t: Throwable) {
-            runCatching { stagingFile.delete() }
-            InstallOutcome(false, message = "安裝失敗：${t.message ?: t.javaClass.simpleName}")
         }
     }
 
@@ -329,50 +424,64 @@ object OverlayPackStore {
     /** Atomically swaps active pack with `.prev/<name>.prev` so rollback itself is reversible. */
     fun rollbackPack(filesDir: File, targetName: String): Boolean {
         if (!isAllowedTargetName(targetName)) return false
-        val packsDir = File(filesDir, PACKS_DIR_REL)
-        val metaDir = File(packsDir, META_DIR_NAME)
-        val prevDir = File(packsDir, PREV_DIR_NAME)
-        val activeFile = File(packsDir, targetName)
-        val prevFile = File(prevDir, "$targetName.prev")
-        if (!prevFile.isFile) return false
-        val tempSwap = File(packsDir, ".swap_${System.nanoTime()}.tmp")
-        return try {
-            if (activeFile.isFile) {
-                if (!activeFile.renameTo(tempSwap)) {
-                    activeFile.copyTo(tempSwap, overwrite = true)
-                    activeFile.delete()
+        return synchronized(storeLock) {
+            val packsDir = File(filesDir, PACKS_DIR_REL)
+            val metaDir = File(packsDir, META_DIR_NAME)
+            val prevDir = File(packsDir, PREV_DIR_NAME)
+            val activeFile = File(packsDir, targetName)
+            val prevFile = File(prevDir, "$targetName.prev")
+            if (!prevFile.isFile) return@synchronized false
+            val tempSwap = File(packsDir, ".swap_${System.nanoTime()}.tmp")
+            var movedActive = false
+            var movedPrev = false
+            try {
+                if (activeFile.isFile) {
+                    if (!activeFile.renameTo(tempSwap)) {
+                        activeFile.copyTo(tempSwap, overwrite = true)
+                        activeFile.delete()
+                    }
+                    movedActive = true
                 }
-            }
-            if (!prevFile.renameTo(activeFile)) {
-                prevFile.copyTo(activeFile, overwrite = true)
-                prevFile.delete()
-            }
-            if (tempSwap.isFile) {
-                if (!tempSwap.renameTo(prevFile)) {
-                    tempSwap.copyTo(prevFile, overwrite = true)
-                    tempSwap.delete()
+                if (!prevFile.renameTo(activeFile)) {
+                    prevFile.copyTo(activeFile, overwrite = true)
+                    prevFile.delete()
                 }
+                movedPrev = true
+                if (tempSwap.isFile) {
+                    if (!tempSwap.renameTo(prevFile)) {
+                        tempSwap.copyTo(prevFile, overwrite = true)
+                        tempSwap.delete()
+                    }
+                }
+                swapFiles(File(metaDir, "$targetName.json"), File(prevDir, "$targetName.meta.json"), packsDir)
+                true
+            } catch (_: Throwable) {
+                if (movedPrev && !prevFile.isFile && activeFile.isFile) {
+                    runCatching { activeFile.renameTo(prevFile) }
+                }
+                if (movedActive && !activeFile.isFile && tempSwap.isFile) {
+                    runCatching { tempSwap.renameTo(activeFile) }
+                }
+                runCatching { tempSwap.delete() }
+                false
             }
-            swapFiles(File(metaDir, "$targetName.json"), File(prevDir, "$targetName.meta.json"), packsDir)
-            true
-        } catch (_: Throwable) {
-            runCatching { tempSwap.delete() }
-            false
         }
     }
 
     fun removePack(filesDir: File, targetName: String): Boolean {
         if (!isAllowedTargetName(targetName)) return false
-        val packsDir = File(filesDir, PACKS_DIR_REL)
-        val metaDir = File(packsDir, META_DIR_NAME)
-        val prevDir = File(packsDir, PREV_DIR_NAME)
-        val activeFile = File(packsDir, targetName)
-        val existed = activeFile.exists()
-        val deleted = !existed || activeFile.delete()
-        File(metaDir, "$targetName.json").delete()
-        File(prevDir, "$targetName.prev").delete()
-        File(prevDir, "$targetName.meta.json").delete()
-        return existed && deleted
+        return synchronized(storeLock) {
+            val packsDir = File(filesDir, PACKS_DIR_REL)
+            val metaDir = File(packsDir, META_DIR_NAME)
+            val prevDir = File(packsDir, PREV_DIR_NAME)
+            val activeFile = File(packsDir, targetName)
+            val existed = activeFile.exists()
+            val deleted = !existed || activeFile.delete()
+            File(metaDir, "$targetName.json").delete()
+            File(prevDir, "$targetName.prev").delete()
+            File(prevDir, "$targetName.meta.json").delete()
+            existed && deleted
+        }
     }
 
     private fun swapFiles(a: File, b: File, scratchDir: File) {
@@ -468,6 +577,8 @@ object OverlayPackStore {
                         'n' -> sb.append('\n')
                         'r' -> sb.append('\r')
                         't' -> sb.append('\t')
+                        'b' -> sb.append('\b')
+                        'f' -> sb.append('\u000C')
                         'u' -> {
                             if (i + 4 > n) return null
                             val hex = raw.substring(i, i + 4)

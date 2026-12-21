@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <limits>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -972,6 +973,93 @@ int main(int argc, char** argv) {
     fk_engine_clear_ngram_table(eng);
     fk_engine_set_style_profile(eng, FK_STYLE_BALANCED);
     std::remove(kNgramPath);
+
+    // Review fixes: malformed unaligned Ngram offset (65) must be rejected cleanly
+    {
+      const char* kBadNg = "/tmp/fk_test_bad_ngram.fkdict";
+      keyboard_wander::FkDictHeader hdr{};
+      std::memcpy(hdr.magic, keyboard_wander::kFkDictMagic, 8);
+      hdr.format_version = keyboard_wander::kFkDictFormatVersion;
+      hdr.min_abi_version = 4u;
+      hdr.kind = keyboard_wander::kFkDictKindNgram;
+      hdr.table0_offset = 65u;
+      hdr.table0_count = 1u;
+      hdr.strpool_offset = 89u;
+      hdr.strpool_size = 0u;
+      std::vector<uint8_t> buf(96u, 0u);
+      std::memcpy(buf.data(), &hdr, sizeof(hdr));
+      std::ofstream out(kBadNg, std::ios::binary);
+      out.write(reinterpret_cast<const char*>(buf.data()), static_cast<std::streamsize>(buf.size()));
+      out.close();
+      fk_asset_ref_t bad_ref{kBadNg, -1, 0, 0};
+      check(fk_engine_load_ngram_table(eng, &bad_ref) != FK_OK,
+            "Review H1: unaligned Ngram table0_offset=65 rejected");
+      std::remove(kBadNg);
+    }
+
+    // Review fix M4: DictPatch negative score_delta must demote Top-1 below Top-2
+    {
+      const char* kDemotePath = "/tmp/fk_test_demote.fkdict";
+      std::string s_today = "今天";
+      std::string s_jintian = "金天";
+      uint64_t h_key = keyboard_wander::fnv1a64("ㄐㄧㄣ-ㄊㄧㄢ", std::strlen("ㄐㄧㄣ-ㄊㄧㄢ"));
+      std::vector<keyboard_wander::OverlayEntry> rows;
+      rows.push_back(keyboard_wander::OverlayEntry{
+          h_key, 0u, static_cast<uint16_t>(s_today.size()), -5000,
+          keyboard_wander::kOverlayActionBoostOrAdd, 0u, 0u});
+      rows.push_back(keyboard_wander::OverlayEntry{
+          h_key, static_cast<uint32_t>(s_today.size()), static_cast<uint16_t>(s_jintian.size()), 0,
+          keyboard_wander::kOverlayActionBoostOrAdd, 0u, 0u});
+      rows.push_back(keyboard_wander::OverlayEntry{
+          h_key + 1ull, static_cast<uint32_t>(s_today.size()), static_cast<uint16_t>(s_jintian.size()), 0,
+          keyboard_wander::kOverlayActionBoostOrAdd, 0u, 0u});
+      // Test odd index (3 entries, 20 bytes each -> index 1 starts at offset 84)
+      std::string pool = s_today + s_jintian;
+      keyboard_wander::FkDictHeader hdr{};
+      std::memcpy(hdr.magic, keyboard_wander::kFkDictMagic, 8);
+      hdr.format_version = keyboard_wander::kFkDictFormatVersion;
+      hdr.min_abi_version = 3u;
+      hdr.kind = keyboard_wander::kFkDictKindDictPatch;
+      hdr.table0_offset = 64u;
+      hdr.table0_count = static_cast<uint32_t>(rows.size());
+      hdr.strpool_offset = 64u + static_cast<uint32_t>(rows.size() * sizeof(keyboard_wander::OverlayEntry));
+      hdr.strpool_size = static_cast<uint32_t>(pool.size());
+      std::ofstream out(kDemotePath, std::ios::binary);
+      out.write(reinterpret_cast<const char*>(&hdr), sizeof(hdr));
+      out.write(reinterpret_cast<const char*>(rows.data()),
+                static_cast<std::streamsize>(rows.size() * sizeof(keyboard_wander::OverlayEntry)));
+      out.write(pool.data(), static_cast<std::streamsize>(pool.size()));
+      out.close();
+
+      fk_asset_ref_t dm_ref{kDemotePath, -1, 0, 0};
+      check(fk_engine_apply_dictpatch(eng, &dm_ref) == FK_OK,
+            "Review H1/M4: load 3-entry demote DictPatch (odd-index 20B safe)");
+      fk_engine_reset(eng);
+      auto rDm = typeKeys(eng, "rup wu0");  // ㄐㄧㄣㄊㄧㄢ
+      check(rDm.candidate_count > 1 && std::strcmp(rDm.candidates[0].text, "今天") != 0,
+            "Review M4: negative score_delta demotes 今天 below Top-1");
+      fk_engine_clear_dictpatch(eng);
+      std::remove(kDemotePath);
+    }
+
+    // Review fix M6: NaN/Inf coords passed directly to processKey never break spatial fallback
+    {
+      fk_engine_reset(eng);
+      const char* w = "gello";
+      fk_response_t rNan{};
+      for (size_t i = 0; w[i] != '\0'; ++i) {
+        fk_key_event_t ev{};
+        ev.struct_size = sizeof(ev);
+        ev.event_type = FK_KEY_CHAR;
+        ev.keycode = static_cast<uint32_t>(w[i]);
+        ev.flags = FK_FLAG_ENGLISH_MODE | FK_FLAG_HAS_COORDS;
+        ev.norm_x = (i == 0u) ? std::numeric_limits<float>::quiet_NaN()
+                              : std::numeric_limits<float>::infinity();
+        ev.norm_y = 0.5f;
+        fk_engine_process_key(eng, &ev, &rNan);
+      }
+      check(rNan.candidate_count > 0, "Review M6: NaN/Inf coords safely ignored");
+    }
   }
 
   // 15. Phase 3 Upgrades: Single-Entry Forget (zh + ctx2) & Armor Freeze Guard

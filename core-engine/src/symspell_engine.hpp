@@ -295,7 +295,7 @@ class SymSpellMmapEngine {
       if (!has_coords[i]) continue;
       float tx = norm_xs[i];
       float ty = norm_ys[i];
-      if (tx < 0.0f || tx > 1.0f || ty < 0.0f || ty > 1.0f) continue;
+      if (!(tx >= 0.0f && tx <= 1.0f && ty >= 0.0f && ty <= 1.0f)) continue;
       int cur = lower[i] - 'a';
       if (cur < 0 || cur >= 26) continue;
       float cur_d_sq = keyDistSq(cur, tx, ty);

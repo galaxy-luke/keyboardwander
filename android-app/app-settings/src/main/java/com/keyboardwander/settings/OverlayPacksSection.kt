@@ -40,6 +40,7 @@ class OverlayPacksSection(
     }
 
     private lateinit var packListContainer: LinearLayout
+    private val rollingBackPacks = HashSet<String>()
 
     private fun dp(v: Float): Int =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, activity.resources.displayMetrics).toInt()
@@ -113,6 +114,13 @@ class OverlayPacksSection(
             packListContainer,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT),
         )
+        ioExecutor.execute {
+            runCatching {
+                activity.cacheDir.listFiles()
+                    ?.filter { it.isFile && it.name.startsWith("import_") && it.name.endsWith(".fkdict") }
+                    ?.forEach { it.delete() }
+            }
+        }
         refresh()
     }
 
@@ -194,9 +202,11 @@ class OverlayPacksSection(
                         setStroke(dp(1f), p.accentBg)
                     }
                     setOnClickListener {
+                        if (!rollingBackPacks.add(pack.targetName)) return@setOnClickListener
                         ioExecutor.execute {
                             val ok = OverlayPackStore.rollbackPack(activity.filesDir, pack.targetName)
                             activity.runOnUiThread {
+                                rollingBackPacks.remove(pack.targetName)
                                 if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                                 SettingsFeedbackGuard.showToast(
                                     activity,
@@ -415,7 +425,7 @@ class OverlayPacksSection(
         if (dialog == null) {
             tmpFile.delete()
         } else {
-            dialog.setOnCancelListener { if (!committed) tmpFile.delete() }
+            dialog.setOnDismissListener { if (!committed) tmpFile.delete() }
         }
     }
 }

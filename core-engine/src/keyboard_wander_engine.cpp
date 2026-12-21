@@ -907,8 +907,8 @@ void KeyboardWanderEngine::rebuildCandidates() {
         double bi_score = 0.0;
         bool bi_has_multi = false;
         bool bi_tail_multi = false;
-        if (ngram_.isLoaded() && !segment_cursor_active_ && grid_->length() >= 2 &&
-            grid_->length() <= 64 &&
+        if (ngram_.isLoaded() && !segment_cursor_active_ && segment_overrides_.empty() &&
+            grid_->length() >= 2 && grid_->length() <= 64 &&
             runBigramLatticeWalk(&bi_sentence, &bi_score, &bi_reading_key,
                                  &bi_has_multi, &bi_tail_multi)) {
           track_a_has_full_valid = true;
@@ -1663,26 +1663,34 @@ void KeyboardWanderEngine::rebuildCandidates() {
       pushCand(track_r.top_sentence, FK_CAND_ZHUYIN_FULL, static_cast<float>(track_r.total_score));
     }
   }
-  // Phase 2A: Declarative DictPatch & TopicPack overlays (0 KB dirty mmap, filtered by style_profile_)
+  // Phase 2A: Declarative TopicPack & DictPatch overlays (0 KB dirty mmap, filtered by style_profile_).
+  // Apply lowest-priority TopicPacks first, highest-priority next, and DictPatch LAST so hotfixes always win.
+  bool top1_overlay_protected = false;
   if (!active_reading_key_.empty() && !english_mode_active_ && !pinyin_mode_active_ &&
       !ctx_assoc_active && segment_overrides_.empty()) {
     std::vector<std::string> protected_texts;
+    for (auto rit = mounted_packs_.rbegin(); rit != mounted_packs_.rend(); ++rit) {
+      if (rit->dict && rit->dict->isLoaded()) {
+        float w = static_cast<float>(rit->weight_x100) / 100.0f;
+        if (w <= 0.0f) w = 1.0f;
+        applyOverlayDict(*rit->dict, active_reading_key_, w, false, &protected_texts);
+      }
+    }
     if (dictpatch_.isLoaded()) {
       applyOverlayDict(dictpatch_, active_reading_key_, 1.0f, true, &protected_texts);
     }
-    for (const auto& pack : mounted_packs_) {
-      if (pack.dict && pack.dict->isLoaded()) {
-        float w = static_cast<float>(pack.weight_x100) / 100.0f;
-        if (w <= 0.0f) w = 1.0f;
-        applyOverlayDict(*pack.dict, active_reading_key_, w, false, &protected_texts);
-      }
+    if (!protected_texts.empty() && !current_candidates_.empty()) {
+      const std::string& top_text = current_candidates_[0].text;
+      top1_overlay_protected =
+          std::find(protected_texts.begin(), protected_texts.end(), top_text) != protected_texts.end();
     }
   }
 
-  // Phase 2A: Context-aware numeric + classifier boost (zero allocation, frozen in Armor Mode)
-  if (!armor_mode_ && !english_mode_active_ && !pinyin_mode_active_ && !ctx_assoc_active &&
-      segment_overrides_.empty() && !preceding_tail_.empty() && grid_ && grid_->length() <= 1 &&
-      reading_buf_.isEmpty() && !active_reading_key_.empty()) {
+  // Phase 2A: Context-aware numeric + classifier boost (zero allocation, frozen in Armor Mode,
+  // never overrides a protected DictPatch/TopicPack Top-1).
+  if (!armor_mode_ && !top1_overlay_protected && !english_mode_active_ && !pinyin_mode_active_ &&
+      !ctx_assoc_active && segment_overrides_.empty() && !preceding_tail_.empty() &&
+      grid_ && grid_->length() <= 1 && reading_buf_.isEmpty() && !active_reading_key_.empty()) {
     applyNumericClassifierBoost(active_reading_key_);
   }
 
@@ -3156,15 +3164,16 @@ void KeyboardWanderEngine::applyOverlayDict(const OverlayDict& dict,
     auto it = std::find_if(current_candidates_.begin(), current_candidates_.end(),
                            [&](const CandItem& c) { return c.text == phrase; });
     if (hit.action == kOverlayActionProtectTop1) {
+      float floor_score = (!current_candidates_.empty()) ? current_candidates_.front().score + 1.0f : 10.0f;
       if (it != current_candidates_.end()) {
         CandItem item = std::move(*it);
         current_candidates_.erase(it);
-        item.score += hit.score_delta * weight_scale;
+        item.score = std::max(item.score + hit.score_delta * weight_scale, floor_score);
         current_candidates_.insert(current_candidates_.begin(), std::move(item));
       } else if (current_candidates_.size() < FK_MAX_CANDIDATES) {
         current_candidates_.insert(
             current_candidates_.begin(),
-            CandItem{phrase, FK_CAND_ZHUYIN_FULL, 10.0f + hit.score_delta * weight_scale});
+            CandItem{phrase, FK_CAND_ZHUYIN_FULL, std::max(10.0f + hit.score_delta * weight_scale, floor_score)});
       }
       if (protected_texts && !isProtected(phrase)) {
         protected_texts->push_back(std::move(phrase));
@@ -3174,10 +3183,20 @@ void KeyboardWanderEngine::applyOverlayDict(const OverlayDict& dict,
       if (it != current_candidates_.end()) {
         it->score += hit.score_delta * weight_scale;
         if (hit.score_delta > 0.0f && it != current_candidates_.begin() &&
-            it->score > current_candidates_.front().score) {
+            it->score > current_candidates_.front().score &&
+            !(!is_dictpatch && isProtected(current_candidates_.front().text))) {
           CandItem promoted = std::move(*it);
           current_candidates_.erase(it);
           current_candidates_.insert(current_candidates_.begin(), std::move(promoted));
+        } else if (hit.score_delta < 0.0f && current_candidates_.size() > 1) {
+          // Ensure negative score deltas actually demote penalized candidates.
+          const bool keep_slot0 =
+              !is_dictpatch && isProtected(current_candidates_.front().text);
+          auto sort_begin = keep_slot0
+                                ? (current_candidates_.begin() + 1)
+                                : current_candidates_.begin();
+          std::stable_sort(sort_begin, current_candidates_.end(),
+                           [](const CandItem& a, const CandItem& b) { return a.score > b.score; });
         }
       } else if (current_candidates_.size() < FK_MAX_CANDIDATES && hit.score_delta >= 0.0f) {
         float sc = hit.score_delta * weight_scale;

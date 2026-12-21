@@ -19,7 +19,7 @@ internal object OfflinePunctuationSuggester {
         val reason: String,
     )
 
-    private const val TERMINAL_PUNCT = "。？！，、；：.?!,;:\"'」』）】》)"
+    private const val TERMINAL_PUNCT = "。？！，、；：.?!,;:\"'」』）】》)~～…—]"
     private val QUESTION_SUFFIX_TOKENS = listOf("嗎", "呢", "對不對", "是不是", "好不好", "可不可以", "能不能", "有沒有")
     private val QUESTION_MARKER_TOKENS = listOf("為什麼", "怎麼", "哪裡", "哪些", "幾個", "多久", "多少錢", "是否", "能否", "會不會")
     private val URL_OR_CODE_CHARS = setOf('/', '\\', '@', '{', '}', ';', '=', '<', '>', '`', '$')

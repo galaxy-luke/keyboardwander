@@ -65,7 +65,7 @@ object EncryptedUserDb {
     private const val GCM_IV_BYTES = 12
     private const val GCM_TAG_BITS = 128
     private const val SCHEMA_VERSION = 2
-    private const val MAX_BOOST_ROWS = 6144
+    const val MAX_BOOST_ROWS = 6144
     private const val MAX_SHORTCUTS = 500
     private const val MAX_TRIGGER_LEN = 32
     private const val MAX_EXPANSION_LEN = 512
@@ -619,7 +619,17 @@ object EncryptedUserDb {
         val dir = ceFilesDir(context) ?: return 0L
         val dbFile = File(dir, DB_FILE_NAME)
         if (!dbFile.isFile) return 0L
-        return dbFile.lastModified() xor (dbFile.length() shl 20)
+        return runCatching {
+            val attrs = java.nio.file.Files.readAttributes(
+                dbFile.toPath(),
+                java.nio.file.attribute.BasicFileAttributes::class.java,
+            )
+            val mtimeNs = attrs.lastModifiedTime().to(java.util.concurrent.TimeUnit.NANOSECONDS)
+            val fkey = attrs.fileKey()?.hashCode()?.toLong() ?: 0L
+            mtimeNs xor (attrs.size() shl 20) xor (fkey shl 32)
+        }.getOrElse {
+            dbFile.lastModified() xor (dbFile.length() shl 20)
+        }
     }
 
     fun recordBoost(context: Context, ns: String, key: String, phrase: String): Boolean =
@@ -703,8 +713,9 @@ object EncryptedUserDb {
                 }
             }
             if (q.isNotEmpty()) {
-                val pattern = "%$q%"
-                clauses.add("(phrase LIKE ? OR reading_key LIKE ?)")
+                val escaped = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+                val pattern = "%$escaped%"
+                clauses.add("(phrase LIKE ? ESCAPE '\\' OR reading_key LIKE ? ESCAPE '\\')")
                 args.add(pattern)
                 args.add(pattern)
             }
@@ -714,6 +725,36 @@ object EncryptedUserDb {
             db.rawQuery(
                 "SELECT ns, reading_key, phrase, boost_count FROM selection_boost $whereSql ORDER BY boost_count DESC, updated_at DESC LIMIT ?",
                 args.toTypedArray(),
+            ).use { c ->
+                while (c.moveToNext()) {
+                    out.add(
+                        BoostEntry(
+                            ns = c.getString(0),
+                            key = c.getString(1),
+                            phrase = c.getString(2),
+                            count = c.getInt(3).coerceAtLeast(1),
+                        ),
+                    )
+                }
+            }
+            out
+        } ?: emptyList()
+    }
+
+    /** Exact phrase lookup used by single-entry long-press forget (avoids LIKE wildcards & limit truncation). */
+    fun queryBoostsExactPhrase(
+        context: Context,
+        phrase: String,
+        limit: Int = 64,
+    ): List<BoostEntry> {
+        if (phrase.isEmpty()) return emptyList()
+        val capped = limit.coerceIn(1, 200)
+        return withEncryptedDb(context) { db, _ ->
+            val out = ArrayList<BoostEntry>()
+            db.rawQuery(
+                "SELECT ns, reading_key, phrase, boost_count FROM selection_boost " +
+                    "WHERE phrase = ? ORDER BY boost_count DESC, updated_at DESC LIMIT ?",
+                arrayOf(phrase, capped.toString()),
             ).use { c ->
                 while (c.moveToNext()) {
                     out.add(

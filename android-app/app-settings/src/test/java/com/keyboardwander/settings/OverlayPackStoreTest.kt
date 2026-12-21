@@ -19,7 +19,25 @@ class OverlayPackStoreTest {
         corruptPayload: Boolean = false,
     ): ByteArray {
         val stride = if (kind == OverlayPackStore.KIND_NGRAM) 24 else 20
-        val payload = ByteArray(entryCount * stride) { (it + kind).toByte() }
+        val payloadBuf = ByteBuffer.allocate(entryCount * stride).order(ByteOrder.LITTLE_ENDIAN)
+        for (i in 0 until entryCount) {
+            if (kind == OverlayPackStore.KIND_NGRAM) {
+                payloadBuf.putLong((i + 1).toLong()) // prev_hash strictly sorted
+                payloadBuf.putLong((i + 10).toLong()) // cur_hash
+                payloadBuf.putShort(10)
+                payloadBuf.putShort(10)
+                payloadBuf.putInt(0)
+            } else {
+                payloadBuf.putLong((i + 1).toLong()) // key_hash sorted
+                payloadBuf.putInt(0)   // text_off
+                payloadBuf.putShort(0) // text_len
+                payloadBuf.putShort(10) // score_delta_x100
+                payloadBuf.put(0)      // action = boost
+                payloadBuf.put(0)      // style_mask = all
+                payloadBuf.putShort(0) // flags
+            }
+        }
+        val payload = payloadBuf.array()
         val sha8 = MessageDigest.getInstance("SHA-256").digest(payload).copyOfRange(0, 8)
         if (corruptPayload) {
             payload[0] = (payload[0].toInt() xor 0xFF).toByte()
@@ -115,6 +133,8 @@ class OverlayPackStoreTest {
                 assertTrue(OverlayPackStore.installPackFromFile(root, topicSrc, topicId = "t$i").ok)
             }
             assertFalse(OverlayPackStore.installPackFromFile(root, topicSrc, topicId = "overflow").ok)
+            // Overwriting an existing topic pack slot at MAX_TOPIC_PACKS (8) must succeed
+            assertTrue(OverlayPackStore.installPackFromFile(root, topicSrc, topicId = "t0").ok)
 
             // Path traversal guard
             assertFalse(OverlayPackStore.isAllowedTargetName("../evil.fkdict"))

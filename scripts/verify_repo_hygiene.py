@@ -64,9 +64,13 @@ BANNED_LICENSE_RE = re.compile(
 
 ICU_U_FLAG_RE = re.compile(r"\(\?[a-zA-Z]*U")
 
-# Matches Regex("""..."""), Regex("..."), or Pattern.compile("...") in Kotlin/Java.
-RAW_REGEX_CALL_RE = re.compile(r'(?:Regex|Pattern\.compile)\s*\(\s*"""(.*?)"""', re.DOTALL)
-STD_REGEX_CALL_RE = re.compile(r'(?:Regex|Pattern\.compile)\s*\(\s*"((?:\\.|[^"\\])*)"')
+# Matches Regex("""..."""), Regex("..."), Regex(pattern = "..."), "...".toRegex(), or Pattern.compile("...") in Kotlin/Java.
+RAW_REGEX_CALL_RE = re.compile(r'(?:Regex\s*\(\s*(?:pattern\s*=\s*)?|Pattern\.compile\s*\(\s*)"""(.*?)"""', re.DOTALL)
+STD_REGEX_CALL_RE = re.compile(r'(?:Regex\s*\(\s*(?:pattern\s*=\s*)?|Pattern\.compile\s*\(\s*)"((?:\\.|[^"\\])*)"')
+DOT_TO_REGEX_RAW_RE = re.compile(r'"""(.*?)"""\s*\.toRegex\s*\(', re.DOTALL)
+DOT_TO_REGEX_STD_RE = re.compile(r'"((?:\\.|[^"\\])*)"\s*\.toRegex\s*\(')
+UNICODE_CLASS_FLAG_RE = re.compile(r'\bUNICODE_CHARACTER_CLASS\b')
+LINE_COMMENT_RE = re.compile(r'//.*$')
 
 
 def sha256_file(path: pathlib.Path) -> str:
@@ -184,22 +188,38 @@ def check_icu_regexes(errors: list[str]) -> int:
         if "src" not in parts or "main" not in parts:
             continue
         scanned_files += 1
-        text = src.read_text(encoding="utf-8")
+        raw_text = src.read_text(encoding="utf-8")
+        # Strip // line comments while preserving line count and string literals containing http://
+        text_lines = []
+        for line in raw_text.splitlines():
+            stripped = line.lstrip()
+            if stripped.startswith("//"):
+                text_lines.append("")
+            else:
+                text_lines.append(line)
+        text = "\n".join(text_lines)
         rel = src.relative_to(ROOT)
 
-        raw_spans: list[tuple[int, int]] = []
-        for m in RAW_REGEX_CALL_RE.finditer(text):
-            raw_spans.append((m.start(), m.end()))
-            lineno = text.count("\n", 0, m.start()) + 1
-            scanned_regexes += 1
-            validate_regex_pattern(m.group(1), rel, lineno, raw=True, errors=errors)
+        if UNICODE_CLASS_FLAG_RE.search(text):
+            for idx, ln in enumerate(text_lines, start=1):
+                if UNICODE_CLASS_FLAG_RE.search(ln):
+                    errors.append(f"[icu-regex] Pattern.UNICODE_CHARACTER_CLASS unsupported on Android ICU4C in {rel}:{idx}")
 
-        for m in STD_REGEX_CALL_RE.finditer(text):
-            if any(s <= m.start() < e for s, e in raw_spans):
-                continue
-            lineno = text.count("\n", 0, m.start()) + 1
-            scanned_regexes += 1
-            validate_regex_pattern(m.group(1), rel, lineno, raw=False, errors=errors)
+        raw_spans: list[tuple[int, int]] = []
+        for pat_re in (RAW_REGEX_CALL_RE, DOT_TO_REGEX_RAW_RE):
+            for m in pat_re.finditer(text):
+                raw_spans.append((m.start(), m.end()))
+                lineno = text.count("\n", 0, m.start()) + 1
+                scanned_regexes += 1
+                validate_regex_pattern(m.group(1), rel, lineno, raw=True, errors=errors)
+
+        for pat_re in (STD_REGEX_CALL_RE, DOT_TO_REGEX_STD_RE):
+            for m in pat_re.finditer(text):
+                if any(s <= m.start() < e for s, e in raw_spans):
+                    continue
+                lineno = text.count("\n", 0, m.start()) + 1
+                scanned_regexes += 1
+                validate_regex_pattern(m.group(1), rel, lineno, raw=False, errors=errors)
 
     return scanned_regexes
 

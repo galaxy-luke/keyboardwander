@@ -29,7 +29,7 @@
 | **C Engine ABI** | [keyboard_wander_core.h](../core-engine/include/keyboard_wander_core.h) | **`FK_ABI_VERSION = 6`** | 結構體大小與版本雙重校驗；對齊 `NativeCoreEngine.EXPECTED_ABI_VERSION = 6` 與 `OverlayPackStore.SUPPORTED_MAX_ABI_VERSION = 6` |
 | **二進位詞庫格式** | [fkdict_reader.hpp](../core-engine/src/fkdict_reader.hpp) | **`format_version = 1`** | `FKDICT01` 固定 64B 標頭；`kind = 1` Shorthand / `2` SymSpellEn / `3` Pinyin / `4` TopicPack / `5` DictPatch / `6` NgramTable；含 `payload_sha256[8]` |
 | **偏好設定 Schema** | [KeyboardWanderPrefs.kt](../android-app/ipc-contract/src/main/java/com/keyboardwander/ipc/KeyboardWanderPrefs.kt) | **`CURRENT_SCHEMA_VERSION = 15`** | 原子寫入＋跨行程 `FileChannel` 鎖＋`v14→v15` 預設關閉 `zhuyinShowRawKeys` 與 `offlinePunctSuggestEnabled` |
-| **個人加密資料庫** | [EncryptedUserDb.kt](../android-app/ipc-contract/src/main/java/com/keyboardwander/ipc/EncryptedUserDb.kt) / [user_db.hpp](../core-engine/src/user_db.hpp) | **`SCHEMA_VERSION = 2`** | SQLCipher AES-256（CE 區）、`InMemoryUserDb.kMaxEntries = 8,192`、支援單筆檢視與忘記 |
+| **個人加密資料庫** | [EncryptedUserDb.kt](../android-app/ipc-contract/src/main/java/com/keyboardwander/ipc/EncryptedUserDb.kt) / [user_db.hpp](../core-engine/src/user_db.hpp) | **`SCHEMA_VERSION = 2`** | SQLCipher AES-256（CE 區）、`MAX_BOOST_ROWS = 6,144`、`InMemoryUserDb.kMaxEntries = 8,192`、支援單筆檢視與精準忘記（`:ime` 重載上限已對齊 `MAX_BOOST_ROWS`） |
 | **加密換機備份** | [KeyboardWanderBackupCodec.kt](../android-app/ipc-contract/src/main/java/com/keyboardwander/ipc/KeyboardWanderBackupCodec.kt) | **`SCHEMA_VERSION = 1`** | Argon2id + XChaCha20-Poly1305；新增 `extraFieldsJson`（上限 64 鍵 / 64 KB，禁止覆寫已知欄位） |
 | **離線重排 IPC** | [RerankContract.kt](../android-app/ipc-contract/src/main/java/com/keyboardwander/ipc/RerankContract.kt) | **`PROTOCOL_VERSION = 1`** | `HARD_TIMEOUT_MS = 100L`、`MAX_CANDIDATES = 8`、`MAX_PRECEDING_CHARS = 64`、嚴格雙射排列與單調 `nonce` 驗證 |
 | **Zero-PII 報表** | [worker.js](../admin-console/src/worker.js) | **`keyboardwander-zero-pii-v1`** | 白名單僅接受 **17** 個純數值指標欄位（含 `active_packs`、`dictpatch_loaded`、`ngram_loaded`、`style_profile`、`ngram_hit_rate_permille`） |
@@ -178,3 +178,29 @@ flowchart LR
    - `OfflinePunctuationSuggester.kt` 與新增 Kotlin 檔是否皆無 Android ICU4C 風險正則與非寬鬆授權資產。
 5. **測試覆蓋缺口與文件一致性**：
    - 對照 `docs/05`、`docs/06`、`docs/designs/system_hardening_and_decoding_upgrade.md` 與實碼是否仍有數字或行為落差。
+
+---
+
+## 8. Code Review 修復紀錄（`ecf33c5` 後續修復提交）
+
+獨立唯讀審查結果：**`PASS WITH FINDINGS`**（0 `Critical`、3 `High`、12 `Medium`）。已於本輪一次修復並通過雙端全矩陣驗證：
+- **High 全數修復**：
+  - **H1**：[fkdict_reader.hpp](../core-engine/src/fkdict_reader.hpp)、[overlay_dict.hpp](../core-engine/src/overlay_dict.hpp)、[ngram_table.hpp](../core-engine/src/ngram_table.hpp) 改用 `readUnalignedPod<T>`（`std::memcpy`），消除 `#pragma pack(1)` 奇數筆 20B 未對齊存取 UB；`NgramTable` 補 `table0_offset % 8 == 0` 檢查與 rule-of-five move 建構／賦值；統一 `min_abi_version >= 1`（L4）。
+  - **H2**：[KeyboardWanderImeService.kt](../android-app/ime/src/main/java/com/keyboardwander/ime/KeyboardWanderImeService.kt) 拆分 `lastLoadedBoostsDbStamp`、於 `clearUserBoosts()` 前先 flush `pendingBoosts` 與 `popAllLearnedEvents()`，並將 `loadTopBoosts` 上限對齊 `EncryptedUserDb.MAX_BOOST_ROWS = 6,144`。
+  - **H3**：`updateBopomofoReading()` 與 `refreshNextWordPredictions()` 守門改用 `isLearningBlocked() || isPasswordField || isDeviceLockedSafe()`，完整涵蓋 `manualIncognito`。
+- **Medium／關鍵 Low 修復**：
+  - **M4**：`mounted_packs_` 改由低至高優先套用、`dictpatch_` 最後執行覆蓋、`protect_top1` 設分數保底且不被 `applyNumericClassifierBoost()` 覆寫；負向 `score_delta` 執行 `std::stable_sort` 實際降權。
+  - **M5**：`runBigramLatticeWalk()` 補上 `&& segment_overrides_.empty()`，避免覆蓋手動分段改詞。
+  - **M6**：`symspell_engine.hpp` `lookupSpatialNeighbor()` 座標驗證改為 `!(tx >= 0 && tx <= 1 && ty >= 0 && ty <= 1)` 防堵 `NaN`。
+  - **M7 / L9**：`handleCandidateForget()` 補擋 Email / 手寫 / 快捷詞態並於 `dbExecutor` 重檢狀態、長按預測／補標點 chip 回傳 `true` 吞掉 click、改走 `EncryptedUserDb.queryBoostsExactPhrase()`；`queryBoosts()` 補 `ESCAPE '\\'` 跳脫 `\\`, `%`, `_`。
+  - **M8 + 額外發現**：修復 `rawComposingKeys.append(key)` 原本誤印 `KeySpec.toString()` 的真實 bug（改用 `key.code.toChar()` 限 `0x21..0x7E`）；補齊翻譯模式清空、一聲自動斷詞保留新音節首鍵、`decodeZhuyinGlide()` 清空。
+  - **M9 / L11**：`beforeClause` 未包含 `justCommitted` 時自動補尾；非組字 `BACKSPACE` 清除 `pendingPunctSuggestion`；`OfflinePunctuationSuggester` 補 `~～…—]`。
+  - **M10 / M11 / L7 / L14**：`OverlayPackStore` 加 `storeLock`、補 `table1/table2 == 0` 與排序／`action`／`strpool` 校驗、`installPackFromFile` 與 `rollbackPack` 失敗自動還原舊版與 `.prev`、補 `\b`/`\f` 跳脫、更正註解 `<= 6`；`OverlayPacksSection` 啟動清殘留 `import_*.fkdict`、改 `setOnDismissListener`、加回滾防連點鎖。
+  - **M12**：`EncryptedUserDb.dbLastModified()` 改用 `BasicFileAttributes` 奈秒 mtime + size + `fileKey` 防同秒碰撞。
+  - **M13**：`NgramTable` 的 `queries_` / `hits_` 改為 `mutable std::atomic<uint64_t>`（`memory_order_relaxed`）。
+  - **M15**：`scripts/verify_repo_hygiene.py` 略過 `//` 單行註解並補掃 `.toRegex()`、`Regex(pattern = ...)` 與 `Pattern.UNICODE_CHARACTER_CLASS`。
+  - **L6**：`syncOverlayPacksOnDbThread()` 檢查掛載回傳值，僅全部成功才推進 `lastLoadedPacksStamp`。
+- **最新驗證**：
+  - `run_pc_gates.sh`（`task-680`）：PASS（`0 failures`、0 網路符號、hygiene PASS、`corpus_tw_200` `96.79% / 79.00% / p99 161 µs / Dict Dirty 0 KB`、`corpus_tw_v2` `94.15% / 72.86% / Numeric 30/30 / p99 211 µs / Dict Dirty 0 KB`）。
+  - Android 單元測試 + NDK + Minified Release AAB + Gate 4（`task-681` + `task-691`）：`:ipc-contract` / `:app-settings` / `:ime` 單測與 Debug/Release Gate 4A / 4B / 4C1（`334` class）/ 4C2 / 4C3 全數 PASS。
+- **保留待後續順手整理（低風險）**：`M14`（`admin-console/public/index.html` 與 `manifest.example.json` 時間鍵名對齊）、`L1–L3`、`L5`、`L8`、`L10`、`L12–L13`、以及 `docs/05` 歷史章節敘述精修。

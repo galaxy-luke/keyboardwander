@@ -3,10 +3,19 @@
 
 #include <cstdint>
 #include <cstring>
+#include <type_traits>
 
 #include "keyboard_wander_core.h"
 
 namespace keyboard_wander {
+
+template <typename T>
+inline T readUnalignedPod(const uint8_t* ptr) {
+  static_assert(std::is_trivially_copyable_v<T>, "readUnalignedPod requires trivially copyable T");
+  T value{};
+  std::memcpy(&value, ptr, sizeof(T));
+  return value;
+}
 
 constexpr char kFkDictMagic[8] = {'F', 'K', 'D', 'I', 'C', 'T', '0', '1'};
 constexpr uint32_t kFkDictFormatVersion = 1u;
@@ -44,7 +53,7 @@ inline bool validateFkDictHeader(const uint8_t* data, size_t size, uint32_t expe
   const auto* hdr = reinterpret_cast<const FkDictHeader*>(data);
   if (std::memcmp(hdr->magic, kFkDictMagic, 8) != 0) return false;
   if (hdr->format_version != kFkDictFormatVersion) return false;
-  if (hdr->min_abi_version > FK_ABI_VERSION) return false;
+  if (hdr->min_abi_version == 0u || hdr->min_abi_version > FK_ABI_VERSION) return false;
   if (hdr->kind != expected_kind) return false;
   if (hdr->table0_count > 0 && hdr->table0_offset < sizeof(FkDictHeader)) return false;
   if (hdr->table1_count > 0 && hdr->table1_offset < sizeof(FkDictHeader)) return false;

@@ -181,7 +181,9 @@ class KeyboardWanderImeService : InputMethodService() {
     private var currentSegmentedReading: String = ""
     private var currentReadingText: String = ""
     private val rawComposingKeys = StringBuilder()
+    private var lastTypedZhKey: Char? = null
     private var pendingPunctSuggestion: String? = null
+    @Volatile private var lastLoadedBoostsDbStamp: Long = Long.MIN_VALUE
     private var showingNextPredictions: Boolean = false
     private var currentNextPredictions: List<String> = emptyList()
     private var showingEmailSuggestions: Boolean = false
@@ -707,26 +709,31 @@ class KeyboardWanderImeService : InputMethodService() {
     private fun syncOverlayPacksOnDbThread(eng: NativeCoreEngine, stamp: String) {
         val plan = OverlayPackMountRegistry.resolveMountPlan(filesDir)
         val nextIds = plan.topicPacks.map { it.first }.toSet()
+        var allOk = true
         for (oldId in mountedTopicPackIds) {
             if (oldId !in nextIds) {
                 eng.unmountPack(oldId)
             }
         }
         if (plan.dictPatch != null) {
-            eng.applyDictPatchPath(plan.dictPatch.absolutePath)
+            if (!eng.applyDictPatchPath(plan.dictPatch.absolutePath)) allOk = false
         } else {
             eng.clearDictPatch()
         }
         if (plan.ngramTable != null) {
-            eng.loadNgramTablePath(plan.ngramTable.absolutePath)
+            if (!eng.loadNgramTablePath(plan.ngramTable.absolutePath)) allOk = false
         } else {
             eng.clearNgramTable()
         }
         plan.topicPacks.forEachIndexed { idx, (packId, file) ->
-            eng.mountPackPath(packId, file.absolutePath, priority = 100 - idx, weightX100 = 100)
+            if (!eng.mountPackPath(packId, file.absolutePath, priority = 100 - idx, weightX100 = 100)) {
+                allOk = false
+            }
         }
         mountedTopicPackIds = nextIds
-        lastLoadedPacksStamp = stamp
+        if (allOk) {
+            lastLoadedPacksStamp = stamp
+        }
     }
 
     private fun hotMountEncryptedUserDbAsync() {
@@ -734,7 +741,7 @@ class KeyboardWanderImeService : InputMethodService() {
         dbExecutor.execute {
             if (!isUserUnlockedSafe()) return@execute
             val eng = engine ?: return@execute
-            val boosts = EncryptedUserDb.loadTopBoosts(this, 2048)
+            val boosts = EncryptedUserDb.loadTopBoosts(this, EncryptedUserDb.MAX_BOOST_ROWS)
             for (b in boosts) {
                 eng.importUserBoost(b.ns, b.key, b.phrase, b.count)
             }
@@ -749,6 +756,7 @@ class KeyboardWanderImeService : InputMethodService() {
                 .take(EncryptedUserDb.MAX_VOICE_PUNCT_RULES)
                 .map { VoiceSpokenPunctuationEngine.CustomRule(it.trigger, it.expansion) }
             lastLoadedShortcutsDbMtime = dbStamp
+            lastLoadedBoostsDbStamp = dbStamp
             userDbMounted = true
             flushPendingBoostsAsync()
             mainHandler.post {
@@ -2110,21 +2118,42 @@ class KeyboardWanderImeService : InputMethodService() {
                             .filter { it.group == EncryptedUserDb.GROUP_VOICE_PUNCT }
                             .take(EncryptedUserDb.MAX_VOICE_PUNCT_RULES)
                             .map { VoiceSpokenPunctuationEngine.CustomRule(it.trigger, it.expansion) }
-                        // Phase 3: Also sync learned boosts so entries forgotten in Vault UI disappear immediately.
-                        val hasQueuedBoosts = synchronized(pendingBoostLock) { pendingBoosts.isNotEmpty() }
-                        if (!hasQueuedBoosts) {
-                            val freshBoosts = EncryptedUserDb.loadTopBoosts(this, 2048)
-                            engine?.let { eng ->
-                                eng.clearUserBoosts()
-                                for (b in freshBoosts) {
-                                    eng.importUserBoost(b.ns, b.key, b.phrase, b.count)
-                                }
-                            }
-                        }
                         lastLoadedShortcutsDbMtime = dbStamp
                         mainHandler.post {
                             cachedPersonalShortcuts = typingFresh
                             cachedVoicePunctRules = punctFresh
+                        }
+                    }
+                    // Phase 3 (Review H2): Track boosts stamp independently and never discard unflushed
+                    // pending events before clearing in-memory cache; align load cap to MAX_BOOST_ROWS.
+                    if (dbStamp != lastLoadedBoostsDbStamp && !isLearningBlocked() && !isDeviceLockedSafe()) {
+                        val flushed = mutableListOf<Triple<String, String, String>>()
+                        synchronized(pendingBoostLock) {
+                            if (pendingBoosts.isNotEmpty()) {
+                                flushed.addAll(pendingBoosts)
+                                pendingBoosts.clear()
+                            }
+                        }
+                        if (flushed.isNotEmpty()) {
+                            EncryptedUserDb.recordBoostBatch(this, flushed)
+                        }
+                        val freshBoosts = EncryptedUserDb.loadTopBoosts(this, EncryptedUserDb.MAX_BOOST_ROWS)
+                        val engRef = engine
+                        if (engRef != null) {
+                            val remainingQueued = synchronized(pendingBoostLock) { pendingBoosts.isNotEmpty() }
+                            if (!remainingQueued) {
+                                val postEv = engRef.popAllLearnedEvents()
+                                if (postEv.isNotEmpty()) {
+                                    EncryptedUserDb.recordBoostBatch(this, postEv)
+                                    val reloaded = EncryptedUserDb.loadTopBoosts(this, EncryptedUserDb.MAX_BOOST_ROWS)
+                                    engRef.clearUserBoosts()
+                                    for (b in reloaded) engRef.importUserBoost(b.ns, b.key, b.phrase, b.count)
+                                } else {
+                                    engRef.clearUserBoosts()
+                                    for (b in freshBoosts) engRef.importUserBoost(b.ns, b.key, b.phrase, b.count)
+                                }
+                                lastLoadedBoostsDbStamp = EncryptedUserDb.dbLastModified(this)
+                            }
                         }
                     }
                     val packsStamp = OverlayPackMountRegistry.computeStamp(filesDir)
@@ -2524,8 +2553,8 @@ class KeyboardWanderImeService : InputMethodService() {
 
         val syllables = SegmentEditUiHelper.parseSegmentedReading(segmentedReading, reading)
         if (syllables.isEmpty()) return
-        val rawSuffix = if (prefs.zhuyinShowRawKeys && !armorActive && !isPasswordField &&
-            !segmentEditActive && rawComposingKeys.isNotEmpty()
+        val rawSuffix = if (prefs.zhuyinShowRawKeys && !isLearningBlocked() && !isPasswordField &&
+            !isDeviceLockedSafe() && !segmentEditActive && rawComposingKeys.isNotEmpty()
         ) {
             " [$rawComposingKeys]"
         } else {
@@ -3823,8 +3852,14 @@ class KeyboardWanderImeService : InputMethodService() {
                         }
                     }
                     lastCommitAtMs = SystemClock.elapsedRealtime()
+                    pendingPunctSuggestion = null
+                    if (showingNextPredictions) {
+                        showingNextPredictions = false
+                        currentNextPredictions = emptyList()
+                    }
                     if (!tryRefreshEmailSuggestions("")) {
                         clearEmailSuggestionsAndBar()
+                        if (!hasActiveComposing) candidateBar.setCandidates(emptyList())
                     }
                 }
                 return
@@ -3960,9 +3995,12 @@ class KeyboardWanderImeService : InputMethodService() {
                     (if (shiftState != ShiftState.OFF) NativeCoreEngine.FLAG_SHIFT else 0) or
                     NativeCoreEngine.FLAG_HAS_COORDS
                 syncPrecedingContextForFirstKey(isZhuyinMode)
-                if (isZhuyinMode) {
-                    if (rawComposingKeys.length < 32) rawComposingKeys.append(key)
+                if (isZhuyinMode && key.code in 0x21..0x7E) {
+                    val ch = key.code.toChar()
+                    lastTypedZhKey = ch
+                    if (rawComposingKeys.length < 32) rawComposingKeys.append(ch)
                 } else {
+                    lastTypedZhKey = null
                     rawComposingKeys.setLength(0)
                 }
                 val resp = engine?.processKey(NativeCoreEngine.KEY_CHAR, key.code, normX, normY, tsMs, flags)
@@ -4133,6 +4171,12 @@ class KeyboardWanderImeService : InputMethodService() {
             }
             hasActiveComposing = resp.composingText.isNotEmpty()
             if (hasActiveComposing) {
+                if (resp.syllableCount > currentSyllableCount) {
+                    rawComposingKeys.setLength(0)
+                    lastTypedZhKey?.let { ch ->
+                        if (resp.readingText.isNotEmpty()) rawComposingKeys.append(ch)
+                    }
+                }
                 currentSyllableCount = resp.syllableCount
                 currentActiveSyllableCursor = resp.activeSyllableCursor
                 currentSegmentEditActive = resp.segmentEditActive
@@ -4145,6 +4189,8 @@ class KeyboardWanderImeService : InputMethodService() {
                     resp.segmentEditActive,
                 )
             } else {
+                rawComposingKeys.setLength(0)
+                lastTypedZhKey = null
                 currentSyllableCount = 0
                 currentActiveSyllableCursor = 0
                 currentSegmentEditActive = false
@@ -4191,6 +4237,9 @@ class KeyboardWanderImeService : InputMethodService() {
             }
             if (resp.syllableCount > currentSyllableCount) {
                 rawComposingKeys.setLength(0)
+                lastTypedZhKey?.let { ch ->
+                    if (resp.readingText.isNotEmpty()) rawComposingKeys.append(ch)
+                }
             }
             hasActiveComposing = true
             currentSyllableCount = resp.syllableCount
@@ -4350,14 +4399,14 @@ class KeyboardWanderImeService : InputMethodService() {
 
     private fun refreshNextWordPredictions(justCommitted: String? = null) {
         pendingPunctSuggestion = null
-        if (armorActive || hasActiveComposing) return
+        if (isLearningBlocked() || isPasswordField || isDeviceLockedSafe() || hasActiveComposing) return
         val isNonChineseKeyboard = (mode == KeyboardMode.QWERTY_EN ||
             mode == KeyboardMode.QWERTY_PASSWORD || mode == KeyboardMode.NUMPAD)
         val committedHasCjk = justCommitted?.any { it.code >= 0x3400 } == true
         val canPredictNext = !(isNonChineseKeyboard && !committedHasCjk) &&
             prefs.zhNextWordPredictions && prefs.showCandidateBar
         val canSuggestPunct = prefs.offlinePunctSuggestEnabled && prefs.showCandidateBar &&
-            !isPasswordField && !isEmailInput && !isAsciiOnlyInput &&
+            !isEmailInput && !isAsciiOnlyInput &&
             !(isNonChineseKeyboard && !committedHasCjk)
         if (!canPredictNext && !canSuggestPunct) {
             showingNextPredictions = false
@@ -4373,10 +4422,14 @@ class KeyboardWanderImeService : InputMethodService() {
             ""
         }
         val punctChip = if (canSuggestPunct) {
-            val clause = beforeClause.ifBlank { justCommitted.orEmpty() }
+            val clause = when {
+                beforeClause.isBlank() -> justCommitted.orEmpty()
+                !justCommitted.isNullOrEmpty() && !beforeClause.endsWith(justCommitted) -> beforeClause + justCommitted
+                else -> beforeClause
+            }
             OfflinePunctuationSuggester.suggest(
                 rawClause = clause,
-                armorActive = armorActive,
+                armorActive = isLearningBlocked(),
                 isPasswordField = isPasswordField,
                 isUrlOrEmailField = isEmailInput || isAsciiOnlyInput,
             )?.let { sug ->
@@ -4559,6 +4612,8 @@ class KeyboardWanderImeService : InputMethodService() {
             syncPrecedingContextForFirstKey(isZhuyinMode = true)
             val resp = engine?.decodeZhuyinGlide(normXs, normYs, prefs.glideSensitivity, flags)
             if (resp != null && resp.consumed) {
+                rawComposingKeys.setLength(0)
+                lastTypedZhKey = null
                 applyEngineResponse(resp)
             }
             return
@@ -4711,6 +4766,7 @@ class KeyboardWanderImeService : InputMethodService() {
         engine?.reset()
         hasActiveComposing = false
         rawComposingKeys.setLength(0)
+        lastTypedZhKey = null
         pendingPunctSuggestion = null
         currentSyllableCount = 0
         currentActiveSyllableCursor = 0
@@ -4943,16 +4999,24 @@ class KeyboardWanderImeService : InputMethodService() {
     private fun handleCandidateForget(phrase: String): Boolean {
         if (phrase.isBlank() || isLearningBlocked() || isPasswordField ||
             !isUserUnlockedSafe() || isDeviceLockedSafe() ||
-            showingGlideAlternatives || showingStrokeCandidates || showingNextPredictions
+            showingGlideAlternatives || showingStrokeCandidates ||
+            showingEmailSuggestions || showingHandwritingCandidates ||
+            activeShortcutMatches.isNotEmpty()
         ) {
             return false
         }
+        if (showingNextPredictions) {
+            // Consume long-press so releasing on "補「。」" or predictions never accidentally commits.
+            return true
+        }
         dbExecutor.execute {
-            val matches = EncryptedUserDb.queryBoosts(
+            if (isLearningBlocked() || isPasswordField || !isUserUnlockedSafe() || isDeviceLockedSafe()) {
+                return@execute
+            }
+            val matches = EncryptedUserDb.queryBoostsExactPhrase(
                 context = this,
-                searchQuery = phrase,
-                limit = 10,
-            ).filter { it.phrase == phrase }
+                phrase = phrase,
+            )
             var removedCount = 0
             for (m in matches) {
                 if (EncryptedUserDb.deleteBoost(this, m.ns, m.key, m.phrase)) {
@@ -4961,7 +5025,9 @@ class KeyboardWanderImeService : InputMethodService() {
                 }
             }
             if (removedCount > 0) {
-                lastLoadedShortcutsDbMtime = EncryptedUserDb.dbLastModified(this)
+                val stamp = EncryptedUserDb.dbLastModified(this)
+                lastLoadedShortcutsDbMtime = stamp
+                lastLoadedBoostsDbStamp = stamp
             }
             mainHandler.post {
                 val msg = if (removedCount > 0) "已忘記學習：$phrase" else "無此詞學習紀錄"
