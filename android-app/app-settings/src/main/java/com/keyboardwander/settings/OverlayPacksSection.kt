@@ -57,7 +57,7 @@ class OverlayPacksSection(
             typeface = Typeface.DEFAULT_BOLD
         }
         val descTv = TextView(activity).apply {
-            text = "僅接受純資料型 FKDICT01（TopicPack / DictPatch / NgramTable，不含可執行程式碼）。匯入前強制校驗 payload_sha256、ABI 與 BLAKE3/SHA-512；鍵盤僅於解鎖後唯讀 mmap 掛載（0 KB 私有髒頁），且保留上一版供一鍵回滾。"
+            text = "僅接受純資料型 FKDICT01（TopicPack / DictPatch / NgramTable，不含可執行程式碼）。匯入前強制校驗 payload_sha256 與 ABI，並計算顯示 BLAKE3/SHA-512 稽核指紋；鍵盤僅於解鎖後唯讀 mmap 掛載（0 KB 私有髒頁），且保留上一版供一鍵回滾。"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setLineSpacing(dp(2f).toFloat(), 1f)
             setPadding(0, dp(4f), 0, 0)

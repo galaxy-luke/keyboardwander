@@ -166,7 +166,7 @@ typedef enum fk_style_profile {
 } fk_style_profile_t;
 
 typedef struct fk_nbest_entry {
-  const char* text; /* UTF-8, engine-arena owned until next call */
+  const char* text; /* UTF-8, engine-owned buffer valid until next call */
   uint32_t text_len;
   float score;
 } fk_nbest_entry_t;

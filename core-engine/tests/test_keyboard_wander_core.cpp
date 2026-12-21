@@ -1042,6 +1042,57 @@ int main(int argc, char** argv) {
       std::remove(kDemotePath);
     }
 
+    // Review fix M4b/M4c: protect_top1 must survive user boost reorder AND overlapping TopicPack adds
+    {
+      const char* kProtPath = "/tmp/fk_test_prot_boost.fkdict";
+      const char* kOverlapPath = "/tmp/fk_test_prot_overlap.fkdict";
+      auto writeSingleOverlay = [](const char* path, uint32_t kind, const char* key,
+                                   const char* phrase, int16_t delta, uint8_t action) {
+        std::string p(phrase);
+        keyboard_wander::OverlayEntry row{
+            keyboard_wander::fnv1a64(key, std::strlen(key)), 0u,
+            static_cast<uint16_t>(p.size()), delta, action, 0u, 0u};
+        keyboard_wander::FkDictHeader hdr{};
+        std::memcpy(hdr.magic, keyboard_wander::kFkDictMagic, 8);
+        hdr.format_version = keyboard_wander::kFkDictFormatVersion;
+        hdr.min_abi_version = 3u;
+        hdr.kind = kind;
+        hdr.table0_offset = 64u;
+        hdr.table0_count = 1u;
+        hdr.strpool_offset = 64u + static_cast<uint32_t>(sizeof(keyboard_wander::OverlayEntry));
+        hdr.strpool_size = static_cast<uint32_t>(p.size());
+        std::ofstream out(path, std::ios::binary);
+        out.write(reinterpret_cast<const char*>(&hdr), sizeof(hdr));
+        out.write(reinterpret_cast<const char*>(&row), sizeof(row));
+        out.write(p.data(), static_cast<std::streamsize>(p.size()));
+      };
+
+      writeSingleOverlay(kProtPath, keyboard_wander::kFkDictKindTopicPack,
+                         "ㄐㄧㄣ-ㄊㄧㄢ", "筋天", 900, keyboard_wander::kOverlayActionProtectTop1);
+      writeSingleOverlay(kOverlapPath, keyboard_wander::kFkDictKindTopicPack,
+                         "ㄐㄧㄣ-ㄊㄧㄢ", "盡天", 5000, keyboard_wander::kOverlayActionBoostOrAdd);
+
+      fk_asset_ref_t p1{kOverlapPath, -1, 0, 0};
+      fk_asset_ref_t p2{kProtPath, -1, 0, 0};
+      check(fk_engine_mount_pack(eng, "overlap_add", &p1, 100u, 2u) == FK_OK,
+            "Review M4c: mount overlapping TopicPack add");
+      check(fk_engine_mount_pack(eng, "prot_pin", &p2, 100u, 1u) == FK_OK,
+            "Review M4b/M4c: mount protect_top1 TopicPack");
+
+      // Import high user boost on rival 今天 while protected 筋天 has 0 boost
+      fk_engine_import_user_boost(eng, "zh", "rup wu0", "今天", 10u);
+      fk_engine_reset(eng);
+      auto rProt = typeKeys(eng, "rup wu0");  // ㄐㄧㄣㄊㄧㄢ
+      check(rProt.candidate_count > 1 && std::strcmp(rProt.candidates[0].text, "筋天") == 0,
+            "Review M4b/M4c: protect_top1 survives user boost reorder & overlapping TopicPack add");
+
+      fk_engine_unmount_pack(eng, "prot_pin");
+      fk_engine_unmount_pack(eng, "overlap_add");
+      fk_engine_remove_user_boost(eng, "zh", "rup wu0", "今天");
+      std::remove(kProtPath);
+      std::remove(kOverlapPath);
+    }
+
     // Review fix M6: NaN/Inf coords passed directly to processKey never break spatial fallback
     {
       fk_engine_reset(eng);

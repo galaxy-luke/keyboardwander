@@ -1683,7 +1683,7 @@ void KeyboardWanderEngine::rebuildCandidates() {
     }
   }
 
-  // Phase 2A: Context-aware numeric + classifier boost (zero allocation, frozen in Armor Mode,
+  // Phase 2A: Context-aware numeric + classifier boost (bounded context lookup, frozen in Armor Mode,
   // never overrides a protected DictPatch/TopicPack Top-1).
   if (!armor_mode_ && !top1_overlay_protected && !english_mode_active_ && !pinyin_mode_active_ &&
       !ctx_assoc_active && segment_overrides_.empty() && !preceding_tail_.empty() &&
@@ -1707,7 +1707,8 @@ void KeyboardWanderEngine::rebuildCandidates() {
       ranked.push_back(RankedCand{std::move(current_candidates_[i]), cnt, i});
     }
     if (any_boost) {
-      std::stable_sort(ranked.begin(), ranked.end(),
+      auto sort_begin = top1_overlay_protected ? (ranked.begin() + 1) : ranked.begin();
+      std::stable_sort(sort_begin, ranked.end(),
                        [](const RankedCand& a, const RankedCand& b) {
                          if (a.boost != b.boost) return a.boost > b.boost;
                          return a.orig_idx < b.orig_idx;
@@ -3197,7 +3198,11 @@ void KeyboardWanderEngine::applyOverlayDict(const OverlayDict& dict,
         }
       } else if (current_candidates_.size() < FK_MAX_CANDIDATES && hit.score_delta >= 0.0f) {
         float sc = hit.score_delta * weight_scale;
-        size_t ins = (!current_candidates_.empty() && sc <= current_candidates_.front().score)
+        const bool keep_slot0 =
+            !is_dictpatch && !current_candidates_.empty() &&
+            isProtected(current_candidates_.front().text);
+        size_t ins = (!current_candidates_.empty() &&
+                      (keep_slot0 || sc <= current_candidates_.front().score))
                          ? std::min<size_t>(1u, current_candidates_.size())
                          : 0u;
         current_candidates_.insert(current_candidates_.begin() + static_cast<ptrdiff_t>(ins),

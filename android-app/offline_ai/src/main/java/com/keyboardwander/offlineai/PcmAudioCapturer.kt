@@ -41,13 +41,13 @@ internal class PcmAudioCapturer(
             sampleRate,
             AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT,
-        ).coerceAtLeast(sampleRate / 8 * 2) // >= 125ms base -> >= 250ms total buffer
+        ).coerceAtLeast(sampleRate / 4 * 2) // >= 250ms base -> >= 1000ms total overrun buffer
         val rec = AudioRecord(
             MediaRecorder.AudioSource.VOICE_RECOGNITION,
             sampleRate,
             AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT,
-            minBuf * 2,
+            minBuf * 4,
         )
         if (rec.state != AudioRecord.STATE_INITIALIZED) {
             runCatching { rec.release() }
