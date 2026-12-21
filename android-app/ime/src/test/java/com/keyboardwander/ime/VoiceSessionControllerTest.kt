@@ -835,4 +835,134 @@ class VoiceSessionControllerTest {
             tempRoot.deleteRecursively()
         }
     }
+
+    @Test
+    fun twoPassContinuousSpeechBuffersNextStage1PartialUntilStage2FinalCommits() = withFakeHybridContext { ctx ->
+        var capturedNonce = 0L
+        var capturedCb: IVoiceCallback? = null
+        val svc = FakeVoiceService { nonce, _, cb ->
+            capturedNonce = nonce
+            capturedCb = cb
+            true
+        }
+        val transport = FakeTransport(micGranted = true) { svc }
+        val host = FakeHost(prefs = KeyboardWanderPrefs(voiceEngineMode = KeyboardWanderPrefs.VOICE_FIRERED_CTC))
+        val ctrl = VoiceSessionController(ctx, AtomicLong(0L), DiagnosticsRingBuffer(), host, transport)
+
+        ctrl.toggleVoice(KeyboardWanderPrefs.VOICE_FIRERED_CTC)
+        val cb = capturedCb!!
+
+        // Stage-1 (25MB Streaming) displays utterance 1 fast preview immediately
+        cb.onTranscript(capturedNonce, 1, 1, VoiceContract.PHASE_PARTIAL, KeyboardWanderPrefs.VOICE_STREAMING_ZH, "買裡的電池", 250L)
+        // Continuous speech: user already started utterance 2 BEFORE Stage-2 finishes refining utterance 1
+        cb.onTranscript(capturedNonce, 2, 1, VoiceContract.PHASE_PARTIAL, KeyboardWanderPrefs.VOICE_STREAMING_ZH, "平衡模", 180L)
+        cb.onTranscript(capturedNonce, 2, 2, VoiceContract.PHASE_PARTIAL, KeyboardWanderPrefs.VOICE_STREAMING_ZH, "平衡模式", 180L)
+
+        // Utterance 1 MUST NOT have been prematurely committed raw; safety timeout is armed
+        assertEquals(0, host.finishPartialCount)
+        assertEquals(1, host.transcriptEvents.size)
+        assertTrue("Expected deferred partial timeout to be armed", transport.pendingTimeout != null)
+
+        // Stage-2 (FireRedASR2-CTC) delivers refined utterance 1 -> commits utterance 1 AND immediately displays buffered utterance 2!
+        cb.onTranscript(capturedNonce, 1, 999, VoiceContract.PHASE_FINAL_REPLACE, KeyboardWanderPrefs.VOICE_FIRERED_CTC, "MyASUS 裡的電池", 680L)
+        assertEquals(0, host.finishPartialCount)
+        assertTrue("Deferred partial timeout should be cancelled once Stage-2 commits", transport.pendingTimeout == null)
+        assertTrue(ctrl.hasPartialComposing)
+
+        // Stage-2 finishes utterance 2 cleanly
+        cb.onTranscript(capturedNonce, 2, 999, VoiceContract.PHASE_FINAL_REPLACE, KeyboardWanderPrefs.VOICE_FIRERED_CTC, "平衡模式與壽命", 540L)
+        assertFalse(ctrl.hasPartialComposing)
+
+        assertEquals(
+            listOf(
+                Triple(1, VoiceContract.PHASE_PARTIAL, "買裡的電池"),
+                Triple(1, VoiceContract.PHASE_FINAL_REPLACE, "MyASUS 裡的電池"),
+                Triple(2, VoiceContract.PHASE_PARTIAL, "平衡模式"),
+                Triple(2, VoiceContract.PHASE_FINAL_REPLACE, "平衡模式與壽命"),
+            ),
+            host.transcriptEvents,
+        )
+    }
+
+    @Test
+    fun twoPassDeferredPartialFlushesCleanlyIfStage2TimesOut() = withFakeHybridContext { ctx ->
+        var capturedNonce = 0L
+        var capturedCb: IVoiceCallback? = null
+        val svc = FakeVoiceService { nonce, _, cb ->
+            capturedNonce = nonce
+            capturedCb = cb
+            true
+        }
+        val transport = FakeTransport(micGranted = true) { svc }
+        val host = FakeHost(prefs = KeyboardWanderPrefs(voiceEngineMode = KeyboardWanderPrefs.VOICE_FIRERED_CTC))
+        val ctrl = VoiceSessionController(ctx, AtomicLong(0L), DiagnosticsRingBuffer(), host, transport)
+
+        ctrl.toggleVoice(KeyboardWanderPrefs.VOICE_FIRERED_CTC)
+        val cb = capturedCb!!
+        cb.onTranscript(capturedNonce, 1, 1, VoiceContract.PHASE_PARTIAL, KeyboardWanderPrefs.VOICE_STREAMING_ZH, "第一句草稿", 200L)
+        cb.onTranscript(capturedNonce, 2, 1, VoiceContract.PHASE_PARTIAL, KeyboardWanderPrefs.VOICE_STREAMING_ZH, "第二句草稿", 180L)
+        assertTrue(transport.pendingTimeout != null)
+
+        // Fire safety timeout -> commits utterance 1 draft and displays utterance 2 immediately
+        transport.pendingTimeout!!.run()
+        assertEquals(1, host.finishPartialCount)
+        // Late Stage-2 final for utterance 1 must now be dropped safely
+        cb.onTranscript(capturedNonce, 1, 999, VoiceContract.PHASE_FINAL_REPLACE, KeyboardWanderPrefs.VOICE_FIRERED_CTC, "遲到定稿", 2500L)
+
+        assertEquals(
+            listOf(
+                Triple(1, VoiceContract.PHASE_PARTIAL, "第一句草稿"),
+                Triple(2, VoiceContract.PHASE_PARTIAL, "第二句草稿"),
+            ),
+            host.transcriptEvents,
+        )
+    }
+
+    @Test
+    fun twoPassPrewarmWarmsOnlyTinyStreamingModelForHeavyEngines() {
+        val tempRoot = Files.createTempDirectory("fk_voice_twopass_prewarm_test").toFile()
+        try {
+            val fDir = File(tempRoot, OfflineModelRegistry.FIRERED_CTC_DIR_REL).apply { mkdirs() }
+            File(fDir, "model.int8.onnx").writeBytes(ByteArray(2048) { 1 })
+            File(fDir, "tokens.txt").writeText("0 a\n".repeat(64))
+            val sDir = File(tempRoot, OfflineModelRegistry.STREAMING_ZH_DIR_REL).apply { mkdirs() }
+            File(sDir, "encoder-epoch-99-avg-1.int8.onnx").writeBytes(ByteArray(2048) { 1 })
+            File(sDir, "decoder-epoch-99-avg-1.int8.onnx").writeBytes(ByteArray(2048) { 1 })
+            File(sDir, "joiner-epoch-99-avg-1.int8.onnx").writeBytes(ByteArray(2048) { 1 })
+            File(sDir, "tokens.txt").writeText("0 a\n".repeat(64))
+
+            val prewarmedModes = mutableListOf<Int>()
+            val svc = object : IVoiceService.Default() {
+                override fun getProtocolVersion(): Int = VoiceContract.PROTOCOL_VERSION
+                override fun prewarm(engineMode: Int, vadThresholdX100: Int) {
+                    prewarmedModes += engineMode
+                }
+                override fun startSession(
+                    sessionNonce: Long,
+                    engineMode: Int,
+                    convertToTaiwanTrad: Boolean,
+                    silenceTimeoutSec: Int,
+                    vadThresholdX100: Int,
+                    callback: IVoiceCallback?,
+                ): Boolean = true
+            }
+            val transport = FakeTransport(micGranted = true) { svc }
+            val host = FakeHost(
+                prefs = KeyboardWanderPrefs(
+                    voiceEngineMode = KeyboardWanderPrefs.VOICE_FIRERED_CTC,
+                    voiceStreamingFastPreviewEnabled = true,
+                ),
+            )
+            val ctrl = VoiceSessionController(FakeOfflineContext(tempRoot), AtomicLong(0L), DiagnosticsRingBuffer(), host, transport)
+
+            ctrl.toggleVoice(KeyboardWanderPrefs.VOICE_FIRERED_CTC)
+            ctrl.killSession("done")
+            ctrl.unbindIfIdle()
+
+            ctrl.prewarmIfReady(sensitive = false, voiceReadyNow = true)
+            assertEquals(listOf(KeyboardWanderPrefs.VOICE_STREAMING_ZH), prewarmedModes)
+        } finally {
+            tempRoot.deleteRecursively()
+        }
+    }
 }

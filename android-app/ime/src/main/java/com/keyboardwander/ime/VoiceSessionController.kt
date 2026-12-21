@@ -31,6 +31,8 @@ internal interface VoiceServiceTransport {
     fun asInterface(binder: IBinder?): IVoiceService?
     fun scheduleTimeout(delayMs: Long, runnable: Runnable) {}
     fun cancelTimeout(runnable: Runnable) {}
+    fun scheduleDeferredPartialTimeout(delayMs: Long, runnable: Runnable) = scheduleTimeout(delayMs, runnable)
+    fun cancelDeferredPartialTimeout(runnable: Runnable) = cancelTimeout(runnable)
     fun runIpc(action: () -> Unit) = action()
     fun uptimeMs(): Long = SystemClock.elapsedRealtime()
     fun hasEnoughRamForPrewarm(): Boolean = true
@@ -77,6 +79,15 @@ internal class AndroidVoiceServiceTransport(private val context: Context) : Voic
     }
 
     override fun cancelTimeout(runnable: Runnable) {
+        mainHandler.removeCallbacks(runnable)
+    }
+
+    override fun scheduleDeferredPartialTimeout(delayMs: Long, runnable: Runnable) {
+        mainHandler.removeCallbacks(runnable)
+        mainHandler.postDelayed(runnable, delayMs)
+    }
+
+    override fun cancelDeferredPartialTimeout(runnable: Runnable) {
         mainHandler.removeCallbacks(runnable)
     }
 
@@ -138,9 +149,19 @@ internal class VoiceSessionController(
     var activeEngineMode: Int = KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC
         private set
     private var sessionOverrideMode: Int? = null
+    private data class DeferredPartial(
+        val utteranceId: Int,
+        val engineMode: Int,
+        val text: String,
+        val ttftMs: Long,
+    )
+
     var hasPartialComposing: Boolean = false
     private var composingUtteranceId: Int = -1
+    private var composingEngineMode: Int = 0
     private var lastCommittedUtteranceId: Int = -1
+    private var deferredNextPartial: DeferredPartial? = null
+    private var deferredTimeoutArmed: Boolean = false
     var lastOfflineUsedMs: Long = 0L
         private set
 
@@ -166,18 +187,39 @@ internal class VoiceSessionController(
     fun isOfflineVoiceRecentlyUsed(windowMs: Long = PREWARM_RECENT_WINDOW_MS): Boolean =
         lastOfflineUsedMs > 0L && (transport.uptimeMs() - lastOfflineUsedMs) <= windowMs
 
-    private fun shouldAutoPrewarmNow(mode: Int): Boolean {
-        val windowMs = when (mode) {
-            KeyboardWanderPrefs.VOICE_STREAMING_ZH -> PREWARM_RECENT_WINDOW_STREAMING_MS
-            KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC -> PREWARM_RECENT_WINDOW_MS
-            else -> return false
+    private fun resolvePrewarmTargetMode(prefs: KeyboardWanderPrefs): Int? {
+        if (state != VoiceContract.STATE_IDLE ||
+            !transport.hasEnoughRamForPrewarm() ||
+            host.isArmorOrPasswordLocked() ||
+            !host.isUserUnlockedSafe()
+        ) return null
+        val mode = prefs.voiceEngineMode
+        return when (mode) {
+            KeyboardWanderPrefs.VOICE_STREAMING_ZH ->
+                if (isOfflineVoiceRecentlyUsed(PREWARM_RECENT_WINDOW_STREAMING_MS)) mode else null
+            KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC -> when {
+                isOfflineVoiceRecentlyUsed(PREWARM_RECENT_WINDOW_MS) -> mode
+                prefs.voiceStreamingFastPreviewEnabled &&
+                    isOfflineVoiceRecentlyUsed(PREWARM_RECENT_WINDOW_STREAMING_MS) &&
+                    OfflineModelRegistry.isStreamingZhReady(context) -> KeyboardWanderPrefs.VOICE_STREAMING_ZH
+                else -> null
+            }
+            KeyboardWanderPrefs.VOICE_WHISPER_SMALL, KeyboardWanderPrefs.VOICE_FIRERED_CTC ->
+                // Never prewarm 358-740 MB models while typing; only prewarm tiny 25 MB Stage-1 Streaming when Two-Pass is ready.
+                if (prefs.voiceStreamingFastPreviewEnabled &&
+                    isOfflineVoiceRecentlyUsed(PREWARM_RECENT_WINDOW_STREAMING_MS) &&
+                    OfflineModelRegistry.isStreamingZhReady(context)
+                ) {
+                    KeyboardWanderPrefs.VOICE_STREAMING_ZH
+                } else {
+                    null
+                }
+            else -> null
         }
-        return state == VoiceContract.STATE_IDLE &&
-            isOfflineVoiceRecentlyUsed(windowMs) &&
-            transport.hasEnoughRamForPrewarm() &&
-            !host.isArmorOrPasswordLocked() &&
-            host.isUserUnlockedSafe()
     }
+
+    private fun shouldAutoPrewarmNow(mode: Int): Boolean =
+        resolvePrewarmTargetMode(host.currentPrefs().copy(voiceEngineMode = mode)) != null
 
     private val bindTimeoutRunnable = Runnable {
         host.runOnUiThreadSafe {
@@ -209,13 +251,41 @@ internal class VoiceSessionController(
         }
     }
 
+    private val deferredPartialTimeoutRunnable = Runnable {
+        host.runOnUiThreadSafe {
+            deferredTimeoutArmed = false
+            val next = deferredNextPartial ?: return@runOnUiThreadSafe
+            deferredNextPartial = null
+            if (activeNonce <= 0L || host.isArmorOrPasswordLocked() || host.isDeviceLockedSafe()) return@runOnUiThreadSafe
+            if (next.utteranceId <= lastCommittedUtteranceId) return@runOnUiThreadSafe
+            if (hasPartialComposing && composingUtteranceId > 0 && next.utteranceId > composingUtteranceId) {
+                host.onFinishPartialComposing()
+                lastCommittedUtteranceId = maxOf(lastCommittedUtteranceId, composingUtteranceId)
+            }
+            hasPartialComposing = true
+            composingUtteranceId = next.utteranceId
+            composingEngineMode = next.engineMode
+            host.onTranscript(next.utteranceId, VoiceContract.PHASE_PARTIAL, next.engineMode, next.text, next.ttftMs)
+        }
+    }
+
+    private fun clearDeferredPartial() {
+        deferredNextPartial = null
+        if (deferredTimeoutArmed) {
+            deferredTimeoutArmed = false
+            transport.cancelDeferredPartialTimeout(deferredPartialTimeoutRunnable)
+        }
+    }
+
     private fun cancelStartTimeout() {
         transport.cancelTimeout(startTimeoutRunnable)
     }
 
     private fun resetUtteranceTracking() {
+        clearDeferredPartial()
         hasPartialComposing = false
         composingUtteranceId = -1
+        composingEngineMode = 0
         lastCommittedUtteranceId = -1
     }
 
@@ -267,12 +337,12 @@ internal class VoiceSessionController(
             }
             prewarmService = svc
             val prefs = host.currentPrefs()
-            if (shouldAutoPrewarmNow(prefs.voiceEngineMode)) {
-                val mode = prefs.voiceEngineMode
+            val targetPrewarm = resolvePrewarmTargetMode(prefs)
+            if (targetPrewarm != null) {
                 val vadX100 = prefs.vadThresholdX100()
                 transport.runIpc {
-                    if (OfflineModelRegistry.isEngineReady(context, mode)) {
-                        runCatching { svc.prewarm(mode, vadX100) }
+                    if (OfflineModelRegistry.isEngineReady(context, targetPrewarm)) {
+                        runCatching { svc.prewarm(targetPrewarm, vadX100) }
                     }
                 }
             }
@@ -377,12 +447,14 @@ internal class VoiceSessionController(
                     val prefs = host.currentPrefs()
                     if (state == VoiceContract.STATE_LOADING && activeNonce > 0L) {
                         launchOnBoundService(activeNonce)
-                    } else if (shouldAutoPrewarmNow(prefs.voiceEngineMode)) {
-                        val mode = prefs.voiceEngineMode
-                        val vadX100 = prefs.vadThresholdX100()
-                        transport.runIpc {
-                            if (OfflineModelRegistry.isEngineReady(context, mode)) {
-                                runCatching { svc.prewarm(mode, vadX100) }
+                    } else {
+                        val targetPrewarm = resolvePrewarmTargetMode(prefs)
+                        if (targetPrewarm != null) {
+                            val vadX100 = prefs.vadThresholdX100()
+                            transport.runIpc {
+                                if (OfflineModelRegistry.isEngineReady(context, targetPrewarm)) {
+                                    runCatching { svc.prewarm(targetPrewarm, vadX100) }
+                                }
                             }
                         }
                     }
@@ -442,10 +514,12 @@ internal class VoiceSessionController(
                         host.onClearPartialComposing()
                         hasPartialComposing = false
                         composingUtteranceId = -1
+                        composingEngineMode = 0
                     }
                     if (utteranceId > lastCommittedUtteranceId) {
                         lastCommittedUtteranceId = utteranceId
                     }
+                    promoteDeferredPartialIfAny()
                     return@runOnUiThreadSafe
                 }
                 if (ttftMs > 0L) {
@@ -454,11 +528,30 @@ internal class VoiceSessionController(
                 cancelStartTimeout()
                 if (phase == VoiceContract.PHASE_PARTIAL) {
                     if (hasPartialComposing && composingUtteranceId > 0 && utteranceId > composingUtteranceId) {
+                        val waitingForTwoPassFinal = (
+                            composingEngineMode == KeyboardWanderPrefs.VOICE_STREAMING_ZH &&
+                                activeEngineMode != KeyboardWanderPrefs.VOICE_STREAMING_ZH
+                            )
+                        if (waitingForTwoPassFinal) {
+                            // Hold next utterance's Stage-1 preview briefly while Stage-2 finishes refining
+                            // the previous sentence so continuous speech gets 100% Stage-2 refinement with 0 dropped words.
+                            deferredNextPartial = DeferredPartial(utteranceId, engineMode, text, ttftMs)
+                            if (!deferredTimeoutArmed) {
+                                deferredTimeoutArmed = true
+                                transport.scheduleDeferredPartialTimeout(
+                                    DEFERRED_PARTIAL_TIMEOUT_MS,
+                                    deferredPartialTimeoutRunnable,
+                                )
+                            }
+                            return@runOnUiThreadSafe
+                        }
                         host.onFinishPartialComposing()
                         lastCommittedUtteranceId = maxOf(lastCommittedUtteranceId, composingUtteranceId)
                     }
                     hasPartialComposing = true
                     composingUtteranceId = utteranceId
+                    composingEngineMode = engineMode
+                    host.onTranscript(utteranceId, phase, engineMode, text, ttftMs)
                 } else {
                     if (hasPartialComposing && composingUtteranceId > 0 && utteranceId > composingUtteranceId) {
                         host.onFinishPartialComposing()
@@ -466,11 +559,13 @@ internal class VoiceSessionController(
                     }
                     hasPartialComposing = false
                     composingUtteranceId = -1
+                    composingEngineMode = 0
                     if (utteranceId > lastCommittedUtteranceId) {
                         lastCommittedUtteranceId = utteranceId
                     }
+                    host.onTranscript(utteranceId, phase, engineMode, text, ttftMs)
+                    promoteDeferredPartialIfAny()
                 }
-                host.onTranscript(utteranceId, phase, engineMode, text, ttftMs)
             }
         }
 
@@ -661,19 +756,29 @@ internal class VoiceSessionController(
         }
     }
 
+    private fun promoteDeferredPartialIfAny() {
+        val next = deferredNextPartial ?: return
+        clearDeferredPartial()
+        if (next.utteranceId <= lastCommittedUtteranceId) return
+        hasPartialComposing = true
+        composingUtteranceId = next.utteranceId
+        composingEngineMode = next.engineMode
+        host.onTranscript(next.utteranceId, VoiceContract.PHASE_PARTIAL, next.engineMode, next.text, next.ttftMs)
+    }
+
     fun prewarmIfReady(sensitive: Boolean, voiceReadyNow: Boolean) {
         val prefs = host.currentPrefs()
-        if (sensitive || !voiceReadyNow || !shouldAutoPrewarmNow(prefs.voiceEngineMode)) return
-        val mode = prefs.voiceEngineMode
+        val targetPrewarm = if (!sensitive && voiceReadyNow) resolvePrewarmTargetMode(prefs) else null
+        if (targetPrewarm == null) return
         val vadX100 = prefs.vadThresholdX100()
         val existing = voiceService
         if (existing != null) {
-            transport.runIpc { runCatching { existing.prewarm(mode, vadX100) } }
+            transport.runIpc { runCatching { existing.prewarm(targetPrewarm, vadX100) } }
             return
         }
         val existingPrewarm = prewarmService
         if (existingPrewarm != null) {
-            transport.runIpc { runCatching { existingPrewarm.prewarm(mode, vadX100) } }
+            transport.runIpc { runCatching { existingPrewarm.prewarm(targetPrewarm, vadX100) } }
             return
         }
         if (!voiceBound && !prewarmBound) {
@@ -690,6 +795,7 @@ internal class VoiceSessionController(
 
     fun interruptUtteranceOnManualInput() {
         if (isActiveListeningOrTranscribing) {
+            clearDeferredPartial()
             if (hasPartialComposing) {
                 if (composingUtteranceId > lastCommittedUtteranceId) {
                     lastCommittedUtteranceId = composingUtteranceId
@@ -697,6 +803,7 @@ internal class VoiceSessionController(
                 host.onFinishPartialComposing()
                 hasPartialComposing = false
                 composingUtteranceId = -1
+                composingEngineMode = 0
             }
             val svc = voiceService
             val nonceToInterrupt = activeNonce
@@ -872,5 +979,6 @@ internal class VoiceSessionController(
         internal const val TOGGLE_DEBOUNCE_MS = 350L
         internal const val PREWARM_RECENT_WINDOW_MS = 3L * 60_000L
         internal const val PREWARM_RECENT_WINDOW_STREAMING_MS = 15L * 60_000L
+        internal const val DEFERRED_PARTIAL_TIMEOUT_MS = 2_200L
     }
 }

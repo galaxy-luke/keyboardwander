@@ -69,4 +69,19 @@ class VoicePreRollRingBufferTest {
         assertEquals(0L, ring.totalWritten)
         assertEquals(0L, ring.lastSegmentEndSample)
     }
+
+    @Test
+    fun copyTailSamples_returnsChronologicalTailAcrossWrapAround() {
+        val ring = VoicePreRollRingBuffer(capacitySamples = 6)
+        assertArrayEquals(floatArrayOf(), ring.copyTailSamples(4), 0.0001f)
+
+        ring.append(floatArrayOf(1f, 2f, 3f))
+        assertArrayEquals(floatArrayOf(2f, 3f), ring.copyTailSamples(2), 0.0001f)
+        assertArrayEquals(floatArrayOf(1f, 2f, 3f), ring.copyTailSamples(10), 0.0001f)
+
+        // Wrap around capacity=6: append 4..10 -> buffer holds [5, 6, 7, 8, 9, 10]
+        ring.append(floatArrayOf(4f, 5f, 6f, 7f, 8f, 9f, 10f))
+        assertArrayEquals(floatArrayOf(7f, 8f, 9f, 10f), ring.copyTailSamples(4), 0.0001f)
+        assertArrayEquals(floatArrayOf(5f, 6f, 7f, 8f, 9f, 10f), ring.copyTailSamples(12), 0.0001f)
+    }
 }

@@ -51,8 +51,8 @@ class VoiceEngineSwitchPanelView(context: Context) : LinearLayout(context) {
     private val choices = listOf(
         EngineChoice(
             KeyboardWanderPrefs.VOICE_STREAMING_ZH,
-            "串流 · Streaming 即時中文 (~25 MB)",
-            "100% 離線 · 真正邊講邊逐字出字、超省記憶體與電力",
+            "串流 · Streaming 純串流極省電 (~25 MB)",
+            "100% 離線 · 可單獨極省電使用；搭配主引擎自動充當第 1 關即時快顯",
         ),
         EngineChoice(
             KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC,

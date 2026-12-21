@@ -83,6 +83,23 @@ class VoicePreRollRingBuffer(
         return out
     }
 
+    /** Copies up to [maxSamples] of the most recently appended audio in chronological order. */
+    fun copyTailSamples(maxSamples: Int): FloatArray {
+        val available = minOf(totalWritten, capacitySamples.toLong()).toInt()
+        val take = minOf(maxSamples.coerceAtLeast(0), available)
+        if (take <= 0) return FloatArray(0)
+        val startSample = totalWritten - take
+        val out = FloatArray(take)
+        val ringStart = (startSample % capacitySamples).toInt()
+        val firstChunk = minOf(take, capacitySamples - ringStart)
+        System.arraycopy(buffer, ringStart, out, 0, firstChunk)
+        val rem = take - firstChunk
+        if (rem > 0) {
+            System.arraycopy(buffer, 0, out, firstChunk, rem)
+        }
+        return out
+    }
+
     fun reset(wipeAction: (FloatArray) -> Unit = { it.fill(0f) }) {
         wipeAction(buffer)
         totalWritten = 0L

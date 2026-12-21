@@ -302,6 +302,7 @@ class ZeroPiiDebugSection(
             rtfX100 = obj.optInt("rtf_x100", 0),
             memPssKb = obj.optInt("mem_pss_kb", 0),
             memDirtyKb = obj.optInt("mem_dirty_kb", 0),
+            twoPass = obj.optBoolean("two_pass", false),
         )
     }
 
@@ -360,6 +361,16 @@ class ZeroPiiDebugSection(
             auditExecutor.execute {
                 try {
                     val targets = ArrayList<File>()
+                    OfflineModelRegistry.resolveStreamingZhDir(activity)?.let { dir ->
+                        listOf(
+                            "encoder-epoch-99-avg-1.int8.onnx",
+                            "decoder-epoch-99-avg-1.int8.onnx",
+                            "joiner-epoch-99-avg-1.int8.onnx",
+                            "tokens.txt",
+                        ).forEach { name ->
+                            File(dir, name).takeIf { it.isFile }?.let { targets.add(it) }
+                        }
+                    }
                     OfflineModelRegistry.resolveZipformerCtcDir(activity)?.let { dir ->
                         listOf("model.int8.onnx", "tokens.txt").forEach { name ->
                             File(dir, name).takeIf { it.isFile }?.let { targets.add(it) }
@@ -379,7 +390,7 @@ class ZeroPiiDebugSection(
                     if (targets.isEmpty()) {
                         activity.runOnUiThread {
                             if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
-                            statusTv.text = "尚未下載離線語音模型包（Zipformer-CTC / Whisper-small / FireRedASR2-CTC），可於「本機離線 AI 模型（語音 ＆ 手寫 ＆ 翻譯）」下載後執行 512-bit 完整性核驗。"
+                            statusTv.text = "尚未下載離線語音模型包（Streaming Zipformer / Zipformer-CTC / Whisper-small / FireRedASR2-CTC），可於「本機離線 AI 模型（語音 ＆ 手寫 ＆ 翻譯）」下載後執行 512-bit 完整性核驗。"
                             hashOutputTv.visibility = android.view.View.GONE
                         }
                         return@execute
@@ -445,6 +456,7 @@ class ZeroPiiDebugSection(
             put("key_sound_enabled", prefs.keySoundEnabled)
             put("key_sound_profile", prefs.keySoundProfile)
             put("voice_spoken_punct_enabled", prefs.voiceSpokenPunctuationEnabled)
+            put("voice_streaming_fast_preview_enabled", prefs.voiceStreamingFastPreviewEnabled)
             put("voice_noise_filter_level", prefs.voiceNoiseFilterLevel)
             put("voice_capsule_color", prefs.voiceCapsuleColor)
             put("streaming_zh_installed", OfflineModelRegistry.isStreamingZhReady(activity))

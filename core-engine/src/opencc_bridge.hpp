@@ -24,6 +24,9 @@ class OpenCcBridge {
 
   bool setMode(fk_opencc_mode_t mode) {
     if (mode == FK_OPENCC_OFF) {
+      // Redundant OFF -> OFF on focus switch must NOT evict cached voice/translate s2tw converter;
+      // only unload on an active Simplified -> Traditional toggle (or under trim_memory()).
+      if (mode_ == FK_OPENCC_OFF) return true;
       mode_ = FK_OPENCC_OFF;
       unload();
       return true;
@@ -38,7 +41,9 @@ class OpenCcBridge {
   }
 
   fk_opencc_mode_t mode() const { return mode_; }
-  bool isLoaded() const { return loaded_mode_ != FK_OPENCC_OFF; }
+  bool isLoaded() const {
+    return loaded_mode_ != FK_OPENCC_OFF || aux_loaded_mode_ != FK_OPENCC_OFF;
+  }
 
   std::string convert(const std::string& input) {
     if (mode_ == FK_OPENCC_OFF || input.empty()) return input;

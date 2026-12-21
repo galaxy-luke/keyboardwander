@@ -110,9 +110,9 @@ object VoiceTranscriptGuard {
             if (cp == ' '.code && i > 0 && i + 1 < collapsed.length) {
                 val prevCp = Character.codePointBefore(collapsed, i)
                 val nextCp = Character.codePointAt(collapsed, i + 1)
-                val dropSpace = (isCjkIdeograph(prevCp) && isCjkIdeograph(nextCp)) ||
-                    (isCjkIdeograph(prevCp) && isCjkPunctuation(nextCp)) ||
-                    (isCjkPunctuation(prevCp) && isCjkIdeograph(nextCp)) ||
+                val dropSpace = (isCjkCharOrRadical(prevCp) && isCjkCharOrRadical(nextCp)) ||
+                    (isCjkCharOrRadical(prevCp) && isCjkPunctuation(nextCp)) ||
+                    (isCjkPunctuation(prevCp) && isCjkCharOrRadical(nextCp)) ||
                     (isCjkPunctuation(prevCp) && isCjkPunctuation(nextCp))
                 if (dropSpace) {
                     i++
@@ -125,6 +125,26 @@ object VoiceTranscriptGuard {
         val cleaned = sb.toString().trim()
         if (cleaned.isEmpty() || cleaned.codePoints().noneMatch { Character.isLetterOrDigit(it) }) return ""
         return cleaned
+    }
+
+    /**
+     * Resolves Two-Pass final transcript without letting the lightweight Stage-1 streaming model
+     * interfere with or veto the high-accuracy Stage-2 engine:
+     *  - CTC engines (Zipformer-CTC / FireRedASR2-CTC) are zero-hallucination: unconditionally return Stage-2.
+     *  - Whisper-small runs independent hallucination filtering only; falls back to Stage-1 draft solely when
+     *    Whisper was filtered down to empty text so genuine speech is never silently erased.
+     */
+    fun resolveTwoPassFinal(
+        stage1Draft: String,
+        stage2Text: String,
+        stage2EngineMode: Int,
+    ): String {
+        return if (stage2EngineMode == KeyboardWanderPrefs.VOICE_WHISPER_SMALL) {
+            val cleanedStage2 = sanitizeWhisperText(stage2Text)
+            if (cleanedStage2.isNotEmpty()) cleanedStage2 else sanitizeCtcText(stage1Draft)
+        } else {
+            sanitizeCtcText(stage2Text)
+        }
     }
 
     fun shouldSkipWhisperRefinement(zipformerDraft: String, activeSpeechMs: Long): Boolean {
@@ -345,6 +365,12 @@ object VoiceTranscriptGuard {
             cp in 0xF900..0xFAFF ||
             cp in 0x20000..0x323AF ||
             cp in 0x2F800..0x2FA1F
+
+    private fun isCjkRadical(cp: Int): Boolean =
+        cp in 0x2E80..0x2EFF || cp in 0x2F00..0x2FDF
+
+    private fun isCjkCharOrRadical(cp: Int): Boolean =
+        isCjkIdeograph(cp) || isCjkRadical(cp)
 
     private fun isCjkPunctuation(cp: Int): Boolean =
         cp in 0x3001..0x303F || cp in 0xFF01..0xFF60

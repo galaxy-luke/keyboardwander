@@ -28,8 +28,8 @@ object VoiceContract {
     const val ERR_ENGINE_ERR = 5
     const val DETAIL_SERVICE_RESTARTING = "service_restarting"
 
-    // Audio metering cadence & countdown window
-    const val LEVEL_EMIT_INTERVAL_MS = 45L
+    // Audio metering cadence & countdown window (~16.7 Hz keeps waveform fluid while cutting Binder IPC)
+    const val LEVEL_EMIT_INTERVAL_MS = 60L
     const val SYSTEM_RMS_EMIT_INTERVAL_MS = 40L
     const val SILENCE_COUNTDOWN_WINDOW_MS = 3_500L
 }

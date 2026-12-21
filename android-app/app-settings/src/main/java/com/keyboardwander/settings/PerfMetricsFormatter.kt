@@ -32,6 +32,7 @@ internal data class VoiceDiagSnapshot(
     val rtfX100: Int,
     val memPssKb: Int = 0,
     val memDirtyKb: Int = 0,
+    val twoPass: Boolean = false,
 )
 
 /**
@@ -98,7 +99,15 @@ internal object PerfMetricsFormatter {
             sb.append("尚無語音推論紀錄（啟用離線語音後自動更新）")
         } else {
             val rtfStr = String.format(Locale.US, "%.2f×", voice.rtfX100 / 100.0)
-            sb.append("引擎：${voiceEngineLabel(voice.engineMode)}\n")
+            val twoPassSuffix = if (voice.twoPass &&
+                voice.engineMode != KeyboardWanderPrefs.VOICE_STREAMING_ZH &&
+                voice.engineMode != KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM
+            ) {
+                "（雙關：25MB 串流快顯 → 停頓單次精修）"
+            } else {
+                ""
+            }
+            sb.append("引擎：${voiceEngineLabel(voice.engineMode)}$twoPassSuffix\n")
             sb.append("首字耗時 TTFT：${voice.ttftMs} ms · 即時倍速 RTF：$rtfStr\n")
             if (voice.memPssKb > 0 || voice.memDirtyKb > 0) {
                 val pssMb = String.format(Locale.US, "%.1f MB", voice.memPssKb / 1024.0)

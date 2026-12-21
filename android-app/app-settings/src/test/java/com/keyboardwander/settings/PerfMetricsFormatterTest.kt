@@ -86,4 +86,25 @@ class PerfMetricsFormatterTest {
         assertTrue(text.contains("極速 Zipformer-CTC"))
         assertTrue(text.contains("異常 [OOM]（累計 2） · commit:OOM:OutOfMemoryError"))
     }
+
+    @Test
+    fun formatSummary_marksTwoPassFastPreviewWhenActive() {
+        val text = PerfMetricsFormatter.formatSummary(
+            ime = null,
+            voice = VoiceDiagSnapshot(
+                engineMode = KeyboardWanderPrefs.VOICE_FIRERED_CTC,
+                errorCode = "",
+                diag = "",
+                errors = 0,
+                ttftMs = 640,
+                rtfX100 = 18,
+                memPssKb = 1_048_576,
+                memDirtyKb = 900_000,
+                twoPass = true,
+            ),
+            vaultMounted = true,
+            vaultHwTier = "StrongBox",
+        )
+        assertTrue(text.contains("旗艦 FireRedASR2-CTC（雙關：25MB 串流快顯 → 停頓單次精修）"))
+    }
 }

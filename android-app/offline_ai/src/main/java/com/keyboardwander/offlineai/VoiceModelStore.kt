@@ -28,7 +28,10 @@ import kotlin.math.abs
  * Thread-safe native sherpa-onnx model lifecycle manager for offline ASR tiers
  * (Zipformer-CTC 2025, Whisper-small int8, FireRedASR2-CTC zh_en), streaming Zipformer-zh-14M,
  * and Silero VAD.
- * Holds at most ONE ASR recognizer (offline OR online) resident in RAM at any time.
+ *
+ * Uses separate locks for [offlineRecognizer] and [onlineRecognizer] so Two-Pass Fast Display
+ * (25 MB Streaming Stage-1 + Heavy Offline Stage-2) can run concurrently without lock contention,
+ * while strictly releasing unused models when co-residency is not requested.
  */
 internal class VoiceModelStore(
     private val assets: AssetManager,
@@ -59,9 +62,17 @@ internal class VoiceModelStore(
          */
         internal fun resolveOptimalDecodeThreads(availableProcessors: Int = Runtime.getRuntime().availableProcessors()): Int =
             if (availableProcessors >= 8) 3 else 2
+
+        /**
+         * Lightweight 25 MB streaming Zipformer-zh-14M achieves ~0.10-0.12x RTF with 2 threads
+         * while avoiding CPU contention when running alongside Stage-2 offline refinement.
+         */
+        internal fun resolveStreamingDecodeThreads(): Int = 2
     }
 
-    private val recognizerLock = Any()
+    // Never nest offlineLock and onlineLock; always acquire sequentially if releasing both.
+    private val offlineLock = Any()
+    private val onlineLock = Any()
     private val vadLock = Any()
 
     private var offlineRecognizer: OfflineRecognizer? = null
@@ -198,11 +209,21 @@ internal class VoiceModelStore(
         onlineRecognizer = null
     }
 
-    fun releaseOfflineOnly() {
-        synchronized(recognizerLock) {
+    fun releaseOfflineRecognizer() {
+        synchronized(offlineLock) {
             releaseOfflineLocked()
+        }
+    }
+
+    fun releaseOnlineRecognizer() {
+        synchronized(onlineLock) {
             releaseOnlineLocked()
         }
+    }
+
+    fun releaseOfflineOnly() {
+        releaseOfflineRecognizer()
+        releaseOnlineRecognizer()
     }
 
     fun releaseAll() {
@@ -269,13 +290,14 @@ internal class VoiceModelStore(
     fun ensureOfflineRecognizer(
         engineMode: Int,
         modelDir: File,
+        keepOnlineCoResident: Boolean = false,
         isCancelled: () -> Boolean = { false },
     ): Boolean {
-        synchronized(recognizerLock) {
+        if (!keepOnlineCoResident) {
+            releaseOnlineRecognizer()
+        }
+        synchronized(offlineLock) {
             if (offlineRecognizer != null && loadedEngineMode == engineMode) return true
-            // Release any previously loaded engine (offline OR online) BEFORE allocating the next one
-            // so switching between tiers never double-allocates RAM.
-            releaseOnlineLocked()
             releaseOfflineLocked()
             if (isCancelled()) return false
 
@@ -334,17 +356,20 @@ internal class VoiceModelStore(
     fun ensureOnlineRecognizer(
         engineMode: Int,
         modelDir: File,
+        keepOfflineCoResident: Boolean = false,
         isCancelled: () -> Boolean = { false },
     ): Boolean {
         if (engineMode != KeyboardWanderPrefs.VOICE_STREAMING_ZH) return false
-        synchronized(recognizerLock) {
+        if (!keepOfflineCoResident) {
+            releaseOfflineRecognizer()
+        }
+        synchronized(onlineLock) {
             if (onlineRecognizer != null && loadedOnlineEngineMode == engineMode) return true
-            releaseOfflineLocked()
             releaseOnlineLocked()
             if (isCancelled()) return false
 
             val providerSpec = resolveCpuProviderSpec()
-            val decodeThreads = resolveOptimalDecodeThreads()
+            val decodeThreads = resolveStreamingDecodeThreads()
             val transducer = OnlineTransducerModelConfig(
                 encoder = File(modelDir, "encoder-epoch-99-avg-1.int8.onnx").absolutePath,
                 decoder = File(modelDir, "decoder-epoch-99-avg-1.int8.onnx").absolutePath,
@@ -387,14 +412,14 @@ internal class VoiceModelStore(
         val decodeMs: Long,
     )
 
-    fun createOnlineStream(engineMode: Int): OnlineStream? = synchronized(recognizerLock) {
+    fun createOnlineStream(engineMode: Int): OnlineStream? = synchronized(onlineLock) {
         val recog = onlineRecognizer ?: return@synchronized null
         if (loadedOnlineEngineMode != engineMode) return@synchronized null
         recog.createStream("")
     }
 
     fun resetOnlineStream(stream: OnlineStream) {
-        synchronized(recognizerLock) {
+        synchronized(onlineLock) {
             runCatching { onlineRecognizer?.reset(stream) }
         }
     }
@@ -404,7 +429,8 @@ internal class VoiceModelStore(
         samples: FloatArray,
         engineMode: Int,
         finishStream: Boolean = false,
-    ): OnlineStepResult? = synchronized(recognizerLock) {
+        checkEndpoint: Boolean = true,
+    ): OnlineStepResult? = synchronized(onlineLock) {
         val recog = onlineRecognizer ?: return@synchronized null
         if (loadedOnlineEngineMode != engineMode) return@synchronized null
         val t0 = SystemClock.elapsedRealtime()
@@ -424,7 +450,7 @@ internal class VoiceModelStore(
             recog.decode(stream)
         }
         val raw = recog.getResult(stream).text.trim()
-        val endpoint = if (finishStream) false else recog.isEndpoint(stream)
+        val endpoint = if (finishStream || !checkEndpoint) false else recog.isEndpoint(stream)
         if (endpoint) {
             recog.reset(stream)
         }
@@ -438,7 +464,7 @@ internal class VoiceModelStore(
 
     fun decodeOfflineSamples(samples: FloatArray, engineMode: Int): String {
         if (samples.size < MIN_VALID_DECODE_SAMPLES) return ""
-        synchronized(recognizerLock) {
+        synchronized(offlineLock) {
             val recog = offlineRecognizer ?: return ""
             if (loadedEngineMode != engineMode) return ""
             val padded: FloatArray? = if (samples.size < MIN_CONV_SAFE_SAMPLES) {

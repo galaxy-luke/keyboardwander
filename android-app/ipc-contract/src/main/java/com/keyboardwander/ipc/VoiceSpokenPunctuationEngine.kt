@@ -1,5 +1,7 @@
 package com.keyboardwander.ipc
 
+import java.util.concurrent.ConcurrentHashMap
+
 /**
  * Pure Kotlin spoken punctuation & custom word->symbol/phrase replacement engine.
  * Works identically across all offline ASR tiers and Google Voice IME output.
@@ -94,16 +96,32 @@ object VoiceSpokenPunctuationEngine {
         val isPureAsciiWord: Boolean,
     )
 
-    fun apply(
-        text: String,
-        enabled: Boolean,
-        builtinMask: Int,
-        customRules: List<CustomRule> = emptyList(),
-        allowNewline: Boolean = true,
-        precedingChar: Char? = null,
-    ): String {
-        if (!enabled || text.isEmpty()) return text
+    private data class CustomRuleCacheEntry(
+        val mask: Int,
+        val customRules: List<CustomRule>,
+        val ordered: List<CompiledRule>,
+    )
 
+    private val builtinOnlyCache = ConcurrentHashMap<Int, List<CompiledRule>>()
+    @Volatile private var lastCustomRuleCache: CustomRuleCacheEntry? = null
+
+    private fun resolveCompiledRules(safeMask: Int, customRules: List<CustomRule>): List<CompiledRule> {
+        if (customRules.isEmpty()) {
+            return builtinOnlyCache.computeIfAbsent(safeMask) { mask ->
+                compileOrderedRules(mask, emptyList())
+            }
+        }
+        val cached = lastCustomRuleCache
+        if (cached != null && cached.mask == safeMask && cached.customRules == customRules) {
+            return cached.ordered
+        }
+        val snapshot = customRules.toList()
+        val compiled = compileOrderedRules(safeMask, snapshot)
+        lastCustomRuleCache = CustomRuleCacheEntry(safeMask, snapshot, compiled)
+        return compiled
+    }
+
+    private fun compileOrderedRules(safeMask: Int, customRules: List<CustomRule>): List<CompiledRule> {
         val merged = LinkedHashMap<String, CompiledRule>()
         // Custom rules take precedence over built-in triggers sharing the same lowercase spoken text
         for (rule in customRules.take(MAX_CUSTOM_RULES)) {
@@ -118,7 +136,6 @@ object VoiceSpokenPunctuationEngine {
                 isPureAsciiWord = isPureAsciiWord(spoken),
             )
         }
-        val safeMask = builtinMask and KeyboardWanderPrefs.VOICE_PUNCT_MASK_ALL
         for (spec in BUILTIN_SPECS) {
             if ((safeMask and spec.bit) == 0) continue
             for (trigger in spec.triggers) {
@@ -134,9 +151,23 @@ object VoiceSpokenPunctuationEngine {
                 }
             }
         }
-        if (merged.isEmpty()) return text
+        return if (merged.isEmpty()) emptyList() else merged.values.sortedByDescending { it.spoken.length }
+    }
 
-        val ordered = merged.values.sortedByDescending { it.spoken.length }
+    fun apply(
+        text: String,
+        enabled: Boolean,
+        builtinMask: Int,
+        customRules: List<CustomRule> = emptyList(),
+        allowNewline: Boolean = true,
+        precedingChar: Char? = null,
+    ): String {
+        if (!enabled || text.isEmpty()) return text
+
+        val safeMask = builtinMask and KeyboardWanderPrefs.VOICE_PUNCT_MASK_ALL
+        val ordered = resolveCompiledRules(safeMask, customRules)
+        if (ordered.isEmpty()) return text
+
         val protectedRanges = findProtectedRanges(text)
 
         val sb = StringBuilder(text.length)

@@ -319,14 +319,27 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
                 val tSec = ((SystemClock.elapsedRealtime() - animStartMs).coerceAtLeast(0L)) / 1000.0
                 pulseFraction = (0.5 - 0.5 * kotlin.math.cos(tSec * Math.PI / 0.9)).toFloat()
                 stepEnvelope()
-                invalidate()
-                if (smoothedLevel < 0.005f && targetLevel == 0f) {
-                    postDelayed(this, 80L)
-                } else {
-                    // Cap active waveform redraws to ~30 FPS (prevents 120Hz CPU burn in :ime during voice decode)
-                    postDelayed(this, 33L)
+                val settledQuiet = isWaveSettledQuiet()
+                if (settledQuiet) {
+                    pulseFraction = 0f
+                    energyTrail.fill(0f)
+                    invalidate()
+                    // Hibernate completely during flat silence (0% :ime CPU & GPU wakeups until speech resumes)
+                    tickerRunning = false
+                    return
                 }
+                invalidate()
+                // Cap active waveform redraws to ~20 FPS (cuts RenderThread/GPU load by ~33% in :ime while staying fluid)
+                postDelayed(this, 50L)
             }
+        }
+
+        private fun isWaveSettledQuiet(): Boolean {
+            if (targetLevel > 0f || smoothedLevel >= 0.005f) return false
+            for (i in 0 until barCount) {
+                if (energyTrail[i] >= 0.005f) return false
+            }
+            return true
         }
 
         private val capsulePaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -395,7 +408,8 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
             val shouldRun = (state == VoiceContract.STATE_LISTENING &&
                 isAttachedToWindow &&
                 visibility == View.VISIBLE &&
-                windowVisibility == View.VISIBLE)
+                windowVisibility == View.VISIBLE &&
+                !isWaveSettledQuiet())
             if (shouldRun) {
                 startListeningLoop()
             } else {
@@ -435,8 +449,8 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
             smoothedLevel += (desired - smoothedLevel) * alpha
             if (smoothedLevel < 0.005f) smoothedLevel = 0f
 
-            // Shift scrolling energy trail across the 11 bars for a crisp traveling-wave sweep (~396ms)
-            if (lastTrailShiftMs == 0L || now - lastTrailShiftMs >= 36L) {
+            // Shift scrolling energy trail across the 11 bars (~550ms sweep at 20 FPS)
+            if (lastTrailShiftMs == 0L || now - lastTrailShiftMs >= 50L) {
                 lastTrailShiftMs = now
                 for (i in barCount - 1 downTo 1) {
                     energyTrail[i] = energyTrail[i - 1]
@@ -449,15 +463,17 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
 
         fun updateLevel(lvl: Int, speech: Boolean) {
             val now = SystemClock.elapsedRealtime()
-            if (now - lastRxThrottleMs < 25L && !speech) return
+            if (now - lastRxThrottleMs < 40L && !speech) return
             lastRxThrottleMs = now
             lastLevelRxMs = now
             speechActive = speech
             // Keep quiet/background noise strictly flat below the quiet floor so
             // active voice capture stands out with dramatic dynamic contrast.
             targetLevel = computeTargetLevel(lvl, speech)
-            syncLoopRunning()
-            if (!tickerRunning) invalidate()
+            if (targetLevel > 0f || smoothedLevel >= 0.005f) {
+                syncLoopRunning()
+                if (!tickerRunning) invalidate()
+            }
         }
 
         fun pulseSpeechActivity() {

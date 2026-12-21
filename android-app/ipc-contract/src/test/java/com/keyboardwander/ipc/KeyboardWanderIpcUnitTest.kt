@@ -783,6 +783,15 @@ class KeyboardWanderIpcUnitTest {
         assertTrue(KeyboardWanderPrefs.isOfflineVoiceMode(KeyboardWanderPrefs.VOICE_STREAMING_ZH))
         assertFalse(KeyboardWanderPrefs.isOfflineVoiceMode(KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM))
 
+        // Schema v16 Two-Pass fast preview flag defaults true and round-trips cleanly
+        assertTrue(KeyboardWanderPrefs().voiceStreamingFastPreviewEnabled)
+        val disabledProps = KeyboardWanderPrefs.toProperties(
+            KeyboardWanderPrefs(voiceStreamingFastPreviewEnabled = false),
+        )
+        assertFalse(KeyboardWanderPrefs.fromProperties(disabledProps).voiceStreamingFastPreviewEnabled)
+        val legacyWithoutKey = Properties().apply { setProperty("schemaVersion", "15") }
+        assertTrue(KeyboardWanderPrefs.fromProperties(legacyWithoutKey).voiceStreamingFastPreviewEnabled)
+
         val low = Properties().apply {
             setProperty("schemaVersion", KeyboardWanderPrefs.CURRENT_SCHEMA_VERSION.toString())
             setProperty("voiceEngineMode", "0")

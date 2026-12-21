@@ -247,6 +247,18 @@ class KeyboardWanderImeService : InputMethodService() {
     private var currentComposingPreview: String = ""
     private var lastMissingTranslateLangs: List<String> = emptyList()
     private var lastVoicePartialConverted: String = ""
+    private data class PendingVoicePartial(
+        val utteranceId: Int,
+        val engineMode: Int,
+        val text: String,
+    )
+    private var pendingVoicePartial: PendingVoicePartial? = null
+    private var lastVoicePartialApplyMs: Long = 0L
+    private val voicePartialFlushRunnable = Runnable {
+        val pending = pendingVoicePartial ?: return@Runnable
+        pendingVoicePartial = null
+        applyVoicePartialNow(pending.text)
+    }
     private val txReqIdGen = AtomicLong(1L)
     @Volatile private var txLastAppliedReqId: Long = 0L
     private var txService: ITranslateService? = null
@@ -635,6 +647,7 @@ class KeyboardWanderImeService : InputMethodService() {
                     handleVoiceTranscript(utteranceId, phase, engineMode, text)
                 }
                 override fun onFinishPartialComposing() {
+                    flushPendingVoicePartialNow()
                     if (translateModeActive && lastVoicePartialConverted.isNotEmpty()) {
                         appendToTranslateSource(lastVoicePartialConverted, immediate = true)
                     } else {
@@ -2813,10 +2826,20 @@ class KeyboardWanderImeService : InputMethodService() {
     }
 
     private fun clearVoiceDraftCache() {
+        pendingVoicePartial = null
+        mainHandler.removeCallbacks(voicePartialFlushRunnable)
+        lastVoicePartialApplyMs = 0L
         lastVoicePartialConverted = ""
     }
 
-    private fun handleVoiceTranscript(utteranceId: Int, phase: Int, engineMode: Int, text: String) {
+    private fun flushPendingVoicePartialNow() {
+        val pending = pendingVoicePartial ?: return
+        pendingVoicePartial = null
+        mainHandler.removeCallbacks(voicePartialFlushRunnable)
+        applyVoicePartialNow(pending.text)
+    }
+
+    private fun applyVoicePartialNow(text: String) {
         val ic = currentInputConnection ?: return
         val converted = convertVoiceOutput(text)
         val customRules = if (isLearningBlocked() || isPasswordField) emptyList() else cachedVoicePunctRules
@@ -2828,42 +2851,70 @@ class KeyboardWanderImeService : InputMethodService() {
             allowNewline = enterIsNewlineMode,
             precedingChar = lastCommittedTail.lastOrNull(),
         )
+        lastVoicePartialApplyMs = SystemClock.elapsedRealtime()
+        lastVoicePartialConverted = processed
+        if (translateModeActive) {
+            translateBar.setSourceDisplay(
+                translateSourceBuf.toString(),
+                processed.replace("\n", " ↵ "),
+                translating = false,
+            )
+            return
+        }
+        // Render streaming draft in muted grey + underline (MASTER-BLUEPRINT §3.1) until finalized
+        val displayPreview = processed.replace("\n", " ↵ ")
+        val draft = SpannableString(displayPreview).apply {
+            setSpan(ForegroundColorSpan(0xFF88929A.toInt()), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(UnderlineSpan(), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        ic.setComposingText(draft, 1)
+    }
+
+    private fun handleVoiceTranscript(utteranceId: Int, phase: Int, engineMode: Int, text: String) {
         if (phase == VoiceContract.PHASE_PARTIAL && ::voiceBar.isInitialized) {
             voiceBar.notifyTranscriptActivity()
         }
         if (phase == VoiceContract.PHASE_PARTIAL) {
-            lastVoicePartialConverted = processed
-            if (translateModeActive) {
-                translateBar.setSourceDisplay(
-                    translateSourceBuf.toString(),
-                    processed.replace("\n", " ↵ "),
-                    translating = false,
-                )
-                return
+            // Coalesce high-frequency streaming partial bursts to ~8 UI/OpenCC updates/sec (120ms)
+            // while keeping the very first partial of every utterance at 0ms extra latency.
+            val now = SystemClock.elapsedRealtime()
+            val elapsed = now - lastVoicePartialApplyMs
+            if (lastVoicePartialApplyMs == 0L || elapsed >= VOICE_PARTIAL_THROTTLE_MS) {
+                pendingVoicePartial = null
+                mainHandler.removeCallbacks(voicePartialFlushRunnable)
+                applyVoicePartialNow(text)
+            } else {
+                pendingVoicePartial = PendingVoicePartial(utteranceId, engineMode, text)
+                mainHandler.removeCallbacks(voicePartialFlushRunnable)
+                mainHandler.postDelayed(voicePartialFlushRunnable, (VOICE_PARTIAL_THROTTLE_MS - elapsed).coerceAtLeast(16L))
             }
-            // Render streaming draft in muted grey + underline (MASTER-BLUEPRINT §3.1) until finalized
-            val displayPreview = processed.replace("\n", " ↵ ")
-            val draft = SpannableString(displayPreview).apply {
-                setSpan(ForegroundColorSpan(0xFF88929A.toInt()), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                setSpan(UnderlineSpan(), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            }
-            ic.setComposingText(draft, 1)
-        } else {
-            clearVoiceDraftCache()
-            if (processed.isEmpty()) {
-                if (!translateModeActive) {
-                    ic.setComposingText("", 1)
-                }
-                return
-            }
-            if (translateModeActive) {
-                appendToTranslateSource(processed, immediate = true)
-                return
-            }
-            ic.commitText(processed, 1)
-            recordLocalCommittedTail(processed)
-            refreshNextWordPredictions(processed)
+            return
         }
+        val ic = currentInputConnection ?: return
+        clearVoiceDraftCache()
+        val converted = convertVoiceOutput(text)
+        val customRules = if (isLearningBlocked() || isPasswordField) emptyList() else cachedVoicePunctRules
+        val processed = VoiceSpokenPunctuationEngine.apply(
+            text = converted,
+            enabled = prefs.voiceSpokenPunctuationEnabled,
+            builtinMask = prefs.voiceBuiltinPunctMask,
+            customRules = customRules,
+            allowNewline = enterIsNewlineMode,
+            precedingChar = lastCommittedTail.lastOrNull(),
+        )
+        if (processed.isEmpty()) {
+            if (!translateModeActive) {
+                ic.setComposingText("", 1)
+            }
+            return
+        }
+        if (translateModeActive) {
+            appendToTranslateSource(processed, immediate = true)
+            return
+        }
+        ic.commitText(processed, 1)
+        recordLocalCommittedTail(processed)
+        refreshNextWordPredictions(processed)
     }
 
     private fun syncVoicePunctPromptStrip(voiceOpen: Boolean) {
@@ -5189,6 +5240,8 @@ class KeyboardWanderImeService : InputMethodService() {
     }
 
     companion object {
+        private const val VOICE_PARTIAL_THROTTLE_MS = 120L
+
         internal data class HorizontalEdgePaddingPx(
             val bodyLeftPx: Int,
             val bodyRightPx: Int,

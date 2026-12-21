@@ -1,6 +1,7 @@
 package com.keyboardwander.offlineai
 
 import android.Manifest
+import android.app.ActivityManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -27,9 +28,11 @@ import com.keyboardwander.ipc.VoiceAudioMeter
 import com.keyboardwander.ipc.VoiceContract
 import com.keyboardwander.ipc.VoiceErrorClassifier
 import com.keyboardwander.ipc.VoicePreRollRingBuffer
+import com.keyboardwander.ipc.VoiceTranscriptGuard
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.BlockingQueue
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.RejectedExecutionHandler
@@ -83,7 +86,12 @@ class OfflineVoiceService : Service() {
         private const val MIN_PREVIEW_SAMPLES = (SAMPLE_RATE * 0.20f).toInt()
         private const val MIN_COMMIT_SAMPLES = (SAMPLE_RATE * 0.22f).toInt()
         private const val STREAM_RING_CAPACITY_SAMPLES = SAMPLE_RATE * 10 // 10s ring buffer (~640 KB)
+        private const val TWO_PASS_STAGE1_RING_CAPACITY = SAMPLE_RATE * 6 // 6s ring buffer (~384 KB)
+        private const val STREAM_BATCH_MIN_SAMPLES = 2_560 // 160ms batch -> ~6 wakes/sec instead of 31/sec
         private const val STREAM_DRAIN_CHUNK_SAMPLES = 4_096 // ~256ms max per decode slice
+        private const val STREAM_SILENCE_GATE_HOLD_MS = 1_400L // Keep feeding silence after speech so 0.9s endpoint fires cleanly
+        private const val TWO_PASS_MIN_AVAIL_RAM_BYTES = 1_536L * 1024L * 1024L
+        private const val TWO_PASS_MIN_AVAIL_RAM_FIRERED_BYTES = 1_792L * 1024L * 1024L
         private const val IDLE_TTL_MS = 45_000L
         private const val MAX_PENDING_DECODE_TASKS = 2
         private const val MAX_PENDING_COMMIT_TASKS = 4
@@ -158,6 +166,15 @@ class OfflineVoiceService : Service() {
             (r as? CancellableDecodeTask)?.cancelAndScrub()
         },
     )
+    private val streamPreviewQueue = LinkedBlockingQueue<Runnable>()
+    private val streamPreviewWorker = namedSingleWorker(
+        name = "fk-voice-fast",
+        androidPriority = Process.THREAD_PRIORITY_BACKGROUND,
+        queue = streamPreviewQueue,
+        rejectedHandler = RejectedExecutionHandler { r, _ ->
+            (r as? CancellableDecodeTask)?.cancelAndScrub()
+        },
+    )
     private val modelLoader = namedSingleWorker("fk-voice-load", Process.THREAD_PRIORITY_BACKGROUND)
     private val stopSignalWorker = namedSingleWorker("fk-voice-stop", Process.THREAD_PRIORITY_DEFAULT)
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -186,16 +203,30 @@ class OfflineVoiceService : Service() {
     @Volatile private var fgsPromoteNonce: Long = 0L
     @Volatile private var fgsPromoteLatch: CountDownLatch? = null
 
+    private fun hasEnoughRamForTwoPass(engineMode: Int): Boolean = runCatching {
+        val am = getSystemService(ACTIVITY_SERVICE) as? ActivityManager ?: return@runCatching false
+        val mi = ActivityManager.MemoryInfo()
+        am.getMemoryInfo(mi)
+        val minAvail = if (engineMode == KeyboardWanderPrefs.VOICE_FIRERED_CTC) {
+            TWO_PASS_MIN_AVAIL_RAM_FIRERED_BYTES
+        } else {
+            TWO_PASS_MIN_AVAIL_RAM_BYTES
+        }
+        !mi.lowMemory && mi.availMem >= minAvail
+    }.getOrDefault(false)
+
     private fun persistVoiceDiagSnapshot(
         engineMode: Int,
         errorCode: String,
         diagSummary: String,
+        twoPassActive: Boolean = false,
     ) {
         runCatching {
             val mi = Debug.MemoryInfo()
             Debug.getMemoryInfo(mi)
             val diagJson = JSONObject().apply {
                 put("engine_mode", engineMode)
+                put("two_pass", twoPassActive)
                 put("error_code", errorCode)
                 put("diag", diagSummary)
                 put("errors", errorCount)
@@ -257,6 +288,13 @@ class OfflineVoiceService : Service() {
         for (r in decodeQueue) {
             if (r is CancellableDecodeTask && r.sessionNonce <= maxNonce) {
                 if (decodeQueue.remove(r)) {
+                    r.cancelAndScrub()
+                }
+            }
+        }
+        for (r in streamPreviewQueue) {
+            if (r is CancellableDecodeTask && r.sessionNonce <= maxNonce) {
+                if (streamPreviewQueue.remove(r)) {
                     r.cancelAndScrub()
                 }
             }
@@ -356,9 +394,27 @@ class OfflineVoiceService : Service() {
                     }
                     if (cancelled()) return@execute
                     if (engineMode == KeyboardWanderPrefs.VOICE_STREAMING_ZH) {
-                        modelStore.ensureOnlineRecognizer(engineMode, modelDir, isCancelled = cancelled)
+                        val prefs = KeyboardWanderPrefs.load(this@OfflineVoiceService)
+                        val keepOffline = prefs.voiceStreamingFastPreviewEnabled &&
+                            prefs.voiceEngineMode != KeyboardWanderPrefs.VOICE_STREAMING_ZH &&
+                            hasEnoughRamForTwoPass(prefs.voiceEngineMode)
+                        modelStore.ensureOnlineRecognizer(
+                            engineMode,
+                            modelDir,
+                            keepOfflineCoResident = keepOffline,
+                            isCancelled = cancelled,
+                        )
                     } else {
-                        modelStore.ensureOfflineRecognizer(engineMode, modelDir, isCancelled = cancelled)
+                        val prefs = KeyboardWanderPrefs.load(this@OfflineVoiceService)
+                        val keepOnline = prefs.voiceStreamingFastPreviewEnabled &&
+                            OfflineModelRegistry.isStreamingZhReady(this@OfflineVoiceService) &&
+                            hasEnoughRamForTwoPass(engineMode)
+                        modelStore.ensureOfflineRecognizer(
+                            engineMode,
+                            modelDir,
+                            keepOnlineCoResident = keepOnline,
+                            isCancelled = cancelled,
+                        )
                     }
                 } catch (t: Throwable) {
                     Log.w(TAG, "prewarm model load exception: ${t.javaClass.simpleName}: ${t.message}")
@@ -667,6 +723,8 @@ class OfflineVoiceService : Service() {
         runCatching { stopSignalWorker.awaitTermination(300L, TimeUnit.MILLISECONDS) }
         modelLoader.shutdown()
         runCatching { modelLoader.awaitTermination(600L, TimeUnit.MILLISECONDS) }
+        streamPreviewWorker.shutdown()
+        runCatching { streamPreviewWorker.awaitTermination(500L, TimeUnit.MILLISECONDS) }
         decodeWorker.shutdown()
         runCatching { decodeWorker.awaitTermination(800L, TimeUnit.MILLISECONDS) }
         if (::modelStore.isInitialized) {
@@ -685,6 +743,7 @@ class OfflineVoiceService : Service() {
     ) {
         val streamRingLock = Any()
         val pendingRing = FloatArray(STREAM_RING_CAPACITY_SAMPLES)
+        val silencePreRoll = VoicePreRollRingBuffer(PRE_ROLL_SAMPLES)
         var ringHead = 0
         var ringTail = 0
         var ringCount = 0
@@ -700,6 +759,7 @@ class OfflineVoiceService : Service() {
         val vadReady = AtomicBoolean(false)
         val decodeErrorEmitted = AtomicBoolean(false)
         val drainScheduled = AtomicBoolean(false)
+        val streamHasActivePartial = AtomicBoolean(false)
         val interruptSeq = AtomicInteger(0)
         val handledInterruptSeq = AtomicInteger(0)
         val revCounter = AtomicInteger(0)
@@ -759,6 +819,7 @@ class OfflineVoiceService : Service() {
         }
 
         fun hasRingSamples(): Boolean = synchronized(streamRingLock) { ringCount > 0 }
+        fun ringSampleCount(): Int = synchronized(streamRingLock) { ringCount }
 
         fun releaseStreamOnWorker() {
             val s = streamRef.getAndSet(null) ?: return
@@ -768,6 +829,7 @@ class OfflineVoiceService : Service() {
         fun resetLocalUtteranceState(bumpEpoch: Boolean) {
             lastEmittedText = ""
             emittedPartialInEpoch = false
+            streamHasActivePartial.set(false)
             firstSpeechTtftRecorded = false
             epochSpeechStartMs.set(0L)
             if (bumpEpoch) {
@@ -869,6 +931,7 @@ class OfflineVoiceService : Service() {
                 }
                 lastEmittedText = text
                 emittedPartialInEpoch = true
+                streamHasActivePartial.set(true)
                 val rev = revCounter.incrementAndGet()
                 runCatching {
                     callback.onTranscript(
@@ -901,6 +964,7 @@ class OfflineVoiceService : Service() {
                                 activeEpoch = utteranceEpoch.get()
                                 lastEmittedText = ""
                                 emittedPartialInEpoch = false
+                                streamHasActivePartial.set(false)
                                 firstSpeechTtftRecorded = false
                                 epochSpeechStartMs.set(0L)
                                 totalDecodeMs.set(0L)
@@ -926,7 +990,7 @@ class OfflineVoiceService : Service() {
                             drainScheduled.set(false)
                             if (!decodeErrorEmitted.get() && !finishRequested.get() &&
                                 !isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce &&
-                                hasRingSamples()
+                                ringSampleCount() >= STREAM_BATCH_MIN_SAMPLES
                             ) {
                                 scheduleDrainIfReady()
                             }
@@ -999,6 +1063,7 @@ class OfflineVoiceService : Service() {
             var lastLevelEmitMs = 0L
             var ambientRms = 0.008f
             var hasAudioActivity = false
+            var streamingIdleQuiet = true
 
             while (recording.get() && !finishRequested.get() && !decodeErrorEmitted.get() &&
                 activeNonce.get() == sessionNonce && !isSessionKilled(sessionNonce)
@@ -1014,6 +1079,8 @@ class OfflineVoiceService : Service() {
                 }
                 if (interruptRequested.compareAndSet(true, false)) {
                     synchronized(streamRingLock) { clearRingLocked() }
+                    silencePreRoll.reset { NativePcmWipe.scrub(it) }
+                    streamingIdleQuiet = true
                     interruptSeq.incrementAndGet()
                     hasAudioActivity = false
                     epochSpeechStartMs.set(0L)
@@ -1076,8 +1143,33 @@ class OfflineVoiceService : Service() {
                     VoiceAudioMeter.computeAdaptivePcmLevel(rms, ambientRms)
                 }
 
-                pushPcmToRing(chunkFloats, read)
-                scheduleDrainIfReady()
+                // Power optimization: skip ONNX inference during pure idle silence (keep 500ms pre-roll),
+                // and batch active speech in ~160ms chunks (~6 wakes/sec instead of 31/sec).
+                if (speechDetected) {
+                    if (streamingIdleQuiet) {
+                        streamingIdleQuiet = false
+                        val lead = silencePreRoll.copyTailSamples(PRE_ROLL_SAMPLES)
+                        try {
+                            if (lead.isNotEmpty()) pushPcmToRing(lead, lead.size)
+                        } finally {
+                            NativePcmWipe.scrub(lead)
+                        }
+                        silencePreRoll.reset { NativePcmWipe.scrub(it) }
+                    }
+                    pushPcmToRing(chunkFloats, read)
+                } else if (!streamingIdleQuiet) {
+                    if (streamHasActivePartial.get() || (now - lastHumanSpeechMs) < STREAM_SILENCE_GATE_HOLD_MS) {
+                        pushPcmToRing(chunkFloats, read)
+                    } else {
+                        streamingIdleQuiet = true
+                        silencePreRoll.append(chunkFloats, 0, read)
+                    }
+                } else {
+                    silencePreRoll.append(chunkFloats, 0, read)
+                }
+                if (ringSampleCount() >= STREAM_BATCH_MIN_SAMPLES) {
+                    scheduleDrainIfReady()
+                }
 
                 val silenceElapsed = now - lastHumanSpeechMs
                 val remainingSec = VoiceAudioMeter.computeSilenceRemainingSec(silenceElapsed, silenceTimeoutMs)
@@ -1223,6 +1315,7 @@ class OfflineVoiceService : Service() {
                 }
                 synchronized(streamRingLock) { clearRingLocked() }
             }
+            silencePreRoll.reset { NativePcmWipe.scrub(it) }
             NativePcmWipe.scrub(chunkShorts)
             NativePcmWipe.scrub(chunkFloats)
             modelStore.resetVad()
@@ -1285,14 +1378,218 @@ class OfflineVoiceService : Service() {
         var previewDisabledForSession = false
         var enqueuedCommit = false
 
-        val alreadyLoaded = modelStore.isOfflineLoadedFor(engineMode) && modelStore.isVadLoadedFor(vadThreshold)
+        // Two-Pass Fast Display (Option A): when user runs a heavy offline engine (Zipformer-CTC /
+        // Whisper-small / FireRedASR2-CTC) with the 25MB Streaming pack installed and safe RAM headroom,
+        // Stage-1 Streaming renders instant word-by-word grey drafts while Stage-2 runs ONCE per pause
+        // (eliminating quadratic O(N^2) heavy periodic previews with ZERO Stage-1 interference).
+        val prefsSnap = KeyboardWanderPrefs.load(this)
+        val streamingDir = if (prefsSnap.voiceStreamingFastPreviewEnabled) {
+            OfflineModelRegistry.resolveStreamingZhDir(this)
+        } else {
+            null
+        }
+        val twoPassEnabled = streamingDir != null && hasEnoughRamForTwoPass(engineMode)
+        val stage1RingLock = Any()
+        val stage1Ring = if (twoPassEnabled) FloatArray(TWO_PASS_STAGE1_RING_CAPACITY) else null
+        val stage1PreRoll = if (twoPassEnabled) VoicePreRollRingBuffer(PRE_ROLL_SAMPLES) else null
+        var stage1RingHead = 0
+        var stage1RingTail = 0
+        var stage1RingCount = 0
+        val fastPreviewReady = AtomicBoolean(false)
+        val fastPreviewFailed = AtomicBoolean(false)
+        val stage1DrainScheduled = AtomicBoolean(false)
+        val stage1ResetSeq = AtomicInteger(0)
+        val stage1HandledResetSeq = AtomicInteger(0)
+        val stage1StreamRef = AtomicReference<OnlineStream?>(null)
+        val stage1DraftByEpoch = ConcurrentHashMap<Int, String>()
+        val stage1EpochSpeechStartMs = AtomicLong(0L)
+        val stage1RevCounter = AtomicInteger(0)
+        // Owned strictly by streamPreviewWorker
+        var stage1LastEmittedText = ""
+        var stage1FirstTtftRecorded = false
+
+        fun useStage1FastPreview(): Boolean = twoPassEnabled && !fastPreviewFailed.get()
+
+        fun pushStage1Pcm(src: FloatArray, len: Int) {
+            val ring = stage1Ring ?: return
+            synchronized(stage1RingLock) {
+                var off = 0
+                var remaining = len
+                while (remaining > 0) {
+                    if (stage1RingCount == ring.size) {
+                        stage1RingHead = (stage1RingHead + 1) % ring.size
+                        stage1RingCount--
+                    }
+                    val spaceAtEnd = ring.size - stage1RingTail
+                    val writable = minOf(remaining, spaceAtEnd, ring.size - stage1RingCount)
+                    System.arraycopy(src, off, ring, stage1RingTail, writable)
+                    stage1RingTail = (stage1RingTail + writable) % ring.size
+                    stage1RingCount += writable
+                    off += writable
+                    remaining -= writable
+                }
+            }
+        }
+
+        fun popStage1PcmWithSeq(): Triple<FloatArray, Int, Int>? {
+            val ring = stage1Ring ?: return null
+            return synchronized(stage1RingLock) {
+                if (stage1RingCount == 0) return@synchronized null
+                val take = minOf(stage1RingCount, STREAM_DRAIN_CHUNK_SAMPLES)
+                val out = FloatArray(take)
+                var copied = 0
+                while (copied < take) {
+                    val contig = minOf(take - copied, ring.size - stage1RingHead)
+                    System.arraycopy(ring, stage1RingHead, out, copied, contig)
+                    java.util.Arrays.fill(ring, stage1RingHead, stage1RingHead + contig, 0f)
+                    stage1RingHead = (stage1RingHead + contig) % ring.size
+                    copied += contig
+                }
+                stage1RingCount -= take
+                Triple(out, stage1ResetSeq.get(), utteranceEpoch.get())
+            }
+        }
+
+        fun clearStage1RingLocked() {
+            stage1Ring?.let { NativePcmWipe.scrub(it) }
+            stage1RingHead = 0
+            stage1RingTail = 0
+            stage1RingCount = 0
+        }
+
+        fun stage1RingSampleCount(): Int = synchronized(stage1RingLock) { stage1RingCount }
+
+        fun releaseStage1StreamOnWorker() {
+            val s = stage1StreamRef.getAndSet(null) ?: return
+            runCatching { s.release() }
+        }
+
+        fun resetStage1ForNextUtterance() {
+            if (!twoPassEnabled) return
+            synchronized(stage1RingLock) {
+                clearStage1RingLocked()
+                stage1ResetSeq.incrementAndGet()
+            }
+            stage1PreRoll?.reset { NativePcmWipe.scrub(it) }
+            stage1EpochSpeechStartMs.set(0L)
+        }
+
+        fun scheduleStage1Drain() {
+            if (!useStage1FastPreview() || !fastPreviewReady.get() || modelFailed.get() ||
+                decodeErrorEmitted.get() || finishRequested.get() || streamPreviewWorker.isShutdown
+            ) return
+            if (!stage1DrainScheduled.compareAndSet(false, true)) return
+            streamPreviewWorker.execute(
+                CancellableDecodeTask(
+                    sessionNonce = sessionNonce,
+                    isTail = false,
+                    isPreview = true,
+                    onRun = {
+                        try {
+                            if (isSessionKilled(sessionNonce) || activeNonce.get() != sessionNonce ||
+                                !useStage1FastPreview() || finishRequested.get()
+                            ) {
+                                return@CancellableDecodeTask
+                            }
+                            val curReset = stage1ResetSeq.get()
+                            if (stage1HandledResetSeq.getAndSet(curReset) != curReset) {
+                                stage1StreamRef.get()?.let { modelStore.resetOnlineStream(it) }
+                                stage1LastEmittedText = ""
+                                stage1FirstTtftRecorded = false
+                            }
+                            val popped = popStage1PcmWithSeq() ?: return@CancellableDecodeTask
+                            val chunk = popped.first
+                            val seqSnap = popped.second
+                            val epochSnap = popped.third
+                            try {
+                                if (stage1ResetSeq.get() != seqSnap || utteranceEpoch.get() != epochSnap) {
+                                    return@CancellableDecodeTask
+                                }
+                                val stream = stage1StreamRef.get() ?: run {
+                                    val created = modelStore.createOnlineStream(KeyboardWanderPrefs.VOICE_STREAMING_ZH)
+                                        ?: return@CancellableDecodeTask
+                                    stage1StreamRef.set(created)
+                                    created
+                                }
+                                val res = modelStore.feedAndDecodeOnline(
+                                    stream = stream,
+                                    samples = chunk,
+                                    engineMode = KeyboardWanderPrefs.VOICE_STREAMING_ZH,
+                                    finishStream = false,
+                                    checkEndpoint = false,
+                                ) ?: return@CancellableDecodeTask
+                                val text = res.text
+                                if (text.isNotEmpty() && text != stage1LastEmittedText &&
+                                    stage1ResetSeq.get() == seqSnap &&
+                                    utteranceEpoch.get() == epochSnap &&
+                                    recording.get() && !finishRequested.get() &&
+                                    isSessionStillDeliverable(sessionNonce)
+                                ) {
+                                    val ttftMs = if (!stage1FirstTtftRecorded) {
+                                        stage1FirstTtftRecorded = true
+                                        val t0 = stage1EpochSpeechStartMs.get()
+                                        if (t0 > 0L) (SystemClock.elapsedRealtime() - t0).coerceAtLeast(1L) else 0L
+                                    } else {
+                                        0L
+                                    }
+                                    stage1LastEmittedText = text
+                                    stage1DraftByEpoch[epochSnap] = text
+                                    previewEmittedEpoch.set(epochSnap)
+                                    val rev = stage1RevCounter.incrementAndGet()
+                                    runCatching {
+                                        callback.onTranscript(
+                                            sessionNonce,
+                                            epochSnap,
+                                            rev,
+                                            VoiceContract.PHASE_PARTIAL,
+                                            KeyboardWanderPrefs.VOICE_STREAMING_ZH,
+                                            text,
+                                            ttftMs,
+                                        )
+                                    }
+                                }
+                            } finally {
+                                NativePcmWipe.scrub(chunk)
+                            }
+                        } catch (t: Throwable) {
+                            // Gracefully degrade Stage-1 failure to single-engine heavy mode without aborting session.
+                            fastPreviewFailed.set(true)
+                            releaseStage1StreamOnWorker()
+                            synchronized(stage1RingLock) { clearStage1RingLocked() }
+                            modelStore.releaseOnlineRecognizer()
+                            Log.w(TAG, "Two-Pass Stage-1 preview degraded to single-engine: ${t.javaClass.simpleName}: ${t.message}")
+                        } finally {
+                            stage1DrainScheduled.set(false)
+                            if (useStage1FastPreview() && !finishRequested.get() &&
+                                !isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce &&
+                                stage1RingSampleCount() >= STREAM_BATCH_MIN_SAMPLES
+                            ) {
+                                scheduleStage1Drain()
+                            }
+                        }
+                    },
+                    onCancel = {
+                        stage1DrainScheduled.set(false)
+                    },
+                ),
+            )
+        }
+
+        val alreadyLoaded = modelStore.isOfflineLoadedFor(engineMode) &&
+            modelStore.isVadLoadedFor(vadThreshold) &&
+            (!twoPassEnabled || modelStore.isOnlineLoadedFor(KeyboardWanderPrefs.VOICE_STREAMING_ZH))
         val modelLoadLatch = CountDownLatch(if (alreadyLoaded) 0 else 1)
 
         try {
             if (alreadyLoaded) {
                 vadReady.set(modelStore.ensureSileroVad(vadThreshold, isCancelled = { isSessionKilled(sessionNonce) }))
+                fastPreviewReady.set(twoPassEnabled)
                 asrReady.set(true)
-                runCatching { decodeWorker.execute { persistVoiceDiagSnapshot(engineMode, "", "") } }
+                runCatching {
+                    decodeWorker.execute {
+                        persistVoiceDiagSnapshot(engineMode, "", "", twoPassActive = twoPassEnabled)
+                    }
+                }
             } else if (modelLoader.isShutdown) {
                 asrReady.set(true)
                 modelLoadLatch.countDown()
@@ -1300,17 +1597,39 @@ class OfflineVoiceService : Service() {
                 modelLoader.execute {
                     try {
                         val cancelled = { isSessionKilled(sessionNonce) }
-                        // Load lightweight Silero VAD (~1.8 MB, ~30 ms) FIRST so speech onset is tracked
-                        // immediately while the heavier 350-740 MB ASR recognizer initializes.
+                        // 1. Load lightweight Silero VAD (~1.8 MB, ~30 ms) FIRST so speech onset is tracked immediately.
                         vadReady.set(modelStore.ensureSileroVad(vadThreshold, isCancelled = cancelled))
                         if (cancelled()) return@execute
+                        // 2. In Two-Pass mode, load 25 MB Streaming Stage-1 (~150-200 ms) BEFORE the heavy
+                        //    350-740 MB Stage-2 recognizer so fast live display starts with near-zero cold-start lag!
+                        val sDir = if (twoPassEnabled) streamingDir else null
+                        if (sDir != null) {
+                            val fastOk = runCatching {
+                                modelStore.ensureOnlineRecognizer(
+                                    engineMode = KeyboardWanderPrefs.VOICE_STREAMING_ZH,
+                                    modelDir = sDir,
+                                    keepOfflineCoResident = true,
+                                    isCancelled = cancelled,
+                                )
+                            }.onFailure { t ->
+                                Log.w(TAG, "Two-Pass Stage-1 load failed (degrading cleanly): ${t.javaClass.simpleName}: ${t.message}")
+                            }.getOrDefault(false)
+                            if (fastOk) {
+                                fastPreviewReady.set(true)
+                            } else if (!cancelled()) {
+                                fastPreviewFailed.set(true)
+                            }
+                        }
+                        if (cancelled()) return@execute
+                        val keepOnline = useStage1FastPreview()
                         val ok = modelStore.ensureOfflineRecognizer(
                             engineMode = engineMode,
                             modelDir = modelDir,
+                            keepOnlineCoResident = keepOnline,
                             isCancelled = cancelled,
                         )
                         if (ok) {
-                            persistVoiceDiagSnapshot(engineMode, "", "")
+                            persistVoiceDiagSnapshot(engineMode, "", "", twoPassActive = keepOnline)
                         } else if (!cancelled()) {
                             modelFailCode.set(VoiceContract.ERR_MODEL_MISSING)
                             modelFailDetail.set("離線語音模型檔案缺失")
@@ -1349,6 +1668,7 @@ class OfflineVoiceService : Service() {
             var revCounter = 0
             var vadCaughtUp = alreadyLoaded
             var hasAudioActivity = false
+            var stage1UtteranceActive = false
 
             while (recording.get() && !finishRequested.get() && !decodeErrorEmitted.get() &&
                 activeNonce.get() == sessionNonce && !isSessionKilled(sessionNonce)
@@ -1366,6 +1686,9 @@ class OfflineVoiceService : Service() {
                     NativePcmWipe.scrub(liveBuf, liveLen)
                     liveLen = 0
                     hasAudioActivity = false
+                    stage1UtteranceActive = false
+                    stage1DraftByEpoch.clear()
+                    resetStage1ForNextUtterance()
                     lastPreviewFinishedMs.set(0L)
                     lastPreviewDurationMs.set(0L)
                     utterancePreviewPaused.set(false)
@@ -1449,6 +1772,35 @@ class OfflineVoiceService : Service() {
                     liveLen = PcmAudioCapturer.compactPreRoll(liveBuf, liveLen, PRE_ROLL_SAMPLES)
                 }
 
+                // Stage-1 Fast Display path (Two-Pass): feed speech-gated audio to 25MB Streaming Zipformer
+                // in 160ms batches and completely skip quadratic O(N^2) heavy periodic previews!
+                val stage1ActiveNow = useStage1FastPreview()
+                if (stage1ActiveNow) {
+                    if (speechDetected) {
+                        if (!stage1UtteranceActive) {
+                            stage1UtteranceActive = true
+                            stage1EpochSpeechStartMs.compareAndSet(0L, now)
+                            val lead = stage1PreRoll?.copyTailSamples(PRE_ROLL_SAMPLES)
+                            if (lead != null) {
+                                try {
+                                    if (lead.isNotEmpty()) pushStage1Pcm(lead, lead.size)
+                                } finally {
+                                    NativePcmWipe.scrub(lead)
+                                }
+                            }
+                            stage1PreRoll?.reset { NativePcmWipe.scrub(it) }
+                        }
+                        pushStage1Pcm(chunkFloats, read)
+                    } else if (stage1UtteranceActive) {
+                        pushStage1Pcm(chunkFloats, read)
+                    } else {
+                        stage1PreRoll?.append(chunkFloats, 0, read)
+                    }
+                    if (fastPreviewReady.get() && stage1RingSampleCount() >= STREAM_BATCH_MIN_SAMPLES) {
+                        scheduleStage1Drain()
+                    }
+                }
+
                 val previewCooldownMs = maxOf(
                     previewIntervalMs,
                     (lastPreviewDurationMs.get() * 3L) / 2L,
@@ -1463,7 +1815,8 @@ class OfflineVoiceService : Service() {
                     lastPreviewDurationMs.get() > enginePreviewCutoffMs
                 val hasQueuedCommit = activeCommitRunning.get() ||
                     decodeQueue.any { it is CancellableDecodeTask && !it.isPreview }
-                if (asrReady.get() && hasAudioActivity && liveLen in MIN_PREVIEW_SAMPLES..maxPreviewSamples &&
+                if (!stage1ActiveNow && asrReady.get() && hasAudioActivity &&
+                    liveLen in MIN_PREVIEW_SAMPLES..maxPreviewSamples &&
                     !enginePreviewTooSlow && !finishRequested.get() && !hasQueuedCommit &&
                     now - lastPreviewFinishedMs.get() >= previewCooldownMs && !interruptRequested.get()
                 ) {
@@ -1550,7 +1903,7 @@ class OfflineVoiceService : Service() {
                     }
                 }
 
-                if (isVadReady && asrReady.get() && !interruptRequested.get()) {
+                if (isVadReady && (asrReady.get() || useStage1FastPreview()) && !interruptRequested.get()) {
                     while (!isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce && !interruptRequested.get()) {
                         val popped = modelStore.popVadSegment() ?: break
                         val samples = popped.samples
@@ -1561,13 +1914,15 @@ class OfflineVoiceService : Service() {
                                 NativePcmWipe.scrub(liveBuf, liveLen)
                                 liveLen = 0
                                 hasAudioActivity = false
+                                stage1UtteranceActive = false
+                                resetStage1ForNextUtterance()
                                 lastPreviewFinishedMs.set(0L)
                                 lastPreviewDurationMs.set(0L)
                                 utterancePreviewPaused.set(false)
                             }
                             break
                         }
-                        // Prepend up to 300ms of pre-roll directly from vadRing using exact SpeechSegment.start
+                        // Prepend up to 500ms of pre-roll directly from vadRing using exact SpeechSegment.start
                         // so soft initial 1-2 syllables are never clipped by Silero VAD onset lag.
                         val commitSamples = vadRing.prependPreRoll(
                             segmentStart = popped.startSample,
@@ -1589,6 +1944,10 @@ class OfflineVoiceService : Service() {
                         }
                         if (commitSamples.size >= MIN_COMMIT_SAMPLES && !decodeWorker.isShutdown) {
                             val epochForSeg = utteranceEpoch.getAndIncrement()
+                            if (twoPassEnabled) {
+                                resetStage1ForNextUtterance()
+                                stage1UtteranceActive = speechInProgress
+                            }
                             enqueuedCommit = true
                             // Keep UI steadily in STATE_LISTENING (red live waveform) during mid-session VAD
                             // commits since the mic remains actively capturing; reserve STATE_TRANSCRIBING (...)
@@ -1602,13 +1961,49 @@ class OfflineVoiceService : Service() {
                                         var commitFailed = false
                                         activeCommitRunning.set(true)
                                         try {
+                                            val loadWaitDeadlineMs = SystemClock.elapsedRealtime() + 15_000L
+                                            while (modelLoadLatch.count > 0L) {
+                                                if (isSessionKilled(sessionNonce) || activeNonce.get() != sessionNonce) {
+                                                    return@CancellableDecodeTask
+                                                }
+                                                if (SystemClock.elapsedRealtime() >= loadWaitDeadlineMs) break
+                                                runCatching { modelLoadLatch.await(100L, TimeUnit.MILLISECONDS) }
+                                            }
                                             if (isSessionKilled(sessionNonce) || activeNonce.get() != sessionNonce) return@CancellableDecodeTask
+                                            if (modelFailed.get()) {
+                                                commitFailed = true
+                                                decodeErrorEmitted.set(true)
+                                                if (modelErrorEmitted.compareAndSet(false, true)) {
+                                                    val code = modelFailCode.get()
+                                                    if (code == VoiceContract.ERR_MODEL_MISSING) errorCount++
+                                                    val detail = modelFailDetail.get() ?: "模型載入失敗"
+                                                    runCatching { callback.onError(sessionNonce, code, detail) }
+                                                }
+                                                return@CancellableDecodeTask
+                                            }
+                                            val keepOnline = useStage1FastPreview()
+                                            val readyOk = modelStore.ensureOfflineRecognizer(
+                                                engineMode = engineMode,
+                                                modelDir = modelDir,
+                                                keepOnlineCoResident = keepOnline,
+                                                isCancelled = { isSessionKilled(sessionNonce) || modelFailed.get() },
+                                            )
+                                            if (!readyOk) {
+                                                if (!isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce && !modelFailed.get()) {
+                                                    commitFailed = true
+                                                    decodeErrorEmitted.set(true)
+                                                    errorCount++
+                                                    runCatching { callback.onError(sessionNonce, VoiceContract.ERR_MODEL_MISSING, "離線語音模型檔案缺失") }
+                                                }
+                                                return@CancellableDecodeTask
+                                            }
                                             // Do NOT double-trim Silero VAD segments with an RMS gate;
                                             // only guard Whisper-small against decoding pure silence hallucinations.
+                                            val stage1Draft = stage1DraftByEpoch.remove(epochForSeg).orEmpty()
                                             if (engineMode == KeyboardWanderPrefs.VOICE_WHISPER_SMALL &&
                                                 !hasAudiblePeakRms(commitSamples)
                                             ) {
-                                                if (previewEmittedEpoch.compareAndSet(epochForSeg, -1) &&
+                                                if ((previewEmittedEpoch.compareAndSet(epochForSeg, -1) || stage1Draft.isNotEmpty()) &&
                                                     isSessionStillDeliverable(sessionNonce)
                                                 ) {
                                                     runCatching {
@@ -1620,10 +2015,15 @@ class OfflineVoiceService : Service() {
                                                 }
                                                 return@CancellableDecodeTask
                                             }
-                                            val text = modelStore.decodeOfflineSamples(commitSamples, engineMode)
+                                            val rawText = modelStore.decodeOfflineSamples(commitSamples, engineMode)
+                                            val text = if (keepOnline) {
+                                                VoiceTranscriptGuard.resolveTwoPassFinal(stage1Draft, rawText, engineMode)
+                                            } else {
+                                                rawText
+                                            }
                                             lastErrorCode = ""
                                             lastErrorDiag = ""
-                                            persistVoiceDiagSnapshot(engineMode, "", "")
+                                            persistVoiceDiagSnapshot(engineMode, "", "", twoPassActive = keepOnline)
                                             if (isSessionStillDeliverable(sessionNonce)) {
                                                 if (text.isNotEmpty()) {
                                                     previewEmittedEpoch.compareAndSet(epochForSeg, -1)
@@ -1633,7 +2033,7 @@ class OfflineVoiceService : Service() {
                                                             engineMode, text, modelStore.lastTtftMs,
                                                         )
                                                     }
-                                                } else if (previewEmittedEpoch.compareAndSet(epochForSeg, -1)) {
+                                                } else if (previewEmittedEpoch.compareAndSet(epochForSeg, -1) || stage1Draft.isNotEmpty()) {
                                                     runCatching {
                                                         callback.onTranscript(
                                                             sessionNonce, epochForSeg, 999, VoiceContract.PHASE_FINAL_REPLACE,
@@ -1665,6 +2065,7 @@ class OfflineVoiceService : Service() {
                                         }
                                     },
                                     onCancel = {
+                                        stage1DraftByEpoch.remove(epochForSeg)
                                         NativePcmWipe.scrub(commitSamples)
                                         val hasMoreCommits = decodeQueue.any { it is CancellableDecodeTask && !it.isPreview }
                                         if (!decodeErrorEmitted.get() && !finishRequested.get() && !hasMoreCommits &&
@@ -1676,6 +2077,11 @@ class OfflineVoiceService : Service() {
                                 ),
                             )
                         } else {
+                            if (twoPassEnabled) {
+                                stage1DraftByEpoch.remove(utteranceEpoch.get())
+                                resetStage1ForNextUtterance()
+                                stage1UtteranceActive = speechInProgress
+                            }
                             NativePcmWipe.scrub(commitSamples)
                         }
                     }
@@ -1743,9 +2149,11 @@ class OfflineVoiceService : Service() {
                                     }
                                     return@CancellableDecodeTask
                                 }
+                                val keepOnline = useStage1FastPreview()
                                 val ok = modelStore.ensureOfflineRecognizer(
-                                    engineMode,
-                                    modelDir,
+                                    engineMode = engineMode,
+                                    modelDir = modelDir,
+                                    keepOnlineCoResident = keepOnline,
                                     isCancelled = { isSessionKilled(sessionNonce) || modelFailed.get() },
                                 )
                                 if (!ok) {
@@ -1758,6 +2166,7 @@ class OfflineVoiceService : Service() {
                                     return@CancellableDecodeTask
                                 }
                                 if (isSessionKilled(sessionNonce) || activeNonce.get() != sessionNonce) return@CancellableDecodeTask
+                                val stage1Draft = stage1DraftByEpoch.remove(ep).orEmpty()
                                 // Skip RMS head-trimming for CTC models so soft initial syllables are preserved.
                                 val trimmedTail = if (engineMode == KeyboardWanderPrefs.VOICE_WHISPER_SMALL) {
                                     val speechRange = VoiceAudioMeter.findActiveSpeechRange(
@@ -1770,7 +2179,7 @@ class OfflineVoiceService : Service() {
                                     )
                                     when {
                                         speechRange == null && !hasAudiblePeakRms(tail) -> {
-                                            if (previewEmittedEpoch.compareAndSet(ep, -1) &&
+                                            if ((previewEmittedEpoch.compareAndSet(ep, -1) || stage1Draft.isNotEmpty()) &&
                                                 isSessionStillDeliverable(sessionNonce)
                                             ) {
                                                 runCatching {
@@ -1789,14 +2198,19 @@ class OfflineVoiceService : Service() {
                                 } else {
                                     tail
                                 }
-                                val text = try {
+                                val rawText = try {
                                     modelStore.decodeOfflineSamples(trimmedTail, engineMode)
                                 } finally {
                                     if (trimmedTail !== tail) NativePcmWipe.scrub(trimmedTail)
                                 }
+                                val text = if (keepOnline) {
+                                    VoiceTranscriptGuard.resolveTwoPassFinal(stage1Draft, rawText, engineMode)
+                                } else {
+                                    rawText
+                                }
                                 lastErrorCode = ""
                                 lastErrorDiag = ""
-                                persistVoiceDiagSnapshot(engineMode, "", "")
+                                persistVoiceDiagSnapshot(engineMode, "", "", twoPassActive = keepOnline)
                                 if (isSessionStillDeliverable(sessionNonce)) {
                                     if (text.isNotEmpty()) {
                                         previewEmittedEpoch.compareAndSet(ep, -1)
@@ -1806,7 +2220,7 @@ class OfflineVoiceService : Service() {
                                                 engineMode, text, modelStore.lastTtftMs,
                                             )
                                         }
-                                    } else if (previewEmittedEpoch.compareAndSet(ep, -1)) {
+                                    } else if (previewEmittedEpoch.compareAndSet(ep, -1) || stage1Draft.isNotEmpty()) {
                                         runCatching {
                                             callback.onTranscript(
                                                 sessionNonce, ep, 999, VoiceContract.PHASE_FINAL_REPLACE,
@@ -1827,6 +2241,7 @@ class OfflineVoiceService : Service() {
                                 }
                             } finally {
                                 activeCommitRunning.set(false)
+                                stage1DraftByEpoch.clear()
                                 NativePcmWipe.scrub(tail)
                                 if (!tailFailed && !decodeErrorEmitted.get() &&
                                     !isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce
@@ -1843,6 +2258,7 @@ class OfflineVoiceService : Service() {
                             }
                         },
                         onCancel = {
+                            stage1DraftByEpoch.clear()
                             NativePcmWipe.scrub(tail)
                             synchronized(sessionLock) {
                                 if (activeNonce.get() == sessionNonce) {
@@ -1871,6 +2287,7 @@ class OfflineVoiceService : Service() {
                                     runCatching { callback.onStateChanged(sessionNonce, exitState) }
                                 }
                             } finally {
+                                stage1DraftByEpoch.clear()
                                 synchronized(sessionLock) {
                                     if (activeNonce.get() == sessionNonce) {
                                         activeNonce.set(0L)
@@ -1881,6 +2298,7 @@ class OfflineVoiceService : Service() {
                             }
                         },
                         onCancel = {
+                            stage1DraftByEpoch.clear()
                             synchronized(sessionLock) {
                                 if (activeNonce.get() == sessionNonce) {
                                     activeNonce.set(0L)
@@ -1900,6 +2318,17 @@ class OfflineVoiceService : Service() {
                 runCatching { callback.onError(sessionNonce, VoiceContract.ERR_ENGINE_ERR, t.javaClass.simpleName) }
             }
         } finally {
+            if (twoPassEnabled) {
+                resetStage1ForNextUtterance()
+                if (!streamPreviewWorker.isShutdown) {
+                    runCatching { streamPreviewWorker.execute { releaseStage1StreamOnWorker() } }
+                } else {
+                    releaseStage1StreamOnWorker()
+                }
+                if (!tailTaskEnqueued) {
+                    stage1DraftByEpoch.clear()
+                }
+            }
             NativePcmWipe.scrub(liveBuf)
             vadRing.reset { NativePcmWipe.scrub(it) }
             NativePcmWipe.scrub(chunkShorts)

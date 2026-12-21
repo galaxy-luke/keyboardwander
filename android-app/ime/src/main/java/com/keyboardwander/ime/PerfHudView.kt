@@ -55,6 +55,7 @@ class PerfHudView(context: Context) : TextView(context) {
             voiceRtfX100: Int,
             voiceErrorCode: String,
             hasVoiceDiag: Boolean,
+            voiceTwoPass: Boolean = false,
         ): String {
             val line1 = String.format(
                 Locale.US,
@@ -67,7 +68,14 @@ class PerfHudView(context: Context) : TextView(context) {
             val line2 = if (!hasVoiceDiag) {
                 ":ai 語音:$voiceStateTag │ 尚無離線語音數據"
             } else {
-                val eng = voiceEngineShortLabel(voiceEngineMode)
+                val baseEng = voiceEngineShortLabel(voiceEngineMode)
+                val eng = if (voiceTwoPass && voiceEngineMode != KeyboardWanderPrefs.VOICE_STREAMING_ZH &&
+                    voiceEngineMode != KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM
+                ) {
+                    "快顯→$baseEng"
+                } else {
+                    baseEng
+                }
                 val sb = StringBuilder(64)
                 sb.append(":ai ").append(eng).append('·').append(voiceStateTag)
                 if (voicePssKb > 0 || voiceDirtyKb > 0) {
@@ -198,6 +206,7 @@ class PerfHudView(context: Context) : TextView(context) {
             voiceRtfX100 = voiceObj?.optInt("rtf_x100", 0) ?: 0,
             voiceErrorCode = voiceObj?.optString("error_code", "").orEmpty(),
             hasVoiceDiag = voiceObj != null,
+            voiceTwoPass = voiceObj?.optBoolean("two_pass", false) ?: false,
         )
 
         val color = when {

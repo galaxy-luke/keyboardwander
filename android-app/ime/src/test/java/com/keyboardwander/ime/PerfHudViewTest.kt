@@ -27,6 +27,23 @@ class PerfHudViewTest {
         assertEquals(2, lines.size)
         assertEquals(":ime Dirty 87.6M (Gfx 17.9M · PSS 102.9M) │ CPU 16.1%", lines[0])
         assertEquals(":ai 旗艦·聆聽中 │ PSS 980M(D 850M) │ 1716ms 0.20×", lines[1])
+
+        val twoPassText = PerfHudView.formatTwoLineHud(
+            dirtyMb = 72.0,
+            gfxMb = 14.0,
+            pssMb = 92.0,
+            cpuPct = 4.2,
+            voiceStateTag = "聆聽中",
+            voiceEngineMode = KeyboardWanderPrefs.VOICE_FIRERED_CTC,
+            voicePssKb = 1_048_576,
+            voiceDirtyKb = 911_360,
+            voiceTtftMs = 820L,
+            voiceRtfX100 = 18,
+            voiceErrorCode = "",
+            hasVoiceDiag = true,
+            voiceTwoPass = true,
+        )
+        assertTrue(twoPassText.contains(":ai 快顯→旗艦·聆聽中 │ PSS 1024M(D 890M) │ 820ms 0.18×"))
     }
 
     @Test

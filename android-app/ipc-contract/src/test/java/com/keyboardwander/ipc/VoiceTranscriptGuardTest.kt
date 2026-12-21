@@ -139,9 +139,58 @@ class VoiceTranscriptGuardTest {
         assertEquals("好", VoiceTranscriptGuard.sanitizeCtcText("好"))
         assertEquals("有推動作用", VoiceTranscriptGuard.sanitizeCtcText("有 推 動 作 用 <sil> <sil>"))
         assertEquals("打開 Google Maps", VoiceTranscriptGuard.sanitizeCtcText("<sil> 打 開 <blk> Google Maps </s>"))
+        assertEquals("會是⺡化氫", VoiceTranscriptGuard.sanitizeCtcText("會 是 ⺡ 化 氫"))
         assertEquals("", VoiceTranscriptGuard.sanitizeCtcText("<sil> <blk> </s>"))
         assertEquals("", VoiceTranscriptGuard.sanitizeCtcText("  ， 。 ！ "))
         assertEquals("", VoiceTranscriptGuard.sanitizeCtcText(""))
+    }
+
+    @Test
+    fun resolveTwoPassFinal_neverLetsStage1VetoCtcAndOnlyFallsBackWhenWhisperFilteredEmpty() {
+        // Stage-2 FireRedASR2-CTC & Zipformer-CTC unconditionally override Stage-1 14M errors (ZERO interference!)
+        assertEquals(
+            "MyASUS 裡的電池保養模式 4.05V",
+            VoiceTranscriptGuard.resolveTwoPassFinal(
+                stage1Draft = "買裡的電池保養模式四月零五噸",
+                stage2Text = "MyASUS 裡 的 電 池 保 養 模 式 4.05V",
+                stage2EngineMode = KeyboardWanderPrefs.VOICE_FIRERED_CTC,
+            ),
+        )
+        assertEquals(
+            "攝氏十六度氟化氫氣體",
+            VoiceTranscriptGuard.resolveTwoPassFinal(
+                stage1Draft = "設施十六度⺡化氫氣體",
+                stage2Text = "攝 氏 十 六 度 氟 化 氫 氣 體",
+                stage2EngineMode = KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC,
+            ),
+        )
+        // If CTC Stage-2 detects pure silence/noise, clear Stage-1 noise artifact cleanly
+        assertEquals(
+            "",
+            VoiceTranscriptGuard.resolveTwoPassFinal(
+                stage1Draft = "呃",
+                stage2Text = "<sil>",
+                stage2EngineMode = KeyboardWanderPrefs.VOICE_FIRERED_CTC,
+            ),
+        )
+        // Whisper-small accepts valid refinement even when Stage-1 Mandarin model missed English completely
+        assertEquals(
+            "MyASUS 電池保養模式。",
+            VoiceTranscriptGuard.resolveTwoPassFinal(
+                stage1Draft = "買裡電池保養",
+                stage2Text = "MyASUS 電池保養模式。",
+                stage2EngineMode = KeyboardWanderPrefs.VOICE_WHISPER_SMALL,
+            ),
+        )
+        // Whisper-small hallucination filtered to empty -> falls back to Stage-1 draft instead of losing speech
+        assertEquals(
+            "今天天氣很好",
+            VoiceTranscriptGuard.resolveTwoPassFinal(
+                stage1Draft = "今天天氣很好",
+                stage2Text = "謝謝觀看",
+                stage2EngineMode = KeyboardWanderPrefs.VOICE_WHISPER_SMALL,
+            ),
+        )
     }
 
     @Test
