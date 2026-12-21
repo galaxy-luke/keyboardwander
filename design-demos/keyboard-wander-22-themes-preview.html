@@ -1,0 +1,1115 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Keyboard-Wander Android 改版預覽（22 款即時換膚主題畫廊）</title>
+<style>
+  :root {
+    --page-bg: #EEF4F2;
+    --page-card: #FFFFFF;
+    --page-line: #D4E2DD;
+    --page-ink: #12201E;
+    --page-muted: #4D6561;
+
+    /* Live Active Theme Tokens (synced with ThemeCatalog.kt) */
+    --app-bg: #F6FAF9;
+    --app-surface: #FFFFFF;
+    --app-border: #E0ECE8;
+    --app-text: #12201E;
+    --app-text2: #455D59;
+    --ime-bg: #E6F0ED;
+    --ime-toolbar: #F2F8F6;
+    --ime-cand-bg: #FFFFFF;
+    --key-bg: #FFFFFF;
+    --key-pressed: #D1EAE5;
+    --key-shadow: #C8DBD5;
+    --fn-bg: #D4E6E1;
+    --accent-bg: #0F766E;
+    --accent-text: #FFFFFF;
+    --panel-accent: #0F766E;
+    --key-main: #12201E;
+    --key-sub: #4A6560;
+    --key-en: #5B7A74;
+    --cand-pri-bg: #DDF3EF;
+    --cand-pri-text: #0F5E57;
+    --warn-bg: #FEF3C7;
+    --warn-text: #92400E;
+    --key-radius: 8px;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei UI', -apple-system, BlinkMacSystemFont, sans-serif;
+    background: var(--page-bg);
+    color: var(--page-ink);
+    padding: 20px 26px 40px;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .shell {
+    max-width: 1440px;
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: 470px 1fr;
+    gap: 24px;
+    align-items: start;
+  }
+
+  /* Left: 22-Theme Gallery & Token Inspector */
+  .panel {
+    background: var(--page-card);
+    border: 1px solid var(--page-line);
+    border-radius: 20px;
+    padding: 18px 20px;
+  }
+  .brand-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--page-line);
+    margin-bottom: 14px;
+  }
+  .brand-id { display: flex; align-items: center; gap: 10px; }
+  .brand-wm { font-size: 20px; font-weight: 800; letter-spacing: -0.025em; }
+  .brand-wm span { color: var(--panel-accent); }
+  .brand-sub { font-size: 12.5px; color: var(--page-muted); margin-top: 2px; }
+
+  .cat-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 12px;
+  }
+  .cat-pill {
+    border: 1px solid var(--page-line);
+    background: #F7FAF9;
+    color: var(--page-muted);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 5px 10px;
+    border-radius: 999px;
+    cursor: pointer;
+    font-family: inherit;
+    transition: all 0.14s;
+  }
+  .cat-pill.active {
+    background: var(--panel-accent);
+    border-color: var(--panel-accent);
+    color: #FFFFFF;
+  }
+
+  .theme-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    max-height: 490px;
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+  .t-card {
+    border: 1.5px solid var(--page-line);
+    background: #FFFFFF;
+    border-radius: 13px;
+    padding: 9px 10px;
+    cursor: pointer;
+    text-align: left;
+    font-family: inherit;
+    transition: border-color 0.14s, transform 0.1s;
+  }
+  .t-card:hover { border-color: #8CA69F; }
+  .t-card.active {
+    border-color: var(--panel-accent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--panel-accent) 24%, transparent);
+  }
+  .t-swatches {
+    display: flex;
+    gap: 4px;
+    margin-bottom: 7px;
+  }
+  .t-swatches i {
+    display: block;
+    flex: 1;
+    height: 18px;
+    border-radius: 5px;
+    border: 1px solid rgba(128,128,128,0.18);
+  }
+  .t-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .t-name { font-size: 13px; font-weight: 700; color: #12201E; }
+  .t-tag {
+    font-size: 12px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 5px;
+    background: #EEF4F2;
+    color: #455D59;
+  }
+  .t-tag.dark { background: #1B2725; color: #D7EBE7; }
+
+  .token-box {
+    margin-top: 12px;
+    background: #F6FAF9;
+    border: 1px solid var(--page-line);
+    border-radius: 12px;
+    padding: 10px 12px;
+    font-family: 'Cascadia Code', Consolas, monospace;
+    font-size: 12px;
+    color: #1F3531;
+    line-height: 1.55;
+    max-height: 190px;
+    overflow-y: auto;
+  }
+  .tok-head { font-weight: 700; margin-bottom: 4px; }
+  .tok-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 10px; }
+
+  /* Right: Dual Live Android Phones */
+  .phones {
+    display: grid;
+    grid-template-columns: 392px 408px;
+    gap: 24px;
+    justify-content: center;
+    align-items: start;
+  }
+  .phone-wrap { display: flex; flex-direction: column; }
+  .phone-cap {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    padding: 0 8px 8px;
+  }
+  .phone-cap strong { font-size: 14.5px; }
+  .phone-cap span { font-size: 12px; color: var(--page-muted); }
+
+  .a-bezel {
+    background: #171F1E;
+    padding: 9px;
+    border-radius: 38px;
+    box-shadow: 0 20px 48px rgba(18, 32, 30, 0.16);
+  }
+  .a-screen {
+    background: var(--app-bg);
+    color: var(--app-text);
+    border-radius: 30px;
+    height: 760px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    transition: background 0.18s, color 0.18s;
+  }
+  .a-status {
+    height: 28px;
+    padding: 0 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    font-weight: 600;
+    position: relative;
+    flex-shrink: 0;
+  }
+  .a-hole {
+    width: 10px; height: 10px; border-radius: 50%; background: #0B100F;
+    position: absolute; left: 50%; top: 9px; transform: translateX(-50%);
+  }
+
+  /* Phone 1: SettingsActivity */
+  .set-scroll {
+    flex: 1;
+    overflow-y: auto;
+    padding: 12px 18px 22px;
+    scrollbar-width: thin;
+  }
+  .s-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 14px;
+  }
+  .s-brand { display: flex; align-items: center; gap: 9px; }
+  .s-wm { font-size: 18px; font-weight: 800; letter-spacing: -0.02em; }
+  .s-wm span { color: var(--accent-bg); }
+  .s-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
+    font-weight: 700;
+    padding: 5px 10px;
+    border-radius: 999px;
+    background: var(--cand-pri-bg);
+    color: var(--cand-pri-text);
+  }
+
+  .wiz-card {
+    background: var(--app-surface);
+    border: 1px solid var(--app-border);
+    border-radius: 16px;
+    padding: 13px 14px;
+    margin-bottom: 14px;
+    transition: box-shadow 0.2s;
+  }
+  .wiz-card.flash { box-shadow: 0 0 0 2.5px var(--accent-bg); }
+  .wiz-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+  }
+  .wiz-title { font-size: 14.5px; font-weight: 700; }
+  .wiz-step {
+    width: 100%;
+    border: none;
+    background: transparent;
+    color: inherit;
+    font-family: inherit;
+    text-align: left;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--app-border);
+    cursor: pointer;
+  }
+  .wiz-step:last-of-type { border-bottom: none; }
+  .wiz-num {
+    width: 24px; height: 24px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 12px; font-weight: 700; flex-shrink: 0;
+    border: 1.5px solid var(--app-border); color: var(--app-text2);
+  }
+  .wiz-step.done .wiz-num {
+    background: var(--accent-bg); border-color: var(--accent-bg); color: var(--accent-text);
+  }
+  .wiz-step.cur .wiz-num {
+    background: var(--cand-pri-bg); border-color: var(--accent-bg); color: var(--accent-bg);
+  }
+  .wiz-st { font-size: 13.5px; font-weight: 700; }
+  .wiz-ss { font-size: 12px; color: var(--app-text2); margin-top: 1px; }
+  .wiz-cta {
+    width: 100%;
+    margin-top: 10px;
+    border: none;
+    border-radius: 11px;
+    padding: 10px;
+    background: var(--accent-bg);
+    color: var(--accent-text);
+    font-size: 13.5px;
+    font-weight: 700;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .wiz-collapsed {
+    width: 100%;
+    border: none;
+    background: transparent;
+    color: inherit;
+    font-family: inherit;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    cursor: pointer;
+    font-size: 13.5px;
+    font-weight: 700;
+  }
+
+  .sec-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--accent-bg);
+    margin: 14px 0 6px;
+  }
+  .h-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--app-border);
+  }
+  .h-t { font-size: 13.5px; font-weight: 700; }
+  .h-s { font-size: 12px; color: var(--app-text2); margin-top: 2px; }
+  .tag-ok {
+    font-size: 12px; font-weight: 700;
+    padding: 3px 9px; border-radius: 999px;
+    background: var(--cand-pri-bg); color: var(--cand-pri-text);
+    white-space: nowrap;
+  }
+  .tag-warn {
+    font-size: 12px; font-weight: 700;
+    padding: 3px 9px; border-radius: 999px;
+    background: var(--warn-bg); color: var(--warn-text);
+    white-space: nowrap;
+  }
+
+  .sw {
+    width: 40px; height: 22px; border-radius: 999px; border: none;
+    background: var(--app-border); position: relative; cursor: pointer; flex-shrink: 0;
+  }
+  .sw.on { background: var(--cand-pri-bg); }
+  .sw::after {
+    content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px;
+    border-radius: 50%; background: var(--app-surface); transition: transform 0.14s, background 0.14s;
+  }
+  .sw.on::after { transform: translateX(18px); background: var(--accent-bg); }
+
+  .slider-block { padding: 9px 0; border-bottom: 1px solid var(--app-border); }
+  .slider-top { display: flex; justify-content: space-between; align-items: center; font-size: 13.5px; font-weight: 700; }
+  .slider-val {
+    font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+    background: var(--cand-pri-bg); color: var(--cand-pri-text);
+  }
+  .s-range { width: 100%; accent-color: var(--accent-bg); margin-top: 6px; }
+
+  .dev-box {
+    margin-top: 14px;
+    background: var(--app-surface);
+    border: 1px solid var(--app-border);
+    border-radius: 12px;
+    padding: 10px 12px;
+  }
+  .dev-head {
+    width: 100%;
+    border: none;
+    background: transparent;
+    padding: 0;
+    font-family: inherit;
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 13px; font-weight: 700; color: var(--app-text2); cursor: pointer;
+  }
+  .dev-body { margin-top: 8px; font-size: 12px; color: var(--app-text2); line-height: 1.5; display: none; }
+  .dev-body.open { display: block; }
+
+  /* Phone 2: Live Chat + 41-Key Zhuyin IME */
+  .chat-top {
+    padding: 9px 15px;
+    background: var(--app-surface);
+    border-bottom: 1px solid var(--app-border);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .chat-body {
+    flex: 1;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    overflow-y: auto;
+  }
+  .bub {
+    max-width: 82%;
+    padding: 9px 12px;
+    border-radius: 15px;
+    font-size: 13.5px;
+    line-height: 1.45;
+  }
+  .bub.in {
+    align-self: flex-start;
+    background: var(--app-surface);
+    border: 1px solid var(--app-border);
+    border-bottom-left-radius: 4px;
+  }
+  .bub.out {
+    align-self: flex-end;
+    background: var(--accent-bg);
+    color: var(--accent-text);
+    border-bottom-right-radius: 4px;
+  }
+  .chat-bar {
+    margin: 0 10px 8px;
+    background: var(--app-surface);
+    border: 1.5px solid var(--accent-bg);
+    border-radius: 18px;
+    padding: 7px 12px;
+    font-size: 14px;
+    display: flex; align-items: center; justify-content: space-between;
+    min-height: 38px;
+  }
+  .comp { color: var(--accent-bg); font-weight: 700; text-decoration: underline; }
+
+  /* Native-matched IME */
+  .ime {
+    background: var(--ime-bg);
+    border-top: 1px solid var(--app-border);
+    user-select: none;
+  }
+  .ime-tb {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 5px 7px;
+    background: var(--ime-toolbar);
+    border-bottom: 1px solid var(--app-border);
+  }
+  .tb-grp { display: flex; align-items: center; gap: 4px; }
+  .tb-btn {
+    height: 28px;
+    min-width: 30px;
+    padding: 0 7px;
+    border: none;
+    border-radius: 7px;
+    background: var(--fn-bg);
+    color: var(--key-main);
+    font-size: 12.5px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .tb-btn.pri { background: var(--cand-pri-bg); color: var(--cand-pri-text); }
+  .tb-btn.armor { background: var(--warn-bg); color: var(--warn-text); }
+
+  .ime-cands {
+    display: flex;
+    gap: 6px;
+    padding: 6px 7px;
+    background: var(--ime-cand-bg);
+    border-bottom: 1px solid var(--app-border);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .ime-cands::-webkit-scrollbar { display: none; }
+  .cand {
+    border: none;
+    border-radius: 999px;
+    padding: 4px 12px;
+    background: var(--app-bg);
+    color: var(--key-main);
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .cand.top {
+    background: var(--cand-pri-bg);
+    color: var(--cand-pri-text);
+    font-weight: 700;
+  }
+
+  .k-rows { padding: 5px 4px 8px; display: flex; flex-direction: column; gap: 4.5px; }
+  .k-row { display: flex; gap: 2.5px; }
+  .key {
+    flex: 1;
+    min-width: 0;
+    height: 40px;
+    padding: 0 2px;
+    border: none;
+    border-radius: var(--key-radius);
+    background: var(--key-bg);
+    color: var(--key-main);
+    box-shadow: 0 1.2px 0 var(--key-shadow);
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font-family: inherit;
+    transition: background 0.08s;
+  }
+  .key:active { background: var(--key-pressed); transform: translateY(1px); box-shadow: none; }
+  .key.fn { background: var(--fn-bg); font-size: 12px; font-weight: 700; letter-spacing: -0.02em; }
+  .key.enter { background: var(--accent-bg); color: var(--accent-text); box-shadow: none; font-size: 12.5px; font-weight: 700; }
+  .k-m { font-size: 16px; font-weight: 700; }
+  .k-sub { position: absolute; top: 2px; right: 3px; font-size: 8.5px; color: var(--key-sub); font-weight: 600; }
+  .k-en { position: absolute; bottom: 2px; right: 3px; font-size: 7.5px; color: var(--key-en); }
+  .k-mini-ic { position: absolute; top: 3px; right: 3px; color: var(--key-sub); display: flex; }
+  .caret { display: inline-block; width: 1.8px; height: 1em; background: var(--accent-bg); vertical-align: text-bottom; margin: 0 1px; }
+  :focus-visible { outline: 2px solid var(--panel-accent); outline-offset: 2px; }
+
+  .a-nav { height: 18px; display: flex; align-items: center; justify-content: center; background: var(--ime-bg); }
+  .a-nav i { width: 88px; height: 3.5px; border-radius: 99px; background: var(--app-text2); opacity: 0.35; display: block; }
+
+  @media (max-width: 1320px) {
+    .shell { grid-template-columns: 1fr; }
+    .phones { grid-template-columns: 1fr; justify-items: center; }
+    .phone-wrap { width: 100%; max-width: 408px; }
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+  <!-- Left Panel: 22-Theme Interactive Gallery -->
+  <aside class="panel">
+    <div class="brand-top">
+      <div class="brand-id">
+        <svg width="38" height="38" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          <rect x="2" y="2" width="60" height="60" rx="18" fill="var(--panel-accent)"/>
+          <rect x="16" y="15" width="32" height="12" rx="6" fill="#FFFFFF"/>
+          <rect x="16" y="31" width="23" height="11" rx="5.5" fill="#FFFFFF" opacity="0.72"/>
+          <rect x="16" y="15" width="12" height="34" rx="6" fill="#FFFFFF"/>
+        </svg>
+        <div>
+          <div class="brand-wm">Keyboard-<span>Wander</span> 22 套主題</div>
+          <div class="brand-sub">與 Android <code>ThemeCatalog.kt</code> 同步（WCAG AA ≥ 4.5:1）</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="cat-bar" id="catBar"></div>
+    <div class="theme-grid" id="themeGrid"></div>
+    <div class="token-box" id="tokenBox"></div>
+  </aside>
+
+  <!-- Right: Dual Android Phone Mockups -->
+  <main class="phones">
+    <!-- Phone 1: SettingsActivity -->
+    <div class="phone-wrap">
+      <div class="phone-cap">
+        <strong>SettingsActivity 主設定中心</strong>
+        <span id="setThemeCap">海鹽薄荷（淺色）無重框細線</span>
+      </div>
+      <div class="a-bezel">
+        <div class="a-screen">
+          <div class="a-status"><span>9:41</span><div class="a-hole"></div><span>100%</span></div>
+          <div class="set-scroll" id="setScroll">
+            <!-- Brand Header -->
+            <div class="s-top">
+              <div class="s-brand">
+                <svg width="30" height="30" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+                  <rect x="2" y="2" width="60" height="60" rx="18" fill="var(--accent-bg)"/>
+                  <rect x="16" y="15" width="32" height="12" rx="6" fill="var(--accent-text)"/>
+                  <rect x="16" y="31" width="23" height="11" rx="5.5" fill="var(--accent-text)" opacity="0.7"/>
+                  <rect x="16" y="15" width="12" height="34" rx="6" fill="var(--accent-text)"/>
+                </svg>
+                <div class="s-wm">Keyboard-<span>Wander</span></div>
+              </div>
+              <span class="s-pill">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5 19.5 5.5v6.3c0 4.8-3.3 8.3-7.5 9.8-4.2-1.5-7.5-5-7.5-9.8V5.5L12 2.5z"/><path d="m9 12.2 2.1 2.1 4.1-4.5"/></svg>
+                離線裝甲運作中
+              </span>
+            </div>
+
+            <!-- 3-Step Onboarding Wizard (auto-collapses at 3/3) -->
+            <div class="wiz-card" id="wizCard">
+              <button type="button" class="wiz-collapsed" id="wizCollapsed" style="display:none;" aria-expanded="false" aria-controls="wizBody" onclick="toggleWizManual()">
+                <span style="display:flex;align-items:center;gap:7px;">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--accent-bg)" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5 19.5 5.5v6.3c0 4.8-3.3 8.3-7.5 9.8-4.2-1.5-7.5-5-7.5-9.8V5.5L12 2.5z"/><path d="m9 12.2 2.1 2.1 4.1-4.5"/></svg>
+                  Keyboard-Wander 已完整就緒（3/3）
+                </span>
+                <span id="wizToggleLbl" style="color:var(--accent-bg);font-size:12px;">展開</span>
+              </button>
+              <div id="wizBody">
+                <div class="wiz-head">
+                  <span class="wiz-title">快速啟用設定</span>
+                  <span class="tag-ok" id="wizProg">進度 2/3</span>
+                </div>
+                <button type="button" class="wiz-step done" id="ws1" aria-pressed="true" onclick="toggleWizStep(1)">
+                  <div class="wiz-num">✓</div>
+                  <div><div class="wiz-st">啟用 Keyboard-Wander 輸入法</div><div class="wiz-ss">已在系統輸入法清單開啟</div></div>
+                </button>
+                <button type="button" class="wiz-step done" id="ws2" aria-pressed="true" onclick="toggleWizStep(2)">
+                  <div class="wiz-num">✓</div>
+                  <div><div class="wiz-st">切換為預設鍵盤</div><div class="wiz-ss">已設為目前預設輸入法</div></div>
+                </button>
+                <button type="button" class="wiz-step cur" id="ws3" aria-pressed="false" onclick="toggleWizStep(3)">
+                  <div class="wiz-num">3</div>
+                  <div><div class="wiz-st">麥克風權限與防殺進程</div><div class="wiz-ss">點此完成第 3 步可預覽自動收合</div></div>
+                </button>
+                <button type="button" class="wiz-cta" id="wizCta" onclick="handleWizCta()">3. 授予離線語音麥克風權限</button>
+              </div>
+            </div>
+
+            <!-- Active Theme Row -->
+            <div class="sec-head">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="8.5" cy="10" r="1"/><circle cx="12" cy="7.8" r="1"/><circle cx="15.5" cy="10" r="1"/></svg>
+              主題色系（點擊左側 22 款即時切換）
+            </div>
+            <div class="h-row">
+              <div>
+                <div class="h-t" id="setThemeName">海鹽薄荷</div>
+                <div class="h-s">與底部預覽及實際 IME 同步生效</div>
+              </div>
+              <span class="tag-ok" id="setThemeMode">淺色</span>
+            </div>
+
+            <!-- Ergonomics & Senior Large Text -->
+            <div class="sec-head">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="7" x2="20" y2="7"/><circle cx="9" cy="7" r="2"/><line x1="4" y1="17" x2="20" y2="17"/><circle cx="15" cy="17" r="2"/></svg>
+              鍵盤手感與長輩大字
+            </div>
+            <div class="slider-block">
+              <div class="slider-top"><span>鍵盤高度比例</span><span class="slider-val" id="hVal">100%</span></div>
+              <input class="s-range" type="range" min="80" max="130" value="100" oninput="setKeyHeight(this.value)">
+            </div>
+            <div class="slider-block">
+              <div class="slider-top"><span>長輩友善大字候選詞</span><span class="slider-val" id="cVal">20 sp</span></div>
+              <input class="s-range" type="range" min="14" max="30" value="20" oninput="setCandSp(this.value)">
+            </div>
+            <div class="h-row">
+              <div><div class="h-t" id="enHintLabel">中英混打鍵帽提示</div><div class="h-s">鍵帽右下顯示小號 QWERTY 字母</div></div>
+              <button type="button" class="sw on" role="switch" aria-checked="true" aria-labelledby="enHintLabel" onclick="toggleEnSwitch(this)"></button>
+            </div>
+
+            <!-- Offline AI Status -->
+            <div class="sec-head">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="2.8" width="6" height="10.4" rx="3"/><path d="M5.5 11.8a6.5 6.5 0 0 0 13 0"/><line x1="12" y1="18.3" x2="12" y2="21.5"/></svg>
+              本機離線 AI 模型（零上傳）
+            </div>
+            <div class="h-row">
+              <div><div class="h-t">4 階離線語音引擎</div><div class="h-s">串流 25 MB／極速／Whisper／旗艦</div></div>
+              <span class="tag-ok">就緒</span>
+            </div>
+            <div class="h-row">
+              <div><div class="h-t">繁體草書離線手寫模型</div><div class="h-s">zh-Hant-TW 18 MB（長按句號啟用）</div></div>
+              <span class="tag-ok">就緒</span>
+            </div>
+
+            <!-- Collapsible Dev Diagnostics -->
+            <div class="dev-box">
+              <button type="button" class="dev-head" id="devHead" aria-expanded="false" aria-controls="devBody" onclick="toggleDevBox()">
+                <span>進階 / 開發者診斷</span>
+                <span id="devArrow">▾</span>
+              </button>
+              <div class="dev-body" id="devBody">
+                鍵盤核心 (:ime)：實體 0 網路庫／0 網路符號（Gate 4A/4B/4C1/4C2 驗證通過）。<br>
+                adb 推模型指令與雙行即時效能 HUD 已收納至此折疊區。
+              </div>
+            </div>
+          </div>
+          <div class="a-nav" style="background:var(--app-bg);"><i></i></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Phone 2: Live 41-Key Zhuyin IME -->
+    <div class="phone-wrap">
+      <div class="phone-cap">
+        <strong>:ime 實景 4×10 大千 41 鍵注音</strong>
+        <span>對齊 LayoutSpec.kt，可直接點擊試打</span>
+      </div>
+      <div class="a-bezel">
+        <div class="a-screen">
+          <div class="a-status"><span>9:41</span><div class="a-hole"></div><span>100%</span></div>
+          <div class="chat-top">
+            <div>
+              <div style="font-size:14px;font-weight:700;">家人群組</div>
+              <div id="chatSubtitle" style="font-size:12px;color:var(--app-text2);">純離線測試視窗</div>
+            </div>
+            <span class="tag-ok" id="imeThemeChip">海鹽薄荷</span>
+          </div>
+
+          <div class="chat-body" id="chatBody">
+            <div class="bub in">晚上六點半在站前餐廳吃飯，記得帶外套喔！</div>
+            <div class="bub out">沒問題，我下班直接過去。</div>
+          </div>
+
+          <div class="chat-bar">
+            <div id="chatDraft" style="flex:1;">好，馬上出發<span class="comp"></span></div>
+            <button type="button" style="border:none;background:transparent;color:var(--accent-bg);font-weight:700;font-size:13px;cursor:pointer;font-family:inherit;" onclick="sendChat()">傳送</button>
+          </div>
+
+          <!-- Native IME Mock -->
+          <div class="ime">
+            <div class="ime-tb">
+              <div class="tb-grp">
+                <button type="button" class="tb-btn armor" title="離線裝甲" aria-label="切換離線裝甲" aria-pressed="true" onclick="toggleArmor(this)">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5 19.5 5.5v6.3c0 4.8-3.3 8.3-7.5 9.8-4.2-1.5-7.5-5-7.5-9.8V5.5L12 2.5z"/><path d="m9 12.2 2.1 2.1 4.1-4.5"/></svg>
+                </button>
+                <button type="button" class="tb-btn pri" id="tradSimpBtn" aria-label="切換繁簡輸出" onclick="toggleTradSimp()">繁</button>
+                <button type="button" class="tb-btn" title="離線語音" aria-label="離線語音示意" onclick="flashStatus('離線語音就緒（示意）')">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="2.8" width="6" height="10.4" rx="3"/><path d="M5.5 11.8a6.5 6.5 0 0 0 13 0"/><line x1="12" y1="18.3" x2="12" y2="21.5"/></svg>
+                </button>
+                <button type="button" class="tb-btn" title="剪貼簿" aria-label="裝甲剪貼簿示意" onclick="flashStatus('裝甲剪貼簿為空（示意）')">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="8.5" y="2.5" width="7" height="3.5" rx="1.2"/><path d="M15.5 4.5h2a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2h2"/></svg>
+                </button>
+              </div>
+              <div class="tb-grp">
+                <button type="button" class="tb-btn" title="游標左移" aria-label="游標左移" onclick="moveCaret(-1)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m15 5.5-6.5 6.5 6.5 6.5"/></svg></button>
+                <button type="button" class="tb-btn" title="游標右移" aria-label="游標右移" onclick="moveCaret(1)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m9 5.5 6.5 6.5-6.5 6.5"/></svg></button>
+                <button type="button" class="tb-btn" title="開啟設定" aria-label="開啟左側設定預覽" onclick="focusSettingsPreview()"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><circle cx="12" cy="12" r="7.2"/></svg></button>
+              </div>
+            </div>
+            <div class="ime-cands" id="imeCands"></div>
+            <div class="k-rows" id="imeRows"></div>
+            <div class="a-nav"><i></i></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>
+const CATEGORIES = [
+  ['all', '全部 (22)'],
+  ['basic', '基礎'],
+  ['mature', '沉穩成熟'],
+  ['zen', '禪風護眼'],
+  ['cute', '可愛'],
+  ['playful', '俏皮'],
+  ['tech', '科技'],
+  ['psychedelic', '迷幻'],
+];
+
+const THEMES = [
+  { id:'breeze_mint', name:'海鹽薄荷', cat:'basic', dark:false, appBg:'#F6FAF9', appSurface:'#FFFFFF', appBorder:'#E0ECE8', appText:'#12201E', appText2:'#455D59', imeBg:'#E6F0ED', imeToolbar:'#F2F8F6', imeCand:'#FFFFFF', keyBg:'#FFFFFF', keyPressed:'#D1EAE5', keyShadow:'#C8DBD5', fnBg:'#D4E6E1', accentBg:'#0F766E', accentText:'#FFFFFF', keyMain:'#12201E', keySub:'#4A6560', keyEn:'#5B7A74', candPriBg:'#DDF3EF', candPriText:'#0F5E57', warnBg:'#FEF3C7', warnText:'#92400E', r:8 },
+  { id:'deep_mint', name:'深海靜青', cat:'basic', dark:true, appBg:'#0D1615', appSurface:'#132120', appBorder:'#1E3331', appText:'#ECF6F4', appText2:'#86A6A1', imeBg:'#0A1211', imeToolbar:'#111D1C', imeCand:'#132120', keyBg:'#1A2B29', keyPressed:'#24423E', keyShadow:'#070D0C', fnBg:'#132220', accentBg:'#2DD4BF', accentText:'#071917', keyMain:'#ECF6F4', keySub:'#8FB3AD', keyEn:'#739A94', candPriBg:'#163834', candPriText:'#5EEAD4', warnBg:'#3B2314', warnText:'#FCD34D', r:8 },
+  { id:'pure_white', name:'純粹極白', cat:'basic', dark:false, appBg:'#FFFFFF', appSurface:'#F7F8FA', appBorder:'#E5E7EB', appText:'#111827', appText2:'#4B5563', imeBg:'#F1F3F5', imeToolbar:'#FAFAFB', imeCand:'#FFFFFF', keyBg:'#FFFFFF', keyPressed:'#E5E7EB', keyShadow:'#D1D5DB', fnBg:'#E4E7EC', accentBg:'#111827', accentText:'#FFFFFF', keyMain:'#111827', keySub:'#525866', keyEn:'#6B7280', candPriBg:'#E5E7EB', candPriText:'#111827', warnBg:'#FEF2F2', warnText:'#991B1B', r:7.5 },
+  { id:'oled_black', name:'OLED 純黑', cat:'basic', dark:true, appBg:'#000000', appSurface:'#0B0E14', appBorder:'#1F2937', appText:'#F8FAFC', appText2:'#94A3B8', imeBg:'#000000', imeToolbar:'#080B10', imeCand:'#0B0E14', keyBg:'#161B24', keyPressed:'#263144', keyShadow:'#000000', fnBg:'#10151D', accentBg:'#60A5FA', accentText:'#061326', keyMain:'#F8FAFC', keySub:'#94A3B8', keyEn:'#7487A0', candPriBg:'#152842', candPriText:'#93C5FD', warnBg:'#3B1D1D', warnText:'#FCA5A5', r:7.5 },
+
+  { id:'slate_sky', name:'晴空石鍵', cat:'mature', dark:false, appBg:'#F5FAFC', appSurface:'#FFFFFF', appBorder:'#D9E8F0', appText:'#0C2233', appText2:'#4B677A', imeBg:'#E6F0F5', imeToolbar:'#F0F7FA', imeCand:'#FFFFFF', keyBg:'#FFFFFF', keyPressed:'#D4E8F5', keyShadow:'#C1D6E2', fnBg:'#D5E5EE', accentBg:'#0369A1', accentText:'#FFFFFF', keyMain:'#0C2233', keySub:'#4B677A', keyEn:'#5C7A8E', candPriBg:'#E0F2FE', candPriText:'#075985', warnBg:'#FEF3C7', warnText:'#92400E', r:7.5 },
+  { id:'ceramic_cobalt', name:'陶瓷鈷藍', cat:'mature', dark:false, appBg:'#FAFAFA', appSurface:'#FFFFFF', appBorder:'#E2E8F0', appText:'#0F172A', appText2:'#475569', imeBg:'#EDF0F5', imeToolbar:'#F6F8FB', imeCand:'#FFFFFF', keyBg:'#FFFFFF', keyPressed:'#DBEAFE', keyShadow:'#CBD5E1', fnBg:'#DCE3ED', accentBg:'#2563EB', accentText:'#FFFFFF', keyMain:'#0F172A', keySub:'#475569', keyEn:'#64748B', candPriBg:'#EBF2FF', candPriText:'#1D4ED8', warnBg:'#FEF3C7', warnText:'#92400E', r:7.5 },
+  { id:'espresso_leather', name:'深焙胡桃', cat:'mature', dark:true, appBg:'#16110E', appSurface:'#211A15', appBorder:'#382B23', appText:'#F5ECE4', appText2:'#B8A394', imeBg:'#120E0B', imeToolbar:'#1B1511', imeCand:'#211A15', keyBg:'#2A211B', keyPressed:'#3F3128', keyShadow:'#0A0806', fnBg:'#201813', accentBg:'#E5850B', accentText:'#140B03', keyMain:'#F5ECE4', keySub:'#BCA797', keyEn:'#9C8574', candPriBg:'#3D2814', candPriText:'#FCD34D', warnBg:'#451A1A', warnText:'#FCA5A5', r:7.5 },
+  { id:'midnight_navy', name:'午夜藏青', cat:'mature', dark:true, appBg:'#0B1320', appSurface:'#121E30', appBorder:'#22344F', appText:'#EDF2FA', appText2:'#93A8C4', imeBg:'#080F1A', imeToolbar:'#101A2B', imeCand:'#121E30', keyBg:'#1A2940', keyPressed:'#283E5F', keyShadow:'#050A12', fnBg:'#142136', accentBg:'#38BDF8', accentText:'#061826', keyMain:'#EDF2FA', keySub:'#96ABC7', keyEn:'#7B94B2', candPriBg:'#163352', candPriText:'#7DD3FC', warnBg:'#3D2614', warnText:'#FCD34D', r:7.5 },
+
+  { id:'warm_paper', name:'柔白護眼', cat:'zen', dark:false, appBg:'#F7F6F2', appSurface:'#FFFFFF', appBorder:'#E4E0D6', appText:'#1C1917', appText2:'#57534E', imeBg:'#EAE7DF', imeToolbar:'#F3F1EB', imeCand:'#FAF9F5', keyBg:'#FFFFFF', keyPressed:'#E6E2D8', keyShadow:'#CFCAC0', fnBg:'#DDD8CE', accentBg:'#1D4ED8', accentText:'#FFFFFF', keyMain:'#1C1917', keySub:'#57534E', keyEn:'#706B65', candPriBg:'#E8EEFC', candPriText:'#1E40AF', warnBg:'#FEF3C7', warnText:'#92400E', r:8 },
+  { id:'kyoto_matcha', name:'京都抹茶', cat:'zen', dark:false, appBg:'#F4F7F2', appSurface:'#FBFDF9', appBorder:'#D7E2D2', appText:'#1B2619', appText2:'#4E614A', imeBg:'#E3ECE0', imeToolbar:'#EEF4EC', imeCand:'#F9FCF8', keyBg:'#FCFDFB', keyPressed:'#D4E4CF', keyShadow:'#C1D2BC', fnBg:'#D3E0CE', accentBg:'#3F6212', accentText:'#FFFFFF', keyMain:'#1B2619', keySub:'#4E614A', keyEn:'#63785E', candPriBg:'#E2F0D5', candPriText:'#365314', warnBg:'#FEF3C7', warnText:'#92400E', r:8.5 },
+  { id:'sumi_stone', name:'墨石枯山水', cat:'zen', dark:true, appBg:'#161718', appSurface:'#202224', appBorder:'#33363A', appText:'#EAECEF', appText2:'#9EA4AC', imeBg:'#121314', imeToolbar:'#1A1B1D', imeCand:'#202224', keyBg:'#292B2E', keyPressed:'#3B3E42', keyShadow:'#0B0C0D', fnBg:'#212326', accentBg:'#A8A29E', accentText:'#141312', keyMain:'#EAECEF', keySub:'#A1A7B0', keyEn:'#8E95A0', candPriBg:'#34373B', candPriText:'#F5F5F4', warnBg:'#3E2918', warnText:'#FCD34D', r:7 },
+
+  { id:'sakura_milk', name:'櫻花奶霜', cat:'cute', dark:false, appBg:'#FFF6F8', appSurface:'#FFFFFF', appBorder:'#F3DCE3', appText:'#3A1C26', appText2:'#7A5160', imeBg:'#F8E8EE', imeToolbar:'#FDF2F5', imeCand:'#FFFFFF', keyBg:'#FFFFFF', keyPressed:'#F9D5E1', keyShadow:'#E6C5D0', fnBg:'#F2D9E2', accentBg:'#BE185D', accentText:'#FFFFFF', keyMain:'#3A1C26', keySub:'#7A5160', keyEn:'#8F6474', candPriBg:'#FCE7F3', candPriText:'#9D174D', warnBg:'#FEF3C7', warnText:'#92400E', r:9 },
+  { id:'butter_cream', name:'奶油布丁', cat:'cute', dark:false, appBg:'#FFFBF0', appSurface:'#FFFFFF', appBorder:'#EFE3C2', appText:'#332510', appText2:'#735C36', imeBg:'#F6EDD6', imeToolbar:'#FBF5E6', imeCand:'#FFFFFF', keyBg:'#FFFFFF', keyPressed:'#F5E2B3', keyShadow:'#E0D0A8', fnBg:'#EFE2BE', accentBg:'#B45309', accentText:'#FFFFFF', keyMain:'#332510', keySub:'#735C36', keyEn:'#8A7046', candPriBg:'#FEF3C7', candPriText:'#92400E', warnBg:'#FEE2E2', warnText:'#991B1B', r:9 },
+  { id:'lavender_mist', name:'薰衣草霧', cat:'cute', dark:false, appBg:'#F7F5FF', appSurface:'#FFFFFF', appBorder:'#E2DCF5', appText:'#241B3D', appText2:'#5E5280', imeBg:'#EAE5FA', imeToolbar:'#F3F0FC', imeCand:'#FFFFFF', keyBg:'#FFFFFF', keyPressed:'#DDD6FE', keyShadow:'#CFC7EB', fnBg:'#DFD8F5', accentBg:'#6D28D9', accentText:'#FFFFFF', keyMain:'#241B3D', keySub:'#5E5280', keyEn:'#736699', candPriBg:'#EDE9FE', candPriText:'#5B21B6', warnBg:'#FEF3C7', warnText:'#92400E', r:9 },
+
+  { id:'citrus_soda', name:'青柚汽水', cat:'playful', dark:false, appBg:'#F6FCEB', appSurface:'#FFFFFF', appBorder:'#D7ECB8', appText:'#1C2E0E', appText2:'#4E6938', imeBg:'#E7F4D5', imeToolbar:'#F1F9E6', imeCand:'#FFFFFF', keyBg:'#FFFFFF', keyPressed:'#D4EEAC', keyShadow:'#C1DA9D', fnBg:'#D8EBC0', accentBg:'#4D7C0F', accentText:'#FFFFFF', keyMain:'#1C2E0E', keySub:'#4E6938', keyEn:'#607D48', candPriBg:'#ECFCCB', candPriText:'#3F6212', warnBg:'#FEF3C7', warnText:'#92400E', r:8.5 },
+  { id:'coral_peach', name:'蜜桃珊瑚', cat:'playful', dark:false, appBg:'#FFF6F2', appSurface:'#FFFFFF', appBorder:'#F6DCD1', appText:'#3A1E15', appText2:'#7D5244', imeBg:'#FBE8DF', imeToolbar:'#FDF2ED', imeCand:'#FFFFFF', keyBg:'#FFFFFF', keyPressed:'#FAD3C3', keyShadow:'#E7C4B6', fnBg:'#F5D8CB', accentBg:'#C2410C', accentText:'#FFFFFF', keyMain:'#3A1E15', keySub:'#7D5244', keyEn:'#946556', candPriBg:'#FFEDD5', candPriText:'#9A3412', warnBg:'#FEE2E2', warnText:'#991B1B', r:8.5 },
+  { id:'retro_pop', name:'復古像素派', cat:'playful', dark:false, appBg:'#F5F3FF', appSurface:'#FFFFFF', appBorder:'#D8D4F2', appText:'#1A173B', appText2:'#4F4B7A', imeBg:'#E6E2FA', imeToolbar:'#F0EEFD', imeCand:'#FFFFFF', keyBg:'#FFFDF5', keyPressed:'#FDE68A', keyShadow:'#C4BFE6', fnBg:'#D6E4FF', accentBg:'#BE123C', accentText:'#FFFFFF', keyMain:'#1A173B', keySub:'#4F4B7A', keyEn:'#625D91', candPriBg:'#FFE4E6', candPriText:'#BE123C', warnBg:'#FEF3C7', warnText:'#92400E', r:5.5 },
+
+  { id:'cyber_cyan', name:'賽博青光', cat:'tech', dark:true, appBg:'#0C1117', appSurface:'#131B24', appBorder:'#223244', appText:'#E6F4FA', appText2:'#84A9BF', imeBg:'#090E14', imeToolbar:'#101720', imeCand:'#131B24', keyBg:'#1B2634', keyPressed:'#1F4759', keyShadow:'#05080C', fnBg:'#141E2B', accentBg:'#22D3EE', accentText:'#061A21', keyMain:'#E6F4FA', keySub:'#7AB7CC', keyEn:'#5F99AE', candPriBg:'#113745', candPriText:'#67E8F9', warnBg:'#3B2414', warnText:'#FCD34D', r:6.5 },
+  { id:'matrix_terminal', name:'終端機綠', cat:'tech', dark:true, appBg:'#060A07', appSurface:'#0C140E', appBorder:'#1A2E20', appText:'#D1FAE5', appText2:'#6EE7B7', imeBg:'#040805', imeToolbar:'#0A110C', imeCand:'#0C140E', keyBg:'#111E15', keyPressed:'#1A3823', keyShadow:'#020503', fnBg:'#0C170F', accentBg:'#22C55E', accentText:'#04140A', keyMain:'#D1FAE5', keySub:'#6EE7B7', keyEn:'#4ADE80', candPriBg:'#0E2E19', candPriText:'#86EFAC', warnBg:'#3B2611', warnText:'#FDE047', r:5 },
+  { id:'titanium_silver', name:'鈦金屬銀', cat:'tech', dark:false, appBg:'#F1F3F5', appSurface:'#F9FAFB', appBorder:'#D5DAE0', appText:'#181C22', appText2:'#505866', imeBg:'#DFE3E8', imeToolbar:'#ECEFF2', imeCand:'#F7F8FA', keyBg:'#F9FAFB', keyPressed:'#CFD6DF', keyShadow:'#BFC6CF', fnBg:'#CFD5DC', accentBg:'#334155', accentText:'#FFFFFF', keyMain:'#181C22', keySub:'#505866', keyEn:'#646D7C', candPriBg:'#E2E8F0', candPriText:'#1E293B', warnBg:'#FEF3C7', warnText:'#92400E', r:6.5 },
+
+  { id:'vapor_neon', name:'霓虹迷幻', cat:'psychedelic', dark:true, appBg:'#120A24', appSurface:'#1C1136', appBorder:'#342061', appText:'#F8ECFF', appText2:'#C4A5E8', imeBg:'#0E071D', imeToolbar:'#160C2B', imeCand:'#1C1136', keyBg:'#251747', keyPressed:'#43247A', keyShadow:'#080412', fnBg:'#1D1138', accentBg:'#F472B6', accentText:'#240617', keyMain:'#F8ECFF', keySub:'#7DD3FC', keyEn:'#C084FC', candPriBg:'#3A1754', candPriText:'#F9A8D4', warnBg:'#422019', warnText:'#FDE047', r:8 },
+  { id:'aurora_dream', name:'極光幻夜', cat:'psychedelic', dark:true, appBg:'#09101D', appSurface:'#111B2E', appBorder:'#233554', appText:'#EAF6FF', appText2:'#96B5D4', imeBg:'#070C17', imeToolbar:'#0E1728', imeCand:'#111B2E', keyBg:'#18253D', keyPressed:'#233C5E', keyShadow:'#040810', fnBg:'#121E33', accentBg:'#34D399', accentText:'#051B14', keyMain:'#EAF6FF', keySub:'#A78BFA', keyEn:'#6EE7B7', candPriBg:'#13343A', candPriText:'#6EE7B7', warnBg:'#3B2318', warnText:'#FCD34D', r:8 },
+];
+
+let activeCat = 'all';
+let activeThemeId = 'breeze_mint';
+let showEnHints = true;
+let simplifiedMode = false;
+let candSp = 20;
+let keyHScale = 100;
+let draft = '好，馬上出發';
+let caretPos = draft.length;
+let comp = '';
+let wizDone = { 1: true, 2: true, 3: false };
+let wizManualOpen = false;
+let statusTimer = null;
+
+// Exact 4x10 grid synced with LayoutSpec.kt:250-321
+const ROWS = [
+  [['ㄅ','1',''],['ㄉ','2',''],['ˇ','3',''],['ˋ','4',''],['ㄓ','5',''],['ˊ','6',''],['˙','7',''],['ㄚ','8',''],['ㄞ','9',''],['ㄢ','0','']],
+  [['ㄆ','@','q'],['ㄊ','#','w'],['ㄍ','$','e'],['ㄐ','%','r'],['ㄔ','&','t'],['ㄗ','*','y'],['ㄧ','(','u'],['ㄛ',')','i'],['ㄟ','「','o'],['ㄣ','」','p']],
+  [['ㄇ','！','a'],['ㄋ','？','s'],['ㄎ','：','d'],['ㄑ','；','f'],['ㄕ','、','g'],['ㄘ','～','h'],['ㄨ','/','j'],['ㄜ','+','k'],['ㄠ','=','l'],['ㄤ','_','']],
+  [['ㄈ','"','z'],['ㄌ',"'",'x'],['ㄏ','[','c'],['ㄒ',']','v'],['ㄖ','<','b'],['ㄙ','>','n'],['ㄩ',':','m'],['ㄝ','，',''],['ㄡ','。',''],['ㄥ','？','']],
+  [['中/En','繁','',1.18,'fn'],['123','','',1.12,'fn','gear'],['，','','',0.88,'','mic'],['空白 / 一聲','','',2.22,''],['。','','',0.88,'','pen'],['ㄦ','-','-',0.96,''],['⌫','','',1.30,'fn'],['傳送','','',1.46,'enter']],
+];
+
+function hexLum(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  const ch = [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]
+    .map(c => c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+  return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+}
+function contrastOnWhite(hex) {
+  return 1.05 / (hexLum(hex) + 0.05);
+}
+function ensureAccentOnWhite(hex, minRatio = 4.6) {
+  if (contrastOnWhite(hex) >= minRatio) return hex;
+  const n = parseInt(hex.slice(1), 16);
+  let r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  for (let i = 0; i < 40; i++) {
+    r = Math.max(0, Math.floor(r * 0.90));
+    g = Math.max(0, Math.floor(g * 0.90));
+    b = Math.max(0, Math.floor(b * 0.90));
+    const cur = '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('').toUpperCase();
+    if (contrastOnWhite(cur) >= minRatio) return cur;
+  }
+  return '#12201E';
+}
+
+const MINI_ICONS = {
+  gear: `<svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><circle cx="12" cy="12" r="3.2"/><circle cx="12" cy="12" r="7.2"/></svg>`,
+  mic: `<svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><rect x="9" y="2.8" width="6" height="10.4" rx="3"/><path d="M5.5 11.8a6.5 6.5 0 0 0 13 0"/></svg>`,
+  pen: `<svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M16.8 3.8 20.2 7.2 8.4 19 4 20l1-4.4z"/></svg>`,
+};
+
+function applyTheme(id) {
+  const t = THEMES.find(x => x.id === id) || THEMES[0];
+  activeThemeId = t.id;
+  const root = document.documentElement.style;
+  root.setProperty('--app-bg', t.appBg);
+  root.setProperty('--app-surface', t.appSurface);
+  root.setProperty('--app-border', t.appBorder);
+  root.setProperty('--app-text', t.appText);
+  root.setProperty('--app-text2', t.appText2);
+  root.setProperty('--ime-bg', t.imeBg);
+  root.setProperty('--ime-toolbar', t.imeToolbar);
+  root.setProperty('--ime-cand-bg', t.imeCand);
+  root.setProperty('--key-bg', t.keyBg);
+  root.setProperty('--key-pressed', t.keyPressed);
+  root.setProperty('--key-shadow', t.keyShadow);
+  root.setProperty('--fn-bg', t.fnBg);
+  root.setProperty('--accent-bg', t.accentBg);
+  root.setProperty('--accent-text', t.accentText);
+  root.setProperty('--panel-accent', ensureAccentOnWhite(t.accentBg, 4.6));
+  root.setProperty('--key-main', t.keyMain);
+  root.setProperty('--key-sub', t.keySub);
+  root.setProperty('--key-en', t.keyEn);
+  root.setProperty('--cand-pri-bg', t.candPriBg);
+  root.setProperty('--cand-pri-text', t.candPriText);
+  root.setProperty('--warn-bg', t.warnBg);
+  root.setProperty('--warn-text', t.warnText);
+  root.setProperty('--key-radius', t.r + 'px');
+
+  document.getElementById('setThemeName').textContent = t.name;
+  document.getElementById('setThemeMode').textContent = t.dark ? '深色' : '淺色';
+  document.getElementById('setThemeCap').textContent = `${t.name}（${t.dark ? '深色' : '淺色'}）無重框細線`;
+  document.getElementById('imeThemeChip').textContent = t.name;
+
+  const tokenList = [
+    ['appBg', t.appBg], ['appSurface', t.appSurface], ['appBorder', t.appBorder],
+    ['appTextPrimary', t.appText], ['appTextSecondary', t.appText2], ['imeBg', t.imeBg],
+    ['imeToolbarBg', t.imeToolbar], ['imeCandidateBg', t.imeCand], ['keyBg', t.keyBg],
+    ['keyPressedBg', t.keyPressed], ['keyShadow', t.keyShadow], ['fnKeyBg', t.fnBg],
+    ['accentBg', t.accentBg], ['accentText', t.accentText], ['keyMainText', t.keyMain],
+    ['keySubText', t.keySub], ['keyEnHintText', t.keyEn], ['candPrimaryBg', t.candPriBg],
+    ['candPrimaryText', t.candPriText], ['warnBg', t.warnBg], ['warnText', t.warnText],
+  ];
+  document.getElementById('tokenBox').innerHTML =
+    `<div class="tok-head">${t.id} / ${t.name} (${t.dark ? 'Dark' : 'Light'}, radius ${t.r}dp)</div>` +
+    `<div class="tok-grid">${tokenList.map(([k, v]) => `<span>${k}: ${v}</span>`).join('')}</div>`;
+
+  syncCatActiveState();
+  syncGridActiveState();
+}
+
+function renderCatBar() {
+  const bar = document.getElementById('catBar');
+  bar.innerHTML = '';
+  CATEGORIES.forEach(([id, label]) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'cat-pill';
+    btn.dataset.cat = id;
+    btn.textContent = label;
+    btn.addEventListener('click', () => setCat(id));
+    bar.appendChild(btn);
+  });
+  syncCatActiveState();
+}
+
+function syncCatActiveState() {
+  document.querySelectorAll('#catBar .cat-pill').forEach(btn => {
+    const isAct = btn.dataset.cat === activeCat;
+    btn.classList.toggle('active', isAct);
+    btn.setAttribute('aria-pressed', String(isAct));
+  });
+}
+
+function setCat(id) {
+  activeCat = id;
+  syncCatActiveState();
+  renderGrid();
+}
+
+function renderGrid() {
+  const list = activeCat === 'all' ? THEMES : THEMES.filter(t => t.cat === activeCat);
+  const grid = document.getElementById('themeGrid');
+  grid.innerHTML = '';
+  list.forEach(t => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 't-card';
+    btn.dataset.themeId = t.id;
+    btn.innerHTML = `
+      <div class="t-swatches" aria-hidden="true">
+        <i style="background:${t.imeBg}"></i>
+        <i style="background:${t.keyBg}"></i>
+        <i style="background:${t.accentBg}"></i>
+        <i style="background:${t.keyMain}"></i>
+      </div>
+      <div class="t-meta">
+        <span class="t-name">${t.name}</span>
+        <span class="t-tag ${t.dark ? 'dark' : ''}">${t.dark ? '深' : '淺'}</span>
+      </div>`;
+    btn.addEventListener('click', () => applyTheme(t.id));
+    grid.appendChild(btn);
+  });
+  syncGridActiveState();
+}
+
+function syncGridActiveState() {
+  document.querySelectorAll('#themeGrid .t-card').forEach(btn => {
+    const isAct = btn.dataset.themeId === activeThemeId;
+    btn.classList.toggle('active', isAct);
+    btn.setAttribute('aria-pressed', String(isAct));
+    if (isAct) btn.setAttribute('aria-current', 'true');
+    else btn.removeAttribute('aria-current');
+  });
+}
+
+function renderCands() {
+  const words = ['今天', '天氣', '真好', '鍵盤漫遊', '謝謝', '馬上到'];
+  document.getElementById('imeCands').innerHTML = words.map((w, i) =>
+    `<button type="button" class="cand ${i === 0 ? 'top' : ''}" style="font-size:${candSp}px" onclick="pickCand('${w}')">${w}</button>`
+  ).join('');
+}
+
+function renderKeys() {
+  const h = Math.round(40 * (keyHScale / 100));
+  document.getElementById('imeRows').innerHTML = ROWS.map(row => `
+    <div class="k-row">
+      ${row.map(([m, s, en, flex = 1, cls = '', mini = '']) => {
+        const subText = m === '中/En' ? (simplifiedMode ? '簡' : '繁') : s;
+        const aria = m === '⌫' ? ' aria-label="退格"' : (m === '中/En' ? ' aria-label="切換中英"' : '');
+        return `
+        <button type="button" class="key ${cls}" style="flex:${flex};height:${h}px"${aria} onclick="pressKey('${m}')">
+          ${subText ? `<span class="k-sub">${subText}</span>` : ''}
+          ${mini ? `<span class="k-mini-ic" aria-hidden="true">${MINI_ICONS[mini]}</span>` : ''}
+          <span class="k-m" style="${cls ? 'font-size:12px;' : ''}">${m}</span>
+          ${(showEnHints && en) ? `<span class="k-en">${en}</span>` : ''}
+        </button>`;
+      }).join('')}
+    </div>
+  `).join('');
+}
+
+function escapeHtml(s) {
+  return s.replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+}
+function updateDraft() {
+  const before = escapeHtml(draft.slice(0, caretPos));
+  const after = escapeHtml(draft.slice(caretPos));
+  document.getElementById('chatDraft').innerHTML =
+    `${before}<span class="comp">${escapeHtml(comp)}</span><span class="caret" aria-hidden="true"></span>${after}`;
+}
+function insertText(txt) {
+  draft = draft.slice(0, caretPos) + txt + draft.slice(caretPos);
+  caretPos += txt.length;
+}
+function pickCand(w) { insertText(w); comp = ''; updateDraft(); }
+function sendChat() {
+  const txt = (draft.slice(0, caretPos) + comp + draft.slice(caretPos)).trim();
+  if (!txt) return;
+  const el = document.createElement('div');
+  el.className = 'bub out';
+  el.textContent = txt;
+  const body = document.getElementById('chatBody');
+  body.appendChild(el);
+  body.scrollTop = body.scrollHeight;
+  draft = ''; caretPos = 0; comp = ''; updateDraft();
+}
+function pressKey(k) {
+  if (k === '⌫') {
+    if (comp) comp = comp.slice(0, -1);
+    else if (caretPos > 0) { draft = draft.slice(0, caretPos - 1) + draft.slice(caretPos); caretPos--; }
+    updateDraft(); return;
+  }
+  if (k === '傳送') { sendChat(); return; }
+  if (k === '空白 / 一聲') { if (comp) { insertText('今天'); comp = ''; } else insertText(' '); updateDraft(); return; }
+  if (k === '中/En') { toggleTradSimp(); return; }
+  if (k === '123') { flashStatus('已切換符號數字盤（示意）'); return; }
+  comp += k; updateDraft();
+}
+function moveCaret(delta) {
+  caretPos = Math.max(0, Math.min(draft.length, caretPos + delta));
+  updateDraft();
+}
+function flashStatus(msg) {
+  const el = document.getElementById('chatSubtitle');
+  el.textContent = msg;
+  if (statusTimer) clearTimeout(statusTimer);
+  statusTimer = setTimeout(() => { el.textContent = '純離線測試視窗'; }, 1800);
+}
+function toggleArmor(btn) {
+  const on = btn.getAttribute('aria-pressed') !== 'true';
+  btn.setAttribute('aria-pressed', String(on));
+  btn.style.opacity = on ? '1' : '0.45';
+  flashStatus(on ? '離線裝甲已開啟' : '離線裝甲已暫停（示意）');
+}
+function toggleTradSimp() {
+  simplifiedMode = !simplifiedMode;
+  document.getElementById('tradSimpBtn').textContent = simplifiedMode ? '簡' : '繁';
+  renderKeys();
+  flashStatus(simplifiedMode ? '已切換為簡體輸出' : '已切換為繁體輸出');
+}
+function focusSettingsPreview() {
+  const sc = document.getElementById('setScroll');
+  sc.scrollTo({ top: 0, behavior: 'smooth' });
+  const card = document.getElementById('wizCard');
+  card.classList.add('flash');
+  setTimeout(() => card.classList.remove('flash'), 900);
+}
+function toggleDevBox() {
+  const body = document.getElementById('devBody');
+  const open = body.classList.toggle('open');
+  document.getElementById('devHead').setAttribute('aria-expanded', String(open));
+  document.getElementById('devArrow').textContent = open ? '▴' : '▾';
+}
+
+function setKeyHeight(v) {
+  keyHScale = Number(v);
+  document.getElementById('hVal').textContent = v + '%';
+  renderKeys();
+}
+function setCandSp(v) {
+  candSp = Number(v);
+  document.getElementById('cVal').textContent = v + ' sp';
+  renderCands();
+}
+function toggleEnSwitch(btn) {
+  const on = btn.classList.toggle('on');
+  btn.setAttribute('aria-checked', String(on));
+  showEnHints = on;
+  renderKeys();
+}
+
+function toggleWizStep(n) {
+  wizDone[n] = !wizDone[n];
+  if (!(wizDone[1] && wizDone[2] && wizDone[3])) wizManualOpen = false;
+  refreshWiz();
+}
+function handleWizCta() {
+  if (!wizDone[1]) { toggleWizStep(1); return; }
+  if (!wizDone[2]) { toggleWizStep(2); return; }
+  if (!wizDone[3]) { toggleWizStep(3); return; }
+  wizManualOpen = false;
+  refreshWiz();
+}
+function toggleWizManual() {
+  wizManualOpen = !wizManualOpen;
+  refreshWiz();
+}
+function refreshWiz() {
+  const count = [1,2,3].filter(i => wizDone[i]).length;
+  document.getElementById('wizProg').textContent = `進度 ${count}/3`;
+  for (let i = 1; i <= 3; i++) {
+    const el = document.getElementById('ws' + i);
+    const num = el.querySelector('.wiz-num');
+    el.className = 'wiz-step ' + (wizDone[i] ? 'done' : (!wizDone[i] && (i === 1 || wizDone[i-1]) ? 'cur' : ''));
+    el.setAttribute('aria-pressed', String(wizDone[i]));
+    num.textContent = wizDone[i] ? '✓' : String(i);
+  }
+  const allDone = count === 3;
+  const colBtn = document.getElementById('wizCollapsed');
+  colBtn.style.display = allDone ? 'flex' : 'none';
+  colBtn.setAttribute('aria-expanded', String(allDone && wizManualOpen));
+  document.getElementById('wizToggleLbl').textContent = wizManualOpen ? '收合' : '展開';
+  document.getElementById('wizBody').style.display = (allDone && !wizManualOpen) ? 'none' : 'block';
+  document.getElementById('wizCta').textContent =
+    !wizDone[1] ? '1. 立即啟用 Keyboard-Wander 輸入法' :
+    !wizDone[2] ? '2. 立即切換為預設鍵盤' :
+    !wizDone[3] ? '3. 授予離線語音麥克風權限' : '收合精靈';
+}
+
+renderCatBar();
+renderGrid();
+renderCands();
+renderKeys();
+updateDraft();
+refreshWiz();
+applyTheme('breeze_mint');
+</script>
+</body>
+</html>

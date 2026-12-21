@@ -1,0 +1,1272 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>鍵盤漫遊 Keyboard-Wander — 10 套網頁視覺風格範本（舒服、禪風、畫書、Pop 色塊）</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    :root {
+      --bg: #F6F2E9;
+      --surface: #EDE6D6;
+      --surface-2: #FAF7F0;
+      --ink: #24211C;
+      --muted: #5A5449;
+      --accent: #355840;
+      --accent-ink: #FAF7F0;
+      --tag-bg: #E6DFCE;
+      --tag-ink: #2B3B2E;
+      --pop-a: #EADBC0;
+      --pop-a-ink: #2E2418;
+      --pop-b: #DCE6DA;
+      --pop-b-ink: #203828;
+      --pop-c: #E8D5C8;
+      --pop-c-ink: #3B2216;
+      --border: #C9BFA9;
+      --border-w: 1px;
+      --radius: 14px;
+      --card-shadow: 0 2px 0 rgba(36, 33, 28, 0.06);
+      --font-head: "Noto Serif TC", "Songti TC", "PMingLiU", Georgia, serif;
+      --font-body: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+      color-scheme: light;
+    }
+
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: var(--font-body);
+      background: #E9E5DC;
+      color: #1F1D19;
+      line-height: 1.65;
+    }
+
+    /* Sticky Top Studio Selector Bar */
+    .studio-bar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: #FAF8F3;
+      border-bottom: 1.5px solid #D4CEC2;
+      padding: 12px 16px;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.05);
+    }
+    .studio-inner {
+      max-inline-size: 1240px;
+      margin-inline: auto;
+      display: grid;
+      gap: 10px;
+    }
+    .studio-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .studio-title {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 10px;
+    }
+    .studio-title strong {
+      font-size: 15.5px;
+      letter-spacing: 0.02em;
+    }
+    .studio-title span {
+      font-size: 12.5px;
+      color: #5C574D;
+    }
+    .studio-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .mode-btn, .nav-step-btn {
+      font: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      padding: 6px 12px;
+      border-radius: 9px;
+      border: 1.5px solid #B7AFA0;
+      background: #FFFFFF;
+      color: #24211C;
+      cursor: pointer;
+    }
+    .mode-btn[aria-pressed="true"] {
+      background: #24211C;
+      border-color: #24211C;
+      color: #FAF7F0;
+    }
+    .theme-tabs {
+      display: flex;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      gap: 7px;
+      padding-block-end: 2px;
+      scrollbar-gutter: stable;
+    }
+    .theme-tab {
+      flex: 0 0 auto;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 11px;
+      border-radius: 10px;
+      border: 1.5px solid #D0C9BC;
+      background: #FFFFFF;
+      color: #24211C;
+      font: inherit;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: transform 0.12s ease, border-color 0.12s ease;
+    }
+    .theme-tab:hover { transform: translateY(-1px); border-color: #6B6559; }
+    .theme-tab[aria-selected="true"] {
+      border-color: #1F1D19;
+      background: #EFE9DC;
+      box-shadow: 0 2px 0 #1F1D19;
+    }
+    .swatch-strip {
+      display: inline-flex;
+      gap: 2px;
+      align-items: center;
+    }
+    .swatch-dot {
+      inline-size: 11px;
+      block-size: 11px;
+      border-radius: 999px;
+      border: 1px solid rgba(0, 0, 0, 0.22);
+    }
+    .style-kind {
+      font-size: 12px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: rgba(0, 0, 0, 0.06);
+      color: #4D473E;
+    }
+
+    /* Overview 10-Gallery Wall */
+    .overview-wrap {
+      max-inline-size: 1240px;
+      margin: 24px auto 48px;
+      padding-inline: 16px;
+      display: none;
+    }
+    .overview-wrap.active { display: block; }
+    .overview-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 18px;
+    }
+    .mini-card {
+      font: inherit;
+      color: inherit;
+      text-align: left;
+      width: 100%;
+      border-radius: 16px;
+      border: 1.5px solid #C8C1B4;
+      background: #FFFFFF;
+      padding: 14px;
+      display: grid;
+      gap: 11px;
+      cursor: pointer;
+      transition: transform 0.14s ease, border-color 0.14s ease;
+    }
+    .mini-card.active { border-color: #1F1D19; box-shadow: 0 3px 0 #1F1D19; }
+    .mini-card:hover { transform: translateY(-2px); }
+    .mini-card:focus-visible, .theme-tab:focus-visible, .mode-btn:focus-visible, .nav-step-btn:focus-visible {
+      outline: 2.5px solid #1F1D19;
+      outline-offset: 2px;
+    }
+    .mini-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 8px;
+    }
+    .mini-head strong { font-size: 15px; }
+    .mini-head span { font-size: 12px; color: #5D564B; }
+    .mini-canvas {
+      border-radius: 12px;
+      padding: 14px;
+      display: grid;
+      gap: 10px;
+      min-block-size: 205px;
+    }
+    .mini-title {
+      font-size: 17px;
+      font-weight: 800;
+      line-height: 1.3;
+    }
+    .mini-sub { font-size: 12px; opacity: 0.88; }
+    .mini-blocks {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+    }
+    .mini-block {
+      border-radius: 8px;
+      padding: 7px 6px;
+      font-size: 12px;
+      font-weight: 700;
+      text-align: center;
+    }
+    .mini-cta-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-block-start: auto;
+    }
+    .mini-pill {
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    /* Full Interactive Site Canvas */
+    .preview-shell {
+      max-inline-size: 1160px;
+      margin: 22px auto 48px;
+      padding-inline: 16px;
+    }
+    .preview-shell.hidden { display: none; }
+    .theme-meta-banner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: #FFFFFF;
+      border: 1.5px solid #D0C9BC;
+      border-radius: 14px;
+      padding: 12px 16px;
+      margin-block-end: 14px;
+    }
+    .theme-meta-banner h2 {
+      margin: 0;
+      font-size: 16.5px;
+    }
+    .theme-meta-banner p {
+      margin: 2px 0 0;
+      font-size: 13px;
+      color: #595348;
+    }
+    .token-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 12px;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    }
+    .token-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 8px;
+      border-radius: 8px;
+      background: #F4F1EA;
+      border: 1px solid #D8D1C4;
+    }
+
+    /* Themed Webpage Container */
+    .site-frame {
+      background: var(--bg);
+      color: var(--ink);
+      border-radius: 20px;
+      border: var(--border-w) solid var(--border);
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.08);
+      overflow: clip;
+      transition: background-color 0.2s ease, color 0.2s ease;
+    }
+    .site-container {
+      max-inline-size: 1020px;
+      margin-inline: auto;
+      padding-inline: 24px;
+    }
+
+    /* Header */
+    .preview-header {
+      border-bottom: var(--border-w) solid var(--border);
+      background: var(--surface-2);
+      padding-block: 14px;
+    }
+    .preview-nav {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-family: var(--font-head);
+      font-weight: 800;
+      font-size: 18px;
+    }
+    .brand-mark {
+      inline-size: 32px;
+      block-size: 32px;
+      border-radius: 9px;
+      display: grid;
+      place-items: center;
+      background: var(--accent);
+      color: var(--accent-ink);
+      border: var(--border-w) solid var(--border);
+      font-weight: 900;
+      font-size: 16px;
+    }
+    .brand-sub {
+      font-family: var(--font-body);
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--muted);
+      margin-inline-start: 4px;
+    }
+    .nav-menu {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--muted);
+    }
+    .privacy-badge {
+      font-size: 12px;
+      font-weight: 700;
+      padding: 5px 11px;
+      border-radius: 999px;
+      background: var(--tag-bg);
+      color: var(--tag-ink);
+      border: var(--border-w) solid var(--border);
+    }
+
+    /* Hero */
+    .preview-hero {
+      padding-block: 44px 38px;
+      border-bottom: var(--border-w) solid var(--border);
+    }
+    .hero-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 28px;
+      align-items: center;
+    }
+    .chapter-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 4px 11px;
+      border-radius: 999px;
+      background: var(--tag-bg);
+      color: var(--tag-ink);
+      border: var(--border-w) solid var(--border);
+      margin-block-end: 12px;
+    }
+    .hero-h1 {
+      font-family: var(--font-head);
+      font-size: clamp(27px, 3.6vw, 40px);
+      line-height: 1.24;
+      margin: 0 0 14px;
+      letter-spacing: -0.01em;
+    }
+    .hero-lead {
+      font-size: 15.5px;
+      color: var(--muted);
+      margin: 0 0 20px;
+    }
+    .hero-cta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-block-end: 18px;
+    }
+    .btn-main {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 10px 18px;
+      border-radius: calc(var(--radius) - 2px);
+      background: var(--accent);
+      color: var(--accent-ink);
+      border: var(--border-w) solid var(--border);
+      font-weight: 700;
+      font-size: 14px;
+      box-shadow: var(--card-shadow);
+    }
+    .btn-ghost {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 10px 16px;
+      border-radius: calc(var(--radius) - 2px);
+      background: var(--surface-2);
+      color: var(--ink);
+      border: var(--border-w) solid var(--border);
+      font-weight: 700;
+      font-size: 14px;
+    }
+    .hero-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+    }
+    .small-pill {
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 8px;
+      background: var(--surface);
+      color: var(--ink);
+      border: var(--border-w) solid var(--border);
+    }
+
+    /* Tactile Storybook Keyboard Plate */
+    .book-plate {
+      background: var(--surface);
+      border: var(--border-w) solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      box-shadow: var(--card-shadow);
+      display: grid;
+      gap: 12px;
+    }
+    .plate-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 6px 10px;
+      border-radius: 8px;
+      background: var(--surface-2);
+      border: var(--border-w) solid var(--border);
+    }
+    .key-grid {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 7px;
+    }
+    .keycap {
+      background: var(--surface-2);
+      color: var(--ink);
+      border: var(--border-w) solid var(--border);
+      border-radius: 9px;
+      padding: 10px 4px;
+      text-align: center;
+      font-weight: 700;
+      font-size: 13.5px;
+      box-shadow: 0 2px 0 rgba(0, 0, 0, 0.08);
+    }
+    .keycap.pop-1 { background: var(--pop-a); color: var(--pop-a-ink); }
+    .keycap.pop-2 { background: var(--pop-b); color: var(--pop-b-ink); }
+    .keycap.pop-3 { background: var(--pop-c); color: var(--pop-c-ink); }
+    .plate-stats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+    .stat-tile {
+      background: var(--surface-2);
+      border: var(--border-w) solid var(--border);
+      border-radius: 10px;
+      padding: 9px 8px;
+      text-align: center;
+    }
+    .stat-tile strong {
+      display: block;
+      font-size: 15px;
+      font-family: var(--font-head);
+    }
+    .stat-tile span {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    /* Feature Sections */
+    .preview-section {
+      padding-block: 38px;
+      border-bottom: var(--border-w) solid var(--border);
+    }
+    .sec-head {
+      max-inline-size: 680px;
+      margin-block-end: 22px;
+    }
+    .sec-head h2 {
+      font-family: var(--font-head);
+      font-size: clamp(21px, 2.6vw, 28px);
+      margin: 0 0 6px;
+    }
+    .sec-head p {
+      margin: 0;
+      font-size: 14.5px;
+      color: var(--muted);
+    }
+    .feature-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(265px, 1fr));
+      gap: 14px;
+    }
+    .feat-card {
+      background: var(--surface-2);
+      border: var(--border-w) solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      box-shadow: var(--card-shadow);
+      display: grid;
+      gap: 8px;
+      align-content: start;
+    }
+    .feat-card.tone-a { background: var(--pop-a); color: var(--pop-a-ink); }
+    .feat-card.tone-b { background: var(--pop-b); color: var(--pop-b-ink); }
+    .feat-card.tone-c { background: var(--pop-c); color: var(--pop-c-ink); }
+    .feat-num {
+      display: inline-block;
+      inline-size: fit-content;
+      font-size: 12px;
+      font-weight: 800;
+      padding: 2px 9px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      color: var(--ink);
+      border: var(--border-w) solid var(--border);
+    }
+    .feat-card h3 {
+      font-family: var(--font-head);
+      font-size: 17px;
+      margin: 2px 0 0;
+    }
+    .feat-card p {
+      margin: 0;
+      font-size: 13.5px;
+      opacity: 0.92;
+    }
+
+    /* Privacy & Voice Split Section */
+    .split-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+      gap: 16px;
+    }
+    .split-card {
+      border-radius: var(--radius);
+      border: var(--border-w) solid var(--border);
+      padding: 20px;
+      box-shadow: var(--card-shadow);
+    }
+    .split-card.offline-card {
+      background: var(--pop-b);
+      color: var(--pop-b-ink);
+    }
+    .split-card.google-card {
+      background: var(--surface-2);
+      color: var(--ink);
+    }
+    .split-card h3 {
+      font-family: var(--font-head);
+      margin: 0 0 8px;
+      font-size: 18px;
+    }
+    .split-card ul {
+      margin: 8px 0 0;
+      padding-inline-start: 18px;
+      font-size: 13.5px;
+    }
+    .split-card li + li { margin-block-start: 5px; }
+
+    /* Footer */
+    .preview-footer {
+      background: var(--surface);
+      padding-block: 20px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .footer-flex {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+
+    @media (max-width: 640px) {
+      .site-container { padding-inline: 16px; }
+      .preview-hero, .preview-section { padding-block: 28px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="studio-bar">
+    <div class="studio-inner">
+      <div class="studio-top">
+        <div class="studio-title">
+          <strong>鍵盤漫遊 Keyboard-Wander 官網 10 套視覺風格範本</strong>
+          <span>零科技冷硬感、零迷幻霓虹 — 舒服、禪風、畫書誌感、Pop 色塊</span>
+        </div>
+        <div class="studio-actions">
+          <button id="btnViewFull" class="mode-btn" type="button" aria-pressed="true">單套整頁預覽</button>
+          <button id="btnViewWall" class="mode-btn" type="button" aria-pressed="false">十套總覽比較牆</button>
+          <button id="btnPrev" class="nav-step-btn" type="button" aria-label="上一套">← 上一套</button>
+          <button id="btnNext" class="nav-step-btn" type="button" aria-label="下一套">下一套 →</button>
+        </div>
+      </div>
+      <div id="themeTabs" class="theme-tabs" role="tablist" aria-label="網頁設計風格選單"></div>
+    </div>
+  </header>
+
+  <!-- 10-Theme Comparison Wall -->
+  <section id="overviewWall" class="overview-wrap" aria-label="十套風格總覽">
+    <div id="overviewGrid" class="overview-grid"></div>
+  </section>
+
+  <!-- Full-Page Live Preview -->
+  <main id="previewShell" class="preview-shell" role="tabpanel" aria-labelledby="theme-tab-01">
+    <div class="theme-meta-banner">
+      <div>
+        <h2 id="metaTitle">01 和紙禪茶（Washi Zen Tea）</h2>
+        <p id="metaDesc">溫潤和紙米白搭配深茶綠與核桃墨字，留白舒緩、耐讀不刺眼。</p>
+      </div>
+      <div id="metaTokens" class="token-row"></div>
+    </div>
+
+    <div id="siteFrame" class="site-frame">
+      <div class="preview-header">
+        <div class="site-container preview-nav">
+          <div class="brand">
+            <span class="brand-mark">鍵</span>
+            <span>鍵盤漫遊<span class="brand-sub">Keyboard-Wander</span></span>
+          </div>
+          <nav class="nav-menu" aria-label="範本導覽">
+            <span>產品特色</span>
+            <span>輸入方式</span>
+            <span>離線與安全</span>
+            <span>語音方案</span>
+            <span>操作教學</span>
+          </nav>
+          <span class="privacy-badge">資料安全第一性原則：預設完全離線</span>
+        </div>
+      </div>
+
+      <section class="preview-hero">
+        <div class="site-container hero-grid">
+          <div>
+            <span class="chapter-tag" id="heroTag">第壹章：安心打字的日常風景</span>
+            <h1 class="hero-h1">把順手的台灣注音，<br />安靜地留在自己的手機裡。</h1>
+            <p class="hero-lead">
+              鍵盤漫遊融合標準大千／倚天／許氏／九宮格注音、中英離線滑行、草書手寫與即時收音離線語音。預設完全離線不連網，僅在您自主需求時切換 Google 系統語音。
+            </p>
+            <div class="hero-cta">
+              <span class="btn-main">免費取得 Android 版</span>
+              <span class="btn-ghost">查看離線安全說明</span>
+            </div>
+            <div class="hero-pills">
+              <span class="small-pill">✓ 鍵盤進程 0 聯網</span>
+              <span class="small-pill">✓ 預設完全離線語音</span>
+              <span class="small-pill">✓ 永久免費、鍵盤本體 0 廣告</span>
+            </div>
+          </div>
+
+          <div class="book-plate" aria-label="手繪質感鍵盤示意卡">
+            <div class="plate-top">
+              <span>離線裝甲守護中</span>
+              <span>注音示意卡（繁體）</span>
+            </div>
+            <div class="key-grid">
+              <div class="keycap">ㄅ</div>
+              <div class="keycap">ㄉ</div>
+              <div class="keycap pop-1">你好</div>
+              <div class="keycap">ㄓ</div>
+              <div class="keycap">ㄚ</div>
+              <div class="keycap">ㄆ</div>
+              <div class="keycap pop-2">漫遊</div>
+              <div class="keycap">ㄍ</div>
+              <div class="keycap">ㄐ</div>
+              <div class="keycap">ㄔ</div>
+              <div class="keycap pop-3">← 十字</div>
+              <div class="keycap">空白游標</div>
+              <div class="keycap">手寫</div>
+              <div class="keycap">語音</div>
+              <div class="keycap pop-1">繁 / 簡</div>
+            </div>
+            <div class="plate-stats">
+              <div class="stat-tile"><strong>&lt; 10 ms</strong><span>原生即時響應</span></div>
+              <div class="stat-tile"><strong>AES-256</strong><span>本地加密字典</span></div>
+              <div class="stat-tile"><strong>0 上傳</strong><span>預設完全離線</span></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="preview-section">
+        <div class="site-container">
+          <div class="sec-head">
+            <h2>產品功能介紹：寫字、講話、滑動都剛剛好</h2>
+            <p>把複雜的功能收進直覺手勢與色塊分區裡，長輩字體調大、單手現場調高度都一滑到位。</p>
+          </div>
+          <div class="feature-grid">
+            <article class="feat-card tone-a">
+              <span class="feat-num">01 注音與多排法</span>
+              <h3>四款注音配置與拼音雙拼</h3>
+              <p>標準大千 41 鍵（聲母簡拼 <code>ㄋㄕㄅㄕ</code>）、倚天 26 鍵、許氏 26 鍵、3×4 九宮格與五筆畫、11 組模糊音自由切換。</p>
+            </article>
+            <article class="feat-card">
+              <span class="feat-num">02 滑行連打</span>
+              <h3>中英雙語離線滑行輸入</h3>
+              <p>英文 QWERTY 與注音皆支援手指滑行選字，三段靈敏度可調，不必一直低頭點按每顆按鍵。</p>
+            </article>
+            <article class="feat-card tone-b">
+              <span class="feat-num">03 語音辨識</span>
+              <h3>即時開麥 4 階離線語音（第 0 幀收音）</h3>
+              <p>支援 25 MB 串流即時 Zipformer-zh-14M、Zipformer-CTC、Whisper-small 與 FireRedASR2-CTC；並依資料安全第一性原則可自主切用 Google 語音。</p>
+            </article>
+            <article class="feat-card">
+              <span class="feat-num">04 手寫與讀音</span>
+              <h3>全螢幕草書手寫與標註注音</h3>
+              <p>遇到不會念的字直接整片螢幕寫上去，立即辨識並在候選字旁附上注音讀音，長輩寫草書也看得懂。</p>
+            </article>
+            <article class="feat-card tone-c">
+              <span class="feat-num">05 順手小機關</span>
+              <h3>8 向十字盲撥、風格切換與現場調高度</h3>
+              <p>長按 [123] 盲撥開啟翻譯、剪貼、隱身；支援每 App <code>均 / 聊 / 書</code> 風格記憶、數字量詞選字與單筆忘詞。</p>
+            </article>
+            <article class="feat-card">
+              <span class="feat-num">06 安靜守護</span>
+              <h3>密碼與金融 App 自動裝甲</h3>
+              <p>打開銀行、支付或密碼欄自動凍結學詞與剪貼紀錄，支援 <code>.keyboardwanderbak</code> 端對端加密備份與 <code>.fkdict</code> 擴充包一鍵回滾。</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="preview-section">
+        <div class="site-container">
+          <div class="sec-head">
+            <h2>資料安全第一性原則：預設完全離線，選擇權永遠在你手中</h2>
+            <p>我們清楚區分「預設本機離線」與「用戶自主開啟的系統連線」，不打模糊仗。</p>
+          </div>
+          <div class="split-grid">
+            <div class="split-card offline-card">
+              <h3>預設模式：100% 完全離線</h3>
+              <ul>
+                <li>鍵盤核心 <code>:ime</code> 實體 0 網路權限，飛航模式照樣打字與學詞。</li>
+                <li>離線語音採 Whisper / Zipformer / FireRedASR2，辨識後立即原生記憶體歸零抹除。</li>
+                <li>個人字庫採 SQLCipher AES-256 ＋ 硬體 KeyStore 加密保護。</li>
+              </ul>
+            </div>
+            <div class="split-card google-card">
+              <h3>自主選配：系統／Google 線上語音服務</h3>
+              <ul>
+                <li><strong>預設完全關閉</strong>，絕不在背景主動連線或上傳任何音訊。</li>
+                <li>僅在您有特殊名詞需求、於設定主動切換時才交由 Google 系統語音處理。</li>
+                <li>語音連線範圍僅限 Google 系統語音服務，隨時可一鍵切回純離線模式。</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <footer class="preview-footer">
+        <div class="site-container footer-flex">
+          <span>© 2026 鍵盤漫遊 Keyboard-Wander（<code>keyboardwander.kiliancraft.com</code>）</span>
+          <span id="footerStyleNote">風格預覽：#01 和紙禪茶</span>
+        </div>
+      </footer>
+    </div>
+  </main>
+
+  <script>
+    const THEMES = [
+      {
+        id: "01",
+        name: "和紙禪茶",
+        en: "Washi Zen Tea",
+        category: "禪風／舒服",
+        desc: "溫潤和紙米白搭配深茶綠與核桃墨字，留白舒緩、視覺最無壓力。",
+        chapter: "第壹章：靜謐書寫的日常",
+        fontHead: '"Noto Serif TC", "Songti TC", Georgia, serif',
+        fontBody: '"Noto Sans TC", "PingFang TC", sans-serif',
+        dark: false,
+        vars: {
+          "--bg": "#F6F2E9",
+          "--surface": "#ECE5D5",
+          "--surface-2": "#FAF7F0",
+          "--ink": "#24211C",
+          "--muted": "#5A5449",
+          "--accent": "#355840",
+          "--accent-ink": "#FAF7F0",
+          "--tag-bg": "#E3DCCB",
+          "--tag-ink": "#25382B",
+          "--pop-a": "#EAE0CA",
+          "--pop-a-ink": "#2C2318",
+          "--pop-b": "#DCE6DA",
+          "--pop-b-ink": "#1E3626",
+          "--pop-c": "#E8D7CA",
+          "--pop-c-ink": "#382218",
+          "--border": "#C5BBA4",
+          "--border-w": "1px",
+          "--radius": "14px",
+          "--card-shadow": "0 2px 0 rgba(36, 33, 28, 0.06)"
+        }
+      },
+      {
+        id: "02",
+        name: "晨間奶油畫冊",
+        en: "Morning Cream Book",
+        category: "畫書／溫柔",
+        desc: "像剛翻開的暖奶油繪本，搭配赤陶橘紅與麥芽黃點綴，親切有故事感。",
+        chapter: "BOOK 01：寫給日常的手繪手札",
+        fontHead: '"Noto Serif TC", "Songti TC", Georgia, serif',
+        fontBody: '"Noto Sans TC", "PingFang TC", sans-serif',
+        dark: false,
+        vars: {
+          "--bg": "#FBF7EE",
+          "--surface": "#F2E9D6",
+          "--surface-2": "#FFFDF9",
+          "--ink": "#2A1F17",
+          "--muted": "#645143",
+          "--accent": "#B84A27",
+          "--accent-ink": "#FFFDF9",
+          "--tag-bg": "#F4DEC0",
+          "--tag-ink": "#422710",
+          "--pop-a": "#F5E2C4",
+          "--pop-a-ink": "#35210E",
+          "--pop-b": "#E4ECD9",
+          "--pop-b-ink": "#23351F",
+          "--pop-c": "#F3D9D0",
+          "--pop-c-ink": "#441E15",
+          "--border": "#D4C2AA",
+          "--border-w": "1.5px",
+          "--radius": "18px",
+          "--card-shadow": "0 4px 12px rgba(90, 62, 34, 0.07)"
+        }
+      },
+      {
+        id: "03",
+        name: "京都青苔石庭",
+        en: "Kyoto Moss Garden",
+        category: "禪風／自然",
+        desc: "枯山水灰石色配沉靜青苔綠與杉木棕，比例克制、乾淨安穩。",
+        chapter: "序：石庭與青苔的平衡感",
+        fontHead: '"Noto Serif TC", "Songti TC", Georgia, serif',
+        fontBody: '"Noto Sans TC", "PingFang TC", sans-serif',
+        dark: false,
+        vars: {
+          "--bg": "#EFF2EC",
+          "--surface": "#E1E6DC",
+          "--surface-2": "#F7F9F5",
+          "--ink": "#1D231E",
+          "--muted": "#4B564D",
+          "--accent": "#2D4C3B",
+          "--accent-ink": "#F4F7F2",
+          "--tag-bg": "#D5DFCE",
+          "--tag-ink": "#1F3528",
+          "--pop-a": "#DCE4D5",
+          "--pop-a-ink": "#1D2E22",
+          "--pop-b": "#E5E2D7",
+          "--pop-b-ink": "#2D2920",
+          "--pop-c": "#E8DFD3",
+          "--pop-c-ink": "#36271C",
+          "--border": "#B8C2B2",
+          "--border-w": "1px",
+          "--radius": "8px",
+          "--card-shadow": "0 1px 0 rgba(29, 35, 30, 0.08)"
+        }
+      },
+      {
+        id: "04",
+        name: "法式水彩繪本",
+        en: "Atelier Gouache",
+        category: "畫書／藝文",
+        desc: "象牙棉紙底配上亞麻藍精裝書背、鼠尾草綠與柔陶粉，滿滿歐風畫冊氣息。",
+        chapter: "EDITION 04：工坊畫冊調性",
+        fontHead: '"Noto Serif TC", Georgia, serif',
+        fontBody: '"Noto Sans TC", sans-serif',
+        dark: false,
+        vars: {
+          "--bg": "#FAF6F0",
+          "--surface": "#EEE6DB",
+          "--surface-2": "#FFFFFF",
+          "--ink": "#1F2837",
+          "--muted": "#505B6D",
+          "--accent": "#2B4C7E",
+          "--accent-ink": "#FFFFFF",
+          "--tag-bg": "#DCE6F2",
+          "--tag-ink": "#1E365C",
+          "--pop-a": "#DCE6F0",
+          "--pop-a-ink": "#1B2E4A",
+          "--pop-b": "#DFEAE3",
+          "--pop-b-ink": "#1F392C",
+          "--pop-c": "#F2DFD8",
+          "--pop-c-ink": "#44221C",
+          "--border": "#C5CCCF",
+          "--border-w": "1.2px",
+          "--radius": "14px",
+          "--card-shadow": "0 4px 10px rgba(31, 40, 55, 0.06)"
+        }
+      },
+      {
+        id: "05",
+        name: "森林木質書房",
+        en: "Nordic Cedar Study",
+        category: "舒服／生活感",
+        desc: "亞麻紙色與白樺木質感，按鍵像實木打字機鍵帽一樣柔和耐看。",
+        chapter: "CHAPTER V：暖木與亞麻的閱讀空間",
+        fontHead: '"Noto Sans TC", "PingFang TC", sans-serif',
+        fontBody: '"Noto Sans TC", "PingFang TC", sans-serif',
+        dark: false,
+        vars: {
+          "--bg": "#F3EEE6",
+          "--surface": "#E5DDD0",
+          "--surface-2": "#FBF8F3",
+          "--ink": "#231D18",
+          "--muted": "#5B5046",
+          "--accent": "#2A4D3E",
+          "--accent-ink": "#FAF7F2",
+          "--tag-bg": "#E7D7C2",
+          "--tag-ink": "#382513",
+          "--pop-a": "#E9D9C3",
+          "--pop-a-ink": "#332211",
+          "--pop-b": "#DAE5DD",
+          "--pop-b-ink": "#1E3529",
+          "--pop-c": "#E8E0D5",
+          "--pop-c-ink": "#2A221B",
+          "--border": "#C8BCAB",
+          "--border-w": "1.2px",
+          "--radius": "12px",
+          "--card-shadow": "0 3px 0 rgba(56, 42, 28, 0.08)"
+        }
+      },
+      {
+        id: "06",
+        name: "海鹽淺藍微風",
+        en: "Sea Salt Breeze",
+        category: "舒服／輕盈",
+        desc: "清爽不刺眼的海鹽白藍＋珊瑚橘點綴，閱讀負擔極低、長輩與上班族都順眼。",
+        chapter: "NO. 06：乾淨清爽的日常工具",
+        fontHead: '"Noto Sans TC", "PingFang TC", sans-serif',
+        fontBody: '"Noto Sans TC", "PingFang TC", sans-serif',
+        dark: false,
+        vars: {
+          "--bg": "#F4F8FB",
+          "--surface": "#E4EEF6",
+          "--surface-2": "#FFFFFF",
+          "--ink": "#182A3B",
+          "--muted": "#486074",
+          "--accent": "#1E4D7B",
+          "--accent-ink": "#FFFFFF",
+          "--tag-bg": "#D9EAF7",
+          "--tag-ink": "#163B60",
+          "--pop-a": "#DCEBF7",
+          "--pop-a-ink": "#143454",
+          "--pop-b": "#DCF0EA",
+          "--pop-b-ink": "#173B32",
+          "--pop-c": "#FBE4DA",
+          "--pop-c-ink": "#562210",
+          "--border": "#B8CCD9",
+          "--border-w": "1.2px",
+          "--radius": "16px",
+          "--card-shadow": "0 4px 14px rgba(24, 42, 59, 0.06)"
+        }
+      },
+      {
+        id: "07",
+        name: "包浩斯活潑色塊",
+        en: "Bauhaus Sunny Blocks",
+        category: "Pop 色塊／幾何",
+        desc: "暖米白海報底＋向日葵黃、幾何藍、暖朱紅實心色塊配清晰黑墨描邊，活潑不科技。",
+        chapter: "BLOCK 07：明快色塊圖鑑",
+        fontHead: '"Noto Sans TC", "PingFang TC", sans-serif',
+        fontBody: '"Noto Sans TC", "PingFang TC", sans-serif',
+        dark: false,
+        vars: {
+          "--bg": "#FAF5E8",
+          "--surface": "#F2E9D3",
+          "--surface-2": "#FFFFFF",
+          "--ink": "#181613",
+          "--muted": "#464139",
+          "--accent": "#214F93",
+          "--accent-ink": "#FFFFFF",
+          "--tag-bg": "#F4C446",
+          "--tag-ink": "#181613",
+          "--pop-a": "#F7CE5B",
+          "--pop-a-ink": "#181613",
+          "--pop-b": "#D8E7FA",
+          "--pop-b-ink": "#132D52",
+          "--pop-c": "#F7D4CB",
+          "--pop-c-ink": "#4E1610",
+          "--border": "#181613",
+          "--border-w": "2px",
+          "--radius": "10px",
+          "--card-shadow": "4px 4px 0 #181613"
+        }
+      },
+      {
+        id: "08",
+        name: "孔版印刷 Risograph",
+        en: "Risograph Print Zine",
+        category: "畫書／Pop 色塊",
+        desc: "獨立小誌與 Risograph 雙色套印感：暖奶油紙＋櫻桃紅、薄荷豆綠與群青藍墨。",
+        chapter: "ZINE NO.08：獨立印製誌感",
+        fontHead: '"Noto Serif TC", Georgia, serif',
+        fontBody: '"Noto Sans TC", sans-serif',
+        dark: false,
+        vars: {
+          "--bg": "#FDF8ED",
+          "--surface": "#F3EBD8",
+          "--surface-2": "#FFFDF7",
+          "--ink": "#1B2B4B",
+          "--muted": "#4A5873",
+          "--accent": "#B8294B",
+          "--accent-ink": "#FFFFFF",
+          "--tag-bg": "#D2EAD9",
+          "--tag-ink": "#153824",
+          "--pop-a": "#FADCE2",
+          "--pop-a-ink": "#4E1221",
+          "--pop-b": "#D2EAD9",
+          "--pop-b-ink": "#153824",
+          "--pop-c": "#FBE9C4",
+          "--pop-c-ink": "#462E08",
+          "--border": "#1B2B4B",
+          "--border-w": "1.6px",
+          "--radius": "12px",
+          "--card-shadow": "3px 3px 0 #1B2B4B"
+        }
+      },
+      {
+        id: "09",
+        name: "柑橘開心果汽水",
+        en: "Tangerine & Pistachio",
+        category: "Pop 色塊／輕甜",
+        desc: "香草紙底配上鮮明柑橘橘與開心果嫩綠大色塊，朝氣十足又有柔和邊界。",
+        chapter: "POP 09：元氣色塊卡片風",
+        fontHead: '"Noto Sans TC", "PingFang TC", sans-serif',
+        fontBody: '"Noto Sans TC", "PingFang TC", sans-serif',
+        dark: false,
+        vars: {
+          "--bg": "#FFFDF6",
+          "--surface": "#F0F5E4",
+          "--surface-2": "#FFFFFF",
+          "--ink": "#1E2E20",
+          "--muted": "#495C4B",
+          "--accent": "#C84B14",
+          "--accent-ink": "#FFFFFF",
+          "--tag-bg": "#DCECC8",
+          "--tag-ink": "#1E351A",
+          "--pop-a": "#FCE5B4",
+          "--pop-a-ink": "#3A2108",
+          "--pop-b": "#D7EBC4",
+          "--pop-b-ink": "#1D321B",
+          "--pop-c": "#FADCD2",
+          "--pop-c-ink": "#4E1E11",
+          "--border": "#A8B89E",
+          "--border-w": "1.5px",
+          "--radius": "20px",
+          "--card-shadow": "0 4px 0 rgba(30, 46, 32, 0.1)"
+        }
+      },
+      {
+        id: "10",
+        name: "暮色梅染手札",
+        en: "Evening Indigo Cloth",
+        category: "暖暗／和風手札",
+        desc: "若想保留深色模式但不刺眼：採用藍染棉布深灰底＋暖象牙紙字＋柔梅紅點綴，絕無霓虹科技光。",
+        chapter: "夜章：柔和藍染筆記本",
+        fontHead: '"Noto Serif TC", Georgia, serif',
+        fontBody: '"Noto Sans TC", sans-serif',
+        dark: true,
+        vars: {
+          "--bg": "#21272F",
+          "--surface": "#2B333D",
+          "--surface-2": "#313A45",
+          "--ink": "#F1ECE1",
+          "--muted": "#C2C7CE",
+          "--accent": "#D9846F",
+          "--accent-ink": "#1D1512",
+          "--tag-bg": "#3A464D",
+          "--tag-ink": "#E5EDE7",
+          "--pop-a": "#3F3834",
+          "--pop-a-ink": "#F5EAE0",
+          "--pop-b": "#2F3F38",
+          "--pop-b-ink": "#DFECE3",
+          "--pop-c": "#3A3644",
+          "--pop-c-ink": "#ECE6F2",
+          "--border": "#4B5663",
+          "--border-w": "1.2px",
+          "--radius": "14px",
+          "--card-shadow": "0 4px 12px rgba(0, 0, 0, 0.22)"
+        }
+      }
+    ];
+
+    let activeIdx = 0;
+    let viewMode = "full"; // "full" | "wall"
+
+    const tabsEl = document.getElementById("themeTabs");
+    const wallEl = document.getElementById("overviewWall");
+    const gridEl = document.getElementById("overviewGrid");
+    const previewShell = document.getElementById("previewShell");
+    const siteFrame = document.getElementById("siteFrame");
+    const btnFull = document.getElementById("btnViewFull");
+    const btnWall = document.getElementById("btnViewWall");
+
+    function renderTabs() {
+      tabsEl.innerHTML = "";
+      THEMES.forEach((t, idx) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.id = `theme-tab-${t.id}`;
+        btn.className = "theme-tab";
+        btn.setAttribute("role", "tab");
+        btn.setAttribute("aria-controls", "previewShell");
+        btn.setAttribute("aria-selected", String(idx === activeIdx));
+        btn.setAttribute("tabindex", idx === activeIdx ? "0" : "-1");
+        btn.innerHTML = `
+          <span class="swatch-strip" aria-hidden="true">
+            <span class="swatch-dot" style="background:${t.vars["--bg"]}"></span>
+            <span class="swatch-dot" style="background:${t.vars["--pop-a"]}"></span>
+            <span class="swatch-dot" style="background:${t.vars["--accent"]}"></span>
+          </span>
+          <span>${t.id} ${t.name}</span>
+          <span class="style-kind">${t.category}</span>
+        `;
+        btn.addEventListener("click", () => {
+          selectTheme(idx);
+          if (viewMode === "wall") setViewMode("full");
+        });
+        btn.addEventListener("keydown", (e) => {
+          let targetIdx = null;
+          if (e.key === "ArrowRight") targetIdx = (idx + 1) % THEMES.length;
+          else if (e.key === "ArrowLeft") targetIdx = (idx - 1 + THEMES.length) % THEMES.length;
+          else if (e.key === "Home") targetIdx = 0;
+          else if (e.key === "End") targetIdx = THEMES.length - 1;
+          if (targetIdx !== null) {
+            e.preventDefault();
+            selectTheme(targetIdx);
+            tabsEl.children[targetIdx].focus();
+          }
+        });
+        tabsEl.appendChild(btn);
+      });
+    }
+
+    function syncTabState() {
+      Array.from(tabsEl.children).forEach((btn, idx) => {
+        const active = idx === activeIdx;
+        btn.setAttribute("aria-selected", String(active));
+        btn.setAttribute("tabindex", active ? "0" : "-1");
+      });
+      previewShell.setAttribute("aria-labelledby", `theme-tab-${THEMES[activeIdx].id}`);
+    }
+
+    function renderWall() {
+      gridEl.innerHTML = "";
+      THEMES.forEach((t, idx) => {
+        const card = document.createElement("button");
+        card.type = "button";
+        card.className = "mini-card" + (idx === activeIdx ? " active" : "");
+        card.setAttribute("aria-pressed", String(idx === activeIdx));
+        card.innerHTML = `
+          <div class="mini-head">
+            <strong>${t.id} ${t.name}</strong>
+            <span>${t.category}</span>
+          </div>
+          <div class="mini-canvas" style="
+            background:${t.vars["--bg"]};
+            color:${t.vars["--ink"]};
+            border:${t.vars["--border-w"]} solid ${t.vars["--border"]};
+            border-radius:${t.vars["--radius"]};
+            box-shadow:${t.vars["--card-shadow"]};
+            font-family:${t.fontBody};
+          ">
+            <div class="mini-title" style="font-family:${t.fontHead};">鍵盤漫遊<br/>靜謐書寫與語音</div>
+            <div class="mini-sub">預設 100% 離線不連網，自主開啟 Google 語音</div>
+            <div class="mini-blocks">
+              <div class="mini-block" style="background:${t.vars["--pop-a"]};color:${t.vars["--pop-a-ink"]};border:1px solid ${t.vars["--border"]}">注音簡拼</div>
+              <div class="mini-block" style="background:${t.vars["--pop-b"]};color:${t.vars["--pop-b-ink"]};border:1px solid ${t.vars["--border"]}">離線語音</div>
+              <div class="mini-block" style="background:${t.vars["--pop-c"]};color:${t.vars["--pop-c-ink"]};border:1px solid ${t.vars["--border"]}">草書手寫</div>
+            </div>
+            <div class="mini-cta-row">
+              <span class="mini-pill" style="background:${t.vars["--accent"]};color:${t.vars["--accent-ink"]};">立即點開預覽整頁</span>
+              <span style="font-size:12px;color:${t.vars["--muted"]};">${t.en}</span>
+            </div>
+          </div>
+        `;
+        card.addEventListener("click", () => {
+          selectTheme(idx);
+          setViewMode("full");
+        });
+        gridEl.appendChild(card);
+      });
+    }
+
+    function syncWallState() {
+      Array.from(gridEl.children).forEach((card, idx) => {
+        const active = idx === activeIdx;
+        card.classList.toggle("active", active);
+        card.setAttribute("aria-pressed", String(active));
+      });
+    }
+
+    function applyTheme(t) {
+      for (const [k, v] of Object.entries(t.vars)) {
+        siteFrame.style.setProperty(k, v);
+      }
+      siteFrame.style.setProperty("--font-head", t.fontHead);
+      siteFrame.style.setProperty("--font-body", t.fontBody);
+      siteFrame.style.colorScheme = t.dark ? "dark" : "light";
+
+      document.getElementById("metaTitle").textContent = `${t.id} ${t.name}（${t.en}） — ${t.category}`;
+      document.getElementById("metaDesc").textContent = t.desc;
+      document.getElementById("heroTag").textContent = t.chapter;
+      document.getElementById("footerStyleNote").textContent = `目前預覽風格：#${t.id} ${t.name}（${t.category}）`;
+
+      const tokenPairs = [
+        ["底色", t.vars["--bg"]],
+        ["卡片", t.vars["--surface-2"]],
+        ["主色", t.vars["--accent"]],
+        ["色塊A", t.vars["--pop-a"]],
+        ["色塊B", t.vars["--pop-b"]]
+      ];
+      document.getElementById("metaTokens").innerHTML = tokenPairs
+        .map(([label, hex]) => `<span class="token-chip"><span class="swatch-dot" style="background:${hex}"></span>${label} ${hex}</span>`)
+        .join("");
+    }
+
+    function selectTheme(idx) {
+      activeIdx = (idx + THEMES.length) % THEMES.length;
+      applyTheme(THEMES[activeIdx]);
+      syncTabState();
+      syncWallState();
+      const activeBtn = tabsEl.children[activeIdx];
+      if (activeBtn) activeBtn.scrollIntoView({ inline: "nearest", block: "nearest", behavior: "smooth" });
+    }
+
+    function setViewMode(mode) {
+      viewMode = mode;
+      const isWall = mode === "wall";
+      wallEl.classList.toggle("active", isWall);
+      previewShell.classList.toggle("hidden", isWall);
+      btnFull.setAttribute("aria-pressed", String(!isWall));
+      btnWall.setAttribute("aria-pressed", String(isWall));
+    }
+
+    btnFull.addEventListener("click", () => setViewMode("full"));
+    btnWall.addEventListener("click", () => setViewMode("wall"));
+    document.getElementById("btnPrev").addEventListener("click", () => selectTheme(activeIdx - 1));
+    document.getElementById("btnNext").addEventListener("click", () => selectTheme(activeIdx + 1));
+
+    renderTabs();
+    renderWall();
+    selectTheme(0);
+  </script>
+</body>
+</html>
