@@ -194,6 +194,8 @@ class KeyboardWanderImeService : InputMethodService() {
     private var cachedVoicePunctRules: List<VoiceSpokenPunctuationEngine.CustomRule> = emptyList()
     private var activeShortcutMatches: List<String> = emptyList()
     @Volatile private var lastLoadedShortcutsDbMtime: Long = Long.MIN_VALUE
+    @Volatile private var lastLoadedPacksStamp: String? = null
+    @Volatile private var mountedTopicPackIds: Set<String> = emptySet()
     @Volatile private var inputSessionSeq: Long = 0L
     private val pendingBoostLock = Any()
     private val pendingBoosts = ArrayList<Triple<String, String, String>>(16)
@@ -700,6 +702,31 @@ class KeyboardWanderImeService : InputMethodService() {
         lastCommitAtMs = SystemClock.elapsedRealtime()
     }
 
+    private fun syncOverlayPacksOnDbThread(eng: NativeCoreEngine, stamp: String) {
+        val plan = OverlayPackMountRegistry.resolveMountPlan(filesDir)
+        val nextIds = plan.topicPacks.map { it.first }.toSet()
+        for (oldId in mountedTopicPackIds) {
+            if (oldId !in nextIds) {
+                eng.unmountPack(oldId)
+            }
+        }
+        if (plan.dictPatch != null) {
+            eng.applyDictPatchPath(plan.dictPatch.absolutePath)
+        } else {
+            eng.clearDictPatch()
+        }
+        if (plan.ngramTable != null) {
+            eng.loadNgramTablePath(plan.ngramTable.absolutePath)
+        } else {
+            eng.clearNgramTable()
+        }
+        plan.topicPacks.forEachIndexed { idx, (packId, file) ->
+            eng.mountPackPath(packId, file.absolutePath, priority = 100 - idx, weightX100 = 100)
+        }
+        mountedTopicPackIds = nextIds
+        lastLoadedPacksStamp = stamp
+    }
+
     private fun hotMountEncryptedUserDbAsync() {
         if (!isUserUnlockedSafe()) return
         dbExecutor.execute {
@@ -710,13 +737,8 @@ class KeyboardWanderImeService : InputMethodService() {
                 eng.importUserBoost(b.ns, b.key, b.phrase, b.count)
             }
             eng.setUserDbMode(NativeCoreEngine.USER_DB_ENCRYPTED_RW)
-            // Phase 2B: Safely mmap-mount locally verified CE overlay packs (never touched in BFU/DE mode).
-            val mountPlan = OverlayPackMountRegistry.resolveMountPlan(filesDir)
-            mountPlan.dictPatch?.let { eng.applyDictPatchPath(it.absolutePath) }
-            mountPlan.ngramTable?.let { eng.loadNgramTablePath(it.absolutePath) }
-            mountPlan.topicPacks.forEachIndexed { idx, (packId, file) ->
-                eng.mountPackPath(packId, file.absolutePath, priority = 100 - idx, weightX100 = 100)
-            }
+            // Phase 2B/3B: Safely mmap-mount locally verified CE overlay packs (never touched in BFU/DE mode).
+            syncOverlayPacksOnDbThread(eng, OverlayPackMountRegistry.computeStamp(filesDir))
             val dbStamp = EncryptedUserDb.dbLastModified(this)
             val allShortcuts = EncryptedUserDb.loadShortcuts(this)
             val typingShortcuts = allShortcuts.filter { it.group != EncryptedUserDb.GROUP_VOICE_PUNCT }
@@ -2102,6 +2124,10 @@ class KeyboardWanderImeService : InputMethodService() {
                             cachedPersonalShortcuts = typingFresh
                             cachedVoicePunctRules = punctFresh
                         }
+                    }
+                    val packsStamp = OverlayPackMountRegistry.computeStamp(filesDir)
+                    if (packsStamp != lastLoadedPacksStamp) {
+                        engine?.let { eng -> syncOverlayPacksOnDbThread(eng, packsStamp) }
                     }
                 }
             }

@@ -519,6 +519,7 @@ class AdvancedSettingsSection(
     private val themeGallerySection: ThemeGallerySection
     private val offlineAiModelsSection: OfflineAiModelsSection
     private lateinit var vaultSection: EncryptedVaultSection
+    private lateinit var overlayPacksSection: OverlayPacksSection
     private var zeroPiiSection: ZeroPiiDebugSection? = null
     private lateinit var noticesSection: ThirdPartyNoticesSection
 
@@ -638,6 +639,22 @@ class AdvancedSettingsSection(
             defaultExpanded = false,
         ) { body ->
             offlineAiModelsSection.buildInto(body)
+        }
+
+        addCollapsibleCategory(
+            id = "overlay_packs",
+            icon = SettingsIcon.SHIELD_CHECK,
+            title = "擴充詞包與宣告式熱修 (.fkdict)",
+            subtitle = "TopicPack · DictPatch · NgramTable · 來源／授權／一鍵回滾",
+            defaultExpanded = false,
+            onExpand = { if (::overlayPacksSection.isInitialized) overlayPacksSection.refresh() },
+        ) { body ->
+            overlayPacksSection = OverlayPacksSection(
+                activity = activity,
+                ioExecutor = ioExecutor,
+                themeAppliers = themeAppliers,
+                paletteProvider = { activePalette },
+            ).also { it.buildInto(body) }
         }
 
         // ==================== Group 3: 安全備份與系統 ====================
@@ -766,6 +783,9 @@ class AdvancedSettingsSection(
         if (::vaultSection.isInitialized) {
             vaultSection.handleActivityResult(requestCode, resultCode, data)
         }
+        if (::overlayPacksSection.isInitialized) {
+            overlayPacksSection.handleActivityResult(requestCode, resultCode, data)
+        }
     }
 
     fun onResume() {
@@ -773,6 +793,9 @@ class AdvancedSettingsSection(
         offlineAiModelsSection.refreshVoiceReadiness()
         if (::vaultSection.isInitialized) {
             vaultSection.refresh()
+        }
+        if (::overlayPacksSection.isInitialized) {
+            overlayPacksSection.refresh()
         }
         metricsView?.let { mv ->
             val m = KeyboardWanderPrefs.readImeMetricsSnapshot(activity)

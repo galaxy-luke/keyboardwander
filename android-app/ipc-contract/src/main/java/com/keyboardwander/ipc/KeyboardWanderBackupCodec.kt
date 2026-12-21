@@ -12,6 +12,17 @@ import org.json.JSONObject
 object KeyboardWanderBackupCodec {
 
     const val SCHEMA_VERSION = 1
+    private const val MAX_EXTRA_KEYS = 64
+    private const val MAX_EXTRA_JSON_BYTES = 64 * 1024
+    private val KNOWN_KEYS = setOf(
+        "schemaVersion",
+        "exportedAtMs",
+        "prefsProperties",
+        "boosts",
+        "shortcuts",
+        "pinnedClips",
+        "emailHistory",
+    )
 
     data class BackupSnapshot(
         val schemaVersion: Int = SCHEMA_VERSION,
@@ -21,6 +32,8 @@ object KeyboardWanderBackupCodec {
         val shortcuts: List<EncryptedUserDb.ShortcutEntry> = emptyList(),
         val pinnedClips: List<String> = emptyList(),
         val emailHistory: List<String> = emptyList(),
+        /** Unknown top-level JSON fields preserved verbatim for forward/cross-platform interop. */
+        val extraFieldsJson: String = "{}",
     )
 
     fun captureFromDevice(context: Context): BackupSnapshot {
@@ -103,6 +116,24 @@ object KeyboardWanderBackupCodec {
         for (e in snapshot.emailHistory) emailArr.put(e)
         root.put("emailHistory", emailArr)
 
+        // Preserve forward/cross-platform unknown fields without ever overriding known schema keys.
+        if (snapshot.extraFieldsJson.isNotBlank() &&
+            snapshot.extraFieldsJson.toByteArray(Charsets.UTF_8).size <= MAX_EXTRA_JSON_BYTES
+        ) {
+            runCatching {
+                val extras = JSONObject(snapshot.extraFieldsJson)
+                val it = extras.keys()
+                var count = 0
+                while (it.hasNext() && count < MAX_EXTRA_KEYS) {
+                    val key = it.next()
+                    if (key !in KNOWN_KEYS) {
+                        root.put(key, extras.get(key))
+                        count++
+                    }
+                }
+            }
+        }
+
         return root.toString().toByteArray(Charsets.UTF_8)
     }
 
@@ -162,6 +193,23 @@ object KeyboardWanderBackupCodec {
                 }
             }
 
+            val extras = JSONObject()
+            val keysIt = root.keys()
+            var extraCount = 0
+            while (keysIt.hasNext() && extraCount < MAX_EXTRA_KEYS) {
+                val key = keysIt.next()
+                if (key !in KNOWN_KEYS) {
+                    extras.put(key, root.get(key))
+                    extraCount++
+                }
+            }
+            val serializedExtras = extras.toString()
+            val safeExtras = if (serializedExtras.toByteArray(Charsets.UTF_8).size <= MAX_EXTRA_JSON_BYTES) {
+                serializedExtras
+            } else {
+                "{}"
+            }
+
             BackupSnapshot(
                 schemaVersion = ver,
                 exportedAtMs = exportedAt,
@@ -170,6 +218,7 @@ object KeyboardWanderBackupCodec {
                 shortcuts = shortcuts,
                 pinnedClips = pinned,
                 emailHistory = emails,
+                extraFieldsJson = safeExtras,
             )
         }.getOrNull()
     }

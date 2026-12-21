@@ -60,4 +60,18 @@ internal object OverlayPackMountRegistry {
 
         return MountPlan(patch, ngram, topics)
     }
+
+    /** Lightweight stat-only fingerprint so :ime hot-reloads packs only when files change. */
+    fun computeStamp(filesDir: File): String {
+        val packsDir = File(filesDir, PACKS_DIR_REL)
+        if (!packsDir.isDirectory) return ""
+        val plan = resolveMountPlan(filesDir)
+        val sb = StringBuilder()
+        plan.dictPatch?.let { sb.append("d:").append(it.name).append(':').append(it.length()).append(':').append(it.lastModified()).append(';') }
+        plan.ngramTable?.let { sb.append("n:").append(it.name).append(':').append(it.length()).append(':').append(it.lastModified()).append(';') }
+        for ((id, f) in plan.topicPacks) {
+            sb.append("t:").append(id).append(':').append(f.length()).append(':').append(f.lastModified()).append(';')
+        }
+        return sb.toString()
+    }
 }

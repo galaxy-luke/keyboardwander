@@ -30,6 +30,9 @@ class OverlayPackMountRegistryTest {
                 File(packsDir, "topic_pack_${"%02d".format(i)}.fkdict").writeBytes(validPayload)
             }
             File(packsDir, "ignore_me.txt").writeBytes(validPayload)
+            // Sidecar directories owned by :app-settings OverlayPackStore must be ignored.
+            File(packsDir, ".meta").apply { mkdirs() }.let { File(it, "active_dictpatch.fkdict.json").writeText("{}") }
+            File(packsDir, ".prev").apply { mkdirs() }.let { File(it, "active_dictpatch.fkdict.prev").writeBytes(validPayload) }
 
             val plan = OverlayPackMountRegistry.resolveMountPlan(root)
             assertNotNull(plan.dictPatch)
@@ -37,6 +40,15 @@ class OverlayPackMountRegistryTest {
             assertEquals(OverlayPackMountRegistry.MAX_TOPIC_PACKS, plan.topicPacks.size)
             assertEquals("pack_00", plan.topicPacks.first().first)
             assertEquals("pack_07", plan.topicPacks.last().first)
+
+            val stamp1 = OverlayPackMountRegistry.computeStamp(root)
+            val stamp2 = OverlayPackMountRegistry.computeStamp(root)
+            assertTrue(stamp1.isNotEmpty())
+            assertEquals(stamp1, stamp2)
+
+            File(packsDir, OverlayPackMountRegistry.ACTIVE_DICTPATCH_NAME).delete()
+            val stamp3 = OverlayPackMountRegistry.computeStamp(root)
+            assertTrue(stamp3 != stamp1)
         } finally {
             root.deleteRecursively()
         }

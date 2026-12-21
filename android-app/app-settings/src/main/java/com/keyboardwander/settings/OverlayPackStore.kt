@@ -1,0 +1,511 @@
+package com.keyboardwander.settings
+
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.security.MessageDigest
+
+/**
+ * Pure, Fail-Closed declarative overlay pack store (`filesDir/packs/`) owned strictly by
+ * `:app-settings` (never written by `:ime`).
+ *
+ * Security & Integrity invariants:
+ *  - Zero executable code: validates exact 64-byte `FKDICT01` header for `kind` 4/5/6 only.
+ *  - Enforces file bounds (`64B..32MB`), `format_version == 1`, `min_abi_version <= 5`,
+ *    overflow-safe table/strpool bounds, AND verifies `payload_sha256[8]` over bytes `[64..size)`.
+ *  - Atomic promote with `.prev/<name>.prev` backup enabling 1-click rollback (swappable).
+ *  - Sidecar directories (`.meta/`, `.prev/`) are ignored by `:ime`'s `OverlayPackMountRegistry`.
+ */
+object OverlayPackStore {
+
+    const val PACKS_DIR_REL = "packs"
+    const val META_DIR_NAME = ".meta"
+    const val PREV_DIR_NAME = ".prev"
+    const val ACTIVE_DICTPATCH_NAME = "active_dictpatch.fkdict"
+    const val ACTIVE_NGRAM_NAME = "active_ngram.fkdict"
+    const val TOPIC_PREFIX = "topic_"
+    const val FKDICT_SUFFIX = ".fkdict"
+
+    const val HEADER_BYTES = 64
+    const val FORMAT_VERSION = 1
+    /** Mirrors `NativeCoreEngine.EXPECTED_ABI_VERSION` without loading native libs during JVM tests. */
+    const val SUPPORTED_MAX_ABI_VERSION = 5
+    const val KIND_TOPIC_PACK = 4
+    const val KIND_DICTPATCH = 5
+    const val KIND_NGRAM = 6
+    const val MAX_TOPIC_PACKS = 8
+    const val MIN_OVERLAY_BYTES = 64L
+    const val MAX_OVERLAY_BYTES = 32L * 1024L * 1024L
+
+    private val MAGIC = "FKDICT01".toByteArray(Charsets.US_ASCII)
+    private val INVALID_TOPIC_ID_REGEX = Regex("[^a-z0-9_-]+")
+    private val ALLOWED_TARGET_NAME_REGEX = Regex("^(active_dictpatch\\.fkdict|active_ngram\\.fkdict|topic_[a-z0-9_-]{1,48}\\.fkdict)$")
+
+    data class FkDictInfo(
+        val kind: Int,
+        val formatVersion: Int,
+        val minAbiVersion: Int,
+        val flags: Int,
+        val entryCount: Int,
+        val strpoolSize: Int,
+        val sizeBytes: Long,
+        val sha256PrefixHex: String,
+    ) {
+        val kindLabel: String
+            get() = when (kind) {
+                KIND_TOPIC_PACK -> "TopicPack"
+                KIND_DICTPATCH -> "DictPatch"
+                KIND_NGRAM -> "NgramTable"
+                else -> "Unknown($kind)"
+            }
+    }
+
+    sealed class InspectResult {
+        data class Valid(val info: FkDictInfo) : InspectResult()
+        data class Invalid(val reason: String) : InspectResult()
+    }
+
+    data class InstalledPack(
+        val targetName: String,
+        val kind: Int,
+        val entryCount: Int,
+        val minAbiVersion: Int,
+        val sizeBytes: Long,
+        val sha256PrefixHex: String,
+        val blake3PrefixHex: String,
+        val sha512PrefixHex: String,
+        val sourceUrl: String,
+        val licenseLabel: String,
+        val installedAtMs: Long,
+        val hasPrevious: Boolean,
+    ) {
+        val kindLabel: String
+            get() = when (kind) {
+                KIND_TOPIC_PACK -> "TopicPack"
+                KIND_DICTPATCH -> "DictPatch"
+                KIND_NGRAM -> "NgramTable"
+                else -> "Overlay($kind)"
+            }
+    }
+
+    data class InstallOutcome(
+        val ok: Boolean,
+        val targetName: String = "",
+        val message: String,
+    )
+
+    fun sanitizeTopicId(raw: String): String {
+        val cleaned = raw.trim().lowercase().replace(INVALID_TOPIC_ID_REGEX, "_").trim('_', '-')
+        val bounded = cleaned.take(48)
+        return if (bounded.isEmpty()) "custom" else bounded
+    }
+
+    fun targetNameForPack(kind: Int, topicId: String = ""): String? = when (kind) {
+        KIND_DICTPATCH -> ACTIVE_DICTPATCH_NAME
+        KIND_NGRAM -> ACTIVE_NGRAM_NAME
+        KIND_TOPIC_PACK -> "${TOPIC_PREFIX}${sanitizeTopicId(topicId)}${FKDICT_SUFFIX}"
+        else -> null
+    }
+
+    fun isAllowedTargetName(name: String): Boolean = ALLOWED_TARGET_NAME_REGEX.matches(name)
+
+    fun inspectFkDict(file: File): InspectResult {
+        if (!file.isFile) return InspectResult.Invalid("找不到檔案")
+        val size = file.length()
+        if (size < MIN_OVERLAY_BYTES || size > MAX_OVERLAY_BYTES) {
+            return InspectResult.Invalid("檔案大小超出安全範圍（64 B – 32 MB）：$size B")
+        }
+
+        val header = ByteArray(HEADER_BYTES)
+        val digest = MessageDigest.getInstance("SHA-256")
+        FileInputStream(file).use { input ->
+            var got = 0
+            while (got < HEADER_BYTES) {
+                val n = input.read(header, got, HEADER_BYTES - got)
+                if (n <= 0) return InspectResult.Invalid("標頭讀取不完整")
+                got += n
+            }
+            val buf = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(buf)
+                if (n <= 0) break
+                digest.update(buf, 0, n)
+            }
+        }
+
+        for (i in MAGIC.indices) {
+            if (header[i] != MAGIC[i]) {
+                return InspectResult.Invalid("檔案魔術標記錯誤（非 FKDICT01）")
+            }
+        }
+
+        val bb = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN)
+        bb.position(8)
+        val formatVersion = bb.int
+        val minAbiVersion = bb.int
+        val kind = bb.int
+        val flags = bb.int
+        val table0Offset = bb.int.toLong() and 0xFFFFFFFFL
+        val table0Count = bb.int.toLong() and 0xFFFFFFFFL
+        val table1Offset = bb.int.toLong() and 0xFFFFFFFFL
+        val table1Count = bb.int.toLong() and 0xFFFFFFFFL
+        val table2Offset = bb.int.toLong() and 0xFFFFFFFFL
+        val table2Count = bb.int.toLong() and 0xFFFFFFFFL
+        val strpoolOffset = bb.int.toLong() and 0xFFFFFFFFL
+        val strpoolSize = bb.int.toLong() and 0xFFFFFFFFL
+        val expectedSha8 = header.copyOfRange(56, 64)
+
+        if (formatVersion != FORMAT_VERSION) {
+            return InspectResult.Invalid("不支援的格式版本：$formatVersion")
+        }
+        if (minAbiVersion <= 0 || minAbiVersion > SUPPORTED_MAX_ABI_VERSION) {
+            return InspectResult.Invalid("需求 ABI 版本不相容（需要 v$minAbiVersion，本機支援 <= v$SUPPORTED_MAX_ABI_VERSION）")
+        }
+        val stride = when (kind) {
+            KIND_TOPIC_PACK, KIND_DICTPATCH -> 20L
+            KIND_NGRAM -> 24L
+            else -> return InspectResult.Invalid("不支援的擴充包種類：kind=$kind（僅允許 4/5/6）")
+        }
+        if (table0Count == 0L || table0Count > 2_000_000L) {
+            return InspectResult.Invalid("索引筆數異常：$table0Count")
+        }
+        if (table0Offset < HEADER_BYTES || table0Offset > size || (size - table0Offset) / stride < table0Count) {
+            return InspectResult.Invalid("table0 區段邊界越界")
+        }
+        if (table1Count > 0L && (table1Offset < HEADER_BYTES || table1Offset >= size)) {
+            return InspectResult.Invalid("table1 區段邊界越界")
+        }
+        if (table2Count > 0L && (table2Offset < HEADER_BYTES || table2Offset >= size)) {
+            return InspectResult.Invalid("table2 區段邊界越界")
+        }
+        if (strpoolSize > 0L && (strpoolOffset < HEADER_BYTES || strpoolOffset > size || size - strpoolOffset < strpoolSize)) {
+            return InspectResult.Invalid("strpool 區段邊界越界")
+        }
+
+        val actualSha8 = digest.digest().copyOfRange(0, 8)
+        if (!actualSha8.contentEquals(expectedSha8)) {
+            return InspectResult.Invalid("payload_sha256[8] 完整性驗證失敗（檔案可能已損毀或遭竄改）")
+        }
+
+        return InspectResult.Valid(
+            FkDictInfo(
+                kind = kind,
+                formatVersion = formatVersion,
+                minAbiVersion = minAbiVersion,
+                flags = flags,
+                entryCount = table0Count.toInt(),
+                strpoolSize = strpoolSize.toInt(),
+                sizeBytes = size,
+                sha256PrefixHex = expectedSha8.joinToString("") { "%02x".format(it) },
+            ),
+        )
+    }
+
+    fun installPackFromFile(
+        filesDir: File,
+        sourceFile: File,
+        topicId: String = "",
+        sourceUrl: String = "local-import",
+        licenseLabel: String = "本機匯入（請確認為寬鬆商用授權）",
+        blake3Hex512: String = "",
+        sha512Hex: String = "",
+    ): InstallOutcome {
+        val inspected = inspectFkDict(sourceFile)
+        val info = when (inspected) {
+            is InspectResult.Invalid -> return InstallOutcome(false, message = inspected.reason)
+            is InspectResult.Valid -> inspected.info
+        }
+        val targetName = targetNameForPack(info.kind, topicId)
+            ?: return InstallOutcome(false, message = "不支援的擴充包種類")
+        if (!isAllowedTargetName(targetName)) {
+            return InstallOutcome(false, message = "目標檔名不合法")
+        }
+
+        val packsDir = File(filesDir, PACKS_DIR_REL).apply { mkdirs() }
+        val metaDir = File(packsDir, META_DIR_NAME).apply { mkdirs() }
+        val prevDir = File(packsDir, PREV_DIR_NAME).apply { mkdirs() }
+
+        if (info.kind == KIND_TOPIC_PACK) {
+            val targetExists = File(packsDir, targetName).isFile
+            val existingTopics = packsDir.listFiles().orEmpty().count { f ->
+                f.isFile && f.name.startsWith(TOPIC_PREFIX) && f.name.endsWith(FKDICT_SUFFIX)
+            }
+            if (!targetExists && existingTopics >= MAX_TOPIC_PACKS) {
+                return InstallOutcome(false, message = "主題詞包已達上限（最多 $MAX_TOPIC_PACKS 個），請先移除舊詞包。")
+            }
+        }
+
+        val targetFile = File(packsDir, targetName)
+        val metaFile = File(metaDir, "$targetName.json")
+        val prevFile = File(prevDir, "$targetName.prev")
+        val prevMetaFile = File(prevDir, "$targetName.meta.json")
+        val stagingFile = File(packsDir, ".staging_${System.nanoTime()}.tmp")
+
+        return try {
+            FileInputStream(sourceFile).use { input ->
+                FileOutputStream(stagingFile).use { out ->
+                    input.copyTo(out, bufferSize = 64 * 1024)
+                    out.flush()
+                    runCatching { out.fd.sync() }
+                }
+            }
+            if (targetFile.isFile) {
+                prevFile.delete()
+                if (!targetFile.renameTo(prevFile)) {
+                    targetFile.copyTo(prevFile, overwrite = true)
+                    targetFile.delete()
+                }
+                if (metaFile.isFile) {
+                    prevMetaFile.delete()
+                    if (!metaFile.renameTo(prevMetaFile)) {
+                        metaFile.copyTo(prevMetaFile, overwrite = true)
+                        metaFile.delete()
+                    }
+                }
+            }
+            if (!stagingFile.renameTo(targetFile)) {
+                stagingFile.copyTo(targetFile, overwrite = true)
+                stagingFile.delete()
+            }
+            val metaText = encodeMetaJson(
+                mapOf(
+                    "kind" to info.kind,
+                    "entryCount" to info.entryCount,
+                    "minAbiVersion" to info.minAbiVersion,
+                    "sha256PrefixHex" to info.sha256PrefixHex,
+                    "blake3PrefixHex" to blake3Hex512.trim().take(24),
+                    "sha512PrefixHex" to sha512Hex.trim().take(24),
+                    "sourceUrl" to sourceUrl.trim().take(256),
+                    "licenseLabel" to licenseLabel.trim().take(128),
+                    "installedAtMs" to System.currentTimeMillis(),
+                ),
+            )
+            writeAtomicText(metaFile, metaText)
+            InstallOutcome(true, targetName, "已驗證並掛載 ${info.kindLabel}（${info.entryCount} 筆）")
+        } catch (t: Throwable) {
+            runCatching { stagingFile.delete() }
+            InstallOutcome(false, message = "安裝失敗：${t.message ?: t.javaClass.simpleName}")
+        }
+    }
+
+    fun listInstalledPacks(filesDir: File): List<InstalledPack> {
+        val packsDir = File(filesDir, PACKS_DIR_REL)
+        if (!packsDir.isDirectory) return emptyList()
+        val metaDir = File(packsDir, META_DIR_NAME)
+        val prevDir = File(packsDir, PREV_DIR_NAME)
+        return packsDir.listFiles()
+            .orEmpty()
+            .filter { it.isFile && isAllowedTargetName(it.name) }
+            .sortedBy { it.name }
+            .map { file ->
+                val meta = runCatching {
+                    val mf = File(metaDir, "${file.name}.json")
+                    if (mf.isFile) decodeMetaJson(mf.readText(Charsets.UTF_8)) else null
+                }.getOrNull()
+                val fallbackKind = when (file.name) {
+                    ACTIVE_DICTPATCH_NAME -> KIND_DICTPATCH
+                    ACTIVE_NGRAM_NAME -> KIND_NGRAM
+                    else -> KIND_TOPIC_PACK
+                }
+                InstalledPack(
+                    targetName = file.name,
+                    kind = (meta?.get("kind") as? Long)?.toInt() ?: fallbackKind,
+                    entryCount = (meta?.get("entryCount") as? Long)?.toInt() ?: 0,
+                    minAbiVersion = (meta?.get("minAbiVersion") as? Long)?.toInt() ?: 0,
+                    sizeBytes = file.length(),
+                    sha256PrefixHex = meta?.get("sha256PrefixHex") as? String ?: "",
+                    blake3PrefixHex = meta?.get("blake3PrefixHex") as? String ?: "",
+                    sha512PrefixHex = meta?.get("sha512PrefixHex") as? String ?: "",
+                    sourceUrl = meta?.get("sourceUrl") as? String ?: "",
+                    licenseLabel = meta?.get("licenseLabel") as? String ?: "未標註",
+                    installedAtMs = (meta?.get("installedAtMs") as? Long) ?: file.lastModified(),
+                    hasPrevious = File(prevDir, "${file.name}.prev").isFile,
+                )
+            }
+    }
+
+    /** Atomically swaps active pack with `.prev/<name>.prev` so rollback itself is reversible. */
+    fun rollbackPack(filesDir: File, targetName: String): Boolean {
+        if (!isAllowedTargetName(targetName)) return false
+        val packsDir = File(filesDir, PACKS_DIR_REL)
+        val metaDir = File(packsDir, META_DIR_NAME)
+        val prevDir = File(packsDir, PREV_DIR_NAME)
+        val activeFile = File(packsDir, targetName)
+        val prevFile = File(prevDir, "$targetName.prev")
+        if (!prevFile.isFile) return false
+        val tempSwap = File(packsDir, ".swap_${System.nanoTime()}.tmp")
+        return try {
+            if (activeFile.isFile) {
+                if (!activeFile.renameTo(tempSwap)) {
+                    activeFile.copyTo(tempSwap, overwrite = true)
+                    activeFile.delete()
+                }
+            }
+            if (!prevFile.renameTo(activeFile)) {
+                prevFile.copyTo(activeFile, overwrite = true)
+                prevFile.delete()
+            }
+            if (tempSwap.isFile) {
+                if (!tempSwap.renameTo(prevFile)) {
+                    tempSwap.copyTo(prevFile, overwrite = true)
+                    tempSwap.delete()
+                }
+            }
+            swapFiles(File(metaDir, "$targetName.json"), File(prevDir, "$targetName.meta.json"), packsDir)
+            true
+        } catch (_: Throwable) {
+            runCatching { tempSwap.delete() }
+            false
+        }
+    }
+
+    fun removePack(filesDir: File, targetName: String): Boolean {
+        if (!isAllowedTargetName(targetName)) return false
+        val packsDir = File(filesDir, PACKS_DIR_REL)
+        val metaDir = File(packsDir, META_DIR_NAME)
+        val prevDir = File(packsDir, PREV_DIR_NAME)
+        val activeFile = File(packsDir, targetName)
+        val existed = activeFile.exists()
+        val deleted = !existed || activeFile.delete()
+        File(metaDir, "$targetName.json").delete()
+        File(prevDir, "$targetName.prev").delete()
+        File(prevDir, "$targetName.meta.json").delete()
+        return existed && deleted
+    }
+
+    private fun swapFiles(a: File, b: File, scratchDir: File) {
+        if (!a.isFile && !b.isFile) return
+        val tmp = File(scratchDir, ".metaswap_${System.nanoTime()}.tmp")
+        try {
+            if (a.isFile) {
+                if (!a.renameTo(tmp)) { a.copyTo(tmp, overwrite = true); a.delete() }
+            }
+            if (b.isFile) {
+                if (!b.renameTo(a)) { b.copyTo(a, overwrite = true); b.delete() }
+            }
+            if (tmp.isFile) {
+                if (!tmp.renameTo(b)) { tmp.copyTo(b, overwrite = true); tmp.delete() }
+            }
+        } finally {
+            runCatching { tmp.delete() }
+        }
+    }
+
+    private fun writeAtomicText(target: File, text: String) {
+        val tmp = File(target.parentFile, ".${target.name}.${System.nanoTime()}.tmp")
+        try {
+            FileOutputStream(tmp).use { out ->
+                out.write(text.toByteArray(Charsets.UTF_8))
+                out.flush()
+                runCatching { out.fd.sync() }
+            }
+            if (!tmp.renameTo(target)) {
+                tmp.copyTo(target, overwrite = true)
+                tmp.delete()
+            }
+        } catch (t: Throwable) {
+            runCatching { tmp.delete() }
+            throw t
+        }
+    }
+
+    /** Zero-dependency RFC 8259 flat object codec so JVM unit tests never hit Android `org.json` stubs. */
+    private fun escapeJsonString(s: String): String {
+        val sb = StringBuilder(s.length + 2).append('"')
+        for (ch in s) {
+            when (ch) {
+                '\\' -> sb.append("\\\\")
+                '"' -> sb.append("\\\"")
+                '\n' -> sb.append("\\n")
+                '\r' -> sb.append("\\r")
+                '\t' -> sb.append("\\t")
+                else -> if (ch.code < 0x20) {
+                    sb.append("\\u%04x".format(ch.code))
+                } else {
+                    sb.append(ch)
+                }
+            }
+        }
+        return sb.append('"').toString()
+    }
+
+    private fun encodeMetaJson(fields: Map<String, Any>): String {
+        val sb = StringBuilder("{")
+        var first = true
+        for ((k, v) in fields) {
+            if (!first) sb.append(',')
+            first = false
+            sb.append(escapeJsonString(k)).append(':')
+            when (v) {
+                is Number -> sb.append(v.toLong())
+                else -> sb.append(escapeJsonString(v.toString()))
+            }
+        }
+        return sb.append('}').toString()
+    }
+
+    private fun decodeMetaJson(raw: String): Map<String, Any> {
+        val out = LinkedHashMap<String, Any>()
+        var i = 0
+        val n = raw.length
+        fun skipWs() {
+            while (i < n && raw[i].isWhitespace()) i++
+        }
+        fun readJsonString(): String? {
+            skipWs()
+            if (i >= n || raw[i] != '"') return null
+            i++
+            val sb = StringBuilder()
+            while (i < n) {
+                val ch = raw[i++]
+                if (ch == '"') return sb.toString()
+                if (ch == '\\') {
+                    if (i >= n) return null
+                    when (val esc = raw[i++]) {
+                        '"', '\\', '/' -> sb.append(esc)
+                        'n' -> sb.append('\n')
+                        'r' -> sb.append('\r')
+                        't' -> sb.append('\t')
+                        'u' -> {
+                            if (i + 4 > n) return null
+                            val hex = raw.substring(i, i + 4)
+                            i += 4
+                            hex.toIntOrNull(16)?.let { sb.append(it.toChar()) } ?: return null
+                        }
+                        else -> sb.append(esc)
+                    }
+                } else {
+                    sb.append(ch)
+                }
+            }
+            return null
+        }
+        skipWs()
+        if (i >= n || raw[i] != '{') return out
+        i++
+        while (i < n) {
+            skipWs()
+            if (i < n && raw[i] == '}') break
+            val key = readJsonString() ?: break
+            skipWs()
+            if (i >= n || raw[i] != ':') break
+            i++
+            skipWs()
+            if (i >= n) break
+            if (raw[i] == '"') {
+                val valStr = readJsonString() ?: break
+                out[key] = valStr
+            } else {
+                val start = i
+                if (raw[i] == '-') i++
+                while (i < n && raw[i].isDigit()) i++
+                raw.substring(start, i).toLongOrNull()?.let { out[key] = it }
+            }
+            skipWs()
+            if (i < n && raw[i] == ',') i++
+        }
+        return out
+    }
+}
