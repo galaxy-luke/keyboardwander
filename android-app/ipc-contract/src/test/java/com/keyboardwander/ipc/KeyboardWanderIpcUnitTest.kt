@@ -797,6 +797,13 @@ class KeyboardWanderIpcUnitTest {
         }
         assertEquals(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC, KeyboardWanderPrefs.fromProperties(low).voiceEngineMode)
         assertEquals(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC, KeyboardWanderPrefs.fromProperties(high).voiceEngineMode)
+        assertTrue(KeyboardWanderPrefs().autoLearnDictEnabled)
+        assertFalse(
+            KeyboardWanderPrefs.fromProperties(
+                KeyboardWanderPrefs.toProperties(KeyboardWanderPrefs(autoLearnDictEnabled = false)),
+            ).autoLearnDictEnabled,
+        )
+        assertEquals(19, KeyboardWanderPrefs.CURRENT_SCHEMA_VERSION)
 
         assertEquals("離線·中階", OfflineModelRegistry.engineShortLabel(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC))
         assertEquals("離線·旗艦", OfflineModelRegistry.engineShortLabel(KeyboardWanderPrefs.VOICE_FIRERED_CTC))

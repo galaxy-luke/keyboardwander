@@ -72,6 +72,7 @@ object EncryptedUserDb {
     const val MAX_READING_LEN = 128
     const val SOURCE_MANUAL = "manual"
     const val SOURCE_EXTERNAL = "external"
+    const val SOURCE_AUTO = "auto"
     private const val MAX_SHORTCUTS = 500
     private const val MAX_TRIGGER_LEN = 32
     private const val MAX_EXPANSION_LEN = 512
@@ -514,8 +515,11 @@ object EncryptedUserDb {
         else -> GROUP_ALL
     }
 
-    fun normalizePhraseSource(source: String): String =
-        if (source.trim().lowercase() == SOURCE_EXTERNAL) SOURCE_EXTERNAL else SOURCE_MANUAL
+    fun normalizePhraseSource(source: String): String = when (source.trim().lowercase()) {
+        SOURCE_EXTERNAL -> SOURCE_EXTERNAL
+        SOURCE_AUTO -> SOURCE_AUTO
+        else -> SOURCE_MANUAL
+    }
 
     /**
      * Validates and trims a personal phrase value before DB storage or McBopomofo formatting.
@@ -1016,7 +1020,7 @@ object EncryptedUserDb {
     ): List<UserPhraseEntry> {
         val capped = limit.coerceIn(1, 200)
         val q = searchQuery.trim()
-        val src = sourceFilter?.trim()?.takeIf { it == SOURCE_MANUAL || it == SOURCE_EXTERNAL }
+        val src = sourceFilter?.trim()?.takeIf { it == SOURCE_MANUAL || it == SOURCE_EXTERNAL || it == SOURCE_AUTO }
         return withEncryptedDb(context) { db, _ ->
             val clauses = ArrayList<String>()
             val args = ArrayList<String>()
@@ -1075,7 +1079,7 @@ object EncryptedUserDb {
                     VALUES (?, ?, ?, ?, ?)
                     ON CONFLICT(phrase, reading) DO UPDATE SET
                         weight = MAX(weight, excluded.weight),
-                        source = CASE WHEN user_phrase.source = 'manual' THEN 'manual' ELSE excluded.source END,
+                        source = CASE WHEN user_phrase.source IN ('manual', 'external') THEN user_phrase.source ELSE excluded.source END,
                         updated_at = excluded.updated_at
                     """.trimIndent(),
                     arrayOf<Any>(p, r, w, s, now),
@@ -1084,7 +1088,11 @@ object EncryptedUserDb {
                     """
                     DELETE FROM user_phrase WHERE rowid IN (
                         SELECT rowid FROM user_phrase
-                        ORDER BY CASE WHEN source = 'manual' THEN 0 ELSE 1 END ASC, weight DESC, updated_at DESC
+                        ORDER BY CASE
+                            WHEN source = 'manual' THEN 0
+                            WHEN source = 'external' THEN 1
+                            ELSE 2
+                        END ASC, weight DESC, updated_at DESC
                         LIMIT -1 OFFSET ?
                     )
                     """.trimIndent(),
@@ -1116,6 +1124,51 @@ object EncryptedUserDb {
     fun clearExternalUserPhrases(context: Context): Int {
         return withEncryptedDb(context) { db, _ ->
             val deleted = db.delete("user_phrase", "source = ?", arrayOf(SOURCE_EXTERNAL))
+            if (deleted > 0) invalidateReadCachesLocked()
+            deleted
+        } ?: 0
+    }
+
+    /** Inserts a voice correction rule only when absent so auto-learning never overwrites user rules. */
+    fun insertVoiceRuleIfAbsent(
+        context: Context,
+        rawTrigger: String,
+        rawExpansion: String,
+    ): Boolean {
+        val trigger = rawTrigger.trim()
+        val expansion = rawExpansion.trim()
+        if (trigger.isEmpty() || expansion.isEmpty() || trigger.length > MAX_TRIGGER_LEN ||
+            expansion.length > MAX_EXPANSION_LEN || trigger == expansion
+        ) return false
+        val now = System.currentTimeMillis()
+        return withEncryptedDb(context) { db, _ ->
+            db.rawQuery(
+                "SELECT COUNT(*) FROM personal_shortcut WHERE grp = ? AND trigger_key = ?",
+                arrayOf(GROUP_VOICE_PUNCT, trigger),
+            ).use { c ->
+                if (c.moveToFirst() && c.getInt(0) > 0) return@withEncryptedDb false
+            }
+            db.rawQuery(
+                "SELECT COUNT(*) FROM personal_shortcut WHERE grp = ?",
+                arrayOf(GROUP_VOICE_PUNCT),
+            ).use { c ->
+                if (c.moveToFirst() && c.getInt(0) >= MAX_VOICE_PUNCT_RULES) return@withEncryptedDb false
+            }
+            val cv = ContentValues().apply {
+                put("grp", GROUP_VOICE_PUNCT)
+                put("trigger_key", trigger)
+                put("expansion", expansion)
+                put("updated_at", now)
+            }
+            val rowId = db.insert("personal_shortcut", null, cv)
+            if (rowId >= 0L) invalidateReadCachesLocked()
+            rowId >= 0L
+        } ?: false
+    }
+
+    fun clearAutoUserPhrases(context: Context): Int {
+        return withEncryptedDb(context) { db, _ ->
+            val deleted = db.delete("user_phrase", "source = ?", arrayOf(SOURCE_AUTO))
             if (deleted > 0) invalidateReadCachesLocked()
             deleted
         } ?: 0

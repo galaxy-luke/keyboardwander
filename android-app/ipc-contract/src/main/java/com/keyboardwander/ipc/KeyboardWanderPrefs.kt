@@ -72,6 +72,7 @@ data class KeyboardWanderPrefs(
     val translateSourceLang: String = "zh",   // Source language code (TranslateLanguageCatalog)
     val translateTargetLang: String = "en",   // Target language code (TranslateLanguageCatalog)
     val emailHistoryEnabled: Boolean = true,  // Remember used emails/domains locally for priority '@' suggestions
+    val autoLearnDictEnabled: Boolean = true, // Auto-promote repeated typing phrases & voice corrections into SQLCipher UserDb
     val openccRegionalIdioms: Boolean = true, // true: tw2sp/s2twp (軟體↔软件), false: char-only
     val voiceEngineMode: Int = VOICE_ZIPFORMER_CTC, // 1 = Apache-2.0 Zipformer-CTC 2025 (~350 MB, Mid/default), 3 = Apache-2.0 FireRedASR2-CTC (~740 MB, High), 4 = Opt-in Google/System Voice IME
     val voiceCompactMode: Boolean = true,     // Default: hide full keyboard during voice + 2-row candidates for max screen visibility
@@ -103,7 +104,7 @@ data class KeyboardWanderPrefs(
     }
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 18
+        const val CURRENT_SCHEMA_VERSION = 19
         const val DEFAULT_SIDE_EDGE_PADDING_DP = 4
         const val VOICE_ZIPFORMER_CTC = 1
         const val VOICE_FIRERED_CTC = 3
@@ -440,6 +441,7 @@ data class KeyboardWanderPrefs(
                 translateSourceLang = srcLang,
                 translateTargetLang = dstLang,
                 emailHistoryEnabled = p.getProperty("emailHistoryEnabled")?.toBooleanStrictOrNull() ?: true,
+                autoLearnDictEnabled = p.getProperty("autoLearnDictEnabled")?.toBooleanStrictOrNull() ?: true,
                 openccRegionalIdioms = p.getProperty("openccRegionalIdioms")?.toBooleanStrictOrNull() ?: true,
                 voiceEngineMode = migratedVoiceMode,
                 voiceCompactMode = p.getProperty("voiceCompactMode")?.toBooleanStrictOrNull() ?: true,
@@ -526,6 +528,7 @@ data class KeyboardWanderPrefs(
             setProperty("translateSourceLang", prefs.translateSourceLang)
             setProperty("translateTargetLang", prefs.translateTargetLang)
             setProperty("emailHistoryEnabled", prefs.emailHistoryEnabled.toString())
+            setProperty("autoLearnDictEnabled", prefs.autoLearnDictEnabled.toString())
             setProperty("openccRegionalIdioms", prefs.openccRegionalIdioms.toString())
             setProperty("voiceEngineMode", prefs.voiceEngineMode.toString())
             setProperty("voiceCompactMode", prefs.voiceCompactMode.toString())

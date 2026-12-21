@@ -17,6 +17,7 @@ import android.widget.Toast
 import com.keyboardwander.coreffi.NativeCrypto
 import com.keyboardwander.ipc.EncryptedUserDb
 import com.keyboardwander.ipc.KeyboardWanderBackupCodec
+import com.keyboardwander.ipc.KeyboardWanderPrefs
 import com.keyboardwander.ipc.ImeThemePalette
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -50,6 +51,8 @@ class EncryptedVaultSection(
     private lateinit var boostListContainer: LinearLayout
     private lateinit var backupStatusTv: TextView
     private lateinit var externalImportStatusTv: TextView
+    private lateinit var autoLearnSwitch: android.widget.Switch
+    private var syncingAutoLearnSwitch = false
     @Volatile private var cachedDataTxtReadingsRef: java.lang.ref.SoftReference<Map<String, String>>? = null
     private val externalImportBusy = java.util.concurrent.atomic.AtomicBoolean(false)
     private val groupChipViews = ArrayList<Pair<String, TextView>>()
@@ -262,6 +265,82 @@ class EncryptedVaultSection(
         }
         themeAppliers.add { p -> phraseTitleTv.setTextColor(p.appTextPrimary) }
         parent.addView(phraseTitleTv)
+
+        // Auto-Learn Dictionary & Voice Correction toggle card (SQLCipher CE only)
+        val autoLearnCard = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+            background = GradientDrawable().apply { cornerRadius = dp(12f).toFloat() }
+        }
+        val autoLearnHeader = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val autoLearnTitleTv = TextView(activity).apply {
+            text = "自動收錄常用詞與語音糾錯"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        autoLearnSwitch = android.widget.Switch(activity).apply {
+            isChecked = KeyboardWanderPrefs.load(activity).autoLearnDictEnabled
+            setOnCheckedChangeListener { _, checked ->
+                if (syncingAutoLearnSwitch) return@setOnCheckedChangeListener
+                ioExecutor.execute {
+                    KeyboardWanderPrefs.updateAtomic(activity) { cur ->
+                        cur.copy(autoLearnDictEnabled = checked)
+                    }
+                }
+            }
+        }
+        autoLearnHeader.addView(
+            autoLearnTitleTv,
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
+        )
+        autoLearnHeader.addView(autoLearnSwitch)
+        val autoLearnDescTv = TextView(activity).apply {
+            text = "打字重複輸入滿 3 次自動收錄至「自動」詞庫；語音上屏後 12 秒內退格改打並重複 2 次自動學會糾錯規則（可於「離線 AI 模型 → 口說標點與自訂替換」管理）。全程僅存於本機 SQLCipher 加密庫（密碼／裝甲／隱身態一律凍結）。"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setLineSpacing(dp(2f).toFloat(), 1f)
+            setPadding(0, dp(4f), 0, dp(6f))
+        }
+        val clearAutoBtn = makeActionButton("清除自動收錄詞", accent = false) {
+            ioExecutor.execute {
+                val deleted = EncryptedUserDb.clearAutoUserPhrases(activity)
+                activity.runOnUiThread {
+                    if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                    refresh()
+                    SettingsFeedbackGuard.showToast(
+                        activity,
+                        if (deleted > 0) "已清除 $deleted 筆自動收錄詞" else "目前沒有自動收錄詞",
+                    )
+                }
+            }
+        }
+        autoLearnCard.addView(autoLearnHeader)
+        autoLearnCard.addView(autoLearnDescTv)
+        autoLearnCard.addView(
+            clearAutoBtn,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT),
+        )
+        themeAppliers.add { p ->
+            (autoLearnCard.background as? GradientDrawable)?.apply {
+                setColor(p.appSurface)
+                setStroke(dp(1f), p.appBorder)
+            }
+            autoLearnTitleTv.setTextColor(p.appTextPrimary)
+            autoLearnDescTv.setTextColor(p.appTextSecondary)
+            clearAutoBtn.setTextColor(p.appTextPrimary)
+            (clearAutoBtn.background as? GradientDrawable)?.apply {
+                setColor(p.appBg)
+                setStroke(dp(1f), p.appBorder)
+            }
+        }
+        parent.addView(
+            autoLearnCard,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(8f)
+            },
+        )
 
         val phraseInputCard = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
@@ -791,7 +870,11 @@ class EncryptedVaultSection(
                 setPadding(0, dp(5f), 0, dp(5f))
             }
             val pill = TextView(activity).apply {
-                text = if (item.source == EncryptedUserDb.SOURCE_EXTERNAL) "外部" else "手動"
+                text = when (item.source) {
+                    EncryptedUserDb.SOURCE_EXTERNAL -> "外部"
+                    EncryptedUserDb.SOURCE_AUTO -> "自動"
+                    else -> "手動"
+                }
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(p.candPrimaryText)
@@ -843,8 +926,14 @@ class EncryptedVaultSection(
             } else {
                 rawList
             }
+            val autoLearnOn = KeyboardWanderPrefs.load(activity).autoLearnDictEnabled
             activity.runOnUiThread {
                 if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                if (::autoLearnSwitch.isInitialized && autoLearnSwitch.isChecked != autoLearnOn) {
+                    syncingAutoLearnSwitch = true
+                    autoLearnSwitch.isChecked = autoLearnOn
+                    syncingAutoLearnSwitch = false
+                }
                 statusBadgeTv.text = when {
                     status.mounted ->
                         "SQLCipher AES-256 · ${status.hardwareTier} 已掛載 · 個人詞庫 ${status.userPhraseCount} 筆 · 學習詞頻 ${status.boostCount} 筆 · 快捷片語 ${status.shortcutCount} 筆"

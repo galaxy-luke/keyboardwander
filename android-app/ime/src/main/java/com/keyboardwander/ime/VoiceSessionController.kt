@@ -504,12 +504,17 @@ internal class VoiceSessionController(
                     }
                     VoiceContract.STATE_PAUSED_MANUAL -> {
                         cancelStartTimeout()
-                        state = VoiceContract.STATE_PAUSED_MANUAL
                         if (hasPartialComposing) {
                             host.onFinishPartialComposing()
                         }
                         resetUtteranceTracking()
-                        host.onUpdateVoiceBarState(VoiceContract.STATE_PAUSED_MANUAL)
+                        diag.record(DiagnosticsRingBuffer.EVT_VOICE_STOP, sessionNonce)
+                        state = VoiceContract.STATE_IDLE
+                        activeNonce = 0L
+                        sessionOverrideMode = null
+                        lastToggleMs = 0L
+                        host.onTrimMemoryAfterVoiceStop()
+                        host.onUpdateVoiceBarState(VoiceContract.STATE_IDLE)
                     }
                     else -> {
                         if (newState != VoiceContract.STATE_LOADING) {

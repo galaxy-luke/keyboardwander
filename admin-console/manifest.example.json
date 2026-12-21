@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2026122105,
-  "published_at": "2026-12-21T15:10:00Z",
+  "manifest_version": 2026122201,
+  "published_at": "2026-12-21T23:20:00Z",
   "app_release": {
-    "android_latest": "1.5.6",
+    "android_latest": "1.5.7",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -11,11 +11,11 @@
   },
   "announcements": [
     {
-      "id": "ann-2026-12-21-v156",
+      "id": "ann-2026-12-22-v157",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.6：收斂中階／旗艦雙離線語音、降延遲與剪貼簿切換修復",
-      "body_zh_hant": "移除淘汰模型並收斂為中階 Zipformer-CTC 2025（預設）＋旗艦 FireRedASR2-CTC＋選用 Google 語音（schema v18 自動清理舊模型釋放約 383 MB）；修正語音轉寫執行緒權限與 VAD 起音靈敏度、修復語音列切換回剪貼簿異常、消除背景詞頻鎖風暴與首度注音滑行掃描延遲；鍵盤本體維持 0 聯網、0 廣告、0 追蹤。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.7：手動關語音恢復剪貼簿工具列、自動收錄常用詞與語音糾錯學習",
+      "body_zh_hant": "手動關閉語音後立即收合語音列並恢復含剪貼簿的頂部工具列；新增可開關的本機 SQLCipher 自動收錄常用詞（重複 3 次）與語音退格糾錯學習（重複 2 次，嚴防錯字污染，密碼／裝甲／隱身態一律凍結）。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }

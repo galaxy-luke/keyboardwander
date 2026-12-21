@@ -807,4 +807,40 @@ class VoiceSessionControllerTest {
             tempRoot.deleteRecursively()
         }
     }
+
+    @Test
+    fun manualStopPausedStateClosesToIdleSoTopToolbarAndClipboardRestore() {
+        val tempRoot = Files.createTempDirectory("fk_voice_manual_stop_test").toFile()
+        try {
+            val zDir = File(tempRoot, OfflineModelRegistry.ZIPFORMER_CTC_DIR_REL).apply { mkdirs() }
+            File(zDir, "model.int8.onnx").writeBytes(ByteArray(2048) { 1 })
+            File(zDir, "tokens.txt").writeText("0 a\n".repeat(64))
+
+            var capturedNonce = 0L
+            var capturedCb: IVoiceCallback? = null
+            val svc = FakeVoiceService { nonce, _, cb ->
+                capturedNonce = nonce
+                capturedCb = cb
+                true
+            }
+            val transport = FakeTransport(micGranted = true) { svc }
+            val host = FakeHost(prefs = KeyboardWanderPrefs(voiceEngineMode = KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC))
+            val ctrl = VoiceSessionController(FakeOfflineContext(tempRoot), AtomicLong(0L), DiagnosticsRingBuffer(), host, transport)
+
+            ctrl.toggleVoice(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC)
+            val cb = capturedCb!!
+            cb.onStateChanged(capturedNonce, VoiceContract.STATE_LISTENING)
+            assertTrue(ctrl.isOpen)
+
+            // User taps mic capsule to manually stop -> service emits STATE_PAUSED_MANUAL upon completion.
+            cb.onStateChanged(capturedNonce, VoiceContract.STATE_PAUSED_MANUAL)
+            assertEquals(VoiceContract.STATE_IDLE, ctrl.state)
+            assertFalse(ctrl.isOpen)
+            assertEquals(0L, ctrl.activeNonce)
+            assertEquals(VoiceContract.STATE_IDLE, host.lastState)
+            assertEquals(null, host.lastMsg)
+        } finally {
+            tempRoot.deleteRecursively()
+        }
+    }
 }

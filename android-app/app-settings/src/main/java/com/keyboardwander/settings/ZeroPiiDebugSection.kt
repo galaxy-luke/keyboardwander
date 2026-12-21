@@ -440,6 +440,7 @@ class ZeroPiiDebugSection(
             put("key_sound_enabled", prefs.keySoundEnabled)
             put("key_sound_profile", prefs.keySoundProfile)
             put("voice_spoken_punct_enabled", prefs.voiceSpokenPunctuationEnabled)
+            put("auto_learn_dict_enabled", prefs.autoLearnDictEnabled)
             put("voice_noise_filter_level", prefs.voiceNoiseFilterLevel)
             put("voice_capsule_color", prefs.voiceCapsuleColor)
             put("zipformer_ctc_installed", OfflineModelRegistry.isZipformerCtcReady(activity))
