@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2026122104,
-  "published_at": "2026-12-21T13:22:00Z",
+  "manifest_version": 2026122105,
+  "published_at": "2026-12-21T15:10:00Z",
   "app_release": {
-    "android_latest": "1.5.5",
+    "android_latest": "1.5.6",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -11,11 +11,11 @@
   },
   "announcements": [
     {
-      "id": "ann-2026-12-21-v155",
+      "id": "ann-2026-12-21-v156",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.5：二階段語音改為預設關閉與額外省電優化",
-      "body_zh_hant": "二階段小模型即時快顯改為預設關閉（需手動於設定開啟），單引擎模式停止超過 350 ms 不再啟動多餘重型預覽，雜音靜音 1 秒立即休眠；鍵盤本體維持 0 聯網、0 廣告、0 追蹤。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.6：收斂中階／旗艦雙離線語音、降延遲與剪貼簿切換修復",
+      "body_zh_hant": "移除淘汰模型並收斂為中階 Zipformer-CTC 2025（預設）＋旗艦 FireRedASR2-CTC＋選用 Google 語音（schema v18 自動清理舊模型釋放約 383 MB）；修正語音轉寫執行緒權限與 VAD 起音靈敏度、修復語音列切換回剪貼簿異常、消除背景詞頻鎖風暴與首度注音滑行掃描延遲；鍵盤本體維持 0 聯網、0 廣告、0 追蹤。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }

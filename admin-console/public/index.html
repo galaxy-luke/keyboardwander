@@ -224,13 +224,13 @@
         <div>
           <h2 style="margin:0 0 10px;font-size:1.05rem;">1. 產生未簽章清單草稿（供離線 <code>fk_signer</code> 雙簽）</h2>
           <label for="manifestVer">Manifest 版本號（單調遞增）</label>
-          <input id="manifestVer" type="number" value="2026122104" />
+          <input id="manifestVer" type="number" value="2026122105" />
           <label for="androidLatest" style="margin-top:8px;">Android 最新版本號</label>
-          <input id="androidLatest" value="1.5.5" />
+          <input id="androidLatest" value="1.5.6" />
           <label for="annTitle" style="margin-top:8px;">公告標題（繁中）</label>
-          <input id="annTitle" value="鍵盤漫遊 Keyboard-Wander 1.5.5 封測更新" />
+          <input id="annTitle" value="鍵盤漫遊 Keyboard-Wander 1.5.6 封測更新" />
           <label for="annBody" style="margin-top:8px;">公告內容</label>
-          <textarea id="annBody">二階段小模型即時快顯改為預設關閉（可於設定手動開啟）、單引擎停頓逾 350 ms 不再白跑重型預覽、短促雜音 1 秒退回靜音休眠；維持個人自造詞庫（10,000 筆）、純文字外部字典匯入（kw-dict-v1）、16 KB 頁面對齊與抗量子雙簽章核驗。</textarea>
+          <textarea id="annBody">收斂離線語音為中階 Zipformer-CTC 2025（預設 ~350 MB）＋旗艦 FireRedASR2-CTC（~740 MB）＋選用 Google 語音（自動清理舊模型約釋放 383 MB）；提升語音起音與解碼執行緒排程效能、修復語音列切換回剪貼簿異常、消除背景詞頻鎖風暴與首度注音滑行延遲；維持鍵盤本體 0 聯網、0 廣告、0 追蹤與 16 KB 頁面對齊。</textarea>
           <label for="hotfixId" style="margin-top:8px;">聲明式熱修 ID（僅旗標，絕不含可執行碼）</label>
           <input id="hotfixId" value="hf-20261221-01" />
           <label for="disableSocs" style="margin-top:8px;">停用硬體加速 SoC 清單（逗號分隔）</label>
