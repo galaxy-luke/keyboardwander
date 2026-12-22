@@ -77,6 +77,24 @@ object EncryptedUserDb {
     private const val MAX_TRIGGER_LEN = 32
     private const val MAX_EXPANSION_LEN = 512
 
+    internal const val PERSONAL_SHORTCUT_TABLE_SQL = """
+        CREATE TABLE IF NOT EXISTS personal_shortcut (
+            group_code TEXT NOT NULL,
+            trigger_key TEXT NOT NULL,
+            expansion TEXT NOT NULL,
+            updated_at INTEGER NOT NULL,
+            PRIMARY KEY (group_code, trigger_key)
+        );
+    """
+    internal const val COL_GROUP_CODE = "group_code"
+    internal const val COL_TRIGGER_KEY = "trigger_key"
+    internal const val COL_EXPANSION = "expansion"
+    internal const val COL_UPDATED_AT = "updated_at"
+    internal const val SQL_COUNT_VOICE_RULE_BY_TRIGGER =
+        "SELECT COUNT(*) FROM personal_shortcut WHERE group_code = ? AND trigger_key = ?"
+    internal const val SQL_COUNT_VOICE_RULES =
+        "SELECT COUNT(*) FROM personal_shortcut WHERE group_code = ?"
+
     private const val TAG = "KeyboardWanderUserDb"
     private val inProcessLock = Any()
     @Volatile private var nativeLoaded = false
@@ -450,17 +468,7 @@ object EncryptedUserDb {
                     ON selection_boost(ns, reading_key, boost_count DESC, updated_at DESC);
                     """.trimIndent(),
                 )
-                db.execSQL(
-                    """
-                    CREATE TABLE IF NOT EXISTS personal_shortcut (
-                        group_code TEXT NOT NULL,
-                        trigger_key TEXT NOT NULL,
-                        expansion TEXT NOT NULL,
-                        updated_at INTEGER NOT NULL,
-                        PRIMARY KEY (group_code, trigger_key)
-                    );
-                    """.trimIndent(),
-                )
+                db.execSQL(PERSONAL_SHORTCUT_TABLE_SQL.trimIndent())
                 db.execSQL(
                     """
                     CREATE TABLE IF NOT EXISTS user_phrase (
@@ -1129,6 +1137,41 @@ object EncryptedUserDb {
         } ?: 0
     }
 
+    internal fun insertVoiceRuleIfAbsentCore(
+        rawTrigger: String,
+        rawExpansion: String,
+        nowMs: Long,
+        queryCount: (sql: String, args: Array<String>) -> Int,
+        insertRow: (table: String, values: Map<String, Any>) -> Long,
+        onInserted: () -> Unit = {},
+    ): Boolean {
+        val trigger = rawTrigger.trim()
+        val expansion = rawExpansion.trim()
+        if (!isValidVoiceRule(trigger, expansion)) return false
+        if (queryCount(SQL_COUNT_VOICE_RULE_BY_TRIGGER, arrayOf(GROUP_VOICE_PUNCT, trigger)) > 0) {
+            return false
+        }
+        if (queryCount(SQL_COUNT_VOICE_RULES, arrayOf(GROUP_VOICE_PUNCT)) >= MAX_VOICE_PUNCT_RULES) {
+            return false
+        }
+        val rowId = insertRow(
+            "personal_shortcut",
+            linkedMapOf(
+                COL_GROUP_CODE to GROUP_VOICE_PUNCT,
+                COL_TRIGGER_KEY to trigger,
+                COL_EXPANSION to expansion,
+                COL_UPDATED_AT to nowMs,
+            ),
+        )
+        if (rowId >= 0L) onInserted()
+        return rowId >= 0L
+    }
+
+    private fun isValidVoiceRule(trigger: String, expansion: String): Boolean =
+        trigger.isNotEmpty() && expansion.isNotEmpty() &&
+            trigger.length <= MAX_TRIGGER_LEN && expansion.length <= MAX_EXPANSION_LEN &&
+            trigger != expansion
+
     /** Inserts a voice correction rule only when absent so auto-learning never overwrites user rules. */
     fun insertVoiceRuleIfAbsent(
         context: Context,
@@ -1137,32 +1180,32 @@ object EncryptedUserDb {
     ): Boolean {
         val trigger = rawTrigger.trim()
         val expansion = rawExpansion.trim()
-        if (trigger.isEmpty() || expansion.isEmpty() || trigger.length > MAX_TRIGGER_LEN ||
-            expansion.length > MAX_EXPANSION_LEN || trigger == expansion
-        ) return false
+        if (!isValidVoiceRule(trigger, expansion)) return false
         val now = System.currentTimeMillis()
         return withEncryptedDb(context) { db, _ ->
-            db.rawQuery(
-                "SELECT COUNT(*) FROM personal_shortcut WHERE grp = ? AND trigger_key = ?",
-                arrayOf(GROUP_VOICE_PUNCT, trigger),
-            ).use { c ->
-                if (c.moveToFirst() && c.getInt(0) > 0) return@withEncryptedDb false
-            }
-            db.rawQuery(
-                "SELECT COUNT(*) FROM personal_shortcut WHERE grp = ?",
-                arrayOf(GROUP_VOICE_PUNCT),
-            ).use { c ->
-                if (c.moveToFirst() && c.getInt(0) >= MAX_VOICE_PUNCT_RULES) return@withEncryptedDb false
-            }
-            val cv = ContentValues().apply {
-                put("grp", GROUP_VOICE_PUNCT)
-                put("trigger_key", trigger)
-                put("expansion", expansion)
-                put("updated_at", now)
-            }
-            val rowId = db.insert("personal_shortcut", null, cv)
-            if (rowId >= 0L) invalidateReadCachesLocked()
-            rowId >= 0L
+            insertVoiceRuleIfAbsentCore(
+                rawTrigger = trigger,
+                rawExpansion = expansion,
+                nowMs = now,
+                queryCount = { sql, args ->
+                    db.rawQuery(sql, args).use { c ->
+                        if (c.moveToFirst()) c.getInt(0) else 0
+                    }
+                },
+                insertRow = { table, values ->
+                    val cv = ContentValues().apply {
+                        for ((k, v) in values) {
+                            when (v) {
+                                is String -> put(k, v)
+                                is Long -> put(k, v)
+                                is Int -> put(k, v)
+                            }
+                        }
+                    }
+                    db.insert(table, null, cv)
+                },
+                onInserted = { invalidateReadCachesLocked() },
+            )
         } ?: false
     }
 

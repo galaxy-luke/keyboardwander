@@ -1,0 +1,162 @@
+package com.keyboardwander.ipc
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class EncryptedUserDbVoiceRuleTest {
+
+    /**
+     * Minimal schema-checked in-memory mirror of `personal_shortcut` parsed directly from
+     * [EncryptedUserDb.PERSONAL_SHORTCUT_TABLE_SQL], failing with "no such column" if SQL
+     * references any undeclared column (e.g. legacy `grp` instead of `group_code`).
+     */
+    private class SchemaCheckedShortcutTable(ddl: String) {
+        val columns: Set<String> = Regex("""^\s*([a-z_]+)\s+(?:TEXT|INTEGER)\b""", RegexOption.MULTILINE)
+            .findAll(ddl)
+            .map { it.groupValues[1] }
+            .toSet()
+
+        val rows = LinkedHashMap<Pair<String, String>, Map<String, Any>>()
+
+        fun queryCount(sql: String, args: Array<String>): Int {
+            val whereClause = Regex("""WHERE\s+(.+)$""", RegexOption.IGNORE_CASE)
+                .find(sql)?.groupValues?.get(1)
+                ?: throw IllegalArgumentException("Unexpected query: $sql")
+            val cols = Regex("""([a-z_]+)\s*=\s*\?""", RegexOption.IGNORE_CASE)
+                .findAll(whereClause)
+                .map { it.groupValues[1] }
+                .toList()
+            require(cols.size == args.size) { "Arg count mismatch for $sql" }
+            for (col in cols) {
+                require(col in columns) { "no such column: $col (table columns=$columns)" }
+            }
+            return rows.values.count { row ->
+                cols.indices.all { i -> row[cols[i]] == args[i] }
+            }
+        }
+
+        fun insert(table: String, values: Map<String, Any>): Long {
+            require(table == "personal_shortcut") { "no such table: $table" }
+            for (col in values.keys) {
+                require(col in columns) { "no such column: $col (table columns=$columns)" }
+            }
+            val groupCode = values[EncryptedUserDb.COL_GROUP_CODE] as String
+            val triggerKey = values[EncryptedUserDb.COL_TRIGGER_KEY] as String
+            val pk = groupCode to triggerKey
+            if (pk in rows) return -1L
+            rows[pk] = LinkedHashMap(values)
+            return rows.size.toLong()
+        }
+    }
+
+    @Test
+    fun insertVoiceRuleIfAbsent_storesGroupCodeAndDuplicateIsNoOp() {
+        val table = SchemaCheckedShortcutTable(EncryptedUserDb.PERSONAL_SHORTCUT_TABLE_SQL)
+        assertEquals(
+            setOf("group_code", "trigger_key", "expansion", "updated_at"),
+            table.columns,
+        )
+
+        var invalidations = 0
+        val firstInserted = EncryptedUserDb.insertVoiceRuleIfAbsentCore(
+            rawTrigger = " 花蘇 ",
+            rawExpansion = " 花書 ",
+            nowMs = 1_700_000_000_000L,
+            queryCount = table::queryCount,
+            insertRow = table::insert,
+            onInserted = { invalidations++ },
+        )
+        assertTrue(firstInserted)
+        assertEquals(1, invalidations)
+        assertEquals(1, table.rows.size)
+
+        val stored = table.rows[EncryptedUserDb.GROUP_VOICE_PUNCT to "花蘇"]!!
+        assertEquals(EncryptedUserDb.GROUP_VOICE_PUNCT, stored["group_code"])
+        assertEquals("花蘇", stored["trigger_key"])
+        assertEquals("花書", stored["expansion"])
+        assertEquals(1_700_000_000_000L, stored["updated_at"])
+
+        // Calling again with same trigger must be a no-op and must not overwrite existing rule
+        val duplicateInserted = EncryptedUserDb.insertVoiceRuleIfAbsentCore(
+            rawTrigger = "花蘇",
+            rawExpansion = "花叔",
+            nowMs = 1_700_000_005_000L,
+            queryCount = table::queryCount,
+            insertRow = table::insert,
+            onInserted = { invalidations++ },
+        )
+        assertFalse(duplicateInserted)
+        assertEquals(1, invalidations)
+        assertEquals(1, table.rows.size)
+        assertEquals("花書", table.rows[EncryptedUserDb.GROUP_VOICE_PUNCT to "花蘇"]!!["expansion"])
+    }
+
+    @Test
+    fun insertVoiceRuleIfAbsent_enforcesInputValidationAndRuleCap() {
+        val table = SchemaCheckedShortcutTable(EncryptedUserDb.PERSONAL_SHORTCUT_TABLE_SQL)
+
+        assertFalse(
+            EncryptedUserDb.insertVoiceRuleIfAbsentCore(
+                rawTrigger = "   ",
+                rawExpansion = "測試",
+                nowMs = 1L,
+                queryCount = table::queryCount,
+                insertRow = table::insert,
+            ),
+        )
+        assertFalse(
+            EncryptedUserDb.insertVoiceRuleIfAbsentCore(
+                rawTrigger = "同詞",
+                rawExpansion = "同詞",
+                nowMs = 1L,
+                queryCount = table::queryCount,
+                insertRow = table::insert,
+            ),
+        )
+        assertEquals(0, table.rows.size)
+
+        // Non-voice shortcut in another group must not count toward MAX_VOICE_PUNCT_RULES
+        table.insert(
+            "personal_shortcut",
+            mapOf(
+                EncryptedUserDb.COL_GROUP_CODE to EncryptedUserDb.GROUP_ZH_TW,
+                EncryptedUserDb.COL_TRIGGER_KEY to "addr",
+                EncryptedUserDb.COL_EXPANSION to "台北市",
+                EncryptedUserDb.COL_UPDATED_AT to 1L,
+            ),
+        )
+
+        repeat(EncryptedUserDb.MAX_VOICE_PUNCT_RULES) { i ->
+            assertTrue(
+                "Expected rule #$i to insert",
+                EncryptedUserDb.insertVoiceRuleIfAbsentCore(
+                    rawTrigger = "錯詞$i",
+                    rawExpansion = "正詞$i",
+                    nowMs = 100L + i,
+                    queryCount = table::queryCount,
+                    insertRow = table::insert,
+                ),
+            )
+        }
+        assertFalse(
+            EncryptedUserDb.insertVoiceRuleIfAbsentCore(
+                rawTrigger = "超額錯詞",
+                rawExpansion = "超額正詞",
+                nowMs = 999L,
+                queryCount = table::queryCount,
+                insertRow = table::insert,
+            ),
+        )
+        assertEquals(EncryptedUserDb.MAX_VOICE_PUNCT_RULES + 1, table.rows.size)
+    }
+
+    @Test
+    fun voiceRuleSqlConstants_useGroupCodeAndNotLegacyGrp() {
+        assertTrue(EncryptedUserDb.SQL_COUNT_VOICE_RULE_BY_TRIGGER.contains("group_code"))
+        assertTrue(EncryptedUserDb.SQL_COUNT_VOICE_RULES.contains("group_code"))
+        assertFalse(Regex("""\bgrp\b""").containsMatchIn(EncryptedUserDb.SQL_COUNT_VOICE_RULE_BY_TRIGGER))
+        assertFalse(Regex("""\bgrp\b""").containsMatchIn(EncryptedUserDb.SQL_COUNT_VOICE_RULES))
+    }
+}
