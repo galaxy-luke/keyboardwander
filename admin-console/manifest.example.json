@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2026122206,
-  "published_at": "2026-12-22T15:42:00Z",
+  "manifest_version": 2026122301,
+  "published_at": "2026-12-22T23:42:00Z",
   "app_release": {
-    "android_latest": "1.5.12",
+    "android_latest": "1.5.13",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -11,11 +11,11 @@
   },
   "announcements": [
     {
-      "id": "ann-2026-12-22-v1512",
+      "id": "ann-2026-12-23-v1513",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.12：強化 Google 系統語音多服務回退與零個資錯誤診斷",
-      "body_zh_hant": "為 Google 系統語音新增多 RecognitionService 自動回退（含系統預設）、放寬啟動就緒看門狗與外層逾時、補齊 Android 12–17 錯誤碼與精簡顯示訊息、切換時釋放大型離線模型以減輕 HyperOS 記憶體壓力，並將 Google 語音錯誤非同步寫入零個資診斷報告。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.13：精簡頂部工具列並加上空白鍵四向游標角標",
+      "body_zh_hant": "移除頂部工具列的「均／聊／書」選字風格切換鈕，改納入 [123] 八方向十字軸快捷選單（附獨立滑桿圖示），並於所有空白鍵右上角加上四向游標觸控板箭頭角標（MOVE_ARROWS），讓日常版面更清爽直覺。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }

@@ -26,7 +26,6 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
 
     interface Listener {
         fun onToggleTradSimp()
-        fun onCycleStyleProfile() {}
         fun onToggleIncognito()
         fun onVoiceButtonClick()
         fun onClipboardToggleClick()
@@ -58,7 +57,6 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
     private val armorBadge: ImageView
     private val incognitoBadge: ImageView
     private val tradSimpBtn: TextView
-    private val styleProfileBtn: TextView
     private val voiceBtn: ImageView
     private val clipboardBtn: ImageView
     private val translateBtn: ImageView
@@ -126,10 +124,6 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
         }
         tradSimpBtn = makeTextPill("繁").apply {
             setOnClickListener { listener?.onToggleTradSimp() }
-        }
-        styleProfileBtn = makeTextPill("均").apply {
-            contentDescription = "切換語境風格（均衡／聊天／書面）"
-            setOnClickListener { listener?.onCycleStyleProfile() }
         }
         voiceBtn = makeIconPill(voiceIcon, "離線語音").apply {
             setOnClickListener { listener?.onVoiceButtonClick() }
@@ -200,7 +194,6 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
         addView(armorBadge, iconPillLp())
         addView(incognitoBadge, iconPillLp())
         addView(tradSimpBtn, pillLp())
-        addView(styleProfileBtn, pillLp())
         addView(clipboardBtn, iconPillLp())
         addView(translateBtn, iconPillLp())
         addView(voiceBtn, iconPillLp())
@@ -230,7 +223,6 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
         incognitoIcon.setIconColor(newPalette.accentText)
 
         applyTradSimpStyle()
-        applyStyleProfileStyle()
 
         setPillBg(voiceBtn, newPalette.fnKeyBg)
         voiceIcon.setIconColor(newPalette.keyMainText)
@@ -431,28 +423,6 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
         simplifiedActive = simplified
         tradSimpBtn.text = if (simplified) "簡" else "繁"
         applyTradSimpStyle()
-    }
-
-    private var activeStyleProfile: Int = 0
-
-    private fun applyStyleProfileStyle() {
-        if (activeStyleProfile != 0) {
-            setPillBg(styleProfileBtn, palette.accentBg)
-            styleProfileBtn.setTextColor(palette.accentText)
-        } else {
-            setPillBg(styleProfileBtn, palette.fnKeyBg)
-            styleProfileBtn.setTextColor(palette.keyMainText)
-        }
-    }
-
-    fun setStyleProfile(style: Int) {
-        activeStyleProfile = style
-        styleProfileBtn.text = when (style) {
-            1 -> "聊"
-            2 -> "書"
-            else -> "均"
-        }
-        applyStyleProfileStyle()
     }
 
     fun showStatus(msg: String?, autoDismissMs: Long = 0L) {

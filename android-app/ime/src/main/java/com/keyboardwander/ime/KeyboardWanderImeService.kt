@@ -923,7 +923,6 @@ class KeyboardWanderImeService : InputMethodService() {
             onNoticeChanged = { syncChromeVisibility() }
             listener = object : TopToolbarView.Listener {
                 override fun onToggleTradSimp() = toggleTradSimp()
-                override fun onCycleStyleProfile() = cycleStyleProfile()
                 override fun onToggleIncognito() = toggleIncognitoMode()
                 override fun onVoiceButtonClick() = toggleOfflineVoice()
                 override fun onClipboardToggleClick() = toggleClipboardPanel()
@@ -1037,6 +1036,7 @@ class KeyboardWanderImeService : InputMethodService() {
                         KeyAction.OPEN_RESIZE_OVERLAY -> openResizeOverlay()
                         KeyAction.CYCLE_ZH_MODE -> cycleChineseInputMode()
                         KeyAction.TOGGLE_EMOJI -> toggleEmojiPanel()
+                        KeyAction.CYCLE_STYLE_PROFILE -> cycleStyleProfile()
                         KeyAction.CAPS_LOCK_TOGGLE -> {
                             shiftState = if (shiftState == ShiftState.CAPS_LOCK) {
                                 ShiftState.OFF
@@ -2056,7 +2056,6 @@ class KeyboardWanderImeService : InputMethodService() {
         }
         engine?.setStyleProfile(currentStyleProfile)
         topToolbar.setSimplifiedMode(simplifiedMode)
-        topToolbar.setStyleProfile(currentStyleProfile)
         if (::voiceBar.isInitialized) voiceBar.setSimplifiedMode(simplifiedMode)
         engine?.setOpenCcMode(activeOpenCcModeId())
 
@@ -3897,6 +3896,11 @@ class KeyboardWanderImeService : InputMethodService() {
                 return
             }
 
+            KeyAction.CYCLE_STYLE_PROFILE -> {
+                cycleStyleProfile()
+                return
+            }
+
             KeyAction.MODE_IME_SWITCH -> {
                 val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
                 imm?.showInputMethodPicker()
@@ -5098,7 +5102,6 @@ class KeyboardWanderImeService : InputMethodService() {
     private fun cycleStyleProfile() {
         currentStyleProfile = (currentStyleProfile + 1) % 3
         engine?.setStyleProfile(currentStyleProfile)
-        topToolbar.setStyleProfile(currentStyleProfile)
         recordCurrentAppLanguageState()
         val label = when (currentStyleProfile) {
             NativeCoreEngine.STYLE_CHAT -> "風格：聊天口語"

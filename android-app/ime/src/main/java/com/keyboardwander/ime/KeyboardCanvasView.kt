@@ -321,6 +321,8 @@ class KeyboardCanvasView(context: Context) : View(context) {
     private val stampResize = CanvasIconStamp(ImeIcon.RESIZE)
     private val stampKeyboard = CanvasIconStamp(ImeIcon.KEYBOARD)
     private val stampSmile = CanvasIconStamp(ImeIcon.SMILE)
+    private val stampSliders = CanvasIconStamp(ImeIcon.SLIDERS)
+    private val stampMove = CanvasIconStamp(ImeIcon.MOVE_ARROWS)
     private val stampClose = CanvasIconStamp(ImeIcon.CLOSE)
     private val stampFlickCross = CanvasIconStamp(ImeIcon.FLICK_CROSS)
     private val stampGlobe = CanvasIconStamp(ImeIcon.GLOBE)
@@ -766,6 +768,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
             } else {
                 val cornerStamp = when {
                     box.spec.action == KeyAction.QUICK_FLICK_123 -> stampFlickCross
+                    box.spec.action == KeyAction.SPACE && box.spec.label.startsWith("空白") -> stampMove
                     box.spec.longPressAction == KeyAction.OPEN_SETTINGS -> stampSettings
                     box.spec.longPressAction == KeyAction.START_VOICE -> stampMic
                     box.spec.longPressAction == KeyAction.TOGGLE_HANDWRITING -> stampPen
@@ -916,6 +919,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
         QuickFlickCatalog.ACTION_RESIZE -> KeyAction.OPEN_RESIZE_OVERLAY
         QuickFlickCatalog.ACTION_ZH_LAYOUT -> KeyAction.CYCLE_ZH_MODE
         QuickFlickCatalog.ACTION_EMOJI -> KeyAction.TOGGLE_EMOJI
+        QuickFlickCatalog.ACTION_STYLE_PROFILE -> KeyAction.CYCLE_STYLE_PROFILE
         else -> null
     }
 
@@ -930,6 +934,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
         QuickFlickCatalog.ACTION_RESIZE -> stampResize
         QuickFlickCatalog.ACTION_ZH_LAYOUT -> stampKeyboard
         QuickFlickCatalog.ACTION_EMOJI -> stampSmile
+        QuickFlickCatalog.ACTION_STYLE_PROFILE -> stampSliders
         else -> stampClose
     }
 

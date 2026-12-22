@@ -44,6 +44,7 @@ enum class ImeIcon {
     EXPAND_FULL,
     COLLAPSE_FULL,
     SMILE,
+    SLIDERS,
 }
 
 internal object ImeIconPaths {
@@ -301,6 +302,14 @@ internal object ImeIconPaths {
                 out.addCircle(15.0f, 9.8f, 0.9f, Path.Direction.CW)
                 out.moveTo(8.3f, 14.3f)
                 out.quadTo(12f, 17.6f, 15.7f, 14.3f)
+            }
+            ImeIcon.SLIDERS -> {
+                out.moveTo(4f, 7f); out.lineTo(20f, 7f)
+                out.addCircle(9f, 7f, 2f, Path.Direction.CW)
+                out.moveTo(4f, 12f); out.lineTo(20f, 12f)
+                out.addCircle(15f, 12f, 2f, Path.Direction.CW)
+                out.moveTo(4f, 17f); out.lineTo(20f, 17f)
+                out.addCircle(10.5f, 17f, 2f, Path.Direction.CW)
             }
         }
     }

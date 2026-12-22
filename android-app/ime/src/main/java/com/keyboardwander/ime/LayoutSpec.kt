@@ -65,6 +65,7 @@ enum class KeyAction {
     TOGGLE_INCOGNITO,
     OPEN_RESIZE_OVERLAY,
     TOGGLE_EMOJI,
+    CYCLE_STYLE_PROFILE,
 }
 
 data class KeySpec(
