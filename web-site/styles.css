@@ -173,6 +173,7 @@ code {
 }
 .hero-grid > *,
 .contact-grid > *,
+.support-grid > *,
 .grid-2 > *,
 .grid-3 > *,
 .arch-grid > * {
@@ -411,6 +412,53 @@ section {
 }
 
 /* Crypto Wallet Sponsorship Card */
+.support-grid {
+  display: grid;
+  grid-template-columns: minmax(290px, 1fr) minmax(0, 1.85fr);
+  gap: 16px;
+  align-items: stretch;
+}
+.crypto-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 16px;
+  margin-block-end: 10px;
+}
+.crypto-head h3 {
+  margin: 0;
+}
+.crypto-head .crypto-tabs {
+  margin-block-end: 0;
+  min-inline-size: 240px;
+  align-self: center;
+}
+.wallet-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-block-end: 10px;
+}
+.wallet-row .wallet-box {
+  flex: 1 1 280px;
+  margin-block-end: 0;
+}
+.wallet-row .btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.crypto-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 16px;
+}
+.crypto-foot .qr-toggle {
+  margin-block-end: 0;
+}
 .crypto-tabs {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -859,8 +907,11 @@ textarea { min-block-size: 128px; resize: vertical; }
 }
 
 @media (max-width: 860px) {
-  .hero-grid, .contact-grid {
+  .hero-grid, .contact-grid, .support-grid {
     grid-template-columns: 1fr;
+  }
+  .crypto-head .crypto-tabs {
+    inline-size: 100%;
   }
   .nav-links { display: none; }
   .screenshots-grid {
