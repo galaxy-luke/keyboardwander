@@ -625,6 +625,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
         }
 
         val fontScale = prefs.fontScalePercent / 100f
+        val subScale = prefs.subLabelScalePercent.coerceIn(70, 160) / 100f
         for (box in keyBoxes) {
             val isPressed = (box === pressedBox)
             val isEnter = (box.spec.action == KeyAction.ENTER)
@@ -671,7 +672,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 enterStamp.draw(canvas, box.rect.centerX(), box.rect.centerY(), iconSz, iconStrokePaint)
                 if (enterSubLabel.isNotEmpty()) {
                     subLabelPaint.color = colSubEnterFg
-                    subLabelPaint.textSize = 9.2f * density
+                    subLabelPaint.textSize = (9.2f * subScale).coerceIn(7.0f, 14.0f) * density
                     canvas.drawText(
                         enterSubLabel,
                         box.rect.right - 3.2f * density,
@@ -702,9 +703,11 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 else -> 13.5f * fontScale * density
             }
             val contentRect = box.rect
-            // Safe-zone bounding-box clamp: even at 140% font scale, main glyphs NEVER collide
-            // with top-right corner long-press symbols OR bottom-right QWERTY mixed-EN legends!
-            val subSize = (8.5f + (fontScale - 1f) * 2.5f).coerceIn(8.0f, 10.2f) * density
+            // Safe-zone bounding-box clamp: even at 140% font scale or 160% corner symbol scale,
+            // main glyphs NEVER collide with top-right corner long-press symbols OR bottom-right legends!
+            val baseSubDp = (8.5f + (fontScale - 1f) * 2.5f).coerceIn(8.0f, 10.2f)
+            val maxSubPx = (contentRect.height() * 0.38f).coerceAtLeast(10f * density)
+            val subSize = (baseSubDp * subScale * density).coerceIn(6.5f * density, minOf(15.5f * density, maxSubPx))
             val safeMaxH = if (hasCornerSub && !isEnter) {
                 (contentRect.height() - subSize - 5f * density).coerceAtLeast(11f * density)
             } else {
@@ -741,17 +744,18 @@ class KeyboardCanvasView(context: Context) : View(context) {
             if (hasCornerSub) {
                 if (box.spec.action == KeyAction.MODE_TOGGLE_ZH_EN && simplifiedMode) {
                     // High-contrast theme-matched highlight pill for Simplified mode ("簡") on [中/En]
-                    val badgeW = 14.5f * density
-                    val badgeH = 11.5f * density
+                    val badgeW = (14.5f * subScale).coerceIn(11.0f, 20.5f) * density
+                    val badgeH = (11.5f * subScale).coerceIn(9.0f, 16.0f) * density
                     val bRight = contentRect.right - 1.5f * density
                     val bTop = contentRect.top + 1.5f * density
                     subBadgeRect.set(bRight - badgeW, bTop, bRight, bTop + badgeH)
                     canvas.drawRoundRect(subBadgeRect, 3.5f * density, 3.5f * density, subBadgePaint)
+                    subBadgeTextPaint.textSize = (9.0f * subScale).coerceIn(7.0f, 13.0f) * density
                     val by = subBadgeRect.centerY() - (subBadgeTextPaint.descent() + subBadgeTextPaint.ascent()) * 0.5f
                     canvas.drawText(box.spec.subLabel, subBadgeRect.centerX(), by, subBadgeTextPaint)
                 } else {
                     subLabelPaint.color = if (isEnter || isCapsLock) colSubEnterFg else colSubKeyFg
-                    subLabelPaint.textSize = if (isEnter || isCapsLock) 8.8f * density else subSize
+                    subLabelPaint.textSize = if (isEnter || isCapsLock) (8.8f * subScale).coerceIn(7.0f, 13.5f) * density else subSize
                     canvas.drawText(
                         box.spec.subLabel,
                         contentRect.right - 2.2f * density,
@@ -769,7 +773,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 }
                 if (cornerStamp != null) {
                     iconStrokePaint.color = colSubKeyFg
-                    val iconSz = 9.5f * density
+                    val iconSz = (9.5f * subScale).coerceIn(7.0f, 14.5f) * density
                     cornerStamp.draw(
                         canvas,
                         box.rect.right - iconSz * 0.65f - 2f * density,

@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2026122202,
-  "published_at": "2026-12-22T00:52:00Z",
+  "manifest_version": 2026122203,
+  "published_at": "2026-12-22T01:18:00Z",
   "app_release": {
-    "android_latest": "1.5.8",
+    "android_latest": "1.5.9",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -11,11 +11,11 @@
   },
   "announcements": [
     {
-      "id": "ann-2026-12-22-v158",
+      "id": "ann-2026-12-22-v159",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.8：移除舊按鍵內縮、新增可調按鍵間隙與列距（智慧邊界感應）",
-      "body_zh_hant": "移除與智慧邊界感應重疊的「按鍵防誤觸感應區內縮」，統一使用完整按鍵感應區；新增「按鍵左右間隙寬度（0–10 dp）」與「按鍵上下列距（0–12 dp）」即時預覽滑桿，擴大 8 方向智慧邊界感應發揮空間。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.9：新增右上角副符號大小獨立調整滑桿",
+      "body_zh_hant": "於「進階 → 中文輸入法、鍵盤尺寸與手感」新增「右上角副符號大小（70%–160%）」即時預覽滑桿，可獨立調整按鍵右上角數字／標點、[繁/簡] 角標與長按小圖示，並自動保留主字安全間距不重疊。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }

@@ -17,6 +17,7 @@ import java.util.Properties
 data class KeyboardWanderPrefs(
     val heightPercent: Int = 100,             // 75..140
     val fontScalePercent: Int = 100,          // 80..140
+    val subLabelScalePercent: Int = DEFAULT_SUB_LABEL_SCALE_PERCENT, // 70..160 % top-right corner sub-symbol & stamp scale
     val keyCornerRadiusDp: Int = 5,           // 0..14 dp customizable keycap corner radius
     val keyGapDp: Int = DEFAULT_KEY_GAP_DP,   // 0..10 dp horizontal inter-key gap (expands smart boundary sensing zone)
     val rowGapDp: Int = DEFAULT_ROW_GAP_DP,   // 0..12 dp vertical inter-row gap (expands smart boundary sensing zone)
@@ -106,6 +107,7 @@ data class KeyboardWanderPrefs(
 
     companion object {
         const val CURRENT_SCHEMA_VERSION = 19
+        const val DEFAULT_SUB_LABEL_SCALE_PERCENT = 100
         const val DEFAULT_KEY_GAP_DP = 3
         const val DEFAULT_ROW_GAP_DP = 5
         const val DEFAULT_SIDE_EDGE_PADDING_DP = 4
@@ -389,6 +391,7 @@ data class KeyboardWanderPrefs(
             return KeyboardWanderPrefs(
                 heightPercent = p.getProperty("heightPercent")?.toIntOrNull()?.coerceIn(75, 140) ?: 100,
                 fontScalePercent = p.getProperty("fontScalePercent")?.toIntOrNull()?.coerceIn(80, 140) ?: 100,
+                subLabelScalePercent = p.getProperty("subLabelScalePercent")?.toIntOrNull()?.coerceIn(70, 160) ?: DEFAULT_SUB_LABEL_SCALE_PERCENT,
                 keyCornerRadiusDp = p.getProperty("keyCornerRadiusDp")?.toIntOrNull()?.coerceIn(0, 14) ?: 5,
                 keyGapDp = p.getProperty("keyGapDp")?.toIntOrNull()?.coerceIn(0, 10) ?: DEFAULT_KEY_GAP_DP,
                 rowGapDp = p.getProperty("rowGapDp")?.toIntOrNull()?.coerceIn(0, 12) ?: DEFAULT_ROW_GAP_DP,
@@ -477,6 +480,7 @@ data class KeyboardWanderPrefs(
             setProperty("schemaVersion", CURRENT_SCHEMA_VERSION.toString())
             setProperty("heightPercent", prefs.heightPercent.toString())
             setProperty("fontScalePercent", prefs.fontScalePercent.toString())
+            setProperty("subLabelScalePercent", prefs.subLabelScalePercent.coerceIn(70, 160).toString())
             setProperty("keyCornerRadiusDp", prefs.keyCornerRadiusDp.toString())
             setProperty("keyGapDp", prefs.keyGapDp.coerceIn(0, 10).toString())
             setProperty("rowGapDp", prefs.rowGapDp.coerceIn(0, 12).toString())

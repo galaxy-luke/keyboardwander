@@ -58,6 +58,10 @@ class KeyboardPreviewOverlayView(context: Context) : View(context) {
         textAlign = Paint.Align.CENTER
         typeface = Typeface.DEFAULT_BOLD
     }
+    private val subTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.RIGHT
+        typeface = Typeface.DEFAULT_BOLD
+    }
     private val spacerTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         textSize = 12f * density
@@ -208,7 +212,10 @@ class KeyboardPreviewOverlayView(context: Context) : View(context) {
         val rGap = prefs.rowGapDp.coerceIn(0, 12) * density
         val rowH = ((kbH - padY * 2f - rGap * (rows.size - 1)) / rows.size).coerceAtLeast(1f)
         val fontScale = prefs.fontScalePercent / 100f
+        val subScale = prefs.subLabelScalePercent.coerceIn(70, 160) / 100f
         val corner = prefs.keyCornerRadiusDp.coerceIn(0, 14) * density
+        val topSubSymbols = arrayOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "")
+        subTextPaint.color = palette.keySubText
 
         rows.forEachIndexed { rIdx, row ->
             val weights = if (rIdx == rows.lastIndex) {
@@ -250,6 +257,18 @@ class KeyboardPreviewOverlayView(context: Context) : View(context) {
                 }
                 val ty = rect.centerY() - (textPaint.descent() + textPaint.ascent()) * 0.5f
                 canvas.drawText(lbl, rect.centerX(), ty, textPaint)
+                val symRowIdx = if (prefs.numberRowZhuyin) rIdx - 1 else rIdx
+                if (symRowIdx == 0 && cIdx in topSubSymbols.indices && topSubSymbols[cIdx].isNotEmpty()) {
+                    val baseSubDp = (8.5f + (fontScale - 1f) * 2.5f).coerceIn(8.0f, 10.2f)
+                    val maxSubPx = (rect.height() * 0.38f).coerceAtLeast(10f * density)
+                    subTextPaint.textSize = (baseSubDp * subScale * density).coerceIn(6.5f * density, minOf(15.5f * density, maxSubPx))
+                    canvas.drawText(
+                        topSubSymbols[cIdx],
+                        rect.right - 2.2f * density,
+                        rect.top + subTextPaint.textSize + 1.2f * density,
+                        subTextPaint,
+                    )
+                }
                 kx += kw + kGap
             }
         }

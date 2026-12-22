@@ -261,6 +261,21 @@ class ErgonomicsAndGesturesSection(
         )
         prefRenderers.add { p -> updateFontScaleSlider(p.fontScalePercent) }
 
+        val updateSubLabelScaleSlider = AdvancedSectionUi.addHairlineSliderRow(
+            context = context,
+            parent = parent,
+            label = "右上角副符號大小",
+            subtitle = "獨立調整按鍵右上角數字、標點與長按小圖示大小（預設 100%，自動保留主字安全間距不重疊）。",
+            minVal = 70,
+            maxVal = 160,
+            initial = currentPrefs.subLabelScalePercent,
+            unit = "%",
+            themeAppliers = themeAppliers,
+            onLiveChange = { v -> onLivePreview(prefsProvider().copy(subLabelScalePercent = v)) },
+            onCommitChange = { v -> onMutatePrefs { it.copy(subLabelScalePercent = v) } },
+        )
+        prefRenderers.add { p -> updateSubLabelScaleSlider(p.subLabelScalePercent) }
+
         val updateCandFontSlider = AdvancedSectionUi.addHairlineSliderRow(
             context = context,
             parent = parent,

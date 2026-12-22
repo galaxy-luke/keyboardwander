@@ -122,6 +122,18 @@ class KeyboardWanderIpcUnitTest {
     }
 
     @Test
+    fun subLabelScalePercent_defaultsTo100_roundTripsAndClamps70Through160() {
+        val def = KeyboardWanderPrefs.fromProperties(Properties())
+        assertEquals(KeyboardWanderPrefs.DEFAULT_SUB_LABEL_SCALE_PERCENT, def.subLabelScalePercent)
+
+        val saved = KeyboardWanderPrefs.toProperties(KeyboardWanderPrefs(subLabelScalePercent = 135))
+        assertEquals(135, KeyboardWanderPrefs.fromProperties(saved).subLabelScalePercent)
+
+        assertEquals(160, KeyboardWanderPrefs.fromProperties(Properties().apply { setProperty("subLabelScalePercent", "250") }).subLabelScalePercent)
+        assertEquals(70, KeyboardWanderPrefs.fromProperties(Properties().apply { setProperty("subLabelScalePercent", "10") }).subLabelScalePercent)
+    }
+
+    @Test
     fun sideEdgePaddingDp_defaultsTo4_migratesLegacyV12Default8_andClampsTo0Through20() {
         assertEquals(4, KeyboardWanderPrefs().sideEdgePaddingDp)
         assertEquals(4, KeyboardWanderPrefs.fromProperties(Properties()).sideEdgePaddingDp)
