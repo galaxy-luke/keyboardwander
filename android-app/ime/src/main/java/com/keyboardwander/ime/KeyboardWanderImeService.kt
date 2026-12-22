@@ -114,7 +114,6 @@ class KeyboardWanderImeService : InputMethodService() {
 
     private lateinit var imeWindowRoot: FrameLayout
     private lateinit var imeStack: LinearLayout
-    private lateinit var bopomofoOverlayBar: FrameLayout
     private lateinit var bopomofoPillScroll: HorizontalScrollView
     private lateinit var bopomofoPillContainer: LinearLayout
     private val bopomofoChips = ArrayList<TextView>(12)
@@ -1712,31 +1711,39 @@ class KeyboardWanderImeService : InputMethodService() {
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0),
         )
 
-        // SwiftKey-style floating top-left Bopomofo composing pill (supports multi-syllable chip jump).
-        // bopomofoOverlayBar keeps a CONSTANT 36dp transparent height so showing/hiding bopomofoPillScroll
-        // (VISIBLE <-> INVISIBLE) NEVER resizes the IME Surface or triggers relayoutWindow() jank, while
-        // giving enough vertical room for large system fontScale without clipping tone marks.
-        // onComputeInsets() restricts touchable insets unless multi-syllable editing is active on the pill.
+        // Live Bopomofo composing pill anchored at the far left of candidateBar (inside visibleTopInsets).
+        // Collapses to GONE when idle so it occupies zero width/height and never alters keyboard height,
+        // while keeping multi-syllable chip navigation horizontally scrollable alongside candidate cards.
         val d = resources.displayMetrics.density
         bopomofoPillContainer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding((6f * d).toInt(), (3f * d).toInt(), (6f * d).toInt(), (3f * d).toInt())
+            setPadding((5f * d).toInt(), (2f * d).toInt(), (5f * d).toInt(), (2f * d).toInt())
         }
         bopomofoPillScroll = object : HorizontalScrollView(this) {
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-                val dynamicMaxW = (resources.displayMetrics.widthPixels * 0.85f).toInt().coerceAtLeast(1)
+                val baseW = if (::candidateBar.isInitialized && candidateBar.width > 0) {
+                    candidateBar.width
+                } else {
+                    resources.displayMetrics.widthPixels
+                }
+                val padH = if (::candidateBar.isInitialized) {
+                    candidateBar.paddingLeft + candidateBar.paddingRight
+                } else {
+                    0
+                }
+                val availBarW = (baseW - padH).coerceAtLeast(1)
+                val hasCands = ::candidateBar.isInitialized && candidateBar.hasCandidates()
+                val dynamicMaxW = SegmentEditUiHelper.computeBopomofoPillMaxWidthPx(availBarW, hasCands)
                 val maxSpec = MeasureSpec.makeMeasureSpec(dynamicMaxW, MeasureSpec.AT_MOST)
                 super.onMeasure(maxSpec, heightMeasureSpec)
             }
         }.apply {
             isHorizontalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
-            visibility = View.INVISIBLE
+            visibility = View.GONE
             background = GradientDrawable().apply {
-                val rTopRight = 10f * d
-                val rTopLeft = 2f * d
-                cornerRadii = floatArrayOf(rTopLeft, rTopLeft, rTopRight, rTopRight, 0f, 0f, 0f, 0f)
+                cornerRadius = 8f * d
             }
             addView(
                 bopomofoPillContainer,
@@ -1749,29 +1756,10 @@ class KeyboardWanderImeService : InputMethodService() {
         for (i in 0 until 6) {
             obtainBopomofoChip(i).visibility = View.GONE
         }
-        val readingBarH = (36f * d).toInt()
-        bopomofoOverlayBar = FrameLayout(this).apply {
-            setBackgroundColor(Color.TRANSPARENT)
-            visibility = View.VISIBLE
-            addView(
-                bopomofoPillScroll,
-                FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.WRAP_CONTENT,
-                    FrameLayout.LayoutParams.WRAP_CONTENT,
-                    android.view.Gravity.START or android.view.Gravity.BOTTOM,
-                ),
-            )
-        }
+        candidateBar.setLeadingAccessory(bopomofoPillScroll)
         imeStack = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.TRANSPARENT)
-            addView(
-                bopomofoOverlayBar,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    readingBarH,
-                ),
-            )
             addView(
                 rootContainer,
                 LinearLayout.LayoutParams(
@@ -1826,34 +1814,11 @@ class KeyboardWanderImeService : InputMethodService() {
             // Zero-permission full-screen transparent writing surface over live apps!
             outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_FRAME
         } else if (kbTop > 0) {
-            // Permanent transparent headroom above rootContainer: keeps app flush against keyboard
-            // with zero height jumps and passes touches through the transparent area unless
-            // multi-syllable segment editing exposes the clickable floating Bopomofo pill.
+            // Live Bopomofo preview lives inside candidateBar (within rootContainer / visibleTopInsets),
+            // so standard content insets cover every key, candidate card, and syllable chip.
             outInsets.contentTopInsets = kbTop
             outInsets.visibleTopInsets = kbTop
-            if (::bopomofoPillScroll.isInitialized &&
-                ::bopomofoOverlayBar.isInitialized &&
-                bopomofoPillScroll.visibility == View.VISIBLE &&
-                currentSyllableCount >= 2 &&
-                prefs.zhuyinSegmentEditEnabled &&
-                bopomofoPillScroll.width > 0 &&
-                bopomofoPillScroll.height > 0
-            ) {
-                outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
-                outInsets.touchableRegion.set(0, kbTop, imeWindowRoot.width, imeWindowRoot.height)
-                val pillLeft = imeStack.left + bopomofoOverlayBar.left + bopomofoPillScroll.left
-                val pillTop = imeStack.top + bopomofoOverlayBar.top + bopomofoPillScroll.top
-                outInsets.touchableRegion.union(
-                    Rect(
-                        pillLeft,
-                        pillTop,
-                        pillLeft + bopomofoPillScroll.width,
-                        pillTop + bopomofoPillScroll.height,
-                    ),
-                )
-            } else {
-                outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_CONTENT
-            }
+            outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_CONTENT
         }
     }
 
@@ -1905,9 +1870,10 @@ class KeyboardWanderImeService : InputMethodService() {
         resizeOverlay.applyTheme(palette)
         if (::bopomofoPillScroll.isInitialized) {
             val borderPx = (1f * resources.displayMetrics.density).toInt().coerceAtLeast(1)
+            val pillColors = SegmentEditUiHelper.resolveBopomofoPillColors(palette)
             (bopomofoPillScroll.background as? GradientDrawable)?.apply {
-                setColor(if (palette.isDark) palette.keyBg else palette.appSurface)
-                setStroke(borderPx, palette.appBorder)
+                setColor(pillColors.fillColor)
+                setStroke(borderPx, pillColors.borderColor)
             }
             lastBopomofoRenderKey = ""
             if (bopomofoPillScroll.visibility == View.VISIBLE) {
@@ -2515,19 +2481,28 @@ class KeyboardWanderImeService : InputMethodService() {
         topToolbar.visibility = if (showToolbarNow) View.VISIBLE else View.GONE
 
         val useCompactVoice = voiceOpen && prefs.voiceCompactMode && !voiceTempShowKeyboard && !voiceEngineSwitchOpen
+        val voiceBarVisible = ::voiceBar.isInitialized && voiceBar.visibility == View.VISIBLE
+        val voiceStateNow = if (::voiceController.isInitialized) voiceController.state else VoiceContract.STATE_IDLE
+        if (::bopomofoPillScroll.isInitialized && bopomofoPillScroll.visibility == View.VISIBLE &&
+            !SegmentEditUiHelper.shouldShowBopomofoPill(
+                reading = currentReadingText,
+                handwritingOpen = handwritingOpen,
+                voiceBarVisible = voiceBarVisible,
+                voiceState = voiceStateNow,
+                compactVoiceActive = useCompactVoice,
+            )
+        ) {
+            updateBopomofoReading("", syncChrome = false)
+        }
+        val hasBopomofoPill = ::bopomofoPillScroll.isInitialized && bopomofoPillScroll.visibility == View.VISIBLE
         val showCandidatesNow = when {
             !prefs.showCandidateBar -> false
             useCompactVoice -> true
             !prefs.candidateAutoCollapse -> true
-            else -> candidateBar.hasDisplayContent()
+            else -> candidateBar.hasDisplayContent() || hasBopomofoPill
         }
         candidateBar.visibility = if (showCandidatesNow) View.VISIBLE else View.GONE
         syncVoicePunctPromptStrip(voiceOpen)
-        if ((voiceOpen || handwritingOpen) && ::bopomofoPillScroll.isInitialized &&
-            bopomofoPillScroll.visibility == View.VISIBLE
-        ) {
-            updateBopomofoReading("")
-        }
     }
 
     private fun obtainBopomofoChip(index: Int): TextView {
@@ -2535,11 +2510,11 @@ class KeyboardWanderImeService : InputMethodService() {
         val d = resources.displayMetrics.density
         val clampedScale = resources.configuration.fontScale.coerceIn(1.0f, 1.15f)
         val tv = TextView(this).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16.5f * clampedScale)
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15.5f * clampedScale)
             typeface = Typeface.DEFAULT_BOLD
             maxLines = 1
             includeFontPadding = false
-            setPadding((6f * d).toInt(), (2f * d).toInt(), (6f * d).toInt(), (2f * d).toInt())
+            setPadding((5f * d).toInt(), (1f * d).toInt(), (5f * d).toInt(), (1f * d).toInt())
             background = GradientDrawable().apply {
                 setColor(Color.TRANSPARENT)
                 cornerRadius = 6f * d
@@ -2605,19 +2580,37 @@ class KeyboardWanderImeService : InputMethodService() {
         syllableCount: Int = 0,
         activeCursor: Int = 0,
         segmentEditActive: Boolean = false,
+        syncChrome: Boolean = true,
     ) {
         currentReadingText = reading
         if (!::bopomofoPillScroll.isInitialized) return
-        val shouldShow = reading.isNotEmpty() && !handwritingOpen &&
-            (!::voiceController.isInitialized || !voiceController.isOpen)
+        val voiceBarVisible = ::voiceBar.isInitialized && voiceBar.visibility == View.VISIBLE
+        val voiceStateNow = if (::voiceController.isInitialized) voiceController.state else VoiceContract.STATE_IDLE
+        val voiceOpenNow = (::voiceController.isInitialized && voiceController.isOpen) || voiceBarVisible
+        val useCompactVoice = voiceOpenNow && prefs.voiceCompactMode && !voiceTempShowKeyboard && !voiceEngineSwitchOpen
+        val shouldShow = SegmentEditUiHelper.shouldShowBopomofoPill(
+            reading = reading,
+            handwritingOpen = handwritingOpen,
+            voiceBarVisible = voiceBarVisible,
+            voiceState = voiceStateNow,
+            compactVoiceActive = useCompactVoice,
+        )
         if (!shouldShow) {
-            if (bopomofoPillScroll.visibility != View.INVISIBLE) {
-                bopomofoPillScroll.visibility = View.INVISIBLE
-                bopomofoOverlayBar.requestLayout()
+            val wasVisible = bopomofoPillScroll.visibility == View.VISIBLE
+            if (bopomofoPillScroll.visibility != View.GONE) {
+                bopomofoPillScroll.visibility = View.GONE
             }
             lastBopomofoRenderKey = ""
+            lastBopomofoChipCount = 0
             for (chip in bopomofoChips) {
                 if (chip.visibility != View.GONE) chip.visibility = View.GONE
+            }
+            if (wasVisible) {
+                bopomofoPillScroll.requestLayout()
+                bopomofoPillScroll.invalidate()
+                candidateBar.requestLayout()
+                candidateBar.invalidate()
+                if (syncChrome) syncChromeVisibility()
             }
             return
         }
@@ -2713,11 +2706,21 @@ class KeyboardWanderImeService : InputMethodService() {
         }
 
         if (!wasVisible) {
+            bopomofoPillScroll.scrollTo(0, 0)
             bopomofoPillScroll.visibility = View.VISIBLE
         }
-        if (!wasVisible || syllables.size != lastBopomofoChipCount) {
+        val chipCountChanged = syllables.size != lastBopomofoChipCount
+        if (chipCountChanged) {
             lastBopomofoChipCount = syllables.size
-            bopomofoOverlayBar.requestLayout()
+        }
+        bopomofoPillScroll.requestLayout()
+        bopomofoPillScroll.invalidate()
+        if (!wasVisible || chipCountChanged) {
+            candidateBar.requestLayout()
+            candidateBar.invalidate()
+        }
+        if (!wasVisible && syncChrome) {
+            syncChromeVisibility()
         }
     }
 
@@ -2827,14 +2830,6 @@ class KeyboardWanderImeService : InputMethodService() {
             (compactVoiceStrip.paddingLeft != pad.barSidePx || compactVoiceStrip.paddingRight != pad.barSidePx)
         ) {
             compactVoiceStrip.setPadding(pad.barSidePx, pad4, pad.barSidePx, pad5)
-        }
-        if (::bopomofoPillScroll.isInitialized) {
-            val lp = bopomofoPillScroll.layoutParams as? FrameLayout.LayoutParams
-            if (lp != null && (lp.marginStart != pad.bopomofoMarginPx || lp.marginEnd != pad.bopomofoMarginPx)) {
-                lp.marginStart = pad.bopomofoMarginPx
-                lp.marginEnd = pad.bopomofoMarginPx
-                bopomofoPillScroll.layoutParams = lp
-            }
         }
     }
 
