@@ -3,6 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'" />
+  <meta name="referrer" content="no-referrer" />
   <title>隱私權政策 — 鍵盤漫遊 Keyboard-Wander</title>
   <meta name="description" content="鍵盤漫遊（Keyboard-Wander）零個資隱私權政策：鍵盤本體物理零聯網、零打字上傳、本地 AES-256 加密與認證來源驗證。" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
@@ -26,7 +28,7 @@
 
   <main class="prose">
     <h1>鍵盤漫遊（Keyboard-Wander）隱私權政策</h1>
-    <p><strong>最後更新日期：</strong>2026 年 12 月 21 日 · <strong>適用套件：</strong><code>com.keyboardwander.ime</code>（Android）及 <code>keyboardwander.kiliancraft.com</code></p>
+    <p><strong>最後更新日期：</strong>2026 年 12 月 22 日 · <strong>適用套件：</strong><code>com.keyboardwander.ime</code>（Android）及 <code>keyboardwander.kiliancraft.com</code></p>
 
     <h2>1. 核心承諾：鍵盤本體物理零聯網、100% 絕不竊取個資</h2>
     <p>
@@ -63,6 +65,7 @@
       <li><strong>自願零個資診斷回報：</strong>先將僅含版本號、Android API 等級、裝置型號與純數字效能指標的 JSON 攤開於畫面讓您親眼確認，再由您決定是否複製送出。</li>
       <li><strong>自願一次性贊助（Google Play Billing）：</strong>僅在您於主程式設定頁「贊助」分頁主動點擊一次性打賞方案時，才由 Google Play 官方結帳系統處理交易憑證；本鍵盤核心（<code>:ime</code>）永遠不含任何金流程式庫，本 App 亦不保存您的信用卡號或銀行帳務資訊。</li>
       <li><strong>官網聯絡我們表單：</strong>僅保留您主動輸入的稱呼、回覆信箱與訊息內容於 Cloudflare D1 資料庫以回覆您的詢問，不寫入 IP 位址或跨站追蹤 Cookie。</li>
+      <li><strong>官網贊助徽章靜態圖片（Ko-fi CDN）：</strong>官網首頁（非輸入法 App）僅自 <code>https://storage.ko-fi.com</code> 載入單張靜態 Ko-fi 按鈕圖片（已啟用 <code>referrerpolicy="no-referrer"</code> 且不含任何第三方執行腳本）；您的瀏覽器連線至該 CDN 時，Ko-fi 伺服器會收到標準 HTTPS 請求資訊。僅在您主動點擊按鈕前往 <code>ko-fi.com</code> 時，才適用 Ko-fi 自身的隱私權政策。</li>
     </ul>
 
     <h2>5. 資料刪除與聯絡方式</h2>
@@ -72,7 +75,7 @@
 
     <h2>English Summary (Google Play Policy)</h2>
     <p>
-      <strong>Keyboard-Wander (<code>com.keyboardwander.ime</code>)</strong> follows a privacy-and-security-first offline default. The keyboard process (<code>:ime</code>) contains zero networking libraries, zero advertising SDKs, zero billing SDKs, and zero telemetry. We do not collect, transmit, or sell your keystrokes, passwords, voice audio, handwriting strokes, or personal dictionary. Optional plain-text personal dictionary imports are parsed strictly in memory without temporary plaintext files and stored locally via SQLCipher AES-256. Optional offline voice, handwriting, and translation models are downloaded over HTTPS only upon explicit user action with cryptographic integrity verification, and run strictly on-device. Any online speech recognition only occurs if the user explicitly opts in to hand off voice input to Android's built-in Google System Voice Service. Optional one-time tips in Settings are processed exclusively through Google Play Billing when initiated by the user. Contact: <a href="mailto:keyboardwander@kiliancraft.com">keyboardwander@kiliancraft.com</a>.
+      <strong>Keyboard-Wander (<code>com.keyboardwander.ime</code>)</strong> follows a privacy-and-security-first offline default. The keyboard process (<code>:ime</code>) contains zero networking libraries, zero advertising SDKs, zero billing SDKs, and zero telemetry. We do not collect, transmit, or sell your keystrokes, passwords, voice audio, handwriting strokes, or personal dictionary. Optional plain-text personal dictionary imports are parsed strictly in memory without temporary plaintext files and stored locally via SQLCipher AES-256. Optional offline voice, handwriting, and translation models are downloaded over HTTPS only upon explicit user action with cryptographic integrity verification, and run strictly on-device. Any online speech recognition only occurs if the user explicitly opts in to hand off voice input to Android's built-in Google System Voice Service. Optional one-time tips in Settings are processed exclusively through Google Play Billing when initiated by the user. The product website homepage (not the Android app) loads a single static Ko-fi badge image from <code>https://storage.ko-fi.com</code> with <code>referrerpolicy="no-referrer"</code> and executes zero third-party scripts. Contact: <a href="mailto:keyboardwander@kiliancraft.com">keyboardwander@kiliancraft.com</a>.
     </p>
   </main>
 

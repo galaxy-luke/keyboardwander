@@ -18,6 +18,26 @@ const JSON_HEADERS = {
   "referrer-policy": "no-referrer",
 };
 
+const WEBSITE_CSP =
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https://storage.ko-fi.com; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+
+function withSiteSecurityHeaders(assetRes) {
+  const headers = new Headers(assetRes.headers);
+  if (headers.get("content-type") === "text/plain") {
+    headers.set("content-type", "text/plain; charset=utf-8");
+  }
+  headers.set("content-security-policy", WEBSITE_CSP);
+  headers.set("referrer-policy", "no-referrer");
+  headers.set("x-content-type-options", "nosniff");
+  headers.set("x-frame-options", "DENY");
+  const body = assetRes.status === 204 || assetRes.status === 304 ? null : assetRes.body;
+  return new Response(body, {
+    status: assetRes.status,
+    statusText: assetRes.statusText,
+    headers,
+  });
+}
+
 function adminCorsHeaders(request, env) {
   const origin = request.headers.get("origin") || "";
   const allowed = new Set([
@@ -385,23 +405,12 @@ export default {
     // 6. Clean static website routing for keyboardwander.kiliancraft.com (/privacy -> /privacy.html, /terms -> /terms.html)
     if (env.ASSETS) {
       if (path === "/privacy") {
-        return env.ASSETS.fetch(new Request(new URL("/privacy.html", url.origin), request));
+        return withSiteSecurityHeaders(await env.ASSETS.fetch(new Request(new URL("/privacy.html", url.origin), request)));
       }
       if (path === "/terms") {
-        return env.ASSETS.fetch(new Request(new URL("/terms.html", url.origin), request));
+        return withSiteSecurityHeaders(await env.ASSETS.fetch(new Request(new URL("/terms.html", url.origin), request)));
       }
-      const assetRes = await env.ASSETS.fetch(request);
-      const ct = assetRes.headers.get("content-type") || "";
-      if (ct === "text/plain") {
-        const headers = new Headers(assetRes.headers);
-        headers.set("content-type", "text/plain; charset=utf-8");
-        return new Response(assetRes.body, {
-          status: assetRes.status,
-          statusText: assetRes.statusText,
-          headers,
-        });
-      }
-      return assetRes;
+      return withSiteSecurityHeaders(await env.ASSETS.fetch(request));
     }
 
     return new Response("Not Found", { status: 404 });
