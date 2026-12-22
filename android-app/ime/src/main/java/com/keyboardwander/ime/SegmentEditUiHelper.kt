@@ -103,13 +103,39 @@ internal object SegmentEditUiHelper {
         return !voiceActivelyCapturing
     }
 
-    fun computeBopomofoPillMaxWidthPx(
-        availableBarWidthPx: Int,
-        hasCandidates: Boolean,
+    internal data class FloatingOverlayInsets(
+        val contentTopInsets: Int,
+        val visibleTopInsets: Int,
+        val useTouchableRegion: Boolean,
+    )
+
+    fun computeFloatingBopomofoPillMaxWidthPx(
+        availableWidthPx: Int,
     ): Int {
-        if (availableBarWidthPx <= 0) return 1
-        val fraction = if (hasCandidates) 0.45f else 0.85f
-        return (availableBarWidthPx * fraction).toInt().coerceAtLeast(1)
+        if (availableWidthPx <= 0) return 1
+        return (availableWidthPx * 0.85f).toInt().coerceAtLeast(1)
+    }
+
+    fun computeFloatingOverlayInsets(
+        imeStackTop: Int,
+        kbTop: Int,
+        pillVisible: Boolean,
+        syllableCount: Int,
+        segmentEditEnabled: Boolean,
+        pillWidth: Int,
+        pillHeight: Int,
+    ): FloatingOverlayInsets {
+        val safeVisibleTop = if (pillVisible) imeStackTop.coerceAtMost(kbTop) else kbTop
+        val touchablePill = pillVisible &&
+            syllableCount >= 2 &&
+            segmentEditEnabled &&
+            pillWidth > 0 &&
+            pillHeight > 0
+        return FloatingOverlayInsets(
+            contentTopInsets = kbTop,
+            visibleTopInsets = safeVisibleTop,
+            useTouchableRegion = touchablePill,
+        )
     }
 
     fun resolveBopomofoPillColors(palette: ImeThemePalette): BopomofoPillColors {

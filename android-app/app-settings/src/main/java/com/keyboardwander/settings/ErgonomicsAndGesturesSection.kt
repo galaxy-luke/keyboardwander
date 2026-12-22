@@ -482,14 +482,6 @@ class ErgonomicsAndGesturesSection(
 
         addBoundSwitch(
             parent = parent,
-            title = "未完成音節顯示原始按鍵（預設關閉）",
-            subtitle = "組字尚未送出時於注音預覽條附加顯示目前音節的原始按鍵（如 ㄨㄛ [ji]），絕不影響實際送出內容",
-            selector = { it.zhuyinShowRawKeys },
-            mutator = { cur, on -> cur.copy(zhuyinShowRawKeys = on) },
-        )
-
-        addBoundSwitch(
-            parent = parent,
             title = "離線一鍵補標點建議（預設關閉）",
             subtitle = "輸入長句後於候選列提供「補「。」／補「？」」提示，僅點擊才插入，絕不改寫 Enter；自動排除密碼、裝甲、網址與程式碼",
             selector = { it.offlinePunctSuggestEnabled },

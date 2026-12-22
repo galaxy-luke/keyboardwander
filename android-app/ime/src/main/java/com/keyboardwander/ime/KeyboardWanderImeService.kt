@@ -32,6 +32,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.inputmethod.EditorInfo
@@ -114,6 +115,7 @@ class KeyboardWanderImeService : InputMethodService() {
 
     private lateinit var imeWindowRoot: FrameLayout
     private lateinit var imeStack: LinearLayout
+    private lateinit var bopomofoOverlayBar: FrameLayout
     private lateinit var bopomofoPillScroll: HorizontalScrollView
     private lateinit var bopomofoPillContainer: LinearLayout
     private val bopomofoChips = ArrayList<TextView>(12)
@@ -178,8 +180,6 @@ class KeyboardWanderImeService : InputMethodService() {
     private var currentSegmentEditActive: Boolean = false
     private var currentSegmentedReading: String = ""
     private var currentReadingText: String = ""
-    private val rawComposingKeys = StringBuilder()
-    private var lastTypedZhKey: Char? = null
     private var pendingPunctSuggestion: String? = null
     @Volatile private var lastLoadedBoostsDbStamp: Long = Long.MIN_VALUE
     @Volatile private var lastLoadedUserPhrasesDbStamp: Long = Long.MIN_VALUE
@@ -1711,37 +1711,34 @@ class KeyboardWanderImeService : InputMethodService() {
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0),
         )
 
-        // Live Bopomofo composing pill anchored at the far left of candidateBar (inside visibleTopInsets).
-        // Collapses to GONE when idle so it occupies zero width/height and never alters keyboard height,
-        // while keeping multi-syllable chip navigation horizontally scrollable alongside candidate cards.
+        // Floating top-left Bopomofo composing pill anchored ABOVE rootContainer (above toolbar and candidateBar).
+        // bopomofoOverlayBar keeps a constant 38dp transparent height so toggling bopomofoPillScroll
+        // (VISIBLE <-> INVISIBLE) never resizes the IME Surface or triggers relayoutWindow() jumps.
+        // While visible, onComputeInsets() extends visibleTopInsets to imeStack.top (keeping contentTopInsets
+        // at kbTop) so Android 15-17 / HyperOS never clip the pill while the app layout stays stable.
         val d = resources.displayMetrics.density
         bopomofoPillContainer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding((5f * d).toInt(), (2f * d).toInt(), (5f * d).toInt(), (2f * d).toInt())
+            setPadding((6f * d).toInt(), (2.5f * d).toInt(), (6f * d).toInt(), (2.5f * d).toInt())
         }
         bopomofoPillScroll = object : HorizontalScrollView(this) {
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-                val baseW = if (::candidateBar.isInitialized && candidateBar.width > 0) {
-                    candidateBar.width
+                val baseW = if (::bopomofoOverlayBar.isInitialized && bopomofoOverlayBar.width > 0) {
+                    bopomofoOverlayBar.width - bopomofoOverlayBar.paddingLeft - bopomofoOverlayBar.paddingRight
                 } else {
                     resources.displayMetrics.widthPixels
                 }
-                val padH = if (::candidateBar.isInitialized) {
-                    candidateBar.paddingLeft + candidateBar.paddingRight
-                } else {
-                    0
-                }
-                val availBarW = (baseW - padH).coerceAtLeast(1)
-                val hasCands = ::candidateBar.isInitialized && candidateBar.hasCandidates()
-                val dynamicMaxW = SegmentEditUiHelper.computeBopomofoPillMaxWidthPx(availBarW, hasCands)
+                val lp = layoutParams as? ViewGroup.MarginLayoutParams
+                val availW = (baseW - (lp?.marginStart ?: 0) - (lp?.marginEnd ?: 0)).coerceAtLeast(1)
+                val dynamicMaxW = SegmentEditUiHelper.computeFloatingBopomofoPillMaxWidthPx(availW)
                 val maxSpec = MeasureSpec.makeMeasureSpec(dynamicMaxW, MeasureSpec.AT_MOST)
                 super.onMeasure(maxSpec, heightMeasureSpec)
             }
         }.apply {
             isHorizontalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
-            visibility = View.GONE
+            visibility = View.INVISIBLE
             background = GradientDrawable().apply {
                 cornerRadius = 8f * d
             }
@@ -1756,10 +1753,31 @@ class KeyboardWanderImeService : InputMethodService() {
         for (i in 0 until 6) {
             obtainBopomofoChip(i).visibility = View.GONE
         }
-        candidateBar.setLeadingAccessory(bopomofoPillScroll)
+        val readingBarH = (38f * d).toInt()
+        bopomofoOverlayBar = FrameLayout(this).apply {
+            setBackgroundColor(Color.TRANSPARENT)
+            visibility = View.VISIBLE
+            addView(
+                bopomofoPillScroll,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.START or Gravity.BOTTOM,
+                ).apply {
+                    bottomMargin = (3f * d).toInt()
+                },
+            )
+        }
         imeStack = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.TRANSPARENT)
+            addView(
+                bopomofoOverlayBar,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    readingBarH,
+                ),
+            )
             addView(
                 rootContainer,
                 LinearLayout.LayoutParams(
@@ -1792,6 +1810,9 @@ class KeyboardWanderImeService : InputMethodService() {
                     WindowInsets.Type.navigationBars() or WindowInsets.Type.displayCutout(),
                 )
                 rootContainer.setPadding(navAndCutout.left, 0, navAndCutout.right, 0)
+                if (::bopomofoOverlayBar.isInitialized) {
+                    bopomofoOverlayBar.setPadding(navAndCutout.left, 0, navAndCutout.right, 0)
+                }
                 systemNavBottomPx = insets.getInsets(WindowInsets.Type.navigationBars()).bottom
                 applyBottomSpacerHeight()
                 insets
@@ -1814,11 +1835,36 @@ class KeyboardWanderImeService : InputMethodService() {
             // Zero-permission full-screen transparent writing surface over live apps!
             outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_FRAME
         } else if (kbTop > 0) {
-            // Live Bopomofo preview lives inside candidateBar (within rootContainer / visibleTopInsets),
-            // so standard content insets cover every key, candidate card, and syllable chip.
-            outInsets.contentTopInsets = kbTop
-            outInsets.visibleTopInsets = kbTop
-            outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_CONTENT
+            val pillVisible = ::bopomofoPillScroll.isInitialized &&
+                ::bopomofoOverlayBar.isInitialized &&
+                bopomofoPillScroll.visibility == View.VISIBLE
+            val computed = SegmentEditUiHelper.computeFloatingOverlayInsets(
+                imeStackTop = imeStack.top,
+                kbTop = kbTop,
+                pillVisible = pillVisible,
+                syllableCount = currentSyllableCount,
+                segmentEditEnabled = prefs.zhuyinSegmentEditEnabled,
+                pillWidth = if (pillVisible) bopomofoPillScroll.width else 0,
+                pillHeight = if (pillVisible) bopomofoPillScroll.height else 0,
+            )
+            outInsets.contentTopInsets = computed.contentTopInsets
+            outInsets.visibleTopInsets = computed.visibleTopInsets
+            if (computed.useTouchableRegion) {
+                outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
+                outInsets.touchableRegion.set(0, kbTop, imeWindowRoot.width, imeWindowRoot.height)
+                val pillLeft = imeStack.left + bopomofoOverlayBar.left + bopomofoPillScroll.left
+                val pillTop = imeStack.top + bopomofoOverlayBar.top + bopomofoPillScroll.top
+                outInsets.touchableRegion.union(
+                    Rect(
+                        pillLeft,
+                        pillTop,
+                        pillLeft + bopomofoPillScroll.width,
+                        pillTop + bopomofoPillScroll.height,
+                    ),
+                )
+            } else {
+                outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_CONTENT
+            }
         }
     }
 
@@ -2492,14 +2538,13 @@ class KeyboardWanderImeService : InputMethodService() {
                 compactVoiceActive = useCompactVoice,
             )
         ) {
-            updateBopomofoReading("", syncChrome = false)
+            updateBopomofoReading("")
         }
-        val hasBopomofoPill = ::bopomofoPillScroll.isInitialized && bopomofoPillScroll.visibility == View.VISIBLE
         val showCandidatesNow = when {
             !prefs.showCandidateBar -> false
             useCompactVoice -> true
             !prefs.candidateAutoCollapse -> true
-            else -> candidateBar.hasDisplayContent() || hasBopomofoPill
+            else -> candidateBar.hasDisplayContent()
         }
         candidateBar.visibility = if (showCandidatesNow) View.VISIBLE else View.GONE
         syncVoicePunctPromptStrip(voiceOpen)
@@ -2514,7 +2559,7 @@ class KeyboardWanderImeService : InputMethodService() {
             typeface = Typeface.DEFAULT_BOLD
             maxLines = 1
             includeFontPadding = false
-            setPadding((5f * d).toInt(), (1f * d).toInt(), (5f * d).toInt(), (1f * d).toInt())
+            setPadding((5f * d).toInt(), (1.5f * d).toInt(), (5f * d).toInt(), (1.5f * d).toInt())
             background = GradientDrawable().apply {
                 setColor(Color.TRANSPARENT)
                 cornerRadius = 6f * d
@@ -2580,7 +2625,6 @@ class KeyboardWanderImeService : InputMethodService() {
         syllableCount: Int = 0,
         activeCursor: Int = 0,
         segmentEditActive: Boolean = false,
-        syncChrome: Boolean = true,
     ) {
         currentReadingText = reading
         if (!::bopomofoPillScroll.isInitialized) return
@@ -2597,38 +2641,30 @@ class KeyboardWanderImeService : InputMethodService() {
         )
         if (!shouldShow) {
             val wasVisible = bopomofoPillScroll.visibility == View.VISIBLE
-            if (bopomofoPillScroll.visibility != View.GONE) {
-                bopomofoPillScroll.visibility = View.GONE
+            if (bopomofoPillScroll.visibility != View.INVISIBLE) {
+                bopomofoPillScroll.visibility = View.INVISIBLE
             }
             lastBopomofoRenderKey = ""
             lastBopomofoChipCount = 0
             for (chip in bopomofoChips) {
                 if (chip.visibility != View.GONE) chip.visibility = View.GONE
             }
-            if (wasVisible) {
+            if (wasVisible && ::bopomofoOverlayBar.isInitialized) {
+                bopomofoPillContainer.requestLayout()
                 bopomofoPillScroll.requestLayout()
                 bopomofoPillScroll.invalidate()
-                candidateBar.requestLayout()
-                candidateBar.invalidate()
-                if (syncChrome) syncChromeVisibility()
+                bopomofoOverlayBar.requestLayout()
+                bopomofoOverlayBar.invalidate()
             }
             return
         }
 
         val syllables = SegmentEditUiHelper.parseSegmentedReading(segmentedReading, reading)
         if (syllables.isEmpty()) return
-        val rawSuffix = if (prefs.zhuyinShowRawKeys && !isLearningBlocked() && !isPasswordField &&
-            !isDeviceLockedSafe() && !segmentEditActive && rawComposingKeys.isNotEmpty()
-        ) {
-            " [$rawComposingKeys]"
-        } else {
-            ""
-        }
         val interactive = syllables.size >= 2 && syllableCount >= 2 && prefs.zhuyinSegmentEditEnabled
         val renderKey = buildString {
             append(interactive).append('|').append(syllableCount).append('|')
             append(activeCursor).append('|').append(segmentEditActive).append('|')
-            append(rawSuffix).append('|')
             for (s in syllables) append(s).append('|')
         }
         if (renderKey == lastBopomofoRenderKey && bopomofoPillScroll.visibility == View.VISIBLE) {
@@ -2638,11 +2674,9 @@ class KeyboardWanderImeService : InputMethodService() {
         lastBopomofoRenderKey = renderKey
         val p = activePaletteCache
 
-        var usedChipCount = 1
         if (!interactive) {
             val chip = obtainBopomofoChip(0)
-            val display = if (rawSuffix.isNotEmpty()) reading + rawSuffix else reading
-            if (chip.text != display) chip.text = display
+            if (chip.text != reading) chip.text = reading
             chip.tag = null
             chip.isClickable = false
             (chip.background as? GradientDrawable)?.setColor(Color.TRANSPARENT)
@@ -2672,19 +2706,7 @@ class KeyboardWanderImeService : InputMethodService() {
                 if (chip.visibility != View.VISIBLE) chip.visibility = View.VISIBLE
                 if (isActive) activeChipView = chip
             }
-            usedChipCount = syllables.size
-            if (rawSuffix.isNotEmpty()) {
-                val rawChip = obtainBopomofoChip(usedChipCount)
-                val rawLabel = rawSuffix.trim()
-                if (rawChip.text != rawLabel) rawChip.text = rawLabel
-                rawChip.tag = null
-                rawChip.isClickable = false
-                (rawChip.background as? GradientDrawable)?.setColor(Color.TRANSPARENT)
-                rawChip.setTextColor(p.keySubText)
-                if (rawChip.visibility != View.VISIBLE) rawChip.visibility = View.VISIBLE
-                usedChipCount++
-            }
-            for (i in usedChipCount until bopomofoChips.size) {
+            for (i in syllables.size until bopomofoChips.size) {
                 if (bopomofoChips[i].visibility != View.GONE) bopomofoChips[i].visibility = View.GONE
             }
             if (activeChipView != null) {
@@ -2713,14 +2735,12 @@ class KeyboardWanderImeService : InputMethodService() {
         if (chipCountChanged) {
             lastBopomofoChipCount = syllables.size
         }
+        bopomofoPillContainer.requestLayout()
         bopomofoPillScroll.requestLayout()
         bopomofoPillScroll.invalidate()
-        if (!wasVisible || chipCountChanged) {
-            candidateBar.requestLayout()
-            candidateBar.invalidate()
-        }
-        if (!wasVisible && syncChrome) {
-            syncChromeVisibility()
+        if (::bopomofoOverlayBar.isInitialized) {
+            bopomofoOverlayBar.requestLayout()
+            bopomofoOverlayBar.invalidate()
         }
     }
 
@@ -2830,6 +2850,14 @@ class KeyboardWanderImeService : InputMethodService() {
             (compactVoiceStrip.paddingLeft != pad.barSidePx || compactVoiceStrip.paddingRight != pad.barSidePx)
         ) {
             compactVoiceStrip.setPadding(pad.barSidePx, pad4, pad.barSidePx, pad5)
+        }
+        if (::bopomofoPillScroll.isInitialized) {
+            val lp = bopomofoPillScroll.layoutParams as? FrameLayout.LayoutParams
+            if (lp != null && (lp.marginStart != pad.bopomofoMarginPx || lp.marginEnd != pad.bopomofoMarginPx)) {
+                lp.marginStart = pad.bopomofoMarginPx
+                lp.marginEnd = pad.bopomofoMarginPx
+                bopomofoPillScroll.layoutParams = lp
+            }
         }
     }
 
@@ -3920,9 +3948,6 @@ class KeyboardWanderImeService : InputMethodService() {
                     return
                 }
                 if (hasActiveComposing) {
-                    if (rawComposingKeys.isNotEmpty()) {
-                        rawComposingKeys.setLength(rawComposingKeys.length - 1)
-                    }
                     val resp = engine?.processKey(NativeCoreEngine.KEY_BACKSPACE, 0, normX, normY, tsMs)
                     if (resp != null) applyEngineResponse(resp)
                 } else if (translateModeActive && translateSourceBuf.isNotEmpty()) {
@@ -4101,14 +4126,6 @@ class KeyboardWanderImeService : InputMethodService() {
                     (if (shiftState != ShiftState.OFF) NativeCoreEngine.FLAG_SHIFT else 0) or
                     NativeCoreEngine.FLAG_HAS_COORDS
                 syncPrecedingContextForFirstKey(isZhuyinMode)
-                if (isZhuyinMode && key.code in 0x21..0x7E) {
-                    val ch = key.code.toChar()
-                    lastTypedZhKey = ch
-                    if (rawComposingKeys.length < 32) rawComposingKeys.append(ch)
-                } else {
-                    lastTypedZhKey = null
-                    rawComposingKeys.setLength(0)
-                }
                 val resp = engine?.processKey(NativeCoreEngine.KEY_CHAR, key.code, normX, normY, tsMs, flags)
                 if (resp != null) {
                     applyEngineResponse(resp)
@@ -4277,12 +4294,6 @@ class KeyboardWanderImeService : InputMethodService() {
             }
             hasActiveComposing = resp.composingText.isNotEmpty()
             if (hasActiveComposing) {
-                if (resp.syllableCount > currentSyllableCount) {
-                    rawComposingKeys.setLength(0)
-                    lastTypedZhKey?.let { ch ->
-                        if (resp.readingText.isNotEmpty()) rawComposingKeys.append(ch)
-                    }
-                }
                 currentSyllableCount = resp.syllableCount
                 currentActiveSyllableCursor = resp.activeSyllableCursor
                 currentSegmentEditActive = resp.segmentEditActive
@@ -4295,8 +4306,6 @@ class KeyboardWanderImeService : InputMethodService() {
                     resp.segmentEditActive,
                 )
             } else {
-                rawComposingKeys.setLength(0)
-                lastTypedZhKey = null
                 currentSyllableCount = 0
                 currentActiveSyllableCursor = 0
                 currentSegmentEditActive = false
@@ -4342,12 +4351,6 @@ class KeyboardWanderImeService : InputMethodService() {
                 ic.getTextBeforeCursor(48, 0)?.toString()
             } else {
                 null
-            }
-            if (resp.syllableCount > currentSyllableCount) {
-                rawComposingKeys.setLength(0)
-                lastTypedZhKey?.let { ch ->
-                    if (resp.readingText.isNotEmpty()) rawComposingKeys.append(ch)
-                }
             }
             hasActiveComposing = true
             currentSyllableCount = resp.syllableCount
@@ -4434,7 +4437,6 @@ class KeyboardWanderImeService : InputMethodService() {
                 ic.setComposingText("", 1)
             }
             hasActiveComposing = false
-            rawComposingKeys.setLength(0)
             currentSyllableCount = 0
             currentActiveSyllableCursor = 0
             currentSegmentEditActive = false
@@ -4726,8 +4728,6 @@ class KeyboardWanderImeService : InputMethodService() {
             syncPrecedingContextForFirstKey(isZhuyinMode = true)
             val resp = engine?.decodeZhuyinGlide(normXs, normYs, prefs.glideSensitivity, flags)
             if (resp != null && resp.consumed) {
-                rawComposingKeys.setLength(0)
-                lastTypedZhKey = null
                 applyEngineResponse(resp)
             }
             return
@@ -4879,8 +4879,6 @@ class KeyboardWanderImeService : InputMethodService() {
         val wasComposing = hasActiveComposing
         engine?.reset()
         hasActiveComposing = false
-        rawComposingKeys.setLength(0)
-        lastTypedZhKey = null
         pendingPunctSuggestion = null
         currentSyllableCount = 0
         currentActiveSyllableCursor = 0

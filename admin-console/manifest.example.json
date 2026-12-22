@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2026122204,
-  "published_at": "2026-12-22T09:12:00Z",
+  "manifest_version": 2026122205,
+  "published_at": "2026-12-22T12:55:00Z",
   "app_release": {
-    "android_latest": "1.5.10",
+    "android_latest": "1.5.11",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -11,11 +11,11 @@
   },
   "announcements": [
     {
-      "id": "ann-2026-12-22-v1510",
+      "id": "ann-2026-12-22-v1511",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.10：修復語音糾錯學習、即時注音移入候選列左側與官網安全強化",
-      "body_zh_hant": "修復語音退格糾錯學習 SQLite 欄位寫入錯誤（group_code）；將即時注音組字預覽移入候選列最左側可視區域、收斂語音狀態守門並調高深色主題邊框對比；同步統一官網 Ko-fi 帳號、移除無 SRI 第三方浮動 widget、補齊 CSP／Referrer-Policy／nosniff 安全標頭與隱私權政策揭露。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.11：注音預覽移至鍵盤頂端獨立浮層並移除原始按鍵中括號",
+      "body_zh_hant": "將即時注音組字預覽上移至工具列與候選列上方獨立透明浮層（不佔用候選字卡列寬度、不壓住工具列或鍵盤），並修正 Android 15–17／HyperOS 可視邊距與重繪；移除注音後方 [...] 原始按鍵顯示與設定開關，維持高對比邊框、語音狀態守門、鍵盤本體物理 0 聯網、0 廣告、0 追蹤與 16 KB 頁面對齊。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }

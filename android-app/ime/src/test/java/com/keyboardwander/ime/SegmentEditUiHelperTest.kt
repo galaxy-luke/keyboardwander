@@ -306,11 +306,76 @@ class SegmentEditUiHelperTest {
     }
 
     @Test
-    fun computeBopomofoPillMaxWidthPx_capsAppropriatelyWithAndWithoutCandidates() {
-        assertEquals(450, SegmentEditUiHelper.computeBopomofoPillMaxWidthPx(1000, hasCandidates = true))
-        assertEquals(850, SegmentEditUiHelper.computeBopomofoPillMaxWidthPx(1000, hasCandidates = false))
-        assertEquals(1, SegmentEditUiHelper.computeBopomofoPillMaxWidthPx(0, hasCandidates = true))
-        assertEquals(1, SegmentEditUiHelper.computeBopomofoPillMaxWidthPx(-100, hasCandidates = false))
+    fun computeFloatingBopomofoPillMaxWidthPx_capsAt85PercentWithMinOne() {
+        assertEquals(850, SegmentEditUiHelper.computeFloatingBopomofoPillMaxWidthPx(1000))
+        assertEquals(1, SegmentEditUiHelper.computeFloatingBopomofoPillMaxWidthPx(0))
+        assertEquals(1, SegmentEditUiHelper.computeFloatingBopomofoPillMaxWidthPx(-100))
+    }
+
+    @Test
+    fun computeFloatingOverlayInsets_keepsContentStableExtendsVisibleAndGatesTouchableRegion() {
+        val hidden = SegmentEditUiHelper.computeFloatingOverlayInsets(
+            imeStackTop = 1000,
+            kbTop = 1114,
+            pillVisible = false,
+            syllableCount = 2,
+            segmentEditEnabled = true,
+            pillWidth = 220,
+            pillHeight = 80,
+        )
+        assertEquals(1114, hidden.contentTopInsets)
+        assertEquals(1114, hidden.visibleTopInsets)
+        assertFalse(hidden.useTouchableRegion)
+
+        val singleSyllable = SegmentEditUiHelper.computeFloatingOverlayInsets(
+            imeStackTop = 1000,
+            kbTop = 1114,
+            pillVisible = true,
+            syllableCount = 1,
+            segmentEditEnabled = true,
+            pillWidth = 140,
+            pillHeight = 80,
+        )
+        assertEquals(1114, singleSyllable.contentTopInsets)
+        assertEquals(1000, singleSyllable.visibleTopInsets)
+        assertFalse(singleSyllable.useTouchableRegion)
+
+        val multiInteractive = SegmentEditUiHelper.computeFloatingOverlayInsets(
+            imeStackTop = 1000,
+            kbTop = 1114,
+            pillVisible = true,
+            syllableCount = 3,
+            segmentEditEnabled = true,
+            pillWidth = 260,
+            pillHeight = 80,
+        )
+        assertEquals(1114, multiInteractive.contentTopInsets)
+        assertEquals(1000, multiInteractive.visibleTopInsets)
+        assertTrue(multiInteractive.useTouchableRegion)
+
+        val segEditDisabled = SegmentEditUiHelper.computeFloatingOverlayInsets(
+            imeStackTop = 1000,
+            kbTop = 1114,
+            pillVisible = true,
+            syllableCount = 3,
+            segmentEditEnabled = false,
+            pillWidth = 260,
+            pillHeight = 80,
+        )
+        assertEquals(1000, segEditDisabled.visibleTopInsets)
+        assertFalse(segEditDisabled.useTouchableRegion)
+
+        val zeroSize = SegmentEditUiHelper.computeFloatingOverlayInsets(
+            imeStackTop = 1000,
+            kbTop = 1114,
+            pillVisible = true,
+            syllableCount = 3,
+            segmentEditEnabled = true,
+            pillWidth = 0,
+            pillHeight = 80,
+        )
+        assertEquals(1000, zeroSize.visibleTopInsets)
+        assertFalse(zeroSize.useTouchableRegion)
     }
 
     @Test

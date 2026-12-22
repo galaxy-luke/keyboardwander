@@ -42,8 +42,6 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
     private val clearAllMsg: TextView
     private val clearAllConfirmBtn: TextView
     private val clearAllCancelBtn: TextView
-    private val candRowContainer: LinearLayout
-    private var leadingAccessory: View? = null
     private val candScroll: HorizontalScrollView
     private val candStack: LinearLayout
     private val candRowTop: LinearLayout
@@ -186,15 +184,9 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
             addView(candStack, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT))
         }
 
-        candRowContainer = LinearLayout(context).apply {
-            orientation = HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(candScroll, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
-        }
-
         addView(trackpadBanner, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(clearAllConfirmBar, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        addView(candRowContainer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        addView(candScroll, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
         // Pre-warm candidate slots off the first-keystroke hot path
         val initCorner = dp(999f).toFloat()
@@ -238,28 +230,8 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
         return dp(totalDp)
     }
 
-    fun setLeadingAccessory(view: View) {
-        leadingAccessory?.let { existing ->
-            if (existing === view) return
-            candRowContainer.removeView(existing)
-        }
-        leadingAccessory = view
-        candRowContainer.addView(
-            view,
-            0,
-            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-                marginEnd = dp(6f)
-            },
-        )
-    }
-
-    fun hasCandidates(): Boolean = lastCandidates.isNotEmpty()
-
     fun hasDisplayContent(): Boolean =
-        lastCandidates.isNotEmpty() ||
-            trackpadBanner.visibility == View.VISIBLE ||
-            clearAllPromptVisible ||
-            (leadingAccessory?.visibility == View.VISIBLE)
+        lastCandidates.isNotEmpty() || trackpadBanner.visibility == View.VISIBLE || clearAllPromptVisible
 
     fun setTwoRowMode(enabled: Boolean) {
         if (twoRowMode == enabled) return
@@ -282,7 +254,7 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
         if (active) clearAllPromptVisible = false
         trackpadBanner.visibility = if (active) View.VISIBLE else View.GONE
         clearAllConfirmBar.visibility = View.GONE
-        candRowContainer.visibility = if (active) View.GONE else View.VISIBLE
+        candScroll.visibility = if (active) View.GONE else View.VISIBLE
         onContentChanged?.invoke()
     }
 
@@ -290,7 +262,7 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
         clearAllPromptVisible = show
         trackpadBanner.visibility = View.GONE
         clearAllConfirmBar.visibility = if (show) View.VISIBLE else View.GONE
-        candRowContainer.visibility = if (show) View.GONE else View.VISIBLE
+        candScroll.visibility = if (show) View.GONE else View.VISIBLE
         onContentChanged?.invoke()
     }
 

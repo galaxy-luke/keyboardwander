@@ -756,24 +756,23 @@ class KeyboardWanderIpcUnitTest {
     }
 
     @Test
-    fun schemaV15OptionalRawKeysAndPunctSuggestDefaultFalseAndRoundTrip() {
+    fun schemaV15PunctSuggestDefaultsFalseRoundTripsAndIgnoresLegacyRawKeys() {
         val def = KeyboardWanderPrefs()
-        assertFalse(def.zhuyinShowRawKeys)
         assertFalse(def.offlinePunctSuggestEnabled)
 
         val v14Legacy = Properties().apply {
             setProperty("schemaVersion", "14")
+            setProperty("zhuyinShowRawKeys", "true")
         }
         val migrated = KeyboardWanderPrefs.fromProperties(v14Legacy)
-        assertFalse(migrated.zhuyinShowRawKeys)
         assertFalse(migrated.offlinePunctSuggestEnabled)
 
         val explicitOn = KeyboardWanderPrefs(
-            zhuyinShowRawKeys = true,
             offlinePunctSuggestEnabled = true,
         )
-        val roundTripped = KeyboardWanderPrefs.fromProperties(KeyboardWanderPrefs.toProperties(explicitOn))
-        assertTrue(roundTripped.zhuyinShowRawKeys)
+        val emittedProps = KeyboardWanderPrefs.toProperties(explicitOn)
+        assertEquals(null, emittedProps.getProperty("zhuyinShowRawKeys"))
+        val roundTripped = KeyboardWanderPrefs.fromProperties(emittedProps)
         assertTrue(roundTripped.offlinePunctSuggestEnabled)
     }
 
