@@ -1,6 +1,8 @@
 package com.keyboardwander.ime
 
 import com.keyboardwander.coreffi.NativeCoreEngine
+import com.keyboardwander.ipc.ImeThemePalette
+import com.keyboardwander.ipc.VoiceContract
 
 /**
  * Pure-Kotlin helper functions for V1.1 Zhuyin feature flag packing, interactive segment editing,
@@ -80,4 +82,48 @@ internal object SegmentEditUiHelper {
         candidateCount: Int,
     ): Boolean =
         segmentEditActive && candidateCount > 0 && (candidateMetas.firstOrNull()?.isFullSentence == true)
+
+    internal data class BopomofoPillColors(
+        val fillColor: Int,
+        val borderColor: Int,
+    )
+
+    fun shouldShowBopomofoPill(
+        reading: String,
+        handwritingOpen: Boolean,
+        voiceBarVisible: Boolean,
+        voiceState: Int,
+        compactVoiceActive: Boolean = false,
+    ): Boolean {
+        if (reading.isEmpty() || handwritingOpen || compactVoiceActive) return false
+        val voiceActivelyCapturing = voiceBarVisible && (
+            voiceState == VoiceContract.STATE_LISTENING ||
+                voiceState == VoiceContract.STATE_TRANSCRIBING
+            )
+        return !voiceActivelyCapturing
+    }
+
+    fun computeBopomofoPillMaxWidthPx(
+        availableBarWidthPx: Int,
+        hasCandidates: Boolean,
+    ): Int {
+        if (availableBarWidthPx <= 0) return 1
+        val fraction = if (hasCandidates) 0.45f else 0.85f
+        return (availableBarWidthPx * fraction).toInt().coerceAtLeast(1)
+    }
+
+    fun resolveBopomofoPillColors(palette: ImeThemePalette): BopomofoPillColors {
+        val fillColor = if (palette.isDark) palette.keyBg else palette.imeBg
+        val borderColor = blendRgbOpaque(palette.appBorder, palette.accentBg, 0.50f)
+        return BopomofoPillColors(fillColor = fillColor, borderColor = borderColor)
+    }
+
+    private fun blendRgbOpaque(base: Int, tint: Int, ratio: Float): Int {
+        val t = ratio.coerceIn(0f, 1f)
+        val inv = 1f - t
+        val r = (((base ushr 16) and 0xFF) * inv + ((tint ushr 16) and 0xFF) * t).toInt().coerceIn(0, 255)
+        val g = (((base ushr 8) and 0xFF) * inv + ((tint ushr 8) and 0xFF) * t).toInt().coerceIn(0, 255)
+        val b = ((base and 0xFF) * inv + (tint and 0xFF) * t).toInt().coerceIn(0, 255)
+        return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+    }
 }

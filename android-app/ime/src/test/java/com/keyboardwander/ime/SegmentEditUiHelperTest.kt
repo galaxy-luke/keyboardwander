@@ -1,6 +1,8 @@
 package com.keyboardwander.ime
 
 import com.keyboardwander.coreffi.NativeCoreEngine
+import com.keyboardwander.ipc.ThemeCatalog
+import com.keyboardwander.ipc.VoiceContract
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -223,5 +225,124 @@ class SegmentEditUiHelperTest {
             NativeCoreEngine.CandidateMeta(NativeCoreEngine.CAND_ZHUYIN_FULL, 0, 1, false),
         )
         assertFalse(SegmentEditUiHelper.shouldUseConfirmCard(true, nonFullMetas, 1))
+    }
+
+    @Test
+    fun shouldShowBopomofoPill_hidesOnlyDuringActiveVoiceListeningOrTranscribing() {
+        assertFalse(
+            SegmentEditUiHelper.shouldShowBopomofoPill(
+                reading = "",
+                handwritingOpen = false,
+                voiceBarVisible = false,
+                voiceState = VoiceContract.STATE_IDLE,
+            ),
+        )
+        assertFalse(
+            SegmentEditUiHelper.shouldShowBopomofoPill(
+                reading = "ㄏ",
+                handwritingOpen = true,
+                voiceBarVisible = false,
+                voiceState = VoiceContract.STATE_IDLE,
+            ),
+        )
+        assertFalse(
+            SegmentEditUiHelper.shouldShowBopomofoPill(
+                reading = "ㄏ",
+                handwritingOpen = false,
+                voiceBarVisible = false,
+                voiceState = VoiceContract.STATE_IDLE,
+                compactVoiceActive = true,
+            ),
+        )
+        assertTrue(
+            SegmentEditUiHelper.shouldShowBopomofoPill(
+                reading = "ㄏ",
+                handwritingOpen = false,
+                voiceBarVisible = false,
+                voiceState = VoiceContract.STATE_IDLE,
+            ),
+        )
+        // Error / permission / timeout leaves state in STATE_PAUSED_MANUAL; typing must still show pill!
+        assertTrue(
+            SegmentEditUiHelper.shouldShowBopomofoPill(
+                reading = "ㄏㄨ",
+                handwritingOpen = false,
+                voiceBarVisible = true,
+                voiceState = VoiceContract.STATE_PAUSED_MANUAL,
+            ),
+        )
+        assertTrue(
+            SegmentEditUiHelper.shouldShowBopomofoPill(
+                reading = "ㄏㄨ",
+                handwritingOpen = false,
+                voiceBarVisible = true,
+                voiceState = VoiceContract.STATE_LOADING,
+            ),
+        )
+        assertFalse(
+            SegmentEditUiHelper.shouldShowBopomofoPill(
+                reading = "ㄏㄨ",
+                handwritingOpen = false,
+                voiceBarVisible = true,
+                voiceState = VoiceContract.STATE_LISTENING,
+            ),
+        )
+        assertFalse(
+            SegmentEditUiHelper.shouldShowBopomofoPill(
+                reading = "ㄏㄨ",
+                handwritingOpen = false,
+                voiceBarVisible = true,
+                voiceState = VoiceContract.STATE_TRANSCRIBING,
+            ),
+        )
+        assertTrue(
+            SegmentEditUiHelper.shouldShowBopomofoPill(
+                reading = "ㄏㄨ",
+                handwritingOpen = false,
+                voiceBarVisible = false,
+                voiceState = VoiceContract.STATE_LISTENING,
+            ),
+        )
+    }
+
+    @Test
+    fun computeBopomofoPillMaxWidthPx_capsAppropriatelyWithAndWithoutCandidates() {
+        assertEquals(450, SegmentEditUiHelper.computeBopomofoPillMaxWidthPx(1000, hasCandidates = true))
+        assertEquals(850, SegmentEditUiHelper.computeBopomofoPillMaxWidthPx(1000, hasCandidates = false))
+        assertEquals(1, SegmentEditUiHelper.computeBopomofoPillMaxWidthPx(0, hasCandidates = true))
+        assertEquals(1, SegmentEditUiHelper.computeBopomofoPillMaxWidthPx(-100, hasCandidates = false))
+    }
+
+    @Test
+    fun resolveBopomofoPillColors_ensuresDistinctBorderOnDeepMintAndBreezeMint() {
+        fun luminance(argb: Int): Double {
+            fun ch(v: Int): Double {
+                val c = v / 255.0
+                return if (c <= 0.03928) c / 12.92 else Math.pow((c + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * ch((argb ushr 16) and 0xFF) +
+                0.7152 * ch((argb ushr 8) and 0xFF) +
+                0.0722 * ch(argb and 0xFF)
+        }
+
+        fun contrast(a: Int, b: Int): Double {
+            val l1 = maxOf(luminance(a), luminance(b))
+            val l2 = minOf(luminance(a), luminance(b))
+            return (l1 + 0.05) / (l2 + 0.05)
+        }
+
+        val deepMint = ThemeCatalog.findById("deep_mint")!!
+        val deepColors = SegmentEditUiHelper.resolveBopomofoPillColors(deepMint)
+        assertEquals(deepMint.keyBg, deepColors.fillColor)
+        assertTrue("deep_mint border/fill contrast too low", contrast(deepColors.borderColor, deepColors.fillColor) >= 3.0)
+        assertTrue("deep_mint border/candBg contrast too low", contrast(deepColors.borderColor, deepMint.imeCandidateBg) >= 3.0)
+        assertTrue("deep_mint text/fill contrast too low", contrast(deepMint.keyMainText, deepColors.fillColor) >= 4.5)
+
+        val breezeMint = ThemeCatalog.findById("breeze_mint")!!
+        val breezeColors = SegmentEditUiHelper.resolveBopomofoPillColors(breezeMint)
+        assertEquals(breezeMint.imeBg, breezeColors.fillColor)
+        assertTrue("breeze_mint border/fill contrast too low", contrast(breezeColors.borderColor, breezeColors.fillColor) >= 2.0)
+        assertTrue("breeze_mint border/candBg contrast too low", contrast(breezeColors.borderColor, breezeMint.imeCandidateBg) >= 2.0)
+        assertTrue("breeze_mint text/fill contrast too low", contrast(breezeMint.keyMainText, breezeColors.fillColor) >= 4.5)
     }
 }
