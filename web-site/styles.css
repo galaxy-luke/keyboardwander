@@ -451,10 +451,8 @@ section {
 }
 .crypto-foot {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 6px 16px;
+  flex-direction: column;
+  gap: 6px;
 }
 .crypto-foot .qr-toggle {
   margin-block-end: 0;
