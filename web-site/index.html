@@ -3,6 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https://storage.ko-fi.com; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'" />
+  <meta name="referrer" content="no-referrer" />
   <title>鍵盤漫遊 Keyboard-Wander — 鍵盤零聯網・預設離線抗量子隱私輸入法</title>
   <meta name="description" content="鍵盤漫遊（Keyboard-Wander）是為極致隱私打造的純原生 Android 輸入法：注音、拼音、雙拼、五筆畫、中英滑行、8 方向智慧邊界感應、離線語音、草書手寫與即時翻譯；鍵盤核心物理零聯網、預設離線、零廣告、抗量子雙簽章驗證。" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
@@ -514,7 +516,7 @@
               支援全球各國貨幣信用卡與 PayPal 一次性自願支持，免強制訂閱、無需提供鍵盤使用資料，安全由國際金流處理。
             </p>
             <div class="cta-row">
-              <a href="https://ko-fi.com/I0K525EPIM" target="_blank" rel="noopener noreferrer" style="display:inline-block;line-height:0;"><img height="36" style="border:0px;height:36px;display:block;" src="https://storage.ko-fi.com/cdn/kofi2.png?v=6" alt="Buy Me a Coffee at ko-fi.com" /></a>
+              <a href="https://ko-fi.com/I0K525EPIM" target="_blank" rel="noopener noreferrer" style="display:inline-block;line-height:0;"><img height="36" style="border:0px;height:36px;display:block;" src="https://storage.ko-fi.com/cdn/kofi2.png?v=6" alt="Buy Me a Coffee at ko-fi.com" referrerpolicy="no-referrer" /></a>
             </div>
           </article>
           <article class="card tone-sage crypto-card">
@@ -625,7 +627,7 @@
             <p style="margin-bottom:8px;"><strong>客服信箱：</strong><a href="mailto:keyboardwander@kiliancraft.com">keyboardwander@kiliancraft.com</a></p>
             <p style="margin-bottom:8px;"><strong>App 專用網站：</strong><code>https://keyboardwander.kiliancraft.com</code></p>
             <p style="margin-bottom:8px;"><strong>安全更新清單：</strong><code>https://keyboardwander.kiliancraft.com/manifest.json</code></p>
-            <p style="margin-bottom:0;"><strong>問題追蹤：</strong><a href="https://github.com/galaxy-luke/keyboardwander/issues" target="_blank" rel="noopener">GitHub Issues</a></p>
+            <p style="margin-bottom:0;"><strong>問題追蹤：</strong><a href="https://github.com/galaxy-luke/keyboardwander/issues" target="_blank" rel="noopener noreferrer">GitHub Issues</a></p>
           </div>
 
           <form id="contactForm" class="card" novalidate>
@@ -689,14 +691,5 @@
   </div>
 
   <script src="/app.js"></script>
-  <script src='https://storage.ko-fi.com/cdn/scripts/overlay-widget.js'></script>
-  <script>
-    kofiWidgetOverlay.draw('kiliancraft', {
-      'type': 'floating-chat',
-      'floating-chat.donateButton.text': 'Support me',
-      'floating-chat.donateButton.background-color': '#fcbf47',
-      'floating-chat.donateButton.text-color': '#323842'
-    });
-  </script>
 </body>
 </html>
