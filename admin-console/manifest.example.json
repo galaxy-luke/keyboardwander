@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2026122203,
-  "published_at": "2026-12-22T01:18:00Z",
+  "manifest_version": 2026122204,
+  "published_at": "2026-12-22T09:12:00Z",
   "app_release": {
-    "android_latest": "1.5.9",
+    "android_latest": "1.5.10",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -11,11 +11,11 @@
   },
   "announcements": [
     {
-      "id": "ann-2026-12-22-v159",
+      "id": "ann-2026-12-22-v1510",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.9：新增右上角副符號大小獨立調整滑桿",
-      "body_zh_hant": "於「進階 → 中文輸入法、鍵盤尺寸與手感」新增「右上角副符號大小（70%–160%）」即時預覽滑桿，可獨立調整按鍵右上角數字／標點、[繁/簡] 角標與長按小圖示，並自動保留主字安全間距不重疊。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.10：修復語音糾錯學習、即時注音移入候選列左側與官網安全強化",
+      "body_zh_hant": "修復語音退格糾錯學習 SQLite 欄位寫入錯誤（group_code）；將即時注音組字預覽移入候選列最左側可視區域、收斂語音狀態守門並調高深色主題邊框對比；同步統一官網 Ko-fi 帳號、移除無 SRI 第三方浮動 widget、補齊 CSP／Referrer-Policy／nosniff 安全標頭與隱私權政策揭露。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }
