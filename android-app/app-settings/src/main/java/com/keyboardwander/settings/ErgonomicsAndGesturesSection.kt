@@ -326,25 +326,40 @@ class ErgonomicsAndGesturesSection(
         addBoundSwitch(
             parent = parent,
             title = "空白區智慧邊界感應（8 方向比重，防壓空）",
-            subtitle = "開啟時（預設）按到按鍵間灰色空白區不再吃鍵，會依按壓點周圍 8 方向（上下左右＋四斜角）與各鍵重疊比重自動判定按鍵；關閉則回復「防誤觸空白吸收」模式。",
+            subtitle = "開啟時（預設）按到按鍵間灰色空白區會依按壓點周圍 8 方向（上下左右＋四斜角）與各鍵重疊比重自動判定按鍵；關閉時改用最近邊緣距離判定。",
             selector = { it.keyGapBoundarySensing },
             mutator = { cur, on -> cur.copy(keyGapBoundarySensing = on) },
         )
 
-        val updateHitInsetSlider = AdvancedSectionUi.addHairlineSliderRow(
+        val updateKeyGapSlider = AdvancedSectionUi.addHairlineSliderRow(
             context = context,
             parent = parent,
-            label = "按鍵防誤觸感應區內縮（外觀不變）",
-            subtitle = "視覺按鈕尺寸完全不變。僅於關閉「空白區智慧邊界感應」時作為防誤觸死區吸收（預設 5%）；設為 0% 為全區感應。",
+            label = "按鍵左右間隙寬度（智慧感應區）",
+            subtitle = "拉寬按鍵間的灰色間隙可讓 8 方向智慧邊界感應有更多發揮空間（預設 3 dp；0 dp 為無縫貼齊）。",
             minVal = 0,
-            maxVal = 20,
-            initial = currentPrefs.keyHitInsetPercent,
-            unit = "%",
+            maxVal = 10,
+            initial = currentPrefs.keyGapDp,
+            unit = " dp",
             themeAppliers = themeAppliers,
-            onLiveChange = { v -> onLivePreview(prefsProvider().copy(keyHitInsetPercent = v)) },
-            onCommitChange = { v -> onMutatePrefs { it.copy(keyHitInsetPercent = v) } },
+            onLiveChange = { v -> onLivePreview(prefsProvider().copy(keyGapDp = v)) },
+            onCommitChange = { v -> onMutatePrefs { it.copy(keyGapDp = v) } },
         )
-        prefRenderers.add { p -> updateHitInsetSlider(p.keyHitInsetPercent) }
+        prefRenderers.add { p -> updateKeyGapSlider(p.keyGapDp) }
+
+        val updateRowGapSlider = AdvancedSectionUi.addHairlineSliderRow(
+            context = context,
+            parent = parent,
+            label = "按鍵上下列距（智慧感應區）",
+            subtitle = "調整相鄰按鍵列的垂直間距（預設 5 dp；0 dp 為無縫貼齊）。",
+            minVal = 0,
+            maxVal = 12,
+            initial = currentPrefs.rowGapDp,
+            unit = " dp",
+            themeAppliers = themeAppliers,
+            onLiveChange = { v -> onLivePreview(prefsProvider().copy(rowGapDp = v)) },
+            onCommitChange = { v -> onMutatePrefs { it.copy(rowGapDp = v) } },
+        )
+        prefRenderers.add { p -> updateRowGapSlider(p.rowGapDp) }
 
         addBoundSwitch(
             parent = parent,

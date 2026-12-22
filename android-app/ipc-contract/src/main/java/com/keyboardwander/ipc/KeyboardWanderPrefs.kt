@@ -18,8 +18,9 @@ data class KeyboardWanderPrefs(
     val heightPercent: Int = 100,             // 75..140
     val fontScalePercent: Int = 100,          // 80..140
     val keyCornerRadiusDp: Int = 5,           // 0..14 dp customizable keycap corner radius
-    val keyHitInsetPercent: Int = 5,          // 0..20 % invisible per-side key hit-area inset (active moat absorption when keyGapBoundarySensing is false)
-    val keyGapBoundarySensing: Boolean = true, // true = 8-direction overlap-weighted gap sensing (zero missed taps); false = legacy moat absorption
+    val keyGapDp: Int = DEFAULT_KEY_GAP_DP,   // 0..10 dp horizontal inter-key gap (expands smart boundary sensing zone)
+    val rowGapDp: Int = DEFAULT_ROW_GAP_DP,   // 0..12 dp vertical inter-row gap (expands smart boundary sensing zone)
+    val keyGapBoundarySensing: Boolean = true, // true = 8-direction overlap-weighted gap sensing (zero missed taps); false = nearest-edge distance
     val resizeEditorMode: Int = 0,            // 0 = numeric sliders, 1 = SwiftKey-style live visual drag
     val zhInputMode: Int = ZH_MODE_DAQIAN_41, // 0=Daqian41, 1=Zhuyin3x4, 2=5-Stroke, 3=FullPinyin, 4=DoublePinyin, 5=ETen26, 6=Hsu26
     val doublePinyinScheme: Int = 1,          // 1 = 小鶴, 2 = 自然碼, 3 = 微軟, 4 = 國標/智能ABC
@@ -105,6 +106,8 @@ data class KeyboardWanderPrefs(
 
     companion object {
         const val CURRENT_SCHEMA_VERSION = 19
+        const val DEFAULT_KEY_GAP_DP = 3
+        const val DEFAULT_ROW_GAP_DP = 5
         const val DEFAULT_SIDE_EDGE_PADDING_DP = 4
         const val VOICE_ZIPFORMER_CTC = 1
         const val VOICE_FIRERED_CTC = 3
@@ -387,7 +390,8 @@ data class KeyboardWanderPrefs(
                 heightPercent = p.getProperty("heightPercent")?.toIntOrNull()?.coerceIn(75, 140) ?: 100,
                 fontScalePercent = p.getProperty("fontScalePercent")?.toIntOrNull()?.coerceIn(80, 140) ?: 100,
                 keyCornerRadiusDp = p.getProperty("keyCornerRadiusDp")?.toIntOrNull()?.coerceIn(0, 14) ?: 5,
-                keyHitInsetPercent = p.getProperty("keyHitInsetPercent")?.toIntOrNull()?.coerceIn(0, 20) ?: 5,
+                keyGapDp = p.getProperty("keyGapDp")?.toIntOrNull()?.coerceIn(0, 10) ?: DEFAULT_KEY_GAP_DP,
+                rowGapDp = p.getProperty("rowGapDp")?.toIntOrNull()?.coerceIn(0, 12) ?: DEFAULT_ROW_GAP_DP,
                 keyGapBoundarySensing = p.getProperty("keyGapBoundarySensing")?.toBooleanStrictOrNull() ?: true,
                 resizeEditorMode = p.getProperty("resizeEditorMode")?.toIntOrNull()?.coerceIn(0, 1) ?: 0,
                 zhInputMode = p.getProperty("zhInputMode")?.toIntOrNull()?.coerceIn(0, 6) ?: ZH_MODE_DAQIAN_41,
@@ -474,7 +478,8 @@ data class KeyboardWanderPrefs(
             setProperty("heightPercent", prefs.heightPercent.toString())
             setProperty("fontScalePercent", prefs.fontScalePercent.toString())
             setProperty("keyCornerRadiusDp", prefs.keyCornerRadiusDp.toString())
-            setProperty("keyHitInsetPercent", prefs.keyHitInsetPercent.coerceIn(0, 20).toString())
+            setProperty("keyGapDp", prefs.keyGapDp.coerceIn(0, 10).toString())
+            setProperty("rowGapDp", prefs.rowGapDp.coerceIn(0, 12).toString())
             setProperty("keyGapBoundarySensing", prefs.keyGapBoundarySensing.toString())
             setProperty("resizeEditorMode", prefs.resizeEditorMode.toString())
             setProperty("zhInputMode", prefs.zhInputMode.toString())

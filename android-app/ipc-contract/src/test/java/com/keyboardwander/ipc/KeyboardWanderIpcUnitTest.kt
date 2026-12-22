@@ -80,23 +80,45 @@ class KeyboardWanderIpcUnitTest {
     }
 
     @Test
-    fun keyHitInsetPercent_defaultsTo5_roundTripsAndClampsTo0Through20() {
+    fun keyGapBoundarySensing_defaultsToTrue_andRoundTrips() {
         val def = KeyboardWanderPrefs.fromProperties(Properties())
-        assertEquals(5, def.keyHitInsetPercent)
         assertTrue(def.keyGapBoundarySensing)
 
         val savedGapOff = KeyboardWanderPrefs.toProperties(KeyboardWanderPrefs(keyGapBoundarySensing = false))
         assertFalse(KeyboardWanderPrefs.fromProperties(savedGapOff).keyGapBoundarySensing)
         assertTrue(KeyboardWanderPrefs.fromProperties(Properties().apply { setProperty("schemaVersion", "13") }).keyGapBoundarySensing)
 
-        val saved = KeyboardWanderPrefs.toProperties(KeyboardWanderPrefs(keyHitInsetPercent = 12))
-        assertEquals(12, KeyboardWanderPrefs.fromProperties(saved).keyHitInsetPercent)
+        val legacyProps = Properties().apply {
+            setProperty("keyHitInsetPercent", "12")
+            setProperty("keyGapBoundarySensing", "true")
+        }
+        assertTrue(KeyboardWanderPrefs.fromProperties(legacyProps).keyGapBoundarySensing)
+    }
 
-        val tooHigh = Properties().apply { setProperty("keyHitInsetPercent", "99") }
-        assertEquals(20, KeyboardWanderPrefs.fromProperties(tooHigh).keyHitInsetPercent)
+    @Test
+    fun keyGapAndRowGap_defaultRoundTripAndClampSafely() {
+        val def = KeyboardWanderPrefs.fromProperties(Properties())
+        assertEquals(KeyboardWanderPrefs.DEFAULT_KEY_GAP_DP, def.keyGapDp)
+        assertEquals(KeyboardWanderPrefs.DEFAULT_ROW_GAP_DP, def.rowGapDp)
 
-        val tooLow = Properties().apply { setProperty("keyHitInsetPercent", "-5") }
-        assertEquals(0, KeyboardWanderPrefs.fromProperties(tooLow).keyHitInsetPercent)
+        val saved = KeyboardWanderPrefs.toProperties(KeyboardWanderPrefs(keyGapDp = 7, rowGapDp = 9))
+        val loaded = KeyboardWanderPrefs.fromProperties(saved)
+        assertEquals(7, loaded.keyGapDp)
+        assertEquals(9, loaded.rowGapDp)
+
+        val high = Properties().apply {
+            setProperty("keyGapDp", "99")
+            setProperty("rowGapDp", "99")
+        }
+        assertEquals(10, KeyboardWanderPrefs.fromProperties(high).keyGapDp)
+        assertEquals(12, KeyboardWanderPrefs.fromProperties(high).rowGapDp)
+
+        val low = Properties().apply {
+            setProperty("keyGapDp", "-3")
+            setProperty("rowGapDp", "-5")
+        }
+        assertEquals(0, KeyboardWanderPrefs.fromProperties(low).keyGapDp)
+        assertEquals(0, KeyboardWanderPrefs.fromProperties(low).rowGapDp)
     }
 
     @Test

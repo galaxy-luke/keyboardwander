@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2026122201,
-  "published_at": "2026-12-21T23:20:00Z",
+  "manifest_version": 2026122202,
+  "published_at": "2026-12-22T00:52:00Z",
   "app_release": {
-    "android_latest": "1.5.7",
+    "android_latest": "1.5.8",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -11,11 +11,11 @@
   },
   "announcements": [
     {
-      "id": "ann-2026-12-22-v157",
+      "id": "ann-2026-12-22-v158",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.7：手動關語音恢復剪貼簿工具列、自動收錄常用詞與語音糾錯學習",
-      "body_zh_hant": "手動關閉語音後立即收合語音列並恢復含剪貼簿的頂部工具列；新增可開關的本機 SQLCipher 自動收錄常用詞（重複 3 次）與語音退格糾錯學習（重複 2 次，嚴防錯字污染，密碼／裝甲／隱身態一律凍結）。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.8：移除舊按鍵內縮、新增可調按鍵間隙與列距（智慧邊界感應）",
+      "body_zh_hant": "移除與智慧邊界感應重疊的「按鍵防誤觸感應區內縮」，統一使用完整按鍵感應區；新增「按鍵左右間隙寬度（0–10 dp）」與「按鍵上下列距（0–12 dp）」即時預覽滑桿，擴大 8 方向智慧邊界感應發揮空間。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }

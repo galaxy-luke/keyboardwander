@@ -204,9 +204,9 @@ class KeyboardPreviewOverlayView(context: Context) : View(context) {
         val padLeft = dp(2.5f + edgeDp + prefs.sideMarginLeftDp.coerceIn(0, 90))
         val padRight = dp(2.5f + edgeDp + prefs.sideMarginRightDp.coerceIn(0, 90))
         val padY = 4f * density
-        val kGap = 2.5f * density
-        val rGap = 4.5f * density
-        val rowH = (kbH - padY * 2f - rGap * (rows.size - 1)) / rows.size
+        val kGap = prefs.keyGapDp.coerceIn(0, 10) * density
+        val rGap = prefs.rowGapDp.coerceIn(0, 12) * density
+        val rowH = ((kbH - padY * 2f - rGap * (rows.size - 1)) / rows.size).coerceAtLeast(1f)
         val fontScale = prefs.fontScalePercent / 100f
         val corner = prefs.keyCornerRadiusDp.coerceIn(0, 14) * density
 
