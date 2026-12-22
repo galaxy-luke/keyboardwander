@@ -15,11 +15,11 @@ object SystemVoiceImeHelper {
     private const val ACTION_RECOGNITION_SERVICE = "android.speech.RecognitionService"
     private const val CACHE_TTL_NS = 30_000_000_000L
 
-    private data class MatchCache(val match: RecognitionMatch?, val expiresAtNs: Long)
-    @Volatile private var matchCache: MatchCache? = null
+    private data class CandidatesCache(val matches: List<RecognitionMatch>, val expiresAtNs: Long)
+    @Volatile private var candidatesCache: CandidatesCache? = null
 
     fun invalidateCache() {
-        matchCache = null
+        candidatesCache = null
     }
 
     private val GOOGLE_RECOGNITION_PKGS = listOf(
@@ -36,13 +36,19 @@ object SystemVoiceImeHelper {
     )
 
     fun isSpeechServiceReady(context: Context, forceRefresh: Boolean = false): Boolean =
-        findPreferredRecognitionService(context, forceRefresh = forceRefresh) != null
+        findRecognitionServiceCandidates(context, forceRefresh = forceRefresh).isNotEmpty()
 
-    fun findPreferredRecognitionService(context: Context, forceRefresh: Boolean = false): RecognitionMatch? {
+    fun findPreferredRecognitionService(context: Context, forceRefresh: Boolean = false): RecognitionMatch? =
+        findRecognitionServiceCandidates(context, forceRefresh = forceRefresh).firstOrNull()
+
+    fun findRecognitionServiceCandidates(
+        context: Context,
+        forceRefresh: Boolean = false,
+    ): List<RecognitionMatch> {
         val nowNs = System.nanoTime()
         if (!forceRefresh) {
-            matchCache?.let { snap ->
-                if (nowNs < snap.expiresAtNs) return snap.match
+            candidatesCache?.let { snap ->
+                if (nowNs < snap.expiresAtNs) return snap.matches
             }
         }
         val pm = context.packageManager
@@ -56,32 +62,76 @@ object SystemVoiceImeHelper {
             }
         }.getOrDefault(emptyList())
 
-        var bestRank = Int.MAX_VALUE
-        var bestMatch: RecognitionMatch? = null
+        val seen = HashSet<ComponentName>()
+        val ranked = ArrayList<Pair<Int, RecognitionMatch>>()
 
         for (ri in services) {
             val si = ri.serviceInfo ?: continue
+            if (!si.exported) continue
             val pkg = si.packageName ?: continue
-            val googleIdx = GOOGLE_RECOGNITION_PKGS.indexOf(pkg)
-            val rank = when {
-                googleIdx >= 0 -> googleIdx
-                pkg.startsWith("com.google.android.") -> GOOGLE_RECOGNITION_PKGS.size
-                else -> GOOGLE_RECOGNITION_PKGS.size + 1
-            }
-            if (rank < bestRank) {
-                bestRank = rank
-                val label = runCatching { ri.loadLabel(pm).toString() }
-                    .getOrDefault(pkg)
-                    .ifBlank { pkg }
-                bestMatch = RecognitionMatch(
-                    component = ComponentName(pkg, si.name),
+            val name = si.name ?: continue
+            val component = ComponentName(pkg, name)
+            if (!seen.add(component)) continue
+            val rank = rankPackage(pkg)
+            val label = runCatching { ri.loadLabel(pm).toString() }
+                .getOrDefault(pkg)
+                .ifBlank { pkg }
+            ranked.add(
+                rank to RecognitionMatch(
+                    component = component,
                     label = label,
-                    isGoogle = (googleIdx >= 0 || pkg.startsWith("com.google.android.")),
-                )
-            }
+                    isGoogle = isGooglePackage(pkg),
+                ),
+            )
         }
-        matchCache = MatchCache(bestMatch, nowNs + CACHE_TTL_NS)
-        return bestMatch
+        val sorted = ranked.sortedBy { it.first }.map { it.second }
+        candidatesCache = CandidatesCache(sorted, nowNs + CACHE_TTL_NS)
+        return sorted
+    }
+
+    /**
+     * Pure JVM-testable package preference ranking (lower = higher priority).
+     */
+    internal fun rankPackage(pkg: String): Int {
+        val googleIdx = GOOGLE_RECOGNITION_PKGS.indexOf(pkg)
+        return when {
+            googleIdx >= 0 -> googleIdx
+            pkg.startsWith("com.google.android.") -> GOOGLE_RECOGNITION_PKGS.size
+            else -> GOOGLE_RECOGNITION_PKGS.size + 1
+        }
+    }
+
+    internal fun isGooglePackage(pkg: String): Boolean =
+        GOOGLE_RECOGNITION_PKGS.contains(pkg) || pkg.startsWith("com.google.android.")
+
+    /**
+     * Builds the ordered fallback list for SpeechRecognizer creation.
+     * `null` represents the OS default `SpeechRecognizer.createSpeechRecognizer(context)`.
+     */
+    fun <T> planFallbackOrder(candidates: List<T>): List<T?> {
+        if (candidates.isEmpty()) return listOf(null)
+        val out = ArrayList<T?>(candidates.size + 1)
+        out.addAll(candidates)
+        // Always include the OS default recognizer as an independent fallback in case
+        // explicit component binding hangs or fails on Android 12-17 / HyperOS.
+        out.add(null)
+        return out
+    }
+
+    /**
+     * Zero-PII ASCII provider tag for `voice_diag` (never emits arbitrary third-party package names).
+     */
+    fun classifyProviderTag(component: ComponentName?): String =
+        classifyProviderTagByPackage(component?.packageName)
+
+    internal fun classifyProviderTagByPackage(pkg: String?): String = when {
+        pkg.isNullOrBlank() -> "default"
+        pkg == "com.google.android.googlequicksearchbox" -> "google_qsb"
+        pkg == "com.google.android.tts" -> "google_tts"
+        pkg == "com.google.android.voicesearch" -> "google_vs"
+        pkg == "com.google.android.as" -> "google_as"
+        pkg.startsWith("com.google.android.") -> "google_other"
+        else -> "system_other"
     }
 
     fun describeAvailability(context: Context): String {

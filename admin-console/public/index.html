@@ -224,13 +224,13 @@
         <div>
           <h2 style="margin:0 0 10px;font-size:1.05rem;">1. 產生未簽章清單草稿（供離線 <code>fk_signer</code> 雙簽）</h2>
           <label for="manifestVer">Manifest 版本號（單調遞增）</label>
-          <input id="manifestVer" type="number" value="2026122205" />
+          <input id="manifestVer" type="number" value="2026122206" />
           <label for="androidLatest" style="margin-top:8px;">Android 最新版本號</label>
-          <input id="androidLatest" value="1.5.11" />
+          <input id="androidLatest" value="1.5.12" />
           <label for="annTitle" style="margin-top:8px;">公告標題（繁中）</label>
-          <input id="annTitle" value="鍵盤漫遊 Keyboard-Wander 1.5.11 封測更新" />
+          <input id="annTitle" value="鍵盤漫遊 Keyboard-Wander 1.5.12 封測更新" />
           <label for="annBody" style="margin-top:8px;">公告內容</label>
-          <textarea id="annBody">將即時注音組字預覽上移至工具列與候選列上方獨立浮層（不佔用候選字卡列寬度、不壓住工具列或鍵盤），修正 Android 15–17／HyperOS 可視邊距與重繪；移除注音後方 [...] 原始按鍵顯示與設定開關，保留高對比邊框、語音狀態守門與鍵盤本體物理 0 聯網、0 廣告、0 追蹤與 16 KB 頁面對齊。</textarea>
+          <textarea id="annBody">為 Google 系統語音新增多 RecognitionService 自動回退（含系統預設）、放寬啟動就緒看門狗與外層逾時、補齊 Android 12–17 錯誤碼與精簡顯示訊息、切換時釋放大型離線模型以減輕 HyperOS 記憶體壓力，並將 Google 語音錯誤非同步寫入零個資診斷報告。</textarea>
           <label for="hotfixId" style="margin-top:8px;">聲明式熱修 ID（僅旗標，絕不含可執行碼）</label>
           <input id="hotfixId" value="hf-20261221-01" />
           <label for="disableSocs" style="margin-top:8px;">停用硬體加速 SoC 清單（逗號分隔）</label>

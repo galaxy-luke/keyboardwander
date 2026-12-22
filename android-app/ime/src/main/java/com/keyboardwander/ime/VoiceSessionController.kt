@@ -881,7 +881,7 @@ internal class VoiceSessionController(
 
     companion object {
         internal const val BIND_TIMEOUT_MS = 8_000L
-        internal const val START_TIMEOUT_GOOGLE_MS = 6_000L
+        internal const val START_TIMEOUT_GOOGLE_MS = 12_000L
         internal const val START_TIMEOUT_OFFLINE_MS = 12_000L
         internal const val TOGGLE_DEBOUNCE_MS = 350L
         internal const val PREWARM_RECENT_WINDOW_MS = 3L * 60_000L

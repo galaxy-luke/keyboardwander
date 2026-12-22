@@ -32,7 +32,12 @@ internal class GoogleSystemSpeechBridge(
     private val onDemoteForeground: () -> Unit,
     private val onScheduleIdleShutdown: () -> Unit,
     private val onErrorIncrement: () -> Unit,
+    private val onDiagnostic: (errorCode: String, diagSummary: String) -> Unit = { _, _ -> },
 ) {
+    companion object {
+        private const val READY_WATCHDOG_MS = 3_200L
+        private const val MAX_BASE_RECOVERY_RETRIES = 4
+    }
     // Guarded exclusively by mainHandler (main thread)
     private var recognizer: SpeechRecognizer? = null
     private var activeSysNonce: Long = 0L
@@ -149,12 +154,23 @@ internal class GoogleSystemSpeechBridge(
                     sessionNonce,
                     callback,
                     VoiceContract.ERR_ENGINE_ERR,
-                    "此裝置未提供系統／Google 語音辨識服務，請改回完全離線語音",
+                    "未偵測到系統語音服務",
+                    diagCode = "G_UNAVAIL",
+                    diagSummary = "no_recognition_service",
                 )
                 return@post
             }
 
             activeSysNonce = sessionNonce
+
+            val candidateOrder = SystemVoiceImeHelper.planFallbackOrder(
+                SystemVoiceImeHelper.findRecognitionServiceCandidates(context).map { it.component },
+            )
+            var candidateIdx = 0
+            var currentProviderTag = SystemVoiceImeHelper.classifyProviderTag(candidateOrder[0])
+            var providerSwitchAttempts = 0
+            var lastRecoverReason = ""
+            var lastErrTag = "none"
 
             val listenIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -232,18 +248,18 @@ internal class GoogleSystemSpeechBridge(
 
             lateinit var createAndAttachRecognizer: () -> SpeechRecognizer?
             lateinit var startListeningNow: () -> Unit
-            lateinit var recoverRecognizer: (delayMs: Long) -> Unit
+            lateinit var recoverRecognizer: (delayMs: Long, advanceProvider: Boolean, reason: String) -> Unit
 
             fun armReadyWatchdog() {
                 cancelReadyWatchdog()
                 val wd = Runnable {
                     if (!isSessionLive()) return@Runnable
                     if (!readyReceived) {
-                        recoverRecognizer(180L)
+                        recoverRecognizer(180L, true, "no_ready")
                     }
                 }
                 readyWatchdog = wd
-                mainHandler.postDelayed(wd, 2_200L)
+                mainHandler.postDelayed(wd, READY_WATCHDOG_MS)
             }
 
             fun scheduleNextListen(delayMs: Long) {
@@ -259,7 +275,7 @@ internal class GoogleSystemSpeechBridge(
             startListeningNow = {
                 val rec = currentRec ?: createAndAttachRecognizer()
                 if (rec == null) {
-                    recoverRecognizer(240L)
+                    recoverRecognizer(240L, true, "create_null")
                 } else {
                     listening = true
                     readyReceived = false
@@ -269,12 +285,13 @@ internal class GoogleSystemSpeechBridge(
                     runCatching { rec.startListening(listenIntent) }.onFailure {
                         listening = false
                         cancelReadyWatchdog()
-                        recoverRecognizer(240L)
+                        recoverRecognizer(240L, true, "start_throw")
                     }
                 }
             }
 
-            recoverRecognizer = { delayMs: Long ->
+            val maxRecoveryRetries = maxOf(MAX_BASE_RECOVERY_RETRIES, candidateOrder.size)
+            recoverRecognizer = { delayMs: Long, advanceProvider: Boolean, reason: String ->
                 if (isSessionLive()) {
                     cancelReadyWatchdog()
                     restartRunnable?.let { mainHandler.removeCallbacks(it) }
@@ -286,20 +303,27 @@ internal class GoogleSystemSpeechBridge(
                     listening = false
                     readyReceived = false
                     endOfSpeechAtMs = 0L
+                    lastRecoverReason = reason
+                    lastErrTag = reason
                     recoveryRetries++
-                    if (recoveryRetries > 4) {
+                    if (advanceProvider && candidateOrder.size > 1) {
+                        candidateIdx = (candidateIdx + 1) % candidateOrder.size
+                    }
+                    if (recoveryRetries > maxRecoveryRetries) {
                         stopOnMainThread(sessionNonce)
                         failStart(
                             sessionNonce,
                             callback,
                             VoiceContract.ERR_ENGINE_ERR,
-                            "Google 系統語音暫時無回應，請再點一次重試",
+                            "Google 無回應，請重試",
+                            diagCode = "G_NO_READY",
+                            diagSummary = "retries=$recoveryRetries last=$lastErrTag prov=$currentProviderTag",
                         )
                     } else {
                         val r = Runnable {
                             if (!isSessionLive()) return@Runnable
                             if (createAndAttachRecognizer() == null) {
-                                recoverRecognizer(260L)
+                                recoverRecognizer(260L, true, "create_null")
                             } else {
                                 startListeningNow()
                             }
@@ -310,9 +334,9 @@ internal class GoogleSystemSpeechBridge(
                 }
             }
 
-            val preferredComponent = SystemVoiceImeHelper.findPreferredRecognitionService(context)?.component
             createAndAttachRecognizer = {
-                val comp = preferredComponent
+                val comp = candidateOrder.getOrNull(candidateIdx)
+                currentProviderTag = SystemVoiceImeHelper.classifyProviderTag(comp)
                 val rec = runCatching {
                     if (comp != null) {
                         SpeechRecognizer.createSpeechRecognizer(context, comp)
@@ -329,6 +353,10 @@ internal class GoogleSystemSpeechBridge(
                             if (isStale()) return
                             cancelReadyWatchdog()
                             readyReceived = true
+                            if (lastRecoverReason != "stall") {
+                                recoveryRetries = 0
+                            }
+                            lastRecoverReason = ""
                             ensureListeningStateEmitted()
                         }
 
@@ -456,7 +484,7 @@ internal class GoogleSystemSpeechBridge(
                             if (interruptRequested.get()) {
                                 interruptRequested.set(false)
                                 resetUtteranceState(advanceUtterance = true)
-                                recoverRecognizer(80L)
+                                recoverRecognizer(80L, false, "interrupt")
                                 return
                             }
                             if (finishRequested.get()) {
@@ -465,6 +493,7 @@ internal class GoogleSystemSpeechBridge(
                                 return
                             }
                             val now = SystemClock.elapsedRealtime()
+                            lastErrTag = "err_$error"
                             if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
                                 resetUtteranceState(advanceUtterance = false)
                                 val elapsed = now - lastListenStartMs
@@ -476,12 +505,14 @@ internal class GoogleSystemSpeechBridge(
                                             sessionNonce,
                                             callback,
                                             VoiceContract.ERR_ENGINE_ERR,
-                                            "Google 系統語音連續異常，請稍後再試或改用離線語音",
+                                            "Google 異常，可改離線",
+                                            diagCode = "G_FAST_$error",
+                                            diagSummary = "retries=$consecutiveFastErrors prov=$currentProviderTag",
                                         )
                                         return
                                     }
                                     val backoff = (220L + consecutiveFastErrors * 160L).coerceAtMost(700L)
-                                    recoverRecognizer(backoff)
+                                    recoverRecognizer(backoff, !readyReceived, "fast_$error")
                                 } else {
                                     consecutiveFastErrors = 0
                                     if (now - lastActivityMs < silenceTimeoutMs) {
@@ -500,16 +531,27 @@ internal class GoogleSystemSpeechBridge(
                                         sessionNonce,
                                         callback,
                                         VoiceContract.ERR_ENGINE_ERR,
-                                        "Google 系統語音服務忙碌中，請稍後再試",
+                                        "Google 忙碌，請稍後",
+                                        diagCode = "G_BUSY_$error",
+                                        diagSummary = "retries=$consecutiveFastErrors prov=$currentProviderTag",
                                     )
                                     return
                                 }
-                                recoverRecognizer(250L)
+                                recoverRecognizer(250L, true, "err_$error")
                                 return
                             }
                             if (error == SpeechRecognizer.ERROR_AUDIO && audioRetries < 1) {
                                 audioRetries++
-                                recoverRecognizer(320L)
+                                recoverRecognizer(320L, true, "err_audio")
+                                return
+                            }
+                            val isProviderFallbackError = error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED ||
+                                error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ||
+                                error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ||
+                                error == SpeechRecognizer.ERROR_CANNOT_CHECK_SUPPORT
+                            if (isProviderFallbackError && providerSwitchAttempts + 1 < candidateOrder.size) {
+                                providerSwitchAttempts++
+                                recoverRecognizer(180L, true, "err_$error")
                                 return
                             }
 
@@ -520,15 +562,26 @@ internal class GoogleSystemSpeechBridge(
                                 SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
                                     VoiceContract.ERR_NO_MIC_PERM to "請先授予麥克風權限"
                                 SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
-                                    VoiceContract.ERR_ENGINE_ERR to "Google 語音連線逾時或無網路（可隨時改回離線語音）"
+                                    VoiceContract.ERR_ENGINE_ERR to "Google 逾時或無網路"
                                 SpeechRecognizer.ERROR_SERVER ->
-                                    VoiceContract.ERR_ENGINE_ERR to "Google 語音伺服器暫時無回應，請重試"
+                                    VoiceContract.ERR_ENGINE_ERR to "Google 無回應，請重試"
                                 SpeechRecognizer.ERROR_AUDIO ->
-                                    VoiceContract.ERR_AUDIO_ZERO_BLOCKED to "麥克風擷取失敗，請重試"
+                                    VoiceContract.ERR_AUDIO_ZERO_BLOCKED to "麥克風擷取失敗"
+                                SpeechRecognizer.ERROR_TOO_MANY_REQUESTS ->
+                                    VoiceContract.ERR_ENGINE_ERR to "Google 請求過於頻繁"
+                                SpeechRecognizer.ERROR_SERVER_DISCONNECTED ->
+                                    VoiceContract.ERR_ENGINE_ERR to "Google 斷線，請重試"
+                                SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ->
+                                    VoiceContract.ERR_ENGINE_ERR to "語言不支援，可改離線"
+                                SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
+                                    VoiceContract.ERR_ENGINE_ERR to "語言包暫不可用"
+                                SpeechRecognizer.ERROR_CANNOT_CHECK_SUPPORT ->
+                                    VoiceContract.ERR_ENGINE_ERR to "服務不支援檢查"
                                 else ->
-                                    VoiceContract.ERR_ENGINE_ERR to "系統／Google 語音辨識失敗 (錯誤碼 $error)"
+                                    VoiceContract.ERR_ENGINE_ERR to "Google 錯誤 ($error)"
                             }
                             onErrorIncrement()
+                            onDiagnostic("G_ERR_$error", "prov=$currentProviderTag ready=${if (readyReceived) 1 else 0}")
                             runCatching { callback.onError(sessionNonce, errCode, errMsg) }
                             onScheduleIdleShutdown()
                         }
@@ -547,7 +600,7 @@ internal class GoogleSystemSpeechBridge(
             }
             scheduleRestart = {
                 resetUtteranceState(advanceUtterance = true)
-                recoverRecognizer(80L)
+                recoverRecognizer(80L, false, "interrupt")
             }
 
             val countdownTicker = object : Runnable {
@@ -566,7 +619,7 @@ internal class GoogleSystemSpeechBridge(
                         flushLastPartialAsFinal()
                         resetUtteranceState(advanceUtterance = true)
                         lastCountdownRem = -1
-                        recoverRecognizer(120L)
+                        recoverRecognizer(120L, false, "stall")
                         mainHandler.postDelayed(this, 250L)
                         return
                     }
@@ -594,7 +647,14 @@ internal class GoogleSystemSpeechBridge(
 
             if (createAndAttachRecognizer() == null) {
                 stopOnMainThread(sessionNonce)
-                failStart(sessionNonce, callback, VoiceContract.ERR_ENGINE_ERR, "無法初始化 Google／系統語音辨識服務")
+                failStart(
+                    sessionNonce,
+                    callback,
+                    VoiceContract.ERR_ENGINE_ERR,
+                    "無法初始化 Google 語音",
+                    diagCode = "G_INIT",
+                    diagSummary = "create_null prov=$currentProviderTag",
+                )
                 return@post
             }
 
@@ -627,8 +687,16 @@ internal class GoogleSystemSpeechBridge(
         }
     }
 
-    private fun failStart(sessionNonce: Long, callback: IVoiceCallback, errCode: Int, msg: String) {
+    private fun failStart(
+        sessionNonce: Long,
+        callback: IVoiceCallback,
+        errCode: Int,
+        msg: String,
+        diagCode: String = "G_FAIL",
+        diagSummary: String = "",
+    ) {
         onErrorIncrement()
+        onDiagnostic(diagCode, diagSummary)
         clearActiveNonce(sessionNonce, resetFinish = false)
         onDemoteForeground()
         runCatching { callback.onError(sessionNonce, errCode, msg) }

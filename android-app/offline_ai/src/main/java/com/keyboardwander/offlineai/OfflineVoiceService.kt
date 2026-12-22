@@ -496,7 +496,13 @@ class OfflineVoiceService : Service() {
                     }
                 }
                 when {
-                    useGoogleSystem -> googleSpeechBridge.startSession(sessionNonce, convertToTaiwanTrad, timeoutMs, callback)
+                    useGoogleSystem -> {
+                        // Release any resident ~350-740 MB offline model (e.g. FireRedASR2-CTC) before
+                        // binding Google RecognitionService to avoid HyperOS / low-RAM binder starvation.
+                        modelStore.releaseOfflineOnly()
+                        if (isSessionKilled(sessionNonce) || activeNonce.get() != sessionNonce) return@execute
+                        googleSpeechBridge.startSession(sessionNonce, convertToTaiwanTrad, timeoutMs, callback)
+                    }
                     modelDir != null ->
                         runOfflineContinuousSession(sessionNonce, engineMode, modelDir, timeoutMs, vadThresh, callback)
                 }
@@ -596,6 +602,15 @@ class OfflineVoiceService : Service() {
             onDemoteForeground = { requestDemoteForegroundAsync(0L) },
             onScheduleIdleShutdown = ::scheduleIdleShutdown,
             onErrorIncrement = { errorCount++ },
+            onDiagnostic = { code, summary ->
+                lastErrorCode = code
+                lastErrorDiag = summary
+                if (!stopSignalWorker.isShutdown) {
+                    stopSignalWorker.execute {
+                        persistVoiceDiagSnapshot(KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM, code, summary)
+                    }
+                }
+            },
         )
     }
 
