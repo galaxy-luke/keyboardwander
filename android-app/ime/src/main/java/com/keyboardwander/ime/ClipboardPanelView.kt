@@ -221,6 +221,20 @@ class ClipboardPanelView(context: Context) : LinearLayout(context) {
         renderGrid()
     }
 
+    companion object {
+        /**
+         * Returns `(leftHeight, rightHeight)` for a 2-column WRAP_CONTENT row.
+         * Never mix `MATCH_PARENT` with a `1px` placeholder on odd-count rows, or Android's
+         * `LinearLayout` collapses the entire row height to `1px` and hides the lone card.
+         */
+        internal fun resolveRowCardHeights(hasRightCard: Boolean): Pair<Int, Int> =
+            if (hasRightCard) {
+                LayoutParams.MATCH_PARENT to LayoutParams.MATCH_PARENT
+            } else {
+                LayoutParams.WRAP_CONTENT to 0
+            }
+    }
+
     private fun renderGrid() {
         gridContainer.removeAllViews()
         val filtered = when (activeTab) {
@@ -243,24 +257,25 @@ class ClipboardPanelView(context: Context) : LinearLayout(context) {
             }
             val left = filtered[i]
             val right = filtered.getOrNull(i + 1)
+            val (leftHeight, rightHeight) = resolveRowCardHeights(hasRightCard = right != null)
 
             row.addView(
                 makeClipCard(left, now),
-                LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply {
+                LayoutParams(0, leftHeight, 1f).apply {
                     marginEnd = gap / 2
                 },
             )
             if (right != null) {
                 row.addView(
                     makeClipCard(right, now),
-                    LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply {
+                    LayoutParams(0, rightHeight, 1f).apply {
                         marginStart = gap / 2
                     },
                 )
             } else {
                 row.addView(
                     View(context),
-                    LayoutParams(0, 1, 1f).apply { marginStart = gap / 2 },
+                    LayoutParams(0, rightHeight, 1f).apply { marginStart = gap / 2 },
                 )
             }
 

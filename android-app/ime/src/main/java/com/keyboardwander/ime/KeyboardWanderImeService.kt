@@ -211,14 +211,17 @@ class KeyboardWanderImeService : InputMethodService() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
                 Intent.ACTION_USER_UNLOCKED -> hotMountEncryptedUserDbAsync()
-                Intent.ACTION_SCREEN_OFF -> dbExecutor.execute {
-                    autoDictLearner.clearAll()
-                    engine?.clearUserPhrases()
-                    lastLoadedUserPhrasesDbStamp = Long.MIN_VALUE
-                    lastLoadedUserPhrasesFingerprint = ""
-                    EncryptedUserDb.closeSessionCache()
-                    EmailHistoryStore.clearKeyCache()
-                    PinnedClipboardStore.clearKeyCache()
+                Intent.ACTION_SCREEN_OFF -> {
+                    mainHandler.removeCallbacks(typingStitchFlushRunnable)
+                    dbExecutor.execute {
+                        autoDictLearner.clearAll()
+                        engine?.clearUserPhrases()
+                        lastLoadedUserPhrasesDbStamp = Long.MIN_VALUE
+                        lastLoadedUserPhrasesFingerprint = ""
+                        EncryptedUserDb.closeSessionCache()
+                        EmailHistoryStore.clearKeyCache()
+                        PinnedClipboardStore.clearKeyCache()
+                    }
                 }
             }
         }
@@ -595,6 +598,11 @@ class KeyboardWanderImeService : InputMethodService() {
     private var voiceTempShowKeyboard: Boolean = false
     private var voiceJustUsedInSession: Boolean = false
     private val autoDictLearner = AutoDictLearner()
+    private val typingStitchFlushRunnable = Runnable {
+        if (!hasActiveComposing) {
+            flushTypingAutoLearn()
+        }
+    }
     @Volatile private var cachedVoiceReadyMode: Int = -1
     @Volatile private var cachedVoiceReady: Boolean = false
     private lateinit var voiceController: VoiceSessionController
@@ -1087,6 +1095,7 @@ class KeyboardWanderImeService : InputMethodService() {
             onInsertText = { text ->
                 markTypedInSession()
                 commitActiveComposingIfAny()
+                flushTypingAutoLearn()
                 clearGlideAlternatives()
                 if (translateModeActive) {
                     appendToTranslateSource(text, immediate = true)
@@ -1096,6 +1105,7 @@ class KeyboardWanderImeService : InputMethodService() {
                 recordRecentEmojiIfAllowed(text)
             }
             onBackspace = {
+                dropTypingAutoLearnBuffer()
                 val ic = currentInputConnection
                 if (ic != null) {
                     val sel = ic.getSelectedText(0)
@@ -1114,6 +1124,7 @@ class KeyboardWanderImeService : InputMethodService() {
             listener = object : ClipboardPanelView.Listener {
                 override fun onPasteItem(text: String) {
                     commitActiveComposingIfAny()
+                    flushTypingAutoLearn()
                     clearEmailSuggestionsAndBar()
                     if (translateModeActive) {
                         appendToTranslateSource(text, immediate = true)
@@ -2117,10 +2128,12 @@ class KeyboardWanderImeService : InputMethodService() {
         lastSelStart = -1
         lastSelEnd = -1
         if (sensitive) {
+            mainHandler.removeCallbacks(typingStitchFlushRunnable)
             autoDictLearner.clearAll()
             cachedEmailHistory = emptyList()
             cachedPinnedClips = emptyList()
         } else {
+            flushTypingAutoLearn()
             autoDictLearner.clearPendingVoiceState()
             // Lazy-load encrypted email/pinned stores strictly when needed (avoid disk/KeyStore stats on every chat field)
             if (!prefs.emailHistoryEnabled) cachedEmailHistory = emptyList()
@@ -2351,6 +2364,7 @@ class KeyboardWanderImeService : InputMethodService() {
             val now = SystemClock.elapsedRealtime()
             val jump = kotlin.math.abs(newSelStart - oldSelStart)
             if (now - lastCommitAtMs > 120L && (jump > 1 || newSelStart != newSelEnd)) {
+                flushTypingAutoLearn()
                 lastCommittedTail = ""
                 lastCommittedTailValid = false
             }
@@ -2753,7 +2767,10 @@ class KeyboardWanderImeService : InputMethodService() {
     private fun toggleIncognitoMode() {
         manualIncognito = !manualIncognito
         val blocked = isLearningBlocked()
-        if (blocked) autoDictLearner.clearAll()
+        if (blocked) {
+            mainHandler.removeCallbacks(typingStitchFlushRunnable)
+            autoDictLearner.clearAll()
+        }
         engine?.setArmorMode(blocked)
         if (blocked) engine?.setPrecedingContext("")
         if (::clipboardMgr.isInitialized) {
@@ -2970,6 +2987,7 @@ class KeyboardWanderImeService : InputMethodService() {
         if (prefs.autoLearnDictEnabled && !isLearningBlocked() && !isPasswordField &&
             isUserUnlockedSafe() && !isDeviceLockedSafe()
         ) {
+            flushTypingAutoLearn()
             autoDictLearner.onVoiceFinalCommitted(processed, SystemClock.elapsedRealtime())
         }
         refreshNextWordPredictions(processed)
@@ -3623,6 +3641,7 @@ class KeyboardWanderImeService : InputMethodService() {
         if (translateModeActive) {
             appendToTranslateSource(text, immediate = true)
         } else {
+            flushTypingAutoLearn()
             ic?.commitText(text, 1)
             recordLocalCommittedTail(text)
             refreshNextWordPredictions(text)
@@ -3705,6 +3724,7 @@ class KeyboardWanderImeService : InputMethodService() {
         if (armorActive || isPasswordField || isDeviceLockedSafe()) return
         val text = clipboardMgr.consumeQuickPastePill() ?: return
         commitActiveComposingIfAny()
+        flushTypingAutoLearn()
         clearStrokeComposing(commitTop = true)
         clearEmailSuggestionsAndBar()
         if (translateModeActive) {
@@ -3935,6 +3955,7 @@ class KeyboardWanderImeService : InputMethodService() {
                 if (key.literal in setOf(",", ";", "，", "。", "；", "、")) {
                     maybeRecordEmailBeforeCursor()
                 }
+                flushTypingAutoLearn()
                 ic.commitText(key.literal, 1)
                 recordLocalCommittedTail(key.literal)
                 if (!tryRefreshEmailSuggestions("")) {
@@ -3960,6 +3981,7 @@ class KeyboardWanderImeService : InputMethodService() {
                     translateBar.setSourceDisplay(translateSourceBuf.toString(), currentComposingPreview, translating = translateSourceBuf.isNotEmpty())
                     scheduleLiveTranslate(immediate = false)
                 } else {
+                    dropTypingAutoLearnBuffer()
                     val hasSelection = if (lastSelStart >= 0 && lastSelEnd >= 0) {
                         lastSelStart != lastSelEnd
                     } else {
@@ -4023,6 +4045,7 @@ class KeyboardWanderImeService : InputMethodService() {
                     }
                     syncKeyboardLayout()
                 } else {
+                    flushTypingAutoLearn()
                     maybeRecordEmailBeforeCursor()
                     if (enterIsNewlineMode) {
                         ic.commitText("\n", 1)
@@ -4048,6 +4071,7 @@ class KeyboardWanderImeService : InputMethodService() {
                     mode == KeyboardMode.NUMPAD || mode == KeyboardMode.SYMBOLS_123 ||
                     mode == KeyboardMode.SYMBOLS_MORE
                 ) {
+                    flushTypingAutoLearn()
                     ic.commitText(" ", 1)
                     recordLocalCommittedTail(" ")
                     return
@@ -4065,6 +4089,7 @@ class KeyboardWanderImeService : InputMethodService() {
                     appendToTranslateSource(" ", immediate = true)
                 } else {
                     val now = SystemClock.elapsedRealtime()
+                    flushTypingAutoLearn()
                     if (prefs.doubleSpacePeriod && now - lastEmptySpaceMs in 1..320L) {
                         val before = ic.getTextBeforeCursor(2, 0)?.toString().orEmpty()
                         if (before.endsWith(" ") && before.length >= 2 && !before[0].isWhitespace()) {
@@ -4196,6 +4221,7 @@ class KeyboardWanderImeService : InputMethodService() {
                 if (translateModeActive) {
                     appendToTranslateSource(punct, immediate = true)
                 } else {
+                    flushTypingAutoLearn()
                     currentInputConnection?.commitText(punct, 1)
                     recordLocalCommittedTail(punct)
                 }
@@ -4209,6 +4235,7 @@ class KeyboardWanderImeService : InputMethodService() {
                 appendToTranslateSource(picked, immediate = true)
                 refreshNextWordPredictions(picked)
             } else {
+                flushTypingAutoLearn()
                 currentInputConnection?.commitText(picked, 1)
                 refreshNextWordPredictions(picked)
             }
@@ -4276,6 +4303,7 @@ class KeyboardWanderImeService : InputMethodService() {
     private fun insertDirectNewline() {
         val ic = currentInputConnection ?: return
         commitActiveComposingIfAny()
+        flushTypingAutoLearn()
         clearStrokeComposing(commitTop = true)
         maybeRecordEmailBeforeCursor()
         ic.commitText("\n", 1)
@@ -4430,7 +4458,9 @@ class KeyboardWanderImeService : InputMethodService() {
                     } else {
                         resp.candidates
                     }
-                    candidateBar.setCandidates(merged, highlightFirstAsDefault = true)
+                    // Do not highlight a prepended shortcut pill as the default Space/Enter commit target
+                    // when inline composing text still holds the raw Zhuyin/Pinyin candidate.
+                    candidateBar.setCandidates(merged, highlightFirstAsDefault = scMatches.isEmpty())
                 }
             } else {
                 activeShortcutMatches = emptyList()
@@ -4611,6 +4641,7 @@ class KeyboardWanderImeService : InputMethodService() {
     private fun cycleChineseInputMode() {
         if (isPasswordField || mode == KeyboardMode.QWERTY_PASSWORD) return
         commitActiveComposingIfAny()
+        flushTypingAutoLearn()
         clearStrokeComposing(commitTop = true)
         val order = intArrayOf(
             KeyboardWanderPrefs.ZH_MODE_DAQIAN_41,
@@ -4658,6 +4689,7 @@ class KeyboardWanderImeService : InputMethodService() {
             return
         }
         commitActiveComposingIfAny()
+        flushTypingAutoLearn()
         clearStrokeComposing(commitTop = true)
         if (::voiceController.isInitialized && voiceController.isOpen) {
             voiceController.killSession("open_emoji")
@@ -4846,6 +4878,7 @@ class KeyboardWanderImeService : InputMethodService() {
             currentComposingPreview = ""
             appendToTranslateSource(picked, immediate = true)
         } else {
+            flushTypingAutoLearn()
             currentInputConnection?.commitText(picked, 1)
             refreshNextWordPredictions(picked)
         }
@@ -5158,6 +5191,115 @@ class KeyboardWanderImeService : InputMethodService() {
         }
     }
 
+    private fun reloadUserPhrasesOnDbThread() {
+        val engRef = engine ?: return
+        if (isLearningBlocked() || isDeviceLockedSafe()) return
+        val dbStamp = EncryptedUserDb.dbLastModified(this)
+        val fp = EncryptedUserDb.getUserPhraseFingerprint(this)
+        val freshPhrases = EncryptedUserDb.loadUserPhrases(this, EncryptedUserDb.MAX_USER_PHRASES)
+        val ok = engRef.setUserPhrases(EncryptedUserDb.formatForMcBopomofo(freshPhrases))
+        if (ok) {
+            lastLoadedUserPhrasesFingerprint = fp.orEmpty()
+            lastLoadedUserPhrasesDbStamp = dbStamp
+        } else {
+            lastLoadedUserPhrasesDbStamp = Long.MIN_VALUE
+        }
+    }
+
+    private fun persistVoiceCorrection(voiceFix: AutoDictLearner.VoiceCorrectionPromotion) {
+        dbExecutor.execute {
+            if (!prefs.autoLearnDictEnabled || isLearningBlocked() || isPasswordField ||
+                !isUserUnlockedSafe() || isDeviceLockedSafe()
+            ) return@execute
+            var changedPhrase = false
+            if (voiceFix.reading.isNotEmpty()) {
+                changedPhrase = EncryptedUserDb.upsertUserPhrase(
+                    this,
+                    voiceFix.rightText,
+                    voiceFix.reading,
+                    weight = 100,
+                    source = EncryptedUserDb.SOURCE_AUTO,
+                )
+            }
+            val addedRule = EncryptedUserDb.insertVoiceRuleIfAbsent(
+                this,
+                voiceFix.wrongSpoken,
+                voiceFix.rightText,
+            )
+            if (changedPhrase) reloadUserPhrasesOnDbThread()
+            if (addedRule) {
+                val newRule = VoiceSpokenPunctuationEngine.CustomRule(
+                    voiceFix.wrongSpoken,
+                    voiceFix.rightText,
+                )
+                mainHandler.post {
+                    if (isLearningBlocked() || isPasswordField) return@post
+                    if (cachedVoicePunctRules.size < EncryptedUserDb.MAX_VOICE_PUNCT_RULES &&
+                        cachedVoicePunctRules.none { it.spoken == newRule.spoken }
+                    ) {
+                        cachedVoicePunctRules = listOf(newRule) + cachedVoicePunctRules
+                    }
+                    if (::topToolbar.isInitialized) {
+                        topToolbar.showStatus(
+                            "已學會語音糾錯：${voiceFix.wrongSpoken} → ${voiceFix.rightText}",
+                            autoDismissMs = 2500L,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun persistAutoLearnedPhrase(promo: AutoDictLearner.PhrasePromotion) {
+        dbExecutor.execute {
+            if (!prefs.autoLearnDictEnabled || isLearningBlocked() || isPasswordField ||
+                !isUserUnlockedSafe() || isDeviceLockedSafe()
+            ) return@execute
+            val ok = EncryptedUserDb.upsertUserPhrase(
+                this,
+                promo.phrase,
+                promo.reading,
+                weight = promo.weight,
+                source = EncryptedUserDb.SOURCE_AUTO,
+            )
+            if (ok) {
+                reloadUserPhrasesOnDbThread()
+                mainHandler.post {
+                    if (isLearningBlocked() || isPasswordField) return@post
+                    if (::topToolbar.isInitialized) {
+                        topToolbar.showStatus(
+                            "已自動收錄常用詞：${promo.phrase}",
+                            autoDismissMs = 1800L,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun dropTypingAutoLearnBuffer() {
+        mainHandler.removeCallbacks(typingStitchFlushRunnable)
+        autoDictLearner.dropTypingStitchBuffer()
+    }
+
+    private fun flushTypingAutoLearn() {
+        mainHandler.removeCallbacks(typingStitchFlushRunnable)
+        if (!prefs.autoLearnDictEnabled || isLearningBlocked() || isPasswordField ||
+            !isUserUnlockedSafe() || isDeviceLockedSafe()
+        ) {
+            autoDictLearner.dropTypingStitchBuffer()
+            return
+        }
+        val voiceFix = autoDictLearner.flushPendingVoiceCorrection(SystemClock.elapsedRealtime())
+        if (voiceFix != null) {
+            persistVoiceCorrection(voiceFix)
+        }
+        val promos = autoDictLearner.flushTypingBurst()
+        for (promo in promos) {
+            persistAutoLearnedPhrase(promo)
+        }
+    }
+
     private fun maybeAutoLearnCommittedPhrase(committed: String, reading: String) {
         if (!prefs.autoLearnDictEnabled || isLearningBlocked() || isPasswordField ||
             !isUserUnlockedSafe() || isDeviceLockedSafe() || mode == KeyboardMode.QWERTY_EN
@@ -5165,75 +5307,17 @@ class KeyboardWanderImeService : InputMethodService() {
         val nowMs = SystemClock.elapsedRealtime()
         val voiceFix = autoDictLearner.onManualCommitAfterVoice(committed, reading, nowMs)
         if (voiceFix != null) {
-            dbExecutor.execute {
-                if (!prefs.autoLearnDictEnabled || isLearningBlocked() || isPasswordField ||
-                    !isUserUnlockedSafe() || isDeviceLockedSafe()
-                ) return@execute
-                var changedPhrase = false
-                if (voiceFix.reading.isNotEmpty()) {
-                    changedPhrase = EncryptedUserDb.upsertUserPhrase(
-                        this,
-                        voiceFix.rightText,
-                        voiceFix.reading,
-                        weight = 100,
-                        source = EncryptedUserDb.SOURCE_AUTO,
-                    )
-                }
-                val addedRule = EncryptedUserDb.insertVoiceRuleIfAbsent(
-                    this,
-                    voiceFix.wrongSpoken,
-                    voiceFix.rightText,
-                )
-                if (changedPhrase) lastLoadedUserPhrasesDbStamp = Long.MIN_VALUE
-                if (addedRule) {
-                    val newRule = VoiceSpokenPunctuationEngine.CustomRule(
-                        voiceFix.wrongSpoken,
-                        voiceFix.rightText,
-                    )
-                    mainHandler.post {
-                        if (isLearningBlocked() || isPasswordField) return@post
-                        if (cachedVoicePunctRules.size < EncryptedUserDb.MAX_VOICE_PUNCT_RULES &&
-                            cachedVoicePunctRules.none { it.spoken == newRule.spoken }
-                        ) {
-                            cachedVoicePunctRules = listOf(newRule) + cachedVoicePunctRules
-                        }
-                        if (::topToolbar.isInitialized) {
-                            topToolbar.showStatus(
-                                "已學會語音糾錯：${voiceFix.wrongSpoken} → ${voiceFix.rightText}",
-                                autoDismissMs = 2500L,
-                            )
-                        }
-                    }
-                }
-            }
+            mainHandler.removeCallbacks(typingStitchFlushRunnable)
+            persistVoiceCorrection(voiceFix)
             return
         }
-        val promo = autoDictLearner.recordTypingCommit(committed, reading)
-        if (promo != null) {
-            dbExecutor.execute {
-                if (!prefs.autoLearnDictEnabled || isLearningBlocked() || isPasswordField ||
-                    !isUserUnlockedSafe() || isDeviceLockedSafe()
-                ) return@execute
-                val ok = EncryptedUserDb.upsertUserPhrase(
-                    this,
-                    promo.phrase,
-                    promo.reading,
-                    weight = promo.weight,
-                    source = EncryptedUserDb.SOURCE_AUTO,
-                )
-                if (ok) {
-                    lastLoadedUserPhrasesDbStamp = Long.MIN_VALUE
-                    mainHandler.post {
-                        if (isLearningBlocked() || isPasswordField) return@post
-                        if (::topToolbar.isInitialized) {
-                            topToolbar.showStatus(
-                                "已自動收錄常用詞：${promo.phrase}",
-                                autoDismissMs = 1800L,
-                            )
-                        }
-                    }
-                }
-            }
+        val promos = autoDictLearner.recordTypingCommitWithStitch(committed, reading, nowMs)
+        for (promo in promos) {
+            persistAutoLearnedPhrase(promo)
+        }
+        mainHandler.removeCallbacks(typingStitchFlushRunnable)
+        if (autoDictLearner.hasPendingTypingStitch()) {
+            mainHandler.postDelayed(typingStitchFlushRunnable, TYPING_STITCH_IDLE_FLUSH_MS)
         }
     }
 
@@ -5350,6 +5434,7 @@ class KeyboardWanderImeService : InputMethodService() {
 
     companion object {
         private const val VOICE_PARTIAL_THROTTLE_MS = 120L
+        private const val TYPING_STITCH_IDLE_FLUSH_MS = 3_500L
 
         internal data class HorizontalEdgePaddingPx(
             val bodyLeftPx: Int,

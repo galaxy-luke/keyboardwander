@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2026122301,
-  "published_at": "2026-12-22T23:42:00Z",
+  "manifest_version": 2026122302,
+  "published_at": "2026-12-23T06:45:00Z",
   "app_release": {
-    "android_latest": "1.5.13",
+    "android_latest": "1.5.14",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -11,11 +11,11 @@
   },
   "announcements": [
     {
-      "id": "ann-2026-12-23-v1513",
+      "id": "ann-2026-12-23-v1514",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.13：精簡頂部工具列並加上空白鍵四向游標角標",
-      "body_zh_hant": "移除頂部工具列的「均／聊／書」選字風格切換鈕，改納入 [123] 八方向十字軸快捷選單（附獨立滑桿圖示），並於所有空白鍵右上角加上四向游標觸控板箭頭角標（MOVE_ARROWS），讓日常版面更清爽直覺。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.14：修復剪貼簿奇數筆空白與強化 3–4 字自動學習",
+      "body_zh_hant": "修復剪貼簿（暫存與已釘選）在僅 1 筆或奇數筆最後一列無法顯示的問題；修復自動學習注音切音分隔符並改為寫入後立即熱重載詞庫，新增 1～2 字連續輸入自動拼接學習 3～4 字常用詞與語音退格多字累積糾錯，同時避免捷徑字卡誤高亮。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }

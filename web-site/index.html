@@ -41,7 +41,7 @@
     <section class="hero" style="border-top:none;">
       <div class="container hero-grid">
         <div>
-          <div class="eyebrow">海鹽薄荷 · Breeze Mint · Android 物理零聯網鍵盤 · 封閉測試 v1.5.13</div>
+          <div class="eyebrow">海鹽薄荷 · Breeze Mint · Android 物理零聯網鍵盤 · 封閉測試 v1.5.14</div>
           <h1>鍵盤漫遊 Keyboard-Wander<br />你的每一句話，只屬於你。</h1>
           <p class="lead">
             將台灣道地注音簡拼、按反容錯、長句分段改詞、數字量詞語境選字、<code>均 / 聊 / 書</code> 風格切換、自動收錄常用詞與語音退格糾錯學習、加密個人自造詞庫與純文字外部字典匯入、多元拼音雙拼、中英離線滑行與雙款離線語音（中階 Zipformer-CTC 2025 ~350 MB／旗艦 FireRedASR2-CTC ~740 MB）融為一體。
@@ -389,7 +389,7 @@
           <article class="card" id="download">
             <div class="step-num">6</div>
             <h3>下載、驗證與最新封測版本</h3>
-            <p>Android 版（<code>com.keyboardwander.ime</code>，支援 Android 17 / API 37 與 16 KB 頁面對齊）目前封閉測試版本為 <strong>v1.5.13</strong>（精簡頂部工具列並將「均／聊／書」選字風格移入 <code>[123]</code> 八方向十字軸快捷選單、於所有空白鍵右上角加上四向游標觸控板角標；延續 Google 系統語音多服務自動回退與獨立浮層注音預覽）。核心功能永久免費，亦可在 App「贊助」分頁自願小額支持。</p>
+            <p>Android 版（<code>com.keyboardwander.ime</code>，支援 Android 17 / API 37 與 16 KB 頁面對齊）目前封閉測試版本為 <strong>v1.5.14</strong>（修復剪貼簿暫存／釘選奇數筆卡片高度消失問題、修復自動學習切音分隔符並支援熱重載與 1～2 字連續輸入自動拼接 3～4 字常用詞及語音退格多字補打學習、修正捷徑候選誤高亮）。核心功能永久免費，亦可在 App「贊助」分頁自願小額支持。</p>
           </article>
         </div>
 
@@ -447,7 +447,7 @@
                 <tr>
                   <td><strong>自動收錄常用詞 ＆ 語音糾錯學習</strong></td>
                   <td><code>進階</code> → <code>加密個人字典 ＆ 換機備份</code>（開關與一鍵清除）；規則管理於 <code>離線 AI 模型 → 口說標點與自訂替換</code></td>
-                  <td>注音重複輸入 2–6 字詞滿 3 次自動加密收入個人詞庫（「自動」標籤）；語音上屏 12 秒內退格改打同音詞滿 2 次自動學會替換規則，密碼／裝甲／隱身態一律凍結</td>
+                  <td>支援整串 2–6 字與 1～2 字連續輸入自動拼接 3–4 字常用詞（滿 3 次自動加密收入並立即熱重載）；語音上屏 12 秒內退格改打（含分段補打）滿 2 次同步學會替換規則與注音詞庫，密碼／裝甲／隱身態一律凍結</td>
                 </tr>
                 <tr>
                   <td><strong>切換離線語音 / Google 語音</strong></td>
@@ -456,7 +456,7 @@
                 </tr>
                 <tr>
                   <td><strong>單筆忘記學習權重 ＆ 風格切換</strong></td>
-                  <td>候選列<strong>長按詞卡</strong>、工具列點選 <code>均 / 聊 / 書</code>，或 <code>進階</code> → <code>加密個人字典 ＆ 換機備份 (.keyboardwanderbak)</code></td>
+                  <td>候選列<strong>長按詞卡</strong>、<code>[123]</code> 八方向十字軸選用「選字風格」，或 <code>進階</code> → <code>加密個人字典 ＆ 換機備份 (.keyboardwanderbak)</code></td>
                   <td>精準忘記單筆個人學習詞頻（裝甲／密碼態封鎖）；每 App 僅於 RAM 獨立記憶均衡／聊天口語／書面正式風格與中英／繁簡狀態</td>
                 </tr>
                 <tr>
@@ -475,9 +475,9 @@
                   <td>本機 SAF 匯入 <code>TopicPack</code> / <code>DictPatch</code> / <code>NgramTable</code>，強制校驗雜湊與 ABI，鍵盤解鎖後唯讀 <code>mmap</code> 熱重載，保留上一版一鍵可逆回滾</td>
                 </tr>
                 <tr>
-                  <td><strong>原始按鍵預覽 ＆ 一鍵補標點</strong></td>
-                  <td><code>進階</code> → <code>中文輸入法、鍵盤尺寸與手感</code>（兩項皆預設關閉）</td>
-                  <td>未完成音節附加 <code>[raw]</code> 按鍵預覽不改輸出；長句後於候選列前置 <code>補「。」／補「？」</code> chip，僅點擊插入、絕不改寫 Enter</td>
+                  <td><strong>離線一鍵補標點建議</strong></td>
+                  <td><code>進階</code> → <code>中文輸入法、鍵盤尺寸與手感</code>（預設關閉）</td>
+                  <td>輸入長句後於候選列前置非破壞性 <code>補「。」／補「？」</code> 建議 chip，僅點擊才插入、絕不改寫 Enter；自動排除密碼、裝甲、網址與程式碼</td>
                 </tr>
                 <tr>
                   <td><strong>即時效能偵測開關（雙進程數值）</strong></td>
@@ -496,6 +496,143 @@
                 </tr>
               </tbody>
             </table>
+          </div>
+        </div>
+
+        <!-- Step-by-step Illustrated Dictionary Guide: Auto-Learning vs Manual/External Import -->
+        <div id="dict-guide" class="dict-guide-wrap">
+          <div class="section-head" style="margin-block-end:18px;">
+            <span class="tag">圖文白話教學 · 本機 AES-256 加密</span>
+            <h3 style="margin:8px 0 6px;font-size:1.35rem;">個人詞庫完全攻略：自動學詞 vs. 手動詞彙（專有名詞不再選錯字）</h3>
+            <p>像是遊戲角色「阿薩斯」、地名「艾澤拉斯」、人名或公司簡稱，內建通用詞庫不一定收錄。鍵盤漫遊提供「越打越懂你的自動學詞」與「10 秒精準加入／整批匯入」兩種方式，所有詞庫都鎖在手機本機 <strong>SQLCipher AES-256</strong> 保險庫，絕不上傳雲端。</p>
+          </div>
+
+          <div class="dict-guide-grid">
+            <!-- Left: Auto-Learning -->
+            <article class="card tone-mint dict-panel">
+              <div class="dict-panel-head">
+                <span class="tag">路線 A · 免進設定</span>
+                <h4>自動學習詞彙（打字 3 次 / 語音糾錯 2 次自動記住）</h4>
+                <p>平常照習慣打字就會默默學習，學會的詞會標記為 <code>自動</code> 並<strong>立刻熱重載生效</strong>，下次直接整詞選中。</p>
+              </div>
+
+              <div class="dict-diagram" aria-label="自動學習詞彙步驟圖解">
+                <div class="dict-flow-row">
+                  <div class="dict-node">
+                    <span class="dict-badge">步驟 1</span>
+                    <strong>照平常輸入專有名詞</strong>
+                    <div class="dict-chips">
+                      <span class="d-chip">整串改字</span>
+                      <span class="d-chip accent">ㄚ ㄙㄚˋ ㄙ → 阿薩斯</span>
+                    </div>
+                    <div class="dict-chips" style="margin-top:6px;">
+                      <span class="d-chip">1～2 字分段選也行</span>
+                      <span class="d-chip">阿</span><span class="d-arrow">+</span><span class="d-chip">薩</span><span class="d-arrow">+</span><span class="d-chip">斯</span>
+                    </div>
+                  </div>
+                </div>
+                <div class="dict-flow-down" aria-hidden="true">↓</div>
+                <div class="dict-flow-row">
+                  <div class="dict-node">
+                    <span class="dict-badge">步驟 2</span>
+                    <strong>自動拼接與過濾雜訊（v1.5.14+）</strong>
+                    <p class="dict-note">停頓、按空白／Enter／標點或換欄時自動把連續 1～2 字拼回 <strong>3～4 字詞</strong>；遇到「的、了、嗎、是、我」等虛詞自動切開、按退格改錯會自動捨棄，不怕學到亂碼。</p>
+                  </div>
+                </div>
+                <div class="dict-flow-down" aria-hidden="true">↓</div>
+                <div class="dict-flow-row">
+                  <div class="dict-node is-done">
+                    <span class="dict-badge ok">步驟 3 · 立刻生效</span>
+                    <strong>累積 3 次自動收錄並熱重載</strong>
+                    <div class="dict-toast">已自動收錄常用詞：阿薩斯</div>
+                    <p class="dict-note">下次打 <code>ㄚㄙㄚˋㄙ</code> 就會直接推薦「阿薩斯」，不用重開鍵盤。</p>
+                  </div>
+                </div>
+              </div>
+
+              <div class="dict-subbox">
+                <strong>語音念錯也能自動學（2 次就記住）</strong>
+                <p>語音輸出「啊卅司」後，<strong>12 秒內</strong>按退格刪掉並手動補打「阿薩斯」（一次打完或 1 字 1 字選都支援），重複 <strong>2 次</strong>即同時學會「語音自動替換規則」與「注音個人詞庫」。</p>
+              </div>
+
+              <ul class="dict-tips">
+                <li><strong>隱私防護</strong>：進入密碼框、銀行／錢包自動裝甲或手動「隱身模式」時，自動學詞會立刻暫停。</li>
+                <li><strong>想忘記單詞</strong>：在候選列<strong>長按字卡</strong>即可單筆忘記，或到設定頁一鍵清除自動收錄詞。</li>
+              </ul>
+            </article>
+
+            <!-- Right: Manual & External Import -->
+            <article class="card tone-sky dict-panel">
+              <div class="dict-panel-head">
+                <span class="tag amber">路線 B · 立即生效 / 大量搬家</span>
+                <h4>手動新增詞彙 ＆ 外部純文字字典匯入</h4>
+                <p>不想等打 3 次，或想把電腦／舊手機累積多年的詞庫一次搬過來？直接到設定頁 3 步驟搞定（最高 <code>10,000</code> 筆）。</p>
+              </div>
+
+              <div class="dict-diagram" aria-label="手動新增與外部匯入步驟圖解">
+                <div class="dict-flow-row">
+                  <div class="dict-node">
+                    <span class="dict-badge">步驟 1</span>
+                    <strong>進入加密個人字典管理</strong>
+                    <div class="dict-path">主程式 <code>進階</code> → <code>加密個人字典 ＆ 換機備份</code></div>
+                  </div>
+                </div>
+                <div class="dict-flow-down" aria-hidden="true">↓</div>
+                <div class="dict-flow-row">
+                  <div class="dict-node">
+                    <span class="dict-badge">步驟 2A · 單筆秒加</span>
+                    <strong>輸入詞彙，注音留空也能自動補音</strong>
+                    <div class="dict-form-mock">
+                      <span class="d-field">詞彙：<strong>阿薩斯</strong></span>
+                      <span class="d-field muted">注音：<em>留空自動補 ㄚ-ㄙㄚˋ-ㄙ</em></span>
+                      <span class="d-btn">＋ 新增</span>
+                    </div>
+                    <p class="dict-note">按下新增立即加密存入並熱重載，馬上就能整詞打出來；遇到破音字可再手動改讀音。</p>
+                  </div>
+                </div>
+                <div class="dict-flow-down" aria-hidden="true">↓</div>
+                <div class="dict-flow-row">
+                  <div class="dict-node is-done">
+                    <span class="dict-badge ok">步驟 2B · 舊詞庫整批匯入</span>
+                    <strong>支援主流純文字格式自動偵測</strong>
+                    <div class="dict-chips">
+                      <span class="d-chip">新酷音 / 小麥</span>
+                      <span class="d-chip">自然 / 微軟注音</span>
+                      <span class="d-chip">Rime / Gboard</span>
+                      <span class="d-chip">Apple .plist</span>
+                      <span class="d-chip accent">kw-dict-v1 CSV/JSON</span>
+                    </div>
+                    <p class="dict-note">選取純文字檔（<code>.txt</code> / <code>.csv</code> / <code>.tsv</code> / <code>.json</code>）→ 畫面先<strong>預覽筆數與內容</strong> → 自由選「合併保留原詞」或「覆蓋舊外部詞」；絕不讀取閉源 <code>.db</code> 檔，也不留明文暫存。</p>
+                  </div>
+                </div>
+              </div>
+
+              <div class="dict-subbox">
+                <strong>換機免雲端帳號一鍵帶走</strong>
+                <p>點「匯出加密備份」產生 <code>.keyboardwanderbak</code>（Argon2id + XChaCha20-Poly1305 端對端加密），新手機匯入一次還原所有手動自造詞、自動學詞、語音規則與個人設定。</p>
+              </div>
+
+              <ul class="dict-tips">
+                <li><strong>標籤分明好管理</strong>：<code>手動</code>、<code>外部</code>、<code>自動</code> 三種來源各自獨立標記，可只清除外部匯入詞而不影響自己手建的詞。</li>
+                <li><strong>自動補音安心用</strong>：外部純文字檔若沒附注音，匯入器也會嘗試以內建開源詞庫自動補齊讀音。</li>
+              </ul>
+            </article>
+          </div>
+
+          <!-- Plain-language quick decision strip -->
+          <div class="dict-choose-strip">
+            <div class="dict-choose-item">
+              <strong>平常聊天常出現的新詞</strong>
+              <span>交給「自動學詞」：打滿 3 次（含 1～2 字分段打）或語音改 2 次就自動記住。</span>
+            </div>
+            <div class="dict-choose-item">
+              <strong>遊戲／人名想立刻打出來</strong>
+              <span>用「手動新增」：填完詞留空自動補注音，10 秒搞定且當下生效。</span>
+            </div>
+            <div class="dict-choose-item">
+              <strong>想從舊輸入法一次搬家</strong>
+              <span>用「外部純文字匯入」：先預覽確認再合併，不滿意隨時可一鍵清掉外部詞。</span>
+            </div>
           </div>
         </div>
       </div>

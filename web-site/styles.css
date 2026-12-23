@@ -904,8 +904,211 @@ textarea { min-block-size: 128px; resize: vertical; }
   color: var(--accent-ink);
 }
 
+/* Dictionary Illustrated Step-by-Step Guide */
+.dict-guide-wrap {
+  margin-top: 34px;
+  padding-top: 28px;
+  border-top: 1.2px dashed var(--border);
+}
+.dict-guide-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  align-items: stretch;
+}
+.dict-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.dict-panel-head h4 {
+  margin: 8px 0 6px;
+  font-size: 1.1rem;
+  line-height: 1.35;
+}
+.dict-panel-head p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.92rem;
+}
+.dict-diagram {
+  background: var(--surface);
+  border: 1.2px solid var(--border);
+  border-radius: 12px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.dict-node {
+  background: var(--bg);
+  border: 1.2px solid var(--border);
+  border-radius: 10px;
+  padding: 11px 12px;
+}
+.dict-node.is-done {
+  border-color: var(--accent);
+  background: color-mix(in oklab, var(--accent-soft) 42%, var(--bg));
+}
+.dict-node strong {
+  display: block;
+  font-size: 0.94rem;
+  margin-bottom: 6px;
+}
+.dict-badge {
+  display: inline-block;
+  font-size: 0.74rem;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+  margin-bottom: 5px;
+}
+.dict-badge.ok {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+}
+.dict-flow-down {
+  text-align: center;
+  font-weight: 800;
+  font-size: 1rem;
+  color: var(--accent);
+  line-height: 1;
+}
+.dict-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.d-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text);
+}
+.d-chip.accent {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-strong);
+}
+:root[data-theme="dark"] .d-chip.accent {
+  color: var(--text);
+}
+.d-arrow {
+  color: var(--accent);
+  font-weight: 800;
+  font-size: 0.85rem;
+}
+.dict-toast {
+  display: inline-block;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 0.82rem;
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+.dict-path {
+  font-size: 0.86rem;
+  color: var(--text-muted);
+}
+.dict-form-mock {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.d-field {
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 0.82rem;
+  color: var(--text);
+}
+.d-field.muted {
+  color: var(--text-muted);
+}
+.d-btn {
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+.dict-note {
+  margin: 6px 0 0;
+  font-size: 0.84rem;
+  color: var(--text-muted);
+  line-height: 1.55;
+}
+.dict-subbox {
+  background: var(--surface);
+  border: 1.2px solid var(--border);
+  border-radius: 10px;
+  padding: 11px 13px;
+}
+.dict-subbox strong {
+  display: block;
+  font-size: 0.9rem;
+  margin-bottom: 4px;
+}
+.dict-subbox p {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+.dict-tips {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.dict-choose-strip {
+  margin-top: 16px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.dict-choose-item {
+  background: var(--surface);
+  border: 1.2px solid var(--border);
+  border-radius: 12px;
+  padding: 13px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.dict-choose-item strong {
+  font-size: 0.92rem;
+  color: var(--accent-strong);
+}
+:root[data-theme="dark"] .dict-choose-item strong {
+  color: var(--accent);
+}
+.dict-choose-item span {
+  font-size: 0.84rem;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
 @media (max-width: 860px) {
-  .hero-grid, .contact-grid, .support-grid {
+  .hero-grid, .contact-grid, .support-grid, .dict-guide-grid, .dict-choose-strip {
     grid-template-columns: 1fr;
   }
   .crypto-head .crypto-tabs {
