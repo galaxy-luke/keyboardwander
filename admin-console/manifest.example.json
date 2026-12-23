@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2026122306,
-  "published_at": "2026-12-23T14:15:00Z",
+  "manifest_version": 2026122401,
+  "published_at": "2026-12-23T16:20:00Z",
   "app_release": {
-    "android_latest": "1.5.18",
+    "android_latest": "1.5.19",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -11,11 +11,11 @@
   },
   "announcements": [
     {
-      "id": "ann-2026-12-23-v1518",
+      "id": "ann-2026-12-24-v1519",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.18：按鍵角符號等比防撞與 [123]／空白鍵避讓優化",
-      "body_zh_hant": "新增零配置等比防撞計算器，鍵盤高度較矮或放大字級時自動等比縮小上下角符號避免重疊；微調 [123]、[中/En] 與 [空白 / 一聲] 主字往左下避讓右上圖示與角標，並改用 fontMetrics 精準對齊文字上下內距。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.19：修復離線語音卸載後記憶體 HUD 快照更新",
+      "body_zh_hant": "修復離線語音服務於閒置 45 秒卸載模型、低記憶體回收或服務銷毀後，效能偵測 HUD 與零個資診斷 JSON 仍停留在高峰舊快照的問題；卸載後即時更新並標示「已卸載」與真實剩餘 PSS／Dirty。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }

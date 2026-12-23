@@ -53,6 +53,7 @@ class PerfHudView(context: Context) : TextView(context) {
             voiceRtfX100: Int,
             voiceErrorCode: String,
             hasVoiceDiag: Boolean,
+            voiceUnloaded: Boolean = false,
         ): String {
             val line1 = String.format(
                 Locale.US,
@@ -66,8 +67,9 @@ class PerfHudView(context: Context) : TextView(context) {
                 ":ai 語音:$voiceStateTag │ 尚無離線語音數據"
             } else {
                 val eng = voiceEngineShortLabel(voiceEngineMode)
+                val displayState = if (voiceUnloaded && voiceStateTag == "待機") "已卸載" else voiceStateTag
                 val sb = StringBuilder(64)
-                sb.append(":ai ").append(eng).append('·').append(voiceStateTag)
+                sb.append(":ai ").append(eng).append('·').append(displayState)
                 if (voicePssKb > 0 || voiceDirtyKb > 0) {
                     val vPssM = voicePssKb / 1024.0
                     val vDirtyM = voiceDirtyKb / 1024.0
@@ -196,6 +198,7 @@ class PerfHudView(context: Context) : TextView(context) {
             voiceRtfX100 = voiceObj?.optInt("rtf_x100", 0) ?: 0,
             voiceErrorCode = voiceObj?.optString("error_code", "").orEmpty(),
             hasVoiceDiag = voiceObj != null,
+            voiceUnloaded = voiceObj?.optBoolean("unloaded", false) ?: false,
         )
 
         val color = when {

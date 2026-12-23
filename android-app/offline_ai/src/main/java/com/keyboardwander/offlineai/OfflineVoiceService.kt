@@ -185,13 +185,18 @@ class OfflineVoiceService : Service() {
     @Volatile private var lastErrorCode: String = ""
     @Volatile private var lastErrorDiag: String = ""
     @Volatile private var fgsPromoteNonce: Long = 0L
+    @Volatile private var lastDiagEngineMode: Int = 0
     @Volatile private var fgsPromoteLatch: CountDownLatch? = null
 
     private fun persistVoiceDiagSnapshot(
         engineMode: Int,
         errorCode: String,
         diagSummary: String,
+        unloaded: Boolean = false,
     ) {
+        if (engineMode > 0) {
+            lastDiagEngineMode = engineMode
+        }
         runCatching {
             val mi = Debug.MemoryInfo()
             Debug.getMemoryInfo(mi)
@@ -204,6 +209,7 @@ class OfflineVoiceService : Service() {
                 put("rtf_x100", modelStore.lastRtfX100)
                 put("mem_pss_kb", mi.totalPss)
                 put("mem_dirty_kb", mi.totalPrivateDirty)
+                put("unloaded", unloaded)
                 put("ts_epoch_s", System.currentTimeMillis() / 1000L)
             }.toString()
             KeyboardWanderPrefs.writeVoiceDiagSnapshot(this@OfflineVoiceService, diagJson)
@@ -233,6 +239,9 @@ class OfflineVoiceService : Service() {
             decodeWorker.execute {
                 if (!recording.get() && activeNonce.get() == 0L) {
                     modelStore.releaseAll()
+                    if (lastDiagEngineMode > 0) {
+                        persistVoiceDiagSnapshot(lastDiagEngineMode, lastErrorCode, lastErrorDiag, unloaded = true)
+                    }
                 }
             }
             stopSelf()
@@ -648,6 +657,9 @@ class OfflineVoiceService : Service() {
             decodeWorker.execute {
                 if (!recording.get() && activeNonce.get() == 0L && !serviceDestroyed.get()) {
                     modelStore.releaseAll()
+                    if (lastDiagEngineMode > 0) {
+                        persistVoiceDiagSnapshot(lastDiagEngineMode, lastErrorCode, lastErrorDiag, unloaded = true)
+                    }
                 }
             }
         }
@@ -681,6 +693,9 @@ class OfflineVoiceService : Service() {
         runCatching { decodeWorker.awaitTermination(800L, TimeUnit.MILLISECONDS) }
         if (::modelStore.isInitialized) {
             modelStore.releaseAll()
+            if (lastDiagEngineMode > 0) {
+                persistVoiceDiagSnapshot(lastDiagEngineMode, lastErrorCode, lastErrorDiag, unloaded = true)
+            }
         }
         super.onDestroy()
     }
