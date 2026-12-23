@@ -836,7 +836,29 @@ class KeyboardWanderIpcUnitTest {
                 KeyboardWanderPrefs.toProperties(KeyboardWanderPrefs(autoLearnDictEnabled = false)),
             ).autoLearnDictEnabled,
         )
-        assertEquals(19, KeyboardWanderPrefs.CURRENT_SCHEMA_VERSION)
+        assertEquals(20, KeyboardWanderPrefs.CURRENT_SCHEMA_VERSION)
+        val defaultPrefs = KeyboardWanderPrefs()
+        assertTrue(defaultPrefs.commaFlickDownVoice)
+        assertEquals(KeyboardWanderPrefs.FLICK_MODE_OFF, defaultPrefs.zhuyinFlickMode)
+        assertEquals(KeyboardWanderPrefs.FLICK_MODE_OFF, defaultPrefs.englishFlickMode)
+        val customQuick = KeyboardWanderPrefs(
+            commaFlickDownVoice = false,
+            zhuyinFlickMode = KeyboardWanderPrefs.FLICK_MODE_UP_SYM_DOWN_ALT,
+            englishFlickMode = KeyboardWanderPrefs.FLICK_MODE_UP_ALT_DOWN_SYM,
+        )
+        val roundTripQuick = KeyboardWanderPrefs.fromProperties(KeyboardWanderPrefs.toProperties(customQuick))
+        assertFalse(roundTripQuick.commaFlickDownVoice)
+        assertEquals(KeyboardWanderPrefs.FLICK_MODE_UP_SYM_DOWN_ALT, roundTripQuick.zhuyinFlickMode)
+        assertEquals(KeyboardWanderPrefs.FLICK_MODE_UP_ALT_DOWN_SYM, roundTripQuick.englishFlickMode)
+        val clampedQuick = KeyboardWanderPrefs.fromProperties(
+            Properties().apply {
+                setProperty("schemaVersion", "20")
+                setProperty("zhuyinFlickMode", "99")
+                setProperty("englishFlickMode", "-5")
+            },
+        )
+        assertEquals(KeyboardWanderPrefs.FLICK_MODE_UP_SYM_DOWN_ALT, clampedQuick.zhuyinFlickMode)
+        assertEquals(KeyboardWanderPrefs.FLICK_MODE_OFF, clampedQuick.englishFlickMode)
 
         assertEquals("離線·中階", OfflineModelRegistry.engineShortLabel(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC))
         assertEquals("離線·旗艦", OfflineModelRegistry.engineShortLabel(KeyboardWanderPrefs.VOICE_FIRERED_CTC))

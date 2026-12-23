@@ -17,5 +17,11 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity
+            android:name=".LearnedVocabActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode"
+            android:exported="false"
+            android:label="已學詞彙全部檢視"
+            android:windowSoftInputMode="adjustResize|stateHidden" />
     </application>
 </manifest>

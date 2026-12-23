@@ -1,5 +1,7 @@
 package com.keyboardwander.ime
 
+import com.keyboardwander.ipc.KeyboardWanderPrefs
+
 /**
  * Declarative keyboard layout specs shared by Canvas rendering & hit-testing.
  *
@@ -73,9 +75,14 @@ data class KeySpec(
     val subLabel: String = "",
     val bottomRightLabel: String = "",
     val flickLiteral: String = "",
+    val flickUpLiteral: String = "",
     val code: Int = 0,
     val action: KeyAction = KeyAction.CHAR,
     val longPressAction: KeyAction? = null,
+    val flickDownAction: KeyAction? = null,
+    val longPressOptions: List<String> = emptyList(),
+    val longPressGridCols: Int = 0,
+    val longPressDefaultIndex: Int = 0,
     val weight: Float = 1.0f,
     val literal: String = "",
     val isFunctional: Boolean = false,
@@ -97,6 +104,9 @@ object LayoutSpec {
         simplifiedMode: Boolean = false,
         doublePinyinScheme: Int = 0, // 0 = Full Pinyin, 1..4 = Xiaohe/Ziranma/MSPY/Guobiao
         isPasswordMode: Boolean = false,
+        commaFlickDownVoice: Boolean = true,
+        zhuyinFlickMode: Int = KeyboardWanderPrefs.FLICK_MODE_OFF,
+        englishFlickMode: Int = KeyboardWanderPrefs.FLICK_MODE_OFF,
     ): List<List<KeySpec>> {
         return when (mode) {
             KeyboardMode.DAQIAN_41 -> buildDaqianRows(
@@ -106,6 +116,8 @@ object LayoutSpec {
                 numberRowZhuyin,
                 showMixedEnHints,
                 simplifiedMode,
+                commaFlickDownVoice,
+                zhuyinFlickMode,
             )
             KeyboardMode.ZHUYIN_ETEN26 -> buildZhuyin26Rows(
                 isHsu = false,
@@ -115,6 +127,8 @@ object LayoutSpec {
                 showGlobeKey = showGlobeKey,
                 simplifiedMode = simplifiedMode,
                 showMixedEnHints = showMixedEnHints,
+                commaFlickDownVoice = commaFlickDownVoice,
+                zhuyinFlickMode = zhuyinFlickMode,
             )
             KeyboardMode.ZHUYIN_HSU26 -> buildZhuyin26Rows(
                 isHsu = true,
@@ -124,18 +138,22 @@ object LayoutSpec {
                 showGlobeKey = showGlobeKey,
                 simplifiedMode = simplifiedMode,
                 showMixedEnHints = showMixedEnHints,
+                commaFlickDownVoice = commaFlickDownVoice,
+                zhuyinFlickMode = zhuyinFlickMode,
             )
             KeyboardMode.ZHUYIN_3X4 -> buildZhuyin3x4Rows(
                 enterLabel,
                 enterSubLabel,
                 showGlobeKey,
                 simplifiedMode,
+                commaFlickDownVoice,
             )
             KeyboardMode.STROKE_5 -> buildStrokeRows(
                 enterLabel,
                 enterSubLabel,
                 showGlobeKey,
                 simplifiedMode,
+                commaFlickDownVoice,
             )
             KeyboardMode.PINYIN_26 -> buildPinyin26Rows(
                 enterLabel = enterLabel,
@@ -144,6 +162,7 @@ object LayoutSpec {
                 showGlobeKey = showGlobeKey,
                 simplifiedMode = simplifiedMode,
                 doublePinyinScheme = doublePinyinScheme,
+                commaFlickDownVoice = commaFlickDownVoice,
             )
             KeyboardMode.QWERTY_EN -> buildQwertyRows(
                 shiftState,
@@ -153,6 +172,8 @@ object LayoutSpec {
                 showGlobeKey,
                 isPasswordMode = false,
                 simplifiedMode = simplifiedMode,
+                commaFlickDownVoice = commaFlickDownVoice,
+                englishFlickMode = englishFlickMode,
             )
             KeyboardMode.QWERTY_PASSWORD -> buildQwertyRows(
                 shiftState,
@@ -162,10 +183,12 @@ object LayoutSpec {
                 showGlobeKey = showGlobeKey,
                 isPasswordMode = true,
                 simplifiedMode = simplifiedMode,
+                commaFlickDownVoice = false,
+                englishFlickMode = englishFlickMode,
             )
             KeyboardMode.NUMPAD -> buildNumpadRows(enterLabel, enterSubLabel)
             KeyboardMode.SYMBOLS_123 -> buildSymbolsNumpadRows(enterLabel, enterSubLabel, isPasswordMode)
-            KeyboardMode.SYMBOLS_MORE -> buildSymbolsMoreRows(enterLabel, enterSubLabel)
+            KeyboardMode.SYMBOLS_MORE -> buildSymbolsMoreRows(enterLabel, enterSubLabel, isPasswordMode)
         }
     }
 
@@ -174,15 +197,48 @@ object LayoutSpec {
         sub: String,
         code: Char,
         flick: String = sub,
+        flickUp: String = "",
         w: Float = 1f,
         enHint: String = "",
+        longPressOptions: List<String> = emptyList(),
     ) = KeySpec(
         label = label,
         subLabel = sub,
         bottomRightLabel = enHint,
         flickLiteral = flick,
+        flickUpLiteral = flickUp,
         code = code.code,
         action = KeyAction.CHAR,
+        longPressOptions = longPressOptions,
+        weight = w,
+    )
+
+    private fun commaKeyZh(
+        w: Float,
+        commaFlickDownVoice: Boolean,
+        label: String = "，",
+    ): KeySpec = KeySpec(
+        label = label,
+        literal = label,
+        action = KeyAction.LITERAL_TEXT,
+        flickDownAction = if (commaFlickDownVoice) KeyAction.START_VOICE else null,
+        longPressOptions = KeyLongPressCatalog.COMMA_PUNCT_ZH,
+        longPressGridCols = KeyLongPressCatalog.COMMA_GRID_COLS,
+        longPressDefaultIndex = KeyLongPressCatalog.COMMA_PUNCT_ZH_DEFAULT_INDEX,
+        weight = w,
+    )
+
+    private fun commaKeyEn(
+        w: Float,
+        commaFlickDownVoice: Boolean,
+    ): KeySpec = KeySpec(
+        label = ",",
+        literal = ",",
+        action = KeyAction.LITERAL_TEXT,
+        flickDownAction = if (commaFlickDownVoice) KeyAction.START_VOICE else null,
+        longPressOptions = KeyLongPressCatalog.COMMA_PUNCT_EN,
+        longPressGridCols = KeyLongPressCatalog.COMMA_GRID_COLS,
+        longPressDefaultIndex = KeyLongPressCatalog.COMMA_PUNCT_EN_DEFAULT_INDEX,
         weight = w,
     )
 
@@ -210,6 +266,7 @@ object LayoutSpec {
         sub: String = "",
         flick: String = "",
         longPressAction: KeyAction? = null,
+        longPressOptions: List<String> = emptyList(),
         numericHighlight: Boolean = false,
     ) = KeySpec(
         label = label,
@@ -217,6 +274,7 @@ object LayoutSpec {
         flickLiteral = flick,
         action = KeyAction.LITERAL_TEXT,
         longPressAction = longPressAction,
+        longPressOptions = longPressOptions,
         weight = w,
         literal = text,
         isNumericHighlight = numericHighlight,
@@ -232,8 +290,26 @@ object LayoutSpec {
         )
     }
 
-    private fun numberRow(): List<KeySpec> =
-        listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0").map { lit(it) }
+    private fun numberRow(isPasswordMode: Boolean = false): List<KeySpec> =
+        listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0").map { digit ->
+            lit(
+                label = digit,
+                longPressOptions = if (isPasswordMode) emptyList() else KeyLongPressCatalog.digitOptions(digit),
+            )
+        }
+
+    /** Resolves (flickUp, flickDown) for opt-in dual-direction flick modes (shared across Zhuyin & QWERTY). */
+    private fun resolveDualFlickPair(
+        flickMode: Int,
+        sym: String,
+        alt: String,
+    ): Pair<String, String> = when (flickMode) {
+        KeyboardWanderPrefs.FLICK_MODE_UP_ALT_DOWN_SYM ->
+            if (alt.isNotEmpty()) alt to sym else "" to sym
+        KeyboardWanderPrefs.FLICK_MODE_UP_SYM_DOWN_ALT ->
+            if (alt.isNotEmpty()) sym to alt else sym to sym
+        else -> "" to sym
+    }
 
     private fun buildDaqianRows(
         enterLabel: String,
@@ -242,8 +318,39 @@ object LayoutSpec {
         withNumberRow: Boolean,
         showMixedEnHints: Boolean,
         simplifiedMode: Boolean,
+        commaFlickDownVoice: Boolean,
+        zhuyinFlickMode: Int,
     ): List<List<KeySpec>> {
-        fun eh(letter: String) = if (showMixedEnHints) letter else ""
+        fun dk(
+            label: String,
+            sym: String,
+            code: Char,
+            enLetter: String = "",
+            w: Float = 1f,
+        ): KeySpec {
+            val lpOpts = KeyLongPressCatalog.daqianOptions(code, sym)
+            val (flickUp, flickDown) = resolveDualFlickPair(zhuyinFlickMode, sym, enLetter)
+            val topSub = when {
+                zhuyinFlickMode == KeyboardWanderPrefs.FLICK_MODE_UP_ALT_DOWN_SYM && enLetter.isNotEmpty() -> enLetter
+                else -> sym
+            }
+            val bottomHint = when {
+                zhuyinFlickMode == KeyboardWanderPrefs.FLICK_MODE_UP_ALT_DOWN_SYM && enLetter.isNotEmpty() -> sym
+                zhuyinFlickMode == KeyboardWanderPrefs.FLICK_MODE_UP_SYM_DOWN_ALT && enLetter.isNotEmpty() -> enLetter
+                zhuyinFlickMode == KeyboardWanderPrefs.FLICK_MODE_OFF && showMixedEnHints -> enLetter
+                else -> ""
+            }
+            return k(
+                label = label,
+                sub = topSub,
+                code = code,
+                flick = flickDown,
+                flickUp = flickUp,
+                w = w,
+                enHint = bottomHint,
+                longPressOptions = lpOpts,
+            )
+        }
         val rows = mutableListOf<List<KeySpec>>()
         if (withNumberRow) {
             rows.add(numberRow())
@@ -251,46 +358,46 @@ object LayoutSpec {
         // Row 1: 10 equal columns (ㄅㄉˇˋㄓˊ˙ㄚㄞㄢ) — aligned 4x10 ChaoZhuyin/SwiftKey grid!
         rows.add(
             listOf(
-                k("ㄅ", if (withNumberRow) "" else "1", '1', if (withNumberRow) "" else "1"),
-                k("ㄉ", if (withNumberRow) "" else "2", '2', if (withNumberRow) "" else "2"),
-                k("ˇ", if (withNumberRow) "" else "3", '3', if (withNumberRow) "" else "3"),
-                k("ˋ", if (withNumberRow) "" else "4", '4', if (withNumberRow) "" else "4"),
-                k("ㄓ", if (withNumberRow) "" else "5", '5', if (withNumberRow) "" else "5"),
-                k("ˊ", if (withNumberRow) "" else "6", '6', if (withNumberRow) "" else "6"),
-                k("˙", if (withNumberRow) "" else "7", '7', if (withNumberRow) "" else "7"),
-                k("ㄚ", if (withNumberRow) "" else "8", '8', if (withNumberRow) "" else "8"),
-                k("ㄞ", if (withNumberRow) "" else "9", '9', if (withNumberRow) "" else "9"),
-                k("ㄢ", if (withNumberRow) "" else "0", '0', if (withNumberRow) "" else "0"),
+                dk("ㄅ", if (withNumberRow) "" else "1", '1'),
+                dk("ㄉ", if (withNumberRow) "" else "2", '2'),
+                dk("ˇ", if (withNumberRow) "" else "3", '3'),
+                dk("ˋ", if (withNumberRow) "" else "4", '4'),
+                dk("ㄓ", if (withNumberRow) "" else "5", '5'),
+                dk("ˊ", if (withNumberRow) "" else "6", '6'),
+                dk("˙", if (withNumberRow) "" else "7", '7'),
+                dk("ㄚ", if (withNumberRow) "" else "8", '8'),
+                dk("ㄞ", if (withNumberRow) "" else "9", '9'),
+                dk("ㄢ", if (withNumberRow) "" else "0", '0'),
             )
         )
-        // Row 2: 10 equal columns — Top-right = WYSIWYG long-press symbol; Bottom-right = optional QWERTY mixed-EN hint
+        // Row 2: 10 equal columns — WYSIWYG top-right / bottom-right flick legends + multi-option long-press capsule
         rows.add(
             listOf(
-                k("ㄆ", "@", 'q', enHint = eh("q")), k("ㄊ", "#", 'w', enHint = eh("w")), k("ㄍ", "$", 'e', enHint = eh("e")),
-                k("ㄐ", "%", 'r', enHint = eh("r")), k("ㄔ", "&", 't', enHint = eh("t")), k("ㄗ", "*", 'y', enHint = eh("y")),
-                k("ㄧ", "(", 'u', enHint = eh("u")), k("ㄛ", ")", 'i', enHint = eh("i")), k("ㄟ", "「", 'o', enHint = eh("o")),
-                k("ㄣ", "」", 'p', enHint = eh("p")),
+                dk("ㄆ", "@", 'q', "q"), dk("ㄊ", "#", 'w', "w"), dk("ㄍ", "$", 'e', "e"),
+                dk("ㄐ", "%", 'r', "r"), dk("ㄔ", "&", 't', "t"), dk("ㄗ", "*", 'y', "y"),
+                dk("ㄧ", "(", 'u', "u"), dk("ㄛ", ")", 'i', "i"), dk("ㄟ", "「", 'o', "o"),
+                dk("ㄣ", "」", 'p', "p"),
             )
         )
-        // Row 3: 10 equal columns — Top-right = WYSIWYG symbol; Bottom-right = optional QWERTY mixed-EN hint
+        // Row 3: 10 equal columns
         rows.add(
             listOf(
-                k("ㄇ", "！", 'a', enHint = eh("a")), k("ㄋ", "？", 's', enHint = eh("s")), k("ㄎ", "：", 'd', enHint = eh("d")),
-                k("ㄑ", "；", 'f', enHint = eh("f")), k("ㄕ", "、", 'g', enHint = eh("g")), k("ㄘ", "～", 'h', enHint = eh("h")),
-                k("ㄨ", "/", 'j', enHint = eh("j")), k("ㄜ", "+", 'k', enHint = eh("k")), k("ㄠ", "=", 'l', enHint = eh("l")),
-                k("ㄤ", "_", ';'),
+                dk("ㄇ", "！", 'a', "a"), dk("ㄋ", "？", 's', "s"), dk("ㄎ", "：", 'd', "d"),
+                dk("ㄑ", "；", 'f', "f"), dk("ㄕ", "、", 'g', "g"), dk("ㄘ", "～", 'h', "h"),
+                dk("ㄨ", "/", 'j', "j"), dk("ㄜ", "+", 'k', "k"), dk("ㄠ", "=", 'l', "l"),
+                dk("ㄤ", "_", ';'),
             )
         )
         // Row 4: 10 equal columns (ㄈㄌㄏㄒㄖㄙㄩㄝㄡㄥ) — aligned cleanly with Rows 1-3!
         rows.add(
             listOf(
-                k("ㄈ", "\"", 'z', enHint = eh("z")), k("ㄌ", "'", 'x', enHint = eh("x")), k("ㄏ", "[", 'c', enHint = eh("c")),
-                k("ㄒ", "]", 'v', enHint = eh("v")), k("ㄖ", "<", 'b', enHint = eh("b")), k("ㄙ", ">", 'n', enHint = eh("n")),
-                k("ㄩ", ":", 'm', enHint = eh("m")), k("ㄝ", "，", ','), k("ㄡ", "。", '.'),
-                k("ㄥ", "？", '/'),
+                dk("ㄈ", "\"", 'z', "z"), dk("ㄌ", "'", 'x', "x"), dk("ㄏ", "[", 'c', "c"),
+                dk("ㄒ", "]", 'v', "v"), dk("ㄖ", "<", 'b', "b"), dk("ㄙ", ">", 'n', "n"),
+                dk("ㄩ", ":", 'm', "m"), dk("ㄝ", "，", ','), dk("ㄡ", "。", '.'),
+                dk("ㄥ", "？", '/'),
             )
         )
-        // Row 5: Keyboard-Wander ergonomic bottom row ([中/En] [123 4-Way Flick] [，] [空白/一聲] [。] [ㄦ] [⌫] [↵/🔍])
+        // Row 5: Keyboard-Wander ergonomic bottom row ([中/En] [123 8-Way Flick] [，] [空白/一聲] [。] [ㄦ] [⌫] [↵/🔍])
         rows.add(
             buildList {
                 add(
@@ -303,7 +410,7 @@ object LayoutSpec {
                     )
                 )
                 add(fn("123", KeyAction.QUICK_FLICK_123, 1.12f))
-                add(lit("，", "，", 0.88f, longPressAction = KeyAction.START_VOICE))
+                add(commaKeyZh(0.88f, commaFlickDownVoice))
                 add(
                     KeySpec(
                         label = "空白 / 一聲",
@@ -313,7 +420,7 @@ object LayoutSpec {
                     )
                 )
                 add(lit("。", "。", 0.88f, longPressAction = KeyAction.TOGGLE_HANDWRITING))
-                add(k("ㄦ", "-", '-', "-", w = 0.96f))
+                add(dk("ㄦ", "-", '-', w = 0.96f))
                 add(fn("⌫", KeyAction.BACKSPACE, 1.30f))
                 if (showGlobeKey) {
                     add(fn("", KeyAction.MODE_IME_SWITCH, 0.70f))
@@ -358,6 +465,7 @@ object LayoutSpec {
         enterSubLabel: String,
         showGlobeKey: Boolean,
         simplifiedMode: Boolean,
+        commaFlickDownVoice: Boolean,
     ): List<List<KeySpec>> = listOf(
         listOf(
             lit("？", "？", 0.88f),
@@ -398,7 +506,7 @@ object LayoutSpec {
                 )
             )
             add(fn("123", KeyAction.QUICK_FLICK_123, 1.12f))
-            add(lit("，", "，", 0.88f, longPressAction = KeyAction.START_VOICE))
+            add(commaKeyZh(0.88f, commaFlickDownVoice))
             add(
                 KeySpec(
                     label = "空白 / 一聲",
@@ -423,6 +531,7 @@ object LayoutSpec {
         enterSubLabel: String,
         showGlobeKey: Boolean,
         simplifiedMode: Boolean,
+        commaFlickDownVoice: Boolean,
     ): List<List<KeySpec>> = listOf(
         listOf(
             lit("？", "？", 0.90f),
@@ -456,7 +565,7 @@ object LayoutSpec {
                 )
             )
             add(fn("123", KeyAction.QUICK_FLICK_123, 1.10f))
-            add(lit("：", "：", 0.82f, longPressAction = KeyAction.START_VOICE))
+            add(commaKeyZh(0.82f, commaFlickDownVoice, label = "："))
             add(
                 KeySpec(
                     label = "筆畫 · 空白",
@@ -481,20 +590,27 @@ object LayoutSpec {
         showGlobeKey: Boolean,
         isPasswordMode: Boolean = false,
         simplifiedMode: Boolean = false,
+        commaFlickDownVoice: Boolean = true,
+        englishFlickMode: Int = KeyboardWanderPrefs.FLICK_MODE_OFF,
     ): List<List<KeySpec>> {
         val uppercase = (shiftState != ShiftState.OFF)
         val row1Flicks = if (withNumberRow) "%^~|[]<>{}" else "1234567890"
         val row2Flicks = "@#&*-+=()"
         val row3Flicks = "_\$\"':;/"
 
-        fun qKey(ch: Char, flick: String = ""): KeySpec {
+        fun qKey(ch: Char, sym: String = ""): KeySpec {
             val c = if (uppercase) ch.uppercaseChar() else ch
+            val altCase = (if (uppercase) ch.lowercaseChar() else ch.uppercaseChar()).toString()
+            val lpOpts = if (isPasswordMode) emptyList() else KeyLongPressCatalog.qwertyOptions(ch, sym)
+            val (flickUp, flickDown) = resolveDualFlickPair(englishFlickMode, sym, altCase)
             return KeySpec(
                 label = c.toString(),
-                subLabel = flick,
-                flickLiteral = flick,
+                subLabel = sym,
+                flickLiteral = flickDown,
+                flickUpLiteral = flickUp,
                 code = c.code,
                 action = KeyAction.CHAR,
+                longPressOptions = lpOpts,
                 weight = 1f,
             )
         }
@@ -508,7 +624,7 @@ object LayoutSpec {
 
         val rows = mutableListOf<List<KeySpec>>()
         if (withNumberRow) {
-            rows.add(numberRow())
+            rows.add(numberRow(isPasswordMode))
         }
         rows.add("qwertyuiop".mapIndexed { i, ch -> qKey(ch, row1Flicks[i].toString()) })
         rows.add("asdfghjkl".mapIndexed { i, ch -> qKey(ch, row2Flicks[i].toString()) })
@@ -530,7 +646,7 @@ object LayoutSpec {
         rows.add(
             buildList {
                 if (isPasswordMode) {
-                    // Password Armor Mode: strictly lock out Zhuyin/QWERTY_EN switch and 4-Way Flick shortcuts!
+                    // Password Armor Mode: strictly lock out Zhuyin/QWERTY_EN switch and 8-Way Flick shortcuts!
                     add(fn("123", KeyAction.MODE_SYMBOLS, 1.20f))
                     add(lit("_", "_", 1.30f, sub = "-", flick = "-"))
                     add(lit(",", ",", 0.95f))
@@ -545,7 +661,7 @@ object LayoutSpec {
                         )
                     )
                     add(fn("123", KeyAction.QUICK_FLICK_123, 1.22f))
-                    add(lit(",", ",", 0.95f, longPressAction = KeyAction.START_VOICE))
+                    add(commaKeyEn(0.95f, commaFlickDownVoice))
                 }
                 add(
                     KeySpec(
@@ -576,6 +692,8 @@ object LayoutSpec {
         showGlobeKey: Boolean,
         simplifiedMode: Boolean,
         showMixedEnHints: Boolean,
+        commaFlickDownVoice: Boolean,
+        zhuyinFlickMode: Int = KeyboardWanderPrefs.FLICK_MODE_OFF,
     ): List<List<KeySpec>> {
         // 100% WYSIWYG mappings matching third_party/McBopomofo/Source/Engine/Mandarin/Mandarin.cpp
         fun legendOf(ch: Char): Pair<String, String> = if (!isHsu) {
@@ -607,15 +725,27 @@ object LayoutSpec {
         }
 
         val row1Flicks = if (withNumberRow) "%^~|[]<>{}" else "1234567890"
-        fun z26Key(ch: Char, flick: String = ""): KeySpec {
+        val row2Flicks = "@#&*-+=()"
+        val row3Flicks = "_\$\"':;/"
+        fun z26Key(ch: Char, sym: String = ""): KeySpec {
             val (mainLbl, secLbl) = legendOf(ch)
+            val enLetter = ch.toString()
+            val (flickUp, flickDown) = resolveDualFlickPair(zhuyinFlickMode, sym, enLetter)
+            val lpOpts = KeyLongPressCatalog.qwertyOptions(ch, sym)
             return KeySpec(
                 label = mainLbl,
-                subLabel = secLbl.ifEmpty { flick },
-                bottomRightLabel = if (showMixedEnHints) ch.toString() else ch.uppercaseChar().toString(),
-                flickLiteral = flick,
+                subLabel = secLbl.ifEmpty { sym },
+                bottomRightLabel = when {
+                    zhuyinFlickMode == KeyboardWanderPrefs.FLICK_MODE_UP_ALT_DOWN_SYM && sym.isNotEmpty() -> sym
+                    zhuyinFlickMode == KeyboardWanderPrefs.FLICK_MODE_UP_SYM_DOWN_ALT -> enLetter
+                    showMixedEnHints -> enLetter
+                    else -> ch.uppercaseChar().toString()
+                },
+                flickLiteral = flickDown,
+                flickUpLiteral = flickUp,
                 code = ch.code,
                 action = KeyAction.CHAR,
+                longPressOptions = lpOpts,
                 weight = 1f,
             )
         }
@@ -623,11 +753,11 @@ object LayoutSpec {
         val rows = mutableListOf<List<KeySpec>>()
         if (withNumberRow) rows.add(numberRow())
         rows.add("qwertyuiop".mapIndexed { i, ch -> z26Key(ch, row1Flicks[i].toString()) })
-        rows.add("asdfghjkl".map { ch -> z26Key(ch) })
+        rows.add("asdfghjkl".mapIndexed { i, ch -> z26Key(ch, row2Flicks[i].toString()) })
         rows.add(
             buildList {
                 add(fn("中排", KeyAction.CYCLE_ZH_MODE, 1.35f))
-                addAll("zxcvbnm".map { ch -> z26Key(ch) })
+                addAll("zxcvbnm".mapIndexed { i, ch -> z26Key(ch, row3Flicks[i].toString()) })
                 add(fn("⌫", KeyAction.BACKSPACE, 1.65f))
             }
         )
@@ -643,7 +773,7 @@ object LayoutSpec {
                     )
                 )
                 add(fn("123", KeyAction.QUICK_FLICK_123, 1.12f))
-                add(lit("，", "，", 0.85f, longPressAction = KeyAction.START_VOICE))
+                add(commaKeyZh(0.85f, commaFlickDownVoice))
                 add(
                     KeySpec(
                         label = if (isHsu) "許氏 · 一聲" else "倚天 · 一聲",
@@ -704,6 +834,7 @@ object LayoutSpec {
         showGlobeKey: Boolean,
         simplifiedMode: Boolean,
         doublePinyinScheme: Int,
+        commaFlickDownVoice: Boolean,
     ): List<List<KeySpec>> {
         val row1Flicks = if (withNumberRow) "%^~|[]<>{}" else "1234567890"
         val row2Flicks = "@#&*-+=()"
@@ -768,7 +899,7 @@ object LayoutSpec {
                     )
                 )
                 add(fn("123", KeyAction.QUICK_FLICK_123, 1.10f))
-                add(lit("，", "，", 0.84f, longPressAction = KeyAction.START_VOICE))
+                add(commaKeyZh(0.84f, commaFlickDownVoice))
                 add(
                     KeySpec(
                         label = spaceLabel,
@@ -868,12 +999,41 @@ object LayoutSpec {
     )
 
     /** Page 2 Symbols: Taiwan Chinese brackets, punctuation, currency & math */
-    private fun buildSymbolsMoreRows(enterLabel: String, enterSubLabel: String): List<List<KeySpec>> = listOf(
+    private fun buildSymbolsMoreRows(
+        enterLabel: String,
+        enterSubLabel: String,
+        isPasswordMode: Boolean = false,
+    ): List<List<KeySpec>> = listOf(
         listOf("「", "」", "『", "』", "《", "》", "【", "】", "（", "）").map { lit(it) },
-        listOf("，", "。", "、", "？", "！", "：", "；", "～", "…", "—").map { lit(it) },
+        listOf(
+            lit("，"), lit("。"), lit("、"), lit("？"), lit("！"),
+            lit("："), lit("；"), lit("～"),
+            lit(
+                "…",
+                "…",
+                sub = "……",
+                flick = "……",
+                longPressOptions = if (isPasswordMode) emptyList() else listOf("……", "…"),
+            ),
+            lit("—"),
+        ),
         listOf(
             fn("123", KeyAction.MODE_SYMBOLS, 1.35f),
-            lit("\""), lit("'"), lit("["), lit("]"), lit("{"), lit("}"), lit("\\"), lit("|"),
+            lit(
+                "\"",
+                "\"",
+                sub = if (isPasswordMode) "" else "“",
+                flick = if (isPasswordMode) "" else "“",
+                longPressOptions = if (isPasswordMode) emptyList() else listOf("“", "”", "\""),
+            ),
+            lit(
+                "'",
+                "'",
+                sub = if (isPasswordMode) "" else "‘",
+                flick = if (isPasswordMode) "" else "‘",
+                longPressOptions = if (isPasswordMode) emptyList() else listOf("‘", "’", "'"),
+            ),
+            lit("["), lit("]"), lit("{"), lit("}"), lit("\\"), lit("|"),
             fn("⌫", KeyAction.BACKSPACE, 1.50f),
         ),
         listOf(

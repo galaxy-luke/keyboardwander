@@ -48,6 +48,8 @@ class EncryptedVaultSection(
     private lateinit var userPhraseSearchEt: EditText
     private lateinit var userPhraseListContainer: LinearLayout
     private lateinit var boostSearchEt: EditText
+    private lateinit var boostCountSummaryTv: TextView
+    private lateinit var boostListScroll: android.widget.ScrollView
     private lateinit var boostListContainer: LinearLayout
     private lateinit var backupStatusTv: TextView
     private lateinit var externalImportStatusTv: TextView
@@ -546,15 +548,43 @@ class EncryptedVaultSection(
             },
         )
 
-        // Learned Words Inspector (single-entry forget, FLAG_SECURE UI only)
-        val boostTitleTv = TextView(activity).apply {
-            text = "已學詞彙檢視（單筆忘記）"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            typeface = Typeface.DEFAULT_BOLD
+        // Learned Words Inspector (top 300 inline preview + independent horizontal 20/page viewer)
+        val boostHeaderRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             setPadding(0, dp(10f), 0, dp(6f))
         }
-        themeAppliers.add { p -> boostTitleTv.setTextColor(p.appTextPrimary) }
-        parent.addView(boostTitleTv)
+        val boostTitleTv = TextView(activity).apply {
+            text = "已學詞彙檢視（前 300 筆 · 單筆忘記）"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val viewAllBoostsBtn = TextView(activity).apply {
+            text = "檢視全部 ▸"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(10f), dp(5f), dp(10f), dp(5f))
+            background = GradientDrawable().apply { cornerRadius = dp(999f).toFloat() }
+            setOnClickListener {
+                val intent = Intent(activity, LearnedVocabActivity::class.java).apply {
+                    putExtra(LearnedVocabActivity.EXTRA_NS_FILTER, selectedBoostNs)
+                    putExtra(
+                        LearnedVocabActivity.EXTRA_SEARCH_QUERY,
+                        if (::boostSearchEt.isInitialized) boostSearchEt.text.toString().trim() else "",
+                    )
+                }
+                activity.startActivity(intent)
+            }
+        }
+        themeAppliers.add { p ->
+            boostTitleTv.setTextColor(p.appTextPrimary)
+            viewAllBoostsBtn.setTextColor(p.accentText)
+            (viewAllBoostsBtn.background as? GradientDrawable)?.setColor(p.accentBg)
+        }
+        boostHeaderRow.addView(boostTitleTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        boostHeaderRow.addView(viewAllBoostsBtn)
+        parent.addView(boostHeaderRow)
 
         val boostNsRow = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -592,7 +622,7 @@ class EncryptedVaultSection(
             setPadding(0, 0, 0, dp(6f))
         }
         boostSearchEt = EditText(activity).apply {
-            hint = "搜尋已學字詞或讀音（可留空顯示前 30 筆）"
+            hint = "搜尋已學字詞或讀音（可留空顯示前 300 筆）"
             isSingleLine = true
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setPadding(dp(10f), dp(7f), dp(10f), dp(7f))
@@ -619,19 +649,50 @@ class EncryptedVaultSection(
         )
         parent.addView(boostSearchRow)
 
+        boostCountSummaryTv = TextView(activity).apply {
+            text = "載入已學詞彙中…"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setPadding(dp(2f), 0, dp(2f), dp(4f))
+        }
+        themeAppliers.add { p -> boostCountSummaryTv.setTextColor(p.appTextSecondary) }
+        parent.addView(boostCountSummaryTv)
+
         boostListContainer = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
+        }
+        boostListScroll = object : android.widget.ScrollView(activity) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val maxH = dp(320f)
+                val constrained = View.MeasureSpec.makeMeasureSpec(maxH, View.MeasureSpec.AT_MOST)
+                super.onMeasure(widthMeasureSpec, constrained)
+            }
+
+            override fun onTouchEvent(ev: android.view.MotionEvent?): Boolean {
+                if (ev != null && (canScrollVertically(1) || canScrollVertically(-1))) {
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                }
+                return super.onTouchEvent(ev)
+            }
+        }.apply {
+            isVerticalScrollBarEnabled = true
             background = GradientDrawable().apply { cornerRadius = dp(12f).toFloat() }
+            addView(
+                boostListContainer,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ),
+            )
         }
         themeAppliers.add { p ->
-            (boostListContainer.background as? GradientDrawable)?.apply {
+            (boostListScroll.background as? GradientDrawable)?.apply {
                 setColor(p.appSurface)
                 setStroke(dp(1f), p.appBorder)
             }
         }
         parent.addView(
-            boostListContainer,
+            boostListScroll,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 bottomMargin = dp(8f)
             },
@@ -740,14 +801,29 @@ class EncryptedVaultSection(
         val query = if (::boostSearchEt.isInitialized) boostSearchEt.text.toString() else ""
         val nsFilter = if (selectedBoostNs == "all") null else selectedBoostNs
         ioExecutor.execute {
+            val totalCount = EncryptedUserDb.countBoosts(
+                context = activity,
+                nsFilter = nsFilter,
+                searchQuery = query,
+            )
             val entries = EncryptedUserDb.queryBoosts(
                 context = activity,
                 nsFilter = nsFilter,
                 searchQuery = query,
-                limit = 30,
+                limit = 300,
+                offset = 0,
             )
             activity.runOnUiThread {
                 if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                if (::boostCountSummaryTv.isInitialized) {
+                    boostCountSummaryTv.text = when {
+                        totalCount == 0 -> "目前無符合條件的自動學習紀錄。"
+                        totalCount > entries.size ->
+                            "顯示前 ${entries.size} 筆（共 $totalCount 筆；點右上「檢視全部 ▸」以每頁 20 筆左右滑動瀏覽全部）"
+                        else ->
+                            "共 $totalCount 筆（點右上「檢視全部 ▸」可採每頁 20 筆左右滑動檢視）"
+                    }
+                }
                 renderBoostList(entries)
             }
         }

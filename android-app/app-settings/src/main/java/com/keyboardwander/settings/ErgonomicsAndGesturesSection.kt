@@ -379,7 +379,7 @@ class ErgonomicsAndGesturesSection(
         addBoundSwitch(
             parent = parent,
             title = "強制顯示頂部工具列（左右游標鍵與快速設定）",
-            subtitle = "關閉可隱藏上方橫條省空間（長壓 中/En 切繁簡、長壓 123 開設定、長壓逗號開語音、長壓句號開手寫）；開啟時若無語音按鈕將自動加寬左右游標鍵",
+            subtitle = "關閉可隱藏上方橫條省空間（長壓 中/En 切繁簡、長壓 123 撥快選、下滑逗號開語音、長壓逗號開標點盤、長壓句號開手寫）；開啟時若無語音按鈕將自動加寬左右游標鍵",
             selector = { it.showTopToolbar },
             mutator = { cur, on -> cur.copy(showTopToolbar = on) },
         )
@@ -387,7 +387,7 @@ class ErgonomicsAndGesturesSection(
         addBoundSwitch(
             parent = parent,
             title = "工具列顯示語音按鈕（翻譯鍵右側）",
-            subtitle = "於翻譯鍵 [a文] 正右側顯示語音按鈕（未下載離線包時點擊引導下載，密碼框與離線裝甲自動隱藏）；關閉後仍可長壓逗號鍵啟動離線語音",
+            subtitle = "於翻譯鍵 [a文] 正右側顯示語音按鈕（未下載離線包時點擊引導下載，密碼框與離線裝甲自動隱藏）；關閉後仍可下滑逗號鍵啟動離線語音",
             selector = { it.showToolbarVoiceIcon },
             mutator = { cur, on -> cur.copy(showToolbarVoiceIcon = on) },
         )
@@ -786,14 +786,6 @@ class ErgonomicsAndGesturesSection(
             subtitle = "中文插入「。」，英文插入「. 」",
             selector = { it.doubleSpacePeriod },
             mutator = { cur, on -> cur.copy(doubleSpacePeriod = on) },
-        )
-
-        addBoundSwitch(
-            parent = parent,
-            title = "向下撥動（下拉 Flick）輸入符號",
-            subtitle = "單指向下滑動鍵帽直接輸入右上角數字或標點",
-            selector = { it.flickDownSymbols },
-            mutator = { cur, on -> cur.copy(flickDownSymbols = on) },
         )
 
         addBoundSwitch(

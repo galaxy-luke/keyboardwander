@@ -48,6 +48,9 @@ data class KeyboardWanderPrefs(
     val recentEmojisCsv: String = "",         // Local recent Unicode emojis (never updated in Armor/Incognito)
     val doubleSpacePeriod: Boolean = true,
     val flickDownSymbols: Boolean = true,
+    val commaFlickDownVoice: Boolean = true,  // Flick-down on [，]/[,] launches voice (disabled in Password/Armor)
+    val zhuyinFlickMode: Int = FLICK_MODE_OFF, // 0=Off (down symbols only), 1=Up EN / Down Sym, 2=Up Sym / Down EN
+    val englishFlickMode: Int = FLICK_MODE_OFF, // 0=Off (down symbols only), 1=Up Uppercase / Down Sym, 2=Up Sym / Down Uppercase
     val showGlobeKey: Boolean = false,        // Off by default (system bar already shows globe)
     val showTopToolbar: Boolean = true,       // Show top utility bar (can hide completely)
     val toolbarAutoCollapse: Boolean = true,  // Collapse top bar when idle; auto-expands on copy/typing/tools
@@ -105,7 +108,10 @@ data class KeyboardWanderPrefs(
     }
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 19
+        const val CURRENT_SCHEMA_VERSION = 20
+        const val FLICK_MODE_OFF = 0
+        const val FLICK_MODE_UP_ALT_DOWN_SYM = 1
+        const val FLICK_MODE_UP_SYM_DOWN_ALT = 2
         const val DEFAULT_SUB_LABEL_SCALE_PERCENT = 100
         const val DEFAULT_KEY_GAP_DP = 3
         const val DEFAULT_ROW_GAP_DP = 5
@@ -421,6 +427,9 @@ data class KeyboardWanderPrefs(
                 recentEmojisCsv = p.getProperty("recentEmojisCsv")?.take(256).orEmpty(),
                 doubleSpacePeriod = p.getProperty("doubleSpacePeriod")?.toBooleanStrictOrNull() ?: true,
                 flickDownSymbols = p.getProperty("flickDownSymbols")?.toBooleanStrictOrNull() ?: true,
+                commaFlickDownVoice = p.getProperty("commaFlickDownVoice")?.toBooleanStrictOrNull() ?: true,
+                zhuyinFlickMode = p.getProperty("zhuyinFlickMode")?.toIntOrNull()?.coerceIn(0, 2) ?: FLICK_MODE_OFF,
+                englishFlickMode = p.getProperty("englishFlickMode")?.toIntOrNull()?.coerceIn(0, 2) ?: FLICK_MODE_OFF,
                 showGlobeKey = p.getProperty("showGlobeKey")?.toBooleanStrictOrNull() ?: false,
                 showTopToolbar = p.getProperty("showTopToolbar")?.toBooleanStrictOrNull() ?: true,
                 toolbarAutoCollapse = toolbarAutoCollapseDefault,
@@ -509,6 +518,9 @@ data class KeyboardWanderPrefs(
             setProperty("recentEmojisCsv", prefs.recentEmojisCsv)
             setProperty("doubleSpacePeriod", prefs.doubleSpacePeriod.toString())
             setProperty("flickDownSymbols", prefs.flickDownSymbols.toString())
+            setProperty("commaFlickDownVoice", prefs.commaFlickDownVoice.toString())
+            setProperty("zhuyinFlickMode", prefs.zhuyinFlickMode.coerceIn(0, 2).toString())
+            setProperty("englishFlickMode", prefs.englishFlickMode.coerceIn(0, 2).toString())
             setProperty("showGlobeKey", prefs.showGlobeKey.toString())
             setProperty("showTopToolbar", prefs.showTopToolbar.toString())
             setProperty("toolbarAutoCollapse", prefs.toolbarAutoCollapse.toString())

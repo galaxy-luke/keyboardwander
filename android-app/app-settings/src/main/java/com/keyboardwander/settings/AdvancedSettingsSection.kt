@@ -515,6 +515,7 @@ class AdvancedSettingsSection(
     private val expandedStates = LinkedHashMap<String, Boolean>()
 
     private val ergonomicsAndGesturesSection: ErgonomicsAndGesturesSection
+    private val quickInputSettingsSection: QuickInputSettingsSection
     private val flickCustomizerSection: FlickCustomizerSection
     private val themeGallerySection: ThemeGallerySection
     private val offlineAiModelsSection: OfflineAiModelsSection
@@ -548,6 +549,16 @@ class AdvancedSettingsSection(
             onLaunchLiveResize = onLaunchLiveResize,
             onPreviewHaptic = onPreviewHaptic,
             onPreviewSound = onPreviewSound,
+        )
+
+        quickInputSettingsSection = QuickInputSettingsSection(
+            context = activity,
+            initialPalette = activePalette,
+            initialPrefs = currentPrefs,
+            onMutatePrefs = onMutatePrefs,
+            onJumpToEightWayFlick = {
+                categoryExpanders["flick"]?.invoke(true)
+            },
         )
 
         flickCustomizerSection = FlickCustomizerSection(
@@ -597,6 +608,16 @@ class AdvancedSettingsSection(
             defaultExpanded = true,
         ) { body ->
             ergonomicsAndGesturesSection.buildErgonomicsInto(body)
+        }
+
+        addCollapsibleCategory(
+            id = "quick_input",
+            icon = SettingsIcon.SLIDERS,
+            title = "快捷輸入設定",
+            subtitle = "逗號標點盤與下滑麥克風 · 注音／英文雙向快滑（上滑／下滑）· 長按多選膠囊",
+            defaultExpanded = false,
+        ) { body ->
+            quickInputSettingsSection.buildInto(body)
         }
 
         addCollapsibleCategory(
@@ -738,6 +759,7 @@ class AdvancedSettingsSection(
             applier(palette)
         }
         ergonomicsAndGesturesSection.applyPalette(palette)
+        quickInputSettingsSection.applyPalette(palette)
         flickCustomizerSection.applyPalette(palette)
         themeGallerySection.applyPalette(palette)
         offlineAiModelsSection.applyPalette(palette)
@@ -746,6 +768,7 @@ class AdvancedSettingsSection(
     fun renderPrefs(prefs: KeyboardWanderPrefs) {
         currentPrefs = prefs
         ergonomicsAndGesturesSection.renderPrefs(prefs)
+        quickInputSettingsSection.renderPrefs(prefs)
         flickCustomizerSection.renderPrefs(prefs)
         themeGallerySection.renderPrefs(prefs)
         offlineAiModelsSection.renderPrefs(prefs)

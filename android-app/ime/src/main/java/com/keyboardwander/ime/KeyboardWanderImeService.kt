@@ -240,6 +240,8 @@ class KeyboardWanderImeService : InputMethodService() {
     private var lastGlideCommittedLen: Int = 0
     private var lastGlideAlternatives: List<String> = emptyList()
 
+    private fun isArmorOrPasswordLocked(): Boolean = armorActive || isPasswordField
+
     private fun isLearningBlocked(): Boolean = armorActive || manualIncognito || financialArmorCategory != null
 
     // Offline real-time translation state (strictly isolated :offline_ai ML Kit Translation + local OpenCC)
@@ -631,7 +633,7 @@ class KeyboardWanderImeService : InputMethodService() {
                 override fun isSimplifiedMode(): Boolean = simplifiedMode
                 override fun isUserUnlockedSafe(): Boolean = this@KeyboardWanderImeService.isUserUnlockedSafe()
                 override fun isDeviceLockedSafe(): Boolean = this@KeyboardWanderImeService.isDeviceLockedSafe()
-                override fun isArmorOrPasswordLocked(): Boolean = armorActive || isPasswordField
+                override fun isArmorOrPasswordLocked(): Boolean = this@KeyboardWanderImeService.isArmorOrPasswordLocked()
                 override fun onPrepareStartUi(targetMode: Int) {
                     mainHandler.removeCallbacks(idleUnbindRunnable)
                     closeVoiceModelPromptPanel()
@@ -1013,6 +1015,22 @@ class KeyboardWanderImeService : InputMethodService() {
                     handleGroupZhuyinPick(key, symbolIndex, wasDragged)
 
                 override fun onSecondarySymbol(literal: String) {
+                    if ((mode == KeyboardMode.QWERTY_EN || mode == KeyboardMode.QWERTY_PASSWORD) &&
+                        literal.length == 1 &&
+                        (literal[0] in 'A'..'Z' || literal[0] in 'a'..'z')
+                    ) {
+                        handleKeyTap(
+                            KeySpec(
+                                label = literal,
+                                code = literal[0].code,
+                                action = KeyAction.CHAR,
+                            ),
+                            0f,
+                            0f,
+                            SystemClock.elapsedRealtime(),
+                        )
+                        return
+                    }
                     markTypedInSession()
                     if (candidateBar.isClearAllConfirmShowing()) {
                         candidateBar.showClearAllConfirm(false)
@@ -4152,7 +4170,7 @@ class KeyboardWanderImeService : InputMethodService() {
                         segmentEditEnabled = prefs.zhuyinSegmentEditEnabled,
                         firstSymbolContextAssoc = prefs.zhuyinFirstSymbolContextAssoc,
                     ) or
-                    (if (shiftState != ShiftState.OFF) NativeCoreEngine.FLAG_SHIFT else 0) or
+                    (if (if (mode == KeyboardMode.QWERTY_EN) (key.code in 'A'.code..'Z'.code) else (shiftState != ShiftState.OFF)) NativeCoreEngine.FLAG_SHIFT else 0) or
                     NativeCoreEngine.FLAG_HAS_COORDS
                 syncPrecedingContextForFirstKey(isZhuyinMode)
                 val resp = engine?.processKey(NativeCoreEngine.KEY_CHAR, key.code, normX, normY, tsMs, flags)
@@ -4297,7 +4315,17 @@ class KeyboardWanderImeService : InputMethodService() {
         }
         val label = if (showNewlineNow) "換行 ↵" else actionDisplayName(appImeAction)
         val sub = if (showNewlineNow) "" else "↵"
-        keyboardView.setLayoutState(mode, shiftState, label, sub, showNewlineNow, simplifiedMode, visual, isPasswordField)
+        keyboardView.setLayoutState(
+            newMode = mode,
+            newShiftState = shiftState,
+            newEnterLabel = label,
+            newEnterSubLabel = sub,
+            isNewlineMode = showNewlineNow,
+            isSimplified = simplifiedMode,
+            newEnterVisual = visual,
+            isPasswordField = isPasswordField,
+            voiceBlocked = isArmorOrPasswordLocked(),
+        )
     }
 
     private fun insertDirectNewline() {
