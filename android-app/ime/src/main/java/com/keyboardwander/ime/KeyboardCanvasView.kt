@@ -339,6 +339,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
     }
     private val shadowRect = RectF()
     private val popupRect = RectF()
+    private val cornerLayoutOut = CornerLegendLayoutMath.Out()
     private val subBadgeRect = RectF()
     private val flickChipRect = RectF()
     private val flickShadowRect = RectF()
@@ -728,8 +729,22 @@ class KeyboardCanvasView(context: Context) : View(context) {
 
             val isShort = box.spec.label.length <= 1
             val hasCornerSub = box.spec.subLabel.isNotEmpty()
+            val isSimplifiedBadge = hasCornerSub && box.spec.action == KeyAction.MODE_TOGGLE_ZH_EN && simplifiedMode
+            val cornerStamp = if (!hasCornerSub) {
+                when {
+                    box.spec.action == KeyAction.QUICK_FLICK_123 -> stampFlickCross
+                    box.spec.action == KeyAction.SPACE && box.spec.label.startsWith("空白") -> stampMove
+                    box.spec.longPressAction == KeyAction.OPEN_SETTINGS -> stampSettings
+                    box.spec.longPressGridCols > 0 -> stampPunctGrid
+                    box.spec.longPressAction == KeyAction.START_VOICE -> stampMic
+                    box.spec.longPressAction == KeyAction.TOGGLE_HANDWRITING -> stampPen
+                    else -> null
+                }
+            } else {
+                null
+            }
             val hasBottomRight = box.spec.bottomRightLabel.isNotEmpty()
-            val hasBottomRightMic = box.spec.flickDownAction == KeyAction.START_VOICE
+            val hasBottomRightMic = !hasBottomRight && box.spec.flickDownAction == KeyAction.START_VOICE
             labelPaint.color = when {
                 isEnter || isCapsLock -> colEnterFg
                 isSingleShift -> colSymNavFg
@@ -737,7 +752,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 isSymNav -> colSymNavFg
                 else -> colKeyFg
             }
-            var targetSize = when {
+            val desiredMainPx = when {
                 isNumpadDigit -> 23f * fontScale * density
                 isBackspace -> 21f * fontScale * density
                 isEnter -> 16.5f * fontScale * density
@@ -747,114 +762,88 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 else -> 13.5f * fontScale * density
             }
             val contentRect = box.rect
-            // Safe-zone bounding-box clamp: even at 140% font scale or 160% corner symbol scale,
-            // main glyphs NEVER collide with top-right OR bottom-right corner symbols/legends!
-            val baseSubDp = (8.5f + (fontScale - 1f) * 2.5f).coerceIn(8.0f, 10.2f)
-            val baseBottomDp = (8.0f + (fontScale - 1f) * 1.5f).coerceIn(7.8f, 9.2f)
-            val hasDualCorners = (hasCornerSub || box.spec.longPressGridCols > 0) && (hasBottomRight || hasBottomRightMic)
-            val maxSubPx = if (hasDualCorners) {
-                (contentRect.height() * 0.34f).coerceAtLeast(9f * density)
-            } else {
-                (contentRect.height() * 0.38f).coerceAtLeast(10f * density)
-            }
-            val subSize = (baseSubDp * subScale * density).coerceIn(6.5f * density, minOf(15.5f * density, maxSubPx))
-            val bottomSize = (baseBottomDp * subScale * density).coerceIn(6.5f * density, minOf(14.5f * density, maxSubPx))
-            val safeMaxH = when {
-                isEnter -> contentRect.height() * 0.78f
-                hasCornerSub && hasBottomRight -> (contentRect.height() - maxOf(subSize, bottomSize) - 4f * density).coerceAtLeast(11f * density)
-                hasCornerSub || hasBottomRight -> (contentRect.height() - (if (hasCornerSub) subSize else bottomSize) - 5f * density).coerceAtLeast(11f * density)
-                else -> contentRect.height() * 0.78f
-            }
-            if (targetSize > safeMaxH) {
-                targetSize = safeMaxH
-            }
-            labelPaint.textSize = targetSize
-            val maxW = contentRect.width() * when {
-                (hasCornerSub || hasBottomRight) && !isEnter && isShort -> 0.66f
-                else -> 0.86f
-            }
+            CornerLegendLayoutMath.solve(
+                out = cornerLayoutOut,
+                keyWidth = contentRect.width(),
+                keyHeight = contentRect.height(),
+                density = density,
+                fontScale = fontScale,
+                subScale = subScale,
+                desiredMainPx = desiredMainPx,
+                isShort = isShort,
+                isEnter = isEnter,
+                hasTopText = hasCornerSub,
+                hasTopIcon = cornerStamp != null,
+                isSimplifiedBadge = isSimplifiedBadge,
+                hasBottomText = hasBottomRight,
+                hasBottomIcon = hasBottomRightMic,
+            )
+
+            labelPaint.textSize = cornerLayoutOut.mainSizePx
             val measured = labelPaint.measureText(box.spec.label)
-            if (measured > maxW && measured > 0f) {
-                labelPaint.textSize = labelPaint.textSize * (maxW / measured)
+            if (measured > cornerLayoutOut.mainMaxWidthPx && measured > 0f) {
+                labelPaint.textSize = labelPaint.textSize * (cornerLayoutOut.mainMaxWidthPx / measured)
             }
 
-            // Shift main glyph cleanly into left safe-zone when right-edge corner legends exist
-            val mainX = if ((hasCornerSub || hasBottomRight || hasBottomRightMic) && !isEnter && isShort) {
-                contentRect.centerX() - (3.2f * density).coerceAtMost(contentRect.width() * 0.11f)
-            } else {
-                contentRect.centerX()
-            }
-            val mainYOffset = when {
-                isEnter && hasCornerSub -> 3f * density
-                hasCornerSub && hasBottomRight -> 0.5f * density
-                hasCornerSub -> (subSize * 0.42f).coerceAtMost(5.5f * density)
-                else -> 0f
-            }
-            val textY = contentRect.centerY() + mainYOffset - (labelPaint.descent() + labelPaint.ascent()) * 0.5f
+            val mainX = contentRect.centerX() + cornerLayoutOut.mainCenterXOffsetPx
+            val textY = contentRect.centerY() + cornerLayoutOut.mainCenterYOffsetPx -
+                (labelPaint.descent() + labelPaint.ascent()) * 0.5f
             canvas.drawText(box.spec.label, mainX, textY, labelPaint)
 
+            val padTop = cornerLayoutOut.padTopPx
+            val padBottom = cornerLayoutOut.padBottomPx
+            val padRight = cornerLayoutOut.padRightPx
+
             if (hasCornerSub) {
-                if (box.spec.action == KeyAction.MODE_TOGGLE_ZH_EN && simplifiedMode) {
-                    // High-contrast theme-matched highlight pill for Simplified mode ("簡") on [中/En]
-                    val badgeW = (14.5f * subScale).coerceIn(11.0f, 20.5f) * density
-                    val badgeH = (11.5f * subScale).coerceIn(9.0f, 16.0f) * density
-                    val bRight = contentRect.right - 1.5f * density
-                    val bTop = contentRect.top + 1.5f * density
+                if (isSimplifiedBadge) {
+                    val badgeW = cornerLayoutOut.topBadgeW
+                    val badgeH = cornerLayoutOut.topBadgeH
+                    val bRight = contentRect.right - padRight
+                    val bTop = contentRect.top + padTop
                     subBadgeRect.set(bRight - badgeW, bTop, bRight, bTop + badgeH)
                     canvas.drawRoundRect(subBadgeRect, 3.5f * density, 3.5f * density, subBadgePaint)
-                    subBadgeTextPaint.textSize = (9.0f * subScale).coerceIn(7.0f, 13.0f) * density
+                    subBadgeTextPaint.textSize = (badgeH * 0.78f).coerceAtLeast(6.0f * density)
                     val by = subBadgeRect.centerY() - (subBadgeTextPaint.descent() + subBadgeTextPaint.ascent()) * 0.5f
                     canvas.drawText(box.spec.subLabel, subBadgeRect.centerX(), by, subBadgeTextPaint)
                 } else {
                     subLabelPaint.color = if (isEnter || isCapsLock) colSubEnterFg else colSubKeyFg
-                    subLabelPaint.textSize = if (isEnter || isCapsLock) (8.8f * subScale).coerceIn(7.0f, 13.5f) * density else subSize
+                    subLabelPaint.textSize = cornerLayoutOut.topTextSizePx
+                    val topBaselineY = contentRect.top + padTop - subLabelPaint.ascent()
                     canvas.drawText(
                         box.spec.subLabel,
-                        contentRect.right - 2.2f * density,
-                        contentRect.top + subLabelPaint.textSize + 1.2f * density,
+                        contentRect.right - padRight,
+                        topBaselineY,
                         subLabelPaint,
                     )
                 }
-            } else {
-                val cornerStamp = when {
-                    box.spec.action == KeyAction.QUICK_FLICK_123 -> stampFlickCross
-                    box.spec.action == KeyAction.SPACE && box.spec.label.startsWith("空白") -> stampMove
-                    box.spec.longPressAction == KeyAction.OPEN_SETTINGS -> stampSettings
-                    box.spec.longPressGridCols > 0 -> stampPunctGrid
-                    box.spec.longPressAction == KeyAction.START_VOICE -> stampMic
-                    box.spec.longPressAction == KeyAction.TOGGLE_HANDWRITING -> stampPen
-                    else -> null
-                }
-                if (cornerStamp != null) {
-                    iconStrokePaint.color = colSubKeyFg
-                    val maxIconDp = if (hasDualCorners) 13.0f else 14.5f
-                    val iconSz = (9.5f * subScale).coerceIn(7.0f, maxIconDp) * density
-                    cornerStamp.draw(
-                        canvas,
-                        box.rect.right - iconSz * 0.65f - 2f * density,
-                        box.rect.top + iconSz * 0.65f + 2f * density,
-                        iconSz,
-                        iconStrokePaint,
-                    )
-                }
+            } else if (cornerStamp != null) {
+                iconStrokePaint.color = colSubKeyFg
+                val iconSz = cornerLayoutOut.topIconSizePx
+                cornerStamp.draw(
+                    canvas,
+                    contentRect.right - padRight - iconSz * 0.5f,
+                    contentRect.top + padTop + iconSz * 0.5f,
+                    iconSz,
+                    iconStrokePaint,
+                )
             }
 
             if (hasBottomRight) {
-                bottomRightHintPaint.textSize = bottomSize
+                bottomRightHintPaint.textSize = cornerLayoutOut.bottomTextSizePx
+                val bottomBaselineY = contentRect.bottom - padBottom - bottomRightHintPaint.descent()
                 canvas.drawText(
                     box.spec.bottomRightLabel,
-                    box.rect.right - 2.6f * density,
-                    box.rect.bottom - 2.6f * density,
+                    contentRect.right - padRight,
+                    bottomBaselineY,
                     bottomRightHintPaint,
                 )
             } else if (hasBottomRightMic) {
                 iconStrokePaint.color = colSubKeyFg
-                val maxIconDp = if (hasDualCorners) 13.0f else 14.5f
-                val iconSz = (9.5f * subScale).coerceIn(7.0f, maxIconDp) * density
+                val iconSz = cornerLayoutOut.bottomIconSizePx
                 stampMic.draw(
                     canvas,
-                    box.rect.right - iconSz * 0.65f - 2f * density,
-                    box.rect.bottom - iconSz * 0.65f - 2f * density,
+                    contentRect.right - padRight - iconSz * 0.5f,
+                    contentRect.bottom - padBottom - iconSz * 0.5f,
                     iconSz,
                     iconStrokePaint,
                 )
