@@ -746,14 +746,21 @@ class KeyboardCanvasView(context: Context) : View(context) {
             }
             val contentRect = box.rect
             // Safe-zone bounding-box clamp: even at 140% font scale or 160% corner symbol scale,
-            // main glyphs NEVER collide with top-right corner long-press symbols OR bottom-right legends!
+            // main glyphs NEVER collide with top-right OR bottom-right corner symbols/legends!
             val baseSubDp = (8.5f + (fontScale - 1f) * 2.5f).coerceIn(8.0f, 10.2f)
-            val maxSubPx = (contentRect.height() * 0.38f).coerceAtLeast(10f * density)
-            val subSize = (baseSubDp * subScale * density).coerceIn(6.5f * density, minOf(15.5f * density, maxSubPx))
-            val safeMaxH = if (hasCornerSub && !isEnter) {
-                (contentRect.height() - subSize - 5f * density).coerceAtLeast(11f * density)
+            val baseBottomDp = (8.0f + (fontScale - 1f) * 1.5f).coerceIn(7.8f, 9.2f)
+            val maxSubPx = if (hasCornerSub && hasBottomRight) {
+                (contentRect.height() * 0.34f).coerceAtLeast(9f * density)
             } else {
-                contentRect.height() * 0.78f
+                (contentRect.height() * 0.38f).coerceAtLeast(10f * density)
+            }
+            val subSize = (baseSubDp * subScale * density).coerceIn(6.5f * density, minOf(15.5f * density, maxSubPx))
+            val bottomSize = (baseBottomDp * subScale * density).coerceIn(6.5f * density, minOf(14.5f * density, maxSubPx))
+            val safeMaxH = when {
+                isEnter -> contentRect.height() * 0.78f
+                hasCornerSub && hasBottomRight -> (contentRect.height() - maxOf(subSize, bottomSize) - 4f * density).coerceAtLeast(11f * density)
+                hasCornerSub || hasBottomRight -> (contentRect.height() - (if (hasCornerSub) subSize else bottomSize) - 5f * density).coerceAtLeast(11f * density)
+                else -> contentRect.height() * 0.78f
             }
             if (targetSize > safeMaxH) {
                 targetSize = safeMaxH
@@ -837,7 +844,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
             }
 
             if (hasBottomRight) {
-                bottomRightHintPaint.textSize = (8.0f + (fontScale - 1f) * 1.5f).coerceIn(7.8f, 9.2f) * density
+                bottomRightHintPaint.textSize = bottomSize
                 canvas.drawText(
                     box.spec.bottomRightLabel,
                     box.rect.right - 2.6f * density,

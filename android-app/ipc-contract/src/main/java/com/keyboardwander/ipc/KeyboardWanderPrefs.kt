@@ -17,7 +17,7 @@ import java.util.Properties
 data class KeyboardWanderPrefs(
     val heightPercent: Int = 100,             // 75..140
     val fontScalePercent: Int = 100,          // 80..140
-    val subLabelScalePercent: Int = DEFAULT_SUB_LABEL_SCALE_PERCENT, // 70..160 % top-right corner sub-symbol & stamp scale
+    val subLabelScalePercent: Int = DEFAULT_SUB_LABEL_SCALE_PERCENT, // 70..160 % top-right & bottom-right corner sub-symbol & stamp scale
     val keyCornerRadiusDp: Int = 5,           // 0..14 dp customizable keycap corner radius
     val keyGapDp: Int = DEFAULT_KEY_GAP_DP,   // 0..10 dp horizontal inter-key gap (expands smart boundary sensing zone)
     val rowGapDp: Int = DEFAULT_ROW_GAP_DP,   // 0..12 dp vertical inter-row gap (expands smart boundary sensing zone)

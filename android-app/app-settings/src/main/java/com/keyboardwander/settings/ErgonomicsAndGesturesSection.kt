@@ -264,8 +264,8 @@ class ErgonomicsAndGesturesSection(
         val updateSubLabelScaleSlider = AdvancedSectionUi.addHairlineSliderRow(
             context = context,
             parent = parent,
-            label = "右上角副符號大小",
-            subtitle = "獨立調整按鍵右上角數字、標點與長按小圖示大小（預設 100%，自動保留主字安全間距不重疊）。",
+            label = "角符號大小",
+            subtitle = "同步調整按鍵右上角與右下角符號（含長按小圖示、雙向快滑與英文提示）大小（預設 100%，自動保留安全間距不重疊）。",
             minVal = 70,
             maxVal = 160,
             initial = currentPrefs.subLabelScalePercent,
