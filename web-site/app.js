@@ -125,6 +125,116 @@
     });
   });
 
+  // 1e. Mobile Swipe-Card Carousels (for dense reference tables; desktop remains untouched tables)
+  document.querySelectorAll(".table-wrap.swipe-cards").forEach((wrap) => {
+    const tbody = wrap.querySelector("tbody");
+    if (!tbody) return;
+    const cards = Array.from(tbody.querySelectorAll(":scope > tr"));
+    const total = cards.length;
+    if (total <= 1) return;
+
+    const label = wrap.getAttribute("data-swipe-label") || "卡片";
+    const bar = document.createElement("div");
+    bar.className = "swipe-hint-bar";
+
+    const hint = document.createElement("span");
+    hint.className = "swipe-hint-text";
+    const arrow = document.createElement("span");
+    arrow.className = "swipe-arrow";
+    arrow.setAttribute("aria-hidden", "true");
+    arrow.textContent = "⇄";
+    const hintText = document.createElement("span");
+    hintText.textContent = `左右滑動瀏覽${label}`;
+    hint.append(arrow, hintText);
+
+    const nav = document.createElement("div");
+    nav.className = "swipe-nav";
+
+    const prevBtn = document.createElement("button");
+    prevBtn.type = "button";
+    prevBtn.className = "swipe-nav-btn";
+    prevBtn.setAttribute("aria-label", `上一張${label}`);
+    prevBtn.textContent = "‹";
+
+    const counter = document.createElement("span");
+    counter.className = "swipe-counter";
+    counter.textContent = `1 / ${total}`;
+
+    const nextBtn = document.createElement("button");
+    nextBtn.type = "button";
+    nextBtn.className = "swipe-nav-btn";
+    nextBtn.setAttribute("aria-label", `下一張${label}`);
+    nextBtn.textContent = "›";
+
+    nav.append(prevBtn, counter, nextBtn);
+    bar.append(hint, nav);
+    wrap.insertBefore(bar, wrap.firstChild);
+
+    let dotsWrap = null;
+    let dots = [];
+    if (total <= 18) {
+      dotsWrap = document.createElement("div");
+      dotsWrap.className = "swipe-dots";
+      dotsWrap.setAttribute("aria-hidden", "true");
+      dots = cards.map((_, idx) => {
+        const dot = document.createElement("button");
+        dot.type = "button";
+        dot.className = idx === 0 ? "swipe-dot is-active" : "swipe-dot";
+        dot.tabIndex = -1;
+        dot.addEventListener("click", () => goTo(idx));
+        dotsWrap.appendChild(dot);
+        return dot;
+      });
+      wrap.appendChild(dotsWrap);
+    }
+
+    let activeIdx = 0;
+    const syncUi = (idx) => {
+      activeIdx = Math.max(0, Math.min(total - 1, idx));
+      counter.textContent = `${activeIdx + 1} / ${total}`;
+      prevBtn.disabled = activeIdx === 0;
+      nextBtn.disabled = activeIdx === total - 1;
+      dots.forEach((d, i) => d.classList.toggle("is-active", i === activeIdx));
+    };
+
+    const goTo = (idx) => {
+      const clamped = Math.max(0, Math.min(total - 1, idx));
+      const target = cards[clamped];
+      if (!target) return;
+      tbody.scrollTo({ left: target.offsetLeft - tbody.offsetLeft, behavior: "smooth" });
+      syncUi(clamped);
+    };
+
+    prevBtn.addEventListener("click", () => goTo(activeIdx - 1));
+    nextBtn.addEventListener("click", () => goTo(activeIdx + 1));
+
+    let rafId = 0;
+    tbody.addEventListener(
+      "scroll",
+      () => {
+        if (rafId) return;
+        rafId = requestAnimationFrame(() => {
+          rafId = 0;
+          const scrollLeft = tbody.scrollLeft;
+          const baseLeft = tbody.offsetLeft;
+          let nearest = 0;
+          let minDist = Infinity;
+          for (let i = 0; i < cards.length; i++) {
+            const dist = Math.abs(cards[i].offsetLeft - baseLeft - scrollLeft);
+            if (dist < minDist) {
+              minDist = dist;
+              nearest = i;
+            }
+          }
+          if (nearest !== activeIdx) syncUi(nearest);
+        });
+      },
+      { passive: true },
+    );
+
+    syncUi(0);
+  });
+
   // 2. Contact Us Form -> Cloudflare Worker + D1 (POST /api/contact)
   const form = document.getElementById("contactForm");
   if (!form) return;

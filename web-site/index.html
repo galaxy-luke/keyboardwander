@@ -8,7 +8,7 @@
   <title>鍵盤漫遊 Keyboard-Wander — 鍵盤零聯網・預設離線抗量子隱私輸入法</title>
   <meta name="description" content="鍵盤漫遊（Keyboard-Wander）是為極致隱私打造的純原生 Android 輸入法：注音、拼音、雙拼、五筆畫、中英滑行、8 方向智慧邊界感應、離線語音、草書手寫與即時翻譯；鍵盤核心物理零聯網、預設離線、零廣告、抗量子雙簽章驗證。" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/styles.css?v=20261223-cards" />
 </head>
 <body>
   <header class="site-header">
@@ -270,7 +270,7 @@
           <p>App 預設秉持資料安全第一性原則，點擊麥克風即刻全程收音、即時轉寫不漏字，所有離線模型於飛航模式也能運作；連線服務僅限手動下載驗證包，或於您自主開啟「Google 系統語音辨識」時在鍵盤內直接轉寫。</p>
         </div>
 
-        <div class="table-wrap" style="margin-bottom:18px;">
+        <div class="table-wrap swipe-cards" data-swipe-label="離線引擎與功能" style="margin-bottom:18px;">
           <table>
             <thead>
               <tr>
@@ -282,34 +282,34 @@
             </thead>
             <tbody>
               <tr>
-                <td><strong>中階 · Zipformer-CTC 2025 中文主力</strong></td>
-                <td>Apache-2.0（k2-fsa / sherpa-onnx）</td>
-                <td>~350 MB</td>
-                <td>高準度純中文、零幻覺、速度快且記憶體較省（預設離線引擎）</td>
+                <td class="swipe-card-title"><strong>中階 · Zipformer-CTC 2025 中文主力</strong></td>
+                <td data-label="授權與來源">Apache-2.0（k2-fsa / sherpa-onnx）</td>
+                <td data-label="選配大小" class="swipe-card-badge"><span>~350 MB</span></td>
+                <td data-label="特色說明">高準度純中文、零幻覺、速度快且記憶體較省（預設離線引擎）</td>
               </tr>
               <tr>
-                <td><strong>旗艦 · FireRedASR2-CTC 高精中英</strong></td>
-                <td>Apache-2.0（FireRedTeam / sherpa-onnx）</td>
-                <td>~740 MB</td>
-                <td>中英夾雜與抗口音準度最強、工業級零幻覺</td>
+                <td class="swipe-card-title"><strong>旗艦 · FireRedASR2-CTC 高精中英</strong></td>
+                <td data-label="授權與來源">Apache-2.0（FireRedTeam / sherpa-onnx）</td>
+                <td data-label="選配大小" class="swipe-card-badge"><span>~740 MB</span></td>
+                <td data-label="特色說明">中英夾雜與抗口音準度最強、工業級零幻覺</td>
               </tr>
               <tr>
-                <td><strong>Google 系統語音（自主選用）</strong></td>
-                <td>Android 系統內建語音輸入服務</td>
-                <td>0 MB</td>
-                <td>預設關閉；自主開啟後直接於鍵盤內建語音列即時轉寫、不跳離畫面，連線僅限 Google 系統語音服務使用</td>
+                <td class="swipe-card-title"><strong>Google 系統語音（自主選用）</strong></td>
+                <td data-label="授權與來源">Android 系統內建語音輸入服務</td>
+                <td data-label="選配大小" class="swipe-card-badge"><span>0 MB</span></td>
+                <td data-label="特色說明">預設關閉；自主開啟後直接於鍵盤內建語音列即時轉寫、不跳離畫面，連線僅限 Google 系統語音服務使用</td>
               </tr>
               <tr>
-                <td><strong>離線全螢幕草書手寫</strong></td>
-                <td>Google ML Kit Digital Ink (19.0.0)</td>
-                <td>~18 MB</td>
-                <td>支援長輩草書連寫、全螢幕書寫與生僻字自動標註注音讀音</td>
+                <td class="swipe-card-title"><strong>離線全螢幕草書手寫</strong></td>
+                <td data-label="授權與來源">Google ML Kit Digital Ink (19.0.0)</td>
+                <td data-label="選配大小" class="swipe-card-badge"><span>~18 MB</span></td>
+                <td data-label="特色說明">支援長輩草書連寫、全螢幕書寫與生僻字自動標註注音讀音</td>
               </tr>
               <tr>
-                <td><strong>離線雙語即時翻譯</strong></td>
-                <td>Google ML Kit On-Device Translate</td>
-                <td>每語 ~30 MB</td>
-                <td>邊打中文邊即時輸出外文，密碼框與裝甲態自動停用</td>
+                <td class="swipe-card-title"><strong>離線雙語即時翻譯</strong></td>
+                <td data-label="授權與來源">Google ML Kit On-Device Translate</td>
+                <td data-label="選配大小" class="swipe-card-badge"><span>每語 ~30 MB</span></td>
+                <td data-label="特色說明">邊打中文邊即時輸出外文，密碼框與裝甲態自動停用</td>
               </tr>
             </tbody>
           </table>
@@ -399,7 +399,7 @@
             <h3 style="margin:0 0 6px;font-size:1.22rem;">進階操作手勢 ＆ 常用設定速查表</h3>
             <p>打開 App 頂部「教學」分頁也可隨時搭配圖示複習；以下整理最常查詢的實用技巧與開關路徑。</p>
           </div>
-          <div class="table-wrap">
+          <div class="table-wrap swipe-cards" data-swipe-label="進階操作與設定">
             <table>
               <thead>
                 <tr>
@@ -410,89 +410,89 @@
               </thead>
               <tbody>
                 <tr>
-                  <td><strong>按鍵防誤觸 ＆ 空白區智慧邊界感應</strong></td>
-                  <td><code>進階</code> → <code>中文輸入法、鍵盤尺寸與手感</code> → <strong>空白區智慧邊界感應（8 方向比重，防壓空）</strong></td>
-                  <td>預設依按壓點 8 方向比重判定按鍵減少壓空，並可自訂左右間隙（0–10 dp）與上下列距（0–12 dp）擴大感應空間；關閉後改用最近邊緣距離判定</td>
+                  <td class="swipe-card-title"><strong>按鍵防誤觸 ＆ 空白區智慧邊界感應</strong></td>
+                  <td data-label="使用方式或設定路徑"><code>進階</code> → <code>中文輸入法、鍵盤尺寸與手感</code> → <strong>空白區智慧邊界感應（8 方向比重，防壓空）</strong></td>
+                  <td data-label="效果說明">預設依按壓點 8 方向比重判定按鍵減少壓空，並可自訂左右間隙（0–10 dp）與上下列距（0–12 dp）擴大感應空間；關閉後改用最近邊緣距離判定</td>
                 </tr>
                 <tr>
-                  <td><strong>八方向十字快捷盤</strong></td>
-                  <td>長按 <code>[123]</code> 並往八個方向拖曳放開；路徑：<code>進階</code> → <code>八方向十字快捷鍵自訂</code></td>
-                  <td>預設：←設定 · ↖翻譯 · ↑語音 · ↗手寫 · →剪貼簿 · ↘尺寸 · ↓隱身（左下防誤觸預設停用，皆可自訂）</td>
+                  <td class="swipe-card-title"><strong>八方向十字快捷盤</strong></td>
+                  <td data-label="使用方式或設定路徑">長按 <code>[123]</code> 並往八個方向拖曳放開；路徑：<code>進階</code> → <code>八方向十字快捷鍵自訂</code></td>
+                  <td data-label="效果說明">預設：←設定 · ↖翻譯 · ↑語音 · ↗手寫 · →剪貼簿 · ↘尺寸 · ↓隱身（左下防誤觸預設停用，皆可自訂）</td>
                 </tr>
                 <tr>
-                  <td><strong>游標微調 ＆ 整詞刪除</strong></td>
-                  <td><code>空白鍵</code> 左右滑動（或長按開啟四向觸控板）；<code>退格鍵 ⌫</code> 往左滑動</td>
-                  <td>免點小字精準移動游標；左滑退格一次刪詞，誤刪時上方工具列提供一鍵復原</td>
+                  <td class="swipe-card-title"><strong>游標微調 ＆ 整詞刪除</strong></td>
+                  <td data-label="使用方式或設定路徑"><code>空白鍵</code> 左右滑動（或長按開啟四向觸控板）；<code>退格鍵 ⌫</code> 往左滑動</td>
+                  <td data-label="效果說明">免點小字精準移動游標；左滑退格一次刪詞，誤刪時上方工具列提供一鍵復原</td>
                 </tr>
                 <tr>
-                  <td><strong>鍵盤快捷長按鍵</strong></td>
-                  <td>長按 <code>[中/En]</code>、<code>[，]</code>、<code>[。]</code> 或字鍵下拉</td>
-                  <td>長按 <code>[中/En]</code> 切換繁簡、長按 <code>[，]</code> 開語音、長按 <code>[。]</code> 開手寫、按鍵下拉快速輸入副符號</td>
+                  <td class="swipe-card-title"><strong>鍵盤快捷長按鍵</strong></td>
+                  <td data-label="使用方式或設定路徑">長按 <code>[中/En]</code>、<code>[，]</code>、<code>[。]</code> 或字鍵下拉</td>
+                  <td data-label="效果說明">長按 <code>[中/En]</code> 切換繁簡、長按 <code>[，]</code> 開語音、長按 <code>[。]</code> 開手寫、按鍵下拉快速輸入副符號</td>
                 </tr>
                 <tr>
-                  <td><strong>關閉注音單一音／首碼簡拼</strong></td>
-                  <td><code>進階</code> → <code>中文輸入法、鍵盤尺寸與手感</code> → <strong>注音首碼簡拼與無聲調即時聯想</strong></td>
-                  <td>關閉後必須完整輸入聲調（含一聲空白鍵）才顯示候選字，未打聲調前僅保留純注音符號</td>
+                  <td class="swipe-card-title"><strong>關閉注音單一音／首碼簡拼</strong></td>
+                  <td data-label="使用方式或設定路徑"><code>進階</code> → <code>中文輸入法、鍵盤尺寸與手感</code> → <strong>注音首碼簡拼與無聲調即時聯想</strong></td>
+                  <td data-label="效果說明">關閉後必須完整輸入聲調（含一聲空白鍵）才顯示候選字，未打聲調前僅保留純注音符號</td>
                 </tr>
                 <tr>
-                  <td><strong>分別開關中／英文關聯字</strong></td>
-                  <td><code>進階</code> → <code>中文輸入法、鍵盤尺寸與手感</code> 下方開關區</td>
-                  <td>可獨立開關「中文關聯聯想字」、「英文模式顯示拼字建議字卡」、「英文空白鍵自動校正」與「顯示候選與關聯字卡列」</td>
+                  <td class="swipe-card-title"><strong>分別開關中／英文關聯字</strong></td>
+                  <td data-label="使用方式或設定路徑"><code>進階</code> → <code>中文輸入法、鍵盤尺寸與手感</code> 下方開關區</td>
+                  <td data-label="效果說明">可獨立開關「中文關聯聯想字」、「英文模式顯示拼字建議字卡」、「英文空白鍵自動校正」與「顯示候選與關聯字卡列」</td>
                 </tr>
                 <tr>
-                  <td><strong>右上角副符號大小調整</strong></td>
-                  <td><code>進階</code> → <code>中文輸入法、鍵盤尺寸與手感</code> → <strong>右上角副符號大小</strong></td>
-                  <td>獨立調整右上角數字／標點、<code>[繁/簡]</code> 角標與長按小圖示大小（<code>70%–160%</code>，預設 <code>100%</code>），即時預覽並自動保護主字安全間距不重疊</td>
+                  <td class="swipe-card-title"><strong>右上角副符號大小調整</strong></td>
+                  <td data-label="使用方式或設定路徑"><code>進階</code> → <code>中文輸入法、鍵盤尺寸與手感</code> → <strong>右上角副符號大小</strong></td>
+                  <td data-label="效果說明">獨立調整右上角數字／標點、<code>[繁/簡]</code> 角標與長按小圖示大小（<code>70%–160%</code>，預設 <code>100%</code>），即時預覽並自動保護主字安全間距不重疊</td>
                 </tr>
                 <tr>
-                  <td><strong>自動收錄常用詞 ＆ 語音糾錯學習</strong></td>
-                  <td><code>進階</code> → <code>加密個人字典 ＆ 換機備份</code>（開關與一鍵清除）；規則管理於 <code>離線 AI 模型 → 口說標點與自訂替換</code></td>
-                  <td>支援整串 2–6 字與 1～2 字連續輸入自動拼接 3–4 字常用詞（滿 3 次自動加密收入並立即熱重載）；語音上屏 12 秒內退格改打（含分段補打）滿 2 次同步學會替換規則與注音詞庫，密碼／裝甲／隱身態一律凍結</td>
+                  <td class="swipe-card-title"><strong>自動收錄常用詞 ＆ 語音糾錯學習</strong></td>
+                  <td data-label="使用方式或設定路徑"><code>進階</code> → <code>加密個人字典 ＆ 換機備份</code>（開關與一鍵清除）；規則管理於 <code>離線 AI 模型 → 口說標點與自訂替換</code></td>
+                  <td data-label="效果說明">支援整串 2–6 字與 1～2 字連續輸入自動拼接 3–4 字常用詞（滿 3 次自動加密收入並立即熱重載）；語音上屏 12 秒內退格改打（含分段補打）滿 2 次同步學會替換規則與注音詞庫，密碼／裝甲／隱身態一律凍結</td>
                 </tr>
                 <tr>
-                  <td><strong>切換離線語音 / Google 語音</strong></td>
-                  <td><code>基本</code> 分頁語音區、<code>進階</code> → <code>本機離線 AI 模型</code>，或於鍵盤語音列點擊引擎膠囊按「確定啟用」</td>
-                  <td>提供兩款單引擎 100% 離線語音（中階 Zipformer-CTC 2025 ~350 MB／旗艦 FireRedASR2-CTC ~740 MB）；手動停止錄音立即恢復含剪貼簿的頂部工具列；自主切換 Google 系統語音後仍於鍵盤內建語音列即時轉寫</td>
+                  <td class="swipe-card-title"><strong>切換離線語音 / Google 語音</strong></td>
+                  <td data-label="使用方式或設定路徑"><code>基本</code> 分頁語音區、<code>進階</code> → <code>本機離線 AI 模型</code>，或於鍵盤語音列點擊引擎膠囊按「確定啟用」</td>
+                  <td data-label="效果說明">提供兩款單引擎 100% 離線語音（中階 Zipformer-CTC 2025 ~350 MB／旗艦 FireRedASR2-CTC ~740 MB）；手動停止錄音立即恢復含剪貼簿的頂部工具列；自主切換 Google 系統語音後仍於鍵盤內建語音列即時轉寫</td>
                 </tr>
                 <tr>
-                  <td><strong>單筆忘記學習權重 ＆ 風格切換</strong></td>
-                  <td>候選列<strong>長按詞卡</strong>、<code>[123]</code> 八方向十字軸選用「選字風格」，或 <code>進階</code> → <code>加密個人字典 ＆ 換機備份 (.keyboardwanderbak)</code></td>
-                  <td>精準忘記單筆個人學習詞頻（裝甲／密碼態封鎖）；每 App 僅於 RAM 獨立記憶均衡／聊天口語／書面正式風格與中英／繁簡狀態</td>
+                  <td class="swipe-card-title"><strong>單筆忘記學習權重 ＆ 風格切換</strong></td>
+                  <td data-label="使用方式或設定路徑">候選列<strong>長按詞卡</strong>、<code>[123]</code> 八方向十字軸選用「選字風格」，或 <code>進階</code> → <code>加密個人字典 ＆ 換機備份 (.keyboardwanderbak)</code></td>
+                  <td data-label="效果說明">精準忘記單筆個人學習詞頻（裝甲／密碼態封鎖）；每 App 僅於 RAM 獨立記憶均衡／聊天口語／書面正式風格與中英／繁簡狀態</td>
                 </tr>
                 <tr>
-                  <td><strong>觸覺波形、機械音效 ＆ 口語標點</strong></td>
-                  <td><code>進階</code> → <code>中文輸入法、鍵盤尺寸與手感</code>、<code>基本</code> 語音膠囊色與口語標點規則區</td>
-                  <td>可自訂觸覺波形、機械音效預設、10 組收音膠囊配色（預設海鹽薄荷），以及離線語音口語標點加密規則</td>
+                  <td class="swipe-card-title"><strong>觸覺波形、機械音效 ＆ 口語標點</strong></td>
+                  <td data-label="使用方式或設定路徑"><code>進階</code> → <code>中文輸入法、鍵盤尺寸與手感</code>、<code>基本</code> 語音膠囊色與口語標點規則區</td>
+                  <td data-label="效果說明">可自訂觸覺波形、機械音效預設、10 組收音膠囊配色（預設海鹽薄荷），以及離線語音口語標點加密規則</td>
                 </tr>
                 <tr>
-                  <td><strong>個人自造詞庫 ＆ 外部純文字字典匯入（<code>kw-dict-v1</code>）</strong></td>
-                  <td><code>進階</code> → <code>加密個人字典 ＆ 換機備份</code></td>
-                  <td>支援手動新增個人整句自造詞（留空自動補音）與純文字多格式自動偵測匯入；預覽後可選合併或覆蓋舊外部詞，亦可一鍵清除外部匯入詞；絕不讀取 <code>.db</code> 或閉源二進位檔</td>
+                  <td class="swipe-card-title"><strong>個人自造詞庫 ＆ 外部純文字字典匯入（<code>kw-dict-v1</code>）</strong></td>
+                  <td data-label="使用方式或設定路徑"><code>進階</code> → <code>加密個人字典 ＆ 換機備份</code></td>
+                  <td data-label="效果說明">支援手動新增個人整句自造詞（留空自動補音）與純文字多格式自動偵測匯入；預覽後可選合併或覆蓋舊外部詞，亦可一鍵清除外部匯入詞；絕不讀取 <code>.db</code> 或閉源二進位檔</td>
                 </tr>
                 <tr>
-                  <td><strong>宣告式擴充詞包與熱修 (.fkdict)</strong></td>
-                  <td><code>進階</code> → <code>擴充詞包與宣告式熱修 (.fkdict)</code></td>
-                  <td>本機 SAF 匯入 <code>TopicPack</code> / <code>DictPatch</code> / <code>NgramTable</code>，強制校驗雜湊與 ABI，鍵盤解鎖後唯讀 <code>mmap</code> 熱重載，保留上一版一鍵可逆回滾</td>
+                  <td class="swipe-card-title"><strong>宣告式擴充詞包與熱修 (.fkdict)</strong></td>
+                  <td data-label="使用方式或設定路徑"><code>進階</code> → <code>擴充詞包與宣告式熱修 (.fkdict)</code></td>
+                  <td data-label="效果說明">本機 SAF 匯入 <code>TopicPack</code> / <code>DictPatch</code> / <code>NgramTable</code>，強制校驗雜湊與 ABI，鍵盤解鎖後唯讀 <code>mmap</code> 熱重載，保留上一版一鍵可逆回滾</td>
                 </tr>
                 <tr>
-                  <td><strong>離線一鍵補標點建議</strong></td>
-                  <td><code>進階</code> → <code>中文輸入法、鍵盤尺寸與手感</code>（預設關閉）</td>
-                  <td>輸入長句後於候選列前置非破壞性 <code>補「。」／補「？」</code> 建議 chip，僅點擊才插入、絕不改寫 Enter；自動排除密碼、裝甲、網址與程式碼</td>
+                  <td class="swipe-card-title"><strong>離線一鍵補標點建議</strong></td>
+                  <td data-label="使用方式或設定路徑"><code>進階</code> → <code>中文輸入法、鍵盤尺寸與手感</code>（預設關閉）</td>
+                  <td data-label="效果說明">輸入長句後於候選列前置非破壞性 <code>補「。」／補「？」</code> 建議 chip，僅點擊才插入、絕不改寫 Enter；自動排除密碼、裝甲、網址與程式碼</td>
                 </tr>
                 <tr>
-                  <td><strong>即時效能偵測開關（雙進程數值）</strong></td>
-                  <td><code>進階</code> → <code>抗量子雙簽章更新核驗 ＆ 零個資回報</code> → <strong>效能偵測開關（即時數值檢視）</strong></td>
-                  <td>預設關閉；開啟後顯示純數字零個資 <code>:ime</code> 與 <code>:offline_ai</code> 記憶體、TTFT／RTF 及按鍵延遲摘要，與鍵盤雙行 HUD 同步</td>
+                  <td class="swipe-card-title"><strong>即時效能偵測開關（雙進程數值）</strong></td>
+                  <td data-label="使用方式或設定路徑"><code>進階</code> → <code>抗量子雙簽章更新核驗 ＆ 零個資回報</code> → <strong>效能偵測開關（即時數值檢視）</strong></td>
+                  <td data-label="效果說明">預設關閉；開啟後顯示純數字零個資 <code>:ime</code> 與 <code>:offline_ai</code> 記憶體、TTFT／RTF 及按鍵延遲摘要，與鍵盤雙行 HUD 同步</td>
                 </tr>
                 <tr>
-                  <td><strong>全螢幕草書手寫</strong></td>
-                  <td>開啟手寫板後點擊空白鍵右側「全螢幕」鈕（再按一次縮小恢復）</td>
-                  <td>書寫時筆跡自動置頂不被功能鍵遮擋，抬筆即恢復工具鍵並自動標註生僻字注音讀音</td>
+                  <td class="swipe-card-title"><strong>全螢幕草書手寫</strong></td>
+                  <td data-label="使用方式或設定路徑">開啟手寫板後點擊空白鍵右側「全螢幕」鈕（再按一次縮小恢復）</td>
+                  <td data-label="效果說明">書寫時筆跡自動置頂不被功能鍵遮擋，抬筆即恢復工具鍵並自動標註生僻字注音讀音</td>
                 </tr>
                 <tr>
-                  <td><strong>長久流暢 ＆ 自動省電釋放</strong></td>
-                  <td>全自動背景機制（無需手動設定）</td>
-                  <td>詞頻採 SQLCipher 批次加密寫入、設定與釘選剪貼快取零重複解密，鍵盤閒置 45–50 秒自動卸載 AI 模型釋放 RAM</td>
+                  <td class="swipe-card-title"><strong>長久流暢 ＆ 自動省電釋放</strong></td>
+                  <td data-label="使用方式或設定路徑">全自動背景機制（無需手動設定）</td>
+                  <td data-label="效果說明">詞頻採 SQLCipher 批次加密寫入、設定與釘選剪貼快取零重複解密，鍵盤閒置 45–50 秒自動卸載 AI 模型釋放 RAM</td>
                 </tr>
               </tbody>
             </table>
@@ -827,6 +827,6 @@
     <div id="lightboxCaption" class="lightbox-caption"></div>
   </div>
 
-  <script src="/app.js"></script>
+  <script src="/app.js?v=20261223-cards"></script>
 </body>
 </html>
