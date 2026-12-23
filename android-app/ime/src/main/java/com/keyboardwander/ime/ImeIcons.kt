@@ -45,6 +45,7 @@ enum class ImeIcon {
     COLLAPSE_FULL,
     SMILE,
     SLIDERS,
+    PUNCT_GRID,
 }
 
 internal object ImeIconPaths {
@@ -310,6 +311,13 @@ internal object ImeIconPaths {
                 out.addCircle(15f, 12f, 2f, Path.Direction.CW)
                 out.moveTo(4f, 17f); out.lineTo(20f, 17f)
                 out.addCircle(10.5f, 17f, 2f, Path.Direction.CW)
+            }
+            ImeIcon.PUNCT_GRID -> {
+                // Crisp 2x2 rounded-square grid representing the 4x7 punctuation popup panel
+                out.addRoundRect(RectF(3.5f, 3.5f, 10.5f, 10.5f), 1.8f, 1.8f, Path.Direction.CW)
+                out.addRoundRect(RectF(13.5f, 3.5f, 20.5f, 10.5f), 1.8f, 1.8f, Path.Direction.CW)
+                out.addRoundRect(RectF(3.5f, 13.5f, 10.5f, 20.5f), 1.8f, 1.8f, Path.Direction.CW)
+                out.addRoundRect(RectF(13.5f, 13.5f, 20.5f, 20.5f), 1.8f, 1.8f, Path.Direction.CW)
             }
         }
     }

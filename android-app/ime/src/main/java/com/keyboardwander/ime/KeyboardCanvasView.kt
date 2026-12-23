@@ -353,6 +353,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
     private val stampKeyboard = CanvasIconStamp(ImeIcon.KEYBOARD)
     private val stampSmile = CanvasIconStamp(ImeIcon.SMILE)
     private val stampSliders = CanvasIconStamp(ImeIcon.SLIDERS)
+    private val stampPunctGrid = CanvasIconStamp(ImeIcon.PUNCT_GRID)
     private val stampMove = CanvasIconStamp(ImeIcon.MOVE_ARROWS)
     private val stampClose = CanvasIconStamp(ImeIcon.CLOSE)
     private val stampFlickCross = CanvasIconStamp(ImeIcon.FLICK_CROSS)
@@ -728,6 +729,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
             val isShort = box.spec.label.length <= 1
             val hasCornerSub = box.spec.subLabel.isNotEmpty()
             val hasBottomRight = box.spec.bottomRightLabel.isNotEmpty()
+            val hasBottomRightMic = box.spec.flickDownAction == KeyAction.START_VOICE
             labelPaint.color = when {
                 isEnter || isCapsLock -> colEnterFg
                 isSingleShift -> colSymNavFg
@@ -749,7 +751,8 @@ class KeyboardCanvasView(context: Context) : View(context) {
             // main glyphs NEVER collide with top-right OR bottom-right corner symbols/legends!
             val baseSubDp = (8.5f + (fontScale - 1f) * 2.5f).coerceIn(8.0f, 10.2f)
             val baseBottomDp = (8.0f + (fontScale - 1f) * 1.5f).coerceIn(7.8f, 9.2f)
-            val maxSubPx = if (hasCornerSub && hasBottomRight) {
+            val hasDualCorners = (hasCornerSub || box.spec.longPressGridCols > 0) && (hasBottomRight || hasBottomRightMic)
+            val maxSubPx = if (hasDualCorners) {
                 (contentRect.height() * 0.34f).coerceAtLeast(9f * density)
             } else {
                 (contentRect.height() * 0.38f).coerceAtLeast(10f * density)
@@ -776,7 +779,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
             }
 
             // Shift main glyph cleanly into left safe-zone when right-edge corner legends exist
-            val mainX = if ((hasCornerSub || hasBottomRight) && !isEnter && isShort) {
+            val mainX = if ((hasCornerSub || hasBottomRight || hasBottomRightMic) && !isEnter && isShort) {
                 contentRect.centerX() - (3.2f * density).coerceAtMost(contentRect.width() * 0.11f)
             } else {
                 contentRect.centerX()
@@ -817,28 +820,21 @@ class KeyboardCanvasView(context: Context) : View(context) {
                     box.spec.action == KeyAction.QUICK_FLICK_123 -> stampFlickCross
                     box.spec.action == KeyAction.SPACE && box.spec.label.startsWith("空白") -> stampMove
                     box.spec.longPressAction == KeyAction.OPEN_SETTINGS -> stampSettings
-                    box.spec.longPressAction == KeyAction.START_VOICE || box.spec.flickDownAction == KeyAction.START_VOICE -> stampMic
+                    box.spec.longPressGridCols > 0 -> stampPunctGrid
+                    box.spec.longPressAction == KeyAction.START_VOICE -> stampMic
                     box.spec.longPressAction == KeyAction.TOGGLE_HANDWRITING -> stampPen
                     else -> null
                 }
                 if (cornerStamp != null) {
                     iconStrokePaint.color = colSubKeyFg
-                    val iconSz = (9.5f * subScale).coerceIn(7.0f, 14.5f) * density
+                    val maxIconDp = if (hasDualCorners) 13.0f else 14.5f
+                    val iconSz = (9.5f * subScale).coerceIn(7.0f, maxIconDp) * density
                     cornerStamp.draw(
                         canvas,
                         box.rect.right - iconSz * 0.65f - 2f * density,
                         box.rect.top + iconSz * 0.65f + 2f * density,
                         iconSz,
                         iconStrokePaint,
-                    )
-                } else if (box.spec.longPressGridCols > 0) {
-                    subLabelPaint.color = colSubKeyFg
-                    subLabelPaint.textSize = subSize
-                    canvas.drawText(
-                        "…",
-                        contentRect.right - 2.2f * density,
-                        contentRect.top + subLabelPaint.textSize + 1.2f * density,
-                        subLabelPaint,
                     )
                 }
             }
@@ -850,6 +846,17 @@ class KeyboardCanvasView(context: Context) : View(context) {
                     box.rect.right - 2.6f * density,
                     box.rect.bottom - 2.6f * density,
                     bottomRightHintPaint,
+                )
+            } else if (hasBottomRightMic) {
+                iconStrokePaint.color = colSubKeyFg
+                val maxIconDp = if (hasDualCorners) 13.0f else 14.5f
+                val iconSz = (9.5f * subScale).coerceIn(7.0f, maxIconDp) * density
+                stampMic.draw(
+                    canvas,
+                    box.rect.right - iconSz * 0.65f - 2f * density,
+                    box.rect.bottom - iconSz * 0.65f - 2f * density,
+                    iconSz,
+                    iconStrokePaint,
                 )
             }
         }

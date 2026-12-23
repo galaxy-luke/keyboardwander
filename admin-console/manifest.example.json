@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2026122304,
-  "published_at": "2026-12-23T10:10:00Z",
+  "manifest_version": 2026122305,
+  "published_at": "2026-12-23T10:40:00Z",
   "app_release": {
-    "android_latest": "1.5.16",
+    "android_latest": "1.5.17",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -11,11 +11,11 @@
   },
   "announcements": [
     {
-      "id": "ann-2026-12-23-v1516",
+      "id": "ann-2026-12-23-v1517",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.16：角符號大小同步調整上下角",
-      "body_zh_hant": "將「右上角副符號大小」更名為「角符號大小」，調整滑桿時同步縮放按鍵右上角與右下角符號（含雙向快滑與英文提示），並自動夾限雙角高度保留主字安全間距不重疊；官網手機版同步改為左右滑動卡片模式。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.17：逗號鍵雙角圖示對齊手勢方向",
+      "body_zh_hant": "逗號鍵（，/ ,）右上角改顯示 2×2 符號盤向量圖示（長按開 4×7 標點盤），右下角改顯示麥克風圖示（下滑啟動語音），兩角同步隨「角符號大小」縮放並自動保護雙角間距；關閉下滑語音、密碼框與離線裝甲自動隱藏右下麥克風。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }
