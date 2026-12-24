@@ -226,49 +226,82 @@ async function checkEphemeralRateLimit(request, maxPer10Min = 5) {
   return rec.count <= maxPer10Min;
 }
 
-async function signWishChallenge(env, ts, a, b) {
+async function sha256Hex(str) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(str));
+  return Array.from(new Uint8Array(buf))
+    .map((x) => x.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+async function signWishChallenge(env, ts, salt, challenge, maxNum) {
   const secret = String(env.ADMIN_API_TOKEN || "kw-ios-wish-local-fallback");
   const enc = new TextEncoder();
   const key = await crypto.subtle.importKey(
     "raw",
-    enc.encode(`ios-wish-hmac:${secret}`),
+    enc.encode(`ios-wish-pow:${secret}`),
     { name: "HMAC", hash: "SHA-256" },
     false,
     ["sign"],
   );
-  const sigBuf = await crypto.subtle.sign("HMAC", key, enc.encode(`${ts}:${a}:${b}`));
+  const sigBuf = await crypto.subtle.sign("HMAC", key, enc.encode(`${ts}:${salt}:${challenge}:${maxNum}`));
   return Array.from(new Uint8Array(sigBuf).slice(0, 12))
     .map((x) => x.toString(16).padStart(2, "0"))
     .join("");
 }
 
+// Stateless ALTCHA-style SHA-256 Proof-of-Work: zero third-party scripts, zero user typing!
 async function createWishChallenge(env) {
-  const rnd = new Uint8Array(2);
+  const rnd = new Uint8Array(10);
   crypto.getRandomValues(rnd);
-  const a = 2 + (rnd[0] % 8);
-  const b = 2 + (rnd[1] % 8);
+  const salt = Array.from(rnd.slice(0, 8)).map((x) => x.toString(16).padStart(2, "0")).join("");
+  const maxNum = 4000;
+  const secretNum = 400 + (((rnd[8] << 8) | rnd[9]) % (maxNum - 400));
+  const challenge = await sha256Hex(`${salt}:${secretNum}`);
   const ts = Math.floor(Date.now() / 1000);
-  const sig = await signWishChallenge(env, ts, a, b);
-  return { a, b, token: `${ts}.${a}.${b}.${sig}` };
+  const sig = await signWishChallenge(env, ts, salt, challenge, maxNum);
+  return { salt, challenge, max: maxNum, token: `${ts}.${salt}.${challenge}.${maxNum}.${sig}` };
 }
 
-async function verifyWishChallenge(env, token, answer) {
+async function verifyWishChallenge(env, token, powNumber) {
   const parts = String(token || "").split(".");
-  if (parts.length !== 4) return false;
+  if (parts.length !== 5) return false;
   const ts = Number(parts[0]);
-  const a = Number(parts[1]);
-  const b = Number(parts[2]);
-  const sig = parts[3];
-  if (!Number.isInteger(ts) || !Number.isInteger(a) || !Number.isInteger(b)) return false;
-  if (a < 1 || a > 20 || b < 1 || b > 20) return false;
+  const salt = parts[1];
+  const challenge = parts[2];
+  const maxNum = Number(parts[3]);
+  const sig = parts[4];
+  const n = Number(powNumber);
+  if (!Number.isInteger(ts) || !Number.isInteger(maxNum) || !Number.isInteger(n)) return false;
+  if (!/^[0-9a-f]{16}$/.test(salt) || !/^[0-9a-f]{64}$/.test(challenge)) return false;
+  if (maxNum < 100 || maxNum > 20000 || n < 0 || n > maxNum) return false;
   const nowSec = Math.floor(Date.now() / 1000);
   if (nowSec - ts > 600 || ts - nowSec > 60) return false;
-  const expected = await signWishChallenge(env, ts, a, b);
-  if (sig.length !== expected.length) return false;
+  const expectedSig = await signWishChallenge(env, ts, salt, challenge, maxNum);
+  if (sig.length !== expectedSig.length) return false;
   let diff = 0;
-  for (let i = 0; i < sig.length; i++) diff |= sig.charCodeAt(i) ^ expected.charCodeAt(i);
+  for (let i = 0; i < sig.length; i++) diff |= sig.charCodeAt(i) ^ expectedSig.charCodeAt(i);
   if (diff !== 0) return false;
-  return Number(String(answer || "").trim()) === a + b;
+  const digest = await sha256Hex(`${salt}:${n}`);
+  return digest === challenge;
+}
+
+async function verifyTurnstileToken(env, token) {
+  const secret = env.TURNSTILE_SECRET_KEY;
+  if (!secret) return false;
+  const tok = String(token || "").trim();
+  if (!tok || tok.length > 4096) return false;
+  const fd = new URLSearchParams();
+  fd.set("secret", secret);
+  fd.set("response", tok);
+  // Deliberately omit remoteip to keep Zero-PII invariant
+  const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: fd.toString(),
+  }).catch(() => null);
+  if (!res || !res.ok) return false;
+  const json = await res.json().catch(() => null);
+  return Boolean(json && json.success === true);
 }
 
 export default {
@@ -605,7 +638,7 @@ export default {
       });
     }
 
-    // 4c. Public iOS Wishlist (GET count + stateless signed math challenge; POST validated entry -> D1)
+    // 4c. Public iOS Wishlist (GET count + Cloudflare Turnstile sitekey when configured, else invisible SHA-256 PoW fallback)
     // Privacy invariant: ZERO IP addresses, ZERO cookies, ZERO device IDs persisted.
     if (request.method === "GET" && path === "/api/ios-wishlist") {
       let count = 0;
@@ -615,9 +648,12 @@ export default {
           .catch(() => ({ cnt: 0 }));
         count = Number(row?.cnt || 0);
       }
-      const challenge = await createWishChallenge(env);
+      const turnstileSiteKey = env.TURNSTILE_SITE_KEY && env.TURNSTILE_SECRET_KEY
+        ? String(env.TURNSTILE_SITE_KEY).trim()
+        : "";
+      const challenge = turnstileSiteKey ? null : await createWishChallenge(env);
       return new Response(
-        JSON.stringify({ ok: true, count, challenge }),
+        JSON.stringify({ ok: true, count, turnstile_site_key: turnstileSiteKey, challenge }),
         { status: 200, headers: JSON_HEADERS },
       );
     }
@@ -662,13 +698,24 @@ export default {
           headers: JSON_HEADERS,
         });
       }
-      const challengeOk = await verifyWishChallenge(env, body.challenge_token, body.challenge_answer);
-      if (!challengeOk) {
-        const nextChallenge = await createWishChallenge(env);
-        return new Response(
-          JSON.stringify({ ok: false, error: "驗證答案不正確或已逾時，請再試一次", challenge: nextChallenge }),
-          { status: 400, headers: JSON_HEADERS },
-        );
+      const turnstileActive = Boolean(env.TURNSTILE_SITE_KEY && env.TURNSTILE_SECRET_KEY);
+      if (turnstileActive) {
+        const tsOk = await verifyTurnstileToken(env, body.cf_turnstile_response);
+        if (!tsOk) {
+          return new Response(
+            JSON.stringify({ ok: false, error: "Cloudflare 人機驗證未通過或已逾時，請再試一次", reset_turnstile: true }),
+            { status: 400, headers: JSON_HEADERS },
+          );
+        }
+      } else {
+        const challengeOk = await verifyWishChallenge(env, body.pow_token, body.pow_number);
+        if (!challengeOk) {
+          const nextChallenge = await createWishChallenge(env);
+          return new Response(
+            JSON.stringify({ ok: false, error: "安全驗證已逾時或失敗，請再按一次送出", challenge: nextChallenge }),
+            { status: 400, headers: JSON_HEADERS },
+          );
+        }
       }
 
       let alreadyWished = false;

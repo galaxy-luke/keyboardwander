@@ -1,7 +1,7 @@
 # Security headers for Cloudflare Workers Static Assets (keyboardwander.kiliancraft.com)
 # Note: Worker-intercepted routes (e.g. run_worker_first /*.txt) are also covered in admin-console/src/worker.js.
 /*
-  Content-Security-Policy: default-src 'self'; script-src 'self' https://storage.ko-fi.com; style-src 'self' 'unsafe-inline' https://storage.ko-fi.com; img-src 'self' blob: https://storage.ko-fi.com; font-src 'self'; connect-src 'self'; frame-src 'self' https://ko-fi.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://storage.ko-fi.com https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://storage.ko-fi.com; img-src 'self' blob: https://storage.ko-fi.com; font-src 'self'; connect-src 'self'; frame-src 'self' https://ko-fi.com https://challenges.cloudflare.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY

@@ -1763,39 +1763,41 @@ textarea { min-block-size: 128px; resize: vertical; }
 .wish-modal-sub strong {
   color: var(--danger);
 }
-.wish-verify-row {
+.wish-turnstile-slot {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 10px;
+  min-height: 65px;
+}
+.wish-turnstile-slot[hidden] {
+  display: none;
+}
+.wish-pow-badge {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-.wish-verify-q {
   padding: 9px 12px;
+  margin-bottom: 10px;
   border-radius: 10px;
   background: var(--surface-2);
   border: 1px solid var(--border);
-  font-weight: 800;
-  font-size: 0.96rem;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-#iosWishAnswer {
-  width: 88px;
-  text-align: center;
-  font-weight: 700;
-}
-.wish-refresh-btn {
-  padding: 9px 12px;
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  background: var(--surface-2);
-  color: var(--text);
   font-size: 0.84rem;
-  font-weight: 700;
-  cursor: pointer;
-  white-space: nowrap;
+  font-weight: 600;
+  color: var(--text-muted);
 }
-.wish-refresh-btn:hover {
-  border-color: var(--accent);
+.wish-pow-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: var(--amber);
+  flex-shrink: 0;
+}
+.wish-pow-badge.is-ready {
+  border-color: color-mix(in oklab, var(--accent) 45%, var(--border));
+  color: var(--text);
+}
+.wish-pow-badge.is-ready .wish-pow-dot {
+  background: var(--accent);
 }
 .wish-error {
   min-height: 1.2em;

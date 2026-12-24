@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://storage.ko-fi.com; style-src 'self' 'unsafe-inline' https://storage.ko-fi.com; img-src 'self' blob: https://storage.ko-fi.com; font-src 'self'; connect-src 'self'; frame-src 'self' https://ko-fi.com; object-src 'none'; base-uri 'none'; form-action 'self'" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://storage.ko-fi.com https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://storage.ko-fi.com; img-src 'self' blob: https://storage.ko-fi.com; font-src 'self'; connect-src 'self'; frame-src 'self' https://ko-fi.com https://challenges.cloudflare.com; object-src 'none'; base-uri 'none'; form-action 'self'" />
   <meta name="referrer" content="no-referrer" />
   <title>鍵盤漫遊 Keyboard-Wander — 鍵盤零聯網・預設離線抗量子隱私輸入法</title>
   <meta name="description" content="鍵盤漫遊（Keyboard-Wander）是為極致隱私打造的純原生 Android 輸入法：注音、拼音、雙拼、五筆畫、中英滑行、8 方向智慧邊界感應、離線語音、草書手寫與即時翻譯；鍵盤核心物理零聯網、預設離線、零廣告、抗量子雙簽章驗證。" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-  <link rel="stylesheet" href="/styles.css?v=20261224-ioswish" />
+  <link rel="stylesheet" href="/styles.css?v=20261224-pow" />
 </head>
 <body>
   <header class="site-header">
@@ -977,13 +977,10 @@
             <input id="iosWishInput" type="text" maxlength="120" required placeholder="例如：小風 或 you@example.com" />
           </div>
 
-          <div class="form-group">
-            <label for="iosWishAnswer">簡單非人機驗證</label>
-            <div class="wish-verify-row">
-              <span id="iosWishQuestion" class="wish-verify-q">載入題目中…</span>
-              <input id="iosWishAnswer" type="number" inputmode="numeric" required placeholder="?" aria-label="驗證計算結果" />
-              <button id="iosWishRefreshBtn" class="wish-refresh-btn" type="button">換一題</button>
-            </div>
+          <div id="iosWishTurnstile" class="wish-turnstile-slot" hidden></div>
+          <div id="iosWishPowBadge" class="wish-pow-badge" role="status" aria-live="polite">
+            <span id="iosWishPowDot" class="wish-pow-dot" aria-hidden="true"></span>
+            <span id="iosWishPowText">自動安全驗證準備中（免輸入驗證碼）</span>
           </div>
 
           <div id="iosWishError" class="wish-error" role="alert" aria-live="polite"></div>
@@ -1021,7 +1018,7 @@
     <div id="lightboxCaption" class="lightbox-caption"></div>
   </div>
 
-  <script src="/app.js?v=20261224-ioswish"></script>
+  <script src="/app.js?v=20261224-turnstile"></script>
   <script src="https://storage.ko-fi.com/cdn/scripts/overlay-widget.js" referrerpolicy="no-referrer" defer></script>
   <script src="https://storage.ko-fi.com/cdn/widget/Widget_2.js" referrerpolicy="no-referrer" defer></script>
   <script src="/kofi-init.js?v=20261224-5" defer></script>

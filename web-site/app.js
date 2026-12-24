@@ -591,7 +591,7 @@
     });
   }
 
-  // 5. iOS Wishlist Modal + Signed Simple Math Verification + Animated Heart Celebration
+  // 5. iOS Wishlist Modal + Invisible ALTCHA-style SHA-256 Proof-of-Work + Animated Heart Celebration
   const wishCountEl = document.getElementById("iosWishCount");
   const wishModalCountEl = document.getElementById("iosWishModalCount");
   const wishOpenBtn = document.getElementById("iosWishOpenBtn");
@@ -603,9 +603,9 @@
   const wishForm = document.getElementById("iosWishForm");
   const wishInput = document.getElementById("iosWishInput");
   const wishHp = document.getElementById("iosWishHp");
-  const wishQuestion = document.getElementById("iosWishQuestion");
-  const wishAnswer = document.getElementById("iosWishAnswer");
-  const wishRefreshBtn = document.getElementById("iosWishRefreshBtn");
+  const wishPowText = document.getElementById("iosWishPowText");
+  const wishPowBadge = document.getElementById("iosWishPowBadge");
+  const wishTurnstileSlot = document.getElementById("iosWishTurnstile");
   const wishError = document.getElementById("iosWishError");
   const wishSubmitBtn = document.getElementById("iosWishSubmitBtn");
   const wishHeartAnim = document.getElementById("iosWishHeartAnim");
@@ -613,7 +613,54 @@
   const wishDoneDesc = document.getElementById("iosWishDoneDesc");
 
   if (wishOpenBtn && wishModal && wishForm) {
-    let wishChallengeToken = "";
+    let wishChallenge = null;
+    let wishPowSolution = null;
+    let wishSolvePromise = null;
+    let turnstileSiteKey = "";
+    let turnstileWidgetId = null;
+    let turnstileToken = "";
+    let turnstileScriptPromise = null;
+
+    const loadTurnstileScript = () => {
+      if (window.turnstile) return Promise.resolve();
+      if (turnstileScriptPromise) return turnstileScriptPromise;
+      turnstileScriptPromise = new Promise((resolve, reject) => {
+        const s = document.createElement("script");
+        s.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+        s.async = true;
+        s.defer = true;
+        s.referrerPolicy = "no-referrer";
+        s.onload = () => resolve();
+        s.onerror = () => reject(new Error("turnstile_load_failed"));
+        document.head.appendChild(s);
+      });
+      return turnstileScriptPromise;
+    };
+
+    const ensureTurnstileWidget = async () => {
+      if (!turnstileSiteKey || !wishTurnstileSlot) return;
+      if (wishPowBadge) wishPowBadge.hidden = true;
+      wishTurnstileSlot.hidden = false;
+      try {
+        await loadTurnstileScript();
+        if (!window.turnstile) return;
+        const themeNow = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
+        if (turnstileWidgetId === null) {
+          turnstileWidgetId = window.turnstile.render(wishTurnstileSlot, {
+            sitekey: turnstileSiteKey,
+            theme: themeNow,
+            callback: (tok) => { turnstileToken = tok || ""; },
+            "expired-callback": () => { turnstileToken = ""; },
+            "error-callback": () => { turnstileToken = ""; },
+          });
+        } else {
+          turnstileToken = "";
+          window.turnstile.reset(turnstileWidgetId);
+        }
+      } catch {
+        wishError.textContent = "Cloudflare 驗證元件載入失敗，請關閉廣告攔截器或稍後再試";
+      }
+    };
 
     const setWishCount = (n) => {
       const val = Number.isFinite(Number(n)) ? String(Math.max(0, Math.floor(Number(n)))) : "--";
@@ -621,26 +668,78 @@
       if (wishModalCountEl) wishModalCountEl.textContent = val;
     };
 
-    const applyChallenge = (ch) => {
-      if (ch && ch.token && wishQuestion) {
-        wishChallengeToken = ch.token;
-        wishQuestion.textContent = `${ch.a} + ${ch.b} =`;
-      }
+    const setPowUi = (ready, msg) => {
+      if (wishPowBadge) wishPowBadge.classList.toggle("is-ready", ready);
+      if (wishPowText) wishPowText.textContent = msg;
     };
 
-    const fetchWishState = async () => {
+    const solvePow = async (ch) => {
+      if (!ch || !ch.salt || !ch.challenge || !window.crypto || !window.crypto.subtle) {
+        return null;
+      }
+      const enc = new TextEncoder();
+      const max = Math.min(20000, Number(ch.max) || 4000);
+      const batchSize = 64;
+      for (let start = 0; start <= max; start += batchSize) {
+        const end = Math.min(max + 1, start + batchSize);
+        const jobs = [];
+        for (let n = start; n < end; n++) {
+          jobs.push(crypto.subtle.digest("SHA-256", enc.encode(`${ch.salt}:${n}`)));
+        }
+        const results = await Promise.all(jobs);
+        for (let i = 0; i < results.length; i++) {
+          const bytes = new Uint8Array(results[i]);
+          let hex = "";
+          for (let j = 0; j < bytes.length; j++) {
+            hex += bytes[j].toString(16).padStart(2, "0");
+          }
+          if (hex === ch.challenge) return start + i;
+        }
+      }
+      return null;
+    };
+
+    const beginSolve = (ch) => {
+      wishChallenge = ch || null;
+      wishPowSolution = null;
+      if (!ch || !ch.token) {
+        setPowUi(false, "自動安全驗證準備中…");
+        wishSolvePromise = null;
+        return;
+      }
+      setPowUi(false, "正在自動完成安全驗證（免輸入）…");
+      const targetToken = ch.token;
+      wishSolvePromise = solvePow(ch).then((num) => {
+        if (wishChallenge && wishChallenge.token === targetToken && num !== null) {
+          wishPowSolution = num;
+          setPowUi(true, "✓ 已通過自動安全驗證（免輸入、零追蹤）");
+        }
+        return num;
+      }).catch(() => null);
+    };
+
+    const fetchWishState = async (solveNow) => {
       try {
         const res = await fetch("/api/ios-wishlist", { cache: "no-store" });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         if (data && data.ok) {
           setWishCount(data.count);
-          applyChallenge(data.challenge);
+          turnstileSiteKey = String(data.turnstile_site_key || "").trim();
+          if (turnstileSiteKey) {
+            if (solveNow) await ensureTurnstileWidget();
+          } else {
+            if (wishTurnstileSlot) wishTurnstileSlot.hidden = true;
+            if (wishPowBadge) wishPowBadge.hidden = false;
+            if (solveNow && data.challenge) {
+              beginSolve(data.challenge);
+            } else if (data.challenge) {
+              wishChallenge = data.challenge;
+            }
+          }
         }
       } catch {
-        if (wishQuestion && !wishChallengeToken) {
-          wishQuestion.textContent = "無法載入題目，請點「換一題」";
-        }
+        if (solveNow) setPowUi(false, "安全驗證連線失敗，請稍後重試");
       }
     };
 
@@ -651,13 +750,12 @@
 
     const openWishModal = async () => {
       wishError.textContent = "";
-      wishAnswer.value = "";
       wishFormView.hidden = false;
       wishDoneView.hidden = true;
       wishHeartAnim.classList.remove("is-animating");
       wishModal.hidden = false;
       document.body.style.overflow = "hidden";
-      await fetchWishState();
+      await fetchWishState(true);
       wishInput.focus();
     };
 
@@ -670,12 +768,6 @@
     document.addEventListener("keydown", (e) => {
       if (!wishModal.hidden && e.key === "Escape") closeWishModal();
     });
-    wishRefreshBtn.addEventListener("click", async () => {
-      wishError.textContent = "";
-      wishAnswer.value = "";
-      await fetchWishState();
-      wishAnswer.focus();
-    });
 
     wishForm.addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -686,33 +778,58 @@
         wishInput.focus();
         return;
       }
-      if (!wishChallengeToken || wishAnswer.value.trim() === "") {
-        wishError.textContent = "請輸入簡單的驗證計算結果";
-        wishAnswer.focus();
-        return;
-      }
       wishSubmitBtn.disabled = true;
-      wishSubmitBtn.textContent = "送出中…";
+      wishSubmitBtn.textContent = "驗證送出中…";
       try {
+        let payload;
+        if (turnstileSiteKey) {
+          if (!turnstileToken) {
+            wishError.textContent = "請稍候 Cloudflare 自動安全驗證完成";
+            return;
+          }
+          payload = {
+            contact_label: label,
+            cf_turnstile_response: turnstileToken,
+            website_hp: wishHp.value || "",
+          };
+        } else {
+          if (!wishChallenge || !wishChallenge.token) {
+            await fetchWishState(true);
+          }
+          if (wishPowSolution === null && wishSolvePromise) {
+            await wishSolvePromise;
+          }
+          if (!wishChallenge || wishPowSolution === null) {
+            wishError.textContent = "自動安全驗證尚未完成，請稍後再按一次送出";
+            await fetchWishState(true);
+            return;
+          }
+          payload = {
+            contact_label: label,
+            pow_token: wishChallenge.token,
+            pow_number: wishPowSolution,
+            website_hp: wishHp.value || "",
+          };
+        }
         const res = await fetch("/api/ios-wishlist", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            contact_label: label,
-            challenge_token: wishChallengeToken,
-            challenge_answer: wishAnswer.value.trim(),
-            website_hp: wishHp.value || "",
-          }),
+          body: JSON.stringify(payload),
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data.ok) {
-          if (data.challenge) applyChallenge(data.challenge);
+          if (data.reset_turnstile && window.turnstile && turnstileWidgetId !== null) {
+            turnstileToken = "";
+            window.turnstile.reset(turnstileWidgetId);
+          }
+          if (data.challenge) beginSolve(data.challenge);
           wishError.textContent = data.error || "送出失敗，請稍後再試";
-          wishAnswer.value = "";
-          wishAnswer.focus();
           return;
         }
         setWishCount(data.count);
+        wishChallenge = null;
+        wishPowSolution = null;
+        turnstileToken = "";
         wishForm.reset();
         wishFormView.hidden = true;
         wishDoneView.hidden = false;
@@ -734,6 +851,6 @@
       }
     });
 
-    fetchWishState();
+    fetchWishState(false);
   }
 })();
