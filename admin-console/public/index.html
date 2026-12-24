@@ -324,6 +324,15 @@
       max-height: 82vh;
       border-radius: 10px;
       background: #ffffff;
+      cursor: grab;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: pan-y;
+      transition: transform 0.16s ease;
+    }
+    .lightbox img.is-dragging {
+      cursor: grabbing;
+      transition: none;
     }
     .lightbox-close {
       position: absolute;
@@ -542,7 +551,7 @@
   <div id="imgLightbox" class="lightbox" hidden role="dialog" aria-modal="true" aria-label="附件放大預覽">
     <button id="lbClose" class="lightbox-close" type="button" aria-label="關閉">×</button>
     <button id="lbPrev" class="lightbox-nav lightbox-prev" type="button" aria-label="上一張附件" hidden>‹</button>
-    <img id="lbImg" src="" alt="" />
+    <img id="lbImg" src="" alt="" draggable="false" />
     <button id="lbNext" class="lightbox-nav lightbox-next" type="button" aria-label="下一張附件" hidden>›</button>
     <div id="lbCap" class="lightbox-cap"></div>
   </div>
@@ -587,15 +596,19 @@
       syncThemeBtn();
     });
 
-    // Lightbox with prev/next gallery navigation (button, keyboard arrows & touch swipe)
+    // Lightbox with prev/next gallery navigation (button, keyboard arrows, mouse drag & touch swipe)
     let lbItems = [];
     let lbIndex = 0;
-    let lbTouchStartX = null;
+    let lbDragStartX = null;
+    let lbDragDx = 0;
+    let lbSuppressClick = false;
     const renderLb = () => {
       if (!lbItems.length) return;
       const cur = lbItems[lbIndex];
       $("lbImg").src = cur.src;
       $("lbImg").alt = cur.cap || "";
+      $("lbImg").style.transform = "";
+      $("lbImg").classList.remove("is-dragging");
       $("lbCap").textContent = cur.cap || "";
       const multi = lbItems.length > 1;
       $("lbPrev").hidden = !multi;
@@ -609,9 +622,13 @@
     const closeLb = () => {
       $("imgLightbox").hidden = true;
       $("lbImg").src = "";
+      $("lbImg").style.transform = "";
+      $("lbImg").classList.remove("is-dragging");
       $("lbCap").textContent = "";
       lbItems = [];
       lbIndex = 0;
+      lbDragStartX = null;
+      lbDragDx = 0;
     };
     const openLbGallery = (items, startIdx) => {
       if (!items || !items.length) return;
@@ -620,19 +637,42 @@
       renderLb();
       $("imgLightbox").hidden = false;
     };
+    const finishLbDrag = () => {
+      if (lbDragStartX === null) return;
+      const dx = lbDragDx;
+      lbDragStartX = null;
+      lbDragDx = 0;
+      $("lbImg").classList.remove("is-dragging");
+      if (Math.abs(dx) >= 50 && lbItems.length > 1) {
+        lbSuppressClick = true;
+        stepLb(dx < 0 ? 1 : -1);
+      } else {
+        $("lbImg").style.transform = "";
+        if (Math.abs(dx) >= 8) lbSuppressClick = true;
+      }
+    };
     $("lbClose").addEventListener("click", closeLb);
     $("lbPrev").addEventListener("click", (e) => { e.stopPropagation(); stepLb(-1); });
     $("lbNext").addEventListener("click", (e) => { e.stopPropagation(); stepLb(1); });
-    $("imgLightbox").addEventListener("click", (e) => { if (e.target === $("imgLightbox")) closeLb(); });
-    $("imgLightbox").addEventListener("touchstart", (e) => {
-      lbTouchStartX = e.touches && e.touches.length === 1 ? e.touches[0].clientX : null;
-    }, { passive: true });
-    $("imgLightbox").addEventListener("touchend", (e) => {
-      if (lbTouchStartX === null || !e.changedTouches || !e.changedTouches.length) return;
-      const dx = e.changedTouches[0].clientX - lbTouchStartX;
-      lbTouchStartX = null;
-      if (Math.abs(dx) >= 44) stepLb(dx < 0 ? 1 : -1);
-    }, { passive: true });
+    $("imgLightbox").addEventListener("click", (e) => {
+      if (lbSuppressClick) { lbSuppressClick = false; return; }
+      if (e.target === $("imgLightbox")) closeLb();
+    });
+    $("lbImg").addEventListener("dragstart", (e) => e.preventDefault());
+    $("lbImg").addEventListener("pointerdown", (e) => {
+      if (lbItems.length <= 1 || (e.pointerType === "mouse" && e.button !== 0)) return;
+      lbDragStartX = e.clientX;
+      lbDragDx = 0;
+      $("lbImg").classList.add("is-dragging");
+      try { $("lbImg").setPointerCapture(e.pointerId); } catch {}
+    });
+    $("lbImg").addEventListener("pointermove", (e) => {
+      if (lbDragStartX === null) return;
+      lbDragDx = e.clientX - lbDragStartX;
+      $("lbImg").style.transform = `translateX(${Math.max(-180, Math.min(180, lbDragDx))}px)`;
+    });
+    $("lbImg").addEventListener("pointerup", finishLbDrag);
+    $("lbImg").addEventListener("pointercancel", finishLbDrag);
     document.addEventListener("keydown", (e) => {
       if ($("imgLightbox").hidden) return;
       if (e.key === "Escape") closeLb();
