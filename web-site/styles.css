@@ -2371,6 +2371,33 @@ textarea { min-block-size: 128px; resize: vertical; }
   color: var(--text-muted);
   line-height: 1.45;
 }
+/* Unit 6 (Item #8): Cursor Trackpad & Swipe-Delete + Undo */
+.ob-space-key {
+  justify-content: space-between;
+  border-color: color-mix(in oklab, var(--accent) 45%, var(--border));
+  color: var(--accent);
+}
+.ob-space-key strong {
+  color: var(--text);
+  font-size: 0.8rem;
+}
+.ob-bs-key {
+  justify-content: center;
+  gap: 8px;
+  border-color: color-mix(in oklab, var(--danger) 42%, var(--border));
+  background: var(--clay-bg);
+  color: var(--clay-ink);
+}
+.ob-bs-arrow {
+  font-size: 1rem;
+  font-weight: 800;
+}
+.ob-undo-chip {
+  justify-content: center;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #FFFFFF;
+}
 
 @media (max-width: 900px) {
   .illus-grid { grid-template-columns: 1fr; }
