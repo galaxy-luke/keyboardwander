@@ -248,4 +248,19 @@ class AutoDictLearnerTest {
         assertEquals("花書", shorterFix.rightText)
         assertEquals("ㄏㄨㄚ-ㄕㄨ", shorterFix.reading)
     }
+
+    @Test
+    fun resolveManualPhraseReadingValidatesExactSyllableAlignmentForLongPressLearn() {
+        assertEquals("ㄚ-ㄙㄚˋ-ㄙ", AutoDictLearner.resolveManualPhraseReading("阿薩斯", "ㄚ|ㄙㄚˋ|ㄙ"))
+        assertEquals("ㄉㄜ˙-ㄏㄠˇ", AutoDictLearner.resolveManualPhraseReading("的好", "˙ㄉㄜ|ㄏㄠˇ"))
+        assertEquals("ㄏㄨㄚ-ㄕㄨ", AutoDictLearner.resolveManualPhraseReading(" 花書 ", "ㄏㄨㄚ ㄕㄨ"))
+
+        // Reject single char, >6 chars, non-CJK, empty reading, bare initial, and syllable mismatch
+        assertNull(AutoDictLearner.resolveManualPhraseReading("書", "ㄕㄨ"))
+        assertNull(AutoDictLearner.resolveManualPhraseReading("一二三四五六七", "ㄧ|ㄦˋ|ㄙㄢ|ㄙˋ|ㄨˇ|ㄌㄧㄡˋ|ㄑㄧ"))
+        assertNull(AutoDictLearner.resolveManualPhraseReading("App測試", "ㄘㄜˋ|ㄕˋ"))
+        assertNull(AutoDictLearner.resolveManualPhraseReading("阿薩斯", ""))
+        assertNull(AutoDictLearner.resolveManualPhraseReading("阿薩斯", "ㄚ|ㄙㄚˋ"))
+        assertNull(AutoDictLearner.resolveManualPhraseReading("好棒", "ㄏ|ㄅㄤˋ"))
+    }
 }

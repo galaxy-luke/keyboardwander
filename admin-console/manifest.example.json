@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2026122404,
-  "published_at": "2026-12-24T04:19:00Z",
+  "manifest_version": 2026122405,
+  "published_at": "2026-12-24T05:45:00Z",
   "app_release": {
-    "android_latest": "1.5.22",
+    "android_latest": "1.5.23",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -11,11 +11,11 @@
   },
   "announcements": [
     {
-      "id": "ann-2026-12-24-v1522",
+      "id": "ann-2026-12-24-v1523",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.22：長按多選膠囊升級四區智慧滑選（40/10/10/40）",
-      "body_zh_hant": "單列長按多選膠囊細化為左 40%／中左 10%／中右 10%／右 40% 四區：中左與中右將預設副符號固定於第 2 格並對齊手指正上方，滑選更直覺且長按直接放開仍 100% 維持原副符號。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.23：候選詞長按「學 ↔ 忘」智慧切換",
+      "body_zh_hant": "長按尚未學習的 2–6 字注音候選詞即可立即寫入加密個人詞庫並熱重載（不用重複打 3 次）；再次長按已學習詞即可同步忘記選詞偏好與個人詞條。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }

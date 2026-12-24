@@ -998,7 +998,7 @@ class KeyboardWanderImeService : InputMethodService() {
             listener = object : CandidateBarView.Listener {
                 override fun onCandidateClick(index: Int) = handleCandidateSelected(index)
                 override fun onCandidateLongClick(index: Int, phrase: String): Boolean =
-                    handleCandidateForget(phrase)
+                    handleCandidateToggleLearn(phrase)
                 override fun onConfirmClearAll() = performClearAllText()
                 override fun onCancelClearAll() {
                     topToolbar.showStatus(null)
@@ -5172,7 +5172,13 @@ class KeyboardWanderImeService : InputMethodService() {
         topToolbar.showStatus(label, autoDismissMs = 1_400L)
     }
 
-    private fun handleCandidateForget(phrase: String): Boolean {
+    /**
+     * Long-pressing a candidate toggles learned state:
+     * - If an existing selection_boost or auto/manual user_phrase record exists -> forget it immediately.
+     * - Otherwise, if we have an exact, validated 2..6 char Zhuyin reading -> learn immediately into
+     *   encrypted user_phrase (SOURCE_MANUAL) and hot-reload McBopomofo without needing 3 repeats.
+     */
+    private fun handleCandidateToggleLearn(phrase: String): Boolean {
         if (phrase.isBlank() || isLearningBlocked() || isPasswordField ||
             !isUserUnlockedSafe() || isDeviceLockedSafe() ||
             showingGlideAlternatives || showingStrokeCandidates ||
@@ -5185,29 +5191,97 @@ class KeyboardWanderImeService : InputMethodService() {
             // Consume long-press so releasing on "補「。」" or predictions never accidentally commits.
             return true
         }
+        // Snapshot composing reading on main thread before jumping to dbExecutor.
+        val canLearnFromReading = hasActiveComposing && mode != KeyboardMode.QWERTY_EN
+        val snapshotReading = if (canLearnFromReading) {
+            currentSegmentedReading.ifEmpty { currentReadingText }
+        } else {
+            ""
+        }
         dbExecutor.execute {
             if (isLearningBlocked() || isPasswordField || !isUserUnlockedSafe() || isDeviceLockedSafe()) {
                 return@execute
             }
-            val matches = EncryptedUserDb.queryBoostsExactPhrase(
+            val normalizedReading = if (canLearnFromReading) {
+                AutoDictLearner.resolveManualPhraseReading(phrase, snapshotReading)
+            } else {
+                null
+            }
+            val boostMatches = EncryptedUserDb.queryBoostsExactPhrase(
                 context = this,
                 phrase = phrase,
             )
-            var removedCount = 0
-            for (m in matches) {
-                if (EncryptedUserDb.deleteBoost(this, m.ns, m.key, m.phrase)) {
-                    engine?.removeUserBoost(m.ns, m.key, m.phrase)
-                    removedCount++
+            val allPhraseMatches = EncryptedUserDb.queryUserPhrasesExactPhrase(
+                context = this,
+                phrase = phrase,
+            )
+            val removablePhraseMatches = allPhraseMatches.filter { entry ->
+                (entry.source == EncryptedUserDb.SOURCE_AUTO || entry.source == EncryptedUserDb.SOURCE_MANUAL) &&
+                    (normalizedReading == null || entry.reading == normalizedReading)
+            }
+            if (boostMatches.isNotEmpty() || removablePhraseMatches.isNotEmpty()) {
+                var removedBoosts = 0
+                for (m in boostMatches) {
+                    if (EncryptedUserDb.deleteBoost(this, m.ns, m.key, m.phrase)) {
+                        engine?.removeUserBoost(m.ns, m.key, m.phrase)
+                        removedBoosts++
+                    }
                 }
+                var removedPhrases = 0
+                for (up in removablePhraseMatches) {
+                    if (EncryptedUserDb.deleteUserPhrase(this, up.phrase, up.reading)) {
+                        removedPhrases++
+                    }
+                }
+                if (removedBoosts > 0) {
+                    val stamp = EncryptedUserDb.dbLastModified(this)
+                    lastLoadedShortcutsDbMtime = stamp
+                    lastLoadedBoostsDbStamp = stamp
+                }
+                if (removedPhrases > 0) {
+                    reloadUserPhrasesOnDbThread()
+                }
+                mainHandler.post {
+                    if (isLearningBlocked() || isPasswordField) return@post
+                    val msg = if (removedBoosts > 0 || removedPhrases > 0) {
+                        "已忘記學習：$phrase"
+                    } else {
+                        "無此詞學習紀錄"
+                    }
+                    topToolbar.showStatus(msg, autoDismissMs = 1_600L)
+                }
+                return@execute
             }
-            if (removedCount > 0) {
-                val stamp = EncryptedUserDb.dbLastModified(this)
-                lastLoadedShortcutsDbMtime = stamp
-                lastLoadedBoostsDbStamp = stamp
-            }
-            mainHandler.post {
-                val msg = if (removedCount > 0) "已忘記學習：$phrase" else "無此詞學習紀錄"
-                topToolbar.showStatus(msg, autoDismissMs = 1_600L)
+
+            if (normalizedReading != null) {
+                val alreadyExternal = allPhraseMatches.any {
+                    it.source == EncryptedUserDb.SOURCE_EXTERNAL && it.reading == normalizedReading
+                }
+                if (alreadyExternal) {
+                    mainHandler.post {
+                        if (isLearningBlocked() || isPasswordField) return@post
+                        topToolbar.showStatus("此詞已在外部詞庫：$phrase", autoDismissMs = 1_800L)
+                    }
+                    return@execute
+                }
+                val ok = EncryptedUserDb.upsertUserPhrase(
+                    this,
+                    phrase,
+                    normalizedReading,
+                    weight = 100,
+                    source = EncryptedUserDb.SOURCE_MANUAL,
+                )
+                if (ok) reloadUserPhrasesOnDbThread()
+                mainHandler.post {
+                    if (isLearningBlocked() || isPasswordField) return@post
+                    val msg = if (ok) "已立即學習：$phrase" else "學習寫入失敗：$phrase"
+                    topToolbar.showStatus(msg, autoDismissMs = 1_800L)
+                }
+            } else {
+                mainHandler.post {
+                    if (isLearningBlocked() || isPasswordField) return@post
+                    topToolbar.showStatus("無此詞學習紀錄（需完整 2–6 字注音詞）", autoDismissMs = 1_800L)
+                }
             }
         }
         return true

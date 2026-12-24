@@ -1144,6 +1144,36 @@ object EncryptedUserDb {
         } ?: false
     }
 
+    /** Exact phrase lookup used by candidate long-press toggle learn/forget (avoids LIKE wildcards). */
+    fun queryUserPhrasesExactPhrase(
+        context: Context,
+        phrase: String,
+        limit: Int = 32,
+    ): List<UserPhraseEntry> {
+        val p = sanitizePhraseToken(phrase) ?: return emptyList()
+        val capped = limit.coerceIn(1, 100)
+        return withEncryptedDb(context) { db, _ ->
+            val out = ArrayList<UserPhraseEntry>()
+            db.rawQuery(
+                "SELECT phrase, reading, weight, source FROM user_phrase " +
+                    "WHERE phrase = ? ORDER BY weight DESC, updated_at DESC LIMIT ?",
+                arrayOf(p, capped.toString()),
+            ).use { c ->
+                while (c.moveToNext()) {
+                    out.add(
+                        UserPhraseEntry(
+                            phrase = c.getString(0),
+                            reading = c.getString(1),
+                            weight = c.getInt(2).coerceIn(1, 1_000_000),
+                            source = normalizePhraseSource(c.getString(3)),
+                        ),
+                    )
+                }
+            }
+            out
+        } ?: emptyList()
+    }
+
     fun deleteUserPhrase(context: Context, rawPhrase: String, rawReading: String): Boolean {
         val p = sanitizePhraseToken(rawPhrase) ?: return false
         val r = sanitizeReadingToken(rawReading) ?: return false

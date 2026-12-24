@@ -388,6 +388,18 @@ class AutoDictLearner(
         internal fun readingSyllableCount(normalizedReading: String): Int =
             if (normalizedReading.isEmpty()) 0 else normalizedReading.count { it == '-' } + 1
 
+        /**
+         * Resolves a canonical hyphen-delimited Bopomofo reading (trailing tone) for direct
+         * manual learning on candidate long-press. Only accepts valid 2..6 char CJK phrases
+         * whose syllable count matches [rawReading] exactly (prevents misaligned corruption).
+         */
+        fun resolveManualPhraseReading(rawPhrase: String, rawReading: String): String? {
+            val phrase = rawPhrase.trim()
+            if (!isValidCjkPhrase(phrase)) return null
+            val normalized = normalizeReadingForPhrase(rawReading) ?: return null
+            return if (readingSyllableCount(normalized) == codePointLength(phrase)) normalized else null
+        }
+
         internal fun normalizeReadingForPhrase(raw: String): String? {
             val trimmed = raw.trim()
             if (trimmed.isEmpty()) return null
