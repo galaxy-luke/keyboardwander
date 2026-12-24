@@ -2,6 +2,7 @@ package com.keyboardwander.coreffi
 
 import android.content.res.AssetFileDescriptor
 import android.content.res.AssetManager
+import java.util.concurrent.locks.ReentrantReadWriteLock
 
 /**
  * Thread-safe JNI wrapper over keyboard_wander_core.h C ABI.
@@ -15,6 +16,9 @@ class NativeCoreEngine private constructor(
 ) : AutoCloseable {
 
     private val lock = Any()
+    // Guards native handle lifetime so thread-safe OpenCcBridge conversions can run without
+    // acquiring the main composing `lock` (eliminating OpenCC disk-load stalls on UI `processKey`).
+    private val handleRwLock = ReentrantReadWriteLock()
 
     data class CandidateMeta(
         val source: Int,
@@ -223,6 +227,14 @@ class NativeCoreEngine private constructor(
             phrase: String,
             count: Int,
         )
+        @JvmStatic private external fun nativeImportUserBoostBatch(
+            handle: Long,
+            namespaces: Array<String>,
+            keys: Array<String>,
+            phrases: Array<String>,
+            counts: IntArray,
+            clearFirst: Boolean,
+        )
         @JvmStatic private external fun nativeRemoveUserBoost(
             handle: Long,
             ns: String,
@@ -341,9 +353,15 @@ class NativeCoreEngine private constructor(
         h != 0L && nativeSetOpenCcMode(h, mode) == 0
     }
 
-    fun convertText(mode: Int, text: String): String = synchronized(lock) {
-        val h = handle
-        if (h != 0L) nativeConvertText(h, mode, text) else text
+    fun convertText(mode: Int, text: String): String {
+        val rl = handleRwLock.readLock()
+        rl.lock()
+        return try {
+            val h = handle
+            if (h != 0L) nativeConvertText(h, mode, text) else text
+        } finally {
+            rl.unlock()
+        }
     }
 
     fun trimMemory(level: Int) = synchronized(lock) {
@@ -405,6 +423,43 @@ class NativeCoreEngine private constructor(
     fun importUserBoost(ns: String, key: String, phrase: String, count: Int) = synchronized(lock) {
         val h = handle
         if (h != 0L && count > 0) nativeImportUserBoost(h, ns, key, phrase, count)
+    }
+
+    fun importUserBoostBatch(
+        namespaces: Array<String>,
+        keys: Array<String>,
+        phrases: Array<String>,
+        counts: IntArray,
+    ) = synchronized(lock) {
+        val h = handle
+        if (h != 0L && counts.isNotEmpty()) {
+            nativeImportUserBoostBatch(h, namespaces, keys, phrases, counts, clearFirst = false)
+        }
+    }
+
+    /**
+     * Atomically replaces the in-memory boost table in a single JNI crossing while preserving
+     * any learned events recorded on the UI thread since the caller's last DB read.
+     * Returns those freshly drained events so the caller can persist them on the next flush.
+     */
+    fun replaceUserBoostsAtomic(
+        namespaces: Array<String>,
+        keys: Array<String>,
+        phrases: Array<String>,
+        counts: IntArray,
+    ): List<Triple<String, String, String>> = synchronized(lock) {
+        val h = handle
+        if (h == 0L) return emptyList()
+        val freshlyLearned = ArrayList<Triple<String, String, String>>()
+        for (i in 0 until 32) {
+            val raw = nativePopLearnedEvent(h) ?: break
+            parseLearnedEvent(raw)?.let { freshlyLearned.add(it) }
+        }
+        nativeImportUserBoostBatch(h, namespaces, keys, phrases, counts, clearFirst = true)
+        for ((ns, key, phrase) in freshlyLearned) {
+            nativeImportUserBoost(h, ns, key, phrase, 1)
+        }
+        freshlyLearned
     }
 
     fun removeUserBoost(ns: String, key: String, phrase: String): Boolean = synchronized(lock) {
@@ -508,10 +563,16 @@ class NativeCoreEngine private constructor(
     }
 
     override fun close() {
+        val wl = handleRwLock.writeLock()
+        wl.lock()
         val h: Long
-        synchronized(lock) {
-            h = handle
-            handle = 0L
+        try {
+            synchronized(lock) {
+                h = handle
+                handle = 0L
+            }
+        } finally {
+            wl.unlock()
         }
         if (h != 0L) {
             nativeDestroy(h)

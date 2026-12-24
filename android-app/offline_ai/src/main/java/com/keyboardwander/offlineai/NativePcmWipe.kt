@@ -20,28 +20,38 @@ object NativePcmWipe {
 
     fun scrub(shorts: ShortArray, count: Int = shorts.size) {
         if (count <= 0) return
-        if (loaded) {
-            nativeScrubShortArray(shorts, count.coerceAtMost(shorts.size))
-        } else {
-            shorts.fill(0, 0, count.coerceAtMost(shorts.size))
+        val n = count.coerceAtMost(shorts.size)
+        val ok = loaded && runCatching { nativeScrubShortArray(shorts, n) }.getOrDefault(false)
+        if (!ok) {
+            shorts.fill(0, 0, n)
         }
     }
 
     fun scrub(floats: FloatArray, count: Int = floats.size) {
         if (count <= 0) return
-        if (loaded) {
-            nativeScrubFloatArray(floats, count.coerceAtMost(floats.size))
-        } else {
-            floats.fill(0f, 0, count.coerceAtMost(floats.size))
+        val n = count.coerceAtMost(floats.size)
+        val ok = loaded && runCatching { nativeScrubFloatArray(floats, n) }.getOrDefault(false)
+        if (!ok) {
+            floats.fill(0f, 0, n)
         }
     }
+
+    /**
+     * Requests Android's native Scudo/jemalloc allocator (`mallopt(M_PURGE_ALL/M_PURGE)`) to return
+     * freed ONNX Runtime pages back to the Linux kernel immediately after model unload.
+     */
+    fun purgeAllocator(): Boolean =
+        if (loaded) runCatching { nativePurgeAllocator() }.getOrDefault(false) else false
 
     @JvmStatic
     private external fun nativeScrubDirectBuffer(directBuf: ByteBuffer, byteCount: Int)
 
     @JvmStatic
-    private external fun nativeScrubShortArray(arr: ShortArray, count: Int)
+    private external fun nativeScrubShortArray(arr: ShortArray, count: Int): Boolean
 
     @JvmStatic
-    private external fun nativeScrubFloatArray(arr: FloatArray, count: Int)
+    private external fun nativeScrubFloatArray(arr: FloatArray, count: Int): Boolean
+
+    @JvmStatic
+    private external fun nativePurgeAllocator(): Boolean
 }

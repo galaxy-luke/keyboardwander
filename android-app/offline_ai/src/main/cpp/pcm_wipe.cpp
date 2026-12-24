@@ -1,4 +1,5 @@
 #include <jni.h>
+#include <malloc.h>
 #include <cstddef>
 #include <cstdint>
 
@@ -38,30 +39,53 @@ Java_com_keyboardwander_offlineai_NativePcmWipe_nativeScrubDirectBuffer(
   volatileZeroBytes(ptr, n);
 }
 
-JNIEXPORT void JNICALL
+JNIEXPORT jboolean JNICALL
 Java_com_keyboardwander_offlineai_NativePcmWipe_nativeScrubShortArray(
     JNIEnv* env, jclass /*clazz*/, jshortArray arr, jint count) {
-  if (!arr || count <= 0) return;
+  if (!arr || count <= 0) return JNI_TRUE;
   jsize len = env->GetArrayLength(arr);
-  if (len <= 0) return;
+  if (len <= 0) return JNI_TRUE;
   size_t n = static_cast<size_t>(count < len ? count : len);
   jshort* elems = env->GetShortArrayElements(arr, nullptr);
-  if (!elems) return;
+  if (!elems) {
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    return JNI_FALSE;
+  }
   volatileZeroBytes(elems, n * sizeof(jshort));
   env->ReleaseShortArrayElements(arr, elems, 0);
+  return JNI_TRUE;
 }
 
-JNIEXPORT void JNICALL
+JNIEXPORT jboolean JNICALL
 Java_com_keyboardwander_offlineai_NativePcmWipe_nativeScrubFloatArray(
     JNIEnv* env, jclass /*clazz*/, jfloatArray arr, jint count) {
-  if (!arr || count <= 0) return;
+  if (!arr || count <= 0) return JNI_TRUE;
   jsize len = env->GetArrayLength(arr);
-  if (len <= 0) return;
+  if (len <= 0) return JNI_TRUE;
   size_t n = static_cast<size_t>(count < len ? count : len);
   jfloat* elems = env->GetFloatArrayElements(arr, nullptr);
-  if (!elems) return;
+  if (!elems) {
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    return JNI_FALSE;
+  }
   volatileZeroBytes(elems, n * sizeof(jfloat));
   env->ReleaseFloatArrayElements(arr, elems, 0);
+  return JNI_TRUE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_keyboardwander_offlineai_NativePcmWipe_nativePurgeAllocator(
+    JNIEnv* /*env*/, jclass /*clazz*/) {
+  int ok = 0;
+#ifdef M_PURGE_ALL
+  ok = mallopt(M_PURGE_ALL, 0);
+#endif
+#ifdef M_PURGE
+  if (!ok) {
+    ok = mallopt(M_PURGE, 0);
+  }
+#endif
+  return ok ? JNI_TRUE : JNI_FALSE;
 }
 
 }  // extern "C"

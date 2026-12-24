@@ -173,10 +173,13 @@ internal class VoiceModelStore(
         synchronized(recognizerLock) {
             releaseOfflineLocked()
         }
+        NativePcmWipe.purgeAllocator()
     }
 
     fun releaseAll() {
-        releaseOfflineOnly()
+        synchronized(recognizerLock) {
+            releaseOfflineLocked()
+        }
         synchronized(vadLock) {
             vadLoadedVolatile = false
             loadedVadThresholdVolatile = -1f
@@ -184,6 +187,7 @@ internal class VoiceModelStore(
             runCatching { vad?.release() }
             vad = null
         }
+        NativePcmWipe.purgeAllocator()
     }
 
     fun ensureSileroVad(

@@ -1,7 +1,9 @@
 #ifndef KEYBOARD_WANDER_OPENCC_BRIDGE_HPP_
 #define KEYBOARD_WANDER_OPENCC_BRIDGE_HPP_
 
+#include <atomic>
 #include <memory>
+#include <mutex>
 #include <string>
 
 #include "keyboard_wander_core.h"
@@ -18,39 +20,49 @@ namespace keyboard_wander {
 class OpenCcBridge {
  public:
   void setDataDir(std::string dir) {
+    std::lock_guard<std::mutex> lk(mu_);
     data_dir_ = std::move(dir);
-    unload();
+    unloadLocked();
   }
 
   bool setMode(fk_opencc_mode_t mode) {
+    if (mode == FK_OPENCC_OFF && mode_.load(std::memory_order_acquire) == FK_OPENCC_OFF) {
+      return true;
+    }
+    std::lock_guard<std::mutex> lk(mu_);
     if (mode == FK_OPENCC_OFF) {
       // Redundant OFF -> OFF on focus switch must NOT evict cached voice/translate s2tw converter;
       // only unload on an active Simplified -> Traditional toggle (or under trim_memory()).
-      if (mode_ == FK_OPENCC_OFF) return true;
-      mode_ = FK_OPENCC_OFF;
-      unload();
+      if (mode_.load(std::memory_order_relaxed) == FK_OPENCC_OFF) return true;
+      mode_.store(FK_OPENCC_OFF, std::memory_order_release);
+      unloadLocked();
       return true;
     }
     if (!ensurePrimaryLoaded(mode)) {
       // Never leave mode_ armed if loading failed (prevents 34 disk-opens + exception unwinds per keystroke!)
-      mode_ = FK_OPENCC_OFF;
+      mode_.store(FK_OPENCC_OFF, std::memory_order_release);
       return false;
     }
-    mode_ = mode;
+    mode_.store(mode, std::memory_order_release);
     return true;
   }
 
-  fk_opencc_mode_t mode() const { return mode_; }
+  fk_opencc_mode_t mode() const { return mode_.load(std::memory_order_acquire); }
   bool isLoaded() const {
+    std::lock_guard<std::mutex> lk(mu_);
     return loaded_mode_ != FK_OPENCC_OFF || aux_loaded_mode_ != FK_OPENCC_OFF;
   }
 
   std::string convert(const std::string& input) {
-    if (mode_ == FK_OPENCC_OFF || input.empty()) return input;
+    const fk_opencc_mode_t m = mode_.load(std::memory_order_acquire);
+    if (m == FK_OPENCC_OFF || input.empty()) return input;
+    std::lock_guard<std::mutex> lk(mu_);
+    const fk_opencc_mode_t locked_m = mode_.load(std::memory_order_relaxed);
+    if (locked_m == FK_OPENCC_OFF) return input;
     std::string out;
-    if (!convertWithModeChecked(mode_, input, &out)) {
+    if (!convertWithModeLocked(locked_m, input, &out)) {
       // Latch OFF if reload after trimMemory failed so subsequent keystrokes stay fast
-      mode_ = FK_OPENCC_OFF;
+      mode_.store(FK_OPENCC_OFF, std::memory_order_release);
       return input;
     }
     return out;
@@ -62,6 +74,31 @@ class OpenCcBridge {
       *out = input;
       return true;
     }
+    std::lock_guard<std::mutex> lk(mu_);
+    return convertWithModeLocked(mode, input, out);
+  }
+
+  std::string convertWithMode(fk_opencc_mode_t mode, const std::string& input) {
+    std::string out;
+    return convertWithModeChecked(mode, input, &out) ? out : input;
+  }
+
+  void unload() {
+    std::lock_guard<std::mutex> lk(mu_);
+    unloadLocked();
+  }
+
+ private:
+  void unloadLocked() {
+#ifdef KEYBOARD_WANDER_ENABLE_OPENCC
+    converter_.reset();
+    aux_converter_.reset();
+#endif
+    loaded_mode_ = FK_OPENCC_OFF;
+    aux_loaded_mode_ = FK_OPENCC_OFF;
+  }
+
+  bool convertWithModeLocked(fk_opencc_mode_t mode, const std::string& input, std::string* out) {
 #ifdef KEYBOARD_WANDER_ENABLE_OPENCC
     opencc::SimpleConverter* conv = getOrLoadConverter(mode);
     if (!conv) return false;
@@ -77,22 +114,6 @@ class OpenCcBridge {
     return false;
 #endif
   }
-
-  std::string convertWithMode(fk_opencc_mode_t mode, const std::string& input) {
-    std::string out;
-    return convertWithModeChecked(mode, input, &out) ? out : input;
-  }
-
-  void unload() {
-#ifdef KEYBOARD_WANDER_ENABLE_OPENCC
-    converter_.reset();
-    aux_converter_.reset();
-#endif
-    loaded_mode_ = FK_OPENCC_OFF;
-    aux_loaded_mode_ = FK_OPENCC_OFF;
-  }
-
- private:
   static const char* configFilename(fk_opencc_mode_t mode) {
     switch (mode) {
       case FK_OPENCC_TW_TO_S: return "tw2s.json";
@@ -121,7 +142,7 @@ class OpenCcBridge {
     if (loaded_mode_ == mode && converter_) return converter_.get();
     if (aux_loaded_mode_ == mode && aux_converter_) return aux_converter_.get();
     // If primary is empty or matches active mode_, populate primary slot.
-    if (!converter_ || mode == mode_) {
+    if (!converter_ || mode == mode_.load(std::memory_order_relaxed)) {
       converter_ = loadConverter(mode);
       loaded_mode_ = converter_ ? mode : FK_OPENCC_OFF;
       return converter_.get();
@@ -151,8 +172,9 @@ class OpenCcBridge {
 #endif
   }
 
+  mutable std::mutex mu_;
   std::string data_dir_;
-  fk_opencc_mode_t mode_ = FK_OPENCC_OFF;
+  std::atomic<fk_opencc_mode_t> mode_{FK_OPENCC_OFF};
   fk_opencc_mode_t loaded_mode_ = FK_OPENCC_OFF;
   fk_opencc_mode_t aux_loaded_mode_ = FK_OPENCC_OFF;
 #ifdef KEYBOARD_WANDER_ENABLE_OPENCC

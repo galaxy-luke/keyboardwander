@@ -63,5 +63,23 @@ class PerfHudViewTest {
             hasVoiceDiag = true,
         )
         assertTrue(err.contains(":ai 中階·待機 │ PSS 110M(D 85M) │ 異常[OOM]"))
+
+        val reclaimed = PerfHudView.formatTwoLineHud(
+            dirtyMb = 41.8,
+            gfxMb = 24.3,
+            pssMb = 120.4,
+            cpuPct = 5.2,
+            voiceStateTag = "待機",
+            voiceEngineMode = KeyboardWanderPrefs.VOICE_FIRERED_CTC,
+            voicePssKb = 768_340,
+            voiceDirtyKb = 181_860,
+            voiceTtftMs = 0L,
+            voiceRtfX100 = 0,
+            voiceErrorCode = "",
+            hasVoiceDiag = true,
+            voiceUnloaded = true,
+            voiceProcessAlive = false,
+        )
+        assertTrue(reclaimed.contains(":ai 旗艦·已釋放 │ 0M"))
     }
 }

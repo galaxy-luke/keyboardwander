@@ -36,6 +36,8 @@ class EncryptedVaultSection(
     private val themeAppliers: MutableList<(ImeThemePalette) -> Unit>,
     private val paletteProvider: () -> ImeThemePalette,
     private val onRestoredCallback: () -> Unit,
+    private val initialAutoLearnEnabled: Boolean = true,
+    private val onMutatePrefs: (((KeyboardWanderPrefs) -> KeyboardWanderPrefs) -> Unit)? = null,
 ) {
     companion object {
         const val REQ_EXPORT_BACKUP = 4101
@@ -284,12 +286,18 @@ class EncryptedVaultSection(
             typeface = Typeface.DEFAULT_BOLD
         }
         autoLearnSwitch = android.widget.Switch(activity).apply {
-            isChecked = KeyboardWanderPrefs.load(activity).autoLearnDictEnabled
+            isChecked = initialAutoLearnEnabled
             setOnCheckedChangeListener { _, checked ->
                 if (syncingAutoLearnSwitch) return@setOnCheckedChangeListener
-                ioExecutor.execute {
-                    KeyboardWanderPrefs.updateAtomic(activity) { cur ->
-                        cur.copy(autoLearnDictEnabled = checked)
+                val mutator = onMutatePrefs
+                if (mutator != null) {
+                    mutator { cur -> cur.copy(autoLearnDictEnabled = checked) }
+                } else {
+                    val appCtx = activity.applicationContext
+                    ioExecutor.execute {
+                        KeyboardWanderPrefs.updateAtomic(appCtx) { cur ->
+                            cur.copy(autoLearnDictEnabled = checked)
+                        }
                     }
                 }
             }

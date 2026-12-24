@@ -18,6 +18,8 @@ import com.keyboardwander.ipc.KeyboardWanderPrefs
 import com.keyboardwander.ipc.ImeThemePalette
 import com.keyboardwander.ipc.QuickFlickCatalog
 import com.keyboardwander.ipc.ThemeCatalog
+import com.keyboardwander.pixelboard.PixelItem
+import com.keyboardwander.pixelboard.PixelKeycapRenderer
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot
@@ -138,6 +140,37 @@ class KeyboardCanvasView(context: Context) : View(context) {
     private var repeatFired = false
     private var backspaceHoldStartMs = 0L
     private var backspaceLastCountdownSec = 0
+
+    // Optional Space-keycap Pixel Board dot-matrix animation (zero-alloc in onDraw, 0 ticks when idle)
+    private val spacePixelRenderer = PixelKeycapRenderer(context.resources.displayMetrics.density)
+    private val spacePixelTickRunnable = object : Runnable {
+        override fun run() {
+            val now = SystemClock.uptimeMillis()
+            invalidate()
+            val delay = spacePixelRenderer.nextTickDelayMs(now)
+            if (delay > 0L) {
+                handler.postDelayed(this, delay)
+            }
+        }
+    }
+
+    fun playSpacePixel(item: PixelItem) {
+        handler.removeCallbacks(spacePixelTickRunnable)
+        val now = SystemClock.uptimeMillis()
+        spacePixelRenderer.play(item, now)
+        invalidate()
+        val delay = spacePixelRenderer.nextTickDelayMs(now)
+        if (delay > 0L) {
+            handler.postDelayed(spacePixelTickRunnable, delay)
+        }
+    }
+
+    fun dismissSpacePixel() {
+        handler.removeCallbacks(spacePixelTickRunnable)
+        val wasActive = spacePixelRenderer.isActive(SystemClock.uptimeMillis())
+        spacePixelRenderer.dismiss()
+        if (wasActive) invalidate()
+    }
     private var backspaceClearAllTriggered = false
     private val backspaceRepeater = object : Runnable {
         override fun run() {
@@ -438,6 +471,12 @@ class KeyboardCanvasView(context: Context) : View(context) {
             Color.blue(newPalette.accentText),
         )
         colSubKeyFg = newPalette.keySubText
+        spacePixelRenderer.applyColors(
+            bgColor = newPalette.imeCandidateBg,
+            onColor = newPalette.keyMainText,
+            offColor = (newPalette.keyMainText and 0x00FFFFFF) or 0x1E000000,
+            borderColor = (newPalette.accentBg and 0x00FFFFFF) or 0x88000000.toInt(),
+        )
         invalidate()
     }
 
@@ -727,6 +766,19 @@ class KeyboardCanvasView(context: Context) : View(context) {
                     )
                 }
                 continue
+            }
+
+            if (box.spec.action == KeyAction.SPACE) {
+                val nowMs = SystemClock.uptimeMillis()
+                if (spacePixelRenderer.isActive(nowMs)) {
+                    spacePixelRenderer.drawIntoKeycap(
+                        canvas = canvas,
+                        keyRect = box.rect,
+                        cornerRadius = cornerRadius,
+                        nowUptimeMs = nowMs,
+                    )
+                    continue
+                }
             }
 
             val isShort = box.spec.label.length <= 1
@@ -1722,11 +1774,13 @@ class KeyboardCanvasView(context: Context) : View(context) {
         super.onVisibilityChanged(changedView, visibility)
         if (visibility != View.VISIBLE) {
             cancelActiveGestures(notifyCancel = true)
+            dismissSpacePixel()
         }
     }
 
     override fun onDetachedFromWindow() {
         cancelActiveGestures(notifyCancel = true)
+        dismissSpacePixel()
         super.onDetachedFromWindow()
     }
 

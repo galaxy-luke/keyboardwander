@@ -499,6 +499,46 @@ Java_com_keyboardwander_coreffi_NativeCoreEngine_nativeImportUserBoost(JNIEnv* e
                               phrase.c_str(), static_cast<uint32_t>(count));
 }
 
+JNIEXPORT void JNICALL
+Java_com_keyboardwander_coreffi_NativeCoreEngine_nativeImportUserBoostBatch(
+    JNIEnv* env, jclass /*clazz*/, jlong handle, jobjectArray jNsArr, jobjectArray jKeyArr,
+    jobjectArray jPhraseArr, jintArray jCountArr, jboolean clearFirst) {
+  if (handle == 0L) return;
+  auto* eng = reinterpret_cast<fk_engine_t*>(handle);
+  if (clearFirst == JNI_TRUE) {
+    fk_engine_clear_user_boosts(eng);
+  }
+  if (!jNsArr || !jKeyArr || !jPhraseArr || !jCountArr) return;
+  jsize n = env->GetArrayLength(jCountArr);
+  if (n <= 0) return;
+  if (env->GetArrayLength(jNsArr) < n || env->GetArrayLength(jKeyArr) < n ||
+      env->GetArrayLength(jPhraseArr) < n) {
+    return;
+  }
+  jint* counts = env->GetIntArrayElements(jCountArr, nullptr);
+  if (!counts) {
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    return;
+  }
+  for (jsize i = 0; i < n; ++i) {
+    if (counts[i] <= 0) continue;
+    auto jNs = static_cast<jstring>(env->GetObjectArrayElement(jNsArr, i));
+    auto jKey = static_cast<jstring>(env->GetObjectArrayElement(jKeyArr, i));
+    auto jPhrase = static_cast<jstring>(env->GetObjectArrayElement(jPhraseArr, i));
+    if (jNs && jKey && jPhrase) {
+      std::string ns = jStringToUtf8(env, jNs);
+      std::string key = jStringToUtf8(env, jKey);
+      std::string phrase = jStringToUtf8(env, jPhrase);
+      fk_engine_import_user_boost(eng, ns.c_str(), key.c_str(), phrase.c_str(),
+                                  static_cast<uint32_t>(counts[i]));
+    }
+    if (jNs) env->DeleteLocalRef(jNs);
+    if (jKey) env->DeleteLocalRef(jKey);
+    if (jPhrase) env->DeleteLocalRef(jPhrase);
+  }
+  env->ReleaseIntArrayElements(jCountArr, counts, JNI_ABORT);
+}
+
 JNIEXPORT jint JNICALL
 Java_com_keyboardwander_coreffi_NativeCoreEngine_nativeRemoveUserBoost(
     JNIEnv* env, jclass /*clazz*/, jlong handle, jstring jNs, jstring jKey, jstring jPhrase) {

@@ -320,7 +320,7 @@ class SupportAndSponsorSection(
         }
         if (billingConnecting) return
 
-        val client = existing ?: BillingClient.newBuilder(activity)
+        val client = existing ?: BillingClient.newBuilder(activity.applicationContext)
             .setListener(purchasesUpdatedListener)
             .enablePendingPurchases(
                 PendingPurchasesParams.newBuilder()

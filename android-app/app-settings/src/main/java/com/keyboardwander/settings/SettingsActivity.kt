@@ -567,11 +567,13 @@ class SettingsActivity : Activity() {
         feedbackPlayer?.shutdown()
         feedbackPlayer = null
         networkExecutor.shutdownNow()
+        dbIoExecutor.execute {
+            EncryptedUserDb.closeSessionCache()
+            EmailHistoryStore.clearKeyCache()
+            PinnedClipboardStore.clearKeyCache()
+        }
         dbIoExecutor.shutdown()
         saveExecutor.shutdown()
-        EncryptedUserDb.closeSessionCache()
-        EmailHistoryStore.clearKeyCache()
-        PinnedClipboardStore.clearKeyCache()
         super.onDestroy()
     }
 

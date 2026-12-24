@@ -113,4 +113,39 @@ class PixelBoardCoreTest {
             ).error,
         )
     }
+
+    @Test
+    fun keycapFrameStateTracksLoopingFadeAndExpiry() {
+        val start = PixelKeycapRenderer.computeFrameState(
+            elapsedMs = 0L, durationMs = 2000L, fps = 4, frameCount = 3, loop = true,
+        )
+        assertNotNull(start)
+        assertEquals(0, start!!.frameIndex)
+        assertTrue(start.alpha < 1f)
+
+        val mid = PixelKeycapRenderer.computeFrameState(
+            elapsedMs = 1000L, durationMs = 2000L, fps = 4, frameCount = 3, loop = true,
+        )
+        assertNotNull(mid)
+        assertEquals(1, mid!!.frameIndex) // 4 % 3 = 1
+        assertEquals(1f, mid.alpha, 0.001f)
+
+        val nonLoop = PixelKeycapRenderer.computeFrameState(
+            elapsedMs = 1500L, durationMs = 2000L, fps = 4, frameCount = 3, loop = false,
+        )
+        assertNotNull(nonLoop)
+        assertEquals(2, nonLoop!!.frameIndex) // clamped to last frame
+
+        val fadeOut = PixelKeycapRenderer.computeFrameState(
+            elapsedMs = 1910L, durationMs = 2000L, fps = 4, frameCount = 3, loop = true,
+        )
+        assertNotNull(fadeOut)
+        assertTrue(fadeOut!!.alpha < 1f && fadeOut.alpha > 0f)
+
+        assertNull(
+            PixelKeycapRenderer.computeFrameState(
+                elapsedMs = 2000L, durationMs = 2000L, fps = 4, frameCount = 3, loop = true,
+            ),
+        )
+    }
 }

@@ -725,6 +725,8 @@ class AdvancedSettingsSection(
                     offlineAiModelsSection.refreshVoicePunctRules()
                     onBackupRestored()
                 },
+                initialAutoLearnEnabled = currentPrefs.autoLearnDictEnabled,
+                onMutatePrefs = { transform -> onMutatePrefs(transform) },
             )
             vaultSection.buildInto(body)
         }

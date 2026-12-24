@@ -686,17 +686,25 @@ class OfflineVoiceService : Service() {
             googleSpeechBridge.teardownBeforeServiceSuperDestroy()
         }
         captureWorker.shutdown()
-        runCatching { captureWorker.awaitTermination(800L, TimeUnit.MILLISECONDS) }
+        runCatching { captureWorker.awaitTermination(250L, TimeUnit.MILLISECONDS) }
         stopSignalWorker.shutdown()
-        runCatching { stopSignalWorker.awaitTermination(300L, TimeUnit.MILLISECONDS) }
+        runCatching { stopSignalWorker.awaitTermination(150L, TimeUnit.MILLISECONDS) }
         modelLoader.shutdown()
-        runCatching { modelLoader.awaitTermination(600L, TimeUnit.MILLISECONDS) }
+        val loaderDone = runCatching { modelLoader.awaitTermination(250L, TimeUnit.MILLISECONDS) }.getOrDefault(false)
         decodeWorker.shutdown()
-        runCatching { decodeWorker.awaitTermination(800L, TimeUnit.MILLISECONDS) }
+        val decodeDone = runCatching { decodeWorker.awaitTermination(250L, TimeUnit.MILLISECONDS) }.getOrDefault(false)
         if (::modelStore.isInitialized) {
-            modelStore.releaseAll()
-            if (lastDiagEngineMode > 0) {
-                persistVoiceDiagSnapshot(lastDiagEngineMode, lastErrorCode, lastErrorDiag, unloaded = true)
+            val releaseTask = Runnable {
+                modelStore.releaseAll()
+                if (lastDiagEngineMode > 0) {
+                    persistVoiceDiagSnapshot(lastDiagEngineMode, lastErrorCode, lastErrorDiag, unloaded = true)
+                }
+            }
+            if (loaderDone && decodeDone) {
+                releaseTask.run()
+            } else {
+                // Avoid main-thread ANR if an in-flight native ORT load/decode still holds recognizerLock
+                Thread(releaseTask, "fk-voice-destroy-release").apply { isDaemon = true }.start()
             }
         }
         super.onDestroy()

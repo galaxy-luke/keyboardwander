@@ -45,6 +45,9 @@ class IUserDb {
   virtual bool popLastRecorded(std::string* out_ns, std::string* out_key,
                                std::string* out_phrase) = 0;
 
+  // Returns serialized byte length (excluding NUL) of the next pending event, or 0 if empty.
+  virtual size_t peekLastRecordedSerializedSize() const { return 0u; }
+
   // Returns boost count (0 if unseen).
   virtual uint32_t querySelectionBoost(const std::string& ns, const std::string& key,
                                        const std::string& phrase) const = 0;
@@ -114,6 +117,12 @@ class InMemoryUserDb final : public IUserDb {
     if (counts_.size() >= kMaxEntries) evictIfNeeded();
     counts_.emplace(std::move(k), count);
     updateCtxIndex(ns, key, phrase, count);
+  }
+
+  size_t peekLastRecordedSerializedSize() const override {
+    if (pending_queue_.empty()) return 0u;
+    const auto& last = pending_queue_.back();
+    return last.ns.size() + 1u + last.key.size() + 1u + last.phrase.size();
   }
 
   bool popLastRecorded(std::string* out_ns, std::string* out_key,

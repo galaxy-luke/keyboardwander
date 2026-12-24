@@ -45,7 +45,6 @@ import android.widget.TextView
 import com.keyboardwander.coreffi.NativeCoreEngine
 import com.keyboardwander.pixelboard.PixelBoardController
 import com.keyboardwander.pixelboard.PixelBoardLimits
-import com.keyboardwander.pixelboard.PixelBoardOverlayView
 import com.keyboardwander.ipc.AutoDictLearner
 import com.keyboardwander.ipc.EmailHistoryStore
 import com.keyboardwander.ipc.EncryptedUserDb
@@ -75,7 +74,7 @@ import java.util.concurrent.atomic.AtomicLong
  */
 class KeyboardWanderImeService : InputMethodService() {
 
-    private var engine: NativeCoreEngine? = null
+    @Volatile private var engine: NativeCoreEngine? = null
     private lateinit var strokeEngine: StrokeInputEngine
     private val strokeBuf = StringBuilder()
     private var showingStrokeCandidates: Boolean = false
@@ -102,7 +101,8 @@ class KeyboardWanderImeService : InputMethodService() {
         { r ->
             Thread(r, "fk-ime-db").apply {
                 isDaemon = true
-                priority = Thread.MIN_PRIORITY
+                // Avoid Thread.MIN_PRIORITY starvation / priority inversion when briefly holding NativeCoreEngine.lock
+                priority = Thread.NORM_PRIORITY - 1
             }
         },
         ThreadPoolExecutor.DiscardPolicy(),
@@ -123,7 +123,6 @@ class KeyboardWanderImeService : InputMethodService() {
     private lateinit var bopomofoPillContainer: LinearLayout
     private lateinit var floatingToastPill: TextView
     private var pixelBoardController: PixelBoardController? = null
-    private var pixelBoardOverlayView: PixelBoardOverlayView? = null
     private var pixelTailBuf: String = ""
     private val floatingToastClearRunnable = Runnable { hideFloatingToast() }
     private val bopomofoChips = ArrayList<TextView>(12)
@@ -168,7 +167,7 @@ class KeyboardWanderImeService : InputMethodService() {
 
     private var mode: KeyboardMode = KeyboardMode.DAQIAN_41
     private var lastAlphaMode: KeyboardMode = KeyboardMode.DAQIAN_41
-    private var prefs: KeyboardWanderPrefs = KeyboardWanderPrefs()
+    @Volatile private var prefs: KeyboardWanderPrefs = KeyboardWanderPrefs()
     private var shiftState: ShiftState = ShiftState.OFF
     private var lastShiftTapMs: Long = 0L
     private var simplifiedMode: Boolean = false
@@ -176,10 +175,10 @@ class KeyboardWanderImeService : InputMethodService() {
     private val perAppLangCache = PerAppInputStateCache()
     private var currentAppPackageName: String? = null
     private var currentFieldAllowsLanguageMemory: Boolean = false
-    private var armorActive: Boolean = false
-    private var manualIncognito: Boolean = false
+    @Volatile private var armorActive: Boolean = false
+    @Volatile private var manualIncognito: Boolean = false
     private var hasTypedInSession: Boolean = false
-    private var isPasswordField: Boolean = false
+    @Volatile private var isPasswordField: Boolean = false
     private var appImeAction: Int = EditorInfo.IME_ACTION_NONE
     private var enterIsNewlineMode: Boolean = true
     @Volatile private var hasActiveComposing: Boolean = false
@@ -759,8 +758,8 @@ class KeyboardWanderImeService : InputMethodService() {
     private fun resetPixelBoardSession(dismissOverlay: Boolean = true) {
         pixelTailBuf = ""
         pixelBoardController?.resetSecretBuffer()
-        if (dismissOverlay) {
-            pixelBoardOverlayView?.dismiss(immediate = true)
+        if (dismissOverlay && ::keyboardView.isInitialized) {
+            keyboardView.dismissSpacePixel()
         }
     }
 
@@ -780,10 +779,8 @@ class KeyboardWanderImeService : InputMethodService() {
         // Pure in-memory lookup (zero disk I/O / JSON parsing on the UI thread).
         val matched = ctrl.matchCommitted(pixelTailBuf, enabled = true, blocked = false) ?: return
         pixelTailBuf = ""
-        hideFloatingToast(immediate = true)
-        pixelBoardOverlayView?.let { ov ->
-            ov.bringToFront()
-            ov.play(matched)
+        if (::keyboardView.isInitialized) {
+            keyboardView.playSpacePixel(matched)
         }
     }
 
@@ -827,7 +824,7 @@ class KeyboardWanderImeService : InputMethodService() {
             ctrl.preloadAsync(ioExecutor)
             showFloatingToast("已開啟像素白板（開發者模式）", autoDismissMs = 2_200L)
         } else {
-            pixelBoardOverlayView?.dismiss(immediate = true)
+            if (::keyboardView.isInitialized) keyboardView.dismissSpacePixel()
             showFloatingToast("已關閉像素白板（開發者模式）", autoDismissMs = 2_200L)
         }
     }
@@ -868,8 +865,13 @@ class KeyboardWanderImeService : InputMethodService() {
             if (!isUserUnlockedSafe()) return@execute
             val eng = engine ?: return@execute
             val boosts = EncryptedUserDb.loadTopBoosts(this, EncryptedUserDb.MAX_BOOST_ROWS)
-            for (b in boosts) {
-                eng.importUserBoost(b.ns, b.key, b.phrase, b.count)
+            if (boosts.isNotEmpty()) {
+                val n = boosts.size
+                val nsArr = Array(n) { boosts[it].ns }
+                val keyArr = Array(n) { boosts[it].key }
+                val phraseArr = Array(n) { boosts[it].phrase }
+                val countArr = IntArray(n) { boosts[it].count }
+                eng.importUserBoostBatch(nsArr, keyArr, phraseArr, countArr)
             }
             val dbStamp = EncryptedUserDb.dbLastModified(this)
             val phraseFp = EncryptedUserDb.getUserPhraseFingerprint(this).orEmpty()
@@ -1930,24 +1932,6 @@ class KeyboardWanderImeService : InputMethodService() {
                     marginEnd = (12f * d).toInt()
                 },
             )
-            val pv = PixelBoardOverlayView(this@KeyboardWanderImeService).apply {
-                onVisibilityChanged = {
-                    if (::imeWindowRoot.isInitialized) {
-                        imeWindowRoot.requestLayout()
-                    }
-                }
-            }
-            pixelBoardOverlayView = pv
-            addView(
-                pv,
-                FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.WRAP_CONTENT,
-                    FrameLayout.LayoutParams.WRAP_CONTENT,
-                    Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM,
-                ).apply {
-                    bottomMargin = (2f * d).toInt()
-                },
-            )
         }
         imeStack = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -2019,8 +2003,6 @@ class KeyboardWanderImeService : InputMethodService() {
             val toastVisible = ::floatingToastPill.isInitialized &&
                 ::bopomofoOverlayBar.isInitialized &&
                 floatingToastPill.visibility == View.VISIBLE
-            val pixelVisible = pixelBoardOverlayView?.visibility == View.VISIBLE &&
-                ::bopomofoOverlayBar.isInitialized
             val pillVisible = ::bopomofoPillScroll.isInitialized &&
                 ::bopomofoOverlayBar.isInitialized &&
                 bopomofoPillScroll.visibility == View.VISIBLE &&
@@ -2033,7 +2015,7 @@ class KeyboardWanderImeService : InputMethodService() {
                 segmentEditEnabled = prefs.zhuyinSegmentEditEnabled,
                 pillWidth = if (pillVisible) bopomofoPillScroll.width else 0,
                 pillHeight = if (pillVisible) bopomofoPillScroll.height else 0,
-                extraOverlayVisible = toastVisible || pixelVisible,
+                extraOverlayVisible = toastVisible,
             )
             outInsets.contentTopInsets = computed.contentTopInsets
             outInsets.visibleTopInsets = computed.visibleTopInsets
@@ -2128,12 +2110,6 @@ class KeyboardWanderImeService : InputMethodService() {
             }
             floatingToastPill.setTextColor(palette.accentText)
         }
-        pixelBoardOverlayView?.applyColors(
-            bgColor = palette.imeCandidateBg,
-            onColor = palette.keyMainText,
-            offColor = (palette.keyMainText and 0x00FFFFFF) or 0x1E000000,
-            borderColor = palette.accentBg,
-        )
         if (::resizeReadoutPill.isInitialized) {
             val borderPx = (1.5f * resources.displayMetrics.density).toInt().coerceAtLeast(1)
             (resizeReadoutPill.background as? GradientDrawable)?.apply {
@@ -2402,14 +2378,22 @@ class KeyboardWanderImeService : InputMethodService() {
                             val remainingQueued = synchronized(pendingBoostLock) { pendingBoosts.isNotEmpty() }
                             if (!remainingQueued) {
                                 val postEv = engRef.popAllLearnedEvents()
-                                if (postEv.isNotEmpty()) {
+                                val targetBoosts = if (postEv.isNotEmpty()) {
                                     EncryptedUserDb.recordBoostBatch(this, postEv)
-                                    val reloaded = EncryptedUserDb.loadTopBoosts(this, EncryptedUserDb.MAX_BOOST_ROWS)
-                                    engRef.clearUserBoosts()
-                                    for (b in reloaded) engRef.importUserBoost(b.ns, b.key, b.phrase, b.count)
+                                    EncryptedUserDb.loadTopBoosts(this, EncryptedUserDb.MAX_BOOST_ROWS)
                                 } else {
-                                    engRef.clearUserBoosts()
-                                    for (b in freshBoosts) engRef.importUserBoost(b.ns, b.key, b.phrase, b.count)
+                                    freshBoosts
+                                }
+                                val n = targetBoosts.size
+                                val nsArr = Array(n) { targetBoosts[it].ns }
+                                val keyArr = Array(n) { targetBoosts[it].key }
+                                val phraseArr = Array(n) { targetBoosts[it].phrase }
+                                val countArr = IntArray(n) { targetBoosts[it].count }
+                                val midWindowLearned = engRef.replaceUserBoostsAtomic(nsArr, keyArr, phraseArr, countArr)
+                                if (midWindowLearned.isNotEmpty()) {
+                                    synchronized(pendingBoostLock) {
+                                        pendingBoosts.addAll(midWindowLearned)
+                                    }
                                 }
                                 lastLoadedBoostsDbStamp = EncryptedUserDb.dbLastModified(this)
                             }
@@ -2644,11 +2628,13 @@ class KeyboardWanderImeService : InputMethodService() {
         mainHandler.removeCallbacksAndMessages(null)
         engine?.close()
         engine = null
+        dbExecutor.execute {
+            EncryptedUserDb.closeSessionCache()
+            EmailHistoryStore.clearKeyCache()
+            PinnedClipboardStore.clearKeyCache()
+        }
         ioExecutor.shutdown()
         dbExecutor.shutdown()
-        EncryptedUserDb.closeSessionCache()
-        EmailHistoryStore.clearKeyCache()
-        PinnedClipboardStore.clearKeyCache()
         super.onDestroy()
     }
 
@@ -2875,7 +2861,6 @@ class KeyboardWanderImeService : InputMethodService() {
 
         val syllables = SegmentEditUiHelper.parseSegmentedReading(segmentedReading, reading)
         if (syllables.isEmpty()) return
-        pixelBoardOverlayView?.dismiss(immediate = true)
         val interactive = syllables.size >= 2 && syllableCount >= 2 && prefs.zhuyinSegmentEditEnabled
         val renderKey = buildString {
             append(interactive).append('|').append(syllableCount).append('|')
@@ -3462,12 +3447,10 @@ class KeyboardWanderImeService : InputMethodService() {
         }
         if (::handwritingPad.isInitialized) {
             val hwH = if (fullScreenHandwriting) handwritingPad.compactControlsHeightPx() else safeH
-            applyH(handwritingPad.let { it }.also {
-                val lp = it.layoutParams
-                if (lp == null || lp.height != hwH) {
-                    it.layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, hwH)
-                }
-            })
+            val lp = handwritingPad.layoutParams
+            if (lp == null || lp.height != hwH) {
+                handwritingPad.layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, hwH)
+            }
         }
         if (::clipboardPanel.isInitialized) applyH(clipboardPanel)
         if (::emojiPanel.isInitialized) applyH(emojiPanel)
@@ -3617,6 +3600,7 @@ class KeyboardWanderImeService : InputMethodService() {
         if (::voiceController.isInitialized && voiceController.isOpen) {
             voiceController.killSession("open_handwriting")
         }
+        closeTranslateMode(commitPending = true)
         closeEmojiPanel()
         closeResizeOverlay()
         closeVoiceModelPromptPanel()
@@ -4392,12 +4376,15 @@ class KeyboardWanderImeService : InputMethodService() {
         if (showingGlideAlternatives) {
             val picked = lastGlideAlternatives.getOrNull(index) ?: return
             val ic = currentInputConnection ?: return
-            if (lastGlideCommittedLen > 0) {
-                ic.deleteSurroundingText(lastGlideCommittedLen, 0)
-            }
             if (translateModeActive) {
+                if (lastGlideCommittedLen > 0 && translateSourceBuf.length >= lastGlideCommittedLen) {
+                    translateSourceBuf.setLength(translateSourceBuf.length - lastGlideCommittedLen)
+                }
                 appendToTranslateSource(picked, immediate = true)
             } else {
+                if (lastGlideCommittedLen > 0) {
+                    ic.deleteSurroundingText(lastGlideCommittedLen, 0)
+                }
                 ic.commitText(picked, 1)
                 recordLocalCommittedTail(picked)
             }
@@ -4730,7 +4717,7 @@ class KeyboardWanderImeService : InputMethodService() {
     }
 
     private fun tryRefreshEmailSuggestions(activeComposing: String, preComposingBefore: String? = null): Boolean {
-        if (armorActive || isPasswordField || mode == KeyboardMode.QWERTY_PASSWORD) return false
+        if (armorActive || isPasswordField || manualIncognito || mode == KeyboardMode.QWERTY_PASSWORD) return false
         if (!isEmailInput && !typedAtInCurrentField && !activeComposing.contains('@')) return false
         val before = preComposingBefore ?: currentInputConnection?.getTextBeforeCursor(48, 0)?.toString().orEmpty()
         if (!isEmailInput && typedAtInCurrentField && !before.contains('@') && !activeComposing.contains('@')) {
@@ -4752,7 +4739,7 @@ class KeyboardWanderImeService : InputMethodService() {
     }
 
     private fun maybeRecordEmailBeforeCursor() {
-        if (armorActive || isPasswordField || !prefs.emailHistoryEnabled || !isUserUnlockedSafe() || isDeviceLockedSafe()) return
+        if (armorActive || isPasswordField || manualIncognito || !prefs.emailHistoryEnabled || !isUserUnlockedSafe() || isDeviceLockedSafe()) return
         if (!isEmailInput && !typedAtInCurrentField) return
         val before = currentInputConnection?.getTextBeforeCursor(80, 0)?.toString().orEmpty()
         val email = EmailHistoryStore.extractTrailingEmail(before) ?: return
@@ -5248,7 +5235,7 @@ class KeyboardWanderImeService : InputMethodService() {
             val selected = ic.getSelectedText(0)?.toString()
             if (!selected.isNullOrEmpty()) {
                 ic.commitText("", 1)
-                if (!armorActive && !isPasswordField) {
+                if (!armorActive && !isPasswordField && !manualIncognito) {
                     lastUndoDeletedText = selected
                     topToolbar.showUndoChip(true)
                 }
@@ -5270,7 +5257,7 @@ class KeyboardWanderImeService : InputMethodService() {
     }
 
     private fun undoLastSwipeDelete() {
-        if (armorActive || isPasswordField) {
+        if (armorActive || isPasswordField || manualIncognito) {
             lastUndoDeletedText = null
             return
         }
@@ -5284,7 +5271,7 @@ class KeyboardWanderImeService : InputMethodService() {
         resetComposition()
         ic.finishComposingText()
 
-        val saveUndo = !armorActive && !isPasswordField
+        val saveUndo = !armorActive && !isPasswordField && !manualIncognito
         if (saveUndo) {
             val extracted = ic.getExtractedText(ExtractedTextRequest(), 0)?.text?.toString()
             val fullText = if (!extracted.isNullOrEmpty()) {
@@ -5381,7 +5368,6 @@ class KeyboardWanderImeService : InputMethodService() {
 
     private fun showFloatingToast(message: String, autoDismissMs: Long = 2_400L) {
         if (!::floatingToastPill.isInitialized || message.isBlank()) return
-        pixelBoardOverlayView?.dismiss(immediate = true)
         mainHandler.removeCallbacks(floatingToastClearRunnable)
         floatingToastPill.animate().cancel()
         floatingToastPill.text = message

@@ -19,7 +19,7 @@ const JSON_HEADERS = {
 };
 
 const WEBSITE_CSP =
-  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: https://storage.ko-fi.com; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+  "default-src 'self'; script-src 'self' https://storage.ko-fi.com https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://storage.ko-fi.com; img-src 'self' blob: https://storage.ko-fi.com; font-src 'self'; connect-src 'self'; frame-src 'self' https://ko-fi.com https://challenges.cloudflare.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
 function withSiteSecurityHeaders(assetRes) {
   const headers = new Headers(assetRes.headers);
@@ -510,8 +510,15 @@ export default {
       );
     }
 
-    // 4. Opt-in user-inspected Zero-PII debug report submission
+    // 4. Opt-in user-inspected Zero-PII debug report submission (ephemeral throttle + strict numeric allowlist)
     if (request.method === "POST" && path === "/api/debug-report") {
+      const allowed = await checkEphemeralRateLimit(request, 6);
+      if (!allowed) {
+        return new Response(JSON.stringify({ error: "rate_limited" }), {
+          status: 429,
+          headers: JSON_HEADERS,
+        });
+      }
       const raw = await request.text();
       if (raw.length > 16384) {
         return new Response(JSON.stringify({ error: "payload_too_large" }), {
@@ -549,6 +556,23 @@ export default {
           cleanMetrics[k] = rawMetrics[k];
         }
       }
+      const rawVoiceDiag = (data.voice_diag && typeof data.voice_diag === "object" && !Array.isArray(data.voice_diag))
+        ? data.voice_diag
+        : null;
+      const cleanVoiceDiag = rawVoiceDiag
+        ? {
+            engine_mode: Number(rawVoiceDiag.engine_mode || 0),
+            error_code: String(rawVoiceDiag.error_code || "").slice(0, 32),
+            diag: String(rawVoiceDiag.diag || "").slice(0, 128),
+            errors: Number(rawVoiceDiag.errors || 0),
+            ttft_ms: Number(rawVoiceDiag.ttft_ms || 0),
+            rtf_x100: Number(rawVoiceDiag.rtf_x100 || 0),
+            mem_pss_kb: Number(rawVoiceDiag.mem_pss_kb || 0),
+            mem_dirty_kb: Number(rawVoiceDiag.mem_dirty_kb || 0),
+            unloaded: Boolean(rawVoiceDiag.unloaded),
+            ts_epoch_s: Number(rawVoiceDiag.ts_epoch_s || 0),
+          }
+        : undefined;
       const sanitized = {
         report_schema: "keyboardwander-zero-pii-v1",
         app_version: String(data.app_version || "unknown").slice(0, 48),
@@ -557,11 +581,12 @@ export default {
         device_manufacturer: String(data.device_manufacturer || "").slice(0, 48),
         device_model: String(data.device_model || "").slice(0, 64),
         supported_abis: String(data.supported_abis || "").slice(0, 64),
-        whisper_installed: Boolean(data.whisper_installed),
-        zipformer_installed: Boolean(data.zipformer_installed),
+        zipformer_ctc_installed: Boolean(data.zipformer_ctc_installed ?? data.zipformer_installed),
+        firered_ctc_installed: Boolean(data.firered_ctc_installed),
         vault_mounted: Boolean(data.vault_mounted),
         vault_hw_tier: String(data.vault_hw_tier || "").slice(0, 32),
         ime_numeric_metrics: cleanMetrics,
+        ...(cleanVoiceDiag ? { voice_diag: cleanVoiceDiag } : {}),
       };
       if (env.DB) {
         await env.DB.prepare(
@@ -797,38 +822,47 @@ export default {
             ).all()).results
           : [];
         if (env.DB && contacts.length > 0) {
+          const contactIds = contacts.map((c) => Number(c.id)).filter((n) => Number.isInteger(n) && n > 0);
           const attMap = new Map();
-          const atts = await env.DB.prepare(
-            `SELECT id, contact_id, mime_type, size_bytes, created_at_utc
-             FROM contact_attachments
-             ORDER BY id ASC LIMIT 500`
-          ).all().catch(() => ({ results: [] }));
-          for (const a of atts.results || []) {
-            if (!attMap.has(a.contact_id)) attMap.set(a.contact_id, []);
-            attMap.get(a.contact_id).push({
-              id: a.id,
-              mime_type: a.mime_type,
-              size_bytes: a.size_bytes,
-              url: `/api/admin/attachment/${a.id}`,
-            });
-          }
           const repMap = new Map();
-          const reps = await env.DB.prepare(
-            `SELECT id, contact_id, to_email, subject, body, sent_via, created_at_utc
-             FROM contact_replies
-             ORDER BY id ASC LIMIT 500`
-          ).all().catch(() => ({ results: [] }));
-          for (const r of reps.results || []) {
-            if (!repMap.has(r.contact_id)) repMap.set(r.contact_id, []);
-            repMap.get(r.contact_id).push({
-              id: r.id,
-              contact_id: r.contact_id,
-              to_email: r.to_email,
-              subject: r.subject,
-              body: r.body,
-              sent_via: r.sent_via,
-              created_at_utc: r.created_at_utc,
-            });
+          // Query attachments & replies strictly scoped to the fetched contact IDs (prevents 500-row global cliff).
+          const CHUNK = 60;
+          for (let i = 0; i < contactIds.length; i += CHUNK) {
+            const ids = contactIds.slice(i, i + CHUNK);
+            const placeholders = ids.map((_, idx) => `?${idx + 1}`).join(",");
+            const atts = await env.DB.prepare(
+              `SELECT id, contact_id, mime_type, size_bytes, created_at_utc
+               FROM contact_attachments
+               WHERE contact_id IN (${placeholders})
+               ORDER BY id ASC`
+            ).bind(...ids).all().catch(() => ({ results: [] }));
+            for (const a of atts.results || []) {
+              if (!attMap.has(a.contact_id)) attMap.set(a.contact_id, []);
+              attMap.get(a.contact_id).push({
+                id: a.id,
+                mime_type: a.mime_type,
+                size_bytes: a.size_bytes,
+                url: `/api/admin/attachment/${a.id}`,
+              });
+            }
+            const reps = await env.DB.prepare(
+              `SELECT id, contact_id, to_email, subject, body, sent_via, created_at_utc
+               FROM contact_replies
+               WHERE contact_id IN (${placeholders})
+               ORDER BY id ASC`
+            ).bind(...ids).all().catch(() => ({ results: [] }));
+            for (const r of reps.results || []) {
+              if (!repMap.has(r.contact_id)) repMap.set(r.contact_id, []);
+              repMap.get(r.contact_id).push({
+                id: r.id,
+                contact_id: r.contact_id,
+                to_email: r.to_email,
+                subject: r.subject,
+                body: r.body,
+                sent_via: r.sent_via,
+                created_at_utc: r.created_at_utc,
+              });
+            }
           }
           for (const c of contacts) {
             c.attachments = attMap.get(c.id) || [];

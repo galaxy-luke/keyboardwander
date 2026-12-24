@@ -511,6 +511,8 @@ int32_t KeyboardWanderEngine::popLearnedEvent(char* utf8_out, size_t out_capacit
   if (!utf8_out || out_capacity == 0) return FK_ERR_INVALID_ARG;
   utf8_out[0] = '\0';
   if (!user_db_) return 0;
+  const size_t next_size = user_db_->peekLastRecordedSerializedSize();
+  if (next_size > 0u && next_size + 1u > out_capacity) return FK_ERR_OOM;
   std::string ns, key, phrase;
   if (!user_db_->popLastRecorded(&ns, &key, &phrase)) return 0;
   size_t total = ns.size() + 1u + key.size() + 1u + phrase.size();

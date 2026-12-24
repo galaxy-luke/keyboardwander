@@ -1,5 +1,6 @@
 package com.keyboardwander.ime
 
+import android.app.ActivityManager
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
@@ -54,6 +55,7 @@ class PerfHudView(context: Context) : TextView(context) {
             voiceErrorCode: String,
             hasVoiceDiag: Boolean,
             voiceUnloaded: Boolean = false,
+            voiceProcessAlive: Boolean = true,
         ): String {
             val line1 = String.format(
                 Locale.US,
@@ -67,10 +69,17 @@ class PerfHudView(context: Context) : TextView(context) {
                 ":ai 語音:$voiceStateTag │ 尚無離線語音數據"
             } else {
                 val eng = voiceEngineShortLabel(voiceEngineMode)
-                val displayState = if (voiceUnloaded && voiceStateTag == "待機") "已卸載" else voiceStateTag
+                val idleUnloaded = voiceUnloaded && voiceStateTag == "待機"
+                val displayState = when {
+                    idleUnloaded && !voiceProcessAlive -> "已釋放"
+                    idleUnloaded -> "已卸載"
+                    else -> voiceStateTag
+                }
                 val sb = StringBuilder(64)
                 sb.append(":ai ").append(eng).append('·').append(displayState)
-                if (voicePssKb > 0 || voiceDirtyKb > 0) {
+                if (idleUnloaded && !voiceProcessAlive) {
+                    sb.append(" │ 0M")
+                } else if (voicePssKb > 0 || voiceDirtyKb > 0) {
                     val vPssM = voicePssKb / 1024.0
                     val vDirtyM = voiceDirtyKb / 1024.0
                     sb.append(String.format(Locale.US, " │ PSS %.0fM(D %.0fM)", vPssM, vDirtyM))
@@ -185,6 +194,8 @@ class PerfHudView(context: Context) : TextView(context) {
 
         val voiceRaw = KeyboardWanderPrefs.readVoiceDiagSnapshot(context)
         val voiceObj = runCatching { JSONObject(voiceRaw) }.getOrNull()?.takeIf { it.length() > 0 }
+        val voiceUnloaded = voiceObj?.optBoolean("unloaded", false) ?: false
+        val voiceAlive = if (voiceUnloaded) isOfflineAiProcessAlive() else true
         val formatted = formatTwoLineHud(
             dirtyMb = dirtyMb,
             gfxMb = gfxMb,
@@ -198,7 +209,8 @@ class PerfHudView(context: Context) : TextView(context) {
             voiceRtfX100 = voiceObj?.optInt("rtf_x100", 0) ?: 0,
             voiceErrorCode = voiceObj?.optString("error_code", "").orEmpty(),
             hasVoiceDiag = voiceObj != null,
-            voiceUnloaded = voiceObj?.optBoolean("unloaded", false) ?: false,
+            voiceUnloaded = voiceUnloaded,
+            voiceProcessAlive = voiceAlive,
         )
 
         val color = when {
@@ -213,6 +225,14 @@ class PerfHudView(context: Context) : TextView(context) {
             setTextColor(color)
             text = formatted
         }
+    }
+
+    private fun isOfflineAiProcessAlive(): Boolean {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return true
+        val target = "${context.packageName}:offline_ai"
+        return runCatching {
+            am.runningAppProcesses?.any { it.processName == target } ?: true
+        }.getOrDefault(true)
     }
 
     private fun readProcCpuTicks(): Long {
