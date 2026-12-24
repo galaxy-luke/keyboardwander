@@ -42,7 +42,7 @@
           <h2>圖包清單</h2>
           <div class="ps-btn-row">
             <button id="psAddItemBtn" type="button" class="ps-btn sm primary">+ 新增圖案</button>
-            <button id="psResetPackBtn" type="button" class="ps-btn sm sec" title="還原內建 10 組範例包">重設</button>
+            <button id="psResetPackBtn" type="button" class="ps-btn sm sec" title="還原預設 6 款圖案">重設</button>
           </div>
         </div>
 
@@ -225,7 +225,7 @@
             <canvas id="psPreviewCanvas" width="264" height="128" aria-label="液晶動畫預覽"></canvas>
           </div>
           <div class="ps-lcd-footmeta">
-            <span id="psPreviewLabel">HEART_BEAT</span>
+            <span id="psPreviewLabel">PONY</span>
             <span id="psPreviewFrameIdx">F1/2</span>
           </div>
         </div>
@@ -233,9 +233,9 @@
         <!-- Keyboard Floating Bar Trigger Simulator -->
         <div class="ps-sim-card">
           <h3>鍵盤懸浮條觸發實測</h3>
-          <p class="ps-muted-sm">輸入任意句子（例：<code>今天辛苦了來杯咖啡</code>、<code>易經占卜</code>），模擬鍵盤送出字詞時自動觸發對應點陣彩蛋。</p>
+          <p class="ps-muted-sm">輸入任意句子（例：<code>我愛台灣騎機車</code>、<code>聖誕樹與薩爾達</code>），模擬鍵盤送出字詞時自動觸發對應點陣彩蛋。</p>
           <div class="ps-sim-overlay" id="psSimOverlay">
-            <span class="ps-sim-idle" id="psSimIdle">尚未觸發 · 試著輸入「謝謝」、「咖啡」或「易經」</span>
+            <span class="ps-sim-idle" id="psSimIdle">尚未觸發 · 試著輸入「台灣」、「聖誕樹」或「薩爾達」</span>
             <div class="ps-sim-active" id="psSimActive" hidden>
               <canvas id="psSimCanvas" width="120" height="44"></canvas>
               <div class="ps-sim-meta">
@@ -260,6 +260,10 @@
           <details class="ps-ascii-details">
             <summary>檢視目前影格字元矩陣（`.` / `#`）</summary>
             <pre id="psAsciiPreview"></pre>
+          </details>
+          <details class="ps-ascii-details" style="margin-top:8px;">
+            <summary>已上傳至 R2 的像素圖包（<span id="psR2Count">0</span>）</summary>
+            <div id="psR2List" class="ps-muted-sm" style="margin-top:6px;">尚未載入（部署後於後台開啟會自動查詢）。</div>
           </details>
         </div>
       </aside>

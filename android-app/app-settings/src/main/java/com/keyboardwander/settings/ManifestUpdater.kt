@@ -63,7 +63,9 @@ object ManifestUpdater {
         val title: String,
         val sizeBytes: Long,
         val sha512: String,
+        val blake3Hex512: String,
         val downloadUrl: String,
+        val targetFlag: String,
     )
 
     data class ManifestCheckResult(
@@ -315,19 +317,32 @@ object ManifestUpdater {
             if (includePixelPacks) {
                 val pkgs = json.optJSONArray("packages")
                 if (pkgs != null) {
+                    val hex128 = Regex("^[0-9a-f]{128}$")
                     for (i in 0 until minOf(pkgs.length(), 40)) {
                         val pObj = pkgs.optJSONObject(i) ?: continue
                         if (pObj.optString("category") != "pixel_pack") continue
+                        val targetFlag = pObj.optString("target_flag", "").trim()
+                        if (targetFlag.isNotEmpty() && targetFlag != "pixel_board_dev") continue
                         val dlUrl = pObj.optString("download_url", "").trim()
-                        if (!dlUrl.startsWith("https://", ignoreCase = true)) continue
+                        if (!isAllowedPixelPackUrl(dlUrl)) continue
+                        val sizeBytes = pObj.optLong("size_bytes", -1L)
+                        if (sizeBytes !in 1L..262_144L) continue
+                        val sha512 = pObj.optString("sha512", "").trim().lowercase()
+                        if (!hex128.matches(sha512)) continue
+                        val blake3 = pObj.optString("blake3_512", "").trim().lowercase()
+                        if (blake3.isNotEmpty() && !hex128.matches(blake3)) continue
+                        val packId = pObj.optString("pack_id", "").trim().take(48)
+                        if (packId.isEmpty()) continue
                         pixelPacks.add(
                             PixelPackManifestEntry(
-                                packId = pObj.optString("pack_id", "").take(48),
-                                version = pObj.optString("version", "1.0.0").take(16),
-                                title = pObj.optString("title", pObj.optString("pack_id", "像素圖包")).take(64),
-                                sizeBytes = pObj.optLong("size_bytes", 0L).coerceAtLeast(0L),
-                                sha512 = pObj.optString("sha512", "").take(128),
+                                packId = packId,
+                                version = pObj.optString("version", "1.0.0").trim().take(16),
+                                title = pObj.optString("title", packId).trim().take(64),
+                                sizeBytes = sizeBytes,
+                                sha512 = sha512,
+                                blake3Hex512 = blake3,
                                 downloadUrl = dlUrl,
+                                targetFlag = targetFlag,
                             ),
                         )
                     }
@@ -354,6 +369,70 @@ object ManifestUpdater {
             )
         } finally {
             runCatching { conn?.disconnect() }
+        }
+    }
+
+    internal fun isAllowedPixelPackUrl(rawUrl: String): Boolean {
+        return runCatching {
+            val u = URL(rawUrl)
+            u.protocol.equals("https", ignoreCase = true) &&
+                u.host.equals("keyboardwander.kiliancraft.com", ignoreCase = true) &&
+                (u.port == -1 || u.port == 443) &&
+                u.query == null &&
+                u.ref == null &&
+                u.path.startsWith("/packs/pixel/") &&
+                u.path.endsWith(".kwpixel.json") &&
+                !u.path.contains("..")
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Downloads a verified manifest `pixel_pack` entry into a bounded temp file,
+     * checks exact `size_bytes`, `SHA-512`, and optional `BLAKE3-512` before returning UTF-8 JSON.
+     */
+    fun downloadAndVerifyPixelPack(
+        context: Context,
+        entry: PixelPackManifestEntry,
+    ): String? {
+        if (!isAllowedPixelPackUrl(entry.downloadUrl)) return null
+        if (entry.sizeBytes !in 1L..262_144L) return null
+        val tmp = File(context.cacheDir, "kw_pixel_dl_${Process.myPid()}_${System.nanoTime()}.tmp")
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(entry.downloadUrl).openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = false
+                connectTimeout = 10_000
+                readTimeout = 12_000
+                requestMethod = "GET"
+            }
+            if (conn.responseCode !in 200..299) return null
+            var total = 0L
+            val buf = ByteArray(8192)
+            FileOutputStream(tmp).use { fos ->
+                conn.inputStream.use { ins ->
+                    while (true) {
+                        val n = ins.read(buf)
+                        if (n <= 0) break
+                        total += n
+                        if (total > 262_144L || total > entry.sizeBytes) return null
+                        fos.write(buf, 0, n)
+                    }
+                }
+                fos.flush()
+            }
+            if (total != entry.sizeBytes) return null
+            val actualSha = NativeCrypto.sha512File(tmp.absolutePath)?.lowercase() ?: return null
+            if (actualSha != entry.sha512.lowercase()) return null
+            if (entry.blake3Hex512.isNotEmpty()) {
+                val actualB3 = NativeCrypto.blake3File512(tmp.absolutePath)?.lowercase() ?: return null
+                if (actualB3 != entry.blake3Hex512.lowercase()) return null
+            }
+            tmp.readText(Charsets.UTF_8)
+        } catch (_: Throwable) {
+            null
+        } finally {
+            runCatching { conn?.disconnect() }
+            runCatching { tmp.delete() }
         }
     }
 }

@@ -16,8 +16,6 @@ import com.keyboardwander.ipc.KeyboardWanderPrefs
 import com.keyboardwander.pixelboard.PixelBoardController
 import com.keyboardwander.pixelboard.PixelBoardLimits
 import com.keyboardwander.pixelboard.PixelPackParser
-import java.io.File
-import java.io.FileOutputStream
 import java.util.concurrent.ExecutorService
 
 /**
@@ -27,11 +25,14 @@ import java.util.concurrent.ExecutorService
  *  - Strictly hidden until the user enters `*7533967#` on the keyboard's numeric/symbol pad.
  *  - Disabled by default (`pixelBoardEnabled = false`).
  *  - Cloud pixel pack push checks (`ManifestUpdater.fetchAndInspectManifest(..., includePixelPacks = true)`)
- *    are strictly gated behind `pixelBoardDevUnlocked && pixelBoardEnabled`.
+ *    and verified R2 downloads are strictly gated behind `pixelBoardDevUnlocked && pixelBoardEnabled`.
+ *  - All UI feedback routes through [SettingsFeedbackGuard] and guards `isFinishing || isDestroyed`.
  */
 class PixelBoardSettingsSection(
     private val activity: Activity,
+    initialPrefs: KeyboardWanderPrefs,
     private val ioExecutor: ExecutorService,
+    private val networkExecutor: ExecutorService = ioExecutor,
     private val themeAppliers: MutableList<(ImeThemePalette) -> Unit>,
     private val paletteProvider: () -> ImeThemePalette,
     private val onMutatePrefs: ((KeyboardWanderPrefs) -> KeyboardWanderPrefs) -> Unit,
@@ -41,14 +42,30 @@ class PixelBoardSettingsSection(
         const val REQ_IMPORT_PIXEL_PACK = 4202
     }
 
-    private var rootCard: LinearLayout? = null
+    @Volatile
+    private var currentPrefs: KeyboardWanderPrefs = initialPrefs
+    private var suppressSwitchCallback: Boolean = false
+    private var cachedCustomSummary: String? = null
+    private var summaryRequestSeq: Long = 0L
+    private var isCheckingPush: Boolean = false
+    private val dynamicPushButtons = ArrayList<TextView>()
+
     private var enabledSwitch: KeyboardWanderToggleSwitch? = null
     private var statusTv: TextView? = null
     private var pushStatusTv: TextView? = null
+    private var pushListContainer: LinearLayout? = null
     private var checkPushBtn: TextView? = null
 
     private fun dp(v: Float): Int =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, activity.resources.displayMetrics).toInt()
+
+    private fun isAlive(): Boolean = !activity.isFinishing && !activity.isDestroyed
+
+    private fun postUi(block: () -> Unit) {
+        activity.runOnUiThread {
+            if (isAlive()) block()
+        }
+    }
 
     fun buildInto(parent: LinearLayout) {
         val card = LinearLayout(activity).apply {
@@ -56,7 +73,6 @@ class PixelBoardSettingsSection(
             setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
             background = GradientDrawable().apply { cornerRadius = dp(12f).toFloat() }
         }
-        rootCard = card
 
         val descTv = TextView(activity).apply {
             text = "開發者實驗功能（於數字鍵盤輸入 *7533967# 解鎖／切換）。內建 6 組點陣圖：小馬、台灣、聖誕樹、小鴨、機車、薩爾達(三角形)。僅於此開關開啟時才會顯示動畫並檢查雲端像素圖包推播；密碼框、裝甲態與隱身模式一律停用。"
@@ -66,17 +82,19 @@ class PixelBoardSettingsSection(
         }
         card.addView(descTv)
 
-        val initialPrefs = KeyboardWanderPrefs.load(activity)
         val sw = AdvancedSectionUi.addHairlineSwitchRow(
             context = activity,
             parent = card,
             title = "啟用像素白板與推播接收",
             subtitle = "關閉時停止點陣觸發，且不會接收雲端像素圖包推播",
-            initial = initialPrefs.pixelBoardEnabled,
+            initial = currentPrefs.pixelBoardEnabled,
             themeAppliers = themeAppliers,
         ) { enabled ->
+            if (suppressSwitchCallback) return@addHairlineSwitchRow
+            currentPrefs = currentPrefs.copy(pixelBoardEnabled = enabled)
             onMutatePrefs { it.copy(pixelBoardEnabled = enabled) }
-            refresh()
+            if (!enabled) clearPushListViews()
+            renderState()
         }
         enabledSwitch = sw
 
@@ -87,15 +105,14 @@ class PixelBoardSettingsSection(
         statusTv = sTv
         card.addView(sTv)
 
-        val importBtn = makeActionBtn("匯入本機 .kwpixel.json 圖包", primary = true) {
-            launchImportPicker()
-        }
-        card.addView(importBtn, btnParams())
-
-        val clearBtn = makeActionBtn("清除自訂圖包（恢復預設 6 款）", primary = false) {
-            clearCustomPack()
-        }
-        card.addView(clearBtn, btnParams())
+        card.addView(
+            makeActionBtn("匯入本機 .kwpixel.json 圖包", primary = true) { launchImportPicker() },
+            btnParams(),
+        )
+        card.addView(
+            makeActionBtn("清除自訂圖包（恢復預設 6 款）", primary = false) { clearCustomPack() },
+            btnParams(),
+        )
 
         val pushBtn = makeActionBtn("檢查雲端像素圖包推播", primary = false) {
             checkPixelPackUpdates()
@@ -107,14 +124,26 @@ class PixelBoardSettingsSection(
             text = "尚未檢查雲端像素圖包推播。"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             setLineSpacing(dp(2f).toFloat(), 1f)
-            setPadding(0, dp(2f), 0, dp(8f))
+            setPadding(0, dp(2f), 0, dp(6f))
         }
         pushStatusTv = pTv
         card.addView(pTv)
 
+        val listBox = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        pushListContainer = listBox
+        card.addView(listBox)
+
         val lockBtn = makeActionBtn("關閉並隱藏開發者模式", primary = false) {
+            currentPrefs = currentPrefs.copy(pixelBoardEnabled = false, pixelBoardDevUnlocked = false)
             onMutatePrefs { it.copy(pixelBoardEnabled = false, pixelBoardDevUnlocked = false) }
-            Toast.makeText(activity, "已關閉並隱藏像素白板（可再於數字鍵盤輸入 *7533967# 開啟）", Toast.LENGTH_SHORT).show()
+            clearPushListViews()
+            SettingsFeedbackGuard.showToast(
+                activity,
+                "已關閉並隱藏像素白板（可再於數字鍵盤輸入 *7533967# 開啟）",
+                Toast.LENGTH_SHORT,
+            )
             onVisibilityChanged(false)
         }
         card.addView(lockBtn, btnParams())
@@ -127,10 +156,15 @@ class PixelBoardSettingsSection(
                 setColor(p.candPrimaryBg)
                 setStroke(dp(1f), p.appBorder)
             }
+            for (btn in dynamicPushButtons) {
+                btn.setTextColor(p.accentText)
+                (btn.background as? GradientDrawable)?.setColor(p.accentBg)
+            }
         }
 
         parent.addView(card)
-        refresh()
+        renderState()
+        refreshSummaryAsync()
     }
 
     private fun btnParams(): LinearLayout.LayoutParams =
@@ -164,20 +198,53 @@ class PixelBoardSettingsSection(
             }
         }
 
-    fun refresh() {
-        val prefs = KeyboardWanderPrefs.load(activity)
-        val unlocked = prefs.pixelBoardDevUnlocked
-        onVisibilityChanged(unlocked)
+    fun renderPrefs(prefs: KeyboardWanderPrefs) {
+        currentPrefs = prefs
+        onVisibilityChanged(prefs.pixelBoardDevUnlocked)
         enabledSwitch?.let { sw ->
-            if (sw.isChecked != prefs.pixelBoardEnabled) sw.isChecked = prefs.pixelBoardEnabled
+            if (sw.isChecked != prefs.pixelBoardEnabled) {
+                suppressSwitchCallback = true
+                try {
+                    sw.isChecked = prefs.pixelBoardEnabled
+                } finally {
+                    suppressSwitchCallback = false
+                }
+            }
         }
-        val customSummary = PixelBoardController.readCustomPackSummary(activity)
+        if (!prefs.pixelBoardEnabled) {
+            clearPushListViews()
+        }
+        renderState()
+    }
+
+    fun refreshSummaryAsync() {
+        val seq = ++summaryRequestSeq
+        val appCtx = activity.applicationContext
+        ioExecutor.execute {
+            val summary = PixelBoardController.readCustomPackSummary(appCtx)
+            postUi {
+                if (seq != summaryRequestSeq) return@postUi
+                cachedCustomSummary = summary
+                renderState()
+            }
+        }
+    }
+
+    private fun clearPushListViews() {
+        dynamicPushButtons.clear()
+        pushListContainer?.removeAllViews()
+    }
+
+    private fun renderState() {
+        val prefs = currentPrefs
+        val customSummary = cachedCustomSummary
         statusTv?.text = if (customSummary != null) {
             "目前狀態：${if (prefs.pixelBoardEnabled) "已啟用" else "已暫停"} · 自訂圖包已載入：$customSummary"
         } else {
             "目前狀態：${if (prefs.pixelBoardEnabled) "已啟用" else "已暫停"} · 僅使用內建 6 款（小馬／台灣／聖誕樹／小鴨／機車／薩爾達）"
         }
-        checkPushBtn?.alpha = if (prefs.pixelBoardEnabled) 1f else 0.5f
+        checkPushBtn?.isEnabled = !isCheckingPush
+        checkPushBtn?.alpha = if (prefs.pixelBoardEnabled && !isCheckingPush) 1f else 0.5f
     }
 
     private fun launchImportPicker() {
@@ -187,15 +254,18 @@ class PixelBoardSettingsSection(
             putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/plain", "application/octet-stream"))
         }
         runCatching { activity.startActivityForResult(intent, REQ_IMPORT_PIXEL_PACK) }
-            .onFailure { Toast.makeText(activity, "無法開啟檔案選取器", Toast.LENGTH_SHORT).show() }
+            .onFailure {
+                SettingsFeedbackGuard.showToast(activity, "無法開啟檔案選取器", Toast.LENGTH_SHORT)
+            }
     }
 
     fun handleActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (requestCode != REQ_IMPORT_PIXEL_PACK || resultCode != Activity.RESULT_OK) return
         val uri: Uri = data?.data ?: return
+        val appCtx = activity.applicationContext
         ioExecutor.execute {
             val raw = runCatching {
-                activity.contentResolver.openInputStream(uri)?.use { ins ->
+                appCtx.contentResolver.openInputStream(uri)?.use { ins ->
                     val buf = ByteArray(PixelBoardLimits.MAX_PACK_BYTES + 1)
                     var total = 0
                     while (total < buf.size) {
@@ -209,83 +279,161 @@ class PixelBoardSettingsSection(
             }.getOrNull()
 
             if (raw == null) {
-                activity.runOnUiThread {
-                    Toast.makeText(activity, "讀取失敗或檔案超過 256 KiB 安全上限", Toast.LENGTH_LONG).show()
+                postUi {
+                    SettingsFeedbackGuard.showToast(
+                        activity,
+                        "讀取失敗或檔案超過 256 KiB 安全上限",
+                        Toast.LENGTH_LONG,
+                    )
                 }
                 return@execute
             }
 
             val parsed = PixelPackParser.parse(raw)
             if (parsed.pack == null) {
-                activity.runOnUiThread {
-                    Toast.makeText(activity, "格式驗證失敗：${parsed.error}", Toast.LENGTH_LONG).show()
+                postUi {
+                    SettingsFeedbackGuard.showToast(
+                        activity,
+                        "格式驗證失敗：${parsed.error}",
+                        Toast.LENGTH_LONG,
+                    )
                 }
                 return@execute
             }
 
-            val saved = runCatching {
-                val dir = PixelBoardController.deDir(activity)
-                if (!dir.exists()) dir.mkdirs()
-                val target = PixelBoardController.customPackFile(activity)
-                val tmp = File(dir, "custom.${System.nanoTime()}.tmp")
-                FileOutputStream(tmp).use { fos ->
-                    fos.write(raw.toByteArray(Charsets.UTF_8))
-                    fos.flush()
-                    runCatching { fos.fd.sync() }
-                }
-                if (!tmp.renameTo(target)) {
-                    tmp.delete()
-                    error("rename_failed")
-                }
-                true
-            }.getOrDefault(false)
-
-            activity.runOnUiThread {
+            val saved = PixelBoardController.writeCustomPackAtomic(appCtx, raw)
+            postUi {
                 if (saved) {
-                    Toast.makeText(
+                    SettingsFeedbackGuard.showToast(
                         activity,
                         "已匯入像素圖包：${parsed.pack!!.title}（${parsed.pack!!.items.size} 組）",
                         Toast.LENGTH_LONG,
-                    ).show()
+                    )
                 } else {
-                    Toast.makeText(activity, "寫入自訂圖包失敗", Toast.LENGTH_SHORT).show()
+                    SettingsFeedbackGuard.showToast(activity, "寫入自訂圖包失敗", Toast.LENGTH_SHORT)
                 }
-                refresh()
+                refreshSummaryAsync()
             }
         }
     }
 
     private fun clearCustomPack() {
+        val appCtx = activity.applicationContext
         ioExecutor.execute {
-            runCatching { PixelBoardController.customPackFile(activity).delete() }
-            activity.runOnUiThread {
-                Toast.makeText(activity, "已清除自訂圖包，恢復預設 6 款點陣圖", Toast.LENGTH_SHORT).show()
-                refresh()
+            runCatching { PixelBoardController.customPackFile(appCtx).delete() }
+            postUi {
+                SettingsFeedbackGuard.showToast(
+                    activity,
+                    "已清除自訂圖包，恢復預設 6 款點陣圖",
+                    Toast.LENGTH_SHORT,
+                )
+                refreshSummaryAsync()
             }
         }
     }
 
     private fun checkPixelPackUpdates() {
-        val prefs = KeyboardWanderPrefs.load(activity)
+        val prefs = currentPrefs
         if (!prefs.pixelBoardDevUnlocked || !prefs.pixelBoardEnabled) {
+            clearPushListViews()
             pushStatusTv?.text = "像素白板目前為關閉狀態，已依規定略過所有像素圖包推播檢查。"
-            Toast.makeText(activity, "請先開啟「啟用像素白板與推播接收」", Toast.LENGTH_SHORT).show()
+            SettingsFeedbackGuard.showToast(
+                activity,
+                "請先開啟「啟用像素白板與推播接收」",
+                Toast.LENGTH_SHORT,
+            )
             return
         }
+        if (isCheckingPush) return
+        isCheckingPush = true
+        clearPushListViews()
         pushStatusTv?.text = "正在檢查已簽章的雲端像素圖包清單…"
-        ioExecutor.execute {
+        renderState()
+        val appCtx = activity.applicationContext
+        networkExecutor.execute {
             val res = ManifestUpdater.fetchAndInspectManifest(
-                context = activity,
+                context = appCtx,
                 includePixelPacks = true,
             )
-            activity.runOnUiThread {
-                val msg = if (res.pixelPacks.isNotEmpty()) {
-                    val list = res.pixelPacks.joinToString("\n") { "• ${it.title}（${it.packId} v${it.version}）" }
-                    "收到 ${res.pixelPacks.size} 個已核驗像素圖包推播：\n$list"
-                } else {
-                    "${res.message}\n（目前無新的已核驗像素圖包推播）"
+            postUi {
+                isCheckingPush = false
+                renderState()
+                if (!currentPrefs.pixelBoardDevUnlocked || !currentPrefs.pixelBoardEnabled) {
+                    clearPushListViews()
+                    pushStatusTv?.text = "像素白板已關閉，已略過此次推播結果。"
+                    return@postUi
                 }
-                pushStatusTv?.text = msg
+                if (res.pixelPacks.isEmpty()) {
+                    pushStatusTv?.text = "${res.message}\n（目前無新的已核驗像素圖包推播）"
+                    return@postUi
+                }
+                pushStatusTv?.text = "收到 ${res.pixelPacks.size} 個已通過雙簽核驗的像素圖包："
+                renderPushEntries(res.pixelPacks)
+            }
+        }
+    }
+
+    private fun renderPushEntries(entries: List<ManifestUpdater.PixelPackManifestEntry>) {
+        val box = pushListContainer ?: return
+        clearPushListViews()
+        val p = paletteProvider()
+        for (entry in entries) {
+            val btn = TextView(activity).apply {
+                text = "下載並套用：${entry.title}（${entry.packId} v${entry.version}）"
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
+                setTextColor(p.accentText)
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(8f).toFloat()
+                    setColor(p.accentBg)
+                }
+                setOnClickListener { downloadAndInstallEntry(entry, this) }
+            }
+            dynamicPushButtons.add(btn)
+            box.addView(btn, btnParams())
+        }
+    }
+
+    private fun downloadAndInstallEntry(entry: ManifestUpdater.PixelPackManifestEntry, btn: TextView) {
+        val prefs = currentPrefs
+        if (!prefs.pixelBoardDevUnlocked || !prefs.pixelBoardEnabled) return
+        btn.isEnabled = false
+        btn.text = "下載與雜湊校驗中…"
+        val appCtx = activity.applicationContext
+        networkExecutor.execute {
+            val raw = ManifestUpdater.downloadAndVerifyPixelPack(appCtx, entry)
+            val parsed = raw?.let { PixelPackParser.parse(it) }
+            val stillEnabled = currentPrefs.pixelBoardDevUnlocked && currentPrefs.pixelBoardEnabled
+            val saved = if (stillEnabled && raw != null && parsed?.pack != null) {
+                PixelBoardController.writeCustomPackAtomic(appCtx, raw)
+            } else {
+                false
+            }
+            postUi {
+                btn.isEnabled = true
+                if (!stillEnabled || !currentPrefs.pixelBoardDevUnlocked || !currentPrefs.pixelBoardEnabled) {
+                    clearPushListViews()
+                    pushStatusTv?.text = "像素白板已於下載期間關閉，已取消套用雲端圖包。"
+                    return@postUi
+                }
+                if (saved && parsed?.pack != null) {
+                    btn.text = "已套用：${parsed.pack!!.title}"
+                    SettingsFeedbackGuard.showToast(
+                        activity,
+                        "已驗證並套用雲端圖包：${parsed.pack!!.title}",
+                        Toast.LENGTH_LONG,
+                    )
+                    refreshSummaryAsync()
+                } else {
+                    btn.text = "校驗失敗，點此重試：${entry.packId}"
+                    SettingsFeedbackGuard.showToast(
+                        activity,
+                        "圖包下載或 SHA-512／BLAKE3／格式校驗失敗，已拒收",
+                        Toast.LENGTH_LONG,
+                    )
+                }
             }
         }
     }

@@ -37,8 +37,8 @@ android {
         applicationId = "com.keyboardwander.ime"
         minSdk = 28
         targetSdk = 37
-        versionCode = 105
-        versionName = "1.5.26"
+        versionCode = 106
+        versionName = "1.5.27"
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }
@@ -238,7 +238,7 @@ fun runGate4Audit(variant: String) {
         }
     }
     require(scannedCount > 0) { "GATE 4C1 ($variant) FAIL: Zero class files scanned!" }
-    println("[Gate 4C1:$variant] PASS: Scanned $scannedCount :ime/:core-ffi/:ipc-contract class files, 0 banned network/telemetry/WebView/AdMob refs")
+    println("[Gate 4C1:$variant] PASS: Scanned $scannedCount :ime/:core-ffi/:ipc-contract/:pixel-board class files, 0 banned network/telemetry/WebView/AdMob refs")
 
     // Layer C2: Dynamic ELF undefined symbol audit (llvm-nm -D -u works even on stripped release .so!)
     val sdkRootDir = System.getenv("ANDROID_SDK_ROOT")?.takeIf { it.isNotBlank() }

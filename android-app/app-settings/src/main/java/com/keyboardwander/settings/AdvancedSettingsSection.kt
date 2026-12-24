@@ -489,6 +489,7 @@ internal object AdvancedSectionUi {
 class AdvancedSettingsSection(
     private val activity: Activity,
     private val ioExecutor: ExecutorService,
+    private val networkExecutor: ExecutorService = ioExecutor,
     private val downloadCoordinator: SettingsDownloadCoordinator,
     private val uiStore: SettingsUiStore,
     private val isDebuggable: Boolean,
@@ -687,11 +688,13 @@ class AdvancedSettingsSection(
             title = "像素白板（開發者模式）",
             subtitle = "Casio LCD 點陣動畫 · 僅開啟時接收雲端圖包推播",
             defaultExpanded = false,
-            onExpand = { pixelBoardSection?.refresh() },
+            onExpand = { pixelBoardSection?.refreshSummaryAsync() },
         ) { body ->
             pixelBoardSection = PixelBoardSettingsSection(
                 activity = activity,
+                initialPrefs = currentPrefs,
                 ioExecutor = ioExecutor,
+                networkExecutor = networkExecutor,
                 themeAppliers = themeAppliers,
                 paletteProvider = { activePalette },
                 onMutatePrefs = { transform -> onMutatePrefs(transform) },
@@ -797,6 +800,8 @@ class AdvancedSettingsSection(
         flickCustomizerSection.renderPrefs(prefs)
         themeGallerySection.renderPrefs(prefs)
         offlineAiModelsSection.renderPrefs(prefs)
+        pixelBoardCard?.visibility = if (prefs.pixelBoardDevUnlocked) View.VISIBLE else View.GONE
+        pixelBoardSection?.renderPrefs(prefs)
         zeroPiiSection?.renderPrefs(prefs)
     }
 
@@ -846,7 +851,7 @@ class AdvancedSettingsSection(
         if (::overlayPacksSection.isInitialized) {
             overlayPacksSection.refresh()
         }
-        pixelBoardSection?.refresh()
+        pixelBoardSection?.refreshSummaryAsync()
         metricsView?.let { mv ->
             val m = KeyboardWanderPrefs.readImeMetricsSnapshot(activity)
             mv.text = if (m == "{}") "尚未收起鍵盤，請於上方試打區輸入並收起鍵盤後更新效能指標。" else m

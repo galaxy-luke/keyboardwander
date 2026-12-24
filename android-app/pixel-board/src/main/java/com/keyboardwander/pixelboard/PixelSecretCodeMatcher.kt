@@ -45,6 +45,7 @@ class PixelSecretCodeMatcher(
         buf.setLength(0)
     }
 
+    val secretPrefix: String get() = secretCode.dropLast(1)
     val prefixDeleteCount: Int get() = secretCode.length - 1
 
     companion object {

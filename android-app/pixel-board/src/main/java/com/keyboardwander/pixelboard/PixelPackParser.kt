@@ -5,7 +5,8 @@ import org.json.JSONObject
 
 /**
  * Strict bounded parser for declarative `kw-pixel-v1` packs.
- * Zero executable code, rejects oversized files, out-of-bounds grids, and invalid characters.
+ * Enforces full parity with `shared/pixel-board/kw-pixel-v1.schema.json`:
+ * zero executable code, `additionalProperties: false`, strict types/bounds/enums, unique triggers.
  */
 object PixelPackParser {
 
@@ -13,6 +14,14 @@ object PixelPackParser {
     private val SEMVER_REGEX = Regex("^[0-9]+\\.[0-9]+\\.[0-9]+$")
     private val ITEM_ID_REGEX = Regex("^[a-z0-9_]{1,48}$")
     private val ALLOWED_CATEGORIES = setOf("greeting", "festival", "yijing", "mood", "food", "custom")
+    private val ALLOWED_STYLES = setOf("lcd_square", "lcd_round", "matrix_dot")
+    private val ALLOWED_ROOT_KEYS = setOf(
+        "schema", "pack_id", "version", "title", "description", "author", "license", "default_grid", "items",
+    )
+    private val ALLOWED_GRID_KEYS = setOf("cols", "rows")
+    private val ALLOWED_ITEM_KEYS = setOf(
+        "id", "name", "category", "triggers", "cols", "rows", "fps", "duration_ms", "loop", "pixel_style", "frames",
+    )
 
     data class ParseResult(
         val pack: PixelPack?,
@@ -32,24 +41,50 @@ object PixelPackParser {
             return ParseResult(null, "JSON 格式無效：${t.message}")
         }
 
-        val schema = root.optString("schema", "")
+        findUnexpectedKey(root, ALLOWED_ROOT_KEYS)?.let {
+            return ParseResult(null, "根物件含未允許欄位：'$it'")
+        }
+
+        val schema = requireString(root, "schema") ?: return ParseResult(null, "缺少 schema 字串")
         if (schema != PixelBoardLimits.SCHEMA_VERSION) {
             return ParseResult(null, "不支援的 schema：'$schema'（需要 ${PixelBoardLimits.SCHEMA_VERSION}）")
         }
 
-        val packId = root.optString("pack_id", "").trim()
-        if (!PACK_ID_REGEX.matches(packId)) {
+        val packId = requireString(root, "pack_id") ?: return ParseResult(null, "缺少 pack_id")
+        if (packId != packId.trim() || !PACK_ID_REGEX.matches(packId)) {
             return ParseResult(null, "pack_id 格式無效：'$packId'")
         }
 
-        val version = root.optString("version", "").trim()
-        if (!SEMVER_REGEX.matches(version)) {
+        val version = requireString(root, "version") ?: return ParseResult(null, "缺少 version")
+        if (version != version.trim() || !SEMVER_REGEX.matches(version)) {
             return ParseResult(null, "version 格式無效（需為 SemVer x.y.z）：'$version'")
         }
 
-        val title = root.optString("title", "").trim()
-        if (title.isEmpty() || title.length > 64) {
-            return ParseResult(null, "title 長度需為 1..64 字元")
+        val title = requireString(root, "title") ?: return ParseResult(null, "缺少 title")
+        if (title != title.trim() || title.isEmpty() || title.length > 64) {
+            return ParseResult(null, "title 長度需為 1..64 字元且不可含前後空白")
+        }
+
+        val description = optionalString(root, "description", 200)
+            ?: return ParseResult(null, "description 型別或長度無效（上限 200）")
+        val author = optionalString(root, "author", 48)
+            ?: return ParseResult(null, "author 型別或長度無效（上限 48）")
+        val license = optionalString(root, "license", 48)
+            ?: return ParseResult(null, "license 型別或長度無效（上限 48）")
+
+        if (root.has("default_grid")) {
+            val grid = root.optJSONObject("default_grid")
+                ?: return ParseResult(null, "default_grid 必須為物件")
+            findUnexpectedKey(grid, ALLOWED_GRID_KEYS)?.let {
+                return ParseResult(null, "default_grid 含未允許欄位：'$it'")
+            }
+            val gc = requireStrictInt(grid, "cols") ?: return ParseResult(null, "default_grid.cols 必須為整數")
+            val gr = requireStrictInt(grid, "rows") ?: return ParseResult(null, "default_grid.rows 必須為整數")
+            if (gc !in PixelBoardLimits.MIN_COLS..PixelBoardLimits.MAX_COLS ||
+                gr !in PixelBoardLimits.MIN_ROWS..PixelBoardLimits.MAX_ROWS
+            ) {
+                return ParseResult(null, "default_grid 尺寸超界：${gc}x$gr")
+            }
         }
 
         val itemsArr = root.optJSONArray("items")
@@ -77,38 +112,83 @@ object PixelPackParser {
                 packId = packId,
                 version = version,
                 title = title,
-                description = root.optString("description", "").take(200),
-                author = root.optString("author", "").take(48),
-                license = root.optString("license", "").take(48),
+                description = description,
+                author = author,
+                license = license,
                 items = items,
             ),
         )
     }
 
     private fun parseItem(index: Int, obj: JSONObject): Pair<PixelItem?, String?> {
-        val id = obj.optString("id", "").trim()
-        if (!ITEM_ID_REGEX.matches(id)) return null to "items[$index].id 格式無效：'$id'"
-
-        val name = obj.optString("name", "").trim()
-        if (name.isEmpty() || name.length > 48) return null to "items[$index].name 長度無效"
-
-        val category = obj.optString("category", "custom").trim().let {
-            if (it in ALLOWED_CATEGORIES) it else "custom"
+        findUnexpectedKey(obj, ALLOWED_ITEM_KEYS)?.let {
+            return null to "items[$index] 含未允許欄位：'$it'"
         }
 
-        val cols = obj.optInt("cols", -1)
-        val rows = obj.optInt("rows", -1)
+        val id = requireString(obj, "id") ?: return null to "items[$index] 缺少 id"
+        if (id != id.trim() || !ITEM_ID_REGEX.matches(id)) return null to "items[$index].id 格式無效：'$id'"
+
+        val name = requireString(obj, "name") ?: return null to "items[$index] 缺少 name"
+        if (name != name.trim() || name.isEmpty() || name.length > 48) return null to "items[$index].name 長度無效或含前後空白"
+
+        val category = if (obj.has("category")) {
+            val cat = requireString(obj, "category")
+                ?: return null to "items[$index].category 必須為字串"
+            if (cat !in ALLOWED_CATEGORIES) {
+                return null to "items[$index].category 不支援：'$cat'"
+            }
+            cat
+        } else {
+            "custom"
+        }
+
+        val cols = requireStrictInt(obj, "cols") ?: return null to "items[$index].cols 必須為整數"
+        val rows = requireStrictInt(obj, "rows") ?: return null to "items[$index].rows 必須為整數"
         if (cols !in PixelBoardLimits.MIN_COLS..PixelBoardLimits.MAX_COLS ||
             rows !in PixelBoardLimits.MIN_ROWS..PixelBoardLimits.MAX_ROWS
         ) {
             return null to "items[$index] 尺寸超界：${cols}x$rows"
         }
 
-        val fps = obj.optInt("fps", 4).coerceIn(PixelBoardLimits.MIN_FPS, PixelBoardLimits.MAX_FPS)
-        val durationMs = obj.optInt("duration_ms", 2200)
-            .coerceIn(PixelBoardLimits.MIN_DURATION_MS, PixelBoardLimits.MAX_DURATION_MS)
-        val loop = obj.optBoolean("loop", true)
-        val style = PixelRenderStyle.fromJson(obj.optString("pixel_style", "lcd_square"))
+        val fps = if (obj.has("fps")) {
+            val v = requireStrictInt(obj, "fps") ?: return null to "items[$index].fps 必須為整數"
+            if (v !in PixelBoardLimits.MIN_FPS..PixelBoardLimits.MAX_FPS) {
+                return null to "items[$index].fps 超界：$v（允許 ${PixelBoardLimits.MIN_FPS}..${PixelBoardLimits.MAX_FPS}）"
+            }
+            v
+        } else {
+            4
+        }
+
+        val durationMs = if (obj.has("duration_ms")) {
+            val v = requireStrictInt(obj, "duration_ms")
+                ?: return null to "items[$index].duration_ms 必須為整數"
+            if (v !in PixelBoardLimits.MIN_DURATION_MS..PixelBoardLimits.MAX_DURATION_MS) {
+                return null to "items[$index].duration_ms 超界：$v（允許 ${PixelBoardLimits.MIN_DURATION_MS}..${PixelBoardLimits.MAX_DURATION_MS}）"
+            }
+            v
+        } else {
+            2200
+        }
+
+        val loop = if (obj.has("loop")) {
+            val raw = obj.opt("loop")
+            if (raw !is Boolean) return null to "items[$index].loop 必須為布林值"
+            raw
+        } else {
+            true
+        }
+
+        val style = if (obj.has("pixel_style")) {
+            val raw = requireString(obj, "pixel_style")
+                ?: return null to "items[$index].pixel_style 必須為字串"
+            if (raw !in ALLOWED_STYLES) {
+                return null to "items[$index].pixel_style 不支援：'$raw'"
+            }
+            PixelRenderStyle.fromJson(raw)
+        } else {
+            PixelRenderStyle.LCD_SQUARE
+        }
 
         val trigArr = obj.optJSONArray("triggers") ?: return null to "items[$index] 缺少 triggers"
         val triggers = parseTriggers(index, trigArr)
@@ -128,16 +208,19 @@ object PixelPackParser {
             }
             val rowStrings = ArrayList<String>(rows)
             for (ri in 0 until rows) {
-                val row = rowArr.optString(ri, "")
-                if (row.length != cols) {
-                    return null to "items[$index].frames[$fi][$ri] 欄數 ${row.length} != $cols"
+                val rawRow = rowArr.opt(ri)
+                if (rawRow !is String) {
+                    return null to "items[$index].frames[$fi][$ri] 必須為字串"
                 }
-                for (ch in row) {
+                if (rawRow.length != cols) {
+                    return null to "items[$index].frames[$fi][$ri] 欄數 ${rawRow.length} != $cols"
+                }
+                for (ch in rawRow) {
                     if (ch != '.' && ch != '#') {
                         return null to "items[$index].frames[$fi][$ri] 含非法字元 '$ch'"
                     }
                 }
-                rowStrings.add(row)
+                rowStrings.add(rawRow)
             }
             frames.add(PixelFrame(rowStrings))
         }
@@ -164,15 +247,47 @@ object PixelPackParser {
         val out = ArrayList<String>(arr.length())
         val seen = HashSet<String>(arr.length())
         for (ti in 0 until arr.length()) {
-            val t = arr.optString(ti, "").trim()
-            if (t.isEmpty() || t.length > PixelBoardLimits.MAX_TRIGGER_LEN) {
-                return null to "items[$index].triggers[$ti] 長度需為 1..${PixelBoardLimits.MAX_TRIGGER_LEN}"
+            val raw = arr.opt(ti)
+            if (raw !is String) return null to "items[$index].triggers[$ti] 必須為字串"
+            if (raw != raw.trim() || raw.isEmpty() || raw.length > PixelBoardLimits.MAX_TRIGGER_LEN) {
+                return null to "items[$index].triggers[$ti] 長度需為 1..${PixelBoardLimits.MAX_TRIGGER_LEN} 且不可含前後空白"
             }
-            val norm = t.lowercase()
-            if (seen.add(norm)) {
-                out.add(t)
+            if (!seen.add(raw)) {
+                return null to "items[$index].triggers 含重複項目：'$raw'"
             }
+            out.add(raw)
         }
-        return if (out.isEmpty()) null to "items[$index].triggers 為空" else out to null
+        return out to null
+    }
+
+    private fun findUnexpectedKey(obj: JSONObject, allowed: Set<String>): String? {
+        val it = obj.keys()
+        while (it.hasNext()) {
+            val k = it.next()
+            if (k !in allowed) return k
+        }
+        return null
+    }
+
+    private fun requireString(obj: JSONObject, key: String): String? {
+        if (!obj.has(key)) return null
+        val v = obj.opt(key)
+        return v as? String
+    }
+
+    private fun optionalString(obj: JSONObject, key: String, maxLen: Int): String? {
+        if (!obj.has(key)) return ""
+        val v = obj.opt(key) as? String ?: return null
+        return if (v.length <= maxLen) v else null
+    }
+
+    private fun requireStrictInt(obj: JSONObject, key: String): Int? {
+        if (!obj.has(key)) return null
+        val v = obj.opt(key)
+        return when (v) {
+            is Int -> v
+            is Long -> if (v in Int.MIN_VALUE..Int.MAX_VALUE) v.toInt() else null
+            else -> null
+        }
     }
 }

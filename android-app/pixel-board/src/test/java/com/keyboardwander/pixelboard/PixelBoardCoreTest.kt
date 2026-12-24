@@ -11,9 +11,12 @@ import java.io.File
 class PixelBoardCoreTest {
 
     @Test
-    fun starterAssetContainsExactSixPresetsAndValidSchema() {
+    fun starterAssetContainsExactSixPresetsAndMatchesSharedSource() {
         val asset = File("src/main/assets/${PixelBoardLimits.BUILTIN_ASSET_PATH}")
         assertTrue("Starter asset missing at ${asset.absolutePath}", asset.isFile)
+        val shared = File("../../shared/pixel-board/packs/classic-v1.kwpixel.json")
+        assertTrue("Shared starter pack missing at ${shared.absolutePath}", shared.isFile)
+        assertEquals("Android asset drifted from shared pack", shared.readText(Charsets.UTF_8), asset.readText(Charsets.UTF_8))
         val parsed = PixelPackParser.parse(asset.readText(Charsets.UTF_8))
         assertNull(parsed.error, parsed.error)
         val pack = parsed.pack!!
@@ -43,7 +46,6 @@ class PixelBoardCoreTest {
         assertEquals("zelda_triforce", matcher.matchTail("三角形", blocked = false)?.id)
         assertEquals("zelda_triforce", matcher.matchTail("Play Zelda", blocked = false)?.id)
 
-        // Blocked (password / armor / incognito) must NEVER trigger.
         assertNull(matcher.matchTail("台灣", blocked = true))
         assertNull(matcher.matchTail("薩爾達", blocked = true))
         assertNull(matcher.matchTail("完全沒關係", blocked = false))
@@ -58,13 +60,12 @@ class PixelBoardCoreTest {
         }
         assertTrue(m.onNumericSymbolKey("#", allowed = true))
         assertEquals(8, m.prefixDeleteCount)
+        assertEquals("*7533967", m.secretPrefix)
 
-        // Typing code while blocked (password / armor) must NOT trigger.
         for (ch in seq) {
             assertFalse(m.onNumericSymbolKey(ch.toString(), allowed = false))
         }
 
-        // Backspace trims buffer cleanly.
         for (ch in "*753396") {
             assertFalse(m.onNumericSymbolKey(ch.toString(), allowed = true))
         }
@@ -75,23 +76,41 @@ class PixelBoardCoreTest {
     }
 
     @Test
-    fun parserRejectsInvalidCharsAndOutOfBoundsGrid() {
-        val badChar = """
-            {"schema":"kw-pixel-v1","pack_id":"bad-pack","version":"1.0.0","title":"Bad",
-             "items":[{"id":"x","name":"X","triggers":["x"],"cols":3,"rows":3,"frames":[["...",".X.","..."]]}]}
-        """.trimIndent()
-        assertNotNull(PixelPackParser.parse(badChar).error)
+    fun parserStrictlyEnforcesSchemaParity() {
+        val baseItem = """"id":"x","name":"X","triggers":["x"],"cols":3,"rows":3,"frames":[["...",".#.","..."]]"""
+        fun wrap(itemExtra: String = "", rootExtra: String = "", triggers: String = """["x"]"""): String {
+            val item = baseItem.replace(""""triggers":["x"]""", """"triggers":$triggers""") + itemExtra
+            return """{"schema":"kw-pixel-v1","pack_id":"ok-pack","version":"1.0.0","title":"OK"$rootExtra,"items":[{$item}]}"""
+        }
 
-        val badDims = """
-            {"schema":"kw-pixel-v1","pack_id":"bad-pack","version":"1.0.0","title":"Bad",
-             "items":[{"id":"x","name":"X","triggers":["x"],"cols":33,"rows":3,"frames":[["..."]]}]}
-        """.trimIndent()
-        assertNotNull(PixelPackParser.parse(badDims).error)
-
-        val wrongRowLen = """
-            {"schema":"kw-pixel-v1","pack_id":"bad-pack","version":"1.0.0","title":"Bad",
-             "items":[{"id":"x","name":"X","triggers":["x"],"cols":3,"rows":3,"frames":[["...","..","..."]]}]}
-        """.trimIndent()
-        assertNotNull(PixelPackParser.parse(wrongRowLen).error)
+        assertNull(PixelPackParser.parse(wrap()).error)
+        assertNotNull(PixelPackParser.parse(wrap(rootExtra = ""","extra":1""")).error)
+        assertNotNull(PixelPackParser.parse(wrap(itemExtra = ""","extra":1""")).error)
+        assertNotNull(PixelPackParser.parse(wrap(itemExtra = ""","category":"unknown"""")).error)
+        assertNotNull(PixelPackParser.parse(wrap(itemExtra = ""","category":" custom """")).error)
+        assertNotNull(PixelPackParser.parse(wrap().replace(""""pack_id":"ok-pack"""", """"pack_id":" ok-pack"""")).error)
+        assertNotNull(PixelPackParser.parse(wrap().replace(""""version":"1.0.0"""", """"version":"1.0.0 """")).error)
+        assertNotNull(PixelPackParser.parse(wrap().replace(""""title":"OK"""", """"title":" OK"""")).error)
+        assertNotNull(PixelPackParser.parse(wrap().replace(""""id":"x"""", """"id":"x """")).error)
+        assertNotNull(PixelPackParser.parse(wrap().replace(""""name":"X"""", """"name":" X"""")).error)
+        assertNotNull(PixelPackParser.parse(wrap(itemExtra = ""","fps":99""")).error)
+        assertNotNull(PixelPackParser.parse(wrap(itemExtra = ""","duration_ms":100""")).error)
+        assertNotNull(PixelPackParser.parse(wrap(itemExtra = ""","loop":"yes"""")).error)
+        assertNotNull(PixelPackParser.parse(wrap(itemExtra = ""","pixel_style":"neon"""")).error)
+        assertNotNull(PixelPackParser.parse(wrap(triggers = """["dup","dup"]""")).error)
+        assertNotNull(PixelPackParser.parse(wrap(triggers = """[" padded"]""")).error)
+        assertNotNull(PixelPackParser.parse(wrap(triggers = """["padded "]""")).error)
+        assertNotNull(
+            PixelPackParser.parse(
+                """{"schema":"kw-pixel-v1","pack_id":"bad-pack","version":"1.0.0","title":"Bad",
+                   "items":[{"id":"x","name":"X","triggers":["x"],"cols":3,"rows":3,"frames":[["...",".X.","..."]]}]}""",
+            ).error,
+        )
+        assertNotNull(
+            PixelPackParser.parse(
+                """{"schema":"kw-pixel-v1","pack_id":"bad-pack","version":"1.0.0","title":"Bad",
+                   "items":[{"id":"x","name":"X","triggers":["x"],"cols":3,"rows":3,"frames":[["...","..","..."]]}]}""",
+            ).error,
+        )
     }
 }

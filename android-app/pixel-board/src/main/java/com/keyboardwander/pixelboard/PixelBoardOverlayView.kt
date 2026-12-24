@@ -32,6 +32,7 @@ class PixelBoardOverlayView(context: Context) : View(context) {
     private var activeItem: PixelItem? = null
     private var startedAtMs: Long = 0L
     private var isDismissing: Boolean = false
+    var onVisibilityChanged: ((Boolean) -> Unit)? = null
 
     private val tickRunnable = object : Runnable {
         override fun run() {
@@ -73,12 +74,14 @@ class PixelBoardOverlayView(context: Context) : View(context) {
     fun play(item: PixelItem) {
         removeCallbacks(tickRunnable)
         animate().cancel()
+        val wasVisible = visibility == VISIBLE
         activeItem = item
         startedAtMs = SystemClock.uptimeMillis()
         isDismissing = false
         visibility = VISIBLE
         requestLayout()
         invalidate()
+        if (!wasVisible) onVisibilityChanged?.invoke(true)
         animate().alpha(1f).setDuration(110L).start()
         val frameStepMs = (1000L / item.fps.coerceAtLeast(1)).coerceIn(80L, 1000L)
         postDelayed(tickRunnable, frameStepMs)
@@ -89,10 +92,12 @@ class PixelBoardOverlayView(context: Context) : View(context) {
         if (activeItem == null && visibility != VISIBLE) return
         if (immediate) {
             animate().cancel()
+            val wasVisible = visibility == VISIBLE
             activeItem = null
             isDismissing = false
             alpha = 0f
             visibility = INVISIBLE
+            if (wasVisible) onVisibilityChanged?.invoke(false)
             return
         }
         if (isDismissing) return
@@ -105,6 +110,7 @@ class PixelBoardOverlayView(context: Context) : View(context) {
                     activeItem = null
                     isDismissing = false
                     visibility = INVISIBLE
+                    onVisibilityChanged?.invoke(false)
                 }
             }
             .start()
@@ -181,6 +187,11 @@ class PixelBoardOverlayView(context: Context) : View(context) {
 
     override fun onDetachedFromWindow() {
         removeCallbacks(tickRunnable)
+        animate().cancel()
+        activeItem = null
+        isDismissing = false
+        alpha = 0f
+        visibility = INVISIBLE
         super.onDetachedFromWindow()
     }
 }

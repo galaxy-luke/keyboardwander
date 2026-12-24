@@ -302,18 +302,50 @@
 
   function validatePack(pack) {
     const errors = [];
-    if (!pack || typeof pack !== "object") {
+    if (!pack || typeof pack !== "object" || Array.isArray(pack)) {
       return { ok: false, errors: ["JSON 根節點必須為物件"], bytes: 0 };
     }
+    const allowedRootKeys = new Set(["schema", "pack_id", "version", "title", "description", "author", "license", "default_grid", "items"]);
+    const allowedGridKeys = new Set(["cols", "rows"]);
+    const allowedItemKeys = new Set(["id", "name", "category", "triggers", "cols", "rows", "fps", "duration_ms", "loop", "pixel_style", "frames"]);
+    const allowedCategories = new Set(["greeting", "festival", "yijing", "mood", "food", "custom"]);
+    const allowedStyles = new Set(["lcd_square", "lcd_round", "matrix_dot"]);
+    for (const k of Object.keys(pack)) {
+      if (!allowedRootKeys.has(k)) errors.push(`根物件含未允許欄位「${k}」`);
+    }
     if (pack.schema !== LIMITS.SCHEMA) errors.push(`schema 必須為 "${LIMITS.SCHEMA}"`);
-    if (!/^[a-z0-9][a-z0-9-]{1,47}$/.test(String(pack.pack_id || ""))) {
-      errors.push("pack_id 僅允許小寫英數與連字號（2–48 碼）");
+    if (typeof pack.pack_id !== "string" || pack.pack_id !== pack.pack_id.trim() || !/^[a-z0-9][a-z0-9-]{1,47}$/.test(pack.pack_id)) {
+      errors.push("pack_id 僅允許小寫英數與連字號（2–48 碼，不可含前後空白）");
     }
-    if (!/^[0-9]+\.[0-9]+\.[0-9]+$/.test(String(pack.version || ""))) {
-      errors.push("version 必須符合 X.Y.Z 格式");
+    if (typeof pack.version !== "string" || pack.version !== pack.version.trim() || !/^[0-9]+\.[0-9]+\.[0-9]+$/.test(pack.version)) {
+      errors.push("version 必須符合 X.Y.Z 格式（不可含前後空白）");
     }
-    if (!pack.title || String(pack.title).trim().length === 0 || String(pack.title).length > 64) {
-      errors.push("title 不可為空且上限 64 字");
+    if (typeof pack.title !== "string" || pack.title !== pack.title.trim() || pack.title.length === 0 || pack.title.length > 64) {
+      errors.push("title 不可為空、上限 64 字且不可含前後空白");
+    }
+    if (pack.description !== undefined && (typeof pack.description !== "string" || pack.description.length > 200)) {
+      errors.push("description 必須為字串且上限 200 字");
+    }
+    if (pack.author !== undefined && (typeof pack.author !== "string" || pack.author.length > 48)) {
+      errors.push("author 必須為字串且上限 48 字");
+    }
+    if (pack.license !== undefined && (typeof pack.license !== "string" || pack.license.length > 48)) {
+      errors.push("license 必須為字串且上限 48 字");
+    }
+    if (pack.default_grid !== undefined) {
+      if (!pack.default_grid || typeof pack.default_grid !== "object" || Array.isArray(pack.default_grid)) {
+        errors.push("default_grid 必須為物件");
+      } else {
+        for (const k of Object.keys(pack.default_grid)) {
+          if (!allowedGridKeys.has(k)) errors.push(`default_grid 含未允許欄位「${k}」`);
+        }
+        if (!Number.isInteger(pack.default_grid.cols) || pack.default_grid.cols < LIMITS.MIN_COLS || pack.default_grid.cols > LIMITS.MAX_COLS) {
+          errors.push("default_grid.cols 超界");
+        }
+        if (!Number.isInteger(pack.default_grid.rows) || pack.default_grid.rows < LIMITS.MIN_ROWS || pack.default_grid.rows > LIMITS.MAX_ROWS) {
+          errors.push("default_grid.rows 超界");
+        }
+      }
     }
     if (!Array.isArray(pack.items) || pack.items.length === 0 || pack.items.length > LIMITS.MAX_ITEMS) {
       errors.push(`items 須為 1..${LIMITS.MAX_ITEMS} 組`);
@@ -321,16 +353,46 @@
       const seenIds = new Set();
       pack.items.forEach((it, idx) => {
         const pfx = `第 ${idx + 1} 組`;
-        if (!/^[a-z0-9_]{1,48}$/.test(String(it.id || ""))) {
-          errors.push(`${pfx} id 僅允許小寫英數與底線`);
-        } else if (seenIds.has(it.id)) {
-          errors.push(`${pfx} id「${it.id}」重複`);
-        } else {
-          seenIds.add(it.id);
+        if (!it || typeof it !== "object" || Array.isArray(it)) {
+          errors.push(`${pfx} 必須為物件`);
+          return;
         }
-        if (!it.name || String(it.name).trim().length === 0) errors.push(`${pfx} 缺少顯示名稱`);
+        for (const k of Object.keys(it)) {
+          if (!allowedItemKeys.has(k)) errors.push(`${pfx} 含未允許欄位「${k}」`);
+        }
+        const itemId = typeof it.id === "string" ? it.id : "";
+        if (itemId !== itemId.trim() || !/^[a-z0-9_]{1,48}$/.test(itemId)) {
+          errors.push(`${pfx} id 僅允許小寫英數與底線（不可含前後空白）`);
+        } else if (seenIds.has(itemId)) {
+          errors.push(`${pfx} id「${itemId}」重複`);
+        } else {
+          seenIds.add(itemId);
+        }
+        if (typeof it.name !== "string" || it.name !== it.name.trim() || it.name.length === 0 || it.name.length > 48) errors.push(`${pfx} 顯示名稱長度須為 1..48 且不可含前後空白`);
+        if (it.category !== undefined && !allowedCategories.has(it.category)) errors.push(`${pfx} category 無效`);
+        if (it.fps !== undefined && (!Number.isInteger(it.fps) || it.fps < LIMITS.MIN_FPS || it.fps > LIMITS.MAX_FPS)) {
+          errors.push(`${pfx} fps 須為 ${LIMITS.MIN_FPS}..${LIMITS.MAX_FPS} 整數`);
+        }
+        if (it.duration_ms !== undefined && (!Number.isInteger(it.duration_ms) || it.duration_ms < LIMITS.MIN_DUR || it.duration_ms > LIMITS.MAX_DUR)) {
+          errors.push(`${pfx} duration_ms 須為 ${LIMITS.MIN_DUR}..${LIMITS.MAX_DUR} 整數`);
+        }
+        if (it.loop !== undefined && typeof it.loop !== "boolean") errors.push(`${pfx} loop 須為布林值`);
+        if (it.pixel_style !== undefined && !allowedStyles.has(it.pixel_style)) errors.push(`${pfx} pixel_style 無效`);
         if (!Array.isArray(it.triggers) || it.triggers.length === 0 || it.triggers.length > LIMITS.MAX_TRIGGERS) {
           errors.push(`${pfx} 須有 1..${LIMITS.MAX_TRIGGERS} 個觸發詞`);
+        } else {
+          const seenTrigs = new Set();
+          for (const t of it.triggers) {
+            if (typeof t !== "string" || t !== t.trim() || t.length < 1 || t.length > LIMITS.MAX_TRIGGER_LEN) {
+              errors.push(`${pfx} 觸發詞長度須為 1..${LIMITS.MAX_TRIGGER_LEN} 且不可含前後空白`);
+              break;
+            }
+            if (seenTrigs.has(t)) {
+              errors.push(`${pfx} 觸發詞「${t}」重複`);
+              break;
+            }
+            seenTrigs.add(t);
+          }
         }
         const cols = it.cols;
         const rows = it.rows;
@@ -968,7 +1030,7 @@
       state.undoStack = [];
       syncPackMetaInputs();
       renderAll();
-      setStatus("已重設為內建 10 組經典液晶範例包。");
+      setStatus("已重設為預設 6 款點陣動畫（小馬、台灣、聖誕樹、小鴨、機車、薩爾達）。");
     });
 
     // Pack meta inputs
@@ -994,6 +1056,14 @@
     $("psItemName").addEventListener("input", () => {
       currentItem().name = $("psItemName").value;
       $("psEditorTitle").textContent = currentItem().name || currentItem().id;
+      renderItemList();
+      renderValidation();
+    });
+    $("psItemName").addEventListener("change", () => {
+      const trimmed = $("psItemName").value.trim();
+      $("psItemName").value = trimmed;
+      currentItem().name = trimmed;
+      $("psEditorTitle").textContent = trimmed || currentItem().id;
       renderItemList();
       renderValidation();
     });
@@ -1133,6 +1203,7 @@
         const sendBtn = $("psSendManifestBtn");
         if (sendBtn) sendBtn.hidden = false;
         setStatus(`已上傳至 R2：${data.pack_id} v${data.version}（SHA-512 前綴 ${String(data.sha512 || "").slice(0, 12)}…）· 點「帶入推播草稿 →」即可產出待雙簽 Manifest！`);
+        refreshR2PacksList();
       } catch (err) {
         setStatus(`上傳 R2 失敗（本機檔案預覽無法呼叫後台 API，請部署後從後台操作）：${err.message}`, true);
       }
@@ -1178,10 +1249,36 @@
     });
   }
 
+  async function refreshR2PacksList() {
+    if (!location.protocol.startsWith("http")) return;
+    const listEl = $("psR2List");
+    const countEl = $("psR2Count");
+    if (!listEl || !countEl) return;
+    try {
+      const resp = await fetch("/api/admin/pixel-packs", { credentials: "same-origin" });
+      if (!resp.ok) return;
+      const data = await resp.json().catch(() => ({ packs: [] }));
+      const packs = Array.isArray(data.packs) ? data.packs : [];
+      countEl.textContent = String(packs.length);
+      if (packs.length === 0) {
+        listEl.textContent = "目前 R2 尚無已上傳的像素圖包。";
+        return;
+      }
+      listEl.innerHTML = "";
+      for (const p of packs) {
+        const row = document.createElement("div");
+        row.style.marginBottom = "4px";
+        row.textContent = `${p.title || p.pack_id} (${p.pack_id} v${p.version} · ${p.size_bytes} B)`;
+        listEl.appendChild(row);
+      }
+    } catch {}
+  }
+
   // ---- Init ----
   syncPackMetaInputs();
   bindEvents();
   renderAll();
+  refreshR2PacksList();
   updateClock();
   setInterval(updateClock, 15000);
   requestAnimationFrame(tick);

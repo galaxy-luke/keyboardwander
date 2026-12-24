@@ -339,8 +339,13 @@ export default {
 
       if (env.DB) {
         const parts = key.split("/");
-        const version = parts.length >= 2 ? parts[0].slice(0, 32) : "latest";
-        const packId = (parts[parts.length - 1] || "unknown").slice(0, 96);
+        let version = parts.length >= 2 ? parts[0].slice(0, 32) : "latest";
+        let packId = (parts[parts.length - 1] || "unknown").slice(0, 96);
+        const pxMatch = key.match(/^pixel\/([a-z0-9][a-z0-9-]{1,47})-v([0-9]+\.[0-9]+\.[0-9]+)\.kwpixel\.json$/);
+        if (pxMatch) {
+          packId = pxMatch[1].slice(0, 96);
+          version = pxMatch[2].slice(0, 32);
+        }
         await env.DB.prepare(
           `INSERT INTO pack_downloads_daily(pack_id, version, day_utc, download_count)
            VALUES (?1, ?2, ?3, 1)
@@ -1141,28 +1146,78 @@ export default {
         return new Response(JSON.stringify({ ok: true }), { status: 200, headers: adminHeaders });
       }
 
-      // 5d0. List uploaded kw-pixel-v1 packs from R2 (admin-only)
+      // 5d0. List uploaded kw-pixel-v1 packs from R2 (paginated, customMetadata fast-path to avoid N+1 fan-out)
       if (request.method === "GET" && path === "/api/admin/pixel-packs") {
         if (!env.PACKS_BUCKET) {
           return new Response(JSON.stringify({ packs: [] }), { status: 200, headers: adminHeaders });
         }
-        const obj = await env.PACKS_BUCKET.get("pixel-packs/index.json");
-        const index = obj ? await obj.json().catch(() => ({ packs: [] })) : { packs: [] };
-        return new Response(JSON.stringify({ packs: Array.isArray(index.packs) ? index.packs : [] }), {
+        const entries = [];
+        let cursor = undefined;
+        let page = 0;
+        const MAX_PAGES = 10;
+        do {
+          const listed = await env.PACKS_BUCKET.list({
+            prefix: "pixel-packs/items/",
+            limit: 100,
+            cursor,
+            include: ["customMetadata"],
+          });
+          if (Array.isArray(listed?.objects)) {
+            entries.push(...listed.objects);
+          }
+          cursor = listed?.truncated ? listed.cursor : undefined;
+          page += 1;
+        } while (cursor && page < MAX_PAGES);
+
+        const packs = [];
+        const legacyEntries = [];
+        for (const entry of entries) {
+          const inlineMeta = entry?.customMetadata?.meta_json;
+          if (inlineMeta) {
+            try {
+              const parsed = JSON.parse(inlineMeta);
+              if (parsed && typeof parsed === "object") {
+                packs.push(parsed);
+                continue;
+              }
+            } catch {}
+          }
+          legacyEntries.push(entry);
+        }
+        // Legacy fallback (entries written before meta_json customMetadata): bounded concurrency & capped below subrequest limit
+        const legacySlice = legacyEntries.slice(0, 40);
+        const BATCH_SIZE = 10;
+        for (let i = 0; i < legacySlice.length; i += BATCH_SIZE) {
+          const batch = legacySlice.slice(i, i + BATCH_SIZE);
+          const loaded = await Promise.all(
+            batch.map(async (entry) => {
+              const obj = await env.PACKS_BUCKET.get(entry.key);
+              return obj ? obj.json().catch(() => null) : null;
+            })
+          );
+          for (const item of loaded) {
+            if (item) packs.push(item);
+          }
+        }
+        packs.sort((a, b) => String(b.uploaded_at_utc || "").localeCompare(String(a.uploaded_at_utc || "")));
+        return new Response(JSON.stringify({ packs, truncated: Boolean(cursor) || legacyEntries.length > legacySlice.length }), {
           status: 200,
           headers: adminHeaders,
         });
       }
 
-      // 5d1. Validate & upload declarative kw-pixel-v1 pack to R2 for developer-mode opt-in push
+      // 5d1. Validate & immutably upload declarative kw-pixel-v1 pack to R2 for developer-mode opt-in push
       if (request.method === "POST" && path === "/api/admin/pixel-pack") {
         if (!env.PACKS_BUCKET) {
           return new Response(JSON.stringify({ ok: false, error: "r2_not_bound" }), { status: 500, headers: adminHeaders });
         }
         const raw = await request.text();
         const rawBytes = new TextEncoder().encode(raw);
-        if (rawBytes.length === 0 || rawBytes.length > 262144) {
-          return new Response(JSON.stringify({ ok: false, error: "pixel_pack_size_invalid" }), { status: 413, headers: adminHeaders });
+        if (rawBytes.length === 0) {
+          return new Response(JSON.stringify({ ok: false, error: "empty_pixel_pack" }), { status: 400, headers: adminHeaders });
+        }
+        if (rawBytes.length > 262144) {
+          return new Response(JSON.stringify({ ok: false, error: "pixel_pack_too_large" }), { status: 413, headers: adminHeaders });
         }
         let pack;
         try {
@@ -1170,35 +1225,116 @@ export default {
         } catch {
           return new Response(JSON.stringify({ ok: false, error: "invalid_json" }), { status: 400, headers: adminHeaders });
         }
-        const packId = String(pack?.pack_id || "").trim();
-        const version = String(pack?.version || "").trim();
-        const title = String(pack?.title || "").trim();
+        const allowedRootKeys = new Set(["schema", "pack_id", "version", "title", "description", "author", "license", "default_grid", "items"]);
+        const allowedGridKeys = new Set(["cols", "rows"]);
+        const allowedItemKeys = new Set(["id", "name", "category", "triggers", "cols", "rows", "fps", "duration_ms", "loop", "pixel_style", "frames"]);
+        const allowedCategories = new Set(["greeting", "festival", "yijing", "mood", "food", "custom"]);
+        const allowedStyles = new Set(["lcd_square", "lcd_round", "matrix_dot"]);
+
+        if (!pack || typeof pack !== "object" || Array.isArray(pack)) {
+          return new Response(JSON.stringify({ ok: false, error: "invalid_root_object" }), { status: 400, headers: adminHeaders });
+        }
+        for (const k of Object.keys(pack)) {
+          if (!allowedRootKeys.has(k)) {
+            return new Response(JSON.stringify({ ok: false, error: `unexpected_root_key:${k}` }), { status: 400, headers: adminHeaders });
+          }
+        }
+        const packId = typeof pack.pack_id === "string" ? pack.pack_id : "";
+        const version = typeof pack.version === "string" ? pack.version : "";
+        const title = typeof pack.title === "string" ? pack.title : "";
         if (
-          pack?.schema !== "kw-pixel-v1" ||
-          !/^[a-z0-9][a-z0-9-]{1,47}$/.test(packId) ||
-          !/^[0-9]+\.[0-9]+\.[0-9]+$/.test(version) ||
-          !title || title.length > 64 ||
-          !Array.isArray(pack?.items) || pack.items.length === 0 || pack.items.length > 200
+          pack.schema !== "kw-pixel-v1" ||
+          packId !== packId.trim() || !/^[a-z0-9][a-z0-9-]{1,47}$/.test(packId) ||
+          version !== version.trim() || !/^[0-9]+\.[0-9]+\.[0-9]+$/.test(version) ||
+          !title || title !== title.trim() || title.length > 64 ||
+          !Array.isArray(pack.items) || pack.items.length === 0 || pack.items.length > 200
         ) {
           return new Response(JSON.stringify({ ok: false, error: "invalid_kw_pixel_v1_schema" }), { status: 400, headers: adminHeaders });
         }
+        if (pack.description !== undefined && (typeof pack.description !== "string" || pack.description.length > 200)) {
+          return new Response(JSON.stringify({ ok: false, error: "invalid_description" }), { status: 400, headers: adminHeaders });
+        }
+        if (pack.author !== undefined && (typeof pack.author !== "string" || pack.author.length > 48)) {
+          return new Response(JSON.stringify({ ok: false, error: "invalid_author" }), { status: 400, headers: adminHeaders });
+        }
+        if (pack.license !== undefined && (typeof pack.license !== "string" || pack.license.length > 48)) {
+          return new Response(JSON.stringify({ ok: false, error: "invalid_license" }), { status: 400, headers: adminHeaders });
+        }
+        if (pack.default_grid !== undefined) {
+          if (!pack.default_grid || typeof pack.default_grid !== "object" || Array.isArray(pack.default_grid)) {
+            return new Response(JSON.stringify({ ok: false, error: "invalid_default_grid" }), { status: 400, headers: adminHeaders });
+          }
+          for (const k of Object.keys(pack.default_grid)) {
+            if (!allowedGridKeys.has(k)) {
+              return new Response(JSON.stringify({ ok: false, error: `unexpected_grid_key:${k}` }), { status: 400, headers: adminHeaders });
+            }
+          }
+          const gc = pack.default_grid.cols;
+          const gr = pack.default_grid.rows;
+          if (!Number.isInteger(gc) || gc < 3 || gc > 32 || !Number.isInteger(gr) || gr < 3 || gr > 12) {
+            return new Response(JSON.stringify({ ok: false, error: "invalid_default_grid_bounds" }), { status: 400, headers: adminHeaders });
+          }
+        }
+        const seenIds = new Set();
         for (const item of pack.items) {
-          const cols = Number(item?.cols);
-          const rows = Number(item?.rows);
+          if (!item || typeof item !== "object" || Array.isArray(item)) {
+            return new Response(JSON.stringify({ ok: false, error: "invalid_item_object" }), { status: 400, headers: adminHeaders });
+          }
+          for (const k of Object.keys(item)) {
+            if (!allowedItemKeys.has(k)) {
+              return new Response(JSON.stringify({ ok: false, error: `unexpected_item_key:${k}` }), { status: 400, headers: adminHeaders });
+            }
+          }
+          const itemId = typeof item.id === "string" ? item.id : "";
+          const itemName = typeof item.name === "string" ? item.name : "";
+          if (
+            itemId !== itemId.trim() || !/^[a-z0-9_]{1,48}$/.test(itemId) || seenIds.has(itemId) ||
+            !itemName || itemName !== itemName.trim() || itemName.length > 48
+          ) {
+            return new Response(JSON.stringify({ ok: false, error: `invalid_item_identity:${itemId}` }), { status: 400, headers: adminHeaders });
+          }
+          seenIds.add(itemId);
+          if (item.category !== undefined && !allowedCategories.has(item.category)) {
+            return new Response(JSON.stringify({ ok: false, error: `invalid_category:${itemId}` }), { status: 400, headers: adminHeaders });
+          }
+          if (item.fps !== undefined && (!Number.isInteger(item.fps) || item.fps < 1 || item.fps > 12)) {
+            return new Response(JSON.stringify({ ok: false, error: `invalid_fps:${itemId}` }), { status: 400, headers: adminHeaders });
+          }
+          if (item.duration_ms !== undefined && (!Number.isInteger(item.duration_ms) || item.duration_ms < 600 || item.duration_ms > 5000)) {
+            return new Response(JSON.stringify({ ok: false, error: `invalid_duration:${itemId}` }), { status: 400, headers: adminHeaders });
+          }
+          if (item.loop !== undefined && typeof item.loop !== "boolean") {
+            return new Response(JSON.stringify({ ok: false, error: `invalid_loop:${itemId}` }), { status: 400, headers: adminHeaders });
+          }
+          if (item.pixel_style !== undefined && !allowedStyles.has(item.pixel_style)) {
+            return new Response(JSON.stringify({ ok: false, error: `invalid_pixel_style:${itemId}` }), { status: 400, headers: adminHeaders });
+          }
+          if (!Array.isArray(item.triggers) || item.triggers.length < 1 || item.triggers.length > 16) {
+            return new Response(JSON.stringify({ ok: false, error: `invalid_triggers:${itemId}` }), { status: 400, headers: adminHeaders });
+          }
+          const seenTrigs = new Set();
+          for (const t of item.triggers) {
+            if (typeof t !== "string" || t !== t.trim() || t.length < 1 || t.length > 16 || seenTrigs.has(t)) {
+              return new Response(JSON.stringify({ ok: false, error: `invalid_trigger_entry:${itemId}` }), { status: 400, headers: adminHeaders });
+            }
+            seenTrigs.add(t);
+          }
+          const cols = item.cols;
+          const rows = item.rows;
           if (
             !Number.isInteger(cols) || cols < 3 || cols > 32 ||
             !Number.isInteger(rows) || rows < 3 || rows > 12 ||
-            !Array.isArray(item?.frames) || item.frames.length < 1 || item.frames.length > 16
+            !Array.isArray(item.frames) || item.frames.length < 1 || item.frames.length > 16
           ) {
-            return new Response(JSON.stringify({ ok: false, error: `invalid_item_bounds:${String(item?.id || "")}` }), { status: 400, headers: adminHeaders });
+            return new Response(JSON.stringify({ ok: false, error: `invalid_item_bounds:${itemId}` }), { status: 400, headers: adminHeaders });
           }
           for (const frame of item.frames) {
             if (!Array.isArray(frame) || frame.length !== rows) {
-              return new Response(JSON.stringify({ ok: false, error: `invalid_frame_rows:${String(item?.id || "")}` }), { status: 400, headers: adminHeaders });
+              return new Response(JSON.stringify({ ok: false, error: `invalid_frame_rows:${itemId}` }), { status: 400, headers: adminHeaders });
             }
             for (const row of frame) {
               if (typeof row !== "string" || row.length !== cols || !/^[.#]+$/.test(row)) {
-                return new Response(JSON.stringify({ ok: false, error: `invalid_frame_chars:${String(item?.id || "")}` }), { status: 400, headers: adminHeaders });
+                return new Response(JSON.stringify({ ok: false, error: `invalid_frame_chars:${itemId}` }), { status: 400, headers: adminHeaders });
               }
             }
           }
@@ -1206,9 +1342,26 @@ export default {
         const shaBuf = await crypto.subtle.digest("SHA-512", rawBytes);
         const sha512 = Array.from(new Uint8Array(shaBuf)).map((b) => b.toString(16).padStart(2, "0")).join("");
         const r2Key = `packs/pixel/${packId}-v${version}.kwpixel.json`;
-        await env.PACKS_BUCKET.put(r2Key, rawBytes, {
-          httpMetadata: { contentType: "application/json; charset=utf-8" },
-        });
+        const metaKey = `pixel-packs/items/${packId}@${version}.json`;
+        const existingHead = await env.PACKS_BUCKET.head(r2Key);
+        if (existingHead) {
+          const prevSha = String(existingHead.customMetadata?.sha512 || "");
+          // Fail-closed immutability: reject both hash mismatch and legacy objects missing sha512 metadata.
+          if (!prevSha || prevSha !== sha512) {
+            return new Response(
+              JSON.stringify({ ok: false, error: "version_already_published_immutable", existing_sha512: prevSha || null }),
+              { status: 409, headers: adminHeaders }
+            );
+          }
+          const prevMetaObj = await env.PACKS_BUCKET.get(metaKey);
+          const prevMeta = prevMetaObj ? await prevMetaObj.json().catch(() => null) : null;
+          if (prevMeta) {
+            return new Response(JSON.stringify({ ok: true, idempotent: true, ...prevMeta, manifest_entry: prevMeta }), {
+              status: 200,
+              headers: adminHeaders,
+            });
+          }
+        }
         const downloadUrl = `https://${env.PUBLIC_DOMAIN || "keyboardwander.kiliancraft.com"}/${r2Key}`;
         const manifestEntry = {
           pack_id: packId,
@@ -1222,17 +1375,37 @@ export default {
           target_flag: "pixel_board_dev",
           uploaded_at_utc: new Date().toISOString(),
         };
-        const existingObj = await env.PACKS_BUCKET.get("pixel-packs/index.json");
-        const existing = existingObj ? await existingObj.json().catch(() => ({ packs: [] })) : { packs: [] };
-        const filtered = (Array.isArray(existing.packs) ? existing.packs : []).filter(
-          (p) => !(p.pack_id === packId && p.version === version)
-        );
-        filtered.unshift(manifestEntry);
-        await env.PACKS_BUCKET.put(
-          "pixel-packs/index.json",
-          JSON.stringify({ packs: filtered.slice(0, 50) }),
-          { httpMetadata: { contentType: "application/json; charset=utf-8" } }
-        );
+        if (!existingHead) {
+          // Conditional write eliminates TOCTOU overwrite race on concurrent uploads of the same pack_id + version.
+          const putResult = await env.PACKS_BUCKET.put(r2Key, rawBytes, {
+            onlyIf: { etagDoesNotMatch: "*" },
+            httpMetadata: { contentType: "application/json; charset=utf-8" },
+            customMetadata: { sha512, pack_id: packId, version },
+          });
+          if (!putResult) {
+            const racedHead = await env.PACKS_BUCKET.head(r2Key);
+            const racedSha = String(racedHead?.customMetadata?.sha512 || "");
+            if (!racedSha || racedSha !== sha512) {
+              return new Response(
+                JSON.stringify({ ok: false, error: "version_already_published_immutable", existing_sha512: racedSha || null }),
+                { status: 409, headers: adminHeaders }
+              );
+            }
+            const racedMetaObj = await env.PACKS_BUCKET.get(metaKey);
+            const racedMeta = racedMetaObj ? await racedMetaObj.json().catch(() => null) : null;
+            if (racedMeta) {
+              return new Response(JSON.stringify({ ok: true, idempotent: true, ...racedMeta, manifest_entry: racedMeta }), {
+                status: 200,
+                headers: adminHeaders,
+              });
+            }
+          }
+        }
+        const metaJson = JSON.stringify(manifestEntry);
+        await env.PACKS_BUCKET.put(metaKey, metaJson, {
+          httpMetadata: { contentType: "application/json; charset=utf-8" },
+          customMetadata: { meta_json: metaJson },
+        });
         return new Response(JSON.stringify({ ok: true, ...manifestEntry, manifest_entry: manifestEntry }), {
           status: 200,
           headers: adminHeaders,

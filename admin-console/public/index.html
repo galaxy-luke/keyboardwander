@@ -1479,7 +1479,28 @@
       }
     }
 
+    let pendingPixelMeta = null;
+
+    function clearMismatchedPendingPixelMeta() {
+      if (!pendingPixelMeta) return;
+      const cat = $("pkgCategory").value;
+      const pkgId = $("pkgId").value.trim();
+      const pkgUrl = $("pkgUrl").value.trim();
+      if (cat !== "pixel_pack" || pkgId !== pendingPixelMeta.pack_id || pkgUrl !== pendingPixelMeta.download_url) {
+        pendingPixelMeta = null;
+      }
+    }
+
+    ["pkgCategory", "pkgId", "pkgUrl"].forEach((fieldId) => {
+      const el = $(fieldId);
+      if (el) {
+        el.addEventListener("input", clearMismatchedPendingPixelMeta);
+        el.addEventListener("change", clearMismatchedPendingPixelMeta);
+      }
+    });
+
     function generateManifest() {
+      clearMismatchedPendingPixelMeta();
       const socs = $("disableSocs").value.split(",").map((s) => s.trim()).filter(Boolean);
       const packages = [];
       const pkgId = $("pkgId").value.trim();
@@ -1487,14 +1508,24 @@
       if (pkgId && pkgUrl) {
         const cat = $("pkgCategory").value;
         const kindMap = { topic_pack: 4, dictpatch: 5, ngram_pack: 6 };
+        const matchedPixelMeta = (
+          cat === "pixel_pack" &&
+          pendingPixelMeta &&
+          pendingPixelMeta.pack_id === pkgId &&
+          pendingPixelMeta.download_url === pkgUrl
+        ) ? pendingPixelMeta : null;
         const entry = {
           pack_id: pkgId,
           category: cat,
           version: $("pkgVersion").value.trim() || "1.0.0",
           license: $("pkgLicense").value.trim() || "MIT",
-          size_bytes: 0,
+          size_bytes: matchedPixelMeta?.size_bytes ? Number(matchedPixelMeta.size_bytes) : 0,
           download_url: pkgUrl,
         };
+        if (cat === "pixel_pack") {
+          if (matchedPixelMeta?.title) entry.title = matchedPixelMeta.title;
+          entry.target_flag = matchedPixelMeta?.target_flag || "pixel_board_dev";
+        }
         const sha512Val = $("pkgSha512").value.trim();
         const blake3Val = $("pkgBlake3").value.trim();
         if (sha512Val) entry.sha512 = sha512Val;
@@ -1736,6 +1767,13 @@
         const entry = JSON.parse(rawPending);
         localStorage.removeItem("kw_pending_pixel_manifest_entry");
         if (entry && entry.pack_id && entry.download_url) {
+          pendingPixelMeta = {
+            pack_id: String(entry.pack_id).trim(),
+            download_url: String(entry.download_url).trim(),
+            size_bytes: Number(entry.size_bytes) || 0,
+            title: String(entry.title || "").slice(0, 64),
+            target_flag: String(entry.target_flag || "pixel_board_dev"),
+          };
           $("pkgId").value = entry.pack_id;
           $("pkgCategory").value = "pixel_pack";
           $("pkgVersion").value = entry.version || "1.0.0";

@@ -117,6 +117,17 @@ class SettingsActivity : Activity() {
         },
         ThreadPoolExecutor.DiscardPolicy(),
     )
+    // Dedicated network executor for Settings HTTPS calls (e.g. opt-in Pixel Board manifest/pack downloads)
+    // so slow socket timeouts never starve the single-threaded SQLCipher dbIoExecutor.
+    private val networkExecutor: ExecutorService = ThreadPoolExecutor(
+        1,
+        1,
+        0L,
+        TimeUnit.MILLISECONDS,
+        LinkedBlockingQueue(),
+        { r -> Thread(r, "fk-settings-net").apply { isDaemon = true } },
+        ThreadPoolExecutor.DiscardPolicy(),
+    )
     private var cachedImm: InputMethodManager? = null
     @Volatile private var cachedSpeechServiceReady: Boolean = false
     private var screenOffReceiverRegistered: Boolean = false
@@ -555,6 +566,7 @@ class SettingsActivity : Activity() {
         sponsorSection = null
         feedbackPlayer?.shutdown()
         feedbackPlayer = null
+        networkExecutor.shutdownNow()
         dbIoExecutor.shutdown()
         saveExecutor.shutdown()
         EncryptedUserDb.closeSessionCache()
@@ -779,6 +791,7 @@ class SettingsActivity : Activity() {
                     val section = AdvancedSettingsSection(
                         activity = this,
                         ioExecutor = dbIoExecutor,
+                        networkExecutor = networkExecutor,
                         downloadCoordinator = downloadCoordinator,
                         uiStore = uiStore,
                         isDebuggable = isDebuggable,
