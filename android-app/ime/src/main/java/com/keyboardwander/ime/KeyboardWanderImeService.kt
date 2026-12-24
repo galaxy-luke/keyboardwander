@@ -193,6 +193,7 @@ class KeyboardWanderImeService : InputMethodService() {
     private var emailCommittedPrefixLen: Int = 0
     private var isEmailInput: Boolean = false
     private var isAsciiOnlyInput: Boolean = false
+    private var isUriInput: Boolean = false
     private var typedAtInCurrentField: Boolean = false
     private var cachedEmailHistory: List<String> = emptyList()
     private var cachedPinnedClips: List<String> = emptyList()
@@ -2184,6 +2185,7 @@ class KeyboardWanderImeService : InputMethodService() {
 
         isEmailInput = !sensitive && isEmailInputField(info)
         isAsciiOnlyInput = isAsciiOnlyField(info)
+        isUriInput = isUriInputField(info)
         typedAtInCurrentField = false
         lastCommittedTail = ""
         lastCommittedTailValid = false
@@ -4623,7 +4625,7 @@ class KeyboardWanderImeService : InputMethodService() {
         val canPredictNext = !(isNonChineseKeyboard && !committedHasCjk) &&
             prefs.zhNextWordPredictions && prefs.showCandidateBar
         val canSuggestPunct = prefs.offlinePunctSuggestEnabled && prefs.showCandidateBar &&
-            !isEmailInput && !isAsciiOnlyInput &&
+            !isEmailInput && !isAsciiOnlyInput && !isUriInput &&
             !(isNonChineseKeyboard && !committedHasCjk)
         if (!canPredictNext && !canSuggestPunct) {
             showingNextPredictions = false
@@ -4648,7 +4650,7 @@ class KeyboardWanderImeService : InputMethodService() {
                 rawClause = clause,
                 armorActive = isLearningBlocked(),
                 isPasswordField = isPasswordField,
-                isUrlOrEmailField = isEmailInput || isAsciiOnlyInput,
+                isUrlOrEmailField = isEmailInput || isAsciiOnlyInput || isUriInput,
             )?.let { sug ->
                 pendingPunctSuggestion = sug.appendPunct
                 "補「${sug.appendPunct}」"
@@ -5584,13 +5586,20 @@ class KeyboardWanderImeService : InputMethodService() {
             )
     }
 
+    private fun isUriInputField(info: EditorInfo?): Boolean {
+        if (info == null) return false
+        val cls = info.inputType and InputType.TYPE_MASK_CLASS
+        val variation = info.inputType and InputType.TYPE_MASK_VARIATION
+        return cls == InputType.TYPE_CLASS_TEXT && variation == InputType.TYPE_TEXT_VARIATION_URI
+    }
+
     private fun isAsciiOnlyField(info: EditorInfo?): Boolean {
         if (info == null) return false
         val cls = info.inputType and InputType.TYPE_MASK_CLASS
         val variation = info.inputType and InputType.TYPE_MASK_VARIATION
+        // Do NOT force English mode on TYPE_TEXT_VARIATION_URI: modern browser address bars double as search bars.
         return cls == InputType.TYPE_CLASS_TEXT && (
-            variation == InputType.TYPE_TEXT_VARIATION_URI ||
-                variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
+            variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
                 variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS
             )
     }

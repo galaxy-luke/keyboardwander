@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2026122406,
-  "published_at": "2026-12-24T07:32:00Z",
+  "manifest_version": 2026122407,
+  "published_at": "2026-12-24T09:57:00Z",
   "app_release": {
-    "android_latest": "1.5.24",
+    "android_latest": "1.5.25",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -11,11 +11,11 @@
   },
   "announcements": [
     {
-      "id": "ann-2026-12-24-v1524",
+      "id": "ann-2026-12-24-v1525",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.24：長按學／忘改採鍵盤上方懸浮自動消失提示",
-      "body_zh_hant": "長按候選詞學習／忘記回饋升級為鍵盤最上層懸浮膠囊（顯示 2.4 秒自動淡出，不佔空間且不受工具列或剪貼簿貼上膠囊影響），並修補聯想詞與個人捷徑並存時的靜默無提示問題。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.25：網址列不再強制切換英文",
+      "body_zh_hant": "瀏覽器網址列（TYPE_TEXT_VARIATION_URI）保留當下輸入法語言與每 App 記憶，方便直接輸入中文搜尋；Email 欄位仍維持自動切英文與網域建議，網址列亦不顯示補標點建議。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }
