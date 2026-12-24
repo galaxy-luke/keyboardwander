@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https://storage.ko-fi.com; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: https://storage.ko-fi.com; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'" />
   <meta name="referrer" content="no-referrer" />
   <title>鍵盤漫遊 Keyboard-Wander — 鍵盤零聯網・預設離線抗量子隱私輸入法</title>
   <meta name="description" content="鍵盤漫遊（Keyboard-Wander）是為極致隱私打造的純原生 Android 輸入法：注音、拼音、雙拼、五筆畫、中英滑行、8 方向智慧邊界感應、離線語音、草書手寫與即時翻譯；鍵盤核心物理零聯網、預設離線、零廣告、抗量子雙簽章驗證。" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-  <link rel="stylesheet" href="/styles.css?v=20261223-cards" />
+  <link rel="stylesheet" href="/styles.css?v=20261224-attach" />
 </head>
 <body>
   <header class="site-header">
@@ -800,6 +800,17 @@
               <textarea id="message" name="message" required maxlength="4000" placeholder="請描述您的問題、手機型號與重現步驟，或給我們的建議…"></textarea>
             </div>
 
+            <div class="form-group">
+              <label for="contactImages">附加截圖（選填，最多 4 張 · 單張 &le; 4 MB · 支援拖拉、點擊選擇或 Ctrl+V 貼上）</label>
+              <div id="uploadDropzone" class="upload-dropzone" tabindex="0" role="button" aria-label="上傳截圖：拖拉圖片至此、點擊選擇檔案或按 Ctrl+V 貼上">
+                <input id="contactImages" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden />
+                <div class="upload-dropzone-title">拖拉截圖到此處，或點擊選擇圖片</div>
+                <div class="upload-dropzone-sub">也支援直接按 Ctrl+V 貼上螢幕截圖（PNG / JPG / WebP，僅管理員後台可見，絕不公開）</div>
+              </div>
+              <div id="uploadError" class="upload-error" role="alert" aria-live="polite"></div>
+              <div id="uploadPreviewGrid" class="upload-preview-grid" hidden></div>
+            </div>
+
             <button id="contactSubmit" class="btn btn-primary" type="submit">送出訊息</button>
             <div id="contactStatus" class="form-status" role="status" aria-live="polite"></div>
           </form>
@@ -827,6 +838,6 @@
     <div id="lightboxCaption" class="lightbox-caption"></div>
   </div>
 
-  <script src="/app.js?v=20261223-cards"></script>
+  <script src="/app.js?v=20261224-attach"></script>
 </body>
 </html>

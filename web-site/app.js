@@ -235,11 +235,139 @@
     syncUi(0);
   });
 
-  // 2. Contact Us Form -> Cloudflare Worker + D1 (POST /api/contact)
+  // 2. Contact Us Form -> Cloudflare Worker + D1 + private R2 attachments (POST /api/contact)
   const form = document.getElementById("contactForm");
   if (!form) return;
   const submitBtn = document.getElementById("contactSubmit");
   const statusEl = document.getElementById("contactStatus");
+  const dropzone = document.getElementById("uploadDropzone");
+  const fileInput = document.getElementById("contactImages");
+  const uploadErr = document.getElementById("uploadError");
+  const previewGrid = document.getElementById("uploadPreviewGrid");
+
+  const MAX_FILES = 4;
+  const MAX_FILE_BYTES = 4 * 1024 * 1024;
+  const ALLOWED_MIMES = new Set(["image/png", "image/jpeg", "image/webp"]);
+  /** @type {Array<{ file: File, url: string }>} */
+  const selectedImages = [];
+
+  const fmtBytes = (n) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / (1024 * 1024)).toFixed(1)} MB`);
+
+  const setUploadErr = (msg) => {
+    if (uploadErr) uploadErr.textContent = msg || "";
+  };
+
+  const renderPreviews = () => {
+    if (!previewGrid) return;
+    previewGrid.textContent = "";
+    if (!selectedImages.length) {
+      previewGrid.hidden = true;
+      return;
+    }
+    previewGrid.hidden = false;
+    selectedImages.forEach((item, idx) => {
+      const card = document.createElement("div");
+      card.className = "upload-thumb";
+
+      const img = document.createElement("img");
+      img.src = item.url;
+      img.alt = item.file.name || `截圖 ${idx + 1}`;
+
+      const removeBtn = document.createElement("button");
+      removeBtn.type = "button";
+      removeBtn.className = "upload-thumb-remove";
+      removeBtn.setAttribute("aria-label", `移除截圖 ${idx + 1}`);
+      removeBtn.textContent = "×";
+      removeBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        URL.revokeObjectURL(item.url);
+        selectedImages.splice(idx, 1);
+        setUploadErr("");
+        renderPreviews();
+      });
+
+      const meta = document.createElement("div");
+      meta.className = "upload-thumb-meta";
+      meta.textContent = fmtBytes(item.file.size);
+
+      card.append(img, removeBtn, meta);
+      previewGrid.appendChild(card);
+    });
+  };
+
+  const clearSelectedImages = () => {
+    while (selectedImages.length) {
+      const item = selectedImages.pop();
+      if (item && item.url) URL.revokeObjectURL(item.url);
+    }
+    if (fileInput) fileInput.value = "";
+    setUploadErr("");
+    renderPreviews();
+  };
+
+  const addFiles = (fileList) => {
+    if (!fileList || !fileList.length) return;
+    const errors = [];
+    for (const file of Array.from(fileList)) {
+      if (selectedImages.length >= MAX_FILES) {
+        errors.push(`最多僅能附上 ${MAX_FILES} 張圖片。`);
+        break;
+      }
+      if (!ALLOWED_MIMES.has(file.type)) {
+        errors.push(`「${file.name || "檔案"}」格式不支援（僅限 PNG / JPG / WebP）。`);
+        continue;
+      }
+      if (file.size > MAX_FILE_BYTES) {
+        errors.push(`「${file.name || "圖片"}」超過 4 MB 上限（${fmtBytes(file.size)}）。`);
+        continue;
+      }
+      selectedImages.push({ file, url: URL.createObjectURL(file) });
+    }
+    setUploadErr(errors.join(" "));
+    renderPreviews();
+  };
+
+  if (dropzone && fileInput) {
+    dropzone.addEventListener("click", () => fileInput.click());
+    dropzone.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        fileInput.click();
+      }
+    });
+    fileInput.addEventListener("change", () => {
+      addFiles(fileInput.files);
+      fileInput.value = "";
+    });
+    ["dragenter", "dragover"].forEach((evt) => {
+      dropzone.addEventListener(evt, (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        dropzone.classList.add("is-dragover");
+      });
+    });
+    ["dragleave", "drop"].forEach((evt) => {
+      dropzone.addEventListener(evt, (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        dropzone.classList.remove("is-dragover");
+      });
+    });
+    dropzone.addEventListener("drop", (e) => {
+      addFiles(e.dataTransfer ? e.dataTransfer.files : null);
+    });
+    form.addEventListener("paste", (e) => {
+      const items = e.clipboardData ? Array.from(e.clipboardData.items || []) : [];
+      const imgs = items
+        .filter((it) => it.kind === "file" && it.type.startsWith("image/"))
+        .map((it) => it.getAsFile())
+        .filter(Boolean);
+      if (imgs.length) {
+        e.preventDefault();
+        addFiles(imgs);
+      }
+    });
+  }
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -250,33 +378,54 @@
       return;
     }
 
-    const payload = {
-      sender_name: (document.getElementById("senderName").value || "").trim(),
-      reply_email: (document.getElementById("replyEmail").value || "").trim(),
-      category: document.getElementById("category").value || "other",
-      message,
-      website_hp: (document.getElementById("websiteHp").value || "").trim(),
-    };
+    const senderName = (document.getElementById("senderName").value || "").trim();
+    const replyEmail = (document.getElementById("replyEmail").value || "").trim();
+    const category = document.getElementById("category").value || "other";
+    const websiteHp = (document.getElementById("websiteHp").value || "").trim();
 
     submitBtn.disabled = true;
     statusEl.className = "form-status";
-    statusEl.textContent = "正在安全送出訊息…";
+    statusEl.textContent = selectedImages.length
+      ? `正在安全送出訊息與 ${selectedImages.length} 張截圖…`
+      : "正在安全送出訊息…";
 
     try {
-      const res = await fetch("/api/contact", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(payload),
-      });
+      let res;
+      if (selectedImages.length > 0) {
+        const fd = new FormData();
+        fd.append("sender_name", senderName);
+        fd.append("reply_email", replyEmail);
+        fd.append("category", category);
+        fd.append("message", message);
+        fd.append("website_hp", websiteHp);
+        for (const item of selectedImages) {
+          fd.append("attachments", item.file, item.file.name || "screenshot.png");
+        }
+        res = await fetch("/api/contact", { method: "POST", body: fd });
+      } else {
+        res = await fetch("/api/contact", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            sender_name: senderName,
+            reply_email: replyEmail,
+            category,
+            message,
+            website_hp: websiteHp,
+          }),
+        });
+      }
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) {
         throw new Error(data.error || `HTTP ${res.status}`);
       }
+      const attNote = data.attachment_count > 0 ? `（含 ${data.attachment_count} 張截圖）` : "";
       statusEl.className = "form-status ok";
       statusEl.textContent = data.id
-        ? `已收到您的訊息（單號 #${data.id}），感謝您支持鍵盤漫遊！`
-        : "已收到您的訊息，感謝您支持鍵盤漫遊！";
+        ? `已收到您的訊息${attNote}（單號 #${data.id}），感謝您支持鍵盤漫遊！`
+        : `已收到您的訊息${attNote}，感謝您支持鍵盤漫遊！`;
       form.reset();
+      clearSelectedImages();
     } catch (err) {
       statusEl.className = "form-status err";
       statusEl.textContent = `目前無法連線至表單後端（${err.message}），您也可直接來信 keyboardwander@kiliancraft.com。`;

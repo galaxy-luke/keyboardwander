@@ -1,11 +1,35 @@
 <!doctype html>
-<html lang="zh-Hant">
+<html lang="zh-Hant" data-theme="light">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>鍵盤漫遊 Keyboard-Wander — 單人零個資維運後台</title>
   <style>
     :root {
+      --bg: #f3f7f6;
+      --surface: #ffffff;
+      --surface2: #edf4f2;
+      --border: #d5e2de;
+      --text: #122422;
+      --muted: #526b67;
+      --accent: #0f766e;
+      --accent-soft: #e6f5f3;
+      --accent-ink: #0a5852;
+      --amber-bg: #fef3c7;
+      --amber-ink: #92400e;
+      --blue-bg: #dbeafe;
+      --blue-ink: #1e40af;
+      --purple-bg: #ede9fe;
+      --purple-ink: #5b21b6;
+      --green-bg: #dcfce7;
+      --green-ink: #166534;
+      --slate-bg: #e2e8f0;
+      --slate-ink: #334155;
+      --red-bg: #fee2e2;
+      --red-ink: #991b1b;
+      --shadow: 0 2px 10px rgba(15, 42, 38, 0.05);
+    }
+    :root[data-theme="dark"] {
       --bg: #0b1215;
       --surface: #121f25;
       --surface2: #17272e;
@@ -13,8 +37,21 @@
       --text: #eef6f6;
       --muted: #93acb4;
       --accent: #14b8a6;
-      --amber: #f59e0b;
-      --danger: #f87171;
+      --accent-soft: rgba(20, 184, 166, 0.14);
+      --accent-ink: #5eead4;
+      --amber-bg: rgba(245, 158, 11, 0.18);
+      --amber-ink: #fcd34d;
+      --blue-bg: rgba(59, 130, 246, 0.2);
+      --blue-ink: #93c5fd;
+      --purple-bg: rgba(139, 92, 246, 0.22);
+      --purple-ink: #c4b5fd;
+      --green-bg: rgba(34, 197, 94, 0.2);
+      --green-ink: #86efac;
+      --slate-bg: rgba(148, 163, 184, 0.2);
+      --slate-ink: #cbd5e1;
+      --red-bg: rgba(239, 68, 68, 0.2);
+      --red-ink: #fca5a5;
+      --shadow: none;
     }
     * { box-sizing: border-box; }
     body {
@@ -24,33 +61,55 @@
       color: var(--text);
       line-height: 1.55;
     }
-    .wrap { max-width: 1120px; margin: 0 auto; padding: 20px; }
+    .wrap { max-width: 1180px; margin: 0 auto; padding: 20px; }
     .topbar {
       display: flex;
       justify-content: space-between;
       align-items: center;
       flex-wrap: wrap;
       gap: 12px;
-      margin-bottom: 18px;
+      margin-bottom: 16px;
     }
-    h1 { margin: 0; font-size: 1.35rem; }
+    .topbar-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    h1 { margin: 0; font-size: 1.38rem; letter-spacing: -0.01em; }
     .badge {
-      display: inline-block;
+      display: inline-flex;
+      align-items: center;
       font-size: 0.78rem;
       font-weight: 700;
       padding: 4px 10px;
       border-radius: 999px;
-      background: rgba(20, 184, 166, 0.14);
-      border: 1px solid rgba(20, 184, 166, 0.4);
-      color: var(--accent);
+      background: var(--accent-soft);
+      border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+      color: var(--accent-ink);
     }
+    .badge.warn { background: var(--amber-bg); color: var(--amber-ink); border-color: transparent; }
     .card {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 14px;
       padding: 16px;
       margin-bottom: 16px;
+      box-shadow: var(--shadow);
     }
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .stat-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 14px;
+      box-shadow: var(--shadow);
+    }
+    .stat-label { font-size: 0.78rem; font-weight: 700; color: var(--muted); }
+    .stat-val { font-size: 1.55rem; font-weight: 800; margin-top: 2px; color: var(--text); }
+    .stat-val.accent { color: var(--accent); }
+    .stat-val.amber { color: var(--amber-ink); }
+    .stat-val.blue { color: var(--blue-ink); }
     .auth-row {
       display: grid;
       grid-template-columns: 1fr 1fr auto;
@@ -66,6 +125,7 @@
       border-radius: 12px;
       padding: 5px;
       margin-bottom: 16px;
+      box-shadow: var(--shadow);
     }
     .tab-btn {
       flex: 1;
@@ -80,13 +140,41 @@
       border-radius: 8px;
       cursor: pointer;
     }
-    .tab-btn.active { background: var(--accent); color: #05201d; }
+    .tab-btn.active { background: var(--accent); color: #ffffff; }
     .panel { display: none; }
     .panel.active { display: block; }
+    .filter-bar {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-bottom: 14px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    .filter-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+    .filter-pill {
+      border: 1px solid var(--border);
+      background: var(--surface2);
+      color: var(--muted);
+      font: inherit;
+      font-size: 0.8rem;
+      font-weight: 700;
+      padding: 5px 11px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .filter-pill.active {
+      background: var(--accent);
+      color: #ffffff;
+      border-color: var(--accent);
+    }
+    .filter-inputs { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .filter-inputs input { flex: 1; min-width: 200px; }
+    .filter-inputs select { width: 170px; }
     label { display: block; font-size: 0.8rem; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
     input, textarea, select {
       width: 100%;
-      background: var(--bg);
+      background: var(--surface2);
       color: var(--text);
       border: 1px solid var(--border);
       border-radius: 8px;
@@ -94,17 +182,27 @@
       font: inherit;
       font-size: 0.9rem;
     }
+    input:focus, textarea:focus, select:focus {
+      outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
+      border-color: var(--accent);
+      background: var(--surface);
+    }
     textarea { min-height: 92px; font-family: ui-monospace, monospace; font-size: 0.82rem; }
     .btn {
       border: none;
       background: var(--accent);
-      color: #05201d;
+      color: #ffffff;
       font-weight: 700;
-      padding: 9px 14px;
+      padding: 8px 14px;
       border-radius: 8px;
       cursor: pointer;
-      font-size: 0.88rem;
+      font-size: 0.86rem;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
     }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
     .btn.sec {
       background: var(--surface2);
       color: var(--text);
@@ -113,40 +211,95 @@
     .btn.sm { padding: 5px 10px; font-size: 0.78rem; }
     .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
     .item-box {
-      background: var(--bg);
+      background: var(--surface2);
       border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 12px;
-      margin-bottom: 10px;
+      border-radius: 12px;
+      padding: 14px;
+      margin-bottom: 12px;
     }
+    .item-box.status-new { border-left: 4px solid #d97706; }
+    .item-box.status-in_progress { border-left: 4px solid #2563eb; }
+    .item-box.status-waiting_user { border-left: 4px solid #7c3aed; }
+    .item-box.status-replied { border-left: 4px solid #0f766e; }
+    .item-box.status-resolved { border-left: 4px solid #16a34a; }
+    .item-box.status-archived { border-left: 4px solid #94a3b8; opacity: 0.86; }
     .item-head {
       display: flex;
       justify-content: space-between;
       align-items: center;
       flex-wrap: wrap;
       gap: 8px;
-      margin-bottom: 6px;
-      font-size: 0.84rem;
+      margin-bottom: 8px;
+      font-size: 0.83rem;
       color: var(--muted);
     }
-    .status-pill {
+    .item-meta-left { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .cat-tag {
       display: inline-block;
       padding: 2px 8px;
+      border-radius: 6px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    .cat-tag.bug { background: var(--red-bg); color: var(--red-ink); border-color: transparent; }
+    .cat-tag.security { background: var(--purple-bg); color: var(--purple-ink); border-color: transparent; }
+    .cat-tag.feature { background: var(--blue-bg); color: var(--blue-ink); border-color: transparent; }
+    .status-pill {
+      display: inline-block;
+      padding: 2px 9px;
       border-radius: 999px;
       font-size: 0.75rem;
       font-weight: 700;
-      background: rgba(245, 158, 11, 0.16);
-      color: var(--amber);
     }
-    .status-pill.done {
-      background: rgba(20, 184, 166, 0.16);
-      color: var(--accent);
+    .status-pill.new { background: var(--amber-bg); color: var(--amber-ink); }
+    .status-pill.in_progress { background: var(--blue-bg); color: var(--blue-ink); }
+    .status-pill.waiting_user { background: var(--purple-bg); color: var(--purple-ink); }
+    .status-pill.replied { background: var(--accent-soft); color: var(--accent-ink); }
+    .status-pill.resolved { background: var(--green-bg); color: var(--green-ink); }
+    .status-pill.archived { background: var(--slate-bg); color: var(--slate-ink); }
+    .msg-body {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 10px 12px;
+      white-space: pre-wrap;
+      word-break: break-word;
+      margin-bottom: 10px;
+      font-size: 0.92rem;
     }
+    .att-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    .att-thumb {
+      width: 112px;
+      height: 112px;
+      object-fit: cover;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      cursor: zoom-in;
+      transition: transform 0.12s ease;
+    }
+    .att-thumb:hover { transform: scale(1.03); }
+    .item-actions {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    .item-actions input { flex: 1; min-width: 190px; background: var(--surface); }
+    .item-actions select { width: 142px; background: var(--surface); }
     table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
-    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
-    th { color: var(--muted); font-size: 0.8rem; }
+    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-size: 0.8rem; background: var(--surface2); }
     pre {
-      background: var(--bg);
+      background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 8px;
       padding: 10px;
@@ -154,7 +307,41 @@
       font-size: 0.8rem;
       white-space: pre-wrap;
     }
-    @media (max-width: 760px) {
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      background: rgba(10, 18, 17, 0.88);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .lightbox[hidden] { display: none; }
+    .lightbox img {
+      max-width: 94vw;
+      max-height: 82vh;
+      border-radius: 10px;
+      background: #ffffff;
+    }
+    .lightbox-close {
+      position: absolute;
+      top: 16px;
+      right: 20px;
+      width: 40px;
+      height: 40px;
+      border: none;
+      border-radius: 999px;
+      background: #ffffff;
+      color: #122422;
+      font-size: 24px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .lightbox-cap { color: #eef6f6; margin-top: 10px; font-size: 0.86rem; }
+    @media (max-width: 820px) {
+      .stats-grid { grid-template-columns: repeat(2, 1fr); }
       .auth-row, .grid-2 { grid-template-columns: 1fr; }
     }
   </style>
@@ -166,7 +353,11 @@
         <h1>鍵盤漫遊 Keyboard-Wander — 維運管理後台</h1>
         <div style="color:var(--muted);font-size:0.84rem;">Cloudflare Workers + D1 + R2 · <code>keyboardwander.kiliancraft.com</code></div>
       </div>
-      <span class="badge">零 IP · 抗量子 Ed25519 + ML-DSA-65</span>
+      <div class="topbar-right">
+        <span id="pushBadge" class="badge warn">推播未設定</span>
+        <button id="testPushBtn" class="btn sec sm" type="button">測試推播</button>
+        <button id="themeToggle" class="btn sec sm" type="button">切換深色</button>
+      </div>
     </div>
 
     <div class="card">
@@ -193,8 +384,27 @@
       </details>
     </div>
 
+    <div class="stats-grid" aria-label="工單統計">
+      <div class="stat-card">
+        <div class="stat-label">新進待看</div>
+        <div id="statNew" class="stat-val amber">-</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">處理中 / 待回覆</div>
+        <div id="statWorking" class="stat-val blue">-</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">已回覆 / 已解決</div>
+        <div id="statDone" class="stat-val accent">-</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">截圖附件總數</div>
+        <div id="statAtts" class="stat-val">-</div>
+      </div>
+    </div>
+
     <div class="tabs" role="tablist">
-      <button class="tab-btn active" data-tab="contacts" type="button">聯絡我們收件匣</button>
+      <button class="tab-btn active" data-tab="contacts" type="button">聯絡我們與回報信箱</button>
       <button class="tab-btn" data-tab="downloads" type="button">匿名下載統計</button>
       <button class="tab-btn" data-tab="tickets" type="button">零個資診斷單</button>
       <button class="tab-btn" data-tab="manifest" type="button">抗量子清單發佈</button>
@@ -202,20 +412,39 @@
 
     <!-- Tab 1: Contact Messages -->
     <section id="panel-contacts" class="panel active card">
-      <h2 style="margin:0 0 10px;font-size:1.05rem;">官網聯絡表單工單（Cloudflare D1）</h2>
-      <div id="contactsArea" style="color:var(--muted);font-size:0.88rem;">請輸入 Token 並點「重新載入資料」。</div>
+      <div class="filter-bar">
+        <div id="statusFilterPills" class="filter-pills"></div>
+        <div class="filter-inputs">
+          <input id="contactSearch" placeholder="搜尋單號、稱呼、信箱或問題內容…" />
+          <select id="categoryFilter" aria-label="分類篩選">
+            <option value="all">全部分類</option>
+            <option value="bug">問題回報 / Bug</option>
+            <option value="feature">功能建議</option>
+            <option value="security">隱私安全</option>
+            <option value="sponsor">贊助合作</option>
+            <option value="other">其他詢問</option>
+          </select>
+        </div>
+      </div>
+      <div id="contactsArea" style="color:var(--muted);font-size:0.88rem;">正在載入回報信箱…</div>
     </section>
 
     <!-- Tab 2: Anonymous Downloads -->
     <section id="panel-downloads" class="panel card">
       <h2 style="margin:0 0 10px;font-size:1.05rem;">R2 資源包匿名每日下載累計（0 IP / 0 設備 ID）</h2>
-      <div id="downloadsArea" style="color:var(--muted);font-size:0.88rem;">請輸入 Token 並點「重新載入資料」。</div>
+      <div id="downloadsArea" style="color:var(--muted);font-size:0.88rem;">正在載入下載統計…</div>
     </section>
 
     <!-- Tab 3: Zero-PII Debug Tickets -->
     <section id="panel-tickets" class="panel card">
-      <h2 style="margin:0 0 10px;font-size:1.05rem;">App 零個資診斷回報箱</h2>
-      <div id="ticketsArea" style="color:var(--muted);font-size:0.88rem;">請輸入 Token 並點「重新載入資料」。</div>
+      <div class="filter-bar">
+        <div class="filter-pills">
+          <button class="filter-pill active" data-tfilter="all" type="button">全部</button>
+          <button class="filter-pill" data-tfilter="open" type="button">未處理</button>
+          <button class="filter-pill" data-tfilter="resolved" type="button">已解決</button>
+        </div>
+      </div>
+      <div id="ticketsArea" style="color:var(--muted);font-size:0.88rem;">正在載入診斷工單…</div>
     </section>
 
     <!-- Tab 4: Hybrid Signed Manifest Generator & R2 Publisher -->
@@ -236,7 +465,7 @@
           <label for="disableSocs" style="margin-top:8px;">停用硬體加速 SoC 清單（逗號分隔）</label>
           <input id="disableSocs" placeholder="例如 SM6115,MT6765" />
           <div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);">
-            <div style="font-size:0.84rem;font-weight:700;margin-bottom:6px;">選填：附帶宣告式資源包項目（僅純資料 `.fkdict`）</div>
+            <div style="font-size:0.84rem;font-weight:700;margin-bottom:6px;">選填：附帶宣告式資源包項目（僅純資料 <code>.fkdict</code>）</div>
             <div class="grid-2">
               <div>
                 <label for="pkgId">Pack ID</label>
@@ -287,8 +516,66 @@
     </section>
   </div>
 
+  <div id="imgLightbox" class="lightbox" hidden role="dialog" aria-modal="true" aria-label="附件放大預覽">
+    <button id="lbClose" class="lightbox-close" type="button" aria-label="關閉">×</button>
+    <img id="lbImg" src="" alt="" />
+    <div id="lbCap" class="lightbox-cap"></div>
+  </div>
+
   <script>
     const $ = (id) => document.getElementById(id);
+
+    const STATUS_META = {
+      new: { label: "新進待看" },
+      in_progress: { label: "處理中" },
+      waiting_user: { label: "待用戶回覆" },
+      replied: { label: "已回覆" },
+      resolved: { label: "已解決" },
+      archived: { label: "已封存" },
+    };
+    const STATUS_KEYS = ["new", "in_progress", "waiting_user", "replied", "resolved", "archived"];
+    const CAT_LABELS = {
+      bug: "問題回報 / Bug",
+      feature: "功能建議",
+      security: "隱私安全",
+      sponsor: "贊助合作",
+      other: "其他詢問",
+    };
+
+    let allContacts = [];
+    let allTickets = [];
+    let activeStatusFilter = "all";
+    let activeTicketFilter = "all";
+
+    // Theme toggle (default light Breeze Mint)
+    const root = document.documentElement;
+    const savedTheme = (() => { try { return localStorage.getItem("kw_admin_theme"); } catch { return null; } })();
+    root.setAttribute("data-theme", savedTheme === "dark" ? "dark" : "light");
+    const syncThemeBtn = () => {
+      $("themeToggle").textContent = root.getAttribute("data-theme") === "dark" ? "切換淺色" : "切換深色";
+    };
+    syncThemeBtn();
+    $("themeToggle").addEventListener("click", () => {
+      const next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+      root.setAttribute("data-theme", next);
+      try { localStorage.setItem("kw_admin_theme", next); } catch {}
+      syncThemeBtn();
+    });
+
+    // Lightbox
+    const closeLb = () => {
+      $("imgLightbox").hidden = true;
+      $("lbImg").src = "";
+      $("lbCap").textContent = "";
+    };
+    const openLb = (src, cap) => {
+      $("lbImg").src = src;
+      $("lbCap").textContent = cap || "";
+      $("imgLightbox").hidden = false;
+    };
+    $("lbClose").addEventListener("click", closeLb);
+    $("imgLightbox").addEventListener("click", (e) => { if (e.target === $("imgLightbox")) closeLb(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("imgLightbox").hidden) closeLb(); });
 
     // Tab switching
     document.querySelectorAll(".tab-btn").forEach((btn) => {
@@ -297,6 +584,16 @@
         document.querySelectorAll(".panel").forEach((p) => p.classList.remove("active"));
         btn.classList.add("active");
         $("panel-" + btn.dataset.tab).classList.add("active");
+      });
+    });
+
+    // Ticket status pills
+    document.querySelectorAll("[data-tfilter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("[data-tfilter]").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        activeTicketFilter = btn.dataset.tfilter;
+        renderTickets();
       });
     });
 
@@ -310,6 +607,268 @@
       const headers = { "content-type": "application/json" };
       if (tok) headers.Authorization = "Bearer " + tok;
       return headers;
+    }
+
+    function fmtTime(iso) {
+      if (!iso) return "";
+      try {
+        const d = new Date(iso);
+        return d.toLocaleString("zh-TW", { hour12: false });
+      } catch {
+        return iso;
+      }
+    }
+
+    function updateStatsAndPills() {
+      const counts = { all: allContacts.length, new: 0, in_progress: 0, waiting_user: 0, replied: 0, resolved: 0, archived: 0 };
+      let totalAtts = 0;
+      for (const c of allContacts) {
+        const st = STATUS_META[c.status] ? c.status : "new";
+        counts[st] = (counts[st] || 0) + 1;
+        totalAtts += (c.attachments || []).length;
+      }
+      $("statNew").textContent = String(counts.new);
+      $("statWorking").textContent = String(counts.in_progress + counts.waiting_user);
+      $("statDone").textContent = String(counts.replied + counts.resolved);
+      $("statAtts").textContent = String(totalAtts);
+
+      const bar = $("statusFilterPills");
+      bar.textContent = "";
+      const entries = [["all", "全部"], ...STATUS_KEYS.map((k) => [k, STATUS_META[k].label])];
+      for (const [key, label] of entries) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "filter-pill" + (activeStatusFilter === key ? " active" : "");
+        btn.textContent = `${label} (${counts[key] || 0})`;
+        btn.addEventListener("click", () => {
+          activeStatusFilter = key;
+          updateStatsAndPills();
+          renderContacts();
+        });
+        bar.appendChild(btn);
+      }
+    }
+
+    function renderContacts() {
+      const area = $("contactsArea");
+      area.textContent = "";
+      const q = ($("contactSearch").value || "").trim().toLowerCase();
+      const catFilter = $("categoryFilter").value || "all";
+
+      const list = allContacts.filter((c) => {
+        const st = STATUS_META[c.status] ? c.status : "new";
+        if (activeStatusFilter !== "all" && st !== activeStatusFilter) return false;
+        if (catFilter !== "all" && c.category !== catFilter) return false;
+        if (q) {
+          const hay = `#${c.id} ${c.sender_name || ""} ${c.reply_email || ""} ${c.message || ""} ${c.admin_note || ""}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+
+      if (!list.length) {
+        area.textContent = "目前沒有符合篩選條件的聯絡回報。";
+        return;
+      }
+
+      for (const c of list) {
+        const curSt = STATUS_META[c.status] ? c.status : "new";
+        const box = document.createElement("div");
+        box.className = `item-box status-${curSt}`;
+
+        const head = document.createElement("div");
+        head.className = "item-head";
+
+        const metaLeft = document.createElement("div");
+        metaLeft.className = "item-meta-left";
+
+        const idSpan = document.createElement("strong");
+        idSpan.style.color = "var(--text)";
+        idSpan.textContent = `#${c.id}`;
+
+        const cat = document.createElement("span");
+        cat.className = `cat-tag ${c.category}`;
+        cat.textContent = CAT_LABELS[c.category] || c.category;
+
+        const info = document.createElement("span");
+        info.textContent = `${fmtTime(c.created_at_utc)} · ${c.sender_name || "匿名"} · ${c.reply_email || "未留信箱"}`;
+
+        metaLeft.append(idSpan, cat, info);
+
+        const pill = document.createElement("span");
+        pill.className = `status-pill ${curSt}`;
+        pill.textContent = STATUS_META[curSt].label;
+
+        head.append(metaLeft, pill);
+        box.appendChild(head);
+
+        const body = document.createElement("div");
+        body.className = "msg-body";
+        body.textContent = c.message || "";
+        box.appendChild(body);
+
+        // Private screenshot attachments (zero-trust same-origin)
+        const atts = c.attachments || [];
+        if (atts.length > 0) {
+          const grid = document.createElement("div");
+          grid.className = "att-grid";
+          atts.forEach((a, i) => {
+            const img = document.createElement("img");
+            img.className = "att-thumb";
+            img.loading = "lazy";
+            img.src = apiUrl(a.url);
+            img.alt = `單號 #${c.id} 附件 ${i + 1}`;
+            img.addEventListener("click", () => {
+              const kb = Math.max(1, Math.round((a.size_bytes || 0) / 1024));
+              openLb(img.src, `單號 #${c.id} · 附件 ${i + 1}/${atts.length}（${a.mime_type} · ${kb} KB）`);
+            });
+            grid.appendChild(img);
+          });
+          box.appendChild(grid);
+        }
+
+        const ctrl = document.createElement("div");
+        ctrl.className = "item-actions";
+
+        const noteInput = document.createElement("input");
+        noteInput.placeholder = "處理備註（例：已於 v1.5.22 修復並通知）…";
+        noteInput.value = c.admin_note || "";
+
+        const sel = document.createElement("select");
+        for (const st of STATUS_KEYS) {
+          const opt = document.createElement("option");
+          opt.value = st;
+          opt.textContent = STATUS_META[st].label;
+          if (st === curSt) opt.selected = true;
+          sel.appendChild(opt);
+        }
+
+        const saveBtn = document.createElement("button");
+        saveBtn.className = "btn sm";
+        saveBtn.type = "button";
+        saveBtn.textContent = "儲存狀態";
+        saveBtn.addEventListener("click", async () => {
+          saveBtn.disabled = true;
+          try {
+            const r = await fetch(apiUrl(`/api/admin/contact/${c.id}`), {
+              method: "PATCH",
+              headers: authHeaders(),
+              credentials: "same-origin",
+              body: JSON.stringify({ status: sel.value, admin_note: noteInput.value }),
+            });
+            if (!r.ok) throw new Error("HTTP " + r.status);
+            c.status = sel.value;
+            c.admin_note = noteInput.value;
+            updateStatsAndPills();
+            renderContacts();
+            $("globalStatus").textContent = `已更新單號 #${c.id} → ${STATUS_META[sel.value].label}`;
+          } catch (e) {
+            $("globalStatus").textContent = "更新失敗：" + e.message;
+          } finally {
+            saveBtn.disabled = false;
+          }
+        });
+
+        const copyBtn = document.createElement("button");
+        copyBtn.className = "btn sm sec";
+        copyBtn.type = "button";
+        copyBtn.textContent = "複製內容";
+        copyBtn.addEventListener("click", async () => {
+          try {
+            await navigator.clipboard.writeText(`#${c.id} [${c.category}]\n${c.message || ""}`);
+            copyBtn.textContent = "已複製 ✓";
+            setTimeout(() => { copyBtn.textContent = "複製內容"; }, 1800);
+          } catch {}
+        });
+
+        ctrl.append(noteInput, sel, saveBtn, copyBtn);
+
+        if (c.reply_email) {
+          const mail = document.createElement("a");
+          mail.className = "btn sm sec";
+          const subj = encodeURIComponent(`[鍵盤漫遊 Keyboard-Wander] 回覆您的回報 #${c.id}`);
+          mail.href = `mailto:${encodeURIComponent(c.reply_email)}?subject=${subj}`;
+          mail.textContent = "寫信回覆";
+          ctrl.appendChild(mail);
+        }
+
+        box.appendChild(ctrl);
+        area.appendChild(box);
+      }
+    }
+
+    function renderDownloads(downloads) {
+      const area = $("downloadsArea");
+      area.textContent = "";
+      const tbl = document.createElement("table");
+      const trH = document.createElement("tr");
+      for (const h of ["資源包", "版本", "匿名累計下載數"]) {
+        const th = document.createElement("th");
+        th.textContent = h;
+        trH.appendChild(th);
+      }
+      tbl.appendChild(trH);
+      if (!downloads || !downloads.length) {
+        const tr = document.createElement("tr");
+        const td = document.createElement("td");
+        td.colSpan = 3;
+        td.textContent = "尚無下載紀錄";
+        tr.appendChild(td);
+        tbl.appendChild(tr);
+      } else {
+        for (const r of downloads) {
+          const tr = document.createElement("tr");
+          for (const val of [r.pack_id, r.version, r.total_downloads]) {
+            const td = document.createElement("td");
+            td.textContent = String(val ?? "");
+            tr.appendChild(td);
+          }
+          tbl.appendChild(tr);
+        }
+      }
+      area.appendChild(tbl);
+    }
+
+    function renderTickets() {
+      const area = $("ticketsArea");
+      area.textContent = "";
+      const filtered = allTickets.filter((t) => activeTicketFilter === "all" || t.status === activeTicketFilter);
+      if (!filtered.length) {
+        area.textContent = "目前沒有符合條件的零個資診斷工單。";
+        return;
+      }
+      for (const t of filtered) {
+        const box = document.createElement("div");
+        box.className = `item-box status-${t.status === "resolved" ? "resolved" : "in_progress"}`;
+        const head = document.createElement("div");
+        head.className = "item-head";
+        const meta = document.createElement("span");
+        meta.textContent = `#${t.id} · ${fmtTime(t.created_at_utc)} · v${t.app_version} · API ${t.android_sdk} / ${t.device_model}`;
+        const btn = document.createElement("button");
+        btn.className = "btn sm sec";
+        btn.type = "button";
+        btn.textContent = t.status === "resolved" ? "已解決（重開）" : "標記已解決";
+        btn.addEventListener("click", async () => {
+          const next = t.status === "resolved" ? "open" : "resolved";
+          const r = await fetch(apiUrl(`/api/admin/ticket/${t.id}`), {
+            method: "PATCH",
+            headers: authHeaders(),
+            credentials: "same-origin",
+            body: JSON.stringify({ status: next }),
+          });
+          if (r.ok) {
+            t.status = next;
+            renderTickets();
+          }
+        });
+        head.append(meta, btn);
+        box.appendChild(head);
+
+        const pre = document.createElement("pre");
+        pre.textContent = t.payload_json || "{}";
+        box.appendChild(pre);
+        area.appendChild(box);
+      }
     }
 
     function generateManifest() {
@@ -363,161 +922,6 @@
       $("manifestOut").textContent = JSON.stringify(manifest, null, 2);
     }
 
-    function renderContacts(contacts) {
-      const area = $("contactsArea");
-      area.textContent = "";
-      if (!contacts || !contacts.length) {
-        area.textContent = "目前尚無聯絡表單訊息。";
-        return;
-      }
-      for (const c of contacts) {
-        const box = document.createElement("div");
-        box.className = "item-box";
-
-        const head = document.createElement("div");
-        head.className = "item-head";
-        const meta = document.createElement("span");
-        meta.textContent = `#${c.id} · [${c.category}] · ${c.created_at_utc} · 稱呼：${c.sender_name || "未填"} · 信箱：${c.reply_email || "未填"}`;
-        const pill = document.createElement("span");
-        pill.className = "status-pill" + (c.status !== "new" ? " done" : "");
-        pill.textContent = c.status;
-        head.appendChild(meta);
-        head.appendChild(pill);
-        box.appendChild(head);
-
-        const body = document.createElement("div");
-        body.style.whiteSpace = "pre-wrap";
-        body.style.marginBottom = "10px";
-        body.textContent = c.message || "";
-        box.appendChild(body);
-
-        const ctrl = document.createElement("div");
-        ctrl.style.display = "flex";
-        ctrl.style.gap = "8px";
-        ctrl.style.flexWrap = "wrap";
-
-        const noteInput = document.createElement("input");
-        noteInput.placeholder = "管理員備註…";
-        noteInput.value = c.admin_note || "";
-        noteInput.style.flex = "1";
-        noteInput.style.minWidth = "180px";
-
-        const sel = document.createElement("select");
-        sel.style.width = "120px";
-        for (const st of ["new", "replied", "archived"]) {
-          const opt = document.createElement("option");
-          opt.value = st;
-          opt.textContent = st;
-          if (st === c.status) opt.selected = true;
-          sel.appendChild(opt);
-        }
-
-        const saveBtn = document.createElement("button");
-        saveBtn.className = "btn sm";
-        saveBtn.type = "button";
-        saveBtn.textContent = "儲存狀態";
-        saveBtn.addEventListener("click", async () => {
-          saveBtn.disabled = true;
-          try {
-            const r = await fetch(apiUrl(`/api/admin/contact/${c.id}`), {
-              method: "PATCH",
-              headers: authHeaders(),
-              credentials: "same-origin",
-              body: JSON.stringify({ status: sel.value, admin_note: noteInput.value }),
-            });
-            if (!r.ok) throw new Error("HTTP " + r.status);
-            pill.textContent = sel.value;
-            pill.className = "status-pill" + (sel.value !== "new" ? " done" : "");
-            $("globalStatus").textContent = `已更新聯絡單 #${c.id} 狀態為 ${sel.value}`;
-          } catch (e) {
-            $("globalStatus").textContent = "更新失敗：" + e.message;
-          } finally {
-            saveBtn.disabled = false;
-          }
-        });
-
-        ctrl.appendChild(noteInput);
-        ctrl.appendChild(sel);
-        ctrl.appendChild(saveBtn);
-        box.appendChild(ctrl);
-        area.appendChild(box);
-      }
-    }
-
-    function renderDownloads(downloads) {
-      const area = $("downloadsArea");
-      area.textContent = "";
-      const tbl = document.createElement("table");
-      const trH = document.createElement("tr");
-      for (const h of ["資源包", "版本", "匿名累計下載數"]) {
-        const th = document.createElement("th");
-        th.textContent = h;
-        trH.appendChild(th);
-      }
-      tbl.appendChild(trH);
-      if (!downloads || !downloads.length) {
-        const tr = document.createElement("tr");
-        const td = document.createElement("td");
-        td.colSpan = 3;
-        td.textContent = "尚無下載紀錄";
-        tr.appendChild(td);
-        tbl.appendChild(tr);
-      } else {
-        for (const r of downloads) {
-          const tr = document.createElement("tr");
-          for (const val of [r.pack_id, r.version, r.total_downloads]) {
-            const td = document.createElement("td");
-            td.textContent = String(val ?? "");
-            tr.appendChild(td);
-          }
-          tbl.appendChild(tr);
-        }
-      }
-      area.appendChild(tbl);
-    }
-
-    function renderTickets(tickets) {
-      const area = $("ticketsArea");
-      area.textContent = "";
-      if (!tickets || !tickets.length) {
-        area.textContent = "目前尚無零個資診斷工單。";
-        return;
-      }
-      for (const t of tickets) {
-        const box = document.createElement("div");
-        box.className = "item-box";
-        const head = document.createElement("div");
-        head.className = "item-head";
-        const meta = document.createElement("span");
-        meta.textContent = `#${t.id} · ${t.created_at_utc} · v${t.app_version} · API ${t.android_sdk} / ${t.device_model}`;
-        const btn = document.createElement("button");
-        btn.className = "btn sm sec";
-        btn.type = "button";
-        btn.textContent = t.status === "resolved" ? "已結案 (重開)" : "標記已解決";
-        btn.addEventListener("click", async () => {
-          const next = t.status === "resolved" ? "open" : "resolved";
-          const r = await fetch(apiUrl(`/api/admin/ticket/${t.id}`), {
-            method: "PATCH",
-            headers: authHeaders(),
-            credentials: "same-origin",
-            body: JSON.stringify({ status: next }),
-          });
-          if (r.ok) {
-            t.status = next;
-            btn.textContent = next === "resolved" ? "已結案 (重開)" : "標記已解決";
-          }
-        });
-        head.appendChild(meta);
-        head.appendChild(btn);
-        box.appendChild(head);
-
-        const pre = document.createElement("pre");
-        pre.textContent = t.payload_json || "{}";
-        box.appendChild(pre);
-        area.appendChild(box);
-      }
-    }
-
     async function loadAllData() {
       $("globalStatus").textContent = "載入中…";
       try {
@@ -527,10 +931,20 @@
         });
         if (!res.ok) throw new Error("HTTP " + res.status);
         const data = await res.json();
-        renderContacts(data.contacts);
+        allContacts = data.contacts || [];
+        allTickets = data.tickets || [];
+        updateStatsAndPills();
+        renderContacts();
         renderDownloads(data.downloads);
-        renderTickets(data.tickets);
-        $("globalStatus").textContent = `載入完成：聯絡單 ${(data.contacts || []).length} 筆 · 診斷單 ${(data.tickets || []).length} 筆`;
+        renderTickets();
+        if (data.push_configured) {
+          $("pushBadge").className = "badge";
+          $("pushBadge").textContent = "Telegram 主動推播已啟用";
+        } else {
+          $("pushBadge").className = "badge warn";
+          $("pushBadge").textContent = "Telegram 推播尚未設定";
+        }
+        $("globalStatus").textContent = `載入完成：回報 ${allContacts.length} 筆 · 診斷單 ${allTickets.length} 筆`;
       } catch (e) {
         $("globalStatus").textContent = "載入失敗：" + e.message;
       }
@@ -551,8 +965,29 @@
       await loadAllData();
     }
 
+    $("contactSearch").addEventListener("input", renderContacts);
+    $("categoryFilter").addEventListener("change", renderContacts);
     $("genBtn").addEventListener("click", generateManifest);
     $("loadBtn").addEventListener("click", loadAllData);
+
+    $("testPushBtn").addEventListener("click", async () => {
+      $("testPushBtn").disabled = true;
+      $("globalStatus").textContent = "正在發送 Telegram 測試推播…";
+      try {
+        const r = await fetch(apiUrl("/api/admin/test-push"), {
+          method: "POST",
+          headers: authHeaders(),
+          credentials: "same-origin",
+        });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok || !d.ok) throw new Error(d.reason || d.error || `HTTP ${r.status}`);
+        $("globalStatus").textContent = "Telegram 測試推播已送出，請檢查手機！";
+      } catch (e) {
+        $("globalStatus").textContent = `推播未送出：${e.message}（請確認 Worker 已設定 TELEGRAM_BOT_TOKEN 與 TELEGRAM_CHAT_ID）`;
+      } finally {
+        $("testPushBtn").disabled = false;
+      }
+    });
 
     $("publishManifestBtn").addEventListener("click", async () => {
       const raw = $("signedEnvelopeInput").value.trim();

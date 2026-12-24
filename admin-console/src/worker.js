@@ -19,7 +19,7 @@ const JSON_HEADERS = {
 };
 
 const WEBSITE_CSP =
-  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https://storage.ko-fi.com; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: https://storage.ko-fi.com; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
 function withSiteSecurityHeaders(assetRes) {
   const headers = new Headers(assetRes.headers);
@@ -47,7 +47,7 @@ function adminCorsHeaders(request, env) {
   const headers = { ...JSON_HEADERS, vary: "Origin" };
   if (origin && allowed.has(origin)) {
     headers["access-control-allow-origin"] = origin;
-    headers["access-control-allow-methods"] = "GET, PUT, PATCH, OPTIONS";
+    headers["access-control-allow-methods"] = "GET, POST, PUT, PATCH, OPTIONS";
     headers["access-control-allow-headers"] = "authorization, content-type";
     headers["access-control-max-age"] = "86400";
   }
@@ -55,8 +55,102 @@ function adminCorsHeaders(request, env) {
 }
 
 const ALLOWED_CONTACT_CATEGORIES = new Set(["bug", "feature", "security", "sponsor", "other"]);
-const ALLOWED_CONTACT_STATUSES = new Set(["new", "replied", "archived"]);
+const ALLOWED_CONTACT_STATUSES = new Set([
+  "new",
+  "in_progress",
+  "waiting_user",
+  "replied",
+  "resolved",
+  "archived",
+]);
 const ALLOWED_TICKET_STATUSES = new Set(["open", "resolved"]);
+const MAX_ATTACHMENTS = 4;
+const MAX_ATTACHMENT_BYTES = 4 * 1024 * 1024;
+const MAX_TOTAL_ATTACHMENT_BYTES = 12 * 1024 * 1024;
+
+function detectImageType(bytes) {
+  if (!bytes || bytes.length < 12) return null;
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 &&
+    bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a
+  ) {
+    return { mime: "image/png", ext: "png" };
+  }
+  // JPEG: FF D8 FF
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return { mime: "image/jpeg", ext: "jpg" };
+  }
+  // WebP: RIFF....WEBP
+  if (
+    bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+    bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50
+  ) {
+    return { mime: "image/webp", ext: "webp" };
+  }
+  return null;
+}
+
+const CATEGORY_LABEL_ZH = {
+  bug: "問題回報 / Bug",
+  feature: "功能建議",
+  security: "隱私安全",
+  sponsor: "贊助合作",
+  other: "其他詢問",
+};
+
+async function sendTelegramText(env, text) {
+  const token = env.TELEGRAM_BOT_TOKEN;
+  const chatId = env.TELEGRAM_CHAT_ID;
+  if (!token || !chatId) return { sent: false, reason: "not_configured" };
+  const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      chat_id: chatId,
+      text: String(text).slice(0, 3900),
+      disable_web_page_preview: true,
+    }),
+  });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    return { sent: false, reason: `telegram_${res.status}: ${errText.slice(0, 120)}` };
+  }
+  return { sent: true };
+}
+
+async function notifyNewContactTelegram(env, info, uploadedImages) {
+  if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) return;
+  const cat = CATEGORY_LABEL_ZH[info.category] || info.category;
+  const adminUrl = env.ADMIN_DOMAIN ? `https://${env.ADMIN_DOMAIN}` : "https://keyboardwander-admin.kiliancraft.com";
+  const lines = [
+    `[鍵盤漫遊] 新回報 #${info.id || "-"}`,
+    `分類：${cat}`,
+    `稱呼：${info.senderName || "未填"}`,
+    `信箱：${info.replyEmail || "未填"}`,
+    `附件：${uploadedImages.length} 張`,
+    `---`,
+    info.message.length > 700 ? info.message.slice(0, 700) + "…" : info.message,
+    `---`,
+    `處理後台：${adminUrl}`,
+  ];
+  await sendTelegramText(env, lines.join("\n")).catch(() => {});
+
+  // Forward attached screenshots directly to Telegram chat (keeps R2 objects private)
+  const token = env.TELEGRAM_BOT_TOKEN;
+  const chatId = env.TELEGRAM_CHAT_ID;
+  for (let i = 0; i < uploadedImages.length; i++) {
+    const img = uploadedImages[i];
+    const fd = new FormData();
+    fd.append("chat_id", chatId);
+    fd.append("caption", `單號 #${info.id || "-"} 附件 ${i + 1}/${uploadedImages.length}`);
+    fd.append("photo", new Blob([img.bytes], { type: img.mime }), `shot-${i + 1}.${img.ext}`);
+    await fetch(`https://api.telegram.org/bot${token}/sendPhoto`, {
+      method: "POST",
+      body: fd,
+    }).catch(() => {});
+  }
+}
 
 // Volatile per-isolate burst throttle (keyed by ephemeral SHA-256 bucket, never persisted)
 const contactThrottle = new Map();
@@ -103,7 +197,7 @@ async function checkEphemeralRateLimit(request, maxPer10Min = 5) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
 
@@ -156,31 +250,87 @@ export default {
       });
     }
 
-    // 3. Public Contact Us Form (POST /api/contact -> D1 contact_messages, 0 IP stored)
+    // 3. Public Contact Us Form (POST /api/contact -> JSON or multipart/form-data w/ up to 4 images -> D1 + private R2 + Telegram push)
     if (request.method === "POST" && path === "/api/contact") {
-      const allowed = await checkEphemeralRateLimit(request, 5);
+      const allowed = await checkEphemeralRateLimit(request, 6);
       if (!allowed) {
         return new Response(JSON.stringify({ ok: false, error: "送出過於頻繁，請稍後再試" }), {
           status: 429,
           headers: JSON_HEADERS,
         });
       }
-      const raw = await request.text();
-      if (raw.length > 8192) {
-        return new Response(JSON.stringify({ ok: false, error: "訊息長度超過上限 (8 KB)" }), {
-          status: 413,
-          headers: JSON_HEADERS,
-        });
+      const ctype = (request.headers.get("content-type") || "").toLowerCase();
+      let data = {};
+      const pendingImages = [];
+
+      if (ctype.includes("multipart/form-data")) {
+        let form;
+        try {
+          form = await request.formData();
+        } catch {
+          return new Response(JSON.stringify({ ok: false, error: "表單資料格式錯誤" }), {
+            status: 400,
+            headers: JSON_HEADERS,
+          });
+        }
+        data = {
+          sender_name: form.get("sender_name"),
+          reply_email: form.get("reply_email"),
+          category: form.get("category"),
+          message: form.get("message"),
+          website_hp: form.get("website_hp"),
+        };
+        const files = form.getAll("attachments").filter((v) => v && typeof v === "object" && typeof v.arrayBuffer === "function");
+        if (files.length > MAX_ATTACHMENTS) {
+          return new Response(JSON.stringify({ ok: false, error: `最多僅能上傳 ${MAX_ATTACHMENTS} 張圖片` }), {
+            status: 400,
+            headers: JSON_HEADERS,
+          });
+        }
+        let totalBytes = 0;
+        for (const f of files) {
+          if (f.size === 0) continue;
+          if (f.size > MAX_ATTACHMENT_BYTES) {
+            return new Response(JSON.stringify({ ok: false, error: "單張圖片不可超過 4 MB" }), {
+              status: 413,
+              headers: JSON_HEADERS,
+            });
+          }
+          totalBytes += f.size;
+          if (totalBytes > MAX_TOTAL_ATTACHMENT_BYTES) {
+            return new Response(JSON.stringify({ ok: false, error: "所有圖片總大小不可超過 12 MB" }), {
+              status: 413,
+              headers: JSON_HEADERS,
+            });
+          }
+          const buf = new Uint8Array(await f.arrayBuffer());
+          const detected = detectImageType(buf);
+          if (!detected) {
+            return new Response(JSON.stringify({ ok: false, error: "僅支援 PNG、JPEG 或 WebP 圖片檔案" }), {
+              status: 400,
+              headers: JSON_HEADERS,
+            });
+          }
+          pendingImages.push({ bytes: buf, mime: detected.mime, ext: detected.ext, size: buf.byteLength });
+        }
+      } else {
+        const raw = await request.text();
+        if (raw.length > 8192) {
+          return new Response(JSON.stringify({ ok: false, error: "訊息長度超過上限 (8 KB)" }), {
+            status: 413,
+            headers: JSON_HEADERS,
+          });
+        }
+        try {
+          data = JSON.parse(raw);
+        } catch {
+          return new Response(JSON.stringify({ ok: false, error: "invalid_json" }), {
+            status: 400,
+            headers: JSON_HEADERS,
+          });
+        }
       }
-      let data;
-      try {
-        data = JSON.parse(raw);
-      } catch {
-        return new Response(JSON.stringify({ ok: false, error: "invalid_json" }), {
-          status: 400,
-          headers: JSON_HEADERS,
-        });
-      }
+
       // Silent honeypot drop for bots
       if (data.website_hp && String(data.website_hp).trim().length > 0) {
         return new Response(JSON.stringify({ ok: true }), { status: 200, headers: JSON_HEADERS });
@@ -205,19 +355,46 @@ export default {
       }
 
       let insertedId = null;
+      const nowIso = new Date().toISOString();
       if (env.DB) {
         const res = await env.DB.prepare(
           `INSERT INTO contact_messages(created_at_utc, category, sender_name, reply_email, message, status, admin_note)
            VALUES (?1, ?2, ?3, ?4, ?5, 'new', '')`
         )
-          .bind(new Date().toISOString(), category, senderName, replyEmail, message)
+          .bind(nowIso, category, senderName, replyEmail, message)
           .run();
         insertedId = res?.meta?.last_row_id ?? null;
+
+        if (insertedId && pendingImages.length > 0 && env.PACKS_BUCKET) {
+          for (const img of pendingImages) {
+            const key = `contact-attachments/${insertedId}/${crypto.randomUUID()}.${img.ext}`;
+            await env.PACKS_BUCKET.put(key, img.bytes, {
+              httpMetadata: { contentType: img.mime },
+            });
+            await env.DB.prepare(
+              `INSERT INTO contact_attachments(contact_id, r2_key, mime_type, size_bytes, created_at_utc)
+               VALUES (?1, ?2, ?3, ?4, ?5)`
+            )
+              .bind(insertedId, key, img.mime, img.size, nowIso)
+              .run();
+          }
+        }
       }
-      return new Response(JSON.stringify({ ok: true, id: insertedId }), {
-        status: 201,
-        headers: JSON_HEADERS,
-      });
+
+      // Non-blocking Telegram push notification (optional; active when TELEGRAM_BOT_TOKEN & TELEGRAM_CHAT_ID are set)
+      const pushTask = notifyNewContactTelegram(
+        env,
+        { id: insertedId, category, senderName, replyEmail, message },
+        pendingImages
+      );
+      if (ctx && typeof ctx.waitUntil === "function") {
+        ctx.waitUntil(pushTask);
+      }
+
+      return new Response(
+        JSON.stringify({ ok: true, id: insertedId, attachment_count: pendingImages.length }),
+        { status: 201, headers: JSON_HEADERS }
+      );
     }
 
     // 4. Opt-in user-inspected Zero-PII debug report submission
@@ -303,7 +480,7 @@ export default {
         });
       }
 
-      // 5a. Unified overview (contacts + downloads + tickets)
+      // 5a. Unified overview (contacts + attachments + downloads + tickets + push status)
       if (request.method === "GET" && path === "/api/admin/overview") {
         const downloads = env.DB
           ? (await env.DB.prepare(
@@ -316,17 +493,86 @@ export default {
         const tickets = env.DB
           ? (await env.DB.prepare(
               `SELECT id, created_at_utc, app_version, android_sdk, device_model, payload_json, status
-               FROM debug_tickets ORDER BY id DESC LIMIT 40`
+               FROM debug_tickets ORDER BY id DESC LIMIT 60`
             ).all()).results
           : [];
         const contacts = env.DB
           ? (await env.DB.prepare(
               `SELECT id, created_at_utc, category, sender_name, reply_email, message, status, admin_note
-               FROM contact_messages ORDER BY id DESC LIMIT 60`
+               FROM contact_messages ORDER BY id DESC LIMIT 120`
             ).all()).results
           : [];
-        return new Response(JSON.stringify({ downloads, tickets, contacts }), {
+        if (env.DB && contacts.length > 0) {
+          const attMap = new Map();
+          const atts = await env.DB.prepare(
+            `SELECT id, contact_id, mime_type, size_bytes, created_at_utc
+             FROM contact_attachments
+             ORDER BY id ASC LIMIT 500`
+          ).all().catch(() => ({ results: [] }));
+          for (const a of atts.results || []) {
+            if (!attMap.has(a.contact_id)) attMap.set(a.contact_id, []);
+            attMap.get(a.contact_id).push({
+              id: a.id,
+              mime_type: a.mime_type,
+              size_bytes: a.size_bytes,
+              url: `/api/admin/attachment/${a.id}`,
+            });
+          }
+          for (const c of contacts) {
+            c.attachments = attMap.get(c.id) || [];
+          }
+        }
+        const push_configured = Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID);
+        return new Response(JSON.stringify({ downloads, tickets, contacts, push_configured }), {
           status: 200,
+          headers: adminHeaders,
+        });
+      }
+
+      // 5a2. Serve private contact attachment image (admin-only, never exposed on public /packs/)
+      if (request.method === "GET" && path.startsWith("/api/admin/attachment/")) {
+        const attId = Number(path.slice("/api/admin/attachment/".length));
+        if (!Number.isInteger(attId) || attId <= 0 || !env.DB || !env.PACKS_BUCKET) {
+          return new Response(JSON.stringify({ error: "invalid_attachment" }), {
+            status: 400,
+            headers: adminHeaders,
+          });
+        }
+        const row = await env.DB.prepare(
+          `SELECT r2_key, mime_type FROM contact_attachments WHERE id = ?1`
+        ).bind(attId).first();
+        if (!row || !row.r2_key || !String(row.r2_key).startsWith("contact-attachments/")) {
+          return new Response(JSON.stringify({ error: "not_found" }), {
+            status: 404,
+            headers: adminHeaders,
+          });
+        }
+        const obj = await env.PACKS_BUCKET.get(row.r2_key);
+        if (!obj) {
+          return new Response(JSON.stringify({ error: "object_missing" }), {
+            status: 404,
+            headers: adminHeaders,
+          });
+        }
+        return new Response(obj.body, {
+          status: 200,
+          headers: {
+            "content-type": row.mime_type || "application/octet-stream",
+            "cache-control": "private, no-store",
+            "x-content-type-options": "nosniff",
+            "content-security-policy": "sandbox; default-src 'none'",
+          },
+        });
+      }
+
+      // 5a3. Test Telegram push notification
+      if (request.method === "POST" && path === "/api/admin/test-push") {
+        const res = await sendTelegramText(
+          env,
+          `[鍵盤漫遊] 後台主動推播測試成功！\n時間：${new Date().toISOString()}`
+        );
+        return new Response(JSON.stringify({ ok: res.sent, ...res }), {
+          status: res.sent ? 200 : 400,
           headers: adminHeaders,
         });
       }

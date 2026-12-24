@@ -695,6 +695,99 @@ textarea { min-block-size: 128px; resize: vertical; }
 :root[data-theme="dark"] .form-status.ok { color: var(--accent); }
 .form-status.err { color: var(--danger); }
 
+/* Contact Screenshot Upload Dropzone */
+.upload-dropzone {
+  border: 1.8px dashed var(--accent);
+  background: var(--accent-soft, rgba(13, 148, 136, 0.06));
+  border-radius: var(--radius-sm);
+  padding: 18px 14px;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background-color 0.16s ease, transform 0.12s ease;
+}
+.upload-dropzone:hover,
+.upload-dropzone:focus-visible,
+.upload-dropzone.is-dragover {
+  background: rgba(13, 148, 136, 0.14);
+  border-color: var(--sage-ink, var(--accent));
+  outline: none;
+}
+.upload-dropzone.is-dragover {
+  transform: scale(1.01);
+}
+.upload-dropzone-title {
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: var(--text);
+}
+.upload-dropzone-sub {
+  margin-block-start: 4px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.upload-error {
+  margin-block-start: 6px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--danger);
+  min-block-size: 0;
+}
+.upload-preview-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
+  gap: 10px;
+  margin-block-start: 10px;
+}
+.upload-preview-grid[hidden] { display: none; }
+.upload-thumb {
+  position: relative;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--surface, var(--bg));
+  aspect-ratio: 1 / 1;
+}
+.upload-thumb img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+  display: block;
+}
+.upload-thumb-meta {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 0;
+  padding: 2px 6px;
+  font-size: 0.7rem;
+  color: #ffffff;
+  background: rgba(15, 23, 42, 0.68);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.upload-thumb-remove {
+  position: absolute;
+  inset-block-start: 5px;
+  inset-inline-end: 5px;
+  inline-size: 24px;
+  block-size: 24px;
+  border-radius: 999px;
+  border: none;
+  background: rgba(15, 23, 42, 0.82);
+  color: #ffffff;
+  font-size: 15px;
+  line-height: 1;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+.upload-thumb-remove:hover {
+  background: #dc2626;
+}
+
 /* Legal Docs */
 .prose {
   max-inline-size: 920px;

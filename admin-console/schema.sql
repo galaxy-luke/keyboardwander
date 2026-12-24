@@ -30,6 +30,16 @@ CREATE TABLE IF NOT EXISTS contact_messages (
   admin_note TEXT NOT NULL DEFAULT ''
 );
 
+CREATE TABLE IF NOT EXISTS contact_attachments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  contact_id INTEGER NOT NULL,
+  r2_key TEXT NOT NULL,
+  mime_type TEXT NOT NULL,
+  size_bytes INTEGER NOT NULL,
+  created_at_utc TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_debug_tickets_created ON debug_tickets(created_at_utc DESC);
 CREATE INDEX IF NOT EXISTS idx_contact_messages_created ON contact_messages(created_at_utc DESC);
 CREATE INDEX IF NOT EXISTS idx_contact_messages_status ON contact_messages(status);
+CREATE INDEX IF NOT EXISTS idx_contact_attachments_contact ON contact_attachments(contact_id);
