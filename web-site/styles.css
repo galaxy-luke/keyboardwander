@@ -1612,3 +1612,9 @@ textarea { min-block-size: 128px; resize: vertical; }
 .floatingchat-container-mobi {
   width: 220px !important;
 }
+#kofiInlineSlot a.kofi-button span.kofitext,
+#kofiInlineSlot a.kofi-button:hover span.kofitext,
+#kofiInlineSlot a.kofi-button:visited span.kofitext {
+  color: #24292F !important;
+  text-shadow: none !important;
+}
