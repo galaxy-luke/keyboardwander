@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="zh-Hant" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>像素畫板工作室 (kw-pixel-v1) — 鍵盤漫遊維運後台</title>
+  <link rel="stylesheet" href="./pixel-studio.css" />
+</head>
+<body>
+  <div class="ps-wrap">
+    <header class="ps-topbar">
+      <div>
+        <div class="ps-title-row">
+          <h1>像素畫板工作室</h1>
+          <span class="ps-pill">後台限定 · kw-pixel-v1</span>
+          <span class="ps-pill subtle">零聯網純資料模組</span>
+        </div>
+        <div class="ps-sub">
+          復古 Casio 液晶手錶 / 易經黑白點陣動畫編輯器 · 產出檔案可供 Android <code>:pixel-board</code> 與未來 iOS 離線載入
+        </div>
+      </div>
+      <div class="ps-top-actions">
+        <a href="/" class="ps-btn sec">← 返回維運後台</a>
+        <button id="psThemeBtn" type="button" class="ps-btn sec">切換深色</button>
+        <button id="psImportBtn" type="button" class="ps-btn sec">匯入 .kwpixel.json</button>
+        <input id="psImportInput" type="file" accept=".json,.kwpixel.json,application/json" hidden />
+        <button id="psCopyJsonBtn" type="button" class="ps-btn sec">複製 JSON</button>
+        <button id="psExportBtn" type="button" class="ps-btn primary">匯出 .kwpixel.json</button>
+      </div>
+    </header>
+
+    <div id="psStatusBar" class="ps-status-bar" role="status" aria-live="polite">
+      已載入內建 10 組經典液晶點陣範例包 · 點擊左側圖案編輯，或於右下打字測試觸發動畫。
+    </div>
+
+    <main class="ps-grid">
+      <!-- Left Column: Pack Meta & Item List -->
+      <aside class="ps-panel ps-sidebar">
+        <div class="ps-panel-head">
+          <h2>圖包清單</h2>
+          <div class="ps-btn-row">
+            <button id="psAddItemBtn" type="button" class="ps-btn sm primary">+ 新增圖案</button>
+            <button id="psResetPackBtn" type="button" class="ps-btn sm sec" title="還原內建 10 組範例包">重設</button>
+          </div>
+        </div>
+
+        <details class="ps-meta-box">
+          <summary>圖包中繼資料（<span id="psPackSummary">classic-lcd-v1 · v1.0.0</span>）</summary>
+          <div class="ps-field-grid">
+            <label>
+              <span>Pack ID (小寫英數與 -)</span>
+              <input id="psPackId" type="text" maxlength="48" />
+            </label>
+            <label>
+              <span>版本號 (SemVer)</span>
+              <input id="psPackVer" type="text" maxlength="16" />
+            </label>
+            <label class="span2">
+              <span>圖包標題</span>
+              <input id="psPackTitle" type="text" maxlength="64" />
+            </label>
+            <label>
+              <span>作者</span>
+              <input id="psPackAuthor" type="text" maxlength="48" />
+            </label>
+            <label>
+              <span>授權</span>
+              <input id="psPackLicense" type="text" maxlength="48" />
+            </label>
+            <label class="span2">
+              <span>簡介</span>
+              <input id="psPackDesc" type="text" maxlength="200" />
+            </label>
+          </div>
+        </details>
+
+        <div id="psItemList" class="ps-item-list" aria-label="像素圖案清單"></div>
+      </aside>
+
+      <!-- Center Column: Pixel Editor Canvas + Tools + Frame Strip -->
+      <section class="ps-panel ps-editor">
+        <div class="ps-panel-head">
+          <div>
+            <h2 id="psEditorTitle">心跳愛心</h2>
+            <div id="psGridBadge" class="ps-muted-sm">11 × 7 · 2 影格 · 4 FPS</div>
+          </div>
+          <div class="ps-btn-row">
+            <button id="psDupItemBtn" type="button" class="ps-btn sm sec">複製圖案</button>
+            <button id="psDelItemBtn" type="button" class="ps-btn sm danger">刪除圖案</button>
+          </div>
+        </div>
+
+        <!-- Drawing Toolbar -->
+        <div class="ps-toolbar">
+          <div class="ps-tool-group" role="group" aria-label="繪圖工具">
+            <button id="psToolDraw" type="button" class="ps-tool active" data-tool="draw">畫筆</button>
+            <button id="psToolErase" type="button" class="ps-tool" data-tool="erase">橡皮擦</button>
+            <button id="psUndoBtn" type="button" class="ps-tool" title="Ctrl+Z">復原</button>
+            <button id="psOnionBtn" type="button" class="ps-tool active" title="顯示上一影格淡影">洋蔥皮</button>
+          </div>
+          <div class="ps-tool-group" role="group" aria-label="像素變換">
+            <button id="psShiftUp" type="button" class="ps-tool" title="上移 1 格">↑</button>
+            <button id="psShiftDown" type="button" class="ps-tool" title="下移 1 格">↓</button>
+            <button id="psShiftLeft" type="button" class="ps-tool" title="左移 1 格">←</button>
+            <button id="psShiftRight" type="button" class="ps-tool" title="右移 1 格">→</button>
+            <button id="psFlipH" type="button" class="ps-tool" title="水平鏡像">⇄</button>
+            <button id="psFlipV" type="button" class="ps-tool" title="垂直鏡像">⇅</button>
+            <button id="psInvertBtn" type="button" class="ps-tool" title="黑白反轉">反白</button>
+            <button id="psClearFrameBtn" type="button" class="ps-tool" title="清空目前影格">清空</button>
+          </div>
+        </div>
+
+        <!-- Interactive Pixel Grid -->
+        <div class="ps-stage-wrap">
+          <canvas id="psEditCanvas" class="ps-edit-canvas" aria-label="點陣像素編輯畫布"></canvas>
+          <div class="ps-stage-hint">左鍵點擊／拖曳繪製（右鍵快速擦除）· 支援手機觸控拖畫</div>
+        </div>
+
+        <!-- Frame Timeline -->
+        <div class="ps-frames-head">
+          <h3>影格動畫列（<span id="psFrameCount">1 / 2</span>，上限 16 格）</h3>
+          <div class="ps-btn-row">
+            <button id="psAddFrameBtn" type="button" class="ps-btn sm sec">+ 空白格</button>
+            <button id="psDupFrameBtn" type="button" class="ps-btn sm sec">複製本格</button>
+            <button id="psMoveFrameLeftBtn" type="button" class="ps-btn sm sec" title="影格左移">◀</button>
+            <button id="psMoveFrameRightBtn" type="button" class="ps-btn sm sec" title="影格右移">▶</button>
+            <button id="psDelFrameBtn" type="button" class="ps-btn sm danger">刪格</button>
+          </div>
+        </div>
+        <div id="psFrameStrip" class="ps-frame-strip"></div>
+
+        <!-- Item Properties -->
+        <div class="ps-item-props">
+          <div class="ps-field-grid cols-3">
+            <label>
+              <span>圖案 ID (小寫英數與 _)</span>
+              <input id="psItemId" type="text" maxlength="48" />
+            </label>
+            <label>
+              <span>顯示名稱</span>
+              <input id="psItemName" type="text" maxlength="48" />
+            </label>
+            <label>
+              <span>分類</span>
+              <select id="psItemCategory">
+                <option value="greeting">問候 (greeting)</option>
+                <option value="yijing">易經卦象 (yijing)</option>
+                <option value="festival">節慶 (festival)</option>
+                <option value="mood">心情 (mood)</option>
+                <option value="food">飲食 (food)</option>
+                <option value="custom">自訂 (custom)</option>
+              </select>
+            </label>
+            <label class="span3">
+              <span>觸發關鍵詞（以逗號或空白分隔，上限 16 組）</span>
+              <input id="psItemTriggers" type="text" placeholder="例：愛你, 謝謝, 辛苦了, love" />
+            </label>
+          </div>
+
+          <div class="ps-field-grid cols-4" style="margin-top:10px;">
+            <label>
+              <span>畫布寬 (3–32)</span>
+              <input id="psItemCols" type="number" min="3" max="32" />
+            </label>
+            <label>
+              <span>畫布高 (3–12)</span>
+              <input id="psItemRows" type="number" min="3" max="12" />
+            </label>
+            <label>
+              <span>速度 FPS (1–12)</span>
+              <input id="psItemFps" type="number" min="1" max="12" />
+            </label>
+            <label>
+              <span>顯示毫秒 (600–5000)</span>
+              <input id="psItemDur" type="number" min="600" max="5000" step="100" />
+            </label>
+          </div>
+
+          <div class="ps-preset-row">
+            <span class="ps-muted-sm">快捷尺寸：</span>
+            <button type="button" class="ps-chip-btn" data-grid="11x7">11×7 經典手錶</button>
+            <button type="button" class="ps-chip-btn" data-grid="13x7">13×7 標準</button>
+            <button type="button" class="ps-chip-btn" data-grid="16x8">16×8 寬液晶</button>
+            <button type="button" class="ps-chip-btn" data-grid="24x8">24×8 跑馬條</button>
+            <label class="ps-inline-select">
+              <span>點陣風格</span>
+              <select id="psItemStyle">
+                <option value="lcd_square">Casio 方點</option>
+                <option value="lcd_round">圓角方點</option>
+                <option value="matrix_dot">圓點矩陣</option>
+              </select>
+            </label>
+            <label class="ps-inline-check">
+              <input id="psItemLoop" type="checkbox" checked />
+              <span>循環播放</span>
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Column: Casio LCD Watch Preview + Keyboard Trigger Simulator + JSON Validation -->
+      <aside class="ps-panel ps-preview-col">
+        <div class="ps-panel-head">
+          <h2>液晶預覽 ＆ 觸發模擬</h2>
+          <button id="psPlayBtn" type="button" class="ps-btn sm primary">暫停動畫</button>
+        </div>
+
+        <!-- Preview Skin Picker -->
+        <div class="ps-skin-bar" role="group" aria-label="預覽外觀">
+          <button type="button" class="ps-skin active" data-skin="casio">Casio 灰綠</button>
+          <button type="button" class="ps-skin" data-skin="mint">海鹽薄荷</button>
+          <button type="button" class="ps-skin" data-skin="teal">深海靜青</button>
+          <button type="button" class="ps-skin" data-skin="mono">易經黑白</button>
+        </div>
+
+        <!-- Retro Watch Bezel Preview -->
+        <div id="psLcdBezel" class="ps-lcd-bezel skin-casio">
+          <div class="ps-lcd-topmeta">
+            <span>KW-LCD · MATRIX</span>
+            <span id="psLcdClock">19:06</span>
+          </div>
+          <div class="ps-lcd-screen">
+            <canvas id="psPreviewCanvas" width="264" height="128" aria-label="液晶動畫預覽"></canvas>
+          </div>
+          <div class="ps-lcd-footmeta">
+            <span id="psPreviewLabel">HEART_BEAT</span>
+            <span id="psPreviewFrameIdx">F1/2</span>
+          </div>
+        </div>
+
+        <!-- Keyboard Floating Bar Trigger Simulator -->
+        <div class="ps-sim-card">
+          <h3>鍵盤懸浮條觸發實測</h3>
+          <p class="ps-muted-sm">輸入任意句子（例：<code>今天辛苦了來杯咖啡</code>、<code>易經占卜</code>），模擬鍵盤送出字詞時自動觸發對應點陣彩蛋。</p>
+          <div class="ps-sim-overlay" id="psSimOverlay">
+            <span class="ps-sim-idle" id="psSimIdle">尚未觸發 · 試著輸入「謝謝」、「咖啡」或「易經」</span>
+            <div class="ps-sim-active" id="psSimActive" hidden>
+              <canvas id="psSimCanvas" width="120" height="44"></canvas>
+              <div class="ps-sim-meta">
+                <strong id="psSimMatchName"></strong>
+                <span id="psSimMatchTrigger"></span>
+              </div>
+            </div>
+          </div>
+          <div class="ps-sim-input-row">
+            <input id="psSimInput" type="text" placeholder="輸入測試文字後按 Enter 或點擊觸發…" />
+            <button id="psSimTriggerBtn" type="button" class="ps-btn sm primary">模擬送出</button>
+          </div>
+        </div>
+
+        <!-- Schema Validation & ASCII Preview -->
+        <div class="ps-valid-card">
+          <div class="ps-valid-head">
+            <h3>kw-pixel-v1 格式驗證</h3>
+            <span id="psValidBadge" class="ps-badge ok">PASS</span>
+          </div>
+          <div id="psValidDetails" class="ps-muted-sm">驗證中…</div>
+          <details class="ps-ascii-details">
+            <summary>檢視目前影格字元矩陣（`.` / `#`）</summary>
+            <pre id="psAsciiPreview"></pre>
+          </details>
+        </div>
+      </aside>
+    </main>
+  </div>
+  <script src="./pixel-studio.js" defer></script>
+</body>
+</html>
