@@ -1602,13 +1602,13 @@ textarea { min-block-size: 128px; resize: vertical; }
   }
 }
 
-/* Allow wider Chinese labels inside Ko-fi's floating chat button iframe without clipping */
+/* Keep Ko-fi floating chat button wide enough for short Chinese copy without excess whitespace */
 .floatingchat-container-wrap,
 .floatingchat-container-wrap-mobi {
-  max-width: 300px !important;
-  width: 300px !important;
+  max-width: 220px !important;
+  width: 220px !important;
 }
 .floatingchat-container,
 .floatingchat-container-mobi {
-  width: 300px !important;
+  width: 220px !important;
 }
