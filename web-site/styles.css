@@ -2278,8 +2278,112 @@ textarea { min-block-size: 128px; resize: vertical; }
 .sk-c.is-100 { font-size: 0.82rem; }
 .sk-c.is-160 { font-size: 1.15rem; }
 
+/* Unit 5 (Item #6): First-time 3-step Onboarding Guide */
+.illus-card-wide {
+  grid-column: 1 / -1;
+}
+.onboard-flow {
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: 12px;
+  width: 100%;
+}
+.onboard-step {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  text-align: center;
+}
+.onboard-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent);
+  font-weight: 800;
+  font-size: 1.15rem;
+}
+.ob-mock {
+  width: 100%;
+  max-width: 210px;
+  min-height: 46px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text);
+}
+.ob-switch {
+  position: relative;
+  width: 36px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--accent);
+  flex-shrink: 0;
+}
+.ob-switch i {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: #FFFFFF;
+}
+.ob-radio-list {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 3px;
+  padding: 6px 12px;
+  font-size: 0.76rem;
+}
+.ob-radio {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+}
+.ob-radio.is-on {
+  color: var(--accent);
+  font-weight: 800;
+}
+.ob-ready {
+  justify-content: center;
+  gap: 6px;
+  background: color-mix(in oklab, var(--accent) 12%, var(--surface));
+  border-color: color-mix(in oklab, var(--accent) 45%, var(--border));
+  color: var(--accent);
+}
+.ob-desc {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+
 @media (max-width: 900px) {
   .illus-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 720px) {
+  .onboard-flow {
+    flex-direction: column;
+    gap: 8px;
+  }
+  .onboard-arrow {
+    transform: rotate(90deg);
+    line-height: 1;
+  }
 }
 @media (max-width: 640px) {
   .illus-card {
