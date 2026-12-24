@@ -24,7 +24,25 @@ internal object LongPressPopupMath {
         val cellW: Float,
         val cellH: Float,
         val pad: Float,
+        val reversed: Boolean = false,
     )
+
+    fun optionIndexForCell(
+        row: Int,
+        col: Int,
+        optionCount: Int,
+        cols: Int,
+        rows: Int,
+        reversed: Boolean,
+    ): Int {
+        if (optionCount <= 0) return 0
+        val idx = if (reversed && rows <= 1) {
+            (optionCount - 1) - col
+        } else {
+            row * cols + col
+        }
+        return idx.coerceIn(0, optionCount - 1)
+    }
 
     fun computeBounds(
         optionCount: Int,
@@ -57,17 +75,26 @@ internal object LongPressPopupMath {
         }
         val totalW = cols * cellW + pad * 2f
         val totalH = rows * cellH + pad * 2f
-        val cx = if (viewWidth > totalW + margin * 2f) {
-            anchorCenterX.coerceIn(totalW * 0.5f + margin, viewWidth - totalW * 0.5f - margin)
+        // Gboard-style edge ergonomics: single-row multi-option capsules on the right half of the
+        // keyboard anchor index 0 at the rightmost cell directly above the key and extend leftward.
+        val reversed = (rows == 1 && optionCount > 1 && anchorCenterX > viewWidth * 0.5f)
+        val left = if (reversed) {
+            val preferredRight = anchorCenterX + cellW * 0.5f + pad
+            val maxLeft = (viewWidth - totalW - margin).coerceAtLeast(margin)
+            (preferredRight - totalW).coerceIn(margin, maxLeft)
         } else {
-            viewWidth * 0.5f
+            val cx = if (viewWidth > totalW + margin * 2f) {
+                anchorCenterX.coerceIn(totalW * 0.5f + margin, viewWidth - totalW * 0.5f - margin)
+            } else {
+                viewWidth * 0.5f
+            }
+            (cx - totalW * 0.5f).coerceAtLeast(margin)
         }
         val bottom = (anchorTop - 6f * density).coerceIn(
             totalH + margin,
             (viewHeight - margin).coerceAtLeast(totalH + margin),
         )
         val top = (bottom - totalH).coerceAtLeast(margin)
-        val left = (cx - totalW * 0.5f).coerceAtLeast(margin)
         return PopupBounds(
             left = left,
             top = top,
@@ -78,6 +105,7 @@ internal object LongPressPopupMath {
             cellW = cellW,
             cellH = cellH,
             pad = pad,
+            reversed = reversed,
         )
     }
 
@@ -102,6 +130,7 @@ internal object LongPressPopupMath {
         cellH: Float,
         pad: Float,
         density: Float,
+        reversed: Boolean = false,
     ): Pair<Boolean, Int> {
         if (optionCount <= 0 || cellW <= 0f || cellH <= 0f) return alreadyDragged to 0
         val unlocked = alreadyDragged || hypot(curX - downX, curY - downY) >= DRAG_UNLOCK_DP * density
@@ -114,7 +143,7 @@ internal object LongPressPopupMath {
         } else {
             ((curY - (boundsTop + pad)) / cellH).toInt().coerceIn(0, (rows - 1).coerceAtLeast(0))
         }
-        val nextIdx = (row * cols + col).coerceIn(0, optionCount - 1)
+        val nextIdx = optionIndexForCell(row, col, optionCount, cols, rows, reversed)
         return true to nextIdx
     }
 }

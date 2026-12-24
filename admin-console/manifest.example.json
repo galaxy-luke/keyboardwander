@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2026122402,
-  "published_at": "2026-12-24T01:05:00Z",
+  "manifest_version": 2026122403,
+  "published_at": "2026-12-24T01:55:00Z",
   "app_release": {
-    "android_latest": "1.5.20",
+    "android_latest": "1.5.21",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -11,11 +11,11 @@
   },
   "announcements": [
     {
-      "id": "ann-2026-12-24-v1520",
+      "id": "ann-2026-12-24-v1521",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.20：修復長篇連續語音超過 8 秒凍結不出字",
-      "body_zh_hant": "新增純 Kotlin 氣口能量谷底切段器（VoiceSegmentSplitter）：連續語音達 8 秒尚未停頓時，自動於最後 1.4 秒音量最低微氣口分段提交並重置 Silero VAD 與預覽冷卻，支援無限長連續口述不漏字、不斷句且維持低延遲。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.21：修復嚴格注音混英干擾、右側長按膠囊反轉與剪貼簿清空",
+      "body_zh_hant": "修復關閉注音首碼簡拼時輸入「ㄔㄨ」「ㄊㄢˊㄔㄨ」遭混英回退干擾與點選前綴字丟失尾音；右側按鍵長按多選膠囊改為 Gboard 式左右反轉（如 P p 》 】 』 」）；修復裝甲剪貼簿清空暫存後重吸系統剪貼內容與逾時未依牆鐘時間清除；剪貼簿空狀態明確標示粗體「教學卡片」。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }

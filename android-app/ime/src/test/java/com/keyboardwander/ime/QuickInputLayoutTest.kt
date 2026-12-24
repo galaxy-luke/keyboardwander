@@ -286,4 +286,96 @@ class QuickInputLayoutTest {
         assertTrue(unlockedDrag)
         assertEquals(2, idxDrag)
     }
+
+    @Test
+    fun rightSideLongPressCapsule_reversesOptionsGboardStyle() {
+        val density = 3f
+        val pOpts = KeyLongPressCatalog.daqianOptions('p', "」") // [」, 』, 】, 》, p, P]
+        assertEquals(listOf("」", "』", "】", "》", "p", "P"), pOpts)
+
+        val rightBounds = LongPressPopupMath.computeBounds(
+            optionCount = pOpts.size,
+            gridCols = 0,
+            anchorCenterX = 342f * density, // rightmost key (ㄣ/p)
+            anchorTop = 48f * density,
+            viewWidth = 360f * density,
+            viewHeight = 260f * density,
+            density = density,
+        )!!
+        assertTrue(rightBounds.reversed)
+        // Visual order left-to-right must be: P p 》 】 』 」
+        val visualOrder = (0 until pOpts.size).map { col ->
+            pOpts[LongPressPopupMath.optionIndexForCell(0, col, pOpts.size, rightBounds.cols, rightBounds.rows, rightBounds.reversed)]
+        }
+        assertEquals(listOf("P", "p", "》", "】", "』", "」"), visualOrder)
+
+        // Sliding to leftmost cell (col 0) selects "P" (logical index 5)
+        val leftCellX = rightBounds.left + rightBounds.pad + rightBounds.cellW * 0.5f
+        val (uP, idxP) = LongPressPopupMath.resolveSelection(
+            curX = leftCellX,
+            curY = rightBounds.top + rightBounds.cellH * 0.5f,
+            downX = 342f * density,
+            downY = 64f * density,
+            alreadyDragged = false,
+            currentIndex = 0,
+            optionCount = pOpts.size,
+            boundsLeft = rightBounds.left,
+            boundsTop = rightBounds.top,
+            cols = rightBounds.cols,
+            rows = rightBounds.rows,
+            cellW = rightBounds.cellW,
+            cellH = rightBounds.cellH,
+            pad = rightBounds.pad,
+            density = density,
+            reversed = rightBounds.reversed,
+        )
+        assertTrue(uP)
+        assertEquals("P", pOpts[idxP])
+
+        // Sliding to col 1 selects "p" (logical index 4)
+        val secondCellX = rightBounds.left + rightBounds.pad + rightBounds.cellW * 1.5f
+        val (_, idxp) = LongPressPopupMath.resolveSelection(
+            curX = secondCellX,
+            curY = rightBounds.top + rightBounds.cellH * 0.5f,
+            downX = 342f * density,
+            downY = 64f * density,
+            alreadyDragged = true,
+            currentIndex = 0,
+            optionCount = pOpts.size,
+            boundsLeft = rightBounds.left,
+            boundsTop = rightBounds.top,
+            cols = rightBounds.cols,
+            rows = rightBounds.rows,
+            cellW = rightBounds.cellW,
+            cellH = rightBounds.cellH,
+            pad = rightBounds.pad,
+            density = density,
+            reversed = rightBounds.reversed,
+        )
+        assertEquals("p", pOpts[idxp])
+
+        // Left-side key keeps normal left-to-right order
+        val leftBounds = LongPressPopupMath.computeBounds(
+            optionCount = 3,
+            gridCols = 0,
+            anchorCenterX = 54f * density,
+            anchorTop = 48f * density,
+            viewWidth = 360f * density,
+            viewHeight = 260f * density,
+            density = density,
+        )!!
+        assertFalse(leftBounds.reversed)
+
+        // Multi-row 4x7 comma grid is never reversed
+        val gridBounds = LongPressPopupMath.computeBounds(
+            optionCount = 28,
+            gridCols = 7,
+            anchorCenterX = 300f * density,
+            anchorTop = 200f * density,
+            viewWidth = 360f * density,
+            viewHeight = 260f * density,
+            density = density,
+        )!!
+        assertFalse(gridBounds.reversed)
+    }
 }

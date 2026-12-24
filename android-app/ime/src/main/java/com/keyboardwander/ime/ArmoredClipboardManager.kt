@@ -72,6 +72,22 @@ class ArmoredClipboardManager(private val context: Context) {
         private val EMAIL_REGEX = Regex("""^[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9.\-]+\.[A-Za-z]{2,16}$""")
         private val OTP_REGEX = Regex("""^(?:[A-Za-z]{1,2}-)?\d{4,8}$|^\d{3}[-\s]\d{3}$""")
         private val HEX_TOKEN_REGEX = Regex("""^[0-9a-fA-F]{32,}$""")
+
+        /**
+         * Returns remaining TTL milliseconds for a system clip based on its wall-clock timestamp,
+         * or `null` if the clip has already expired relative to [ttlMinutes].
+         * If [clipTimestampMs] is unavailable (<= 0) or skewed into the future, falls back to full TTL.
+         */
+        internal fun resolveRemainingTtlMs(
+            clipTimestampMs: Long,
+            wallNowMs: Long,
+            ttlMinutes: Int,
+        ): Long? {
+            val maxAgeMs = ttlMinutes.coerceIn(5, 30) * 60_000L
+            if (clipTimestampMs <= 0L || clipTimestampMs > wallNowMs) return maxAgeMs
+            val ageMs = wallNowMs - clipTimestampMs
+            return if (ageMs >= maxAgeMs) null else (maxAgeMs - ageMs)
+        }
     }
 
     private val clipListener = ClipboardManager.OnPrimaryClipChangedListener {
@@ -171,19 +187,45 @@ class ArmoredClipboardManager(private val context: Context) {
     }
 
     fun deleteEntry(id: Long) {
+        val removedTexts = history.filter { it.id == id }.map { it.text }.toHashSet()
+        val pillText = if (quickPill?.id == id) quickPill?.text else null
         history.removeAll { it.id == id }
         if (quickPill?.id == id) quickPill = null
+        if (removedTexts.isNotEmpty() || pillText != null) {
+            val clip = runCatching { cm?.primaryClip }.getOrNull()
+            val curText = clip?.let { extractSafePlainText(it) }
+            if (curText != null && (curText in removedTexts || curText == pillText)) {
+                suppressAndClearPrimaryClip(clearSystemClip = true)
+            }
+        }
         rescheduleExpiryTimer()
         listener?.onClipboardUpdated()
     }
 
-    fun clearAll() {
+    /**
+     * Clears all RAM-only unpinned clipboard items.
+     * When [clearSystemAndSuppress] is true (explicit user "Clear" action), records the current
+     * system clip fingerprint/timestamp AND calls `clearPrimaryClip()` (API 28+) so reopening the
+     * keyboard never re-ingests the cleared content.
+     */
+    fun clearAll(clearSystemAndSuppress: Boolean = false) {
         mainHandler.removeCallbacks(expiryTicker)
         history.clear()
         quickPill = null
-        lastSeenFingerprint = ""
-        suppressedClipTimestamp = -1L
+        if (clearSystemAndSuppress) {
+            suppressAndClearPrimaryClip(clearSystemClip = true)
+        } else {
+            lastSeenFingerprint = ""
+            suppressedClipTimestamp = -1L
+        }
         listener?.onClipboardUpdated()
+    }
+
+    private fun suppressAndClearPrimaryClip(clearSystemClip: Boolean) {
+        recordSuppressedCurrentClip()
+        if (clearSystemClip && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            runCatching { cm?.clearPrimaryClip() }
+        }
     }
 
     fun destroy() {
@@ -280,6 +322,21 @@ class ArmoredClipboardManager(private val context: Context) {
         if (fp == lastSeenFingerprint) return
         lastSeenFingerprint = fp
 
+        val clipTsMs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            clip.description?.timestamp ?: -1L
+        } else {
+            -1L
+        }
+        val remainingTtlMs = resolveRemainingTtlMs(
+            clipTimestampMs = clipTsMs,
+            wallNowMs = System.currentTimeMillis(),
+            ttlMinutes = ttlMinutes,
+        ) ?: run {
+            // Already older than configured TTL (e.g. after :ime process restart); never re-ingest.
+            if (clipTsMs > 0L) suppressedClipTimestamp = clipTsMs
+            return
+        }
+
         // Layer 5a: Skip Luhn-valid credit card numbers (13-19 digits)
         if (looksLikeCreditCard(raw)) return
 
@@ -294,7 +351,7 @@ class ArmoredClipboardManager(private val context: Context) {
                 id = nextId++,
                 text = raw,
                 createdAtMs = now,
-                expiresAtMs = now + OTP_PILL_TTL_MS,
+                expiresAtMs = now + minOf(OTP_PILL_TTL_MS, remainingTtlMs),
                 isOtp = true,
             )
             rescheduleExpiryTimer()
@@ -306,7 +363,7 @@ class ArmoredClipboardManager(private val context: Context) {
             id = nextId++,
             text = raw,
             createdAtMs = now,
-            expiresAtMs = now + ttlMinutes * 60_000L,
+            expiresAtMs = now + remainingTtlMs,
             isOtp = false,
         )
         history.removeAll { it.text == raw }
@@ -314,7 +371,7 @@ class ArmoredClipboardManager(private val context: Context) {
         while (history.size > MAX_ITEMS) {
             history.removeLast()
         }
-        quickPill = entry.copy(expiresAtMs = now + QUICK_PILL_TTL_MS)
+        quickPill = entry.copy(expiresAtMs = now + minOf(QUICK_PILL_TTL_MS, remainingTtlMs))
         rescheduleExpiryTimer()
         listener?.onClipboardUpdated()
     }

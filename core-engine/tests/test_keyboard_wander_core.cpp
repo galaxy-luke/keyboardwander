@@ -407,6 +407,50 @@ int main(int argc, char** argv) {
     check(hasCandidate(rStrictDone, "你好"),
           "Strict Zhuyin 'ㄋㄧˇㄏㄠˇ' composes '你好' cleanly");
 
+    // Regression: Strict Zhuyin with mixed English ON (app default) must NOT leak raw 'tj' or fuzzy 'jimㄨㄛ'
+    // and Tone-1 Spacebar must cleanly produce 出 / 彈出 without losing unfinished trailing ㄔㄨ on prefix select.
+    const uint32_t kStrictMixed = FK_FLAG_NO_TONELESS_SHORTHAND;
+    fk_engine_reset(eng);
+    auto rChuRaw = typeKeys(eng, "tj", kStrictMixed);
+    check(rChuRaw.composing_text && std::strcmp(rChuRaw.composing_text, "ㄔㄨ") == 0,
+          "Strict Zhuyin mixed-EN 'tj' keeps composing 'ㄔㄨ' (not 'tj')");
+    check(rChuRaw.candidate_count == 0,
+          "Strict Zhuyin mixed-EN 'tj' does not show bogus raw 'tj' chip");
+    auto rChuSp = typeKeys(eng, " ", kStrictMixed);
+    check(hasCandidate(rChuSp, "出"),
+          "Strict Zhuyin mixed-EN 'tj'+SPACE surfaces '出'");
+
+    fk_engine_reset(eng);
+    auto rWoRaw = typeKeys(eng, "ji", kStrictMixed);
+    check(rWoRaw.composing_text && std::strcmp(rWoRaw.composing_text, "ㄨㄛ") == 0,
+          "Strict Zhuyin mixed-EN 'ji' keeps composing 'ㄨㄛ' (not 'jimㄨㄛ')");
+    check(!hasCandidate(rWoRaw, "jim") && !hasCandidate(rWoRaw, "jig"),
+          "Strict Zhuyin mixed-EN 'ji' suppresses fuzzy English suggestions");
+
+    fk_engine_reset(eng);
+    auto rTanChuRaw = typeKeys(eng, "w06tj", kStrictMixed);
+    check(rTanChuRaw.reading_text && std::strcmp(rTanChuRaw.reading_text, "ㄊㄢˊㄔㄨ") == 0,
+          "Strict Zhuyin 'w06tj' keeps reading 'ㄊㄢˊㄔㄨ'");
+    auto rTanChuSp = typeKeys(eng, " ", kStrictMixed);
+    check(hasCandidate(rTanChuSp, "彈出"),
+          "Strict Zhuyin 'w06tj'+SPACE surfaces '彈出'");
+
+    fk_engine_reset(eng);
+    typeKeys(eng, "w06tj", kStrictMixed);
+    fk_key_event_t selEv{};
+    selEv.struct_size = sizeof(selEv);
+    selEv.event_type = FK_KEY_SELECT_CANDIDATE;
+    selEv.keycode = 0u;
+    fk_response_t rSelPrefix{};
+    fk_engine_process_key(eng, &selEv, &rSelPrefix);
+    check(rSelPrefix.committed_text && std::strlen(rSelPrefix.committed_text) > 0,
+          "Strict Zhuyin 'w06tj' selecting prefix commits prefix char");
+    check(rSelPrefix.composing_text && std::strcmp(rSelPrefix.composing_text, "ㄔㄨ") == 0,
+          "Strict Zhuyin 'w06tj' selecting prefix preserves unfinished 'ㄔㄨ'");
+    auto rAfterSelSp = typeKeys(eng, " ", kStrictMixed);
+    check(hasCandidate(rAfterSelSp, "出"),
+          "Strict Zhuyin preserved 'ㄔㄨ'+SPACE surfaces '出'");
+
     // Zhuyin Daqian 41-key Glide: ㄋ(s:0.15,0.625)->ㄧ(u:0.65,0.375)->ˇ(3:0.25,0.125)
     // followed by ㄏ(c:0.25,0.875)->ㄠ(l:0.85,0.625)->ˇ(3:0.25,0.125) => 你好!
     fk_engine_set_zhuyin_layout(eng, FK_ZHUYIN_STANDARD);

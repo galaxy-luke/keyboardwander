@@ -1182,7 +1182,7 @@ class KeyboardWanderImeService : InputMethodService() {
                 }
 
                 override fun onClearEphemeralAll() {
-                    clipboardMgr.clearAll()
+                    clipboardMgr.clearAll(clearSystemAndSuppress = true)
                 }
 
                 override fun onManagePinnedInSettings() {

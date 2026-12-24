@@ -108,6 +108,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
     private val lpPopupRect = RectF()
     private var lpPopupCols = 1
     private var lpPopupRows = 1
+    private var lpPopupReversed = false
     private var lpCellW = 0f
     private var lpCellH = 0f
     private var lpPad = 0f
@@ -948,6 +949,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
         )
         if (bounds == null) {
             lpPopupRect.setEmpty()
+        lpPopupReversed = false
             return
         }
         lpPopupCols = bounds.cols
@@ -955,6 +957,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
         lpCellW = bounds.cellW
         lpCellH = bounds.cellH
         lpPad = bounds.pad
+        lpPopupReversed = bounds.reversed
         lpPopupRect.set(bounds.left, bounds.top, bounds.right, bounds.bottom)
     }
 
@@ -972,16 +975,17 @@ class KeyboardCanvasView(context: Context) : View(context) {
         for (i in 0 until count) {
             val row = i / lpPopupCols
             val col = i % lpPopupCols
+            val optIdx = LongPressPopupMath.optionIndexForCell(row, col, count, lpPopupCols, lpPopupRows, lpPopupReversed)
             val cLeft = lpPopupRect.left + lpPad + col * lpCellW
             val cTop = lpPopupRect.top + lpPad + row * lpCellH
             val cRight = cLeft + lpCellW
             val cBottom = cTop + lpCellH
-            val selected = (i == longPressPopupIndex)
+            val selected = (optIdx == longPressPopupIndex)
             if (selected) {
                 popupRect.set(cLeft + cellPad, cTop + cellPad, cRight - cellPad, cBottom - cellPad)
                 canvas.drawRoundRect(popupRect, 9f * density, 9f * density, flickHudSelectedPaint)
             }
-            val token = opts[i]
+            val token = opts[optIdx]
             popupTextPaint.color = if (selected) colFlickHudSelectedFg else colFlickHudFg
             val baseSp = when {
                 token.length >= 3 -> 12.5f
@@ -1519,6 +1523,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
                         cellH = lpCellH,
                         pad = lpPad,
                         density = density,
+                        reversed = lpPopupReversed,
                     )
                     longPressPopupDragged = unlocked
                     if (nextIdx != longPressPopupIndex) {
@@ -1751,6 +1756,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
         longPressPopupIndex = 0
         longPressPopupDragged = false
         lpPopupRect.setEmpty()
+        lpPopupReversed = false
         repeatFired = false
         quickFlickActive = false
         quickFlickPeeking = false

@@ -1448,7 +1448,12 @@ void KeyboardWanderEngine::rebuildCandidates() {
     }
   }
 
-  // Track C: Bilingual mixed English (SymSpell) — skipped when pure-Zhuyin mode is enabled
+  // Track C: Bilingual mixed English (SymSpell) — skipped when pure-Zhuyin mode is enabled.
+  // In strict-tone Zhuyin mode (no_toneless_shorthand_), when the user is mid-syllable on a real
+  // Mandarin syllable (e.g. 'tj' -> ㄔㄨ, 'ji' -> ㄨㄛ), do NOT let fuzzy/raw English hijack composing.
+  const bool strict_mid_zhuyin =
+      no_toneless_shorthand_ && !track_a_broken_ && !reading_buf_.isEmpty() &&
+      grid_->length() == 0 && hasAnyTonedMandarinUnigram(lm_, reading_buf_.syllable());
   SymSpellMmapEngine::Suggestion en_sugs[8];
   size_t en_count = 0;
   bool has_exact_en = false;
@@ -1474,6 +1479,15 @@ void KeyboardWanderEngine::rebuildCandidates() {
       ((raw_ascii_.size() >= 4 && en_sugs[0].word_id < 25000) ||
        (raw_ascii_.size() == 3 && en_sugs[0].word_id < 12000) ||
        (raw_ascii_.size() == 2 && en_sugs[0].word_id < 1500));
+
+  if (strict_mid_zhuyin) {
+    if (!high_freq_en_exact) {
+      en_count = 0;
+      has_exact_en = false;
+    } else if (en_count > 1) {
+      en_count = 1;
+    }
+  }
 
   // Arbitration:
   // 1. Strong English: no tones typed, Track A is NOT strong, and SymSpell found exact or 1-edit
@@ -1795,7 +1809,7 @@ void KeyboardWanderEngine::rebuildCandidates() {
     if (!bpmf.empty()) {
       pushCand(bpmf, FK_CAND_RAW_FALLBACK, -50.0f);
     }
-  } else if (isAsciiAlphaString(raw_ascii_) && raw_ascii_.size() >= 2) {
+  } else if (!strict_mid_zhuyin && isAsciiAlphaString(raw_ascii_) && raw_ascii_.size() >= 2) {
     pushCand(raw_ascii_, FK_CAND_RAW_FALLBACK, -50.0f);
   }
 }
@@ -1841,6 +1855,9 @@ void KeyboardWanderEngine::populateResponse(fk_response_t* out_resp, const std::
       } else {
         composing = raw_ascii_;
       }
+    } else if (no_toneless_shorthand_ && !track_a_broken_ && !reading_buf_.isEmpty() &&
+               grid_->length() == 0 && hasAnyTonedMandarinUnigram(lm_, reading_buf_.syllable())) {
+      composing = reading_buf_.composedString();
     } else if (!current_candidates_.empty()) {
       composing = maybeConvertOutput(current_candidates_[0].text);
       // Append unfinished Bopomofo reading if Track A is mid-syllable and didn't include it
@@ -2074,12 +2091,69 @@ fk_status_t KeyboardWanderEngine::processKey(const fk_key_event_t& ev, fk_respon
           grid_->setCursor(edit_cursor_);
           rebuildCandidates();
         } else {
+          std::vector<KeyRecord> tail_records;
+          const bool preserve_tail_reading =
+              no_toneless_shorthand_ && !track_a_broken_ && !reading_buf_.isEmpty() &&
+              grid_ && grid_->length() >= 1u && chosen.source == FK_CAND_ZHUYIN_FULL;
+          const std::string saved_reading =
+              preserve_tail_reading ? reading_buf_.composedString() : "";
+          if (preserve_tail_reading) {
+            std::vector<KeyRecord> raw_tail;
+            for (size_t i = key_history_.size(); i > 0; --i) {
+              const auto& rec = key_history_[i - 1];
+              if (rec.event_type != FK_KEY_CHAR) break;
+              char lc = static_cast<char>(std::tolower(static_cast<unsigned char>(rec.keycode)));
+              if (zhuyin_layout_ == FK_ZHUYIN_STANDARD && ShorthandEngine::isDaqianToneKey(lc)) {
+                break;
+              }
+              raw_tail.push_back(rec);
+              if (raw_tail.size() >= 3u) break;
+            }
+            std::reverse(raw_tail.begin(), raw_tail.end());
+            const auto* layout = reading_buf_.keyboardLayout();
+            for (size_t start = 0; start < raw_tail.size(); ++start) {
+              Formosa::Mandarin::BopomofoReadingBuffer probe(layout);
+              bool ok = true;
+              for (size_t k = start; k < raw_tail.size(); ++k) {
+                char lc = static_cast<char>(
+                    std::tolower(static_cast<unsigned char>(raw_tail[k].keycode)));
+                if (!probe.isValidKey(lc)) {
+                  ok = false;
+                  break;
+                }
+                probe.combineKey(lc);
+              }
+              if (ok && probe.composedString() == saved_reading) {
+                tail_records.assign(raw_tail.begin() + static_cast<ptrdiff_t>(start),
+                                    raw_tail.end());
+                break;
+              }
+            }
+          }
           committed = chosen.text;
           std::string hint = (track_r_won_top1_ && track_r_reading_display_.size() >= 3u)
                                  ? track_r_reading_display_.substr(0, 3u)
                                  : first_bopomofo_sym_;
-          recordCommitLearning(committed, hint, chosen.source == FK_CAND_CONTEXT_ASSOC);
+          if (!tail_records.empty() && raw_ascii_.size() > tail_records.size()) {
+            const std::string saved_raw = raw_ascii_;
+            raw_ascii_.resize(raw_ascii_.size() - tail_records.size());
+            recordCommitLearning(committed, hint, chosen.source == FK_CAND_CONTEXT_ASSOC);
+            raw_ascii_ = saved_raw;
+          } else {
+            recordCommitLearning(committed, hint, chosen.source == FK_CAND_CONTEXT_ASSOC);
+          }
           clearComposingState();
+          if (!tail_records.empty()) {
+            for (const auto& rec : tail_records) {
+              key_history_.push_back(rec);
+              applySingleCharToState(static_cast<char>(rec.keycode), rec.flags);
+            }
+            if (track_a_broken_ || reading_buf_.composedString() != saved_reading) {
+              clearComposingState();
+            } else {
+              rebuildCandidates();
+            }
+          }
         }
       } else {
         consumed = 0u;
@@ -2088,7 +2162,12 @@ fk_status_t KeyboardWanderEngine::processKey(const fk_key_event_t& ev, fk_respon
     }
     case FK_KEY_ENTER: {
       if (!raw_ascii_.empty()) {
-        if (!current_candidates_.empty()) {
+        const bool strict_mid =
+            no_toneless_shorthand_ && !track_a_broken_ && !reading_buf_.isEmpty() &&
+            grid_->length() == 0 && hasAnyTonedMandarinUnigram(lm_, reading_buf_.syllable());
+        if (strict_mid) {
+          committed = reading_buf_.composedString();
+        } else if (!current_candidates_.empty()) {
           committed = current_candidates_[0].text;
           if (no_toneless_shorthand_ && !track_a_broken_ && !reading_buf_.isEmpty() &&
               current_candidates_[0].source != FK_CAND_RAW_FALLBACK) {

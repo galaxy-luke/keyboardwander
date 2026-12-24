@@ -19,4 +19,21 @@ class ClipboardPanelLayoutTest {
             ClipboardPanelView.resolveRowCardHeights(hasRightCard = false),
         )
     }
+
+    @Test
+    fun resolveRemainingTtlMsExpiresStaleSystemClips() {
+        val now = 1_700_000_000_000L
+        val fifteenMinMs = 15 * 60_000L
+        // 5-minute-old clip with 15m TTL has 10m remaining
+        assertEquals(
+            10 * 60_000L,
+            ArmoredClipboardManager.resolveRemainingTtlMs(now - 5 * 60_000L, now, 15),
+        )
+        // Exactly at or past TTL -> null (expired, must not be re-ingested)
+        assertEquals(null, ArmoredClipboardManager.resolveRemainingTtlMs(now - fifteenMinMs, now, 15))
+        assertEquals(null, ArmoredClipboardManager.resolveRemainingTtlMs(now - 2 * fifteenMinMs, now, 15))
+        // Missing or future-skewed timestamp -> fall back to full clamped TTL
+        assertEquals(fifteenMinMs, ArmoredClipboardManager.resolveRemainingTtlMs(-1L, now, 15))
+        assertEquals(fifteenMinMs, ArmoredClipboardManager.resolveRemainingTtlMs(now + 5_000L, now, 15))
+    }
 }

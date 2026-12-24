@@ -371,17 +371,26 @@ class ClipboardPanelView(context: Context) : LinearLayout(context) {
 
     private fun renderEmptyTipCards() {
         val gap = dp(6f)
+        val banner = TextView(context).apply {
+            text = "教學卡片（目前無剪貼簿內容，非實際紀錄）"
+            setTextColor(palette.keyMainText)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(2f), 0, dp(2f), dp(5f))
+        }
+        gridContainer.addView(banner, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
         fun makeTipCard(tag: String, body: String): LinearLayout = LinearLayout(context).apply {
             orientation = VERTICAL
             setPadding(dp(10f), dp(9f), dp(10f), dp(9f))
             background = GradientDrawable().apply {
-                setColor(palette.keyBg)
+                setColor(palette.fnKeyBg)
                 cornerRadius = dp(10f).toFloat()
-                setStroke(dp(1f), palette.appBorder)
+                setStroke(dp(1f), palette.appBorder, dp(5f).toFloat(), dp(3f).toFloat())
             }
             addView(
                 TextView(context).apply {
-                    text = tag
+                    text = "教學卡片 · $tag"
                     setTextColor(palette.accentBg)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                     typeface = Typeface.DEFAULT_BOLD

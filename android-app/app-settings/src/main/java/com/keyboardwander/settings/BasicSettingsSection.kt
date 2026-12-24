@@ -614,8 +614,8 @@ class BasicSettingsSection(
 
         shorthandSwitch = addSwitchRow(
             parent = card,
-            title = "注音首碼簡拼",
-            subtitle = "僅打聲母首碼即可快打整詞（例如 ㄋㄕㄅㄕ → 你是不是）",
+            title = "注音首碼簡拼與無聲調即時聯想",
+            subtitle = "開啟時打單一注音或免聲調首碼（如 ㄋㄕㄅㄕ）即自動推薦詞彙；關閉後需完整輸入聲調（含一聲空白鍵）才顯示候選字",
             addHairlineAfter = false,
         ) { checked ->
             onBasicAction(BasicAction.SetZhuyinShorthand(checked))
