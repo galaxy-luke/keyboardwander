@@ -1662,3 +1662,232 @@ textarea { min-block-size: 128px; resize: vertical; }
   color: #24292F !important;
   text-shadow: none !important;
 }
+
+/* iOS Wishlist Cumulative Card & Modal + Animated Heart Drawing */
+.ios-wish-card {
+  margin-top: 18px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1.4px solid color-mix(in oklab, var(--danger) 35%, var(--border));
+  background: color-mix(in oklab, var(--clay-bg) 55%, var(--surface));
+}
+.ios-wish-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+.ios-wish-label {
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: var(--clay-ink);
+}
+.ios-wish-count {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--text);
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid color-mix(in oklab, var(--danger) 35%, transparent);
+  font-variant-numeric: tabular-nums;
+}
+.ios-wish-count strong {
+  color: var(--danger);
+  font-size: 1rem;
+}
+.ios-wish-desc {
+  margin: 0 0 12px;
+  font-size: 0.83rem;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+.ios-wish-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 100%;
+  background: #E11D48;
+  color: #FFFFFF;
+  border: 1px solid #BE123C;
+  font-weight: 700;
+}
+.ios-wish-btn:hover {
+  background: #BE123C;
+}
+.wish-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100000000;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(12, 20, 19, 0.58);
+  backdrop-filter: blur(4px);
+}
+.wish-modal-backdrop[hidden] {
+  display: none;
+}
+.wish-modal {
+  position: relative;
+  width: min(440px, 100%);
+  padding: 24px 22px 22px;
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1.2px solid var(--border);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.28);
+}
+.wish-modal-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 1.25rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.wish-modal-sub {
+  margin: 0 0 14px;
+  font-size: 0.88rem;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+.wish-modal-sub strong {
+  color: var(--danger);
+}
+.wish-verify-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.wish-verify-q {
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-weight: 800;
+  font-size: 0.96rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+#iosWishAnswer {
+  width: 88px;
+  text-align: center;
+  font-weight: 700;
+}
+.wish-refresh-btn {
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.wish-refresh-btn:hover {
+  border-color: var(--accent);
+}
+.wish-error {
+  min-height: 1.2em;
+  margin: 4px 0 10px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--danger);
+}
+.wish-submit-btn {
+  width: 100%;
+  background: #E11D48;
+  color: #FFFFFF;
+  border: 1px solid #BE123C;
+  font-weight: 700;
+}
+.wish-submit-btn:hover {
+  background: #BE123C;
+}
+.wish-done {
+  text-align: center;
+  padding: 8px 4px 4px;
+}
+.wish-heart-stage {
+  display: flex;
+  justify-content: center;
+  margin: 4px 0 10px;
+}
+.wish-heart-svg {
+  overflow: visible;
+}
+.wish-heart-stroke {
+  fill: none;
+  stroke: #E11D48;
+  stroke-width: 5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 290;
+  stroke-dashoffset: 290;
+}
+.wish-heart-fill {
+  fill: #FB7185;
+  opacity: 0;
+  transform-origin: 60px 54px;
+  transform: scale(0.55);
+}
+.wish-sparkles circle {
+  fill: #F59E0B;
+  opacity: 0;
+  transform-origin: 60px 54px;
+}
+.wish-heart-stage.is-animating .wish-heart-stroke {
+  animation: wishHeartDraw 0.9s ease-out forwards;
+}
+.wish-heart-stage.is-animating .wish-heart-fill {
+  animation: wishHeartBloom 0.55s cubic-bezier(0.22, 1.35, 0.36, 1) 0.72s forwards,
+             wishHeartPulse 1.4s ease-in-out 1.35s infinite;
+}
+.wish-heart-stage.is-animating .wish-sparkles circle {
+  animation: wishSparklePop 0.95s ease-out 0.75s forwards;
+}
+@keyframes wishHeartDraw {
+  to { stroke-dashoffset: 0; }
+}
+@keyframes wishHeartBloom {
+  from { opacity: 0; transform: scale(0.55); }
+  to { opacity: 0.95; transform: scale(1); }
+}
+@keyframes wishHeartPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.07); }
+}
+@keyframes wishSparklePop {
+  0% { opacity: 0; transform: scale(0.2); }
+  35% { opacity: 1; transform: scale(1.25); }
+  100% { opacity: 0; transform: scale(1.45); }
+}
+.wish-done-title {
+  margin: 4px 0 6px;
+  font-size: 1.2rem;
+}
+.wish-done-desc {
+  margin: 0 0 18px;
+  color: var(--text-muted);
+  font-size: 0.92rem;
+  line-height: 1.55;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wish-heart-stroke { stroke-dashoffset: 0; }
+  .wish-heart-fill { opacity: 0.95; transform: scale(1); }
+  .wish-heart-stage.is-animating .wish-heart-stroke,
+  .wish-heart-stage.is-animating .wish-heart-fill,
+  .wish-heart-stage.is-animating .wish-sparkles circle {
+    animation: none;
+  }
+}

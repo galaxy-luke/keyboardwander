@@ -8,7 +8,7 @@
   <title>鍵盤漫遊 Keyboard-Wander — 鍵盤零聯網・預設離線抗量子隱私輸入法</title>
   <meta name="description" content="鍵盤漫遊（Keyboard-Wander）是為極致隱私打造的純原生 Android 輸入法：注音、拼音、雙拼、五筆畫、中英滑行、8 方向智慧邊界感應、離線語音、草書手寫與即時翻譯；鍵盤核心物理零聯網、預設離線、零廣告、抗量子雙簽章驗證。" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-  <link rel="stylesheet" href="/styles.css?v=20261224-qr" />
+  <link rel="stylesheet" href="/styles.css?v=20261224-ioswish" />
 </head>
 <body>
   <header class="site-header">
@@ -878,6 +878,18 @@
             <p style="margin-bottom:8px;"><strong>App 專用網站：</strong><code>https://keyboardwander.kiliancraft.com</code></p>
             <p style="margin-bottom:8px;"><strong>安全更新清單：</strong><code>https://keyboardwander.kiliancraft.com/manifest.json</code></p>
             <p style="margin-bottom:0;"><strong>問題追蹤：</strong><a href="https://github.com/galaxy-luke/keyboardwander/issues" target="_blank" rel="noopener noreferrer">GitHub Issues</a></p>
+
+            <div class="ios-wish-card" aria-label="iOS 版本許願統計累積表">
+              <div class="ios-wish-head">
+                <span class="ios-wish-label">iOS 版本許願累計</span>
+                <span class="ios-wish-count"><strong id="iosWishCount">--</strong> 位期待中</span>
+              </div>
+              <p class="ios-wish-desc">想在 iPhone / iPad 上使用鍵盤漫遊嗎？留下稱呼或信箱，累積我們排程 iOS 版本的動力。</p>
+              <button id="iosWishOpenBtn" class="btn ios-wish-btn" type="button">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+                許願開發 iOS 版本
+              </button>
+            </div>
           </div>
 
           <form id="contactForm" class="card" novalidate>
@@ -945,13 +957,71 @@
     </div>
   </footer>
 
+  <div id="iosWishModal" class="wish-modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="iosWishModalTitle">
+    <div class="wish-modal">
+      <button id="iosWishCloseBtn" class="wish-modal-close" type="button" aria-label="關閉許願視窗">×</button>
+
+      <div id="iosWishFormView">
+        <span class="tag amber">iOS 版本許願池</span>
+        <h3 id="iosWishModalTitle" style="margin:8px 0 6px;">許願開發 iOS 版本</h3>
+        <p class="wish-modal-sub">目前已有 <strong id="iosWishModalCount">--</strong> 位朋友許願。資料僅供開發團隊統計與未來 iOS 封測通知，絕不追蹤 IP 或 Cookie。</p>
+
+        <form id="iosWishForm" novalidate>
+          <div class="hp-field" aria-hidden="true">
+            <label for="iosWishHp">Leave blank</label>
+            <input id="iosWishHp" name="website_hp" type="text" tabindex="-1" autocomplete="off" />
+          </div>
+
+          <div class="form-group">
+            <label for="iosWishInput">暱稱、姓名或信箱（必填）</label>
+            <input id="iosWishInput" type="text" maxlength="120" required placeholder="例如：小風 或 you@example.com" />
+          </div>
+
+          <div class="form-group">
+            <label for="iosWishAnswer">簡單非人機驗證</label>
+            <div class="wish-verify-row">
+              <span id="iosWishQuestion" class="wish-verify-q">載入題目中…</span>
+              <input id="iosWishAnswer" type="number" inputmode="numeric" required placeholder="?" aria-label="驗證計算結果" />
+              <button id="iosWishRefreshBtn" class="wish-refresh-btn" type="button">換一題</button>
+            </div>
+          </div>
+
+          <div id="iosWishError" class="wish-error" role="alert" aria-live="polite"></div>
+
+          <button id="iosWishSubmitBtn" class="btn wish-submit-btn" type="submit">送出許願</button>
+        </form>
+      </div>
+
+      <div id="iosWishDoneView" class="wish-done" hidden>
+        <div id="iosWishHeartAnim" class="wish-heart-stage" aria-hidden="true">
+          <svg class="wish-heart-svg" viewBox="0 0 120 110" width="124" height="114">
+            <g class="wish-sparkles">
+              <circle cx="20" cy="24" r="3" />
+              <circle cx="100" cy="24" r="3" />
+              <circle cx="12" cy="58" r="2.5" />
+              <circle cx="108" cy="58" r="2.5" />
+              <circle cx="60" cy="10" r="2.8" />
+              <circle cx="34" cy="92" r="2.4" />
+              <circle cx="86" cy="92" r="2.4" />
+            </g>
+            <path class="wish-heart-fill" d="M60 96 C60 96 14 68 14 38 C14 21 27 10 42 10 C51 10 56 15 60 22 C64 15 69 10 78 10 C93 10 106 21 106 38 C106 68 60 96 60 96 Z" />
+            <path class="wish-heart-stroke" d="M60 96 C60 96 14 68 14 38 C14 21 27 10 42 10 C51 10 56 15 60 22 C64 15 69 10 78 10 C93 10 106 21 106 38 C106 68 60 96 60 96 Z" />
+          </svg>
+        </div>
+        <h3 id="iosWishDoneTitle" class="wish-done-title">已收到你的許願！</h3>
+        <p id="iosWishDoneDesc" class="wish-done-desc">感謝支持，你已加入 iOS 許願累計名單。</p>
+        <button id="iosWishDoneBtn" class="btn btn-primary" type="button">完成</button>
+      </div>
+    </div>
+  </div>
+
   <div id="shotLightbox" class="lightbox" hidden role="dialog" aria-modal="true" aria-label="放大檢視畫面截圖">
     <button id="lightboxClose" class="lightbox-close" type="button" aria-label="關閉預覽">×</button>
     <img id="lightboxImg" class="lightbox-img" src="" alt="" />
     <div id="lightboxCaption" class="lightbox-caption"></div>
   </div>
 
-  <script src="/app.js?v=20261224-kofi"></script>
+  <script src="/app.js?v=20261224-ioswish"></script>
   <script src="https://storage.ko-fi.com/cdn/scripts/overlay-widget.js" referrerpolicy="no-referrer" defer></script>
   <script src="https://storage.ko-fi.com/cdn/widget/Widget_2.js" referrerpolicy="no-referrer" defer></script>
   <script src="/kofi-init.js?v=20261224-5" defer></script>

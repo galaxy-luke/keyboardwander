@@ -599,6 +599,7 @@
 
     <div class="tabs" role="tablist">
       <button class="tab-btn active" data-tab="contacts" type="button">聯絡我們與回報信箱</button>
+      <button id="iosWishTabBtn" class="tab-btn" data-tab="ioswish" type="button">iOS 許願名單</button>
       <button class="tab-btn" data-tab="webstats" type="button">網站熱度統計</button>
       <button class="tab-btn" data-tab="downloads" type="button">匿名下載統計</button>
       <button class="tab-btn" data-tab="tickets" type="button">零個資診斷單</button>
@@ -622,6 +623,22 @@
         </div>
       </div>
       <div id="contactsArea" style="color:var(--muted);font-size:0.88rem;">正在載入回報信箱…</div>
+    </section>
+
+    <!-- Tab 1c: iOS Wishlist -->
+    <section id="panel-ioswish" class="panel card">
+      <div class="stats-grid" style="margin-bottom:14px;">
+        <div class="stat-card">
+          <div class="stat-label">iOS 版本累積許願人數</div>
+          <div id="iosWishTotalVal" class="stat-val accent">-</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">隱私保護</div>
+          <div class="stat-val" style="font-size:1rem;padding-top:6px;">0 IP · 0 Cookie</div>
+        </div>
+      </div>
+      <h2 style="margin:0 0 10px;font-size:1.05rem;">許願名單明細（最新 200 筆）</h2>
+      <div id="iosWishArea" style="color:var(--muted);font-size:0.88rem;">正在載入 iOS 許願名單…</div>
     </section>
 
     <!-- Tab 1b: First-party Zero-PII Website Heat Stats -->
@@ -823,6 +840,8 @@
 
     let allContacts = [];
     let allTickets = [];
+    let allIosWishes = [];
+    let iosWishTotalCount = 0;
     let activeStatusFilter = "new";
     let activeTicketFilter = "all";
     let activeWebStatsDays = 30;
@@ -1350,6 +1369,40 @@
       }
     }
 
+    function renderIosWishlist() {
+      $("iosWishTotalVal").textContent = String(iosWishTotalCount);
+      $("iosWishTabBtn").textContent = `iOS 許願名單（${iosWishTotalCount}）`;
+      const area = $("iosWishArea");
+      area.textContent = "";
+      if (!allIosWishes.length) {
+        area.textContent = "目前尚無 iOS 版本許願紀錄。";
+        return;
+      }
+      const tbl = document.createElement("table");
+      const htr = document.createElement("tr");
+      for (const h of ["序號", "許願時間（台灣時間）", "暱稱 / 姓名 / 信箱"]) {
+        const th = document.createElement("th");
+        th.textContent = h;
+        htr.appendChild(th);
+      }
+      tbl.appendChild(htr);
+      for (const w of allIosWishes) {
+        const tr = document.createElement("tr");
+        const tdId = document.createElement("td");
+        tdId.textContent = `#${w.id}`;
+        const tdTime = document.createElement("td");
+        tdTime.textContent = w.created_at_utc
+          ? new Date(w.created_at_utc).toLocaleString("zh-TW", { timeZone: "Asia/Taipei", hour12: false })
+          : "-";
+        const tdLabel = document.createElement("td");
+        tdLabel.textContent = w.contact_label || "-";
+        tdLabel.style.fontWeight = "600";
+        tr.append(tdId, tdTime, tdLabel);
+        tbl.appendChild(tr);
+      }
+      area.appendChild(tbl);
+    }
+
     function renderDownloads(downloads) {
       const area = $("downloadsArea");
       area.textContent = "";
@@ -1584,8 +1637,11 @@
         const data = await res.json();
         allContacts = data.contacts || [];
         allTickets = data.tickets || [];
+        allIosWishes = data.ios_wishlist || [];
+        iosWishTotalCount = Number(data.ios_wishlist_count ?? allIosWishes.length);
         updateStatsAndPills();
         renderContacts();
+        renderIosWishlist();
         renderDownloads(data.downloads);
         renderTickets();
         loadWebStats();
@@ -1605,7 +1661,7 @@
           $("pushBadge").className = "badge warn";
           $("pushBadge").textContent = "Telegram 推播尚未設定";
         }
-        $("globalStatus").textContent = `載入完成：回報 ${allContacts.length} 筆 · 診斷單 ${allTickets.length} 筆`;
+        $("globalStatus").textContent = `載入完成：回報 ${allContacts.length} 筆 · iOS 許願 ${iosWishTotalCount} 位 · 診斷單 ${allTickets.length} 筆`;
       } catch (e) {
         $("globalStatus").textContent = "載入失敗：" + e.message;
       }

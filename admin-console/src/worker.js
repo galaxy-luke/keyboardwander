@@ -226,6 +226,51 @@ async function checkEphemeralRateLimit(request, maxPer10Min = 5) {
   return rec.count <= maxPer10Min;
 }
 
+async function signWishChallenge(env, ts, a, b) {
+  const secret = String(env.ADMIN_API_TOKEN || "kw-ios-wish-local-fallback");
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(`ios-wish-hmac:${secret}`),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const sigBuf = await crypto.subtle.sign("HMAC", key, enc.encode(`${ts}:${a}:${b}`));
+  return Array.from(new Uint8Array(sigBuf).slice(0, 12))
+    .map((x) => x.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+async function createWishChallenge(env) {
+  const rnd = new Uint8Array(2);
+  crypto.getRandomValues(rnd);
+  const a = 2 + (rnd[0] % 8);
+  const b = 2 + (rnd[1] % 8);
+  const ts = Math.floor(Date.now() / 1000);
+  const sig = await signWishChallenge(env, ts, a, b);
+  return { a, b, token: `${ts}.${a}.${b}.${sig}` };
+}
+
+async function verifyWishChallenge(env, token, answer) {
+  const parts = String(token || "").split(".");
+  if (parts.length !== 4) return false;
+  const ts = Number(parts[0]);
+  const a = Number(parts[1]);
+  const b = Number(parts[2]);
+  const sig = parts[3];
+  if (!Number.isInteger(ts) || !Number.isInteger(a) || !Number.isInteger(b)) return false;
+  if (a < 1 || a > 20 || b < 1 || b > 20) return false;
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (nowSec - ts > 600 || ts - nowSec > 60) return false;
+  const expected = await signWishChallenge(env, ts, a, b);
+  if (sig.length !== expected.length) return false;
+  let diff = 0;
+  for (let i = 0; i < sig.length; i++) diff |= sig.charCodeAt(i) ^ expected.charCodeAt(i);
+  if (diff !== 0) return false;
+  return Number(String(answer || "").trim()) === a + b;
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -560,6 +605,110 @@ export default {
       });
     }
 
+    // 4c. Public iOS Wishlist (GET count + stateless signed math challenge; POST validated entry -> D1)
+    // Privacy invariant: ZERO IP addresses, ZERO cookies, ZERO device IDs persisted.
+    if (request.method === "GET" && path === "/api/ios-wishlist") {
+      let count = 0;
+      if (env.DB) {
+        const row = await env.DB.prepare("SELECT COUNT(*) AS cnt FROM ios_wishlist")
+          .first()
+          .catch(() => ({ cnt: 0 }));
+        count = Number(row?.cnt || 0);
+      }
+      const challenge = await createWishChallenge(env);
+      return new Response(
+        JSON.stringify({ ok: true, count, challenge }),
+        { status: 200, headers: JSON_HEADERS },
+      );
+    }
+
+    if (request.method === "POST" && path === "/api/ios-wishlist") {
+      const allowed = await checkEphemeralRateLimit(request, 8);
+      if (!allowed) {
+        return new Response(JSON.stringify({ ok: false, error: "送出過於頻繁，請稍後再試" }), {
+          status: 429,
+          headers: JSON_HEADERS,
+        });
+      }
+      const raw = await request.text();
+      if (raw.length > 2048) {
+        return new Response(JSON.stringify({ ok: false, error: "資料長度超過上限" }), {
+          status: 413,
+          headers: JSON_HEADERS,
+        });
+      }
+      let body;
+      try {
+        body = JSON.parse(raw);
+      } catch {
+        return new Response(JSON.stringify({ ok: false, error: "資料格式錯誤" }), {
+          status: 400,
+          headers: JSON_HEADERS,
+        });
+      }
+      if (body.website_hp && String(body.website_hp).trim().length > 0) {
+        const row = env.DB
+          ? await env.DB.prepare("SELECT COUNT(*) AS cnt FROM ios_wishlist").first().catch(() => ({ cnt: 0 }))
+          : { cnt: 0 };
+        return new Response(
+          JSON.stringify({ ok: true, already_wished: false, count: Number(row?.cnt || 0) }),
+          { status: 200, headers: JSON_HEADERS },
+        );
+      }
+      const contactLabel = String(body.contact_label || "").trim().slice(0, 120);
+      if (contactLabel.length < 1) {
+        return new Response(JSON.stringify({ ok: false, error: "請輸入暱稱、姓名或信箱" }), {
+          status: 400,
+          headers: JSON_HEADERS,
+        });
+      }
+      const challengeOk = await verifyWishChallenge(env, body.challenge_token, body.challenge_answer);
+      if (!challengeOk) {
+        const nextChallenge = await createWishChallenge(env);
+        return new Response(
+          JSON.stringify({ ok: false, error: "驗證答案不正確或已逾時，請再試一次", challenge: nextChallenge }),
+          { status: 400, headers: JSON_HEADERS },
+        );
+      }
+
+      let alreadyWished = false;
+      let count = 0;
+      if (env.DB) {
+        const existing = await env.DB.prepare(
+          "SELECT id FROM ios_wishlist WHERE LOWER(TRIM(contact_label)) = LOWER(?1) LIMIT 1",
+        )
+          .bind(contactLabel)
+          .first()
+          .catch(() => null);
+        if (existing) {
+          alreadyWished = true;
+        } else {
+          await env.DB.prepare(
+            "INSERT INTO ios_wishlist(created_at_utc, contact_label) VALUES (?1, ?2)",
+          )
+            .bind(new Date().toISOString(), contactLabel)
+            .run();
+        }
+        const row = await env.DB.prepare("SELECT COUNT(*) AS cnt FROM ios_wishlist")
+          .first()
+          .catch(() => ({ cnt: 0 }));
+        count = Number(row?.cnt || 0);
+      }
+
+      if (!alreadyWished && env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) {
+        const pushTask = sendTelegramText(
+          env,
+          `[鍵盤漫遊] 新 iOS 版本許願！\n對象：${contactLabel}\n目前累積：${count} 位`,
+        ).catch(() => {});
+        if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(pushTask);
+      }
+
+      return new Response(
+        JSON.stringify({ ok: true, already_wished: alreadyWished, count }),
+        { status: alreadyWished ? 200 : 201, headers: JSON_HEADERS },
+      );
+    }
+
     // 5. Maintainer-only Admin APIs (Bearer constant-time auth + strict Admin Origin CORS + Zero Trust recommended)
     if (path.startsWith("/api/admin/")) {
       const adminHeaders = adminCorsHeaders(request, env);
@@ -634,11 +783,30 @@ export default {
             c.replies = repMap.get(c.id) || [];
           }
         }
+        const iosWishRows = env.DB
+          ? (await env.DB.prepare(
+              `SELECT id, created_at_utc, contact_label
+               FROM ios_wishlist ORDER BY id DESC LIMIT 200`
+            ).all().catch(() => ({ results: [] }))).results
+          : [];
+        const iosWishCountRow = env.DB
+          ? await env.DB.prepare(`SELECT COUNT(*) AS cnt FROM ios_wishlist`).first().catch(() => ({ cnt: 0 }))
+          : { cnt: 0 };
+        const ios_wishlist_count = Number(iosWishCountRow?.cnt || 0);
         const push_configured = Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID);
         const email_configured = Boolean(env.RESEND_API_KEY);
         const email_from_address = (env.RESEND_REPLY_TO || "keyboardwander@kiliancraft.com").trim();
         return new Response(
-          JSON.stringify({ downloads, tickets, contacts, push_configured, email_configured, email_from_address }),
+          JSON.stringify({
+            downloads,
+            tickets,
+            contacts,
+            ios_wishlist: iosWishRows,
+            ios_wishlist_count,
+            push_configured,
+            email_configured,
+            email_from_address,
+          }),
           {
             status: 200,
             headers: adminHeaders,

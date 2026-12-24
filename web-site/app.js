@@ -590,4 +590,150 @@
       trackEvent(`contact_${cat}`);
     });
   }
+
+  // 5. iOS Wishlist Modal + Signed Simple Math Verification + Animated Heart Celebration
+  const wishCountEl = document.getElementById("iosWishCount");
+  const wishModalCountEl = document.getElementById("iosWishModalCount");
+  const wishOpenBtn = document.getElementById("iosWishOpenBtn");
+  const wishModal = document.getElementById("iosWishModal");
+  const wishCloseBtn = document.getElementById("iosWishCloseBtn");
+  const wishDoneBtn = document.getElementById("iosWishDoneBtn");
+  const wishFormView = document.getElementById("iosWishFormView");
+  const wishDoneView = document.getElementById("iosWishDoneView");
+  const wishForm = document.getElementById("iosWishForm");
+  const wishInput = document.getElementById("iosWishInput");
+  const wishHp = document.getElementById("iosWishHp");
+  const wishQuestion = document.getElementById("iosWishQuestion");
+  const wishAnswer = document.getElementById("iosWishAnswer");
+  const wishRefreshBtn = document.getElementById("iosWishRefreshBtn");
+  const wishError = document.getElementById("iosWishError");
+  const wishSubmitBtn = document.getElementById("iosWishSubmitBtn");
+  const wishHeartAnim = document.getElementById("iosWishHeartAnim");
+  const wishDoneTitle = document.getElementById("iosWishDoneTitle");
+  const wishDoneDesc = document.getElementById("iosWishDoneDesc");
+
+  if (wishOpenBtn && wishModal && wishForm) {
+    let wishChallengeToken = "";
+
+    const setWishCount = (n) => {
+      const val = Number.isFinite(Number(n)) ? String(Math.max(0, Math.floor(Number(n)))) : "--";
+      if (wishCountEl) wishCountEl.textContent = val;
+      if (wishModalCountEl) wishModalCountEl.textContent = val;
+    };
+
+    const applyChallenge = (ch) => {
+      if (ch && ch.token && wishQuestion) {
+        wishChallengeToken = ch.token;
+        wishQuestion.textContent = `${ch.a} + ${ch.b} =`;
+      }
+    };
+
+    const fetchWishState = async () => {
+      try {
+        const res = await fetch("/api/ios-wishlist", { cache: "no-store" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (data && data.ok) {
+          setWishCount(data.count);
+          applyChallenge(data.challenge);
+        }
+      } catch {
+        if (wishQuestion && !wishChallengeToken) {
+          wishQuestion.textContent = "無法載入題目，請點「換一題」";
+        }
+      }
+    };
+
+    const closeWishModal = () => {
+      wishModal.hidden = true;
+      document.body.style.overflow = "";
+    };
+
+    const openWishModal = async () => {
+      wishError.textContent = "";
+      wishAnswer.value = "";
+      wishFormView.hidden = false;
+      wishDoneView.hidden = true;
+      wishHeartAnim.classList.remove("is-animating");
+      wishModal.hidden = false;
+      document.body.style.overflow = "hidden";
+      await fetchWishState();
+      wishInput.focus();
+    };
+
+    wishOpenBtn.addEventListener("click", openWishModal);
+    wishCloseBtn.addEventListener("click", closeWishModal);
+    wishDoneBtn.addEventListener("click", closeWishModal);
+    wishModal.addEventListener("click", (e) => {
+      if (e.target === wishModal) closeWishModal();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (!wishModal.hidden && e.key === "Escape") closeWishModal();
+    });
+    wishRefreshBtn.addEventListener("click", async () => {
+      wishError.textContent = "";
+      wishAnswer.value = "";
+      await fetchWishState();
+      wishAnswer.focus();
+    });
+
+    wishForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      wishError.textContent = "";
+      const label = wishInput.value.trim();
+      if (!label) {
+        wishError.textContent = "請先輸入暱稱、姓名或信箱";
+        wishInput.focus();
+        return;
+      }
+      if (!wishChallengeToken || wishAnswer.value.trim() === "") {
+        wishError.textContent = "請輸入簡單的驗證計算結果";
+        wishAnswer.focus();
+        return;
+      }
+      wishSubmitBtn.disabled = true;
+      wishSubmitBtn.textContent = "送出中…";
+      try {
+        const res = await fetch("/api/ios-wishlist", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            contact_label: label,
+            challenge_token: wishChallengeToken,
+            challenge_answer: wishAnswer.value.trim(),
+            website_hp: wishHp.value || "",
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) {
+          if (data.challenge) applyChallenge(data.challenge);
+          wishError.textContent = data.error || "送出失敗，請稍後再試";
+          wishAnswer.value = "";
+          wishAnswer.focus();
+          return;
+        }
+        setWishCount(data.count);
+        wishForm.reset();
+        wishFormView.hidden = true;
+        wishDoneView.hidden = false;
+        wishHeartAnim.classList.remove("is-animating");
+        void wishHeartAnim.offsetWidth;
+        wishHeartAnim.classList.add("is-animating");
+        if (data.already_wished) {
+          wishDoneTitle.textContent = "你先前已許願過囉！";
+          wishDoneDesc.textContent = `感謝持續支持，目前累積 ${data.count} 位朋友期待 iOS 版本。`;
+        } else {
+          wishDoneTitle.textContent = "已收到你的許願！";
+          wishDoneDesc.textContent = `你是第 ${data.count} 位期待 iOS 版本的朋友，謝謝你的鼓勵！`;
+        }
+      } catch {
+        wishError.textContent = "網路連線失敗，請稍後再試";
+      } finally {
+        wishSubmitBtn.disabled = false;
+        wishSubmitBtn.textContent = "送出許願";
+      }
+    });
+
+    fetchWishState();
+  }
 })();
