@@ -245,7 +245,7 @@
   const uploadErr = document.getElementById("uploadError");
   const previewGrid = document.getElementById("uploadPreviewGrid");
 
-  const MAX_FILES = 4;
+  const MAX_FILES = 8;
   const MAX_FILE_BYTES = 4 * 1024 * 1024;
   const ALLOWED_MIMES = new Set(["image/png", "image/jpeg", "image/webp"]);
   /** @type {Array<{ file: File, url: string }>} */

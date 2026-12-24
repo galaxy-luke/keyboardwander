@@ -64,9 +64,9 @@ const ALLOWED_CONTACT_STATUSES = new Set([
   "archived",
 ]);
 const ALLOWED_TICKET_STATUSES = new Set(["open", "resolved"]);
-const MAX_ATTACHMENTS = 4;
+const MAX_ATTACHMENTS = 8;
 const MAX_ATTACHMENT_BYTES = 4 * 1024 * 1024;
-const MAX_TOTAL_ATTACHMENT_BYTES = 12 * 1024 * 1024;
+const MAX_TOTAL_ATTACHMENT_BYTES = 24 * 1024 * 1024;
 
 function detectImageType(bytes) {
   if (!bytes || bytes.length < 12) return null;
@@ -298,7 +298,7 @@ export default {
           }
           totalBytes += f.size;
           if (totalBytes > MAX_TOTAL_ATTACHMENT_BYTES) {
-            return new Response(JSON.stringify({ ok: false, error: "所有圖片總大小不可超過 12 MB" }), {
+            return new Response(JSON.stringify({ ok: false, error: "所有圖片總大小不可超過 24 MB" }), {
               status: 413,
               headers: JSON_HEADERS,
             });
