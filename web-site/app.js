@@ -573,8 +573,11 @@
     document.querySelectorAll("[data-copy-target]").forEach((btn) => {
       btn.addEventListener("click", () => trackEvent("crypto_copy"));
     });
-    document.querySelectorAll('a[href*="ko-fi.com"]').forEach((a) => {
-      a.addEventListener("click", () => trackEvent("kofi_click"));
+    document.addEventListener("click", (ev) => {
+      const target = ev.target;
+      if (target && typeof target.closest === "function" && target.closest('a[href*="ko-fi.com"]')) {
+        trackEvent("kofi_click");
+      }
     });
     document.querySelectorAll('a[href*="github.com"]').forEach((a) => {
       a.addEventListener("click", () => trackEvent("github_click"));
