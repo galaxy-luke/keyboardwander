@@ -555,9 +555,16 @@ section {
 }
 .wallet-warn {
   margin: 0;
-  font-size: 0.8rem !important;
+  padding: 8px 11px;
+  border-radius: var(--radius-sm);
+  border: 1px solid color-mix(in oklab, var(--danger) 42%, transparent);
+  border-inline-start: 4px solid var(--danger);
+  background: var(--clay-bg);
+  color: var(--clay-ink) !important;
+  font-size: 0.82rem !important;
+  font-weight: 700;
   line-height: 1.5;
-  opacity: 0.92;
+  opacity: 1;
 }
 
 /* Architecture Diagram */
