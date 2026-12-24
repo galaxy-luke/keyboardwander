@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2026122401,
-  "published_at": "2026-12-23T16:20:00Z",
+  "manifest_version": 2026122402,
+  "published_at": "2026-12-24T01:05:00Z",
   "app_release": {
-    "android_latest": "1.5.19",
+    "android_latest": "1.5.20",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -11,11 +11,11 @@
   },
   "announcements": [
     {
-      "id": "ann-2026-12-24-v1519",
+      "id": "ann-2026-12-24-v1520",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.19：修復離線語音卸載後記憶體 HUD 快照更新",
-      "body_zh_hant": "修復離線語音服務於閒置 45 秒卸載模型、低記憶體回收或服務銷毀後，效能偵測 HUD 與零個資診斷 JSON 仍停留在高峰舊快照的問題；卸載後即時更新並標示「已卸載」與真實剩餘 PSS／Dirty。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.20：修復長篇連續語音超過 8 秒凍結不出字",
+      "body_zh_hant": "新增純 Kotlin 氣口能量谷底切段器（VoiceSegmentSplitter）：連續語音達 8 秒尚未停頓時，自動於最後 1.4 秒音量最低微氣口分段提交並重置 Silero VAD 與預覽冷卻，支援無限長連續口述不漏字、不斷句且維持低延遲。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }

@@ -26,6 +26,7 @@ import com.keyboardwander.ipc.VoiceAudioMeter
 import com.keyboardwander.ipc.VoiceContract
 import com.keyboardwander.ipc.VoiceErrorClassifier
 import com.keyboardwander.ipc.VoicePreRollRingBuffer
+import com.keyboardwander.ipc.VoiceSegmentSplitter
 import com.keyboardwander.ipc.VoiceTranscriptGuard
 import org.json.JSONObject
 import java.io.File
@@ -74,9 +75,10 @@ class OfflineVoiceService : Service() {
         private const val PREVIEW_INTERVAL_ZIPFORMER_MS = 400L
         private const val PREVIEW_INTERVAL_FIRERED_MS = 420L
         private const val MAX_PREVIEW_COOLDOWN_MS = 2_200L
-        private const val MAX_PREVIEW_SAMPLES_ZIPFORMER = SAMPLE_RATE * 8
-        private const val MAX_PREVIEW_SAMPLES_FIRERED = SAMPLE_RATE * 8
-        private const val FIRERED_PREVIEW_SLOW_CUTOFF_MS = 2_000L
+        private const val AUTO_SPLIT_SAMPLES = SAMPLE_RATE * 8
+        private const val MAX_PREVIEW_SAMPLES_ZIPFORMER = SAMPLE_RATE * 9
+        private const val MAX_PREVIEW_SAMPLES_FIRERED = SAMPLE_RATE * 9
+        private const val FIRERED_PREVIEW_SLOW_CUTOFF_MS = 2_500L
         private const val MIN_PREVIEW_SAMPLES = (SAMPLE_RATE * 0.16f).toInt()
         private const val MIN_COMMIT_SAMPLES = (SAMPLE_RATE * 0.22f).toInt()
         private const val MIN_AUDIBLE_PEAK_RMS = 0.008f
@@ -809,6 +811,123 @@ class OfflineVoiceService : Service() {
             var hasAudioActivity = false
             var hasNewSpeechSinceLastPop = false
 
+            fun enqueueCommitSegment(commitSamples: FloatArray) {
+                val epochForSeg = utteranceEpoch.getAndIncrement()
+                enqueuedCommit = true
+                enqueueDecodeTask(
+                    CancellableDecodeTask(
+                        sessionNonce = sessionNonce,
+                        isTail = false,
+                        isPreview = false,
+                        onRun = {
+                            var commitFailed = false
+                            activeCommitRunning.set(true)
+                            try {
+                                val loadWaitDeadlineMs = SystemClock.elapsedRealtime() + 15_000L
+                                while (modelLoadLatch.count > 0L) {
+                                    if (isSessionKilled(sessionNonce) || activeNonce.get() != sessionNonce) {
+                                        return@CancellableDecodeTask
+                                    }
+                                    if (SystemClock.elapsedRealtime() >= loadWaitDeadlineMs) break
+                                    runCatching { modelLoadLatch.await(100L, TimeUnit.MILLISECONDS) }
+                                }
+                                if (isSessionKilled(sessionNonce) || activeNonce.get() != sessionNonce) return@CancellableDecodeTask
+                                if (modelFailed.get()) {
+                                    commitFailed = true
+                                    decodeErrorEmitted.set(true)
+                                    if (modelErrorEmitted.compareAndSet(false, true)) {
+                                        val code = modelFailCode.get()
+                                        if (code == VoiceContract.ERR_MODEL_MISSING) errorCount++
+                                        val detail = modelFailDetail.get() ?: "模型載入失敗"
+                                        runCatching { callback.onError(sessionNonce, code, detail) }
+                                    }
+                                    return@CancellableDecodeTask
+                                }
+                                val readyOk = modelStore.ensureOfflineRecognizer(
+                                    engineMode = engineMode,
+                                    modelDir = modelDir,
+                                    isCancelled = { isSessionKilled(sessionNonce) || modelFailed.get() },
+                                )
+                                if (!readyOk) {
+                                    if (!isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce && !modelFailed.get()) {
+                                        commitFailed = true
+                                        decodeErrorEmitted.set(true)
+                                        errorCount++
+                                        runCatching { callback.onError(sessionNonce, VoiceContract.ERR_MODEL_MISSING, "離線語音模型檔案缺失") }
+                                    }
+                                    return@CancellableDecodeTask
+                                }
+                                // Reject pure silence / floor-hiss segments without head/tail trimming so soft syllables survive.
+                                if (!hasAudiblePeakRms(commitSamples)) {
+                                    if (previewEmittedEpoch.compareAndSet(epochForSeg, -1) &&
+                                        isSessionStillDeliverable(sessionNonce)
+                                    ) {
+                                        runCatching {
+                                            callback.onTranscript(
+                                                sessionNonce, epochForSeg, 999, VoiceContract.PHASE_FINAL_REPLACE,
+                                                engineMode, "", 0L,
+                                            )
+                                        }
+                                    }
+                                    return@CancellableDecodeTask
+                                }
+                                val text = modelStore.decodeOfflineSamples(commitSamples, engineMode)
+                                lastErrorCode = ""
+                                lastErrorDiag = ""
+                                persistVoiceDiagSnapshot(engineMode, "", "")
+                                if (isSessionStillDeliverable(sessionNonce)) {
+                                    if (text.isNotEmpty()) {
+                                        previewEmittedEpoch.compareAndSet(epochForSeg, -1)
+                                        runCatching {
+                                            callback.onTranscript(
+                                                sessionNonce, epochForSeg, 999, VoiceContract.PHASE_FINAL_REPLACE,
+                                                engineMode, text, modelStore.lastTtftMs,
+                                            )
+                                        }
+                                    } else if (previewEmittedEpoch.compareAndSet(epochForSeg, -1)) {
+                                        runCatching {
+                                            callback.onTranscript(
+                                                sessionNonce, epochForSeg, 999, VoiceContract.PHASE_FINAL_REPLACE,
+                                                engineMode, "", modelStore.lastTtftMs,
+                                            )
+                                        }
+                                    }
+                                }
+                            } catch (t: Throwable) {
+                                commitFailed = true
+                                decodeErrorEmitted.set(true)
+                                Log.e(TAG, "Commit decode failed: ${t.javaClass.simpleName}: ${t.message}", t)
+                                val classified = recordVoiceFailure(t, engineMode, stage = "commit")
+                                if (!isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce) {
+                                    runCatching {
+                                        callback.onError(sessionNonce, VoiceContract.ERR_ENGINE_ERR, classified.userMessage)
+                                    }
+                                }
+                            } finally {
+                                activeCommitRunning.set(false)
+                                NativePcmWipe.scrub(commitSamples)
+                                val hasMoreCommits = decodeQueue.any { it is CancellableDecodeTask && !it.isPreview }
+                                if (!commitFailed && !decodeErrorEmitted.get() && !finishRequested.get() &&
+                                    !hasMoreCommits && !isSessionKilled(sessionNonce) &&
+                                    activeNonce.get() == sessionNonce && recording.get()
+                                ) {
+                                    runCatching { callback.onStateChanged(sessionNonce, VoiceContract.STATE_LISTENING) }
+                                }
+                            }
+                        },
+                        onCancel = {
+                            NativePcmWipe.scrub(commitSamples)
+                            val hasMoreCommits = decodeQueue.any { it is CancellableDecodeTask && !it.isPreview }
+                            if (!decodeErrorEmitted.get() && !finishRequested.get() && !hasMoreCommits &&
+                                !isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce && recording.get()
+                            ) {
+                                runCatching { callback.onStateChanged(sessionNonce, VoiceContract.STATE_LISTENING) }
+                            }
+                        },
+                    ),
+                )
+            }
+
             while (recording.get() && !finishRequested.get() && !decodeErrorEmitted.get() &&
                 activeNonce.get() == sessionNonce && !isSessionKilled(sessionNonce)
             ) {
@@ -1039,123 +1158,43 @@ class OfflineVoiceService : Service() {
                             utterancePreviewPaused.set(false)
                         }
                         if (commitSamples.size >= MIN_COMMIT_SAMPLES && !decodeWorker.isShutdown) {
-                            val epochForSeg = utteranceEpoch.getAndIncrement()
-                            enqueuedCommit = true
-                            enqueueDecodeTask(
-                                CancellableDecodeTask(
-                                    sessionNonce = sessionNonce,
-                                    isTail = false,
-                                    isPreview = false,
-                                    onRun = {
-                                        var commitFailed = false
-                                        activeCommitRunning.set(true)
-                                        try {
-                                            val loadWaitDeadlineMs = SystemClock.elapsedRealtime() + 15_000L
-                                            while (modelLoadLatch.count > 0L) {
-                                                if (isSessionKilled(sessionNonce) || activeNonce.get() != sessionNonce) {
-                                                    return@CancellableDecodeTask
-                                                }
-                                                if (SystemClock.elapsedRealtime() >= loadWaitDeadlineMs) break
-                                                runCatching { modelLoadLatch.await(100L, TimeUnit.MILLISECONDS) }
-                                            }
-                                            if (isSessionKilled(sessionNonce) || activeNonce.get() != sessionNonce) return@CancellableDecodeTask
-                                            if (modelFailed.get()) {
-                                                commitFailed = true
-                                                decodeErrorEmitted.set(true)
-                                                if (modelErrorEmitted.compareAndSet(false, true)) {
-                                                    val code = modelFailCode.get()
-                                                    if (code == VoiceContract.ERR_MODEL_MISSING) errorCount++
-                                                    val detail = modelFailDetail.get() ?: "模型載入失敗"
-                                                    runCatching { callback.onError(sessionNonce, code, detail) }
-                                                }
-                                                return@CancellableDecodeTask
-                                            }
-                                            val readyOk = modelStore.ensureOfflineRecognizer(
-                                                engineMode = engineMode,
-                                                modelDir = modelDir,
-                                                isCancelled = { isSessionKilled(sessionNonce) || modelFailed.get() },
-                                            )
-                                            if (!readyOk) {
-                                                if (!isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce && !modelFailed.get()) {
-                                                    commitFailed = true
-                                                    decodeErrorEmitted.set(true)
-                                                    errorCount++
-                                                    runCatching { callback.onError(sessionNonce, VoiceContract.ERR_MODEL_MISSING, "離線語音模型檔案缺失") }
-                                                }
-                                                return@CancellableDecodeTask
-                                            }
-                                            // Reject pure silence / floor-hiss segments without head/tail trimming so soft syllables survive.
-                                            if (!hasAudiblePeakRms(commitSamples)) {
-                                                if (previewEmittedEpoch.compareAndSet(epochForSeg, -1) &&
-                                                    isSessionStillDeliverable(sessionNonce)
-                                                ) {
-                                                    runCatching {
-                                                        callback.onTranscript(
-                                                            sessionNonce, epochForSeg, 999, VoiceContract.PHASE_FINAL_REPLACE,
-                                                            engineMode, "", 0L,
-                                                        )
-                                                    }
-                                                }
-                                                return@CancellableDecodeTask
-                                            }
-                                            val text = modelStore.decodeOfflineSamples(commitSamples, engineMode)
-                                            lastErrorCode = ""
-                                            lastErrorDiag = ""
-                                            persistVoiceDiagSnapshot(engineMode, "", "")
-                                            if (isSessionStillDeliverable(sessionNonce)) {
-                                                if (text.isNotEmpty()) {
-                                                    previewEmittedEpoch.compareAndSet(epochForSeg, -1)
-                                                    runCatching {
-                                                        callback.onTranscript(
-                                                            sessionNonce, epochForSeg, 999, VoiceContract.PHASE_FINAL_REPLACE,
-                                                            engineMode, text, modelStore.lastTtftMs,
-                                                        )
-                                                    }
-                                                } else if (previewEmittedEpoch.compareAndSet(epochForSeg, -1)) {
-                                                    runCatching {
-                                                        callback.onTranscript(
-                                                            sessionNonce, epochForSeg, 999, VoiceContract.PHASE_FINAL_REPLACE,
-                                                            engineMode, "", modelStore.lastTtftMs,
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        } catch (t: Throwable) {
-                                            commitFailed = true
-                                            decodeErrorEmitted.set(true)
-                                            Log.e(TAG, "Commit decode failed: ${t.javaClass.simpleName}: ${t.message}", t)
-                                            val classified = recordVoiceFailure(t, engineMode, stage = "commit")
-                                            if (!isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce) {
-                                                runCatching {
-                                                    callback.onError(sessionNonce, VoiceContract.ERR_ENGINE_ERR, classified.userMessage)
-                                                }
-                                            }
-                                        } finally {
-                                            activeCommitRunning.set(false)
-                                            NativePcmWipe.scrub(commitSamples)
-                                            val hasMoreCommits = decodeQueue.any { it is CancellableDecodeTask && !it.isPreview }
-                                            if (!commitFailed && !decodeErrorEmitted.get() && !finishRequested.get() &&
-                                                !hasMoreCommits && !isSessionKilled(sessionNonce) &&
-                                                activeNonce.get() == sessionNonce && recording.get()
-                                            ) {
-                                                runCatching { callback.onStateChanged(sessionNonce, VoiceContract.STATE_LISTENING) }
-                                            }
-                                        }
-                                    },
-                                    onCancel = {
-                                        NativePcmWipe.scrub(commitSamples)
-                                        val hasMoreCommits = decodeQueue.any { it is CancellableDecodeTask && !it.isPreview }
-                                        if (!decodeErrorEmitted.get() && !finishRequested.get() && !hasMoreCommits &&
-                                            !isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce && recording.get()
-                                        ) {
-                                            runCatching { callback.onStateChanged(sessionNonce, VoiceContract.STATE_LISTENING) }
-                                        }
-                                    },
-                                ),
-                            )
+                            enqueueCommitSegment(commitSamples)
                         } else {
                             NativePcmWipe.scrub(commitSamples)
                         }
+                    }
+                }
+
+                // Continuous long-speech safety split: if Silero VAD hasn't emitted a segment after 8s
+                // of uninterrupted speech, auto-commit at the quietest micro-breath near the tail so
+                // live previews never freeze, FireRed stays fast, and liveBuf never overflows at 15s.
+                if (asrReady.get() && hasNewSpeechSinceLastPop &&
+                    !interruptRequested.get() && !finishRequested.get() &&
+                    liveLen >= AUTO_SPLIT_SAMPLES
+                ) {
+                    val splitIdx = VoiceSegmentSplitter.findQuietestSplitIndex(liveBuf, liveLen)
+                    val commitSamples = liveBuf.copyOfRange(0, splitIdx)
+                    val rem = (liveLen - splitIdx).coerceAtLeast(0)
+                    if (rem > 0) {
+                        System.arraycopy(liveBuf, splitIdx, liveBuf, 0, rem)
+                    }
+                    liveBuf.fill(0f, rem, liveLen)
+                    liveLen = rem
+                    if (isVadReady) {
+                        modelStore.resetVad()
+                        vadRing.reset { NativePcmWipe.scrub(it) }
+                        vadCaughtUp = false
+                    }
+                    val tailHasAudio = rem > 0 && hasAudiblePeakRms(liveBuf, rem)
+                    hasNewSpeechSinceLastPop = tailHasAudio
+                    hasAudioActivity = tailHasAudio
+                    lastPreviewFinishedMs.set(0L)
+                    lastPreviewDurationMs.set(0L)
+                    utterancePreviewPaused.set(false)
+                    if (commitSamples.size >= MIN_COMMIT_SAMPLES && !decodeWorker.isShutdown) {
+                        enqueueCommitSegment(commitSamples)
+                    } else {
+                        NativePcmWipe.scrub(commitSamples)
                     }
                 }
 
