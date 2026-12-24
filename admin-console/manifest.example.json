@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2026122403,
-  "published_at": "2026-12-24T01:55:00Z",
+  "manifest_version": 2026122404,
+  "published_at": "2026-12-24T04:19:00Z",
   "app_release": {
-    "android_latest": "1.5.21",
+    "android_latest": "1.5.22",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -11,11 +11,11 @@
   },
   "announcements": [
     {
-      "id": "ann-2026-12-24-v1521",
+      "id": "ann-2026-12-24-v1522",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.21：修復嚴格注音混英干擾、右側長按膠囊反轉與剪貼簿清空",
-      "body_zh_hant": "修復關閉注音首碼簡拼時輸入「ㄔㄨ」「ㄊㄢˊㄔㄨ」遭混英回退干擾與點選前綴字丟失尾音；右側按鍵長按多選膠囊改為 Gboard 式左右反轉（如 P p 》 】 』 」）；修復裝甲剪貼簿清空暫存後重吸系統剪貼內容與逾時未依牆鐘時間清除；剪貼簿空狀態明確標示粗體「教學卡片」。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.22：長按多選膠囊升級四區智慧滑選（40/10/10/40）",
+      "body_zh_hant": "單列長按多選膠囊細化為左 40%／中左 10%／中右 10%／右 40% 四區：中左與中右將預設副符號固定於第 2 格並對齊手指正上方，滑選更直覺且長按直接放開仍 100% 維持原副符號。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }

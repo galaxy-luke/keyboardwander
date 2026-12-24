@@ -109,6 +109,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
     private var lpPopupCols = 1
     private var lpPopupRows = 1
     private var lpPopupReversed = false
+    private var lpPopupZone = LongPressPopupMath.AnchorZone.LEFT
     private var lpCellW = 0f
     private var lpCellH = 0f
     private var lpPad = 0f
@@ -950,6 +951,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
         if (bounds == null) {
             lpPopupRect.setEmpty()
         lpPopupReversed = false
+        lpPopupZone = LongPressPopupMath.AnchorZone.LEFT
             return
         }
         lpPopupCols = bounds.cols
@@ -958,6 +960,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
         lpCellH = bounds.cellH
         lpPad = bounds.pad
         lpPopupReversed = bounds.reversed
+        lpPopupZone = bounds.zone
         lpPopupRect.set(bounds.left, bounds.top, bounds.right, bounds.bottom)
     }
 
@@ -975,7 +978,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
         for (i in 0 until count) {
             val row = i / lpPopupCols
             val col = i % lpPopupCols
-            val optIdx = LongPressPopupMath.optionIndexForCell(row, col, count, lpPopupCols, lpPopupRows, lpPopupReversed)
+            val optIdx = LongPressPopupMath.optionIndexForCell(row, col, count, lpPopupCols, lpPopupRows, lpPopupReversed, lpPopupZone)
             val cLeft = lpPopupRect.left + lpPad + col * lpCellW
             val cTop = lpPopupRect.top + lpPad + row * lpCellH
             val cRight = cLeft + lpCellW
@@ -1524,6 +1527,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
                         pad = lpPad,
                         density = density,
                         reversed = lpPopupReversed,
+                        zone = lpPopupZone,
                     )
                     longPressPopupDragged = unlocked
                     if (nextIdx != longPressPopupIndex) {
@@ -1757,6 +1761,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
         longPressPopupDragged = false
         lpPopupRect.setEmpty()
         lpPopupReversed = false
+        lpPopupZone = LongPressPopupMath.AnchorZone.LEFT
         repeatFired = false
         quickFlickActive = false
         quickFlickPeeking = false

@@ -14,6 +14,31 @@ internal object LongPressPopupMath {
 
     const val DRAG_UNLOCK_DP = 14f
 
+    /**
+     * Horizontal 4-zone split (40% / 10% / 10% / 40%) for single-row long-press capsules:
+     *  - LEFT (<40%):          [0, 1, 2, ...]          — default opt0 at col 0, extend right
+     *  - CENTER_LEFT (40-50%): [1, 0, 2, ...]          — default opt0 at col 1, 1 step left + rest right
+     *  - CENTER_RIGHT (50-60%):[..., 2, 0, 1]          — default opt0 at col n-2, 1 step right + rest left
+     *  - RIGHT (>=60%):        [..., 2, 1, 0]          — default opt0 at col n-1, extend left
+     */
+    enum class AnchorZone {
+        LEFT,
+        CENTER_LEFT,
+        CENTER_RIGHT,
+        RIGHT,
+    }
+
+    fun resolveAnchorZone(anchorCenterX: Float, viewWidth: Float): AnchorZone {
+        if (viewWidth <= 0f) return AnchorZone.LEFT
+        val ratio = (anchorCenterX / viewWidth).coerceIn(0f, 1f)
+        return when {
+            ratio < 0.40f -> AnchorZone.LEFT
+            ratio < 0.50f -> AnchorZone.CENTER_LEFT
+            ratio < 0.60f -> AnchorZone.CENTER_RIGHT
+            else -> AnchorZone.RIGHT
+        }
+    }
+
     data class PopupBounds(
         val left: Float,
         val top: Float,
@@ -25,6 +50,7 @@ internal object LongPressPopupMath {
         val cellH: Float,
         val pad: Float,
         val reversed: Boolean = false,
+        val zone: AnchorZone = AnchorZone.LEFT,
     )
 
     fun optionIndexForCell(
@@ -34,12 +60,32 @@ internal object LongPressPopupMath {
         cols: Int,
         rows: Int,
         reversed: Boolean,
+        zone: AnchorZone = if (reversed) AnchorZone.RIGHT else AnchorZone.LEFT,
     ): Int {
         if (optionCount <= 0) return 0
-        val idx = if (reversed && rows <= 1) {
-            (optionCount - 1) - col
-        } else {
-            row * cols + col
+        if (rows > 1) return (row * cols + col).coerceIn(0, optionCount - 1)
+        val idx = when (zone) {
+            AnchorZone.LEFT -> col
+            AnchorZone.CENTER_LEFT -> if (optionCount >= 2) {
+                when (col) {
+                    0 -> 1
+                    1 -> 0
+                    else -> col
+                }
+            } else {
+                0
+            }
+            AnchorZone.CENTER_RIGHT -> if (optionCount >= 2) {
+                val fromRight = (optionCount - 1) - col
+                when (fromRight) {
+                    0 -> 1
+                    1 -> 0
+                    else -> fromRight
+                }
+            } else {
+                0
+            }
+            AnchorZone.RIGHT -> (optionCount - 1) - col
         }
         return idx.coerceIn(0, optionCount - 1)
     }
@@ -75,13 +121,23 @@ internal object LongPressPopupMath {
         }
         val totalW = cols * cellW + pad * 2f
         val totalH = rows * cellH + pad * 2f
-        // Gboard-style edge ergonomics: single-row multi-option capsules on the right half of the
-        // keyboard anchor index 0 at the rightmost cell directly above the key and extend leftward.
-        val reversed = (rows == 1 && optionCount > 1 && anchorCenterX > viewWidth * 0.5f)
-        val left = if (reversed) {
-            val preferredRight = anchorCenterX + cellW * 0.5f + pad
-            val maxLeft = (viewWidth - totalW - margin).coerceAtLeast(margin)
-            (preferredRight - totalW).coerceIn(margin, maxLeft)
+        // Gboard-style 4-zone ergonomics (40% / 10% / 10% / 40%) for single-row capsules.
+        // Anchors index 0 (backward-compatible default symbol) directly above the pressed key.
+        val zone = if (rows == 1 && optionCount > 1) {
+            resolveAnchorZone(anchorCenterX, viewWidth)
+        } else {
+            AnchorZone.LEFT
+        }
+        val reversed = (zone == AnchorZone.CENTER_RIGHT || zone == AnchorZone.RIGHT)
+        val maxLeft = (viewWidth - totalW - margin).coerceAtLeast(margin)
+        val left = if (rows == 1 && optionCount > 1) {
+            val preferredLeft = when (zone) {
+                AnchorZone.LEFT -> anchorCenterX - cellW * 0.5f - pad
+                AnchorZone.CENTER_LEFT -> anchorCenterX - cellW * 1.5f - pad
+                AnchorZone.CENTER_RIGHT -> (anchorCenterX + cellW * 1.5f + pad) - totalW
+                AnchorZone.RIGHT -> (anchorCenterX + cellW * 0.5f + pad) - totalW
+            }
+            preferredLeft.coerceIn(margin, maxLeft)
         } else {
             val cx = if (viewWidth > totalW + margin * 2f) {
                 anchorCenterX.coerceIn(totalW * 0.5f + margin, viewWidth - totalW * 0.5f - margin)
@@ -106,6 +162,7 @@ internal object LongPressPopupMath {
             cellH = cellH,
             pad = pad,
             reversed = reversed,
+            zone = zone,
         )
     }
 
@@ -131,6 +188,7 @@ internal object LongPressPopupMath {
         pad: Float,
         density: Float,
         reversed: Boolean = false,
+        zone: AnchorZone = if (reversed) AnchorZone.RIGHT else AnchorZone.LEFT,
     ): Pair<Boolean, Int> {
         if (optionCount <= 0 || cellW <= 0f || cellH <= 0f) return alreadyDragged to 0
         val unlocked = alreadyDragged || hypot(curX - downX, curY - downY) >= DRAG_UNLOCK_DP * density
@@ -143,7 +201,7 @@ internal object LongPressPopupMath {
         } else {
             ((curY - (boundsTop + pad)) / cellH).toInt().coerceIn(0, (rows - 1).coerceAtLeast(0))
         }
-        val nextIdx = optionIndexForCell(row, col, optionCount, cols, rows, reversed)
+        val nextIdx = optionIndexForCell(row, col, optionCount, cols, rows, reversed, zone)
         return true to nextIdx
     }
 }

@@ -377,5 +377,96 @@ class QuickInputLayoutTest {
             density = density,
         )!!
         assertFalse(gridBounds.reversed)
+        assertEquals(LongPressPopupMath.AnchorZone.LEFT, gridBounds.zone)
+    }
+
+    @Test
+    fun fourZoneLongPressCapsule_40_10_10_40_placesDefaultAboveKeyAndPreservesCompatibility() {
+        val density = 3f
+        val viewW = 360f * density
+        val opts = listOf("」", "』", "】", "》", "p", "P")
+
+        fun visual(anchorFrac: Float): Pair<LongPressPopupMath.PopupBounds, List<String>> {
+            val b = LongPressPopupMath.computeBounds(
+                optionCount = opts.size,
+                gridCols = 0,
+                anchorCenterX = viewW * anchorFrac,
+                anchorTop = 60f * density,
+                viewWidth = viewW,
+                viewHeight = 260f * density,
+                density = density,
+            )!!
+            val order = (0 until opts.size).map { col ->
+                opts[LongPressPopupMath.optionIndexForCell(0, col, opts.size, b.cols, b.rows, b.reversed, b.zone)]
+            }
+            return b to order
+        }
+
+        // Left 40% (e.g. 20%): default index 0 ("」") at col 0, extends right
+        val (bL, vL) = visual(0.20f)
+        assertEquals(LongPressPopupMath.AnchorZone.LEFT, bL.zone)
+        assertEquals(listOf("」", "』", "】", "》", "p", "P"), vL)
+
+        // Center-Left 10% (40%..50%, e.g. 45%): default index 0 ("」") at col 1, 1 step left = "』"
+        val (bCL, vCL) = visual(0.45f)
+        assertEquals(LongPressPopupMath.AnchorZone.CENTER_LEFT, bCL.zone)
+        assertFalse(bCL.reversed)
+        assertEquals(listOf("』", "」", "】", "》", "p", "P"), vCL)
+
+        // Center-Right 10% (50%..60%, e.g. 55%): reversed, default index 0 ("」") at col n-2, 1 step right = "』"
+        val (bCR, vCR) = visual(0.55f)
+        assertEquals(LongPressPopupMath.AnchorZone.CENTER_RIGHT, bCR.zone)
+        assertTrue(bCR.reversed)
+        assertEquals(listOf("P", "p", "》", "】", "」", "』"), vCR)
+
+        // Right 40% (e.g. 95%): reversed, default index 0 ("」") at col n-1, extends left
+        val (bR, vR) = visual(0.95f)
+        assertEquals(LongPressPopupMath.AnchorZone.RIGHT, bR.zone)
+        assertTrue(bR.reversed)
+        assertEquals(listOf("P", "p", "》", "】", "』", "」"), vR)
+
+        // Verify dragging to col 0 on CENTER_LEFT selects "』" (logical index 1)
+        val (_, idxCL0) = LongPressPopupMath.resolveSelection(
+            curX = bCL.left + bCL.pad + bCL.cellW * 0.5f,
+            curY = bCL.top + bCL.cellH * 0.5f,
+            downX = viewW * 0.45f,
+            downY = 70f * density,
+            alreadyDragged = true,
+            currentIndex = 0,
+            optionCount = opts.size,
+            boundsLeft = bCL.left,
+            boundsTop = bCL.top,
+            cols = bCL.cols,
+            rows = bCL.rows,
+            cellW = bCL.cellW,
+            cellH = bCL.cellH,
+            pad = bCL.pad,
+            density = density,
+            reversed = bCL.reversed,
+            zone = bCL.zone,
+        )
+        assertEquals("』", opts[idxCL0])
+
+        // Verify dragging to rightmost cell on CENTER_RIGHT selects "』" (logical index 1)
+        val (_, idxCRLast) = LongPressPopupMath.resolveSelection(
+            curX = bCR.left + bCR.pad + bCR.cellW * 5.5f,
+            curY = bCR.top + bCR.cellH * 0.5f,
+            downX = viewW * 0.55f,
+            downY = 70f * density,
+            alreadyDragged = true,
+            currentIndex = 0,
+            optionCount = opts.size,
+            boundsLeft = bCR.left,
+            boundsTop = bCR.top,
+            cols = bCR.cols,
+            rows = bCR.rows,
+            cellW = bCR.cellW,
+            cellH = bCR.cellH,
+            pad = bCR.pad,
+            density = density,
+            reversed = bCR.reversed,
+            zone = bCR.zone,
+        )
+        assertEquals("』", opts[idxCRLast])
     }
 }
