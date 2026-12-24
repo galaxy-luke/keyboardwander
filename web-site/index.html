@@ -175,7 +175,7 @@
           <article class="card">
             <span class="tag">個人詞庫 ＆ 自動學習</span>
             <h3>個人自造詞庫、自動收錄、語音糾錯與外部匯入</h3>
-            <p>支援<strong>個人自造詞庫（最高 10,000 筆）</strong>、<strong>自動收錄常用詞</strong>（注音重複輸入 2–6 字詞滿 3 次自動加密收入，標示「自動」標籤，可隨時開關與一鍵清除）與<strong>語音退格糾錯學習</strong>（語音上屏 12 秒內退格改打同音詞滿 2 次自動學會替換規則，絕不污染錯字；密碼／裝甲／隱身態一律凍結）。亦支援純文字外部字典（<code>kw-dict-v1</code>）僅於記憶體解析並以 SQLCipher AES-256 加密匯入、本機 <code>.fkdict</code> 擴充詞包與一鍵回滾，候選詞長按即可單筆忘詞。</p>
+            <p>支援<strong>個人自造詞庫（最高 10,000 筆）</strong>、<strong>自動收錄常用詞</strong>（注音重複輸入 2–6 字詞滿 3 次自動加密收入，標示「自動」標籤，可隨時開關與一鍵清除）與<strong>語音退格糾錯學習</strong>（語音上屏 12 秒內退格改打同音詞滿 2 次自動學會替換規則，絕不污染錯字；密碼／裝甲／隱身態一律凍結）。<strong>長按候選詞</strong>即可<strong>「學 ↔ 忘」智慧切換</strong>（未學過的完整 2–6 字注音詞立即寫入加密詞庫並熱重載，免重打 3 次；已學過的詞再長按即可一鍵忘記），並於鍵盤上方最上層顯示<strong>懸浮自動淡出提示膠囊（2.4 秒，不佔空間）</strong>；亦支援純文字外部字典（<code>kw-dict-v1</code>）僅於記憶體解析並以 SQLCipher AES-256 加密匯入與本機 <code>.fkdict</code> 擴充詞包。</p>
           </article>
           <article class="card">
             <span class="tag">手感音效 ＆ 記憶隔離</span>
@@ -558,9 +558,9 @@
                   <td data-label="效果說明">提供兩款單引擎 100% 離線語音（中階 Zipformer-CTC 2025 ~350 MB／旗艦 FireRedASR2-CTC ~740 MB）；手動停止錄音立即恢復含剪貼簿的頂部工具列；自主切換 Google 系統語音後仍於鍵盤內建語音列即時轉寫</td>
                 </tr>
                 <tr>
-                  <td class="swipe-card-title"><strong>單筆忘記學習權重 ＆ 風格切換</strong></td>
-                  <td data-label="使用方式或設定路徑">候選列<strong>長按詞卡</strong>、<code>[123]</code> 八方向十字軸選用「選字風格」，或 <code>進階</code> → <code>加密個人字典 ＆ 換機備份 (.keyboardwanderbak)</code></td>
-                  <td data-label="效果說明">精準忘記單筆個人學習詞頻（裝甲／密碼態封鎖）；每 App 僅於 RAM 獨立記憶均衡／聊天口語／書面正式風格與中英／繁簡狀態</td>
+                  <td class="swipe-card-title"><strong>候選詞長按「學 ↔ 忘」＆ 風格切換（v1.5.24+）</strong></td>
+                  <td data-label="使用方式或設定路徑">注音組字時於候選列<strong>長按詞卡約 0.5 秒</strong>；<code>[123]</code> 八方向十字軸選用「選字風格」</td>
+                  <td data-label="效果說明">未學過的完整 2–6 字注音詞立即寫入加密個人詞庫並熱重載（免重打 3 次）；已學過的詞同步忘記學習偏好與詞條（不誤刪外部詞庫）。回饋改採<strong>鍵盤最上層懸浮膠囊</strong>（2.4 秒自動淡出，不受工具列或剪貼簿膠囊影響）；每 App 僅於 RAM 獨立記憶均衡／聊天口語／書面正式風格</td>
                 </tr>
                 <tr>
                   <td class="swipe-card-title"><strong>觸覺波形、機械音效 ＆ 口語標點</strong></td>
@@ -654,13 +654,23 @@
               </div>
 
               <div class="dict-subbox">
+                <strong>免打 3 次：候選詞長按「學 ↔ 忘」＋懸浮提示（v1.5.24+）</strong>
+                <p>在注音組字時看到目標 <strong>2–6 字純中文詞</strong>，直接<strong>長按候選詞約 0.5 秒</strong>：沒學過會立刻加入加密個人詞庫並熱重載，已學過則一鍵忘記（再長按一次即可反悔）。鍵盤最上層會顯示<strong>懸浮自動淡出膠囊（2.4 秒，不佔空間）</strong>：</p>
+                <div class="dict-chips" style="margin-top:8px;">
+                  <span class="dict-toast" style="margin:0;">已立即學習：阿薩斯</span>
+                  <span class="dict-toast" style="margin:0;">已忘記學習：阿薩斯</span>
+                </div>
+                <p class="dict-note" style="margin-top:6px;">不誤刪外部匯入詞庫；於聯想詞列或捷徑詞長按也會清楚提示；密碼／裝甲／隱身態一律凍結。</p>
+              </div>
+
+              <div class="dict-subbox">
                 <strong>語音念錯也能自動學（2 次就記住）</strong>
                 <p>語音輸出「啊卅司」後，<strong>12 秒內</strong>按退格刪掉並手動補打「阿薩斯」（一次打完或 1 字 1 字選都支援），重複 <strong>2 次</strong>即同時學會「語音自動替換規則」與「注音個人詞庫」。</p>
               </div>
 
               <ul class="dict-tips">
-                <li><strong>隱私防護</strong>：進入密碼框、銀行／錢包自動裝甲或手動「隱身模式」時，自動學詞會立刻暫停。</li>
-                <li><strong>想忘記單詞</strong>：在候選列<strong>長按字卡</strong>即可單筆忘記，或到設定頁一鍵清除自動收錄詞。</li>
+                <li><strong>隱私防護</strong>：進入密碼框、銀行／錢包自動裝甲或手動「隱身模式」時，長按學詞與自動學詞會立刻暫停。</li>
+                <li><strong>批量管理</strong>：除了在候選列長按單詞「學 ↔ 忘」，也可到設定頁一鍵清除自動收錄詞。</li>
               </ul>
             </article>
 
