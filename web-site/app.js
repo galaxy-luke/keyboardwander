@@ -916,4 +916,39 @@
 
     updateShotControls();
   }
+
+  // 7. Smoothly lift the floating Ko-fi button above the footer into the #contact <-> footer gap
+  const siteFooter = document.querySelector(".site-footer");
+  if (siteFooter) {
+    let kofiRaf = 0;
+    const syncKofiAboveFooter = () => {
+      kofiRaf = 0;
+      const targets = document.querySelectorAll(
+        ".floatingchat-container-wrap, .floatingchat-container-wrap-mobi, .floating-chat-kofi-popup-iframe, .floating-chat-kofi-popup-iframe-mobi",
+      );
+      if (!targets.length) return;
+      const footerTop = siteFooter.getBoundingClientRect().top;
+      const overlap = Math.max(0, Math.round(window.innerHeight - footerTop));
+      const liftPx = overlap > 0 ? overlap + 12 : 0;
+      const tf = liftPx > 0 ? `translateY(-${liftPx}px)` : "";
+      targets.forEach((el) => {
+        if (el.style.transform !== tf) el.style.transform = tf;
+      });
+    };
+    const scheduleKofiSync = () => {
+      if (!kofiRaf) kofiRaf = window.requestAnimationFrame(syncKofiAboveFooter);
+    };
+    window.addEventListener("scroll", scheduleKofiSync, { passive: true });
+    window.addEventListener("resize", scheduleKofiSync);
+    if (typeof MutationObserver !== "undefined") {
+      const mo = new MutationObserver(() => {
+        if (document.querySelector(".floatingchat-container-wrap, .floatingchat-container-wrap-mobi")) {
+          scheduleKofiSync();
+        }
+      });
+      mo.observe(document.body, { childList: true });
+      window.setTimeout(() => { mo.disconnect(); scheduleKofiSync(); }, 10000);
+    }
+    scheduleKofiSync();
+  }
 })();

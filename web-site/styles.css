@@ -921,10 +921,14 @@ textarea { min-block-size: 128px; resize: vertical; }
 }
 
 /* Footer */
+/* Leave generous open lane between #contact and footer so the floating Ko-fi pill parks cleanly above the footer */
+#contact {
+  padding-bottom: 112px;
+}
 .site-footer {
   border-top: 1.2px solid var(--border);
   background: var(--surface-2);
-  padding-block: 30px 44px;
+  padding-block: 34px 48px;
   color: var(--text-muted);
   font-size: 0.88rem;
 }
@@ -1723,6 +1727,13 @@ textarea { min-block-size: 128px; resize: vertical; }
 .floatingchat-container,
 .floatingchat-container-mobi {
   width: 220px !important;
+}
+.floatingchat-container-wrap,
+.floatingchat-container-wrap-mobi,
+.floating-chat-kofi-popup-iframe,
+.floating-chat-kofi-popup-iframe-mobi {
+  will-change: transform;
+  transition: transform 0.08s linear;
 }
 #kofiInlineSlot a.kofi-button span.kofitext,
 #kofiInlineSlot a.kofi-button:hover span.kofitext,
