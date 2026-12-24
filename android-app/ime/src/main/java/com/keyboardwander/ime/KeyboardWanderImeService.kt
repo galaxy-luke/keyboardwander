@@ -43,6 +43,8 @@ import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.keyboardwander.coreffi.NativeCoreEngine
+import com.keyboardwander.pixelboard.PixelBoardController
+import com.keyboardwander.pixelboard.PixelBoardOverlayView
 import com.keyboardwander.ipc.AutoDictLearner
 import com.keyboardwander.ipc.EmailHistoryStore
 import com.keyboardwander.ipc.EncryptedUserDb
@@ -119,6 +121,9 @@ class KeyboardWanderImeService : InputMethodService() {
     private lateinit var bopomofoPillScroll: HorizontalScrollView
     private lateinit var bopomofoPillContainer: LinearLayout
     private lateinit var floatingToastPill: TextView
+    private var pixelBoardController: PixelBoardController? = null
+    private var pixelBoardOverlayView: PixelBoardOverlayView? = null
+    private var pixelTailBuf: String = ""
     private val floatingToastClearRunnable = Runnable { hideFloatingToast() }
     private val bopomofoChips = ArrayList<TextView>(12)
     private var lastBopomofoRenderKey: String = ""
@@ -737,12 +742,61 @@ class KeyboardWanderImeService : InputMethodService() {
         if (text.isEmpty() || armorActive || isPasswordField) {
             lastCommittedTail = ""
             lastCommittedTailValid = false
+            pixelTailBuf = ""
             return
         }
         val combined = lastCommittedTail + text
         lastCommittedTail = if (combined.length > 6) combined.takeLast(6) else combined
         lastCommittedTailValid = true
         lastCommitAtMs = SystemClock.elapsedRealtime()
+        maybeTriggerPixelBoard(text)
+    }
+
+    private fun maybeTriggerPixelBoard(justCommitted: String) {
+        val blocked = armorActive || isPasswordField || manualIncognito || !isUserUnlockedSafe()
+        if (!prefs.pixelBoardEnabled || blocked) {
+            pixelTailBuf = ""
+            return
+        }
+        val merged = pixelTailBuf + justCommitted
+        pixelTailBuf = if (merged.length > 16) merged.takeLast(16) else merged
+        val ctrl = pixelBoardController ?: PixelBoardController(this).also { pixelBoardController = it }
+        val matched = ctrl.matchCommitted(pixelTailBuf, enabled = true, blocked = false) ?: return
+        pixelTailBuf = ""
+        hideFloatingToast(immediate = true)
+        pixelBoardOverlayView?.let { ov ->
+            ov.bringToFront()
+            ov.play(matched)
+        }
+    }
+
+    private fun togglePixelBoardDevMode(ic: android.view.inputmethod.InputConnection) {
+        val deleteCount = pixelBoardController?.secretPrefixDeleteCount ?: 8
+        ic.deleteSurroundingText(deleteCount, 0)
+        val nextEnabled = !(prefs.pixelBoardDevUnlocked && prefs.pixelBoardEnabled)
+        prefs = KeyboardWanderPrefs.updateAtomic(this) { cur ->
+            cur.copy(pixelBoardDevUnlocked = true, pixelBoardEnabled = nextEnabled)
+        }
+        pixelTailBuf = ""
+        if (nextEnabled) {
+            showFloatingToast("已開啟像素白板（開發者模式）", autoDismissMs = 1_500L)
+            val ctrl = pixelBoardController ?: PixelBoardController(this).also { pixelBoardController = it }
+            ctrl.reloadIfNeeded()
+            ctrl.previewSampleItem()?.let { sample ->
+                mainHandler.postDelayed({
+                    if (prefs.pixelBoardEnabled && !armorActive && !isPasswordField) {
+                        hideFloatingToast(immediate = true)
+                        pixelBoardOverlayView?.let { ov ->
+                            ov.bringToFront()
+                            ov.play(sample)
+                        }
+                    }
+                }, 1_650L)
+            }
+        } else {
+            pixelBoardOverlayView?.dismiss(immediate = true)
+            showFloatingToast("已關閉像素白板（開發者模式）", autoDismissMs = 2_200L)
+        }
     }
 
     private fun syncOverlayPacksOnDbThread(eng: NativeCoreEngine, stamp: String) {
@@ -1838,6 +1892,18 @@ class KeyboardWanderImeService : InputMethodService() {
                     marginEnd = (12f * d).toInt()
                 },
             )
+            val pv = PixelBoardOverlayView(this@KeyboardWanderImeService)
+            pixelBoardOverlayView = pv
+            addView(
+                pv,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM,
+                ).apply {
+                    bottomMargin = (2f * d).toInt()
+                },
+            )
         }
         imeStack = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -2016,6 +2082,12 @@ class KeyboardWanderImeService : InputMethodService() {
             }
             floatingToastPill.setTextColor(palette.accentText)
         }
+        pixelBoardOverlayView?.applyColors(
+            bgColor = palette.imeCandidateBg,
+            onColor = palette.keyMainText,
+            offColor = (palette.keyMainText and 0x00FFFFFF) or 0x1E000000,
+            borderColor = palette.accentBg,
+        )
         if (::resizeReadoutPill.isInitialized) {
             val borderPx = (1.5f * resources.displayMetrics.density).toInt().coerceAtLeast(1)
             (resizeReadoutPill.background as? GradientDrawable)?.apply {
@@ -2395,6 +2467,9 @@ class KeyboardWanderImeService : InputMethodService() {
         if (::perfHud.isInitialized) perfHud.setHudActive(false)
         if (::topToolbar.isInitialized) topToolbar.showStatus(null)
         hideFloatingToast(immediate = true)
+        pixelBoardOverlayView?.dismiss(immediate = true)
+        pixelBoardController?.resetSecretBuffer()
+        pixelTailBuf = ""
         closeResizeOverlay()
         closeTranslateMode(commitPending = true)
         closeVoiceModelPromptPanel()
@@ -4030,6 +4105,16 @@ class KeyboardWanderImeService : InputMethodService() {
                 if (key.literal in setOf(",", ";", "，", "。", "；", "、")) {
                     maybeRecordEmailBeforeCursor()
                 }
+                val inNumericPad = mode == KeyboardMode.NUMPAD ||
+                    mode == KeyboardMode.SYMBOLS_123 ||
+                    mode == KeyboardMode.SYMBOLS_MORE
+                val secretAllowed = inNumericPad && !armorActive && !isPasswordField && !manualIncognito && isUserUnlockedSafe()
+                val secretCtrl = pixelBoardController ?: PixelBoardController(this).also { pixelBoardController = it }
+                if (secretCtrl.onNumericSymbolKey(key.literal, allowed = secretAllowed)) {
+                    flushTypingAutoLearn()
+                    togglePixelBoardDevMode(ic)
+                    return
+                }
                 flushTypingAutoLearn()
                 ic.commitText(key.literal, 1)
                 recordLocalCommittedTail(key.literal)
@@ -4066,7 +4151,14 @@ class KeyboardWanderImeService : InputMethodService() {
                         ic.commitText("", 1)
                         lastCommittedTail = ""
                         lastCommittedTailValid = false
+                        pixelTailBuf = ""
+                        pixelBoardController?.resetSecretBuffer()
                     } else {
+                        pixelBoardController?.onSecretBackspace()
+                        if (pixelTailBuf.isNotEmpty()) {
+                            val newPLen = Character.offsetByCodePoints(pixelTailBuf, pixelTailBuf.length, -1)
+                            pixelTailBuf = pixelTailBuf.substring(0, newPLen)
+                        }
                         val deletedChar = if (lastCommittedTail.isNotEmpty()) {
                             val newLen = Character.offsetByCodePoints(lastCommittedTail, lastCommittedTail.length, -1)
                             val ch = lastCommittedTail.substring(newLen)
@@ -5231,6 +5323,7 @@ class KeyboardWanderImeService : InputMethodService() {
 
     private fun showFloatingToast(message: String, autoDismissMs: Long = 2_400L) {
         if (!::floatingToastPill.isInitialized || message.isBlank()) return
+        pixelBoardOverlayView?.dismiss(immediate = true)
         mainHandler.removeCallbacks(floatingToastClearRunnable)
         floatingToastPill.animate().cancel()
         floatingToastPill.text = message

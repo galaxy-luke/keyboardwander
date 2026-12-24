@@ -25,12 +25,14 @@
         <button id="psImportBtn" type="button" class="ps-btn sec">匯入 .kwpixel.json</button>
         <input id="psImportInput" type="file" accept=".json,.kwpixel.json,application/json" hidden />
         <button id="psCopyJsonBtn" type="button" class="ps-btn sec">複製 JSON</button>
+        <button id="psPushR2Btn" type="button" class="ps-btn sec">上傳推送至 R2</button>
+        <button id="psSendManifestBtn" type="button" class="ps-btn sec" hidden>帶入推播草稿 →</button>
         <button id="psExportBtn" type="button" class="ps-btn primary">匯出 .kwpixel.json</button>
       </div>
     </header>
 
     <div id="psStatusBar" class="ps-status-bar" role="status" aria-live="polite">
-      已載入內建 10 組經典液晶點陣範例包 · 點擊左側圖案編輯，或於右下打字測試觸發動畫。
+      已載入預設 6 款開發者點陣圖（小馬、台灣、聖誕樹、小鴨、機車、薩爾達）· 僅於手機數字鍵盤輸入 *7533967# 開啟像素白板的使用者會收到推播。
     </div>
 
     <main class="ps-grid">
@@ -45,7 +47,7 @@
         </div>
 
         <details class="ps-meta-box">
-          <summary>圖包中繼資料（<span id="psPackSummary">classic-lcd-v1 · v1.0.0</span>）</summary>
+          <summary>圖包中繼資料（<span id="psPackSummary">classic-lcd-v1 · v1.1.0</span>）</summary>
           <div class="ps-field-grid">
             <label>
               <span>Pack ID (小寫英數與 -)</span>
@@ -81,8 +83,8 @@
       <section class="ps-panel ps-editor">
         <div class="ps-panel-head">
           <div>
-            <h2 id="psEditorTitle">心跳愛心</h2>
-            <div id="psGridBadge" class="ps-muted-sm">11 × 7 · 2 影格 · 4 FPS</div>
+            <h2 id="psEditorTitle">小馬</h2>
+            <div id="psGridBadge" class="ps-muted-sm">16 × 10 · 2 影格 · 4 FPS</div>
           </div>
           <div class="ps-btn-row">
             <button id="psDupItemBtn" type="button" class="ps-btn sm sec">複製圖案</button>

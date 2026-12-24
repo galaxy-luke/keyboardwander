@@ -1,0 +1,68 @@
+package com.keyboardwander.pixelboard
+
+/**
+ * Pure declarative Casio LCD / Yijing monochrome dot-matrix models (`kw-pixel-v1`).
+ * Matches `shared/pixel-board/kw-pixel-v1.schema.json`.
+ */
+object PixelBoardLimits {
+    const val SCHEMA_VERSION = "kw-pixel-v1"
+    const val MAX_PACK_BYTES = 262_144 // 256 KiB
+    const val MAX_ITEMS = 200
+    const val MIN_COLS = 3
+    const val MAX_COLS = 32
+    const val MIN_ROWS = 3
+    const val MAX_ROWS = 12
+    const val MAX_FRAMES = 16
+    const val MIN_FPS = 1
+    const val MAX_FPS = 12
+    const val MIN_DURATION_MS = 600
+    const val MAX_DURATION_MS = 5_000
+    const val MAX_TRIGGERS = 16
+    const val MAX_TRIGGER_LEN = 16
+
+    const val BUILTIN_ASSET_PATH = "pixel-board/classic-v1.kwpixel.json"
+    const val CUSTOM_PACK_DIR = "pixel-board"
+    const val CUSTOM_PACK_FILE = "custom.kwpixel.json"
+}
+
+enum class PixelRenderStyle {
+    LCD_SQUARE,
+    LCD_ROUND,
+    MATRIX_DOT;
+
+    companion object {
+        fun fromJson(raw: String?): PixelRenderStyle = when (raw) {
+            "lcd_round" -> LCD_ROUND
+            "matrix_dot" -> MATRIX_DOT
+            else -> LCD_SQUARE
+        }
+    }
+}
+
+data class PixelFrame(
+    val rows: List<String>,
+)
+
+data class PixelItem(
+    val id: String,
+    val name: String,
+    val category: String,
+    val triggers: List<String>,
+    val cols: Int,
+    val rows: Int,
+    val fps: Int,
+    val durationMs: Int,
+    val loop: Boolean,
+    val style: PixelRenderStyle,
+    val frames: List<PixelFrame>,
+)
+
+data class PixelPack(
+    val packId: String,
+    val version: String,
+    val title: String,
+    val description: String,
+    val author: String,
+    val license: String,
+    val items: List<PixelItem>,
+)

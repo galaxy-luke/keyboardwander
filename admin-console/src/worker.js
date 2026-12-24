@@ -1141,6 +1141,104 @@ export default {
         return new Response(JSON.stringify({ ok: true }), { status: 200, headers: adminHeaders });
       }
 
+      // 5d0. List uploaded kw-pixel-v1 packs from R2 (admin-only)
+      if (request.method === "GET" && path === "/api/admin/pixel-packs") {
+        if (!env.PACKS_BUCKET) {
+          return new Response(JSON.stringify({ packs: [] }), { status: 200, headers: adminHeaders });
+        }
+        const obj = await env.PACKS_BUCKET.get("pixel-packs/index.json");
+        const index = obj ? await obj.json().catch(() => ({ packs: [] })) : { packs: [] };
+        return new Response(JSON.stringify({ packs: Array.isArray(index.packs) ? index.packs : [] }), {
+          status: 200,
+          headers: adminHeaders,
+        });
+      }
+
+      // 5d1. Validate & upload declarative kw-pixel-v1 pack to R2 for developer-mode opt-in push
+      if (request.method === "POST" && path === "/api/admin/pixel-pack") {
+        if (!env.PACKS_BUCKET) {
+          return new Response(JSON.stringify({ ok: false, error: "r2_not_bound" }), { status: 500, headers: adminHeaders });
+        }
+        const raw = await request.text();
+        const rawBytes = new TextEncoder().encode(raw);
+        if (rawBytes.length === 0 || rawBytes.length > 262144) {
+          return new Response(JSON.stringify({ ok: false, error: "pixel_pack_size_invalid" }), { status: 413, headers: adminHeaders });
+        }
+        let pack;
+        try {
+          pack = JSON.parse(raw);
+        } catch {
+          return new Response(JSON.stringify({ ok: false, error: "invalid_json" }), { status: 400, headers: adminHeaders });
+        }
+        const packId = String(pack?.pack_id || "").trim();
+        const version = String(pack?.version || "").trim();
+        const title = String(pack?.title || "").trim();
+        if (
+          pack?.schema !== "kw-pixel-v1" ||
+          !/^[a-z0-9][a-z0-9-]{1,47}$/.test(packId) ||
+          !/^[0-9]+\.[0-9]+\.[0-9]+$/.test(version) ||
+          !title || title.length > 64 ||
+          !Array.isArray(pack?.items) || pack.items.length === 0 || pack.items.length > 200
+        ) {
+          return new Response(JSON.stringify({ ok: false, error: "invalid_kw_pixel_v1_schema" }), { status: 400, headers: adminHeaders });
+        }
+        for (const item of pack.items) {
+          const cols = Number(item?.cols);
+          const rows = Number(item?.rows);
+          if (
+            !Number.isInteger(cols) || cols < 3 || cols > 32 ||
+            !Number.isInteger(rows) || rows < 3 || rows > 12 ||
+            !Array.isArray(item?.frames) || item.frames.length < 1 || item.frames.length > 16
+          ) {
+            return new Response(JSON.stringify({ ok: false, error: `invalid_item_bounds:${String(item?.id || "")}` }), { status: 400, headers: adminHeaders });
+          }
+          for (const frame of item.frames) {
+            if (!Array.isArray(frame) || frame.length !== rows) {
+              return new Response(JSON.stringify({ ok: false, error: `invalid_frame_rows:${String(item?.id || "")}` }), { status: 400, headers: adminHeaders });
+            }
+            for (const row of frame) {
+              if (typeof row !== "string" || row.length !== cols || !/^[.#]+$/.test(row)) {
+                return new Response(JSON.stringify({ ok: false, error: `invalid_frame_chars:${String(item?.id || "")}` }), { status: 400, headers: adminHeaders });
+              }
+            }
+          }
+        }
+        const shaBuf = await crypto.subtle.digest("SHA-512", rawBytes);
+        const sha512 = Array.from(new Uint8Array(shaBuf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+        const r2Key = `packs/pixel/${packId}-v${version}.kwpixel.json`;
+        await env.PACKS_BUCKET.put(r2Key, rawBytes, {
+          httpMetadata: { contentType: "application/json; charset=utf-8" },
+        });
+        const downloadUrl = `https://${env.PUBLIC_DOMAIN || "keyboardwander.kiliancraft.com"}/${r2Key}`;
+        const manifestEntry = {
+          pack_id: packId,
+          category: "pixel_pack",
+          version,
+          title,
+          license: String(pack.license || "MIT").slice(0, 48),
+          size_bytes: rawBytes.length,
+          sha512,
+          download_url: downloadUrl,
+          target_flag: "pixel_board_dev",
+          uploaded_at_utc: new Date().toISOString(),
+        };
+        const existingObj = await env.PACKS_BUCKET.get("pixel-packs/index.json");
+        const existing = existingObj ? await existingObj.json().catch(() => ({ packs: [] })) : { packs: [] };
+        const filtered = (Array.isArray(existing.packs) ? existing.packs : []).filter(
+          (p) => !(p.pack_id === packId && p.version === version)
+        );
+        filtered.unshift(manifestEntry);
+        await env.PACKS_BUCKET.put(
+          "pixel-packs/index.json",
+          JSON.stringify({ packs: filtered.slice(0, 50) }),
+          { httpMetadata: { contentType: "application/json; charset=utf-8" } }
+        );
+        return new Response(JSON.stringify({ ok: true, ...manifestEntry, manifest_entry: manifestEntry }), {
+          status: 200,
+          headers: adminHeaders,
+        });
+      }
+
       // 5d. Publish offline-signed Ed25519 + ML-DSA-65 manifest envelope directly to R2
       if (request.method === "PUT" && path === "/api/admin/manifest") {
         if (!env.PACKS_BUCKET) {

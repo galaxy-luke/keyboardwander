@@ -33,6 +33,7 @@ dependencies {
     // :ime MUST NOT depend on :app-settings, :offline_ai, networking, AdMob, Billing, Analytics, or Compose.
     implementation(project(":core-ffi"))
     implementation(project(":ipc-contract"))
+    implementation(project(":pixel-board"))
     testImplementation("junit:junit:4.13.2")
 }
 

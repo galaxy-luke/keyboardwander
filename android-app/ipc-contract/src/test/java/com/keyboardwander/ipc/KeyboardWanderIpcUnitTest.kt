@@ -836,8 +836,17 @@ class KeyboardWanderIpcUnitTest {
                 KeyboardWanderPrefs.toProperties(KeyboardWanderPrefs(autoLearnDictEnabled = false)),
             ).autoLearnDictEnabled,
         )
-        assertEquals(20, KeyboardWanderPrefs.CURRENT_SCHEMA_VERSION)
+        assertEquals(21, KeyboardWanderPrefs.CURRENT_SCHEMA_VERSION)
         val defaultPrefs = KeyboardWanderPrefs()
+        assertFalse(defaultPrefs.pixelBoardDevUnlocked)
+        assertFalse(defaultPrefs.pixelBoardEnabled)
+        val pbRoundTrip = KeyboardWanderPrefs.fromProperties(
+            KeyboardWanderPrefs.toProperties(
+                defaultPrefs.copy(pixelBoardDevUnlocked = true, pixelBoardEnabled = true),
+            ),
+        )
+        assertTrue(pbRoundTrip.pixelBoardDevUnlocked)
+        assertTrue(pbRoundTrip.pixelBoardEnabled)
         assertTrue(defaultPrefs.commaFlickDownVoice)
         assertEquals(KeyboardWanderPrefs.FLICK_MODE_OFF, defaultPrefs.zhuyinFlickMode)
         assertEquals(KeyboardWanderPrefs.FLICK_MODE_OFF, defaultPrefs.englishFlickMode)

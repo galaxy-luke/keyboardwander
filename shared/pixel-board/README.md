@@ -20,8 +20,12 @@ Declarative monochrome LCD pixel-art animation pack format inspired by classic C
    - `:ime`: ~15-line host hook mounting `PixelBoardOverlayView` above keyboard + single `onCommitted(text, blocked)` call.
    - `:app-settings`: standalone `PixelBoardSettingsSection.kt` card (toggle + local `.kwpixel.json` SAF import + future R2 signed pack updates).
 
-## Files
-
-- `kw-pixel-v1.schema.json`: Canonical JSON Schema (`draft/2020-12`).
-- `packs/classic-v1.kwpixel.json`: Built-in 10-item starter pack (Heartbeat, Yijing 乾坤 / 地天泰, Coffee, Cheers, Cake, Star, Lantern, Smile Wink, Rain Umbrella).
-- `admin-console/public/pixel-studio.{html,css,js}`: Admin-only interactive Casio LCD pixel studio (behind Cloudflare Zero Trust Access; reusable in `web-site/` whenever opened publicly).
+- **Developer-Mode Hidden Rollout**:
+  - `pixelBoardDevUnlocked = false`, `pixelBoardEnabled = false` by default (`:ipc-contract`).
+  - Hidden in Settings until unlocked by entering **`*7533967#`** on the numeric/symbol keypad (re-entering toggles ON/OFF and deletes the preceding `*7533967` chars).
+  - Cloud `pixel_pack` push checks (`ManifestUpdater.fetchAndInspectManifest(..., includePixelPacks = true)`) are strictly gated behind `pixelBoardDevUnlocked && pixelBoardEnabled`.
+- **Files**:
+  - `kw-pixel-v1.schema.json`: Canonical JSON Schema (`draft/2020-12`).
+  - `packs/classic-v1.kwpixel.json`: Built-in 6-item starter pack (**小馬, 台灣, 聖誕樹, 小鴨, 機車, 薩爾達(三角形)**), mirrored into `android-app/pixel-board/src/main/assets/pixel-board/classic-v1.kwpixel.json`.
+  - `admin-console/public/pixel-studio.{html,css,js}`: Admin-only interactive Casio LCD pixel studio with R2 upload + Manifest draft handoff (`POST /api/admin/pixel-pack`).
+  - `android-app/pixel-board/`: Standalone zero-dependency Android library module (scanned by Gate 4C1).

@@ -91,6 +91,8 @@ data class KeyboardWanderPrefs(
     val handwritingAutoCommitMs: Int = 700,   // 400..1600ms pause after last stroke -> auto-commit & clear canvas
     val handwritingAdaptiveSpeed: Boolean = true, // Auto-learn & adapt auto-commit pause to user's writing rhythm
     val debugPerfHudEnabled: Boolean = false, // Live RAM & CPU telemetry strip above keyboard
+    val pixelBoardDevUnlocked: Boolean = false, // Hidden dev feature unlocked by numeric code *7533967#
+    val pixelBoardEnabled: Boolean = false,     // Strictly OFF by default; gates both overlay & pixel pack push checks
     val themeId: String = ThemeCatalog.SYSTEM_AUTO_ID, // "system_auto" or one of 22 ThemeCatalog IDs
     val flickLeft: String = QuickFlickCatalog.DEFAULT_LEFT,
     val flickUpLeft: String = QuickFlickCatalog.DEFAULT_UP_LEFT,
@@ -108,7 +110,7 @@ data class KeyboardWanderPrefs(
     }
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 20
+        const val CURRENT_SCHEMA_VERSION = 21
         const val FLICK_MODE_OFF = 0
         const val FLICK_MODE_UP_ALT_DOWN_SYM = 1
         const val FLICK_MODE_UP_SYM_DOWN_ALT = 2
@@ -470,6 +472,8 @@ data class KeyboardWanderPrefs(
                 handwritingAutoCommitMs = p.getProperty("handwritingAutoCommitMs")?.toIntOrNull()?.coerceIn(400, 1600) ?: 700,
                 handwritingAdaptiveSpeed = p.getProperty("handwritingAdaptiveSpeed")?.toBooleanStrictOrNull() ?: true,
                 debugPerfHudEnabled = p.getProperty("debugPerfHudEnabled")?.toBooleanStrictOrNull() ?: false,
+                pixelBoardDevUnlocked = p.getProperty("pixelBoardDevUnlocked")?.toBooleanStrictOrNull() ?: false,
+                pixelBoardEnabled = p.getProperty("pixelBoardEnabled")?.toBooleanStrictOrNull() ?: false,
                 themeId = p.getProperty("themeId")?.takeIf { ThemeCatalog.isValidThemeSelection(it) }
                     ?: ThemeCatalog.SYSTEM_AUTO_ID,
                 flickLeft = loadFlick("flickLeft", QuickFlickCatalog.DEFAULT_LEFT),
@@ -561,6 +565,8 @@ data class KeyboardWanderPrefs(
             setProperty("handwritingAutoCommitMs", prefs.handwritingAutoCommitMs.toString())
             setProperty("handwritingAdaptiveSpeed", prefs.handwritingAdaptiveSpeed.toString())
             setProperty("debugPerfHudEnabled", prefs.debugPerfHudEnabled.toString())
+            setProperty("pixelBoardDevUnlocked", prefs.pixelBoardDevUnlocked.toString())
+            setProperty("pixelBoardEnabled", prefs.pixelBoardEnabled.toString())
             setProperty("themeId", prefs.themeId)
             setProperty("flickLeft", prefs.flickLeft)
             setProperty("flickUpLeft", prefs.flickUpLeft)

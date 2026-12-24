@@ -57,6 +57,15 @@ object ManifestUpdater {
         val androidLatestVersion: String,
     )
 
+    data class PixelPackManifestEntry(
+        val packId: String,
+        val version: String,
+        val title: String,
+        val sizeBytes: Long,
+        val sha512: String,
+        val downloadUrl: String,
+    )
+
     data class ManifestCheckResult(
         val ok: Boolean,
         val signatureVerified: Boolean,
@@ -64,6 +73,7 @@ object ManifestUpdater {
         val announcements: List<Announcement>,
         val hotfix: DeclarativeHotfix?,
         val message: String,
+        val pixelPacks: List<PixelPackManifestEntry> = emptyList(),
     )
 
     data class LocalFileAudit(
@@ -178,6 +188,7 @@ object ManifestUpdater {
     fun fetchAndInspectManifest(
         context: Context,
         manifestUrl: String = DEFAULT_MANIFEST_URL,
+        includePixelPacks: Boolean = false,
     ): ManifestCheckResult {
         if (!hasPinnedProductionKeys()) {
             return ManifestCheckResult(
@@ -300,6 +311,29 @@ object ManifestUpdater {
                 writeAtomicHotfix(context, out)
             }
 
+            val pixelPacks = ArrayList<PixelPackManifestEntry>()
+            if (includePixelPacks) {
+                val pkgs = json.optJSONArray("packages")
+                if (pkgs != null) {
+                    for (i in 0 until minOf(pkgs.length(), 40)) {
+                        val pObj = pkgs.optJSONObject(i) ?: continue
+                        if (pObj.optString("category") != "pixel_pack") continue
+                        val dlUrl = pObj.optString("download_url", "").trim()
+                        if (!dlUrl.startsWith("https://", ignoreCase = true)) continue
+                        pixelPacks.add(
+                            PixelPackManifestEntry(
+                                packId = pObj.optString("pack_id", "").take(48),
+                                version = pObj.optString("version", "1.0.0").take(16),
+                                title = pObj.optString("title", pObj.optString("pack_id", "像素圖包")).take(64),
+                                sizeBytes = pObj.optLong("size_bytes", 0L).coerceAtLeast(0L),
+                                sha512 = pObj.optString("sha512", "").take(128),
+                                downloadUrl = dlUrl,
+                            ),
+                        )
+                    }
+                }
+            }
+
             ManifestCheckResult(
                 ok = true,
                 signatureVerified = true,
@@ -307,6 +341,7 @@ object ManifestUpdater {
                 announcements = anns,
                 hotfix = hotfix,
                 message = "已通過 Ed25519 + NIST ML-DSA-65 抗量子雙簽章核驗（官方清單 v$version）",
+                pixelPacks = pixelPacks,
             )
         } catch (t: Throwable) {
             ManifestCheckResult(

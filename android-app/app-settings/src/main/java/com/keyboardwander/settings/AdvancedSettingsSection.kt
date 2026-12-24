@@ -521,6 +521,8 @@ class AdvancedSettingsSection(
     private val offlineAiModelsSection: OfflineAiModelsSection
     private lateinit var vaultSection: EncryptedVaultSection
     private lateinit var overlayPacksSection: OverlayPacksSection
+    private var pixelBoardSection: PixelBoardSettingsSection? = null
+    private var pixelBoardCard: LinearLayout? = null
     private var zeroPiiSection: ZeroPiiDebugSection? = null
     private lateinit var noticesSection: ThirdPartyNoticesSection
 
@@ -678,6 +680,29 @@ class AdvancedSettingsSection(
             ).also { it.buildInto(body) }
         }
 
+        // Hidden Developer-Mode Pixel Board section (unlocked via *7533967# on numeric pad)
+        val pbCard = addCollapsibleCategory(
+            id = "pixel_board_dev",
+            icon = SettingsIcon.WRENCH,
+            title = "像素白板（開發者模式）",
+            subtitle = "Casio LCD 點陣動畫 · 僅開啟時接收雲端圖包推播",
+            defaultExpanded = false,
+            onExpand = { pixelBoardSection?.refresh() },
+        ) { body ->
+            pixelBoardSection = PixelBoardSettingsSection(
+                activity = activity,
+                ioExecutor = ioExecutor,
+                themeAppliers = themeAppliers,
+                paletteProvider = { activePalette },
+                onMutatePrefs = { transform -> onMutatePrefs(transform) },
+                onVisibilityChanged = { visible ->
+                    pixelBoardCard?.visibility = if (visible) View.VISIBLE else View.GONE
+                },
+            ).also { it.buildInto(body) }
+        }
+        pixelBoardCard = pbCard
+        pbCard.visibility = if (currentPrefs.pixelBoardDevUnlocked) View.VISIBLE else View.GONE
+
         // ==================== Group 3: 安全備份與系統 ====================
         addGroupHeader("安全備份與系統")
         addCollapsibleCategory(
@@ -809,6 +834,7 @@ class AdvancedSettingsSection(
         if (::overlayPacksSection.isInitialized) {
             overlayPacksSection.handleActivityResult(requestCode, resultCode, data)
         }
+        pixelBoardSection?.handleActivityResult(requestCode, resultCode, data)
     }
 
     fun onResume() {
@@ -820,6 +846,7 @@ class AdvancedSettingsSection(
         if (::overlayPacksSection.isInitialized) {
             overlayPacksSection.refresh()
         }
+        pixelBoardSection?.refresh()
         metricsView?.let { mv ->
             val m = KeyboardWanderPrefs.readImeMetricsSnapshot(activity)
             mv.text = if (m == "{}") "尚未收起鍵盤，請於上方試打區輸入並收起鍵盤後更新效能指標。" else m
@@ -898,7 +925,7 @@ class AdvancedSettingsSection(
         defaultExpanded: Boolean,
         onExpand: (() -> Unit)? = null,
         buildBody: (LinearLayout) -> Unit,
-    ) {
+    ): LinearLayout {
         var expanded = defaultExpanded
         expandedStates[id] = defaultExpanded
 
@@ -993,6 +1020,7 @@ class AdvancedSettingsSection(
         }
 
         rootView.addView(card)
+        return card
     }
 
     private fun buildSandboxSection(parent: LinearLayout) {

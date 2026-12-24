@@ -222,6 +222,9 @@ fun runGate4Audit(variant: String) {
         project(":ipc-contract").file("build/tmp/kotlin-classes/$variant"),
         project(":ipc-contract").file("build/intermediates/built_in_kotlinc/$variant"),
         project(":ipc-contract").file("build/intermediates/javac/$variant"),
+        project(":pixel-board").file("build/tmp/kotlin-classes/$variant"),
+        project(":pixel-board").file("build/intermediates/built_in_kotlinc/$variant"),
+        project(":pixel-board").file("build/intermediates/javac/$variant"),
     )
     var scannedCount = 0
     for (root in scanRoots) {

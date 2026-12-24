@@ -729,6 +729,7 @@
                   <option value="ngram_pack">ngram_pack (kind=6)</option>
                   <option value="language_pack">language_pack</option>
                   <option value="voice_model">voice_model</option>
+                  <option value="pixel_pack">pixel_pack (像素白板圖包 · 僅開發者模式接收)</option>
                 </select>
               </div>
               <div>
@@ -1728,6 +1729,23 @@
         $("publishStatus").textContent = "發佈失敗：" + e.message;
       }
     });
+
+    try {
+      const rawPending = localStorage.getItem("kw_pending_pixel_manifest_entry");
+      if (rawPending) {
+        const entry = JSON.parse(rawPending);
+        localStorage.removeItem("kw_pending_pixel_manifest_entry");
+        if (entry && entry.pack_id && entry.download_url) {
+          $("pkgId").value = entry.pack_id;
+          $("pkgCategory").value = "pixel_pack";
+          $("pkgVersion").value = entry.version || "1.0.0";
+          $("pkgLicense").value = entry.license || "MIT";
+          $("pkgUrl").value = entry.download_url;
+          $("pkgSha512").value = entry.sha512 || "";
+          document.querySelector('[data-tab="manifest"]')?.click();
+        }
+      }
+    } catch {}
 
     generateManifest();
     initZeroTrustAndLoad();
