@@ -37,8 +37,8 @@ android {
         applicationId = "com.keyboardwander.ime"
         minSdk = 28
         targetSdk = 37
-        versionCode = 104
-        versionName = "1.5.25"
+        versionCode = 105
+        versionName = "1.5.26"
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }

@@ -49,8 +49,10 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
 
     private data class CardSlot(
         val container: LinearLayout,
+        val textCol: LinearLayout,
         val mainTv: TextView,
         val subTv: TextView,
+        val rubyView: VerticalBopomofoView,
         val bg: GradientDrawable,
         var lastBgColor: Int = Color.TRANSPARENT,
         var lastMainTextSizePx: Float = -1f,
@@ -78,6 +80,8 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
 
     private var candidateFontSp: Int = 20
     private var twoRowMode: Boolean = false
+    private var hasActiveVerticalRuby: Boolean = false
+    private var hasActiveBottomSubLabel: Boolean = false
     private var lastCandidates: List<String> = emptyList()
     private var lastSubLabels: List<String> = emptyList()
     private var lastHighlightFirst: Boolean = false
@@ -217,17 +221,33 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
         colCardNormalFg = newPalette.keyMainText
         colCardSubFg = newPalette.keySubText
 
-        for (slot in topSlots) slot.subTv.setTextColor(colCardSubFg)
-        for (slot in bottomSlots) slot.subTv.setTextColor(colCardSubFg)
+        for (slot in topSlots) {
+            slot.subTv.setTextColor(colCardSubFg)
+            slot.rubyView.setTextColor(colCardSubFg)
+        }
+        for (slot in bottomSlots) {
+            slot.subTv.setTextColor(colCardSubFg)
+            slot.rubyView.setTextColor(colCardSubFg)
+        }
         if (lastCandidates.isNotEmpty()) {
             renderCandidateCards(lastCandidates, lastHighlightFirst, lastSubLabels, lastConfirmFirstCard)
         }
     }
 
     fun recommendedHeightPx(): Int {
-        val singleDp = (candidateFontSp * 1.55f + 7f).coerceIn(34f, 64f)
-        val totalDp = if (twoRowMode) (singleDp * 1.82f).coerceIn(68f, 118f) else singleDp
-        return dp(totalDp)
+        val scaledDensity = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_SP,
+            1f,
+            resources.displayMetrics,
+        )
+        return BopomofoRubyLayout.recommendedBarHeightPx(
+            candidateFontSp = candidateFontSp,
+            twoRowMode = twoRowMode,
+            hasVerticalRuby = hasActiveVerticalRuby,
+            hasBottomSubLabel = hasActiveBottomSubLabel,
+            density = density,
+            scaledDensity = scaledDensity,
+        )
     }
 
     fun hasDisplayContent(): Boolean =
@@ -282,6 +302,19 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
             return
         }
         val hadContent = hasDisplayContent()
+        val prevRecommendedH = recommendedHeightPx()
+        var nextVerticalRuby = false
+        var nextBottomSub = false
+        for (lbl in subLabels) {
+            if (lbl.isEmpty()) continue
+            if (BopomofoRubyLayout.isBopomofoReading(lbl)) {
+                nextVerticalRuby = true
+            } else {
+                nextBottomSub = true
+            }
+        }
+        hasActiveVerticalRuby = nextVerticalRuby
+        hasActiveBottomSubLabel = nextBottomSub
         lastCandidates = candidates
         lastSubLabels = subLabels
         lastHighlightFirst = highlightFirstAsDefault
@@ -290,7 +323,7 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
             candScroll.scrollTo(0, 0)
         }
         renderCandidateCards(candidates, highlightFirstAsDefault, subLabels, confirmFirstCard)
-        if (hadContent != hasDisplayContent()) {
+        if (hadContent != hasDisplayContent() || prevRecommendedH != recommendedHeightPx()) {
             onContentChanged?.invoke()
         }
     }
@@ -313,20 +346,33 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
             setTextColor(colCardSubFg)
             visibility = View.GONE
         }
-        val container = LinearLayout(context).apply {
+        val textCol = LinearLayout(context).apply {
             orientation = VERTICAL
             gravity = Gravity.CENTER
-            background = bg
             // CRITICAL: Explicit WRAP_CONTENT width on children so TextView.checkForRelayout()
             // ALWAYS re-measures when a recycled slot shrinks from a long phrase to a single char!
-            // (Default VERTICAL LinearLayout child width is MATCH_PARENT, which froze old wide cards.)
             addView(mainTv, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
             addView(subTv, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+        }
+        val rubyView = VerticalBopomofoView(context).apply {
+            visibility = View.GONE
+        }
+        val container = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER
+            background = bg
+            addView(textCol, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+            addView(
+                rubyView,
+                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                    marginStart = dp(2f)
+                },
+            )
             setOnClickListener(sharedCardClick)
             setOnLongClickListener(sharedCardLongClick)
         }
         row.addView(container)
-        return CardSlot(container, mainTv, subTv, bg).also { pool.add(it) }
+        return CardSlot(container, textCol, mainTv, subTv, rubyView, bg).also { pool.add(it) }
     }
 
     private fun renderCandidateCards(
@@ -417,19 +463,37 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
             if (slot.mainTv.currentTextColor != wantFg) {
                 slot.mainTv.setTextColor(wantFg)
             }
-            val padV = dp(1f)
+            val padV = dp(2f)
             if (slot.container.paddingLeft != hPad || slot.container.paddingTop != padV) {
                 slot.container.setPadding(hPad, padV, hPad, padV)
             }
-            if (reading.isNotEmpty()) {
-                val wantMainSp = (sp * 0.88f).coerceAtLeast(15f)
+            val parsedRuby = if (reading.isNotEmpty()) BopomofoRubyLayout.parse(reading) else null
+            if (parsedRuby != null) {
+                // Taiwanese vertical Bopomofo ruby to the RIGHT of the Hanzi character
+                val wantMainPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp, resources.displayMetrics)
+                if (kotlin.math.abs(slot.lastMainTextSizePx - wantMainPx) > 0.5f) {
+                    slot.lastMainTextSizePx = wantMainPx
+                    slot.mainTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
+                }
+                if (slot.subTv.visibility != View.GONE) slot.subTv.visibility = View.GONE
+                val rubySp = BopomofoRubyLayout.rubySymbolSpFor(candidateFontSp)
+                val effScale = (TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 1f, resources.displayMetrics) / density.coerceAtLeast(0.5f))
+                    .coerceIn(0.85f, 1.30f)
+                val rubyPx = rubySp * density * effScale
+                val rubyColor = if (isConfirmCard) palette.accentText else colCardSubFg
+                slot.rubyView.bind(parsedRuby, rubyPx, rubyColor)
+                if (slot.rubyView.visibility != View.VISIBLE) slot.rubyView.visibility = View.VISIBLE
+            } else if (reading.isNotEmpty()) {
+                // Non-Bopomofo sub-label (e.g. Latin Pinyin): stacked below with dynamically expanded bar height
+                val wantMainSp = (sp * 0.86f).coerceAtLeast(14f)
                 val wantMainPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, wantMainSp, resources.displayMetrics)
                 if (kotlin.math.abs(slot.lastMainTextSizePx - wantMainPx) > 0.5f) {
                     slot.lastMainTextSizePx = wantMainPx
                     slot.mainTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, wantMainSp)
                 }
                 if (slot.subTv.text != reading) slot.subTv.text = reading
-                if (slot.subTv.currentTextColor != colCardSubFg) slot.subTv.setTextColor(colCardSubFg)
+                val subColor = if (isConfirmCard) palette.accentText else colCardSubFg
+                if (slot.subTv.currentTextColor != subColor) slot.subTv.setTextColor(subColor)
                 val wantSubSp = (sp * 0.46f).coerceIn(9.5f, 12.5f)
                 val wantSubPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, wantSubSp, resources.displayMetrics)
                 if (kotlin.math.abs(slot.lastSubTextSizePx - wantSubPx) > 0.5f) {
@@ -437,6 +501,7 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
                     slot.subTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, wantSubSp)
                 }
                 if (slot.subTv.visibility != View.VISIBLE) slot.subTv.visibility = View.VISIBLE
+                if (slot.rubyView.visibility != View.GONE) slot.rubyView.visibility = View.GONE
             } else {
                 val wantPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp, resources.displayMetrics)
                 if (kotlin.math.abs(slot.lastMainTextSizePx - wantPx) > 0.5f) {
@@ -444,6 +509,7 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
                     slot.mainTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
                 }
                 if (slot.subTv.visibility != View.GONE) slot.subTv.visibility = View.GONE
+                if (slot.rubyView.visibility != View.GONE) slot.rubyView.visibility = View.GONE
             }
 
             val stretch = if (inTop) stretchTop else stretchBottom

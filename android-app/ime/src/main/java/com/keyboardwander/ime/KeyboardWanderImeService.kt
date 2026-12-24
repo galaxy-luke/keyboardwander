@@ -518,7 +518,8 @@ class KeyboardWanderImeService : InputMethodService() {
                     }
                     return@runOnUiThreadSafe
                 }
-                val converted = raw.map { convertHandwritingOutput(it) }.distinct()
+                val pairs = raw.map { orig -> orig to convertHandwritingOutput(orig) }.distinctBy { it.second }
+                val converted = pairs.map { it.second }
                 showingHandwritingCandidates = true
                 showingNextPredictions = false
                 showingEmailSuggestions = false
@@ -530,12 +531,18 @@ class KeyboardWanderImeService : InputMethodService() {
                 val readings = if (prefs.handwritingShowBopomofo) {
                     val usePinyin = prefs.zhInputMode == KeyboardWanderPrefs.ZH_MODE_PINYIN_FULL ||
                         prefs.zhInputMode == KeyboardWanderPrefs.ZH_MODE_PINYIN_DOUBLE
-                    converted.map { word ->
+                    pairs.map { (origWord, word) ->
                         if (word.codePointCount(0, word.length) == 1) {
+                            fun lookupZh(ch: String): String = engine?.lookupReading(ch).orEmpty()
+                            fun lookupPy(ch: String): String = engine?.lookupPinyin(ch).orEmpty()
                             if (usePinyin) {
-                                engine?.lookupPinyin(word).orEmpty().ifEmpty { engine?.lookupReading(word).orEmpty() }
+                                lookupPy(word)
+                                    .ifEmpty { if (origWord != word) lookupPy(origWord) else "" }
+                                    .ifEmpty { lookupZh(word) }
+                                    .ifEmpty { if (origWord != word) lookupZh(origWord) else "" }
                             } else {
-                                engine?.lookupReading(word).orEmpty()
+                                lookupZh(word)
+                                    .ifEmpty { if (origWord != word) lookupZh(origWord) else "" }
                             }
                         } else {
                             ""
@@ -997,7 +1004,10 @@ class KeyboardWanderImeService : InputMethodService() {
         }
 
         candidateBar = CandidateBarView(this).apply {
-            onContentChanged = { syncChromeVisibility() }
+            onContentChanged = {
+                applyCandidateBarSizing()
+                syncChromeVisibility()
+            }
             listener = object : CandidateBarView.Listener {
                 override fun onCandidateClick(index: Int) = handleCandidateSelected(index)
                 override fun onCandidateLongClick(index: Int, phrase: String): Boolean =
