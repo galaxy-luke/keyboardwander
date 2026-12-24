@@ -54,6 +54,19 @@ CREATE TABLE IF NOT EXISTS web_event_stats_daily (
   PRIMARY KEY (day_utc, event_key)
 );
 
+CREATE TABLE IF NOT EXISTS contact_replies (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  contact_id INTEGER NOT NULL,
+  to_email TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  body TEXT NOT NULL,
+  sent_via TEXT NOT NULL,
+  provider_msg_id TEXT NOT NULL DEFAULT '',
+  created_at_utc TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_contact_replies_contact ON contact_replies(contact_id);
+
 CREATE INDEX IF NOT EXISTS idx_debug_tickets_created ON debug_tickets(created_at_utc DESC);
 CREATE INDEX IF NOT EXISTS idx_contact_messages_created ON contact_messages(created_at_utc DESC);
 CREATE INDEX IF NOT EXISTS idx_contact_messages_status ON contact_messages(status);

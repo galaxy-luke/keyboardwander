@@ -611,15 +611,39 @@ export default {
               url: `/api/admin/attachment/${a.id}`,
             });
           }
+          const repMap = new Map();
+          const reps = await env.DB.prepare(
+            `SELECT id, contact_id, to_email, subject, body, sent_via, created_at_utc
+             FROM contact_replies
+             ORDER BY id ASC LIMIT 500`
+          ).all().catch(() => ({ results: [] }));
+          for (const r of reps.results || []) {
+            if (!repMap.has(r.contact_id)) repMap.set(r.contact_id, []);
+            repMap.get(r.contact_id).push({
+              id: r.id,
+              contact_id: r.contact_id,
+              to_email: r.to_email,
+              subject: r.subject,
+              body: r.body,
+              sent_via: r.sent_via,
+              created_at_utc: r.created_at_utc,
+            });
+          }
           for (const c of contacts) {
             c.attachments = attMap.get(c.id) || [];
+            c.replies = repMap.get(c.id) || [];
           }
         }
         const push_configured = Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID);
-        return new Response(JSON.stringify({ downloads, tickets, contacts, push_configured }), {
-          status: 200,
-          headers: adminHeaders,
-        });
+        const email_configured = Boolean(env.RESEND_API_KEY);
+        const email_from_address = (env.RESEND_REPLY_TO || "keyboardwander@kiliancraft.com").trim();
+        return new Response(
+          JSON.stringify({ downloads, tickets, contacts, push_configured, email_configured, email_from_address }),
+          {
+            status: 200,
+            headers: adminHeaders,
+          }
+        );
       }
 
       // 5a2. Serve private contact attachment image (admin-only, never exposed on public /packs/)
@@ -737,6 +761,132 @@ export default {
           event_hits: events.reduce((a, b) => a + b.hits, 0),
         };
         return new Response(JSON.stringify({ days, since: sinceDate, sections, events, daily, totals }), {
+          status: 200,
+          headers: adminHeaders,
+        });
+      }
+
+      // 5b0. Send official-mailbox reply via Resend API & record in contact_replies
+      const replyMatch = request.method === "POST" && path.match(/^\/api\/admin\/contact\/(\d+)\/reply$/);
+      if (replyMatch) {
+        const id = Number(replyMatch[1]);
+        if (!Number.isInteger(id) || id <= 0 || !env.DB) {
+          return new Response(JSON.stringify({ ok: false, error: "invalid_id" }), {
+            status: 400,
+            headers: adminHeaders,
+          });
+        }
+        const body = await request.json().catch(() => null);
+        if (!body) {
+          return new Response(JSON.stringify({ ok: false, error: "invalid_json" }), {
+            status: 400,
+            headers: adminHeaders,
+          });
+        }
+        const contact = await env.DB.prepare(
+          `SELECT id, reply_email, sender_name FROM contact_messages WHERE id = ?1`
+        ).bind(id).first();
+        if (!contact) {
+          return new Response(JSON.stringify({ ok: false, error: "not_found" }), {
+            status: 404,
+            headers: adminHeaders,
+          });
+        }
+        const toEmail = String(body.to_email || contact.reply_email || "").trim();
+        if (!toEmail || toEmail.length > 160 || !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(toEmail)) {
+          return new Response(JSON.stringify({ ok: false, error: "invalid_recipient_email" }), {
+            status: 400,
+            headers: adminHeaders,
+          });
+        }
+        const subject = String(body.subject || "").replace(/[\r\n]+/g, " ").trim().slice(0, 200);
+        const replyBody = String(body.body || "").trim().slice(0, 5000);
+        if (!subject || !replyBody) {
+          return new Response(JSON.stringify({ ok: false, error: "empty_subject_or_body" }), {
+            status: 400,
+            headers: adminHeaders,
+          });
+        }
+        const nextStatus = ALLOWED_CONTACT_STATUSES.has(String(body.next_status))
+          ? String(body.next_status)
+          : "replied";
+        if (!env.RESEND_API_KEY) {
+          return new Response(
+            JSON.stringify({
+              ok: false,
+              error: "resend_not_configured",
+              hint: "請先於 Worker 設定 RESEND_API_KEY（或先使用 Gmail 網頁回覆）",
+            }),
+            { status: 400, headers: adminHeaders }
+          );
+        }
+        const fromAddr = (
+          env.RESEND_FROM_EMAIL || "鍵盤漫遊 Keyboard-Wander <keyboardwander@kiliancraft.com>"
+        ).trim();
+        const replyToAddr = (env.RESEND_REPLY_TO || "keyboardwander@kiliancraft.com").trim();
+        let resendRes;
+        let resendText = "";
+        try {
+          resendRes = await fetch("https://api.resend.com/emails", {
+            method: "POST",
+            headers: {
+              authorization: `Bearer ${env.RESEND_API_KEY}`,
+              "content-type": "application/json",
+            },
+            body: JSON.stringify({
+              from: fromAddr,
+              to: [toEmail],
+              reply_to: replyToAddr,
+              subject,
+              text: replyBody,
+            }),
+          });
+          resendText = await resendRes.text();
+        } catch (err) {
+          return new Response(
+            JSON.stringify({
+              ok: false,
+              error: "resend_network_error",
+              detail: String(err?.message || err).slice(0, 240),
+            }),
+            { status: 502, headers: adminHeaders }
+          );
+        }
+        let resendJson = {};
+        try {
+          resendJson = resendText ? JSON.parse(resendText) : {};
+        } catch {}
+        if (!resendRes.ok) {
+          const detail = String(resendJson?.message || resendJson?.error || resendText || `HTTP ${resendRes.status}`).slice(0, 300);
+          return new Response(
+            JSON.stringify({
+              ok: false,
+              error: "resend_error",
+              status: resendRes.status,
+              detail,
+            }),
+            { status: 502, headers: adminHeaders }
+          );
+        }
+        const providerMsgId = String(resendJson?.id || "").slice(0, 120);
+        const nowIso = new Date().toISOString();
+        const insertRes = await env.DB.prepare(
+          `INSERT INTO contact_replies (contact_id, to_email, subject, body, sent_via, provider_msg_id, created_at_utc)
+           VALUES (?1, ?2, ?3, ?4, 'resend', ?5, ?6)`
+        ).bind(id, toEmail, subject, replyBody, providerMsgId, nowIso).run();
+        await env.DB.prepare(
+          `UPDATE contact_messages SET status = ?1 WHERE id = ?2`
+        ).bind(nextStatus, id).run();
+        const replyRecord = {
+          id: Number(insertRes?.meta?.last_row_id || 0),
+          contact_id: id,
+          to_email: toEmail,
+          subject,
+          body: replyBody,
+          sent_via: "resend",
+          created_at_utc: nowIso,
+        };
+        return new Response(JSON.stringify({ ok: true, reply: replyRecord, status: nextStatus }), {
           status: 200,
           headers: adminHeaders,
         });

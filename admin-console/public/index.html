@@ -372,6 +372,140 @@
     .lightbox-prev { left: 18px; }
     .lightbox-next { right: 18px; }
     .lightbox-cap { color: #eef6f6; margin-top: 10px; font-size: 0.86rem; text-align: center; }
+    .lightbox-cap { color: #eef6f6; margin-top: 10px; font-size: 0.86rem; text-align: center; }
+    .reply-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 9998;
+      background: rgba(10, 18, 17, 0.72);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+    }
+    .reply-modal[hidden] { display: none; }
+    .reply-card {
+      width: min(680px, 100%);
+      max-height: 92vh;
+      overflow-y: auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.28);
+    }
+    .reply-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    .reply-head h3 { margin: 0; font-size: 1.05rem; }
+    .reply-close {
+      width: 34px;
+      height: 34px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: var(--surface2);
+      color: var(--text);
+      font-size: 20px;
+      line-height: 1;
+      cursor: pointer;
+    }
+    .reply-meta {
+      font-size: 0.82rem;
+      color: var(--muted);
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 8px 10px;
+      margin-bottom: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .reply-orig {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 8px 10px;
+      font-size: 0.82rem;
+      max-height: 120px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+      color: var(--muted);
+      margin-bottom: 10px;
+    }
+    .tpl-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin: 8px 0 6px;
+    }
+    .reply-body-input {
+      min-height: 150px;
+      font-family: inherit;
+      font-size: 0.9rem;
+      line-height: 1.55;
+      background: var(--surface);
+    }
+    .reply-status {
+      margin-top: 8px;
+      font-size: 0.83rem;
+      min-height: 1.2em;
+      color: var(--muted);
+    }
+    .reply-status.err { color: var(--red-ink); font-weight: 600; }
+    .reply-status.ok { color: var(--accent-ink); font-weight: 600; }
+    .reply-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+    .reply-footer-left, .reply-footer-right {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .reply-history {
+      margin: 8px 0 10px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--surface);
+      padding: 8px 10px;
+    }
+    .reply-history summary {
+      cursor: pointer;
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: var(--accent-ink);
+    }
+    .reply-item {
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px dashed var(--border);
+      font-size: 0.84rem;
+    }
+    .reply-item-head {
+      font-size: 0.77rem;
+      color: var(--muted);
+      margin-bottom: 3px;
+    }
+    .reply-item-body {
+      white-space: pre-wrap;
+      word-break: break-word;
+      color: var(--text);
+    }
     .hbar-row {
       display: grid;
       grid-template-columns: 165px 1fr 135px;
@@ -413,6 +547,7 @@
         <div style="color:var(--muted);font-size:0.84rem;">Cloudflare Workers + D1 + R2 · <code>keyboardwander.kiliancraft.com</code></div>
       </div>
       <div class="topbar-right">
+        <span id="emailBadge" class="badge warn">寄信未設定</span>
         <span id="pushBadge" class="badge warn">推播未設定</span>
         <button id="testPushBtn" class="btn sec sm" type="button">測試推播</button>
         <button id="themeToggle" class="btn sec sm" type="button">切換深色</button>
@@ -621,6 +756,51 @@
     <div id="lbCap" class="lightbox-cap"></div>
   </div>
 
+  <div id="replyModal" class="reply-modal" hidden role="dialog" aria-modal="true" aria-labelledby="replyTitle">
+    <div class="reply-card">
+      <div class="reply-head">
+        <h3 id="replyTitle">回覆聯絡信件</h3>
+        <button id="replyCloseBtn" class="reply-close" type="button" aria-label="關閉">×</button>
+      </div>
+      <div class="reply-meta">
+        <div>寄件人（官網信箱）：<strong id="replyFrom">keyboardwander@kiliancraft.com</strong></div>
+        <div>收件人：<strong id="replyTo"></strong></div>
+      </div>
+      <label for="replySubject">信件主旨</label>
+      <input id="replySubject" maxlength="200" />
+      <label style="margin-top:8px;">對方原始訊息</label>
+      <div id="replyOrig" class="reply-orig"></div>
+      <div class="tpl-row">
+        <span style="font-size:0.78rem;color:var(--muted);align-self:center;font-weight:700;">快速範本：</span>
+        <button class="btn sec sm" type="button" data-rtpl="ack">已收到並排入評估</button>
+        <button class="btn sec sm" type="button" data-rtpl="fixed">已在最新版本修復</button>
+        <button class="btn sec sm" type="button" data-rtpl="more">請提供更多資訊</button>
+      </div>
+      <label for="replyBody">回覆內容</label>
+      <textarea id="replyBody" class="reply-body-input" maxlength="5000" placeholder="輸入要從官網信箱寄出的回覆內容…"></textarea>
+      <div style="margin-top:8px;max-width:220px;">
+        <label for="replyNextStatus">寄出後自動更新狀態為</label>
+        <select id="replyNextStatus">
+          <option value="replied" selected>已回覆</option>
+          <option value="waiting_user">待用戶回覆</option>
+          <option value="in_progress">處理中</option>
+          <option value="resolved">已解決</option>
+        </select>
+      </div>
+      <div id="replyStatus" class="reply-status"></div>
+      <div class="reply-footer">
+        <div class="reply-footer-left">
+          <a id="replyGmailLink" class="btn sec sm" href="#" target="_blank" rel="noopener noreferrer">改用 Gmail 網頁開啟</a>
+          <a id="replyMailtoLink" class="btn sec sm" href="#">mailto 備援</a>
+        </div>
+        <div class="reply-footer-right">
+          <button id="replyCancelBtn" class="btn sec" type="button">取消</button>
+          <button id="replySendBtn" class="btn" type="button">從官網信箱直接寄出</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script>
     const $ = (id) => document.getElementById(id);
 
@@ -646,6 +826,9 @@
     let activeStatusFilter = "new";
     let activeTicketFilter = "all";
     let activeWebStatsDays = 30;
+    let emailConfigured = false;
+    let emailFromAddress = "keyboardwander@kiliancraft.com";
+    let activeReplyContact = null;
 
     const SECTION_LABELS = {
       page_home: "首頁總覽",
@@ -784,10 +967,129 @@
     $("lbImg").addEventListener("pointerup", finishLbDrag);
     $("lbImg").addEventListener("pointercancel", finishLbDrag);
     document.addEventListener("keydown", (e) => {
-      if ($("imgLightbox").hidden) return;
-      if (e.key === "Escape") closeLb();
-      else if (e.key === "ArrowLeft") stepLb(-1);
-      else if (e.key === "ArrowRight") stepLb(1);
+      if (!$("imgLightbox").hidden) {
+        if (e.key === "Escape") closeLb();
+        else if (e.key === "ArrowLeft") stepLb(-1);
+        else if (e.key === "ArrowRight") stepLb(1);
+        return;
+      }
+      if (!$("replyModal").hidden && e.key === "Escape") {
+        closeReplyModal();
+      }
+    });
+
+    // Inline email reply modal (Resend API from official mailbox + Gmail web / mailto fallback)
+    const syncReplyFallbacks = () => {
+      if (!activeReplyContact || !activeReplyContact.reply_email) return;
+      const to = activeReplyContact.reply_email.trim();
+      const su = $("replySubject").value.trim();
+      const bd = $("replyBody").value;
+      $("replyGmailLink").href =
+        `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(to)}&su=${encodeURIComponent(su)}&body=${encodeURIComponent(bd)}`;
+      $("replyMailtoLink").href =
+        `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(su)}&body=${encodeURIComponent(bd)}`;
+    };
+
+    const closeReplyModal = () => {
+      $("replyModal").hidden = true;
+      activeReplyContact = null;
+      $("replyStatus").className = "reply-status";
+      $("replyStatus").textContent = "";
+    };
+
+    const openReplyModal = (c) => {
+      if (!c || !c.reply_email) return;
+      activeReplyContact = c;
+      const name = (c.sender_name || "您好").trim();
+      const greeting = name && name !== "匿名" && name !== "您好" ? `${name} 您好，` : "您好，";
+      $("replyTitle").textContent = `回覆單號 #${c.id}（${CAT_LABELS[c.category] || c.category}）`;
+      $("replyFrom").textContent = emailFromAddress;
+      $("replyTo").textContent = `${c.sender_name ? c.sender_name + " <" + c.reply_email + ">" : c.reply_email}`;
+      $("replySubject").value = `[鍵盤漫遊 Keyboard-Wander] 回覆您的建議／回報 #${c.id}`;
+      $("replyOrig").textContent = c.message || "";
+      $("replyBody").value = `${greeting}\n\n感謝您使用「鍵盤漫遊 Keyboard-Wander」並抽空來信！\n\n\n\n祝 順心\n鍵盤漫遊 Keyboard-Wander 團隊`;
+      $("replyNextStatus").value = "replied";
+      if (!emailConfigured) {
+        $("replyStatus").className = "reply-status err";
+        $("replyStatus").textContent = "提醒：尚未設定 Worker RESEND_API_KEY。設定完成前，請先點左下角「改用 Gmail 網頁開啟」直接寄出。";
+      } else {
+        $("replyStatus").className = "reply-status";
+        $("replyStatus").textContent = "";
+      }
+      syncReplyFallbacks();
+      $("replyModal").hidden = false;
+      $("replyBody").focus();
+    };
+
+    $("replyCloseBtn").addEventListener("click", closeReplyModal);
+    $("replyCancelBtn").addEventListener("click", closeReplyModal);
+    $("replyModal").addEventListener("click", (e) => {
+      if (e.target === $("replyModal")) closeReplyModal();
+    });
+    $("replySubject").addEventListener("input", syncReplyFallbacks);
+    $("replyBody").addEventListener("input", syncReplyFallbacks);
+
+    document.querySelectorAll("[data-rtpl]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (!activeReplyContact) return;
+        const name = (activeReplyContact.sender_name || "").trim();
+        const greeting = name && name !== "匿名" ? `${name} 您好，` : "您好，";
+        const kind = btn.dataset.rtpl;
+        if (kind === "ack") {
+          $("replyBody").value =
+            `${greeting}\n\n感謝您使用「鍵盤漫遊 Keyboard-Wander」並提供寶貴建議！\n我們已經收到您關於 #${activeReplyContact.id} 的回饋，並已排入後續版本評估與規劃。\n若之後有新進度或釋出更新，也會同步在官網與封測版本中說明。\n\n再次感謝您的支持！\n鍵盤漫遊 Keyboard-Wander 團隊`;
+          $("replyNextStatus").value = "replied";
+        } else if (kind === "fixed") {
+          $("replyBody").value =
+            `${greeting}\n\n感謝您的回報（單號 #${activeReplyContact.id}）！\n這個問題我們已經完成修復並釋出更新版本，請至 Google Play 更新至最新版本後再試試看。\n如果更新後仍有任何狀況，歡迎直接回信告訴我們，謝謝！\n\n鍵盤漫遊 Keyboard-Wander 團隊`;
+          $("replyNextStatus").value = "resolved";
+        } else if (kind === "more") {
+          $("replyBody").value =
+            `${greeting}\n\n感謝您回報問題（單號 #${activeReplyContact.id}）！\n為了更精準重現並修復此狀況，方便協助提供以下資訊嗎？\n1. 目前 App 版本號（設定 → 關於）\n2. 發生問題時的操作步驟或簡短截圖\n\n（我們採零個資架構，不需提供任何密碼或敏感文字，謝謝！）\n\n鍵盤漫遊 Keyboard-Wander 團隊`;
+          $("replyNextStatus").value = "waiting_user";
+        }
+        syncReplyFallbacks();
+      });
+    });
+
+    $("replySendBtn").addEventListener("click", async () => {
+      if (!activeReplyContact) return;
+      const c = activeReplyContact;
+      const subject = $("replySubject").value.trim();
+      const body = $("replyBody").value.trim();
+      const next_status = $("replyNextStatus").value;
+      if (!subject || !body) {
+        $("replyStatus").className = "reply-status err";
+        $("replyStatus").textContent = "主旨與回覆內容不可為空白。";
+        return;
+      }
+      $("replySendBtn").disabled = true;
+      $("replyStatus").className = "reply-status";
+      $("replyStatus").textContent = "正在透過 Resend 從官網信箱寄出…";
+      try {
+        const r = await fetch(apiUrl(`/api/admin/contact/${c.id}/reply`), {
+          method: "POST",
+          headers: authHeaders(),
+          credentials: "same-origin",
+          body: JSON.stringify({ to_email: c.reply_email, subject, body, next_status }),
+        });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok || !d.ok) {
+          throw new Error(d.hint || d.detail || d.error || `HTTP ${r.status}`);
+        }
+        if (!Array.isArray(c.replies)) c.replies = [];
+        if (d.reply) c.replies.push(d.reply);
+        c.status = d.status || next_status;
+        updateStatsAndPills();
+        renderContacts();
+        $("globalStatus").textContent = `已從官網信箱寄出回覆給 ${c.reply_email}（單號 #${c.id} → ${STATUS_META[c.status]?.label || c.status}）`;
+        closeReplyModal();
+      } catch (e) {
+        $("replyStatus").className = "reply-status err";
+        $("replyStatus").textContent = `寄出失敗：${e.message}`;
+      } finally {
+        $("replySendBtn").disabled = false;
+      }
     });
 
     // Tab switching
@@ -1012,15 +1314,38 @@
         ctrl.append(noteInput, sel, saveBtn, copyBtn);
 
         if (c.reply_email) {
-          const mail = document.createElement("a");
-          mail.className = "btn sm sec";
-          const subj = encodeURIComponent(`[鍵盤漫遊 Keyboard-Wander] 回覆您的回報 #${c.id}`);
-          mail.href = `mailto:${encodeURIComponent(c.reply_email)}?subject=${subj}`;
-          mail.textContent = "寫信回覆";
-          ctrl.appendChild(mail);
+          const replyBtn = document.createElement("button");
+          replyBtn.className = "btn sm sec";
+          replyBtn.type = "button";
+          replyBtn.textContent = "寫信回覆";
+          replyBtn.addEventListener("click", () => openReplyModal(c));
+          ctrl.appendChild(replyBtn);
         }
 
         box.appendChild(ctrl);
+
+        const replies = c.replies || [];
+        if (replies.length > 0) {
+          const det = document.createElement("details");
+          det.className = "reply-history";
+          const sum = document.createElement("summary");
+          sum.textContent = `已寄出回覆紀錄（${replies.length}）`;
+          det.appendChild(sum);
+          for (const rep of replies) {
+            const item = document.createElement("div");
+            item.className = "reply-item";
+            const rhead = document.createElement("div");
+            rhead.className = "reply-item-head";
+            rhead.textContent = `${fmtTime(rep.created_at_utc)} · 寄給 ${rep.to_email} · 主旨：${rep.subject}（${rep.sent_via || "resend"}）`;
+            const rbody = document.createElement("div");
+            rbody.className = "reply-item-body";
+            rbody.textContent = rep.body || "";
+            item.append(rhead, rbody);
+            det.appendChild(item);
+          }
+          box.appendChild(det);
+        }
+
         area.appendChild(box);
       }
     }
@@ -1264,6 +1589,15 @@
         renderDownloads(data.downloads);
         renderTickets();
         loadWebStats();
+        emailConfigured = Boolean(data.email_configured);
+        if (data.email_from_address) emailFromAddress = String(data.email_from_address);
+        if (emailConfigured) {
+          $("emailBadge").className = "badge";
+          $("emailBadge").textContent = "Resend 寄信已啟用";
+        } else {
+          $("emailBadge").className = "badge warn";
+          $("emailBadge").textContent = "寄信未設定（可用 Gmail 回覆）";
+        }
         if (data.push_configured) {
           $("pushBadge").className = "badge";
           $("pushBadge").textContent = "Telegram 主動推播已啟用";
