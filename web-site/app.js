@@ -853,4 +853,67 @@
 
     fetchWishState(false);
   }
+
+  // 6. Screenshots horizontal carousel controls + mouse drag-to-scroll (suppresses accidental lightbox open)
+  const shotCarousel = document.getElementById("shotCarousel");
+  const shotPrevBtn = document.getElementById("shotPrevBtn");
+  const shotNextBtn = document.getElementById("shotNextBtn");
+  const shotCounter = document.getElementById("shotCounter");
+  if (shotCarousel && shotPrevBtn && shotNextBtn && shotCounter) {
+    const cards = Array.from(shotCarousel.querySelectorAll(".shot-card"));
+    const total = cards.length;
+    const stepSize = () => {
+      const first = cards[0];
+      return first ? first.getBoundingClientRect().width + 16 : Math.max(240, shotCarousel.clientWidth * 0.8);
+    };
+    const updateShotControls = () => {
+      const maxScroll = Math.max(0, shotCarousel.scrollWidth - shotCarousel.clientWidth);
+      const x = shotCarousel.scrollLeft;
+      shotPrevBtn.disabled = x <= 4;
+      shotNextBtn.disabled = x >= maxScroll - 4;
+      const idx = total > 0 ? Math.min(total, Math.max(1, Math.round(x / stepSize()) + 1)) : 0;
+      shotCounter.textContent = `${idx} / ${total}`;
+    };
+    shotPrevBtn.addEventListener("click", () => {
+      shotCarousel.scrollBy({ left: -stepSize(), behavior: "smooth" });
+    });
+    shotNextBtn.addEventListener("click", () => {
+      shotCarousel.scrollBy({ left: stepSize(), behavior: "smooth" });
+    });
+    shotCarousel.addEventListener("scroll", updateShotControls, { passive: true });
+    window.addEventListener("resize", updateShotControls);
+
+    let dragStartX = null;
+    let dragStartScroll = 0;
+    let didDrag = false;
+    shotCarousel.addEventListener("pointerdown", (e) => {
+      if (e.pointerType !== "mouse" || e.button !== 0) return;
+      dragStartX = e.clientX;
+      dragStartScroll = shotCarousel.scrollLeft;
+      didDrag = false;
+      shotCarousel.classList.add("is-dragging");
+    });
+    shotCarousel.addEventListener("pointermove", (e) => {
+      if (dragStartX === null) return;
+      const dx = e.clientX - dragStartX;
+      if (Math.abs(dx) > 6) didDrag = true;
+      shotCarousel.scrollLeft = dragStartScroll - dx;
+    });
+    const endDrag = () => {
+      dragStartX = null;
+      shotCarousel.classList.remove("is-dragging");
+    };
+    shotCarousel.addEventListener("pointerup", endDrag);
+    shotCarousel.addEventListener("pointercancel", endDrag);
+    shotCarousel.addEventListener("pointerleave", endDrag);
+    shotCarousel.addEventListener("click", (e) => {
+      if (didDrag) {
+        e.preventDefault();
+        e.stopPropagation();
+        didDrag = false;
+      }
+    }, true);
+
+    updateShotControls();
+  }
 })();

@@ -942,12 +942,86 @@ textarea { min-block-size: 128px; resize: vertical; }
 }
 
 /* Screenshots Gallery & Lightbox */
-.screenshots-grid {
+.shot-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.shot-hint {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+.shot-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.shot-counter {
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  min-width: 44px;
+  text-align: center;
+}
+.shot-nav-btn {
+  appearance: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 1.4px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 1.25rem;
+  line-height: 1;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-  gap: 18px;
+  place-items: center;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, opacity 0.15s ease;
+}
+.shot-nav-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: color-mix(in oklab, var(--accent) 10%, var(--surface));
+}
+.shot-nav-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+.screenshots-grid {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 16px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  scroll-behavior: smooth;
+  padding-bottom: 10px;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklab, var(--accent) 55%, transparent) transparent;
+}
+.screenshots-grid::-webkit-scrollbar {
+  height: 7px;
+}
+.screenshots-grid::-webkit-scrollbar-track {
+  background: transparent;
+}
+.screenshots-grid::-webkit-scrollbar-thumb {
+  background: color-mix(in oklab, var(--accent) 45%, transparent);
+  border-radius: 999px;
+}
+.screenshots-grid.is-dragging {
+  scroll-behavior: auto;
+  scroll-snap-type: none;
+  cursor: grabbing;
+  user-select: none;
 }
 .shot-card {
+  flex: 0 0 calc((100% - 48px) / 4);
+  scroll-snap-align: start;
   margin: 0;
   padding: 12px;
   border-radius: var(--radius);
@@ -1258,14 +1332,8 @@ textarea { min-block-size: 128px; resize: vertical; }
     inline-size: 100%;
   }
   .nav-links { display: none; }
-  .screenshots-grid {
-    display: flex;
-    overflow-x: auto;
-    scroll-snap-type: x mandatory;
-    padding-bottom: 8px;
-  }
   .shot-card {
-    flex: 0 0 70%;
+    flex: 0 0 72%;
     scroll-snap-align: center;
   }
 
@@ -2399,6 +2467,11 @@ textarea { min-block-size: 128px; resize: vertical; }
   color: #FFFFFF;
 }
 
+@media (max-width: 1024px) and (min-width: 641px) {
+  .shot-card {
+    flex: 0 0 calc((100% - 32px) / 3);
+  }
+}
 @media (max-width: 900px) {
   .illus-grid { grid-template-columns: 1fr; }
 }
