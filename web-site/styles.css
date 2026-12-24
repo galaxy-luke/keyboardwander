@@ -1709,6 +1709,7 @@ textarea { min-block-size: 128px; resize: vertical; }
   justify-content: center;
   gap: 7px;
   width: 100%;
+  margin-top: 14px;
   background: #E11D48;
   color: #FFFFFF;
   border: 1px solid #BE123C;
