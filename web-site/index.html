@@ -8,7 +8,7 @@
   <title>鍵盤漫遊 Keyboard-Wander — 鍵盤零聯網・預設離線抗量子隱私輸入法</title>
   <meta name="description" content="鍵盤漫遊（Keyboard-Wander）是為極致隱私打造的純原生 Android 輸入法：注音、拼音、雙拼、五筆畫、中英滑行、8 方向智慧邊界感應、離線語音、草書手寫與即時翻譯；鍵盤核心物理零聯網、預設離線、零廣告、抗量子雙簽章驗證。" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-  <link rel="stylesheet" href="/styles.css?v=20261224-attach" />
+  <link rel="stylesheet" href="/styles.css?v=20261224-zones" />
 </head>
 <body>
   <header class="site-header">
@@ -164,8 +164,8 @@
           </article>
           <article class="card">
             <span class="tag">高效率手勢 ＆ 智慧感應</span>
-            <h3>8 方向智慧邊界感應、可調間隙 ＆ 副符號大小</h3>
-            <p>內建 <strong>8 方向比重邊界感應</strong>（全面取代舊按鍵內縮，零吃鍵、不偏袒寬鍵），支援自訂<strong>按鍵左右間隙（0–10 dp）</strong>、<strong>上下列距（0–12 dp）</strong>與<strong>角符號大小（70%–160%，同步調整上下角）</strong>即時預覽；並具備 2D 觸控鄰鍵援救、空白鍵滑游標、退格左滑刪詞與智慧數字九宮格。</p>
+            <h3>四區長按多選膠囊、雙向快滑 ＆ 智慧邊界感應</h3>
+            <p>單列長按膠囊依鍵盤寬度切分 <strong>40% / 10% / 10% / 40%</strong> 四區自動調整排序與起始格（右側自動左右反轉，手指正上方永遠預選原副符號，不破壞既有手感）；<code>[，]</code> 鍵長按開啟 4×7 常用標點盤、下滑啟動離線語音；並支援注音／英文<strong>雙向快滑</strong>（預設關閉，可自訂互換）、<strong>8 方向邊界感應</strong>、可調間隙與<strong>角符號大小（70%–160%）</strong>即時預覽。</p>
           </article>
           <article class="card tone-clay">
             <span class="tag">兩岸詞彙級轉換</span>
@@ -314,6 +314,104 @@
             </tbody>
           </table>
         </div>
+
+        <!-- Illustrated 4-Zone Long-Press Capsule Section -->
+        <div id="capsule-zones" class="capsule-showcase">
+          <div class="section-head" style="margin-block-end:14px;">
+            <span class="tag">手感細化圖解</span>
+            <h3 style="margin:6px 0 6px;font-size:1.22rem;">長按多選膠囊：四區智慧滑選（40% / 10% / 10% / 40%）</h3>
+            <p>解決邊緣按鍵「滑不動」的痛點！依按壓鍵中心位置將鍵盤寬度切為四區，自動決定展開方向與起始亮起格；<strong>綠框永遠代表預設副符號（index 0）</strong>，長按直接放開 100% 維持原本手感。</p>
+          </div>
+
+          <div class="zone-bar" role="img" aria-label="鍵盤水平四區比例：左區 40%、中左區 10%、中右區 10%、右區 40%">
+            <div class="zone-seg is-left"><strong>左區</strong><span>40%</span></div>
+            <div class="zone-seg is-cl"><strong>中左</strong><span>10%</span></div>
+            <div class="zone-seg is-cr"><strong>中右</strong><span>10%</span></div>
+            <div class="zone-seg is-right"><strong>右區</strong><span>40%</span></div>
+          </div>
+
+          <div class="zone-cards">
+            <article class="zone-card">
+              <div class="zone-card-head">
+                <span class="zone-pill is-left">左區 · 0%–40%</span>
+                <span class="zone-hint">向右滑選 →</span>
+              </div>
+              <div class="capsule-mock" aria-label="左區膠囊排列">
+                <span class="cap-key is-active">」</span>
+                <span class="cap-key">』</span>
+                <span class="cap-key">】</span>
+                <span class="cap-key">》</span>
+                <span class="cap-key">p</span>
+                <span class="cap-key">P</span>
+              </div>
+              <p class="zone-desc">預設格固定在<strong>最左側（第 1 格）</strong>，拇指往右一滑順暢選取所有延伸字元。</p>
+            </article>
+
+            <article class="zone-card">
+              <div class="zone-card-head">
+                <span class="zone-pill is-cl">中左區 · 40%–50%</span>
+                <span class="zone-hint">← 左 1 格 · 右其餘 →</span>
+              </div>
+              <div class="capsule-mock" aria-label="中左區膠囊排列">
+                <span class="cap-key">』</span>
+                <span class="cap-key is-active">」</span>
+                <span class="cap-key">】</span>
+                <span class="cap-key">》</span>
+                <span class="cap-key">p</span>
+                <span class="cap-key">P</span>
+              </div>
+              <p class="zone-desc">預設格移至<strong>左起第 2 格</strong>對齊手指上方；往左 1 格即選第 2 常用項，往右續選其餘。</p>
+            </article>
+
+            <article class="zone-card">
+              <div class="zone-card-head">
+                <span class="zone-pill is-cr">中右區 · 50%–60%</span>
+                <span class="zone-hint">← 左其餘 · 右 1 格 →</span>
+              </div>
+              <div class="capsule-mock" aria-label="中右區膠囊排列">
+                <span class="cap-key">P</span>
+                <span class="cap-key">p</span>
+                <span class="cap-key">》</span>
+                <span class="cap-key">】</span>
+                <span class="cap-key is-active">」</span>
+                <span class="cap-key">』</span>
+              </div>
+              <p class="zone-desc">左右鏡像反轉，預設格位於<strong>右起第 2 格</strong>對齊手指；往右 1 格即選 <code>』</code>，往左續選 <code>p / P</code>。</p>
+            </article>
+
+            <article class="zone-card">
+              <div class="zone-card-head">
+                <span class="zone-pill is-right">右區 · 60%–100%</span>
+                <span class="zone-hint">← 向左滑選</span>
+              </div>
+              <div class="capsule-mock" aria-label="右區膠囊排列">
+                <span class="cap-key">P</span>
+                <span class="cap-key">p</span>
+                <span class="cap-key">》</span>
+                <span class="cap-key">】</span>
+                <span class="cap-key">』</span>
+                <span class="cap-key is-active">」</span>
+              </div>
+              <p class="zone-desc">參考 Gboard 手感完全反轉，預設格固定在<strong>最右側（按鍵正上方）</strong>，往左滑輕鬆輸入 <code>p</code> / <code>P</code>。</p>
+            </article>
+          </div>
+
+          <div class="zone-extras">
+            <div class="zone-extra-item">
+              <strong>[，] 鍵雙手勢</strong>
+              <span>右上小圖示：長按開 4×7 常用標點盤；右下麥克風：下滑秒開離線語音（可在「快捷輸入設定」關閉）。</span>
+            </div>
+            <div class="zone-extra-item">
+              <strong>雙向快滑（預設關閉）</strong>
+              <span>注音與英文模式皆可獨立開啟並互斥切換：上滑英文（或大寫）／下滑符號，或上下互換。</span>
+            </div>
+            <div class="zone-extra-item">
+              <strong>零破壞向後相容</strong>
+              <span>第一排按鍵採 14 dp 拖曳解鎖防抖，單純長按放開永遠輸出原本副符號，不誤跳鄰格。</span>
+            </div>
+          </div>
+          <p class="zone-footnote">※ 右側反轉膠囊已於 <strong>v1.5.21</strong> 推出；<strong>四區細化（40% / 10% / 10% / 40%）</strong>將於下一版封測 <strong>v1.5.22</strong> 上線。</p>
+        </div>
       </div>
     </section>
 
@@ -425,9 +523,14 @@
                   <td data-label="效果說明">免點小字精準移動游標；左滑退格一次刪詞，誤刪時上方工具列提供一鍵復原</td>
                 </tr>
                 <tr>
-                  <td class="swipe-card-title"><strong>鍵盤快捷長按鍵</strong></td>
-                  <td data-label="使用方式或設定路徑">長按 <code>[中/En]</code>、<code>[，]</code>、<code>[。]</code> 或字鍵下拉</td>
-                  <td data-label="效果說明">長按 <code>[中/En]</code> 切換繁簡、長按 <code>[，]</code> 開語音、長按 <code>[。]</code> 開手寫、按鍵下拉快速輸入副符號</td>
+                  <td class="swipe-card-title"><strong>鍵盤快捷長按鍵 ＆ 標點盤</strong></td>
+                  <td data-label="使用方式或設定路徑">長按 <code>[中/En]</code>、<code>[，]</code>、<code>[。]</code> 或下滑 <code>[，]</code></td>
+                  <td data-label="效果說明">長按 <code>[中/En]</code> 切換繁簡、長按 <code>[，]</code> 開啟 Gboard 風 4×7 常用標點盤（含 <code>… …… 「」『』“”‘’</code>）、下滑 <code>[，]</code> 開離線語音（可在「快捷輸入設定」關閉）、長按 <code>[。]</code> 開手寫</td>
+                </tr>
+                <tr>
+                  <td class="swipe-card-title"><strong>四區長按多選膠囊（40/10/10/40）</strong></td>
+                  <td data-label="使用方式或設定路徑">長按任一字鍵／數字鍵（延伸圈號 <code>①–⑩</code>、羅馬數字 <code>Ⅰ–Ⅹ</code>、重音字母與大小寫）</td>
+                  <td data-label="效果說明">左區向右展開、右區自動左右反轉向左展開，中左與中右將預設副符號固定在第 2 格對齊手指，一滑即選且長按放開 100% 維持原本副符號</td>
                 </tr>
                 <tr>
                   <td class="swipe-card-title"><strong>關閉注音單一音／首碼簡拼</strong></td>
