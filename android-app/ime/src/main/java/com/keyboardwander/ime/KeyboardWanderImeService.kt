@@ -118,6 +118,8 @@ class KeyboardWanderImeService : InputMethodService() {
     private lateinit var bopomofoOverlayBar: FrameLayout
     private lateinit var bopomofoPillScroll: HorizontalScrollView
     private lateinit var bopomofoPillContainer: LinearLayout
+    private lateinit var floatingToastPill: TextView
+    private val floatingToastClearRunnable = Runnable { hideFloatingToast() }
     private val bopomofoChips = ArrayList<TextView>(12)
     private var lastBopomofoRenderKey: String = ""
     private var activePaletteCache: ImeThemePalette =
@@ -1783,6 +1785,23 @@ class KeyboardWanderImeService : InputMethodService() {
             obtainBopomofoChip(i).visibility = View.GONE
         }
         val readingBarH = (38f * d).toInt()
+        floatingToastPill = TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            includeFontPadding = false
+            setPadding((14f * d).toInt(), (5.5f * d).toInt(), (14f * d).toInt(), (5.5f * d).toInt())
+            elevation = 6f * d
+            visibility = View.INVISIBLE
+            alpha = 0f
+            isClickable = false
+            isFocusable = false
+            background = GradientDrawable().apply {
+                cornerRadius = 18f * d
+            }
+        }
         bopomofoOverlayBar = FrameLayout(this).apply {
             setBackgroundColor(Color.TRANSPARENT)
             visibility = View.VISIBLE
@@ -1794,6 +1813,18 @@ class KeyboardWanderImeService : InputMethodService() {
                     Gravity.START or Gravity.BOTTOM,
                 ).apply {
                     bottomMargin = (3f * d).toInt()
+                },
+            )
+            addView(
+                floatingToastPill,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM,
+                ).apply {
+                    bottomMargin = (3f * d).toInt()
+                    marginStart = (12f * d).toInt()
+                    marginEnd = (12f * d).toInt()
                 },
             )
         }
@@ -1864,9 +1895,13 @@ class KeyboardWanderImeService : InputMethodService() {
             // Zero-permission full-screen transparent writing surface over live apps!
             outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_FRAME
         } else if (kbTop > 0) {
+            val toastVisible = ::floatingToastPill.isInitialized &&
+                ::bopomofoOverlayBar.isInitialized &&
+                floatingToastPill.visibility == View.VISIBLE
             val pillVisible = ::bopomofoPillScroll.isInitialized &&
                 ::bopomofoOverlayBar.isInitialized &&
-                bopomofoPillScroll.visibility == View.VISIBLE
+                bopomofoPillScroll.visibility == View.VISIBLE &&
+                !toastVisible
             val computed = SegmentEditUiHelper.computeFloatingOverlayInsets(
                 imeStackTop = imeStack.top,
                 kbTop = kbTop,
@@ -1875,6 +1910,7 @@ class KeyboardWanderImeService : InputMethodService() {
                 segmentEditEnabled = prefs.zhuyinSegmentEditEnabled,
                 pillWidth = if (pillVisible) bopomofoPillScroll.width else 0,
                 pillHeight = if (pillVisible) bopomofoPillScroll.height else 0,
+                extraOverlayVisible = toastVisible,
             )
             outInsets.contentTopInsets = computed.contentTopInsets
             outInsets.visibleTopInsets = computed.visibleTopInsets
@@ -1960,6 +1996,14 @@ class KeyboardWanderImeService : InputMethodService() {
                     currentSegmentEditActive,
                 )
             }
+        }
+        if (::floatingToastPill.isInitialized) {
+            val borderPx = (1f * resources.displayMetrics.density).toInt().coerceAtLeast(1)
+            (floatingToastPill.background as? GradientDrawable)?.apply {
+                setColor(palette.accentBg)
+                setStroke(borderPx, palette.imeBg)
+            }
+            floatingToastPill.setTextColor(palette.accentText)
         }
         if (::resizeReadoutPill.isInitialized) {
             val borderPx = (1.5f * resources.displayMetrics.density).toInt().coerceAtLeast(1)
@@ -2338,6 +2382,7 @@ class KeyboardWanderImeService : InputMethodService() {
     override fun onFinishInputView(finishingInput: Boolean) {
         if (::perfHud.isInitialized) perfHud.setHudActive(false)
         if (::topToolbar.isInitialized) topToolbar.showStatus(null)
+        hideFloatingToast(immediate = true)
         closeResizeOverlay()
         closeTranslateMode(commitPending = true)
         closeVoiceModelPromptPanel()
@@ -5172,6 +5217,55 @@ class KeyboardWanderImeService : InputMethodService() {
         topToolbar.showStatus(label, autoDismissMs = 1_400L)
     }
 
+    private fun showFloatingToast(message: String, autoDismissMs: Long = 2_400L) {
+        if (!::floatingToastPill.isInitialized || message.isBlank()) return
+        mainHandler.removeCallbacks(floatingToastClearRunnable)
+        floatingToastPill.animate().cancel()
+        floatingToastPill.text = message
+        floatingToastPill.visibility = View.VISIBLE
+        floatingToastPill.bringToFront()
+        if (::bopomofoPillScroll.isInitialized) {
+            bopomofoPillScroll.alpha = 0f
+        }
+        if (floatingToastPill.alpha < 1f) {
+            floatingToastPill.animate().alpha(1f).setDuration(120L).start()
+        }
+        if (::imeWindowRoot.isInitialized) {
+            imeWindowRoot.requestLayout()
+        }
+        mainHandler.postDelayed(floatingToastClearRunnable, autoDismissMs.coerceAtLeast(600L))
+    }
+
+    private fun hideFloatingToast(immediate: Boolean = false) {
+        mainHandler.removeCallbacks(floatingToastClearRunnable)
+        if (!::floatingToastPill.isInitialized) return
+        floatingToastPill.animate().cancel()
+        if (immediate || floatingToastPill.visibility != View.VISIBLE) {
+            floatingToastPill.alpha = 0f
+            floatingToastPill.visibility = View.INVISIBLE
+            if (::bopomofoPillScroll.isInitialized) {
+                bopomofoPillScroll.alpha = 1f
+            }
+            if (!immediate && ::imeWindowRoot.isInitialized) {
+                imeWindowRoot.requestLayout()
+            }
+            return
+        }
+        floatingToastPill.animate()
+            .alpha(0f)
+            .setDuration(180L)
+            .withEndAction {
+                floatingToastPill.visibility = View.INVISIBLE
+                if (::bopomofoPillScroll.isInitialized) {
+                    bopomofoPillScroll.alpha = 1f
+                }
+                if (::imeWindowRoot.isInitialized) {
+                    imeWindowRoot.requestLayout()
+                }
+            }
+            .start()
+    }
+
     /**
      * Long-pressing a candidate toggles learned state:
      * - If an existing selection_boost or auto/manual user_phrase record exists -> forget it immediately.
@@ -5182,13 +5276,17 @@ class KeyboardWanderImeService : InputMethodService() {
         if (phrase.isBlank() || isLearningBlocked() || isPasswordField ||
             !isUserUnlockedSafe() || isDeviceLockedSafe() ||
             showingGlideAlternatives || showingStrokeCandidates ||
-            showingEmailSuggestions || showingHandwritingCandidates ||
-            activeShortcutMatches.isNotEmpty()
+            showingEmailSuggestions || showingHandwritingCandidates
         ) {
             return false
         }
+        if (phrase in activeShortcutMatches) {
+            showFloatingToast("此為捷徑詞，無法直接學習", autoDismissMs = 2_000L)
+            return true
+        }
         if (showingNextPredictions) {
             // Consume long-press so releasing on "補「。」" or predictions never accidentally commits.
+            showFloatingToast("請在注音組字時長按候選詞", autoDismissMs = 2_000L)
             return true
         }
         // Snapshot composing reading on main thread before jumping to dbExecutor.
@@ -5248,7 +5346,7 @@ class KeyboardWanderImeService : InputMethodService() {
                     } else {
                         "無此詞學習紀錄"
                     }
-                    topToolbar.showStatus(msg, autoDismissMs = 1_600L)
+                    showFloatingToast(msg, autoDismissMs = 2_400L)
                 }
                 return@execute
             }
@@ -5260,7 +5358,7 @@ class KeyboardWanderImeService : InputMethodService() {
                 if (alreadyExternal) {
                     mainHandler.post {
                         if (isLearningBlocked() || isPasswordField) return@post
-                        topToolbar.showStatus("此詞已在外部詞庫：$phrase", autoDismissMs = 1_800L)
+                        showFloatingToast("此詞已在外部詞庫：$phrase", autoDismissMs = 2_400L)
                     }
                     return@execute
                 }
@@ -5275,12 +5373,12 @@ class KeyboardWanderImeService : InputMethodService() {
                 mainHandler.post {
                     if (isLearningBlocked() || isPasswordField) return@post
                     val msg = if (ok) "已立即學習：$phrase" else "學習寫入失敗：$phrase"
-                    topToolbar.showStatus(msg, autoDismissMs = 1_800L)
+                    showFloatingToast(msg, autoDismissMs = 2_400L)
                 }
             } else {
                 mainHandler.post {
                     if (isLearningBlocked() || isPasswordField) return@post
-                    topToolbar.showStatus("無此詞學習紀錄（需完整 2–6 字注音詞）", autoDismissMs = 1_800L)
+                    showFloatingToast("無此詞學習紀錄（需完整 2–6 字注音詞）", autoDismissMs = 2_400L)
                 }
             }
         }

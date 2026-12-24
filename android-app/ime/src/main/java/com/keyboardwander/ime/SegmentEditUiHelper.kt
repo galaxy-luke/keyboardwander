@@ -124,8 +124,9 @@ internal object SegmentEditUiHelper {
         segmentEditEnabled: Boolean,
         pillWidth: Int,
         pillHeight: Int,
+        extraOverlayVisible: Boolean = false,
     ): FloatingOverlayInsets {
-        val safeVisibleTop = if (pillVisible) imeStackTop.coerceAtMost(kbTop) else kbTop
+        val safeVisibleTop = if (pillVisible || extraOverlayVisible) imeStackTop.coerceAtMost(kbTop) else kbTop
         val touchablePill = pillVisible &&
             syllableCount >= 2 &&
             segmentEditEnabled &&

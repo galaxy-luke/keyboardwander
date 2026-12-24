@@ -685,13 +685,13 @@
         <div>
           <h2 style="margin:0 0 10px;font-size:1.05rem;">1. 產生未簽章清單草稿（供離線 <code>fk_signer</code> 雙簽）</h2>
           <label for="manifestVer">Manifest 版本號（單調遞增）</label>
-          <input id="manifestVer" type="number" value="2026122405" />
+          <input id="manifestVer" type="number" value="2026122406" />
           <label for="androidLatest" style="margin-top:8px;">Android 最新版本號</label>
-          <input id="androidLatest" value="1.5.23" />
+          <input id="androidLatest" value="1.5.24" />
           <label for="annTitle" style="margin-top:8px;">公告標題（繁中）</label>
-          <input id="annTitle" value="鍵盤漫遊 Keyboard-Wander 1.5.23 封測更新" />
+          <input id="annTitle" value="鍵盤漫遊 Keyboard-Wander 1.5.24 封測更新" />
           <label for="annBody" style="margin-top:8px;">公告內容</label>
-          <textarea id="annBody">候選詞長按升級為「學 ↔ 忘」智慧切換：長按尚未學習的 2–6 字注音詞即可立即加入加密個人詞庫並熱重載（不用重複打 3 次），再次長按即可一鍵忘記學習紀錄。</textarea>
+          <textarea id="annBody">長按候選詞學習／忘記提示改為鍵盤最上層懸浮膠囊（2.4 秒自動淡出、不佔空間且不被剪貼簿貼上膠囊擠壓），並修補聯想詞與個人捷徑並存時的靜默無提示問題。</textarea>
           <label for="hotfixId" style="margin-top:8px;">聲明式熱修 ID（僅旗標，絕不含可執行碼）</label>
           <input id="hotfixId" value="hf-20261221-01" />
           <label for="disableSocs" style="margin-top:8px;">停用硬體加速 SoC 清單（逗號分隔）</label>
@@ -1261,7 +1261,7 @@
         ctrl.className = "item-actions";
 
         const noteInput = document.createElement("input");
-        noteInput.placeholder = "處理備註（例：已於 v1.5.23 修復並通知）…";
+        noteInput.placeholder = "處理備註（例：已於 v1.5.24 修復並通知）…";
         noteInput.value = c.admin_note || "";
 
         const sel = document.createElement("select");

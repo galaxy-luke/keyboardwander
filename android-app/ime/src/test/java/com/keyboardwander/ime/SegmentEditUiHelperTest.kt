@@ -376,6 +376,20 @@ class SegmentEditUiHelperTest {
         )
         assertEquals(1000, zeroSize.visibleTopInsets)
         assertFalse(zeroSize.useTouchableRegion)
+
+        val toastOnly = SegmentEditUiHelper.computeFloatingOverlayInsets(
+            imeStackTop = 1000,
+            kbTop = 1114,
+            pillVisible = false,
+            syllableCount = 3,
+            segmentEditEnabled = true,
+            pillWidth = 220,
+            pillHeight = 80,
+            extraOverlayVisible = true,
+        )
+        assertEquals(1114, toastOnly.contentTopInsets)
+        assertEquals(1000, toastOnly.visibleTopInsets)
+        assertFalse(toastOnly.useTouchableRegion)
     }
 
     @Test
