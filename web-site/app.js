@@ -433,4 +433,158 @@
       submitBtn.disabled = false;
     }
   });
+
+  // 3. First-Party Zero-PII Section Heat & Interaction Stats
+  // Strictly anonymous aggregate counters (day_utc + section_id/event_key) -> ZERO cookies, IP, UA or IDs.
+  const optedOut =
+    navigator.doNotTrack === "1" ||
+    window.doNotTrack === "1" ||
+    navigator.globalPrivacyControl === true;
+
+  if (!optedOut && typeof fetch === "function") {
+    const TRACKED_SECTIONS = [
+      "screenshots",
+      "features",
+      "security",
+      "offline-ai",
+      "inputs",
+      "guide",
+      "capsule-zones",
+      "dict-guide",
+      "support",
+      "contact",
+    ];
+    const seenViews = new Set();
+    const pendingSections = new Map(); // id -> { v, d }
+    const pendingEvents = new Map(); // key -> count
+    const visibleStart = new Map(); // id -> timestamp ms
+
+    const queueView = (id) => {
+      if (seenViews.has(id)) return;
+      seenViews.add(id);
+      const rec = pendingSections.get(id) || { v: 0, d: 0 };
+      rec.v = 1;
+      pendingSections.set(id, rec);
+    };
+    const addDwell = (id, ms) => {
+      const sec = Math.floor(ms / 1000);
+      if (sec <= 0) return;
+      const rec = pendingSections.get(id) || { v: 0, d: 0 };
+      rec.d = Math.min(180, rec.d + Math.min(180, sec));
+      pendingSections.set(id, rec);
+    };
+    const trackEvent = (key) => {
+      const k = String(key || "").toLowerCase().slice(0, 48);
+      if (!/^[a-z0-9_:-]{2,48}$/.test(k)) return;
+      pendingEvents.set(k, (pendingEvents.get(k) || 0) + 1);
+    };
+
+    const flushMetrics = () => {
+      const now = Date.now();
+      for (const [id, st] of visibleStart.entries()) {
+        if (document.visibilityState === "visible") {
+          const delta = now - st;
+          if (delta >= 1000) {
+            addDwell(id, delta);
+            visibleStart.set(id, now);
+          }
+        }
+      }
+      if (!pendingSections.size && !pendingEvents.size) return;
+      const sections = [];
+      for (const [id, rec] of pendingSections.entries()) {
+        if (rec.v > 0 || rec.d > 0) sections.push({ id, v: rec.v, d: rec.d });
+      }
+      const events = [];
+      for (const [k, c] of pendingEvents.entries()) {
+        if (c > 0) events.push({ k, c });
+      }
+      pendingSections.clear();
+      pendingEvents.clear();
+      if (!sections.length && !events.length) return;
+      const payload = JSON.stringify({ sections, events });
+      try {
+        if (navigator.sendBeacon) {
+          const blob = new Blob([payload], { type: "application/json" });
+          if (navigator.sendBeacon("/api/web-metric", blob)) return;
+        }
+      } catch {}
+      fetch("/api/web-metric", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: payload,
+        keepalive: true,
+      }).catch(() => {});
+    };
+
+    // Count homepage visit once per load
+    queueView("page_home");
+
+    if ("IntersectionObserver" in window) {
+      const io = new IntersectionObserver(
+        (entries) => {
+          const now = Date.now();
+          for (const entry of entries) {
+            const id = entry.target.id;
+            if (!id) continue;
+            if (entry.isIntersecting && document.visibilityState === "visible") {
+              queueView(id);
+              if (!visibleStart.has(id)) visibleStart.set(id, now);
+            } else if (visibleStart.has(id)) {
+              addDwell(id, now - visibleStart.get(id));
+              visibleStart.delete(id);
+            }
+          }
+        },
+        { threshold: 0.3 },
+      );
+      for (const id of TRACKED_SECTIONS) {
+        const el = document.getElementById(id);
+        if (el) io.observe(el);
+      }
+    }
+
+    document.addEventListener("visibilitychange", () => {
+      const now = Date.now();
+      if (document.visibilityState !== "visible") {
+        for (const [id, st] of visibleStart.entries()) {
+          addDwell(id, now - st);
+          visibleStart.delete(id);
+        }
+        flushMetrics();
+      }
+    });
+    window.addEventListener("pagehide", flushMetrics);
+    setInterval(flushMetrics, 25000);
+
+    // Key interaction clicks (strictly generic keys, zero user text)
+    if (toggleBtn) {
+      toggleBtn.addEventListener("click", () => {
+        const cur = root.getAttribute("data-theme") === "dark" ? "dark" : "light";
+        trackEvent(`theme_${cur}`);
+      });
+    }
+    document.querySelectorAll(".shot-card").forEach((card, idx) => {
+      card.addEventListener("click", () => trackEvent(`shot_open_${idx + 1}`));
+    });
+    document.querySelectorAll("[data-crypto-tab]").forEach((tab) => {
+      tab.addEventListener("click", () => trackEvent(`crypto_tab_${tab.getAttribute("data-crypto-tab")}`));
+    });
+    document.querySelectorAll("[data-copy-target]").forEach((btn) => {
+      btn.addEventListener("click", () => trackEvent("crypto_copy"));
+    });
+    document.querySelectorAll('a[href*="ko-fi.com"]').forEach((a) => {
+      a.addEventListener("click", () => trackEvent("kofi_click"));
+    });
+    document.querySelectorAll('a[href*="github.com"]').forEach((a) => {
+      a.addEventListener("click", () => trackEvent("github_click"));
+    });
+    document.querySelectorAll(".swipe-nav-btn").forEach((btn) => {
+      btn.addEventListener("click", () => trackEvent("swipe_card_nav"));
+    });
+    form.addEventListener("submit", () => {
+      const cat = (document.getElementById("category").value || "other").replace(/[^a-z0-9_-]/gi, "");
+      trackEvent(`contact_${cat}`);
+    });
+  }
 })();

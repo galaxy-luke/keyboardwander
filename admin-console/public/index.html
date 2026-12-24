@@ -372,9 +372,36 @@
     .lightbox-prev { left: 18px; }
     .lightbox-next { right: 18px; }
     .lightbox-cap { color: #eef6f6; margin-top: 10px; font-size: 0.86rem; text-align: center; }
+    .hbar-row {
+      display: grid;
+      grid-template-columns: 165px 1fr 135px;
+      gap: 10px;
+      align-items: center;
+      padding: 7px 0;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.86rem;
+    }
+    .hbar-row:last-child { border-bottom: none; }
+    .hbar-label { font-weight: 700; color: var(--text); }
+    .hbar-track {
+      height: 12px;
+      background: var(--surface2);
+      border-radius: 999px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }
+    .hbar-fill {
+      height: 100%;
+      background: var(--accent);
+      border-radius: 999px;
+      min-width: 2px;
+    }
+    .hbar-meta { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; font-size: 0.8rem; }
     @media (max-width: 820px) {
       .stats-grid { grid-template-columns: repeat(2, 1fr); }
       .auth-row, .grid-2 { grid-template-columns: 1fr; }
+      .hbar-row { grid-template-columns: 1fr; gap: 4px; }
+      .hbar-meta { text-align: left; }
     }
   </style>
 </head>
@@ -437,6 +464,7 @@
 
     <div class="tabs" role="tablist">
       <button class="tab-btn active" data-tab="contacts" type="button">聯絡我們與回報信箱</button>
+      <button class="tab-btn" data-tab="webstats" type="button">網站熱度統計</button>
       <button class="tab-btn" data-tab="downloads" type="button">匿名下載統計</button>
       <button class="tab-btn" data-tab="tickets" type="button">零個資診斷單</button>
       <button class="tab-btn" data-tab="manifest" type="button">抗量子清單發佈</button>
@@ -459,6 +487,43 @@
         </div>
       </div>
       <div id="contactsArea" style="color:var(--muted);font-size:0.88rem;">正在載入回報信箱…</div>
+    </section>
+
+    <!-- Tab 1b: First-party Zero-PII Website Heat Stats -->
+    <section id="panel-webstats" class="panel card">
+      <div class="filter-bar">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+          <div>
+            <h2 style="margin:0;font-size:1.05rem;">官網各功能熱度排行（零 Cookie · 零 IP · 自建 D1）</h2>
+            <div style="font-size:0.8rem;color:var(--muted);">統計各區塊曝光數、累計停留時間與互動點擊，尊重 DNT / GPC。</div>
+          </div>
+          <div class="filter-pills">
+            <button class="filter-pill" data-wsdays="7" type="button">近 7 天</button>
+            <button class="filter-pill active" data-wsdays="30" type="button">近 30 天</button>
+            <button class="filter-pill" data-wsdays="90" type="button">近 90 天</button>
+          </div>
+        </div>
+      </div>
+      <div class="stats-grid" style="margin-bottom:14px;">
+        <div class="stat-card"><div class="stat-label">首頁瀏覽數</div><div id="wsPageViews" class="stat-val accent">-</div></div>
+        <div class="stat-card"><div class="stat-label">區塊曝光總次</div><div id="wsSecViews" class="stat-val">-</div></div>
+        <div class="stat-card"><div class="stat-label">累計有效停留</div><div id="wsDwell" class="stat-val blue">-</div></div>
+        <div class="stat-card"><div class="stat-label">功能互動點擊</div><div id="wsEvents" class="stat-val amber">-</div></div>
+      </div>
+      <div class="grid-2">
+        <div class="item-box" style="margin-bottom:0;">
+          <h3 style="margin:0 0 8px;font-size:0.95rem;">各區塊停留時間與曝光排行</h3>
+          <div id="wsSectionsArea" style="color:var(--muted);font-size:0.86rem;">載入中…</div>
+        </div>
+        <div class="item-box" style="margin-bottom:0;">
+          <h3 style="margin:0 0 8px;font-size:0.95rem;">熱門互動點擊事件</h3>
+          <div id="wsEventsArea" style="color:var(--muted);font-size:0.86rem;">載入中…</div>
+        </div>
+      </div>
+      <div class="item-box" style="margin-top:14px;margin-bottom:0;">
+        <h3 style="margin:0 0 8px;font-size:0.95rem;">每日瀏覽與停留趨勢（UTC）</h3>
+        <div id="wsDailyArea" style="color:var(--muted);font-size:0.86rem;">載入中…</div>
+      </div>
     </section>
 
     <!-- Tab 2: Anonymous Downloads -->
@@ -580,6 +645,51 @@
     let allTickets = [];
     let activeStatusFilter = "all";
     let activeTicketFilter = "all";
+    let activeWebStatsDays = 30;
+
+    const SECTION_LABELS = {
+      page_home: "首頁總覽",
+      screenshots: "畫面截圖展示",
+      features: "產品特色總覽",
+      security: "抗量子安全",
+      "offline-ai": "離線語音／手寫／翻譯",
+      inputs: "多元輸入方式",
+      guide: "安裝與設定指南",
+      "capsule-zones": "四區長按膠囊圖解",
+      "dict-guide": "個人詞庫完全攻略",
+      support: "贊助支持開發",
+      contact: "聯絡與問題回報",
+    };
+    const EVENT_LABELS = {
+      kofi_click: "點擊 Ko-fi 贊助",
+      github_click: "點擊 GitHub 連結",
+      crypto_copy: "複製 USDT 錢包地址",
+      crypto_tab_evm: "切換 USDT EVM 頁籤",
+      crypto_tab_tron: "切換 USDT TRON 頁籤",
+      crypto_tab_sol: "切換 USDT Solana 頁籤",
+      theme_light: "切換為深色主題",
+      theme_dark: "切換為淺色主題",
+      swipe_card_nav: "手機卡片左右滑動按鈕",
+      contact_bug: "送出 Bug 回報",
+      contact_feature: "送出功能建議",
+      contact_security: "送出安全通報",
+      contact_sponsor: "送出贊助合作",
+      contact_other: "送出其他詢問",
+    };
+    function labelForEvent(k) {
+      if (EVENT_LABELS[k]) return EVENT_LABELS[k];
+      if (k.startsWith("shot_open_")) return `放大截圖 #${k.slice("shot_open_".length)}`;
+      return k;
+    }
+    function fmtDuration(sec) {
+      const s = Math.max(0, Math.round(Number(sec || 0)));
+      if (s < 60) return `${s} 秒`;
+      const m = Math.floor(s / 60);
+      const r = s % 60;
+      if (m < 60) return `${m} 分 ${r} 秒`;
+      const h = Math.floor(m / 60);
+      return `${h} 時 ${m % 60} 分`;
+    }
 
     // Theme toggle (default light Breeze Mint)
     const root = document.documentElement;
@@ -687,6 +797,17 @@
         document.querySelectorAll(".panel").forEach((p) => p.classList.remove("active"));
         btn.classList.add("active");
         $("panel-" + btn.dataset.tab).classList.add("active");
+        if (btn.dataset.tab === "webstats") loadWebStats();
+      });
+    });
+
+    // Website stats range pills
+    document.querySelectorAll("[data-wsdays]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("[data-wsdays]").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        activeWebStatsDays = Number(btn.dataset.wsdays) || 30;
+        loadWebStats();
       });
     });
 
@@ -1029,6 +1150,104 @@
       $("manifestOut").textContent = JSON.stringify(manifest, null, 2);
     }
 
+    async function loadWebStats() {
+      try {
+        const res = await fetch(apiUrl(`/api/admin/web-stats?days=${activeWebStatsDays}`), {
+          headers: authHeaders(),
+          credentials: "same-origin",
+        });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const data = await res.json();
+        const totals = data.totals || {};
+        $("wsPageViews").textContent = String(totals.page_views || 0);
+        $("wsSecViews").textContent = String(totals.section_views || 0);
+        $("wsDwell").textContent = fmtDuration(totals.dwell_seconds || 0);
+        $("wsEvents").textContent = String(totals.event_hits || 0);
+
+        const secArea = $("wsSectionsArea");
+        secArea.textContent = "";
+        const secs = (data.sections || []).filter((s) => s.section_id !== "page_home");
+        if (!secs.length) {
+          secArea.textContent = "尚無區塊停留紀錄（部署後有訪客瀏覽即會即時累計）。";
+        } else {
+          const maxDwell = Math.max(1, ...secs.map((s) => s.dwell_seconds || 0));
+          for (const s of secs) {
+            const row = document.createElement("div");
+            row.className = "hbar-row";
+            const lbl = document.createElement("div");
+            lbl.className = "hbar-label";
+            lbl.textContent = SECTION_LABELS[s.section_id] || s.section_id;
+            const track = document.createElement("div");
+            track.className = "hbar-track";
+            const fill = document.createElement("div");
+            fill.className = "hbar-fill";
+            fill.style.width = `${Math.max(3, Math.round((s.dwell_seconds / maxDwell) * 100))}%`;
+            track.appendChild(fill);
+            const meta = document.createElement("div");
+            meta.className = "hbar-meta";
+            meta.textContent = `${s.views} 次 · 均 ${s.avg_dwell_sec}s · ${fmtDuration(s.dwell_seconds)}`;
+            row.append(lbl, track, meta);
+            secArea.appendChild(row);
+          }
+        }
+
+        const evArea = $("wsEventsArea");
+        evArea.textContent = "";
+        const evs = data.events || [];
+        if (!evs.length) {
+          evArea.textContent = "尚無互動點擊紀錄。";
+        } else {
+          const tbl = document.createElement("table");
+          const htr = document.createElement("tr");
+          for (const h of ["互動項目", "點擊次數"]) {
+            const th = document.createElement("th");
+            th.textContent = h;
+            htr.appendChild(th);
+          }
+          tbl.appendChild(htr);
+          for (const e of evs) {
+            const tr = document.createElement("tr");
+            const td1 = document.createElement("td");
+            td1.textContent = labelForEvent(e.event_key);
+            const td2 = document.createElement("td");
+            td2.textContent = String(e.hits);
+            td2.style.fontWeight = "700";
+            tr.append(td1, td2);
+            tbl.appendChild(tr);
+          }
+          evArea.appendChild(tbl);
+        }
+
+        const dayArea = $("wsDailyArea");
+        dayArea.textContent = "";
+        const days = data.daily || [];
+        if (!days.length) {
+          dayArea.textContent = "尚無每日統計紀錄。";
+        } else {
+          const tbl = document.createElement("table");
+          const htr = document.createElement("tr");
+          for (const h of ["日期 (UTC)", "首頁瀏覽", "區塊曝光", "累計停留"]) {
+            const th = document.createElement("th");
+            th.textContent = h;
+            htr.appendChild(th);
+          }
+          tbl.appendChild(htr);
+          for (const d of days) {
+            const tr = document.createElement("tr");
+            for (const v of [d.day_utc, d.page_views, d.section_views, fmtDuration(d.dwell_seconds)]) {
+              const td = document.createElement("td");
+              td.textContent = String(v);
+              tr.appendChild(td);
+            }
+            tbl.appendChild(tr);
+          }
+          dayArea.appendChild(tbl);
+        }
+      } catch (e) {
+        $("wsSectionsArea").textContent = "載入失敗：" + e.message;
+      }
+    }
+
     async function loadAllData() {
       $("globalStatus").textContent = "載入中…";
       try {
@@ -1044,6 +1263,7 @@
         renderContacts();
         renderDownloads(data.downloads);
         renderTickets();
+        loadWebStats();
         if (data.push_configured) {
           $("pushBadge").className = "badge";
           $("pushBadge").textContent = "Telegram 主動推播已啟用";

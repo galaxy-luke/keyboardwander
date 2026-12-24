@@ -64,6 +64,36 @@ const ALLOWED_CONTACT_STATUSES = new Set([
   "archived",
 ]);
 const ALLOWED_TICKET_STATUSES = new Set(["open", "resolved"]);
+const ALLOWED_WEB_SECTIONS = new Set([
+  "page_home",
+  "screenshots",
+  "features",
+  "security",
+  "offline-ai",
+  "inputs",
+  "guide",
+  "capsule-zones",
+  "dict-guide",
+  "support",
+  "contact",
+]);
+const WEB_EVENT_KEY_RE = /^[a-z0-9_:-]{2,48}$/;
+const webMetricThrottle = new Map();
+
+async function checkWebMetricRateLimit(request, maxPer10Min = 60) {
+  const cfIp = request.headers.get("cf-connecting-ip") || "anon";
+  const now = Date.now();
+  const windowMs = 10 * 60 * 1000;
+  const bucket = Math.floor(now / windowMs);
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`wm:${bucket}:${cfIp}`));
+  const key = Array.from(new Uint8Array(digest).slice(0, 8)).map((x) => x.toString(16).padStart(2, "0")).join("");
+  if (webMetricThrottle.size > 4000) webMetricThrottle.clear();
+  const rec = webMetricThrottle.get(key) || { count: 0, exp: now + windowMs };
+  if (now > rec.exp) { rec.count = 0; rec.exp = now + windowMs; }
+  rec.count += 1;
+  webMetricThrottle.set(key, rec);
+  return rec.count <= maxPer10Min;
+}
 const MAX_ATTACHMENTS = 8;
 const MAX_ATTACHMENT_BYTES = 4 * 1024 * 1024;
 const MAX_TOTAL_ATTACHMENT_BYTES = 24 * 1024 * 1024;
@@ -467,6 +497,69 @@ export default {
       return new Response(JSON.stringify({ ok: true }), { status: 201, headers: JSON_HEADERS });
     }
 
+    // 4b. First-party Zero-PII anonymous section view / dwell / interaction aggregate counter
+    // Privacy invariant: strictly (day_utc, section_id|event_key) integer counters — ZERO cookies, IP, UA or IDs.
+    if (request.method === "POST" && path === "/api/web-metric") {
+      if (!env.DB) return new Response(null, { status: 204 });
+      const ok = await checkWebMetricRateLimit(request, 60);
+      if (!ok) return new Response(null, { status: 204 });
+      const raw = await request.text();
+      if (!raw || raw.length > 4096) return new Response(null, { status: 204 });
+      let body;
+      try { body = JSON.parse(raw); } catch { return new Response(null, { status: 204 }); }
+      const day = todayUtc();
+      const stmts = [];
+
+      if (Array.isArray(body.sections)) {
+        for (const item of body.sections.slice(0, 16)) {
+          const sid = String(item?.id || "");
+          if (!ALLOWED_WEB_SECTIONS.has(sid)) continue;
+          const v = Math.min(1, Math.max(0, Math.floor(Number(item?.v || 0))));
+          const d = Math.min(180, Math.max(0, Math.floor(Number(item?.d || 0))));
+          if (v === 0 && d === 0) continue;
+          stmts.push(
+            env.DB.prepare(
+              `INSERT INTO web_section_stats_daily(day_utc, section_id, view_count, dwell_seconds)
+               VALUES (?1, ?2, ?3, ?4)
+               ON CONFLICT(day_utc, section_id)
+               DO UPDATE SET view_count = view_count + excluded.view_count,
+                             dwell_seconds = dwell_seconds + excluded.dwell_seconds`
+            ).bind(day, sid, v, d)
+          );
+        }
+      }
+
+      if (Array.isArray(body.events)) {
+        for (const ev of body.events.slice(0, 20)) {
+          const key = String(ev?.k || "").toLowerCase();
+          if (!WEB_EVENT_KEY_RE.test(key)) continue;
+          const c = Math.min(20, Math.max(0, Math.floor(Number(ev?.c || 0))));
+          if (c === 0) continue;
+          stmts.push(
+            env.DB.prepare(
+              `INSERT INTO web_event_stats_daily(day_utc, event_key, hit_count)
+               VALUES (?1, ?2, ?3)
+               ON CONFLICT(day_utc, event_key)
+               DO UPDATE SET hit_count = hit_count + excluded.hit_count`
+            ).bind(day, key, c)
+          );
+        }
+      }
+
+      if (stmts.length > 0) {
+        const exec = env.DB.batch(stmts).catch(() => {});
+        if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(exec);
+        else await exec;
+      }
+      return new Response(null, {
+        status: 204,
+        headers: {
+          "cache-control": "no-store",
+          "x-content-type-options": "nosniff",
+        },
+      });
+    }
+
     // 5. Maintainer-only Admin APIs (Bearer constant-time auth + strict Admin Origin CORS + Zero Trust recommended)
     if (path.startsWith("/api/admin/")) {
       const adminHeaders = adminCorsHeaders(request, env);
@@ -573,6 +666,78 @@ export default {
         );
         return new Response(JSON.stringify({ ok: res.sent, ...res }), {
           status: res.sent ? 200 : 400,
+          headers: adminHeaders,
+        });
+      }
+
+      // 5a4. First-party Zero-PII website heat stats (section views, dwell seconds & interactions)
+      if (request.method === "GET" && path === "/api/admin/web-stats") {
+        const rawDays = Number(url.searchParams.get("days") || 30);
+        const days = rawDays === 7 ? 7 : rawDays === 90 ? 90 : 30;
+        const sinceDate = new Date(Date.now() - (days - 1) * 86400_000).toISOString().slice(0, 10);
+        if (!env.DB) {
+          return new Response(JSON.stringify({ days, since: sinceDate, sections: [], events: [], daily: [], totals: { page_views: 0, section_views: 0, dwell_seconds: 0, event_hits: 0 } }), {
+            status: 200,
+            headers: adminHeaders,
+          });
+        }
+        const [secRes, evRes, dayRes] = await Promise.all([
+          env.DB.prepare(
+            `SELECT section_id, SUM(view_count) AS views, SUM(dwell_seconds) AS dwell_seconds
+             FROM web_section_stats_daily
+             WHERE day_utc >= ?1
+             GROUP BY section_id
+             ORDER BY dwell_seconds DESC, views DESC`
+          ).bind(sinceDate).all().catch(() => ({ results: [] })),
+          env.DB.prepare(
+            `SELECT event_key, SUM(hit_count) AS hits
+             FROM web_event_stats_daily
+             WHERE day_utc >= ?1
+             GROUP BY event_key
+             ORDER BY hits DESC
+             LIMIT 30`
+          ).bind(sinceDate).all().catch(() => ({ results: [] })),
+          env.DB.prepare(
+            `SELECT day_utc,
+                    SUM(CASE WHEN section_id = 'page_home' THEN view_count ELSE 0 END) AS page_views,
+                    SUM(CASE WHEN section_id != 'page_home' THEN view_count ELSE 0 END) AS section_views,
+                    SUM(dwell_seconds) AS dwell_seconds
+             FROM web_section_stats_daily
+             WHERE day_utc >= ?1
+             GROUP BY day_utc
+             ORDER BY day_utc DESC
+             LIMIT 90`
+          ).bind(sinceDate).all().catch(() => ({ results: [] })),
+        ]);
+
+        const sections = (secRes.results || []).map((r) => {
+          const views = Number(r.views || 0);
+          const dwell = Number(r.dwell_seconds || 0);
+          return {
+            section_id: r.section_id,
+            views,
+            dwell_seconds: dwell,
+            avg_dwell_sec: views > 0 ? Math.round((dwell / views) * 10) / 10 : 0,
+          };
+        });
+        const events = (evRes.results || []).map((r) => ({
+          event_key: r.event_key,
+          hits: Number(r.hits || 0),
+        }));
+        const daily = (dayRes.results || []).map((r) => ({
+          day_utc: r.day_utc,
+          page_views: Number(r.page_views || 0),
+          section_views: Number(r.section_views || 0),
+          dwell_seconds: Number(r.dwell_seconds || 0),
+        }));
+        const totals = {
+          page_views: sections.find((s) => s.section_id === "page_home")?.views || 0,
+          section_views: sections.filter((s) => s.section_id !== "page_home").reduce((a, b) => a + b.views, 0),
+          dwell_seconds: sections.reduce((a, b) => a + b.dwell_seconds, 0),
+          event_hits: events.reduce((a, b) => a + b.hits, 0),
+        };
+        return new Response(JSON.stringify({ days, since: sinceDate, sections, events, daily, totals }), {
+          status: 200,
           headers: adminHeaders,
         });
       }

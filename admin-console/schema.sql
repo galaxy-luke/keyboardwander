@@ -39,6 +39,21 @@ CREATE TABLE IF NOT EXISTS contact_attachments (
   created_at_utc TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS web_section_stats_daily (
+  day_utc TEXT NOT NULL,
+  section_id TEXT NOT NULL,
+  view_count INTEGER NOT NULL DEFAULT 0,
+  dwell_seconds INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (day_utc, section_id)
+);
+
+CREATE TABLE IF NOT EXISTS web_event_stats_daily (
+  day_utc TEXT NOT NULL,
+  event_key TEXT NOT NULL,
+  hit_count INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (day_utc, event_key)
+);
+
 CREATE INDEX IF NOT EXISTS idx_debug_tickets_created ON debug_tickets(created_at_utc DESC);
 CREATE INDEX IF NOT EXISTS idx_contact_messages_created ON contact_messages(created_at_utc DESC);
 CREATE INDEX IF NOT EXISTS idx_contact_messages_status ON contact_messages(status);
