@@ -1894,3 +1894,478 @@ textarea { min-block-size: 128px; resize: vertical; }
     animation: none;
   }
 }
+
+/* Illustrated Feature Guides 1-4 (Pure HTML/CSS/SVG, Breeze Mint & Deep Sea Teal adaptive) */
+.guide-illus-wrap {
+  margin-top: 22px;
+}
+.illus-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.illus-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 15px 16px;
+  border-radius: 13px;
+  background: var(--surface);
+  border: 1.2px solid var(--border);
+}
+.illus-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.illus-head h4 {
+  margin: 0;
+  font-size: 0.98rem;
+  color: var(--text);
+  flex: 1 1 auto;
+}
+.illus-num {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #FFFFFF;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+.illus-ver {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 0.71rem;
+  font-weight: 700;
+}
+.illus-stage {
+  padding: 12px;
+  border-radius: 11px;
+  background: var(--surface-2);
+  border: 1px dashed color-mix(in oklab, var(--accent) 32%, var(--border));
+  min-height: 136px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.illus-note {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+/* Unit 1: Candidate Long-Press Toast Pill */
+.toast-step-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+}
+.toast-step {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 110px;
+}
+.toast-badge {
+  font-size: 0.7rem;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+.toast-badge.is-ok {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.toast-badge.is-warn {
+  border-color: var(--danger);
+  color: var(--clay-ink);
+  background: var(--clay-bg);
+}
+.cand-mock-strip {
+  display: inline-flex;
+  gap: 5px;
+  padding: 4px 6px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.cand-mock-chip {
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  background: var(--surface-2);
+  color: var(--text);
+}
+.cand-mock-chip.is-pressed {
+  background: var(--accent);
+  color: #FFFFFF;
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 28%, transparent);
+}
+.floating-pill-mock {
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16);
+}
+.floating-pill-mock.is-learn {
+  background: #0F766E;
+  color: #FFFFFF;
+}
+.floating-pill-mock.is-forget {
+  background: var(--clay-bg);
+  color: var(--clay-ink);
+  border: 1px solid color-mix(in oklab, var(--danger) 45%, transparent);
+}
+.toast-sub {
+  font-size: 0.69rem;
+  color: var(--text-muted);
+}
+.toast-arrow {
+  color: var(--accent);
+  font-weight: 800;
+  font-size: 1rem;
+}
+/* Unit 2: [,] Dual Gesture + 4x7 Punctuation Grid */
+.comma-demo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  flex-wrap: wrap;
+  width: 100%;
+}
+.comma-key-mock {
+  position: relative;
+  width: 68px;
+  height: 76px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1.8px solid var(--accent);
+  display: grid;
+  place-items: center;
+  box-shadow: var(--shadow);
+  margin: 18px 26px;
+}
+.ck-main {
+  font-size: 1.7rem;
+  font-weight: 800;
+  color: var(--text);
+  line-height: 1;
+}
+.ck-corner {
+  position: absolute;
+  color: var(--accent);
+  font-size: 0.78rem;
+  font-weight: 800;
+  display: inline-flex;
+}
+.ck-tr { top: 6px; right: 7px; }
+.ck-br { bottom: 6px; right: 7px; }
+.ck-hint {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-size: 0.68rem;
+  font-weight: 800;
+  color: var(--accent);
+}
+.ck-hint-up { top: -20px; }
+.ck-hint-down { bottom: -20px; }
+.punct-grid-mock {
+  display: grid;
+  grid-template-columns: repeat(7, 26px);
+  gap: 4px;
+  padding: 6px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.punct-grid-mock span {
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  background: var(--surface-2);
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--text);
+}
+/* Unit 3: Dual-Direction Quick Flick */
+.flick-compare {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  width: 100%;
+}
+.flick-mode-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  min-width: 152px;
+}
+.flick-mode-title {
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: var(--text);
+}
+.flick-key-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+.flick-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+.flick-label.is-top { color: var(--accent); }
+.flick-key-mock {
+  position: relative;
+  width: 58px;
+  height: 58px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1.6px solid var(--accent);
+  display: grid;
+  place-items: center;
+}
+.fk-main {
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: var(--text);
+}
+.fk-top {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  color: var(--accent);
+}
+.fk-bot {
+  position: absolute;
+  bottom: 4px;
+  right: 6px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+.flick-swap-icon {
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: var(--accent);
+}
+/* Unit 4: 8-Direction Sensor & Corner Symbol Scale */
+.sensor-scale-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  flex-wrap: wrap;
+  width: 100%;
+}
+.sensor-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+.sensor-svg .s-halo {
+  fill: color-mix(in oklab, var(--accent) 13%, var(--surface));
+  stroke: var(--accent);
+  stroke-width: 1.4;
+  stroke-dasharray: 4 3;
+}
+.sensor-svg .s-key {
+  fill: var(--surface);
+  stroke: var(--accent);
+  stroke-width: 1.8;
+}
+.sensor-svg .s-glyph {
+  fill: var(--text);
+  font-size: 26px;
+  font-weight: 800;
+}
+.sensor-svg .s-corner {
+  fill: var(--accent);
+  font-size: 12px;
+  font-weight: 800;
+}
+.sensor-svg .s-arrows path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.sensor-caption {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-align: center;
+  width: 100%;
+}
+.scale-compare {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  max-width: 210px;
+}
+.scale-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+.scale-key {
+  position: relative;
+  width: 56px;
+  height: 58px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1.4px solid var(--border);
+  display: grid;
+  place-items: center;
+}
+.scale-key.is-default {
+  border-color: var(--accent);
+  border-width: 1.8px;
+}
+.sk-main {
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: var(--text);
+  padding-top: 8px;
+  padding-right: 8px;
+}
+.sk-c {
+  position: absolute;
+  top: 4px;
+  right: 5px;
+  font-weight: 800;
+  color: var(--accent);
+  line-height: 1;
+}
+.sk-c.is-70 { font-size: 0.62rem; }
+.sk-c.is-100 { font-size: 0.82rem; }
+.sk-c.is-160 { font-size: 1.15rem; }
+
+@media (max-width: 900px) {
+  .illus-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  .illus-card {
+    padding: 14px 13px;
+  }
+  .illus-head {
+    gap: 6px 8px;
+  }
+  .illus-head h4 {
+    flex: 1 1 100%;
+    order: 2;
+    font-size: 0.96rem;
+    line-height: 1.38;
+  }
+  .illus-stage {
+    padding: 12px 10px;
+  }
+  /* Unit 1 -> stacked step cards on mobile */
+  .toast-step-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .toast-step {
+    width: 100%;
+    padding: 10px 10px;
+    border-radius: 10px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+  }
+  .toast-arrow {
+    text-align: center;
+    transform: rotate(90deg);
+    line-height: 1;
+    font-size: 0.95rem;
+  }
+  .floating-pill-mock {
+    white-space: normal;
+    text-align: center;
+  }
+  /* Unit 2 -> stacked key + responsive 7-col grid */
+  .comma-demo {
+    flex-direction: column;
+    gap: 14px;
+  }
+  .comma-key-mock {
+    margin: 22px auto 22px;
+  }
+  .punct-grid-mock {
+    width: 100%;
+    max-width: 280px;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .punct-grid-mock span {
+    height: 28px;
+    font-size: 0.78rem;
+  }
+  /* Unit 3 -> stacked comparison cards */
+  .flick-compare {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .flick-mode-box {
+    width: 100%;
+    min-width: 0;
+  }
+  .flick-swap-icon {
+    text-align: center;
+    transform: rotate(90deg);
+    line-height: 1;
+  }
+  /* Unit 4 -> stacked sensor + scale cards */
+  .sensor-scale-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+  .sensor-box,
+  .scale-compare {
+    width: 100%;
+    max-width: 100%;
+    padding: 10px;
+    border-radius: 10px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+  }
+}

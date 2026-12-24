@@ -8,7 +8,7 @@
   <title>鍵盤漫遊 Keyboard-Wander — 鍵盤零聯網・預設離線抗量子隱私輸入法</title>
   <meta name="description" content="鍵盤漫遊（Keyboard-Wander）是為極致隱私打造的純原生 Android 輸入法：注音、拼音、雙拼、五筆畫、中英滑行、8 方向智慧邊界感應、離線語音、草書手寫與即時翻譯；鍵盤核心物理零聯網、預設離線、零廣告、抗量子雙簽章驗證。" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-  <link rel="stylesheet" href="/styles.css?v=20261224-gap" />
+  <link rel="stylesheet" href="/styles.css?v=20261224-guides" />
 </head>
 <body>
   <header class="site-header">
@@ -411,6 +411,166 @@
             </div>
           </div>
           <p class="zone-footnote">※ 右側反轉膠囊已於 <strong>v1.5.21</strong> 推出；<strong>四區細化（40% / 10% / 10% / 40%）</strong>已於 <strong>v1.5.22</strong> 上線。</p>
+        </div>
+
+        <!-- Illustrated Guides 1–4 (Pure HTML/CSS/SVG, adapts to Light & Dark themes) -->
+        <div id="gesture-guides" class="capsule-showcase guide-illus-wrap">
+          <div class="section-head" style="margin-block-end:16px;">
+            <span class="tag">圖文手勢教學 · 同步至 v1.5.25</span>
+            <h3 style="margin:6px 0 6px;font-size:1.22rem;">四大常用操作圖解（一秒看懂，淺／深色皆清晰）</h3>
+            <p>把最常被問到的新功能直接畫成視覺步驟，不用翻長長文字也能馬上上手。</p>
+          </div>
+
+          <div class="illus-grid">
+            <!-- Unit 1: Candidate Long-Press Toggle Learn/Forget + Floating Toast Pill -->
+            <article class="illus-card">
+              <div class="illus-head">
+                <span class="illus-num">教學 1</span>
+                <h4>候選詞長按「學 ↔ 忘」＋懸浮膠囊</h4>
+                <span class="illus-ver">v1.5.23–1.5.24</span>
+              </div>
+              <div class="illus-stage" aria-label="候選詞長按學忘三步驟示意">
+                <div class="toast-step-row">
+                  <div class="toast-step">
+                    <span class="toast-badge">① 長按 0.5 秒</span>
+                    <div class="cand-mock-strip">
+                      <span class="cand-mock-chip is-pressed">阿薩斯</span>
+                      <span class="cand-mock-chip">ㄚ ㄙㄚˋ ㄙ</span>
+                    </div>
+                  </div>
+                  <span class="toast-arrow" aria-hidden="true">→</span>
+                  <div class="toast-step">
+                    <span class="toast-badge is-ok">② 立即學習</span>
+                    <div class="floating-pill-mock is-learn">已立即學習：阿薩斯</div>
+                    <span class="toast-sub">鍵盤最上層懸浮 2.4 秒淡出</span>
+                  </div>
+                  <span class="toast-arrow" aria-hidden="true">⇄</span>
+                  <div class="toast-step">
+                    <span class="toast-badge is-warn">③ 再長按忘記</span>
+                    <div class="floating-pill-mock is-forget">已忘記學習：阿薩斯</div>
+                    <span class="toast-sub">不誤刪外部匯入詞庫</span>
+                  </div>
+                </div>
+              </div>
+              <p class="illus-note">免重打 3 次！在注音組字時長按完整 <strong>2–6 字純中文詞</strong>立即寫入加密詞庫並熱重載；懸浮提示不額外佔高度、不被工具列或剪貼簿膠囊遮擋。</p>
+            </article>
+
+            <!-- Unit 2: [,] Key Dual Gestures + 4x7 Punctuation Palette -->
+            <article class="illus-card">
+              <div class="illus-head">
+                <span class="illus-num">教學 2</span>
+                <h4>[，] 鍵雙手勢 ＆ 4×7 常用標點盤</h4>
+                <span class="illus-ver">v1.5.19+</span>
+              </div>
+              <div class="illus-stage" aria-label="逗號鍵長按標點盤與下滑語音圖解">
+                <div class="comma-demo">
+                  <div class="comma-key-mock">
+                    <span class="ck-corner ck-tr" aria-hidden="true">⊞</span>
+                    <span class="ck-main">，</span>
+                    <span class="ck-corner ck-br" aria-hidden="true">
+                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
+                    </span>
+                    <span class="ck-hint ck-hint-up">長按 0.4s → 開標點盤</span>
+                    <span class="ck-hint ck-hint-down">↓ 下滑 → 開離線語音</span>
+                  </div>
+                  <div class="punct-grid-mock" aria-label="4乘7常用標點盤預覽">
+                    <span>…</span><span>……</span><span>「</span><span>」</span><span>『</span><span>』</span><span>“</span>
+                    <span>”</span><span>‘</span><span>’</span><span>、</span><span>；</span><span>：</span><span>～</span>
+                    <span>—</span><span>·</span><span>！</span><span>？</span><span>（</span><span>）</span><span>【</span>
+                    <span>】</span><span>《</span><span>》</span><span>＋</span><span>－</span><span>＝</span><span>／</span>
+                  </div>
+                </div>
+              </div>
+              <p class="illus-note">短按輸入 <code>，</code>；長按開啟 Gboard 風 <strong>4×7 常用標點盤</strong>；向下滑動直接啟動離線語音（可於「快捷輸入設定」關閉下滑手勢）。</p>
+            </article>
+
+            <!-- Unit 3: Dual-Direction Quick Flick -->
+            <article class="illus-card">
+              <div class="illus-head">
+                <span class="illus-num">教學 3</span>
+                <h4>雙向快滑（注音／英文獨立開關）</h4>
+                <span class="illus-ver">預設關閉</span>
+              </div>
+              <div class="illus-stage" aria-label="雙向快滑上下互換示意">
+                <div class="flick-compare">
+                  <div class="flick-mode-box">
+                    <div class="flick-mode-title">預設方向（上英／下符）</div>
+                    <div class="flick-key-wrap">
+                      <span class="flick-label is-top">↑ 上滑：<code>G</code> / <code>g</code></span>
+                      <div class="flick-key-mock">
+                        <span class="fk-top">G</span>
+                        <span class="fk-main">ㄕ</span>
+                        <span class="fk-bot">、</span>
+                      </div>
+                      <span class="flick-label is-bot">↓ 下滑：<code>、</code> 符號</span>
+                    </div>
+                  </div>
+                  <div class="flick-swap-icon" aria-hidden="true">⇄</div>
+                  <div class="flick-mode-box">
+                    <div class="flick-mode-title">上下互換（上符／下英）</div>
+                    <div class="flick-key-wrap">
+                      <span class="flick-label is-top">↑ 上滑：<code>、</code> 符號</span>
+                      <div class="flick-key-mock">
+                        <span class="fk-top">、</span>
+                        <span class="fk-main">ㄕ</span>
+                        <span class="fk-bot">G</span>
+                      </div>
+                      <span class="flick-label is-bot">↓ 下滑：<code>G</code> / <code>g</code></span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <p class="illus-note">注音與英文模式皆可<strong>獨立開啟並互換上下方向</strong>，不用切換輸入法就能瞬打夾雜英文與常用標點。</p>
+            </article>
+
+            <!-- Unit 4: 8-Direction Smart Boundary Sensor & Corner Symbol Scale -->
+            <article class="illus-card">
+              <div class="illus-head">
+                <span class="illus-num">教學 4</span>
+                <h4>8 方向智慧邊界感應 ＆ 角符號大小</h4>
+                <span class="illus-ver">防壓空 · 可調 70%–160%</span>
+              </div>
+              <div class="illus-stage" aria-label="八方向感應區與角符號比例對比">
+                <div class="sensor-scale-row">
+                  <div class="sensor-box">
+                    <svg class="sensor-svg" viewBox="0 0 140 112" width="140" height="112" role="img" aria-label="按鍵周圍 8 方向智慧感應比重示意">
+                      <rect x="6" y="6" width="128" height="100" rx="16" class="s-halo" />
+                      <rect x="28" y="24" width="84" height="64" rx="10" class="s-key" />
+                      <text x="70" y="64" text-anchor="middle" class="s-glyph">ㄉ</text>
+                      <text x="98" y="40" text-anchor="middle" class="s-corner">2</text>
+                      <g class="s-arrows">
+                        <path d="M70 11 L70 21 M66 15 L70 11 L74 15" />
+                        <path d="M70 101 L70 91 M66 97 L70 101 L74 97" />
+                        <path d="M12 56 L24 56 M16 52 L12 56 L16 60" />
+                        <path d="M128 56 L116 56 M124 52 L128 56 L124 60" />
+                        <path d="M18 14 L27 23" />
+                        <path d="M122 14 L113 23" />
+                        <path d="M18 98 L27 89" />
+                        <path d="M122 98 L113 89" />
+                      </g>
+                    </svg>
+                    <span class="sensor-caption">間隙也能 8 向吸附不壓空</span>
+                  </div>
+                  <div class="scale-compare">
+                    <div class="scale-item">
+                      <div class="scale-key"><span class="sk-main">ㄉ</span><span class="sk-c is-70">2</span></div>
+                      <span>70%</span>
+                    </div>
+                    <div class="scale-item">
+                      <div class="scale-key is-default"><span class="sk-main">ㄉ</span><span class="sk-c is-100">2</span></div>
+                      <span>100% 預設</span>
+                    </div>
+                    <div class="scale-item">
+                      <div class="scale-key"><span class="sk-main">ㄉ</span><span class="sk-c is-160">2</span></div>
+                      <span>160%</span>
+                    </div>
+                    <span class="sensor-caption">上下角符號同步縮放，不撞主字</span>
+                  </div>
+                </div>
+              </div>
+              <p class="illus-note">可至 <code>進階 → 中文輸入法、鍵盤尺寸與手感</code> 調整左右間隙（0–10 dp）、上下列距（0–12 dp）與角符號大小（<strong>70%–160%</strong>）。</p>
+            </article>
+          </div>
         </div>
       </div>
     </section>
