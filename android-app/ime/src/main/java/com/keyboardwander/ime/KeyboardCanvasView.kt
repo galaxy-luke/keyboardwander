@@ -413,6 +413,8 @@ class KeyboardCanvasView(context: Context) : View(context) {
     private val stampKeyboard = CanvasIconStamp(ImeIcon.KEYBOARD)
     private val stampSmile = CanvasIconStamp(ImeIcon.SMILE)
     private val stampSliders = CanvasIconStamp(ImeIcon.SLIDERS)
+    private val stampOneHanded = CanvasIconStamp(ImeIcon.ONE_HANDED)
+    private val stampFloating = CanvasIconStamp(ImeIcon.FLOATING_MODE)
     private val stampPunctGrid = CanvasIconStamp(ImeIcon.PUNCT_GRID)
     private val stampMove = CanvasIconStamp(ImeIcon.MOVE_ARROWS)
     private val stampClose = CanvasIconStamp(ImeIcon.CLOSE)
@@ -1191,6 +1193,8 @@ class KeyboardCanvasView(context: Context) : View(context) {
         QuickFlickCatalog.ACTION_ZH_LAYOUT -> KeyAction.CYCLE_ZH_MODE
         QuickFlickCatalog.ACTION_EMOJI -> KeyAction.TOGGLE_EMOJI
         QuickFlickCatalog.ACTION_STYLE_PROFILE -> KeyAction.CYCLE_STYLE_PROFILE
+        QuickFlickCatalog.ACTION_ONE_HANDED -> KeyAction.TOGGLE_ONE_HANDED
+        QuickFlickCatalog.ACTION_FLOATING_MODE -> KeyAction.TOGGLE_FLOATING_MODE
         else -> null
     }
 
@@ -1206,6 +1210,8 @@ class KeyboardCanvasView(context: Context) : View(context) {
         QuickFlickCatalog.ACTION_ZH_LAYOUT -> stampKeyboard
         QuickFlickCatalog.ACTION_EMOJI -> stampSmile
         QuickFlickCatalog.ACTION_STYLE_PROFILE -> stampSliders
+        QuickFlickCatalog.ACTION_ONE_HANDED -> stampOneHanded
+        QuickFlickCatalog.ACTION_FLOATING_MODE -> stampFloating
         else -> stampClose
     }
 

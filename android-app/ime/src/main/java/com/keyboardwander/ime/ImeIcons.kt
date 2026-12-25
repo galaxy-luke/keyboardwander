@@ -46,6 +46,10 @@ enum class ImeIcon {
     SMILE,
     SLIDERS,
     PUNCT_GRID,
+    ONE_HANDED,
+    FLOATING_MODE,
+    DOCK_BOTTOM,
+    CHEVRON_DOWN,
 }
 
 internal object ImeIconPaths {
@@ -318,6 +322,29 @@ internal object ImeIconPaths {
                 out.addRoundRect(RectF(13.5f, 3.5f, 20.5f, 10.5f), 1.8f, 1.8f, Path.Direction.CW)
                 out.addRoundRect(RectF(3.5f, 13.5f, 10.5f, 20.5f), 1.8f, 1.8f, Path.Direction.CW)
                 out.addRoundRect(RectF(13.5f, 13.5f, 20.5f, 20.5f), 1.8f, 1.8f, Path.Direction.CW)
+            }
+            ImeIcon.ONE_HANDED -> {
+                // Phone frame with left-docked mini keyboard block
+                out.addRoundRect(RectF(3.5f, 3.5f, 20.5f, 20.5f), 2.5f, 2.5f, Path.Direction.CW)
+                out.addRoundRect(RectF(5.5f, 10.5f, 15.5f, 18.2f), 1.4f, 1.4f, Path.Direction.CW)
+                out.moveTo(17.8f, 12.2f); out.lineTo(17.8f, 16.4f)
+            }
+            ImeIcon.FLOATING_MODE -> {
+                // Outer frame with elevated inner floating rounded keyboard card
+                out.addRoundRect(RectF(3.0f, 3.5f, 21.0f, 20.5f), 2.6f, 2.6f, Path.Direction.CW)
+                out.addRoundRect(RectF(6.0f, 7.2f, 18.0f, 15.2f), 1.8f, 1.8f, Path.Direction.CW)
+                out.moveTo(9.5f, 17.8f); out.lineTo(14.5f, 17.8f)
+            }
+            ImeIcon.DOCK_BOTTOM -> {
+                // Down arrow snapping floating card back to bottom dock line
+                out.moveTo(12f, 4.5f); out.lineTo(12f, 14.5f)
+                out.moveTo(8f, 10.8f); out.lineTo(12f, 14.8f); out.lineTo(16f, 10.8f)
+                out.moveTo(4.5f, 19.2f); out.lineTo(19.5f, 19.2f)
+            }
+            ImeIcon.CHEVRON_DOWN -> {
+                out.moveTo(6.5f, 9.2f)
+                out.lineTo(12f, 14.8f)
+                out.lineTo(17.5f, 9.2f)
             }
         }
     }

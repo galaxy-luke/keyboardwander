@@ -30,6 +30,8 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
         fun onVoiceButtonClick()
         fun onClipboardToggleClick()
         fun onTranslateToggleClick()
+        fun onOneHandedToggleClick()
+        fun onFloatingToggleClick()
         fun onQuickPasteClick()
         fun onUndoSwipeDelete()
         fun onCursorArrowStep(deltaX: Int)
@@ -48,6 +50,8 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
     private val voiceIcon: VectorIconDrawable
     private val clipboardIcon: VectorIconDrawable
     private val translateIcon: VectorIconDrawable
+    private val oneHandedIcon: VectorIconDrawable
+    private val floatingIcon: VectorIconDrawable
     private val quickPasteKeyIcon: VectorIconDrawable
     private val undoIcon: VectorIconDrawable
     private val leftArrowIcon: VectorIconDrawable
@@ -60,6 +64,8 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
     private val voiceBtn: ImageView
     private val clipboardBtn: ImageView
     private val translateBtn: ImageView
+    private val oneHandedBtn: ImageView
+    private val floatingBtn: ImageView
     private val quickPasteChip: LinearLayout
     private val quickPasteTag: TextView
     private val quickPasteText: TextView
@@ -73,6 +79,8 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
     private var simplifiedActive: Boolean = false
     private var translateActive: Boolean = false
     private var clipboardActive: Boolean = false
+    private var oneHandedActive: Boolean = false
+    private var floatingActive: Boolean = false
     private var voiceButtonVisible: Boolean = true
     private var voiceModelReady: Boolean = true
     private var showVoiceIconPref: Boolean = true
@@ -109,6 +117,8 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
         voiceIcon = VectorIconDrawable(ImeIcon.MIC, iconSz, palette.keyMainText, strokePx)
         clipboardIcon = VectorIconDrawable(ImeIcon.CLIPBOARD, iconSz, palette.keyMainText, strokePx)
         translateIcon = VectorIconDrawable(ImeIcon.TRANSLATE, dp(17f), palette.keyMainText, strokePx)
+        oneHandedIcon = VectorIconDrawable(ImeIcon.ONE_HANDED, iconSz, palette.keyMainText, strokePx)
+        floatingIcon = VectorIconDrawable(ImeIcon.FLOATING_MODE, iconSz, palette.keyMainText, strokePx)
         quickPasteKeyIcon = VectorIconDrawable(ImeIcon.KEY, miniIconSz, palette.accentText, strokePx)
         undoIcon = VectorIconDrawable(ImeIcon.UNDO, miniIconSz, palette.candPrimaryText, strokePx)
         leftArrowIcon = VectorIconDrawable(ImeIcon.CHEVRON_LEFT, dp(15f), palette.keyMainText, strokePx)
@@ -134,6 +144,14 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
         }
         translateBtn = makeIconPill(translateIcon, "離線即時翻譯").apply {
             setOnClickListener { listener?.onTranslateToggleClick() }
+        }
+        oneHandedBtn = makeIconPill(oneHandedIcon, "單手模式").apply {
+            visibility = View.GONE
+            setOnClickListener { listener?.onOneHandedToggleClick() }
+        }
+        floatingBtn = makeIconPill(floatingIcon, "漂浮模式").apply {
+            visibility = View.GONE
+            setOnClickListener { listener?.onFloatingToggleClick() }
         }
 
         // Full-width Quick-Paste chip with inverted [貼上] badge so users immediately recognize it's a paste button!
@@ -197,6 +215,8 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
         addView(clipboardBtn, iconPillLp())
         addView(translateBtn, iconPillLp())
         addView(voiceBtn, iconPillLp())
+        addView(oneHandedBtn, iconPillLp())
+        addView(floatingBtn, iconPillLp())
         addView(
             quickPasteChip,
             LayoutParams(0, dp(28f), 1f).apply { marginEnd = dp(4f) },
@@ -227,11 +247,10 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
         setPillBg(voiceBtn, newPalette.fnKeyBg)
         voiceIcon.setIconColor(newPalette.keyMainText)
 
-        setPillBg(clipboardBtn, if (clipboardActive) newPalette.accentBg else newPalette.fnKeyBg)
-        clipboardIcon.setIconColor(if (clipboardActive) newPalette.accentText else newPalette.keyMainText)
-
-        setPillBg(translateBtn, if (translateActive) newPalette.accentBg else newPalette.fnKeyBg)
-        translateIcon.setIconColor(if (translateActive) newPalette.accentText else newPalette.keyMainText)
+        applyIconPillState(clipboardBtn, clipboardIcon, clipboardActive, newPalette)
+        applyIconPillState(translateBtn, translateIcon, translateActive, newPalette)
+        applyIconPillState(oneHandedBtn, oneHandedIcon, oneHandedActive, newPalette)
+        applyIconPillState(floatingBtn, floatingIcon, floatingActive, newPalette)
 
         setPillBg(quickPasteChip, newPalette.candPrimaryBg)
         (quickPasteTag.background as? GradientDrawable)?.setColor(newPalette.accentBg)
@@ -342,29 +361,51 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
         showVoiceIcon: Boolean = true,
         voiceReady: Boolean = voiceModelReady,
         showTranslateIcon: Boolean = true,
+        showOneHandedIcon: Boolean = false,
+        showFloatingIcon: Boolean = false,
     ) {
         showVoiceIconPref = showVoiceIcon
         voiceModelReady = voiceReady
         syncVoiceButtonState()
         clipboardBtn.visibility = if (clipEnabled) View.VISIBLE else View.GONE
         translateBtn.visibility = if (showTranslateIcon) View.VISIBLE else View.GONE
+        oneHandedBtn.visibility = if (showOneHandedIcon) View.VISIBLE else View.GONE
+        floatingBtn.visibility = if (showFloatingIcon) View.VISIBLE else View.GONE
         val arrowVis = if (showArrows) View.VISIBLE else View.GONE
         cursorLeftBtn.visibility = arrowVis
         cursorRightBtn.visibility = arrowVis
         refreshSpacerAndWidths()
     }
 
+    private fun applyIconPillState(
+        btn: ImageView,
+        icon: VectorIconDrawable,
+        active: Boolean,
+        p: ImeThemePalette = palette,
+    ) {
+        setPillBg(btn, if (active) p.accentBg else p.fnKeyBg)
+        icon.setIconColor(if (active) p.accentText else p.keyMainText)
+    }
+
     fun setTranslateActive(active: Boolean) {
         translateActive = active
-        setPillBg(translateBtn, if (active) palette.accentBg else palette.fnKeyBg)
-        translateIcon.setIconColor(if (active) palette.accentText else palette.keyMainText)
+        applyIconPillState(translateBtn, translateIcon, active)
         onNoticeChanged?.invoke()
+    }
+
+    fun setOneHandedActive(active: Boolean) {
+        oneHandedActive = active
+        applyIconPillState(oneHandedBtn, oneHandedIcon, active)
+    }
+
+    fun setFloatingActive(active: Boolean) {
+        floatingActive = active
+        applyIconPillState(floatingBtn, floatingIcon, active)
     }
 
     fun setClipboardActive(active: Boolean) {
         clipboardActive = active
-        setPillBg(clipboardBtn, if (active) palette.accentBg else palette.fnKeyBg)
-        clipboardIcon.setIconColor(if (active) palette.accentText else palette.keyMainText)
+        applyIconPillState(clipboardBtn, clipboardIcon, active)
         onNoticeChanged?.invoke()
     }
 
@@ -476,6 +517,8 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
         if (voiceBtn.visibility == View.VISIBLE) leftCount++
         if (clipboardBtn.visibility == View.VISIBLE) leftCount++
         if (translateBtn.visibility == View.VISIBLE) leftCount++
+        if (oneHandedBtn.visibility == View.VISIBLE) leftCount++
+        if (floatingBtn.visibility == View.VISIBLE) leftCount++
         val targetDp = when {
             crowded -> 31f
             leftCount <= 1 -> 68f

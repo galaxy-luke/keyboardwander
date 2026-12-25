@@ -37,6 +37,14 @@ data class KeyboardWanderPrefs(
     val sideEdgePaddingDp: Int = DEFAULT_SIDE_EDGE_PADDING_DP, // 0..20 dp symmetric phone-case bezel clearance
     val sideMarginLeftDp: Int = 0,            // 0..90 dp (SwiftKey left edge resize / one-handed right align)
     val sideMarginRightDp: Int = 0,           // 0..90 dp (SwiftKey right edge resize / one-handed left align)
+    val oneHandedMode: Int = ONE_HANDED_OFF,  // 0 = OFF, 1 = LEFT, 2 = RIGHT
+    val oneHandedWidthPercent: Int = 80,      // 72..88 % of safe screen width
+    val floatingModeEnabled: Boolean = false, // Opt-in Gboard-style draggable rounded floating keyboard
+    val floatingWidthPercent: Int = 78,       // 68..92 % of safe screen width
+    val floatingOffsetXDp: Int = 0,           // -300..300 dp from horizontal center
+    val floatingOffsetYDp: Int = 12,          // 0..600 dp lifted above bottom safe inset
+    val showToolbarOneHandedIcon: Boolean = false, // Default OFF: user opts in via Settings
+    val showToolbarFloatingIcon: Boolean = false,  // Default OFF: user opts in via Settings
     val longPressMs: Int = 340,               // 150..650
     val hapticEnabled: Boolean = true,
     val hapticDurationMs: Int = 14,           // 5..40 ms tactile pulse duration
@@ -117,7 +125,18 @@ data class KeyboardWanderPrefs(
     }
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 22
+        const val CURRENT_SCHEMA_VERSION = 23
+        const val ONE_HANDED_OFF = 0
+        const val ONE_HANDED_LEFT = 1
+        const val ONE_HANDED_RIGHT = 2
+        const val ONE_HANDED_WIDTH_MIN = 72
+        const val ONE_HANDED_WIDTH_MAX = 88
+        const val FLOATING_WIDTH_MIN = 68
+        const val FLOATING_WIDTH_MAX = 92
+        const val FLOATING_OFFSET_X_MIN_DP = -300
+        const val FLOATING_OFFSET_X_MAX_DP = 300
+        const val FLOATING_OFFSET_Y_MIN_DP = 0
+        const val FLOATING_OFFSET_Y_MAX_DP = 600
         const val PIXEL_BOARD_DURATION_PACK_DEFAULT = 0
         const val PIXEL_BOARD_DURATION_PERSISTENT = -1
         const val PIXEL_BOARD_DURATION_MIN_MS = 600
@@ -483,6 +502,14 @@ data class KeyboardWanderPrefs(
                 sideEdgePaddingDp = migratedSideEdge,
                 sideMarginLeftDp = p.getProperty("sideMarginLeftDp")?.toIntOrNull()?.coerceIn(0, 90) ?: 0,
                 sideMarginRightDp = p.getProperty("sideMarginRightDp")?.toIntOrNull()?.coerceIn(0, 90) ?: 0,
+                oneHandedMode = p.getProperty("oneHandedMode")?.toIntOrNull()?.coerceIn(ONE_HANDED_OFF, ONE_HANDED_RIGHT) ?: ONE_HANDED_OFF,
+                oneHandedWidthPercent = p.getProperty("oneHandedWidthPercent")?.toIntOrNull()?.coerceIn(ONE_HANDED_WIDTH_MIN, ONE_HANDED_WIDTH_MAX) ?: 80,
+                floatingModeEnabled = p.getProperty("floatingModeEnabled")?.toBooleanStrictOrNull() ?: false,
+                floatingWidthPercent = p.getProperty("floatingWidthPercent")?.toIntOrNull()?.coerceIn(FLOATING_WIDTH_MIN, FLOATING_WIDTH_MAX) ?: 78,
+                floatingOffsetXDp = p.getProperty("floatingOffsetXDp")?.toIntOrNull()?.coerceIn(FLOATING_OFFSET_X_MIN_DP, FLOATING_OFFSET_X_MAX_DP) ?: 0,
+                floatingOffsetYDp = p.getProperty("floatingOffsetYDp")?.toIntOrNull()?.coerceIn(FLOATING_OFFSET_Y_MIN_DP, FLOATING_OFFSET_Y_MAX_DP) ?: 12,
+                showToolbarOneHandedIcon = p.getProperty("showToolbarOneHandedIcon")?.toBooleanStrictOrNull() ?: false,
+                showToolbarFloatingIcon = p.getProperty("showToolbarFloatingIcon")?.toBooleanStrictOrNull() ?: false,
                 longPressMs = p.getProperty("longPressMs")?.toIntOrNull()?.coerceIn(150, 650) ?: 340,
                 hapticEnabled = p.getProperty("hapticEnabled")?.toBooleanStrictOrNull() ?: true,
                 hapticDurationMs = p.getProperty("hapticDurationMs")?.toIntOrNull()?.coerceIn(5, 40) ?: 14,
@@ -585,6 +612,14 @@ data class KeyboardWanderPrefs(
             setProperty("sideEdgePaddingDp", prefs.sideEdgePaddingDp.coerceIn(0, 20).toString())
             setProperty("sideMarginLeftDp", prefs.sideMarginLeftDp.toString())
             setProperty("sideMarginRightDp", prefs.sideMarginRightDp.toString())
+            setProperty("oneHandedMode", prefs.oneHandedMode.coerceIn(ONE_HANDED_OFF, ONE_HANDED_RIGHT).toString())
+            setProperty("oneHandedWidthPercent", prefs.oneHandedWidthPercent.coerceIn(ONE_HANDED_WIDTH_MIN, ONE_HANDED_WIDTH_MAX).toString())
+            setProperty("floatingModeEnabled", prefs.floatingModeEnabled.toString())
+            setProperty("floatingWidthPercent", prefs.floatingWidthPercent.coerceIn(FLOATING_WIDTH_MIN, FLOATING_WIDTH_MAX).toString())
+            setProperty("floatingOffsetXDp", prefs.floatingOffsetXDp.coerceIn(FLOATING_OFFSET_X_MIN_DP, FLOATING_OFFSET_X_MAX_DP).toString())
+            setProperty("floatingOffsetYDp", prefs.floatingOffsetYDp.coerceIn(FLOATING_OFFSET_Y_MIN_DP, FLOATING_OFFSET_Y_MAX_DP).toString())
+            setProperty("showToolbarOneHandedIcon", prefs.showToolbarOneHandedIcon.toString())
+            setProperty("showToolbarFloatingIcon", prefs.showToolbarFloatingIcon.toString())
             setProperty("longPressMs", prefs.longPressMs.toString())
             setProperty("hapticEnabled", prefs.hapticEnabled.toString())
             setProperty("hapticDurationMs", prefs.hapticDurationMs.toString())

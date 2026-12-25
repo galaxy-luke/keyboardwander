@@ -1,0 +1,460 @@
+package com.keyboardwander.settings
+
+import android.app.Activity
+import android.content.Context
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.SeekBar
+import android.widget.Switch
+import android.widget.TextView
+import android.widget.Toast
+import com.keyboardwander.ipc.ImeThemePalette
+import com.keyboardwander.ipc.KeyboardWanderPrefs
+
+/**
+ * Prominently color-highlighted full-width settings cards for:
+ *  1. One-Handed Mode (Teal/Cyan gradient banner): Off / Left / Right + Width + Toolbar opt-in toggle
+ *  2. Floating Mode (Violet/Indigo gradient banner): On/Off + Width + Reset position + Toolbar opt-in toggle
+ *
+ * Both entry points (Top Toolbar icons and [123] 8-way Quick-Flick) default strictly to OFF so users
+ * opt in intentionally.
+ */
+internal class KeyboardModeLayoutSection(
+    private val context: Context,
+    private val themeAppliers: ArrayList<(ImeThemePalette) -> Unit>,
+    private val prefsProvider: () -> KeyboardWanderPrefs,
+    private val onMutatePrefs: ((KeyboardWanderPrefs) -> KeyboardWanderPrefs) -> Unit,
+) {
+    private fun dp(v: Float): Int = AdvancedSectionUi.dp(context, v)
+
+    private var ohStatusBadge: TextView? = null
+    private val ohModeBtns = ArrayList<Pair<Int, TextView>>(3)
+    private var ohWidthSeek: SeekBar? = null
+    private var ohWidthLabel: TextView? = null
+    private var ohToolbarSwitch: Switch? = null
+
+    private var flStatusBadge: TextView? = null
+    private var flEnableSwitch: Switch? = null
+    private var flWidthSeek: SeekBar? = null
+    private var flWidthLabel: TextView? = null
+    private var flToolbarSwitch: Switch? = null
+    private var suppressCallbacks: Boolean = false
+
+    var anchorView: View? = null
+        private set
+
+    companion object {
+        fun applyModeBannerBackground(
+            view: View,
+            isFloating: Boolean,
+            isDark: Boolean,
+            cornerRadiusPx: Float,
+            strokePx: Int,
+        ) {
+            val colors = if (isFloating) {
+                if (isDark) {
+                    intArrayOf(Color.parseColor("#311D5C"), Color.parseColor("#252363"))
+                } else {
+                    intArrayOf(Color.parseColor("#6D28D9"), Color.parseColor("#4338CA"))
+                }
+            } else {
+                if (isDark) {
+                    intArrayOf(Color.parseColor("#0F3F4E"), Color.parseColor("#115E59"))
+                } else {
+                    intArrayOf(Color.parseColor("#0E7490"), Color.parseColor("#0F766E"))
+                }
+            }
+            val strokeColor = if (isFloating) {
+                if (isDark) Color.parseColor("#A78BFA") else Color.parseColor("#C4B5FD")
+            } else {
+                if (isDark) Color.parseColor("#2DD4BF") else Color.parseColor("#5EEAD4")
+            }
+            view.background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                colors,
+            ).apply {
+                cornerRadius = cornerRadiusPx
+                setStroke(strokePx.coerceAtLeast(1), strokeColor)
+            }
+        }
+    }
+
+    fun buildInto(parent: LinearLayout) {
+        val wrapper = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(4f), 0, dp(6f))
+        }
+        anchorView = wrapper
+
+        // --- Banner 1: One-Handed Mode (Teal-Cyan full-width highlighted card) ---
+        val ohCard = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14f), dp(14f), dp(14f), dp(13f))
+            background = GradientDrawable()
+        }
+        val ohHeadRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val ohTitleCol = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        val ohTitle = TextView(context).apply {
+            text = "單手模式（左手／右手）"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+        }
+        val ohSub = TextView(context).apply {
+            text = "縮排靠左或靠右，空白側邊內建展開／左右翻轉／調整 3 顆控制鈕"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.8f)
+            setTextColor(Color.parseColor("#E0F2FE"))
+            setPadding(0, dp(2f), 0, 0)
+        }
+        ohTitleCol.addView(ohTitle)
+        ohTitleCol.addView(ohSub)
+
+        val ohBadge = makeStatusPill("已停用")
+        ohStatusBadge = ohBadge
+        ohHeadRow.addView(ohTitleCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        ohHeadRow.addView(ohBadge, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8f) })
+        ohCard.addView(ohHeadRow)
+
+        val ohSegRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(10f), 0, dp(6f))
+        }
+        ohModeBtns.clear()
+        listOf(
+            "關閉（全寬）" to KeyboardWanderPrefs.ONE_HANDED_OFF,
+            "左手（靠左）" to KeyboardWanderPrefs.ONE_HANDED_LEFT,
+            "右手（靠右）" to KeyboardWanderPrefs.ONE_HANDED_RIGHT,
+        ).forEachIndexed { idx, (label, modeVal) ->
+            val btn = TextView(context).apply {
+                text = label
+                gravity = Gravity.CENTER
+                maxLines = 1
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(6f), dp(9f), dp(6f), dp(9f))
+                background = GradientDrawable().apply { cornerRadius = dp(9f).toFloat() }
+                setOnClickListener {
+                    onMutatePrefs { cur ->
+                        cur.copy(
+                            oneHandedMode = modeVal,
+                            floatingModeEnabled = if (modeVal != KeyboardWanderPrefs.ONE_HANDED_OFF) false else cur.floatingModeEnabled,
+                        )
+                    }
+                    renderPrefs(prefsProvider())
+                }
+            }
+            ohModeBtns.add(modeVal to btn)
+            ohSegRow.addView(
+                btn,
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (idx < 2) marginEnd = dp(6f)
+                },
+            )
+        }
+        ohCard.addView(ohSegRow)
+
+        val (ohWLabel, ohWSeek) = makeBannerSlider(
+            label = "單手鍵盤寬度",
+            minVal = KeyboardWanderPrefs.ONE_HANDED_WIDTH_MIN,
+            maxVal = KeyboardWanderPrefs.ONE_HANDED_WIDTH_MAX,
+            initial = prefsProvider().oneHandedWidthPercent,
+            unit = "%",
+            onCommit = { pct ->
+                onMutatePrefs { cur -> cur.copy(oneHandedWidthPercent = pct) }
+            },
+        )
+        ohWidthLabel = ohWLabel
+        ohWidthSeek = ohWSeek
+        ohCard.addView(ohWLabel)
+        ohCard.addView(ohWSeek)
+
+        val ohTbRow = makeBannerSwitchRow(
+            title = "顯示「單手模式」於頂部工具列（預設關閉）",
+            initial = prefsProvider().showToolbarOneHandedIcon,
+        ) { on ->
+            onMutatePrefs { cur -> cur.copy(showToolbarOneHandedIcon = on) }
+        }
+        ohToolbarSwitch = ohTbRow.second
+        ohCard.addView(ohTbRow.first)
+
+        ohCard.addView(makeHintChip("亦可至 [123] 八方向十字快捷鍵自訂加入「單手模式」"))
+
+        wrapper.addView(
+            ohCard,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = dp(10f) },
+        )
+
+        // --- Banner 2: Floating Mode (Violet-Indigo full-width highlighted card) ---
+        val flCard = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14f), dp(14f), dp(14f), dp(13f))
+            background = GradientDrawable()
+        }
+        val flHeadRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val flTitleCol = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        val flTitle = TextView(context).apply {
+            text = "漂浮模式（自由拖移）"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+        }
+        val flSub = TextView(context).apply {
+            text = "圓角懸浮視窗＋底部拖曳把手；背後 App 可透視且點擊直接穿透"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.8f)
+            setTextColor(Color.parseColor("#EDE9FE"))
+            setPadding(0, dp(2f), 0, 0)
+        }
+        flTitleCol.addView(flTitle)
+        flTitleCol.addView(flSub)
+
+        val flBadge = makeStatusPill("已停用")
+        flStatusBadge = flBadge
+        flHeadRow.addView(flTitleCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        flHeadRow.addView(flBadge, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8f) })
+        flCard.addView(flHeadRow)
+
+        val flEnableRow = makeBannerSwitchRow(
+            title = "啟用漂浮鍵盤模式",
+            initial = prefsProvider().floatingModeEnabled,
+            topMarginDp = 10f,
+        ) { on ->
+            onMutatePrefs { cur -> cur.copy(floatingModeEnabled = on) }
+            renderPrefs(prefsProvider())
+        }
+        flEnableSwitch = flEnableRow.second
+        flCard.addView(flEnableRow.first)
+
+        val (flWLabel, flWSeek) = makeBannerSlider(
+            label = "漂浮卡片寬度",
+            minVal = KeyboardWanderPrefs.FLOATING_WIDTH_MIN,
+            maxVal = KeyboardWanderPrefs.FLOATING_WIDTH_MAX,
+            initial = prefsProvider().floatingWidthPercent,
+            unit = "%",
+            onCommit = { pct ->
+                onMutatePrefs { cur -> cur.copy(floatingWidthPercent = pct) }
+            },
+        )
+        flWidthLabel = flWLabel
+        flWidthSeek = flWSeek
+        flCard.addView(flWLabel)
+        flCard.addView(flWSeek)
+
+        val flTbRow = makeBannerSwitchRow(
+            title = "顯示「漂浮模式」於頂部工具列（預設關閉）",
+            initial = prefsProvider().showToolbarFloatingIcon,
+        ) { on ->
+            onMutatePrefs { cur -> cur.copy(showToolbarFloatingIcon = on) }
+        }
+        flToolbarSwitch = flTbRow.second
+        flCard.addView(flTbRow.first)
+
+        val flResetBtn = TextView(context).apply {
+            text = "重設漂浮位置（回底部置中）"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(9f).toFloat()
+                setColor(Color.argb(46, 255, 255, 255))
+                setStroke(dp(1.2f), Color.argb(140, 255, 255, 255))
+            }
+            setOnClickListener {
+                onMutatePrefs { cur ->
+                    cur.copy(floatingOffsetXDp = 0, floatingOffsetYDp = 12)
+                }
+                val act = context as? Activity
+                if (act != null) {
+                    SettingsFeedbackGuard.showToast(act, "已重設漂浮鍵盤位置至底部置中", Toast.LENGTH_SHORT)
+                }
+            }
+        }
+        flCard.addView(
+            flResetBtn,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(8f) },
+        )
+
+        flCard.addView(makeHintChip("亦可至 [123] 八方向十字快捷鍵自訂加入「漂浮模式」"))
+
+        wrapper.addView(
+            flCard,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = dp(6f) },
+        )
+
+        parent.addView(wrapper)
+
+        themeAppliers.add { p ->
+            applyModeBannerBackground(ohCard, isFloating = false, isDark = p.isDark, cornerRadiusPx = dp(14f).toFloat(), strokePx = dp(1.6f))
+            applyModeBannerBackground(flCard, isFloating = true, isDark = p.isDark, cornerRadiusPx = dp(14f).toFloat(), strokePx = dp(1.6f))
+            renderPrefs(prefsProvider())
+        }
+        renderPrefs(prefsProvider())
+    }
+
+    fun renderPrefs(prefs: KeyboardWanderPrefs) {
+        suppressCallbacks = true
+        try {
+            val activeOh = prefs.oneHandedMode
+            ohStatusBadge?.text = when {
+                prefs.floatingModeEnabled -> "漂浮中"
+                activeOh == KeyboardWanderPrefs.ONE_HANDED_LEFT -> "左手靠左"
+                activeOh == KeyboardWanderPrefs.ONE_HANDED_RIGHT -> "右手靠右"
+                else -> "已停用"
+            }
+            ohModeBtns.forEach { (modeVal, btn) ->
+                val selected = !prefs.floatingModeEnabled && activeOh == modeVal
+                btn.setTextColor(if (selected) Color.parseColor("#0F4C5C") else Color.WHITE)
+                (btn.background as? GradientDrawable)?.apply {
+                    setColor(if (selected) Color.WHITE else Color.argb(38, 255, 255, 255))
+                    setStroke(dp(if (selected) 0f else 1f), Color.argb(120, 255, 255, 255))
+                }
+            }
+            val ohPct = prefs.oneHandedWidthPercent.coerceIn(
+                KeyboardWanderPrefs.ONE_HANDED_WIDTH_MIN,
+                KeyboardWanderPrefs.ONE_HANDED_WIDTH_MAX,
+            )
+            ohWidthLabel?.text = "單手鍵盤寬度：$ohPct%"
+            ohWidthSeek?.progress = ohPct - KeyboardWanderPrefs.ONE_HANDED_WIDTH_MIN
+            ohToolbarSwitch?.isChecked = prefs.showToolbarOneHandedIcon
+
+            flStatusBadge?.text = if (prefs.floatingModeEnabled) "使用中" else "已停用"
+            flEnableSwitch?.isChecked = prefs.floatingModeEnabled
+            val flPct = prefs.floatingWidthPercent.coerceIn(
+                KeyboardWanderPrefs.FLOATING_WIDTH_MIN,
+                KeyboardWanderPrefs.FLOATING_WIDTH_MAX,
+            )
+            flWidthLabel?.text = "漂浮卡片寬度：$flPct%"
+            flWidthSeek?.progress = flPct - KeyboardWanderPrefs.FLOATING_WIDTH_MIN
+            flToolbarSwitch?.isChecked = prefs.showToolbarFloatingIcon
+        } finally {
+            suppressCallbacks = false
+        }
+    }
+
+    private fun makeStatusPill(initial: String): TextView = TextView(context).apply {
+        text = initial
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+        typeface = Typeface.DEFAULT_BOLD
+        setTextColor(Color.WHITE)
+        setPadding(dp(9f), dp(3.5f), dp(9f), dp(3.5f))
+        background = GradientDrawable().apply {
+            cornerRadius = dp(999f).toFloat()
+            setColor(Color.argb(56, 255, 255, 255))
+            setStroke(dp(1f), Color.argb(145, 255, 255, 255))
+        }
+    }
+
+    private fun makeHintChip(text: String): TextView = TextView(context).apply {
+        this.text = text
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.2f)
+        setTextColor(Color.argb(235, 255, 255, 255))
+        setPadding(dp(10f), dp(5.5f), dp(10f), dp(5.5f))
+        background = GradientDrawable().apply {
+            cornerRadius = dp(8f).toFloat()
+            setColor(Color.argb(32, 0, 0, 0))
+        }
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).apply { topMargin = dp(8f) }
+    }
+
+    private fun makeBannerSlider(
+        label: String,
+        minVal: Int,
+        maxVal: Int,
+        initial: Int,
+        unit: String,
+        onCommit: (Int) -> Unit,
+    ): Pair<TextView, SeekBar> {
+        val labelTv = TextView(context).apply {
+            text = "$label：${initial.coerceIn(minVal, maxVal)}$unit"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            setPadding(0, dp(4f), 0, dp(2f))
+        }
+        val seek = SeekBar(context).apply {
+            max = (maxVal - minVal).coerceAtLeast(1)
+            progress = (initial - minVal).coerceIn(0, max)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                private var trackingTouch = false
+
+                override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) {
+                    val v = minVal + value
+                    labelTv.text = "$label：$v$unit"
+                    if (fromUser && !trackingTouch && !suppressCallbacks) {
+                        onCommit(v)
+                    }
+                }
+
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {
+                    trackingTouch = true
+                }
+
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                    trackingTouch = false
+                    if (suppressCallbacks) return
+                    val v = minVal + (seekBar?.progress ?: 0)
+                    onCommit(v)
+                }
+            })
+        }
+        return labelTv to seek
+    }
+
+    private fun makeBannerSwitchRow(
+        title: String,
+        initial: Boolean,
+        topMarginDp: Float = 6f,
+        onChanged: (Boolean) -> Unit,
+    ): Pair<LinearLayout, Switch> {
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2f), dp(4f), dp(2f), dp(2f))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(topMarginDp) }
+        }
+        val tv = TextView(context).apply {
+            text = title
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.6f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+        }
+        val sw = Switch(context).apply {
+            isChecked = initial
+            setOnCheckedChangeListener { _, checked ->
+                if (!suppressCallbacks) onChanged(checked)
+            }
+        }
+        row.addView(tv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(sw)
+        return row to sw
+    }
+}

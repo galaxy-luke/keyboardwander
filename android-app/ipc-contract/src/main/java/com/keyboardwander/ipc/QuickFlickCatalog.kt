@@ -23,6 +23,8 @@ object QuickFlickCatalog {
     const val ACTION_ZH_LAYOUT = "zh_layout"
     const val ACTION_EMOJI = "emoji"
     const val ACTION_STYLE_PROFILE = "style_profile"
+    const val ACTION_ONE_HANDED = "one_handed"
+    const val ACTION_FLOATING_MODE = "floating_mode"
     const val ACTION_NONE = "none"
 
     const val DEFAULT_LEFT = ACTION_SETTINGS
@@ -46,6 +48,8 @@ object QuickFlickCatalog {
         QuickFlickOption(ACTION_ZH_LAYOUT, "切換中文輸入模式", "中排", "快速切換大千／倚天 26／許氏 26／3×4／筆畫／拼音"),
         QuickFlickOption(ACTION_EMOJI, "表情與顏文字", "表情", "開啟 100% 離線純 Unicode 表情與顏文字面板"),
         QuickFlickOption(ACTION_STYLE_PROFILE, "選字風格（均／聊／書）", "風格", "切換擴充詞包與 N-gram 風格（需掛載詞包才生效）"),
+        QuickFlickOption(ACTION_ONE_HANDED, "單手模式（靠左／靠右）", "單手", "切換全寬／單手靠左或靠右（依設定偏好左右手）"),
+        QuickFlickOption(ACTION_FLOATING_MODE, "漂浮模式（可自由拖移）", "漂浮", "切換圓角懸浮鍵盤，底部把手可自由拖移"),
         QuickFlickOption(ACTION_NONE, "停用此方向", "停用", "此方向不觸發任何動作"),
     )
 

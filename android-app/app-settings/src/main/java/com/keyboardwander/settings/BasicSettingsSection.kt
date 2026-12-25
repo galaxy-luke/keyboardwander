@@ -757,6 +757,50 @@ class BasicSettingsSection(
             ).apply { topMargin = dp(2f) },
         )
         parent.addView(card)
+
+        // Prominent dual-color quick jump strip for One-Handed & Floating modes
+        val modeStrip = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(2f), 0, dp(10f))
+        }
+        val ohJump = TextView(activity).apply {
+            text = "單手模式（左／右）\n點此設定 ›"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.6f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            setPadding(dp(10f), dp(11f), dp(10f), dp(11f))
+            setOnClickListener { onJumpToAdvanced("ergonomics", "layout_modes") }
+        }
+        val flJump = TextView(activity).apply {
+            text = "漂浮模式（可拖移）\n點此設定 ›"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.6f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            setPadding(dp(10f), dp(11f), dp(10f), dp(11f))
+            setOnClickListener { onJumpToAdvanced("ergonomics", "layout_modes") }
+        }
+        basicThemeAppliers.add { p ->
+            KeyboardModeLayoutSection.applyModeBannerBackground(
+                view = ohJump,
+                isFloating = false,
+                isDark = p.isDark,
+                cornerRadiusPx = dp(12f).toFloat(),
+                strokePx = dp(1.4f),
+            )
+            KeyboardModeLayoutSection.applyModeBannerBackground(
+                view = flJump,
+                isFloating = true,
+                isDark = p.isDark,
+                cornerRadiusPx = dp(12f).toFloat(),
+                strokePx = dp(1.4f),
+            )
+        }
+        modeStrip.addView(ohJump, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8f) })
+        modeStrip.addView(flJump, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        parent.addView(modeStrip)
     }
 
     private fun styleCard2Dynamic(p: ImeThemePalette) {

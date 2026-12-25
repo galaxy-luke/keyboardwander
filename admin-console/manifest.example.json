@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2026122502,
-  "published_at": "2026-12-25T14:06:00Z",
+  "manifest_version": 2026122503,
+  "published_at": "2026-12-25T15:10:00Z",
   "app_release": {
-    "android_latest": "1.5.34",
+    "android_latest": "1.5.35",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -11,11 +11,11 @@
   },
   "announcements": [
     {
-      "id": "ann-2026-12-25-v1534",
+      "id": "ann-2026-12-25-v1535",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.34：12 區校準按鈕強化與套用脈衝提示",
-      "body_zh_hant": "最佳化 12 區雙盤觸控校準操作列：「重新測驗鍵盤感應」與「套用」改為清晰高對比按鈕，1/2 完成時「下一步」與 2/2 完成時「套用」皆會啟動脈衝發光動畫引導點擊。亦包含緊湊語音雙排候選卡排版修復、無聲調簡拼修復與診斷 JSON 一鍵複製。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.35：新增單手模式與可拖移漂浮模式",
+      "body_zh_hant": "新增 Gboard 風格「單手模式（左手／右手＋側邊展開／翻轉／調整 3 顆控制鈕）」與「漂浮模式（圓角懸浮卡＋底部自由拖曳把手＋背後畫面點擊穿透，免額外權限）」。工具列與 [123] 十字盤入口預設皆為關閉，由使用者自主啟用；設定頁內以海藍青與紫靛色漸層長卡片醒目呈現。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }

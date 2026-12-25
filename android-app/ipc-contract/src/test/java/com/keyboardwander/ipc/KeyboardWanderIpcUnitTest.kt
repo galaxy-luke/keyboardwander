@@ -836,7 +836,7 @@ class KeyboardWanderIpcUnitTest {
                 KeyboardWanderPrefs.toProperties(KeyboardWanderPrefs(autoLearnDictEnabled = false)),
             ).autoLearnDictEnabled,
         )
-        assertEquals(22, KeyboardWanderPrefs.CURRENT_SCHEMA_VERSION)
+        assertEquals(23, KeyboardWanderPrefs.CURRENT_SCHEMA_VERSION)
         val defaultPrefs = KeyboardWanderPrefs()
         assertFalse(defaultPrefs.pixelBoardDevUnlocked)
         assertFalse(defaultPrefs.pixelBoardEnabled)
@@ -1093,6 +1093,66 @@ class KeyboardWanderIpcUnitTest {
         assertEquals("\n", decoded.shortcuts[0].expansion)
         assertEquals(" ", decoded.shortcuts[1].expansion)
         assertEquals("台北市", decoded.shortcuts[2].expansion)
+    }
+
+    @Test
+    fun oneHandedAndFloatingPrefs_defaultOff_notInDefaultFlickSlots_roundTripAndClamp() {
+        val def = KeyboardWanderPrefs()
+        assertEquals(KeyboardWanderPrefs.ONE_HANDED_OFF, def.oneHandedMode)
+        assertEquals(80, def.oneHandedWidthPercent)
+        assertFalse(def.floatingModeEnabled)
+        assertEquals(78, def.floatingWidthPercent)
+        assertEquals(0, def.floatingOffsetXDp)
+        assertEquals(12, def.floatingOffsetYDp)
+        assertFalse(def.showToolbarOneHandedIcon)
+        assertFalse(def.showToolbarFloatingIcon)
+
+        assertTrue(QuickFlickCatalog.isValidAction(QuickFlickCatalog.ACTION_ONE_HANDED))
+        assertTrue(QuickFlickCatalog.isValidAction(QuickFlickCatalog.ACTION_FLOATING_MODE))
+        val defaults = setOf(
+            def.flickLeft, def.flickUpLeft, def.flickUp, def.flickUpRight,
+            def.flickRight, def.flickDownRight, def.flickDown, def.flickDownLeft,
+        )
+        assertFalse(defaults.contains(QuickFlickCatalog.ACTION_ONE_HANDED))
+        assertFalse(defaults.contains(QuickFlickCatalog.ACTION_FLOATING_MODE))
+
+        val custom = def.copy(
+            oneHandedMode = KeyboardWanderPrefs.ONE_HANDED_LEFT,
+            oneHandedWidthPercent = 76,
+            floatingModeEnabled = true,
+            floatingWidthPercent = 85,
+            floatingOffsetXDp = -48,
+            floatingOffsetYDp = 120,
+            showToolbarOneHandedIcon = true,
+            showToolbarFloatingIcon = true,
+            flickDownLeft = QuickFlickCatalog.ACTION_ONE_HANDED,
+        )
+        val rt = KeyboardWanderPrefs.fromProperties(KeyboardWanderPrefs.toProperties(custom))
+        assertEquals(KeyboardWanderPrefs.ONE_HANDED_LEFT, rt.oneHandedMode)
+        assertEquals(76, rt.oneHandedWidthPercent)
+        assertTrue(rt.floatingModeEnabled)
+        assertEquals(85, rt.floatingWidthPercent)
+        assertEquals(-48, rt.floatingOffsetXDp)
+        assertEquals(120, rt.floatingOffsetYDp)
+        assertTrue(rt.showToolbarOneHandedIcon)
+        assertTrue(rt.showToolbarFloatingIcon)
+        assertEquals(QuickFlickCatalog.ACTION_ONE_HANDED, rt.flickDownLeft)
+
+        val clamped = KeyboardWanderPrefs.fromProperties(
+            Properties().apply {
+                setProperty("schemaVersion", "23")
+                setProperty("oneHandedMode", "99")
+                setProperty("oneHandedWidthPercent", "40")
+                setProperty("floatingWidthPercent", "120")
+                setProperty("floatingOffsetXDp", "-9999")
+                setProperty("floatingOffsetYDp", "9999")
+            },
+        )
+        assertEquals(KeyboardWanderPrefs.ONE_HANDED_RIGHT, clamped.oneHandedMode)
+        assertEquals(KeyboardWanderPrefs.ONE_HANDED_WIDTH_MIN, clamped.oneHandedWidthPercent)
+        assertEquals(KeyboardWanderPrefs.FLOATING_WIDTH_MAX, clamped.floatingWidthPercent)
+        assertEquals(KeyboardWanderPrefs.FLOATING_OFFSET_X_MIN_DP, clamped.floatingOffsetXDp)
+        assertEquals(KeyboardWanderPrefs.FLOATING_OFFSET_Y_MAX_DP, clamped.floatingOffsetYDp)
     }
 
     @Test
