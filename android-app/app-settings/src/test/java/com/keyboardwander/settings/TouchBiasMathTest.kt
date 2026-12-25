@@ -98,4 +98,25 @@ class TouchBiasMathTest {
         assertEquals("↓ 往下補 1.5 dp", TouchBiasMath.formatAxisY(3))
         assertEquals("↑ 往上補 1.0 dp", TouchBiasMath.formatAxisY(-2))
     }
+
+    @Test
+    fun formatGuideAndStepPrompt_includeExactKeyAndHandSwitch() {
+        val startHead = TouchBiasMath.formatGuideHeadline(0, 24, badTap = false, done = false)
+        assertTrue(startHead.contains("粉紅發光框"))
+        val startPrompt = TouchBiasMath.formatStepPrompt(0, 24, "ㄅ", "最上·最左區", "左手拇指", badTap = false, done = false)
+        assertTrue(startPrompt.contains("「ㄅ」"))
+        assertTrue(startPrompt.contains("第 1/24 下"))
+
+        val switchHead = TouchBiasMath.formatGuideHeadline(12, 24, badTap = false, done = false)
+        assertTrue(switchHead.contains("換手"))
+        assertTrue(switchHead.contains("右手拇指"))
+
+        val badHead = TouchBiasMath.formatGuideHeadline(3, 24, badTap = true, done = false)
+        assertTrue(badHead.contains("偏離"))
+        val badPrompt = TouchBiasMath.formatStepPrompt(3, 24, "ㄐ", "中排·左中區", "左手拇指", badTap = true, done = false)
+        assertTrue(badPrompt.contains("「ㄐ」"))
+
+        val doneHead = TouchBiasMath.formatGuideHeadline(24, 24, badTap = false, done = true)
+        assertTrue(doneHead.contains("完成"))
+    }
 }

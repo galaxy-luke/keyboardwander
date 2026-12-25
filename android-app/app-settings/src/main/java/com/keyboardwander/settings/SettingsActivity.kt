@@ -499,15 +499,14 @@ class SettingsActivity : Activity() {
 
         // Persist immediately once the dialog actually displays so it shows strictly ONCE
         // (never nags again even if dismissed/backed out; resets only on fresh reinstall).
-        val shown = SettingsFeedbackGuard.showDialog(this) {
-            AlertDialog.Builder(this)
-                .setTitle("12 區智慧觸控校準（首次提示）")
-                .setMessage(
-                    "雙手打字時，鍵盤最左／中間／最右以及最上／最下排的大拇指落點會有細微視差。\n\n" +
-                        "要不要花約 15 秒，用貼底 1:1 真實鍵盤完成 12 區智慧補償校準？\n\n" +
-                        "※ 此提醒僅出現一次；略過後隨時可至「進階設定 → 中文輸入法、鍵盤尺寸與手感」重新測試。",
-                )
-                .setPositiveButton("立即校準（12 區）") { _, _ ->
+        // Defer launching the 1:1 calibration dialog to onDismiss because SettingsFeedbackGuard
+        // rejects opening a second dialog while this AlertDialog is still showing inside onClick.
+        var launchCalibrationAfterDismiss = false
+        val shown = SettingsFeedbackGuard.showDialog(
+            activity = this,
+            onDismiss = {
+                if (launchCalibrationAfterDismiss && !isFinishing && !isDestroyed) {
+                    launchCalibrationAfterDismiss = false
                     TouchBiasCalibrationSection.launchCalibrationDialog(
                         context = this,
                         prefs = prefs,
@@ -519,6 +518,18 @@ class SettingsActivity : Activity() {
                             }
                         },
                     )
+                }
+            },
+        ) {
+            AlertDialog.Builder(this)
+                .setTitle("12 區智慧觸控校準（首次提示）")
+                .setMessage(
+                    "雙手打字時，鍵盤最左／中間／最右以及最上／最下排的大拇指落點會有細微視差。\n\n" +
+                        "要不要花約 15 秒，跟著發光粉紅框依序點擊 24 下，完成貼底 1:1 真實鍵盤的 12 區智慧校準？\n\n" +
+                        "※ 此提醒僅出現一次；略過後隨時可至「進階設定 → 中文輸入法、鍵盤尺寸與手感」重新測試。",
+                )
+                .setPositiveButton("立即校準（12 區）") { _, _ ->
+                    launchCalibrationAfterDismiss = true
                 }
                 .setNegativeButton("略過", null)
                 .create()

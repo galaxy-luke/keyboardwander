@@ -7,11 +7,13 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.os.SystemClock
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -29,9 +31,11 @@ import com.keyboardwander.ipc.ImeThemePalette
 import com.keyboardwander.ipc.KeyboardWanderPrefs
 import com.keyboardwander.ipc.ThemeCatalog
 import java.util.Locale
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * Pure JVM-testable math for split-hand & 12-zone (3x4) 2D bilinear touch offset calibration.
@@ -168,6 +172,32 @@ internal object TouchBiasMath {
             else -> "縱0"
         }
         return "$xStr · $yStr dp"
+    }
+
+    /** Formats the bright top tutorial headline & step-by-step key prompt for the 1:1 wizard. */
+    fun formatGuideHeadline(stepIdx: Int, totalSteps: Int, badTap: Boolean, done: Boolean): String = when {
+        done -> "✓ 24 點校準完成！請點上方「套用 12 區補償」儲存生效"
+        badTap -> "⚠ 偏離發光按鍵太遠，這下未計入，請重按閃亮按鍵！"
+        stepIdx == 12 -> "★ 換手囉！請改用「右手拇指」跟著橘紅發光框點擊！"
+        stepIdx >= 12 -> "★ 請跟著下方「橘紅發光框」用右手拇指依序點擊"
+        else -> "★ 操作指引：請跟著下方「粉紅發光框」用左手拇指點擊！"
+    }
+
+    fun formatStepPrompt(
+        stepIdx: Int,
+        totalSteps: Int,
+        targetLabel: String,
+        zoneLabel: String,
+        handLabel: String,
+        badTap: Boolean,
+        done: Boolean,
+    ): String {
+        val displayKey = if (targetLabel.isNotBlank()) "「$targetLabel」" else "閃亮按鍵"
+        return when {
+            done -> "已完成全部 $totalSteps 下，確認無誤後即可套用"
+            badTap -> "請輕點 $displayKey 鍵（$handLabel · $zoneLabel · 第 ${stepIdx + 1}/$totalSteps 下）"
+            else -> "$handLabel · 第 ${stepIdx + 1}/$totalSteps 下 → 請點 $displayKey 鍵（$zoneLabel）"
+        }
     }
 }
 
@@ -596,17 +626,52 @@ internal class TouchBiasCalibrationSection(
             topRow.addView(zhModeBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6f) })
             topRow.addView(enModeBtn)
 
-            val statusTv = TextView(context).apply {
-                text = "請以平常握姿自然點擊亮起按鍵（左手 12 下 → 右手 12 下，涵蓋最左/中/右與最上/下排）"
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                typeface = Typeface.DEFAULT_BOLD
-                setTextColor(p.accentBg)
-                setPadding(0, dp(6f), 0, dp(4f))
+            val guideHeadlineColor = if (p.isDark) Color.parseColor("#FF6EA2") else Color.parseColor("#D81B60")
+            val guideRightColor = if (p.isDark) Color.parseColor("#FFA24D") else Color.parseColor("#C2410C")
+            val guideErrorColor = if (p.isDark) Color.parseColor("#FF6B6B") else Color.parseColor("#DC2626")
+            val guideDoneColor = if (p.isDark) Color.parseColor("#34D399") else Color.parseColor("#047857")
+            val guideBannerBg = if (p.isDark) Color.argb(46, 255, 46, 120) else Color.parseColor("#FFF0F5")
+            val guideBannerStroke = if (p.isDark) Color.parseColor("#FF5C93") else Color.parseColor("#E11D48")
+            val guideStepTextColor = if (p.isDark) Color.WHITE else Color.parseColor("#881337")
+
+            val guideBanner = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(10f).toFloat()
+                    setColor(guideBannerBg)
+                    setStroke(dp(1.5f), guideBannerStroke)
+                }
             }
+            val guideHeadlineTv = TextView(context).apply {
+                text = TouchBiasMath.formatGuideHeadline(0, 24, badTap = false, done = false)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(guideHeadlineColor)
+            }
+            val statusTv = TextView(context).apply {
+                text = "左手拇指 · 第 1/24 下 → 請點「ㄅ」鍵（最上·最左區）"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(guideStepTextColor)
+                setPadding(0, dp(3f), 0, dp(5f))
+            }
+            val progressView = CalibrationProgressBarView(context, totalSteps = 24, isDark = p.isDark)
+            guideBanner.addView(guideHeadlineTv)
+            guideBanner.addView(statusTv)
+            guideBanner.addView(
+                progressView,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    dp(8f),
+                ),
+            )
+
             val hintTv = TextView(context).apply {
                 text = "已 1:1 套用您目前的鍵盤高度（${prefs.heightPercent}%）、底距（${prefs.bottomOffsetDp}dp）與間隙，純本機幾何計算零個資。"
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                 setTextColor(p.appTextSecondary)
+                setPadding(0, dp(5f), 0, 0)
             }
 
             val actionRow = LinearLayout(context).apply {
@@ -625,30 +690,57 @@ internal class TouchBiasCalibrationSection(
             actionRow.addView(applyBtn)
 
             header.addView(topRow)
-            header.addView(statusTv)
+            header.addView(
+                guideBanner,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = dp(6f) },
+            )
             header.addView(hintTv)
             header.addView(actionRow)
             root.addView(header)
 
             var pendingResult: TouchBiasMath.SpatialCalibrationResult? = null
 
+            fun updateBannerAccent(strokeColor: Int, bgColor: Int) {
+                (guideBanner.background as? GradientDrawable)?.apply {
+                    setColor(bgColor)
+                    setStroke(dp(1.5f), strokeColor)
+                }
+            }
+
             val calView = FullKeyboardCalibrationView(
                 context = context,
                 prefs = prefs,
                 palette = p,
-            ) { stepIdx, totalSteps, zoneLabel, handLabel, badTap, doneRes ->
+            ) { stepIdx, totalSteps, targetLabel, zoneLabel, handLabel, badTap, doneRes ->
+                progressView.updateProgress(stepIdx, totalSteps)
                 if (badTap) {
-                    statusTv.text = "偏離太遠囉！請輕點亮起的按鍵（$handLabel · $zoneLabel · ${stepIdx + 1}/$totalSteps）"
+                    guideHeadlineTv.text = TouchBiasMath.formatGuideHeadline(stepIdx, totalSteps, badTap = true, done = false)
+                    guideHeadlineTv.setTextColor(guideErrorColor)
+                    statusTv.text = TouchBiasMath.formatStepPrompt(stepIdx, totalSteps, targetLabel, zoneLabel, handLabel, badTap = true, done = false)
+                    updateBannerAccent(guideErrorColor, if (p.isDark) Color.argb(58, 239, 68, 68) else Color.parseColor("#FEF2F2"))
                     return@FullKeyboardCalibrationView
                 }
                 if (doneRes != null) {
                     pendingResult = doneRes
-                    statusTv.text = "24 點 12 區校準完成！點上方「套用 12 區補償」立即生效"
+                    guideHeadlineTv.text = TouchBiasMath.formatGuideHeadline(stepIdx, totalSteps, badTap = false, done = true)
+                    guideHeadlineTv.setTextColor(guideDoneColor)
+                    statusTv.text = TouchBiasMath.formatStepPrompt(stepIdx, totalSteps, targetLabel, zoneLabel, handLabel, badTap = false, done = true)
+                    updateBannerAccent(guideDoneColor, if (p.isDark) Color.argb(46, 16, 185, 129) else Color.parseColor("#ECFDF5"))
                     hintTv.text = "平均補償：左手 ${TouchBiasMath.formatCompactPair(doneRes.avgLeftXHalfDp, doneRes.avgLeftYHalfDp)} ／ 右手 ${TouchBiasMath.formatCompactPair(doneRes.avgRightXHalfDp, doneRes.avgRightYHalfDp)}（12 區各有獨立微調值）"
                     applyBtn.isEnabled = true
                     applyBtn.alpha = 1f
                 } else {
-                    statusTv.text = "$handLabel · $zoneLabel（第 ${stepIdx + 1} / $totalSteps 下）"
+                    val isRight = stepIdx >= 12
+                    guideHeadlineTv.text = TouchBiasMath.formatGuideHeadline(stepIdx, totalSteps, badTap = false, done = false)
+                    guideHeadlineTv.setTextColor(if (isRight) guideRightColor else guideHeadlineColor)
+                    statusTv.text = TouchBiasMath.formatStepPrompt(stepIdx, totalSteps, targetLabel, zoneLabel, handLabel, badTap = false, done = false)
+                    updateBannerAccent(
+                        if (isRight) (if (p.isDark) Color.parseColor("#FF8A3D") else Color.parseColor("#EA580C")) else guideBannerStroke,
+                        if (isRight) (if (p.isDark) Color.argb(46, 255, 107, 26) else Color.parseColor("#FFF7ED")) else guideBannerBg,
+                    )
                 }
             }
 
@@ -690,7 +782,12 @@ internal class TouchBiasCalibrationSection(
                 applyBtn.isEnabled = false
                 applyBtn.alpha = 0.42f
                 calView.setEnglishLayout(isEn)
-                statusTv.text = "左手拇指 · 最上左區（第 1 / 24 下）— 請自然輕點亮起按鍵"
+                progressView.updateProgress(0, 24)
+                guideHeadlineTv.text = TouchBiasMath.formatGuideHeadline(0, 24, badTap = false, done = false)
+                guideHeadlineTv.setTextColor(guideHeadlineColor)
+                updateBannerAccent(guideBannerStroke, guideBannerBg)
+                val firstKey = calView.currentTargetLabel()
+                statusTv.text = TouchBiasMath.formatStepPrompt(0, 24, firstKey, "最上·最左區", "左手拇指", badTap = false, done = false)
                 hintTv.text = "目前模式：${if (isEn) "英文 QWERTY 實盤" else "大千 4×10 注音實盤"} · 高度 ${prefs.heightPercent}% · 底距 ${prefs.bottomOffsetDp}dp"
             }
 
@@ -702,7 +799,12 @@ internal class TouchBiasCalibrationSection(
                 applyBtn.isEnabled = false
                 applyBtn.alpha = 0.42f
                 calView.resetCalibration()
-                statusTv.text = "已重設：左手拇指 · 最上左區（第 1 / 24 下）"
+                progressView.updateProgress(0, 24)
+                guideHeadlineTv.text = TouchBiasMath.formatGuideHeadline(0, 24, badTap = false, done = false)
+                guideHeadlineTv.setTextColor(guideHeadlineColor)
+                updateBannerAccent(guideBannerStroke, guideBannerBg)
+                val firstKey = calView.currentTargetLabel()
+                statusTv.text = TouchBiasMath.formatStepPrompt(0, 24, firstKey, "最上·最左區", "左手拇指", badTap = false, done = false)
             }
             applyBtn.setOnClickListener {
                 val res = pendingResult ?: return@setOnClickListener
@@ -718,27 +820,36 @@ internal class TouchBiasCalibrationSection(
             }
 
             dialog.setContentView(root)
-            dialog.window?.apply {
-                setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-                setGravity(Gravity.BOTTOM)
-                setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                setDimAmount(0.48f)
-                addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    setHideOverlayWindows(true)
+            fun applyFullWidthBottomWindow() {
+                dialog.window?.apply {
+                    decorView.setPadding(0, 0, 0, 0)
+                    setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+                    setGravity(Gravity.BOTTOM)
+                    setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    setDimAmount(0.55f)
+                    addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        setHideOverlayWindows(true)
+                    }
                 }
             }
+            applyFullWidthBottomWindow()
             if (act != null) {
                 val shown = SettingsFeedbackGuard.showManagedDialog(
                     activity = act,
+                    onDismiss = { calView.stopPulse() },
                     bypassCooldown = bypassCooldown,
                 ) { dialog }
                 if (shown != null) {
+                    applyFullWidthBottomWindow()
                     styleToggle(false)
+                    calView.startPulse()
                 }
             } else {
                 dialog.show()
+                applyFullWidthBottomWindow()
                 styleToggle(false)
+                calView.startPulse()
             }
         }
     }
@@ -917,6 +1028,55 @@ private class DualTouchBiasVisualizerView(context: Context) : View(context) {
     }
 }
 
+private class CalibrationProgressBarView(
+    context: Context,
+    private val totalSteps: Int,
+    isDark: Boolean,
+) : View(context) {
+    private val density = context.resources.displayMetrics.density
+    private val segRect = RectF()
+    private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = if (isDark) Color.argb(60, 255, 255, 255) else Color.argb(38, 15, 23, 42)
+    }
+    private val leftDonePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#FF2E78")
+    }
+    private val rightDonePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#FF6B1A")
+    }
+    private val currentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = if (isDark) Color.WHITE else Color.parseColor("#881337")
+    }
+    private var completedSteps = 0
+
+    fun updateProgress(completed: Int, total: Int) {
+        completedSteps = completed.coerceIn(0, total.coerceAtLeast(1))
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f || totalSteps <= 0) return
+        val gap = 2f * density
+        val halfGap = 6f * density
+        val segW = (w - gap * (totalSteps - 2) - halfGap) / totalSteps
+        val rad = h * 0.5f
+        var x = 0f
+        for (i in 0 until totalSteps) {
+            segRect.set(x, 0f, x + segW, h)
+            val paint = when {
+                i < completedSteps && i < 12 -> leftDonePaint
+                i < completedSteps -> rightDonePaint
+                i == completedSteps -> currentPaint
+                else -> trackPaint
+            }
+            canvas.drawRoundRect(segRect, rad, rad, paint)
+            x += segW + if (i == 11) halfGap else gap
+        }
+    }
+}
+
 /**
  * 1:1 Bottom-Anchored Full-Keyboard Calibration View matching the exact real keyboard geometry
  * (`heightPercent`, `keyGapDp`, `rowGapDp`, `keyCornerRadiusDp`, `numberRowZhuyin`/`numberRowEnglish`)
@@ -926,10 +1086,11 @@ private class DualTouchBiasVisualizerView(context: Context) : View(context) {
 private class FullKeyboardCalibrationView(
     context: Context,
     private val prefs: KeyboardWanderPrefs,
-    palette: ImeThemePalette,
+    private val palette: ImeThemePalette,
     private val onProgress: (
         stepIdx: Int,
         totalSteps: Int,
+        targetLabel: String,
         zoneLabel: String,
         handLabel: String,
         badTap: Boolean,
@@ -968,35 +1129,92 @@ private class FullKeyboardCalibrationView(
     private var stepIdx = 0
     private var lastTapX = -1f
     private var lastTapY = -1f
+    private var lastTapWasBad = false
+    private var pulsing = false
+    private val haloRect = RectF()
+    private val arrowPath = Path()
 
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.imeBg }
     private val keyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.keyBg }
     private val fnPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.fnKeyBg }
-    private val activeLeftPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#0D9488") }
-    private val activeRightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#D97706") }
+    private val dimVeilPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = if (palette.isDark) Color.argb(122, 0, 0, 0) else Color.argb(86, 15, 23, 42)
+    }
+    private val activeLeftPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#FF2E78") }
+    private val activeRightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#FF6B1A") }
+    private val activeHaloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
     private val activeRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 2.2f * density
+        strokeWidth = 2.8f * density
+        color = Color.WHITE
+    }
+    private val arrowFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val arrowStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.6f * density
         color = Color.WHITE
     }
     private val keyTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = palette.keyMainText
+        alpha = 148
         textAlign = Paint.Align.CENTER
         textSize = (17f * (prefs.fontScalePercent / 100f)).coerceIn(13f, 22f) * density
     }
     private val activeTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         textAlign = Paint.Align.CENTER
-        textSize = (18.5f * (prefs.fontScalePercent / 100f)).coerceIn(14f, 24f) * density
+        textSize = (20f * (prefs.fontScalePercent / 100f)).coerceIn(15f, 26f) * density
         typeface = Typeface.DEFAULT_BOLD
     }
-    private val tapDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(190, 239, 68, 68)
+    private val goodTapDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(215, 16, 185, 129)
+    }
+    private val badTapDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(225, 239, 68, 68)
+    }
+
+    private val pulseTicker = object : Runnable {
+        override fun run() {
+            if (!pulsing || !isAttachedToWindow || stepIdx >= steps.size) return
+            invalidate()
+            postOnAnimation(this)
+        }
     }
 
     init {
         rebuildLayout(isEnglish = false)
     }
+
+    fun startPulse() {
+        if (pulsing) return
+        pulsing = true
+        postOnAnimation(pulseTicker)
+    }
+
+    fun stopPulse() {
+        pulsing = false
+        removeCallbacks(pulseTicker)
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (pulsing && stepIdx < steps.size) {
+            removeCallbacks(pulseTicker)
+            postOnAnimation(pulseTicker)
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        stopPulse()
+        super.onDetachedFromWindow()
+    }
+
+    fun currentTargetLabel(): String = activeTargetCell()?.label.orEmpty()
 
     fun setEnglishLayout(isEnglish: Boolean) {
         rebuildLayout(isEnglish)
@@ -1008,9 +1226,14 @@ private class FullKeyboardCalibrationView(
         stepIdx = 0
         lastTapX = -1f
         lastTapY = -1f
+        lastTapWasBad = false
         for (i in zoneDx.indices) {
             zoneDx[i].clear()
             zoneDy[i].clear()
+        }
+        if (pulsing && isAttachedToWindow) {
+            removeCallbacks(pulseTicker)
+            postOnAnimation(pulseTicker)
         }
         invalidate()
     }
@@ -1192,26 +1415,71 @@ private class FullKeyboardCalibrationView(
         val activeCell = activeTargetCell()
         val isLeft = stepIdx < 12
 
+        // Pass 1: draw non-target keys dimmed so the active key stands out unmistakably
         for (row in rows) {
             for (cell in row) {
-                val isTarget = cell === activeCell
-                val p = when {
-                    isTarget && isLeft -> activeLeftPaint
-                    isTarget -> activeRightPaint
-                    cell.isFunc -> fnPaint
-                    else -> keyPaint
+                if (cell === activeCell) continue
+                canvas.drawRoundRect(cell.rect, cornerPx, cornerPx, if (cell.isFunc) fnPaint else keyPaint)
+                if (activeCell != null) {
+                    canvas.drawRoundRect(cell.rect, cornerPx, cornerPx, dimVeilPaint)
                 }
-                canvas.drawRoundRect(cell.rect, cornerPx, cornerPx, p)
-                if (isTarget) {
-                    canvas.drawRoundRect(cell.rect, cornerPx, cornerPx, activeRingPaint)
-                }
-                val tp = if (isTarget) activeTextPaint else keyTextPaint
-                val ty = cell.rect.centerY() - (tp.descent() + tp.ascent()) * 0.5f
-                canvas.drawText(cell.label, cell.rect.centerX(), ty, tp)
+                val ty = cell.rect.centerY() - (keyTextPaint.descent() + keyTextPaint.ascent()) * 0.5f
+                canvas.drawText(cell.label, cell.rect.centerX(), ty, keyTextPaint)
             }
         }
+
+        // Pass 2: tap feedback marker behind target spotlight
         if (lastTapX >= 0f && lastTapY >= 0f) {
-            canvas.drawCircle(lastTapX, lastTapY, 4.5f * density, tapDotPaint)
+            canvas.drawCircle(
+                lastTapX,
+                lastTapY,
+                5f * density,
+                if (lastTapWasBad) badTapDotPaint else goodTapDotPaint,
+            )
+        }
+
+        // Pass 3: pulsing neon target keycap + outer glow + bobbing downward arrow pointer
+        if (activeCell != null) {
+            val tSec = SystemClock.uptimeMillis() / 1000.0
+            val pulse = ((sin(tSec * 2.0 * PI * 1.45) + 1.0) * 0.5).toFloat()
+            val haloExpand = (1.5f + 4.0f * pulse) * density
+            val baseColor = if (isLeft) Color.rgb(255, 46, 120) else Color.rgb(255, 107, 26)
+            val haloAlpha = (210 - (120 * pulse)).toInt().coerceIn(70, 220)
+
+            activeHaloPaint.color = Color.argb(haloAlpha, Color.red(baseColor), Color.green(baseColor), Color.blue(baseColor))
+            activeHaloPaint.strokeWidth = (2.6f + 1.8f * pulse) * density
+            haloRect.set(
+                activeCell.rect.left - haloExpand,
+                activeCell.rect.top - haloExpand,
+                activeCell.rect.right + haloExpand,
+                activeCell.rect.bottom + haloExpand,
+            )
+            canvas.drawRoundRect(haloRect, cornerPx + haloExpand * 0.5f, cornerPx + haloExpand * 0.5f, activeHaloPaint)
+
+            canvas.drawRoundRect(activeCell.rect, cornerPx, cornerPx, if (isLeft) activeLeftPaint else activeRightPaint)
+            canvas.drawRoundRect(activeCell.rect, cornerPx, cornerPx, activeRingPaint)
+
+            val ty = activeCell.rect.centerY() - (activeTextPaint.descent() + activeTextPaint.ascent()) * 0.5f
+            canvas.drawText(activeCell.label, activeCell.rect.centerX(), ty, activeTextPaint)
+
+            // Draw crisp bobbing downward triangle indicator right above (or inside top of row 0)
+            val arrowW = 8.5f * density
+            val arrowH = 8.5f * density
+            val bobPx = (2.5f * pulse) * density
+            val tipY = if (activeCell.rect.top > arrowH + 4f * density) {
+                activeCell.rect.top - 2f * density + bobPx
+            } else {
+                activeCell.rect.top + arrowH + 1f * density + bobPx
+            }
+            val cx = activeCell.rect.centerX()
+            arrowPath.reset()
+            arrowPath.moveTo(cx, tipY)
+            arrowPath.lineTo(cx - arrowW, tipY - arrowH)
+            arrowPath.lineTo(cx + arrowW, tipY - arrowH)
+            arrowPath.close()
+            arrowFillPaint.color = baseColor
+            canvas.drawPath(arrowPath, arrowFillPaint)
+            canvas.drawPath(arrowPath, arrowStrokePaint)
         }
     }
 
@@ -1229,11 +1497,20 @@ private class FullKeyboardCalibrationView(
         lastTapY = tapY
 
         if (!TouchBiasMath.isValidTapSample(compDx, compDy, density)) {
+            lastTapWasBad = true
+            performHapticFeedback(
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    HapticFeedbackConstants.REJECT
+                } else {
+                    HapticFeedbackConstants.LONG_PRESS
+                },
+            )
             invalidate()
-            onProgress(stepIdx, steps.size, st.zoneLabel, st.handLabel, true, null)
+            onProgress(stepIdx, steps.size, cell.label, st.zoneLabel, st.handLabel, true, null)
             return true
         }
 
+        lastTapWasBad = false
         performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         val zoneIdx = st.zoneRow * KeyboardWanderPrefs.TOUCH_BIAS_GRID_COLS + st.zoneCol
         zoneDx[zoneIdx].add(compDx)
@@ -1245,10 +1522,11 @@ private class FullKeyboardCalibrationView(
             val dxArr = Array(zoneDx.size) { i -> zoneDx[i].toFloatArray() }
             val dyArr = Array(zoneDy.size) { i -> zoneDy[i].toFloatArray() }
             val result = TouchBiasMath.computeZoneGridHalfDp(dxArr, dyArr, density)
-            onProgress(stepIdx, steps.size, st.zoneLabel, st.handLabel, false, result)
+            onProgress(stepIdx, steps.size, "", st.zoneLabel, st.handLabel, false, result)
         } else {
             val next = steps[stepIdx]
-            onProgress(stepIdx, steps.size, next.zoneLabel, next.handLabel, false, null)
+            val nextLabel = activeTargetCell()?.label.orEmpty()
+            onProgress(stepIdx, steps.size, nextLabel, next.zoneLabel, next.handLabel, false, null)
         }
         return true
     }
