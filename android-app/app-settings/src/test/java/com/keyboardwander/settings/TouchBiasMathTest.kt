@@ -118,5 +118,21 @@ class TouchBiasMathTest {
 
         val doneHead = TouchBiasMath.formatGuideHeadline(24, 24, badTap = false, done = true)
         assertTrue(doneHead.contains("完成"))
+
+        assertEquals("① 注音 4×10（待測）", TouchBiasMath.formatDualModeTabLabel(false, false))
+        assertEquals("① 注音 4×10  ✓已測", TouchBiasMath.formatDualModeTabLabel(false, true))
+        assertEquals("② 英文 QWERTY（待測）", TouchBiasMath.formatDualModeTabLabel(true, false))
+        assertEquals("② 英文 QWERTY  ✓已測", TouchBiasMath.formatDualModeTabLabel(true, true))
+        assertTrue(TouchBiasMath.formatDualProgressBadge(false, false).contains("0/2"))
+        assertTrue(TouchBiasMath.formatDualProgressBadge(true, false).contains("1/2"))
+        assertTrue(TouchBiasMath.formatDualProgressBadge(false, true).contains("1/2"))
+        assertTrue(TouchBiasMath.formatDualProgressBadge(true, true).contains("2/2"))
+
+        val zhDx = Array(12) { floatArrayOf(1.5f, 1.5f) }
+        val enDx = Array(12) { floatArrayOf(4.5f, 4.5f) }
+        val merged = TouchBiasMath.mergeZoneSamples(zhDx, enDx)
+        assertEquals(4, merged[0].size)
+        // Trimmed mean of [1.5, 1.5, 4.5, 4.5] is 3.0 px = 1.0 dp = 2 half-dp at density 3f
+        assertEquals(2, TouchBiasMath.computeTrimmedMeanHalfDp(merged[0], 3f))
     }
 }

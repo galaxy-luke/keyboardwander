@@ -156,6 +156,35 @@ class ZeroPiiDebugSection(
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
         }
+        val pCopyJsonBtn = TextView(activity).apply {
+            text = "複製 JSON"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(10f), dp(4f), dp(10f), dp(4f))
+            background = GradientDrawable().apply { cornerRadius = dp(999f).toFloat() }
+            setOnClickListener {
+                if (!busy.compareAndSet(false, true)) return@setOnClickListener
+                runCatching {
+                    auditExecutor.execute {
+                        val jsonText = try {
+                            buildZeroPiiJson()
+                        } catch (_: Throwable) {
+                            ""
+                        } finally {
+                            busy.set(false)
+                        }
+                        activity.runOnUiThread {
+                            if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                            if (jsonText.isNotEmpty() && copyText("Keyboard-Wander Zero-PII Debug", jsonText)) {
+                                SettingsFeedbackGuard.showToast(activity, "已複製完整零個資診斷 JSON", Toast.LENGTH_SHORT)
+                            } else {
+                                SettingsFeedbackGuard.showToast(activity, "複製失敗，請點上方檢視按鈕長按手動複製", Toast.LENGTH_LONG)
+                            }
+                        }
+                    }
+                }.onFailure { busy.set(false) }
+            }
+        }
         val pRefreshBtn = TextView(activity).apply {
             text = "重新整理"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
@@ -165,6 +194,12 @@ class ZeroPiiDebugSection(
             setOnClickListener { refreshPerfMetricsAsync() }
         }
         pHeaderRow.addView(pTitleTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        pHeaderRow.addView(
+            pCopyJsonBtn,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = dp(6f)
+            },
+        )
         pHeaderRow.addView(
             pRefreshBtn,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT),
@@ -192,6 +227,8 @@ class ZeroPiiDebugSection(
             pTitleTv.setTextColor(p.candPrimaryText)
             pMetricsTv.setTextColor(p.appTextPrimary)
             pHintTv.setTextColor(p.appTextSecondary)
+            pCopyJsonBtn.setTextColor(p.accentText)
+            (pCopyJsonBtn.background as? GradientDrawable)?.setColor(p.accentBg)
             pRefreshBtn.setTextColor(p.appTextPrimary)
             (pRefreshBtn.background as? GradientDrawable)?.apply {
                 setColor(p.appSurface)
@@ -480,6 +517,9 @@ class ZeroPiiDebugSection(
             put("zhuyin_shorthand_enabled", prefs.zhuyinShorthandEnabled)
             put("zhuyin_mixed_english", prefs.zhuyinMixedEnglish)
             put("candidate_auto_collapse", prefs.candidateAutoCollapse)
+            put("show_top_toolbar", prefs.showTopToolbar)
+            put("toolbar_auto_collapse", prefs.toolbarAutoCollapse)
+            put("clipboard_history_enabled", prefs.clipboardHistoryEnabled)
             put("zhuyin_order_tolerance", prefs.zhuyinOrderTolerance)
             put("zhuyin_segment_edit", prefs.zhuyinSegmentEditEnabled)
             put("zhuyin_first_symbol_context_assoc", prefs.zhuyinFirstSymbolContextAssoc)
@@ -587,17 +627,22 @@ class ZeroPiiDebugSection(
                                     .setMessage("以下即為完整技術資料，絕無任何打字內容、個人字典、剪貼簿或帳號資訊：")
                                     .setView(container)
                                     .setPositiveButton("複製並開官網回報") { _, _ ->
-                                        copyText("Keyboard-Wander Zero-PII Debug", jsonText)
+                                        val ok = copyText("Keyboard-Wander Zero-PII Debug", jsonText)
                                         SettingsFeedbackGuard.showToast(
                                             activity,
-                                            "已複製零個資診斷 JSON，可直接貼入官網「聯絡我們」表單",
+                                            if (ok) "已複製零個資診斷 JSON，可直接貼入官網「聯絡我們」表單"
+                                            else "自動複製失敗，請長按 JSON 文字手動複製",
                                             Toast.LENGTH_LONG,
                                         )
                                         openExternalBrowserUrl(activity, OfficialLinks.CONTACT_URL)
                                     }
                                     .setNeutralButton("僅複製 JSON") { _, _ ->
-                                        copyText("Keyboard-Wander Zero-PII Debug", jsonText)
-                                        SettingsFeedbackGuard.showToast(activity, "已複製診斷 JSON", Toast.LENGTH_SHORT)
+                                        val ok = copyText("Keyboard-Wander Zero-PII Debug", jsonText)
+                                        SettingsFeedbackGuard.showToast(
+                                            activity,
+                                            if (ok) "已複製診斷 JSON" else "自動複製失敗，請長按 JSON 文字手動複製",
+                                            if (ok) Toast.LENGTH_SHORT else Toast.LENGTH_LONG,
+                                        )
                                     }
                                     .setNegativeButton("關閉", null)
                                     .create()
@@ -615,8 +660,13 @@ class ZeroPiiDebugSection(
         }.onFailure { busy.set(false) }
     }
 
-    private fun copyText(label: String, text: String) {
-        val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
-        cm.setPrimaryClip(ClipData.newPlainText(label, text))
+    private fun copyText(label: String, text: String): Boolean {
+        val cm = (activity.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)
+            ?: (activity.applicationContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)
+            ?: return false
+        return runCatching {
+            cm.setPrimaryClip(ClipData.newPlainText(label, text))
+            true
+        }.getOrDefault(false)
     }
 }

@@ -174,9 +174,38 @@ internal object TouchBiasMath {
         return "$xStr · $yStr dp"
     }
 
+    fun mergeZoneSamples(
+        a: Array<FloatArray>,
+        b: Array<FloatArray>,
+    ): Array<FloatArray> {
+        val zones = KeyboardWanderPrefs.TOUCH_BIAS_GRID_ZONES
+        return Array(zones) { z ->
+            val sa = a.getOrNull(z) ?: FloatArray(0)
+            val sb = b.getOrNull(z) ?: FloatArray(0)
+            if (sa.isEmpty()) sb.copyOf()
+            else if (sb.isEmpty()) sa.copyOf()
+            else FloatArray(sa.size + sb.size).also { out ->
+                sa.copyInto(out, 0)
+                sb.copyInto(out, sa.size)
+            }
+        }
+    }
+
+    fun formatDualModeTabLabel(isEnglish: Boolean, done: Boolean): String {
+        val base = if (isEnglish) "② 英文 QWERTY" else "① 注音 4×10"
+        return if (done) "$base  ✓已測" else "$base（待測）"
+    }
+
+    fun formatDualProgressBadge(zhDone: Boolean, enDone: Boolean): String = when {
+        zhDone && enDone -> "✓ 進度 2/2：注音＋英文皆已完成！請點「套用雙盤 12 區補償」"
+        zhDone -> "★ 進度 1/2：注音已完成！請點「② 英文 QWERTY」繼續測試第 2 種鍵盤"
+        enDone -> "★ 進度 1/2：英文已完成！請點「① 注音 4×10」補測第 2 種鍵盤"
+        else -> "★ 需測試 2 種鍵盤（0/2）：請依序完成 ① 注音 4×10 ＋ ② 英文 QWERTY"
+    }
+
     /** Formats the bright top tutorial headline & step-by-step key prompt for the 1:1 wizard. */
     fun formatGuideHeadline(stepIdx: Int, totalSteps: Int, badTap: Boolean, done: Boolean): String = when {
-        done -> "✓ 24 點校準完成！請點上方「套用 12 區補償」儲存生效"
+        done -> "✓ 此鍵盤 24 點校準完成！請依上方提示完成第 2 種或套用"
         badTap -> "⚠ 偏離發光按鍵太遠，這下未計入，請重按閃亮按鍵！"
         stepIdx == 12 -> "★ 換手囉！請改用「右手拇指」跟著橘紅發光框點擊！"
         stepIdx >= 12 -> "★ 請跟著下方「橘紅發光框」用右手拇指依序點擊"
@@ -313,7 +342,7 @@ internal class TouchBiasCalibrationSection(
 
         // 1:1 Bottom-Anchored Full-Keyboard 12-Zone Calibration Button
         val calibrateBtn = TextView(context).apply {
-            text = "開始貼底 1:1 全鍵盤 12 區校準（支援注音／英文實盤）"
+            text = "開始貼底 1:1 雙盤 12 區校準（需測 ① 注音 ＋ ② 英文）"
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             typeface = Typeface.DEFAULT_BOLD
@@ -615,16 +644,12 @@ internal class TouchBiasCalibrationSection(
                 gravity = Gravity.CENTER_VERTICAL
             }
             val titleTv = TextView(context).apply {
-                text = "1:1 真實尺寸 12 區校準"
+                text = "1:1 真實尺寸 12 區雙盤校準（需測 2 種）"
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(p.appTextPrimary)
             }
-            val zhModeBtn = makeChip("注音 4×10", active = true)
-            val enModeBtn = makeChip("英文 QWERTY", active = false)
             topRow.addView(titleTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            topRow.addView(zhModeBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6f) })
-            topRow.addView(enModeBtn)
 
             val guideHeadlineColor = if (p.isDark) Color.parseColor("#FF6EA2") else Color.parseColor("#D81B60")
             val guideRightColor = if (p.isDark) Color.parseColor("#FFA24D") else Color.parseColor("#C2410C")
@@ -633,6 +658,32 @@ internal class TouchBiasCalibrationSection(
             val guideBannerBg = if (p.isDark) Color.argb(46, 255, 46, 120) else Color.parseColor("#FFF0F5")
             val guideBannerStroke = if (p.isDark) Color.parseColor("#FF5C93") else Color.parseColor("#E11D48")
             val guideStepTextColor = if (p.isDark) Color.WHITE else Color.parseColor("#881337")
+
+            // Prominent full-width 2-step keyboard selector row (impossible to miss both layouts!)
+            val dualTabsRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val zhModeBtn = makeChip(TouchBiasMath.formatDualModeTabLabel(false, false), active = true).apply {
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
+            }
+            val enModeBtn = makeChip(TouchBiasMath.formatDualModeTabLabel(true, false), active = false).apply {
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
+            }
+            dualTabsRow.addView(zhModeBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6f) })
+            dualTabsRow.addView(enModeBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
+            val dualBadgeTv = TextView(context).apply {
+                text = TouchBiasMath.formatDualProgressBadge(zhDone = false, enDone = false)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.8f)
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(guideHeadlineColor)
+                setPadding(dp(2f), dp(5f), dp(2f), dp(2f))
+            }
 
             val guideBanner = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
@@ -680,28 +731,122 @@ internal class TouchBiasCalibrationSection(
                 setPadding(0, dp(6f), 0, 0)
             }
             val cancelBtn = makeChip("取消", active = false)
-            val resetBtn = makeChip("重測", active = false)
+            val resetBtn = makeChip("重測本盤", active = false)
+            val nextLayoutBtn = makeChip("下一步：測 ② 英文 →", active = true).apply {
+                visibility = View.GONE
+                setTextColor(Color.WHITE)
+                (background as? GradientDrawable)?.apply {
+                    setColor(Color.parseColor("#FF2E78"))
+                    setStroke(0, 0)
+                }
+            }
             val applyBtn = makeChip("套用 12 區補償", active = true).apply {
                 isEnabled = false
                 alpha = 0.42f
             }
             actionRow.addView(cancelBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6f) })
             actionRow.addView(resetBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6f) })
+            actionRow.addView(nextLayoutBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6f) })
             actionRow.addView(applyBtn)
 
             header.addView(topRow)
             header.addView(
-                guideBanner,
+                dualTabsRow,
                 LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                 ).apply { topMargin = dp(6f) },
             )
+            header.addView(dualBadgeTv)
+            header.addView(
+                guideBanner,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = dp(4f) },
+            )
             header.addView(hintTv)
             header.addView(actionRow)
             root.addView(header)
 
+            var activeIsEn = false
+            var zhDone = false
+            var enDone = false
+            var zhSamples: Pair<Array<FloatArray>, Array<FloatArray>>? = null
+            var enSamples: Pair<Array<FloatArray>, Array<FloatArray>>? = null
             var pendingResult: TouchBiasMath.SpatialCalibrationResult? = null
+            val density = context.resources.displayMetrics.density
+
+            fun styleDualTab(btn: TextView, isEnglish: Boolean, isActive: Boolean, isDone: Boolean) {
+                btn.text = TouchBiasMath.formatDualModeTabLabel(isEnglish, isDone)
+                val bg = when {
+                    isActive -> if (isEnglish) Color.parseColor("#FF6B1A") else Color.parseColor("#FF2E78")
+                    isDone -> if (p.isDark) Color.argb(60, 16, 185, 129) else Color.parseColor("#ECFDF5")
+                    else -> p.appSurface
+                }
+                val fg = when {
+                    isActive -> Color.WHITE
+                    isDone -> guideDoneColor
+                    else -> p.appTextPrimary
+                }
+                val strokeColor = when {
+                    isActive -> Color.WHITE
+                    isDone -> guideDoneColor
+                    else -> guideBannerStroke
+                }
+                btn.setTextColor(fg)
+                (btn.background as? GradientDrawable)?.apply {
+                    setColor(bg)
+                    setStroke(dp(if (isActive) 2f else 1.3f), strokeColor)
+                }
+            }
+
+            fun recomputeMergedResult(): TouchBiasMath.SpatialCalibrationResult? {
+                val zh = zhSamples
+                val en = enSamples
+                return when {
+                    zh != null && en != null -> {
+                        val mergedDx = TouchBiasMath.mergeZoneSamples(zh.first, en.first)
+                        val mergedDy = TouchBiasMath.mergeZoneSamples(zh.second, en.second)
+                        TouchBiasMath.computeZoneGridHalfDp(mergedDx, mergedDy, density)
+                    }
+                    zh != null -> TouchBiasMath.computeZoneGridHalfDp(zh.first, zh.second, density)
+                    en != null -> TouchBiasMath.computeZoneGridHalfDp(en.first, en.second, density)
+                    else -> null
+                }
+            }
+
+            fun refreshDualHeaderUi() {
+                styleDualTab(zhModeBtn, isEnglish = false, isActive = !activeIsEn, isDone = zhDone)
+                styleDualTab(enModeBtn, isEnglish = true, isActive = activeIsEn, isDone = enDone)
+                dualBadgeTv.text = TouchBiasMath.formatDualProgressBadge(zhDone, enDone)
+                dualBadgeTv.setTextColor(if (zhDone && enDone) guideDoneColor else guideHeadlineColor)
+
+                pendingResult = recomputeMergedResult()
+                val doneCount = (if (zhDone) 1 else 0) + (if (enDone) 1 else 0)
+                when (doneCount) {
+                    2 -> {
+                        nextLayoutBtn.visibility = View.GONE
+                        applyBtn.text = "套用雙盤補償 (2/2)"
+                        applyBtn.isEnabled = true
+                        applyBtn.alpha = 1f
+                    }
+                    1 -> {
+                        val goEn = !enDone
+                        nextLayoutBtn.text = if (goEn) "下一步：測 ② 英文 →" else "下一步：測 ① 注音 →"
+                        nextLayoutBtn.visibility = View.VISIBLE
+                        applyBtn.text = "先套用 (1/2)"
+                        applyBtn.isEnabled = true
+                        applyBtn.alpha = 0.92f
+                    }
+                    else -> {
+                        nextLayoutBtn.visibility = View.GONE
+                        applyBtn.text = "套用 12 區補償"
+                        applyBtn.isEnabled = false
+                        applyBtn.alpha = 0.42f
+                    }
+                }
+            }
 
             fun updateBannerAccent(strokeColor: Int, bgColor: Int) {
                 (guideBanner.background as? GradientDrawable)?.apply {
@@ -710,6 +855,7 @@ internal class TouchBiasCalibrationSection(
                 }
             }
 
+            var calViewRef: FullKeyboardCalibrationView? = null
             val calView = FullKeyboardCalibrationView(
                 context = context,
                 prefs = prefs,
@@ -724,14 +870,35 @@ internal class TouchBiasCalibrationSection(
                     return@FullKeyboardCalibrationView
                 }
                 if (doneRes != null) {
-                    pendingResult = doneRes
-                    guideHeadlineTv.text = TouchBiasMath.formatGuideHeadline(stepIdx, totalSteps, badTap = false, done = true)
+                    // Save this layout's raw samples without wiping the other layout!
+                    val snap = calViewRef?.snapshotSamples()
+                    if (snap != null) {
+                        if (activeIsEn) {
+                            enSamples = snap
+                            enDone = true
+                        } else {
+                            zhSamples = snap
+                            zhDone = true
+                        }
+                    }
+                    refreshDualHeaderUi()
+                    val bothDone = zhDone && enDone
+                    val merged = pendingResult ?: doneRes
+                    guideHeadlineTv.text = if (bothDone) {
+                        "✓ 注音＋英文（2/2）都已測完！請點「套用雙盤補償」生效"
+                    } else if (activeIsEn) {
+                        "✓ 英文已測完（1/2）！請點「下一步：測 ① 注音 →」完成第 2 種"
+                    } else {
+                        "✓ 注音已測完（1/2）！請點「下一步：測 ② 英文 →」完成第 2 種"
+                    }
                     guideHeadlineTv.setTextColor(guideDoneColor)
-                    statusTv.text = TouchBiasMath.formatStepPrompt(stepIdx, totalSteps, targetLabel, zoneLabel, handLabel, badTap = false, done = true)
+                    statusTv.text = if (bothDone) {
+                        "已合併雙盤 48 下樣本 · 左 ${TouchBiasMath.formatCompactPair(merged.avgLeftXHalfDp, merged.avgLeftYHalfDp)} ／ 右 ${TouchBiasMath.formatCompactPair(merged.avgRightXHalfDp, merged.avgRightYHalfDp)}"
+                    } else {
+                        "已完成 ${if (activeIsEn) "② 英文 QWERTY" else "① 注音 4×10"} · 建議接著測完另一種鍵盤更準確！"
+                    }
                     updateBannerAccent(guideDoneColor, if (p.isDark) Color.argb(46, 16, 185, 129) else Color.parseColor("#ECFDF5"))
-                    hintTv.text = "平均補償：左手 ${TouchBiasMath.formatCompactPair(doneRes.avgLeftXHalfDp, doneRes.avgLeftYHalfDp)} ／ 右手 ${TouchBiasMath.formatCompactPair(doneRes.avgRightXHalfDp, doneRes.avgRightYHalfDp)}（12 區各有獨立微調值）"
-                    applyBtn.isEnabled = true
-                    applyBtn.alpha = 1f
+                    hintTv.text = "平均補償：左手 ${TouchBiasMath.formatCompactPair(merged.avgLeftXHalfDp, merged.avgLeftYHalfDp)} ／ 右手 ${TouchBiasMath.formatCompactPair(merged.avgRightXHalfDp, merged.avgRightYHalfDp)}（12 區各有獨立微調值）"
                 } else {
                     val isRight = stepIdx >= 12
                     guideHeadlineTv.text = TouchBiasMath.formatGuideHeadline(stepIdx, totalSteps, badTap = false, done = false)
@@ -743,6 +910,7 @@ internal class TouchBiasCalibrationSection(
                     )
                 }
             }
+            calViewRef = calView
 
             val leftPadPx = dp((prefs.sideEdgePaddingDp.coerceIn(0, 20) + prefs.sideMarginLeftDp.coerceIn(0, 90)).toFloat())
             val rightPadPx = dp((prefs.sideEdgePaddingDp.coerceIn(0, 20) + prefs.sideMarginRightDp.coerceIn(0, 90)).toFloat())
@@ -776,11 +944,7 @@ internal class TouchBiasCalibrationSection(
             root.addView(kbHost)
 
             fun styleToggle(isEn: Boolean) {
-                styleChip(zhModeBtn, active = !isEn)
-                styleChip(enModeBtn, active = isEn)
-                pendingResult = null
-                applyBtn.isEnabled = false
-                applyBtn.alpha = 0.42f
+                activeIsEn = isEn
                 calView.setEnglishLayout(isEn)
                 progressView.updateProgress(0, 24)
                 guideHeadlineTv.text = TouchBiasMath.formatGuideHeadline(0, 24, badTap = false, done = false)
@@ -788,16 +952,22 @@ internal class TouchBiasCalibrationSection(
                 updateBannerAccent(guideBannerStroke, guideBannerBg)
                 val firstKey = calView.currentTargetLabel()
                 statusTv.text = TouchBiasMath.formatStepPrompt(0, 24, firstKey, "最上·最左區", "左手拇指", badTap = false, done = false)
-                hintTv.text = "目前模式：${if (isEn) "英文 QWERTY 實盤" else "大千 4×10 注音實盤"} · 高度 ${prefs.heightPercent}% · 底距 ${prefs.bottomOffsetDp}dp"
+                hintTv.text = "目前模式：${if (isEn) "② 英文 QWERTY 實盤" else "① 大千 4×10 注音實盤"} · 高度 ${prefs.heightPercent}% · 底距 ${prefs.bottomOffsetDp}dp"
+                refreshDualHeaderUi()
             }
 
             zhModeBtn.setOnClickListener { styleToggle(false) }
             enModeBtn.setOnClickListener { styleToggle(true) }
+            nextLayoutBtn.setOnClickListener { styleToggle(!enDone) }
             cancelBtn.setOnClickListener { dialog.dismiss() }
             resetBtn.setOnClickListener {
-                pendingResult = null
-                applyBtn.isEnabled = false
-                applyBtn.alpha = 0.42f
+                if (activeIsEn) {
+                    enDone = false
+                    enSamples = null
+                } else {
+                    zhDone = false
+                    zhSamples = null
+                }
                 calView.resetCalibration()
                 progressView.updateProgress(0, 24)
                 guideHeadlineTv.text = TouchBiasMath.formatGuideHeadline(0, 24, badTap = false, done = false)
@@ -805,15 +975,17 @@ internal class TouchBiasCalibrationSection(
                 updateBannerAccent(guideBannerStroke, guideBannerBg)
                 val firstKey = calView.currentTargetLabel()
                 statusTv.text = TouchBiasMath.formatStepPrompt(0, 24, firstKey, "最上·最左區", "左手拇指", badTap = false, done = false)
+                refreshDualHeaderUi()
             }
             applyBtn.setOnClickListener {
                 val res = pendingResult ?: return@setOnClickListener
+                val scopeLabel = if (zhDone && enDone) "雙盤 2/2" else if (zhDone) "僅注音 1/2" else "僅英文 1/2"
                 onApplied(res)
                 dialog.dismiss()
                 if (act != null) {
                     SettingsFeedbackGuard.showToast(
                         act,
-                        "已套用 12 區空間智慧補償（左 ${TouchBiasMath.formatCompactPair(res.avgLeftXHalfDp, res.avgLeftYHalfDp)} ／ 右 ${TouchBiasMath.formatCompactPair(res.avgRightXHalfDp, res.avgRightYHalfDp)}）",
+                        "已套用 12 區智慧補償（$scopeLabel · 左 ${TouchBiasMath.formatCompactPair(res.avgLeftXHalfDp, res.avgLeftYHalfDp)} ／ 右 ${TouchBiasMath.formatCompactPair(res.avgRightXHalfDp, res.avgRightYHalfDp)}）",
                         Toast.LENGTH_LONG,
                     )
                 }
@@ -1215,6 +1387,10 @@ private class FullKeyboardCalibrationView(
     }
 
     fun currentTargetLabel(): String = activeTargetCell()?.label.orEmpty()
+
+    fun snapshotSamples(): Pair<Array<FloatArray>, Array<FloatArray>> =
+        Array(zoneDx.size) { i -> zoneDx[i].toFloatArray() } to
+            Array(zoneDy.size) { i -> zoneDy[i].toFloatArray() }
 
     fun setEnglishLayout(isEnglish: Boolean) {
         rebuildLayout(isEnglish)

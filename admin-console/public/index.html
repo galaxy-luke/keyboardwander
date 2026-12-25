@@ -1325,11 +1325,9 @@
         copyBtn.type = "button";
         copyBtn.textContent = "複製內容";
         copyBtn.addEventListener("click", async () => {
-          try {
-            await navigator.clipboard.writeText(`#${c.id} [${c.category}]\n${c.message || ""}`);
-            copyBtn.textContent = "已複製 ✓";
-            setTimeout(() => { copyBtn.textContent = "複製內容"; }, 1800);
-          } catch {}
+          const ok = await copyTextReliable(`#${c.id} [${c.category}]\n${c.message || ""}`);
+          copyBtn.textContent = ok ? "已複製 ✓" : "複製失敗";
+          setTimeout(() => { copyBtn.textContent = "複製內容"; }, 1800);
         });
 
         ctrl.append(noteInput, sel, saveBtn, copyBtn);
@@ -1437,6 +1435,32 @@
       area.appendChild(tbl);
     }
 
+    async function copyTextReliable(text) {
+      try {
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(text);
+          return true;
+        }
+      } catch {}
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.top = "-9999px";
+        ta.style.left = "-9999px";
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        ta.setSelectionRange(0, text.length);
+        const ok = document.execCommand("copy");
+        document.body.removeChild(ta);
+        return Boolean(ok);
+      } catch {
+        return false;
+      }
+    }
+
     function renderTickets() {
       const area = $("ticketsArea");
       area.textContent = "";
@@ -1469,7 +1493,16 @@
             renderTickets();
           }
         });
-        head.append(meta, btn);
+        const copyJsonBtn = document.createElement("button");
+        copyJsonBtn.className = "btn sm sec";
+        copyJsonBtn.type = "button";
+        copyJsonBtn.textContent = "複製 JSON";
+        copyJsonBtn.addEventListener("click", async () => {
+          const ok = await copyTextReliable(t.payload_json || "{}");
+          copyJsonBtn.textContent = ok ? "已複製 ✓" : "複製失敗";
+          setTimeout(() => { copyJsonBtn.textContent = "複製 JSON"; }, 1800);
+        });
+        head.append(meta, copyJsonBtn, btn);
         box.appendChild(head);
 
         const pre = document.createElement("pre");
