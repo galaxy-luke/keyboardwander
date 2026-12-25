@@ -87,6 +87,70 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
     private var lastHighlightFirst: Boolean = false
     private var lastConfirmFirstCard: Boolean = false
     private var clearAllPromptVisible: Boolean = false
+    private var lastStretchGapPx: Int = 0
+    private var lastTopCount: Int = 0
+    private var lastBottomCount: Int = 0
+    private var lastTopWeights: FloatArray = EMPTY_FLOATS
+    private var lastBottomWeights: FloatArray = EMPTY_FLOATS
+    private var lastAppliedStretchWidthPx: Int = -1
+
+    companion object {
+        private val EMPTY_FLOATS = FloatArray(0)
+
+        /**
+         * Splits [candidatesSize] across 2 rows when [twoRowMode] has at least 4 cards,
+         * and returns whether both rows fit cleanly edge-to-edge without horizontal scrolling.
+         */
+        internal fun computeTwoRowPlan(twoRowMode: Boolean, candidatesSize: Int): Triple<Int, Int, Boolean> {
+            val splitIdx = if (twoRowMode && candidatesSize >= 4) (candidatesSize + 1) / 2 else candidatesSize
+            val topCount = splitIdx
+            val bottomCount = (candidatesSize - splitIdx).coerceAtLeast(0)
+            val stretchBoth = twoRowMode && topCount in 1..7 && bottomCount in 0..7
+            return Triple(splitIdx, bottomCount, stretchBoth)
+        }
+
+        /**
+         * Computes exact integer card widths for a stretched row so that:
+         * `sum(widths) + gapPx * (n - 1) == availableWidthPx` (when `availableWidthPx >= totalGap`).
+         * Eliminates Android `HorizontalScrollView` + `LinearLayout(weight)` double-measure overflow.
+         */
+        internal fun computeStretchedWidths(
+            availableWidthPx: Int,
+            gapPx: Int,
+            weights: FloatArray,
+        ): IntArray {
+            val n = weights.size
+            if (n == 0) return IntArray(0)
+            if (availableWidthPx <= 0) return IntArray(n)
+            val safeGap = gapPx.coerceAtLeast(0)
+            val totalGap = safeGap.toLong() * (n - 1).toLong()
+            val netWidth = (availableWidthPx.toLong() - totalGap).coerceAtLeast(0L)
+            if (netWidth == 0L) return IntArray(n)
+
+            var sumW = 0.0
+            val safeWeights = DoubleArray(n) { i ->
+                val w = weights[i]
+                val clean = if (w.isFinite() && w > 0f) w.toDouble() else 1.0
+                sumW += clean
+                clean
+            }
+            val result = IntArray(n)
+            var assigned = 0L
+            for (i in 0 until n) {
+                val share = ((netWidth.toDouble() * safeWeights[i]) / sumW).toInt()
+                result[i] = share
+                assigned += share
+            }
+            var rem = (netWidth - assigned).toInt()
+            var idx = 0
+            while (rem > 0) {
+                result[idx] += 1
+                rem--
+                idx = (idx + 1) % n
+            }
+            return result
+        }
+    }
 
     private fun dp(v: Float): Int =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, resources.displayMetrics).toInt()
@@ -185,6 +249,7 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
             isHorizontalScrollBarEnabled = false
             isFillViewport = false
             overScrollMode = View.OVER_SCROLL_NEVER
+            onBeforeClampedMeasure = { viewportW -> applyStretchedRowWidths(viewportW) }
             addView(candStack, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT))
         }
 
@@ -382,6 +447,13 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
         confirmFirstCard: Boolean = false,
     ) {
         if (candidates.isEmpty()) {
+            (candScroll as? ClampedHorizontalScrollView)?.clampChildToViewportWidth = false
+            candScroll.isFillViewport = false
+            lastTopCount = 0
+            lastBottomCount = 0
+            lastTopWeights = EMPTY_FLOATS
+            lastBottomWeights = EMPTY_FLOATS
+            lastAppliedStretchWidthPx = -1
             for (s in topSlots) s.container.visibility = View.GONE
             for (s in bottomSlots) s.container.visibility = View.GONE
             return
@@ -392,26 +464,26 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
         val corner = dp(999f).toFloat()
         val gap = dp(6f)
 
-        val splitIdx = if (twoRowMode && candidates.size >= 4) (candidates.size + 1) / 2 else candidates.size
+        val (splitIdx, bottomCount, stretchRows) = computeTwoRowPlan(twoRowMode, candidates.size)
         val topCount = splitIdx
-        val bottomCount = (candidates.size - splitIdx).coerceAtLeast(0)
-        val stretchTop = twoRowMode && topCount in 1..7
-        val stretchBottom = twoRowMode && bottomCount in 1..7
-        candScroll.isFillViewport = stretchTop || stretchBottom
+        (candScroll as? ClampedHorizontalScrollView)?.clampChildToViewportWidth = stretchRows
+        candScroll.isFillViewport = stretchRows
         (candRowTop.layoutParams as? LayoutParams)?.let { lp ->
-            val wantW = if (stretchTop) LayoutParams.MATCH_PARENT else LayoutParams.WRAP_CONTENT
+            val wantW = if (stretchRows) LayoutParams.MATCH_PARENT else LayoutParams.WRAP_CONTENT
             if (lp.width != wantW) {
                 lp.width = wantW
                 candRowTop.layoutParams = lp
             }
         }
         (candRowBottom.layoutParams as? LayoutParams)?.let { lp ->
-            val wantW = if (stretchBottom) LayoutParams.MATCH_PARENT else LayoutParams.WRAP_CONTENT
+            val wantW = if (stretchRows && bottomCount > 0) LayoutParams.MATCH_PARENT else LayoutParams.WRAP_CONTENT
             if (lp.width != wantW) {
                 lp.width = wantW
                 candRowBottom.layoutParams = lp
             }
         }
+        val topWeights = if (stretchRows) FloatArray(topCount) else EMPTY_FLOATS
+        val bottomWeights = if (stretchRows && bottomCount > 0) FloatArray(bottomCount) else EMPTY_FLOATS
 
         for (i in candidates.indices) {
             val isConfirmCard = (i == 0 && confirmFirstCard)
@@ -431,8 +503,9 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
                 slot.container.visibility = View.VISIBLE
             }
             slot.container.tag = i
-            if (slot.container.minimumWidth != minCardW) {
-                slot.container.minimumWidth = minCardW
+            val wantMinW = if (stretchRows) 0 else minCardW
+            if (slot.container.minimumWidth != wantMinW) {
+                slot.container.minimumWidth = wantMinW
             }
             val wantBgColor = when {
                 isConfirmCard -> palette.accentBg
@@ -512,29 +585,47 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
                 if (slot.rubyView.visibility != View.GONE) slot.rubyView.visibility = View.GONE
             }
 
-            val stretch = if (inTop) stretchTop else stretchBottom
             val isLastInRow = if (inTop) (i == splitIdx - 1) else (i == candidates.lastIndex)
             val existingLp = slot.container.layoutParams as? LayoutParams
             val lp = existingLp ?: LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT)
-            val wantWidth = if (stretch) 0 else LayoutParams.WRAP_CONTENT
-            val wantWeight = if (stretch) {
+            if (stretchRows) {
                 val measured = (slot.mainTv.paint.measureText(word) + hPad * 2f).coerceAtLeast(minCardW.toFloat())
-                measured.coerceAtMost(minCardW * 3.2f)
-            } else {
-                0f
+                val clampedWeight = measured.coerceAtMost(minCardW * 3.2f)
+                if (inTop) {
+                    topWeights[rowSlotIdx] = clampedWeight
+                } else {
+                    bottomWeights[rowSlotIdx] = clampedWeight
+                }
             }
+            val wantWidth = if (stretchRows) 0 else LayoutParams.WRAP_CONTENT
             val wantMarginEnd = if (isLastInRow) 0 else gap
             if (existingLp == null ||
-                lp.width != wantWidth ||
+                (!stretchRows && lp.width != wantWidth) ||
                 lp.height != LayoutParams.MATCH_PARENT ||
-                lp.weight != wantWeight ||
+                lp.weight != 0f ||
                 lp.marginEnd != wantMarginEnd
             ) {
-                lp.width = wantWidth
+                if (!stretchRows) lp.width = wantWidth
                 lp.height = LayoutParams.MATCH_PARENT
-                lp.weight = wantWeight
+                lp.weight = 0f
                 lp.marginEnd = wantMarginEnd
                 slot.container.layoutParams = lp
+            }
+        }
+
+        lastStretchGapPx = gap
+        lastTopCount = topCount
+        lastBottomCount = bottomCount
+        lastTopWeights = topWeights
+        lastBottomWeights = bottomWeights
+        lastAppliedStretchWidthPx = -1
+        if (stretchRows) {
+            val knownW = (candScroll.width - candScroll.paddingLeft - candScroll.paddingRight)
+                .takeIf { it > 0 }
+                ?: (width - paddingLeft - paddingRight).coerceAtLeast(0)
+            if (knownW > 0) {
+                applyStretchedRowWidths(knownW)
+                candStack.requestLayout()
             }
         }
 
@@ -553,12 +644,68 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
         }
     }
 
+    private fun applyStretchedRowWidths(viewportWidthPx: Int) {
+        if (viewportWidthPx <= 0 || lastAppliedStretchWidthPx == viewportWidthPx) return
+        if (lastTopWeights.isEmpty()) return
+        val topWidths = computeStretchedWidths(viewportWidthPx, lastStretchGapPx, lastTopWeights)
+        for (i in 0 until lastTopCount) {
+            val lp = topSlots.getOrNull(i)?.container?.layoutParams as? LayoutParams ?: continue
+            lp.width = topWidths[i]
+            lp.weight = 0f
+        }
+        if (lastBottomCount > 0 && lastBottomWeights.isNotEmpty()) {
+            val botWidths = computeStretchedWidths(viewportWidthPx, lastStretchGapPx, lastBottomWeights)
+            for (i in 0 until lastBottomCount) {
+                val lp = bottomSlots.getOrNull(i)?.container?.layoutParams as? LayoutParams ?: continue
+                lp.width = botWidths[i]
+                lp.weight = 0f
+            }
+        }
+        lastAppliedStretchWidthPx = viewportWidthPx
+    }
+
     /**
      * Strictly clamps horizontal scroll to [0, maxScrollX] with zero overscroll/stretch,
      * so dragging the candidate strip stops flush against the right edge of the last card.
+     * In stretched 2-row mode (`clampChildToViewportWidth == true`), measures the child at the
+     * exact viewport width in a single pass with exact pixel card widths (never overflowing).
      */
     private class ClampedHorizontalScrollView(context: Context) : HorizontalScrollView(context) {
+        var clampChildToViewportWidth: Boolean = false
+        var onBeforeClampedMeasure: ((viewportWidthPx: Int) -> Unit)? = null
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val child = getChildAt(0)
+            if (clampChildToViewportWidth &&
+                child != null &&
+                child.visibility != View.GONE &&
+                MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED
+            ) {
+                val availW = (MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight).coerceAtLeast(0)
+                val childLp = child.layoutParams as MarginLayoutParams
+                val targetChildW = (availW - childLp.leftMargin - childLp.rightMargin).coerceAtLeast(0)
+                onBeforeClampedMeasure?.invoke(targetChildW)
+                val childWSpec = MeasureSpec.makeMeasureSpec(targetChildW, MeasureSpec.EXACTLY)
+                val childHSpec = getChildMeasureSpec(
+                    heightMeasureSpec,
+                    paddingTop + paddingBottom + childLp.topMargin + childLp.bottomMargin,
+                    childLp.height,
+                )
+                child.measure(childWSpec, childHSpec)
+                setMeasuredDimension(
+                    MeasureSpec.getSize(widthMeasureSpec),
+                    resolveSize(
+                        child.measuredHeight + paddingTop + paddingBottom + childLp.topMargin + childLp.bottomMargin,
+                        heightMeasureSpec,
+                    ),
+                )
+                return
+            }
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        }
+
         private fun maxScrollX(): Int {
+            if (clampChildToViewportWidth) return 0
             val child = getChildAt(0) ?: return 0
             val avail = width - paddingLeft - paddingRight
             return (child.width - avail).coerceAtLeast(0)
