@@ -1315,8 +1315,13 @@ export default {
         }
         const allowedRootKeys = new Set(["schema", "pack_id", "version", "title", "description", "author", "license", "default_grid", "items"]);
         const allowedGridKeys = new Set(["cols", "rows"]);
-        const allowedItemKeys = new Set(["id", "name", "category", "triggers", "cols", "rows", "fps", "duration_ms", "loop", "pixel_style", "frames", "en_variant"]);
+        const allowedItemKeys = new Set(["id", "name", "category", "triggers", "cols", "rows", "fps", "duration_ms", "loop", "pixel_style", "frames", "camera", "en_variant"]);
+        const allowedCameraKeys = new Set(["loop", "keyframes"]);
+        const allowedCameraKfKeys = new Set(["at_ms", "cx", "cy", "zoom"]);
         const allowedVariantKeys = new Set(["cols", "rows", "frames"]);
+        const MAX_COLS = 96;
+        const MAX_ROWS = 96;
+        const MAX_FRAME_CELLS = 4096;
         const allowedCategories = new Set(["greeting", "festival", "yijing", "mood", "food", "custom"]);
         const allowedStyles = new Set(["lcd_square", "lcd_round", "matrix_dot"]);
 
@@ -1360,7 +1365,7 @@ export default {
           }
           const gc = pack.default_grid.cols;
           const gr = pack.default_grid.rows;
-          if (!Number.isInteger(gc) || gc < 3 || gc > 32 || !Number.isInteger(gr) || gr < 3 || gr > 12) {
+          if (!Number.isInteger(gc) || gc < 3 || gc > MAX_COLS || !Number.isInteger(gr) || gr < 3 || gr > MAX_ROWS || gc * gr > MAX_FRAME_CELLS) {
             return new Response(JSON.stringify({ ok: false, error: "invalid_default_grid_bounds" }), { status: 400, headers: adminHeaders });
           }
         }
@@ -1411,8 +1416,9 @@ export default {
           const cols = item.cols;
           const rows = item.rows;
           if (
-            !Number.isInteger(cols) || cols < 3 || cols > 32 ||
-            !Number.isInteger(rows) || rows < 3 || rows > 12 ||
+            !Number.isInteger(cols) || cols < 3 || cols > MAX_COLS ||
+            !Number.isInteger(rows) || rows < 3 || rows > MAX_ROWS ||
+            cols * rows > MAX_FRAME_CELLS ||
             !Array.isArray(item.frames) || item.frames.length < 1 || item.frames.length > 16
           ) {
             return new Response(JSON.stringify({ ok: false, error: `invalid_item_bounds:${itemId}` }), { status: 400, headers: adminHeaders });
@@ -1427,6 +1433,43 @@ export default {
               }
             }
           }
+          if (item.camera !== undefined) {
+            const cam = item.camera;
+            if (!cam || typeof cam !== "object" || Array.isArray(cam)) {
+              return new Response(JSON.stringify({ ok: false, error: `invalid_camera:${itemId}` }), { status: 400, headers: adminHeaders });
+            }
+            for (const k of Object.keys(cam)) {
+              if (!allowedCameraKeys.has(k)) {
+                return new Response(JSON.stringify({ ok: false, error: `unexpected_camera_key:${itemId}:${k}` }), { status: 400, headers: adminHeaders });
+              }
+            }
+            if (cam.loop !== undefined && typeof cam.loop !== "boolean") {
+              return new Response(JSON.stringify({ ok: false, error: `invalid_camera_loop:${itemId}` }), { status: 400, headers: adminHeaders });
+            }
+            if (!Array.isArray(cam.keyframes) || cam.keyframes.length < 2 || cam.keyframes.length > 12) {
+              return new Response(JSON.stringify({ ok: false, error: `invalid_camera_keyframes:${itemId}` }), { status: 400, headers: adminHeaders });
+            }
+            let prevAt = -1;
+            for (const kf of cam.keyframes) {
+              if (!kf || typeof kf !== "object" || Array.isArray(kf)) {
+                return new Response(JSON.stringify({ ok: false, error: `invalid_camera_kf:${itemId}` }), { status: 400, headers: adminHeaders });
+              }
+              for (const k of Object.keys(kf)) {
+                if (!allowedCameraKfKeys.has(k)) {
+                  return new Response(JSON.stringify({ ok: false, error: `unexpected_camera_kf_key:${itemId}:${k}` }), { status: 400, headers: adminHeaders });
+                }
+              }
+              if (
+                !Number.isInteger(kf.at_ms) || kf.at_ms < 0 || kf.at_ms > 60000 || kf.at_ms < prevAt ||
+                typeof kf.cx !== "number" || !Number.isFinite(kf.cx) || kf.cx < 0 || kf.cx > 1 ||
+                typeof kf.cy !== "number" || !Number.isFinite(kf.cy) || kf.cy < 0 || kf.cy > 1 ||
+                typeof kf.zoom !== "number" || !Number.isFinite(kf.zoom) || kf.zoom < 1 || kf.zoom > 8
+              ) {
+                return new Response(JSON.stringify({ ok: false, error: `invalid_camera_kf_bounds:${itemId}` }), { status: 400, headers: adminHeaders });
+              }
+              prevAt = kf.at_ms;
+            }
+          }
           if (item.en_variant !== undefined) {
             const ev = item.en_variant;
             if (!ev || typeof ev !== "object" || Array.isArray(ev)) {
@@ -1438,8 +1481,9 @@ export default {
               }
             }
             if (
-              !Number.isInteger(ev.cols) || ev.cols < 3 || ev.cols > 32 ||
-              !Number.isInteger(ev.rows) || ev.rows < 3 || ev.rows > 12 ||
+              !Number.isInteger(ev.cols) || ev.cols < 3 || ev.cols > MAX_COLS ||
+              !Number.isInteger(ev.rows) || ev.rows < 3 || ev.rows > MAX_ROWS ||
+              ev.cols * ev.rows > MAX_FRAME_CELLS ||
               !Array.isArray(ev.frames) || ev.frames.length < 1 || ev.frames.length > 16
             ) {
               return new Response(JSON.stringify({ ok: false, error: `invalid_en_variant_bounds:${itemId}` }), { status: 400, headers: adminHeaders });

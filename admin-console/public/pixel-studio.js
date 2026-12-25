@@ -10,14 +10,19 @@
     MAX_BYTES: 262144,
     MAX_ITEMS: 200,
     MIN_COLS: 3,
-    MAX_COLS: 32,
+    MAX_COLS: 96,
     MIN_ROWS: 3,
-    MAX_ROWS: 12,
+    MAX_ROWS: 96,
+    MAX_FRAME_CELLS: 4096,
     MAX_FRAMES: 16,
     MIN_FPS: 1,
     MAX_FPS: 12,
     MIN_DUR: 600,
     MAX_DUR: 60000,
+    MIN_CAM_KF: 2,
+    MAX_CAM_KF: 12,
+    MIN_CAM_ZOOM: 1.0,
+    MAX_CAM_ZOOM: 8.0,
     MAX_TRIGGERS: 16,
     MAX_TRIGGER_LEN: 16,
   };
@@ -307,7 +312,9 @@
     }
     const allowedRootKeys = new Set(["schema", "pack_id", "version", "title", "description", "author", "license", "default_grid", "items"]);
     const allowedGridKeys = new Set(["cols", "rows"]);
-    const allowedItemKeys = new Set(["id", "name", "category", "triggers", "cols", "rows", "fps", "duration_ms", "loop", "pixel_style", "frames", "en_variant"]);
+    const allowedItemKeys = new Set(["id", "name", "category", "triggers", "cols", "rows", "fps", "duration_ms", "loop", "pixel_style", "frames", "camera", "en_variant"]);
+    const allowedCameraKeys = new Set(["loop", "keyframes"]);
+    const allowedCameraKfKeys = new Set(["at_ms", "cx", "cy", "zoom"]);
     const allowedVariantKeys = new Set(["cols", "rows", "frames"]);
     const allowedCategories = new Set(["greeting", "festival", "yijing", "mood", "food", "custom"]);
     const allowedStyles = new Set(["lcd_square", "lcd_round", "matrix_dot"]);
@@ -345,6 +352,9 @@
         }
         if (!Number.isInteger(pack.default_grid.rows) || pack.default_grid.rows < LIMITS.MIN_ROWS || pack.default_grid.rows > LIMITS.MAX_ROWS) {
           errors.push("default_grid.rows 超界");
+        }
+        if (Number.isInteger(pack.default_grid.cols) && Number.isInteger(pack.default_grid.rows) && pack.default_grid.cols * pack.default_grid.rows > LIMITS.MAX_FRAME_CELLS) {
+          errors.push(`default_grid 總格數超過上限 ${LIMITS.MAX_FRAME_CELLS}`);
         }
       }
     }
@@ -403,6 +413,9 @@
         if (!Number.isInteger(rows) || rows < LIMITS.MIN_ROWS || rows > LIMITS.MAX_ROWS) {
           errors.push(`${pfx} rows 須介於 ${LIMITS.MIN_ROWS}..${LIMITS.MAX_ROWS}`);
         }
+        if (Number.isInteger(cols) && Number.isInteger(rows) && cols * rows > LIMITS.MAX_FRAME_CELLS) {
+          errors.push(`${pfx} 總格數 ${cols * rows} 超過上限 ${LIMITS.MAX_FRAME_CELLS}`);
+        }
         if (!Array.isArray(it.frames) || it.frames.length === 0 || it.frames.length > LIMITS.MAX_FRAMES) {
           errors.push(`${pfx} frames 須為 1..${LIMITS.MAX_FRAMES} 格`);
         } else {
@@ -419,6 +432,47 @@
             }
           });
         }
+        if (it.camera !== undefined) {
+          const cam = it.camera;
+          if (!cam || typeof cam !== "object" || Array.isArray(cam)) {
+            errors.push(`${pfx} camera 必須為物件`);
+          } else {
+            for (const k of Object.keys(cam)) {
+              if (!allowedCameraKeys.has(k)) errors.push(`${pfx} camera 含未允許欄位「${k}」`);
+            }
+            if (cam.loop !== undefined && typeof cam.loop !== "boolean") {
+              errors.push(`${pfx} camera.loop 須為布林值`);
+            }
+            if (!Array.isArray(cam.keyframes) || cam.keyframes.length < LIMITS.MIN_CAM_KF || cam.keyframes.length > LIMITS.MAX_CAM_KF) {
+              errors.push(`${pfx} camera.keyframes 須為 ${LIMITS.MIN_CAM_KF}..${LIMITS.MAX_CAM_KF} 個關鍵影格`);
+            } else {
+              let prevAt = -1;
+              for (let ki = 0; ki < cam.keyframes.length; ki++) {
+                const kf = cam.keyframes[ki];
+                if (!kf || typeof kf !== "object" || Array.isArray(kf)) {
+                  errors.push(`${pfx} camera.keyframes[${ki}] 須為物件`);
+                  break;
+                }
+                for (const k of Object.keys(kf)) {
+                  if (!allowedCameraKfKeys.has(k)) errors.push(`${pfx} camera.keyframes[${ki}] 含未允許欄位「${k}」`);
+                }
+                if (!Number.isInteger(kf.at_ms) || kf.at_ms < 0 || kf.at_ms > LIMITS.MAX_DUR || kf.at_ms < prevAt) {
+                  errors.push(`${pfx} camera.keyframes[${ki}].at_ms 須遞增且介於 0..${LIMITS.MAX_DUR}`);
+                  break;
+                }
+                if (
+                  typeof kf.cx !== "number" || !Number.isFinite(kf.cx) || kf.cx < 0 || kf.cx > 1 ||
+                  typeof kf.cy !== "number" || !Number.isFinite(kf.cy) || kf.cy < 0 || kf.cy > 1 ||
+                  typeof kf.zoom !== "number" || !Number.isFinite(kf.zoom) || kf.zoom < LIMITS.MIN_CAM_ZOOM || kf.zoom > LIMITS.MAX_CAM_ZOOM
+                ) {
+                  errors.push(`${pfx} camera.keyframes[${ki}] 座標須為 0..1、倍率須為 1..8`);
+                  break;
+                }
+                prevAt = kf.at_ms;
+              }
+            }
+          }
+        }
         if (it.en_variant !== undefined) {
           const ev = it.en_variant;
           if (!ev || typeof ev !== "object" || Array.isArray(ev)) {
@@ -432,6 +486,9 @@
             }
             if (!Number.isInteger(ev.rows) || ev.rows < LIMITS.MIN_ROWS || ev.rows > LIMITS.MAX_ROWS) {
               errors.push(`${pfx} en_variant.rows 須介於 ${LIMITS.MIN_ROWS}..${LIMITS.MAX_ROWS}`);
+            }
+            if (Number.isInteger(ev.cols) && Number.isInteger(ev.rows) && ev.cols * ev.rows > LIMITS.MAX_FRAME_CELLS) {
+              errors.push(`${pfx} en_variant 總格數 ${ev.cols * ev.rows} 超過上限 ${LIMITS.MAX_FRAME_CELLS}`);
             }
             if (!Array.isArray(ev.frames) || ev.frames.length === 0 || ev.frames.length > LIMITS.MAX_FRAMES) {
               errors.push(`${pfx} en_variant.frames 須為 1..${LIMITS.MAX_FRAMES} 格`);
@@ -506,7 +563,7 @@
       }
     }
 
-    if (options.showGrid && cell >= 12) {
+    if (options.showGrid && cell >= 8) {
       ctx.strokeStyle = skin.grid;
       ctx.lineWidth = 1;
       for (let c = 0; c <= cols; c++) {
@@ -525,7 +582,61 @@
       }
     }
 
+    if (options.cameraOverlay && cell > 0) {
+      const ov = options.cameraOverlay;
+      const spaceAspect = ov.spaceAspect || 2.33;
+      const baseCell = Math.min(spaceAspect / cols, 1 / rows);
+      const viewCell = baseCell * Math.max(1, Math.min(8, ov.zoom));
+      const visCols = Math.min(cols, spaceAspect / viewCell);
+      const visRows = Math.min(rows, 1 / viewCell);
+      const leftC = Math.max(0, Math.min(cols - visCols, ov.cx * cols - visCols / 2));
+      const topR = Math.max(0, Math.min(rows - visRows, ov.cy * rows - visRows / 2));
+      const rx = padX + leftC * cell;
+      const ry = padY + topR * cell;
+      const rw = visCols * cell;
+      const rh = visRows * cell;
+      ctx.save();
+      ctx.strokeStyle = "#e11d48";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([5, 3]);
+      ctx.strokeRect(rx + 1, ry + 1, Math.max(4, rw - 2), Math.max(4, rh - 2));
+      ctx.fillStyle = "rgba(225, 29, 72, 0.10)";
+      ctx.fillRect(rx + 1, ry + 1, Math.max(4, rw - 2), Math.max(4, rh - 2));
+      ctx.restore();
+    }
+
     return { padX, padY, cell };
+  }
+
+  function easeInOutCubic(t) {
+    const c = Math.max(0, Math.min(1, t));
+    return c < 0.5 ? 4 * c * c * c : 1 - Math.pow(-2 * c + 2, 3) / 2;
+  }
+
+  function evaluateCameraPose(camera, elapsedMs) {
+    if (!camera || !Array.isArray(camera.keyframes) || camera.keyframes.length === 0) {
+      return { cx: 0.5, cy: 0.5, zoom: 1 };
+    }
+    const kfs = camera.keyframes;
+    if (kfs.length === 1) return { cx: kfs[0].cx, cy: kfs[0].cy, zoom: kfs[0].zoom };
+    const total = kfs[kfs.length - 1].at_ms;
+    const t = total <= 0 ? 0 : (camera.loop ? Math.max(0, elapsedMs) % total : Math.max(0, Math.min(total, elapsedMs)));
+    if (t <= kfs[0].at_ms) return { cx: kfs[0].cx, cy: kfs[0].cy, zoom: kfs[0].zoom };
+    for (let i = 1; i < kfs.length; i++) {
+      const k0 = kfs[i - 1];
+      const k1 = kfs[i];
+      if (t <= k1.at_ms) {
+        const span = Math.max(1, k1.at_ms - k0.at_ms);
+        const e = easeInOutCubic((t - k0.at_ms) / span);
+        return {
+          cx: k0.cx + (k1.cx - k0.cx) * e,
+          cy: k0.cy + (k1.cy - k0.cy) * e,
+          zoom: k0.zoom + (k1.zoom - k0.zoom) * e,
+        };
+      }
+    }
+    const last = kfs[kfs.length - 1];
+    return { cx: last.cx, cy: last.cy, zoom: last.zoom };
   }
 
   function easeOutCubic(t) {
@@ -576,7 +687,7 @@
     return { phase: "CLOSE_DOT_FADE", p: Math.min(1, (ce - cl - cs) / Math.max(1, cf)) };
   }
 
-  function renderSpaceLcd(canvas, frame, artCols, artRows, skinKey, pixelStyle, crtState = null) {
+  function renderSpaceLcd(canvas, frame, artCols, artRows, skinKey, pixelStyle, crtState = null, cameraPose = null) {
     const ctx = canvas.getContext("2d");
     const skin = SKINS[skinKey] || SKINS.casio;
     const w = canvas.width;
@@ -603,37 +714,77 @@
       ctx.fillStyle = skin.bg;
       ctx.fillRect(innerX, innerY, innerW, innerH);
 
-      const cell = Math.min(innerW / Math.max(artCols, 1), innerH / Math.max(artRows, 1));
-      if (cell <= 0) return;
-      const totalCols = Math.max(artCols, Math.floor(innerW / cell));
-      const totalRows = Math.max(artRows, Math.floor(innerH / cell));
-      const startX = innerX + (innerW - totalCols * cell) / 2;
-      const startY = innerY + (innerH - totalRows * cell) / 2;
-      const artOffCol = Math.floor((totalCols - artCols) / 2);
-      const artOffRow = Math.floor((totalRows - artRows) / 2);
-      const gap = Math.max(0.8, cell * 0.14);
-      const drawSz = Math.max(1, cell - gap);
+      const baseCell = Math.min(innerW / Math.max(artCols, 1), innerH / Math.max(artRows, 1));
+      if (baseCell <= 0) return;
+      const hasCam = Boolean(cameraPose);
+      const zoom = hasCam ? Math.max(1, Math.min(8, cameraPose.zoom || 1)) : 1;
+      const cell = baseCell * zoom;
+      const gap = Math.max(0.25, cell * 0.14);
+      const drawSz = Math.max(0.65, cell - gap);
       const halfGap = gap / 2;
+      const drawOffDots = cell >= 2.2;
 
-      for (let r = 0; r < totalRows; r++) {
-        const ar = r - artOffRow;
-        const rowStr = (ar >= 0 && ar < artRows) ? (frame[ar] || "") : "";
-        for (let c = 0; c < totalCols; c++) {
-          const ac = c - artOffCol;
-          const on = ac >= 0 && ac < artCols && rowStr[ac] === "#";
-          const x = startX + c * cell + halfGap;
-          const y = startY + r * cell + halfGap;
-          ctx.fillStyle = on ? skin.on : skin.off;
-          if (pixelStyle === "matrix_dot") {
-            ctx.beginPath();
-            ctx.arc(x + drawSz / 2, y + drawSz / 2, drawSz * 0.44, 0, Math.PI * 2);
-            ctx.fill();
-          } else if (pixelStyle === "lcd_round") {
-            ctx.beginPath();
-            ctx.roundRect(x, y, drawSz, drawSz, Math.max(1, drawSz * 0.25));
-            ctx.fill();
-          } else {
-            ctx.fillRect(x, y, drawSz, drawSz);
+      if (!hasCam) {
+        const totalCols = Math.max(artCols, Math.floor(innerW / cell));
+        const totalRows = Math.max(artRows, Math.floor(innerH / cell));
+        const startX = innerX + (innerW - totalCols * cell) / 2;
+        const startY = innerY + (innerH - totalRows * cell) / 2;
+        const artOffCol = Math.floor((totalCols - artCols) / 2);
+        const artOffRow = Math.floor((totalRows - artRows) / 2);
+
+        for (let r = 0; r < totalRows; r++) {
+          const ar = r - artOffRow;
+          const rowStr = (ar >= 0 && ar < artRows) ? (frame[ar] || "") : "";
+          for (let c = 0; c < totalCols; c++) {
+            const ac = c - artOffCol;
+            const on = ac >= 0 && ac < artCols && rowStr[ac] === "#";
+            if (!on && !drawOffDots) continue;
+            const x = startX + c * cell + halfGap;
+            const y = startY + r * cell + halfGap;
+            ctx.fillStyle = on ? skin.on : skin.off;
+            if (pixelStyle === "matrix_dot") {
+              ctx.beginPath();
+              ctx.arc(x + drawSz / 2, y + drawSz / 2, drawSz * 0.44, 0, Math.PI * 2);
+              ctx.fill();
+            } else if (pixelStyle === "lcd_round") {
+              ctx.beginPath();
+              ctx.roundRect(x, y, drawSz, drawSz, Math.max(1, drawSz * 0.25));
+              ctx.fill();
+            } else {
+              ctx.fillRect(x, y, drawSz, drawSz);
+            }
+          }
+        }
+      } else {
+        const artPixelW = artCols * cell;
+        const artPixelH = artRows * cell;
+        const rawOriginX = cx - (cameraPose.cx ?? 0.5) * artPixelW;
+        const rawOriginY = cy - (cameraPose.cy ?? 0.5) * artPixelH;
+        const originX = artPixelW <= innerW ? (cx - artPixelW / 2) : Math.max(innerX + innerW - artPixelW, Math.min(innerX, rawOriginX));
+        const originY = artPixelH <= innerH ? (cy - artPixelH / 2) : Math.max(innerY + innerH - artPixelH, Math.min(innerY, rawOriginY));
+        const cMin = Math.max(0, Math.floor((innerX - originX) / cell));
+        const cMax = Math.min(artCols - 1, Math.ceil((innerX + innerW - originX) / cell));
+        const rMin = Math.max(0, Math.floor((innerY - originY) / cell));
+        const rMax = Math.min(artRows - 1, Math.ceil((innerY + innerH - originY) / cell));
+        for (let r = rMin; r <= rMax; r++) {
+          const rowStr = frame[r] || "";
+          for (let c = cMin; c <= cMax; c++) {
+            const on = rowStr[c] === "#";
+            if (!on && !drawOffDots) continue;
+            const x = originX + c * cell + halfGap;
+            const y = originY + r * cell + halfGap;
+            ctx.fillStyle = on ? skin.on : skin.off;
+            if (pixelStyle === "matrix_dot") {
+              ctx.beginPath();
+              ctx.arc(x + drawSz / 2, y + drawSz / 2, drawSz * 0.44, 0, Math.PI * 2);
+              ctx.fill();
+            } else if (pixelStyle === "lcd_round") {
+              ctx.beginPath();
+              ctx.roundRect(x, y, drawSz, drawSz, Math.max(1, drawSz * 0.25));
+              ctx.fill();
+            } else {
+              ctx.fillRect(x, y, drawSz, drawSz);
+            }
           }
         }
       }
@@ -729,6 +880,10 @@
     paintValue: "#",
     lastPaintedKey: "",
     editGeo: { padX: 0, padY: 0, cell: 24 },
+    selectedCamKfIdx: 0,
+    camDragMode: false,
+    camDragging: false,
+    camStartMs: performance.now(),
     simMatch: null,
     simStartMs: 0,
     simUntilMs: 0,
@@ -859,7 +1014,160 @@
     $("psItemStyle").value = it.pixel_style || "lcd_square";
     $("psItemLoop").checked = it.loop !== false;
     $("psFrameCount").textContent = `${state.selectedFrameIdx + 1} / ${grid.frames.length}`;
+    const budgetEl = $("psCellBudget");
+    if (budgetEl) {
+      const cells = grid.cols * grid.rows;
+      budgetEl.textContent = `${cells} / ${LIMITS.MAX_FRAME_CELLS}`;
+      budgetEl.style.color = cells > LIMITS.MAX_FRAME_CELLS ? "#e11d48" : "";
+    }
     syncVariantBar();
+    renderCameraPanel();
+  }
+
+  function makeCameraPreset(preset, cols, rows, durationMs) {
+    const dur = Math.max(1800, clampInt(durationMs, LIMITS.MIN_DUR, LIMITS.MAX_DUR, 3600));
+    const tPan = Math.round(dur * 0.65);
+    const tEnd = dur;
+    const isTall = rows > cols * 1.1;
+    const fitWidthZoom = Math.max(1.8, Math.min(7.5, Number(((2.33 * rows) / Math.max(cols, 1)).toFixed(2))));
+    const wideZoom = Math.max(2.0, Math.min(5.0, Number((Math.max(cols / Math.max(rows * 2.1, 1), 2.4)).toFixed(2))));
+    const sqZoom = 2.6;
+    if (preset === "top_down") {
+      return {
+        loop: false,
+        keyframes: [
+          { at_ms: 0, cx: 0.5, cy: 0.14, zoom: isTall ? fitWidthZoom : 2.8 },
+          { at_ms: tPan, cx: 0.5, cy: 0.86, zoom: isTall ? fitWidthZoom : 2.8 },
+          { at_ms: tEnd, cx: 0.5, cy: 0.5, zoom: 1.0 },
+        ],
+      };
+    }
+    if (preset === "bottom_up") {
+      return {
+        loop: false,
+        keyframes: [
+          { at_ms: 0, cx: 0.5, cy: 0.86, zoom: isTall ? fitWidthZoom : 2.8 },
+          { at_ms: tPan, cx: 0.5, cy: 0.14, zoom: isTall ? fitWidthZoom : 2.8 },
+          { at_ms: tEnd, cx: 0.5, cy: 0.5, zoom: 1.0 },
+        ],
+      };
+    }
+    if (preset === "left_right") {
+      return {
+        loop: false,
+        keyframes: [
+          { at_ms: 0, cx: 0.14, cy: 0.5, zoom: wideZoom },
+          { at_ms: tPan, cx: 0.86, cy: 0.5, zoom: wideZoom },
+          { at_ms: tEnd, cx: 0.5, cy: 0.5, zoom: 1.0 },
+        ],
+      };
+    }
+    if (preset === "right_left") {
+      return {
+        loop: false,
+        keyframes: [
+          { at_ms: 0, cx: 0.86, cy: 0.5, zoom: wideZoom },
+          { at_ms: tPan, cx: 0.14, cy: 0.5, zoom: wideZoom },
+          { at_ms: tEnd, cx: 0.5, cy: 0.5, zoom: 1.0 },
+        ],
+      };
+    }
+    return {
+      loop: false,
+      keyframes: [
+        { at_ms: 0, cx: 0.5, cy: 0.5, zoom: sqZoom },
+        { at_ms: tEnd, cx: 0.5, cy: 0.5, zoom: 1.0 },
+      ],
+    };
+  }
+
+  function renderCameraPanel() {
+    const it = currentItem();
+    const hasCam = Boolean(it.camera && Array.isArray(it.camera.keyframes) && it.camera.keyframes.length >= 2);
+    const enCb = $("psCamEnabled");
+    const loopWrap = $("psCamLoopWrap");
+    const dragWrap = $("psCamDragWrap");
+    const controls = $("psCamControls");
+    const listEl = $("psCamKfList");
+    if (!enCb || !controls || !listEl) return;
+    enCb.checked = hasCam;
+    loopWrap.hidden = !hasCam;
+    dragWrap.hidden = !hasCam;
+    controls.hidden = !hasCam;
+    if (!hasCam) {
+      state.camDragMode = false;
+      $("psCamDragMode").checked = false;
+      listEl.innerHTML = "";
+      return;
+    }
+    $("psCamLoop").checked = Boolean(it.camera.loop);
+    $("psCamDragMode").checked = state.camDragMode;
+    if (state.selectedCamKfIdx >= it.camera.keyframes.length) {
+      state.selectedCamKfIdx = it.camera.keyframes.length - 1;
+    }
+    listEl.innerHTML = "";
+    it.camera.keyframes.forEach((kf, idx) => {
+      const row = document.createElement("div");
+      row.className = "ps-cam-kf-row" + (idx === state.selectedCamKfIdx ? " active" : "");
+      row.addEventListener("click", (ev) => {
+        if (ev.target && ev.target.tagName === "INPUT") return;
+        state.selectedCamKfIdx = idx;
+        renderCameraPanel();
+        renderEditCanvas();
+      });
+
+      const tag = document.createElement("span");
+      tag.className = "ps-cam-kf-tag";
+      tag.textContent = `鏡 ${idx + 1}`;
+      row.appendChild(tag);
+
+      const mkInput = (labelText, value, min, max, step, isInt, onChange) => {
+        const lbl = document.createElement("label");
+        lbl.textContent = labelText;
+        const inp = document.createElement("input");
+        inp.type = "number";
+        inp.min = String(min);
+        inp.max = String(max);
+        inp.step = String(step);
+        inp.value = isInt ? String(value) : Number(value).toFixed(2);
+        inp.addEventListener("change", () => {
+          const parsed = isInt ? parseInt(inp.value, 10) : parseFloat(inp.value);
+          if (!Number.isFinite(parsed)) return;
+          const clamped = Math.max(min, Math.min(max, parsed));
+          onChange(clamped);
+          state.camStartMs = performance.now();
+          renderCameraPanel();
+          renderEditCanvas();
+          renderPreviewFrame();
+          renderValidation();
+        });
+        lbl.appendChild(inp);
+        return lbl;
+      };
+
+      row.appendChild(mkInput("時間 ms", kf.at_ms, 0, LIMITS.MAX_DUR, 100, true, (v) => { kf.at_ms = v; }));
+      row.appendChild(mkInput("水平 cx", kf.cx, 0, 1, 0.05, false, (v) => { kf.cx = Number(v.toFixed(3)); }));
+      row.appendChild(mkInput("垂直 cy", kf.cy, 0, 1, 0.05, false, (v) => { kf.cy = Number(v.toFixed(3)); }));
+      row.appendChild(mkInput("倍率 zoom", kf.zoom, LIMITS.MIN_CAM_ZOOM, LIMITS.MAX_CAM_ZOOM, 0.2, false, (v) => { kf.zoom = Number(v.toFixed(2)); }));
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "ps-btn sm danger";
+      delBtn.textContent = "刪";
+      delBtn.disabled = it.camera.keyframes.length <= LIMITS.MIN_CAM_KF;
+      delBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        if (it.camera.keyframes.length <= LIMITS.MIN_CAM_KF) return;
+        it.camera.keyframes.splice(idx, 1);
+        state.selectedCamKfIdx = Math.min(state.selectedCamKfIdx, it.camera.keyframes.length - 1);
+        state.camStartMs = performance.now();
+        renderCameraPanel();
+        renderEditCanvas();
+        renderValidation();
+      });
+      row.appendChild(delBtn);
+      listEl.appendChild(row);
+    });
   }
 
   function renderItemList() {
@@ -898,6 +1206,8 @@
         state.selectedItemIdx = idx;
         state.editVariant = "zh";
         state.selectedFrameIdx = 0;
+        state.selectedCamKfIdx = 0;
+        state.camStartMs = performance.now();
         state.animFrameIdx = 0;
         state.crtDemoStartMs = 0;
         renderAll();
@@ -910,7 +1220,12 @@
     const it = currentItem();
     const grid = activeGrid();
     const canvas = $("psEditCanvas");
-    const targetCell = clampInt(Math.floor(540 / Math.max(grid.cols, 11)), 14, 40, 26);
+    const targetCell = clampInt(
+      Math.floor(Math.min(640 / Math.max(grid.cols, 11), 460 / Math.max(grid.rows, 9))),
+      6,
+      40,
+      24,
+    );
     const pad = 10;
     const w = grid.cols * targetCell + pad * 2;
     const h = grid.rows * targetCell + pad * 2;
@@ -921,6 +1236,13 @@
     const onion = state.onionSkin && state.selectedFrameIdx > 0
       ? grid.frames[state.selectedFrameIdx - 1]
       : null;
+    const activeCamKf = (it.camera && it.camera.keyframes && it.camera.keyframes[state.selectedCamKfIdx]) || null;
+    const camOv = activeCamKf ? {
+      cx: activeCamKf.cx,
+      cy: activeCamKf.cy,
+      zoom: activeCamKf.zoom,
+      spaceAspect: state.previewSpace === "en" ? (288 / 76) : (196 / 84),
+    } : null;
     state.editGeo = renderMatrix(
       canvas,
       currentFrame(),
@@ -928,7 +1250,7 @@
       grid.rows,
       state.skin,
       it.pixel_style,
-      { pad, showGrid: true, onionFrame: onion },
+      { pad, showGrid: true, onionFrame: onion, cameraOverlay: camOv },
     );
     canvas.style.opacity = isInheritedEn() ? "0.68" : "1";
     $("psAsciiPreview").textContent = currentFrame().join("\n");
@@ -974,7 +1296,7 @@
     $("psPackSummary").textContent = `${state.pack.pack_id} · v${state.pack.version}`;
   }
 
-  function renderPreviewFrame(crtState = null) {
+  function renderPreviewFrame(crtState = null, camElapsedMs = null) {
     const it = currentItem();
     const resolved = resolvePreviewGrid(it, state.previewSpace);
     const grid = resolved.grid;
@@ -991,8 +1313,12 @@
     }
     wrap.classList.toggle("ratio-en", isEn);
     wrap.classList.toggle("ratio-zh", !isEn);
-    renderSpaceLcd(canvas, frame, grid.cols, grid.rows, state.skin, it.pixel_style, crtState);
-    $("psLcdModeMeta").textContent = `SPACE LCD · ${resolved.label}`;
+    const camPose = it.camera
+      ? evaluateCameraPose(it.camera, camElapsedMs !== null ? camElapsedMs : Math.max(0, performance.now() - state.camStartMs))
+      : null;
+    renderSpaceLcd(canvas, frame, grid.cols, grid.rows, state.skin, it.pixel_style, crtState, camPose);
+    const zoomTag = camPose ? ` · ${camPose.zoom.toFixed(1)}×` : "";
+    $("psLcdModeMeta").textContent = `SPACE LCD · ${resolved.label}${zoomTag}`;
     $("psPreviewLabel").textContent = `${String(it.id || "").toUpperCase()} · ${(it.duration_ms / 1000).toFixed(1)}s`;
     $("psPreviewFrameIdx").textContent = `F${idx + 1}/${grid.frames.length}`;
     document.querySelectorAll("[data-prev-space]").forEach((b) => {
@@ -1043,6 +1369,25 @@
     const canvas = $("psEditCanvas");
     canvas.addEventListener("contextmenu", (e) => e.preventDefault());
     canvas.addEventListener("pointerdown", (e) => {
+      const it = currentItem();
+      if (state.camDragMode && it.camera && it.camera.keyframes[state.selectedCamKfIdx]) {
+        const rect = canvas.getBoundingClientRect();
+        const scaleX = canvas.width / rect.width;
+        const scaleY = canvas.height / rect.height;
+        const grid = activeGrid();
+        const cx = ((e.clientX - rect.left) * scaleX - state.editGeo.padX) / Math.max(1, grid.cols * state.editGeo.cell);
+        const cy = ((e.clientY - rect.top) * scaleY - state.editGeo.padY) / Math.max(1, grid.rows * state.editGeo.cell);
+        const kf = it.camera.keyframes[state.selectedCamKfIdx];
+        kf.cx = Number(Math.max(0, Math.min(1, cx)).toFixed(3));
+        kf.cy = Number(Math.max(0, Math.min(1, cy)).toFixed(3));
+        state.camDragging = true;
+        canvas.setPointerCapture(e.pointerId);
+        renderCameraPanel();
+        renderEditCanvas();
+        renderPreviewFrame(null, kf.at_ms);
+        renderValidation();
+        return;
+      }
       if (isInheritedEn()) {
         setStatus("目前為「沿用注音版」預覽，請先點擊上方「+ 建立英文寬版」再繪製英文空白鍵專用圖形。", true);
         return;
@@ -1062,12 +1407,33 @@
       paintCell(pos.row, pos.col, state.paintValue);
     });
     canvas.addEventListener("pointermove", (e) => {
+      if (state.camDragging) {
+        const it = currentItem();
+        const kf = it.camera && it.camera.keyframes[state.selectedCamKfIdx];
+        if (!kf) return;
+        const rect = canvas.getBoundingClientRect();
+        const scaleX = canvas.width / rect.width;
+        const scaleY = canvas.height / rect.height;
+        const grid = activeGrid();
+        const cx = ((e.clientX - rect.left) * scaleX - state.editGeo.padX) / Math.max(1, grid.cols * state.editGeo.cell);
+        const cy = ((e.clientY - rect.top) * scaleY - state.editGeo.padY) / Math.max(1, grid.rows * state.editGeo.cell);
+        kf.cx = Number(Math.max(0, Math.min(1, cx)).toFixed(3));
+        kf.cy = Number(Math.max(0, Math.min(1, cy)).toFixed(3));
+        renderCameraPanel();
+        renderEditCanvas();
+        renderPreviewFrame(null, kf.at_ms);
+        return;
+      }
       if (!state.painting) return;
       const pos = cellFromEvent(e);
       if (!pos) return;
       paintCell(pos.row, pos.col, state.paintValue);
     });
     const endPaint = () => {
+      if (state.camDragging) {
+        state.camDragging = false;
+        renderValidation();
+      }
       state.painting = false;
       state.lastPaintedKey = "";
     };
@@ -1147,7 +1513,16 @@
     const simCanvas = $("psSimCanvas");
     simCanvas.width = state.previewSpace === "en" ? 168 : 116;
     simCanvas.height = 44;
-    renderSpaceLcd(simCanvas, resolved.grid.frames[0], resolved.grid.cols, resolved.grid.rows, state.skin, match.item.pixel_style, computeCrtState(0, match.item.duration_ms || 2200));
+    renderSpaceLcd(
+      simCanvas,
+      resolved.grid.frames[0],
+      resolved.grid.cols,
+      resolved.grid.rows,
+      state.skin,
+      match.item.pixel_style,
+      computeCrtState(0, match.item.duration_ms || 2200),
+      match.item.camera ? evaluateCameraPose(match.item.camera, 0) : null,
+    );
   }
 
   // ---- Animation Loop ----
@@ -1170,18 +1545,26 @@
           } else {
             state.animFrameIdx = 0;
           }
-          renderPreviewFrame(computeCrtState(elapsed, totalDur));
+          renderPreviewFrame(computeCrtState(elapsed, totalDur), elapsed);
         }
-      } else if (state.playing && grid.frames.length > 0) {
-        const interval = 1000 / Math.max(1, it.fps || 4);
+      } else if (state.playing && (grid.frames.length > 0 || it.camera)) {
+        const interval = it.camera ? 30 : (1000 / Math.max(1, it.fps || 4));
         if (now - state.lastAnimMs >= interval) {
           state.lastAnimMs = now;
-          if (it.loop !== false) {
-            state.animFrameIdx = (state.animFrameIdx + 1) % grid.frames.length;
+          if (!it.camera) {
+            if (it.loop !== false) {
+              state.animFrameIdx = (state.animFrameIdx + 1) % grid.frames.length;
+            } else {
+              state.animFrameIdx = Math.min(state.animFrameIdx + 1, grid.frames.length - 1);
+            }
+            renderPreviewFrame(null);
           } else {
-            state.animFrameIdx = Math.min(state.animFrameIdx + 1, grid.frames.length - 1);
+            const camElapsed = Math.max(0, now - state.camStartMs);
+            const fInterval = 1000 / Math.max(1, it.fps || 4);
+            const rawF = Math.floor(camElapsed / fInterval);
+            state.animFrameIdx = it.loop !== false ? (rawF % grid.frames.length) : Math.min(rawF, grid.frames.length - 1);
+            renderPreviewFrame(null, camElapsed);
           }
-          renderPreviewFrame(null);
         }
       }
     }
@@ -1209,6 +1592,7 @@
           state.skin,
           simIt.pixel_style,
           computeCrtState(elapsed, totalDur),
+          simIt.camera ? evaluateCameraPose(simIt.camera, elapsed) : null,
         );
       }
     }
@@ -1502,6 +1886,11 @@
       const grid = activeGrid();
       const c = clampInt(newCols, LIMITS.MIN_COLS, LIMITS.MAX_COLS, grid.cols);
       const r = clampInt(newRows, LIMITS.MIN_ROWS, LIMITS.MAX_ROWS, grid.rows);
+      if (c * r > LIMITS.MAX_FRAME_CELLS) {
+        setStatus(`畫布總格數 ${c}×${r}=${c * r} 超過安全上限 ${LIMITS.MAX_FRAME_CELLS} 格（請調小寬或高，例 96×32、64×64、32×96）。`, true);
+        syncItemInputs();
+        return;
+      }
       if (c === grid.cols && r === grid.rows) return;
       pushUndo();
       grid.cols = c;
@@ -1559,8 +1948,67 @@
     });
     $("psCrtDemoBtn").addEventListener("click", () => {
       state.crtDemoStartMs = performance.now();
+      state.camStartMs = performance.now();
       state.animFrameIdx = 0;
-      setStatus(`正在播放 CRT 電視開關機動畫（${(currentItem().duration_ms / 1000).toFixed(1)} 秒）…`);
+      setStatus(`正在播放 CRT 電視開關機${currentItem().camera ? " ＋ 虛擬攝影機運鏡" : ""}動畫（${(currentItem().duration_ms / 1000).toFixed(1)} 秒）…`);
+    });
+
+    // Virtual Camera Controls
+    $("psCamEnabled")?.addEventListener("change", () => {
+      const it = currentItem();
+      const grid = activeGrid();
+      if ($("psCamEnabled").checked) {
+        const preset = grid.rows > grid.cols * 1.1 ? "top_down" : (grid.cols > grid.rows * 1.8 ? "left_right" : "center_zoom_out");
+        it.camera = makeCameraPreset(preset, grid.cols, grid.rows, Math.max(it.duration_ms, 3200));
+        state.selectedCamKfIdx = 0;
+        state.camStartMs = performance.now();
+        setStatus("已啟用虛擬攝影機運鏡！可套用上方範本或拖曳畫布紅框調整鏡頭位置。");
+      } else {
+        delete it.camera;
+        state.camDragMode = false;
+        setStatus("已關閉虛擬攝影機運鏡（恢復置中全景顯示）。");
+      }
+      renderAll();
+    });
+    $("psCamLoop")?.addEventListener("change", () => {
+      const it = currentItem();
+      if (!it.camera) return;
+      it.camera.loop = $("psCamLoop").checked;
+      state.camStartMs = performance.now();
+      renderValidation();
+    });
+    $("psCamDragMode")?.addEventListener("change", () => {
+      state.camDragMode = $("psCamDragMode").checked;
+      setStatus(state.camDragMode ? "拖曳鏡頭模式：在畫布點擊或拖曳即可移動紅色鏡頭框位置。" : "已切回像素繪圖模式。");
+    });
+    document.querySelectorAll("[data-cam-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const it = currentItem();
+        const grid = activeGrid();
+        const preset = btn.getAttribute("data-cam-preset");
+        const prevLoop = Boolean(it.camera && it.camera.loop);
+        it.camera = makeCameraPreset(preset, grid.cols, grid.rows, Math.max(it.duration_ms, 3200));
+        it.camera.loop = prevLoop;
+        state.selectedCamKfIdx = 0;
+        state.camStartMs = performance.now();
+        state.playing = true;
+        $("psPlayBtn").textContent = "暫停動畫";
+        renderAll();
+        setStatus(`已套用運鏡範本「${btn.textContent}」，右側空白鍵液晶已開始即時預覽！`);
+      });
+    });
+    $("psCamAddKfBtn")?.addEventListener("click", () => {
+      const it = currentItem();
+      if (!it.camera || it.camera.keyframes.length >= LIMITS.MAX_CAM_KF) {
+        setStatus(`關鍵影格上限為 ${LIMITS.MAX_CAM_KF} 個。`, true);
+        return;
+      }
+      const last = it.camera.keyframes[it.camera.keyframes.length - 1];
+      const nextAt = Math.min(LIMITS.MAX_DUR, last.at_ms + 1000);
+      it.camera.keyframes.push({ at_ms: nextAt, cx: 0.5, cy: 0.5, zoom: 1.0 });
+      state.selectedCamKfIdx = it.camera.keyframes.length - 1;
+      state.camStartMs = performance.now();
+      renderAll();
     });
     document.querySelectorAll("[data-skin]").forEach((btn) => {
       btn.addEventListener("click", () => {

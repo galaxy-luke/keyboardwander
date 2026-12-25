@@ -20,8 +20,10 @@ object PixelPackParser {
     )
     private val ALLOWED_GRID_KEYS = setOf("cols", "rows")
     private val ALLOWED_VARIANT_KEYS = setOf("cols", "rows", "frames")
+    private val ALLOWED_CAMERA_KEYS = setOf("loop", "keyframes")
+    private val ALLOWED_CAMERA_KF_KEYS = setOf("at_ms", "cx", "cy", "zoom")
     private val ALLOWED_ITEM_KEYS = setOf(
-        "id", "name", "category", "triggers", "cols", "rows", "fps", "duration_ms", "loop", "pixel_style", "frames", "en_variant",
+        "id", "name", "category", "triggers", "cols", "rows", "fps", "duration_ms", "loop", "pixel_style", "frames", "camera", "en_variant",
     )
 
     data class ParseResult(
@@ -82,9 +84,10 @@ object PixelPackParser {
             val gc = requireStrictInt(grid, "cols") ?: return ParseResult(null, "default_grid.cols 必須為整數")
             val gr = requireStrictInt(grid, "rows") ?: return ParseResult(null, "default_grid.rows 必須為整數")
             if (gc !in PixelBoardLimits.MIN_COLS..PixelBoardLimits.MAX_COLS ||
-                gr !in PixelBoardLimits.MIN_ROWS..PixelBoardLimits.MAX_ROWS
+                gr !in PixelBoardLimits.MIN_ROWS..PixelBoardLimits.MAX_ROWS ||
+                gc.toLong() * gr.toLong() > PixelBoardLimits.MAX_FRAME_CELLS
             ) {
-                return ParseResult(null, "default_grid 尺寸超界：${gc}x$gr")
+                return ParseResult(null, "default_grid 尺寸超界：${gc}x$gr（上限 96x96 且總格數 <= ${PixelBoardLimits.MAX_FRAME_CELLS}）")
             }
         }
 
@@ -146,9 +149,10 @@ object PixelPackParser {
         val cols = requireStrictInt(obj, "cols") ?: return null to "items[$index].cols 必須為整數"
         val rows = requireStrictInt(obj, "rows") ?: return null to "items[$index].rows 必須為整數"
         if (cols !in PixelBoardLimits.MIN_COLS..PixelBoardLimits.MAX_COLS ||
-            rows !in PixelBoardLimits.MIN_ROWS..PixelBoardLimits.MAX_ROWS
+            rows !in PixelBoardLimits.MIN_ROWS..PixelBoardLimits.MAX_ROWS ||
+            cols.toLong() * rows.toLong() > PixelBoardLimits.MAX_FRAME_CELLS
         ) {
-            return null to "items[$index] 尺寸超界：${cols}x$rows"
+            return null to "items[$index] 尺寸超界：${cols}x$rows（上限 96x96 且總格數 <= ${PixelBoardLimits.MAX_FRAME_CELLS}）"
         }
 
         val fps = if (obj.has("fps")) {
@@ -199,6 +203,16 @@ object PixelPackParser {
         val framesPair = parseFrames("items[$index]", framesArr, cols, rows)
         if (framesPair.second != null) return null to framesPair.second
 
+        val camera = if (obj.has("camera")) {
+            val camObj = obj.optJSONObject("camera")
+                ?: return null to "items[$index].camera 必須為物件"
+            val camPair = parseCamera(index, camObj)
+            if (camPair.second != null) return null to camPair.second
+            camPair.first
+        } else {
+            null
+        }
+
         val enVariant = if (obj.has("en_variant")) {
             val evObj = obj.optJSONObject("en_variant")
                 ?: return null to "items[$index].en_variant 必須為物件"
@@ -210,9 +224,10 @@ object PixelPackParser {
             val evRows = requireStrictInt(evObj, "rows")
                 ?: return null to "items[$index].en_variant.rows 必須為整數"
             if (evCols !in PixelBoardLimits.MIN_COLS..PixelBoardLimits.MAX_COLS ||
-                evRows !in PixelBoardLimits.MIN_ROWS..PixelBoardLimits.MAX_ROWS
+                evRows !in PixelBoardLimits.MIN_ROWS..PixelBoardLimits.MAX_ROWS ||
+                evCols.toLong() * evRows.toLong() > PixelBoardLimits.MAX_FRAME_CELLS
             ) {
-                return null to "items[$index].en_variant 尺寸超界：${evCols}x$evRows"
+                return null to "items[$index].en_variant 尺寸超界：${evCols}x$evRows（上限 96x96 且總格數 <= ${PixelBoardLimits.MAX_FRAME_CELLS}）"
             }
             val evFramesArr = evObj.optJSONArray("frames")
                 ?: return null to "items[$index].en_variant 缺少 frames"
@@ -236,7 +251,56 @@ object PixelPackParser {
             style = style,
             frames = framesPair.first!!,
             enVariant = enVariant,
+            camera = camera,
         ) to null
+    }
+
+    private fun parseCamera(index: Int, obj: JSONObject): Pair<PixelCameraSpec?, String?> {
+        findUnexpectedKey(obj, ALLOWED_CAMERA_KEYS)?.let {
+            return null to "items[$index].camera 含未允許欄位：'$it'"
+        }
+        val camLoop = if (obj.has("loop")) {
+            val raw = obj.opt("loop")
+            if (raw !is Boolean) return null to "items[$index].camera.loop 必須為布林值"
+            raw
+        } else {
+            false
+        }
+        val kfArr = obj.optJSONArray("keyframes")
+            ?: return null to "items[$index].camera 缺少 keyframes 陣列"
+        if (kfArr.length() < PixelBoardLimits.MIN_CAMERA_KEYFRAMES ||
+            kfArr.length() > PixelBoardLimits.MAX_CAMERA_KEYFRAMES
+        ) {
+            return null to "items[$index].camera.keyframes 數量需為 ${PixelBoardLimits.MIN_CAMERA_KEYFRAMES}..${PixelBoardLimits.MAX_CAMERA_KEYFRAMES}"
+        }
+        val kfs = ArrayList<PixelCameraKeyframe>(kfArr.length())
+        var prevAt = -1
+        for (ki in 0 until kfArr.length()) {
+            val kfObj = kfArr.optJSONObject(ki)
+                ?: return null to "items[$index].camera.keyframes[$ki] 必須為物件"
+            findUnexpectedKey(kfObj, ALLOWED_CAMERA_KF_KEYS)?.let {
+                return null to "items[$index].camera.keyframes[$ki] 含未允許欄位：'$it'"
+            }
+            val atMs = requireStrictInt(kfObj, "at_ms")
+                ?: return null to "items[$index].camera.keyframes[$ki].at_ms 必須為整數"
+            if (atMs !in 0..PixelBoardLimits.MAX_DURATION_MS || atMs < prevAt) {
+                return null to "items[$index].camera.keyframes[$ki].at_ms 需遞增且介於 0..${PixelBoardLimits.MAX_DURATION_MS}"
+            }
+            prevAt = atMs
+            val cx = requireStrictFloat(kfObj, "cx")
+                ?: return null to "items[$index].camera.keyframes[$ki].cx 必須為數值"
+            val cy = requireStrictFloat(kfObj, "cy")
+                ?: return null to "items[$index].camera.keyframes[$ki].cy 必須為數值"
+            val zoom = requireStrictFloat(kfObj, "zoom")
+                ?: return null to "items[$index].camera.keyframes[$ki].zoom 必須為數值"
+            if (cx !in 0f..1f || cy !in 0f..1f ||
+                zoom !in PixelBoardLimits.MIN_CAMERA_ZOOM..PixelBoardLimits.MAX_CAMERA_ZOOM
+            ) {
+                return null to "items[$index].camera.keyframes[$ki] 座標/倍率超界"
+            }
+            kfs.add(PixelCameraKeyframe(atMs = atMs, cx = cx, cy = cy, zoom = zoom))
+        }
+        return PixelCameraSpec(loop = camLoop, keyframes = kfs) to null
     }
 
     private fun parseFrames(
@@ -325,5 +389,15 @@ object PixelPackParser {
             is Long -> if (v in Int.MIN_VALUE..Int.MAX_VALUE) v.toInt() else null
             else -> null
         }
+    }
+
+    private fun requireStrictFloat(obj: JSONObject, key: String): Float? {
+        if (!obj.has(key)) return null
+        val v = obj.opt(key)
+        if (v is Number) {
+            val d = v.toDouble()
+            if (d.isFinite()) return d.toFloat()
+        }
+        return null
     }
 }

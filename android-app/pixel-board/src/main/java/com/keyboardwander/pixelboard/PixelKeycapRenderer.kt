@@ -81,6 +81,9 @@ class PixelKeycapRenderer(
         var contentAlpha: Float = 1f,
         var beamAlpha: Float = 0f,
         var backdropAlpha: Float = 0f,
+        var camCx: Float = 0.5f,
+        var camCy: Float = 0.5f,
+        var camZoom: Float = 1f,
     ) {
         fun set(
             phase: TransitionPhase,
@@ -321,10 +324,15 @@ class PixelKeycapRenderer(
             return -1L
         }
         val elapsed = (nowUptimeMs - startedAtMs).coerceAtLeast(0L)
+        val hasCamera = item.camera != null && item.camera.keyframes.size >= 2
         if (persistentMode) {
             if (elapsed < OPEN_TOTAL_MS) {
                 return CRT_TICK_MS.coerceAtMost((OPEN_TOTAL_MS - elapsed).coerceAtLeast(12L))
             }
+            val camMoving = hasCamera && (
+                item.camera!!.loop || (elapsed - OPEN_TOTAL_MS) < item.camera.keyframes.last().atMs.toLong()
+                )
+            if (camMoving) return CAMERA_TICK_MS
             if (grid.frames.size <= 1) return -1L
             if (!item.loop) {
                 val safeFps = item.fps.coerceAtLeast(1)
@@ -344,7 +352,14 @@ class PixelKeycapRenderer(
         if (elapsed < openTotal || remaining <= closeTotal) {
             return CRT_TICK_MS.coerceAtMost(remaining.coerceAtLeast(12L))
         }
-        val frameStep = (1000L / item.fps.coerceAtLeast(1)).coerceIn(80L, 1000L)
+        val camMoving = hasCamera && (
+            item.camera!!.loop || (elapsed - openTotal) < item.camera.keyframes.last().atMs.toLong()
+            )
+        val frameStep = if (camMoving) {
+            CAMERA_TICK_MS
+        } else {
+            (1000L / item.fps.coerceAtLeast(1)).coerceIn(80L, 1000L)
+        }
         val untilClose = remaining - closeTotal
         return frameStep.coerceAtMost(untilClose.coerceAtLeast(16L))
     }
@@ -375,11 +390,16 @@ class PixelKeycapRenderer(
             } else {
                 rawFrame.toInt().coerceAtMost(grid.frames.lastIndex)
             }
+            fillCameraState(item.camera, steadyElapsed, scratchState)
             fillClosePhase(p, frameIdx, scratchState)
             true
         } else {
+            val elapsedMs = (nowUptimeMs - startedAtMs).coerceAtLeast(0L)
+            val openTotal = if (persistentMode) OPEN_TOTAL_MS else openDurationFor(activeDurationMs)
+            val steadyElapsed = (elapsedMs - openTotal).coerceAtLeast(0L)
+            fillCameraState(item.camera, steadyElapsed, scratchState)
             fillFrameState(
-                elapsedMs = (nowUptimeMs - startedAtMs).coerceAtLeast(0L),
+                elapsedMs = elapsedMs,
                 durationMs = activeDurationMs,
                 fps = item.fps,
                 frameCount = grid.frames.size,
@@ -455,48 +475,94 @@ class PixelKeycapRenderer(
             canvas.drawRoundRect(lcdRect, microCorner, microCorner, bgPaint)
             canvas.drawRoundRect(lcdRect, microCorner, microCorner, borderPaint)
 
-            // Tile off-pixels edge-to-edge across the full Space bar width & height,
-            // centering the active artwork (`grid.cols x grid.rows`) onto that continuous matrix.
+            // Tile off-pixels edge-to-edge across the full Space bar when no zoom/pan camera is active,
+            // or render only visible cells under the virtual camera (zoom in / pan / zoom out) for huge artworks.
             val padX = (2.5f * density).coerceIn(2f, 6f)
             val padY = (2.5f * density).coerceIn(2f, 6f)
+            val availLeft = lcdRect.left + padX
+            val availTop = lcdRect.top + padY
             val availW = (lcdW - padX * 2f).coerceAtLeast(1f)
             val availH = (lcdH - padY * 2f).coerceAtLeast(1f)
             val artCols = grid.cols.coerceAtLeast(1)
             val artRows = grid.rows.coerceAtLeast(1)
-            val cell = minOf(availW / artCols, availH / artRows)
-            val totalCols = (availW / cell).toInt().coerceAtLeast(artCols)
-            val totalRows = (availH / cell).toInt().coerceAtLeast(artRows)
-            val colOffset = (totalCols - artCols) / 2
-            val rowOffset = (totalRows - artRows) / 2
-
-            val gap = (cell * 0.14f).coerceIn(0.4f, 1.35f * density)
-            val dotSize = (cell - gap).coerceAtLeast(0.8f)
-            val startX = cx - (cell * totalCols) * 0.5f + gap * 0.5f
-            val startY = cy - (cell * totalRows) * 0.5f + gap * 0.5f
+            val baseCell = minOf(availW / artCols, availH / artRows)
+            val hasCamera = item.camera != null && item.camera.keyframes.size >= 2
+            val camZoom = if (hasCamera) state.camZoom.coerceIn(PixelBoardLimits.MIN_CAMERA_ZOOM, PixelBoardLimits.MAX_CAMERA_ZOOM) else 1f
+            val cell = baseCell * camZoom
+            val gap = (cell * 0.14f).coerceIn(0.25f, 1.35f * density)
+            val dotSize = (cell - gap).coerceAtLeast(0.65f)
             val dotCorner = when (item.style) {
                 PixelRenderStyle.LCD_SQUARE -> 0f
                 PixelRenderStyle.LCD_ROUND -> dotSize * 0.22f
                 PixelRenderStyle.MATRIX_DOT -> dotSize * 0.5f
             }
-
             val rows = grid.frames[state.frameIndex].rows
-            for (r in 0 until totalRows) {
-                val artR = r - rowOffset
-                val artRowStr = if (artR in 0 until rows.size) rows[artR] else null
-                val top = startY + r * cell
-                val bottom = top + dotSize
-                for (c in 0 until totalCols) {
-                    val artC = c - colOffset
-                    val isOn = artRowStr != null && artC in 0 until artRowStr.length && artRowStr[artC] == '#'
-                    val left = startX + c * cell
-                    val paint = if (isOn) onPaint else offPaint
-                    if (dotCorner == 0f) {
-                        canvas.drawRect(left, top, left + dotSize, bottom, paint)
-                    } else if (item.style == PixelRenderStyle.MATRIX_DOT) {
-                        canvas.drawCircle(left + dotSize * 0.5f, top + dotSize * 0.5f, dotCorner, paint)
-                    } else {
-                        dotRect.set(left, top, left + dotSize, bottom)
-                        canvas.drawRoundRect(dotRect, dotCorner, dotCorner, paint)
+
+            if (!hasCamera) {
+                val totalCols = (availW / cell).toInt().coerceAtLeast(artCols)
+                val totalRows = (availH / cell).toInt().coerceAtLeast(artRows)
+                val colOffset = (totalCols - artCols) / 2
+                val rowOffset = (totalRows - artRows) / 2
+                val startX = cx - (cell * totalCols) * 0.5f + gap * 0.5f
+                val startY = cy - (cell * totalRows) * 0.5f + gap * 0.5f
+                val drawOffDots = cell >= 2.2f
+                for (r in 0 until totalRows) {
+                    val artR = r - rowOffset
+                    val artRowStr = if (artR in 0 until rows.size) rows[artR] else null
+                    val top = startY + r * cell
+                    val bottom = top + dotSize
+                    for (c in 0 until totalCols) {
+                        val artC = c - colOffset
+                        val isOn = artRowStr != null && artC in 0 until artRowStr.length && artRowStr[artC] == '#'
+                        if (!isOn && !drawOffDots) continue
+                        val left = startX + c * cell
+                        val paint = if (isOn) onPaint else offPaint
+                        if (dotCorner == 0f) {
+                            canvas.drawRect(left, top, left + dotSize, bottom, paint)
+                        } else if (item.style == PixelRenderStyle.MATRIX_DOT) {
+                            canvas.drawCircle(left + dotSize * 0.5f, top + dotSize * 0.5f, dotCorner, paint)
+                        } else {
+                            dotRect.set(left, top, left + dotSize, bottom)
+                            canvas.drawRoundRect(dotRect, dotCorner, dotCorner, paint)
+                        }
+                    }
+                }
+            } else {
+                val artPixelW = artCols * cell
+                val artPixelH = artRows * cell
+                val originX = if (artPixelW <= availW) {
+                    cx - artPixelW * 0.5f
+                } else {
+                    (cx - state.camCx * artPixelW).coerceIn(availLeft + availW - artPixelW, availLeft)
+                }
+                val originY = if (artPixelH <= availH) {
+                    cy - artPixelH * 0.5f
+                } else {
+                    (cy - state.camCy * artPixelH).coerceIn(availTop + availH - artPixelH, availTop)
+                }
+                val cMin = kotlin.math.floor(((availLeft - originX) / cell).toDouble()).toInt().coerceIn(0, artCols - 1)
+                val cMax = kotlin.math.ceil(((availLeft + availW - originX) / cell).toDouble()).toInt().coerceIn(0, artCols - 1)
+                val rMin = kotlin.math.floor(((availTop - originY) / cell).toDouble()).toInt().coerceIn(0, artRows - 1)
+                val rMax = kotlin.math.ceil(((availTop + availH - originY) / cell).toDouble()).toInt().coerceIn(0, artRows - 1)
+                val drawOffDots = cell >= 2.2f
+                val halfGap = gap * 0.5f
+                for (r in rMin..rMax) {
+                    val artRowStr = if (r in 0 until rows.size) rows[r] else null
+                    val top = originY + r * cell + halfGap
+                    val bottom = top + dotSize
+                    for (c in cMin..cMax) {
+                        val isOn = artRowStr != null && c in 0 until artRowStr.length && artRowStr[c] == '#'
+                        if (!isOn && !drawOffDots) continue
+                        val left = originX + c * cell + halfGap
+                        val paint = if (isOn) onPaint else offPaint
+                        if (dotCorner == 0f) {
+                            canvas.drawRect(left, top, left + dotSize, bottom, paint)
+                        } else if (item.style == PixelRenderStyle.MATRIX_DOT) {
+                            canvas.drawCircle(left + dotSize * 0.5f, top + dotSize * 0.5f, dotCorner, paint)
+                        } else {
+                            dotRect.set(left, top, left + dotSize, bottom)
+                            canvas.drawRoundRect(dotRect, dotCorner, dotCorner, paint)
+                        }
                     }
                 }
             }
@@ -553,6 +619,74 @@ class PixelKeycapRenderer(
         const val CHANNEL_SWITCH_CLOSE_MS = 190L
 
         const val CRT_TICK_MS = 16L
+        const val CAMERA_TICK_MS = 24L
+
+        data class CameraPose(
+            val cx: Float,
+            val cy: Float,
+            val zoom: Float,
+        )
+
+        private fun easeInOutCubic(t: Float): Float {
+            val c = t.coerceIn(0f, 1f)
+            return if (c < 0.5f) 4f * c * c * c else 1f - ((-2f * c + 2f) * (-2f * c + 2f) * (-2f * c + 2f)) / 2f
+        }
+
+        private fun fillCameraState(
+            camera: PixelCameraSpec?,
+            steadyElapsedMs: Long,
+            out: MutableFrameState,
+        ) {
+            if (camera == null || camera.keyframes.isEmpty()) {
+                out.camCx = 0.5f
+                out.camCy = 0.5f
+                out.camZoom = 1f
+                return
+            }
+            val kfs = camera.keyframes
+            if (kfs.size == 1) {
+                out.camCx = kfs[0].cx
+                out.camCy = kfs[0].cy
+                out.camZoom = kfs[0].zoom
+                return
+            }
+            val totalSpan = kfs.last().atMs.toLong()
+            val tMs = when {
+                totalSpan <= 0L -> 0L
+                camera.loop -> steadyElapsedMs.coerceAtLeast(0L) % totalSpan
+                else -> steadyElapsedMs.coerceIn(0L, totalSpan)
+            }
+            if (tMs <= kfs.first().atMs.toLong()) {
+                out.camCx = kfs.first().cx
+                out.camCy = kfs.first().cy
+                out.camZoom = kfs.first().zoom
+                return
+            }
+            for (i in 1 until kfs.size) {
+                val k0 = kfs[i - 1]
+                val k1 = kfs[i]
+                val t1 = k1.atMs.toLong()
+                if (tMs <= t1) {
+                    val t0 = k0.atMs.toLong()
+                    val span = (t1 - t0).coerceAtLeast(1L)
+                    val e = easeInOutCubic((tMs - t0).toFloat() / span.toFloat())
+                    out.camCx = k0.cx + (k1.cx - k0.cx) * e
+                    out.camCy = k0.cy + (k1.cy - k0.cy) * e
+                    out.camZoom = k0.zoom + (k1.zoom - k0.zoom) * e
+                    return
+                }
+            }
+            val last = kfs.last()
+            out.camCx = last.cx
+            out.camCy = last.cy
+            out.camZoom = last.zoom
+        }
+
+        fun evaluateCameraPose(camera: PixelCameraSpec?, steadyElapsedMs: Long): CameraPose {
+            val out = MutableFrameState()
+            fillCameraState(camera, steadyElapsedMs, out)
+            return CameraPose(cx = out.camCx, cy = out.camCy, zoom = out.camZoom)
+        }
 
         private fun easeOutCubic(t: Float): Float {
             val inv = 1f - t.coerceIn(0f, 1f)

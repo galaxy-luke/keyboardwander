@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://keyboardwander.kiliancraft.com/schemas/kw-pixel-v1.schema.json",
   "title": "Keyboard-Wander Declarative Pixel Art Pack (kw-pixel-v1)",
-  "description": "Zero-code, zero-network monochrome LCD pixel matrix pack format shared by Admin Studio, Android :pixel-board, and future iOS clients. Max file size: 262144 bytes (256 KiB).",
+  "description": "Zero-code, zero-network monochrome LCD pixel matrix pack format shared by Admin Studio, Android :pixel-board, and future iOS clients. Max file size: 262144 bytes (256 KiB); max canvas 96x96 with cols*rows <= 4096.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "pack_id", "version", "title", "items"],
@@ -41,8 +41,8 @@
       "additionalProperties": false,
       "required": ["cols", "rows"],
       "properties": {
-        "cols": { "type": "integer", "minimum": 3, "maximum": 32 },
-        "rows": { "type": "integer", "minimum": 3, "maximum": 12 }
+        "cols": { "type": "integer", "minimum": 3, "maximum": 96 },
+        "rows": { "type": "integer", "minimum": 3, "maximum": 96 }
       }
     },
     "items": {
@@ -83,12 +83,12 @@
           "cols": {
             "type": "integer",
             "minimum": 3,
-            "maximum": 32
+            "maximum": 96
           },
           "rows": {
             "type": "integer",
             "minimum": 3,
-            "maximum": 12
+            "maximum": 96
           },
           "fps": {
             "type": "integer",
@@ -118,10 +118,38 @@
             "items": {
               "type": "array",
               "minItems": 3,
-              "maxItems": 12,
+              "maxItems": 96,
               "items": {
                 "type": "string",
-                "pattern": "^[.#]{3,32}$"
+                "pattern": "^[.#]{3,96}$"
+              }
+            }
+          },
+          "camera": {
+            "type": "object",
+            "description": "Optional declarative virtual camera keyframes (zoom in / pan / zoom out) for large wide, square, or tall artworks. Runtime also enforces non-decreasing at_ms and cols*rows <= 4096.",
+            "additionalProperties": false,
+            "required": ["keyframes"],
+            "properties": {
+              "loop": {
+                "type": "boolean",
+                "default": false
+              },
+              "keyframes": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 12,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["at_ms", "cx", "cy", "zoom"],
+                  "properties": {
+                    "at_ms": { "type": "integer", "minimum": 0, "maximum": 60000 },
+                    "cx": { "type": "number", "minimum": 0, "maximum": 1 },
+                    "cy": { "type": "number", "minimum": 0, "maximum": 1 },
+                    "zoom": { "type": "number", "minimum": 1, "maximum": 8 }
+                  }
+                }
               }
             }
           },
@@ -131,8 +159,8 @@
             "additionalProperties": false,
             "required": ["cols", "rows", "frames"],
             "properties": {
-              "cols": { "type": "integer", "minimum": 3, "maximum": 32 },
-              "rows": { "type": "integer", "minimum": 3, "maximum": 12 },
+              "cols": { "type": "integer", "minimum": 3, "maximum": 96 },
+              "rows": { "type": "integer", "minimum": 3, "maximum": 96 },
               "frames": {
                 "type": "array",
                 "minItems": 1,
@@ -140,10 +168,10 @@
                 "items": {
                   "type": "array",
                   "minItems": 3,
-                  "maxItems": 12,
+                  "maxItems": 96,
                   "items": {
                     "type": "string",
-                    "pattern": "^[.#]{3,32}$"
+                    "pattern": "^[.#]{3,96}$"
                   }
                 }
               }

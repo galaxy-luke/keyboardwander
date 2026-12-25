@@ -735,3 +735,70 @@ body {
   .ps-field-grid.cols-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ps-field-grid .span3 { grid-column: span 2; }
 }
+
+/* Virtual Camera Panel */
+.ps-cam-card {
+  margin-top: 10px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+}
+
+.ps-cam-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.ps-cam-kf-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.ps-cam-kf-row {
+  display: grid;
+  grid-template-columns: auto repeat(4, minmax(0, 1fr)) auto;
+  gap: 6px;
+  align-items: center;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  cursor: pointer;
+}
+
+.ps-cam-kf-row.active {
+  border-color: #e11d48;
+  background: rgba(225, 29, 72, 0.06);
+}
+
+.ps-cam-kf-row label {
+  display: flex;
+  flex-direction: column;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--muted);
+  gap: 2px;
+}
+
+.ps-cam-kf-row input {
+  padding: 3px 5px;
+  font-size: 0.76rem;
+}
+
+.ps-cam-kf-tag {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .ps-cam-kf-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

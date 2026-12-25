@@ -266,4 +266,71 @@ class PixelBoardCoreTest {
         assertFalse(renderer.isActive(2000L + PixelKeycapRenderer.CHANNEL_SWITCH_CLOSE_MS))
         assertNull(renderer.activeItemIdForTest())
     }
+
+    @Test
+    fun largeCanvasBoundsAndVirtualCameraZoomPanZoomOutWorkStrictly() {
+        // 1. Wide 96x32 (3072 <= 4096) with zoom/pan/zoom-out camera passes
+        val wideRow = ".".repeat(96)
+        val wideRows = (0 until 32).joinToString(",") { "\"$wideRow\"" }
+        val wideJson = """{"schema":"kw-pixel-v1","pack_id":"cam-wide","version":"1.0.0","title":"Wide Cam",
+            "items":[{"id":"pano","name":"長卷","triggers":["長卷"],"cols":96,"rows":32,
+            "frames":[[$wideRows]],
+            "camera":{"loop":false,"keyframes":[
+              {"at_ms":0,"cx":0.15,"cy":0.5,"zoom":3.0},
+              {"at_ms":2000,"cx":0.85,"cy":0.5,"zoom":3.0},
+              {"at_ms":3000,"cx":0.5,"cy":0.5,"zoom":1.0}
+            ]}}]}"""
+        val wideRes = PixelPackParser.parse(wideJson)
+        assertNull(wideRes.error, wideRes.error)
+        val cam = wideRes.pack!!.items.first().camera!!
+        assertFalse(cam.loop)
+        assertEquals(3, cam.keyframes.size)
+
+        // 2. Tall 32x96 (3072 <= 4096) passes
+        val tallRow = ".".repeat(32)
+        val tallRows = (0 until 96).joinToString(",") { "\"$tallRow\"" }
+        val tallJson = """{"schema":"kw-pixel-v1","pack_id":"cam-tall","version":"1.0.0","title":"Tall Cam",
+            "items":[{"id":"tower","name":"高塔","triggers":["高塔"],"cols":32,"rows":96,
+            "frames":[[$tallRows]]}]}"""
+        assertNull(PixelPackParser.parse(tallJson).error)
+
+        // 3. Square 64x64 (4096 == 4096) passes; 96x96 (9216 > 4096) fails
+        val sqRow = ".".repeat(64)
+        val sqRows = (0 until 64).joinToString(",") { "\"$sqRow\"" }
+        val sqJson = """{"schema":"kw-pixel-v1","pack_id":"cam-sq","version":"1.0.0","title":"Sq",
+            "items":[{"id":"sq","name":"方圖","triggers":["方圖"],"cols":64,"rows":64,
+            "frames":[[$sqRows]]}]}"""
+        assertNull(PixelPackParser.parse(sqJson).error)
+
+        val hugeRow = ".".repeat(96)
+        val hugeRows = (0 until 96).joinToString(",") { "\"$hugeRow\"" }
+        val hugeJson = """{"schema":"kw-pixel-v1","pack_id":"cam-huge","version":"1.0.0","title":"Huge",
+            "items":[{"id":"huge","name":"太大","triggers":["太大"],"cols":96,"rows":96,
+            "frames":[[$hugeRows]]}]}"""
+        assertNotNull(PixelPackParser.parse(hugeJson).error)
+
+        // 4. Camera rejects non-monotonic at_ms, zoom > 8, < 2 keyframes, or unexpected key
+        val badTimeJson = wideJson.replace("""{"at_ms":2000""", """{"at_ms":1000""").replace("""{"at_ms":3000""", """{"at_ms":500""")
+        assertNotNull(PixelPackParser.parse(badTimeJson).error)
+        assertNotNull(PixelPackParser.parse(wideJson.replace("\"zoom\":3.0", "\"zoom\":9.5")).error)
+        assertNotNull(PixelPackParser.parse(wideJson.replace("\"cx\":0.15", "\"bad\":1,\"cx\":0.15")).error)
+
+        // 5. Camera interpolation: start, midpoint ease, final hold, and loop wrap
+        val p0 = PixelKeycapRenderer.evaluateCameraPose(cam, 0L)
+        assertEquals(0.15f, p0.cx, 0.001f)
+        assertEquals(3.0f, p0.zoom, 0.001f)
+
+        val pMid = PixelKeycapRenderer.evaluateCameraPose(cam, 1000L)
+        assertEquals(0.50f, pMid.cx, 0.001f)
+        assertEquals(3.0f, pMid.zoom, 0.001f)
+
+        val pEnd = PixelKeycapRenderer.evaluateCameraPose(cam, 5000L)
+        assertEquals(0.50f, pEnd.cx, 0.001f)
+        assertEquals(1.0f, pEnd.zoom, 0.001f)
+
+        val loopCam = cam.copy(loop = true)
+        val pLoop = PixelKeycapRenderer.evaluateCameraPose(loopCam, 3000L)
+        assertEquals(0.15f, pLoop.cx, 0.001f)
+        assertEquals(3.0f, pLoop.zoom, 0.001f)
+    }
 }

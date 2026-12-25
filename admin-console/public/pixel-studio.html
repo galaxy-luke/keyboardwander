@@ -178,12 +178,12 @@
 
           <div class="ps-field-grid cols-4" style="margin-top:10px;">
             <label>
-              <span>畫布寬 (3–32)</span>
-              <input id="psItemCols" type="number" min="3" max="32" />
+              <span>畫布寬 (3–96)</span>
+              <input id="psItemCols" type="number" min="3" max="96" />
             </label>
             <label>
-              <span>畫布高 (3–12)</span>
-              <input id="psItemRows" type="number" min="3" max="12" />
+              <span>畫布高 (3–96)</span>
+              <input id="psItemRows" type="number" min="3" max="96" />
             </label>
             <label>
               <span>速度 FPS (1–12)</span>
@@ -196,11 +196,13 @@
           </div>
 
           <div class="ps-preset-row">
-            <span class="ps-muted-sm">空白鍵尺寸：</span>
+            <span class="ps-muted-sm">畫布尺寸（單幀 ≤ 4096 格 · 目前 <strong id="psCellBudget">160</strong>）：</span>
             <button type="button" class="ps-chip-btn" data-grid="16x8">16×8 注音</button>
-            <button type="button" class="ps-chip-btn" data-grid="20x9">20×9 注音寬</button>
-            <button type="button" class="ps-chip-btn" data-grid="24x8">24×8 跑馬</button>
-            <button type="button" class="ps-chip-btn" data-grid="32x8">32×8 英文寬鍵</button>
+            <button type="button" class="ps-chip-btn" data-grid="32x8">32×8 英文寬</button>
+            <button type="button" class="ps-chip-btn" data-grid="96x32">96×32 超寬長卷</button>
+            <button type="button" class="ps-chip-btn" data-grid="48x48">48×48 方圖</button>
+            <button type="button" class="ps-chip-btn" data-grid="32x64">32×64 偏高</button>
+            <button type="button" class="ps-chip-btn" data-grid="32x96">32×96 超高直幅</button>
             <label class="ps-inline-select">
               <span>點陣風格</span>
               <select id="psItemStyle">
@@ -213,6 +215,39 @@
               <input id="psItemLoop" type="checkbox" checked />
               <span>循環播放</span>
             </label>
+          </div>
+
+          <!-- Virtual Camera (Zoom In / Pan / Zoom Out) Panel -->
+          <div class="ps-cam-card" id="psCamCard">
+            <div class="ps-cam-head">
+              <label class="ps-inline-check">
+                <input id="psCamEnabled" type="checkbox" />
+                <span>啟用虛擬攝影機運鏡（Zoom In → 上下／左右移動 → Zoom Out）</span>
+              </label>
+              <label class="ps-inline-check" id="psCamLoopWrap" hidden>
+                <input id="psCamLoop" type="checkbox" />
+                <span>循環重播運鏡</span>
+              </label>
+              <label class="ps-inline-check" id="psCamDragWrap" hidden>
+                <input id="psCamDragMode" type="checkbox" />
+                <span>畫布拖曳鏡頭紅框</span>
+              </label>
+            </div>
+            <div id="psCamControls" hidden>
+              <div class="ps-preset-row" style="margin-top:6px;">
+                <span class="ps-muted-sm">一鍵運鏡範本：</span>
+                <button type="button" class="ps-chip-btn" data-cam-preset="top_down">特寫上→下→全景</button>
+                <button type="button" class="ps-chip-btn" data-cam-preset="bottom_up">特寫下→上→全景</button>
+                <button type="button" class="ps-chip-btn" data-cam-preset="left_right">特寫左→右→全景</button>
+                <button type="button" class="ps-chip-btn" data-cam-preset="right_left">特寫右→左→全景</button>
+                <button type="button" class="ps-chip-btn" data-cam-preset="center_zoom_out">特寫置中→全景</button>
+                <button type="button" class="ps-chip-btn" id="psCamAddKfBtn">+ 新增關鍵影格</button>
+              </div>
+              <div id="psCamKfList" class="ps-cam-kf-list"></div>
+              <div class="ps-muted-sm" style="margin-top:4px;">
+                提示：偏高圖（例 32×64 / 32×96）可把 Zoom 調高到 4–7× 讓寬度撐滿空白鍵；勾選「畫布拖曳鏡頭紅框」即可直接用滑鼠／手指調整選中影格的對準位置。
+              </div>
+            </div>
           </div>
           <div class="ps-preset-row">
             <span class="ps-muted-sm">快捷秒數：</span>

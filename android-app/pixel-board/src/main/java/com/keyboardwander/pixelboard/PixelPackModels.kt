@@ -9,15 +9,20 @@ object PixelBoardLimits {
     const val MAX_PACK_BYTES = 262_144 // 256 KiB
     const val MAX_ITEMS = 200
     const val MIN_COLS = 3
-    const val MAX_COLS = 32
+    const val MAX_COLS = 96
     const val MIN_ROWS = 3
-    const val MAX_ROWS = 12
+    const val MAX_ROWS = 96
+    const val MAX_FRAME_CELLS = 4_096
     const val MAX_FRAMES = 16
     const val MIN_FPS = 1
     const val MAX_FPS = 12
     const val MIN_DURATION_MS = 600
     const val MAX_DURATION_MS = 60_000
     const val PERSISTENT_DURATION_MS = -1
+    const val MIN_CAMERA_KEYFRAMES = 2
+    const val MAX_CAMERA_KEYFRAMES = 12
+    const val MIN_CAMERA_ZOOM = 1.0f
+    const val MAX_CAMERA_ZOOM = 8.0f
     const val MAX_TRIGGERS = 16
     const val MAX_TRIGGER_LEN = 16
 
@@ -50,6 +55,18 @@ data class PixelGridVariant(
     val frames: List<PixelFrame>,
 )
 
+data class PixelCameraKeyframe(
+    val atMs: Int,
+    val cx: Float,
+    val cy: Float,
+    val zoom: Float,
+)
+
+data class PixelCameraSpec(
+    val loop: Boolean,
+    val keyframes: List<PixelCameraKeyframe>,
+)
+
 data class PixelItem(
     val id: String,
     val name: String,
@@ -63,6 +80,7 @@ data class PixelItem(
     val style: PixelRenderStyle,
     val frames: List<PixelFrame>,
     val enVariant: PixelGridVariant? = null,
+    val camera: PixelCameraSpec? = null,
 ) {
     /** Returns the English wide-space variant if explicitly defined, otherwise shares the main Zhuyin artwork. */
     fun resolveGrid(isEnglishSpace: Boolean): PixelGridVariant =
