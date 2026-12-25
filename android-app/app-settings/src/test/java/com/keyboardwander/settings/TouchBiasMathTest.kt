@@ -127,6 +127,7 @@ class TouchBiasMathTest {
         assertTrue(TouchBiasMath.formatDualProgressBadge(true, false).contains("1/2"))
         assertTrue(TouchBiasMath.formatDualProgressBadge(false, true).contains("1/2"))
         assertTrue(TouchBiasMath.formatDualProgressBadge(true, true).contains("2/2"))
+        assertTrue(TouchBiasMath.formatDualProgressBadge(true, true).contains("「套用」"))
 
         val zhDx = Array(12) { floatArrayOf(1.5f, 1.5f) }
         val enDx = Array(12) { floatArrayOf(4.5f, 4.5f) }

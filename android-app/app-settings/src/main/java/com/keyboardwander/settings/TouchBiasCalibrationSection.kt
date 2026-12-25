@@ -1,5 +1,7 @@
 package com.keyboardwander.settings
 
+import android.animation.ArgbEvaluator
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.Dialog
 import android.content.Context
@@ -197,7 +199,7 @@ internal object TouchBiasMath {
     }
 
     fun formatDualProgressBadge(zhDone: Boolean, enDone: Boolean): String = when {
-        zhDone && enDone -> "✓ 進度 2/2：注音＋英文皆已完成！請點「套用雙盤 12 區補償」"
+        zhDone && enDone -> "✓ 進度 2/2：注音＋英文皆已完成！請點「套用」"
         zhDone -> "★ 進度 1/2：注音已完成！請點「② 英文 QWERTY」繼續測試第 2 種鍵盤"
         enDone -> "★ 進度 1/2：英文已完成！請點「① 注音 4×10」補測第 2 種鍵盤"
         else -> "★ 需測試 2 種鍵盤（0/2）：請依序完成 ① 注音 4×10 ＋ ② 英文 QWERTY"
@@ -631,12 +633,16 @@ internal class TouchBiasCalibrationSection(
                 orientation = LinearLayout.VERTICAL
                 setBackgroundColor(p.imeBg)
                 filterTouchesWhenObscured = true
+                clipChildren = false
+                clipToPadding = false
             }
 
             val header = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(12f), dp(10f), dp(12f), dp(8f))
                 setBackgroundColor(p.candPrimaryBg)
+                clipChildren = false
+                clipToPadding = false
             }
 
             val topRow = LinearLayout(context).apply {
@@ -725,29 +731,178 @@ internal class TouchBiasCalibrationSection(
                 setPadding(0, dp(5f), 0, 0)
             }
 
-            val actionRow = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.END
-                setPadding(0, dp(6f), 0, 0)
-            }
-            val cancelBtn = makeChip("取消", active = false)
-            val resetBtn = makeChip("重測本盤", active = false)
-            val nextLayoutBtn = makeChip("下一步：測 ② 英文 →", active = true).apply {
-                visibility = View.GONE
-                setTextColor(Color.WHITE)
-                (background as? GradientDrawable)?.apply {
-                    setColor(Color.parseColor("#FF2E78"))
-                    setStroke(0, 0)
+            fun makeActionButton(
+                label: String,
+                bgColor: Int,
+                strokeColor: Int,
+                strokeDp: Float,
+                textColor: Int,
+                textSp: Float = 12.5f,
+            ): TextView = TextView(context).apply {
+                text = label
+                gravity = Gravity.CENTER
+                maxLines = 1
+                includeFontPadding = false
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp)
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(textColor)
+                setPadding(dp(8f), dp(10f), dp(8f), dp(10f))
+                minHeight = dp(42f)
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(10f).toFloat()
+                    setColor(bgColor)
+                    if (strokeDp > 0f) {
+                        setStroke(dp(strokeDp), strokeColor)
+                    }
                 }
             }
-            val applyBtn = makeChip("套用 12 區補償", active = true).apply {
-                isEnabled = false
-                alpha = 0.42f
+
+            val argbEval = ArgbEvaluator()
+            var applyPulseAnim: ValueAnimator? = null
+            var nextPulseAnim: ValueAnimator? = null
+
+            fun stopPulse(view: View, anim: ValueAnimator?, baseElevDp: Float = 0f) {
+                anim?.cancel()
+                view.scaleX = 1f
+                view.scaleY = 1f
+                view.elevation = dp(baseElevDp).toFloat()
             }
-            actionRow.addView(cancelBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6f) })
-            actionRow.addView(resetBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6f) })
-            actionRow.addView(nextLayoutBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6f) })
-            actionRow.addView(applyBtn)
+
+            fun startBreathingPulse(
+                view: TextView,
+                baseBg: Int,
+                peakBg: Int,
+                baseStroke: Int,
+                peakStroke: Int,
+                baseStrokeDp: Float,
+                peakStrokeDp: Float,
+                peakScale: Float,
+                baseElevDp: Float,
+                peakElevDp: Float,
+            ): ValueAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 720L
+                repeatMode = ValueAnimator.REVERSE
+                repeatCount = ValueAnimator.INFINITE
+                addUpdateListener { va ->
+                    val f = va.animatedValue as Float
+                    val s = 1f + (peakScale - 1f) * f
+                    view.scaleX = s
+                    view.scaleY = s
+                    view.elevation = dp(baseElevDp + (peakElevDp - baseElevDp) * f).toFloat()
+                    val bg = argbEval.evaluate(f, baseBg, peakBg) as Int
+                    val st = argbEval.evaluate(f, baseStroke, peakStroke) as Int
+                    (view.background as? GradientDrawable)?.apply {
+                        setColor(bg)
+                        setStroke(dp(baseStrokeDp + (peakStrokeDp - baseStrokeDp) * f), st)
+                    }
+                }
+                start()
+            }
+
+            fun styleApplyButton(btn: TextView, doneCount: Int) {
+                btn.text = "套用"
+                val bg: Int
+                val stroke: Int
+                val strokeDp: Float
+                val fg: Int
+                val elevDp: Float
+                when (doneCount) {
+                    2 -> {
+                        bg = if (p.isDark) Color.parseColor("#10B981") else Color.parseColor("#059669")
+                        stroke = if (p.isDark) Color.parseColor("#D1FAE5") else Color.parseColor("#A7F3D0")
+                        strokeDp = 1.6f
+                        fg = Color.WHITE
+                        elevDp = 2.5f
+                    }
+                    1 -> {
+                        bg = if (p.isDark) Color.parseColor("#0D9488") else Color.parseColor("#0F766E")
+                        stroke = if (p.isDark) Color.parseColor("#5EEAD4") else Color.parseColor("#115E59")
+                        strokeDp = 1.2f
+                        fg = Color.WHITE
+                        elevDp = 1f
+                    }
+                    else -> {
+                        bg = if (p.isDark) Color.parseColor("#2A3937") else Color.parseColor("#E2E8F0")
+                        stroke = if (p.isDark) Color.parseColor("#4B5F5C") else Color.parseColor("#94A3B8")
+                        strokeDp = 1.2f
+                        fg = if (p.isDark) Color.parseColor("#7F9591") else Color.parseColor("#64748B")
+                        elevDp = 0f
+                    }
+                }
+                btn.isEnabled = doneCount > 0
+                btn.alpha = 1f
+                btn.elevation = dp(elevDp).toFloat()
+                btn.setTextColor(fg)
+                (btn.background as? GradientDrawable)?.apply {
+                    setColor(bg)
+                    setStroke(dp(strokeDp), stroke)
+                }
+            }
+
+            val nextLayoutBtn = makeActionButton(
+                label = "下一步：測 ② 英文 →",
+                bgColor = Color.parseColor("#FF2E78"),
+                strokeColor = Color.WHITE,
+                strokeDp = 1.5f,
+                textColor = Color.WHITE,
+                textSp = 13.5f,
+            ).apply {
+                visibility = View.GONE
+                elevation = dp(2f).toFloat()
+            }
+
+            val actionRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(8f), 0, dp(2f))
+                clipChildren = false
+                clipToPadding = false
+            }
+            val cancelBtn = makeActionButton(
+                label = "取消",
+                bgColor = if (p.isDark) Color.parseColor("#233230") else Color.parseColor("#F1F5F9"),
+                strokeColor = if (p.isDark) Color.parseColor("#64748B") else Color.parseColor("#94A3B8"),
+                strokeDp = 1.4f,
+                textColor = if (p.isDark) Color.parseColor("#E2E8F0") else Color.parseColor("#334155"),
+                textSp = 13f,
+            )
+            val resetBtn = makeActionButton(
+                label = "重新測驗鍵盤感應",
+                bgColor = if (p.isDark) Color.parseColor("#3A2B18") else Color.parseColor("#FFFBEB"),
+                strokeColor = if (p.isDark) Color.parseColor("#F59E0B") else Color.parseColor("#D97706"),
+                strokeDp = 1.5f,
+                textColor = if (p.isDark) Color.parseColor("#FCD34D") else Color.parseColor("#B45309"),
+                textSp = 12.5f,
+            )
+            val applyBtn = makeActionButton(
+                label = "套用",
+                bgColor = if (p.isDark) Color.parseColor("#2A3937") else Color.parseColor("#E2E8F0"),
+                strokeColor = if (p.isDark) Color.parseColor("#4B5F5C") else Color.parseColor("#94A3B8"),
+                strokeDp = 1.2f,
+                textColor = if (p.isDark) Color.parseColor("#7F9591") else Color.parseColor("#64748B"),
+                textSp = 13.5f,
+            ).apply {
+                isEnabled = false
+            }
+
+            fun stopAllActionPulses(applyBaseElevDp: Float = 0f, nextBaseElevDp: Float = 0f) {
+                stopPulse(applyBtn, applyPulseAnim, applyBaseElevDp)
+                applyPulseAnim = null
+                stopPulse(nextLayoutBtn, nextPulseAnim, nextBaseElevDp)
+                nextPulseAnim = null
+            }
+            actionRow.addView(
+                cancelBtn,
+                LinearLayout.LayoutParams(0, dp(42f), 0.85f).apply { marginEnd = dp(6f) },
+            )
+            actionRow.addView(
+                resetBtn,
+                LinearLayout.LayoutParams(0, dp(42f), 1.9f).apply { marginEnd = dp(6f) },
+            )
+            actionRow.addView(
+                applyBtn,
+                LinearLayout.LayoutParams(0, dp(42f), 0.95f),
+            )
 
             header.addView(topRow)
             header.addView(
@@ -766,6 +921,13 @@ internal class TouchBiasCalibrationSection(
                 ).apply { topMargin = dp(4f) },
             )
             header.addView(hintTv)
+            header.addView(
+                nextLayoutBtn,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    dp(42f),
+                ).apply { topMargin = dp(8f) },
+            )
             header.addView(actionRow)
             root.addView(header)
 
@@ -824,26 +986,52 @@ internal class TouchBiasCalibrationSection(
 
                 pendingResult = recomputeMergedResult()
                 val doneCount = (if (zhDone) 1 else 0) + (if (enDone) 1 else 0)
+                stopAllActionPulses(
+                    applyBaseElevDp = if (doneCount == 2) 2.5f else if (doneCount == 1) 1f else 0f,
+                    nextBaseElevDp = if (doneCount == 1) 2f else 0f,
+                )
+                styleApplyButton(applyBtn, doneCount)
                 when (doneCount) {
                     2 -> {
                         nextLayoutBtn.visibility = View.GONE
-                        applyBtn.text = "套用雙盤補償 (2/2)"
-                        applyBtn.isEnabled = true
-                        applyBtn.alpha = 1f
+                        val baseBg = if (p.isDark) Color.parseColor("#10B981") else Color.parseColor("#059669")
+                        val peakBg = if (p.isDark) Color.parseColor("#34D399") else Color.parseColor("#10B981")
+                        val baseStroke = if (p.isDark) Color.parseColor("#D1FAE5") else Color.parseColor("#A7F3D0")
+                        applyPulseAnim = startBreathingPulse(
+                            view = applyBtn,
+                            baseBg = baseBg,
+                            peakBg = peakBg,
+                            baseStroke = baseStroke,
+                            peakStroke = Color.WHITE,
+                            baseStrokeDp = 1.6f,
+                            peakStrokeDp = 3.0f,
+                            peakScale = 1.07f,
+                            baseElevDp = 2.5f,
+                            peakElevDp = 7f,
+                        )
                     }
                     1 -> {
                         val goEn = !enDone
                         nextLayoutBtn.text = if (goEn) "下一步：測 ② 英文 →" else "下一步：測 ① 注音 →"
+                        val baseBg = if (goEn) Color.parseColor("#FF6B1A") else Color.parseColor("#FF2E78")
+                        val peakBg = if (goEn) Color.parseColor("#FB923C") else Color.parseColor("#FF5C93")
+                        (nextLayoutBtn.background as? GradientDrawable)?.setColor(baseBg)
                         nextLayoutBtn.visibility = View.VISIBLE
-                        applyBtn.text = "先套用 (1/2)"
-                        applyBtn.isEnabled = true
-                        applyBtn.alpha = 0.92f
+                        nextPulseAnim = startBreathingPulse(
+                            view = nextLayoutBtn,
+                            baseBg = baseBg,
+                            peakBg = peakBg,
+                            baseStroke = Color.parseColor("#FFE4E6"),
+                            peakStroke = Color.WHITE,
+                            baseStrokeDp = 1.5f,
+                            peakStrokeDp = 2.8f,
+                            peakScale = 1.028f,
+                            baseElevDp = 2f,
+                            peakElevDp = 6f,
+                        )
                     }
                     else -> {
                         nextLayoutBtn.visibility = View.GONE
-                        applyBtn.text = "套用 12 區補償"
-                        applyBtn.isEnabled = false
-                        applyBtn.alpha = 0.42f
                     }
                 }
             }
@@ -885,7 +1073,7 @@ internal class TouchBiasCalibrationSection(
                     val bothDone = zhDone && enDone
                     val merged = pendingResult ?: doneRes
                     guideHeadlineTv.text = if (bothDone) {
-                        "✓ 注音＋英文（2/2）都已測完！請點「套用雙盤補償」生效"
+                        "✓ 注音＋英文（2/2）都已測完！請點「套用」生效"
                     } else if (activeIsEn) {
                         "✓ 英文已測完（1/2）！請點「下一步：測 ① 注音 →」完成第 2 種"
                     } else {
@@ -1009,7 +1197,10 @@ internal class TouchBiasCalibrationSection(
             if (act != null) {
                 val shown = SettingsFeedbackGuard.showManagedDialog(
                     activity = act,
-                    onDismiss = { calView.stopPulse() },
+                    onDismiss = {
+                        stopAllActionPulses()
+                        calView.stopPulse()
+                    },
                     bypassCooldown = bypassCooldown,
                 ) { dialog }
                 if (shown != null) {
@@ -1018,6 +1209,10 @@ internal class TouchBiasCalibrationSection(
                     calView.startPulse()
                 }
             } else {
+                dialog.setOnDismissListener {
+                    stopAllActionPulses()
+                    calView.stopPulse()
+                }
                 dialog.show()
                 applyFullWidthBottomWindow()
                 styleToggle(false)
