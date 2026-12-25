@@ -356,3 +356,62 @@ python photo_to_kwpixel.py logo.png --cols 24 --rows 10 --mode threshold --thres
 - [ ] 若含 `en_variant`：已於工作室右側切換「英文寬空白鍵」確認比例不裁切
 - [ ] 已播放 **`▶ CRT 開關機`** 與 **「空白鍵液晶觸發實測」**，確認縮放流暢且無孤立雜點
 - [ ] 若發布雲端 R2：`version` 已遞增且授權標示正確、無個資或侵權內容
+
+---
+
+## 8. 直接貼給 AI 的動畫製作 Prompt 模板
+
+> **最佳做法**：把本檔案（`docs/08-Pixel-Board-Animation-and-Camera-Spec.md`）整份附上給 AI，再貼上下列任一模板填空即可。產出後直接匯入後台 **像素畫板工作室**，若驗證亮綠燈 **`PASS`** 且右側預覽效果滿意就能立刻匯出或推播。
+
+### 模板 A：從文字主題生成多格點陣動畫（含選用運鏡）
+
+```text
+請嚴格依照附件 docs/08-Pixel-Board-Animation-and-Camera-Spec.md 的 kw-pixel-v1 規範，幫我製作一組黑白液晶點陣動畫 JSON。
+
+【製作需求】
+- pack_id：<小寫英數與連字號，例如 my-cute-pack-v1>
+- version：1.0.0
+- title：<圖包標題>
+- 圖案名稱 name：<顯示名稱>
+- id：<小寫英數與底線>
+- 觸發詞 triggers：<2–4 個 2–6 字詞，避免高頻單字>
+- 畫布尺寸 cols × rows：<例如 16×10、32×64（偏高）、96×32（超寬）或 48×48（方圖）>
+- 影格數 frames：<1..16，建議簡單圖 2–6 格、大圖 1–2 格>
+- fps：<1..12>｜duration_ms：<600..60000>｜loop：<true/false>
+- pixel_style：<lcd_square / lcd_round / matrix_dot>
+- 運鏡 camera：<不需要則填「無」；需要則指定「上→下→全景 / 下→上→全景 / 左→右→全景 / 特寫置中→全景」>
+- 畫面主題描述：<具體描繪造型與每一格的動作變化>
+
+【硬性輸出限制（違反任一項 App 會拒收）】
+1. 僅輸出合法純 JSON（不可夾雜註解、尾隨逗號或省略號）。
+2. 嚴格遵守 additionalProperties: false，不可自創未列出的欄位。
+3. 所有識別碼／名稱／triggers 不可含前後空白，triggers 不可重複。
+4. cols 與 rows 須介於 3..96，且 cols * rows <= 4096；每格陣列長度嚴格等於 rows，每列字串長度嚴格等於 cols，字元僅限 '.'（暗）與 '#'（亮）。
+5. 若含 camera：keyframes 須 2..12 個、at_ms 單調不遞減（0..60000）、cx/cy ∈ [0, 1]、zoom ∈ [1, 8]。
+6. 輸出前請自行逐列核對字串長度、列數與總格數，並回報檢查結果。
+```
+
+### 模板 B：提供照片／圖片，請 AI 協助前處理轉檔
+
+```text
+請依照 docs/08-Pixel-Board-Animation-and-Camera-Spec.md 第 5 節「照片／插圖轉黑白點陣像素工作流」，使用本機 Python（Pillow）幫我把附加圖片轉成 kw-pixel-v1 JSON：
+
+- 目標尺寸：<例：32×64 偏高直幅 / 64×64 方圖 / 96×32 超寬長卷>
+- 二值化模式：<threshold（Logo/剪影）/ bayer（復古網點）/ floyd（寫實人像）>
+- 對比度：<建議 1.3–1.8>｜是否反白：<否 / 是>
+- triggers：<2–4 個觸發詞>
+- 運鏡 camera：<無 / top_down / bottom_up / left_right>
+
+產出 JSON 後，請同時用文字預覽確認輪廓清楚、清除邊緣 1 格孤點，並驗證符合 kw-pixel-v1 格式與 <= 256 KiB。
+```
+
+### 模板 C：交給 AI 審查／修復既有 JSON 圖包
+
+```text
+請對照 docs/08-Pixel-Board-Animation-and-Camera-Spec.md 檢查這份 .kwpixel.json：
+1. 驗證是否含未允許欄位、前後空白、重複 triggers、超界尺寸或非遞減 camera.at_ms；
+2. 逐格核對每列字串長度 == cols、列數 == rows、僅含 '.' 與 '#'；
+3. 確認 UTF-8 位元組數 <= 262,144；
+4. 若有任何錯誤請列出原因並輸出修正後的完整 JSON。
+```
+
