@@ -2584,3 +2584,102 @@ textarea { min-block-size: 128px; resize: vertical; }
     border: 1px solid var(--border);
   }
 }
+
+/* Unit 7: One-Handed & Floating Mode opt-in guide (Toolbar + [123] Quick-Flick) */
+.mode-badge-teal {
+  border-color: #0E7490;
+  color: #0E7490;
+  background: rgba(14, 116, 144, 0.08);
+}
+:root[data-theme="dark"] .mode-badge-teal {
+  border-color: #2DD4BF;
+  color: #5EEAD4;
+  background: rgba(45, 212, 191, 0.12);
+}
+.mode-banner-mock {
+  width: 100%;
+  max-width: 240px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  color: #FFFFFF;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  line-height: 1.32;
+}
+.mode-banner-mock strong {
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+.mode-banner-mock span {
+  font-size: 0.68rem;
+  opacity: 0.92;
+}
+.mode-banner-teal {
+  background: linear-gradient(90deg, #0E7490, #0F766E);
+  border: 1.5px solid #5EEAD4;
+}
+:root[data-theme="dark"] .mode-banner-teal {
+  background: linear-gradient(90deg, #0F3F4E, #115E59);
+  border-color: #2DD4BF;
+}
+.mode-banner-violet {
+  background: linear-gradient(90deg, #6D28D9, #4338CA);
+  border: 1.5px solid #C4B5FD;
+}
+:root[data-theme="dark"] .mode-banner-violet {
+  background: linear-gradient(90deg, #311D5C, #252363);
+  border-color: #A78BFA;
+}
+.mode-switch-mock {
+  max-width: 248px;
+  min-height: 36px;
+  padding: 6px 10px;
+  gap: 8px;
+  font-size: 0.73rem;
+  text-align: left;
+}
+.mode-flick-mock {
+  max-width: 248px;
+  justify-content: center;
+  gap: 7px;
+  padding: 9px 8px;
+  flex-wrap: nowrap;
+}
+.mode-flick-center {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  font-weight: 800;
+  font-size: 0.78rem;
+  color: var(--text);
+}
+.mode-flick-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: #FFFFFF;
+  white-space: nowrap;
+}
+.mode-flick-chip.is-teal {
+  background: #0F766E;
+}
+:root[data-theme="dark"] .mode-flick-chip.is-teal {
+  background: #115E59;
+  border: 1px solid #2DD4BF;
+}
+.mode-flick-chip.is-violet {
+  background: #5B21B6;
+}
+:root[data-theme="dark"] .mode-flick-chip.is-violet {
+  background: #311D5C;
+  border: 1px solid #A78BFA;
+}
