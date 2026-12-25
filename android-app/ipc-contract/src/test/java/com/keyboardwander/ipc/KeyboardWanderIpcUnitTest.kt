@@ -840,7 +840,7 @@ class KeyboardWanderIpcUnitTest {
         val defaultPrefs = KeyboardWanderPrefs()
         assertFalse(defaultPrefs.pixelBoardDevUnlocked)
         assertFalse(defaultPrefs.pixelBoardEnabled)
-        assertEquals(0, defaultPrefs.pixelBoardDurationMs)
+        assertEquals(KeyboardWanderPrefs.PIXEL_BOARD_DURATION_PERSISTENT, defaultPrefs.pixelBoardDurationMs)
         val pbRoundTrip = KeyboardWanderPrefs.fromProperties(
             KeyboardWanderPrefs.toProperties(
                 defaultPrefs.copy(

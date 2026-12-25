@@ -703,13 +703,13 @@
         <div>
           <h2 style="margin:0 0 10px;font-size:1.05rem;">1. 產生未簽章清單草稿（供離線 <code>fk_signer</code> 雙簽）</h2>
           <label for="manifestVer">Manifest 版本號（單調遞增）</label>
-          <input id="manifestVer" type="number" value="2026122503" />
+          <input id="manifestVer" type="number" value="2026122504" />
           <label for="androidLatest" style="margin-top:8px;">Android 最新版本號</label>
-          <input id="androidLatest" value="1.5.35" />
+          <input id="androidLatest" value="1.5.36" />
           <label for="annTitle" style="margin-top:8px;">公告標題（繁中）</label>
-          <input id="annTitle" value="鍵盤漫遊 Keyboard-Wander 1.5.35 封測更新" />
+          <input id="annTitle" value="鍵盤漫遊 Keyboard-Wander 1.5.36 封測更新" />
           <label for="annBody" style="margin-top:8px;">公告內容</label>
-          <textarea id="annBody">新增 Gboard 風格「單手模式（左手／右手＋側邊展開／翻轉／調整 3 顆控制鈕）」與「漂浮模式（圓角懸浮卡＋底部自由拖曳把手＋背後畫面點擊穿透，免額外權限）」。工具列與 [123] 十字盤入口預設皆為關閉，由使用者自主啟用；設定頁內以海藍青與紫靛色漸層長卡片醒目呈現。</textarea>
+          <textarea id="annBody">最佳化設定版面：單手模式與漂浮模式雙色設定卡片改為預設收合不佔空間，從「基本」分頁點擊對應按鈕只展開那一張；並升級隱藏開發者像素白板支援預設常駐與 190ms 老電視 CRT 轉台過場。</textarea>
           <label for="hotfixId" style="margin-top:8px;">聲明式熱修 ID（僅旗標，絕不含可執行碼）</label>
           <input id="hotfixId" value="hf-20261221-01" />
           <label for="disableSocs" style="margin-top:8px;">停用硬體加速 SoC 清單（逗號分隔）</label>
@@ -1282,7 +1282,7 @@
         ctrl.className = "item-actions";
 
         const noteInput = document.createElement("input");
-        noteInput.placeholder = "處理備註（例：已於 v1.5.35 修復並通知）…";
+        noteInput.placeholder = "處理備註（例：已於 v1.5.36 修復並通知）…";
         noteInput.value = c.admin_note || "";
 
         const sel = document.createElement("select");

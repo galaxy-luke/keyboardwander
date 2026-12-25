@@ -815,7 +815,8 @@ class AdvancedSettingsSection(
         categoryExpanders[categoryId]?.invoke(true)
         return when (categoryId) {
             "offline_ai" -> offlineAiModelsSection.getAnchorView(sectionHint) ?: categoryCards[categoryId]
-            "ergonomics" -> if (sectionHint == "layout_modes") {
+            "ergonomics" -> if (sectionHint == "layout_modes" || sectionHint == "layout_one_handed" || sectionHint == "layout_floating") {
+                ergonomicsAndGesturesSection.expandLayoutMode(sectionHint)
                 ergonomicsAndGesturesSection.layoutModesAnchorView ?: categoryCards[categoryId]
             } else {
                 categoryCards[categoryId]

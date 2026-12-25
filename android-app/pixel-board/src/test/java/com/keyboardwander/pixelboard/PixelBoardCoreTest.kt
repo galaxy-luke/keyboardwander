@@ -205,4 +205,65 @@ class PixelBoardCoreTest {
         val parsedZhOnly = PixelPackParser.parse(noEnJson).pack!!.items.first()
         assertEquals(3, parsedZhOnly.resolveGrid(isEnglishSpace = true).cols)
     }
+
+    @Test
+    fun channelSwitchClosesPreviousItemThenOpensLatestAndRespectsSpaceCancel() {
+        fun item(id: String): PixelItem = PixelItem(
+            id = id,
+            name = id,
+            category = "custom",
+            triggers = listOf(id),
+            cols = 3,
+            rows = 3,
+            fps = 4,
+            durationMs = 2000,
+            loop = true,
+            style = PixelRenderStyle.LCD_SQUARE,
+            frames = listOf(PixelFrame(listOf("...", ".#.", "..."))),
+        )
+
+        val renderer = PixelKeycapRenderer(density = 1f)
+        val a = item("taiwan")
+        val b = item("pony")
+        val c = item("duck")
+
+        // 1. First persistent item starts immediately
+        renderer.play(a, nowUptimeMs = 1000L, durationOverrideMs = PixelBoardLimits.PERSISTENT_DURATION_MS)
+        assertEquals("taiwan", renderer.activeItemIdForTest())
+        assertTrue(renderer.isPersistentActive())
+        assertFalse(renderer.isChannelSwitchingForTest())
+
+        // 2. Second item triggers quick CRT close (~190ms) while keeping A visible
+        renderer.play(b, nowUptimeMs = 1500L, durationOverrideMs = PixelBoardLimits.PERSISTENT_DURATION_MS)
+        assertEquals("taiwan", renderer.activeItemIdForTest())
+        assertTrue(renderer.isChannelSwitchingForTest())
+        assertTrue(renderer.isPersistentActive())
+        assertEquals("playing", renderer.snapshotStats(1550L).stateCode)
+        assertTrue(renderer.nextTickDelayMs(1550L) in 1L..PixelKeycapRenderer.CRT_TICK_MS)
+
+        // 3. Rapid third item overwrites pending target without resetting close timer (no queue buildup)
+        renderer.play(c, nowUptimeMs = 1580L, durationOverrideMs = PixelBoardLimits.PERSISTENT_DURATION_MS)
+        assertEquals("taiwan", renderer.activeItemIdForTest())
+        assertTrue(renderer.isChannelSwitchingForTest())
+
+        // 4. Right before 190ms completes, still closing A
+        assertTrue(renderer.isActive(1689L))
+        assertEquals("taiwan", renderer.activeItemIdForTest())
+
+        // 5. At 190ms, promotes straight to latest item C in persistent mode
+        assertTrue(renderer.isActive(1690L))
+        assertEquals("duck", renderer.activeItemIdForTest())
+        assertFalse(renderer.isChannelSwitchingForTest())
+        assertTrue(renderer.isPersistentActive())
+        assertEquals(3L, renderer.snapshotStats(1700L).triggerCount)
+
+        // 6. Channel switch followed by Space tap cancels pending persistent item and finishes closing cleanly
+        renderer.play(a, nowUptimeMs = 2000L, durationOverrideMs = PixelBoardLimits.PERSISTENT_DURATION_MS)
+        assertTrue(renderer.isChannelSwitchingForTest())
+        assertTrue(renderer.requestGracefulClose(2050L))
+        assertFalse(renderer.isChannelSwitchingForTest())
+        assertFalse(renderer.isPersistentActive())
+        assertFalse(renderer.isActive(2000L + PixelKeycapRenderer.CHANNEL_SWITCH_CLOSE_MS))
+        assertNull(renderer.activeItemIdForTest())
+    }
 }

@@ -119,6 +119,14 @@ class PixelKeycapRenderer(
     @Volatile private var persistentMode: Boolean = false
     @Volatile private var startedAtMs: Long = 0L
 
+    // Channel-switch (1B) state: rapid CRT shutdown (~190ms) -> auto CRT power-on for latest item (0 queue/alloc)
+    @Volatile private var closingOverrideMs: Long = 0L
+    @Volatile private var closingStartedAtMs: Long = 0L
+    @Volatile private var pendingItem: PixelItem? = null
+    @Volatile private var pendingGrid: PixelGridVariant? = null
+    @Volatile private var pendingDurationMs: Long = 2200L
+    @Volatile private var pendingPersistent: Boolean = false
+
     // Zero-PII numeric telemetry counters (primitive fields -> 0 allocations in onDraw)
     @Volatile private var statTriggerCount: Long = 0L
     @Volatile private var statFrameDraws: Long = 0L
@@ -146,24 +154,77 @@ class PixelKeycapRenderer(
         isEnglishSpace: Boolean = false,
         durationOverrideMs: Int = 0,
     ) {
-        activeItem = item
-        activeGrid = item.resolveGrid(isEnglishSpace)
-        if (durationOverrideMs == PixelBoardLimits.PERSISTENT_DURATION_MS) {
-            persistentMode = true
-            activeDurationMs = Long.MAX_VALUE
+        val targetGrid = item.resolveGrid(isEnglishSpace)
+        val targetPersistent = durationOverrideMs == PixelBoardLimits.PERSISTENT_DURATION_MS
+        val targetDurationMs = if (targetPersistent) {
+            Long.MAX_VALUE
+        } else if (durationOverrideMs in PixelBoardLimits.MIN_DURATION_MS..PixelBoardLimits.MAX_DURATION_MS) {
+            durationOverrideMs.toLong()
         } else {
-            persistentMode = false
-            activeDurationMs = if (durationOverrideMs in PixelBoardLimits.MIN_DURATION_MS..PixelBoardLimits.MAX_DURATION_MS) {
-                durationOverrideMs.toLong()
-            } else {
-                item.durationMs.toLong().coerceIn(
-                    PixelBoardLimits.MIN_DURATION_MS.toLong(),
-                    PixelBoardLimits.MAX_DURATION_MS.toLong(),
-                )
-            }
+            item.durationMs.toLong().coerceIn(
+                PixelBoardLimits.MIN_DURATION_MS.toLong(),
+                PixelBoardLimits.MAX_DURATION_MS.toLong(),
+            )
         }
-        startedAtMs = nowUptimeMs
+
+        val hasVisibleActive = activeItem != null && activeGrid != null && (
+            closingOverrideMs > 0L ||
+                persistentMode ||
+                (nowUptimeMs - startedAtMs).coerceAtLeast(0L) < activeDurationMs
+            )
         statTriggerCount += 1L
+
+        if (!hasVisibleActive) {
+            clearPending()
+            closingOverrideMs = 0L
+            closingStartedAtMs = 0L
+            activeItem = item
+            activeGrid = targetGrid
+            persistentMode = targetPersistent
+            activeDurationMs = targetDurationMs
+            startedAtMs = nowUptimeMs
+            return
+        }
+
+        // Channel-switch (1B): always keep only the latest target and transition via quick CRT close -> open.
+        pendingItem = item
+        pendingGrid = targetGrid
+        pendingPersistent = targetPersistent
+        pendingDurationMs = targetDurationMs
+        if (closingOverrideMs <= 0L) {
+            closingOverrideMs = CHANNEL_SWITCH_CLOSE_MS
+            closingStartedAtMs = nowUptimeMs
+            persistentMode = false
+        }
+    }
+
+    private fun clearPending() {
+        pendingItem = null
+        pendingGrid = null
+        pendingPersistent = false
+        pendingDurationMs = 2200L
+    }
+
+    private fun promotePendingIfDue(nowUptimeMs: Long): Boolean {
+        val closeDur = closingOverrideMs
+        if (closeDur <= 0L) return false
+        val closeElapsed = (nowUptimeMs - closingStartedAtMs).coerceAtLeast(0L)
+        if (closeElapsed < closeDur) return false
+        val nextItem = pendingItem
+        val nextGrid = pendingGrid
+        closingOverrideMs = 0L
+        closingStartedAtMs = 0L
+        if (nextItem != null && nextGrid != null && nextGrid.frames.isNotEmpty()) {
+            activeItem = nextItem
+            activeGrid = nextGrid
+            persistentMode = pendingPersistent
+            activeDurationMs = pendingDurationMs
+            startedAtMs = nowUptimeMs
+            clearPending()
+            return true
+        }
+        dismiss()
+        return false
     }
 
     fun snapshotStats(nowUptimeMs: Long): RenderStats {
@@ -171,6 +232,7 @@ class PixelKeycapRenderer(
         val avgUs = if (draws > 0L) (statTotalDrawNs / draws) / 1000L else 0L
         val state = when {
             activeItem == null || activeGrid == null -> "idle"
+            closingOverrideMs > 0L -> "playing"
             persistentMode -> "persistent"
             (nowUptimeMs - startedAtMs).coerceAtLeast(0L) < activeDurationMs -> "playing"
             else -> "idle"
@@ -185,27 +247,35 @@ class PixelKeycapRenderer(
         )
     }
 
-    fun isPersistentActive(): Boolean = persistentMode && activeItem != null && activeGrid != null
+    fun isPersistentActive(): Boolean =
+        (persistentMode && activeItem != null && activeGrid != null) ||
+            (closingOverrideMs > 0L && pendingItem != null && pendingPersistent)
 
     /**
-     * Smoothly closes a persistent animation using the classic CRT TV shutdown sequence
-     * (screen -> horizontal line -> center dot -> off), starting immediately even if called
-     * during CRT power-on.
+     * Smoothly closes a persistent animation (or cancels a pending persistent channel switch)
+     * using the classic CRT TV shutdown sequence (screen -> horizontal line -> center dot -> off).
      */
     fun requestGracefulClose(nowUptimeMs: Long): Boolean {
-        if (!persistentMode || activeItem == null || activeGrid == null) return false
-        val rawElapsed = (nowUptimeMs - startedAtMs).coerceAtLeast(0L)
-        if (rawElapsed < OPEN_TOTAL_MS) {
-            startedAtMs = nowUptimeMs - OPEN_TOTAL_MS
-            activeDurationMs = OPEN_TOTAL_MS + CLOSE_TOTAL_MS
-        } else {
-            activeDurationMs = rawElapsed + CLOSE_TOTAL_MS
+        if (activeItem == null || activeGrid == null) return false
+        if (closingOverrideMs > 0L) {
+            if (pendingItem != null && pendingPersistent) {
+                clearPending()
+                return true
+            }
+            return false
         }
+        if (!persistentMode) return false
+        clearPending()
+        closingOverrideMs = CLOSE_TOTAL_MS
+        closingStartedAtMs = nowUptimeMs
         persistentMode = false
         return true
     }
 
     fun dismiss() {
+        clearPending()
+        closingOverrideMs = 0L
+        closingStartedAtMs = 0L
         activeItem = null
         activeGrid = null
         persistentMode = false
@@ -213,6 +283,13 @@ class PixelKeycapRenderer(
     }
 
     fun isActive(nowUptimeMs: Long): Boolean {
+        if (closingOverrideMs > 0L) {
+            val closeElapsed = (nowUptimeMs - closingStartedAtMs).coerceAtLeast(0L)
+            if (closeElapsed >= closingOverrideMs) {
+                return promotePendingIfDue(nowUptimeMs)
+            }
+            return activeItem != null && activeGrid != null
+        }
         val grid = activeGrid ?: return false
         if (activeItem == null || grid.frames.isEmpty()) {
             dismiss()
@@ -228,6 +305,15 @@ class PixelKeycapRenderer(
     }
 
     fun nextTickDelayMs(nowUptimeMs: Long): Long {
+        if (closingOverrideMs > 0L) {
+            val closeElapsed = (nowUptimeMs - closingStartedAtMs).coerceAtLeast(0L)
+            if (closeElapsed >= closingOverrideMs) {
+                if (!promotePendingIfDue(nowUptimeMs)) return -1L
+            } else {
+                val remaining = closingOverrideMs - closeElapsed
+                return CRT_TICK_MS.coerceAtMost(remaining.coerceAtLeast(12L))
+            }
+        }
         val item = activeItem ?: return -1L
         val grid = activeGrid ?: return -1L
         if (grid.frames.isEmpty()) {
@@ -270,17 +356,38 @@ class PixelKeycapRenderer(
         nowUptimeMs: Long,
     ): Boolean {
         val t0Ns = System.nanoTime()
+        if (closingOverrideMs > 0L) {
+            val closeElapsed = (nowUptimeMs - closingStartedAtMs).coerceAtLeast(0L)
+            if (closeElapsed >= closingOverrideMs) {
+                if (!promotePendingIfDue(nowUptimeMs)) return false
+            }
+        }
         val item = activeItem ?: return false
         val grid = activeGrid ?: return false
-        val ok = fillFrameState(
-            elapsedMs = (nowUptimeMs - startedAtMs).coerceAtLeast(0L),
-            durationMs = activeDurationMs,
-            fps = item.fps,
-            frameCount = grid.frames.size,
-            loop = item.loop,
-            persistent = persistentMode,
-            out = scratchState,
-        )
+        val ok = if (closingOverrideMs > 0L) {
+            val closeElapsed = (nowUptimeMs - closingStartedAtMs).coerceAtLeast(0L)
+            val p = (closeElapsed.toFloat() / closingOverrideMs.toFloat()).coerceIn(0f, 1f)
+            val safeFps = item.fps.coerceAtLeast(1)
+            val steadyElapsed = (nowUptimeMs - startedAtMs - OPEN_TOTAL_MS).coerceAtLeast(0L)
+            val rawFrame = steadyElapsed * safeFps / 1000L
+            val frameIdx = if (item.loop) {
+                (rawFrame % grid.frames.size).toInt()
+            } else {
+                rawFrame.toInt().coerceAtMost(grid.frames.lastIndex)
+            }
+            fillClosePhase(p, frameIdx, scratchState)
+            true
+        } else {
+            fillFrameState(
+                elapsedMs = (nowUptimeMs - startedAtMs).coerceAtLeast(0L),
+                durationMs = activeDurationMs,
+                fps = item.fps,
+                frameCount = grid.frames.size,
+                loop = item.loop,
+                persistent = persistentMode,
+                out = scratchState,
+            )
+        }
         if (!ok) {
             dismiss()
             return false
@@ -295,6 +402,11 @@ class PixelKeycapRenderer(
         if (elapsedUs > statMaxDrawUs) statMaxDrawUs = elapsedUs
         return drawn
     }
+
+    /** Current active item ID (exposed for JVM transition tests, zero allocations). */
+    internal fun activeItemIdForTest(): String? = activeItem?.id
+
+    internal fun isChannelSwitchingForTest(): Boolean = closingOverrideMs > 0L && pendingItem != null
 
     private fun drawFrameInternal(
         canvas: Canvas,
@@ -438,6 +550,7 @@ class PixelKeycapRenderer(
         const val CLOSE_DOT_SHRINK_MS = 80L
         const val CLOSE_DOT_FADE_MS = 50L
         const val CLOSE_TOTAL_MS = CLOSE_LINE_MS + CLOSE_DOT_SHRINK_MS + CLOSE_DOT_FADE_MS // 230ms
+        const val CHANNEL_SWITCH_CLOSE_MS = 190L
 
         const val CRT_TICK_MS = 16L
 
@@ -456,6 +569,55 @@ class PixelKeycapRenderer(
 
         private fun closeDurationFor(durationMs: Long): Long =
             CLOSE_TOTAL_MS.coerceAtMost((durationMs / 3L).coerceAtLeast(60L))
+
+        private fun fillClosePhase(
+            p: Float,
+            frameIndex: Int,
+            out: MutableFrameState,
+        ) {
+            val lineEnd = CLOSE_LINE_MS.toFloat() / CLOSE_TOTAL_MS.toFloat()
+            val shrinkEnd = (CLOSE_LINE_MS + CLOSE_DOT_SHRINK_MS).toFloat() / CLOSE_TOTAL_MS.toFloat()
+            when {
+                p < lineEnd -> {
+                    val u = p / lineEnd
+                    val e = easeInCubic(u)
+                    out.set(
+                        phase = TransitionPhase.CLOSE_LINE,
+                        frameIndex = frameIndex,
+                        scaleX = 1f,
+                        scaleY = 1f - 0.93f * e,
+                        contentAlpha = 1f - 0.65f * e,
+                        beamAlpha = e * 0.95f,
+                        backdropAlpha = e * 0.9f,
+                    )
+                }
+                p < shrinkEnd -> {
+                    val u = (p - lineEnd) / (shrinkEnd - lineEnd)
+                    val e = easeInCubic(u)
+                    out.set(
+                        phase = TransitionPhase.CLOSE_DOT_SHRINK,
+                        frameIndex = frameIndex,
+                        scaleX = 1f - 0.94f * e,
+                        scaleY = 0.07f,
+                        contentAlpha = 0f,
+                        beamAlpha = 1f,
+                        backdropAlpha = (1f - e) * 0.7f,
+                    )
+                }
+                else -> {
+                    val u = (p - shrinkEnd) / (1f - shrinkEnd)
+                    out.set(
+                        phase = TransitionPhase.CLOSE_DOT_FADE,
+                        frameIndex = frameIndex,
+                        scaleX = 0.06f * (1f - u),
+                        scaleY = 0.07f * (1f - u),
+                        contentAlpha = 0f,
+                        beamAlpha = (1f - easeInCubic(u)).coerceIn(0f, 1f),
+                        backdropAlpha = 0f,
+                    )
+                }
+            }
+        }
 
         private fun fillFrameState(
             elapsedMs: Long,
@@ -534,48 +696,7 @@ class PixelKeycapRenderer(
                 if (remaining <= closeTotal) {
                     val closeElapsed = (closeTotal - remaining).toFloat()
                     val p = (closeElapsed / closeTotal.toFloat()).coerceIn(0f, 1f)
-                    val lineEnd = CLOSE_LINE_MS.toFloat() / CLOSE_TOTAL_MS.toFloat()
-                    val shrinkEnd = (CLOSE_LINE_MS + CLOSE_DOT_SHRINK_MS).toFloat() / CLOSE_TOTAL_MS.toFloat()
-                    when {
-                        p < lineEnd -> {
-                            val u = p / lineEnd
-                            val e = easeInCubic(u)
-                            out.set(
-                                phase = TransitionPhase.CLOSE_LINE,
-                                frameIndex = frameIndex,
-                                scaleX = 1f,
-                                scaleY = 1f - 0.93f * e,
-                                contentAlpha = 1f - 0.65f * e,
-                                beamAlpha = e * 0.95f,
-                                backdropAlpha = e * 0.9f,
-                            )
-                        }
-                        p < shrinkEnd -> {
-                            val u = (p - lineEnd) / (shrinkEnd - lineEnd)
-                            val e = easeInCubic(u)
-                            out.set(
-                                phase = TransitionPhase.CLOSE_DOT_SHRINK,
-                                frameIndex = frameIndex,
-                                scaleX = 1f - 0.94f * e,
-                                scaleY = 0.07f,
-                                contentAlpha = 0f,
-                                beamAlpha = 1f,
-                                backdropAlpha = (1f - e) * 0.7f,
-                            )
-                        }
-                        else -> {
-                            val u = (p - shrinkEnd) / (1f - shrinkEnd)
-                            out.set(
-                                phase = TransitionPhase.CLOSE_DOT_FADE,
-                                frameIndex = frameIndex,
-                                scaleX = 0.06f * (1f - u),
-                                scaleY = 0.07f * (1f - u),
-                                contentAlpha = 0f,
-                                beamAlpha = (1f - easeInCubic(u)).coerceIn(0f, 1f),
-                                backdropAlpha = 0f,
-                            )
-                        }
-                    }
+                    fillClosePhase(p, frameIndex, out)
                     return true
                 }
             }

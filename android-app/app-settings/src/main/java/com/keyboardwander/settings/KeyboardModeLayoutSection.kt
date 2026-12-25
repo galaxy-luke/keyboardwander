@@ -9,6 +9,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.Switch
@@ -34,20 +35,66 @@ internal class KeyboardModeLayoutSection(
     private fun dp(v: Float): Int = AdvancedSectionUi.dp(context, v)
 
     private var ohStatusBadge: TextView? = null
+    private var ohBody: LinearLayout? = null
+    private var ohChevron: ImageView? = null
+    private var ohExpanded: Boolean = false
     private val ohModeBtns = ArrayList<Pair<Int, TextView>>(3)
     private var ohWidthSeek: SeekBar? = null
     private var ohWidthLabel: TextView? = null
     private var ohToolbarSwitch: Switch? = null
 
     private var flStatusBadge: TextView? = null
+    private var flBody: LinearLayout? = null
+    private var flChevron: ImageView? = null
+    private var flExpanded: Boolean = false
     private var flEnableSwitch: Switch? = null
     private var flWidthSeek: SeekBar? = null
     private var flWidthLabel: TextView? = null
     private var flToolbarSwitch: Switch? = null
     private var suppressCallbacks: Boolean = false
 
+    private val chevRightDrawable = SettingsIconDrawable(
+        SettingsIcon.CHEVRON_RIGHT,
+        dp(16f),
+        Color.WHITE,
+        1.85f * context.resources.displayMetrics.density,
+    )
+    private val chevDownDrawable = SettingsIconDrawable(
+        SettingsIcon.CHEVRON_DOWN,
+        dp(16f),
+        Color.WHITE,
+        1.85f * context.resources.displayMetrics.density,
+    )
+
     var anchorView: View? = null
         private set
+
+    fun expandMode(sectionHint: String?) {
+        when (sectionHint) {
+            "layout_one_handed" -> {
+                setOhExpanded(true)
+                setFlExpanded(false)
+            }
+            "layout_floating" -> {
+                setOhExpanded(false)
+                setFlExpanded(true)
+            }
+        }
+    }
+
+    private fun setOhExpanded(open: Boolean) {
+        ohExpanded = open
+        ohBody?.visibility = if (open) View.VISIBLE else View.GONE
+        ohChevron?.setImageDrawable(if (open) chevDownDrawable else chevRightDrawable)
+        ohChevron?.contentDescription = if (open) "收合單手模式設定" else "展開單手模式設定"
+    }
+
+    private fun setFlExpanded(open: Boolean) {
+        flExpanded = open
+        flBody?.visibility = if (open) View.VISIBLE else View.GONE
+        flChevron?.setImageDrawable(if (open) chevDownDrawable else chevRightDrawable)
+        flChevron?.contentDescription = if (open) "收合漂浮模式設定" else "展開漂浮模式設定"
+    }
 
     companion object {
         fun applyModeBannerBackground(
@@ -95,12 +142,15 @@ internal class KeyboardModeLayoutSection(
         // --- Banner 1: One-Handed Mode (Teal-Cyan full-width highlighted card) ---
         val ohCard = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14f), dp(14f), dp(14f), dp(13f))
+            setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
             background = GradientDrawable()
         }
         val ohHeadRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { setOhExpanded(!ohExpanded) }
         }
         val ohTitleCol = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         val ohTitle = TextView(context).apply {
@@ -110,8 +160,8 @@ internal class KeyboardModeLayoutSection(
             setTextColor(Color.WHITE)
         }
         val ohSub = TextView(context).apply {
-            text = "縮排靠左或靠右，空白側邊內建展開／左右翻轉／調整 3 顆控制鈕"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.8f)
+            text = "縮排靠左或靠右，點此展開調整與工具列開關"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.6f)
             setTextColor(Color.parseColor("#E0F2FE"))
             setPadding(0, dp(2f), 0, 0)
         }
@@ -120,9 +170,22 @@ internal class KeyboardModeLayoutSection(
 
         val ohBadge = makeStatusPill("已停用")
         ohStatusBadge = ohBadge
+        val ohChev = ImageView(context).apply {
+            setImageDrawable(chevRightDrawable)
+            scaleType = ImageView.ScaleType.CENTER
+            contentDescription = "展開單手模式設定"
+        }
+        ohChevron = ohChev
         ohHeadRow.addView(ohTitleCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         ohHeadRow.addView(ohBadge, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8f) })
+        ohHeadRow.addView(ohChev, LinearLayout.LayoutParams(dp(22f), dp(22f)).apply { marginStart = dp(4f) })
         ohCard.addView(ohHeadRow)
+
+        val ohBodyBox = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = if (ohExpanded) View.VISIBLE else View.GONE
+        }
+        ohBody = ohBodyBox
 
         val ohSegRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -161,7 +224,7 @@ internal class KeyboardModeLayoutSection(
                 },
             )
         }
-        ohCard.addView(ohSegRow)
+        ohBodyBox.addView(ohSegRow)
 
         val (ohWLabel, ohWSeek) = makeBannerSlider(
             label = "單手鍵盤寬度",
@@ -175,8 +238,8 @@ internal class KeyboardModeLayoutSection(
         )
         ohWidthLabel = ohWLabel
         ohWidthSeek = ohWSeek
-        ohCard.addView(ohWLabel)
-        ohCard.addView(ohWSeek)
+        ohBodyBox.addView(ohWLabel)
+        ohBodyBox.addView(ohWSeek)
 
         val ohTbRow = makeBannerSwitchRow(
             title = "顯示「單手模式」於頂部工具列（預設關閉）",
@@ -185,9 +248,10 @@ internal class KeyboardModeLayoutSection(
             onMutatePrefs { cur -> cur.copy(showToolbarOneHandedIcon = on) }
         }
         ohToolbarSwitch = ohTbRow.second
-        ohCard.addView(ohTbRow.first)
+        ohBodyBox.addView(ohTbRow.first)
 
-        ohCard.addView(makeHintChip("亦可至 [123] 八方向十字快捷鍵自訂加入「單手模式」"))
+        ohBodyBox.addView(makeHintChip("空白側邊內建展開／翻轉／調整 3 顆控制鈕，亦可至 [123] 八方向十字快捷鍵自訂加入"))
+        ohCard.addView(ohBodyBox)
 
         wrapper.addView(
             ohCard,
@@ -200,12 +264,15 @@ internal class KeyboardModeLayoutSection(
         // --- Banner 2: Floating Mode (Violet-Indigo full-width highlighted card) ---
         val flCard = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14f), dp(14f), dp(14f), dp(13f))
+            setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
             background = GradientDrawable()
         }
         val flHeadRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { setFlExpanded(!flExpanded) }
         }
         val flTitleCol = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         val flTitle = TextView(context).apply {
@@ -215,8 +282,8 @@ internal class KeyboardModeLayoutSection(
             setTextColor(Color.WHITE)
         }
         val flSub = TextView(context).apply {
-            text = "圓角懸浮視窗＋底部拖曳把手；背後 App 可透視且點擊直接穿透"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.8f)
+            text = "圓角懸浮＋背後點擊穿透，點此展開調整與工具列開關"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.6f)
             setTextColor(Color.parseColor("#EDE9FE"))
             setPadding(0, dp(2f), 0, 0)
         }
@@ -225,9 +292,22 @@ internal class KeyboardModeLayoutSection(
 
         val flBadge = makeStatusPill("已停用")
         flStatusBadge = flBadge
+        val flChev = ImageView(context).apply {
+            setImageDrawable(chevRightDrawable)
+            scaleType = ImageView.ScaleType.CENTER
+            contentDescription = "展開漂浮模式設定"
+        }
+        flChevron = flChev
         flHeadRow.addView(flTitleCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         flHeadRow.addView(flBadge, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8f) })
+        flHeadRow.addView(flChev, LinearLayout.LayoutParams(dp(22f), dp(22f)).apply { marginStart = dp(4f) })
         flCard.addView(flHeadRow)
+
+        val flBodyBox = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = if (flExpanded) View.VISIBLE else View.GONE
+        }
+        flBody = flBodyBox
 
         val flEnableRow = makeBannerSwitchRow(
             title = "啟用漂浮鍵盤模式",
@@ -238,7 +318,7 @@ internal class KeyboardModeLayoutSection(
             renderPrefs(prefsProvider())
         }
         flEnableSwitch = flEnableRow.second
-        flCard.addView(flEnableRow.first)
+        flBodyBox.addView(flEnableRow.first)
 
         val (flWLabel, flWSeek) = makeBannerSlider(
             label = "漂浮卡片寬度",
@@ -252,8 +332,8 @@ internal class KeyboardModeLayoutSection(
         )
         flWidthLabel = flWLabel
         flWidthSeek = flWSeek
-        flCard.addView(flWLabel)
-        flCard.addView(flWSeek)
+        flBodyBox.addView(flWLabel)
+        flBodyBox.addView(flWSeek)
 
         val flTbRow = makeBannerSwitchRow(
             title = "顯示「漂浮模式」於頂部工具列（預設關閉）",
@@ -262,7 +342,7 @@ internal class KeyboardModeLayoutSection(
             onMutatePrefs { cur -> cur.copy(showToolbarFloatingIcon = on) }
         }
         flToolbarSwitch = flTbRow.second
-        flCard.addView(flTbRow.first)
+        flBodyBox.addView(flTbRow.first)
 
         val flResetBtn = TextView(context).apply {
             text = "重設漂浮位置（回底部置中）"
@@ -286,7 +366,7 @@ internal class KeyboardModeLayoutSection(
                 }
             }
         }
-        flCard.addView(
+        flBodyBox.addView(
             flResetBtn,
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -294,7 +374,8 @@ internal class KeyboardModeLayoutSection(
             ).apply { topMargin = dp(8f) },
         )
 
-        flCard.addView(makeHintChip("亦可至 [123] 八方向十字快捷鍵自訂加入「漂浮模式」"))
+        flBodyBox.addView(makeHintChip("底部把手可自由拖移與貼回底部，亦可至 [123] 八方向十字快捷鍵自訂加入"))
+        flCard.addView(flBodyBox)
 
         wrapper.addView(
             flCard,

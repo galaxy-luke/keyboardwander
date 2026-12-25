@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2026122503,
-  "published_at": "2026-12-25T15:10:00Z",
+  "manifest_version": 2026122504,
+  "published_at": "2026-12-25T16:00:00Z",
   "app_release": {
-    "android_latest": "1.5.35",
+    "android_latest": "1.5.36",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -11,11 +11,11 @@
   },
   "announcements": [
     {
-      "id": "ann-2026-12-25-v1535",
+      "id": "ann-2026-12-25-v1536",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.35：新增單手模式與可拖移漂浮模式",
-      "body_zh_hant": "新增 Gboard 風格「單手模式（左手／右手＋側邊展開／翻轉／調整 3 顆控制鈕）」與「漂浮模式（圓角懸浮卡＋底部自由拖曳把手＋背後畫面點擊穿透，免額外權限）」。工具列與 [123] 十字盤入口預設皆為關閉，由使用者自主啟用；設定頁內以海藍青與紫靛色漸層長卡片醒目呈現。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.36：單手／漂浮設定預設收合優化",
+      "body_zh_hant": "最佳化設定版面：單手模式與漂浮模式雙色設定卡片改為預設收合不佔空間，從「基本」分頁點擊對應按鈕只展開那一張；並維持工具列與 [123] 十字盤預設關閉、自主啟用。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }

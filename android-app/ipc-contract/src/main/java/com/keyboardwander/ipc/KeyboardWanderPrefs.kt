@@ -107,7 +107,7 @@ data class KeyboardWanderPrefs(
     val debugPerfHudEnabled: Boolean = false, // Live RAM & CPU telemetry strip above keyboard
     val pixelBoardDevUnlocked: Boolean = false, // Hidden dev feature unlocked by numeric code *7533967#
     val pixelBoardEnabled: Boolean = false,     // Strictly OFF by default; gates both overlay & pixel pack push checks
-    val pixelBoardDurationMs: Int = 0,          // 0 = follow pack item default; 600..6000 = user display duration override (ms)
+    val pixelBoardDurationMs: Int = PIXEL_BOARD_DURATION_PERSISTENT, // -1 = persistent until Space tap / hide (default); 0 = pack default; 600..60000 = override (ms)
     val themeId: String = ThemeCatalog.SYSTEM_AUTO_ID, // "system_auto" or one of 22 ThemeCatalog IDs
     val flickLeft: String = QuickFlickCatalog.DEFAULT_LEFT,
     val flickUpLeft: String = QuickFlickCatalog.DEFAULT_UP_LEFT,
@@ -574,7 +574,7 @@ data class KeyboardWanderPrefs(
                 pixelBoardEnabled = p.getProperty("pixelBoardEnabled")?.toBooleanStrictOrNull() ?: false,
                 pixelBoardDurationMs = p.getProperty("pixelBoardDurationMs")?.toIntOrNull()?.let { v ->
                     normalizePixelBoardDurationMs(v)
-                } ?: PIXEL_BOARD_DURATION_PACK_DEFAULT,
+                } ?: PIXEL_BOARD_DURATION_PERSISTENT,
                 themeId = p.getProperty("themeId")?.takeIf { ThemeCatalog.isValidThemeSelection(it) }
                     ?: ThemeCatalog.SYSTEM_AUTO_ID,
                 flickLeft = loadFlick("flickLeft", QuickFlickCatalog.DEFAULT_LEFT),

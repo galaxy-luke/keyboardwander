@@ -58,6 +58,7 @@ class ErgonomicsAndGesturesSection(
 
     private var clipboardSectionView: View? = null
     private var layoutModesAnchor: View? = null
+    private var modeLayoutSection: KeyboardModeLayoutSection? = null
     private var hapticSystemWarningCard: LinearLayout? = null
     private lateinit var pinnedClipsContainer: LinearLayout
     private lateinit var emailListContainer: LinearLayout
@@ -67,6 +68,10 @@ class ErgonomicsAndGesturesSection(
 
     val layoutModesAnchorView: View?
         get() = layoutModesAnchor
+
+    fun expandLayoutMode(sectionHint: String?) {
+        modeLayoutSection?.expandMode(sectionHint)
+    }
 
     private fun dp(v: Float): Int = AdvancedSectionUi.dp(context, v)
 
@@ -112,15 +117,16 @@ class ErgonomicsAndGesturesSection(
             onMutatePrefs = onMutatePrefs,
         )
 
-        val modeLayoutSection = KeyboardModeLayoutSection(
+        val section = KeyboardModeLayoutSection(
             context = context,
             themeAppliers = themeAppliers,
             prefsProvider = prefsProvider,
             onMutatePrefs = onMutatePrefs,
         )
-        modeLayoutSection.buildInto(parent)
-        layoutModesAnchor = modeLayoutSection.anchorView
-        prefRenderers.add { p -> modeLayoutSection.renderPrefs(p) }
+        modeLayoutSection = section
+        section.buildInto(parent)
+        layoutModesAnchor = section.anchorView
+        prefRenderers.add { p -> section.renderPrefs(p) }
 
         val previewSwitch = AdvancedSectionUi.addHairlineSwitchRow(
             context = context,

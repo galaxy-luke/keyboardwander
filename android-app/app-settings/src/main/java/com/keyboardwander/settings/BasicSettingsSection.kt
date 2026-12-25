@@ -771,7 +771,7 @@ class BasicSettingsSection(
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
             setPadding(dp(10f), dp(11f), dp(10f), dp(11f))
-            setOnClickListener { onJumpToAdvanced("ergonomics", "layout_modes") }
+            setOnClickListener { onJumpToAdvanced("ergonomics", "layout_one_handed") }
         }
         val flJump = TextView(activity).apply {
             text = "漂浮模式（可拖移）\n點此設定 ›"
@@ -780,7 +780,7 @@ class BasicSettingsSection(
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
             setPadding(dp(10f), dp(11f), dp(10f), dp(11f))
-            setOnClickListener { onJumpToAdvanced("ergonomics", "layout_modes") }
+            setOnClickListener { onJumpToAdvanced("ergonomics", "layout_floating") }
         }
         basicThemeAppliers.add { p ->
             KeyboardModeLayoutSection.applyModeBannerBackground(
