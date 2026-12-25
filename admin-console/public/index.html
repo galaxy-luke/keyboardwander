@@ -703,13 +703,13 @@
         <div>
           <h2 style="margin:0 0 10px;font-size:1.05rem;">1. 產生未簽章清單草稿（供離線 <code>fk_signer</code> 雙簽）</h2>
           <label for="manifestVer">Manifest 版本號（單調遞增）</label>
-          <input id="manifestVer" type="number" value="2026122408" />
+          <input id="manifestVer" type="number" value="2026122501" />
           <label for="androidLatest" style="margin-top:8px;">Android 最新版本號</label>
-          <input id="androidLatest" value="1.5.28" />
+          <input id="androidLatest" value="1.5.33" />
           <label for="annTitle" style="margin-top:8px;">公告標題（繁中）</label>
-          <input id="annTitle" value="鍵盤漫遊 Keyboard-Wander 1.5.28 封測更新" />
+          <input id="annTitle" value="鍵盤漫遊 Keyboard-Wander 1.5.33 封測更新" />
           <label for="annBody" style="margin-top:8px;">公告內容</label>
-          <textarea id="annBody">修復手寫候選字注音顯示不全：升級為台灣標準「字右由上至下」直式注音排版（輕聲置頂、聲調靠右），依字體大小與系統縮放自動撐高候選列絕不裁切，並補齊簡體手寫原字讀音回退查詢。</textarea>
+          <textarea id="annBody">新增貼底 1:1「12 區雙盤觸控校準」（① 注音 4×10 ＋ ② 英文 QWERTY 合併 48 下採樣、高對比引導與首次一次性提醒）；修復無聲調簡拼中途吞候選字（回報 #9）、緊湊語音雙排候選卡右溢出裁切與診斷 JSON 一鍵複製；補齊震動系統總開關聯動提示（回報 #10）與工具列／剪貼簿診斷旗標。</textarea>
           <label for="hotfixId" style="margin-top:8px;">聲明式熱修 ID（僅旗標，絕不含可執行碼）</label>
           <input id="hotfixId" value="hf-20261221-01" />
           <label for="disableSocs" style="margin-top:8px;">停用硬體加速 SoC 清單（逗號分隔）</label>
@@ -1282,7 +1282,7 @@
         ctrl.className = "item-actions";
 
         const noteInput = document.createElement("input");
-        noteInput.placeholder = "處理備註（例：已於 v1.5.28 修復並通知）…";
+        noteInput.placeholder = "處理備註（例：已於 v1.5.33 修復並通知）…";
         noteInput.value = c.admin_note || "";
 
         const sel = document.createElement("select");

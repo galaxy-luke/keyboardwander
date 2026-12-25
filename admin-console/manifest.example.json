@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2026122408,
-  "published_at": "2026-12-24T13:16:00Z",
+  "manifest_version": 2026122501,
+  "published_at": "2026-12-25T13:25:00Z",
   "app_release": {
-    "android_latest": "1.5.26",
+    "android_latest": "1.5.33",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -11,11 +11,11 @@
   },
   "announcements": [
     {
-      "id": "ann-2026-12-24-v1526",
+      "id": "ann-2026-12-25-v1533",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.26：手寫候選字升級台式「字右直式注音」",
-      "body_zh_hant": "修復手寫候選字注音顯示不全（回報 #8）：改採台灣標準直式注音排版（注音置於中文字右側由上而下，輕聲置頂、二三四聲居末碼右側），動態撐高候選列並支援系統字體縮放不裁切，同時補齊簡體手寫原字讀音回退查詢。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.33：12 區雙盤觸控校準與語音雙排卡片排版修復",
+      "body_zh_hant": "新增貼底 1:1「12 區雙盤觸控校準」（① 注音 4×10 ＋ ② 英文 QWERTY 合併 48 下採樣、高對比引導與首次一次性提醒）；修復無聲調簡拼中途吞候選字（回報 #9）、緊湊語音雙排候選卡右溢出裁切與診斷 JSON 一鍵複製；補齊震動系統總開關聯動提示（回報 #10）與工具列／剪貼簿診斷旗標。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }

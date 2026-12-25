@@ -41,7 +41,7 @@
     <section class="hero" style="border-top:none;">
       <div class="container hero-grid">
         <div>
-          <div class="eyebrow">海鹽薄荷 · Breeze Mint · Android 物理零聯網鍵盤 · 封閉測試 v1.5.28</div>
+          <div class="eyebrow">海鹽薄荷 · Breeze Mint · Android 物理零聯網鍵盤 · 封閉測試 v1.5.33</div>
           <h1>鍵盤漫遊 Keyboard-Wander<br />你的每一句話，只屬於你。</h1>
           <p class="lead">
             將台灣道地注音簡拼、按反容錯、長句分段改詞、數字量詞語境選字、<code>均 / 聊 / 書</code> 風格切換、自動收錄常用詞與語音退格糾錯學習、加密個人自造詞庫與純文字外部字典匯入、多元拼音雙拼、中英離線滑行與雙款離線語音（中階 Zipformer-CTC 2025 ~350 MB／旗艦 FireRedASR2-CTC ~740 MB）融為一體。
@@ -424,7 +424,7 @@
         <!-- Illustrated Guides 1–4 (Pure HTML/CSS/SVG, adapts to Light & Dark themes) -->
         <div id="gesture-guides" class="capsule-showcase guide-illus-wrap">
           <div class="section-head" style="margin-block-end:16px;">
-            <span class="tag">圖文手勢教學 · 同步至 v1.5.28</span>
+            <span class="tag">圖文手勢教學 · 同步至 v1.5.33</span>
             <h3 style="margin:6px 0 6px;font-size:1.22rem;">四大常用操作圖解（一秒看懂，淺／深色皆清晰）</h3>
             <p>把最常被問到的新功能直接畫成視覺步驟，不用翻長長文字也能馬上上手。</p>
           </div>
@@ -733,7 +733,7 @@
           <article class="card" id="download">
             <div class="step-num">6</div>
             <h3>下載、驗證與最新封測版本</h3>
-            <p>Android 版（<code>com.keyboardwander.ime</code>，支援 Android 17 / API 37 與 16 KB 頁面對齊）目前封閉測試版本為 <strong>v1.5.28</strong>（強化隱身模式零留痕防護、最佳化離線語音卸載後原生記憶體歸還與核心鎖競爭延遲、升級台灣標準「字右由上至下」手寫直式注音排版）。核心功能永久免費，亦可在 App「贊助」分頁自願小額支持。</p>
+            <p>Android 版（<code>com.keyboardwander.ime</code>，支援 Android 17 / API 37 與 16 KB 頁面對齊）目前封閉測試版本為 <strong>v1.5.33</strong>（新增 <strong>12 區雙盤觸控校準</strong>：貼底 1:1 注音 4×10 ＋ 英文 QWERTY 雙盤 48 下合併校準與高對比引導；修復無聲調簡拼中途吞候選字、緊湊語音雙排候選卡右溢出裁切與診斷 JSON 一鍵複製；補齊震動系統總開關聯動提示與工具列／剪貼簿診斷旗標）。核心功能永久免費，亦可在 App「贊助」分頁自願小額支持。</p>
           </article>
         </div>
 
@@ -757,6 +757,11 @@
                   <td class="swipe-card-title"><strong>按鍵防誤觸 ＆ 空白區智慧邊界感應</strong></td>
                   <td data-label="使用方式或設定路徑"><code>進階</code> → <code>中文輸入法、鍵盤尺寸與手感</code> → <strong>空白區智慧邊界感應（8 方向比重，防壓空）</strong></td>
                   <td data-label="效果說明">預設依按壓點 8 方向比重判定按鍵減少壓空，並可自訂左右間隙（0–10 dp）與上下列距（0–12 dp）擴大感應空間；關閉後改用最近邊緣距離判定</td>
+                </tr>
+                <tr>
+                  <td class="swipe-card-title"><strong>12 區雙盤觸控校準（v1.5.32+）</strong></td>
+                  <td data-label="使用方式或設定路徑"><code>進階</code> → <code>中文輸入法、鍵盤尺寸與手感</code> → <strong>左右手 0.5 dp 觸控補償 ＆ 12 區校準</strong></td>
+                  <td data-label="效果說明">貼底 1:1 還原鍵盤高度與留白，依序完成 ① 注音 4×10 ＋ ② 英文 QWERTY 合併 48 下實盤採樣（切換不清空已測資料），建立 3×4 雙線性空間補償場並支援手動微調</td>
                 </tr>
                 <tr>
                   <td class="swipe-card-title"><strong>八方向十字快捷盤</strong></td>
@@ -811,7 +816,7 @@
                 <tr>
                   <td class="swipe-card-title"><strong>觸覺波形、機械音效 ＆ 口語標點</strong></td>
                   <td data-label="使用方式或設定路徑"><code>進階</code> → <code>中文輸入法、鍵盤尺寸與手感</code>、<code>基本</code> 語音膠囊色與口語標點規則區</td>
-                  <td data-label="效果說明">可自訂觸覺波形、機械音效預設、10 組收音膠囊配色（預設海鹽薄荷），以及離線語音口語標點加密規則</td>
+                  <td data-label="效果說明">可自訂觸覺波形、機械音效預設、10 組收音膠囊配色（預設海鹽薄荷），以及離線語音口語標點加密規則；若 Android 系統震動總開關關閉，設定頁會即時提醒並提供快速前往開關（符合 Android 13+ 標準聯動行為）；想讓剪貼簿圖示一開鍵盤就常駐顯示，可於工具列區關閉「頂部工具列自動收合」</td>
                 </tr>
                 <tr>
                   <td class="swipe-card-title"><strong>個人自造詞庫 ＆ 外部純文字字典匯入（<code>kw-dict-v1</code>）</strong></td>
