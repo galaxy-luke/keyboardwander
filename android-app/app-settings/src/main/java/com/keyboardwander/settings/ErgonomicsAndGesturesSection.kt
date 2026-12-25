@@ -376,6 +376,15 @@ class ErgonomicsAndGesturesSection(
         )
         prefRenderers.add { p -> updateRowGapSlider(p.rowGapDp) }
 
+        val touchBiasSection = TouchBiasCalibrationSection(
+            context = context,
+            themeAppliers = themeAppliers,
+            prefsProvider = prefsProvider,
+            onMutatePrefs = onMutatePrefs,
+        )
+        touchBiasSection.buildInto(parent)
+        prefRenderers.add { p -> touchBiasSection.renderPrefs(p) }
+
         addBoundSwitch(
             parent = parent,
             title = "強制顯示頂部工具列（左右游標鍵與快速設定）",

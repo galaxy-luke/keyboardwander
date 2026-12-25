@@ -573,6 +573,45 @@ export default {
             ts_epoch_s: Number(rawVoiceDiag.ts_epoch_s || 0),
           }
         : undefined;
+      const rawImeRuntime = (data.ime_runtime_diag && typeof data.ime_runtime_diag === "object" && !Array.isArray(data.ime_runtime_diag))
+        ? data.ime_runtime_diag
+        : null;
+      const cleanImeRuntime = rawImeRuntime
+        ? {
+            dirty_mb_x10: Number(rawImeRuntime.dirty_mb_x10 || 0),
+            peak_dirty_mb_x10: Number(rawImeRuntime.peak_dirty_mb_x10 || 0),
+            gfx_mb_x10: Number(rawImeRuntime.gfx_mb_x10 || 0),
+            pss_mb_x10: Number(rawImeRuntime.pss_mb_x10 || 0),
+            peak_pss_mb_x10: Number(rawImeRuntime.peak_pss_mb_x10 || 0),
+            cpu_pct_x10: Number(rawImeRuntime.cpu_pct_x10 || 0),
+            peak_cpu_pct_x10: Number(rawImeRuntime.peak_cpu_pct_x10 || 0),
+            ts_epoch_s: Number(rawImeRuntime.ts_epoch_s || 0),
+          }
+        : undefined;
+      const rawPixelDiag = (data.pixel_board_diag && typeof data.pixel_board_diag === "object" && !Array.isArray(data.pixel_board_diag))
+        ? data.pixel_board_diag
+        : null;
+      const allowedPixelStates = new Set(["idle", "playing", "persistent"]);
+      const cleanPixelDiag = rawPixelDiag
+        ? {
+            enabled: Boolean(rawPixelDiag.enabled),
+            dev_unlocked: Boolean(rawPixelDiag.dev_unlocked),
+            duration_ms: Number(rawPixelDiag.duration_ms || 0),
+            state: allowedPixelStates.has(rawPixelDiag.state) ? rawPixelDiag.state : "idle",
+            loaded: Boolean(rawPixelDiag.loaded),
+            has_custom_pack: Boolean(rawPixelDiag.has_custom_pack),
+            item_count: Number(rawPixelDiag.item_count || 0),
+            en_variant_count: Number(rawPixelDiag.en_variant_count || 0),
+            total_frames: Number(rawPixelDiag.total_frames || 0),
+            pack_bytes: Number(rawPixelDiag.pack_bytes || 0),
+            trigger_count: Number(rawPixelDiag.trigger_count || 0),
+            frame_draws: Number(rawPixelDiag.frame_draws || 0),
+            last_draw_us: Number(rawPixelDiag.last_draw_us || 0),
+            avg_draw_us: Number(rawPixelDiag.avg_draw_us || 0),
+            max_draw_us: Number(rawPixelDiag.max_draw_us || 0),
+            ts_epoch_s: Number(rawPixelDiag.ts_epoch_s || 0),
+          }
+        : undefined;
       const sanitized = {
         report_schema: "keyboardwander-zero-pii-v1",
         app_version: String(data.app_version || "unknown").slice(0, 48),
@@ -581,12 +620,16 @@ export default {
         device_manufacturer: String(data.device_manufacturer || "").slice(0, 48),
         device_model: String(data.device_model || "").slice(0, 64),
         supported_abis: String(data.supported_abis || "").slice(0, 64),
+        pixel_board_enabled: Boolean(data.pixel_board_enabled),
+        pixel_board_duration_ms: Number(data.pixel_board_duration_ms || 0),
         zipformer_ctc_installed: Boolean(data.zipformer_ctc_installed ?? data.zipformer_installed),
         firered_ctc_installed: Boolean(data.firered_ctc_installed),
         vault_mounted: Boolean(data.vault_mounted),
         vault_hw_tier: String(data.vault_hw_tier || "").slice(0, 32),
         ime_numeric_metrics: cleanMetrics,
+        ...(cleanImeRuntime ? { ime_runtime_diag: cleanImeRuntime } : {}),
         ...(cleanVoiceDiag ? { voice_diag: cleanVoiceDiag } : {}),
+        ...(cleanPixelDiag ? { pixel_board_diag: cleanPixelDiag } : {}),
       };
       if (env.DB) {
         await env.DB.prepare(
@@ -1261,7 +1304,8 @@ export default {
         }
         const allowedRootKeys = new Set(["schema", "pack_id", "version", "title", "description", "author", "license", "default_grid", "items"]);
         const allowedGridKeys = new Set(["cols", "rows"]);
-        const allowedItemKeys = new Set(["id", "name", "category", "triggers", "cols", "rows", "fps", "duration_ms", "loop", "pixel_style", "frames"]);
+        const allowedItemKeys = new Set(["id", "name", "category", "triggers", "cols", "rows", "fps", "duration_ms", "loop", "pixel_style", "frames", "en_variant"]);
+        const allowedVariantKeys = new Set(["cols", "rows", "frames"]);
         const allowedCategories = new Set(["greeting", "festival", "yijing", "mood", "food", "custom"]);
         const allowedStyles = new Set(["lcd_square", "lcd_round", "matrix_dot"]);
 
@@ -1334,7 +1378,7 @@ export default {
           if (item.fps !== undefined && (!Number.isInteger(item.fps) || item.fps < 1 || item.fps > 12)) {
             return new Response(JSON.stringify({ ok: false, error: `invalid_fps:${itemId}` }), { status: 400, headers: adminHeaders });
           }
-          if (item.duration_ms !== undefined && (!Number.isInteger(item.duration_ms) || item.duration_ms < 600 || item.duration_ms > 5000)) {
+          if (item.duration_ms !== undefined && (!Number.isInteger(item.duration_ms) || item.duration_ms < 600 || item.duration_ms > 60000)) {
             return new Response(JSON.stringify({ ok: false, error: `invalid_duration:${itemId}` }), { status: 400, headers: adminHeaders });
           }
           if (item.loop !== undefined && typeof item.loop !== "boolean") {
@@ -1369,6 +1413,34 @@ export default {
             for (const row of frame) {
               if (typeof row !== "string" || row.length !== cols || !/^[.#]+$/.test(row)) {
                 return new Response(JSON.stringify({ ok: false, error: `invalid_frame_chars:${itemId}` }), { status: 400, headers: adminHeaders });
+              }
+            }
+          }
+          if (item.en_variant !== undefined) {
+            const ev = item.en_variant;
+            if (!ev || typeof ev !== "object" || Array.isArray(ev)) {
+              return new Response(JSON.stringify({ ok: false, error: `invalid_en_variant:${itemId}` }), { status: 400, headers: adminHeaders });
+            }
+            for (const k of Object.keys(ev)) {
+              if (!allowedVariantKeys.has(k)) {
+                return new Response(JSON.stringify({ ok: false, error: `unexpected_en_variant_key:${itemId}:${k}` }), { status: 400, headers: adminHeaders });
+              }
+            }
+            if (
+              !Number.isInteger(ev.cols) || ev.cols < 3 || ev.cols > 32 ||
+              !Number.isInteger(ev.rows) || ev.rows < 3 || ev.rows > 12 ||
+              !Array.isArray(ev.frames) || ev.frames.length < 1 || ev.frames.length > 16
+            ) {
+              return new Response(JSON.stringify({ ok: false, error: `invalid_en_variant_bounds:${itemId}` }), { status: 400, headers: adminHeaders });
+            }
+            for (const frame of ev.frames) {
+              if (!Array.isArray(frame) || frame.length !== ev.rows) {
+                return new Response(JSON.stringify({ ok: false, error: `invalid_en_variant_frame_rows:${itemId}` }), { status: 400, headers: adminHeaders });
+              }
+              for (const row of frame) {
+                if (typeof row !== "string" || row.length !== ev.cols || !/^[.#]+$/.test(row)) {
+                  return new Response(JSON.stringify({ ok: false, error: `invalid_en_variant_frame_chars:${itemId}` }), { status: 400, headers: adminHeaders });
+                }
               }
             }
           }

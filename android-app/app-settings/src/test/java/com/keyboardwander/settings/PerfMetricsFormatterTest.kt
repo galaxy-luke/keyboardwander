@@ -86,4 +86,45 @@ class PerfMetricsFormatterTest {
         assertTrue(text.contains("中階 Zipformer-CTC"))
         assertTrue(text.contains("異常 [OOM]（累計 2） · commit:OOM:OutOfMemoryError"))
     }
+
+    @Test
+    fun formatSummary_includesImeRuntimeAndPixelBoardDiagnostics() {
+        val text = PerfMetricsFormatter.formatSummary(
+            ime = null,
+            voice = null,
+            vaultMounted = true,
+            vaultHwTier = "StrongBox",
+            imeRuntime = ImeRuntimeDiagSnapshot(
+                dirtyMbX10 = 421,
+                peakDirtyMbX10 = 583,
+                gfxMbX10 = 164,
+                pssMbX10 = 985,
+                peakPssMbX10 = 1120,
+                cpuPctX10 = 24,
+                peakCpuPctX10 = 96,
+            ),
+            pixel = PixelDiagSnapshot(
+                enabled = true,
+                devUnlocked = true,
+                durationMs = KeyboardWanderPrefs.PIXEL_BOARD_DURATION_PERSISTENT,
+                state = "persistent",
+                loaded = true,
+                hasCustomPack = false,
+                itemCount = 6,
+                enVariantCount = 1,
+                totalFrames = 14,
+                packBytes = 3_276L,
+                triggerCount = 5L,
+                frameDraws = 40L,
+                avgDrawUs = 115L,
+                maxDrawUs = 340L,
+            ),
+        )
+        assertTrue(text.contains("Dirty 42.1M (峰值 58.3M)"))
+        assertTrue(text.contains("CPU 2.4% (峰值 9.6%)"))
+        assertTrue(text.contains("[像素白板 :px]"))
+        assertTrue(text.contains("已啟用（常駐） · 即時：常駐中"))
+        assertTrue(text.contains("6 組（英文寬版 1 組 · 14 影格 · 3.2 KB · 預設 6 款）"))
+        assertTrue(text.contains("觸發 5 次 · 重繪 40 格 · 平均 115 µs（峰值 340 µs）"))
+    }
 }

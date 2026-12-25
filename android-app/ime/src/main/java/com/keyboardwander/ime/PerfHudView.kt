@@ -22,13 +22,52 @@ import java.io.File
 import java.util.Locale
 
 /**
- * Zero-network, zero-UI-jank live 2-line Performance HUD sitting above the keyboard:
+ * Zero-network, zero-UI-jank live 2-to-3-line Performance HUD sitting above the keyboard:
  *  - Line 1: :ime process Dirty / Gfx / PSS memory + CPU %
  *  - Line 2: :offline_ai voice state, engine, PSS / Dirty memory, TTFT & RTF (from zero-PII voice_diag)
+ *  - Line 3 (shown when Pixel Board is unlocked & enabled): :px state, pack size, triggers/draws & µs cost
  * All kernel & file sampling executes on a dedicated lazy background HandlerThread so the main UI
- * thread never stalls during typing.
+ * thread never stalls during typing. Also persists zero-PII numeric snapshots for the Diagnostic Log.
  */
 class PerfHudView(context: Context) : TextView(context) {
+
+    data class PixelHudSnapshot(
+        val visible: Boolean = false,
+        val enabled: Boolean = false,
+        val devUnlocked: Boolean = false,
+        val durationMs: Int = 0,
+        val stateCode: String = "idle", // "idle" | "playing" | "persistent"
+        val loaded: Boolean = false,
+        val hasCustomPack: Boolean = false,
+        val itemCount: Int = 0,
+        val enVariantCount: Int = 0,
+        val totalFrames: Int = 0,
+        val packBytes: Long = 0L,
+        val triggerCount: Long = 0L,
+        val frameDraws: Long = 0L,
+        val lastDrawUs: Long = 0L,
+        val avgDrawUs: Long = 0L,
+        val maxDrawUs: Long = 0L,
+    ) {
+        fun toDiagJson(): String = JSONObject().apply {
+            put("enabled", enabled)
+            put("dev_unlocked", devUnlocked)
+            put("duration_ms", durationMs)
+            put("state", stateCode)
+            put("loaded", loaded)
+            put("has_custom_pack", hasCustomPack)
+            put("item_count", itemCount)
+            put("en_variant_count", enVariantCount)
+            put("total_frames", totalFrames)
+            put("pack_bytes", packBytes)
+            put("trigger_count", triggerCount)
+            put("frame_draws", frameDraws)
+            put("last_draw_us", lastDrawUs)
+            put("avg_draw_us", avgDrawUs)
+            put("max_draw_us", maxDrawUs)
+            put("ts_epoch_s", System.currentTimeMillis() / 1000L)
+        }.toString()
+    }
 
     companion object {
         internal const val DIRTY_WARN_MB = 80.0
@@ -39,6 +78,29 @@ class PerfHudView(context: Context) : TextView(context) {
             KeyboardWanderPrefs.VOICE_FIRERED_CTC -> "旗艦"
             KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM -> "Google"
             else -> "語音"
+        }
+
+        internal fun formatPixelDurationShort(durationMs: Int): String = when {
+            durationMs == KeyboardWanderPrefs.PIXEL_BOARD_DURATION_PERSISTENT -> "常駐"
+            durationMs <= 0 -> "預設"
+            durationMs % 1000 == 0 -> "${durationMs / 1000}s"
+            else -> String.format(Locale.US, "%.1fs", durationMs / 1000.0)
+        }
+
+        internal fun formatPixelLine(px: PixelHudSnapshot): String {
+            val stateLabel = when (px.stateCode) {
+                "persistent" -> "常駐中"
+                "playing" -> "播放中"
+                else -> "待機"
+            }
+            val durTag = formatPixelDurationShort(px.durationMs)
+            val kbStr = String.format(Locale.US, "%.1fK", px.packBytes / 1024.0)
+            val drawStr = if (px.maxDrawUs > 0L) {
+                "${px.avgDrawUs}µs(max ${px.maxDrawUs}µs)"
+            } else {
+                "${px.avgDrawUs}µs"
+            }
+            return ":px $stateLabel($durTag) │ ${px.itemCount}組 $kbStr │ 觸發${px.triggerCount} 格${px.frameDraws} │ $drawStr"
         }
 
         internal fun formatTwoLineHud(
@@ -56,6 +118,7 @@ class PerfHudView(context: Context) : TextView(context) {
             hasVoiceDiag: Boolean,
             voiceUnloaded: Boolean = false,
             voiceProcessAlive: Boolean = true,
+            pixel: PixelHudSnapshot? = null,
         ): String {
             val line1 = String.format(
                 Locale.US,
@@ -91,7 +154,11 @@ class PerfHudView(context: Context) : TextView(context) {
                 }
                 sb.toString()
             }
-            return "$line1\n$line2"
+            return if (pixel != null && pixel.visible) {
+                "$line1\n$line2\n${formatPixelLine(pixel)}"
+            } else {
+                "$line1\n$line2"
+            }
         }
     }
 
@@ -106,22 +173,37 @@ class PerfHudView(context: Context) : TextView(context) {
     private var bgHandler: Handler? = null
 
     @Volatile private var monitoring = false
+    @Volatile private var hostWindowVisible = true
     @Volatile private var voiceStateTag = "待機"
+    @Volatile var pixelSnapshotProvider: (() -> PixelHudSnapshot)? = null
 
-    // Accessed strictly on bgThread
+    // Accessed strictly on bgThread (or snapshotted via volatile copies for flush)
     private val memInfo = Debug.MemoryInfo()
     private var lastCpuTicks = -1L
     private var lastWallMs = 0L
     private var lastFormatted = ""
+    private var sampleSeq = 0
+    @Volatile private var lastDirtyMb = 0.0
+    @Volatile private var peakDirtyMb = 0.0
+    @Volatile private var lastGfxMb = 0.0
+    @Volatile private var lastPssMb = 0.0
+    @Volatile private var peakPssMb = 0.0
+    @Volatile private var lastCpuPct = 0.0
+    @Volatile private var peakCpuPct = 0.0
 
     private val bgSampler = object : Runnable {
         override fun run() {
             if (!monitoring) return
-            if (windowVisibility == View.VISIBLE) {
+            if (hostWindowVisible) {
                 sampleOnBackgroundThread()
             }
             bgHandler?.postDelayed(this, 3000L)
         }
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        hostWindowVisible = (visibility == View.VISIBLE)
     }
 
     private fun dp(v: Float): Int =
@@ -136,7 +218,7 @@ class PerfHudView(context: Context) : TextView(context) {
         includeFontPadding = false
         setLineSpacing(dp(2f).toFloat(), 1f)
         minLines = 2
-        maxLines = 2
+        maxLines = 3
         ellipsize = TextUtils.TruncateAt.END
         setPadding(dp(8f), dp(3f), dp(8f), dp(3f))
         visibility = View.GONE
@@ -144,6 +226,44 @@ class PerfHudView(context: Context) : TextView(context) {
 
     fun setVoiceStateTag(tag: String) {
         voiceStateTag = tag
+    }
+
+    fun refreshIfMonitoring() {
+        if (!monitoring) return
+        bgHandler?.post { sampleOnBackgroundThread(forcePersist = false) }
+    }
+
+    fun buildImeRuntimeDiagJson(): String = JSONObject().apply {
+        put("dirty_mb_x10", kotlin.math.round(lastDirtyMb * 10.0).toInt())
+        put("peak_dirty_mb_x10", kotlin.math.round(peakDirtyMb * 10.0).toInt())
+        put("gfx_mb_x10", kotlin.math.round(lastGfxMb * 10.0).toInt())
+        put("pss_mb_x10", kotlin.math.round(lastPssMb * 10.0).toInt())
+        put("peak_pss_mb_x10", kotlin.math.round(peakPssMb * 10.0).toInt())
+        put("cpu_pct_x10", kotlin.math.round(lastCpuPct * 10.0).toInt())
+        put("peak_cpu_pct_x10", kotlin.math.round(peakCpuPct * 10.0).toInt())
+        put("ts_epoch_s", System.currentTimeMillis() / 1000L)
+    }.toString()
+
+    fun persistSnapshotsBlocking() {
+        if (lastPssMb == 0.0 && lastDirtyMb == 0.0) {
+            // Ensure default users (with Perf HUD off) still get complete :ime RAM metrics in Zero-PII Debug JSON.
+            val oneShotMem = Debug.MemoryInfo()
+            Debug.getMemoryInfo(oneShotMem)
+            val pssMb = oneShotMem.totalPss / 1024.0
+            val dirtyMb = oneShotMem.totalPrivateDirty / 1024.0
+            val gfxMb = (oneShotMem.getMemoryStat("summary.graphics")?.toDoubleOrNull() ?: 0.0) / 1024.0
+            lastPssMb = pssMb
+            if (pssMb > peakPssMb) peakPssMb = pssMb
+            lastDirtyMb = dirtyMb
+            if (dirtyMb > peakDirtyMb) peakDirtyMb = dirtyMb
+            lastGfxMb = gfxMb
+        }
+        if (lastPssMb > 0.0 || lastDirtyMb > 0.0) {
+            KeyboardWanderPrefs.writeImeRuntimeDiagSnapshot(context, buildImeRuntimeDiagJson())
+        }
+        pixelSnapshotProvider?.invoke()?.let { px ->
+            KeyboardWanderPrefs.writePixelDiagSnapshot(context, px.toDiagJson())
+        }
     }
 
     fun setHudActive(active: Boolean) {
@@ -174,7 +294,7 @@ class PerfHudView(context: Context) : TextView(context) {
         bgThread = null
     }
 
-    private fun sampleOnBackgroundThread() {
+    private fun sampleOnBackgroundThread(forcePersist: Boolean = false) {
         Debug.getMemoryInfo(memInfo)
         val pssMb = memInfo.totalPss / 1024.0
         val dirtyMb = memInfo.totalPrivateDirty / 1024.0
@@ -192,10 +312,19 @@ class PerfHudView(context: Context) : TextView(context) {
         lastCpuTicks = nowTicks
         lastWallMs = nowWall
 
+        lastDirtyMb = dirtyMb
+        if (dirtyMb > peakDirtyMb) peakDirtyMb = dirtyMb
+        lastGfxMb = gfxMb
+        lastPssMb = pssMb
+        if (pssMb > peakPssMb) peakPssMb = pssMb
+        lastCpuPct = cpuPct
+        if (cpuPct > peakCpuPct) peakCpuPct = cpuPct
+
         val voiceRaw = KeyboardWanderPrefs.readVoiceDiagSnapshot(context)
         val voiceObj = runCatching { JSONObject(voiceRaw) }.getOrNull()?.takeIf { it.length() > 0 }
         val voiceUnloaded = voiceObj?.optBoolean("unloaded", false) ?: false
         val voiceAlive = if (voiceUnloaded) isOfflineAiProcessAlive() else true
+        val pixelSnap = runCatching { pixelSnapshotProvider?.invoke() }.getOrNull()
         val formatted = formatTwoLineHud(
             dirtyMb = dirtyMb,
             gfxMb = gfxMb,
@@ -211,17 +340,28 @@ class PerfHudView(context: Context) : TextView(context) {
             hasVoiceDiag = voiceObj != null,
             voiceUnloaded = voiceUnloaded,
             voiceProcessAlive = voiceAlive,
+            pixel = pixelSnap,
         )
+
+        sampleSeq += 1
+        if (forcePersist || sampleSeq == 1 || sampleSeq % 2 == 0) {
+            KeyboardWanderPrefs.writeImeRuntimeDiagSnapshot(context, buildImeRuntimeDiagJson())
+            if (pixelSnap != null) {
+                KeyboardWanderPrefs.writePixelDiagSnapshot(context, pixelSnap.toDiagJson())
+            }
+        }
 
         val color = when {
             dirtyMb >= DIRTY_HIGH_MB -> colorHigh
             dirtyMb >= DIRTY_WARN_MB -> colorWarn
             else -> colorGood
         }
+        val wantLines = if (pixelSnap != null && pixelSnap.visible) 3 else 2
         if (formatted == lastFormatted) return
         lastFormatted = formatted
         uiHandler.post {
             if (!monitoring) return@post
+            if (minLines != wantLines) minLines = wantLines
             setTextColor(color)
             text = formatted
         }

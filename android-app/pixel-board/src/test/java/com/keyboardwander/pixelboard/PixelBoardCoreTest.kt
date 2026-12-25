@@ -115,37 +115,94 @@ class PixelBoardCoreTest {
     }
 
     @Test
-    fun keycapFrameStateTracksLoopingFadeAndExpiry() {
-        val start = PixelKeycapRenderer.computeFrameState(
-            elapsedMs = 0L, durationMs = 2000L, fps = 4, frameCount = 3, loop = true,
+    fun keycapFrameStateTracksCrtOpenSteadyCloseAndVariants() {
+        val openDot = PixelKeycapRenderer.computeFrameState(
+            elapsedMs = 15L, durationMs = 2000L, fps = 4, frameCount = 3, loop = true,
         )
-        assertNotNull(start)
-        assertEquals(0, start!!.frameIndex)
-        assertTrue(start.alpha < 1f)
+        assertNotNull(openDot)
+        assertEquals(PixelKeycapRenderer.TransitionPhase.OPEN_DOT, openDot!!.phase)
+        assertEquals(0f, openDot.contentAlpha, 0.001f)
+        assertTrue(openDot.beamAlpha > 0.35f)
 
-        val mid = PixelKeycapRenderer.computeFrameState(
-            elapsedMs = 1000L, durationMs = 2000L, fps = 4, frameCount = 3, loop = true,
+        val openLine = PixelKeycapRenderer.computeFrameState(
+            elapsedMs = 90L, durationMs = 2000L, fps = 4, frameCount = 3, loop = true,
         )
-        assertNotNull(mid)
-        assertEquals(1, mid!!.frameIndex) // 4 % 3 = 1
-        assertEquals(1f, mid.alpha, 0.001f)
+        assertNotNull(openLine)
+        assertEquals(PixelKeycapRenderer.TransitionPhase.OPEN_LINE, openLine!!.phase)
+        assertTrue(openLine.scaleX > 0.1f && openLine.scaleY < 0.1f)
 
-        val nonLoop = PixelKeycapRenderer.computeFrameState(
-            elapsedMs = 1500L, durationMs = 2000L, fps = 4, frameCount = 3, loop = false,
+        val openExpand = PixelKeycapRenderer.computeFrameState(
+            elapsedMs = 180L, durationMs = 2000L, fps = 4, frameCount = 3, loop = true,
         )
-        assertNotNull(nonLoop)
-        assertEquals(2, nonLoop!!.frameIndex) // clamped to last frame
+        assertNotNull(openExpand)
+        assertEquals(PixelKeycapRenderer.TransitionPhase.OPEN_EXPAND, openExpand!!.phase)
+        assertEquals(1f, openExpand.scaleX, 0.001f)
+        assertTrue(openExpand.scaleY > 0.2f && openExpand.contentAlpha > 0.35f)
 
-        val fadeOut = PixelKeycapRenderer.computeFrameState(
+        val steady = PixelKeycapRenderer.computeFrameState(
+            elapsedMs = 1230L, durationMs = 2000L, fps = 4, frameCount = 3, loop = true,
+        )
+        assertNotNull(steady)
+        assertEquals(PixelKeycapRenderer.TransitionPhase.STEADY, steady!!.phase)
+        assertEquals(1, steady.frameIndex) // (1230 - 230) = 1000ms -> 4 % 3 = 1
+        assertEquals(1f, steady.contentAlpha, 0.001f)
+        assertEquals(0f, steady.beamAlpha, 0.001f)
+
+        val closeLine = PixelKeycapRenderer.computeFrameState(
+            elapsedMs = 1820L, durationMs = 2000L, fps = 4, frameCount = 3, loop = true,
+        )
+        assertNotNull(closeLine)
+        assertEquals(PixelKeycapRenderer.TransitionPhase.CLOSE_LINE, closeLine!!.phase)
+        assertTrue(closeLine.scaleY < 1f && closeLine.beamAlpha > 0f)
+
+        val closeShrink = PixelKeycapRenderer.computeFrameState(
             elapsedMs = 1910L, durationMs = 2000L, fps = 4, frameCount = 3, loop = true,
         )
-        assertNotNull(fadeOut)
-        assertTrue(fadeOut!!.alpha < 1f && fadeOut.alpha > 0f)
+        assertNotNull(closeShrink)
+        assertEquals(PixelKeycapRenderer.TransitionPhase.CLOSE_DOT_SHRINK, closeShrink!!.phase)
+        assertTrue(closeShrink.scaleX < 1f && closeShrink.beamAlpha > 0.9f)
+
+        val closeFade = PixelKeycapRenderer.computeFrameState(
+            elapsedMs = 1980L, durationMs = 2000L, fps = 4, frameCount = 3, loop = true,
+        )
+        assertNotNull(closeFade)
+        assertEquals(PixelKeycapRenderer.TransitionPhase.CLOSE_DOT_FADE, closeFade!!.phase)
+        assertTrue(closeFade.beamAlpha in 0f..1f)
+
+        // Persistent mode stays in STEADY even after 5 minutes (0 allocations, never expires on timer)
+        val persistentSteady = PixelKeycapRenderer.computeFrameState(
+            elapsedMs = 300_000L,
+            durationMs = Long.MAX_VALUE,
+            fps = 4,
+            frameCount = 3,
+            loop = true,
+            persistent = true,
+        )
+        assertNotNull(persistentSteady)
+        assertEquals(PixelKeycapRenderer.TransitionPhase.STEADY, persistentSteady!!.phase)
+        assertEquals(1f, persistentSteady.contentAlpha, 0.001f)
 
         assertNull(
             PixelKeycapRenderer.computeFrameState(
                 elapsedMs = 2000L, durationMs = 2000L, fps = 4, frameCount = 3, loop = true,
             ),
         )
+
+        // Verify optional en_variant parsing & fallback
+        val withEnJson = """{"schema":"kw-pixel-v1","pack_id":"en-pack","version":"1.0.0","title":"EN",
+            "items":[{"id":"pony","name":"小馬","triggers":["小馬"],"cols":3,"rows":3,"duration_ms":6000,
+            "frames":[["...",".#.","..."]],
+            "en_variant":{"cols":6,"rows":3,"frames":[["......","..##..","......"]]}}]}"""
+        val parsed = PixelPackParser.parse(withEnJson)
+        assertNull(parsed.error, parsed.error)
+        val item = parsed.pack!!.items.first()
+        assertEquals(3, item.resolveGrid(isEnglishSpace = false).cols)
+        assertEquals(6, item.resolveGrid(isEnglishSpace = true).cols)
+
+        val noEnJson = """{"schema":"kw-pixel-v1","pack_id":"zh-pack","version":"1.0.0","title":"ZH",
+            "items":[{"id":"pony","name":"小馬","triggers":["小馬"],"cols":3,"rows":3,
+            "frames":[["...",".#.","..."]]}]}"""
+        val parsedZhOnly = PixelPackParser.parse(noEnJson).pack!!.items.first()
+        assertEquals(3, parsedZhOnly.resolveGrid(isEnglishSpace = true).cols)
     }
 }

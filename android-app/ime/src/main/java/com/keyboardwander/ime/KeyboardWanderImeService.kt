@@ -780,8 +780,41 @@ class KeyboardWanderImeService : InputMethodService() {
         val matched = ctrl.matchCommitted(pixelTailBuf, enabled = true, blocked = false) ?: return
         pixelTailBuf = ""
         if (::keyboardView.isInitialized) {
-            keyboardView.playSpacePixel(matched)
+            keyboardView.playSpacePixel(
+                item = matched,
+                isEnglishSpace = (mode == KeyboardMode.QWERTY_EN),
+                durationOverrideMs = prefs.pixelBoardDurationMs,
+            )
+            if (::perfHud.isInitialized) perfHud.refreshIfMonitoring()
         }
+    }
+
+    private fun buildPixelHudSnapshot(): PerfHudView.PixelHudSnapshot {
+        val packStats = pixelBoardController?.getPackStats()
+        val renderStats = if (::keyboardView.isInitialized) {
+            keyboardView.snapshotSpacePixelStats()
+        } else {
+            null
+        }
+        val activeEnabled = prefs.pixelBoardDevUnlocked && prefs.pixelBoardEnabled
+        return PerfHudView.PixelHudSnapshot(
+            visible = activeEnabled,
+            enabled = prefs.pixelBoardEnabled,
+            devUnlocked = prefs.pixelBoardDevUnlocked,
+            durationMs = prefs.pixelBoardDurationMs,
+            stateCode = renderStats?.stateCode ?: "idle",
+            loaded = packStats?.loaded ?: false,
+            hasCustomPack = packStats?.hasCustomPack ?: false,
+            itemCount = packStats?.itemCount ?: 0,
+            enVariantCount = packStats?.enVariantCount ?: 0,
+            totalFrames = packStats?.totalFrames ?: 0,
+            packBytes = packStats?.packBytes ?: 0L,
+            triggerCount = renderStats?.triggerCount ?: 0L,
+            frameDraws = renderStats?.frameDraws ?: 0L,
+            lastDrawUs = renderStats?.lastDrawUs ?: 0L,
+            avgDrawUs = renderStats?.avgDrawUs ?: 0L,
+            maxDrawUs = renderStats?.maxDrawUs ?: 0L,
+        )
     }
 
     private fun tryHandleSecretUnlockKey(
@@ -827,6 +860,7 @@ class KeyboardWanderImeService : InputMethodService() {
             if (::keyboardView.isInitialized) keyboardView.dismissSpacePixel()
             showFloatingToast("已關閉像素白板（開發者模式）", autoDismissMs = 2_200L)
         }
+        if (::perfHud.isInitialized) perfHud.refreshIfMonitoring()
     }
 
     private fun syncOverlayPacksOnDbThread(eng: NativeCoreEngine, stamp: String) {
@@ -1026,7 +1060,9 @@ class KeyboardWanderImeService : InputMethodService() {
             setBackgroundColor(Color.parseColor("#15171C"))
         }
 
-        perfHud = PerfHudView(this)
+        perfHud = PerfHudView(this).apply {
+            pixelSnapshotProvider = { buildPixelHudSnapshot() }
+        }
 
         topToolbar = TopToolbarView(this).apply {
             onNoticeChanged = { syncChromeVisibility() }
@@ -2517,6 +2553,10 @@ class KeyboardWanderImeService : InputMethodService() {
         engine?.let { eng ->
             val snapshotJson = eng.getMetricsJson()
             ioExecutor.execute { KeyboardWanderPrefs.writeImeMetricsSnapshot(this, snapshotJson) }
+        }
+        if (::perfHud.isInitialized) {
+            val hud = perfHud
+            ioExecutor.execute { hud.persistSnapshotsBlocking() }
         }
         if (::voiceController.isInitialized && voiceController.isOpen) {
             voiceController.killSession("finish_input_view")

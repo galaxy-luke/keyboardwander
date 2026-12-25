@@ -20,6 +20,15 @@ import java.util.concurrent.atomic.AtomicBoolean
 class PixelBoardController(
     private val context: Context,
 ) {
+    data class PackStats(
+        val loaded: Boolean = false,
+        val itemCount: Int = 0,
+        val enVariantCount: Int = 0,
+        val totalFrames: Int = 0,
+        val packBytes: Long = 0L,
+        val hasCustomPack: Boolean = false,
+    )
+
     private data class FileStamp(
         val sizeBytes: Long,
         val lastModifiedMillis: Long,
@@ -30,6 +39,7 @@ class PixelBoardController(
         val stamp: FileStamp?,
         val hasLoadedBuiltin: Boolean,
         val matcher: PixelTriggerMatcher,
+        val stats: PackStats = PackStats(),
     )
 
     private val secretMatcher = PixelSecretCodeMatcher()
@@ -71,26 +81,57 @@ class PixelBoardController(
         if (prev.hasLoadedBuiltin && prev.stamp == curStamp) return
 
         val merged = LinkedHashMap<String, PixelItem>()
+        var totalBytes = 0L
+        var customLoaded = false
         // 1. Load bundled starter pack (小馬, 台灣, 聖誕樹, 小鴨, 機車, 薩爾達)
         runCatching {
             context.assets.open(PixelBoardLimits.BUILTIN_ASSET_PATH).bufferedReader(Charsets.UTF_8).use {
-                val res = PixelPackParser.parse(it.readText())
+                val raw = it.readText()
+                val res = PixelPackParser.parse(raw)
                 res.pack?.items?.forEach { item -> merged[item.id] = item }
+                if (res.pack != null) totalBytes += raw.toByteArray(Charsets.UTF_8).size.toLong()
             }
         }
         // 2. Overlay user/admin custom pack if present & valid
         if (curStamp != null && curStamp.sizeBytes <= PixelBoardLimits.MAX_PACK_BYTES) {
             runCatching {
-                val res = PixelPackParser.parse(customFile.readText(Charsets.UTF_8))
+                val raw = customFile.readText(Charsets.UTF_8)
+                val res = PixelPackParser.parse(raw)
                 res.pack?.items?.forEach { item -> merged[item.id] = item }
+                if (res.pack != null) {
+                    customLoaded = true
+                    totalBytes += curStamp.sizeBytes
+                }
+            }
+        }
+        val items = merged.values.toList()
+        var enCount = 0
+        var framesCount = 0
+        for (it in items) {
+            framesCount += it.frames.size
+            val ev = it.enVariant
+            if (ev != null) {
+                enCount++
+                framesCount += ev.frames.size
             }
         }
         snapshot = Snapshot(
             stamp = curStamp,
             hasLoadedBuiltin = true,
-            matcher = PixelTriggerMatcher(merged.values.toList()),
+            matcher = PixelTriggerMatcher(items),
+            stats = PackStats(
+                loaded = true,
+                itemCount = items.size,
+                enVariantCount = enCount,
+                totalFrames = framesCount,
+                packBytes = totalBytes,
+                hasCustomPack = customLoaded,
+            ),
         )
     }
+
+    /** Zero-PII numeric stats of currently loaded pixel pack(s) in RAM. */
+    fun getPackStats(): PackStats = snapshot.stats
 
     /** Pure in-memory match — safe on the UI thread (zero filesystem or JSON calls). */
     fun matchCommitted(tail: String, enabled: Boolean, blocked: Boolean): PixelItem? {

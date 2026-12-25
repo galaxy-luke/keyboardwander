@@ -2,6 +2,7 @@ package com.keyboardwander.settings
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.Dialog
 import android.content.Context
 import android.os.Build
 import android.os.Handler
@@ -92,7 +93,7 @@ internal object SettingsFeedbackGuard {
     private var activeToastRef: WeakReference<Toast>? = null
     private var activeToastOwnerActivityId: Int? = null
     private var activeToastGen: Long = 0L
-    private var activeDialogRef: WeakReference<AlertDialog>? = null
+    private var activeDialogRef: WeakReference<Dialog>? = null
     private var activeDialogOwnerActivityId: Int? = null
     private var lockSeq: Long = 0L
     private val activeLocks = LinkedHashMap<String, LockEntry>()
@@ -201,11 +202,24 @@ internal object SettingsFeedbackGuard {
         activity: Activity,
         onDismiss: (() -> Unit)? = null,
         builder: () -> AlertDialog,
-    ): AlertDialog? {
+    ): AlertDialog? = showManagedDialog(
+        activity = activity,
+        onDismiss = onDismiss,
+        bypassCooldown = false,
+        builder = builder,
+    ) as? AlertDialog
+
+    fun showManagedDialog(
+        activity: Activity,
+        onDismiss: (() -> Unit)? = null,
+        bypassCooldown: Boolean = false,
+        builder: () -> Dialog,
+    ): Dialog? {
         if (activity.isFinishing || activity.isDestroyed) return null
         val now = SystemClock.uptimeMillis()
         val showing = activeDialogRef?.get()?.isShowing == true
-        if (!throttle.shouldShowDialog(showing, now)) return null
+        if (showing) return null
+        if (!bypassCooldown && !throttle.shouldShowDialog(false, now)) return null
         val dialog = builder()
         val ownerId = System.identityHashCode(activity)
         dialog.setOnDismissListener {

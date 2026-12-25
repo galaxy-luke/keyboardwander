@@ -19,8 +19,9 @@ object PixelPackParser {
         "schema", "pack_id", "version", "title", "description", "author", "license", "default_grid", "items",
     )
     private val ALLOWED_GRID_KEYS = setOf("cols", "rows")
+    private val ALLOWED_VARIANT_KEYS = setOf("cols", "rows", "frames")
     private val ALLOWED_ITEM_KEYS = setOf(
-        "id", "name", "category", "triggers", "cols", "rows", "fps", "duration_ms", "loop", "pixel_style", "frames",
+        "id", "name", "category", "triggers", "cols", "rows", "fps", "duration_ms", "loop", "pixel_style", "frames", "en_variant",
     )
 
     data class ParseResult(
@@ -195,34 +196,31 @@ object PixelPackParser {
         if (triggers.second != null) return null to triggers.second
 
         val framesArr = obj.optJSONArray("frames") ?: return null to "items[$index] 缺少 frames"
-        if (framesArr.length() == 0 || framesArr.length() > PixelBoardLimits.MAX_FRAMES) {
-            return null to "items[$index].frames 數量需為 1..${PixelBoardLimits.MAX_FRAMES}"
-        }
+        val framesPair = parseFrames("items[$index]", framesArr, cols, rows)
+        if (framesPair.second != null) return null to framesPair.second
 
-        val frames = ArrayList<PixelFrame>(framesArr.length())
-        for (fi in 0 until framesArr.length()) {
-            val rowArr = framesArr.optJSONArray(fi)
-                ?: return null to "items[$index].frames[$fi] 必須為字串陣列"
-            if (rowArr.length() != rows) {
-                return null to "items[$index].frames[$fi] 列數 ${rowArr.length()} != $rows"
+        val enVariant = if (obj.has("en_variant")) {
+            val evObj = obj.optJSONObject("en_variant")
+                ?: return null to "items[$index].en_variant 必須為物件"
+            findUnexpectedKey(evObj, ALLOWED_VARIANT_KEYS)?.let {
+                return null to "items[$index].en_variant 含未允許欄位：'$it'"
             }
-            val rowStrings = ArrayList<String>(rows)
-            for (ri in 0 until rows) {
-                val rawRow = rowArr.opt(ri)
-                if (rawRow !is String) {
-                    return null to "items[$index].frames[$fi][$ri] 必須為字串"
-                }
-                if (rawRow.length != cols) {
-                    return null to "items[$index].frames[$fi][$ri] 欄數 ${rawRow.length} != $cols"
-                }
-                for (ch in rawRow) {
-                    if (ch != '.' && ch != '#') {
-                        return null to "items[$index].frames[$fi][$ri] 含非法字元 '$ch'"
-                    }
-                }
-                rowStrings.add(rawRow)
+            val evCols = requireStrictInt(evObj, "cols")
+                ?: return null to "items[$index].en_variant.cols 必須為整數"
+            val evRows = requireStrictInt(evObj, "rows")
+                ?: return null to "items[$index].en_variant.rows 必須為整數"
+            if (evCols !in PixelBoardLimits.MIN_COLS..PixelBoardLimits.MAX_COLS ||
+                evRows !in PixelBoardLimits.MIN_ROWS..PixelBoardLimits.MAX_ROWS
+            ) {
+                return null to "items[$index].en_variant 尺寸超界：${evCols}x$evRows"
             }
-            frames.add(PixelFrame(rowStrings))
+            val evFramesArr = evObj.optJSONArray("frames")
+                ?: return null to "items[$index].en_variant 缺少 frames"
+            val evFramesPair = parseFrames("items[$index].en_variant", evFramesArr, evCols, evRows)
+            if (evFramesPair.second != null) return null to evFramesPair.second
+            PixelGridVariant(cols = evCols, rows = evRows, frames = evFramesPair.first!!)
+        } else {
+            null
         }
 
         return PixelItem(
@@ -236,8 +234,46 @@ object PixelPackParser {
             durationMs = durationMs,
             loop = loop,
             style = style,
-            frames = frames,
+            frames = framesPair.first!!,
+            enVariant = enVariant,
         ) to null
+    }
+
+    private fun parseFrames(
+        pathPrefix: String,
+        framesArr: JSONArray,
+        cols: Int,
+        rows: Int,
+    ): Pair<List<PixelFrame>?, String?> {
+        if (framesArr.length() == 0 || framesArr.length() > PixelBoardLimits.MAX_FRAMES) {
+            return null to "$pathPrefix.frames 數量需為 1..${PixelBoardLimits.MAX_FRAMES}"
+        }
+        val frames = ArrayList<PixelFrame>(framesArr.length())
+        for (fi in 0 until framesArr.length()) {
+            val rowArr = framesArr.optJSONArray(fi)
+                ?: return null to "$pathPrefix.frames[$fi] 必須為字串陣列"
+            if (rowArr.length() != rows) {
+                return null to "$pathPrefix.frames[$fi] 列數 ${rowArr.length()} != $rows"
+            }
+            val rowStrings = ArrayList<String>(rows)
+            for (ri in 0 until rows) {
+                val rawRow = rowArr.opt(ri)
+                if (rawRow !is String) {
+                    return null to "$pathPrefix.frames[$fi][$ri] 必須為字串"
+                }
+                if (rawRow.length != cols) {
+                    return null to "$pathPrefix.frames[$fi][$ri] 欄數 ${rawRow.length} != $cols"
+                }
+                for (ch in rawRow) {
+                    if (ch != '.' && ch != '#') {
+                        return null to "$pathPrefix.frames[$fi][$ri] 含非法字元 '$ch'"
+                    }
+                }
+                rowStrings.add(rawRow)
+            }
+            frames.add(PixelFrame(rowStrings))
+        }
+        return frames to null
     }
 
     private fun parseTriggers(index: Int, arr: JSONArray): Pair<List<String>?, String?> {

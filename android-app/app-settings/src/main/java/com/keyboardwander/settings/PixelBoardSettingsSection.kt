@@ -40,6 +40,23 @@ class PixelBoardSettingsSection(
 ) {
     companion object {
         const val REQ_IMPORT_PIXEL_PACK = 4202
+        private val DURATION_STEPS_MS = intArrayOf(
+            KeyboardWanderPrefs.PIXEL_BOARD_DURATION_PACK_DEFAULT,
+            1_000,
+            2_000,
+            3_000,
+            4_000,
+            5_000,
+            6_000,
+            8_000,
+            10_000,
+            15_000,
+            20_000,
+            30_000,
+            45_000,
+            60_000,
+            KeyboardWanderPrefs.PIXEL_BOARD_DURATION_PERSISTENT,
+        )
     }
 
     @Volatile
@@ -51,6 +68,9 @@ class PixelBoardSettingsSection(
     private val dynamicPushButtons = ArrayList<TextView>()
 
     private var enabledSwitch: KeyboardWanderToggleSwitch? = null
+    private var durationValueTv: TextView? = null
+    private var durationSeekBar: android.widget.SeekBar? = null
+    private var suppressDurationSeekCallback: Boolean = false
     private var statusTv: TextView? = null
     private var pushStatusTv: TextView? = null
     private var pushListContainer: LinearLayout? = null
@@ -97,6 +117,52 @@ class PixelBoardSettingsSection(
             renderState()
         }
         enabledSwitch = sw
+
+        // Display duration control: pack default, 1s..60s curated stops, or persistent until Space tap / hide
+        val durRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(8f), 0, dp(4f))
+        }
+        val durHeader = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val durLabelTv = TextView(activity).apply {
+            text = "空白鍵動畫顯示時間"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val durValTv = TextView(activity).apply {
+            text = formatDurationLabel(currentPrefs.pixelBoardDurationMs)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        durationValueTv = durValTv
+        durHeader.addView(
+            durLabelTv,
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
+        )
+        durHeader.addView(durValTv)
+        val durSeek = android.widget.SeekBar(activity).apply {
+            max = DURATION_STEPS_MS.lastIndex
+            progress = durationMsToProgress(currentPrefs.pixelBoardDurationMs)
+            setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: android.widget.SeekBar?, p: Int, fromUser: Boolean) {
+                    val ms = progressToDurationMs(p)
+                    durationValueTv?.text = formatDurationLabel(ms)
+                    if (fromUser && !suppressDurationSeekCallback) {
+                        currentPrefs = currentPrefs.copy(pixelBoardDurationMs = ms)
+                        onMutatePrefs { it.copy(pixelBoardDurationMs = ms) }
+                    }
+                }
+                override fun onStartTrackingTouch(sb: android.widget.SeekBar?) {}
+                override fun onStopTrackingTouch(sb: android.widget.SeekBar?) {}
+            })
+        }
+        durationSeekBar = durSeek
+        durRow.addView(durHeader)
+        durRow.addView(durSeek)
+        card.addView(durRow)
 
         val sTv = TextView(activity).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
@@ -150,6 +216,8 @@ class PixelBoardSettingsSection(
 
         themeAppliers.add { p ->
             descTv.setTextColor(p.appTextSecondary)
+            durLabelTv.setTextColor(p.appTextPrimary)
+            durValTv.setTextColor(p.accentBg)
             sTv.setTextColor(p.appTextPrimary)
             pTv.setTextColor(p.appTextSecondary)
             (card.background as? GradientDrawable)?.apply {
@@ -214,7 +282,44 @@ class PixelBoardSettingsSection(
         if (!prefs.pixelBoardEnabled) {
             clearPushListViews()
         }
+        durationSeekBar?.let { sb ->
+            val targetProgress = durationMsToProgress(prefs.pixelBoardDurationMs)
+            if (sb.progress != targetProgress) {
+                suppressDurationSeekCallback = true
+                try {
+                    sb.progress = targetProgress
+                } finally {
+                    suppressDurationSeekCallback = false
+                }
+            }
+        }
+        durationValueTv?.text = formatDurationLabel(prefs.pixelBoardDurationMs)
         renderState()
+    }
+
+    private fun durationMsToProgress(ms: Int): Int {
+        if (ms == KeyboardWanderPrefs.PIXEL_BOARD_DURATION_PERSISTENT) return DURATION_STEPS_MS.lastIndex
+        if (ms <= 0) return 0
+        var bestIdx = 1
+        var bestDiff = Int.MAX_VALUE
+        for (i in 1 until DURATION_STEPS_MS.lastIndex) {
+            val d = kotlin.math.abs(DURATION_STEPS_MS[i] - ms)
+            if (d < bestDiff) {
+                bestDiff = d
+                bestIdx = i
+            }
+        }
+        return bestIdx
+    }
+
+    private fun progressToDurationMs(progress: Int): Int =
+        DURATION_STEPS_MS[progress.coerceIn(0, DURATION_STEPS_MS.lastIndex)]
+
+    private fun formatDurationLabel(ms: Int): String = when {
+        ms == KeyboardWanderPrefs.PIXEL_BOARD_DURATION_PERSISTENT -> "常駐（按空白鍵或收合結束）"
+        ms <= 0 -> "依圖包預設"
+        ms % 1000 == 0 -> "${ms / 1000} 秒"
+        else -> String.format(java.util.Locale.US, "%.1f 秒", ms / 1000.0)
     }
 
     fun refreshSummaryAsync() {

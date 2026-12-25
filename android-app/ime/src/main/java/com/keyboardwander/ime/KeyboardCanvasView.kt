@@ -154,16 +154,39 @@ class KeyboardCanvasView(context: Context) : View(context) {
         }
     }
 
-    fun playSpacePixel(item: PixelItem) {
+    fun playSpacePixel(
+        item: PixelItem,
+        isEnglishSpace: Boolean = false,
+        durationOverrideMs: Int = 0,
+    ) {
         handler.removeCallbacks(spacePixelTickRunnable)
         val now = SystemClock.uptimeMillis()
-        spacePixelRenderer.play(item, now)
+        spacePixelRenderer.play(
+            item = item,
+            nowUptimeMs = now,
+            isEnglishSpace = isEnglishSpace,
+            durationOverrideMs = durationOverrideMs,
+        )
         invalidate()
         val delay = spacePixelRenderer.nextTickDelayMs(now)
         if (delay > 0L) {
             handler.postDelayed(spacePixelTickRunnable, delay)
         }
     }
+
+    fun closeSpacePixelGracefully() {
+        val now = SystemClock.uptimeMillis()
+        if (!spacePixelRenderer.requestGracefulClose(now)) return
+        handler.removeCallbacks(spacePixelTickRunnable)
+        invalidate()
+        val delay = spacePixelRenderer.nextTickDelayMs(now)
+        if (delay > 0L) {
+            handler.postDelayed(spacePixelTickRunnable, delay)
+        }
+    }
+
+    fun snapshotSpacePixelStats(): com.keyboardwander.pixelboard.PixelKeycapRenderer.RenderStats =
+        spacePixelRenderer.snapshotStats(SystemClock.uptimeMillis())
 
     fun dismissSpacePixel() {
         handler.removeCallbacks(spacePixelTickRunnable)
@@ -286,6 +309,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
     private var keyGap = KeyboardWanderPrefs.DEFAULT_KEY_GAP_DP * density
     private var rowGap = KeyboardWanderPrefs.DEFAULT_ROW_GAP_DP * density
     private var cornerRadius = 8.0f * density
+    private var touchBiasConfig = KeyHitResolver.TouchBiasConfig.ZERO
     private val shadowOffsetPx = 1.2f * density
     private val spaceDeadzonePx = 16f * density
     private val spaceStepXPx = 11f * density
@@ -476,6 +500,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
             onColor = newPalette.keyMainText,
             offColor = (newPalette.keyMainText and 0x00FFFFFF) or 0x1E000000,
             borderColor = (newPalette.accentBg and 0x00FFFFFF) or 0x88000000.toInt(),
+            beamColor = if (newPalette.isDark) 0xFFE6FFF6.toInt() else newPalette.accentBg,
         )
         invalidate()
     }
@@ -531,6 +556,40 @@ class KeyboardCanvasView(context: Context) : View(context) {
         cornerRadius = newPrefs.keyCornerRadiusDp.coerceIn(0, 14) * density
         keyGap = newPrefs.keyGapDp.coerceIn(0, 10) * density
         rowGap = newPrefs.rowGapDp.coerceIn(0, 12) * density
+        val halfDpPx = 0.5f * density
+        val parsedGrid = KeyboardWanderPrefs.parseTouchBiasGridHalfDp(newPrefs.touchBiasGridHalfDp)
+        var gridDx: FloatArray? = null
+        var gridDy: FloatArray? = null
+        if (parsedGrid != null) {
+            val dxArr = FloatArray(KeyboardWanderPrefs.TOUCH_BIAS_GRID_ZONES)
+            val dyArr = FloatArray(KeyboardWanderPrefs.TOUCH_BIAS_GRID_ZONES)
+            for (z in 0 until KeyboardWanderPrefs.TOUCH_BIAS_GRID_ZONES) {
+                dxArr[z] = parsedGrid[z * 2] * halfDpPx
+                dyArr[z] = parsedGrid[z * 2 + 1] * halfDpPx
+            }
+            gridDx = dxArr
+            gridDy = dyArr
+        }
+        touchBiasConfig = KeyHitResolver.TouchBiasConfig(
+            leftDxPx = newPrefs.touchBiasLeftXHalfDp.coerceIn(
+                KeyboardWanderPrefs.TOUCH_BIAS_MIN_HALF_DP,
+                KeyboardWanderPrefs.TOUCH_BIAS_MAX_HALF_DP,
+            ) * halfDpPx,
+            leftDyPx = newPrefs.touchBiasLeftYHalfDp.coerceIn(
+                KeyboardWanderPrefs.TOUCH_BIAS_MIN_HALF_DP,
+                KeyboardWanderPrefs.TOUCH_BIAS_MAX_HALF_DP,
+            ) * halfDpPx,
+            rightDxPx = newPrefs.touchBiasRightXHalfDp.coerceIn(
+                KeyboardWanderPrefs.TOUCH_BIAS_MIN_HALF_DP,
+                KeyboardWanderPrefs.TOUCH_BIAS_MAX_HALF_DP,
+            ) * halfDpPx,
+            rightDyPx = newPrefs.touchBiasRightYHalfDp.coerceIn(
+                KeyboardWanderPrefs.TOUCH_BIAS_MIN_HALF_DP,
+                KeyboardWanderPrefs.TOUCH_BIAS_MAX_HALF_DP,
+            ) * halfDpPx,
+            gridDxPx = gridDx,
+            gridDyPx = gridDy,
+        )
         if (layoutChanged) {
             rows = rebuildRows()
             requestLayout()
@@ -558,7 +617,11 @@ class KeyboardCanvasView(context: Context) : View(context) {
             simplifiedMode == isSimplified &&
             isPasswordLayout == isPasswordField &&
             isVoiceBlocked == voiceBlocked
+        val modeChanged = mode != newMode
         mode = newMode
+        if (modeChanged) {
+            dismissSpacePixel()
+        }
         shiftState = newShiftState
         simplifiedMode = isSimplified
         isPasswordLayout = isPasswordField
@@ -693,6 +756,9 @@ class KeyboardCanvasView(context: Context) : View(context) {
             y = y,
             boundarySensing = prefs.keyGapBoundarySensing,
             rowHeightPx = cachedRowHeightPx,
+            keyboardWidthPx = width.toFloat(),
+            keyboardHeightPx = height.toFloat(),
+            touchBias = touchBiasConfig,
         )
         return if (idx in keyBoxes.indices) keyBoxes[idx] else null
     }
@@ -787,7 +853,8 @@ class KeyboardCanvasView(context: Context) : View(context) {
             val cornerStamp = if (!hasCornerSub) {
                 when {
                     box.spec.action == KeyAction.QUICK_FLICK_123 -> stampFlickCross
-                    box.spec.action == KeyAction.SPACE && box.spec.label.startsWith("空白") -> stampMove
+                    box.spec.action == KeyAction.SPACE &&
+                        (box.spec.label.startsWith("空白") || box.spec.label.equals("Space", ignoreCase = true)) -> stampMove
                     box.spec.longPressAction == KeyAction.OPEN_SETTINGS -> stampSettings
                     box.spec.longPressGridCols > 0 -> stampPunctGrid
                     box.spec.longPressAction == KeyAction.START_VOICE -> stampMic
@@ -1367,6 +1434,9 @@ class KeyboardCanvasView(context: Context) : View(context) {
                     } else if (flickDownActive && prev.spec.flickLiteral.isNotEmpty()) {
                         listener?.onSecondarySymbol(prev.spec.flickLiteral)
                     } else {
+                        if (prev.spec.action == KeyAction.SPACE && spacePixelRenderer.isPersistentActive()) {
+                            closeSpacePixelGracefully()
+                        }
                         val nx = if (width > 0) (downX / width).coerceIn(0f, 1f) else 0f
                         val ny = if (height > 0) (downY / height).coerceIn(0f, 1f) else 0f
                         listener?.onKeyTap(prev.spec, nx, ny, event.eventTime)
@@ -1681,14 +1751,16 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 val verticalUpIntent = canFlickUp && (-dySigned) > dxAbs * 1.15f && (-dySigned) >= 4f * density
                 val verticalDownIntent = (canFlickDownAction || canFlickDownLiteral) &&
                     dySigned > dxAbs * 1.15f && dySigned >= 4f * density
+                val effCurX = KeyHitResolver.effectiveX(curX, curY, width.toFloat(), height.toFloat(), touchBiasConfig)
+                val effCurY = KeyHitResolver.effectiveY(curX, curY, width.toFloat(), height.toFloat(), touchBiasConfig)
                 if (!flickDownActive && !flickUpActive && !verticalUpIntent && !verticalDownIntent &&
-                    !longPressFired && !box.spec.isFunctional && !box.rect.contains(curX, curY)
+                    !longPressFired && !box.spec.isFunctional && !box.rect.contains(effCurX, effCurY)
                 ) {
                     val moveHysteresisPx = 4f * density
                     if (hypot(curX - downX, curY - downY) >= moveHysteresisPx) {
                         val hovered = findKeyAt(curX, curY)
                         if (hovered != null && hovered !== pressedBox &&
-                            !hovered.spec.isFunctional && hovered.rect.contains(curX, curY)
+                            !hovered.spec.isFunctional && hovered.rect.contains(effCurX, effCurY)
                         ) {
                             handler.removeCallbacks(longPressRunnable)
                             pressedBox = hovered
@@ -1749,6 +1821,9 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 } else if (flickDownActive && box != null && box.spec.flickLiteral.isNotEmpty()) {
                     listener?.onSecondarySymbol(box.spec.flickLiteral)
                 } else if (!spaceSlideActive && !repeatFired && !longPressFired && box != null) {
+                    if (box.spec.action == KeyAction.SPACE && spacePixelRenderer.isPersistentActive()) {
+                        closeSpacePixelGracefully()
+                    }
                     val upX = event.getX(idx)
                     val upY = event.getY(idx)
                     val nx = if (width > 0) (upX / width).coerceIn(0f, 1f) else 0f

@@ -21,7 +21,8 @@
     "title": {
       "type": "string",
       "minLength": 1,
-      "maxLength": 64
+      "maxLength": 64,
+      "pattern": "^\\S(.*\\S)?$"
     },
     "description": {
       "type": "string",
@@ -60,7 +61,8 @@
           "name": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 48
+            "maxLength": 48,
+            "pattern": "^\\S(.*\\S)?$"
           },
           "category": {
             "type": "string",
@@ -74,7 +76,8 @@
             "items": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 16
+              "maxLength": 16,
+              "pattern": "^\\S(.*\\S)?$"
             }
           },
           "cols": {
@@ -96,7 +99,7 @@
           "duration_ms": {
             "type": "integer",
             "minimum": 600,
-            "maximum": 5000,
+            "maximum": 60000,
             "default": 2200
           },
           "loop": {
@@ -119,6 +122,30 @@
               "items": {
                 "type": "string",
                 "pattern": "^[.#]{3,32}$"
+              }
+            }
+          },
+          "en_variant": {
+            "type": "object",
+            "description": "Optional wider canvas tailored for the English Space bar; omitted means reuse the main Zhuyin artwork centered on the full LCD dot matrix.",
+            "additionalProperties": false,
+            "required": ["cols", "rows", "frames"],
+            "properties": {
+              "cols": { "type": "integer", "minimum": 3, "maximum": 32 },
+              "rows": { "type": "integer", "minimum": 3, "maximum": 12 },
+              "frames": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 16,
+                "items": {
+                  "type": "array",
+                  "minItems": 3,
+                  "maxItems": 12,
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[.#]{3,32}$"
+                  }
+                }
               }
             }
           }

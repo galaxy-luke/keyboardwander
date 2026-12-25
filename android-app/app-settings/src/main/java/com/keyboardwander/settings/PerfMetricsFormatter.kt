@@ -23,6 +23,34 @@ internal data class ImePerfSnapshot(
     val ngramHitRatePermille: Int = 0,
 )
 
+internal data class ImeRuntimeDiagSnapshot(
+    val dirtyMbX10: Int = 0,
+    val peakDirtyMbX10: Int = 0,
+    val gfxMbX10: Int = 0,
+    val pssMbX10: Int = 0,
+    val peakPssMbX10: Int = 0,
+    val cpuPctX10: Int = 0,
+    val peakCpuPctX10: Int = 0,
+)
+
+internal data class PixelDiagSnapshot(
+    val enabled: Boolean = false,
+    val devUnlocked: Boolean = false,
+    val durationMs: Int = 0,
+    val state: String = "idle",
+    val loaded: Boolean = false,
+    val hasCustomPack: Boolean = false,
+    val itemCount: Int = 0,
+    val enVariantCount: Int = 0,
+    val totalFrames: Int = 0,
+    val packBytes: Long = 0L,
+    val triggerCount: Long = 0L,
+    val frameDraws: Long = 0L,
+    val lastDrawUs: Long = 0L,
+    val avgDrawUs: Long = 0L,
+    val maxDrawUs: Long = 0L,
+)
+
 internal data class VoiceDiagSnapshot(
     val engineMode: Int,
     val errorCode: String,
@@ -60,13 +88,28 @@ internal object PerfMetricsFormatter {
         else -> "均衡"
     }
 
+    fun pixelDurationLabel(ms: Int): String = when {
+        ms == KeyboardWanderPrefs.PIXEL_BOARD_DURATION_PERSISTENT -> "常駐"
+        ms <= 0 -> "依圖包預設"
+        ms % 1000 == 0 -> "${ms / 1000} 秒"
+        else -> String.format(Locale.US, "%.1f 秒", ms / 1000.0)
+    }
+
+    fun pixelStateLabel(state: String): String = when (state) {
+        "persistent" -> "常駐中"
+        "playing" -> "播放中"
+        else -> "待機"
+    }
+
     fun formatSummary(
         ime: ImePerfSnapshot?,
         voice: VoiceDiagSnapshot?,
         vaultMounted: Boolean,
         vaultHwTier: String,
+        imeRuntime: ImeRuntimeDiagSnapshot? = null,
+        pixel: PixelDiagSnapshot? = null,
     ): String {
-        val sb = StringBuilder(256)
+        val sb = StringBuilder(384)
         sb.append("[鍵盤核心 :ime]\n")
         if (ime == null) {
             sb.append("尚未取得快照（喚出鍵盤打字並收起鍵盤後更新）\n")
@@ -89,6 +132,31 @@ internal object PerfMetricsFormatter {
             sb.append("詞包：${ime.activePacks} 個 · 熱修：${if (ime.dictPatchLoaded) "已套用" else "無"} · N-gram：$ngramStr · 風格：${styleProfileLabel(ime.styleProfile)}\n")
             sb.append("OpenCC：${if (ime.openccLoaded) "已載入" else "未載入"} · 裝甲：${if (ime.armorActive) "啟用" else "待機"} · 錯誤：${ime.errors}\n")
             sb.append("個人詞庫：$vaultTag\n")
+        }
+        if (imeRuntime != null && (imeRuntime.pssMbX10 > 0 || imeRuntime.dirtyMbX10 > 0)) {
+            sb.append(
+                String.format(
+                    Locale.US,
+                    "行程監測：Dirty %.1fM (峰值 %.1fM) · Gfx %.1fM · PSS %.1fM (峰值 %.1fM) · CPU %.1f%% (峰值 %.1f%%)\n",
+                    imeRuntime.dirtyMbX10 / 10.0,
+                    imeRuntime.peakDirtyMbX10 / 10.0,
+                    imeRuntime.gfxMbX10 / 10.0,
+                    imeRuntime.pssMbX10 / 10.0,
+                    imeRuntime.peakPssMbX10 / 10.0,
+                    imeRuntime.cpuPctX10 / 10.0,
+                    imeRuntime.peakCpuPctX10 / 10.0,
+                ),
+            )
+        }
+
+        if (pixel != null && pixel.devUnlocked) {
+            sb.append("\n[像素白板 :px]\n")
+            val modeTag = if (pixel.enabled) "已啟用（${pixelDurationLabel(pixel.durationMs)}）" else "已暫停"
+            val packKb = String.format(Locale.US, "%.1f KB", pixel.packBytes / 1024.0)
+            val customTag = if (pixel.hasCustomPack) "含自訂圖包" else "預設 6 款"
+            sb.append("狀態：$modeTag · 即時：${pixelStateLabel(pixel.state)}\n")
+            sb.append("圖包：${pixel.itemCount} 組（英文寬版 ${pixel.enVariantCount} 組 · ${pixel.totalFrames} 影格 · $packKb · $customTag）\n")
+            sb.append("繪製效能：觸發 ${pixel.triggerCount} 次 · 重繪 ${pixel.frameDraws} 格 · 平均 ${pixel.avgDrawUs} µs（峰值 ${pixel.maxDrawUs} µs）\n")
         }
 
         sb.append("\n[離線語音 :offline_ai]\n")

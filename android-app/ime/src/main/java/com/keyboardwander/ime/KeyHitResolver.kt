@@ -26,6 +26,129 @@ internal object KeyHitResolver {
     }
 
     /**
+     * Spatial ergonomic touch offset compensation in pixels.
+     * Supports two modes (zero allocations during `findKeyIndex`):
+     *  1. **12-Zone 2D Bilinear Field (`gridDxPx`/`gridDyPx`, 3 rows × 4 cols)**:
+     *     Captures Left-Outer / Left-Inner / Right-Inner / Right-Outer × Top / Mid / Bottom
+     *     thumb-reach parallax with C⁰ smooth bilinear interpolation across the entire keyboard.
+     *  2. **Split-Hand 1D Horizontal Blend (`leftDxPx/DyPx`, `rightDxPx/DyPx`)**:
+     *     Left zone (`x <= 40%`) -> linear blend (`40%..60%`) -> Right zone (`x >= 60%`).
+     * Sign convention: positive `dx` shifts lookup right, positive `dy` shifts lookup down.
+     */
+    class TouchBiasConfig(
+        val leftDxPx: Float = 0f,
+        val leftDyPx: Float = 0f,
+        val rightDxPx: Float = 0f,
+        val rightDyPx: Float = 0f,
+        val gridDxPx: FloatArray? = null,
+        val gridDyPx: FloatArray? = null,
+    ) {
+        val hasSpatialGrid: Boolean =
+            gridDxPx != null && gridDyPx != null &&
+                gridDxPx.size == GRID_ZONES && gridDyPx.size == GRID_ZONES
+
+        val isZero: Boolean =
+            !hasSpatialGrid && leftDxPx == 0f && leftDyPx == 0f && rightDxPx == 0f && rightDyPx == 0f
+
+        companion object {
+            const val GRID_ROWS = 3
+            const val GRID_COLS = 4
+            const val GRID_ZONES = GRID_ROWS * GRID_COLS
+            val COL_ANCHORS = floatArrayOf(0.12f, 0.38f, 0.62f, 0.88f)
+            // Aligned with real character rows (top row ~12%, mid rows ~42%, bottom letter row ~72%;
+            // Spacebar row below 72% smoothly clamps to the calibrated bottom-row bias).
+            val ROW_ANCHORS = floatArrayOf(0.12f, 0.42f, 0.72f)
+            val ZERO = TouchBiasConfig()
+        }
+    }
+
+    internal fun blendRatio(x: Float, keyboardWidthPx: Float): Float {
+        if (keyboardWidthPx <= 0f) return 0.5f
+        return ((x / keyboardWidthPx - 0.40f) / 0.20f).coerceIn(0f, 1f)
+    }
+
+    private fun sampleBilinearGrid(
+        grid: FloatArray,
+        uNorm: Float,
+        vNorm: Float,
+    ): Float {
+        val colAnchors = TouchBiasConfig.COL_ANCHORS
+        val rowAnchors = TouchBiasConfig.ROW_ANCHORS
+
+        val c0: Int
+        val c1: Int
+        val tx: Float
+        when {
+            uNorm <= colAnchors[0] -> { c0 = 0; c1 = 0; tx = 0f }
+            uNorm >= colAnchors[3] -> { c0 = 3; c1 = 3; tx = 0f }
+            uNorm <= colAnchors[1] -> { c0 = 0; c1 = 1; tx = (uNorm - colAnchors[0]) / (colAnchors[1] - colAnchors[0]) }
+            uNorm <= colAnchors[2] -> { c0 = 1; c1 = 2; tx = (uNorm - colAnchors[1]) / (colAnchors[2] - colAnchors[1]) }
+            else -> { c0 = 2; c1 = 3; tx = (uNorm - colAnchors[2]) / (colAnchors[3] - colAnchors[2]) }
+        }
+
+        val r0: Int
+        val r1: Int
+        val ty: Float
+        when {
+            vNorm <= rowAnchors[0] -> { r0 = 0; r1 = 0; ty = 0f }
+            vNorm >= rowAnchors[2] -> { r0 = 2; r1 = 2; ty = 0f }
+            vNorm <= rowAnchors[1] -> { r0 = 0; r1 = 1; ty = (vNorm - rowAnchors[0]) / (rowAnchors[1] - rowAnchors[0]) }
+            else -> { r0 = 1; r1 = 2; ty = (vNorm - rowAnchors[1]) / (rowAnchors[2] - rowAnchors[1]) }
+        }
+
+        val cols = TouchBiasConfig.GRID_COLS
+        val v00 = grid[r0 * cols + c0]
+        val v10 = grid[r0 * cols + c1]
+        val v01 = grid[r1 * cols + c0]
+        val v11 = grid[r1 * cols + c1]
+        val top = v00 + (v10 - v00) * tx
+        val bot = v01 + (v11 - v01) * tx
+        return top + (bot - top) * ty
+    }
+
+    internal fun effectiveX(
+        x: Float,
+        y: Float,
+        keyboardWidthPx: Float,
+        keyboardHeightPx: Float,
+        bias: TouchBiasConfig,
+    ): Float {
+        if (bias.isZero || keyboardWidthPx <= 0f) return x
+        val dx = if (bias.hasSpatialGrid && keyboardHeightPx > 0f) {
+            sampleBilinearGrid(
+                bias.gridDxPx!!,
+                (x / keyboardWidthPx).coerceIn(0f, 1f),
+                (y / keyboardHeightPx).coerceIn(0f, 1f),
+            )
+        } else {
+            val t = blendRatio(x, keyboardWidthPx)
+            bias.leftDxPx + (bias.rightDxPx - bias.leftDxPx) * t
+        }
+        return (x + dx).coerceIn(0f, keyboardWidthPx)
+    }
+
+    internal fun effectiveY(
+        x: Float,
+        y: Float,
+        keyboardWidthPx: Float,
+        keyboardHeightPx: Float,
+        bias: TouchBiasConfig,
+    ): Float {
+        if (bias.isZero || keyboardWidthPx <= 0f) return y
+        val dy = if (bias.hasSpatialGrid && keyboardHeightPx > 0f) {
+            sampleBilinearGrid(
+                bias.gridDyPx!!,
+                (x / keyboardWidthPx).coerceIn(0f, 1f),
+                (y / keyboardHeightPx).coerceIn(0f, 1f),
+            )
+        } else {
+            val t = blendRatio(x, keyboardWidthPx)
+            bias.leftDyPx + (bias.rightDyPx - bias.leftDyPx) * t
+        }
+        return if (keyboardHeightPx > 0f) (y + dy).coerceIn(0f, keyboardHeightPx) else (y + dy)
+    }
+
+    /**
      * Resolves a touch coordinate `(x, y)` to a key index in [entries], or `-1` only if empty.
      */
     fun findKeyIndex(
@@ -34,21 +157,26 @@ internal object KeyHitResolver {
         y: Float,
         boundarySensing: Boolean = true,
         rowHeightPx: Float = 0f,
+        keyboardWidthPx: Float = 0f,
+        keyboardHeightPx: Float = 0f,
+        touchBias: TouchBiasConfig = TouchBiasConfig.ZERO,
     ): Int {
         if (entries.isEmpty()) return -1
+        val effX = effectiveX(x, y, keyboardWidthPx, keyboardHeightPx, touchBias)
+        val effY = effectiveY(x, y, keyboardWidthPx, keyboardHeightPx, touchBias)
 
         // 1. Direct hit inside a key's full visual bounds always wins immediately.
         for (i in entries.indices) {
-            if (entries[i].contains(x, y)) return i
+            if (entries[i].contains(effX, effY)) return i
         }
 
         // 2. Smart 8-direction boundary sensing: zero dead gaps inside the keyboard grid.
         if (boundarySensing) {
-            return findBestGapNeighbor(entries, x, y, rowHeightPx)
+            return findBestGapNeighbor(entries, effX, effY, rowHeightPx)
         }
 
         // 3. Fallback when smart sensing is disabled: nearest-edge squared distance.
-        return findNearestEdgeFallback(entries, x, y)
+        return findNearestEdgeFallback(entries, effX, effY)
     }
 
     /**

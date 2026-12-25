@@ -836,17 +836,102 @@ class KeyboardWanderIpcUnitTest {
                 KeyboardWanderPrefs.toProperties(KeyboardWanderPrefs(autoLearnDictEnabled = false)),
             ).autoLearnDictEnabled,
         )
-        assertEquals(21, KeyboardWanderPrefs.CURRENT_SCHEMA_VERSION)
+        assertEquals(22, KeyboardWanderPrefs.CURRENT_SCHEMA_VERSION)
         val defaultPrefs = KeyboardWanderPrefs()
         assertFalse(defaultPrefs.pixelBoardDevUnlocked)
         assertFalse(defaultPrefs.pixelBoardEnabled)
+        assertEquals(0, defaultPrefs.pixelBoardDurationMs)
         val pbRoundTrip = KeyboardWanderPrefs.fromProperties(
             KeyboardWanderPrefs.toProperties(
-                defaultPrefs.copy(pixelBoardDevUnlocked = true, pixelBoardEnabled = true),
+                defaultPrefs.copy(
+                    pixelBoardDevUnlocked = true,
+                    pixelBoardEnabled = true,
+                    pixelBoardDurationMs = 3500,
+                ),
             ),
         )
         assertTrue(pbRoundTrip.pixelBoardDevUnlocked)
         assertTrue(pbRoundTrip.pixelBoardEnabled)
+        assertEquals(3500, pbRoundTrip.pixelBoardDurationMs)
+        val pbPersistent = KeyboardWanderPrefs.fromProperties(
+            KeyboardWanderPrefs.toProperties(
+                defaultPrefs.copy(pixelBoardDurationMs = KeyboardWanderPrefs.PIXEL_BOARD_DURATION_PERSISTENT),
+            ),
+        )
+        assertEquals(KeyboardWanderPrefs.PIXEL_BOARD_DURATION_PERSISTENT, pbPersistent.pixelBoardDurationMs)
+        val pbClampedLow = KeyboardWanderPrefs.fromProperties(
+            Properties().apply {
+                setProperty("schemaVersion", "22")
+                setProperty("pixelBoardDurationMs", "-50")
+            },
+        )
+        assertEquals(0, pbClampedLow.pixelBoardDurationMs)
+        val pbClampedMinPositive = KeyboardWanderPrefs.fromProperties(
+            Properties().apply {
+                setProperty("schemaVersion", "22")
+                setProperty("pixelBoardDurationMs", "200")
+            },
+        )
+        assertEquals(600, pbClampedMinPositive.pixelBoardDurationMs)
+        val pbClampedHigh = KeyboardWanderPrefs.fromProperties(
+            Properties().apply {
+                setProperty("schemaVersion", "22")
+                setProperty("pixelBoardDurationMs", "99999")
+            },
+        )
+        assertEquals(60_000, pbClampedHigh.pixelBoardDurationMs)
+
+        assertEquals(0, defaultPrefs.touchBiasLeftXHalfDp)
+        assertEquals(0, defaultPrefs.touchBiasLeftYHalfDp)
+        assertEquals(0, defaultPrefs.touchBiasRightXHalfDp)
+        assertEquals(0, defaultPrefs.touchBiasRightYHalfDp)
+        val tbRoundTrip = KeyboardWanderPrefs.fromProperties(
+            KeyboardWanderPrefs.toProperties(
+                defaultPrefs.copy(
+                    touchBiasLeftXHalfDp = -3,
+                    touchBiasLeftYHalfDp = 4,
+                    touchBiasRightXHalfDp = 5,
+                    touchBiasRightYHalfDp = 2,
+                ),
+            ),
+        )
+        assertEquals(-3, tbRoundTrip.touchBiasLeftXHalfDp)
+        assertEquals(4, tbRoundTrip.touchBiasLeftYHalfDp)
+        assertEquals(5, tbRoundTrip.touchBiasRightXHalfDp)
+        assertEquals(2, tbRoundTrip.touchBiasRightYHalfDp)
+        val tbClamped = KeyboardWanderPrefs.fromProperties(
+            Properties().apply {
+                setProperty("schemaVersion", "22")
+                setProperty("touchBiasLeftXHalfDp", "-99")
+                setProperty("touchBiasLeftYHalfDp", "99")
+                setProperty("touchBiasRightXHalfDp", "50")
+                setProperty("touchBiasRightYHalfDp", "-20")
+            },
+        )
+        assertEquals(KeyboardWanderPrefs.TOUCH_BIAS_MIN_HALF_DP, tbClamped.touchBiasLeftXHalfDp)
+        assertEquals(KeyboardWanderPrefs.TOUCH_BIAS_MAX_HALF_DP, tbClamped.touchBiasLeftYHalfDp)
+        assertEquals(KeyboardWanderPrefs.TOUCH_BIAS_MAX_HALF_DP, tbClamped.touchBiasRightXHalfDp)
+        assertEquals(KeyboardWanderPrefs.TOUCH_BIAS_MIN_HALF_DP, tbClamped.touchBiasRightYHalfDp)
+
+        val gridValues = IntArray(KeyboardWanderPrefs.TOUCH_BIAS_GRID_ZONES * 2) { idx ->
+            if (idx == 0) -99 else if (idx == 1) 99 else (idx % 5) - 2
+        }
+        val encodedGrid = KeyboardWanderPrefs.encodeTouchBiasGridHalfDp(gridValues)
+        val gridRoundTrip = KeyboardWanderPrefs.fromProperties(
+            KeyboardWanderPrefs.toProperties(defaultPrefs.copy(touchBiasGridHalfDp = encodedGrid)),
+        )
+        val decodedGrid = KeyboardWanderPrefs.parseTouchBiasGridHalfDp(gridRoundTrip.touchBiasGridHalfDp)
+        assertNotNull(decodedGrid)
+        assertEquals(24, decodedGrid!!.size)
+        assertEquals(KeyboardWanderPrefs.TOUCH_BIAS_MIN_HALF_DP, decodedGrid[0])
+        assertEquals(KeyboardWanderPrefs.TOUCH_BIAS_MAX_HALF_DP, decodedGrid[1])
+        assertEquals(null, KeyboardWanderPrefs.parseTouchBiasGridHalfDp("1,2,3"))
+        assertFalse(defaultPrefs.touchBiasPromptDismissed)
+        assertTrue(
+            KeyboardWanderPrefs.fromProperties(
+                KeyboardWanderPrefs.toProperties(defaultPrefs.copy(touchBiasPromptDismissed = true)),
+            ).touchBiasPromptDismissed,
+        )
         assertTrue(defaultPrefs.commaFlickDownVoice)
         assertEquals(KeyboardWanderPrefs.FLICK_MODE_OFF, defaultPrefs.zhuyinFlickMode)
         assertEquals(KeyboardWanderPrefs.FLICK_MODE_OFF, defaultPrefs.englishFlickMode)

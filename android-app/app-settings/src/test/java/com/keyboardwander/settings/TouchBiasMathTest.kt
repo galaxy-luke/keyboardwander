@@ -1,0 +1,101 @@
+package com.keyboardwander.settings
+
+import com.keyboardwander.ipc.KeyboardWanderPrefs
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class TouchBiasMathTest {
+
+    @Test
+    fun computeTrimmedMeanHalfDp_rejectsOutliersAndConvertsToHalfDpSteps() {
+        val density = 3f // 1 dp = 3 px, 0.5 dp = 1.5 px
+        val samples = floatArrayOf(-4.5f, -4.5f, -4.4f, -4.6f, -30f, 18f)
+        assertEquals(-3, TouchBiasMath.computeTrimmedMeanHalfDp(samples, density))
+
+        val huge = floatArrayOf(60f, 60f, 60f, 60f)
+        assertEquals(KeyboardWanderPrefs.TOUCH_BIAS_MAX_HALF_DP, TouchBiasMath.computeTrimmedMeanHalfDp(huge, density))
+        val hugeNeg = floatArrayOf(-60f, -60f, -60f, -60f)
+        assertEquals(KeyboardWanderPrefs.TOUCH_BIAS_MIN_HALF_DP, TouchBiasMath.computeTrimmedMeanHalfDp(hugeNeg, density))
+    }
+
+    @Test
+    fun computeZoneGridHalfDp_computesAll12ZonesAndHandAverages() {
+        val density = 3f // 0.5 dp = 1.5 px
+        val zones = KeyboardWanderPrefs.TOUCH_BIAS_GRID_ZONES
+        val dx = Array(zones) { z ->
+            val col = z % 4
+            val row = z / 4
+            // Outer-left top needs -3 half-dp (-4.5px), inner-left needs -1 (-1.5px), right-inner +1, right-outer +3
+            val targetHalfX = when (col) {
+                0 -> -3
+                1 -> -1
+                2 -> 1
+                else -> 3
+            }
+            val px = targetHalfX * 1.5f
+            floatArrayOf(px, px)
+        }
+        val dy = Array(zones) { z ->
+            val row = z / 4
+            // Top row needs +4 half-dp (+6px), mid needs 0, bottom needs -2 (-3px)
+            val targetHalfY = when (row) {
+                0 -> 4
+                1 -> 0
+                else -> -2
+            }
+            val px = targetHalfY * 1.5f
+            floatArrayOf(px, px)
+        }
+
+        val res = TouchBiasMath.computeZoneGridHalfDp(dx, dy, density)
+        assertEquals(24, res.gridHalfDp24.size)
+        // Top-left-outer (zone 0): (-3, +4)
+        assertEquals(-3, res.gridHalfDp24[0])
+        assertEquals(4, res.gridHalfDp24[1])
+        // Bottom-right-outer (zone 11): (+3, -2)
+        assertEquals(3, res.gridHalfDp24[22])
+        assertEquals(-2, res.gridHalfDp24[23])
+        // Hand averages: left X avg(-3,-1)=-2, right X avg(+1,+3)=+2, Y avg(4,0,-2)=+1 (0.67 rounded)
+        assertEquals(-2, res.avgLeftXHalfDp)
+        assertEquals(1, res.avgLeftYHalfDp)
+        assertEquals(2, res.avgRightXHalfDp)
+        assertEquals(1, res.avgRightYHalfDp)
+    }
+
+    @Test
+    fun isValidTapSample_filtersAccidentalFarTaps() {
+        val density = 3f
+        assertTrue(TouchBiasMath.isValidTapSample(12f, -9f, density)) // 5 dp
+        assertFalse(TouchBiasMath.isValidTapSample(90f, 0f, density)) // 30 dp > 24 dp limit
+    }
+
+    @Test
+    fun presetModeAndFormatting_matchErgonomicLabels() {
+        val zero = KeyboardWanderPrefs()
+        assertEquals(0, TouchBiasMath.presetModeOf(zero))
+        val preset = zero.copy(
+            touchBiasLeftXHalfDp = KeyboardWanderPrefs.TOUCH_BIAS_PRESET_LEFT_X,
+            touchBiasLeftYHalfDp = KeyboardWanderPrefs.TOUCH_BIAS_PRESET_LEFT_Y,
+            touchBiasRightXHalfDp = KeyboardWanderPrefs.TOUCH_BIAS_PRESET_RIGHT_X,
+            touchBiasRightYHalfDp = KeyboardWanderPrefs.TOUCH_BIAS_PRESET_RIGHT_Y,
+        )
+        assertEquals(1, TouchBiasMath.presetModeOf(preset))
+        assertEquals(2, TouchBiasMath.presetModeOf(zero.copy(touchBiasLeftXHalfDp = -1)))
+
+        val gridStr = KeyboardWanderPrefs.encodeTouchBiasGridHalfDp(IntArray(24) { 0 })
+        assertEquals(2, TouchBiasMath.presetModeOf(zero.copy(touchBiasGridHalfDp = gridStr)))
+
+        assertTrue(TouchBiasMath.shouldShowFirstTimeCalibrationPrompt(zero))
+        assertFalse(TouchBiasMath.shouldShowFirstTimeCalibrationPrompt(zero.copy(touchBiasPromptDismissed = true)))
+        assertFalse(TouchBiasMath.shouldShowFirstTimeCalibrationPrompt(zero.copy(touchBiasGridHalfDp = gridStr)))
+        assertFalse(TouchBiasMath.shouldShowFirstTimeCalibrationPrompt(zero.copy(touchBiasLeftXHalfDp = -2)))
+
+        assertEquals("正中 (0 dp)", TouchBiasMath.formatAxisX(0))
+        assertEquals("← 往左補 1.5 dp", TouchBiasMath.formatAxisX(-3))
+        assertEquals("往右補 2.0 dp →", TouchBiasMath.formatAxisX(4))
+        assertEquals("↓ 往下補 1.5 dp", TouchBiasMath.formatAxisY(3))
+        assertEquals("↑ 往上補 1.0 dp", TouchBiasMath.formatAxisY(-2))
+    }
+}

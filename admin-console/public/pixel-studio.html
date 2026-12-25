@@ -92,6 +92,23 @@
           </div>
         </div>
 
+        <!-- Zhuyin vs English Space Bar Variant Bar -->
+        <div class="ps-variant-bar" role="tablist" aria-label="空白鍵版本切換">
+          <button id="psVarZhBtn" type="button" class="ps-var-tab active" role="tab" aria-selected="true">
+            注音空白鍵（共用主版）
+          </button>
+          <button id="psVarEnBtn" type="button" class="ps-var-tab" role="tab" aria-selected="false">
+            英文空白鍵（選用寬版） <span id="psVarEnBadge" class="ps-var-badge">沿用注音版</span>
+          </button>
+          <div class="ps-var-actions">
+            <button id="psCreateEnBtn" type="button" class="ps-btn sm primary" hidden>+ 建立英文寬版 (32×8)</button>
+            <button id="psDeleteEnBtn" type="button" class="ps-btn sm danger" hidden>改回沿用注音版</button>
+          </div>
+        </div>
+        <div id="psVarEnHint" class="ps-var-hint" hidden>
+          目前尚未獨立繪製英文空白鍵；英文模式播放時將<strong>自動以注音版圖形置中鋪滿</strong>整個寬版空白鍵液晶。點擊「+ 建立英文寬版」即可獨立編輯專屬寬畫面。
+        </div>
+
         <!-- Drawing Toolbar -->
         <div class="ps-toolbar">
           <div class="ps-tool-group" role="group" aria-label="繪圖工具">
@@ -173,17 +190,17 @@
               <input id="psItemFps" type="number" min="1" max="12" />
             </label>
             <label>
-              <span>顯示毫秒 (600–5000)</span>
-              <input id="psItemDur" type="number" min="600" max="5000" step="100" />
+              <span>顯示毫秒 (600–60000 · <em id="psDurSecHint">2.4 秒</em>)</span>
+              <input id="psItemDur" type="number" min="600" max="60000" step="100" />
             </label>
           </div>
 
           <div class="ps-preset-row">
-            <span class="ps-muted-sm">快捷尺寸：</span>
-            <button type="button" class="ps-chip-btn" data-grid="11x7">11×7 經典手錶</button>
-            <button type="button" class="ps-chip-btn" data-grid="13x7">13×7 標準</button>
-            <button type="button" class="ps-chip-btn" data-grid="16x8">16×8 寬液晶</button>
-            <button type="button" class="ps-chip-btn" data-grid="24x8">24×8 跑馬條</button>
+            <span class="ps-muted-sm">空白鍵尺寸：</span>
+            <button type="button" class="ps-chip-btn" data-grid="16x8">16×8 注音</button>
+            <button type="button" class="ps-chip-btn" data-grid="20x9">20×9 注音寬</button>
+            <button type="button" class="ps-chip-btn" data-grid="24x8">24×8 跑馬</button>
+            <button type="button" class="ps-chip-btn" data-grid="32x8">32×8 英文寬鍵</button>
             <label class="ps-inline-select">
               <span>點陣風格</span>
               <select id="psItemStyle">
@@ -196,6 +213,15 @@
               <input id="psItemLoop" type="checkbox" checked />
               <span>循環播放</span>
             </label>
+          </div>
+          <div class="ps-preset-row">
+            <span class="ps-muted-sm">快捷秒數：</span>
+            <button type="button" class="ps-chip-btn" data-dur="1500">1.5 秒</button>
+            <button type="button" class="ps-chip-btn" data-dur="3000">3 秒</button>
+            <button type="button" class="ps-chip-btn" data-dur="5000">5 秒</button>
+            <button type="button" class="ps-chip-btn" data-dur="10000">10 秒</button>
+            <button type="button" class="ps-chip-btn" data-dur="30000">30 秒</button>
+            <button type="button" class="ps-chip-btn" data-dur="60000">60 秒</button>
           </div>
         </div>
       </section>
@@ -215,14 +241,23 @@
           <button type="button" class="ps-skin" data-skin="mono">易經黑白</button>
         </div>
 
-        <!-- Retro Watch Bezel Preview -->
+        <!-- Spacebar Ratio + CRT TV Demo Bar -->
+        <div class="ps-preview-mode-row">
+          <div class="ps-tool-group" role="group" aria-label="預覽空白鍵比例">
+            <button id="psPrevZhBtn" type="button" class="ps-tool active" data-prev-space="zh">注音空白鍵</button>
+            <button id="psPrevEnBtn" type="button" class="ps-tool" data-prev-space="en">英文寬空白鍵</button>
+          </div>
+          <button id="psCrtDemoBtn" type="button" class="ps-btn sm sec">▶ CRT 開關機</button>
+        </div>
+
+        <!-- Retro Space Keycap Full-LCD Bezel Preview -->
         <div id="psLcdBezel" class="ps-lcd-bezel skin-casio">
           <div class="ps-lcd-topmeta">
-            <span>KW-LCD · MATRIX</span>
+            <span id="psLcdModeMeta">SPACE LCD · 注音鍵</span>
             <span id="psLcdClock">19:06</span>
           </div>
-          <div class="ps-lcd-screen">
-            <canvas id="psPreviewCanvas" width="264" height="128" aria-label="液晶動畫預覽"></canvas>
+          <div id="psLcdScreenWrap" class="ps-lcd-screen ratio-zh">
+            <canvas id="psPreviewCanvas" width="196" height="84" aria-label="空白鍵液晶動畫預覽"></canvas>
           </div>
           <div class="ps-lcd-footmeta">
             <span id="psPreviewLabel">PONY</span>
@@ -230,14 +265,14 @@
           </div>
         </div>
 
-        <!-- Keyboard Floating Bar Trigger Simulator -->
+        <!-- Keyboard Space Keycap Trigger Simulator -->
         <div class="ps-sim-card">
-          <h3>鍵盤懸浮條觸發實測</h3>
-          <p class="ps-muted-sm">輸入任意句子（例：<code>我愛台灣騎機車</code>、<code>聖誕樹與薩爾達</code>），模擬鍵盤送出字詞時自動觸發對應點陣彩蛋。</p>
+          <h3>空白鍵液晶觸發實測</h3>
+          <p class="ps-muted-sm">輸入任意句子（例：<code>我愛台灣騎機車</code>、<code>聖誕樹與薩爾達</code>），模擬空白鍵瞬間切換 CRT 液晶彩蛋（依上方所選注音／英文鍵比例呈現）。</p>
           <div class="ps-sim-overlay" id="psSimOverlay">
             <span class="ps-sim-idle" id="psSimIdle">尚未觸發 · 試著輸入「台灣」、「聖誕樹」或「薩爾達」</span>
             <div class="ps-sim-active" id="psSimActive" hidden>
-              <canvas id="psSimCanvas" width="120" height="44"></canvas>
+              <canvas id="psSimCanvas" width="156" height="44"></canvas>
               <div class="ps-sim-meta">
                 <strong id="psSimMatchName"></strong>
                 <span id="psSimMatchTrigger"></span>

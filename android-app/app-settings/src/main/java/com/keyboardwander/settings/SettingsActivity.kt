@@ -174,6 +174,7 @@ class SettingsActivity : Activity() {
 
     private var basicSection: BasicSettingsSection? = null
     private var advancedSection: AdvancedSettingsSection? = null
+    private var touchBiasFirstPromptChecked = false
     private var sponsorSection: SupportAndSponsorSection? = null
     private var feedbackPlayer: KeyFeedbackPlayer? = null
     private var guideTabInflated: Boolean = false
@@ -485,6 +486,49 @@ class SettingsActivity : Activity() {
                     applyThemeToActivity(resolved)
                 } else {
                     renderVisibleTab()
+                }
+                maybeShowFirstTimeTouchBiasPrompt(loaded)
+            }
+        }
+    }
+
+    private fun maybeShowFirstTimeTouchBiasPrompt(loaded: KeyboardWanderPrefs) {
+        if (touchBiasFirstPromptChecked) return
+        touchBiasFirstPromptChecked = true
+        if (!TouchBiasMath.shouldShowFirstTimeCalibrationPrompt(loaded)) return
+
+        // Persist immediately once the dialog actually displays so it shows strictly ONCE
+        // (never nags again even if dismissed/backed out; resets only on fresh reinstall).
+        val shown = SettingsFeedbackGuard.showDialog(this) {
+            AlertDialog.Builder(this)
+                .setTitle("12 區智慧觸控校準（首次提示）")
+                .setMessage(
+                    "雙手打字時，鍵盤最左／中間／最右以及最上／最下排的大拇指落點會有細微視差。\n\n" +
+                        "要不要花約 15 秒，用貼底 1:1 真實鍵盤完成 12 區智慧補償校準？\n\n" +
+                        "※ 此提醒僅出現一次；略過後隨時可至「進階設定 → 中文輸入法、鍵盤尺寸與手感」重新測試。",
+                )
+                .setPositiveButton("立即校準（12 區）") { _, _ ->
+                    TouchBiasCalibrationSection.launchCalibrationDialog(
+                        context = this,
+                        prefs = prefs,
+                        palette = activePalette,
+                        bypassCooldown = true,
+                        onApplied = { res ->
+                            mutatePrefsDelta { cur ->
+                                TouchBiasCalibrationSection.applySpatialResultToPrefs(cur, res)
+                            }
+                        },
+                    )
+                }
+                .setNegativeButton("略過", null)
+                .create()
+        }
+        if (shown != null) {
+            // Immediate non-debounced persistence so even instant app-kill guarantees strictly once.
+            prefs = prefs.copy(touchBiasPromptDismissed = true)
+            saveExecutor.execute {
+                KeyboardWanderPrefs.updateAtomic(this@SettingsActivity) { cur ->
+                    cur.copy(touchBiasPromptDismissed = true)
                 }
             }
         }

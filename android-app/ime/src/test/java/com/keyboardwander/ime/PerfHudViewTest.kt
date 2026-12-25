@@ -81,5 +81,39 @@ class PerfHudViewTest {
             voiceProcessAlive = false,
         )
         assertTrue(reclaimed.contains(":ai 旗艦·已釋放 │ 0M"))
+
+        val withPixel = PerfHudView.formatTwoLineHud(
+            dirtyMb = 44.0,
+            gfxMb = 16.5,
+            pssMb = 98.0,
+            cpuPct = 2.5,
+            voiceStateTag = "待機",
+            voiceEngineMode = KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC,
+            voicePssKb = 0,
+            voiceDirtyKb = 0,
+            voiceTtftMs = 0L,
+            voiceRtfX100 = 0,
+            voiceErrorCode = "",
+            hasVoiceDiag = false,
+            pixel = PerfHudView.PixelHudSnapshot(
+                visible = true,
+                enabled = true,
+                devUnlocked = true,
+                durationMs = KeyboardWanderPrefs.PIXEL_BOARD_DURATION_PERSISTENT,
+                stateCode = "persistent",
+                loaded = true,
+                itemCount = 6,
+                enVariantCount = 1,
+                totalFrames = 14,
+                packBytes = 3_276L,
+                triggerCount = 4L,
+                frameDraws = 32L,
+                avgDrawUs = 120L,
+                maxDrawUs = 380L,
+            ),
+        )
+        val pxLines = withPixel.split('\n')
+        assertEquals(3, pxLines.size)
+        assertEquals(":px 常駐中(常駐) │ 6組 3.2K │ 觸發4 格32 │ 120µs(max 380µs)", pxLines[2])
     }
 }

@@ -9,17 +9,41 @@ import android.graphics.RectF
  * Zero-allocation-in-onDraw Casio LCD monochrome dot-matrix renderer embedded directly inside
  * the Space keycap (`KeyAction.SPACE`).
  *
- * When a trigger fires, the Space bar label briefly gives way to this recessed LCD animation
- * without overlapping the target app's text field, Bopomofo composing pill, or IME insets.
+ * Visual features:
+ *  - Fills the ENTIRE Space keycap edge-to-edge with a continuous LCD dot-matrix background grid
+ *    (micro-rounded corners ~1.5–2.5 px) so neither Zhuyin nor wide English Space bars look empty.
+ *  - Automatically selects `item.enVariant` on English keyboards when customized, or falls back to
+ *    the shared Zhuyin artwork centered cleanly on the full-width English dot matrix.
+ *  - Classic CRT TV power-on / power-off transition:
+ *    Open:  center dot -> horizontal scanline -> vertical screen expansion
+ *    Close: vertical collapse -> horizontal line -> center afterglow dot -> off
  */
 class PixelKeycapRenderer(
     private val density: Float,
 ) {
-    data class FrameState(
-        val frameIndex: Int,
-        val alpha: Float,
-    )
+    enum class TransitionPhase {
+        OPEN_DOT,
+        OPEN_LINE,
+        OPEN_EXPAND,
+        STEADY,
+        CLOSE_LINE,
+        CLOSE_DOT_SHRINK,
+        CLOSE_DOT_FADE,
+    }
 
+    data class FrameState(
+        val phase: TransitionPhase,
+        val frameIndex: Int,
+        val scaleX: Float,
+        val scaleY: Float,
+        val contentAlpha: Float,
+        val beamAlpha: Float,
+        val backdropAlpha: Float,
+    ) {
+        val isTransitioning: Boolean get() = phase != TransitionPhase.STEADY
+    }
+
+    private val backdropPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -27,43 +51,177 @@ class PixelKeycapRenderer(
     }
     private val onPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val offPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val beamPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val beamGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val lcdRect = RectF()
+    private val clipRect = RectF()
+    private val beamRect = RectF()
     private val dotRect = RectF()
 
     private var baseBgColor: Int = Color.parseColor("#C5D3B7")
     private var baseOnColor: Int = Color.parseColor("#19241A")
     private var baseOffColor: Int = Color.argb(30, 25, 36, 26)
     private var baseBorderColor: Int = Color.argb(120, 25, 36, 26)
+    private var baseBeamColor: Int = Color.parseColor("#E6FFF6")
 
-    private var activeItem: PixelItem? = null
-    private var startedAtMs: Long = 0L
+    data class RenderStats(
+        val stateCode: String, // "idle" | "playing" | "persistent"
+        val triggerCount: Long,
+        val frameDraws: Long,
+        val lastDrawUs: Long,
+        val avgDrawUs: Long,
+        val maxDrawUs: Long,
+    )
 
-    fun applyColors(bgColor: Int, onColor: Int, offColor: Int, borderColor: Int) {
+    private class MutableFrameState(
+        var phase: TransitionPhase = TransitionPhase.STEADY,
+        var frameIndex: Int = 0,
+        var scaleX: Float = 1f,
+        var scaleY: Float = 1f,
+        var contentAlpha: Float = 1f,
+        var beamAlpha: Float = 0f,
+        var backdropAlpha: Float = 0f,
+    ) {
+        fun set(
+            phase: TransitionPhase,
+            frameIndex: Int,
+            scaleX: Float,
+            scaleY: Float,
+            contentAlpha: Float,
+            beamAlpha: Float,
+            backdropAlpha: Float,
+        ) {
+            this.phase = phase
+            this.frameIndex = frameIndex
+            this.scaleX = scaleX
+            this.scaleY = scaleY
+            this.contentAlpha = contentAlpha
+            this.beamAlpha = beamAlpha
+            this.backdropAlpha = backdropAlpha
+        }
+
+        fun toImmutable(): FrameState = FrameState(
+            phase = phase,
+            frameIndex = frameIndex,
+            scaleX = scaleX,
+            scaleY = scaleY,
+            contentAlpha = contentAlpha,
+            beamAlpha = beamAlpha,
+            backdropAlpha = backdropAlpha,
+        )
+    }
+
+    private val scratchState = MutableFrameState()
+
+    @Volatile private var activeItem: PixelItem? = null
+    @Volatile private var activeGrid: PixelGridVariant? = null
+    @Volatile private var activeDurationMs: Long = 2200L
+    @Volatile private var persistentMode: Boolean = false
+    @Volatile private var startedAtMs: Long = 0L
+
+    // Zero-PII numeric telemetry counters (primitive fields -> 0 allocations in onDraw)
+    @Volatile private var statTriggerCount: Long = 0L
+    @Volatile private var statFrameDraws: Long = 0L
+    @Volatile private var statTotalDrawNs: Long = 0L
+    @Volatile private var statLastDrawUs: Long = 0L
+    @Volatile private var statMaxDrawUs: Long = 0L
+
+    fun applyColors(
+        bgColor: Int,
+        onColor: Int,
+        offColor: Int,
+        borderColor: Int,
+        beamColor: Int = onColor,
+    ) {
         baseBgColor = bgColor
         baseOnColor = onColor
         baseOffColor = offColor
         baseBorderColor = borderColor
+        baseBeamColor = beamColor
     }
 
-    fun play(item: PixelItem, nowUptimeMs: Long) {
+    fun play(
+        item: PixelItem,
+        nowUptimeMs: Long,
+        isEnglishSpace: Boolean = false,
+        durationOverrideMs: Int = 0,
+    ) {
         activeItem = item
+        activeGrid = item.resolveGrid(isEnglishSpace)
+        if (durationOverrideMs == PixelBoardLimits.PERSISTENT_DURATION_MS) {
+            persistentMode = true
+            activeDurationMs = Long.MAX_VALUE
+        } else {
+            persistentMode = false
+            activeDurationMs = if (durationOverrideMs in PixelBoardLimits.MIN_DURATION_MS..PixelBoardLimits.MAX_DURATION_MS) {
+                durationOverrideMs.toLong()
+            } else {
+                item.durationMs.toLong().coerceIn(
+                    PixelBoardLimits.MIN_DURATION_MS.toLong(),
+                    PixelBoardLimits.MAX_DURATION_MS.toLong(),
+                )
+            }
+        }
         startedAtMs = nowUptimeMs
+        statTriggerCount += 1L
+    }
+
+    fun snapshotStats(nowUptimeMs: Long): RenderStats {
+        val draws = statFrameDraws
+        val avgUs = if (draws > 0L) (statTotalDrawNs / draws) / 1000L else 0L
+        val state = when {
+            activeItem == null || activeGrid == null -> "idle"
+            persistentMode -> "persistent"
+            (nowUptimeMs - startedAtMs).coerceAtLeast(0L) < activeDurationMs -> "playing"
+            else -> "idle"
+        }
+        return RenderStats(
+            stateCode = state,
+            triggerCount = statTriggerCount,
+            frameDraws = draws,
+            lastDrawUs = statLastDrawUs,
+            avgDrawUs = avgUs,
+            maxDrawUs = statMaxDrawUs,
+        )
+    }
+
+    fun isPersistentActive(): Boolean = persistentMode && activeItem != null && activeGrid != null
+
+    /**
+     * Smoothly closes a persistent animation using the classic CRT TV shutdown sequence
+     * (screen -> horizontal line -> center dot -> off), starting immediately even if called
+     * during CRT power-on.
+     */
+    fun requestGracefulClose(nowUptimeMs: Long): Boolean {
+        if (!persistentMode || activeItem == null || activeGrid == null) return false
+        val rawElapsed = (nowUptimeMs - startedAtMs).coerceAtLeast(0L)
+        if (rawElapsed < OPEN_TOTAL_MS) {
+            startedAtMs = nowUptimeMs - OPEN_TOTAL_MS
+            activeDurationMs = OPEN_TOTAL_MS + CLOSE_TOTAL_MS
+        } else {
+            activeDurationMs = rawElapsed + CLOSE_TOTAL_MS
+        }
+        persistentMode = false
+        return true
     }
 
     fun dismiss() {
         activeItem = null
+        activeGrid = null
+        persistentMode = false
         startedAtMs = 0L
     }
 
     fun isActive(nowUptimeMs: Long): Boolean {
-        val item = activeItem ?: return false
-        if (item.frames.isEmpty()) {
-            activeItem = null
+        val grid = activeGrid ?: return false
+        if (activeItem == null || grid.frames.isEmpty()) {
+            dismiss()
             return false
         }
+        if (persistentMode) return true
         val elapsed = (nowUptimeMs - startedAtMs).coerceAtLeast(0L)
-        if (elapsed >= item.durationMs) {
-            activeItem = null
+        if (elapsed >= activeDurationMs) {
+            dismiss()
             return false
         }
         return true
@@ -71,91 +229,195 @@ class PixelKeycapRenderer(
 
     fun nextTickDelayMs(nowUptimeMs: Long): Long {
         val item = activeItem ?: return -1L
-        val elapsed = (nowUptimeMs - startedAtMs).coerceAtLeast(0L)
-        if (elapsed >= item.durationMs) {
-            activeItem = null
+        val grid = activeGrid ?: return -1L
+        if (grid.frames.isEmpty()) {
+            dismiss()
             return -1L
         }
-        val remaining = item.durationMs - elapsed
-        if (elapsed < FADE_IN_MS || remaining <= FADE_OUT_MS) {
-            return FADE_STEP_MS.coerceAtMost(remaining.coerceAtLeast(16L))
+        val elapsed = (nowUptimeMs - startedAtMs).coerceAtLeast(0L)
+        if (persistentMode) {
+            if (elapsed < OPEN_TOTAL_MS) {
+                return CRT_TICK_MS.coerceAtMost((OPEN_TOTAL_MS - elapsed).coerceAtLeast(12L))
+            }
+            if (grid.frames.size <= 1) return -1L
+            if (!item.loop) {
+                val safeFps = item.fps.coerceAtLeast(1)
+                val steadyElapsed = (elapsed - OPEN_TOTAL_MS).coerceAtLeast(0L)
+                val rawFrame = steadyElapsed * safeFps / 1000L
+                if (rawFrame >= grid.frames.lastIndex) return -1L
+            }
+            return (1000L / item.fps.coerceAtLeast(1)).coerceIn(80L, 1000L)
+        }
+        if (elapsed >= activeDurationMs) {
+            dismiss()
+            return -1L
+        }
+        val remaining = activeDurationMs - elapsed
+        val openTotal = openDurationFor(activeDurationMs)
+        val closeTotal = closeDurationFor(activeDurationMs)
+        if (elapsed < openTotal || remaining <= closeTotal) {
+            return CRT_TICK_MS.coerceAtMost(remaining.coerceAtLeast(12L))
         }
         val frameStep = (1000L / item.fps.coerceAtLeast(1)).coerceIn(80L, 1000L)
-        val untilFadeOut = remaining - FADE_OUT_MS
-        return frameStep.coerceAtMost(untilFadeOut.coerceAtLeast(16L))
+        val untilClose = remaining - closeTotal
+        return frameStep.coerceAtMost(untilClose.coerceAtLeast(16L))
     }
 
     fun drawIntoKeycap(
         canvas: Canvas,
         keyRect: RectF,
-        cornerRadius: Float,
+        @Suppress("UNUSED_PARAMETER") cornerRadius: Float,
         nowUptimeMs: Long,
     ): Boolean {
+        val t0Ns = System.nanoTime()
         val item = activeItem ?: return false
-        val state = computeFrameState(
+        val grid = activeGrid ?: return false
+        val ok = fillFrameState(
             elapsedMs = (nowUptimeMs - startedAtMs).coerceAtLeast(0L),
-            durationMs = item.durationMs.toLong(),
+            durationMs = activeDurationMs,
             fps = item.fps,
-            frameCount = item.frames.size,
+            frameCount = grid.frames.size,
             loop = item.loop,
+            persistent = persistentMode,
+            out = scratchState,
         )
-        if (state == null) {
-            activeItem = null
+        if (!ok) {
+            dismiss()
             return false
         }
 
-        val insetX = 2.5f * density
-        val insetY = 2.5f * density
+        val drawn = drawFrameInternal(canvas, keyRect, item, grid, scratchState)
+        val elapsedNs = (System.nanoTime() - t0Ns).coerceAtLeast(0L)
+        val elapsedUs = elapsedNs / 1000L
+        statFrameDraws += 1L
+        statTotalDrawNs += elapsedNs
+        statLastDrawUs = elapsedUs
+        if (elapsedUs > statMaxDrawUs) statMaxDrawUs = elapsedUs
+        return drawn
+    }
+
+    private fun drawFrameInternal(
+        canvas: Canvas,
+        keyRect: RectF,
+        item: PixelItem,
+        grid: PixelGridVariant,
+        state: MutableFrameState,
+    ): Boolean {
+
+        // Fill the entire Space keycap with a minimal bezel and subtle 1.5–2.5 px micro-rounded corners.
+        val inset = (1.0f * density).coerceIn(1f, 3f)
         lcdRect.set(
-            keyRect.left + insetX,
-            keyRect.top + insetY,
-            keyRect.right - insetX,
-            keyRect.bottom - insetY,
+            keyRect.left + inset,
+            keyRect.top + inset,
+            keyRect.right - inset,
+            keyRect.bottom - inset,
         )
-        if (lcdRect.width() <= 6f || lcdRect.height() <= 6f) return true
+        val lcdW = lcdRect.width()
+        val lcdH = lcdRect.height()
+        if (lcdW <= 6f || lcdH <= 6f) return true
 
-        val a = state.alpha.coerceIn(0f, 1f)
-        bgPaint.color = scaleAlpha(baseBgColor, a)
-        borderPaint.color = scaleAlpha(baseBorderColor, a)
-        onPaint.color = scaleAlpha(baseOnColor, a)
-        offPaint.color = scaleAlpha(baseOffColor, a)
+        val microCorner = (0.75f * density).coerceIn(1.5f, 2.5f)
+        val cx = lcdRect.centerX()
+        val cy = lcdRect.centerY()
 
-        val innerRadius = (cornerRadius - 1.5f * density).coerceAtLeast(3f * density)
-        canvas.drawRoundRect(lcdRect, innerRadius, innerRadius, bgPaint)
-        canvas.drawRoundRect(lcdRect, innerRadius, innerRadius, borderPaint)
-
-        val padX = 6f * density
-        val padY = 3.5f * density
-        val availW = (lcdRect.width() - padX * 2f).coerceAtLeast(1f)
-        val availH = (lcdRect.height() - padY * 2f).coerceAtLeast(1f)
-        val cell = minOf(availW / item.cols.coerceAtLeast(1), availH / item.rows.coerceAtLeast(1))
-        val gap = (cell * 0.14f).coerceIn(0.4f, 1.4f * density)
-        val dotSize = (cell - gap).coerceAtLeast(0.8f)
-        val startX = lcdRect.centerX() - (cell * item.cols) * 0.5f + gap * 0.5f
-        val startY = lcdRect.centerY() - (cell * item.rows) * 0.5f + gap * 0.5f
-        val radius = when (item.style) {
-            PixelRenderStyle.LCD_SQUARE -> 0f
-            PixelRenderStyle.LCD_ROUND -> dotSize * 0.22f
-            PixelRenderStyle.MATRIX_DOT -> dotSize * 0.5f
+        // Dark CRT housing backdrop during open/close so the dot -> line -> screen contrast pops.
+        if (state.backdropAlpha > 0.01f) {
+            backdropPaint.color = scaleAlpha(baseBgColor, state.backdropAlpha * 0.35f)
+            canvas.drawRoundRect(lcdRect, microCorner, microCorner, backdropPaint)
         }
 
-        val rows = item.frames[state.frameIndex].rows
-        for (r in 0 until rows.size) {
-            val row = rows[r]
-            val top = startY + r * cell
-            val bottom = top + dotSize
-            for (c in 0 until row.length) {
-                val left = startX + c * cell
-                val paint = if (row[c] == '#') onPaint else offPaint
-                if (radius == 0f) {
-                    canvas.drawRect(left, top, left + dotSize, bottom, paint)
-                } else if (item.style == PixelRenderStyle.MATRIX_DOT) {
-                    canvas.drawCircle(left + dotSize * 0.5f, top + dotSize * 0.5f, radius, paint)
-                } else {
-                    dotRect.set(left, top, left + dotSize, bottom)
-                    canvas.drawRoundRect(dotRect, radius, radius, paint)
+        // CRT aperture clip (expands vertically on open, squashes vertically on close)
+        if (state.contentAlpha > 0.01f && state.scaleX > 0.01f && state.scaleY > 0.01f) {
+            val halfW = (lcdW * 0.5f * state.scaleX).coerceAtLeast(1f)
+            val halfH = (lcdH * 0.5f * state.scaleY).coerceAtLeast(1f)
+            clipRect.set(cx - halfW, cy - halfH, cx + halfW, cy + halfH)
+
+            val saveCount = canvas.save()
+            canvas.clipRect(clipRect)
+
+            bgPaint.color = scaleAlpha(baseBgColor, state.contentAlpha)
+            borderPaint.color = scaleAlpha(baseBorderColor, state.contentAlpha)
+            onPaint.color = scaleAlpha(baseOnColor, state.contentAlpha)
+            offPaint.color = scaleAlpha(baseOffColor, state.contentAlpha)
+
+            canvas.drawRoundRect(lcdRect, microCorner, microCorner, bgPaint)
+            canvas.drawRoundRect(lcdRect, microCorner, microCorner, borderPaint)
+
+            // Tile off-pixels edge-to-edge across the full Space bar width & height,
+            // centering the active artwork (`grid.cols x grid.rows`) onto that continuous matrix.
+            val padX = (2.5f * density).coerceIn(2f, 6f)
+            val padY = (2.5f * density).coerceIn(2f, 6f)
+            val availW = (lcdW - padX * 2f).coerceAtLeast(1f)
+            val availH = (lcdH - padY * 2f).coerceAtLeast(1f)
+            val artCols = grid.cols.coerceAtLeast(1)
+            val artRows = grid.rows.coerceAtLeast(1)
+            val cell = minOf(availW / artCols, availH / artRows)
+            val totalCols = (availW / cell).toInt().coerceAtLeast(artCols)
+            val totalRows = (availH / cell).toInt().coerceAtLeast(artRows)
+            val colOffset = (totalCols - artCols) / 2
+            val rowOffset = (totalRows - artRows) / 2
+
+            val gap = (cell * 0.14f).coerceIn(0.4f, 1.35f * density)
+            val dotSize = (cell - gap).coerceAtLeast(0.8f)
+            val startX = cx - (cell * totalCols) * 0.5f + gap * 0.5f
+            val startY = cy - (cell * totalRows) * 0.5f + gap * 0.5f
+            val dotCorner = when (item.style) {
+                PixelRenderStyle.LCD_SQUARE -> 0f
+                PixelRenderStyle.LCD_ROUND -> dotSize * 0.22f
+                PixelRenderStyle.MATRIX_DOT -> dotSize * 0.5f
+            }
+
+            val rows = grid.frames[state.frameIndex].rows
+            for (r in 0 until totalRows) {
+                val artR = r - rowOffset
+                val artRowStr = if (artR in 0 until rows.size) rows[artR] else null
+                val top = startY + r * cell
+                val bottom = top + dotSize
+                for (c in 0 until totalCols) {
+                    val artC = c - colOffset
+                    val isOn = artRowStr != null && artC in 0 until artRowStr.length && artRowStr[artC] == '#'
+                    val left = startX + c * cell
+                    val paint = if (isOn) onPaint else offPaint
+                    if (dotCorner == 0f) {
+                        canvas.drawRect(left, top, left + dotSize, bottom, paint)
+                    } else if (item.style == PixelRenderStyle.MATRIX_DOT) {
+                        canvas.drawCircle(left + dotSize * 0.5f, top + dotSize * 0.5f, dotCorner, paint)
+                    } else {
+                        dotRect.set(left, top, left + dotSize, bottom)
+                        canvas.drawRoundRect(dotRect, dotCorner, dotCorner, paint)
+                    }
                 }
             }
+            canvas.restoreToCount(saveCount)
+        }
+
+        // CRT phosphor scanline / glowing center dot overlay during power-on & power-off
+        if (state.beamAlpha > 0.01f) {
+            val isDotStage = state.phase == TransitionPhase.OPEN_DOT ||
+                state.phase == TransitionPhase.CLOSE_DOT_FADE
+            val beamHalfW = if (isDotStage) {
+                (2.2f * density * (0.45f + 0.55f * state.beamAlpha)).coerceAtLeast(1.2f)
+            } else {
+                (lcdW * 0.5f * state.scaleX).coerceAtLeast(2f * density)
+            }
+            val beamHalfH = if (isDotStage) {
+                (2.0f * density * (0.45f + 0.55f * state.beamAlpha)).coerceAtLeast(1.2f)
+            } else {
+                (1.1f * density).coerceAtLeast(1.2f)
+            }
+            // Soft outer glow halo
+            beamGlowPaint.color = scaleAlpha(baseBeamColor, state.beamAlpha * 0.35f)
+            beamRect.set(
+                cx - beamHalfW - 2f * density,
+                cy - beamHalfH - 1.5f * density,
+                cx + beamHalfW + 2f * density,
+                cy + beamHalfH + 1.5f * density,
+            )
+            canvas.drawRoundRect(beamRect, beamHalfH + 1.5f * density, beamHalfH + 1.5f * density, beamGlowPaint)
+            // Crisp scanline / phosphor core
+            beamPaint.color = scaleAlpha(baseBeamColor, state.beamAlpha)
+            beamRect.set(cx - beamHalfW, cy - beamHalfH, cx + beamHalfW, cy + beamHalfH)
+            canvas.drawRoundRect(beamRect, beamHalfH, beamHalfH, beamPaint)
         }
         return true
     }
@@ -167,9 +429,169 @@ class PixelKeycapRenderer(
     }
 
     companion object {
-        const val FADE_IN_MS = 120L
-        const val FADE_OUT_MS = 180L
-        const val FADE_STEP_MS = 33L
+        const val OPEN_DOT_MS = 45L
+        const val OPEN_LINE_MS = 85L
+        const val OPEN_EXPAND_MS = 100L
+        const val OPEN_TOTAL_MS = OPEN_DOT_MS + OPEN_LINE_MS + OPEN_EXPAND_MS // 230ms
+
+        const val CLOSE_LINE_MS = 100L
+        const val CLOSE_DOT_SHRINK_MS = 80L
+        const val CLOSE_DOT_FADE_MS = 50L
+        const val CLOSE_TOTAL_MS = CLOSE_LINE_MS + CLOSE_DOT_SHRINK_MS + CLOSE_DOT_FADE_MS // 230ms
+
+        const val CRT_TICK_MS = 16L
+
+        private fun easeOutCubic(t: Float): Float {
+            val inv = 1f - t.coerceIn(0f, 1f)
+            return 1f - inv * inv * inv
+        }
+
+        private fun easeInCubic(t: Float): Float {
+            val c = t.coerceIn(0f, 1f)
+            return c * c * c
+        }
+
+        private fun openDurationFor(durationMs: Long): Long =
+            OPEN_TOTAL_MS.coerceAtMost((durationMs / 3L).coerceAtLeast(60L))
+
+        private fun closeDurationFor(durationMs: Long): Long =
+            CLOSE_TOTAL_MS.coerceAtMost((durationMs / 3L).coerceAtLeast(60L))
+
+        private fun fillFrameState(
+            elapsedMs: Long,
+            durationMs: Long,
+            fps: Int,
+            frameCount: Int,
+            loop: Boolean,
+            persistent: Boolean,
+            out: MutableFrameState,
+        ): Boolean {
+            if (frameCount <= 0 || elapsedMs < 0L) return false
+            if (!persistent && (durationMs <= 0L || elapsedMs >= durationMs)) {
+                return false
+            }
+            val safeFps = fps.coerceAtLeast(1)
+            val openTotal = if (persistent) OPEN_TOTAL_MS else openDurationFor(durationMs)
+            val closeTotal = if (persistent) 0L else closeDurationFor(durationMs)
+            val steadyElapsed = (elapsedMs - openTotal).coerceAtLeast(0L)
+            val rawFrame = steadyElapsed * safeFps / 1000L
+            val frameIndex = if (loop) {
+                (rawFrame % frameCount).toInt()
+            } else {
+                rawFrame.toInt().coerceAtMost(frameCount - 1)
+            }
+
+            // 1. CRT Power-On: Dot -> Horizontal Line -> Full Screen Expand
+            if (elapsedMs < openTotal) {
+                val p = elapsedMs.toFloat() / openTotal.toFloat()
+                val dotEnd = OPEN_DOT_MS.toFloat() / OPEN_TOTAL_MS.toFloat()
+                val lineEnd = (OPEN_DOT_MS + OPEN_LINE_MS).toFloat() / OPEN_TOTAL_MS.toFloat()
+                when {
+                    p < dotEnd -> {
+                        val u = p / dotEnd
+                        out.set(
+                            phase = TransitionPhase.OPEN_DOT,
+                            frameIndex = 0,
+                            scaleX = 0.04f + 0.04f * u,
+                            scaleY = 0.07f,
+                            contentAlpha = 0f,
+                            beamAlpha = 0.35f + 0.65f * easeOutCubic(u),
+                            backdropAlpha = u * 0.5f,
+                        )
+                    }
+                    p < lineEnd -> {
+                        val u = (p - dotEnd) / (lineEnd - dotEnd)
+                        out.set(
+                            phase = TransitionPhase.OPEN_LINE,
+                            frameIndex = 0,
+                            scaleX = 0.08f + 0.92f * easeOutCubic(u),
+                            scaleY = 0.07f,
+                            contentAlpha = 0f,
+                            beamAlpha = 1f,
+                            backdropAlpha = 0.5f + 0.5f * u,
+                        )
+                    }
+                    else -> {
+                        val u = (p - lineEnd) / (1f - lineEnd)
+                        val e = easeOutCubic(u)
+                        out.set(
+                            phase = TransitionPhase.OPEN_EXPAND,
+                            frameIndex = 0,
+                            scaleX = 1f,
+                            scaleY = 0.07f + 0.93f * e,
+                            contentAlpha = 0.35f + 0.65f * e,
+                            beamAlpha = (1f - e) * 0.85f,
+                            backdropAlpha = 1f - e,
+                        )
+                    }
+                }
+                return true
+            }
+
+            // 2. CRT Power-Off: Full Screen -> Horizontal Line -> Center Dot -> Off
+            if (!persistent) {
+                val remaining = durationMs - elapsedMs
+                if (remaining <= closeTotal) {
+                    val closeElapsed = (closeTotal - remaining).toFloat()
+                    val p = (closeElapsed / closeTotal.toFloat()).coerceIn(0f, 1f)
+                    val lineEnd = CLOSE_LINE_MS.toFloat() / CLOSE_TOTAL_MS.toFloat()
+                    val shrinkEnd = (CLOSE_LINE_MS + CLOSE_DOT_SHRINK_MS).toFloat() / CLOSE_TOTAL_MS.toFloat()
+                    when {
+                        p < lineEnd -> {
+                            val u = p / lineEnd
+                            val e = easeInCubic(u)
+                            out.set(
+                                phase = TransitionPhase.CLOSE_LINE,
+                                frameIndex = frameIndex,
+                                scaleX = 1f,
+                                scaleY = 1f - 0.93f * e,
+                                contentAlpha = 1f - 0.65f * e,
+                                beamAlpha = e * 0.95f,
+                                backdropAlpha = e * 0.9f,
+                            )
+                        }
+                        p < shrinkEnd -> {
+                            val u = (p - lineEnd) / (shrinkEnd - lineEnd)
+                            val e = easeInCubic(u)
+                            out.set(
+                                phase = TransitionPhase.CLOSE_DOT_SHRINK,
+                                frameIndex = frameIndex,
+                                scaleX = 1f - 0.94f * e,
+                                scaleY = 0.07f,
+                                contentAlpha = 0f,
+                                beamAlpha = 1f,
+                                backdropAlpha = (1f - e) * 0.7f,
+                            )
+                        }
+                        else -> {
+                            val u = (p - shrinkEnd) / (1f - shrinkEnd)
+                            out.set(
+                                phase = TransitionPhase.CLOSE_DOT_FADE,
+                                frameIndex = frameIndex,
+                                scaleX = 0.06f * (1f - u),
+                                scaleY = 0.07f * (1f - u),
+                                contentAlpha = 0f,
+                                beamAlpha = (1f - easeInCubic(u)).coerceIn(0f, 1f),
+                                backdropAlpha = 0f,
+                            )
+                        }
+                    }
+                    return true
+                }
+            }
+
+            // 3. Steady LCD Playback
+            out.set(
+                phase = TransitionPhase.STEADY,
+                frameIndex = frameIndex,
+                scaleX = 1f,
+                scaleY = 1f,
+                contentAlpha = 1f,
+                beamAlpha = 0f,
+                backdropAlpha = 0f,
+            )
+            return true
+        }
 
         fun computeFrameState(
             elapsedMs: Long,
@@ -177,24 +599,14 @@ class PixelKeycapRenderer(
             fps: Int,
             frameCount: Int,
             loop: Boolean,
+            persistent: Boolean = false,
         ): FrameState? {
-            if (frameCount <= 0 || durationMs <= 0L || elapsedMs < 0L || elapsedMs >= durationMs) {
-                return null
-            }
-            val safeFps = fps.coerceAtLeast(1)
-            val rawFrame = elapsedMs * safeFps / 1000L
-            val frameIndex = if (loop) {
-                (rawFrame % frameCount).toInt()
+            val out = MutableFrameState()
+            return if (fillFrameState(elapsedMs, durationMs, fps, frameCount, loop, persistent, out)) {
+                out.toImmutable()
             } else {
-                rawFrame.toInt().coerceAtMost(frameCount - 1)
+                null
             }
-            val remaining = durationMs - elapsedMs
-            val alpha = when {
-                elapsedMs < FADE_IN_MS -> (elapsedMs.toFloat() / FADE_IN_MS.toFloat()).coerceIn(0.15f, 1f)
-                remaining < FADE_OUT_MS -> (remaining.toFloat() / FADE_OUT_MS.toFloat()).coerceIn(0f, 1f)
-                else -> 1f
-            }
-            return FrameState(frameIndex = frameIndex, alpha = alpha)
         }
     }
 }

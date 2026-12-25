@@ -107,6 +107,73 @@ class KeyHitResolverTest {
     }
 
     @Test
+    fun splitHandTouchBiasCompensatesLeftAndRightThumbParallaxWithSmoothCenterBlend() {
+        // 4 columns x 2 rows across 440px width (keys 100x100 with 10px gap)
+        val keys = ArrayList<KeyHitResolver.KeyHitEntry>(8)
+        for (r in 0 until 2) {
+            for (c in 0 until 4) {
+                val vl = c * 110f
+                val vt = r * 110f
+                keys.add(KeyHitResolver.KeyHitEntry(vl, vt, vl + 100f, vt + 100f))
+            }
+        }
+        // Left thumb lands up-right -> compensate down-left (-12px X, +12px Y)
+        // Right thumb lands up-left -> compensate down-right (+12px X, +12px Y)
+        val bias = KeyHitResolver.TouchBiasConfig(
+            leftDxPx = -12f,
+            leftDyPx = 12f,
+            rightDxPx = 12f,
+            rightDyPx = 12f,
+        )
+        val kbW = 440f
+
+        // Left half: intending to tap bottom-left key (idx=4, [0..100, 110..210]),
+        // finger lands slightly up-right inside top-second key's corner (106, 102) -> shifted to (94, 114) = key 4!
+        assertEquals(
+            4,
+            KeyHitResolver.findKeyIndex(keys, 106f, 102f, boundarySensing = true, rowHeightPx = 100f, keyboardWidthPx = kbW, touchBias = bias),
+        )
+
+        // Right half: intending to tap bottom-right key (idx=7, [330..430, 110..210]),
+        // finger lands slightly up-left at (324, 102) -> shifted to (336, 114) = key 7!
+        assertEquals(
+            7,
+            KeyHitResolver.findKeyIndex(keys, 324f, 102f, boundarySensing = true, rowHeightPx = 100f, keyboardWidthPx = kbW, touchBias = bias),
+        )
+
+        // Center midpoint (x = 50% width = 220f): leftDx(-12) and rightDx(+12) blend smoothly to 0f!
+        assertEquals(220f, KeyHitResolver.effectiveX(220f, 100f, kbW, 220f, bias), 0.001f)
+        assertEquals(112f, KeyHitResolver.effectiveY(220f, 100f, kbW, 220f, bias), 0.001f)
+
+        // Left edge clamping never goes negative
+        assertEquals(0f, KeyHitResolver.effectiveX(4f, 100f, kbW, 220f, bias), 0.001f)
+
+        // 12-zone (3x4) 2D bilinear spatial grid captures top vs bottom & outer vs inner differences!
+        val gDx = FloatArray(12)
+        val gDy = FloatArray(12)
+        // Row 0 (top): left-outer=(-8, +10), left-inner=(-4, +6), right-inner=(+4, +6), right-outer=(+8, +10)
+        // Row 2 (bottom): left-outer=(-2, -6), left-inner=(0, -4), right-inner=(0, -4), right-outer=(+2, -6)
+        gDx[0] = -8f; gDy[0] = 10f
+        gDx[1] = -4f; gDy[1] = 6f
+        gDx[2] = 4f; gDy[2] = 6f
+        gDx[3] = 8f; gDy[3] = 10f
+        gDx[8] = -2f; gDy[8] = -6f
+        gDx[9] = 0f; gDy[9] = -4f
+        gDx[10] = 0f; gDy[10] = -4f
+        gDx[11] = 2f; gDy[11] = -6f
+        val spatial = KeyHitResolver.TouchBiasConfig(gridDxPx = gDx, gridDyPx = gDy)
+        // Exact top-left-outer anchor (u=0.12, v=0.12) -> (-8, +10)
+        assertEquals(100f - 8f, KeyHitResolver.effectiveX(100f, 30f, 1000f, 300f, spatial), 0.1f)
+        assertEquals(30f + 10f, KeyHitResolver.effectiveY(100f, 30f, 1000f, 300f, spatial), 0.1f)
+        // Exact bottom-right-outer anchor (u=0.88, v=0.72, real bottom letter row) -> (+2, -6)
+        assertEquals(900f + 2f, KeyHitResolver.effectiveX(900f, 216f, 1000f, 300f, spatial), 0.1f)
+        assertEquals(216f - 6f, KeyHitResolver.effectiveY(900f, 216f, 1000f, 300f, spatial), 0.1f)
+        // Exact mid-row center midpoint (u=0.50, v=0.42) between row 1 anchors (all 0) -> (0, 0)
+        assertEquals(500f, KeyHitResolver.effectiveX(500f, 126f, 1000f, 300f, spatial), 0.01f)
+        assertEquals(126f, KeyHitResolver.effectiveY(500f, 126f, 1000f, 300f, spatial), 0.01f)
+    }
+
+    @Test
     fun horizontalEdgePaddingAlignsBarsWithKeysAndPreservesOneHandedMargins() {
         val density = 3f
 

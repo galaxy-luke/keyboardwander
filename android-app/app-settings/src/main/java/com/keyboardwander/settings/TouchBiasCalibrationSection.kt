@@ -1,0 +1,1255 @@
+package com.keyboardwander.settings
+
+import android.app.Activity
+import android.app.Dialog
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.DashPathEffect
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.Window
+import android.view.WindowInsets
+import android.view.WindowManager
+import android.widget.LinearLayout
+import android.widget.SeekBar
+import android.widget.TextView
+import android.widget.Toast
+import com.keyboardwander.ipc.ImeThemePalette
+import com.keyboardwander.ipc.KeyboardWanderPrefs
+import com.keyboardwander.ipc.ThemeCatalog
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.roundToInt
+
+/**
+ * Pure JVM-testable math for split-hand & 12-zone (3x4) 2D bilinear touch offset calibration.
+ * Zero user text, zero keystrokes, 100% local numeric geometry.
+ */
+internal object TouchBiasMath {
+    const val MAX_SAMPLE_DEVIATION_DP = 24f
+
+    data class SpatialCalibrationResult(
+        val gridHalfDp24: IntArray, // 12 zones * 2 (dx, dy) in half-dp (-8..+8)
+        val avgLeftXHalfDp: Int,
+        val avgLeftYHalfDp: Int,
+        val avgRightXHalfDp: Int,
+        val avgRightYHalfDp: Int,
+    )
+
+    fun isValidTapSample(dxPx: Float, dyPx: Float, density: Float): Boolean {
+        if (density <= 0f) return false
+        val distDp = hypot(dxPx.toDouble(), dyPx.toDouble()).toFloat() / density
+        return distDp <= MAX_SAMPLE_DEVIATION_DP
+    }
+
+    /**
+     * Converts compensation delta samples `(targetCoord - tapCoord)` in pixels into a clamped
+     * 0.5 dp integer step (`-8..+8`, i.e., `-4.0..+4.0 dp`), using a 1-each-end trimmed mean
+     * when `>= 4` samples are provided to reject accidental slips.
+     */
+    fun computeTrimmedMeanHalfDp(deltasPx: FloatArray, density: Float): Int {
+        if (deltasPx.isEmpty() || density <= 0f) return 0
+        val sorted = deltasPx.copyOf().apply { sort() }
+        val start = if (sorted.size >= 4) 1 else 0
+        val end = if (sorted.size >= 4) sorted.size - 1 else sorted.size
+        var sum = 0.0
+        var count = 0
+        for (i in start until end) {
+            sum += sorted[i].toDouble()
+            count++
+        }
+        if (count == 0) return 0
+        val meanDp = (sum / count.toDouble()) / density.toDouble()
+        val halfDp = (meanDp * 2.0).roundToInt()
+        return halfDp.coerceIn(
+            KeyboardWanderPrefs.TOUCH_BIAS_MIN_HALF_DP,
+            KeyboardWanderPrefs.TOUCH_BIAS_MAX_HALF_DP,
+        )
+    }
+
+    /**
+     * Computes all 12 spatial anchor points (`3 rows x 4 cols`) from per-zone compensation deltas
+     * `(targetCenter - tapCoord)` in pixels, plus summary left-half and right-half averages.
+     */
+    fun computeZoneGridHalfDp(
+        zoneDxSamples: Array<FloatArray>,
+        zoneDySamples: Array<FloatArray>,
+        density: Float,
+    ): SpatialCalibrationResult {
+        val zones = KeyboardWanderPrefs.TOUCH_BIAS_GRID_ZONES
+        val grid = IntArray(zones * 2)
+        var lxSum = 0; var lySum = 0; var lCnt = 0
+        var rxSum = 0; var rySum = 0; var rCnt = 0
+        for (z in 0 until zones) {
+            val dxSamples = zoneDxSamples.getOrNull(z) ?: FloatArray(0)
+            val dySamples = zoneDySamples.getOrNull(z) ?: FloatArray(0)
+            val dxHalf = computeTrimmedMeanHalfDp(dxSamples, density)
+            val dyHalf = computeTrimmedMeanHalfDp(dySamples, density)
+            grid[z * 2] = dxHalf
+            grid[z * 2 + 1] = dyHalf
+            val col = z % KeyboardWanderPrefs.TOUCH_BIAS_GRID_COLS
+            if (col < 2) {
+                lxSum += dxHalf; lySum += dyHalf; lCnt++
+            } else {
+                rxSum += dxHalf; rySum += dyHalf; rCnt++
+            }
+        }
+        val avgLx = if (lCnt > 0) (lxSum.toDouble() / lCnt).roundToInt() else 0
+        val avgLy = if (lCnt > 0) (lySum.toDouble() / lCnt).roundToInt() else 0
+        val avgRx = if (rCnt > 0) (rxSum.toDouble() / rCnt).roundToInt() else 0
+        val avgRy = if (rCnt > 0) (rySum.toDouble() / rCnt).roundToInt() else 0
+        return SpatialCalibrationResult(
+            gridHalfDp24 = grid,
+            avgLeftXHalfDp = avgLx.coerceIn(KeyboardWanderPrefs.TOUCH_BIAS_MIN_HALF_DP, KeyboardWanderPrefs.TOUCH_BIAS_MAX_HALF_DP),
+            avgLeftYHalfDp = avgLy.coerceIn(KeyboardWanderPrefs.TOUCH_BIAS_MIN_HALF_DP, KeyboardWanderPrefs.TOUCH_BIAS_MAX_HALF_DP),
+            avgRightXHalfDp = avgRx.coerceIn(KeyboardWanderPrefs.TOUCH_BIAS_MIN_HALF_DP, KeyboardWanderPrefs.TOUCH_BIAS_MAX_HALF_DP),
+            avgRightYHalfDp = avgRy.coerceIn(KeyboardWanderPrefs.TOUCH_BIAS_MIN_HALF_DP, KeyboardWanderPrefs.TOUCH_BIAS_MAX_HALF_DP),
+        )
+    }
+
+    fun shouldShowFirstTimeCalibrationPrompt(prefs: KeyboardWanderPrefs): Boolean {
+        if (prefs.touchBiasPromptDismissed) return false
+        if (KeyboardWanderPrefs.parseTouchBiasGridHalfDp(prefs.touchBiasGridHalfDp) != null) return false
+        if (prefs.touchBiasLeftXHalfDp != 0 || prefs.touchBiasLeftYHalfDp != 0 ||
+            prefs.touchBiasRightXHalfDp != 0 || prefs.touchBiasRightYHalfDp != 0
+        ) {
+            return false
+        }
+        return true
+    }
+
+    fun presetModeOf(prefs: KeyboardWanderPrefs): Int = when {
+        KeyboardWanderPrefs.parseTouchBiasGridHalfDp(prefs.touchBiasGridHalfDp) != null -> 2
+        prefs.touchBiasLeftXHalfDp == 0 &&
+            prefs.touchBiasLeftYHalfDp == 0 &&
+            prefs.touchBiasRightXHalfDp == 0 &&
+            prefs.touchBiasRightYHalfDp == 0 -> 0
+        prefs.touchBiasLeftXHalfDp == KeyboardWanderPrefs.TOUCH_BIAS_PRESET_LEFT_X &&
+            prefs.touchBiasLeftYHalfDp == KeyboardWanderPrefs.TOUCH_BIAS_PRESET_LEFT_Y &&
+            prefs.touchBiasRightXHalfDp == KeyboardWanderPrefs.TOUCH_BIAS_PRESET_RIGHT_X &&
+            prefs.touchBiasRightYHalfDp == KeyboardWanderPrefs.TOUCH_BIAS_PRESET_RIGHT_Y -> 1
+        else -> 2
+    }
+
+    fun formatAxisX(halfDp: Int): String = when {
+        halfDp == 0 -> "正中 (0 dp)"
+        halfDp < 0 -> String.format(Locale.US, "← 往左補 %.1f dp", abs(halfDp) * 0.5)
+        else -> String.format(Locale.US, "往右補 %.1f dp →", halfDp * 0.5)
+    }
+
+    fun formatAxisY(halfDp: Int): String = when {
+        halfDp == 0 -> "正中 (0 dp)"
+        halfDp < 0 -> String.format(Locale.US, "↑ 往上補 %.1f dp", abs(halfDp) * 0.5)
+        else -> String.format(Locale.US, "↓ 往下補 %.1f dp", halfDp * 0.5)
+    }
+
+    fun formatCompactPair(xHalfDp: Int, yHalfDp: Int): String {
+        if (xHalfDp == 0 && yHalfDp == 0) return "正中 0 dp"
+        val xStr = when {
+            xHalfDp < 0 -> String.format(Locale.US, "左%.1f", abs(xHalfDp) * 0.5)
+            xHalfDp > 0 -> String.format(Locale.US, "右%.1f", xHalfDp * 0.5)
+            else -> "橫0"
+        }
+        val yStr = when {
+            yHalfDp < 0 -> String.format(Locale.US, "上%.1f", abs(yHalfDp) * 0.5)
+            yHalfDp > 0 -> String.format(Locale.US, "下%.1f", yHalfDp * 0.5)
+            else -> "縱0"
+        }
+        return "$xStr · $yStr dp"
+    }
+}
+
+/**
+ * Modular Split-Hand & 12-Zone Spatial Touch Offset Compensation card +
+ * 1:1 Bottom-Anchored Full-Keyboard Calibration Wizard (Zhuyin 4x10 & English QWERTY).
+ */
+internal class TouchBiasCalibrationSection(
+    private val context: Context,
+    private val themeAppliers: MutableList<(ImeThemePalette) -> Unit>,
+    private val prefsProvider: () -> KeyboardWanderPrefs,
+    private val onMutatePrefs: ((KeyboardWanderPrefs) -> KeyboardWanderPrefs) -> Unit,
+) {
+    private fun dp(v: Float): Int =
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, context.resources.displayMetrics).toInt()
+
+    private val presetBtns = ArrayList<TextView>(3)
+    private var modeBadgeTv: TextView? = null
+    private var visualizer: DualTouchBiasVisualizerView? = null
+    private var suppressSeekCallback = false
+    private var leftXSeek: SeekBar? = null
+    private var leftYSeek: SeekBar? = null
+    private var rightXSeek: SeekBar? = null
+    private var rightYSeek: SeekBar? = null
+    private var leftXValTv: TextView? = null
+    private var leftYValTv: TextView? = null
+    private var rightXValTv: TextView? = null
+    private var rightYValTv: TextView? = null
+    private var currentPalette: ImeThemePalette = ThemeCatalog.resolve(ThemeCatalog.SYSTEM_AUTO_ID, false)
+
+    fun buildInto(parent: LinearLayout) {
+        val initial = prefsProvider()
+        val card = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+            background = GradientDrawable().apply { cornerRadius = dp(12f).toFloat() }
+        }
+
+        val titleTv = TextView(context).apply {
+            text = "全鍵盤 12 區智慧觸控補償（0.5 dp 細調）"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val subTv = TextView(context).apply {
+            text = "涵蓋「最左／左中／右中／最右 × 最上／中排／最下」共 12 個區域平滑雙線性補償，精準修正不同邊緣與上下排拇指落點視差；不改鍵帽外觀、不影響任何手勢。"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setLineSpacing(dp(2f).toFloat(), 1f)
+            setPadding(0, dp(3f), 0, dp(6f))
+        }
+        val badgeTv = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 0, 0, dp(6f))
+        }
+        modeBadgeTv = badgeTv
+        card.addView(titleTv)
+        card.addView(subTv)
+        card.addView(badgeTv)
+
+        // 3-Mode Preset Pill Bar
+        val presetRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val presetLabels = listOf("標準正中", "雙拇指人因", "12 區 / 自訂")
+        presetLabels.forEachIndexed { idx, label ->
+            val btn = TextView(context).apply {
+                text = label
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(8f), dp(7f), dp(8f), dp(7f))
+                background = GradientDrawable().apply { cornerRadius = dp(9f).toFloat() }
+                setOnClickListener {
+                    when (idx) {
+                        0 -> applySimpleBiasValues(0, 0, 0, 0)
+                        1 -> applySimpleBiasValues(
+                            KeyboardWanderPrefs.TOUCH_BIAS_PRESET_LEFT_X,
+                            KeyboardWanderPrefs.TOUCH_BIAS_PRESET_LEFT_Y,
+                            KeyboardWanderPrefs.TOUCH_BIAS_PRESET_RIGHT_X,
+                            KeyboardWanderPrefs.TOUCH_BIAS_PRESET_RIGHT_Y,
+                        )
+                        else -> launchFullKeyboardCalibrationDialog()
+                    }
+                }
+            }
+            presetBtns.add(btn)
+            presetRow.addView(
+                btn,
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (idx < 2) marginEnd = dp(6f)
+                },
+            )
+        }
+        card.addView(
+            presetRow,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = dp(8f) },
+        )
+
+        // Live Dual Bullseye / 12-Zone Spatial Vector Visualizer
+        val viz = DualTouchBiasVisualizerView(context)
+        visualizer = viz
+        card.addView(
+            viz,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(132f),
+            ).apply { bottomMargin = dp(8f) },
+        )
+
+        // 1:1 Bottom-Anchored Full-Keyboard 12-Zone Calibration Button
+        val calibrateBtn = TextView(context).apply {
+            text = "開始貼底 1:1 全鍵盤 12 區校準（支援注音／英文實盤）"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(12f), dp(9f), dp(12f), dp(9f))
+            background = GradientDrawable().apply { cornerRadius = dp(9f).toFloat() }
+            setOnClickListener { launchFullKeyboardCalibrationDialog() }
+        }
+        card.addView(
+            calibrateBtn,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = dp(8f) },
+        )
+
+        // 4 Quick Manual Fine-Tune Sliders (-4.0 .. +4.0 dp, step 0.5 dp => SeekBar 0..16)
+        val (lxSeek, lxVal) = addBiasSlider(
+            parent = card,
+            label = "左半區 · 水平補償（指腹偏右時往左補）",
+            isHorizontal = true,
+            initialHalfDp = initial.touchBiasLeftXHalfDp,
+        ) { v ->
+            val cur = prefsProvider()
+            applySimpleBiasValues(v, cur.touchBiasLeftYHalfDp, cur.touchBiasRightXHalfDp, cur.touchBiasRightYHalfDp)
+        }
+        leftXSeek = lxSeek
+        leftXValTv = lxVal
+
+        val (lySeek, lyVal) = addBiasSlider(
+            parent = card,
+            label = "左半區 · 垂直補償（指腹偏上時往下補）",
+            isHorizontal = false,
+            initialHalfDp = initial.touchBiasLeftYHalfDp,
+        ) { v ->
+            val cur = prefsProvider()
+            applySimpleBiasValues(cur.touchBiasLeftXHalfDp, v, cur.touchBiasRightXHalfDp, cur.touchBiasRightYHalfDp)
+        }
+        leftYSeek = lySeek
+        leftYValTv = lyVal
+
+        val (rxSeek, rxVal) = addBiasSlider(
+            parent = card,
+            label = "右半區 · 水平補償（指腹偏左時往右補）",
+            isHorizontal = true,
+            initialHalfDp = initial.touchBiasRightXHalfDp,
+        ) { v ->
+            val cur = prefsProvider()
+            applySimpleBiasValues(cur.touchBiasLeftXHalfDp, cur.touchBiasLeftYHalfDp, v, cur.touchBiasRightYHalfDp)
+        }
+        rightXSeek = rxSeek
+        rightXValTv = rxVal
+
+        val (rySeek, ryVal) = addBiasSlider(
+            parent = card,
+            label = "右半區 · 垂直補償（指腹偏上時往下補）",
+            isHorizontal = false,
+            initialHalfDp = initial.touchBiasRightYHalfDp,
+        ) { v ->
+            val cur = prefsProvider()
+            applySimpleBiasValues(cur.touchBiasLeftXHalfDp, cur.touchBiasLeftYHalfDp, cur.touchBiasRightXHalfDp, v)
+        }
+        rightYSeek = rySeek
+        rightYValTv = ryVal
+
+        themeAppliers.add { p ->
+            currentPalette = p
+            titleTv.setTextColor(p.appTextPrimary)
+            subTv.setTextColor(p.appTextSecondary)
+            badgeTv.setTextColor(p.accentBg)
+            (card.background as? GradientDrawable)?.apply {
+                setColor(p.candPrimaryBg)
+                setStroke(dp(1f), p.appBorder)
+            }
+            calibrateBtn.setTextColor(p.accentText)
+            (calibrateBtn.background as? GradientDrawable)?.setColor(p.accentBg)
+            viz.applyTheme(p)
+            updatePresetHighlight(prefsProvider())
+        }
+
+        parent.addView(
+            card,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = dp(6f)
+                bottomMargin = dp(8f)
+            },
+        )
+        renderPrefs(initial)
+    }
+
+    private fun addBiasSlider(
+        parent: LinearLayout,
+        label: String,
+        isHorizontal: Boolean,
+        initialHalfDp: Int,
+        onCommit: (Int) -> Unit,
+    ): Pair<SeekBar, TextView> {
+        val header = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(4f), 0, 0)
+        }
+        val lblTv = TextView(context).apply {
+            text = label
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+        }
+        val valTv = TextView(context).apply {
+            text = if (isHorizontal) TouchBiasMath.formatAxisX(initialHalfDp) else TouchBiasMath.formatAxisY(initialHalfDp)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        header.addView(lblTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        header.addView(valTv)
+
+        val sb = SeekBar(context).apply {
+            max = KeyboardWanderPrefs.TOUCH_BIAS_MAX_HALF_DP - KeyboardWanderPrefs.TOUCH_BIAS_MIN_HALF_DP
+            progress = (initialHalfDp - KeyboardWanderPrefs.TOUCH_BIAS_MIN_HALF_DP).coerceIn(0, max)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    val halfDp = progress + KeyboardWanderPrefs.TOUCH_BIAS_MIN_HALF_DP
+                    valTv.text = if (isHorizontal) TouchBiasMath.formatAxisX(halfDp) else TouchBiasMath.formatAxisY(halfDp)
+                    if (fromUser && !suppressSeekCallback) {
+                        val cur = prefsProvider()
+                        val lx = if (seekBar === leftXSeek) halfDp else cur.touchBiasLeftXHalfDp
+                        val ly = if (seekBar === leftYSeek) halfDp else cur.touchBiasLeftYHalfDp
+                        val rx = if (seekBar === rightXSeek) halfDp else cur.touchBiasRightXHalfDp
+                        val ry = if (seekBar === rightYSeek) halfDp else cur.touchBiasRightYHalfDp
+                        visualizer?.updateSimpleBias(lx, ly, rx, ry)
+                    }
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                    if (suppressSeekCallback) return
+                    val halfDp = (seekBar?.progress ?: 8) + KeyboardWanderPrefs.TOUCH_BIAS_MIN_HALF_DP
+                    onCommit(halfDp)
+                }
+            })
+        }
+        themeAppliers.add { p ->
+            lblTv.setTextColor(p.appTextPrimary)
+            valTv.setTextColor(p.accentBg)
+        }
+        parent.addView(header)
+        parent.addView(sb)
+        return sb to valTv
+    }
+
+    private fun applySimpleBiasValues(lx: Int, ly: Int, rx: Int, ry: Int) {
+        onMutatePrefs {
+            it.copy(
+                touchBiasLeftXHalfDp = lx,
+                touchBiasLeftYHalfDp = ly,
+                touchBiasRightXHalfDp = rx,
+                touchBiasRightYHalfDp = ry,
+                touchBiasGridHalfDp = "",
+                touchBiasPromptDismissed = true,
+            )
+        }
+        renderPrefs(
+            prefsProvider().copy(
+                touchBiasLeftXHalfDp = lx,
+                touchBiasLeftYHalfDp = ly,
+                touchBiasRightXHalfDp = rx,
+                touchBiasRightYHalfDp = ry,
+                touchBiasGridHalfDp = "",
+                touchBiasPromptDismissed = true,
+            ),
+        )
+    }
+
+    private fun applySpatialGridResult(res: TouchBiasMath.SpatialCalibrationResult) {
+        onMutatePrefs { applySpatialResultToPrefs(it, res) }
+        renderPrefs(applySpatialResultToPrefs(prefsProvider(), res))
+    }
+
+    fun renderPrefs(prefs: KeyboardWanderPrefs) {
+        suppressSeekCallback = true
+        try {
+            val offset = -KeyboardWanderPrefs.TOUCH_BIAS_MIN_HALF_DP
+            leftXSeek?.progress = (prefs.touchBiasLeftXHalfDp + offset).coerceIn(0, 16)
+            leftYSeek?.progress = (prefs.touchBiasLeftYHalfDp + offset).coerceIn(0, 16)
+            rightXSeek?.progress = (prefs.touchBiasRightXHalfDp + offset).coerceIn(0, 16)
+            rightYSeek?.progress = (prefs.touchBiasRightYHalfDp + offset).coerceIn(0, 16)
+            leftXValTv?.text = TouchBiasMath.formatAxisX(prefs.touchBiasLeftXHalfDp)
+            leftYValTv?.text = TouchBiasMath.formatAxisY(prefs.touchBiasLeftYHalfDp)
+            rightXValTv?.text = TouchBiasMath.formatAxisX(prefs.touchBiasRightXHalfDp)
+            rightYValTv?.text = TouchBiasMath.formatAxisY(prefs.touchBiasRightYHalfDp)
+
+            val parsedGrid = KeyboardWanderPrefs.parseTouchBiasGridHalfDp(prefs.touchBiasGridHalfDp)
+            if (parsedGrid != null) {
+                modeBadgeTv?.text = "目前啟用：12 區空間雙線性補償（最左/左中/右中/最右 × 上/中/下）· 拖動下方滑桿可改回簡易 4 軸"
+                visualizer?.updateSpatialGrid(parsedGrid)
+            } else {
+                modeBadgeTv?.text = when (TouchBiasMath.presetModeOf(prefs)) {
+                    0 -> "目前狀態：標準正中（未套用視差補償）"
+                    1 -> "目前啟用：雙拇指人因輕量補償（左往左下 1.5dp · 右往右下 1.5dp）"
+                    else -> "目前啟用：手動 4 軸補償（左 ${TouchBiasMath.formatCompactPair(prefs.touchBiasLeftXHalfDp, prefs.touchBiasLeftYHalfDp)} ／ 右 ${TouchBiasMath.formatCompactPair(prefs.touchBiasRightXHalfDp, prefs.touchBiasRightYHalfDp)}）"
+                }
+                visualizer?.updateSimpleBias(
+                    prefs.touchBiasLeftXHalfDp,
+                    prefs.touchBiasLeftYHalfDp,
+                    prefs.touchBiasRightXHalfDp,
+                    prefs.touchBiasRightYHalfDp,
+                )
+            }
+            updatePresetHighlight(prefs)
+        } finally {
+            suppressSeekCallback = false
+        }
+    }
+
+    private fun updatePresetHighlight(prefs: KeyboardWanderPrefs) {
+        val activeMode = TouchBiasMath.presetModeOf(prefs)
+        val p = currentPalette
+        presetBtns.forEachIndexed { idx, btn ->
+            val selected = (idx == activeMode)
+            btn.setTextColor(if (selected) p.accentText else p.appTextPrimary)
+            (btn.background as? GradientDrawable)?.apply {
+                setColor(if (selected) p.accentBg else p.appBg)
+                setStroke(if (selected) 0 else dp(1f), p.appBorder)
+            }
+        }
+    }
+
+    private fun launchFullKeyboardCalibrationDialog() {
+        launchCalibrationDialog(
+            context = context,
+            prefs = prefsProvider(),
+            palette = currentPalette,
+            onApplied = { res -> applySpatialGridResult(res) },
+        )
+    }
+
+    companion object {
+        fun applySpatialResultToPrefs(
+            cur: KeyboardWanderPrefs,
+            res: TouchBiasMath.SpatialCalibrationResult,
+        ): KeyboardWanderPrefs = cur.copy(
+            touchBiasLeftXHalfDp = res.avgLeftXHalfDp,
+            touchBiasLeftYHalfDp = res.avgLeftYHalfDp,
+            touchBiasRightXHalfDp = res.avgRightXHalfDp,
+            touchBiasRightYHalfDp = res.avgRightYHalfDp,
+            touchBiasGridHalfDp = KeyboardWanderPrefs.encodeTouchBiasGridHalfDp(res.gridHalfDp24),
+            touchBiasPromptDismissed = true,
+        )
+
+        fun launchCalibrationDialog(
+            context: Context,
+            prefs: KeyboardWanderPrefs,
+            palette: ImeThemePalette,
+            bypassCooldown: Boolean = false,
+            onApplied: (TouchBiasMath.SpatialCalibrationResult) -> Unit,
+        ) {
+            val act = context as? Activity
+            if (act != null && (act.isFinishing || act.isDestroyed)) return
+            val p = palette
+            fun dp(v: Float): Int =
+                TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, context.resources.displayMetrics).toInt()
+
+            fun styleChip(tv: TextView, active: Boolean) {
+                tv.setTextColor(if (active) p.accentText else p.appTextPrimary)
+                (tv.background as? GradientDrawable)?.apply {
+                    setColor(if (active) p.accentBg else p.appSurface)
+                    setStroke(if (active) 0 else dp(1f), p.appBorder)
+                }
+            }
+
+            fun makeChip(label: String, active: Boolean): TextView =
+                TextView(context).apply {
+                    text = label
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                    typeface = Typeface.DEFAULT_BOLD
+                    setPadding(dp(10f), dp(5f), dp(10f), dp(5f))
+                    background = GradientDrawable().apply { cornerRadius = dp(8f).toFloat() }
+                    styleChip(this, active)
+                }
+
+            val dialog = Dialog(context).apply {
+                requestWindowFeature(Window.FEATURE_NO_TITLE)
+                setCanceledOnTouchOutside(true)
+            }
+
+            val root = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(p.imeBg)
+                filterTouchesWhenObscured = true
+            }
+
+            val header = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12f), dp(10f), dp(12f), dp(8f))
+                setBackgroundColor(p.candPrimaryBg)
+            }
+
+            val topRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val titleTv = TextView(context).apply {
+                text = "1:1 真實尺寸 12 區校準"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(p.appTextPrimary)
+            }
+            val zhModeBtn = makeChip("注音 4×10", active = true)
+            val enModeBtn = makeChip("英文 QWERTY", active = false)
+            topRow.addView(titleTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            topRow.addView(zhModeBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6f) })
+            topRow.addView(enModeBtn)
+
+            val statusTv = TextView(context).apply {
+                text = "請以平常握姿自然點擊亮起按鍵（左手 12 下 → 右手 12 下，涵蓋最左/中/右與最上/下排）"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(p.accentBg)
+                setPadding(0, dp(6f), 0, dp(4f))
+            }
+            val hintTv = TextView(context).apply {
+                text = "已 1:1 套用您目前的鍵盤高度（${prefs.heightPercent}%）、底距（${prefs.bottomOffsetDp}dp）與間隙，純本機幾何計算零個資。"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                setTextColor(p.appTextSecondary)
+            }
+
+            val actionRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.END
+                setPadding(0, dp(6f), 0, 0)
+            }
+            val cancelBtn = makeChip("取消", active = false)
+            val resetBtn = makeChip("重測", active = false)
+            val applyBtn = makeChip("套用 12 區補償", active = true).apply {
+                isEnabled = false
+                alpha = 0.42f
+            }
+            actionRow.addView(cancelBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6f) })
+            actionRow.addView(resetBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6f) })
+            actionRow.addView(applyBtn)
+
+            header.addView(topRow)
+            header.addView(statusTv)
+            header.addView(hintTv)
+            header.addView(actionRow)
+            root.addView(header)
+
+            var pendingResult: TouchBiasMath.SpatialCalibrationResult? = null
+
+            val calView = FullKeyboardCalibrationView(
+                context = context,
+                prefs = prefs,
+                palette = p,
+            ) { stepIdx, totalSteps, zoneLabel, handLabel, badTap, doneRes ->
+                if (badTap) {
+                    statusTv.text = "偏離太遠囉！請輕點亮起的按鍵（$handLabel · $zoneLabel · ${stepIdx + 1}/$totalSteps）"
+                    return@FullKeyboardCalibrationView
+                }
+                if (doneRes != null) {
+                    pendingResult = doneRes
+                    statusTv.text = "24 點 12 區校準完成！點上方「套用 12 區補償」立即生效"
+                    hintTv.text = "平均補償：左手 ${TouchBiasMath.formatCompactPair(doneRes.avgLeftXHalfDp, doneRes.avgLeftYHalfDp)} ／ 右手 ${TouchBiasMath.formatCompactPair(doneRes.avgRightXHalfDp, doneRes.avgRightYHalfDp)}（12 區各有獨立微調值）"
+                    applyBtn.isEnabled = true
+                    applyBtn.alpha = 1f
+                } else {
+                    statusTv.text = "$handLabel · $zoneLabel（第 ${stepIdx + 1} / $totalSteps 下）"
+                }
+            }
+
+            val leftPadPx = dp((prefs.sideEdgePaddingDp.coerceIn(0, 20) + prefs.sideMarginLeftDp.coerceIn(0, 90)).toFloat())
+            val rightPadPx = dp((prefs.sideEdgePaddingDp.coerceIn(0, 20) + prefs.sideMarginRightDp.coerceIn(0, 90)).toFloat())
+            val userBottomLiftPx = dp(prefs.bottomOffsetDp.coerceIn(0, 160).toFloat())
+
+            val kbHost = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(leftPadPx, 0, rightPadPx, userBottomLiftPx)
+                setBackgroundColor(p.imeBg)
+                setOnApplyWindowInsetsListener { v, insets ->
+                    val sysBottom = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        insets.getInsets(WindowInsets.Type.navigationBars()).bottom
+                    } else {
+                        @Suppress("DEPRECATION")
+                        insets.systemWindowInsetBottom
+                    }
+                    val finalBottom = maxOf(sysBottom, userBottomLiftPx)
+                    if (v.paddingBottom != finalBottom) {
+                        v.setPadding(leftPadPx, 0, rightPadPx, finalBottom)
+                    }
+                    insets
+                }
+                addView(
+                    calView,
+                    LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    ),
+                )
+            }
+            root.addView(kbHost)
+
+            fun styleToggle(isEn: Boolean) {
+                styleChip(zhModeBtn, active = !isEn)
+                styleChip(enModeBtn, active = isEn)
+                pendingResult = null
+                applyBtn.isEnabled = false
+                applyBtn.alpha = 0.42f
+                calView.setEnglishLayout(isEn)
+                statusTv.text = "左手拇指 · 最上左區（第 1 / 24 下）— 請自然輕點亮起按鍵"
+                hintTv.text = "目前模式：${if (isEn) "英文 QWERTY 實盤" else "大千 4×10 注音實盤"} · 高度 ${prefs.heightPercent}% · 底距 ${prefs.bottomOffsetDp}dp"
+            }
+
+            zhModeBtn.setOnClickListener { styleToggle(false) }
+            enModeBtn.setOnClickListener { styleToggle(true) }
+            cancelBtn.setOnClickListener { dialog.dismiss() }
+            resetBtn.setOnClickListener {
+                pendingResult = null
+                applyBtn.isEnabled = false
+                applyBtn.alpha = 0.42f
+                calView.resetCalibration()
+                statusTv.text = "已重設：左手拇指 · 最上左區（第 1 / 24 下）"
+            }
+            applyBtn.setOnClickListener {
+                val res = pendingResult ?: return@setOnClickListener
+                onApplied(res)
+                dialog.dismiss()
+                if (act != null) {
+                    SettingsFeedbackGuard.showToast(
+                        act,
+                        "已套用 12 區空間智慧補償（左 ${TouchBiasMath.formatCompactPair(res.avgLeftXHalfDp, res.avgLeftYHalfDp)} ／ 右 ${TouchBiasMath.formatCompactPair(res.avgRightXHalfDp, res.avgRightYHalfDp)}）",
+                        Toast.LENGTH_LONG,
+                    )
+                }
+            }
+
+            dialog.setContentView(root)
+            dialog.window?.apply {
+                setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+                setGravity(Gravity.BOTTOM)
+                setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                setDimAmount(0.48f)
+                addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    setHideOverlayWindows(true)
+                }
+            }
+            if (act != null) {
+                val shown = SettingsFeedbackGuard.showManagedDialog(
+                    activity = act,
+                    bypassCooldown = bypassCooldown,
+                ) { dialog }
+                if (shown != null) {
+                    styleToggle(false)
+                }
+            } else {
+                dialog.show()
+                styleToggle(false)
+            }
+        }
+    }
+}
+
+/**
+ * Dual-mode live visualizer inside Settings:
+ *  - When 12-zone spatial calibration is active: draws a 3x4 directional vector heatmap showing
+ *    all 12 zones (左外/左中/右中/右外 × 上/中/下).
+ *  - Otherwise: draws dual Left/Right bullseye keycaps.
+ */
+private class DualTouchBiasVisualizerView(context: Context) : View(context) {
+    private val density = context.resources.displayMetrics.density
+    private val boxRect = RectF()
+    private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val keyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.1f * density
+    }
+    private val crossPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 0.9f * density
+        pathEffect = DashPathEffect(floatArrayOf(2.5f * density, 2.5f * density), 0f)
+    }
+    private val targetPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#10B981") }
+    private val fingerHaloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(56, 239, 68, 68) }
+    private val fingerDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#EF4444") }
+    private val arrowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.6f * density
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        textSize = 10.5f * density
+        typeface = Typeface.DEFAULT_BOLD
+    }
+    private val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        textSize = 9.5f * density
+    }
+
+    private val colLabels = arrayOf("最左", "左中", "右中", "最右")
+    private var spatialGrid24: IntArray? = null
+    private var leftX = 0
+    private var leftY = 0
+    private var rightX = 0
+    private var rightY = 0
+
+    fun applyTheme(p: ImeThemePalette) {
+        bgPaint.color = p.appBg
+        keyPaint.color = p.keyBg
+        borderPaint.color = p.appBorder
+        crossPaint.color = (p.appTextSecondary and 0x00FFFFFF) or 0x66000000
+        arrowPaint.color = p.accentBg
+        titlePaint.color = p.appTextPrimary
+        subPaint.color = p.appTextSecondary
+        invalidate()
+    }
+
+    fun updateSimpleBias(lx: Int, ly: Int, rx: Int, ry: Int) {
+        spatialGrid24 = null
+        leftX = lx
+        leftY = ly
+        rightX = rx
+        rightY = ry
+        invalidate()
+    }
+
+    fun updateSpatialGrid(grid24: IntArray) {
+        spatialGrid24 = grid24.copyOf()
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+
+        val grid = spatialGrid24
+        if (grid != null && grid.size == KeyboardWanderPrefs.TOUCH_BIAS_GRID_ZONES * 2) {
+            drawSpatialGrid12(canvas, w, h, grid)
+        } else {
+            val gap = 8f * density
+            val halfW = (w - gap) * 0.5f
+            drawSide(canvas, 0f, halfW, h, "左半區（左手拇指）", leftX, leftY)
+            drawSide(canvas, halfW + gap, halfW, h, "右半區（右手拇指）", rightX, rightY)
+        }
+    }
+
+    private fun drawSpatialGrid12(canvas: Canvas, w: Float, h: Float, grid: IntArray) {
+        boxRect.set(0f, 0f, w, h)
+        canvas.drawRoundRect(boxRect, 9f * density, 9f * density, bgPaint)
+        canvas.drawRoundRect(boxRect, 9f * density, 9f * density, borderPaint)
+
+        val padX = 8f * density
+        val headerH = 16f * density
+        val gap = 4f * density
+        val cols = 4
+        val rows = 3
+        val cellW = (w - padX * 2f - gap * (cols - 1)) / cols
+        val cellH = (h - headerH - 6f * density - gap * (rows - 1)) / rows
+
+        for (c in 0 until cols) {
+            val cx = padX + c * (cellW + gap) + cellW * 0.5f
+            canvas.drawText(colLabels[c], cx, 12.5f * density, titlePaint)
+        }
+
+        val scalePx = 1.15f * density
+        for (r in 0 until rows) {
+            for (c in 0 until cols) {
+                val z = r * cols + c
+                val dxH = grid[z * 2]
+                val dyH = grid[z * 2 + 1]
+                val l = padX + c * (cellW + gap)
+                val t = headerH + r * (cellH + gap)
+                boxRect.set(l, t, l + cellW, t + cellH)
+                canvas.drawRoundRect(boxRect, 5f * density, 5f * density, keyPaint)
+                canvas.drawRoundRect(boxRect, 5f * density, 5f * density, borderPaint)
+
+                val cx = boxRect.centerX()
+                val cy = boxRect.centerY()
+                val fx = (cx - dxH * scalePx).coerceIn(boxRect.left + 4f * density, boxRect.right - 4f * density)
+                val fy = (cy - dyH * scalePx).coerceIn(boxRect.top + 4f * density, boxRect.bottom - 4f * density)
+                if (dxH != 0 || dyH != 0) {
+                    canvas.drawLine(fx, fy, cx, cy, arrowPaint)
+                }
+                canvas.drawCircle(fx, fy, 4.8f * density, fingerHaloPaint)
+                canvas.drawCircle(fx, fy, 2.3f * density, fingerDotPaint)
+                canvas.drawCircle(cx, cy, 2.2f * density, targetPaint)
+            }
+        }
+    }
+
+    private fun drawSide(
+        canvas: Canvas,
+        startX: Float,
+        panelW: Float,
+        panelH: Float,
+        title: String,
+        biasXHalfDp: Int,
+        biasYHalfDp: Int,
+    ) {
+        boxRect.set(startX, 0f, startX + panelW, panelH)
+        canvas.drawRoundRect(boxRect, 9f * density, 9f * density, bgPaint)
+        canvas.drawRoundRect(boxRect, 9f * density, 9f * density, borderPaint)
+
+        val cx = startX + panelW * 0.5f
+        canvas.drawText(title, cx, 16f * density, titlePaint)
+
+        val keyW = (panelW * 0.56f).coerceIn(58f * density, 96f * density)
+        val keyH = 64f * density
+        val ky = 24f * density
+        boxRect.set(cx - keyW * 0.5f, ky, cx + keyW * 0.5f, ky + keyH)
+        canvas.drawRoundRect(boxRect, 7f * density, 7f * density, keyPaint)
+        canvas.drawRoundRect(boxRect, 7f * density, 7f * density, borderPaint)
+
+        val kcx = boxRect.centerX()
+        val kcy = boxRect.centerY()
+        canvas.drawLine(boxRect.left + 6f * density, kcy, boxRect.right - 6f * density, kcy, crossPaint)
+        canvas.drawLine(kcx, boxRect.top + 6f * density, kcx, boxRect.bottom - 6f * density, crossPaint)
+
+        val visualScalePx = 1.6f * density
+        val fingerX = (kcx - biasXHalfDp * visualScalePx).coerceIn(boxRect.left + 5f * density, boxRect.right - 5f * density)
+        val fingerY = (kcy - biasYHalfDp * visualScalePx).coerceIn(boxRect.top + 5f * density, boxRect.bottom - 5f * density)
+
+        if (biasXHalfDp != 0 || biasYHalfDp != 0) {
+            canvas.drawLine(fingerX, fingerY, kcx, kcy, arrowPaint)
+        }
+        canvas.drawCircle(fingerX, fingerY, 8.5f * density, fingerHaloPaint)
+        canvas.drawCircle(fingerX, fingerY, 3.8f * density, fingerDotPaint)
+        canvas.drawCircle(kcx, kcy, 3.2f * density, targetPaint)
+
+        canvas.drawText(TouchBiasMath.formatCompactPair(biasXHalfDp, biasYHalfDp), cx, panelH - 10f * density, subPaint)
+    }
+}
+
+/**
+ * 1:1 Bottom-Anchored Full-Keyboard Calibration View matching the exact real keyboard geometry
+ * (`heightPercent`, `keyGapDp`, `rowGapDp`, `keyCornerRadiusDp`, `numberRowZhuyin`/`numberRowEnglish`)
+ * and covering ALL 12 spatial zones (Left-Outer / Left-Inner / Right-Inner / Right-Outer × Top / Mid / Bottom)
+ * with 2 real key taps per zone (24 taps total: 12 left thumb -> 12 right thumb).
+ */
+private class FullKeyboardCalibrationView(
+    context: Context,
+    private val prefs: KeyboardWanderPrefs,
+    palette: ImeThemePalette,
+    private val onProgress: (
+        stepIdx: Int,
+        totalSteps: Int,
+        zoneLabel: String,
+        handLabel: String,
+        badTap: Boolean,
+        doneResult: TouchBiasMath.SpatialCalibrationResult?,
+    ) -> Unit,
+) : View(context) {
+
+    private data class KeyCell(
+        val label: String,
+        val weight: Float,
+        val isFunc: Boolean = false,
+        val rect: RectF = RectF(),
+    )
+
+    private data class CalStep(
+        val row: Int, // relative to main character rows (0..3 for Zhuyin, 0..2 for English)
+        val col: Int,
+        val zoneRow: Int, // 0=top, 1=mid, 2=bottom
+        val zoneCol: Int, // 0=left-outer, 1=left-inner, 2=right-inner, 3=right-outer
+        val zoneLabel: String,
+        val handLabel: String,
+    )
+
+    private val density = context.resources.displayMetrics.density
+    private val keyGapPx = prefs.keyGapDp.coerceIn(0, 10) * density
+    private val rowGapPx = prefs.rowGapDp.coerceIn(0, 12) * density
+    private val cornerPx = prefs.keyCornerRadiusDp.coerceIn(0, 14) * density
+
+    private var englishMode = false
+    private var rows: List<List<KeyCell>> = emptyList()
+    private var charRowStart = 0
+    private var steps: List<CalStep> = emptyList()
+
+    private val zoneDx = Array(KeyboardWanderPrefs.TOUCH_BIAS_GRID_ZONES) { ArrayList<Float>(2) }
+    private val zoneDy = Array(KeyboardWanderPrefs.TOUCH_BIAS_GRID_ZONES) { ArrayList<Float>(2) }
+    private var stepIdx = 0
+    private var lastTapX = -1f
+    private var lastTapY = -1f
+
+    private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.imeBg }
+    private val keyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.keyBg }
+    private val fnPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.fnKeyBg }
+    private val activeLeftPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#0D9488") }
+    private val activeRightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#D97706") }
+    private val activeRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2.2f * density
+        color = Color.WHITE
+    }
+    private val keyTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = palette.keyMainText
+        textAlign = Paint.Align.CENTER
+        textSize = (17f * (prefs.fontScalePercent / 100f)).coerceIn(13f, 22f) * density
+    }
+    private val activeTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textAlign = Paint.Align.CENTER
+        textSize = (18.5f * (prefs.fontScalePercent / 100f)).coerceIn(14f, 24f) * density
+        typeface = Typeface.DEFAULT_BOLD
+    }
+    private val tapDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(190, 239, 68, 68)
+    }
+
+    init {
+        rebuildLayout(isEnglish = false)
+    }
+
+    fun setEnglishLayout(isEnglish: Boolean) {
+        rebuildLayout(isEnglish)
+        requestLayout()
+        invalidate()
+    }
+
+    fun resetCalibration() {
+        stepIdx = 0
+        lastTapX = -1f
+        lastTapY = -1f
+        for (i in zoneDx.indices) {
+            zoneDx[i].clear()
+            zoneDy[i].clear()
+        }
+        invalidate()
+    }
+
+    private fun rebuildLayout(isEnglish: Boolean) {
+        englishMode = isEnglish
+        val list = ArrayList<List<KeyCell>>()
+        val includeNumRow = if (isEnglish) prefs.numberRowEnglish else prefs.numberRowZhuyin
+        if (includeNumRow) {
+            list.add(listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0").map { KeyCell(it, 1f) })
+        }
+        charRowStart = list.size
+
+        if (isEnglish) {
+            list.add(listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p").map { KeyCell(it, 1f) })
+            list.add(listOf("a", "s", "d", "f", "g", "h", "j", "k", "l").map { KeyCell(it, 1f) })
+            list.add(
+                listOf(
+                    KeyCell("⇧", 1.50f, isFunc = true),
+                    KeyCell("z", 1f), KeyCell("x", 1f), KeyCell("c", 1f),
+                    KeyCell("v", 1f), KeyCell("b", 1f), KeyCell("n", 1f), KeyCell("m", 1f),
+                    KeyCell("⌫", 1.50f, isFunc = true),
+                ),
+            )
+            list.add(
+                listOf(
+                    KeyCell("En/中", 1.45f, isFunc = true),
+                    KeyCell("123", 1.15f, isFunc = true),
+                    KeyCell(",", 0.9f, isFunc = true),
+                    KeyCell("Space", 4.1f),
+                    KeyCell(".", 0.9f, isFunc = true),
+                    KeyCell("↵", 1.5f, isFunc = true),
+                ),
+            )
+            // 24 steps: 12 left-thumb (6 left zones x 2 distinct keys) then 12 right-thumb (6 right zones x 2 keys)
+            steps = listOf(
+                // Left thumb round 1 (top -> mid -> bottom, outer -> inner)
+                CalStep(0, 0, 0, 0, "最上·最左區", "左手拇指"), // q
+                CalStep(0, 3, 0, 1, "最上·左中區", "左手拇指"), // r
+                CalStep(1, 0, 1, 0, "中排·最左區", "左手拇指"), // a
+                CalStep(1, 3, 1, 1, "中排·左中區", "左手拇指"), // f
+                CalStep(2, 1, 2, 0, "最下·最左區", "左手拇指"), // z
+                CalStep(2, 4, 2, 1, "最下·左中區", "左手拇指"), // v
+                // Left thumb round 2 (neighboring keys in each zone)
+                CalStep(0, 1, 0, 0, "最上·最左區", "左手拇指"), // w
+                CalStep(0, 4, 0, 1, "最上·左中區", "左手拇指"), // t
+                CalStep(1, 1, 1, 0, "中排·最左區", "左手拇指"), // s
+                CalStep(1, 2, 1, 1, "中排·左中區", "左手拇指"), // d
+                CalStep(2, 2, 2, 0, "最下·最左區", "左手拇指"), // x
+                CalStep(2, 3, 2, 1, "最下·左中區", "左手拇指"), // c
+                // Right thumb round 1
+                CalStep(0, 5, 0, 2, "最上·右中區", "右手拇指"), // y
+                CalStep(0, 9, 0, 3, "最上·最右區", "右手拇指"), // p
+                CalStep(1, 5, 1, 2, "中排·右中區", "右手拇指"), // h
+                CalStep(1, 8, 1, 3, "中排·最右區", "右手拇指"), // l
+                CalStep(2, 5, 2, 2, "最下·右中區", "右手拇指"), // b
+                CalStep(2, 7, 2, 3, "最下·最右區", "右手拇指"), // m
+                // Right thumb round 2
+                CalStep(0, 6, 0, 2, "最上·右中區", "右手拇指"), // u
+                CalStep(0, 8, 0, 3, "最上·最右區", "右手拇指"), // o
+                CalStep(1, 6, 1, 2, "中排·右中區", "右手拇指"), // j
+                CalStep(1, 7, 1, 3, "中排·最右區", "右手拇指"), // k
+                CalStep(2, 6, 2, 2, "最下·右中區", "右手拇指"), // n
+                CalStep(2, 8, 2, 3, "最下·最右區", "右手拇指"), // ⌫
+            )
+        } else {
+            list.add(listOf("ㄅ", "ㄉ", "ˇ", "ˋ", "ㄓ", "ˊ", "˙", "ㄚ", "ㄞ", "ㄢ").map { KeyCell(it, 1f) })
+            list.add(listOf("ㄆ", "ㄊ", "ㄍ", "ㄐ", "ㄔ", "ㄗ", "ㄧ", "ㄛ", "ㄟ", "ㄣ").map { KeyCell(it, 1f) })
+            list.add(listOf("ㄇ", "ㄋ", "ㄎ", "ㄑ", "ㄕ", "ㄘ", "ㄨ", "ㄜ", "ㄠ", "ㄤ").map { KeyCell(it, 1f) })
+            list.add(listOf("ㄈ", "ㄌ", "ㄏ", "ㄒ", "ㄖ", "ㄙ", "ㄩ", "ㄝ", "ㄡ", "ㄥ").map { KeyCell(it, 1f) })
+            list.add(
+                listOf(
+                    KeyCell("中/En", 1.35f, isFunc = true),
+                    KeyCell("123", 1.05f, isFunc = true),
+                    KeyCell("，", 0.9f, isFunc = true),
+                    KeyCell("空白 / 一聲", 2.4f),
+                    KeyCell("。", 0.9f, isFunc = true),
+                    KeyCell("ㄦ", 0.9f),
+                    KeyCell("⌫", 1.15f, isFunc = true),
+                    KeyCell("↵", 1.35f, isFunc = true),
+                ),
+            )
+            // 24 steps covering Daqian 4x10: Left 12 (6 zones x 2 keys) -> Right 12 (6 zones x 2 keys)
+            steps = listOf(
+                // Left thumb round 1
+                CalStep(0, 0, 0, 0, "最上·最左區", "左手拇指"), // ㄅ
+                CalStep(0, 3, 0, 1, "最上·左中區", "左手拇指"), // ˋ
+                CalStep(1, 0, 1, 0, "中排·最左區", "左手拇指"), // ㄆ
+                CalStep(1, 3, 1, 1, "中排·左中區", "左手拇指"), // ㄐ
+                CalStep(3, 0, 2, 0, "最下·最左區", "左手拇指"), // ㄈ
+                CalStep(3, 3, 2, 1, "最下·左中區", "左手拇指"), // ㄒ
+                // Left thumb round 2
+                CalStep(0, 1, 0, 0, "最上·最左區", "左手拇指"), // ㄉ
+                CalStep(0, 2, 0, 1, "最上·左中區", "左手拇指"), // ˇ
+                CalStep(2, 0, 1, 0, "中排·最左區", "左手拇指"), // ㄇ
+                CalStep(2, 3, 1, 1, "中排·左中區", "左手拇指"), // ㄑ
+                CalStep(3, 1, 2, 0, "最下·最左區", "左手拇指"), // ㄌ
+                CalStep(3, 2, 2, 1, "最下·左中區", "左手拇指"), // ㄏ
+                // Right thumb round 1
+                CalStep(0, 5, 0, 2, "最上·右中區", "右手拇指"), // ˊ
+                CalStep(0, 9, 0, 3, "最上·最右區", "右手拇指"), // ㄢ
+                CalStep(1, 5, 1, 2, "中排·右中區", "右手拇指"), // ㄗ
+                CalStep(1, 9, 1, 3, "中排·最右區", "右手拇指"), // ㄣ
+                CalStep(3, 5, 2, 2, "最下·右中區", "右手拇指"), // ㄙ
+                CalStep(3, 9, 2, 3, "最下·最右區", "右手拇指"), // ㄥ
+                // Right thumb round 2
+                CalStep(0, 6, 0, 2, "最上·右中區", "右手拇指"), // ˙
+                CalStep(0, 8, 0, 3, "最上·最右區", "右手拇指"), // ㄞ
+                CalStep(2, 6, 1, 2, "中排·右中區", "右手拇指"), // ㄨ
+                CalStep(2, 8, 1, 3, "中排·最右區", "右手拇指"), // ㄠ
+                CalStep(3, 6, 2, 2, "最下·右中區", "右手拇指"), // ㄩ
+                CalStep(3, 8, 2, 3, "最下·最右區", "右手拇指"), // ㄡ
+            )
+        }
+        rows = list
+        resetCalibration()
+        layoutKeyRects()
+    }
+
+    private fun desiredHeightPx(): Int {
+        val rowCount = rows.size.coerceAtLeast(4)
+        val scale = prefs.heightPercent / 100f
+        val baseRowDp = when {
+            rowCount <= 4 -> 56f
+            rowCount >= 6 -> 44.5f
+            else -> 51f
+        }
+        val rowHeightPx = (baseRowDp * scale * density).toInt()
+        return rowCount * rowHeightPx + (10f * density).toInt()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val w = MeasureSpec.getSize(widthMeasureSpec)
+        setMeasuredDimension(w, desiredHeightPx())
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        layoutKeyRects()
+    }
+
+    private fun layoutKeyRects() {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f || rows.isEmpty()) return
+
+        val padX = 2.5f * density
+        val padTop = 4f * density
+        val padBottom = 4f * density
+        val usableW = w - padX * 2f
+        val usableH = h - padTop - padBottom
+        val rowH = ((usableH - rowGapPx * (rows.size - 1)) / rows.size).coerceAtLeast(1f)
+
+        for (rIdx in rows.indices) {
+            val row = rows[rIdx]
+            var totalW = 0f
+            for (k in row) totalW += k.weight
+            val unitW = ((usableW - keyGapPx * (row.size - 1)) / totalW.coerceAtLeast(1f)).coerceAtLeast(1f)
+            val top = padTop + rIdx * (rowH + rowGapPx)
+            val bottom = top + rowH
+            var x = padX
+            for (k in row) {
+                val kw = unitW * k.weight
+                k.rect.set(x, top, x + kw, bottom)
+                x += kw + keyGapPx
+            }
+        }
+    }
+
+    private fun activeTargetCell(): KeyCell? {
+        if (stepIdx >= steps.size) return null
+        val st = steps[stepIdx]
+        val rowIdx = charRowStart + st.row
+        return rows.getOrNull(rowIdx)?.getOrNull(st.col)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        canvas.drawColor(bgPaint.color)
+        val activeCell = activeTargetCell()
+        val isLeft = stepIdx < 12
+
+        for (row in rows) {
+            for (cell in row) {
+                val isTarget = cell === activeCell
+                val p = when {
+                    isTarget && isLeft -> activeLeftPaint
+                    isTarget -> activeRightPaint
+                    cell.isFunc -> fnPaint
+                    else -> keyPaint
+                }
+                canvas.drawRoundRect(cell.rect, cornerPx, cornerPx, p)
+                if (isTarget) {
+                    canvas.drawRoundRect(cell.rect, cornerPx, cornerPx, activeRingPaint)
+                }
+                val tp = if (isTarget) activeTextPaint else keyTextPaint
+                val ty = cell.rect.centerY() - (tp.descent() + tp.ascent()) * 0.5f
+                canvas.drawText(cell.label, cell.rect.centerX(), ty, tp)
+            }
+        }
+        if (lastTapX >= 0f && lastTapY >= 0f) {
+            canvas.drawCircle(lastTapX, lastTapY, 4.5f * density, tapDotPaint)
+        }
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked != MotionEvent.ACTION_DOWN) return true
+        if (stepIdx >= steps.size) return true
+
+        val st = steps[stepIdx]
+        val cell = activeTargetCell() ?: return true
+        val tapX = event.x
+        val tapY = event.y
+        val compDx = cell.rect.centerX() - tapX
+        val compDy = cell.rect.centerY() - tapY
+        lastTapX = tapX
+        lastTapY = tapY
+
+        if (!TouchBiasMath.isValidTapSample(compDx, compDy, density)) {
+            invalidate()
+            onProgress(stepIdx, steps.size, st.zoneLabel, st.handLabel, true, null)
+            return true
+        }
+
+        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        val zoneIdx = st.zoneRow * KeyboardWanderPrefs.TOUCH_BIAS_GRID_COLS + st.zoneCol
+        zoneDx[zoneIdx].add(compDx)
+        zoneDy[zoneIdx].add(compDy)
+        stepIdx += 1
+        invalidate()
+
+        if (stepIdx >= steps.size) {
+            val dxArr = Array(zoneDx.size) { i -> zoneDx[i].toFloatArray() }
+            val dyArr = Array(zoneDy.size) { i -> zoneDy[i].toFloatArray() }
+            val result = TouchBiasMath.computeZoneGridHalfDp(dxArr, dyArr, density)
+            onProgress(stepIdx, steps.size, st.zoneLabel, st.handLabel, false, result)
+        } else {
+            val next = steps[stepIdx]
+            onProgress(stepIdx, steps.size, next.zoneLabel, next.handLabel, false, null)
+        }
+        return true
+    }
+}

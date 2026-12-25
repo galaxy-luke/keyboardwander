@@ -178,7 +178,7 @@ class ZeroPiiDebugSection(
             setTextIsSelectable(true)
         }
         val pHintTv = TextView(activity).apply {
-            text = "提示：喚出鍵盤時頂部會即時顯示 RAM / CPU / 語音狀態；收起鍵盤或結束語音後點「重新整理」即可檢視最新統計。"
+            text = "指標說明：Dirty = 行程獨佔不可回收 RAM（最關鍵，越低越省電）；Gfx = 鍵盤畫面 GPU 顯存；PSS = 含系統共享庫總記憶體；CPU% = 過去 3 秒平均負載；:ai 的 ms / × = 首字延遲與即時倍速（<1.0× 代表比人說話還快）；:px = 空白鍵像素白板即時狀態、圖包大小與每格繪製微秒（1000 µs = 1 ms）。"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             setLineSpacing(dp(1.5f).toFloat(), 1f)
             setPadding(0, dp(2f), 0, 0)
@@ -245,15 +245,21 @@ class ZeroPiiDebugSection(
             auditExecutor.execute {
                 try {
                     val imeRaw = KeyboardWanderPrefs.readImeMetricsSnapshot(activity)
+                    val imeRuntimeRaw = KeyboardWanderPrefs.readImeRuntimeDiagSnapshot(activity)
                     val voiceRaw = KeyboardWanderPrefs.readVoiceDiagSnapshot(activity)
+                    val pixelRaw = KeyboardWanderPrefs.readPixelDiagSnapshot(activity)
                     val vaultStatus = EncryptedUserDb.getStatus(activity)
                     val ime = parseImePerfSnapshot(imeRaw)
+                    val imeRuntime = parseImeRuntimeDiagSnapshot(imeRuntimeRaw)
                     val voice = parseVoiceDiagSnapshot(voiceRaw)
+                    val pixel = parsePixelDiagSnapshot(pixelRaw)
                     val summary = PerfMetricsFormatter.formatSummary(
                         ime = ime,
                         voice = voice,
                         vaultMounted = vaultStatus.mounted,
                         vaultHwTier = vaultStatus.hardwareTier,
+                        imeRuntime = imeRuntime,
+                        pixel = pixel,
                     )
                     activity.runOnUiThread {
                         if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
@@ -287,6 +293,42 @@ class ZeroPiiDebugSection(
             ngramLoaded = obj.optInt("ngram_loaded", 0) != 0,
             styleProfile = obj.optInt("style_profile", 0),
             ngramHitRatePermille = obj.optInt("ngram_hit_rate_permille", 0),
+        )
+    }
+
+    private fun parseImeRuntimeDiagSnapshot(raw: String): ImeRuntimeDiagSnapshot? {
+        val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return null
+        if (obj.length() == 0) return null
+        return ImeRuntimeDiagSnapshot(
+            dirtyMbX10 = obj.optInt("dirty_mb_x10", 0),
+            peakDirtyMbX10 = obj.optInt("peak_dirty_mb_x10", 0),
+            gfxMbX10 = obj.optInt("gfx_mb_x10", 0),
+            pssMbX10 = obj.optInt("pss_mb_x10", 0),
+            peakPssMbX10 = obj.optInt("peak_pss_mb_x10", 0),
+            cpuPctX10 = obj.optInt("cpu_pct_x10", 0),
+            peakCpuPctX10 = obj.optInt("peak_cpu_pct_x10", 0),
+        )
+    }
+
+    private fun parsePixelDiagSnapshot(raw: String): PixelDiagSnapshot? {
+        val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return null
+        if (obj.length() == 0) return null
+        return PixelDiagSnapshot(
+            enabled = obj.optBoolean("enabled", false),
+            devUnlocked = obj.optBoolean("dev_unlocked", false),
+            durationMs = obj.optInt("duration_ms", 0),
+            state = obj.optString("state", "idle"),
+            loaded = obj.optBoolean("loaded", false),
+            hasCustomPack = obj.optBoolean("has_custom_pack", false),
+            itemCount = obj.optInt("item_count", 0),
+            enVariantCount = obj.optInt("en_variant_count", 0),
+            totalFrames = obj.optInt("total_frames", 0),
+            packBytes = obj.optLong("pack_bytes", 0L),
+            triggerCount = obj.optLong("trigger_count", 0L),
+            frameDraws = obj.optLong("frame_draws", 0L),
+            lastDrawUs = obj.optLong("last_draw_us", 0L),
+            avgDrawUs = obj.optLong("avg_draw_us", 0L),
+            maxDrawUs = obj.optLong("max_draw_us", 0L),
         )
     }
 
@@ -417,8 +459,12 @@ class ZeroPiiDebugSection(
         val prefs = KeyboardWanderPrefs.load(activity)
         val imeMetricsRaw = KeyboardWanderPrefs.readImeMetricsSnapshot(activity)
         val imeMetricsObj = runCatching { JSONObject(imeMetricsRaw) }.getOrElse { JSONObject() }
+        val imeRuntimeRaw = KeyboardWanderPrefs.readImeRuntimeDiagSnapshot(activity)
+        val imeRuntimeObj = runCatching { JSONObject(imeRuntimeRaw) }.getOrElse { JSONObject() }
         val voiceDiagRaw = KeyboardWanderPrefs.readVoiceDiagSnapshot(activity)
         val voiceDiagObj = runCatching { JSONObject(voiceDiagRaw) }.getOrElse { JSONObject() }
+        val pixelDiagRaw = KeyboardWanderPrefs.readPixelDiagSnapshot(activity)
+        val pixelDiagObj = runCatching { JSONObject(pixelDiagRaw) }.getOrElse { JSONObject() }
         val vaultStatus = EncryptedUserDb.getStatus(activity)
 
         val root = JSONObject().apply {
@@ -435,6 +481,13 @@ class ZeroPiiDebugSection(
             put("zhuyin_segment_edit", prefs.zhuyinSegmentEditEnabled)
             put("zhuyin_first_symbol_context_assoc", prefs.zhuyinFirstSymbolContextAssoc)
             put("perf_hud_enabled", prefs.debugPerfHudEnabled)
+            put("pixel_board_enabled", prefs.pixelBoardEnabled)
+            put("pixel_board_duration_ms", prefs.pixelBoardDurationMs)
+            put(
+                "touch_bias_half_dp",
+                "${prefs.touchBiasLeftXHalfDp},${prefs.touchBiasLeftYHalfDp},${prefs.touchBiasRightXHalfDp},${prefs.touchBiasRightYHalfDp}",
+            )
+            put("touch_bias_grid_active", prefs.touchBiasGridHalfDp.isNotEmpty())
             put("haptic_enabled", prefs.hapticEnabled)
             put("haptic_waveform_mode", prefs.hapticWaveformMode)
             put("key_sound_enabled", prefs.keySoundEnabled)
@@ -448,7 +501,9 @@ class ZeroPiiDebugSection(
             put("vault_mounted", vaultStatus.mounted)
             put("vault_hw_tier", vaultStatus.hardwareTier)
             put("ime_numeric_metrics", imeMetricsObj)
+            put("ime_runtime_diag", imeRuntimeObj)
             put("voice_diag", voiceDiagObj)
+            put("pixel_board_diag", pixelDiagObj)
         }
         return root.toString(2)
     }

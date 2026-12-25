@@ -22,6 +22,12 @@ data class KeyboardWanderPrefs(
     val keyGapDp: Int = DEFAULT_KEY_GAP_DP,   // 0..10 dp horizontal inter-key gap (expands smart boundary sensing zone)
     val rowGapDp: Int = DEFAULT_ROW_GAP_DP,   // 0..12 dp vertical inter-row gap (expands smart boundary sensing zone)
     val keyGapBoundarySensing: Boolean = true, // true = 8-direction overlap-weighted gap sensing (zero missed taps); false = nearest-edge distance
+    val touchBiasLeftXHalfDp: Int = 0,        // -8..+8 (-4.0..+4.0 dp) left-half horizontal hit compensation
+    val touchBiasLeftYHalfDp: Int = 0,        // -8..+8 (-4.0..+4.0 dp) left-half vertical hit compensation
+    val touchBiasRightXHalfDp: Int = 0,       // -8..+8 (-4.0..+4.0 dp) right-half horizontal hit compensation
+    val touchBiasRightYHalfDp: Int = 0,       // -8..+8 (-4.0..+4.0 dp) right-half vertical hit compensation
+    val touchBiasGridHalfDp: String = "",     // Optional 3x4 (12-zone, 24 half-dp ints) spatial bilinear touch bias field
+    val touchBiasPromptDismissed: Boolean = false, // One-shot first-run calibration prompt guard (resets only on reinstall)
     val resizeEditorMode: Int = 0,            // 0 = numeric sliders, 1 = SwiftKey-style live visual drag
     val zhInputMode: Int = ZH_MODE_DAQIAN_41, // 0=Daqian41, 1=Zhuyin3x4, 2=5-Stroke, 3=FullPinyin, 4=DoublePinyin, 5=ETen26, 6=Hsu26
     val doublePinyinScheme: Int = 1,          // 1 = 小鶴, 2 = 自然碼, 3 = 微軟, 4 = 國標/智能ABC
@@ -93,6 +99,7 @@ data class KeyboardWanderPrefs(
     val debugPerfHudEnabled: Boolean = false, // Live RAM & CPU telemetry strip above keyboard
     val pixelBoardDevUnlocked: Boolean = false, // Hidden dev feature unlocked by numeric code *7533967#
     val pixelBoardEnabled: Boolean = false,     // Strictly OFF by default; gates both overlay & pixel pack push checks
+    val pixelBoardDurationMs: Int = 0,          // 0 = follow pack item default; 600..6000 = user display duration override (ms)
     val themeId: String = ThemeCatalog.SYSTEM_AUTO_ID, // "system_auto" or one of 22 ThemeCatalog IDs
     val flickLeft: String = QuickFlickCatalog.DEFAULT_LEFT,
     val flickUpLeft: String = QuickFlickCatalog.DEFAULT_UP_LEFT,
@@ -110,7 +117,20 @@ data class KeyboardWanderPrefs(
     }
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 21
+        const val CURRENT_SCHEMA_VERSION = 22
+        const val PIXEL_BOARD_DURATION_PACK_DEFAULT = 0
+        const val PIXEL_BOARD_DURATION_PERSISTENT = -1
+        const val PIXEL_BOARD_DURATION_MIN_MS = 600
+        const val PIXEL_BOARD_DURATION_MAX_MS = 60_000
+        const val TOUCH_BIAS_MIN_HALF_DP = -8 // -4.0 dp
+        const val TOUCH_BIAS_MAX_HALF_DP = 8  // +4.0 dp
+        const val TOUCH_BIAS_PRESET_LEFT_X = -3
+        const val TOUCH_BIAS_PRESET_LEFT_Y = 3
+        const val TOUCH_BIAS_PRESET_RIGHT_X = 3
+        const val TOUCH_BIAS_PRESET_RIGHT_Y = 3
+        const val TOUCH_BIAS_GRID_ROWS = 3
+        const val TOUCH_BIAS_GRID_COLS = 4
+        const val TOUCH_BIAS_GRID_ZONES = TOUCH_BIAS_GRID_ROWS * TOUCH_BIAS_GRID_COLS // 12
         const val FLICK_MODE_OFF = 0
         const val FLICK_MODE_UP_ALT_DOWN_SYM = 1
         const val FLICK_MODE_UP_SYM_DOWN_ALT = 2
@@ -127,6 +147,43 @@ data class KeyboardWanderPrefs(
 
         fun isValidVoiceMode(mode: Int): Boolean =
             isOfflineVoiceMode(mode) || mode == VOICE_GOOGLE_SYSTEM
+
+        fun normalizePixelBoardDurationMs(raw: Int): Int = when {
+            raw == PIXEL_BOARD_DURATION_PERSISTENT -> PIXEL_BOARD_DURATION_PERSISTENT
+            raw <= 0 -> PIXEL_BOARD_DURATION_PACK_DEFAULT
+            else -> raw.coerceIn(PIXEL_BOARD_DURATION_MIN_MS, PIXEL_BOARD_DURATION_MAX_MS)
+        }
+
+        /**
+         * Parses a 24-integer CSV string representing 12 spatial zones (3 rows x 4 cols) of `(dx, dy)`
+         * in 0.5 dp units (`-8..+8`). Returns null if empty or malformed.
+         */
+        fun parseTouchBiasGridHalfDp(raw: String): IntArray? {
+            if (raw.isBlank()) return null
+            val parts = raw.split(',')
+            if (parts.size != TOUCH_BIAS_GRID_ZONES * 2) return null
+            val out = IntArray(TOUCH_BIAS_GRID_ZONES * 2)
+            for (i in out.indices) {
+                val v = parts[i].trim().toIntOrNull() ?: return null
+                out[i] = v.coerceIn(TOUCH_BIAS_MIN_HALF_DP, TOUCH_BIAS_MAX_HALF_DP)
+            }
+            return out
+        }
+
+        fun encodeTouchBiasGridHalfDp(values: IntArray?): String {
+            if (values == null || values.size != TOUCH_BIAS_GRID_ZONES * 2) return ""
+            val sb = StringBuilder(values.size * 3)
+            for (i in values.indices) {
+                if (i > 0) sb.append(',')
+                sb.append(values[i].coerceIn(TOUCH_BIAS_MIN_HALF_DP, TOUCH_BIAS_MAX_HALF_DP))
+            }
+            return sb.toString()
+        }
+
+        fun normalizeTouchBiasGridHalfDp(raw: String?): String {
+            val parsed = parseTouchBiasGridHalfDp(raw.orEmpty()) ?: return ""
+            return encodeTouchBiasGridHalfDp(parsed)
+        }
         const val ZH_MODE_DAQIAN_41 = 0
         const val ZH_MODE_ZHUYIN_3X4 = 1
         const val ZH_MODE_STROKE = 2
@@ -236,6 +293,10 @@ data class KeyboardWanderPrefs(
         private const val METRICS_LOCK_NAME = "fk_ime_metrics.lock"
         private const val VOICE_DIAG_FILE_NAME = "fk_voice_diag.json"
         private const val VOICE_DIAG_LOCK_NAME = "fk_voice_diag.lock"
+        private const val IME_RUNTIME_DIAG_FILE_NAME = "fk_ime_runtime_diag.json"
+        private const val IME_RUNTIME_DIAG_LOCK_NAME = "fk_ime_runtime_diag.lock"
+        private const val PIXEL_DIAG_FILE_NAME = "fk_pixel_diag.json"
+        private const val PIXEL_DIAG_LOCK_NAME = "fk_pixel_diag.lock"
         private const val RESIZE_TRIGGER_FILE = "fk_open_resize.flag"
 
         internal data class FileStamp(
@@ -255,6 +316,8 @@ data class KeyboardWanderPrefs(
         private val prefsLock = Any()
         private val metricsLock = Any()
         private val voiceDiagLock = Any()
+        private val imeRuntimeDiagLock = Any()
+        private val pixelDiagLock = Any()
         private data class PrefsCache(val path: String, val stamp: FileStamp, val value: KeyboardWanderPrefs)
         @Volatile private var prefsCache: PrefsCache? = null
 
@@ -279,6 +342,8 @@ data class KeyboardWanderPrefs(
         private fun prefsFile(context: Context): File = File(deFilesDir(context), FILE_NAME)
         private fun metricsFile(context: Context): File = File(deFilesDir(context), METRICS_FILE_NAME)
         private fun voiceDiagFile(context: Context): File = File(deFilesDir(context), VOICE_DIAG_FILE_NAME)
+        private fun imeRuntimeDiagFile(context: Context): File = File(deFilesDir(context), IME_RUNTIME_DIAG_FILE_NAME)
+        private fun pixelDiagFile(context: Context): File = File(deFilesDir(context), PIXEL_DIAG_FILE_NAME)
 
         private inline fun <T> withCrossProcessLock(
             inProcessMutex: Any,
@@ -403,6 +468,12 @@ data class KeyboardWanderPrefs(
                 keyGapDp = p.getProperty("keyGapDp")?.toIntOrNull()?.coerceIn(0, 10) ?: DEFAULT_KEY_GAP_DP,
                 rowGapDp = p.getProperty("rowGapDp")?.toIntOrNull()?.coerceIn(0, 12) ?: DEFAULT_ROW_GAP_DP,
                 keyGapBoundarySensing = p.getProperty("keyGapBoundarySensing")?.toBooleanStrictOrNull() ?: true,
+                touchBiasLeftXHalfDp = p.getProperty("touchBiasLeftXHalfDp")?.toIntOrNull()?.coerceIn(TOUCH_BIAS_MIN_HALF_DP, TOUCH_BIAS_MAX_HALF_DP) ?: 0,
+                touchBiasLeftYHalfDp = p.getProperty("touchBiasLeftYHalfDp")?.toIntOrNull()?.coerceIn(TOUCH_BIAS_MIN_HALF_DP, TOUCH_BIAS_MAX_HALF_DP) ?: 0,
+                touchBiasRightXHalfDp = p.getProperty("touchBiasRightXHalfDp")?.toIntOrNull()?.coerceIn(TOUCH_BIAS_MIN_HALF_DP, TOUCH_BIAS_MAX_HALF_DP) ?: 0,
+                touchBiasRightYHalfDp = p.getProperty("touchBiasRightYHalfDp")?.toIntOrNull()?.coerceIn(TOUCH_BIAS_MIN_HALF_DP, TOUCH_BIAS_MAX_HALF_DP) ?: 0,
+                touchBiasGridHalfDp = normalizeTouchBiasGridHalfDp(p.getProperty("touchBiasGridHalfDp")),
+                touchBiasPromptDismissed = p.getProperty("touchBiasPromptDismissed")?.toBooleanStrictOrNull() ?: false,
                 resizeEditorMode = p.getProperty("resizeEditorMode")?.toIntOrNull()?.coerceIn(0, 1) ?: 0,
                 zhInputMode = p.getProperty("zhInputMode")?.toIntOrNull()?.coerceIn(0, 6) ?: ZH_MODE_DAQIAN_41,
                 doublePinyinScheme = p.getProperty("doublePinyinScheme")?.toIntOrNull()?.coerceIn(1, 4) ?: DOUBLE_PINYIN_XIAOHE,
@@ -474,6 +545,9 @@ data class KeyboardWanderPrefs(
                 debugPerfHudEnabled = p.getProperty("debugPerfHudEnabled")?.toBooleanStrictOrNull() ?: false,
                 pixelBoardDevUnlocked = p.getProperty("pixelBoardDevUnlocked")?.toBooleanStrictOrNull() ?: false,
                 pixelBoardEnabled = p.getProperty("pixelBoardEnabled")?.toBooleanStrictOrNull() ?: false,
+                pixelBoardDurationMs = p.getProperty("pixelBoardDurationMs")?.toIntOrNull()?.let { v ->
+                    normalizePixelBoardDurationMs(v)
+                } ?: PIXEL_BOARD_DURATION_PACK_DEFAULT,
                 themeId = p.getProperty("themeId")?.takeIf { ThemeCatalog.isValidThemeSelection(it) }
                     ?: ThemeCatalog.SYSTEM_AUTO_ID,
                 flickLeft = loadFlick("flickLeft", QuickFlickCatalog.DEFAULT_LEFT),
@@ -496,6 +570,12 @@ data class KeyboardWanderPrefs(
             setProperty("keyGapDp", prefs.keyGapDp.coerceIn(0, 10).toString())
             setProperty("rowGapDp", prefs.rowGapDp.coerceIn(0, 12).toString())
             setProperty("keyGapBoundarySensing", prefs.keyGapBoundarySensing.toString())
+            setProperty("touchBiasLeftXHalfDp", prefs.touchBiasLeftXHalfDp.coerceIn(TOUCH_BIAS_MIN_HALF_DP, TOUCH_BIAS_MAX_HALF_DP).toString())
+            setProperty("touchBiasLeftYHalfDp", prefs.touchBiasLeftYHalfDp.coerceIn(TOUCH_BIAS_MIN_HALF_DP, TOUCH_BIAS_MAX_HALF_DP).toString())
+            setProperty("touchBiasRightXHalfDp", prefs.touchBiasRightXHalfDp.coerceIn(TOUCH_BIAS_MIN_HALF_DP, TOUCH_BIAS_MAX_HALF_DP).toString())
+            setProperty("touchBiasRightYHalfDp", prefs.touchBiasRightYHalfDp.coerceIn(TOUCH_BIAS_MIN_HALF_DP, TOUCH_BIAS_MAX_HALF_DP).toString())
+            setProperty("touchBiasGridHalfDp", normalizeTouchBiasGridHalfDp(prefs.touchBiasGridHalfDp))
+            setProperty("touchBiasPromptDismissed", prefs.touchBiasPromptDismissed.toString())
             setProperty("resizeEditorMode", prefs.resizeEditorMode.toString())
             setProperty("zhInputMode", prefs.zhInputMode.toString())
             setProperty("doublePinyinScheme", prefs.doublePinyinScheme.toString())
@@ -567,6 +647,10 @@ data class KeyboardWanderPrefs(
             setProperty("debugPerfHudEnabled", prefs.debugPerfHudEnabled.toString())
             setProperty("pixelBoardDevUnlocked", prefs.pixelBoardDevUnlocked.toString())
             setProperty("pixelBoardEnabled", prefs.pixelBoardEnabled.toString())
+            setProperty(
+                "pixelBoardDurationMs",
+                normalizePixelBoardDurationMs(prefs.pixelBoardDurationMs).toString(),
+            )
             setProperty("themeId", prefs.themeId)
             setProperty("flickLeft", prefs.flickLeft)
             setProperty("flickUpLeft", prefs.flickUpLeft)
@@ -601,11 +685,18 @@ data class KeyboardWanderPrefs(
 
         fun importPropertiesString(context: Context, rawProps: String): KeyboardWanderPrefs {
             // Parse strictly in RAM via StringReader (ZERO plaintext temp file in DE storage, full UTF-8 support!)
+            val current = load(context)
             val p = Properties()
             runCatching { java.io.StringReader(rawProps).use { p.load(it) } }
             val parsed = fromProperties(p)
-            save(context, parsed)
-            return parsed
+            // Monotonic latch: restoring an older pre-v22 backup never re-triggers one-time prompts.
+            val merged = if (current.touchBiasPromptDismissed && !parsed.touchBiasPromptDismissed) {
+                parsed.copy(touchBiasPromptDismissed = true)
+            } else {
+                parsed
+            }
+            save(context, merged)
+            return merged
         }
 
         /** Atomic cross-process read-modify-write so :ime adaptive learning never clobbers Settings changes. */
@@ -656,6 +747,36 @@ data class KeyboardWanderPrefs(
 
         fun readVoiceDiagSnapshot(context: Context): String {
             val f = voiceDiagFile(context)
+            return if (f.isFile) runCatching { f.readText() }.getOrDefault("{}") else "{}"
+        }
+
+        fun writeImeRuntimeDiagSnapshot(context: Context, json: String) {
+            runCatching {
+                val dir = deFilesDir(context)
+                val target = File(dir, IME_RUNTIME_DIAG_FILE_NAME)
+                withCrossProcessLock(imeRuntimeDiagLock, dir, IME_RUNTIME_DIAG_LOCK_NAME) {
+                    writeAtomicLocked(target) { fos -> fos.write(json.toByteArray(Charsets.UTF_8)) }
+                }
+            }
+        }
+
+        fun readImeRuntimeDiagSnapshot(context: Context): String {
+            val f = imeRuntimeDiagFile(context)
+            return if (f.isFile) runCatching { f.readText() }.getOrDefault("{}") else "{}"
+        }
+
+        fun writePixelDiagSnapshot(context: Context, json: String) {
+            runCatching {
+                val dir = deFilesDir(context)
+                val target = File(dir, PIXEL_DIAG_FILE_NAME)
+                withCrossProcessLock(pixelDiagLock, dir, PIXEL_DIAG_LOCK_NAME) {
+                    writeAtomicLocked(target) { fos -> fos.write(json.toByteArray(Charsets.UTF_8)) }
+                }
+            }
+        }
+
+        fun readPixelDiagSnapshot(context: Context): String {
+            val f = pixelDiagFile(context)
             return if (f.isFile) runCatching { f.readText() }.getOrDefault("{}") else "{}"
         }
 
