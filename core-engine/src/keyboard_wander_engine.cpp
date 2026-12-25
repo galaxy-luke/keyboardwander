@@ -959,7 +959,8 @@ void KeyboardWanderEngine::rebuildCandidates() {
         pushed_temp = true;
       }
     }
-    if (grid_->length() > 0 && (reading_buf_.isEmpty() || pushed_temp || no_toneless_shorthand_)) {
+    if (grid_->length() > 0 &&
+        (reading_buf_.isEmpty() || pushed_temp || no_toneless_shorthand_ || any_tone_typed_)) {
       auto walk = grid_->walk();
       if (!walk.nodes.empty()) {
         std::string bi_sentence;
@@ -1814,6 +1815,14 @@ void KeyboardWanderEngine::rebuildCandidates() {
   } else if (!strict_mid_zhuyin && isAsciiAlphaString(raw_ascii_) && raw_ascii_.size() >= 2) {
     pushCand(raw_ascii_, FK_CAND_RAW_FALLBACK, -50.0f);
   }
+
+  // Hard invariant: never return zero candidates while raw composing buffer is non-empty,
+  // except strict-tone mid-syllable Zhuyin (which intentionally hides raw chips until a tone key).
+  if (current_candidates_.empty() && !strict_mid_zhuyin) {
+    std::string fallback = rawToBopomofoFallback(raw_ascii_);
+    if (fallback.empty()) fallback = raw_ascii_;
+    pushCand(fallback, FK_CAND_RAW_FALLBACK, -50.0f);
+  }
 }
 
 uint32_t KeyboardWanderEngine::utf8ToUtf16Len(const std::string& s) {
@@ -2095,8 +2104,10 @@ fk_status_t KeyboardWanderEngine::processKey(const fk_key_event_t& ev, fk_respon
         } else {
           std::vector<KeyRecord> tail_records;
           const bool preserve_tail_reading =
-              no_toneless_shorthand_ && !track_a_broken_ && !reading_buf_.isEmpty() &&
-              grid_ && grid_->length() >= 1u && chosen.source == FK_CAND_ZHUYIN_FULL;
+              !track_a_broken_ && !reading_buf_.isEmpty() && !shorthand_eligible_ &&
+              grid_ && grid_->length() >= 1u && chosen.source == FK_CAND_ZHUYIN_FULL &&
+              (no_toneless_shorthand_ ||
+               !hasRealMandarinUnigram(lm_, reading_buf_.syllable(), reading_buf_.composedString()));
           const std::string saved_reading =
               preserve_tail_reading ? reading_buf_.composedString() : "";
           if (preserve_tail_reading) {
@@ -2167,13 +2178,17 @@ fk_status_t KeyboardWanderEngine::processKey(const fk_key_event_t& ev, fk_respon
         const bool strict_mid =
             no_toneless_shorthand_ && !track_a_broken_ && !reading_buf_.isEmpty() &&
             grid_->length() == 0 && hasAnyTonedMandarinUnigram(lm_, reading_buf_.syllable());
+        bool appended_tail = false;
         if (strict_mid) {
           committed = reading_buf_.composedString();
         } else if (!current_candidates_.empty()) {
           committed = current_candidates_[0].text;
-          if (no_toneless_shorthand_ && !track_a_broken_ && !reading_buf_.isEmpty() &&
-              current_candidates_[0].source != FK_CAND_RAW_FALLBACK) {
+          if (!track_a_broken_ && !reading_buf_.isEmpty() && !shorthand_eligible_ &&
+              current_candidates_[0].source != FK_CAND_RAW_FALLBACK &&
+              (no_toneless_shorthand_ ||
+               !hasRealMandarinUnigram(lm_, reading_buf_.syllable(), reading_buf_.composedString()))) {
             committed += reading_buf_.composedString();
+            appended_tail = true;
           }
         } else if (no_mixed_english_) {
           committed = rawToBopomofoFallback(raw_ascii_);
@@ -2184,6 +2199,7 @@ fk_status_t KeyboardWanderEngine::processKey(const fk_key_event_t& ev, fk_respon
                                ? track_r_reading_display_.substr(0, 3u)
                                : first_bopomofo_sym_;
         bool skip_global_zh =
+            appended_tail ||
             (!current_candidates_.empty() && current_candidates_[0].source == FK_CAND_CONTEXT_ASSOC);
         recordCommitLearning(committed, hint, skip_global_zh);
         clearComposingState();
@@ -2264,10 +2280,20 @@ fk_status_t KeyboardWanderEngine::processKey(const fk_key_event_t& ev, fk_respon
         committed = !current_candidates_.empty()
                         ? current_candidates_[0].text
                         : (no_mixed_english_ ? rawToBopomofoFallback(raw_ascii_) : raw_ascii_);
+        bool appended_tail = false;
+        if (!current_candidates_.empty() && !track_a_broken_ && !reading_buf_.isEmpty() &&
+            !shorthand_eligible_ &&
+            current_candidates_[0].source != FK_CAND_RAW_FALLBACK &&
+            (no_toneless_shorthand_ ||
+             !hasRealMandarinUnigram(lm_, reading_buf_.syllable(), reading_buf_.composedString()))) {
+          committed += reading_buf_.composedString();
+          appended_tail = true;
+        }
         std::string hint = (track_r_won_top1_ && track_r_reading_display_.size() >= 3u)
                                ? track_r_reading_display_.substr(0, 3u)
                                : first_bopomofo_sym_;
         bool skip_global_zh =
+            appended_tail ||
             (!current_candidates_.empty() && current_candidates_[0].source == FK_CAND_CONTEXT_ASSOC);
         recordCommitLearning(committed, hint, skip_global_zh);
         clearComposingState();

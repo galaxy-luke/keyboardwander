@@ -612,6 +612,8 @@ export default {
             ts_epoch_s: Number(rawPixelDiag.ts_epoch_s || 0),
           }
         : undefined;
+      const optBool = (key) =>
+        typeof data[key] === "boolean" ? { [key]: data[key] } : {};
       const sanitized = {
         report_schema: "keyboardwander-zero-pii-v1",
         app_version: String(data.app_version || "unknown").slice(0, 48),
@@ -620,6 +622,12 @@ export default {
         device_manufacturer: String(data.device_manufacturer || "").slice(0, 48),
         device_model: String(data.device_model || "").slice(0, 64),
         supported_abis: String(data.supported_abis || "").slice(0, 64),
+        ...optBool("zhuyin_shorthand_enabled"),
+        ...optBool("zhuyin_mixed_english"),
+        ...optBool("candidate_auto_collapse"),
+        ...optBool("zhuyin_order_tolerance"),
+        ...optBool("zhuyin_segment_edit"),
+        ...optBool("zhuyin_first_symbol_context_assoc"),
         pixel_board_enabled: Boolean(data.pixel_board_enabled),
         pixel_board_duration_ms: Number(data.pixel_board_duration_ms || 0),
         zipformer_ctc_installed: Boolean(data.zipformer_ctc_installed ?? data.zipformer_installed),

@@ -1,8 +1,10 @@
 package com.keyboardwander.settings
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.provider.Settings
 import android.text.InputType
 import android.util.TypedValue
 import android.view.Gravity
@@ -55,6 +57,7 @@ class ErgonomicsAndGesturesSection(
     private lateinit var candPreviewRow: LinearLayout
 
     private var clipboardSectionView: View? = null
+    private var hapticSystemWarningCard: LinearLayout? = null
     private lateinit var pinnedClipsContainer: LinearLayout
     private lateinit var emailListContainer: LinearLayout
 
@@ -562,10 +565,68 @@ class ErgonomicsAndGesturesSection(
         addBoundSwitch(
             parent = parent,
             title = "按鍵震動回饋",
-            subtitle = "打字與長按手勢提供輕快觸覺反饋（關閉即完全不震動）",
+            subtitle = "遵循 Android 系統「觸覺回饋／觸控震動」總開關（總開關關閉時依規範不震動；小米手機請併檢「音效與震動 → 觸覺回饋」強度）",
             selector = { it.hapticEnabled },
             mutator = { cur, on -> cur.copy(hapticEnabled = on) },
         )
+
+        val warnCard = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12f), dp(8f), dp(10f), dp(8f))
+            background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat() }
+            visibility = View.GONE
+        }
+        val warnTv = TextView(context).apply {
+            text = "偵測到手機系統「觸覺回饋」已關閉，按鍵暫時不會震動（符合 Android 13+ 標準聯動行為）。"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setLineSpacing(dp(1.5f).toFloat(), 1f)
+        }
+        val warnBtn = TextView(context).apply {
+            text = "開啟設定"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(10f), dp(5f), dp(10f), dp(5f))
+            background = GradientDrawable().apply { cornerRadius = dp(8f).toFloat() }
+            setOnClickListener {
+                runCatching {
+                    val intent = Intent(Settings.ACTION_SOUND_SETTINGS).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(intent)
+                }.onFailure {
+                    SettingsFeedbackGuard.showToast(
+                        context,
+                        "請至手機「設定 → 音效與震動」開啟觸覺回饋",
+                        Toast.LENGTH_SHORT,
+                    )
+                }
+            }
+        }
+        warnCard.addView(warnTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8f) })
+        warnCard.addView(warnBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        themeAppliers.add { p ->
+            warnTv.setTextColor(p.warnText)
+            warnBtn.setTextColor(p.accentText)
+            (warnBtn.background as? GradientDrawable)?.setColor(p.accentBg)
+            (warnCard.background as? GradientDrawable)?.apply {
+                setColor(p.warnBg)
+                setStroke(dp(1f), p.warnText)
+            }
+        }
+        hapticSystemWarningCard = warnCard
+        parent.addView(
+            warnCard,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = dp(6f)
+                bottomMargin = dp(4f)
+            },
+        )
+        prefRenderers.add { p -> refreshHapticSystemWarning(p) }
+        refreshHapticSystemWarning(currentPrefs)
 
         val hapticWaveLabel = TextView(context).apply {
             text = "震動波形模式"
@@ -1031,6 +1092,17 @@ class ErgonomicsAndGesturesSection(
     fun refreshDynamicLists() {
         refreshPinnedClipsList()
         refreshEmailHistoryList()
+        refreshHapticSystemWarning(prefsProvider())
+    }
+
+    private fun refreshHapticSystemWarning(prefs: KeyboardWanderPrefs) {
+        val card = hapticSystemWarningCard ?: return
+        @Suppress("DEPRECATION")
+        val sysHapticVal = runCatching {
+            Settings.System.getInt(context.contentResolver, Settings.System.HAPTIC_FEEDBACK_ENABLED, 1)
+        }.getOrDefault(1)
+        val shouldWarn = prefs.hapticEnabled && sysHapticVal == 0
+        card.visibility = if (shouldWarn) View.VISIBLE else View.GONE
     }
 
     private fun addBoundSwitch(

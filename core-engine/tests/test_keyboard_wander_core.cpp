@@ -1330,6 +1330,143 @@ int main(int argc, char** argv) {
           "Review M2: detach_user_db clears user phrases");
   }
 
+  // 17. Issue #9 repro & regression: shorthand ON + context assoc ON while typing 自行車 (自 + ㄒ)
+  {
+    const char* kSelf = "自";
+    const char* kRare = "㕭";
+    for (uint32_t mixedFlag : {uint32_t(FK_FLAG_NO_MIXED_ENGLISH), uint32_t(FK_FLAG_NONE)}) {
+      const char* tag = (mixedFlag == FK_FLAG_NO_MIXED_ENGLISH) ? "pureZh" : "mixedEn";
+
+      // (a) 自 committed, then type ㄒ ('v')
+      fk_engine_reset(eng);
+      fk_engine_set_preceding_context(eng, kSelf, std::strlen(kSelf));
+      auto rAfterSelf = sendChar(eng, 'v', mixedFlag);
+      std::printf("  [debug #9] %s committed+'自' -> 'v'(ㄒ): count=%u comp='%s' top1='%s'\n",
+                  tag, rAfterSelf.candidate_count, rAfterSelf.composing_text,
+                  rAfterSelf.candidate_count > 0 ? rAfterSelf.candidates[0].text : "");
+      check(rAfterSelf.candidate_count > 0,
+            "Issue #9: committed 自 + ㄒ must always expose >= 1 candidate");
+
+      // (b) Rare preceding char (no ctx_assoc hit), then type ㄒ ('v')
+      fk_engine_reset(eng);
+      fk_engine_set_preceding_context(eng, kRare, std::strlen(kRare));
+      auto rRare = sendChar(eng, 'v', mixedFlag);
+      std::printf("  [debug #9] %s committed+'㕭' -> 'v'(ㄒ): count=%u comp='%s' top1='%s'\n",
+                  tag, rRare.candidate_count, rRare.composing_text,
+                  rRare.candidate_count > 0 ? rRare.candidates[0].text : "");
+      check(rRare.candidate_count > 0,
+            "Issue #9: rare ctx + single initial ㄒ must still expose >= 1 candidate");
+
+      // (c) 自 uncommitted ('y4'), then type ㄒ ('v')
+      fk_engine_reset(eng);
+      fk_engine_set_preceding_context(eng, "", 0);
+      auto rUncomm = typeKeys(eng, "y4v", mixedFlag);
+      std::printf("  [debug #9] %s uncommitted 'y4v'(ㄗˋㄒ): count=%u comp='%s' top1='%s'\n",
+                  tag, rUncomm.candidate_count, rUncomm.composing_text,
+                  rUncomm.candidate_count > 0 ? rUncomm.candidates[0].text : "");
+      check(rUncomm.candidate_count > 0 && std::strcmp(rUncomm.candidates[0].text, "自") == 0,
+            "Issue #9: uncommitted ㄗˋ + ㄒ must keep '自' at Top-1");
+      check(std::strcmp(rUncomm.composing_text, "自ㄒ") == 0,
+            "Issue #9: uncommitted ㄗˋ + ㄒ composing text must be '自ㄒ'");
+
+      // (d) Toneless shorthand 'yv' (ㄗㄒ) and 'yvt' (ㄗㄒㄔ)
+      fk_engine_reset(eng);
+      fk_engine_set_preceding_context(eng, "", 0);
+      auto rYv = typeKeys(eng, "yv", mixedFlag);
+      std::printf("  [debug #9] %s toneless 'yv'(ㄗㄒ): count=%u comp='%s' top1='%s'\n",
+                  tag, rYv.candidate_count, rYv.composing_text,
+                  rYv.candidate_count > 0 ? rYv.candidates[0].text : "");
+      check(rYv.candidate_count > 0,
+            "Issue #9: toneless ㄗㄒ must always expose >= 1 candidate");
+
+      auto rYvt = sendChar(eng, 't', mixedFlag);
+      std::printf("  [debug #9] %s toneless 'yvt'(ㄗㄒㄔ): count=%u comp='%s' top1='%s'\n",
+                  tag, rYvt.candidate_count, rYvt.composing_text,
+                  rYvt.candidate_count > 0 ? rYvt.candidates[0].text : "");
+      check(rYvt.candidate_count > 0,
+            "Issue #9: toneless ㄗㄒㄔ must always expose >= 1 candidate");
+
+      // (e) Uncommitted 'y4v' -> 'vu/6' (ㄗˋㄒㄧㄥˊ) and committed '自' -> 'vu/6' (ㄒㄧㄥˊ)
+      fk_engine_reset(eng);
+      fk_engine_set_preceding_context(eng, "", 0);
+      auto rUncommFull = typeKeys(eng, "y4vu/6", mixedFlag);
+      check(rUncommFull.candidate_count > 0 && hasCandidate(rUncommFull, "自行"),
+            "Issue #9: uncommitted y4vu/6 must include 自行");
+      fk_engine_reset(eng);
+      fk_engine_set_preceding_context(eng, kSelf, std::strlen(kSelf));
+      auto rFull = typeKeys(eng, "vu/6", mixedFlag);
+      check(rFull.candidate_count > 0 && std::strcmp(rFull.candidates[0].text, "行") == 0,
+            "Issue #9: committed 自 + ㄒㄧㄥˊ must surface 行 at Top-1");
+
+      // (f) '自' committed, then single key 'v' with NO_FIRST_SYMBOL_ASSOC
+      fk_engine_reset(eng);
+      fk_engine_set_preceding_context(eng, kSelf, std::strlen(kSelf));
+      auto rNoCtx = sendChar(eng, 'v', mixedFlag | FK_FLAG_NO_FIRST_SYMBOL_ASSOC);
+      check(rNoCtx.candidate_count > 0,
+            "Issue #9: noCtxAssoc single initial ㄒ must always expose >= 1 candidate");
+
+      // (g) Type '自' via Enter commit, assert committed == 自, then 'v' (ㄒ)
+      fk_engine_reset(eng);
+      fk_engine_set_preceding_context(eng, "", 0);
+      auto rY4 = typeKeys(eng, "y4", mixedFlag);
+      check(rY4.candidate_count > 0 && std::strcmp(rY4.candidates[0].text, "自") == 0,
+            "Issue #9: y4 previews 自");
+      auto rCommit = sendKey(eng, FK_KEY_ENTER, 0);
+      check(std::strcmp(rCommit.committed_text, "自") == 0,
+            "Issue #9: Enter on y4 commits 自");
+      fk_engine_set_preceding_context(eng, kSelf, std::strlen(kSelf));
+      auto rAfterEnter = sendChar(eng, 'v', mixedFlag);
+      check(rAfterEnter.candidate_count > 0 && std::strcmp(rAfterEnter.candidates[0].text, "行") == 0,
+            "Issue #9: after Enter commit 自 + ㄒ surfaces 行");
+
+      // (h) Typing '自'(y4) then 'ㄒ'(v) then 'ㄧ'(u) then 'ㄥ'(/) without committing 自
+      fk_engine_reset(eng);
+      fk_engine_set_preceding_context(eng, "", 0);
+      auto rY4vuSlash = typeKeys(eng, "y4vu/", mixedFlag);
+      check(rY4vuSlash.candidate_count > 0 &&
+                std::string(rY4vuSlash.candidates[0].text).find("自") == 0,
+            "Issue #9: uncommitted ㄗˋㄒㄧㄥ keeps 自 prefix");
+
+      // (i) Tail preservation on y4v (自ㄒ): Select/Enter/Space never drop trailing ㄒ; Backspace restores 自
+      fk_engine_reset(eng);
+      fk_engine_set_preceding_context(eng, "", 0);
+      typeKeys(eng, "y4v", mixedFlag);
+      auto rSel = sendKey(eng, FK_KEY_SELECT_CANDIDATE, 0);
+      check(std::strcmp(rSel.committed_text, "自") == 0 &&
+                std::strcmp(rSel.reading_text, "ㄒ") == 0,
+            "Issue #9: selecting 自 on y4v commits 自 and preserves trailing ㄒ");
+
+      fk_engine_reset(eng);
+      fk_engine_set_preceding_context(eng, "", 0);
+      typeKeys(eng, "y4v", mixedFlag);
+      auto rEntTail = sendKey(eng, FK_KEY_ENTER, 0);
+      check(std::strcmp(rEntTail.committed_text, "自ㄒ") == 0,
+            "Issue #9: Enter on y4v commits 自ㄒ without dropping ㄒ");
+
+      fk_engine_reset(eng);
+      fk_engine_set_preceding_context(eng, "", 0);
+      typeKeys(eng, "y4v", mixedFlag);
+      auto rSpTail = sendKey(eng, FK_KEY_SPACE, ' ');
+      check(std::strcmp(rSpTail.committed_text, "自ㄒ") == 0,
+            "Issue #9: Space on y4v commits 自ㄒ without dropping ㄒ");
+
+      fk_engine_reset(eng);
+      fk_engine_set_preceding_context(eng, "", 0);
+      typeKeys(eng, "y4v", mixedFlag);
+      auto rBs = sendKey(eng, FK_KEY_BACKSPACE, 0);
+      check(rBs.candidate_count > 0 && std::strcmp(rBs.candidates[0].text, "自") == 0 &&
+                std::strcmp(rBs.composing_text, "自") == 0,
+            "Issue #9: Backspace from y4v cleanly restores 自");
+
+      // (j) Hard invariant fallback when Track A breaks after a tone key (y4 + ㄒ + ㄑ)
+      fk_engine_reset(eng);
+      fk_engine_set_preceding_context(eng, "", 0);
+      auto rBroken = typeKeys(eng, "y4vf", mixedFlag);
+      check(rBroken.candidate_count > 0,
+            "Issue #9: broken Track A after tone (y4vf) never returns 0 candidates");
+    }
+  }
+
   fk_engine_destroy(eng);
   std::printf("\n=== test_keyboard_wander_core summary: %d failures ===\n", g_failures);
   return g_failures == 0 ? 0 : 1;
