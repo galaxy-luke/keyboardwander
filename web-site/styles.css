@@ -97,6 +97,114 @@ code {
   padding-inline: 22px;
 }
 
+/* Top Closed-Beta Update Announcement Banner */
+.beta-banner {
+  background: linear-gradient(90deg, #FEF3C7 0%, #FDE68A 50%, #FEF3C7 100%);
+  border-bottom: 1.5px solid #D97706;
+  color: #78350F;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+:root[data-theme="dark"] .beta-banner {
+  background: linear-gradient(90deg, #362107 0%, #4A2D09 50%, #362107 100%);
+  border-bottom-color: #F59E0B;
+  color: #FEF3C7;
+}
+.beta-banner-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding-block: 10px;
+  flex-wrap: wrap;
+}
+.beta-banner-msg {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 320px;
+  font-weight: 600;
+}
+.beta-banner-msg strong {
+  font-weight: 800;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.beta-banner-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #B45309;
+  color: #FFFFFF;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+:root[data-theme="dark"] .beta-banner-badge {
+  background: #F59E0B;
+  color: #1F1303;
+}
+.beta-pulse {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #FEF08A;
+  box-shadow: 0 0 0 3px rgba(254, 240, 138, 0.35);
+}
+:root[data-theme="dark"] .beta-pulse {
+  background: #1F1303;
+  box-shadow: 0 0 0 3px rgba(31, 19, 3, 0.25);
+}
+.beta-banner-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: #0F766E;
+  color: #FFFFFF;
+  font-size: 0.84rem;
+  font-weight: 800;
+  text-decoration: none;
+  box-shadow: 0 2px 8px rgba(15, 118, 110, 0.24);
+  transition: transform 0.14s ease, background 0.14s ease;
+}
+.beta-banner-cta:hover {
+  background: #0B5D56;
+  text-decoration: none;
+  transform: translateY(-1px);
+}
+:root[data-theme="dark"] .beta-banner-cta {
+  background: #2DD4BF;
+  color: #06221F;
+  box-shadow: 0 2px 10px rgba(45, 212, 191, 0.25);
+}
+:root[data-theme="dark"] .beta-banner-cta:hover {
+  background: #5EEAD4;
+}
+@media (max-width: 720px) {
+  .beta-banner {
+    font-size: 0.84rem;
+  }
+  .beta-banner-inner {
+    padding-block: 9px;
+    gap: 8px;
+  }
+  .beta-banner-msg {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .beta-banner-cta {
+    width: 100%;
+    padding: 7px 12px;
+  }
+}
+
 /* Header */
 .site-header {
   position: sticky;
