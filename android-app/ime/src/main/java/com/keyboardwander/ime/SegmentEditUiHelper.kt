@@ -145,9 +145,17 @@ internal object SegmentEditUiHelper {
         )
     }
 
+    const val BOPOMOFO_PILL_ALERT_DURATION_MS: Long = 900L
+
     fun resolveBopomofoPillColors(palette: ImeThemePalette): BopomofoPillColors {
         val fillColor = if (palette.isDark) palette.keyBg else palette.imeBg
         val borderColor = blendRgbOpaque(palette.appBorder, palette.accentBg, 0.50f)
+        return BopomofoPillColors(fillColor = fillColor, borderColor = borderColor)
+    }
+
+    fun resolveBopomofoPillAlertColors(palette: ImeThemePalette): BopomofoPillColors {
+        val fillColor = if (palette.isDark) 0xFF4A1C1C.toInt() else 0xFFFEE2E2.toInt()
+        val borderColor = 0xFFEF4444.toInt()
         return BopomofoPillColors(fillColor = fillColor, borderColor = borderColor)
     }
 

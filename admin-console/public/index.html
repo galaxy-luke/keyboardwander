@@ -703,13 +703,13 @@
         <div>
           <h2 style="margin:0 0 10px;font-size:1.05rem;">1. 產生未簽章清單草稿（供離線 <code>fk_signer</code> 雙簽）</h2>
           <label for="manifestVer">Manifest 版本號（單調遞增）</label>
-          <input id="manifestVer" type="number" value="2026122610" />
+          <input id="manifestVer" type="number" value="2026122611" />
           <label for="androidLatest" style="margin-top:8px;">Android 最新版本號</label>
-          <input id="androidLatest" value="1.5.46" />
+          <input id="androidLatest" value="1.5.47" />
           <label for="annTitle" style="margin-top:8px;">公告標題（繁中）</label>
-          <input id="annTitle" value="鍵盤漫遊 Keyboard-Wander 1.5.46 封測更新" />
+          <input id="annTitle" value="鍵盤漫遊 Keyboard-Wander 1.5.47 封測更新" />
           <label for="annBody" style="margin-top:8px;">公告內容</label>
-          <textarea id="annBody">修復系統重建鍵盤視窗後左上角浮動注音框變空白小條的問題；補齊破音序列＋聲調與多字句尾無效注音＋空白鍵的不成字警示漏報；強化拒絕震動雙脈衝振幅與防覆蓋時序。</textarea>
+          <textarea id="annBody">不成字時浮動注音框改以淡紅底暈＋2.5dp 鮮紅框＋輕微左右抖動提示 0.9 秒（按退格或下一鍵即消退）；進階設定頁新增「ㄅㄩㄥˋ 紅框預覽＋試震／試聽警示」即時測試鍵。</textarea>
           <label for="hotfixId" style="margin-top:8px;">聲明式熱修 ID（僅旗標，絕不含可執行碼）</label>
           <input id="hotfixId" value="hf-20261221-01" />
           <label for="disableSocs" style="margin-top:8px;">停用硬體加速 SoC 清單（逗號分隔）</label>
@@ -1282,7 +1282,7 @@
         ctrl.className = "item-actions";
 
         const noteInput = document.createElement("input");
-        noteInput.placeholder = "處理備註（例：已於 v1.5.46 修復並通知）…";
+        noteInput.placeholder = "處理備註（例：已於 v1.5.47 修復並通知）…";
         noteInput.value = c.admin_note || "";
 
         const sel = document.createElement("select");

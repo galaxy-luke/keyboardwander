@@ -458,4 +458,21 @@ class SegmentEditUiHelperTest {
         assertTrue("breeze_mint border/candBg contrast too low", contrast(breezeColors.borderColor, breezeMint.imeCandidateBg) >= 2.0)
         assertTrue("breeze_mint text/fill contrast too low", contrast(breezeMint.keyMainText, breezeColors.fillColor) >= 4.5)
     }
+
+    @Test
+    fun resolveBopomofoPillAlertColors_providesOpaqueHighVisibilityRedOnLightAndDark() {
+        val light = ThemeCatalog.findById("breeze_mint")!!
+        val dark = ThemeCatalog.findById("deep_mint")!!
+
+        val lightAlert = SegmentEditUiHelper.resolveBopomofoPillAlertColors(light)
+        val darkAlert = SegmentEditUiHelper.resolveBopomofoPillAlertColors(dark)
+
+        assertEquals(0xFFEF4444.toInt(), lightAlert.borderColor)
+        assertEquals(0xFFEF4444.toInt(), darkAlert.borderColor)
+        assertEquals(0xFF, (lightAlert.fillColor ushr 24) and 0xFF)
+        assertEquals(0xFF, (darkAlert.fillColor ushr 24) and 0xFF)
+        assertTrue(lightAlert.fillColor != SegmentEditUiHelper.resolveBopomofoPillColors(light).fillColor)
+        assertTrue(darkAlert.fillColor != SegmentEditUiHelper.resolveBopomofoPillColors(dark).fillColor)
+        assertEquals(900L, SegmentEditUiHelper.BOPOMOFO_PILL_ALERT_DURATION_MS)
+    }
 }

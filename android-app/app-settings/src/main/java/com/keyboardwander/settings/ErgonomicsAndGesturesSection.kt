@@ -42,6 +42,7 @@ class ErgonomicsAndGesturesSection(
     private val onLaunchLiveResize: () -> Unit = {},
     private val onPreviewHaptic: (KeyboardWanderPrefs) -> Unit = {},
     private val onPreviewSound: (KeyboardWanderPrefs) -> Unit = {},
+    private val onPreviewInvalidAlert: (KeyboardWanderPrefs) -> Unit = {},
 ) {
     private val themeAppliers = ArrayList<(ImeThemePalette) -> Unit>()
     private val prefRenderers = ArrayList<(KeyboardWanderPrefs) -> Unit>()
@@ -555,7 +556,7 @@ class ErgonomicsAndGesturesSection(
         addBoundSwitch(
             parent = repairCard,
             title = "不成字警示 · 注音框閃紅",
-            subtitle = "不成字時浮動注音條邊框短暫閃紅 0.4 秒，保留注音方便一鍵退格修正（預設開啟）",
+            subtitle = "不成字時浮動注音條以淡紅底暈＋粗紅框＋輕微左右抖動提示 0.9 秒，按退格或下一鍵立即消退（預設開啟）",
             selector = { it.zhuyinInvalidAlertFlash },
             mutator = { cur, on -> cur.copy(zhuyinInvalidAlertFlash = on) },
         )
@@ -566,9 +567,93 @@ class ErgonomicsAndGesturesSection(
             selector = { it.zhuyinInvalidAlertSound },
             mutator = { cur, on -> cur.copy(zhuyinInvalidAlertSound = on) },
         )
+
+        val alertPreviewRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2f), dp(8f), dp(2f), dp(4f))
+        }
+        val demoPillBg = GradientDrawable().apply { cornerRadius = dp(8f).toFloat() }
+        val demoPillTv = TextView(context).apply {
+            text = "ㄅㄩㄥˋ"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(10f), dp(5f), dp(10f), dp(5f))
+            background = demoPillBg
+        }
+        val demoHintTv = TextView(context).apply {
+            text = "紅框預覽"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setPadding(dp(8f), 0, dp(8f), 0)
+        }
+        val testAlertBtnBg = GradientDrawable().apply { cornerRadius = dp(16f).toFloat() }
+        val testAlertBtn = TextView(context).apply {
+            text = "試震／試聽警示"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(14f), dp(7f), dp(14f), dp(7f))
+            background = testAlertBtnBg
+            isClickable = true
+            isFocusable = true
+        }
+        var demoResetRunnable: Runnable? = null
+        var demoShakeAnim: android.animation.ObjectAnimator? = null
+        fun styleDemoPillNormal(p: ImeThemePalette) {
+            demoPillBg.setColor(if (p.isDark) p.keyBg else p.imeBg)
+            demoPillBg.setStroke(dp(1f).coerceAtLeast(1), p.appBorder)
+            demoPillTv.setTextColor(p.keyMainText)
+            demoPillTv.translationX = 0f
+        }
+        testAlertBtn.setOnClickListener {
+            val latest = prefsProvider()
+            if (!latest.zhuyinInvalidAlertHaptic &&
+                !latest.zhuyinInvalidAlertFlash &&
+                !latest.zhuyinInvalidAlertSound
+            ) {
+                Toast.makeText(context, "請先開啟上方至少一項不成字警示開關", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            onPreviewInvalidAlert(latest)
+            if (latest.zhuyinInvalidAlertFlash) {
+                demoResetRunnable?.let { demoPillTv.removeCallbacks(it) }
+                demoShakeAnim?.cancel()
+                val p = activePalette
+                demoPillBg.setColor(if (p.isDark) 0xFF4A1C1C.toInt() else 0xFFFEE2E2.toInt())
+                demoPillBg.setStroke(dp(2.5f).coerceAtLeast(3), 0xFFEF4444.toInt())
+                val amp = dp(4.5f).toFloat()
+                demoShakeAnim = android.animation.ObjectAnimator.ofFloat(
+                    demoPillTv,
+                    View.TRANSLATION_X,
+                    0f,
+                    -amp,
+                    amp,
+                    -amp * 0.65f,
+                    amp * 0.65f,
+                    0f,
+                ).apply {
+                    duration = 240L
+                    start()
+                }
+                val r = Runnable { styleDemoPillNormal(activePalette) }
+                demoResetRunnable = r
+                demoPillTv.postDelayed(r, 900L)
+            }
+        }
+        alertPreviewRow.addView(demoPillTv)
+        alertPreviewRow.addView(
+            demoHintTv,
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
+        )
+        alertPreviewRow.addView(testAlertBtn)
+        repairCard.addView(alertPreviewRow)
+
         themeAppliers.add { p ->
             repairTitleTv.setTextColor(p.appTextPrimary)
             repairDescTv.setTextColor(p.appTextSecondary)
+            demoHintTv.setTextColor(p.appTextSecondary)
+            styleDemoPillNormal(p)
+            testAlertBtn.setTextColor(p.candPrimaryText)
+            testAlertBtnBg.setColor(p.candPrimaryBg)
             (repairCard.background as? GradientDrawable)?.apply {
                 setColor(p.appSurface)
                 setStroke(dp(1f), p.appBorder)

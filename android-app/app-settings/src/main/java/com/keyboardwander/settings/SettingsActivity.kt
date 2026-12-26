@@ -917,6 +917,9 @@ class SettingsActivity : Activity() {
                         onPreviewSound = { previewPrefs ->
                             obtainFeedbackPlayer().previewSound(previewPrefs)
                         },
+                        onPreviewInvalidAlert = { previewPrefs ->
+                            obtainFeedbackPlayer().triggerInvalidSyllableAlert(mainFrame, previewPrefs)
+                        },
                     )
                     pendingRestoredAdvExpandedIds?.let { ids ->
                         section.restoreExpandedCategoryIds(ids)

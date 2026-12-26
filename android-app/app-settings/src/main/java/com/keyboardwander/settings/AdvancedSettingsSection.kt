@@ -506,6 +506,7 @@ class AdvancedSettingsSection(
     private val onRequestVoiceDownload: ((VoiceModelDownloader.Pack) -> Unit)? = null,
     private val onPreviewHaptic: (KeyboardWanderPrefs) -> Unit = {},
     private val onPreviewSound: (KeyboardWanderPrefs) -> Unit = {},
+    private val onPreviewInvalidAlert: (KeyboardWanderPrefs) -> Unit = {},
 ) {
     private val themeAppliers = ArrayList<(ImeThemePalette) -> Unit>()
     private var activePalette: ImeThemePalette = initialPalette
@@ -552,6 +553,7 @@ class AdvancedSettingsSection(
             onLaunchLiveResize = onLaunchLiveResize,
             onPreviewHaptic = onPreviewHaptic,
             onPreviewSound = onPreviewSound,
+            onPreviewInvalidAlert = onPreviewInvalidAlert,
         )
 
         quickInputSettingsSection = QuickInputSettingsSection(

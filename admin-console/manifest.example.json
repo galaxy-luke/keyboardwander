@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2026122610,
-  "published_at": "2026-12-26T11:00:00Z",
+  "manifest_version": 2026122611,
+  "published_at": "2026-12-26T12:00:00Z",
   "app_release": {
-    "android_latest": "1.5.46",
+    "android_latest": "1.5.47",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -11,11 +11,11 @@
   },
   "announcements": [
     {
-      "id": "ann-2026-12-26-v1546",
+      "id": "ann-2026-12-26-v1547",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.46：修復浮動注音框消失、補齊不成字警示與強化雙段拒絕震動",
-      "body_zh_hant": "修復系統重建鍵盤視窗後左上角浮動注音框變空白縮條的問題；補齊破音序列＋聲調與多字句尾無效注音＋空白鍵的不成字警示漏報；強化拒絕震動雙脈衝振幅與防覆蓋時序。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.47：升級注音框紅底抖動警示 0.9 秒 ＆ 設定頁一鍵試震試聽",
+      "body_zh_hant": "不成字時浮動注音框改以淡紅底暈＋2.5dp 鮮紅框＋輕微左右抖動提示 0.9 秒（按退格或下一鍵即消退）；進階設定頁新增「ㄅㄩㄥˋ 紅框預覽＋試震／試聽警示」即時測試鍵。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }

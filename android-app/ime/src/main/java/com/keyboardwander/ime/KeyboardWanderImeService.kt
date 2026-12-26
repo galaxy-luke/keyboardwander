@@ -636,6 +636,7 @@ class KeyboardWanderImeService : InputMethodService() {
     private var voiceTempShowKeyboard: Boolean = false
     private var voiceJustUsedInSession: Boolean = false
     private var bopomofoPillAlertActive: Boolean = false
+    private var bopomofoPillShakeAnimator: android.animation.ObjectAnimator? = null
     private val bopomofoPillAlertResetRunnable = Runnable {
         restoreBopomofoPillNormalBorder()
     }
@@ -1054,6 +1055,8 @@ class KeyboardWanderImeService : InputMethodService() {
             keyboardView.releaseResources()
         }
         mainHandler.removeCallbacks(bopomofoPillAlertResetRunnable)
+        bopomofoPillShakeAnimator?.cancel()
+        bopomofoPillShakeAnimator = null
         bopomofoPillAlertActive = false
         bopomofoChips.clear()
         lastBopomofoRenderKey = ""
@@ -3056,6 +3059,8 @@ class KeyboardWanderImeService : InputMethodService() {
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(bopomofoPillAlertResetRunnable)
+        bopomofoPillShakeAnimator?.cancel()
+        bopomofoPillShakeAnimator = null
         flushPendingBoostsAsync()
         if (userUnlockedReceiverRegistered) {
             runCatching { unregisterReceiver(userUnlockedReceiver) }
@@ -3407,8 +3412,11 @@ class KeyboardWanderImeService : InputMethodService() {
 
     private fun restoreBopomofoPillNormalBorder() {
         mainHandler.removeCallbacks(bopomofoPillAlertResetRunnable)
+        bopomofoPillShakeAnimator?.cancel()
+        bopomofoPillShakeAnimator = null
         bopomofoPillAlertActive = false
         if (!::bopomofoPillScroll.isInitialized) return
+        bopomofoPillScroll.translationX = 0f
         val borderPx = (1f * resources.displayMetrics.density).toInt().coerceAtLeast(1)
         val pillColors = SegmentEditUiHelper.resolveBopomofoPillColors(activePaletteCache)
         (bopomofoPillScroll.background as? GradientDrawable)?.apply {
@@ -3421,16 +3429,34 @@ class KeyboardWanderImeService : InputMethodService() {
     private fun flashBopomofoPillInvalidBorder() {
         if (!::bopomofoPillScroll.isInitialized || bopomofoPillScroll.visibility != View.VISIBLE) return
         mainHandler.removeCallbacks(bopomofoPillAlertResetRunnable)
+        bopomofoPillShakeAnimator?.cancel()
         bopomofoPillAlertActive = true
-        val alertStrokePx = (2.2f * resources.displayMetrics.density).toInt().coerceAtLeast(2)
-        val pillColors = SegmentEditUiHelper.resolveBopomofoPillColors(activePaletteCache)
-        val alertRed = 0xFFEF4444.toInt()
+        val d = resources.displayMetrics.density
+        val alertStrokePx = (2.5f * d).toInt().coerceAtLeast(3)
+        val alertColors = SegmentEditUiHelper.resolveBopomofoPillAlertColors(activePaletteCache)
         (bopomofoPillScroll.background as? GradientDrawable)?.apply {
-            setColor(pillColors.fillColor)
-            setStroke(alertStrokePx, alertRed)
+            setColor(alertColors.fillColor)
+            setStroke(alertStrokePx, alertColors.borderColor)
+        }
+        val amp = 4.5f * d
+        bopomofoPillShakeAnimator = android.animation.ObjectAnimator.ofFloat(
+            bopomofoPillScroll,
+            View.TRANSLATION_X,
+            0f,
+            -amp,
+            amp,
+            -amp * 0.65f,
+            amp * 0.65f,
+            0f,
+        ).apply {
+            duration = 240L
+            start()
         }
         bopomofoPillScroll.invalidate()
-        mainHandler.postDelayed(bopomofoPillAlertResetRunnable, 420L)
+        mainHandler.postDelayed(
+            bopomofoPillAlertResetRunnable,
+            SegmentEditUiHelper.BOPOMOFO_PILL_ALERT_DURATION_MS,
+        )
     }
 
     private fun triggerInvalidZhuyinSyllableAlerts() {
