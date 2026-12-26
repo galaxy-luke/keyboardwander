@@ -8,7 +8,7 @@
   <title>鍵盤漫遊 Keyboard-Wander — 鍵盤零聯網・預設離線抗量子隱私輸入法</title>
   <meta name="description" content="鍵盤漫遊（Keyboard-Wander）是為極致隱私打造的純原生 Android 輸入法：注音、拼音、雙拼、五筆畫、中英滑行、8 方向智慧邊界感應、離線語音、草書手寫與即時翻譯；鍵盤核心物理零聯網、預設離線、零廣告、抗量子雙簽章驗證。" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-  <link rel="stylesheet" href="/styles.css?v=20261226-betabanner" />
+  <link rel="stylesheet" href="/styles.css?v=20261226-betajoin" />
 </head>
 <body>
   <div class="beta-banner" role="region" aria-label="封閉測試更新公告">
@@ -17,7 +17,10 @@
         <span class="beta-banner-badge"><span class="beta-pulse" aria-hidden="true"></span>封測更新提醒</span>
         <span>封閉測試期間問題修復與手感優化更新較為頻繁（目前最新 <strong>v1.5.44</strong>），為獲得最準確流暢的打字體驗，請記得常至 Google Play 更新「鍵盤漫遊」至最新版本！</span>
       </div>
-      <a class="beta-banner-cta" href="https://play.google.com/store/apps/details?id=com.keyboardwander.ime" target="_blank" rel="noopener noreferrer">前往 Google Play 更新 ↗</a>
+      <div class="beta-banner-actions">
+        <a class="beta-banner-cta beta-banner-cta-ghost" href="#download">首次加入封測 ↓</a>
+        <a class="beta-banner-cta" href="https://play.google.com/store/apps/details?id=com.keyboardwander.ime" target="_blank" rel="noopener noreferrer">前往 Google Play 更新 ↗</a>
+      </div>
     </div>
   </div>
   <header class="site-header">
@@ -788,11 +791,43 @@
             <h3>中英關聯字微調 ＆ 加密個人字典</h3>
             <p>在「進階 → 中文輸入法、鍵盤尺寸與手感」個別開關中文聯想、注音無聲調／首碼簡拼、英文建議與自動校正；於「進階 → 加密個人字典 ＆ 換機備份」管理個人自造詞庫、匯入純文字外部字典（自動偵測與預覽確認）、快捷碼與匯出加密 <code>.keyboardwanderbak</code>。</p>
           </article>
-          <article class="card" id="download">
+          <article class="card">
             <div class="step-num">6</div>
             <h3>下載、驗證與最新封測版本</h3>
             <p>Android 版（<code>com.keyboardwander.ime</code>，支援 Android 17 / API 37 與 16 KB 頁面對齊）目前封閉測試版本為 <strong>v1.5.44</strong>（修正新安裝預設底部留白過高問題，改由系統 WindowInsets 自動貼齊導覽列；新增大千注音 4 段鄰鍵誤觸修復「關閉／保守／溫和／積極」與不成字警示「震動／注音框閃紅／柔和提示音」三項獨立開關；修復單手模式切換 123 符號盤側邊欄高度錯位、支援單手就地調尺寸與緊湊空白鍵防遮擋；延續快速打字落下鍵鎖定、12 區中心準星校準與 <code>[123]</code> 十字盤快捷切換）。核心功能永久免費，亦可在 App「贊助」分頁自願小額支持。</p>
           </article>
+        </div>
+
+        <!-- Closed Beta 3-Step Join & Download Card -->
+        <div class="beta-join-card" id="download" aria-label="Google Play 封閉測試三步驟下載指引">
+          <div class="beta-join-head">
+            <span class="tag">Google Play 封閉測試 · 免費下載（目前最新 v1.5.44）</span>
+            <h3>三步驟加入封閉測試並安裝「鍵盤漫遊」</h3>
+            <p>因目前處於 Google Play 封閉測試階段，<strong>首次安裝請務必依序完成 ① → ② → ③</strong>，才不會在商店看到「找不到這個項目」。</p>
+          </div>
+          <div class="beta-join-steps">
+            <div class="beta-join-step">
+              <div class="beta-join-step-num">步驟 1</div>
+              <h4>加入測試人員 Google 群組</h4>
+              <p>免審核立即生效，請用手機 Google Play 所登入的同一個 Gmail 點擊「加入群組」。</p>
+              <a class="btn btn-secondary beta-join-btn" href="https://groups.google.com/g/keyboardwander-testers" target="_blank" rel="noopener noreferrer">① 開啟 Google 群組加入 ↗</a>
+            </div>
+            <div class="beta-join-step">
+              <div class="beta-join-step-num">步驟 2（必點）</div>
+              <h4>點選「成為測試人員」開通權限</h4>
+              <p>加入群組後，必須先在網頁按下「成為測試人員（Become a tester）」才會解鎖下載頁。</p>
+              <a class="btn btn-secondary beta-join-btn" href="https://play.google.com/apps/testing/com.keyboardwander.ime" target="_blank" rel="noopener noreferrer">② 成為測試人員（Opt-in）↗</a>
+            </div>
+            <div class="beta-join-step">
+              <div class="beta-join-step-num">步驟 3</div>
+              <h4>前往 Google Play 下載與更新</h4>
+              <p>支援 Android 9（API 28）以上 64-bit 裝置；已安裝用戶可直接由此更新至最新封測版。</p>
+              <a class="btn btn-primary beta-join-btn" href="https://play.google.com/store/apps/details?id=com.keyboardwander.ime" target="_blank" rel="noopener noreferrer">③ 前往 Google Play 下載 ↗</a>
+            </div>
+          </div>
+          <p class="beta-join-tip">
+            <strong>無法下載排解提示：</strong>請確認「加入群組的瀏覽器」、「成為測試人員網頁」與「手機 Google Play 商店右上角頭像」皆登入<strong>同一個 Gmail 帳號</strong>；若剛加入群組仍提示找不到項目，請等候約 5～10 分鐘待 Google 權限同步，並徹底關閉重開 Play 商店再試。
+          </p>
         </div>
 
         <!-- Quick Reference Guide Table -->

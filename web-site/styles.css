@@ -2801,3 +2801,109 @@ textarea { min-block-size: 128px; resize: vertical; }
   background: #311D5C;
   border: 1px solid #A78BFA;
 }
+
+/* Top Beta Banner Actions & 3-Step Closed Beta Join Card */
+.beta-banner-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+.beta-banner-cta-ghost {
+  background: transparent;
+  color: var(--accent);
+  border: 1.5px solid color-mix(in oklab, var(--accent) 55%, transparent);
+}
+.beta-banner-cta-ghost:hover {
+  background: color-mix(in oklab, var(--accent) 12%, transparent);
+}
+
+.beta-join-card {
+  margin-top: 24px;
+  padding: 22px 24px;
+  border-radius: calc(var(--radius) + 4px);
+  border: 1.5px solid color-mix(in oklab, var(--accent) 36%, var(--border));
+  background: linear-gradient(
+    135deg,
+    color-mix(in oklab, var(--accent) 8%, var(--surface)) 0%,
+    var(--surface) 60%
+  );
+  box-shadow: var(--shadow);
+  scroll-margin-top: 84px;
+}
+.beta-join-head h3 {
+  margin: 8px 0 6px;
+  font-size: 1.24rem;
+  color: var(--text);
+}
+.beta-join-head p {
+  margin: 0 0 16px;
+  font-size: 0.94rem;
+  color: var(--text-muted);
+  line-height: 1.6;
+}
+.beta-join-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+.beta-join-step {
+  display: flex;
+  flex-direction: column;
+  padding: 16px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+.beta-join-step-num {
+  display: inline-flex;
+  align-self: flex-start;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: var(--accent);
+  background: color-mix(in oklab, var(--accent) 12%, transparent);
+  margin-bottom: 8px;
+}
+.beta-join-step h4 {
+  margin: 0 0 6px;
+  font-size: 1rem;
+  color: var(--text);
+}
+.beta-join-step p {
+  margin: 0 0 14px;
+  font-size: 0.86rem;
+  line-height: 1.55;
+  color: var(--text-muted);
+  flex: 1 1 auto;
+}
+.beta-join-btn {
+  width: 100%;
+  justify-content: center;
+  text-align: center;
+  font-size: 0.88rem;
+  padding: 10px 12px;
+}
+.beta-join-tip {
+  margin: 14px 0 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in oklab, var(--accent) 26%, var(--border));
+  background: color-mix(in oklab, var(--surface-2) 85%, transparent);
+  font-size: 0.84rem;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+.beta-join-tip strong {
+  color: var(--text);
+}
+@media (max-width: 860px) {
+  .beta-join-steps {
+    grid-template-columns: 1fr;
+  }
+  .beta-join-card {
+    padding: 18px 16px;
+  }
+}
