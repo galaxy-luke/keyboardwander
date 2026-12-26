@@ -857,9 +857,14 @@
                   <td data-label="效果說明">貼底 1:1 還原鍵盤高度與留白，依序完成 ① 注音 4×10 ＋ ② 英文 QWERTY 合併 48 下實盤採樣（切換不清空已測資料），建立 3×4 雙線性空間補償場並支援手動微調</td>
                 </tr>
                 <tr>
-                  <td class="swipe-card-title"><strong>單手模式 ＆ 漂浮模式（v1.5.35–1.5.40）</strong></td>
+                  <td class="swipe-card-title"><strong>大千注音鄰鍵誤觸修復 ＆ 不成字警示（v1.5.43+）</strong></td>
+                  <td data-label="使用方式或設定路徑"><code>進階</code> → <code>中文輸入法、鍵盤尺寸與手感</code> → <strong>大千注音鄰鍵誤觸修復 ＆ 不成字警示</strong></td>
+                  <td data-label="效果說明">提供 4 段修復強度（<code>關閉／保守／溫和／積極</code>，預設保守），自動救援按偏相鄰鍵的無效音節；若仍拼不出合法國字，可獨立開關 <strong>雙脈衝拒絕震動</strong>（預設開）、<strong>浮動注音框閃紅 0.4 秒</strong>（預設開）與 <strong>柔和提示音</strong>（預設關），密碼框自動靜默</td>
+                </tr>
+                <tr>
+                  <td class="swipe-card-title"><strong>單手模式 ＆ 漂浮模式（v1.5.35–1.5.45）</strong></td>
                   <td data-label="使用方式或設定路徑"><code>基本</code> 雙色直達條，或 <code>進階</code> → <code>中文輸入法、鍵盤尺寸與手感</code>；選用入口：開啟<strong>顯示「單手／漂浮模式」於頂部工具列</strong>（灰關綠開高對比開關），或至 <code>進階</code> → <code>八方向十字快捷鍵自訂（[123] 鍵）</code> 自由綁定方向</td>
-                  <td data-label="效果說明">預設皆不加入工具列與 <code>[123]</code> 快捷盤（自主啟用）。單手記憶慣用左／右手邊與側邊 3 顆控制鈕（展開／翻轉／調整尺寸）；漂浮啟用預設貼齊螢幕底部並自動避讓全螢幕手勢列，支援全螢幕自由拖移、四邊即時放大縮小框、背後點擊穿透且免額外權限</td>
+                  <td data-label="效果說明">預設皆不加入工具列與 <code>[123]</code> 快捷盤（自主啟用）。<strong>正常／單手／漂浮三模式寬高完全獨立記憶</strong>，改採大把手直覺拖拉且拉至上下限自動亮紅框與極限提示；逗號快捷盤 <code>[↕ 尺寸]</code> 自動對應目前模式不跳出原模式</td>
                 </tr>
                 <tr>
                   <td class="swipe-card-title"><strong>八方向十字快捷盤</strong></td>
@@ -912,9 +917,9 @@
                   <td data-label="效果說明">未學過的完整 2–6 字注音詞立即寫入加密個人詞庫並熱重載（免重打 3 次）；已學過的詞同步忘記學習偏好與詞條（不誤刪外部詞庫）。回饋改採<strong>鍵盤最上層懸浮膠囊</strong>（2.4 秒自動淡出，不受工具列或剪貼簿膠囊影響）；每 App 僅於 RAM 獨立記憶均衡／聊天口語／書面正式風格</td>
                 </tr>
                 <tr>
-                  <td class="swipe-card-title"><strong>觸覺波形、機械音效 ＆ 口語標點</strong></td>
-                  <td data-label="使用方式或設定路徑"><code>進階</code> → <code>中文輸入法、鍵盤尺寸與手感</code>、<code>基本</code> 語音膠囊色與口語標點規則區</td>
-                  <td data-label="效果說明">可自訂觸覺波形、機械音效預設、10 組收音膠囊配色（預設海鹽薄荷），以及離線語音口語標點加密規則；若 Android 系統震動總開關關閉，設定頁會即時提醒並提供快速前往開關（符合 Android 13+ 標準聯動行為）；想讓剪貼簿圖示一開鍵盤就常駐顯示，可於工具列區關閉「頂部工具列自動收合」</td>
+                  <td class="swipe-card-title"><strong>觸覺波形、機械音效 ＆ 系統震動開啟</strong></td>
+                  <td data-label="使用方式或設定路徑">App <code>基本</code>「按鍵震動手感」／<code>進階</code> → <code>中文輸入法、鍵盤尺寸與手感</code>；手機系統須開啟 <strong>觸覺回饋／觸控震動</strong>（詳見下方教學）</td>
+                  <td data-label="效果說明">可自訂觸覺波形、震動強弱／時長、機械音效預設、10 組收音膠囊配色，以及口語標點規則；若系統震動總開關關閉，App 進階頁會即時提示並提供快速跳轉按鈕（語音模式會自動靜音按鍵與系統點擊音，避免雙重音效）</td>
                 </tr>
                 <tr>
                   <td class="swipe-card-title"><strong>個人自造詞庫 ＆ 外部純文字字典匯入（<code>kw-dict-v1</code>）</strong></td>
@@ -1095,6 +1100,99 @@
               <strong>想從舊輸入法一次搬家</strong>
               <span>用「外部純文字匯入」：先預覽確認再合併，不滿意隨時可一鍵清掉外部詞。</span>
             </div>
+          </div>
+        </div>
+
+        <!-- Step-by-step Illustrated Guide: Invalid Zhuyin Alerts & System Haptic Setup -->
+        <div id="haptic-alert-guide" class="dict-guide-wrap" style="margin-top:26px;">
+          <div class="section-head" style="margin-block-end:18px;">
+            <span class="tag">手感與防錯教學 · 含手機系統震動開啟路徑</span>
+            <h3 style="margin:8px 0 6px;font-size:1.35rem;">打錯注音震動提醒 ＆ 手機系統震動設定教學</h3>
+            <p>快速打字偶爾會按偏或拼出不存在的注音音節。鍵盤漫遊會在本地先嘗試安全救援，真的拼不出國字時則以<strong>雙段拒絕震動＋注音框閃紅</strong>即時提醒；若覺得鍵盤完全沒有震動，通常是手機系統層級的「觸覺回饋」總開關未開啟。</p>
+          </div>
+
+          <div class="dict-guide-grid">
+            <!-- Left: Invalid Zhuyin Alert & Testing -->
+            <article class="card tone-mint dict-panel">
+              <div class="dict-panel-head">
+                <span class="tag">打錯注音提醒 · v1.5.43+</span>
+                <h4>鄰鍵誤觸修復 ＆ 不成字雙段震動怎麼測試？</h4>
+                <p>路徑：App <strong><code>進階</code> → <code>中文輸入法、鍵盤尺寸與手感</code> → <code>大千注音鄰鍵誤觸修復 ＆ 不成字警示</code></strong>。</p>
+              </div>
+
+              <div class="dict-diagram" aria-label="不成字警示測試流程">
+                <div class="dict-flow-row">
+                  <div class="dict-node">
+                    <span class="dict-badge">步驟 1</span>
+                    <strong>三個提示通道各自獨立開關</strong>
+                    <div class="dict-chips">
+                      <span class="d-chip accent">不成字警示 · 震動回饋（預設開）</span>
+                      <span class="d-chip accent">注音框閃紅（預設開）</span>
+                      <span class="d-chip">柔和提示音（預設關）</span>
+                    </div>
+                  </div>
+                </div>
+                <div class="dict-flow-down" aria-hidden="true">↓</div>
+                <div class="dict-flow-row">
+                  <div class="dict-node is-done">
+                    <span class="dict-badge ok">步驟 2 · 3 秒實測</span>
+                    <strong>在一般輸入框（非密碼框）直接輸入無效注音＋聲調</strong>
+                    <div class="dict-chips" style="margin-top:6px;">
+                      <span class="d-chip accent">ㄅ + ㄩ + ˋ</span>
+                      <span class="d-chip accent">ㄈ + ㄩ + ˇ</span>
+                      <span class="d-chip accent">ㄅ + ㄩ + 空白/一聲</span>
+                    </div>
+                    <p class="dict-note">按下聲調或空白鍵的瞬間，手掌會感覺到明顯區別於一般按鍵的<strong>「嗒—嗒」雙脈衝短震</strong>，同時左上方浮動注音框會<strong>閃紅框 0.4 秒</strong>並保留注音方便修改。</p>
+                  </div>
+                </div>
+              </div>
+
+              <ul class="dict-tips">
+                <li><strong>為什麼有些按錯沒有震動？</strong>預設「大千鄰鍵誤觸修復」為<strong>保守</strong>模式，若系統判斷只按偏到相鄰鍵且能安全還原成合法國字，會先自動幫您救回來出字不打擾；若想測試所有無效音都震動，可將修復強度暫設為「關閉」。</li>
+                <li><strong>安全靜默保護</strong>：進入密碼欄位時會自動靜默，不會誤響或干擾輸入。</li>
+              </ul>
+            </article>
+
+            <!-- Right: Phone System Haptic Settings -->
+            <article class="card tone-sky dict-panel">
+              <div class="dict-panel-head">
+                <span class="tag amber">系統總開關排查 · Android / HyperOS</span>
+                <h4>手機系統震動在哪裡開？（沒震動必查這 3 處）</h4>
+                <p>遵循 Android 13+ 系統規範：只要手機系統的「觸覺回饋／觸控震動」總開關被關掉，系統會統一攔截所有輸入法的按鍵震動。</p>
+              </div>
+
+              <div class="dict-diagram" aria-label="手機系統與 App 震動開啟路徑">
+                <div class="dict-flow-row">
+                  <div class="dict-node">
+                    <span class="dict-badge">小米 / POCO（HyperOS）</span>
+                    <strong>開啟系統觸覺回饋並拉高強度</strong>
+                    <div class="dict-path">手機 <code>設定</code> → <code>聲音與觸感（音效與震動）</code> → 開啟 <strong>觸覺回饋</strong> 並調高強度滑桿</div>
+                    <p class="dict-note">若仍無震動，請一併檢查：<code>設定</code> → <code>更多設定</code> → <code>無障礙</code> → <code>互動控制</code> → <code>震動與觸覺回饋強度</code> → 確認 <strong>觸控回饋</strong> 為開啟。</p>
+                  </div>
+                </div>
+                <div class="dict-flow-down" aria-hidden="true">↓</div>
+                <div class="dict-flow-row">
+                  <div class="dict-node">
+                    <span class="dict-badge">三星 / Pixel / 其他 Android</span>
+                    <strong>開啟系統輕觸震動</strong>
+                    <div class="dict-path">手機 <code>設定</code> → <code>音效與震動</code> → <code>震動與觸覺回饋</code> → 開啟 <strong>觸控回饋（輕觸震動）</strong></div>
+                  </div>
+                </div>
+                <div class="dict-flow-down" aria-hidden="true">↓</div>
+                <div class="dict-flow-row">
+                  <div class="dict-node is-done">
+                    <span class="dict-badge ok">鍵盤漫遊 App 內手感微調</span>
+                    <strong>細調波形、強弱與毫秒時長</strong>
+                    <div class="dict-path">App <code>基本</code> → <strong>按鍵震動手感（輕／中／強）</strong>；或 <code>進階</code> → <code>中文輸入法、鍵盤尺寸與手感</code> → <strong>按鍵震動回饋</strong></div>
+                    <p class="dict-note">若系統總開關未開，App 進階設定頁上方會直接顯示偵測提醒與一鍵跳轉按鈕。</p>
+                  </div>
+                </div>
+              </div>
+
+              <ul class="dict-tips">
+                <li><strong>省電／勿擾模式提醒</strong>：部分手機開啟「省電模式」或「勿擾模式」時，系統會自動暫停觸控震動；關閉省電即可立即恢復。</li>
+              </ul>
+            </article>
           </div>
         </div>
       </div>
