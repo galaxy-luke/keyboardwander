@@ -35,6 +35,7 @@ class KeyboardWanderToggleSwitch(context: Context) : View(context) {
     private var onTrackColor: Int = 0xFF22C55E.toInt()
     private var offTrackColor: Int = 0xFF4B5262.toInt()
     private var offBorderColor: Int = 0xFF646D80.toInt()
+    private var onBorderColor: Int = Color.TRANSPARENT
     private var onThumbColor: Int = Color.WHITE
     private var offThumbColor: Int = 0xFFE2E8F0.toInt()
     private var shadowColor: Int = 0x40000000
@@ -114,6 +115,7 @@ class KeyboardWanderToggleSwitch(context: Context) : View(context) {
             onTrackColor = if (isWarmTheme) 0xFF2DC66D.toInt() else 0xFF22C55E.toInt()
             offTrackColor = if (isWarmTheme) 0xFF4F4B47.toInt() else 0xFF474F5E.toInt()
             offBorderColor = if (isWarmTheme) 0xFF6E6862.toInt() else 0xFF636D80.toInt()
+            onBorderColor = Color.TRANSPARENT
             onThumbColor = Color.WHITE
             offThumbColor = if (isWarmTheme) 0xFFE7E5E4.toInt() else 0xFFDCE2EC.toInt()
             shadowColor = 0x4D000000
@@ -122,10 +124,28 @@ class KeyboardWanderToggleSwitch(context: Context) : View(context) {
             onTrackColor = if (isWarmTheme) 0xFF189E52.toInt() else 0xFF16A34A.toInt()
             offTrackColor = if (isWarmTheme) 0xFFB8B2A8.toInt() else 0xFFB4BECA.toInt()
             offBorderColor = if (isWarmTheme) 0xFF9C958A.toInt() else 0xFF94A3B8.toInt()
+            onBorderColor = Color.TRANSPARENT
             onThumbColor = Color.WHITE
             offThumbColor = Color.WHITE
             shadowColor = 0x2E000000
         }
+        invalidate()
+    }
+
+    /**
+     * High-contrast style for switches placed on saturated colored banner cards
+     * (e.g., One-Handed teal banner & Floating violet banner):
+     *  - OFF: solid neutral grey track (#6B7280) with crisp light-grey rim
+     *  - ON : vivid emerald green track (#22C55E) with soft white rim so it pops clearly on teal/violet
+     */
+    fun applyBannerStyle() {
+        onTrackColor = 0xFF22C55E.toInt()
+        offTrackColor = 0xFF6B7280.toInt()
+        offBorderColor = 0xFFD1D5DB.toInt()
+        onBorderColor = 0xB8FFFFFF.toInt()
+        onThumbColor = Color.WHITE
+        offThumbColor = Color.WHITE
+        shadowColor = 0x4D000000
         invalidate()
     }
 
@@ -153,10 +173,15 @@ class KeyboardWanderToggleSwitch(context: Context) : View(context) {
         trackPaint.color = lerpColor(offTrackColor, onTrackColor, animProgress)
         canvas.drawRoundRect(trackRect, radius, radius, trackPaint)
 
-        // Crisp subtle outline when OFF (fades out cleanly as green ON track fills)
-        val borderAlpha = ((1f - animProgress) * 255f).toInt().coerceIn(0, 255)
-        if (borderAlpha > 4) {
-            borderPaint.color = (offBorderColor and 0x00FFFFFF) or (borderAlpha shl 24)
+        // Crisp subtle outline when OFF (fades out cleanly or transitions to ON rim)
+        val targetOnBorder = if (onBorderColor == Color.TRANSPARENT) {
+            offBorderColor and 0x00FFFFFF
+        } else {
+            onBorderColor
+        }
+        val blendedBorder = lerpColor(offBorderColor, targetOnBorder, animProgress)
+        if (Color.alpha(blendedBorder) > 4) {
+            borderPaint.color = blendedBorder
             canvas.drawRoundRect(trackRect, radius, radius, borderPaint)
         }
 

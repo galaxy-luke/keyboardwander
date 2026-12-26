@@ -12,7 +12,6 @@ import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.SeekBar
-import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import com.keyboardwander.ipc.ImeThemePalette
@@ -41,16 +40,16 @@ internal class KeyboardModeLayoutSection(
     private val ohModeBtns = ArrayList<Pair<Int, TextView>>(3)
     private var ohWidthSeek: SeekBar? = null
     private var ohWidthLabel: TextView? = null
-    private var ohToolbarSwitch: Switch? = null
+    private var ohToolbarSwitch: KeyboardWanderToggleSwitch? = null
 
     private var flStatusBadge: TextView? = null
     private var flBody: LinearLayout? = null
     private var flChevron: ImageView? = null
     private var flExpanded: Boolean = false
-    private var flEnableSwitch: Switch? = null
+    private var flEnableSwitch: KeyboardWanderToggleSwitch? = null
     private var flWidthSeek: SeekBar? = null
     private var flWidthLabel: TextView? = null
-    private var flToolbarSwitch: Switch? = null
+    private var flToolbarSwitch: KeyboardWanderToggleSwitch? = null
     private var suppressCallbacks: Boolean = false
 
     private val chevRightDrawable = SettingsIconDrawable(
@@ -522,11 +521,13 @@ internal class KeyboardModeLayoutSection(
         initial: Boolean,
         topMarginDp: Float = 6f,
         onChanged: (Boolean) -> Unit,
-    ): Pair<LinearLayout, Switch> {
+    ): Pair<LinearLayout, KeyboardWanderToggleSwitch> {
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(2f), dp(4f), dp(2f), dp(2f))
+            isClickable = true
+            isFocusable = true
+            setPadding(dp(2f), dp(5f), dp(2f), dp(3f))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -538,14 +539,22 @@ internal class KeyboardModeLayoutSection(
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
         }
-        val sw = Switch(context).apply {
+        val sw = KeyboardWanderToggleSwitch(context).apply {
+            applyBannerStyle()
             isChecked = initial
             setOnCheckedChangeListener { _, checked ->
                 if (!suppressCallbacks) onChanged(checked)
             }
         }
+        row.setOnClickListener { sw.toggle() }
         row.addView(tv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        row.addView(sw)
+        row.addView(
+            sw,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { marginStart = dp(10f) },
+        )
         return row to sw
     }
 }

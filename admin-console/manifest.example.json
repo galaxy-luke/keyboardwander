@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2026122603,
-  "published_at": "2026-12-26T03:15:00Z",
+  "manifest_version": 2026122604,
+  "published_at": "2026-12-26T04:00:00Z",
   "app_release": {
-    "android_latest": "1.5.39",
+    "android_latest": "1.5.40",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -11,11 +11,11 @@
   },
   "announcements": [
     {
-      "id": "ann-2026-12-26-v1539",
+      "id": "ann-2026-12-26-v1540",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.39：漂浮模式預設貼底與縮放框貼齊優化",
-      "body_zh_hant": "漂浮模式啟用預設穩妥貼齊螢幕底部、自動避讓全螢幕手勢列與系統導覽區，並強化四邊放大縮小框即時貼齊。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.40：單手／漂浮設定開關灰關綠開視覺優化",
+      "body_zh_hant": "統一單手模式與漂浮模式卡片內的工具列與模式開關配色為高對比灰色關閉／翠綠色開啟，並支援點整列切換。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }
