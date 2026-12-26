@@ -320,7 +320,13 @@ internal class KeyboardModeLayoutSection(
             initial = prefsProvider().floatingModeEnabled,
             topMarginDp = 10f,
         ) { on ->
-            onMutatePrefs { cur -> cur.copy(floatingModeEnabled = on) }
+            onMutatePrefs { cur ->
+                if (on && !cur.floatingModeEnabled) {
+                    cur.withFloatingPositionReset().copy(floatingModeEnabled = true)
+                } else {
+                    cur.copy(floatingModeEnabled = on)
+                }
+            }
             renderPrefs(prefsProvider())
         }
         flEnableSwitch = flEnableRow.second
@@ -363,9 +369,7 @@ internal class KeyboardModeLayoutSection(
                 setStroke(dp(1.2f), Color.argb(140, 255, 255, 255))
             }
             setOnClickListener {
-                onMutatePrefs { cur ->
-                    cur.copy(floatingOffsetXDp = 0, floatingOffsetYDp = 12)
-                }
+                onMutatePrefs { cur -> cur.withFloatingPositionReset() }
                 val act = context as? Activity
                 if (act != null) {
                     SettingsFeedbackGuard.showToast(act, "已重設漂浮鍵盤位置至底部置中", Toast.LENGTH_SHORT)

@@ -43,7 +43,7 @@ data class KeyboardWanderPrefs(
     val floatingModeEnabled: Boolean = false, // Opt-in Gboard-style draggable rounded floating keyboard
     val floatingWidthPercent: Int = 78,       // 62..96 % of safe screen width
     val floatingOffsetXDp: Int = 0,           // -300..300 dp from horizontal center
-    val floatingOffsetYDp: Int = 12,          // 0..600 dp lifted above bottom safe inset
+    val floatingOffsetYDp: Int = DEFAULT_FLOATING_OFFSET_Y_DP, // 0..600 dp lifted above bottom safe inset (0 = docked at bottom)
     val showToolbarOneHandedIcon: Boolean = false, // Default OFF: user opts in via Settings
     val showToolbarFloatingIcon: Boolean = false,  // Default OFF: user opts in via Settings
     val longPressMs: Int = 340,               // 150..650
@@ -125,6 +125,11 @@ data class KeyboardWanderPrefs(
         else -> 45
     }
 
+    fun withFloatingPositionReset(): KeyboardWanderPrefs = copy(
+        floatingOffsetXDp = 0,
+        floatingOffsetYDp = DEFAULT_FLOATING_OFFSET_Y_DP,
+    )
+
     companion object {
         const val CURRENT_SCHEMA_VERSION = 24
         const val ONE_HANDED_OFF = 0
@@ -138,6 +143,7 @@ data class KeyboardWanderPrefs(
         const val FLOATING_OFFSET_X_MAX_DP = 300
         const val FLOATING_OFFSET_Y_MIN_DP = 0
         const val FLOATING_OFFSET_Y_MAX_DP = 600
+        const val DEFAULT_FLOATING_OFFSET_Y_DP = 0
         const val PIXEL_BOARD_DURATION_PACK_DEFAULT = 0
         const val PIXEL_BOARD_DURATION_PERSISTENT = -1
         const val PIXEL_BOARD_DURATION_MIN_MS = 600
@@ -513,7 +519,7 @@ data class KeyboardWanderPrefs(
                 floatingModeEnabled = p.getProperty("floatingModeEnabled")?.toBooleanStrictOrNull() ?: false,
                 floatingWidthPercent = p.getProperty("floatingWidthPercent")?.toIntOrNull()?.coerceIn(FLOATING_WIDTH_MIN, FLOATING_WIDTH_MAX) ?: 78,
                 floatingOffsetXDp = p.getProperty("floatingOffsetXDp")?.toIntOrNull()?.coerceIn(FLOATING_OFFSET_X_MIN_DP, FLOATING_OFFSET_X_MAX_DP) ?: 0,
-                floatingOffsetYDp = p.getProperty("floatingOffsetYDp")?.toIntOrNull()?.coerceIn(FLOATING_OFFSET_Y_MIN_DP, FLOATING_OFFSET_Y_MAX_DP) ?: 12,
+                floatingOffsetYDp = p.getProperty("floatingOffsetYDp")?.toIntOrNull()?.coerceIn(FLOATING_OFFSET_Y_MIN_DP, FLOATING_OFFSET_Y_MAX_DP) ?: DEFAULT_FLOATING_OFFSET_Y_DP,
                 showToolbarOneHandedIcon = p.getProperty("showToolbarOneHandedIcon")?.toBooleanStrictOrNull() ?: false,
                 showToolbarFloatingIcon = p.getProperty("showToolbarFloatingIcon")?.toBooleanStrictOrNull() ?: false,
                 longPressMs = p.getProperty("longPressMs")?.toIntOrNull()?.coerceIn(150, 650) ?: 340,

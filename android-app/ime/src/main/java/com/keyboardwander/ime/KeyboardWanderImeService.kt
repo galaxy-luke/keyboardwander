@@ -2179,10 +2179,12 @@ class KeyboardWanderImeService : InputMethodService() {
             ),
         )
 
-        rootContainer.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+        rootContainer.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+            val newW = right - left
+            val oldW = oldRight - oldLeft
             val newH = bottom - top
             val oldH = oldBottom - oldTop
-            if (newH > 0 && newH != oldH) {
+            if (newH > 0 && (newH != oldH || newW != oldW)) {
                 val eff = effectiveLayoutMode()
                 if (eff == KeyboardLayoutModeMath.EffectiveLayoutMode.ONE_HANDED_LEFT ||
                     eff == KeyboardLayoutModeMath.EffectiveLayoutMode.ONE_HANDED_RIGHT
@@ -2193,8 +2195,26 @@ class KeyboardWanderImeService : InputMethodService() {
                         oneHandedRail.layoutParams = rlp
                     }
                 } else if (eff == KeyboardLayoutModeMath.EffectiveLayoutMode.FLOATING) {
-                    updateFloatingLayoutPosition(clampOffsets = true)
+                    if (newH != oldH) {
+                        updateFloatingLayoutPosition(clampOffsets = true)
+                    }
                     syncFloatingResizeOverlayBounds()
+                }
+            }
+        }
+        imeStack.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+            if ((left != oldLeft || top != oldTop || right != oldRight || bottom != oldBottom) &&
+                effectiveLayoutMode() == KeyboardLayoutModeMath.EffectiveLayoutMode.FLOATING
+            ) {
+                syncFloatingResizeOverlayBounds()
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            floatingHandleBar.addOnLayoutChangeListener { v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+                val w = right - left
+                val h = bottom - top
+                if (w > 0 && h > 0 && (w != oldRight - oldLeft || h != oldBottom - oldTop)) {
+                    v.systemGestureExclusionRects = listOf(android.graphics.Rect(0, 0, w, h))
                 }
             }
         }
@@ -2220,7 +2240,11 @@ class KeyboardWanderImeService : InputMethodService() {
                 systemCutoutLeftPx = navAndCutout.left
                 systemCutoutRightPx = navAndCutout.right
                 systemStatusTopPx = statusAndCutout.top
-                systemNavBottomPx = insets.getInsets(WindowInsets.Type.navigationBars()).bottom
+                systemNavBottomPx = insets.getInsets(
+                    WindowInsets.Type.navigationBars() or
+                        WindowInsets.Type.displayCutout() or
+                        WindowInsets.Type.mandatorySystemGestures(),
+                ).bottom
                 applyLayoutModeChrome(force = false)
                 applyBottomSpacerHeight()
                 insets
@@ -3518,11 +3542,18 @@ class KeyboardWanderImeService : InputMethodService() {
         val winW = if (imeWindowRoot.width > 0) imeWindowRoot.width else resources.displayMetrics.widthPixels
         val estCardH = if (imeStack.height > 0) imeStack.height else (340f * d).toInt()
         val liveNavBottom = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && systemNavBottomPx == 0) {
-            imeWindowRoot.rootWindowInsets?.getInsets(WindowInsets.Type.navigationBars())?.bottom ?: 0
+            imeWindowRoot.rootWindowInsets?.getInsets(
+                WindowInsets.Type.navigationBars() or
+                    WindowInsets.Type.displayCutout() or
+                    WindowInsets.Type.mandatorySystemGestures(),
+            )?.bottom ?: 0
         } else {
             systemNavBottomPx
         }
-        val safeBottom = liveNavBottom + (10f * d).toInt()
+        val safeBottom = liveNavBottom + (4f * d).toInt()
+        if (liveFloatingOffsetYPxF < 0f) {
+            liveFloatingOffsetYPxF = 0f
+        }
         val rootExpanded = imeWindowRoot.height >= estCardH + safeBottom + (80f * d).toInt()
         val winH = if (rootExpanded) imeWindowRoot.height else resources.displayMetrics.heightPixels
         val availW = (winW - systemCutoutLeftPx - systemCutoutRightPx).coerceAtLeast(1)
@@ -3551,22 +3582,23 @@ class KeyboardWanderImeService : InputMethodService() {
                 liveFloatingOffsetYPxF = placement.clampedOffsetYPx.toFloat()
             }
         }
+        val wantBottomMargin = (safeBottom + placement.clampedOffsetYPx).coerceAtLeast(safeBottom)
         val lp = (imeStack.layoutParams as? FrameLayout.LayoutParams)
-            ?: FrameLayout.LayoutParams(cardW, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START)
+            ?: FrameLayout.LayoutParams(cardW, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START)
         if (lp.width != cardW ||
-            lp.gravity != (Gravity.TOP or Gravity.START) ||
+            lp.gravity != (Gravity.BOTTOM or Gravity.START) ||
             lp.leftMargin != placement.leftPx ||
-            lp.topMargin != placement.topPx ||
+            lp.topMargin != 0 ||
             lp.rightMargin != 0 ||
-            lp.bottomMargin != 0
+            lp.bottomMargin != wantBottomMargin
         ) {
             lp.width = cardW
             lp.height = FrameLayout.LayoutParams.WRAP_CONTENT
-            lp.gravity = Gravity.TOP or Gravity.START
+            lp.gravity = Gravity.BOTTOM or Gravity.START
             lp.leftMargin = placement.leftPx
-            lp.topMargin = placement.topPx
+            lp.topMargin = 0
             lp.rightMargin = 0
-            lp.bottomMargin = 0
+            lp.bottomMargin = wantBottomMargin
             imeStack.layoutParams = lp
         }
     }
@@ -3776,14 +3808,28 @@ class KeyboardWanderImeService : InputMethodService() {
 
     private fun toggleFloatingModeFromKeyboard(forceEnable: Boolean? = null) {
         val next = forceEnable ?: !prefs.floatingModeEnabled
+        val enablingNow = next && !prefs.floatingModeEnabled
         val nextOh = if (next) prefs.oneHandedMode else KeyboardWanderPrefs.ONE_HANDED_OFF
-        prefs = prefs.copy(floatingModeEnabled = next, oneHandedMode = nextOh)
+        prefs = if (enablingNow) {
+            prefs.withFloatingPositionReset().copy(floatingModeEnabled = true, oneHandedMode = nextOh)
+        } else {
+            prefs.copy(floatingModeEnabled = next, oneHandedMode = nextOh)
+        }
+        if (enablingNow) {
+            val d = resources.displayMetrics.density
+            liveFloatingOffsetXPxF = 0f
+            liveFloatingOffsetYPxF = KeyboardWanderPrefs.DEFAULT_FLOATING_OFFSET_Y_DP * d
+        }
         ioExecutor.execute {
             KeyboardWanderPrefs.updateAtomic(this@KeyboardWanderImeService) { cur ->
-                cur.copy(
-                    floatingModeEnabled = next,
-                    oneHandedMode = if (next) cur.oneHandedMode else KeyboardWanderPrefs.ONE_HANDED_OFF,
-                )
+                if (enablingNow) {
+                    cur.withFloatingPositionReset().copy(floatingModeEnabled = true)
+                } else {
+                    cur.copy(
+                        floatingModeEnabled = next,
+                        oneHandedMode = if (next) cur.oneHandedMode else KeyboardWanderPrefs.ONE_HANDED_OFF,
+                    )
+                }
             }
         }
         applyLayoutModeChrome(force = true)

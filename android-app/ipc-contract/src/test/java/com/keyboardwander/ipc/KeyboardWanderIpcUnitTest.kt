@@ -1104,7 +1104,7 @@ class KeyboardWanderIpcUnitTest {
         assertFalse(def.floatingModeEnabled)
         assertEquals(78, def.floatingWidthPercent)
         assertEquals(0, def.floatingOffsetXDp)
-        assertEquals(12, def.floatingOffsetYDp)
+        assertEquals(KeyboardWanderPrefs.DEFAULT_FLOATING_OFFSET_Y_DP, def.floatingOffsetYDp)
         assertFalse(def.showToolbarOneHandedIcon)
         assertFalse(def.showToolbarFloatingIcon)
 
