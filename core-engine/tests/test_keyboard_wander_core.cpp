@@ -602,6 +602,85 @@ int main(int argc, char** argv) {
     checkTonelessBeatsTrackR("u0r", "ㄧㄢㄐ", "研究", "間", "Track R guard: u0r(ㄧㄢㄐ)->研究/間");
     checkTonelessBeatsTrackR("05j", "ㄢㄓㄨ", "按住", "專", "Track R guard: 05j(ㄢㄓㄨ)->按住/專");
 
+    // Half-toned typing (omitted tone on leading syllable + explicit tone on trailing syllable):
+    // Track R must NEVER hijack 2-symbol medial+vowel + consonant + tone (e.g. ㄨㄛㄕˋ -> 碩/ㄕㄨㄛˋ),
+    // and half-toned rescue must surface exact multi-char phrases (我是/我的/也許/你好/按住) at Top-1.
+    auto checkHalfTonedPhrase = [&](const char* keys, const char* expect_reading,
+                                    const char* expect_top1, uint32_t flags, const char* label) {
+      fk_engine_reset(eng);
+      auto r = typeKeys(eng, keys, flags);
+      check(r.reading_text && std::strcmp(r.reading_text, expect_reading) == 0,
+            (std::string(label) + " keeps literal reading_text").c_str());
+      check(r.candidate_count > 0 && std::strcmp(r.candidates[0].text, expect_top1) == 0,
+            (std::string(label) + " Top-1").c_str());
+      auto rSp = sendKey(eng, FK_KEY_SPACE, ' ', flags);
+      check(rSp.committed_len > 0 && std::strcmp(rSp.committed_text, expect_top1) == 0,
+            (std::string(label) + " Space commits Top-1").c_str());
+    };
+    const uint32_t kHalfTonedLv2 =
+        FK_FLAG_NO_MIXED_ENGLISH | (FK_ZHUYIN_REPAIR_BALANCED << FK_FLAG_REPAIR_LEVEL_SHIFT);
+    checkHalfTonedPhrase("jig4", "ㄨㄛㄕˋ", "我是", 0u, "Half-toned: jig4(ㄨㄛㄕˋ)->我是 (not 碩)");
+    checkHalfTonedPhrase("jig4", "ㄨㄛㄕˋ", "我是", kHalfTonedLv2,
+                         "Half-toned Lv2: jig4(ㄨㄛㄕˋ)->我是 without neighbor swap");
+    checkHalfTonedPhrase("ji2k7", "ㄨㄛㄉㄜ˙", "我的", 0u, "Half-toned: ji2k7(ㄨㄛㄉㄜ˙)->我的");
+    checkHalfTonedPhrase("u,vm3", "ㄧㄝㄒㄩˇ", "也許", 0u, "Half-toned: u,vm3(ㄧㄝㄒㄩˇ)->也許");
+    checkHalfTonedPhrase("sucl3", "ㄋㄧㄏㄠˇ", "你好", 0u, "Half-toned: sucl3(ㄋㄧㄏㄠˇ)->你好");
+    // 05j4 (ㄢㄓㄨˋ): ㄢ-ㄓㄨˋ (安住) is itself a valid Tone-1 compound -> keeps literal 安住, not Track R 賺
+    checkHalfTonedPhrase("05j4", "ㄢㄓㄨˋ", "安住", 0u, "Half-toned: 05j4(ㄢㄓㄨˋ)->安住 (not Track R 賺)");
+
+    // Strict-tone mode (FK_FLAG_NO_TONELESS_SHORTHAND) must NOT expand omitted tones into 我是,
+    // and strict-tone jig + Space must enter Tone-1 ㄕ (NOT prematurely commit 窩ㄕ).
+    {
+      fk_engine_reset(eng);
+      const uint32_t kStrictFlags = FK_FLAG_NO_MIXED_ENGLISH | FK_FLAG_NO_TONELESS_SHORTHAND;
+      auto rStrictHalf = typeKeys(eng, "jig4", kStrictFlags);
+      check(rStrictHalf.reading_text && std::strcmp(rStrictHalf.reading_text, "ㄨㄛㄕˋ") == 0,
+            "Strict-tone jig4 keeps literal reading ㄨㄛㄕˋ (Track R does not hijack to ㄕㄨㄛˋ)");
+      check(rStrictHalf.candidate_count == 0 || std::strcmp(rStrictHalf.candidates[0].text, "我是") != 0,
+            "Strict-tone jig4 does not run toneless/half-toned expansion");
+
+      fk_engine_reset(eng);
+      typeKeys(eng, "jig", kStrictFlags);
+      auto rStrictSp = sendKey(eng, FK_KEY_SPACE, ' ', kStrictFlags);
+      check(rStrictSp.committed_len == 0u && rStrictSp.syllable_count == 2u,
+            "Strict-tone jig + Space inserts Tone-1 ㄕ into grid instead of committing 窩ㄕ");
+    }
+
+    // Mid-syllable continuation (jig42 = ㄨㄛㄕˋㄉ) keeps 我是 prefix smoothly without reverting to 窩事ㄉ
+    {
+      fk_engine_reset(eng);
+      auto rMid = typeKeys(eng, "jig42");
+      check(rMid.composing_text && std::strcmp(rMid.composing_text, "我是ㄉ") == 0,
+            "Half-toned mid-syllable: jig42(ㄨㄛㄕˋㄉ) preserves 我是ㄉ preview");
+    }
+
+    // 3-syllable & 4-syllable half-toned phrases (ReadingGrid branch with n >= 3)
+    {
+      fk_engine_reset(eng);
+      auto r3Half = typeKeys(eng, "sucl32k7");  // ㄋㄧㄏㄠˇㄉㄜ˙ (track_a_broken_ + n=3)
+      check(r3Half.candidate_count > 0 && std::strcmp(r3Half.candidates[0].text, "你好的") == 0,
+            "Half-toned 3-syl: sucl32k7(ㄋㄧㄏㄠˇㄉㄜ˙) -> Top-1 == 你好的");
+
+      fk_engine_reset(eng);
+      typeKeys(eng, "jig4w96j0");  // ㄨㄛㄕˋㄊㄞˊㄨㄢ
+      auto r4Half = sendKey(eng, FK_KEY_SPACE, ' ');  // Tone-1 ㄨㄢ -> 我是台灣
+      check(r4Half.candidate_count > 0 && std::strcmp(r4Half.candidates[0].text, "我是台灣") == 0,
+            "Half-toned 4-syl: jig4w96j0<Space>(ㄨㄛㄕˋㄊㄞˊㄨㄢ) -> Top-1 == 我是台灣");
+    }
+
+    // Impossible consonant+tone after medial+vowel (ji24 = ㄨㄛㄉˋ): fires alert & keeps literal Top-1,
+    // while keeping Track R (墮) as candidate #2 (never contradicting alert with Track R Top-1).
+    {
+      fk_engine_reset(eng);
+      auto rBad = typeKeys(eng, "ji24", FK_FLAG_NO_MIXED_ENGLISH);
+      check(rBad.invalid_syllable_alert == 1u,
+            "Half-toned guard: ji24(ㄨㄛㄉˋ) fires invalid_syllable_alert");
+      check(rBad.candidate_count >= 2u &&
+                std::strcmp(rBad.candidates[0].text, "ㄨㄛㄉˋ") == 0 &&
+                std::strcmp(rBad.candidates[1].text, "墮") == 0,
+            "Half-toned guard: ji24 keeps literal ㄨㄛㄉˋ at #1 and Track R 墮 at #2");
+    }
+
     // 3-syllable toneless phrase vs Track R consonant reversal
     {
       fk_engine_reset(eng);

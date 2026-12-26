@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2026122612,
-  "published_at": "2026-12-26T12:45:00Z",
+  "manifest_version": 2026122613,
+  "published_at": "2026-12-26T14:25:00Z",
   "app_release": {
-    "android_latest": "1.5.48",
+    "android_latest": "1.5.49",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -11,11 +11,11 @@
   },
   "announcements": [
     {
-      "id": "ann-2026-12-26-v1548",
+      "id": "ann-2026-12-26-v1549",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.48：修復單手／漂浮調整框高度裁切與完成鈕空白問題",
-      "body_zh_hant": "修復單手與漂浮調整框預設狀態高度數值被裁切、以及拉到寬度上限時「完成調整」按鈕變全白空白的問題；優化浮起拖拉把手辨識度與單手最寬側欄圓鈕間距。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.49：修復「我是（ㄨㄛㄕˋ）」亂序誤搬 ㄕ 變「碩」＆ 半聲調連打救援",
+      "body_zh_hant": "收緊大千亂序容錯跨介韻聲母倒裝規則並新增半聲調連打詞組救援，輸入 ㄨㄛㄕˋ（我是）、ㄨㄛㄉㄜ˙（我的）、ㄧㄝㄒㄩˇ（也許）、ㄋㄧㄏㄠˇ（你好）不再被亂序劫持成單字或改寫注音框，且保留既有單字順手容錯。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }

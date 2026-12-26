@@ -97,6 +97,7 @@ class KeyboardWanderEngine {
   struct TrackRResult {
     bool valid = false;
     bool has_consonant_reversal = false;
+    bool has_medial_vowel_then_consonant = false;
     std::string top_sentence;
     double total_score = -1e9;
     size_t syllable_count = 0;
@@ -115,6 +116,9 @@ class KeyboardWanderEngine {
                                 char* out_replacement_ch, std::string* out_repaired_reading) const;
   bool evaluateContextualNeighborRepair(double base_score, const std::string& base_sentence,
                                         std::string* out_sentence, double* out_score) const;
+  void evaluateHalfTonedRescue(double base_score, bool base_has_multichar,
+                               const std::string& base_sentence,
+                               std::vector<CandItem>* out_cands) const;
   void applySavedOverridesToGrid();
   void recordCommitLearning(const std::string& committed, const std::string& first_sym_hint,
                             bool skip_global_zh = false);
