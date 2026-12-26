@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2026122604,
-  "published_at": "2026-12-26T04:00:00Z",
+  "manifest_version": 2026122605,
+  "published_at": "2026-12-26T05:25:00Z",
   "app_release": {
-    "android_latest": "1.5.40",
+    "android_latest": "1.5.41",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -11,11 +11,11 @@
   },
   "announcements": [
     {
-      "id": "ann-2026-12-26-v1540",
+      "id": "ann-2026-12-26-v1541",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.40：單手／漂浮設定開關灰關綠開視覺優化",
-      "body_zh_hant": "統一單手模式與漂浮模式卡片內的工具列與模式開關配色為高對比灰色關閉／翠綠色開啟，並支援點整列切換。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.41：全 App 開關全面統一灰關綠開視覺",
+      "body_zh_hant": "將加密個人字典「自動收錄常用詞與語音糾錯」同步升級為專案統一的灰關綠開高對比開關並支援點擊整列切換，全 App 零原生殘留開關。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }
