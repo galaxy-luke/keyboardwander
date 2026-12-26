@@ -126,14 +126,15 @@
     });
   }
 
-  // 1d. One-click Copy Buttons (e.g. USDT Sponsorship Addresses)
-  document.querySelectorAll("[data-copy-target]").forEach((btn) => {
+  // 1d. One-click Copy Buttons (e.g. USDT Sponsorship Addresses & Beta Group URL)
+  document.querySelectorAll("[data-copy-target], [data-copy-text]").forEach((btn) => {
     btn.addEventListener("click", async () => {
+      const literal = btn.getAttribute("data-copy-text");
       const targetId = btn.getAttribute("data-copy-target");
       const statusId = btn.getAttribute("data-copy-status");
       const targetEl = targetId ? document.getElementById(targetId) : null;
       const statusEl = statusId ? document.getElementById(statusId) : null;
-      const text = targetEl ? targetEl.textContent.trim() : "";
+      const text = literal ? literal.trim() : (targetEl ? targetEl.textContent.trim() : "");
       if (!text) return;
 
       let copied = false;
@@ -159,11 +160,13 @@
       }
 
       if (statusEl) {
-        statusEl.textContent = copied ? "已複製錢包地址 ✓" : "請長按上方地址手動複製";
+        const okMsg = btn.getAttribute("data-copy-ok") || "已複製錢包地址 ✓";
+        const failMsg = btn.getAttribute("data-copy-fail") || "請長按上方地址手動複製";
+        statusEl.textContent = copied ? okMsg : failMsg;
         clearTimeout(btn._copyTimer);
         btn._copyTimer = setTimeout(() => {
           statusEl.textContent = "";
-        }, 3200);
+        }, 3600);
       }
     });
   });

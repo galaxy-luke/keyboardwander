@@ -8,7 +8,7 @@
   <title>鍵盤漫遊 Keyboard-Wander — 鍵盤零聯網・預設離線抗量子隱私輸入法</title>
   <meta name="description" content="鍵盤漫遊（Keyboard-Wander）是為極致隱私打造的純原生 Android 輸入法：注音、拼音、雙拼、五筆畫、中英滑行、8 方向智慧邊界感應、離線語音、草書手寫與即時翻譯；鍵盤核心物理零聯網、預設離線、零廣告、抗量子雙簽章驗證。" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-  <link rel="stylesheet" href="/styles.css?v=20261226-mobilenav2" />
+  <link rel="stylesheet" href="/styles.css?v=20261227-betatip" />
 </head>
 <body>
   <div class="beta-banner" role="region" aria-label="封閉測試更新公告">
@@ -840,6 +840,8 @@
               <h4>加入測試人員 Google 群組</h4>
               <p>免審核立即生效，請用手機 Google Play 所登入的同一個 Gmail 點擊「加入群組」。</p>
               <a class="btn btn-secondary beta-join-btn" href="https://groups.google.com/g/keyboardwander-testers" target="_blank" rel="noopener noreferrer">① 開啟 Google 群組加入 ↗</a>
+              <button type="button" class="beta-copy-link-btn" data-copy-text="https://groups.google.com/g/keyboardwander-testers" data-copy-status="betaGroupCopyStatus" data-copy-ok="已複製群組網址 ✓（可貼到 Chrome 開啟）" data-copy-fail="複製失敗，請長按上方按鈕複製連結">複製群組網址（LINE／FB 瀏覽器適用）</button>
+              <span id="betaGroupCopyStatus" class="beta-copy-status" role="status" aria-live="polite"></span>
             </div>
             <div class="beta-join-step">
               <div class="beta-join-step-num">步驟 2（必點）</div>
@@ -855,7 +857,7 @@
             </div>
           </div>
           <p class="beta-join-tip">
-            <strong>無法下載排解提示：</strong>請確認「加入群組的瀏覽器」、「成為測試人員網頁」與「手機 Google Play 商店右上角頭像」皆登入<strong>同一個 Gmail 帳號</strong>；若剛加入群組仍提示找不到項目，請等候約 5～10 分鐘待 Google 權限同步，並徹底關閉重開 Play 商店再試。
+            <strong>無法加入或下載排解提示：</strong>① 若點開 Google 群組登入／切換帳號後跳到 <code>My groups</code>（顯示 <em>You are not a member of any groups yet</em>），這是 Google 登入跳轉吃掉群組路徑的常見情況，保持已登入狀態<strong>回到本頁再點一次「① 開啟 Google 群組加入」</strong>（或按「複製群組網址」貼到 Chrome 開啟）就會出現「加入群組」按鈕。② 請確認「加入群組的瀏覽器」、「成為測試人員網頁」與「手機 Google Play 商店右上角頭像」皆登入<strong>同一個 Gmail 帳號</strong>；剛加入群組若仍提示找不到項目，請等候約 5～10 分鐘待 Google 權限同步，並徹底關閉重開 Play 商店再試。
           </p>
         </div>
 
@@ -1499,7 +1501,7 @@
     <div id="lightboxCaption" class="lightbox-caption"></div>
   </div>
 
-  <script src="/app.js?v=20261226-mobilenav"></script>
+  <script src="/app.js?v=20261227-betatip"></script>
   <script src="https://storage.ko-fi.com/cdn/scripts/overlay-widget.js" referrerpolicy="no-referrer" defer></script>
   <script src="https://storage.ko-fi.com/cdn/widget/Widget_2.js" referrerpolicy="no-referrer" defer></script>
   <script src="/kofi-init.js?v=20261224-5" defer></script>
