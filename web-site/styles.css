@@ -417,7 +417,7 @@ section[id],
 /* Hero */
 .hero {
   position: relative;
-  padding-block: 56px 46px;
+  padding-block: 36px 40px;
   background:
     radial-gradient(560px 280px at 14% 6%, color-mix(in oklab, var(--accent-soft) 72%, transparent), transparent 72%),
     radial-gradient(500px 260px at 88% 12%, color-mix(in oklab, var(--clay-bg) 70%, transparent), transparent 74%);
@@ -1594,6 +1594,12 @@ textarea { min-block-size: 128px; resize: vertical; }
   }
   .nav-links { display: none; }
   .mobile-menu-btn { display: inline-flex; }
+  .hero {
+    padding-block: 16px 32px;
+  }
+  .eyebrow {
+    margin-block-end: 10px;
+  }
   .shot-card {
     flex: 0 0 72%;
     scroll-snap-align: center;
