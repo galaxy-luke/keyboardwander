@@ -169,13 +169,13 @@
         <div class="grid-3">
           <article class="card tone-sky">
             <span class="tag">道地台灣語感</span>
-            <h3>注音整句選字、數字量詞 ＆ 風格切換</h3>
-            <p>內建台灣原生語料整句預測、<strong>聲韻母按反容錯</strong>、<strong>長句分段改詞</strong>、<strong>數字量詞語境選字</strong>（<code>216 巷</code> / <code>共 3 項</code> / <code>第 2 版</code>）與 <strong>每 App <code>均 / 聊 / 書</code> 風格記憶</strong>；並支援可選之未完成音節原始按鍵預覽與離線一鍵補標點建議。</p>
+            <h3>注音整句選字、半聲調連打 ＆ 風格切換</h3>
+            <p>內建台灣原生語料整句預測、<strong>聲韻母按反容錯</strong>（並防範 <code>ㄨㄛㄕˋ→碩</code> 等跨介韻誤劫持）、<strong>半聲調連打詞組救援</strong>（省前字聲調＋補後字聲調如 <code>ㄨㄛㄕˋ→我是</code>、<code>ㄋㄧㄏㄠˇ→你好</code>）、<strong>長句分段改詞</strong>、<strong>數字量詞語境選字</strong>（<code>216 巷</code> / <code>共 3 項</code> / <code>第 2 版</code>）與 <strong>每 App <code>均 / 聊 / 書</code> 風格記憶</strong>。</p>
           </article>
           <article class="card">
             <span class="tag">SwiftKey 級客製</span>
-            <h3>現場拖拉調高度、22 套主題 ＆ 10 組膠囊色</h3>
-            <p>在真實打字畫面直接拖拉鍵盤高度、底部抬高與左右單手縮排，搭配 22 套 WCAG AA（≥ 4.5:1）無障礙深淺色系、按鍵圓角微調，以及 10 組配對收音膠囊配色（預設海鹽薄荷）。</p>
+            <h3>現場拖拉調高度、26 套主題 ＆ 10 組膠囊色</h3>
+            <p>在真實打字畫面直接拖拉鍵盤高度、底部抬高與正常／單手／漂浮三模式獨立縮放，搭配 26 套 WCAG AA（≥ 4.5:1）無障礙深淺色系（含香檳武道黃、香檳奶油紅、初號機迷幻紫、烙印鐵灰紅）、按鍵圓角微調，以及 10 組配對收音膠囊配色（預設海鹽薄荷）。</p>
           </article>
           <article class="card tone-sage">
             <span class="tag">8 向盲撥</span>
@@ -674,7 +674,7 @@
               <div class="illus-head">
                 <span class="illus-num">教學 7</span>
                 <h4>單手模式（左／右）＆ 漂浮模式（可自由加入快捷盤與工具列）</h4>
-                <span class="illus-ver">v1.5.35–1.5.40 自主啟用</span>
+                <span class="illus-ver">v1.5.35–1.5.48 自主啟用</span>
               </div>
               <div class="illus-stage" aria-label="單手模式與漂浮模式設定路徑、工具列與 123 快捷盤綁定教學圖解">
                 <div class="onboard-flow">
@@ -857,12 +857,17 @@
                   <td data-label="效果說明">貼底 1:1 還原鍵盤高度與留白，依序完成 ① 注音 4×10 ＋ ② 英文 QWERTY 合併 48 下實盤採樣（切換不清空已測資料），建立 3×4 雙線性空間補償場並支援手動微調</td>
                 </tr>
                 <tr>
-                  <td class="swipe-card-title"><strong>大千注音鄰鍵誤觸修復 ＆ 不成字警示（v1.5.43+）</strong></td>
-                  <td data-label="使用方式或設定路徑"><code>進階</code> → <code>中文輸入法、鍵盤尺寸與手感</code> → <strong>大千注音鄰鍵誤觸修復 ＆ 不成字警示</strong></td>
-                  <td data-label="效果說明">提供 4 段修復強度（<code>關閉／保守／溫和／積極</code>，預設保守），自動救援按偏相鄰鍵的無效音節；若仍拼不出合法國字，可獨立開關 <strong>雙脈衝拒絕震動</strong>（預設開）、<strong>浮動注音框閃紅 0.4 秒</strong>（預設開）與 <strong>柔和提示音</strong>（預設關），密碼框自動靜默</td>
+                  <td class="swipe-card-title"><strong>大千注音鄰鍵誤觸修復 ＆ 不成字警示（v1.5.43–1.5.47+）</strong></td>
+                  <td data-label="使用方式或設定路徑"><code>進階</code> → <code>中文輸入法、鍵盤尺寸與手感</code> → <strong>大千注音鄰鍵誤觸修復 ＆ 不成字警示</strong>（內建「試震／試聽警示」按鈕）</td>
+                  <td data-label="效果說明">提供 4 段修復強度（<code>關閉／保守／溫和／積極</code>，預設保守），自動救援按偏相鄰鍵的無效音節；若仍拼不出合法國字，可獨立開關 <strong>強化雙脈衝拒絕震動</strong>（預設開）、<strong>浮動注音框淡紅底暈＋2.5dp 紅框抖動 0.9 秒</strong>（預設開）與 <strong>柔和提示音</strong>（預設關），密碼框自動靜默</td>
                 </tr>
                 <tr>
-                  <td class="swipe-card-title"><strong>單手模式 ＆ 漂浮模式（v1.5.35–1.5.45）</strong></td>
+                  <td class="swipe-card-title"><strong>半聲調連打救援 ＆ 亂序容錯防劫持（v1.5.49+）</strong></td>
+                  <td data-label="使用方式或設定路徑"><code>進階</code> → <code>中文輸入法、鍵盤尺寸與手感</code> → <strong>大千注音按鍵順序容錯</strong>（預設開啟，嚴格聲調模式不受干擾）</td>
+                  <td data-label="效果說明">保留 <code>ㄜㄓˋ→這</code>、<code>ㄍㄤㄨ→光</code> 等單字順手容錯，同時禁止聲母跨過完整雙符號介韻（如 <code>ㄨㄛ＋ㄕˋ</code>）強行合併為單字 <code>碩</code>；前字省略聲調、後字補聲調時（如 <code>ㄨㄛㄕˋ→我是</code>、<code>ㄨㄛㄉㄜ˙→我的</code>、<code>ㄧㄝㄒㄩˇ→也許</code>、<code>ㄋㄧㄏㄠˇ→你好</code>、<code>ㄨㄛㄕˋㄊㄞˊㄨㄢ→我是台灣</code>）皆精準出詞並保留原始注音框</td>
+                </tr>
+                <tr>
+                  <td class="swipe-card-title"><strong>單手模式 ＆ 漂浮模式（v1.5.35–1.5.48）</strong></td>
                   <td data-label="使用方式或設定路徑"><code>基本</code> 雙色直達條，或 <code>進階</code> → <code>中文輸入法、鍵盤尺寸與手感</code>；選用入口：開啟<strong>顯示「單手／漂浮模式」於頂部工具列</strong>（灰關綠開高對比開關），或至 <code>進階</code> → <code>八方向十字快捷鍵自訂（[123] 鍵）</code> 自由綁定方向</td>
                   <td data-label="效果說明">預設皆不加入工具列與 <code>[123]</code> 快捷盤（自主啟用）。<strong>正常／單手／漂浮三模式寬高完全獨立記憶</strong>，改採大把手直覺拖拉且拉至上下限自動亮紅框與極限提示；逗號快捷盤 <code>[↕ 尺寸]</code> 自動對應目前模式不跳出原模式</td>
                 </tr>
