@@ -1670,7 +1670,7 @@ class KeyboardWanderImeService : InputMethodService() {
                 override fun onResizeReset() {
                     prefs = prefs.copy(
                         heightPercent = 100,
-                        bottomOffsetDp = 46,
+                        bottomOffsetDp = KeyboardWanderPrefs.DEFAULT_BOTTOM_OFFSET_DP,
                         sideMarginLeftDp = 0,
                         sideMarginRightDp = 0,
                     )

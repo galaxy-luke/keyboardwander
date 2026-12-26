@@ -33,7 +33,7 @@ data class KeyboardWanderPrefs(
     val doublePinyinScheme: Int = 1,          // 1 = 小鶴, 2 = 自然碼, 3 = 微軟, 4 = 國標/智能ABC
     val fuzzyPinyinMask: Int = 0,             // Bitmask of 11 Fuzzy Pinyin pairs (FK_FUZZY_*)
     val candidateFontSp: Int = 20,            // 14..32 sp (senior-friendly candidate/recommendation cards)
-    val bottomOffsetDp: Int = 46,             // 0..160 dp (clears HyperOS nav bar + supports SwiftKey high lift)
+    val bottomOffsetDp: Int = DEFAULT_BOTTOM_OFFSET_DP, // 0..160 dp (WindowInsets auto-clears system nav bar; optional extra lift)
     val sideEdgePaddingDp: Int = DEFAULT_SIDE_EDGE_PADDING_DP, // 0..20 dp symmetric phone-case bezel clearance
     val sideMarginLeftDp: Int = 0,            // 0..90 dp (SwiftKey left edge resize / one-handed right align)
     val sideMarginRightDp: Int = 0,           // 0..90 dp (SwiftKey right edge resize / one-handed left align)
@@ -135,7 +135,9 @@ data class KeyboardWanderPrefs(
     )
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 25
+        const val CURRENT_SCHEMA_VERSION = 26
+        const val DEFAULT_BOTTOM_OFFSET_DP = 0
+        private const val LEGACY_DEFAULT_BOTTOM_OFFSET_DP = 46
         const val ZHUYIN_REPAIR_OFF = 0
         const val ZHUYIN_REPAIR_CONSERVATIVE = 1
         const val ZHUYIN_REPAIR_BALANCED = 2
@@ -481,6 +483,12 @@ data class KeyboardWanderPrefs(
                 schema < 13 && rawSideEdge == 8 -> DEFAULT_SIDE_EDGE_PADDING_DP
                 else -> rawSideEdge.coerceIn(0, 20)
             }
+            val rawBottomOffset = p.getProperty("bottomOffsetDp")?.toIntOrNull()
+            val migratedBottomOffset = when {
+                rawBottomOffset == null -> DEFAULT_BOTTOM_OFFSET_DP
+                schema < 26 && rawBottomOffset == LEGACY_DEFAULT_BOTTOM_OFFSET_DP -> DEFAULT_BOTTOM_OFFSET_DP
+                else -> rawBottomOffset.coerceIn(0, 160)
+            }
             val rawVoiceMode = p.getProperty("voiceEngineMode")?.toIntOrNull()
             // Schema v18 removes legacy Whisper-small (2) and Streaming Zipformer-14M (5); keep ONLY
             // Zipformer-CTC 2025 (1, Mid/default) and FireRedASR2-CTC (3, High) + opt-in Google (4).
@@ -513,7 +521,7 @@ data class KeyboardWanderPrefs(
                 doublePinyinScheme = p.getProperty("doublePinyinScheme")?.toIntOrNull()?.coerceIn(1, 4) ?: DOUBLE_PINYIN_XIAOHE,
                 fuzzyPinyinMask = p.getProperty("fuzzyPinyinMask")?.toIntOrNull()?.and(0x7FF) ?: 0,
                 candidateFontSp = p.getProperty("candidateFontSp")?.toIntOrNull()?.coerceIn(14, 32) ?: 20,
-                bottomOffsetDp = p.getProperty("bottomOffsetDp")?.toIntOrNull()?.coerceIn(0, 160) ?: 46,
+                bottomOffsetDp = migratedBottomOffset,
                 sideEdgePaddingDp = migratedSideEdge,
                 sideMarginLeftDp = p.getProperty("sideMarginLeftDp")?.toIntOrNull()?.coerceIn(0, 90) ?: 0,
                 sideMarginRightDp = p.getProperty("sideMarginRightDp")?.toIntOrNull()?.coerceIn(0, 90) ?: 0,

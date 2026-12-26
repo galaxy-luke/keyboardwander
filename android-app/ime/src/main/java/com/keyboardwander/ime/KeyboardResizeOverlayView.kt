@@ -16,6 +16,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.keyboardwander.ipc.ImeThemePalette
+import com.keyboardwander.ipc.KeyboardWanderPrefs
 import com.keyboardwander.ipc.ThemeCatalog
 
 /**
@@ -53,7 +54,7 @@ class KeyboardResizeOverlayView(context: Context) : FrameLayout(context) {
     private var palette: ImeThemePalette = ThemeCatalog.resolve(ThemeCatalog.SYSTEM_AUTO_ID, false)
 
     private var currentHeightPct: Int = 100
-    private var currentBottomOffsetDp: Int = 46
+    private var currentBottomOffsetDp: Int = KeyboardWanderPrefs.DEFAULT_BOTTOM_OFFSET_DP
     private var currentLeftDp: Int = 0
     private var currentRightDp: Int = 0
 
@@ -86,7 +87,7 @@ class KeyboardResizeOverlayView(context: Context) : FrameLayout(context) {
     private var dragStartRawX = 0f
     private var dragStartRawY = 0f
     private var dragStartHeightPct = 100
-    private var dragStartBottomDp = 46
+    private var dragStartBottomDp = KeyboardWanderPrefs.DEFAULT_BOTTOM_OFFSET_DP
     private var dragStartLeftDp = 0
     private var dragStartRightDp = 0
 
@@ -271,7 +272,7 @@ class KeyboardResizeOverlayView(context: Context) : FrameLayout(context) {
             background = GradientDrawable().apply { cornerRadius = dp(999f).toFloat() }
             setOnClickListener {
                 currentHeightPct = 100
-                currentBottomOffsetDp = 46
+                currentBottomOffsetDp = KeyboardWanderPrefs.DEFAULT_BOTTOM_OFFSET_DP
                 currentLeftDp = 0
                 currentRightDp = 0
                 listener?.onResizeReset()

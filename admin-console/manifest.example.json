@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2026122607,
-  "published_at": "2026-12-26T07:15:00Z",
+  "manifest_version": 2026122608,
+  "published_at": "2026-12-26T07:40:00Z",
   "app_release": {
-    "android_latest": "1.5.43",
+    "android_latest": "1.5.44",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -11,11 +11,11 @@
   },
   "announcements": [
     {
-      "id": "ann-2026-12-26-v1543",
+      "id": "ann-2026-12-26-v1544",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.43：注音 4 段鄰鍵修復、不成字三通道警示與單手 123 修復",
-      "body_zh_hant": "新增大千注音 4 段鄰鍵誤觸修復（關閉／保守／溫和／積極）與不成字警示三項獨立開關（震動／注音框閃紅／提示音）；同步修復單手模式切換 123 符號盤高度錯位，並支援單手就地調整尺寸。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.44：修正預設底部位置過高，貼齊系統導覽列",
+      "body_zh_hant": "將預設底部抬高由 46 dp 改為 0 dp，改由系統 WindowInsets 自動貼齊系統導覽列不重複墊高；曾自行調整高度的用戶完整保留設定。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }

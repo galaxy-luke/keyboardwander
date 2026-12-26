@@ -836,7 +836,7 @@ class KeyboardWanderIpcUnitTest {
                 KeyboardWanderPrefs.toProperties(KeyboardWanderPrefs(autoLearnDictEnabled = false)),
             ).autoLearnDictEnabled,
         )
-        assertEquals(25, KeyboardWanderPrefs.CURRENT_SCHEMA_VERSION)
+        assertEquals(26, KeyboardWanderPrefs.CURRENT_SCHEMA_VERSION)
         val defaultPrefs = KeyboardWanderPrefs()
         assertFalse(defaultPrefs.pixelBoardDevUnlocked)
         assertFalse(defaultPrefs.pixelBoardEnabled)
@@ -1220,6 +1220,34 @@ class KeyboardWanderIpcUnitTest {
         assertEquals('R'.code.toByte(), alertWav[0])
         assertEquals('I'.code.toByte(), alertWav[1])
         assertEquals('W'.code.toByte(), alertWav[8])
+    }
+
+    @Test
+    fun bottomOffsetDefaultIsZeroAndMigratesLegacy46ToZeroPreservingCustom() {
+        assertEquals(0, KeyboardWanderPrefs().bottomOffsetDp)
+        val legacyDefault = KeyboardWanderPrefs.fromProperties(
+            Properties().apply {
+                setProperty("schemaVersion", "25")
+                setProperty("bottomOffsetDp", "46")
+            },
+        )
+        assertEquals(0, legacyDefault.bottomOffsetDp)
+
+        val legacyCustom = KeyboardWanderPrefs.fromProperties(
+            Properties().apply {
+                setProperty("schemaVersion", "25")
+                setProperty("bottomOffsetDp", "68")
+            },
+        )
+        assertEquals(68, legacyCustom.bottomOffsetDp)
+
+        val v26Explicit46 = KeyboardWanderPrefs.fromProperties(
+            Properties().apply {
+                setProperty("schemaVersion", "26")
+                setProperty("bottomOffsetDp", "46")
+            },
+        )
+        assertEquals(46, v26Explicit46.bottomOffsetDp)
     }
 
     private fun contrastRatio(fg: Int, bg: Int): Double {
