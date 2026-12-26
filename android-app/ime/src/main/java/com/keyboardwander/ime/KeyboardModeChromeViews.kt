@@ -2,6 +2,7 @@ package com.keyboardwander.ime
 
 import android.content.Context
 import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
 import android.view.Gravity
@@ -10,6 +11,7 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.TextView
 import com.keyboardwander.ipc.ImeThemePalette
 import com.keyboardwander.ipc.ThemeCatalog
 
@@ -100,15 +102,16 @@ class OneHandedSideRailView(context: Context) : LinearLayout(context) {
 }
 
 /**
- * Sleek bottom handle bar rendered inside the rounded Floating Keyboard card (zero Emoji).
+ * Gboard-style bottom handle bar rendered inside the rounded Floating Keyboard card (zero Emoji).
  *  - Left: Collapse / hide keyboard
- *  - Center: Pill drag handle (free X/Y dragging with zero disk writes during MOVE)
- *  - Right: Snap / dock back to full-width bottom keyboard
+ *  - Center: Prominent pill drag handle (drag freely X/Y; long-press toggles resize mode!)
+ *  - Right: Resize (width/height scaling frame) + Dock back to full-width bottom keyboard
  */
 class FloatingDragHandleBarView(context: Context) : LinearLayout(context) {
 
     interface Listener {
         fun onHideKeyboard()
+        fun onToggleResize()
         fun onDockBottom()
         fun onDragDelta(dxPx: Float, dyPx: Float)
         fun onDragFinished()
@@ -119,18 +122,33 @@ class FloatingDragHandleBarView(context: Context) : LinearLayout(context) {
     private val density = resources.displayMetrics.density
     private val strokePx = 1.85f * density
     private var palette: ImeThemePalette = ThemeCatalog.resolve(ThemeCatalog.SYSTEM_AUTO_ID, false)
+    private var resizeActive: Boolean = false
 
-    private val downIcon = VectorIconDrawable(ImeIcon.CHEVRON_DOWN, dp(18f), palette.keyMainText, strokePx)
+    private val downIcon = VectorIconDrawable(ImeIcon.CHEVRON_DOWN, dp(19f), palette.keyMainText, strokePx)
+    private val resizeIcon = VectorIconDrawable(ImeIcon.RESIZE, dp(16f), palette.keyMainText, strokePx)
     private val dockIcon = VectorIconDrawable(ImeIcon.DOCK_BOTTOM, dp(17f), palette.keyMainText, strokePx)
 
     private val hideBtn: ImageView
     private val handleTouchZone: FrameLayout
     private val handlePill: View
+    private val resizeBtn: ImageView
     private val dockBtn: ImageView
 
     private var lastRawX = 0f
     private var lastRawY = 0f
+    private var downRawX = 0f
+    private var downRawY = 0f
     private var dragging = false
+    private var longPressFired = false
+    private val touchSlopPx = 8f * density
+    private val longPressRunnable = Runnable {
+        if (dragging && !longPressFired) {
+            longPressFired = true
+            dragging = false
+            performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            listener?.onToggleResize()
+        }
+    }
 
     private fun dp(v: Float): Int =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, resources.displayMetrics).toInt()
@@ -138,7 +156,7 @@ class FloatingDragHandleBarView(context: Context) : LinearLayout(context) {
     init {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(8f), dp(2f), dp(8f), dp(4f))
+        setPadding(dp(8f), dp(4f), dp(8f), dp(6f))
 
         hideBtn = ImageView(context).apply {
             setImageDrawable(downIcon)
@@ -153,22 +171,31 @@ class FloatingDragHandleBarView(context: Context) : LinearLayout(context) {
             }
         }
         handleTouchZone = FrameLayout(context).apply {
-            contentDescription = "拖曳移動漂浮鍵盤位置"
+            contentDescription = "拖曳移動漂浮鍵盤位置，長按切換放大縮小"
             addView(
                 handlePill,
-                FrameLayout.LayoutParams(dp(56f), dp(4.5f), Gravity.CENTER),
+                FrameLayout.LayoutParams(dp(68f), dp(5f), Gravity.CENTER),
             )
             setOnTouchListener { v, ev ->
                 when (ev.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
+                        downRawX = ev.rawX
+                        downRawY = ev.rawY
                         lastRawX = ev.rawX
                         lastRawY = ev.rawY
                         dragging = true
+                        longPressFired = false
                         v.parent?.requestDisallowInterceptTouchEvent(true)
+                        v.removeCallbacks(longPressRunnable)
+                        v.postDelayed(longPressRunnable, 360L)
                         true
                     }
                     MotionEvent.ACTION_MOVE -> {
                         if (dragging) {
+                            val totalMove = kotlin.math.hypot(ev.rawX - downRawX, ev.rawY - downRawY)
+                            if (totalMove > touchSlopPx) {
+                                v.removeCallbacks(longPressRunnable)
+                            }
                             val dx = ev.rawX - lastRawX
                             val dy = ev.rawY - lastRawY
                             lastRawX = ev.rawX
@@ -178,10 +205,11 @@ class FloatingDragHandleBarView(context: Context) : LinearLayout(context) {
                         true
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        v.removeCallbacks(longPressRunnable)
                         if (dragging) {
                             dragging = false
                             listener?.onDragFinished()
-                            if (ev.actionMasked == MotionEvent.ACTION_UP) {
+                            if (ev.actionMasked == MotionEvent.ACTION_UP && !longPressFired) {
                                 v.performClick()
                             }
                         }
@@ -192,6 +220,14 @@ class FloatingDragHandleBarView(context: Context) : LinearLayout(context) {
             }
         }
 
+        resizeBtn = ImageView(context).apply {
+            setImageDrawable(resizeIcon)
+            scaleType = ImageView.ScaleType.CENTER
+            contentDescription = "放大縮小漂浮鍵盤"
+            background = GradientDrawable().apply { cornerRadius = dp(8f).toFloat() }
+            setOnClickListener { listener?.onToggleResize() }
+        }
+
         dockBtn = ImageView(context).apply {
             setImageDrawable(dockIcon)
             scaleType = ImageView.ScaleType.CENTER
@@ -199,18 +235,210 @@ class FloatingDragHandleBarView(context: Context) : LinearLayout(context) {
             setOnClickListener { listener?.onDockBottom() }
         }
 
-        addView(hideBtn, LayoutParams(dp(38f), dp(30f)))
-        addView(handleTouchZone, LayoutParams(0, dp(30f), 1f))
-        addView(dockBtn, LayoutParams(dp(38f), dp(30f)))
+        addView(hideBtn, LayoutParams(dp(36f), dp(34f)))
+        addView(handleTouchZone, LayoutParams(0, dp(34f), 1f))
+        addView(resizeBtn, LayoutParams(dp(34f), dp(32f)).apply { marginEnd = dp(4f) })
+        addView(dockBtn, LayoutParams(dp(36f), dp(34f)))
         applyTheme(palette)
+    }
+
+    fun setResizeModeActive(active: Boolean) {
+        resizeActive = active
+        applyTheme(palette)
+    }
+
+    override fun onDetachedFromWindow() {
+        handleTouchZone.removeCallbacks(longPressRunnable)
+        super.onDetachedFromWindow()
     }
 
     fun applyTheme(newPalette: ImeThemePalette) {
         palette = newPalette
         setBackgroundColor(newPalette.imeBg)
         downIcon.setIconColor(newPalette.keySubText)
-        dockIcon.setIconColor(newPalette.accentBg)
-        val pillColor = if (newPalette.isDark) Color.argb(120, 255, 255, 255) else Color.argb(85, 18, 32, 30)
+        dockIcon.setIconColor(Color.parseColor("#7C3AED"))
+        if (resizeActive) {
+            (resizeBtn.background as? GradientDrawable)?.apply {
+                setColor(Color.parseColor("#7C3AED"))
+                setStroke(dp(1.2f).coerceAtLeast(1), Color.parseColor("#DDD6FE"))
+            }
+            resizeIcon.setIconColor(Color.WHITE)
+        } else {
+            (resizeBtn.background as? GradientDrawable)?.apply {
+                setColor(Color.TRANSPARENT)
+                setStroke(0, Color.TRANSPARENT)
+            }
+            resizeIcon.setIconColor(newPalette.keySubText)
+        }
+        val pillColor = if (newPalette.isDark) Color.argb(148, 255, 255, 255) else Color.argb(110, 18, 32, 30)
         (handlePill.background as? GradientDrawable)?.setColor(pillColor)
+    }
+}
+
+/**
+ * Gboard-style in-place Floating Keyboard resize frame (width & height drag handles + quick -/+ buttons).
+ * Pure native Views, zero Bitmap, zero extra permissions.
+ */
+class FloatingResizeOverlayView(context: Context) : FrameLayout(context) {
+
+    interface Listener {
+        fun onAdjustSize(widthDeltaPct: Int, heightDeltaPct: Int)
+        fun onSizeDragDelta(edge: Edge, dxPx: Float, dyPx: Float)
+        fun onSizeDragFinished()
+        fun onDone()
+    }
+
+    enum class Edge { LEFT, RIGHT, TOP, BOTTOM }
+
+    var listener: Listener? = null
+
+    private val density = resources.displayMetrics.density
+    private val readoutTv: TextView
+    private val borderView: View
+    private val doneBtn: TextView
+
+    private fun dp(v: Float): Int =
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, resources.displayMetrics).toInt()
+
+    init {
+        isClickable = true
+        isFocusable = true
+        setBackgroundColor(Color.argb(44, 15, 23, 42))
+
+        borderView = View(context).apply {
+            background = GradientDrawable().apply {
+                cornerRadius = dp(18f).toFloat()
+                setColor(Color.TRANSPARENT)
+                setStroke(dp(2.5f).coerceAtLeast(3), Color.parseColor("#8B5CF6"))
+            }
+        }
+        addView(borderView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+
+        // Draggable edge bars (Left, Right, Top, Bottom)
+        addView(makeEdgeHandle(Edge.LEFT, vertical = true), LayoutParams(dp(24f), LayoutParams.MATCH_PARENT, Gravity.START))
+        addView(makeEdgeHandle(Edge.RIGHT, vertical = true), LayoutParams(dp(24f), LayoutParams.MATCH_PARENT, Gravity.END))
+        addView(makeEdgeHandle(Edge.TOP, vertical = false), LayoutParams(LayoutParams.MATCH_PARENT, dp(24f), Gravity.TOP))
+        addView(makeEdgeHandle(Edge.BOTTOM, vertical = false), LayoutParams(LayoutParams.MATCH_PARENT, dp(24f), Gravity.BOTTOM))
+
+        // Centered control card with live readout + quick +/- width/height buttons + Done
+        val panel = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(14f).toFloat()
+                setColor(Color.parseColor("#EE1E1B4B"))
+                setStroke(dp(1.2f).coerceAtLeast(1), Color.parseColor("#C4B5FD"))
+            }
+        }
+        readoutTv = TextView(context).apply {
+            text = "寬 78% · 高 100%"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+        }
+        panel.addView(readoutTv)
+
+        val btnRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, dp(8f), 0, dp(8f))
+        }
+        btnRow.addView(makeStepBtn("寬−") { listener?.onAdjustSize(-4, 0) })
+        btnRow.addView(makeStepBtn("寬+") { listener?.onAdjustSize(+4, 0) })
+        btnRow.addView(makeStepBtn("高−") { listener?.onAdjustSize(0, -5) })
+        btnRow.addView(makeStepBtn("高+") { listener?.onAdjustSize(0, +5) })
+        panel.addView(btnRow)
+
+        doneBtn = TextView(context).apply {
+            text = "完成調整"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#1E1B4B"))
+            gravity = Gravity.CENTER
+            setPadding(dp(20f), dp(6f), dp(20f), dp(6f))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(999f).toFloat()
+                setColor(Color.WHITE)
+            }
+            setOnClickListener { listener?.onDone() }
+        }
+        panel.addView(doneBtn)
+
+        addView(
+            panel,
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER),
+        )
+    }
+
+    private fun makeStepBtn(label: String, onClick: () -> Unit): TextView = TextView(context).apply {
+        text = label
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.8f)
+        typeface = Typeface.DEFAULT_BOLD
+        setTextColor(Color.WHITE)
+        gravity = Gravity.CENTER
+        setPadding(dp(9f), dp(6f), dp(9f), dp(6f))
+        background = GradientDrawable().apply {
+            cornerRadius = dp(8f).toFloat()
+            setColor(Color.argb(56, 255, 255, 255))
+            setStroke(dp(1f).coerceAtLeast(1), Color.argb(120, 221, 214, 254))
+        }
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).apply { marginStart = dp(3f); marginEnd = dp(3f) }
+        setOnClickListener { onClick() }
+    }
+
+    private fun makeEdgeHandle(edge: Edge, vertical: Boolean): FrameLayout = FrameLayout(context).apply {
+        val grip = View(context).apply {
+            background = GradientDrawable().apply {
+                cornerRadius = dp(999f).toFloat()
+                setColor(Color.parseColor("#C4B5FD"))
+            }
+        }
+        addView(
+            grip,
+            if (vertical) {
+                LayoutParams(dp(4.5f), dp(36f), Gravity.CENTER)
+            } else {
+                LayoutParams(dp(36f), dp(4.5f), Gravity.CENTER)
+            },
+        )
+        contentDescription = when (edge) {
+            Edge.LEFT, Edge.RIGHT -> "拖曳調整漂浮鍵盤寬度"
+            Edge.TOP, Edge.BOTTOM -> "拖曳調整漂浮鍵盤高度"
+        }
+        var lastRawX = 0f
+        var lastRawY = 0f
+        setOnTouchListener { v, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    lastRawX = ev.rawX
+                    lastRawY = ev.rawY
+                    v.parent?.requestDisallowInterceptTouchEvent(true)
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = ev.rawX - lastRawX
+                    val dy = ev.rawY - lastRawY
+                    lastRawX = ev.rawX
+                    lastRawY = ev.rawY
+                    listener?.onSizeDragDelta(edge, dx, dy)
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    listener?.onSizeDragFinished()
+                    if (ev.actionMasked == MotionEvent.ACTION_UP) v.performClick()
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    fun updateReadout(widthPercent: Int, heightPercent: Int) {
+        readoutTv.text = "寬 $widthPercent% · 高 $heightPercent%\n拖曳紫框或按按鈕"
     }
 }

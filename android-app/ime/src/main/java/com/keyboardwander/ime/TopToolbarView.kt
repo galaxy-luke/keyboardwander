@@ -249,8 +249,8 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
 
         applyIconPillState(clipboardBtn, clipboardIcon, clipboardActive, newPalette)
         applyIconPillState(translateBtn, translateIcon, translateActive, newPalette)
-        applyIconPillState(oneHandedBtn, oneHandedIcon, oneHandedActive, newPalette)
-        applyIconPillState(floatingBtn, floatingIcon, floatingActive, newPalette)
+        applyModeToggleStyle(oneHandedBtn, oneHandedIcon, oneHandedActive, isFloating = false, p = newPalette)
+        applyModeToggleStyle(floatingBtn, floatingIcon, floatingActive, isFloating = true, p = newPalette)
 
         setPillBg(quickPasteChip, newPalette.candPrimaryBg)
         (quickPasteTag.background as? GradientDrawable)?.setColor(newPalette.accentBg)
@@ -385,6 +385,38 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
     ) {
         setPillBg(btn, if (active) p.accentBg else p.fnKeyBg)
         icon.setIconColor(if (active) p.accentText else p.keyMainText)
+        btn.alpha = 1.0f
+        (btn.background as? GradientDrawable)?.setStroke(0, Color.TRANSPARENT)
+    }
+
+    /**
+     * High-clarity ON/OFF pill for One-Handed (Teal) and Floating (Violet) toolbar toggles:
+     * - OFF: soft muted fill + dimmer glyph (unmistakably inactive on both light & dark themes)
+     * - ON: vibrant bright accent fill + crisp light rim + pure white glyph (matches Settings cards)
+     */
+    private fun applyModeToggleStyle(
+        btn: ImageView,
+        icon: VectorIconDrawable,
+        active: Boolean,
+        isFloating: Boolean,
+        p: ImeThemePalette = palette,
+    ) {
+        val gd = (btn.background as? GradientDrawable) ?: GradientDrawable().also { btn.background = it }
+        gd.cornerRadius = dp(7f).toFloat()
+        if (active) {
+            val fill = if (isFloating) Color.parseColor("#7C3AED") else Color.parseColor("#14B8A6")
+            val rim = if (isFloating) Color.parseColor("#DDD6FE") else Color.parseColor("#99F6E4")
+            gd.setColor(fill)
+            gd.setStroke(dp(1.4f).coerceAtLeast(2), rim)
+            icon.setIconColor(Color.WHITE)
+            btn.alpha = 1.0f
+        } else {
+            val offFill = if (p.isDark) Color.argb(26, 255, 255, 255) else Color.argb(20, 18, 32, 30)
+            gd.setColor(offFill)
+            gd.setStroke(0, Color.TRANSPARENT)
+            icon.setIconColor(p.keySubText)
+            btn.alpha = 0.68f
+        }
     }
 
     fun setTranslateActive(active: Boolean) {
@@ -395,12 +427,12 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
 
     fun setOneHandedActive(active: Boolean) {
         oneHandedActive = active
-        applyIconPillState(oneHandedBtn, oneHandedIcon, active)
+        applyModeToggleStyle(oneHandedBtn, oneHandedIcon, active, isFloating = false)
     }
 
     fun setFloatingActive(active: Boolean) {
         floatingActive = active
-        applyIconPillState(floatingBtn, floatingIcon, active)
+        applyModeToggleStyle(floatingBtn, floatingIcon, active, isFloating = true)
     }
 
     fun setClipboardActive(active: Boolean) {
@@ -413,7 +445,8 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
         if (entry == null) {
             quickPasteChip.visibility = View.GONE
         } else {
-            val clean = entry.text.replace('\n', ' ').trim()
+            val rawClean = entry.text.replace('\n', ' ').replace('\r', ' ').trim()
+            val clean = if (rawClean.length > 80) rawClean.take(80) else rawClean
             if (entry.isOtp) {
                 quickPasteTag.setCompoundDrawables(quickPasteKeyIcon, null, null, null)
                 quickPasteTag.compoundDrawablePadding = dp(2f)

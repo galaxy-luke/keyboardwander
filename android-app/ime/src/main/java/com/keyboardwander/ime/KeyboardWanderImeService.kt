@@ -35,6 +35,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
+import android.view.Window
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.inputmethod.EditorInfo
@@ -167,6 +168,7 @@ class KeyboardWanderImeService : InputMethodService() {
     private lateinit var compactVoiceStrip: CompactVoiceStripView
     private lateinit var oneHandedRail: OneHandedSideRailView
     private lateinit var floatingHandleBar: FloatingDragHandleBarView
+    private lateinit var floatingResizeOverlay: FloatingResizeOverlayView
     private lateinit var bottomSpacer: View
 
     private var mode: KeyboardMode = KeyboardMode.DAQIAN_41
@@ -245,6 +247,9 @@ class KeyboardWanderImeService : InputMethodService() {
     private var systemCutoutRightPx: Int = 0
     private var liveFloatingOffsetXPxF: Float = 0f
     private var liveFloatingOffsetYPxF: Float = 0f
+    private var liveFloatingWidthPctF: Float = 78f
+    private var liveFloatingHeightPctF: Float = 100f
+    private var floatingResizeOpen: Boolean = false
     private var lastEffectiveLayoutMode: KeyboardLayoutModeMath.EffectiveLayoutMode =
         KeyboardLayoutModeMath.EffectiveLayoutMode.NORMAL
     private var lastWindowIsFloating: Boolean? = null
@@ -1868,10 +1873,17 @@ class KeyboardWanderImeService : InputMethodService() {
             visibility = View.GONE
             listener = object : FloatingDragHandleBarView.Listener {
                 override fun onHideKeyboard() {
+                    closeFloatingResizeOverlay()
                     requestHideSelf(0)
                 }
 
+                override fun onToggleResize() {
+                    if (effectiveLayoutMode() != KeyboardLayoutModeMath.EffectiveLayoutMode.FLOATING) return
+                    setFloatingResizeOpen(!floatingResizeOpen)
+                }
+
                 override fun onDockBottom() {
+                    closeFloatingResizeOverlay()
                     toggleFloatingModeFromKeyboard(forceEnable = false)
                 }
 
@@ -1880,25 +1892,85 @@ class KeyboardWanderImeService : InputMethodService() {
                     liveFloatingOffsetXPxF += dxPx
                     liveFloatingOffsetYPxF -= dyPx
                     updateFloatingLayoutPosition(clampOffsets = true)
+                    syncFloatingResizeOverlayBounds()
                 }
 
                 override fun onDragFinished() {
                     if (effectiveLayoutMode() != KeyboardLayoutModeMath.EffectiveLayoutMode.FLOATING) return
+                    persistFloatingOffsets()
+                }
+            }
+        }
+
+        floatingResizeOverlay = FloatingResizeOverlayView(this).apply {
+            visibility = View.GONE
+            listener = object : FloatingResizeOverlayView.Listener {
+                override fun onAdjustSize(widthDeltaPct: Int, heightDeltaPct: Int) {
+                    applyFloatingSizeValues(
+                        newWidthPct = (liveFloatingWidthPctF + widthDeltaPct).toInt(),
+                        newHeightPct = (liveFloatingHeightPctF + heightDeltaPct).toInt(),
+                        persist = true,
+                    )
+                }
+
+                override fun onSizeDragDelta(edge: FloatingResizeOverlayView.Edge, dxPx: Float, dyPx: Float) {
+                    if (effectiveLayoutMode() != KeyboardLayoutModeMath.EffectiveLayoutMode.FLOATING) return
+                    val winW = (if (imeWindowRoot.width > 0) imeWindowRoot.width else resources.displayMetrics.widthPixels)
+                        .coerceAtLeast(1)
                     val d = resources.displayMetrics.density.coerceAtLeast(0.5f)
-                    val offXDp = (liveFloatingOffsetXPxF / d).toInt().coerceIn(
-                        KeyboardWanderPrefs.FLOATING_OFFSET_X_MIN_DP,
-                        KeyboardWanderPrefs.FLOATING_OFFSET_X_MAX_DP,
-                    )
-                    val offYDp = (liveFloatingOffsetYPxF / d).toInt().coerceIn(
-                        KeyboardWanderPrefs.FLOATING_OFFSET_Y_MIN_DP,
-                        KeyboardWanderPrefs.FLOATING_OFFSET_Y_MAX_DP,
-                    )
-                    prefs = prefs.copy(floatingOffsetXDp = offXDp, floatingOffsetYDp = offYDp)
-                    ioExecutor.execute {
-                        KeyboardWanderPrefs.updateAtomic(this@KeyboardWanderImeService) { cur ->
-                            cur.copy(floatingOffsetXDp = offXDp, floatingOffsetYDp = offYDp)
+                    val availW = (winW - systemCutoutLeftPx - systemCutoutRightPx).coerceAtLeast(1)
+                    val refKBH = (260f * d).coerceAtLeast(1f)
+                    val prevWF = liveFloatingWidthPctF
+                    val prevHF = liveFloatingHeightPctF
+                    when (edge) {
+                        FloatingResizeOverlayView.Edge.LEFT -> {
+                            val nextWF = (prevWF - (dxPx / availW) * 100f).coerceIn(
+                                KeyboardWanderPrefs.FLOATING_WIDTH_MIN.toFloat(),
+                                KeyboardWanderPrefs.FLOATING_WIDTH_MAX.toFloat(),
+                            )
+                            val actualDx = -((nextWF - prevWF) / 100f) * availW
+                            liveFloatingWidthPctF = nextWF
+                            liveFloatingOffsetXPxF += actualDx * 0.5f
+                        }
+                        FloatingResizeOverlayView.Edge.RIGHT -> {
+                            val nextWF = (prevWF + (dxPx / availW) * 100f).coerceIn(
+                                KeyboardWanderPrefs.FLOATING_WIDTH_MIN.toFloat(),
+                                KeyboardWanderPrefs.FLOATING_WIDTH_MAX.toFloat(),
+                            )
+                            val actualDx = ((nextWF - prevWF) / 100f) * availW
+                            liveFloatingWidthPctF = nextWF
+                            liveFloatingOffsetXPxF += actualDx * 0.5f
+                        }
+                        FloatingResizeOverlayView.Edge.TOP -> {
+                            liveFloatingHeightPctF = (prevHF - (dyPx / refKBH) * 100f).coerceIn(75f, 140f)
+                        }
+                        FloatingResizeOverlayView.Edge.BOTTOM -> {
+                            val nextHF = (prevHF + (dyPx / refKBH) * 100f).coerceIn(75f, 140f)
+                            val actualDy = ((nextHF - prevHF) / 100f) * refKBH
+                            liveFloatingHeightPctF = nextHF
+                            liveFloatingOffsetYPxF -= actualDy
                         }
                     }
+                    applyFloatingSizeValues(
+                        newWidthPct = kotlin.math.round(liveFloatingWidthPctF).toInt(),
+                        newHeightPct = kotlin.math.round(liveFloatingHeightPctF).toInt(),
+                        persist = false,
+                        resetFloatAccumulators = false,
+                    )
+                }
+
+                override fun onSizeDragFinished() {
+                    applyFloatingSizeValues(
+                        newWidthPct = kotlin.math.round(liveFloatingWidthPctF).toInt(),
+                        newHeightPct = kotlin.math.round(liveFloatingHeightPctF).toInt(),
+                        persist = true,
+                        resetFloatAccumulators = true,
+                    )
+                    persistFloatingOffsets()
+                }
+
+                override fun onDone() {
+                    closeFloatingResizeOverlay()
                 }
             }
         }
@@ -2090,6 +2162,14 @@ class KeyboardWanderImeService : InputMethodService() {
                 Gravity.BOTTOM or Gravity.END,
             ),
         )
+        imeWindowRoot.addView(
+            floatingResizeOverlay,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.START,
+            ),
+        )
         // Layer 1 ON TOP of rootContainer: when writing full-screen, ink sweeps unclipped above bottom strip!
         imeWindowRoot.addView(
             fullScreenInkCanvas,
@@ -2114,6 +2194,7 @@ class KeyboardWanderImeService : InputMethodService() {
                     }
                 } else if (eff == KeyboardLayoutModeMath.EffectiveLayoutMode.FLOATING) {
                     updateFloatingLayoutPosition(clampOffsets = true)
+                    syncFloatingResizeOverlayBounds()
                 }
             }
         }
@@ -2172,11 +2253,12 @@ class KeyboardWanderImeService : InputMethodService() {
             outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
             val cardLeft = imeStack.left + rootContainer.left
             val cardTop = imeStack.top + rootContainer.top
+            val pad = if (floatingResizeOpen) (12f * resources.displayMetrics.density).toInt() else 0
             outInsets.touchableRegion.set(
-                cardLeft,
-                cardTop,
-                cardLeft + rootContainer.width,
-                cardTop + rootContainer.height,
+                (cardLeft - pad).coerceAtLeast(0),
+                (cardTop - pad).coerceAtLeast(0),
+                (cardLeft + rootContainer.width + pad).coerceAtMost(imeWindowRoot.width),
+                (cardTop + rootContainer.height + pad).coerceAtMost(imeWindowRoot.height),
             )
             val toastVisible = ::floatingToastPill.isInitialized &&
                 ::bopomofoOverlayBar.isInitialized &&
@@ -2707,12 +2789,22 @@ class KeyboardWanderImeService : InputMethodService() {
         }
     }
 
+    override fun onConfigureWindow(win: Window, isFullscreen: Boolean, isCandidatesOnly: Boolean) {
+        super.onConfigureWindow(win, isFullscreen, isCandidatesOnly)
+        if (::imeWindowRoot.isInitialized && effectiveLayoutMode() == KeyboardLayoutModeMath.EffectiveLayoutMode.FLOATING) {
+            win.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            win.setGravity(Gravity.FILL)
+            lastWindowIsFloating = true
+        }
+    }
+
     override fun onFinishInputView(finishingInput: Boolean) {
         if (::perfHud.isInitialized) perfHud.setHudActive(false)
         if (::topToolbar.isInitialized) topToolbar.showStatus(null)
         hideFloatingToast(immediate = true)
         resetPixelBoardSession(dismissOverlay = true)
         closeResizeOverlay()
+        closeFloatingResizeOverlay()
         closeTranslateMode(commitPending = true)
         closeVoiceModelPromptPanel()
         closeVoiceEngineSwitchPanel()
@@ -3285,31 +3377,173 @@ class KeyboardWanderImeService : InputMethodService() {
         }
     }
 
+    private fun persistFloatingOffsets() {
+        val d = resources.displayMetrics.density.coerceAtLeast(0.5f)
+        val offXDp = (liveFloatingOffsetXPxF / d).toInt().coerceIn(
+            KeyboardWanderPrefs.FLOATING_OFFSET_X_MIN_DP,
+            KeyboardWanderPrefs.FLOATING_OFFSET_X_MAX_DP,
+        )
+        val offYDp = (liveFloatingOffsetYPxF / d).toInt().coerceIn(
+            KeyboardWanderPrefs.FLOATING_OFFSET_Y_MIN_DP,
+            KeyboardWanderPrefs.FLOATING_OFFSET_Y_MAX_DP,
+        )
+        prefs = prefs.copy(floatingOffsetXDp = offXDp, floatingOffsetYDp = offYDp)
+        ioExecutor.execute {
+            KeyboardWanderPrefs.updateAtomic(this@KeyboardWanderImeService) { cur ->
+                cur.copy(floatingOffsetXDp = offXDp, floatingOffsetYDp = offYDp)
+            }
+        }
+    }
+
+    private fun setFloatingResizeOpen(open: Boolean) {
+        floatingResizeOpen = open
+        if (open) {
+            liveFloatingWidthPctF = prefs.floatingWidthPercent.toFloat()
+            liveFloatingHeightPctF = prefs.heightPercent.toFloat()
+            if (::floatingResizeOverlay.isInitialized) {
+                floatingResizeOverlay.updateReadout(prefs.floatingWidthPercent, prefs.heightPercent)
+                floatingResizeOverlay.visibility = View.VISIBLE
+            }
+            syncFloatingResizeOverlayBounds()
+        } else {
+            if (::floatingResizeOverlay.isInitialized) {
+                floatingResizeOverlay.visibility = View.GONE
+            }
+        }
+        if (::floatingHandleBar.isInitialized) {
+            floatingHandleBar.setResizeModeActive(open)
+        }
+        if (::imeWindowRoot.isInitialized) {
+            imeWindowRoot.requestLayout()
+        }
+    }
+
+    private fun closeFloatingResizeOverlay() {
+        if (floatingResizeOpen || (::floatingResizeOverlay.isInitialized && floatingResizeOverlay.visibility == View.VISIBLE)) {
+            setFloatingResizeOpen(false)
+        }
+    }
+
+    private fun applyFloatingSizeValues(
+        newWidthPct: Int,
+        newHeightPct: Int,
+        persist: Boolean,
+        resetFloatAccumulators: Boolean = true,
+    ) {
+        val clampedW = newWidthPct.coerceIn(
+            KeyboardWanderPrefs.FLOATING_WIDTH_MIN,
+            KeyboardWanderPrefs.FLOATING_WIDTH_MAX,
+        )
+        val clampedH = newHeightPct.coerceIn(75, 140)
+        if (resetFloatAccumulators) {
+            liveFloatingWidthPctF = clampedW.toFloat()
+            liveFloatingHeightPctF = clampedH.toFloat()
+        }
+        val sizeChanged = (prefs.floatingWidthPercent != clampedW || prefs.heightPercent != clampedH)
+        prefs = prefs.copy(floatingWidthPercent = clampedW, heightPercent = clampedH)
+        if (::floatingResizeOverlay.isInitialized) {
+            floatingResizeOverlay.updateReadout(clampedW, clampedH)
+        }
+        if (sizeChanged || resetFloatAccumulators || persist) {
+            syncBodyPanelHeights(resolveBodyPanelHeightPx())
+            updateFloatingLayoutPosition(clampOffsets = true)
+            syncFloatingResizeOverlayBounds()
+        }
+        if (persist) {
+            ioExecutor.execute {
+                KeyboardWanderPrefs.updateAtomic(this@KeyboardWanderImeService) { cur ->
+                    cur.copy(floatingWidthPercent = clampedW, heightPercent = clampedH)
+                }
+            }
+        }
+    }
+
+    private fun syncFloatingResizeOverlayBounds() {
+        if (!floatingResizeOpen || !::floatingResizeOverlay.isInitialized || !::rootContainer.isInitialized || !::imeStack.isInitialized) return
+        val cardW = rootContainer.width
+        val cardH = rootContainer.height
+        if (cardW <= 0 || cardH <= 0) return
+        val left = imeStack.left + rootContainer.left
+        val top = imeStack.top + rootContainer.top
+        val lp = (floatingResizeOverlay.layoutParams as? FrameLayout.LayoutParams)
+            ?: FrameLayout.LayoutParams(cardW, cardH, Gravity.TOP or Gravity.START)
+        if (lp.width != cardW || lp.height != cardH || lp.leftMargin != left || lp.topMargin != top) {
+            lp.width = cardW
+            lp.height = cardH
+            lp.gravity = Gravity.TOP or Gravity.START
+            lp.leftMargin = left
+            lp.topMargin = top
+            floatingResizeOverlay.layoutParams = lp
+        }
+    }
+
+    private fun applyImeWindowFloatingBounds(isFloating: Boolean) {
+        val imeWin = window?.window
+        if (imeWin != null && lastWindowIsFloating != isFloating) {
+            lastWindowIsFloating = isFloating
+            imeWin.setLayout(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                if (isFloating) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT,
+            )
+            imeWin.setGravity(if (isFloating) Gravity.FILL else Gravity.BOTTOM)
+        }
+        // Crucial for Android 15–17 / HyperOS: expand android.R.id.inputArea & imeWindowRoot to full height
+        // so floating cards are never pinned at the bottom or clipped beneath the navigation bar.
+        val wantH = if (isFloating) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT
+        imeWindowRoot.layoutParams?.let { rootLp ->
+            if (rootLp.height != wantH) {
+                rootLp.height = wantH
+                imeWindowRoot.layoutParams = rootLp
+            }
+        }
+        var ancestor = imeWindowRoot.parent as? View
+        var hops = 0
+        while (ancestor != null && hops < 3) {
+            val lp = ancestor.layoutParams
+            if (lp != null && lp.height != wantH &&
+                (ancestor.id == android.R.id.inputArea || hops == 0)
+            ) {
+                lp.height = wantH
+                ancestor.layoutParams = lp
+            }
+            if (ancestor.id == android.R.id.inputArea) break
+            ancestor = ancestor.parent as? View
+            hops++
+        }
+    }
+
     private fun updateFloatingLayoutPosition(clampOffsets: Boolean) {
         if (!::imeWindowRoot.isInitialized || !::imeStack.isInitialized) return
         val d = resources.displayMetrics.density
         val winW = if (imeWindowRoot.width > 0) imeWindowRoot.width else resources.displayMetrics.widthPixels
-        val winH = if (imeWindowRoot.height > 0) imeWindowRoot.height else resources.displayMetrics.heightPixels
+        val estCardH = if (imeStack.height > 0) imeStack.height else (340f * d).toInt()
+        val liveNavBottom = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && systemNavBottomPx == 0) {
+            imeWindowRoot.rootWindowInsets?.getInsets(WindowInsets.Type.navigationBars())?.bottom ?: 0
+        } else {
+            systemNavBottomPx
+        }
+        val safeBottom = liveNavBottom + (10f * d).toInt()
+        val rootExpanded = imeWindowRoot.height >= estCardH + safeBottom + (80f * d).toInt()
+        val winH = if (rootExpanded) imeWindowRoot.height else resources.displayMetrics.heightPixels
         val availW = (winW - systemCutoutLeftPx - systemCutoutRightPx).coerceAtLeast(1)
         val cardW = KeyboardLayoutModeMath.computeFloatingWidthPx(
             availableWidthPx = availW,
             widthPercent = prefs.floatingWidthPercent,
             minCardWidthPx = (240f * d).toInt(),
         )
-        val estCardH = if (imeStack.height > 0) imeStack.height else (340f * d).toInt()
         val placement = KeyboardLayoutModeMath.computeFloatingPlacement(
             windowWidthPx = winW,
             windowHeightPx = winH,
             safeLeftPx = systemCutoutLeftPx,
             safeTopPx = systemStatusTopPx,
             safeRightPx = systemCutoutRightPx,
-            safeBottomPx = systemNavBottomPx + (6f * d).toInt(),
+            safeBottomPx = safeBottom,
             cardWidthPx = cardW,
             cardHeightPx = estCardH,
             offsetXPx = liveFloatingOffsetXPxF.toInt(),
             offsetYPx = liveFloatingOffsetYPxF.toInt(),
         )
-        if (clampOffsets) {
+        if (clampOffsets && rootExpanded) {
             if (placement.clampedOffsetXPx != liveFloatingOffsetXPxF.toInt()) {
                 liveFloatingOffsetXPxF = placement.clampedOffsetXPx.toFloat()
             }
@@ -3363,14 +3597,10 @@ class KeyboardWanderImeService : InputMethodService() {
             topToolbar.setFloatingActive(isFloating)
         }
 
-        // Full-screen transparent window ONLY in floating mode (split-screen & HyperOS safe via MATCH_PARENT)
-        val imeWin = window?.window
-        if (imeWin != null && lastWindowIsFloating != isFloating) {
-            lastWindowIsFloating = isFloating
-            imeWin.setLayout(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                if (isFloating) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT,
-            )
+        // Full-screen transparent window ONLY in floating mode (split-screen & HyperOS safe via MATCH_PARENT + inputArea)
+        applyImeWindowFloatingBounds(isFloating)
+        if (!isFloating) {
+            closeFloatingResizeOverlay()
         }
 
         val wantHandleVis = if (isFloating) View.VISIBLE else View.GONE
@@ -3479,8 +3709,11 @@ class KeyboardWanderImeService : InputMethodService() {
                 if (modeChanged) {
                     liveFloatingOffsetXPxF = prefs.floatingOffsetXDp * d
                     liveFloatingOffsetYPxF = prefs.floatingOffsetYDp * d
+                    liveFloatingWidthPctF = prefs.floatingWidthPercent.toFloat()
+                    liveFloatingHeightPctF = prefs.heightPercent.toFloat()
                 }
                 updateFloatingLayoutPosition(clampOffsets = true)
+                syncFloatingResizeOverlayBounds()
             }
         }
         applySideMargins()
@@ -3495,14 +3728,26 @@ class KeyboardWanderImeService : InputMethodService() {
             KeyboardWanderPrefs.ONE_HANDED_OFF,
             KeyboardWanderPrefs.ONE_HANDED_RIGHT,
         )
+        val nextLastSide = if (clamped == KeyboardWanderPrefs.ONE_HANDED_LEFT || clamped == KeyboardWanderPrefs.ONE_HANDED_RIGHT) {
+            clamped
+        } else {
+            prefs.lastOneHandedSide
+        }
         prefs = prefs.copy(
             oneHandedMode = clamped,
+            lastOneHandedSide = nextLastSide,
             floatingModeEnabled = if (clamped != KeyboardWanderPrefs.ONE_HANDED_OFF) false else prefs.floatingModeEnabled,
         )
         ioExecutor.execute {
             KeyboardWanderPrefs.updateAtomic(this@KeyboardWanderImeService) { cur ->
+                val curLastSide = if (clamped == KeyboardWanderPrefs.ONE_HANDED_LEFT || clamped == KeyboardWanderPrefs.ONE_HANDED_RIGHT) {
+                    clamped
+                } else {
+                    cur.lastOneHandedSide
+                }
                 cur.copy(
                     oneHandedMode = clamped,
+                    lastOneHandedSide = curLastSide,
                     floatingModeEnabled = if (clamped != KeyboardWanderPrefs.ONE_HANDED_OFF) false else cur.floatingModeEnabled,
                 )
             }
@@ -3518,7 +3763,7 @@ class KeyboardWanderImeService : InputMethodService() {
 
     private fun toggleOneHandedModeFromKeyboard() {
         val next = if (prefs.oneHandedMode == KeyboardWanderPrefs.ONE_HANDED_OFF || prefs.floatingModeEnabled) {
-            if (prefs.oneHandedMode == KeyboardWanderPrefs.ONE_HANDED_LEFT) {
+            if (prefs.lastOneHandedSide == KeyboardWanderPrefs.ONE_HANDED_LEFT) {
                 KeyboardWanderPrefs.ONE_HANDED_LEFT
             } else {
                 KeyboardWanderPrefs.ONE_HANDED_RIGHT

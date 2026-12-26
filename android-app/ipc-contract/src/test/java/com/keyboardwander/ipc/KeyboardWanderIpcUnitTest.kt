@@ -836,7 +836,7 @@ class KeyboardWanderIpcUnitTest {
                 KeyboardWanderPrefs.toProperties(KeyboardWanderPrefs(autoLearnDictEnabled = false)),
             ).autoLearnDictEnabled,
         )
-        assertEquals(23, KeyboardWanderPrefs.CURRENT_SCHEMA_VERSION)
+        assertEquals(24, KeyboardWanderPrefs.CURRENT_SCHEMA_VERSION)
         val defaultPrefs = KeyboardWanderPrefs()
         assertFalse(defaultPrefs.pixelBoardDevUnlocked)
         assertFalse(defaultPrefs.pixelBoardEnabled)
@@ -1099,6 +1099,7 @@ class KeyboardWanderIpcUnitTest {
     fun oneHandedAndFloatingPrefs_defaultOff_notInDefaultFlickSlots_roundTripAndClamp() {
         val def = KeyboardWanderPrefs()
         assertEquals(KeyboardWanderPrefs.ONE_HANDED_OFF, def.oneHandedMode)
+        assertEquals(KeyboardWanderPrefs.ONE_HANDED_RIGHT, def.lastOneHandedSide)
         assertEquals(80, def.oneHandedWidthPercent)
         assertFalse(def.floatingModeEnabled)
         assertEquals(78, def.floatingWidthPercent)
@@ -1118,6 +1119,7 @@ class KeyboardWanderIpcUnitTest {
 
         val custom = def.copy(
             oneHandedMode = KeyboardWanderPrefs.ONE_HANDED_LEFT,
+            lastOneHandedSide = KeyboardWanderPrefs.ONE_HANDED_LEFT,
             oneHandedWidthPercent = 76,
             floatingModeEnabled = true,
             floatingWidthPercent = 85,
@@ -1129,6 +1131,21 @@ class KeyboardWanderIpcUnitTest {
         )
         val rt = KeyboardWanderPrefs.fromProperties(KeyboardWanderPrefs.toProperties(custom))
         assertEquals(KeyboardWanderPrefs.ONE_HANDED_LEFT, rt.oneHandedMode)
+        assertEquals(KeyboardWanderPrefs.ONE_HANDED_LEFT, rt.lastOneHandedSide)
+        // Turning One-Handed OFF must preserve lastOneHandedSide = LEFT
+        val turnedOff = KeyboardWanderPrefs.fromProperties(
+            KeyboardWanderPrefs.toProperties(custom.copy(oneHandedMode = KeyboardWanderPrefs.ONE_HANDED_OFF)),
+        )
+        assertEquals(KeyboardWanderPrefs.ONE_HANDED_OFF, turnedOff.oneHandedMode)
+        assertEquals(KeyboardWanderPrefs.ONE_HANDED_LEFT, turnedOff.lastOneHandedSide)
+        // Migrating legacy schema with oneHandedMode=LEFT and missing lastOneHandedSide preserves LEFT
+        val migrated = KeyboardWanderPrefs.fromProperties(
+            Properties().apply {
+                setProperty("schemaVersion", "23")
+                setProperty("oneHandedMode", KeyboardWanderPrefs.ONE_HANDED_LEFT.toString())
+            },
+        )
+        assertEquals(KeyboardWanderPrefs.ONE_HANDED_LEFT, migrated.lastOneHandedSide)
         assertEquals(76, rt.oneHandedWidthPercent)
         assertTrue(rt.floatingModeEnabled)
         assertEquals(85, rt.floatingWidthPercent)

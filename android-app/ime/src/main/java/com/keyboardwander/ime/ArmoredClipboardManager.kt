@@ -66,7 +66,7 @@ class ArmoredClipboardManager(private val context: Context) {
 
     companion object {
         private const val MAX_ITEMS = 15
-        private const val MAX_TEXT_LEN = 2000
+        internal const val MAX_TEXT_LEN = 12_288
         private const val QUICK_PILL_TTL_MS = 120_000L
         private const val OTP_PILL_TTL_MS = 60_000L
         private val EMAIL_REGEX = Regex("""^[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9.\-]+\.[A-Za-z]{2,16}$""")

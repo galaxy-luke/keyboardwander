@@ -208,8 +208,14 @@ internal class KeyboardModeLayoutSection(
                 background = GradientDrawable().apply { cornerRadius = dp(9f).toFloat() }
                 setOnClickListener {
                     onMutatePrefs { cur ->
+                        val rememberSide = if (modeVal == KeyboardWanderPrefs.ONE_HANDED_LEFT || modeVal == KeyboardWanderPrefs.ONE_HANDED_RIGHT) {
+                            modeVal
+                        } else {
+                            cur.lastOneHandedSide
+                        }
                         cur.copy(
                             oneHandedMode = modeVal,
+                            lastOneHandedSide = rememberSide,
                             floatingModeEnabled = if (modeVal != KeyboardWanderPrefs.ONE_HANDED_OFF) false else cur.floatingModeEnabled,
                         )
                     }
