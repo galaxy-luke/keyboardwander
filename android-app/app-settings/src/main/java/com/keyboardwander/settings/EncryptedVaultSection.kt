@@ -55,7 +55,7 @@ class EncryptedVaultSection(
     private lateinit var boostListContainer: LinearLayout
     private lateinit var backupStatusTv: TextView
     private lateinit var externalImportStatusTv: TextView
-    private lateinit var autoLearnSwitch: android.widget.Switch
+    private lateinit var autoLearnSwitch: KeyboardWanderToggleSwitch
     private var syncingAutoLearnSwitch = false
     @Volatile private var cachedDataTxtReadingsRef: java.lang.ref.SoftReference<Map<String, String>>? = null
     private val externalImportBusy = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -279,13 +279,15 @@ class EncryptedVaultSection(
         val autoLearnHeader = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            isClickable = true
+            isFocusable = true
         }
         val autoLearnTitleTv = TextView(activity).apply {
             text = "自動收錄常用詞與語音糾錯"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             typeface = Typeface.DEFAULT_BOLD
         }
-        autoLearnSwitch = android.widget.Switch(activity).apply {
+        autoLearnSwitch = KeyboardWanderToggleSwitch(activity).apply {
             isChecked = initialAutoLearnEnabled
             setOnCheckedChangeListener { _, checked ->
                 if (syncingAutoLearnSwitch) return@setOnCheckedChangeListener
@@ -302,11 +304,18 @@ class EncryptedVaultSection(
                 }
             }
         }
+        autoLearnHeader.setOnClickListener { autoLearnSwitch.toggle() }
         autoLearnHeader.addView(
             autoLearnTitleTv,
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
         )
-        autoLearnHeader.addView(autoLearnSwitch)
+        autoLearnHeader.addView(
+            autoLearnSwitch,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { marginStart = dp(10f) },
+        )
         val autoLearnDescTv = TextView(activity).apply {
             text = "打字重複輸入滿 3 次自動收錄至「自動」詞庫；語音上屏後 12 秒內退格改打並重複 2 次自動學會糾錯規則（可於「離線 AI 模型 → 口說標點與自訂替換」管理）。全程僅存於本機 SQLCipher 加密庫（密碼／裝甲／隱身態一律凍結）。"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
@@ -339,6 +348,7 @@ class EncryptedVaultSection(
             }
             autoLearnTitleTv.setTextColor(p.appTextPrimary)
             autoLearnDescTv.setTextColor(p.appTextSecondary)
+            autoLearnSwitch.applyTheme(p)
             clearAutoBtn.setTextColor(p.appTextPrimary)
             (clearAutoBtn.background as? GradientDrawable)?.apply {
                 setColor(p.appBg)

@@ -2411,6 +2411,12 @@ textarea { min-block-size: 128px; resize: vertical; }
   background: var(--accent);
   flex-shrink: 0;
 }
+.ob-switch.is-green {
+  background: #22C55E;
+}
+.ob-switch.is-off {
+  background: #6B7280;
+}
 .ob-switch i {
   position: absolute;
   top: 2px;
@@ -2419,6 +2425,10 @@ textarea { min-block-size: 128px; resize: vertical; }
   height: 16px;
   border-radius: 999px;
   background: #FFFFFF;
+}
+.ob-switch.is-off i {
+  right: auto;
+  left: 2px;
 }
 .ob-radio-list {
   flex-direction: column;

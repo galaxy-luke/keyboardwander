@@ -655,24 +655,26 @@
                 </div>
               </div>
               <p class="illus-note">免再辛苦點選螢幕上的細小文字；密碼欄與裝甲模式基於安全考量，<strong>不會保留全文清空復原紀錄</strong>。</p>
+            </article>
+
             <!-- Unit 7: One-Handed & Floating Modes (Opt-in Toolbar + [123] Quick-Flick) -->
             <article class="illus-card illus-card-wide">
               <div class="illus-head">
                 <span class="illus-num">教學 7</span>
                 <h4>單手模式（左／右）＆ 漂浮模式（可自由加入快捷盤與工具列）</h4>
-                <span class="illus-ver">v1.5.35+ 自主啟用</span>
+                <span class="illus-ver">v1.5.35–1.5.40 自主啟用</span>
               </div>
               <div class="illus-stage" aria-label="單手模式與漂浮模式設定路徑、工具列與 123 快捷盤綁定教學圖解">
                 <div class="onboard-flow">
                   <div class="onboard-step mode-step-teal">
                     <span class="toast-badge mode-badge-teal">① 設定頁醒目直達</span>
                     <div class="mode-banner-mock mode-banner-teal">
-                      <strong>單手模式（左／右）</strong>
+                      <strong>單手模式（記憶慣用手邊）</strong>
                       <span>寬度 72%–88% · 展開／翻轉／調整</span>
                     </div>
                     <div class="mode-banner-mock mode-banner-violet">
-                      <strong>漂浮模式（自由拖移）</strong>
-                      <span>圓角懸浮 · 背後點擊穿透 · 免權限</span>
+                      <strong>漂浮模式（預設貼底 · 可縮放）</strong>
+                      <span>避讓手勢列 · 四邊縮放框 · 背後穿透</span>
                     </div>
                     <span class="ob-desc">從<strong>「基本」</strong>分頁雙色按鈕，或<strong>「進階 → 中文輸入法、鍵盤尺寸與手感」</strong>進入設定</span>
                   </div>
@@ -681,13 +683,13 @@
                     <span class="toast-badge is-ok">② 加入頂部工具列（選用）</span>
                     <div class="ob-mock mode-switch-mock">
                       <span>顯示「單手模式」於頂部工具列</span>
-                      <span class="ob-switch" aria-hidden="true"><i></i></span>
+                      <span class="ob-switch is-green" aria-hidden="true"><i></i></span>
                     </div>
                     <div class="ob-mock mode-switch-mock">
                       <span>顯示「漂浮模式」於頂部工具列</span>
-                      <span class="ob-switch" aria-hidden="true"><i></i></span>
+                      <span class="ob-switch is-off" aria-hidden="true"><i></i></span>
                     </div>
-                    <span class="ob-desc">兩者<strong>預設皆關閉</strong>；打開後工具列會出現圖示，點一下即可快速切換單手／漂浮／全寬</span>
+                    <span class="ob-desc">開關採高對比<strong>灰色關閉／翠綠開啟</strong>（預設皆關閉）；開啟後工具列按鈕具亮色啟用提示，一鍵切換單手／漂浮／全寬</span>
                   </div>
                   <div class="onboard-arrow" aria-hidden="true">→</div>
                   <div class="onboard-step">
@@ -701,7 +703,7 @@
                   </div>
                 </div>
               </div>
-              <p class="illus-note">預設<strong>不會</strong>塞進頂部工具列或 <code>[123]</code> 十字盤，維持版面清爽；你可完全依習慣只放常用那一個，或兩個都放。漂浮模式下按住底部把手可自由拖移，點把手右側圖示可立即貼回底部。</p>
+              <p class="illus-note">預設<strong>不會</strong>塞進頂部工具列或 <code>[123]</code> 十字盤，維持版面清爽。漂浮模式啟用預設貼齊螢幕底部並自動避讓全螢幕手勢列；按住底部把手可全螢幕自由拖移，點選把手縮放圖示可開啟<strong>四邊即時放大縮小框</strong>，點貼底圖示可一鍵回到原位。</p>
             </article>
           </div>
         </div>
@@ -811,9 +813,9 @@
                   <td data-label="效果說明">貼底 1:1 還原鍵盤高度與留白，依序完成 ① 注音 4×10 ＋ ② 英文 QWERTY 合併 48 下實盤採樣（切換不清空已測資料），建立 3×4 雙線性空間補償場並支援手動微調</td>
                 </tr>
                 <tr>
-                  <td class="swipe-card-title"><strong>單手模式 ＆ 漂浮模式（v1.5.35+）</strong></td>
-                  <td data-label="使用方式或設定路徑"><code>基本</code> 雙色直達條，或 <code>進階</code> → <code>中文輸入法、鍵盤尺寸與手感</code>；選用入口：開啟<strong>顯示「單手／漂浮模式」於頂部工具列</strong>，或至 <code>進階</code> → <code>八方向十字快捷鍵自訂（[123] 鍵）</code> 自由綁定方向</td>
-                  <td data-label="效果說明">預設皆不加入工具列與 <code>[123]</code> 快捷盤（自主啟用）。單手支援靠左／靠右與側邊 3 顆控制鈕（展開／翻轉／調整尺寸）；漂浮提供圓角懸浮卡與底部拖曳把手，背後 App 可透視點擊且免額外權限</td>
+                  <td class="swipe-card-title"><strong>單手模式 ＆ 漂浮模式（v1.5.35–1.5.40）</strong></td>
+                  <td data-label="使用方式或設定路徑"><code>基本</code> 雙色直達條，或 <code>進階</code> → <code>中文輸入法、鍵盤尺寸與手感</code>；選用入口：開啟<strong>顯示「單手／漂浮模式」於頂部工具列</strong>（灰關綠開高對比開關），或至 <code>進階</code> → <code>八方向十字快捷鍵自訂（[123] 鍵）</code> 自由綁定方向</td>
+                  <td data-label="效果說明">預設皆不加入工具列與 <code>[123]</code> 快捷盤（自主啟用）。單手記憶慣用左／右手邊與側邊 3 顆控制鈕（展開／翻轉／調整尺寸）；漂浮啟用預設貼齊螢幕底部並自動避讓全螢幕手勢列，支援全螢幕自由拖移、四邊即時放大縮小框、背後點擊穿透且免額外權限</td>
                 </tr>
                 <tr>
                   <td class="swipe-card-title"><strong>八方向十字快捷盤</strong></td>
