@@ -8,7 +8,7 @@
   <title>鍵盤漫遊 Keyboard-Wander — 鍵盤零聯網・預設離線抗量子隱私輸入法</title>
   <meta name="description" content="鍵盤漫遊（Keyboard-Wander）是為極致隱私打造的純原生 Android 輸入法：注音、拼音、雙拼、五筆畫、中英滑行、8 方向智慧邊界感應、離線語音、草書手寫與即時翻譯；鍵盤核心物理零聯網、預設離線、零廣告、抗量子雙簽章驗證。" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-  <link rel="stylesheet" href="/styles.css?v=20261226-betajoin" />
+  <link rel="stylesheet" href="/styles.css?v=20261226-mobilenav" />
 </head>
 <body>
   <div class="beta-banner" role="region" aria-label="封閉測試更新公告">
@@ -44,9 +44,38 @@
         <a href="#support">支持開發</a>
         <a href="#contact">聯絡我們</a>
       </nav>
-      <button id="themeToggle" class="theme-btn" type="button" aria-label="切換海鹽薄荷淺色與深海靜青深色">深海靜青</button>
+      <div class="nav-actions">
+        <button id="themeToggle" class="theme-btn" type="button" aria-label="切換海鹽薄荷淺色與深海靜青深色">深海靜青</button>
+        <button id="mobileMenuBtn" class="mobile-menu-btn" type="button" aria-label="開啟快速導覽選單" aria-expanded="false" aria-controls="mobileNavDrawer">
+          <span class="hamburger-bar" aria-hidden="true"></span>
+          <span class="hamburger-bar" aria-hidden="true"></span>
+          <span class="hamburger-bar" aria-hidden="true"></span>
+        </button>
+      </div>
     </div>
   </header>
+
+  <div id="mobileNavDrawer" class="mobile-nav-drawer" hidden role="dialog" aria-modal="true" aria-label="快速導覽選單">
+    <div class="mobile-nav-panel">
+      <div class="mobile-nav-head">
+        <span class="mobile-nav-title">快速跳轉區域</span>
+        <button id="mobileMenuClose" class="mobile-nav-close" type="button" aria-label="關閉導覽選單">✕</button>
+      </div>
+      <nav class="mobile-nav-grid" aria-label="手機版快速導覽">
+        <a href="#screenshots">畫面預覽</a>
+        <a href="#features">產品特色</a>
+        <a href="#security">抗量子安全</a>
+        <a href="#offline-ai">離線語音與手寫</a>
+        <a href="#inputs">輸入方式</a>
+        <a href="#download" class="is-highlight">加入封測／下載</a>
+        <a href="#guide">操作教學</a>
+        <a href="#dict-guide">自動／手動詞庫</a>
+        <a href="#haptic-alert-guide">打錯震動與系統設定</a>
+        <a href="#support">支持開發</a>
+        <a href="#contact">聯絡我們</a>
+      </nav>
+    </div>
+  </div>
 
   <main>
     <!-- Hero -->
@@ -1470,7 +1499,7 @@
     <div id="lightboxCaption" class="lightbox-caption"></div>
   </div>
 
-  <script src="/app.js?v=20261224-kofifloat"></script>
+  <script src="/app.js?v=20261226-mobilenav"></script>
   <script src="https://storage.ko-fi.com/cdn/scripts/overlay-widget.js" referrerpolicy="no-referrer" defer></script>
   <script src="https://storage.ko-fi.com/cdn/widget/Widget_2.js" referrerpolicy="no-referrer" defer></script>
   <script src="/kofi-init.js?v=20261224-5" defer></script>

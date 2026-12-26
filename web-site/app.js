@@ -23,6 +23,49 @@
     });
   }
 
+  // 1a. Mobile Hamburger Quick-Jump Menu (<= 860px)
+  const mobileMenuBtn = document.getElementById("mobileMenuBtn");
+  const mobileNavDrawer = document.getElementById("mobileNavDrawer");
+  const mobileMenuClose = document.getElementById("mobileMenuClose");
+  if (mobileMenuBtn && mobileNavDrawer) {
+    const closeMobileNav = (restoreFocus = false) => {
+      if (mobileNavDrawer.hidden) return;
+      mobileNavDrawer.hidden = true;
+      mobileMenuBtn.classList.remove("is-open");
+      mobileMenuBtn.setAttribute("aria-expanded", "false");
+      mobileMenuBtn.setAttribute("aria-label", "開啟快速導覽選單");
+      document.body.style.overflow = "";
+      if (restoreFocus) mobileMenuBtn.focus();
+    };
+    const openMobileNav = () => {
+      mobileNavDrawer.hidden = false;
+      mobileMenuBtn.classList.add("is-open");
+      mobileMenuBtn.setAttribute("aria-expanded", "true");
+      mobileMenuBtn.setAttribute("aria-label", "關閉快速導覽選單");
+      document.body.style.overflow = "hidden";
+      if (mobileMenuClose) mobileMenuClose.focus();
+    };
+    mobileMenuBtn.addEventListener("click", () => {
+      if (mobileNavDrawer.hidden) openMobileNav();
+      else closeMobileNav(true);
+    });
+    if (mobileMenuClose) {
+      mobileMenuClose.addEventListener("click", () => closeMobileNav(true));
+    }
+    mobileNavDrawer.addEventListener("click", (e) => {
+      if (e.target === mobileNavDrawer) closeMobileNav(true);
+    });
+    mobileNavDrawer.querySelectorAll("a[href^='#']").forEach((link) => {
+      link.addEventListener("click", () => closeMobileNav(false));
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !mobileNavDrawer.hidden) closeMobileNav(true);
+    });
+    window.addEventListener("resize", () => {
+      if (window.innerWidth > 860 && !mobileNavDrawer.hidden) closeMobileNav(false);
+    });
+  }
+
   // 1b. Screenshot Lightbox Gallery
   const lightbox = document.getElementById("shotLightbox");
   const lightboxImg = document.getElementById("lightboxImg");
