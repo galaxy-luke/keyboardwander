@@ -55,6 +55,15 @@ enum fk_key_flags {
   FK_FLAG_NO_ORDER_TOLERANCE = 1u << 7,    /* Disable Daqian 41-key Track R out-of-order tolerance */
   FK_FLAG_NO_SEGMENT_EDIT = 1u << 8,       /* Disable ReadingGrid interactive segment editing */
   FK_FLAG_NO_FIRST_SYMBOL_ASSOC = 1u << 9, /* Disable 1st-symbol context-aware association */
+  FK_FLAG_REPAIR_LEVEL_SHIFT = 10u,        /* Bit offset for 2-bit Daqian neighbor repair level */
+  FK_FLAG_REPAIR_LEVEL_MASK = 3u << 10,    /* 0=Off, 1=Conservative, 2=Balanced, 3=Aggressive */
+};
+
+enum fk_zhuyin_repair_level {
+  FK_ZHUYIN_REPAIR_OFF = 0u,
+  FK_ZHUYIN_REPAIR_CONSERVATIVE = 1u,
+  FK_ZHUYIN_REPAIR_BALANCED = 2u,
+  FK_ZHUYIN_REPAIR_AGGRESSIVE = 3u,
 };
 
 enum fk_pinyin_scheme {
@@ -156,7 +165,9 @@ typedef struct fk_response {
   const char* segmented_reading_text;  /* '|'-separated readings, e.g. "ㄐㄧㄣ|ㄊㄧㄢ|ㄊㄧㄢ|ㄑㄧˋ" */
   uint32_t segmented_reading_len;
   uint8_t segment_edit_active;         /* 1 if user is actively editing a segment */
-  uint8_t _resp_pad[3];
+  uint8_t invalid_syllable_alert;      /* 1 if completed Zhuyin syllable had no valid char (one-shot) */
+  uint8_t neighbor_repaired;           /* 1 if neighbor mis-tap repair rescued/improved a syllable */
+  uint8_t _resp_pad[1];
 } fk_response_t;
 
 typedef enum fk_style_profile {

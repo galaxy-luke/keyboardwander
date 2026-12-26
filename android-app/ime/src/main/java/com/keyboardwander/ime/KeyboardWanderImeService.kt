@@ -167,6 +167,7 @@ class KeyboardWanderImeService : InputMethodService() {
     private lateinit var resizeOverlay: KeyboardResizeOverlayView
     private lateinit var compactVoiceStrip: CompactVoiceStripView
     private lateinit var oneHandedRail: OneHandedSideRailView
+    private lateinit var oneHandedDockRow: LinearLayout
     private lateinit var floatingHandleBar: FloatingDragHandleBarView
     private lateinit var floatingResizeOverlay: FloatingResizeOverlayView
     private lateinit var bottomSpacer: View
@@ -248,6 +249,7 @@ class KeyboardWanderImeService : InputMethodService() {
     private var liveFloatingOffsetXPxF: Float = 0f
     private var liveFloatingOffsetYPxF: Float = 0f
     private var liveFloatingWidthPctF: Float = 78f
+    private var liveOneHandedWidthPctF: Float = 80f
     private var liveFloatingHeightPctF: Float = 100f
     private var floatingResizeOpen: Boolean = false
     private var lastEffectiveLayoutMode: KeyboardLayoutModeMath.EffectiveLayoutMode =
@@ -633,6 +635,11 @@ class KeyboardWanderImeService : InputMethodService() {
     private val sessionNonceGen = AtomicLong(SystemClock.elapsedRealtime().coerceAtLeast(1L) shl 16)
     private var voiceTempShowKeyboard: Boolean = false
     private var voiceJustUsedInSession: Boolean = false
+    private var bopomofoPillAlertActive: Boolean = false
+    private val bopomofoPillAlertResetRunnable = Runnable {
+        restoreBopomofoPillNormalBorder()
+    }
+
     private val autoDictLearner = AutoDictLearner()
     private val typingStitchFlushRunnable = Runnable {
         if (!hasActiveComposing) {
@@ -1047,7 +1054,7 @@ class KeyboardWanderImeService : InputMethodService() {
             setTransparentOverlayMode(true)
             bottomStripTopProvider = {
                 if (::imeStack.isInitialized && ::rootContainer.isInitialized) {
-                    imeStack.top + rootContainer.top
+                    rootContainerTopInWindow()
                 } else {
                     height
                 }
@@ -1864,7 +1871,14 @@ class KeyboardWanderImeService : InputMethodService() {
                 }
 
                 override fun onOpenResize() {
-                    openResizeOverlay()
+                    val eff = effectiveLayoutMode()
+                    if (eff == KeyboardLayoutModeMath.EffectiveLayoutMode.ONE_HANDED_LEFT ||
+                        eff == KeyboardLayoutModeMath.EffectiveLayoutMode.ONE_HANDED_RIGHT
+                    ) {
+                        setFloatingResizeOpen(!floatingResizeOpen)
+                    } else {
+                        openResizeOverlay()
+                    }
                 }
             }
         }
@@ -1906,20 +1920,63 @@ class KeyboardWanderImeService : InputMethodService() {
             visibility = View.GONE
             listener = object : FloatingResizeOverlayView.Listener {
                 override fun onAdjustSize(widthDeltaPct: Int, heightDeltaPct: Int) {
-                    applyFloatingSizeValues(
-                        newWidthPct = (liveFloatingWidthPctF + widthDeltaPct).toInt(),
-                        newHeightPct = (liveFloatingHeightPctF + heightDeltaPct).toInt(),
-                        persist = true,
-                    )
+                    val eff = effectiveLayoutMode()
+                    if (eff == KeyboardLayoutModeMath.EffectiveLayoutMode.ONE_HANDED_LEFT ||
+                        eff == KeyboardLayoutModeMath.EffectiveLayoutMode.ONE_HANDED_RIGHT
+                    ) {
+                        applyOneHandedSizeValues(
+                            newWidthPct = (liveOneHandedWidthPctF + widthDeltaPct).toInt(),
+                            newHeightPct = (liveFloatingHeightPctF + heightDeltaPct).toInt(),
+                            persist = true,
+                        )
+                    } else {
+                        applyFloatingSizeValues(
+                            newWidthPct = (liveFloatingWidthPctF + widthDeltaPct).toInt(),
+                            newHeightPct = (liveFloatingHeightPctF + heightDeltaPct).toInt(),
+                            persist = true,
+                        )
+                    }
                 }
 
                 override fun onSizeDragDelta(edge: FloatingResizeOverlayView.Edge, dxPx: Float, dyPx: Float) {
-                    if (effectiveLayoutMode() != KeyboardLayoutModeMath.EffectiveLayoutMode.FLOATING) return
+                    val eff = effectiveLayoutMode()
                     val winW = (if (imeWindowRoot.width > 0) imeWindowRoot.width else resources.displayMetrics.widthPixels)
                         .coerceAtLeast(1)
                     val d = resources.displayMetrics.density.coerceAtLeast(0.5f)
                     val availW = (winW - systemCutoutLeftPx - systemCutoutRightPx).coerceAtLeast(1)
                     val refKBH = (260f * d).coerceAtLeast(1f)
+                    if (eff == KeyboardLayoutModeMath.EffectiveLayoutMode.ONE_HANDED_LEFT ||
+                        eff == KeyboardLayoutModeMath.EffectiveLayoutMode.ONE_HANDED_RIGHT
+                    ) {
+                        val prevWF = liveOneHandedWidthPctF
+                        val prevHF = liveFloatingHeightPctF
+                        when (edge) {
+                            FloatingResizeOverlayView.Edge.LEFT -> {
+                                liveOneHandedWidthPctF = (prevWF - (dxPx / availW) * 100f).coerceIn(
+                                    KeyboardWanderPrefs.ONE_HANDED_WIDTH_MIN.toFloat(),
+                                    KeyboardWanderPrefs.ONE_HANDED_WIDTH_MAX.toFloat(),
+                                )
+                            }
+                            FloatingResizeOverlayView.Edge.RIGHT -> {
+                                liveOneHandedWidthPctF = (prevWF + (dxPx / availW) * 100f).coerceIn(
+                                    KeyboardWanderPrefs.ONE_HANDED_WIDTH_MIN.toFloat(),
+                                    KeyboardWanderPrefs.ONE_HANDED_WIDTH_MAX.toFloat(),
+                                )
+                            }
+                            FloatingResizeOverlayView.Edge.TOP -> {
+                                liveFloatingHeightPctF = (prevHF - (dyPx / refKBH) * 100f).coerceIn(75f, 140f)
+                            }
+                            FloatingResizeOverlayView.Edge.BOTTOM -> Unit
+                        }
+                        applyOneHandedSizeValues(
+                            newWidthPct = kotlin.math.round(liveOneHandedWidthPctF).toInt(),
+                            newHeightPct = kotlin.math.round(liveFloatingHeightPctF).toInt(),
+                            persist = false,
+                            resetFloatAccumulators = false,
+                        )
+                        return
+                    }
+                    if (eff != KeyboardLayoutModeMath.EffectiveLayoutMode.FLOATING) return
                     val prevWF = liveFloatingWidthPctF
                     val prevHF = liveFloatingHeightPctF
                     when (edge) {
@@ -1960,13 +2017,25 @@ class KeyboardWanderImeService : InputMethodService() {
                 }
 
                 override fun onSizeDragFinished() {
-                    applyFloatingSizeValues(
-                        newWidthPct = kotlin.math.round(liveFloatingWidthPctF).toInt(),
-                        newHeightPct = kotlin.math.round(liveFloatingHeightPctF).toInt(),
-                        persist = true,
-                        resetFloatAccumulators = true,
-                    )
-                    persistFloatingOffsets()
+                    val eff = effectiveLayoutMode()
+                    if (eff == KeyboardLayoutModeMath.EffectiveLayoutMode.ONE_HANDED_LEFT ||
+                        eff == KeyboardLayoutModeMath.EffectiveLayoutMode.ONE_HANDED_RIGHT
+                    ) {
+                        applyOneHandedSizeValues(
+                            newWidthPct = kotlin.math.round(liveOneHandedWidthPctF).toInt(),
+                            newHeightPct = kotlin.math.round(liveFloatingHeightPctF).toInt(),
+                            persist = true,
+                            resetFloatAccumulators = true,
+                        )
+                    } else {
+                        applyFloatingSizeValues(
+                            newWidthPct = kotlin.math.round(liveFloatingWidthPctF).toInt(),
+                            newHeightPct = kotlin.math.round(liveFloatingHeightPctF).toInt(),
+                            persist = true,
+                            resetFloatAccumulators = true,
+                        )
+                        persistFloatingOffsets()
+                    }
                 }
 
                 override fun onDone() {
@@ -2127,6 +2196,24 @@ class KeyboardWanderImeService : InputMethodService() {
                 },
             )
         }
+        oneHandedDockRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(Color.TRANSPARENT)
+            addView(
+                rootContainer,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ),
+            )
+            addView(
+                oneHandedRail,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                ),
+            )
+        }
         imeStack = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.TRANSPARENT)
@@ -2138,7 +2225,7 @@ class KeyboardWanderImeService : InputMethodService() {
                 ),
             )
             addView(
-                rootContainer,
+                oneHandedDockRow,
                 LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -2152,14 +2239,6 @@ class KeyboardWanderImeService : InputMethodService() {
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 android.view.Gravity.BOTTOM,
-            ),
-        )
-        imeWindowRoot.addView(
-            oneHandedRail,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM or Gravity.END,
             ),
         )
         imeWindowRoot.addView(
@@ -2184,27 +2263,24 @@ class KeyboardWanderImeService : InputMethodService() {
             val oldW = oldRight - oldLeft
             val newH = bottom - top
             val oldH = oldBottom - oldTop
-            if (newH > 0 && (newH != oldH || newW != oldW)) {
+            if (newH > 0 && (newH != oldH || newW != oldW || left != oldLeft || top != oldTop)) {
                 val eff = effectiveLayoutMode()
-                if (eff == KeyboardLayoutModeMath.EffectiveLayoutMode.ONE_HANDED_LEFT ||
-                    eff == KeyboardLayoutModeMath.EffectiveLayoutMode.ONE_HANDED_RIGHT
-                ) {
-                    val rlp = oneHandedRail.layoutParams as? FrameLayout.LayoutParams
-                    if (rlp != null && rlp.height != newH) {
-                        rlp.height = newH
-                        oneHandedRail.layoutParams = rlp
-                    }
-                } else if (eff == KeyboardLayoutModeMath.EffectiveLayoutMode.FLOATING) {
+                if (eff == KeyboardLayoutModeMath.EffectiveLayoutMode.FLOATING) {
                     if (newH != oldH) {
                         updateFloatingLayoutPosition(clampOffsets = true)
                     }
+                    syncFloatingResizeOverlayBounds()
+                } else if (eff == KeyboardLayoutModeMath.EffectiveLayoutMode.ONE_HANDED_LEFT ||
+                    eff == KeyboardLayoutModeMath.EffectiveLayoutMode.ONE_HANDED_RIGHT
+                ) {
                     syncFloatingResizeOverlayBounds()
                 }
             }
         }
         imeStack.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+            val eff = effectiveLayoutMode()
             if ((left != oldLeft || top != oldTop || right != oldRight || bottom != oldBottom) &&
-                effectiveLayoutMode() == KeyboardLayoutModeMath.EffectiveLayoutMode.FLOATING
+                eff != KeyboardLayoutModeMath.EffectiveLayoutMode.NORMAL
             ) {
                 syncFloatingResizeOverlayBounds()
             }
@@ -2258,11 +2334,21 @@ class KeyboardWanderImeService : InputMethodService() {
         return imeWindowRoot
     }
 
+    private fun rootContainerLeftInWindow(): Int {
+        val rowLeft = if (::oneHandedDockRow.isInitialized) oneHandedDockRow.left else 0
+        return imeStack.left + rowLeft + rootContainer.left
+    }
+
+    private fun rootContainerTopInWindow(): Int {
+        val rowTop = if (::oneHandedDockRow.isInitialized) oneHandedDockRow.top else 0
+        return imeStack.top + rowTop + rootContainer.top
+    }
+
     override fun onComputeInsets(outInsets: Insets) {
         super.onComputeInsets(outInsets)
         if (!::imeStack.isInitialized || !::rootContainer.isInitialized) return
         val effMode = effectiveLayoutMode()
-        val kbTop = imeStack.top + rootContainer.top
+        val kbTop = rootContainerTopInWindow()
         if (fullScreenHandwriting && handwritingOpen) {
             outInsets.contentTopInsets = kbTop
             outInsets.visibleTopInsets = kbTop
@@ -2275,8 +2361,8 @@ class KeyboardWanderImeService : InputMethodService() {
             outInsets.contentTopInsets = imeWindowRoot.height
             outInsets.visibleTopInsets = imeWindowRoot.height
             outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
-            val cardLeft = imeStack.left + rootContainer.left
-            val cardTop = imeStack.top + rootContainer.top
+            val cardLeft = rootContainerLeftInWindow()
+            val cardTop = rootContainerTopInWindow()
             val pad = if (floatingResizeOpen) (12f * resources.displayMetrics.density).toInt() else 0
             outInsets.touchableRegion.set(
                 (cardLeft - pad).coerceAtLeast(0),
@@ -2394,12 +2480,7 @@ class KeyboardWanderImeService : InputMethodService() {
         }
         resizeOverlay.applyTheme(palette)
         if (::bopomofoPillScroll.isInitialized) {
-            val borderPx = (1f * resources.displayMetrics.density).toInt().coerceAtLeast(1)
-            val pillColors = SegmentEditUiHelper.resolveBopomofoPillColors(palette)
-            (bopomofoPillScroll.background as? GradientDrawable)?.apply {
-                setColor(pillColors.fillColor)
-                setStroke(borderPx, pillColors.borderColor)
-            }
+            restoreBopomofoPillNormalBorder()
             lastBopomofoRenderKey = ""
             if (bopomofoPillScroll.visibility == View.VISIBLE) {
                 updateBopomofoReading(
@@ -2937,6 +3018,7 @@ class KeyboardWanderImeService : InputMethodService() {
     }
 
     override fun onDestroy() {
+        mainHandler.removeCallbacks(bopomofoPillAlertResetRunnable)
         flushPendingBoostsAsync()
         if (userUnlockedReceiverRegistered) {
             runCatching { unregisterReceiver(userUnlockedReceiver) }
@@ -3169,6 +3251,7 @@ class KeyboardWanderImeService : InputMethodService() {
             compactVoiceActive = useCompactVoice,
         )
         if (!shouldShow) {
+            restoreBopomofoPillNormalBorder()
             val wasVisible = bopomofoPillScroll.visibility == View.VISIBLE
             if (bopomofoPillScroll.visibility != View.INVISIBLE) {
                 bopomofoPillScroll.visibility = View.INVISIBLE
@@ -3270,6 +3353,49 @@ class KeyboardWanderImeService : InputMethodService() {
         if (::bopomofoOverlayBar.isInitialized) {
             bopomofoOverlayBar.requestLayout()
             bopomofoOverlayBar.invalidate()
+        }
+    }
+
+    private fun restoreBopomofoPillNormalBorder() {
+        mainHandler.removeCallbacks(bopomofoPillAlertResetRunnable)
+        bopomofoPillAlertActive = false
+        if (!::bopomofoPillScroll.isInitialized) return
+        val borderPx = (1f * resources.displayMetrics.density).toInt().coerceAtLeast(1)
+        val pillColors = SegmentEditUiHelper.resolveBopomofoPillColors(activePaletteCache)
+        (bopomofoPillScroll.background as? GradientDrawable)?.apply {
+            setColor(pillColors.fillColor)
+            setStroke(borderPx, pillColors.borderColor)
+        }
+        bopomofoPillScroll.invalidate()
+    }
+
+    private fun flashBopomofoPillInvalidBorder() {
+        if (!::bopomofoPillScroll.isInitialized || bopomofoPillScroll.visibility != View.VISIBLE) return
+        mainHandler.removeCallbacks(bopomofoPillAlertResetRunnable)
+        bopomofoPillAlertActive = true
+        val alertStrokePx = (2.2f * resources.displayMetrics.density).toInt().coerceAtLeast(2)
+        val pillColors = SegmentEditUiHelper.resolveBopomofoPillColors(activePaletteCache)
+        val alertRed = 0xFFEF4444.toInt()
+        (bopomofoPillScroll.background as? GradientDrawable)?.apply {
+            setColor(pillColors.fillColor)
+            setStroke(alertStrokePx, alertRed)
+        }
+        bopomofoPillScroll.invalidate()
+        mainHandler.postDelayed(bopomofoPillAlertResetRunnable, 420L)
+    }
+
+    private fun triggerInvalidZhuyinSyllableAlerts() {
+        if (isPasswordField) return
+        val voiceBarVisible = ::voiceBar.isInitialized && voiceBar.visibility == View.VISIBLE
+        val voiceActive = voiceBarVisible &&
+            ::voiceController.isInitialized &&
+            (voiceController.state == VoiceContract.STATE_LISTENING ||
+                voiceController.state == VoiceContract.STATE_TRANSCRIBING)
+        if (::keyboardView.isInitialized) {
+            keyboardView.triggerInvalidSyllableAlert(suppressSound = voiceActive)
+        }
+        if (prefs.zhuyinInvalidAlertFlash) {
+            flashBopomofoPillInvalidBorder()
         }
     }
 
@@ -3420,12 +3546,21 @@ class KeyboardWanderImeService : InputMethodService() {
     }
 
     private fun setFloatingResizeOpen(open: Boolean) {
+        val eff = effectiveLayoutMode()
+        val isOneHanded = (eff == KeyboardLayoutModeMath.EffectiveLayoutMode.ONE_HANDED_LEFT ||
+            eff == KeyboardLayoutModeMath.EffectiveLayoutMode.ONE_HANDED_RIGHT)
+        val dockLeft = (eff == KeyboardLayoutModeMath.EffectiveLayoutMode.ONE_HANDED_LEFT)
         floatingResizeOpen = open
         if (open) {
             liveFloatingWidthPctF = prefs.floatingWidthPercent.toFloat()
+            liveOneHandedWidthPctF = prefs.oneHandedWidthPercent.toFloat()
             liveFloatingHeightPctF = prefs.heightPercent.toFloat()
             if (::floatingResizeOverlay.isInitialized) {
-                floatingResizeOverlay.updateReadout(prefs.floatingWidthPercent, prefs.heightPercent)
+                floatingResizeOverlay.setModeStyle(isOneHanded = isOneHanded, dockLeft = dockLeft)
+                floatingResizeOverlay.updateReadout(
+                    if (isOneHanded) prefs.oneHandedWidthPercent else prefs.floatingWidthPercent,
+                    prefs.heightPercent,
+                )
                 floatingResizeOverlay.visibility = View.VISIBLE
             }
             syncFloatingResizeOverlayBounds()
@@ -3435,7 +3570,10 @@ class KeyboardWanderImeService : InputMethodService() {
             }
         }
         if (::floatingHandleBar.isInitialized) {
-            floatingHandleBar.setResizeModeActive(open)
+            floatingHandleBar.setResizeModeActive(open && !isOneHanded)
+        }
+        if (::oneHandedRail.isInitialized) {
+            oneHandedRail.setResizeModeActive(open && isOneHanded)
         }
         if (::imeWindowRoot.isInitialized) {
             imeWindowRoot.requestLayout()
@@ -3445,6 +3583,40 @@ class KeyboardWanderImeService : InputMethodService() {
     private fun closeFloatingResizeOverlay() {
         if (floatingResizeOpen || (::floatingResizeOverlay.isInitialized && floatingResizeOverlay.visibility == View.VISIBLE)) {
             setFloatingResizeOpen(false)
+        }
+    }
+
+    private fun applyOneHandedSizeValues(
+        newWidthPct: Int,
+        newHeightPct: Int,
+        persist: Boolean,
+        resetFloatAccumulators: Boolean = true,
+    ) {
+        val clampedW = newWidthPct.coerceIn(
+            KeyboardWanderPrefs.ONE_HANDED_WIDTH_MIN,
+            KeyboardWanderPrefs.ONE_HANDED_WIDTH_MAX,
+        )
+        val clampedH = newHeightPct.coerceIn(75, 140)
+        if (resetFloatAccumulators) {
+            liveOneHandedWidthPctF = clampedW.toFloat()
+            liveFloatingHeightPctF = clampedH.toFloat()
+        }
+        val sizeChanged = (prefs.oneHandedWidthPercent != clampedW || prefs.heightPercent != clampedH)
+        prefs = prefs.copy(oneHandedWidthPercent = clampedW, heightPercent = clampedH)
+        if (::floatingResizeOverlay.isInitialized) {
+            floatingResizeOverlay.updateReadout(clampedW, clampedH)
+        }
+        if (sizeChanged || resetFloatAccumulators || persist) {
+            syncBodyPanelHeights(resolveBodyPanelHeightPx())
+            applyLayoutModeChrome(force = true)
+            syncFloatingResizeOverlayBounds()
+        }
+        if (persist) {
+            ioExecutor.execute {
+                KeyboardWanderPrefs.updateAtomic(this@KeyboardWanderImeService) { cur ->
+                    cur.copy(oneHandedWidthPercent = clampedW, heightPercent = clampedH)
+                }
+            }
         }
     }
 
@@ -3487,8 +3659,8 @@ class KeyboardWanderImeService : InputMethodService() {
         val cardW = rootContainer.width
         val cardH = rootContainer.height
         if (cardW <= 0 || cardH <= 0) return
-        val left = imeStack.left + rootContainer.left
-        val top = imeStack.top + rootContainer.top
+        val left = rootContainerLeftInWindow()
+        val top = rootContainerTopInWindow()
         val lp = (floatingResizeOverlay.layoutParams as? FrameLayout.LayoutParams)
             ?: FrameLayout.LayoutParams(cardW, cardH, Gravity.TOP or Gravity.START)
         if (lp.width != cardW || lp.height != cardH || lp.leftMargin != left || lp.topMargin != top) {
@@ -3497,7 +3669,9 @@ class KeyboardWanderImeService : InputMethodService() {
             lp.gravity = Gravity.TOP or Gravity.START
             lp.leftMargin = left
             lp.topMargin = top
-            floatingResizeOverlay.layoutParams = lp
+            floatingResizeOverlay.post {
+                floatingResizeOverlay.layoutParams = lp
+            }
         }
     }
 
@@ -3631,7 +3805,7 @@ class KeyboardWanderImeService : InputMethodService() {
 
         // Full-screen transparent window ONLY in floating mode (split-screen & HyperOS safe via MATCH_PARENT + inputArea)
         applyImeWindowFloatingBounds(isFloating)
-        if (!isFloating) {
+        if (!isFloating && !isOneHanded) {
             closeFloatingResizeOverlay()
         }
 
@@ -3646,13 +3820,24 @@ class KeyboardWanderImeService : InputMethodService() {
                 if (rootContainer.paddingLeft != systemCutoutLeftPx || rootContainer.paddingRight != systemCutoutRightPx) {
                     rootContainer.setPadding(systemCutoutLeftPx, 0, systemCutoutRightPx, 0)
                 }
-                if (::bopomofoOverlayBar.isInitialized &&
-                    (bopomofoOverlayBar.paddingLeft != systemCutoutLeftPx || bopomofoOverlayBar.paddingRight != systemCutoutRightPx)
-                ) {
-                    bopomofoOverlayBar.setPadding(systemCutoutLeftPx, 0, systemCutoutRightPx, 0)
+                if (::bopomofoOverlayBar.isInitialized) {
+                    if (bopomofoOverlayBar.paddingLeft != systemCutoutLeftPx || bopomofoOverlayBar.paddingRight != systemCutoutRightPx) {
+                        bopomofoOverlayBar.setPadding(systemCutoutLeftPx, 0, systemCutoutRightPx, 0)
+                    }
+                    val blp = bopomofoOverlayBar.layoutParams as? LinearLayout.LayoutParams
+                    if (blp != null && (blp.leftMargin != 0 || blp.rightMargin != 0)) {
+                        blp.leftMargin = 0
+                        blp.rightMargin = 0
+                        bopomofoOverlayBar.layoutParams = blp
+                    }
                 }
                 if (::oneHandedRail.isInitialized && oneHandedRail.visibility != View.GONE) {
                     oneHandedRail.visibility = View.GONE
+                }
+                val rcLp = rootContainer.layoutParams as? LinearLayout.LayoutParams
+                if (rcLp != null && rcLp.width != LinearLayout.LayoutParams.MATCH_PARENT) {
+                    rcLp.width = LinearLayout.LayoutParams.MATCH_PARENT
+                    rootContainer.layoutParams = rcLp
                 }
                 val lp = (imeStack.layoutParams as? FrameLayout.LayoutParams)
                     ?: FrameLayout.LayoutParams(
@@ -3678,11 +3863,6 @@ class KeyboardWanderImeService : InputMethodService() {
                 if (rootContainer.paddingLeft != 0 || rootContainer.paddingRight != 0) {
                     rootContainer.setPadding(0, 0, 0, 0)
                 }
-                if (::bopomofoOverlayBar.isInitialized &&
-                    (bopomofoOverlayBar.paddingLeft != 0 || bopomofoOverlayBar.paddingRight != 0)
-                ) {
-                    bopomofoOverlayBar.setPadding(0, 0, 0, 0)
-                }
                 val winW = if (imeWindowRoot.width > 0) imeWindowRoot.width else resources.displayMetrics.widthPixels
                 val availW = (winW - systemCutoutLeftPx - systemCutoutRightPx).coerceAtLeast(1)
                 val geo = KeyboardLayoutModeMath.computeOneHandedGeometry(
@@ -3692,57 +3872,106 @@ class KeyboardWanderImeService : InputMethodService() {
                     minRailWidthPx = (48f * d).toInt(),
                 )
                 val lp = (imeStack.layoutParams as? FrameLayout.LayoutParams)
-                    ?: FrameLayout.LayoutParams(geo.cardWidthPx, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM)
-                val wantGravity = Gravity.BOTTOM or (if (dockLeft) Gravity.START else Gravity.END)
-                val wantLeft = if (dockLeft) systemCutoutLeftPx else 0
-                val wantRight = if (dockLeft) 0 else systemCutoutRightPx
-                if (lp.width != geo.cardWidthPx || lp.gravity != wantGravity ||
-                    lp.leftMargin != wantLeft || lp.rightMargin != wantRight || lp.topMargin != 0 || lp.bottomMargin != 0
+                    ?: FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.WRAP_CONTENT,
+                        Gravity.BOTTOM,
+                    )
+                if (lp.width != FrameLayout.LayoutParams.MATCH_PARENT || lp.gravity != Gravity.BOTTOM ||
+                    lp.leftMargin != systemCutoutLeftPx || lp.rightMargin != systemCutoutRightPx ||
+                    lp.topMargin != 0 || lp.bottomMargin != 0
                 ) {
-                    lp.width = geo.cardWidthPx
+                    lp.width = FrameLayout.LayoutParams.MATCH_PARENT
                     lp.height = FrameLayout.LayoutParams.WRAP_CONTENT
-                    lp.gravity = wantGravity
-                    lp.setMargins(wantLeft, 0, wantRight, 0)
+                    lp.gravity = Gravity.BOTTOM
+                    lp.setMargins(systemCutoutLeftPx, 0, systemCutoutRightPx, 0)
                     imeStack.layoutParams = lp
                 }
-                if (::oneHandedRail.isInitialized) {
+                if (::oneHandedDockRow.isInitialized && ::oneHandedRail.isInitialized) {
+                    // Place rail and rootContainer side-by-side in oneHandedDockRow so
+                    // oneHandedRail's MATCH_PARENT height ALWAYS equals rootContainer's exact height
+                    // in the same measure pass (zero overhang when switching 5-row Zhuyin <-> 4-row 123!).
+                    val wantFirstChild: View = if (dockLeft) rootContainer else oneHandedRail
+                    if (oneHandedDockRow.childCount >= 2 && oneHandedDockRow.getChildAt(0) !== wantFirstChild) {
+                        oneHandedDockRow.removeAllViews()
+                        if (dockLeft) {
+                            oneHandedDockRow.addView(rootContainer)
+                            oneHandedDockRow.addView(oneHandedRail)
+                        } else {
+                            oneHandedDockRow.addView(oneHandedRail)
+                            oneHandedDockRow.addView(rootContainer)
+                        }
+                    }
+                    val wantCardW = if (geo.showRail) geo.cardWidthPx else LinearLayout.LayoutParams.MATCH_PARENT
+                    val rcLp = (rootContainer.layoutParams as? LinearLayout.LayoutParams)
+                        ?: LinearLayout.LayoutParams(wantCardW, LinearLayout.LayoutParams.WRAP_CONTENT)
+                    if (rcLp.width != wantCardW || rcLp.height != LinearLayout.LayoutParams.WRAP_CONTENT) {
+                        rcLp.width = wantCardW
+                        rcLp.height = LinearLayout.LayoutParams.WRAP_CONTENT
+                        rootContainer.layoutParams = rcLp
+                    }
                     oneHandedRail.setDockedLeft(dockLeft)
                     val wantRailVis = if (geo.showRail) View.VISIBLE else View.GONE
                     if (oneHandedRail.visibility != wantRailVis) oneHandedRail.visibility = wantRailVis
-                    val rlp = (oneHandedRail.layoutParams as? FrameLayout.LayoutParams)
-                        ?: FrameLayout.LayoutParams(geo.railWidthPx, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM)
-                    val wantRailGravity = Gravity.BOTTOM or (if (dockLeft) Gravity.END else Gravity.START)
-                    val wantRailLeft = if (dockLeft) 0 else systemCutoutLeftPx
-                    val wantRailRight = if (dockLeft) systemCutoutRightPx else 0
-                    val targetRailH = if (rootContainer.height > 0) rootContainer.height else FrameLayout.LayoutParams.WRAP_CONTENT
-                    if (rlp.width != geo.railWidthPx || rlp.height != targetRailH ||
-                        rlp.gravity != wantRailGravity || rlp.leftMargin != wantRailLeft || rlp.rightMargin != wantRailRight
-                    ) {
+                    val rlp = (oneHandedRail.layoutParams as? LinearLayout.LayoutParams)
+                        ?: LinearLayout.LayoutParams(geo.railWidthPx, LinearLayout.LayoutParams.MATCH_PARENT)
+                    if (rlp.width != geo.railWidthPx || rlp.height != LinearLayout.LayoutParams.MATCH_PARENT) {
                         rlp.width = geo.railWidthPx
-                        rlp.height = targetRailH
-                        rlp.gravity = wantRailGravity
-                        rlp.setMargins(wantRailLeft, 0, wantRailRight, 0)
+                        rlp.height = LinearLayout.LayoutParams.MATCH_PARENT
                         oneHandedRail.layoutParams = rlp
                     }
+                    val railSpace = if (geo.showRail) geo.railWidthPx else 0
+                    if (::bopomofoOverlayBar.isInitialized) {
+                        if (bopomofoOverlayBar.paddingLeft != 0 || bopomofoOverlayBar.paddingRight != 0) {
+                            bopomofoOverlayBar.setPadding(0, 0, 0, 0)
+                        }
+                        val blp = bopomofoOverlayBar.layoutParams as? LinearLayout.LayoutParams
+                        val wantBLeft = if (dockLeft) 0 else railSpace
+                        val wantBRight = if (dockLeft) railSpace else 0
+                        if (blp != null && (blp.leftMargin != wantBLeft || blp.rightMargin != wantBRight)) {
+                            blp.leftMargin = wantBLeft
+                            blp.rightMargin = wantBRight
+                            bopomofoOverlayBar.layoutParams = blp
+                        }
+                    }
+                }
+                if (floatingResizeOpen && ::floatingResizeOverlay.isInitialized) {
+                    floatingResizeOverlay.setModeStyle(isOneHanded = true, dockLeft = dockLeft)
+                    floatingResizeOverlay.updateReadout(prefs.oneHandedWidthPercent, prefs.heightPercent)
+                    syncFloatingResizeOverlayBounds()
                 }
             }
             KeyboardLayoutModeMath.EffectiveLayoutMode.FLOATING -> {
                 if (rootContainer.paddingLeft != 0 || rootContainer.paddingRight != 0) {
                     rootContainer.setPadding(0, 0, 0, 0)
                 }
-                if (::bopomofoOverlayBar.isInitialized &&
-                    (bopomofoOverlayBar.paddingLeft != 0 || bopomofoOverlayBar.paddingRight != 0)
-                ) {
-                    bopomofoOverlayBar.setPadding(0, 0, 0, 0)
+                if (::bopomofoOverlayBar.isInitialized) {
+                    if (bopomofoOverlayBar.paddingLeft != 0 || bopomofoOverlayBar.paddingRight != 0) {
+                        bopomofoOverlayBar.setPadding(0, 0, 0, 0)
+                    }
+                    val blp = bopomofoOverlayBar.layoutParams as? LinearLayout.LayoutParams
+                    if (blp != null && (blp.leftMargin != 0 || blp.rightMargin != 0)) {
+                        blp.leftMargin = 0
+                        blp.rightMargin = 0
+                        bopomofoOverlayBar.layoutParams = blp
+                    }
                 }
                 if (::oneHandedRail.isInitialized && oneHandedRail.visibility != View.GONE) {
                     oneHandedRail.visibility = View.GONE
+                }
+                val rcLp = rootContainer.layoutParams as? LinearLayout.LayoutParams
+                if (rcLp != null && rcLp.width != LinearLayout.LayoutParams.MATCH_PARENT) {
+                    rcLp.width = LinearLayout.LayoutParams.MATCH_PARENT
+                    rootContainer.layoutParams = rcLp
                 }
                 if (modeChanged) {
                     liveFloatingOffsetXPxF = prefs.floatingOffsetXDp * d
                     liveFloatingOffsetYPxF = prefs.floatingOffsetYDp * d
                     liveFloatingWidthPctF = prefs.floatingWidthPercent.toFloat()
                     liveFloatingHeightPctF = prefs.heightPercent.toFloat()
+                    if (floatingResizeOpen && ::floatingResizeOverlay.isInitialized) {
+                        floatingResizeOverlay.setModeStyle(isOneHanded = false)
+                    }
                 }
                 updateFloatingLayoutPosition(clampOffsets = true)
                 syncFloatingResizeOverlayBounds()
@@ -5122,7 +5351,8 @@ class KeyboardWanderImeService : InputMethodService() {
                     recordLocalCommittedTail(" ")
                     return
                 }
-                val flags = if (mode == KeyboardMode.QWERTY_EN) NativeCoreEngine.FLAG_ENGLISH_MODE else 0
+                val flags = (if (mode == KeyboardMode.QWERTY_EN) NativeCoreEngine.FLAG_ENGLISH_MODE else 0) or
+                    (if (mode == KeyboardMode.DAQIAN_41) SegmentEditUiHelper.packRepairLevelFlag(prefs.zhuyinNeighborRepairLevel) else 0)
                 val resp = engine?.processKey(NativeCoreEngine.KEY_SPACE, ' '.code, normX, normY, tsMs, flags)
                 if (resp != null && resp.consumed) {
                     lastEmptySpaceMs = if (mode == KeyboardMode.QWERTY_EN && resp.committedText.endsWith(" ")) {
@@ -5198,6 +5428,7 @@ class KeyboardWanderImeService : InputMethodService() {
                         orderTolerance = prefs.zhuyinOrderTolerance,
                         segmentEditEnabled = prefs.zhuyinSegmentEditEnabled,
                         firstSymbolContextAssoc = prefs.zhuyinFirstSymbolContextAssoc,
+                        neighborRepairLevel = if (mode == KeyboardMode.DAQIAN_41) prefs.zhuyinNeighborRepairLevel else 0,
                     ) or
                     (if (if (mode == KeyboardMode.QWERTY_EN) (key.code in 'A'.code..'Z'.code) else (shiftState != ShiftState.OFF)) NativeCoreEngine.FLAG_SHIFT else 0) or
                     NativeCoreEngine.FLAG_HAS_COORDS
@@ -5431,6 +5662,11 @@ class KeyboardWanderImeService : InputMethodService() {
             if (hasActiveComposing != prevComposing && !enterIsNewlineMode) {
                 syncKeyboardLayout()
             }
+            if (resp.invalidSyllableAlert) {
+                triggerInvalidZhuyinSyllableAlerts()
+            } else if (bopomofoPillAlertActive) {
+                restoreBopomofoPillNormalBorder()
+            }
             return
         }
         if (resp.committedText.isNotEmpty()) {
@@ -5527,7 +5763,15 @@ class KeyboardWanderImeService : InputMethodService() {
             } else {
                 activeShortcutMatches = emptyList()
             }
+            if (resp.invalidSyllableAlert) {
+                triggerInvalidZhuyinSyllableAlerts()
+            } else if (bopomofoPillAlertActive) {
+                restoreBopomofoPillNormalBorder()
+            }
         } else {
+            if (bopomofoPillAlertActive) {
+                restoreBopomofoPillNormalBorder()
+            }
             activeShortcutMatches = emptyList()
             if (hasActiveComposing && resp.committedText.isEmpty()) {
                 ic.setComposingText("", 1)

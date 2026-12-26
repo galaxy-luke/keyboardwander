@@ -121,9 +121,9 @@ jobjectArray packResponseToStringArray(JNIEnv* env, const fk_response_t& resp) {
   if (!setStringElement(env, arr, 0, resp.committed_text, resp.committed_len)) return nullptr;
   if (!setStringElement(env, arr, 1, resp.composing_text, resp.composing_len)) return nullptr;
 
-  char meta[128];
+  char meta[144];
   int metaLen = std::snprintf(
-      meta, sizeof(meta), "%u,%u,%u,%u,%u,%u,%u,%u",
+      meta, sizeof(meta), "%u,%u,%u,%u,%u,%u,%u,%u,%u,%u",
       resp.cursor_utf16,
       resp.consumed,
       resp.armor_active,
@@ -131,7 +131,9 @@ jobjectArray packResponseToStringArray(JNIEnv* env, const fk_response_t& resp) {
       static_cast<unsigned>(resp.active_syllable_cursor),
       static_cast<unsigned>(resp.active_segment_utf16_start),
       static_cast<unsigned>(resp.active_segment_utf16_end),
-      static_cast<unsigned>(resp.segment_edit_active));
+      static_cast<unsigned>(resp.segment_edit_active),
+      static_cast<unsigned>(resp.invalid_syllable_alert),
+      static_cast<unsigned>(resp.neighbor_repaired));
   if (metaLen < 0) metaLen = 0;
   size_t safeMetaLen = (static_cast<size_t>(metaLen) < sizeof(meta))
                            ? static_cast<size_t>(metaLen)

@@ -10,12 +10,17 @@ import com.keyboardwander.ipc.VoiceContract
  */
 internal object SegmentEditUiHelper {
 
+    fun packRepairLevelFlag(level: Int): Int =
+        (level.coerceIn(0, 3) shl NativeCoreEngine.FLAG_REPAIR_LEVEL_SHIFT) and
+            NativeCoreEngine.FLAG_REPAIR_LEVEL_MASK
+
     fun buildZhuyinFeatureFlags(
         isZhuyinMode: Boolean,
         shorthandEnabled: Boolean,
         orderTolerance: Boolean,
         segmentEditEnabled: Boolean,
         firstSymbolContextAssoc: Boolean,
+        neighborRepairLevel: Int = 0,
     ): Int {
         if (!isZhuyinMode) return 0
         var flags = 0
@@ -23,6 +28,7 @@ internal object SegmentEditUiHelper {
         if (!orderTolerance) flags = flags or NativeCoreEngine.FLAG_NO_ORDER_TOLERANCE
         if (!segmentEditEnabled) flags = flags or NativeCoreEngine.FLAG_NO_SEGMENT_EDIT
         if (!firstSymbolContextAssoc) flags = flags or NativeCoreEngine.FLAG_NO_FIRST_SYMBOL_ASSOC
+        flags = flags or packRepairLevelFlag(neighborRepairLevel)
         return flags
     }
 

@@ -36,6 +36,37 @@ object KeySoundSynthesizer {
         return buildWav(pcm, SAMPLE_RATE)
     }
 
+    /**
+     * Royalty-free gentle two-step muted marimba reject tone (~62 ms) for invalid Zhuyin syllables.
+     * Distinct from mechanical key taps while staying soft and non-intrusive.
+     */
+    fun synthesizeInvalidAlertWav(): ByteArray {
+        val durationMs = 62
+        val n = (SAMPLE_RATE * durationMs) / 1000
+        val out = DoubleArray(n)
+        var phase1 = 0.0
+        var phase2 = 0.0
+        val splitIdx = (SAMPLE_RATE * 28) / 1000
+        for (i in 0 until n) {
+            val t = i.toDouble() / SAMPLE_RATE
+            val s1 = if (i < splitIdx) {
+                phase1 += 2.0 * PI * 480.0 / SAMPLE_RATE
+                (sin(phase1) * 0.72 + sin(phase1 * 2.0) * 0.14) * exp(-t * 95.0)
+            } else {
+                0.0
+            }
+            val t2 = t - 0.026
+            val s2 = if (t2 >= 0.0) {
+                phase2 += 2.0 * PI * 330.0 / SAMPLE_RATE
+                (sin(phase2) * 0.80 + sin(phase2 * 2.0) * 0.12) * exp(-t2 * 85.0)
+            } else {
+                0.0
+            }
+            out[i] = s1 + s2
+        }
+        return buildWav(finalizePcm(out, peakGain = 0.62), SAMPLE_RATE)
+    }
+
     fun buildWav(pcm16: ShortArray, sampleRate: Int = SAMPLE_RATE): ByteArray {
         val dataSize = pcm16.size * 2
         val buf = ByteBuffer.allocate(44 + dataSize).order(ByteOrder.LITTLE_ENDIAN)

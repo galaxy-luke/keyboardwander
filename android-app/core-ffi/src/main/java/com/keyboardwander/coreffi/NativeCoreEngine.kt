@@ -42,6 +42,8 @@ class NativeCoreEngine private constructor(
         val segmentedReadingText: String = "",
         val segmentEditActive: Boolean = false,
         val candidateMetas: List<CandidateMeta> = emptyList(),
+        val invalidSyllableAlert: Boolean = false,
+        val neighborRepaired: Boolean = false,
     )
 
     companion object {
@@ -76,6 +78,11 @@ class NativeCoreEngine private constructor(
         const val FLAG_NO_ORDER_TOLERANCE = 1 shl 7
         const val FLAG_NO_SEGMENT_EDIT = 1 shl 8
         const val FLAG_NO_FIRST_SYMBOL_ASSOC = 1 shl 9
+        const val FLAG_REPAIR_LEVEL_SHIFT = 10
+        const val FLAG_REPAIR_LEVEL_MASK = 3 shl 10
+
+        fun repairLevelFlag(level: Int): Int =
+            (level.coerceIn(0, 3) shl FLAG_REPAIR_LEVEL_SHIFT) and FLAG_REPAIR_LEVEL_MASK
 
         const val CAND_ZHUYIN_FULL = 0
         const val CAND_ZHUYIN_SHORTHAND = 1
@@ -286,6 +293,8 @@ class NativeCoreEngine private constructor(
         val activeSegmentUtf16Start = metaParts.getOrNull(5)?.toIntOrNull() ?: 0
         val activeSegmentUtf16End = metaParts.getOrNull(6)?.toIntOrNull() ?: 0
         val segmentEditActive = (metaParts.getOrNull(7)?.toIntOrNull() ?: 0) != 0
+        val invalidSyllableAlert = (metaParts.getOrNull(8)?.toIntOrNull() ?: 0) != 0
+        val neighborRepaired = (metaParts.getOrNull(9)?.toIntOrNull() ?: 0) != 0
         val readingText = raw.getOrNull(3).orEmpty()
         val segmentedReadingText = raw.getOrNull(4).orEmpty()
         val candMetaCsv = raw.getOrNull(5).orEmpty()
@@ -320,6 +329,8 @@ class NativeCoreEngine private constructor(
             segmentedReadingText = segmentedReadingText,
             segmentEditActive = segmentEditActive,
             candidateMetas = candidateMetas,
+            invalidSyllableAlert = invalidSyllableAlert,
+            neighborRepaired = neighborRepaired,
         )
     }
 

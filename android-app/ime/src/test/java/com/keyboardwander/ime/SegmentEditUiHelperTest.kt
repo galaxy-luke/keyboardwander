@@ -60,6 +60,40 @@ class SegmentEditUiHelperTest {
                 firstSymbolContextAssoc = false,
             ),
         )
+
+        assertEquals(
+            1 shl NativeCoreEngine.FLAG_REPAIR_LEVEL_SHIFT,
+            SegmentEditUiHelper.buildZhuyinFeatureFlags(
+                isZhuyinMode = true,
+                shorthandEnabled = true,
+                orderTolerance = true,
+                segmentEditEnabled = true,
+                firstSymbolContextAssoc = true,
+                neighborRepairLevel = 1,
+            ),
+        )
+        assertEquals(
+            3 shl NativeCoreEngine.FLAG_REPAIR_LEVEL_SHIFT,
+            SegmentEditUiHelper.buildZhuyinFeatureFlags(
+                isZhuyinMode = true,
+                shorthandEnabled = true,
+                orderTolerance = true,
+                segmentEditEnabled = true,
+                firstSymbolContextAssoc = true,
+                neighborRepairLevel = 99,
+            ),
+        )
+        assertEquals(
+            0,
+            SegmentEditUiHelper.buildZhuyinFeatureFlags(
+                isZhuyinMode = false,
+                shorthandEnabled = true,
+                orderTolerance = true,
+                segmentEditEnabled = true,
+                firstSymbolContextAssoc = true,
+                neighborRepairLevel = 3,
+            ),
+        )
     }
 
     @Test

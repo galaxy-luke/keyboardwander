@@ -108,6 +108,10 @@ class KeyFeedbackPlayer(context: Context) {
     private var loadedProfile: Int = -1
     private val slotSoundIds = IntArray(KeySoundSynthesizer.SLOT_COUNT)
     private val slotReady = BooleanArray(KeySoundSynthesizer.SLOT_COUNT)
+    private var alertSoundId: Int = 0
+    private var alertReady: Boolean = false
+    private var pendingAlertVol: Float = 0f
+    private var cachedAlertWavPath: File? = null
     private val cachedWavPaths = Array(5) { arrayOfNulls<File>(KeySoundSynthesizer.SLOT_COUNT) }
     @Volatile private var cacheDirEnsured: Boolean = false
     private var pendingPreviewProfile: Int = -1
@@ -149,6 +153,9 @@ class KeyFeedbackPlayer(context: Context) {
             loadedProfile = -1
             slotSoundIds.fill(0)
             slotReady.fill(false)
+            alertSoundId = 0
+            alertReady = false
+            pendingAlertVol = 0f
         }
         feedbackExecutor.shutdownNow()
         // Release outside soundLock so UI onDestroy() never blocks on background synthesis/load
@@ -222,6 +229,141 @@ class KeyFeedbackPlayer(context: Context) {
             if (seq != pendingSoundSeq.get()) return@execute
             playSoundInternal(profile, safeSlot, vol, baseRate, applyJitter = false, allowPendingPreview = true)
         }
+    }
+
+    /**
+     * Triggers distinct reject haptic and/or gentle muted alert tone when a completed Zhuyin
+     * syllable has no valid Mandarin character. Each channel is independently gated by prefs.
+     */
+    fun triggerInvalidSyllableAlert(
+        view: View?,
+        prefs: KeyboardWanderPrefs,
+        suppressSound: Boolean = false,
+    ) {
+        val doHaptic = prefs.zhuyinInvalidAlertHaptic
+        val ringerMayBeNormal = !ringerReceiverRegistered || cachedRingerNormal
+        val doSound = !suppressSound && prefs.zhuyinInvalidAlertSound && ringerMayBeNormal
+        if (!doHaptic && !doSound) return
+
+        val vib = vibrator
+        val useDirectVib = doHaptic && vib != null && hasHardwareVibrator && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+        if (doHaptic && !useDirectVib && view != null) {
+            val constant = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                HapticFeedbackConstants.REJECT
+            } else {
+                HapticFeedbackConstants.LONG_PRESS
+            }
+            view.performHapticFeedback(constant)
+        }
+        if (!useDirectVib && !doSound) return
+
+        val ampPct = prefs.hapticAmplitudePercent.coerceIn(35, 100)
+        val alertVol = (prefs.keySoundVolume.coerceIn(35, 85) / 100f) * 0.78f
+        feedbackExecutor.execute {
+            if (useDirectVib) {
+                playRejectHapticInternal(vib!!, ampPct)
+            }
+            if (doSound) {
+                playInvalidAlertSoundInternal(alertVol)
+            }
+        }
+    }
+
+    private fun playRejectHapticInternal(vib: Vibrator, ampPct: Int) {
+        runCatching {
+            val amp = if (hasAmplitudeControl) {
+                ((ampPct * 255) / 100).coerceIn(60, 255)
+            } else {
+                VibrationEffect.DEFAULT_AMPLITUDE
+            }
+            val effect = if (hasAmplitudeControl) {
+                val secondAmp = (amp * 80 / 100).coerceIn(40, 255)
+                VibrationEffect.createWaveform(
+                    longArrayOf(0L, 18L, 28L, 22L),
+                    intArrayOf(0, amp, 0, secondAmp),
+                    -1,
+                )
+            } else {
+                VibrationEffect.createWaveform(longArrayOf(0L, 18L, 28L, 22L), -1)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && touchVibrationAttrs != null) {
+                vib.vibrate(effect, touchVibrationAttrs)
+            } else {
+                @Suppress("DEPRECATION")
+                vib.vibrate(effect, sonificationAudioAttrs)
+            }
+        }
+    }
+
+    private fun playInvalidAlertSoundInternal(vol: Float) {
+        val am = audioManager ?: return
+        val ringerNormal = if (ringerReceiverRegistered) {
+            cachedRingerNormal
+        } else {
+            runCatching { am.ringerMode == AudioManager.RINGER_MODE_NORMAL }.getOrDefault(false)
+                .also { cachedRingerNormal = it }
+        }
+        if (!ringerNormal) return
+
+        var fastPool: SoundPool? = null
+        var fastId = 0
+        synchronized(soundLock) {
+            if (isShutdown) return
+            val existing = soundPool
+            if (existing != null && alertReady && alertSoundId != 0) {
+                fastPool = existing
+                fastId = alertSoundId
+            }
+        }
+        if (fastPool != null && fastId != 0) {
+            runCatching { fastPool?.play(fastId, vol, vol, 1, 0, 1.0f) }
+            return
+        }
+
+        val wavFile = ensureAlertWavCached() ?: return
+        synchronized(soundLock) {
+            if (isShutdown) return
+            val pool = ensureSoundPoolCreatedLocked() ?: return
+            if (alertReady && alertSoundId != 0) {
+                runCatching { pool.play(alertSoundId, vol, vol, 1, 0, 1.0f) }
+            } else {
+                pendingAlertVol = vol
+                if (alertSoundId == 0) {
+                    alertSoundId = runCatching { pool.load(wavFile.absolutePath, 1) }.getOrDefault(0)
+                }
+            }
+        }
+    }
+
+    private fun ensureAlertWavCached(): File? {
+        cachedAlertWavPath?.takeIf { it.isFile && it.length() > 44L }?.let { return it }
+        if (!cacheDirEnsured) {
+            runCatching { deCacheDir.mkdirs() }
+            cacheDirEnsured = true
+        }
+        val target = File(deCacheDir, "fk_invalid_alert.wav")
+        if (target.isFile && target.length() > 44L) {
+            cachedAlertWavPath = target
+            return target
+        }
+        return runCatching {
+            val wavBytes = KeySoundSynthesizer.synthesizeInvalidAlertWav()
+            val tmp = File(deCacheDir, "fk_invalid_alert.${System.nanoTime()}.tmp")
+            FileOutputStream(tmp).use { fos ->
+                fos.write(wavBytes)
+                fos.flush()
+            }
+            if (!tmp.renameTo(target)) {
+                tmp.delete()
+                if (target.isFile && target.length() > 44L) {
+                    cachedAlertWavPath = target
+                    return@runCatching target
+                }
+                return@runCatching null
+            }
+            cachedAlertWavPath = target
+            target
+        }.getOrNull()
     }
 
     private fun obtainEffect(ms: Long, ampPct: Int, waveMode: Int): VibrationEffect {
@@ -396,23 +538,32 @@ class KeyFeedbackPlayer(context: Context) {
         return out
     }
 
-    private fun ensureSoundPoolAndLoadLocked(profile: Int, wavFiles: Array<File?>): SoundPool? {
+    private fun ensureSoundPoolCreatedLocked(): SoundPool? {
         if (isShutdown) return null
-        var pool = soundPool
-        if (pool == null) {
-            pool = runCatching {
-                SoundPool.Builder()
-                    .setMaxStreams(6)
-                    .setAudioAttributes(sonificationAudioAttrs)
-                    .build()
-                    .also { created ->
-                        created.setOnLoadCompleteListener { sp, sampleId, status ->
-                            if (status != 0) return@setOnLoadCompleteListener
-                            var fireVol = 0f
-                            var fireRate = 1f
-                            var shouldFire = false
-                            synchronized(soundLock) {
-                                if (isShutdown || sp !== soundPool) return@setOnLoadCompleteListener
+        val existing = soundPool
+        if (existing != null) return existing
+        val created = runCatching {
+            SoundPool.Builder()
+                .setMaxStreams(6)
+                .setAudioAttributes(sonificationAudioAttrs)
+                .build()
+                .also { spCreated ->
+                    spCreated.setOnLoadCompleteListener { sp, sampleId, status ->
+                        if (status != 0) return@setOnLoadCompleteListener
+                        var fireVol = 0f
+                        var fireRate = 1f
+                        var shouldFire = false
+                        synchronized(soundLock) {
+                            if (isShutdown || sp !== soundPool) return@setOnLoadCompleteListener
+                            if (sampleId == alertSoundId && alertSoundId != 0) {
+                                alertReady = true
+                                if (pendingAlertVol > 0f) {
+                                    shouldFire = true
+                                    fireVol = pendingAlertVol
+                                    fireRate = 1.0f
+                                    pendingAlertVol = 0f
+                                }
+                            } else {
                                 val idx = slotSoundIds.indexOf(sampleId)
                                 if (idx >= 0) {
                                     slotReady[idx] = true
@@ -425,23 +576,27 @@ class KeyFeedbackPlayer(context: Context) {
                                     }
                                 }
                             }
-                            if (shouldFire) {
-                                val ringerNormal = if (ringerReceiverRegistered) {
-                                    cachedRingerNormal
-                                } else {
-                                    runCatching { audioManager?.ringerMode == AudioManager.RINGER_MODE_NORMAL }
-                                        .getOrDefault(false)
-                                }
-                                if (ringerNormal) {
-                                    runCatching { sp.play(sampleId, fireVol, fireVol, 1, 0, fireRate) }
-                                }
+                        }
+                        if (shouldFire) {
+                            val ringerNormal = if (ringerReceiverRegistered) {
+                                cachedRingerNormal
+                            } else {
+                                runCatching { audioManager?.ringerMode == AudioManager.RINGER_MODE_NORMAL }
+                                    .getOrDefault(false)
+                            }
+                            if (ringerNormal) {
+                                runCatching { sp.play(sampleId, fireVol, fireVol, 1, 0, fireRate) }
                             }
                         }
                     }
-            }.getOrNull() ?: return null
-            soundPool = pool
-        }
+                }
+        }.getOrNull() ?: return null
+        soundPool = created
+        return created
+    }
 
+    private fun ensureSoundPoolAndLoadLocked(profile: Int, wavFiles: Array<File?>): SoundPool? {
+        val pool = ensureSoundPoolCreatedLocked() ?: return null
         if (loadedProfile == profile) return pool
 
         // Unload previous profile slots so RAM stays <= ~200 KB

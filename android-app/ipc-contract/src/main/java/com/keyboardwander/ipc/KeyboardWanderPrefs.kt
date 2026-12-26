@@ -76,6 +76,10 @@ data class KeyboardWanderPrefs(
     val zhuyinOrderTolerance: Boolean = true,   // Daqian 41-key out-of-order transposition tolerance (Track R)
     val zhuyinSegmentEditEnabled: Boolean = true, // Interactive ReadingGrid segment editing in long sentences
     val zhuyinFirstSymbolContextAssoc: Boolean = true, // Context-aware prev 1-2 char association on 1st Bopomofo symbol
+    val zhuyinNeighborRepairLevel: Int = ZHUYIN_REPAIR_CONSERVATIVE, // 0=Off, 1=Conservative (default), 2=Balanced, 3=Aggressive
+    val zhuyinInvalidAlertHaptic: Boolean = true, // Short reject vibration when completed Zhuyin syllable has no valid character
+    val zhuyinInvalidAlertFlash: Boolean = true,  // Brief red border flash on floating Bopomofo pill
+    val zhuyinInvalidAlertSound: Boolean = false, // Optional gentle local alert tone (OFF by default)
     val offlinePunctSuggestEnabled: Boolean = false, // Optional non-destructive 1-tap offline punctuation chip (default OFF)
     val englishSuggestionsEnabled: Boolean = true, // Show English spelling suggestion cards (OFF = raw direct char output)
     val englishAutoCorrect: Boolean = false,  // Off by default: Space keeps literal typed letters (e.g. 'fo' stays 'fo')
@@ -131,7 +135,11 @@ data class KeyboardWanderPrefs(
     )
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 24
+        const val CURRENT_SCHEMA_VERSION = 25
+        const val ZHUYIN_REPAIR_OFF = 0
+        const val ZHUYIN_REPAIR_CONSERVATIVE = 1
+        const val ZHUYIN_REPAIR_BALANCED = 2
+        const val ZHUYIN_REPAIR_AGGRESSIVE = 3
         const val ONE_HANDED_OFF = 0
         const val ONE_HANDED_LEFT = 1
         const val ONE_HANDED_RIGHT = 2
@@ -552,6 +560,11 @@ data class KeyboardWanderPrefs(
                 zhuyinOrderTolerance = p.getProperty("zhuyinOrderTolerance")?.toBooleanStrictOrNull() ?: true,
                 zhuyinSegmentEditEnabled = p.getProperty("zhuyinSegmentEditEnabled")?.toBooleanStrictOrNull() ?: true,
                 zhuyinFirstSymbolContextAssoc = p.getProperty("zhuyinFirstSymbolContextAssoc")?.toBooleanStrictOrNull() ?: true,
+                zhuyinNeighborRepairLevel = p.getProperty("zhuyinNeighborRepairLevel")?.toIntOrNull()
+                    ?.coerceIn(ZHUYIN_REPAIR_OFF, ZHUYIN_REPAIR_AGGRESSIVE) ?: ZHUYIN_REPAIR_CONSERVATIVE,
+                zhuyinInvalidAlertHaptic = p.getProperty("zhuyinInvalidAlertHaptic")?.toBooleanStrictOrNull() ?: true,
+                zhuyinInvalidAlertFlash = p.getProperty("zhuyinInvalidAlertFlash")?.toBooleanStrictOrNull() ?: true,
+                zhuyinInvalidAlertSound = p.getProperty("zhuyinInvalidAlertSound")?.toBooleanStrictOrNull() ?: false,
                 offlinePunctSuggestEnabled = p.getProperty("offlinePunctSuggestEnabled")?.toBooleanStrictOrNull() ?: false,
                 englishSuggestionsEnabled = p.getProperty("englishSuggestionsEnabled")?.toBooleanStrictOrNull() ?: true,
                 englishAutoCorrect = p.getProperty("englishAutoCorrect")?.toBooleanStrictOrNull() ?: false,
@@ -666,6 +679,13 @@ data class KeyboardWanderPrefs(
             setProperty("zhuyinOrderTolerance", prefs.zhuyinOrderTolerance.toString())
             setProperty("zhuyinSegmentEditEnabled", prefs.zhuyinSegmentEditEnabled.toString())
             setProperty("zhuyinFirstSymbolContextAssoc", prefs.zhuyinFirstSymbolContextAssoc.toString())
+            setProperty(
+                "zhuyinNeighborRepairLevel",
+                prefs.zhuyinNeighborRepairLevel.coerceIn(ZHUYIN_REPAIR_OFF, ZHUYIN_REPAIR_AGGRESSIVE).toString(),
+            )
+            setProperty("zhuyinInvalidAlertHaptic", prefs.zhuyinInvalidAlertHaptic.toString())
+            setProperty("zhuyinInvalidAlertFlash", prefs.zhuyinInvalidAlertFlash.toString())
+            setProperty("zhuyinInvalidAlertSound", prefs.zhuyinInvalidAlertSound.toString())
             setProperty("offlinePunctSuggestEnabled", prefs.offlinePunctSuggestEnabled.toString())
             setProperty("englishSuggestionsEnabled", prefs.englishSuggestionsEnabled.toString())
             setProperty("englishAutoCorrect", prefs.englishAutoCorrect.toString())

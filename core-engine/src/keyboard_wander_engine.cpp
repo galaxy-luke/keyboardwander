@@ -227,6 +227,83 @@ bool hasAnyTonedMandarinUnigram(const std::shared_ptr<McBopomofo::McBopomofoLM>&
   return false;
 }
 
+struct DaqianKeyPos {
+  char key;
+  float col;
+  float row;
+};
+
+constexpr DaqianKeyPos kDaqianGrid[41] = {
+    // Row 0
+    {'1', 0.0f, 0.0f}, {'2', 1.0f, 0.0f}, {'3', 2.0f, 0.0f}, {'4', 3.0f, 0.0f}, {'5', 4.0f, 0.0f},
+    {'6', 5.0f, 0.0f}, {'7', 6.0f, 0.0f}, {'8', 7.0f, 0.0f}, {'9', 8.0f, 0.0f}, {'0', 9.0f, 0.0f},
+    // Row 1
+    {'q', 0.0f, 1.0f}, {'w', 1.0f, 1.0f}, {'e', 2.0f, 1.0f}, {'r', 3.0f, 1.0f}, {'t', 4.0f, 1.0f},
+    {'y', 5.0f, 1.0f}, {'u', 6.0f, 1.0f}, {'i', 7.0f, 1.0f}, {'o', 8.0f, 1.0f}, {'p', 9.0f, 1.0f},
+    // Row 2
+    {'a', 0.0f, 2.0f}, {'s', 1.0f, 2.0f}, {'d', 2.0f, 2.0f}, {'f', 3.0f, 2.0f}, {'g', 4.0f, 2.0f},
+    {'h', 5.0f, 2.0f}, {'j', 6.0f, 2.0f}, {'k', 7.0f, 2.0f}, {'l', 8.0f, 2.0f}, {';', 9.0f, 2.0f},
+    // Row 3
+    {'z', 0.0f, 3.0f}, {'x', 1.0f, 3.0f}, {'c', 2.0f, 3.0f}, {'v', 3.0f, 3.0f}, {'b', 4.0f, 3.0f},
+    {'n', 5.0f, 3.0f}, {'m', 6.0f, 3.0f}, {',', 7.0f, 3.0f}, {'.', 8.0f, 3.0f}, {'/', 9.0f, 3.0f},
+    // Row 4 (bottom ㄦ)
+    {'-', 6.5f, 4.0f},
+};
+
+bool findDaqianGridPos(char ch, float* out_col, float* out_row) {
+  char lc = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+  for (const auto& k : kDaqianGrid) {
+    if (k.key == lc) {
+      *out_col = k.col;
+      *out_row = k.row;
+      return true;
+    }
+  }
+  return false;
+}
+
+float bestRealUnigramScore(const std::shared_ptr<McBopomofo::McBopomofoLM>& lm,
+                           const Formosa::Mandarin::BPMF& syl,
+                           const std::string& reading,
+                           bool* out_found) {
+  *out_found = false;
+  if (!isStandaloneValidBopomofo(syl)) return -1e9f;
+  auto unigrams = lm->getUnigrams(reading);
+  float best = -1e9f;
+  for (const auto& u : unigrams) {
+    if (isRawBopomofoGlyph(u.value())) continue;
+    float sc = static_cast<float>(u.score());
+    if (!(*out_found) || sc > best) {
+      best = sc;
+      *out_found = true;
+    }
+  }
+  return best;
+}
+
+float bestAnyTonedUnigramScore(const std::shared_ptr<McBopomofo::McBopomofoLM>& lm,
+                               const Formosa::Mandarin::BPMF& syl,
+                               bool* out_found) {
+  *out_found = false;
+  if (!isStandaloneValidBopomofo(syl)) return -1e9f;
+  static const char* kTones[5] = {"", "ˊ", "ˇ", "ˋ", "˙"};
+  std::string base = syl.composedString();
+  float best = -1e9f;
+  for (int t = 0; t < 5; ++t) {
+    bool found_t = false;
+    float sc = bestRealUnigramScore(lm, syl, base + kTones[t], &found_t);
+    if (found_t) {
+      // Slightly prefer syllables that also have a valid Tone-1 reading when rescuing non-tone keys
+      float adj = (t == 0) ? sc : (sc - 0.8f);
+      if (!(*out_found) || adj > best) {
+        best = adj;
+        *out_found = true;
+      }
+    }
+  }
+  return best;
+}
+
 }  // namespace
 
 KeyboardWanderEngine::KeyboardWanderEngine()
@@ -354,6 +431,9 @@ void KeyboardWanderEngine::clearComposingState() {
   active_reading_key_.clear();
   active_seg_utf16_start_ = 0;
   active_seg_utf16_end_ = 0;
+  neighbor_repair_level_ = FK_ZHUYIN_REPAIR_OFF;
+  cur_syl_key_indices_.clear();
+  grid_syl_key_indices_.clear();
 }
 
 void KeyboardWanderEngine::setPrecedingContext(const char* preceding_utf8, size_t in_len) {
@@ -591,6 +671,12 @@ void KeyboardWanderEngine::applySingleCharToState(char ch, uint32_t flags) {
   if (flags & FK_FLAG_NO_FIRST_SYMBOL_ASSOC) {
     no_first_symbol_assoc_ = true;
   }
+  const uint32_t req_repair = (flags & FK_FLAG_REPAIR_LEVEL_MASK) >> FK_FLAG_REPAIR_LEVEL_SHIFT;
+  if (req_repair <= FK_ZHUYIN_REPAIR_AGGRESSIVE) {
+    neighbor_repair_level_ = req_repair;
+  }
+
+  const size_t cur_key_idx = key_history_.empty() ? 0u : (key_history_.size() - 1u);
 
   char lower_ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
   const bool is_standard_daqian = (zhuyin_layout_ == FK_ZHUYIN_STANDARD);
@@ -673,6 +759,8 @@ void KeyboardWanderEngine::applySingleCharToState(char ch, uint32_t flags) {
       track_a_broken_ = true;
       reading_buf_.clear();
       grid_->clear();
+      cur_syl_key_indices_.clear();
+      grid_syl_key_indices_.clear();
     } else {
       // On Standard Daqian 41-key, every key maps to 1 unambiguous component, so overlapping/reversing
       // components immediately signal a Tone-1 auto-commit of the previous syllable.
@@ -692,18 +780,23 @@ void KeyboardWanderEngine::applySingleCharToState(char ch, uint32_t flags) {
           std::string cur_reading = reading_buf_.composedString();
           if (hasRealMandarinUnigram(lm_, cur, cur_reading)) {
             grid_->insertReading(cur_reading);
+            grid_syl_key_indices_.push_back(cur_syl_key_indices_);
+            cur_syl_key_indices_.clear();
             reading_buf_.clear();
           } else {
             // Cannot form a valid full syllable (e.g. bare 'ㄋ' followed by 'ㄕ')
             track_a_broken_ = true;
             reading_buf_.clear();
             grid_->clear();
+            cur_syl_key_indices_.clear();
+            grid_syl_key_indices_.clear();
           }
         }
       }
 
       if (!track_a_broken_) {
         reading_buf_.combineKey(lower_ch);
+        cur_syl_key_indices_.push_back(cur_key_idx);
         if (raw_ascii_.size() == 1 && first_bopomofo_sym_.empty() && !reading_buf_.isEmpty()) {
           std::string comp = reading_buf_.composedString();
           if (comp.size() >= 3 && isRawBopomofoGlyph(comp.substr(0, 3))) {
@@ -715,16 +808,43 @@ void KeyboardWanderEngine::applySingleCharToState(char ch, uint32_t flags) {
             track_a_broken_ = true;
             reading_buf_.clear();
             grid_->clear();
+            cur_syl_key_indices_.clear();
+            grid_syl_key_indices_.clear();
+            if (!replaying_buffer_) {
+              invalid_syllable_alert_ = true;
+            }
           } else {
             std::string reading = reading_buf_.composedString();
             if (hasRealMandarinUnigram(lm_, reading_buf_.syllable(), reading)) {
               any_tone_typed_ = true;
               grid_->insertReading(reading);
+              grid_syl_key_indices_.push_back(cur_syl_key_indices_);
+              cur_syl_key_indices_.clear();
               reading_buf_.clear();
             } else {
-              track_a_broken_ = true;
-              reading_buf_.clear();
-              grid_->clear();
+              size_t fix_idx = 0u;
+              char fix_ch = '\0';
+              std::string fix_reading;
+              if (!replaying_buffer_ && is_standard_daqian &&
+                  neighbor_repair_level_ >= FK_ZHUYIN_REPAIR_CONSERVATIVE &&
+                  tryDeadEndNeighborRepair(/*triggered_by_space=*/false, &fix_idx, &fix_ch,
+                                           &fix_reading)) {
+                std::vector<SegmentOverride> saved_ov = segment_overrides_;
+                key_history_[fix_idx].keycode = static_cast<uint32_t>(static_cast<unsigned char>(fix_ch));
+                replayBuffer();
+                segment_overrides_ = std::move(saved_ov);
+                applySavedOverridesToGrid();
+                neighbor_repaired_ = true;
+              } else {
+                track_a_broken_ = true;
+                reading_buf_.clear();
+                grid_->clear();
+                cur_syl_key_indices_.clear();
+                grid_syl_key_indices_.clear();
+                if (!replaying_buffer_) {
+                  invalid_syllable_alert_ = true;
+                }
+              }
             }
           }
         }
@@ -733,7 +853,303 @@ void KeyboardWanderEngine::applySingleCharToState(char ch, uint32_t flags) {
   }
 }
 
+bool KeyboardWanderEngine::tryDeadEndNeighborRepair(bool triggered_by_space,
+                                                    size_t* out_key_idx,
+                                                    char* out_replacement_ch,
+                                                    std::string* out_repaired_reading) const {
+  if (!lm_ || !grid_ || zhuyin_layout_ != FK_ZHUYIN_STANDARD || cur_syl_key_indices_.empty()) {
+    return false;
+  }
+  const auto* layout = Formosa::Mandarin::BopomofoKeyboardLayout::StandardLayout();
+  const size_t n = cur_syl_key_indices_.size();
+  if (n > 4u) return false;
+
+  std::string prev_grid_reading;
+  if (grid_->length() > 0u) {
+    const auto& rs = grid_->readings();
+    if (!rs.empty()) prev_grid_reading = rs.back();
+  }
+
+  bool found = false;
+  float best_total = -1e9f;
+  size_t best_key_idx = 0u;
+  char best_ch = '\0';
+  std::string best_reading;
+
+  for (size_t pos = 0; pos < n; ++pos) {
+    const size_t h_idx = cur_syl_key_indices_[pos];
+    if (h_idx >= key_history_.size()) continue;
+    const auto& rec = key_history_[h_idx];
+    if (rec.event_type != FK_KEY_CHAR) continue;
+    const char orig_ch = static_cast<char>(std::tolower(static_cast<unsigned char>(rec.keycode)));
+    float orig_col = 0.0f;
+    float orig_row = 0.0f;
+    if (!findDaqianGridPos(orig_ch, &orig_col, &orig_row)) continue;
+    const bool orig_is_tone = ShorthandEngine::isDaqianToneKey(orig_ch);
+
+    for (const auto& cand : kDaqianGrid) {
+      if (cand.key == orig_ch) continue;
+      const float dc = cand.col - orig_col;
+      const float dr = cand.row - orig_row;
+      const float grid_dist = std::sqrt(dc * dc + dr * dr);
+      if (grid_dist > 1.45f) continue;
+
+      const bool cand_is_tone = ShorthandEngine::isDaqianToneKey(cand.key);
+      if (triggered_by_space) {
+        if (cand_is_tone || orig_is_tone) continue;
+      } else {
+        // Non-tone key cannot turn into a tone key mid-syllable; tone key may become non-tone ONLY if last key.
+        if (!orig_is_tone && cand_is_tone) continue;
+        if (orig_is_tone && !cand_is_tone && pos + 1u != n) continue;
+      }
+
+      // Replay this single syllable with cand.key substituted at position `pos`
+      Formosa::Mandarin::BopomofoReadingBuffer probe(layout);
+      bool seq_ok = true;
+      for (size_t k = 0; k < n; ++k) {
+        char kc = (k == pos)
+                      ? cand.key
+                      : static_cast<char>(std::tolower(
+                            static_cast<unsigned char>(key_history_[cur_syl_key_indices_[k]].keycode)));
+        if (!probe.isValidKey(kc)) {
+          seq_ok = false;
+          break;
+        }
+        auto comps = layout->keyToComponents(kc);
+        if (!comps.empty() && !probe.isEmpty()) {
+          Formosa::Mandarin::BPMF incoming(comps[0]);
+          Formosa::Mandarin::BPMF cur = probe.syllable();
+          if (cur.isOverlappingWith(incoming) || isComponentReverse(cur, incoming)) {
+            seq_ok = false;
+            break;
+          }
+        }
+        probe.combineKey(kc);
+      }
+      if (!seq_ok || probe.isEmpty() || probe.hasToneMarkerOnly()) continue;
+
+      const std::string r = probe.composedString();
+      bool lm_ok = false;
+      float lm_sc = -1e9f;
+      if (triggered_by_space || probe.hasToneMarker()) {
+        lm_sc = bestRealUnigramScore(lm_, probe.syllable(), r, &lm_ok);
+      } else {
+        // Tone key accidentally tapped instead of adjacent medial/vowel (e.g. ㄒ˙ -> ㄒㄧ)
+        lm_sc = bestAnyTonedUnigramScore(lm_, probe.syllable(), &lm_ok);
+      }
+      if (!lm_ok) continue;
+
+      float ctx_bonus = 0.0f;
+      if (!prev_grid_reading.empty() && (triggered_by_space || probe.hasToneMarker())) {
+        auto pair_unis = lm_->getUnigrams(prev_grid_reading + "-" + r);
+        for (const auto& u : pair_unis) {
+          if (!isRawBopomofoGlyph(u.value())) {
+            ctx_bonus = 2.5f;
+            break;
+          }
+        }
+      }
+
+      float coord_bonus = 0.0f;
+      if (rec.has_coords && orig_row < 4.0f) {
+        const float expected_x = (orig_col + 0.5f) / 10.0f;
+        const float expected_y = (orig_row + 0.5f) / 5.0f;
+        const float touch_err = std::fabs(rec.norm_x - expected_x) + std::fabs(rec.norm_y - expected_y);
+        if (touch_err <= 0.16f) {
+          const float cx = (cand.col + 0.5f) / 10.0f;
+          const float cy = (cand.row < 4.0f) ? ((cand.row + 0.5f) / 5.0f) : 0.90f;
+          const float dx = (rec.norm_x - cx) * 10.0f;
+          const float dy = (rec.norm_y - cy) * 5.0f;
+          const float touch_d = std::sqrt(dx * dx + dy * dy);
+          coord_bonus = (1.5f - touch_d) * 0.6f;
+        }
+      }
+
+      // Strongly prefer cardinal (1.0) neighbors over diagonal (1.414) neighbors
+      const float total = lm_sc - grid_dist * 1.8f + ctx_bonus + coord_bonus;
+      if (!found || total > best_total) {
+        found = true;
+        best_total = total;
+        best_key_idx = h_idx;
+        best_ch = cand.key;
+        best_reading = r;
+      }
+    }
+  }
+
+  if (!found) return false;
+  if (out_key_idx) *out_key_idx = best_key_idx;
+  if (out_replacement_ch) *out_replacement_ch = best_ch;
+  if (out_repaired_reading) *out_repaired_reading = std::move(best_reading);
+  return true;
+}
+
+bool KeyboardWanderEngine::evaluateContextualNeighborRepair(double base_score,
+                                                            const std::string& base_sentence,
+                                                            std::string* out_sentence,
+                                                            double* out_score) const {
+  if (!lm_ || !grid_ || zhuyin_layout_ != FK_ZHUYIN_STANDARD ||
+      neighbor_repair_level_ < FK_ZHUYIN_REPAIR_BALANCED) {
+    return false;
+  }
+  const size_t n_syl = grid_->length();
+  if (n_syl < 2u || n_syl > 24u || grid_syl_key_indices_.size() != n_syl) return false;
+
+  const bool is_aggressive = (neighbor_repair_level_ >= FK_ZHUYIN_REPAIR_AGGRESSIVE);
+  const float max_dist = is_aggressive ? 1.45f : 1.05f;
+  const double min_delta_multichar = is_aggressive ? 1.6 : 3.0;
+  const double min_delta_plain = is_aggressive ? 2.6 : 1e9;
+  const auto* layout = Formosa::Mandarin::BopomofoKeyboardLayout::StandardLayout();
+  const auto& base_readings = grid_->readings();
+
+  // Probe the most recently completed syllable; in Aggressive 2-syllable compounds also probe syllable 0.
+  std::vector<size_t> target_syls;
+  target_syls.push_back(n_syl - 1u);
+  if (is_aggressive && n_syl == 2u) {
+    target_syls.push_back(0u);
+  }
+
+  bool found = false;
+  double best_adjusted_delta = 0.0;
+  double best_raw_score = -1e9;
+  std::string best_sentence;
+
+  auto evaluateCandidateReading = [&](size_t syl_idx, const std::string& alt_reading,
+                                      float dist_penalty) {
+    if (alt_reading.empty() || alt_reading == base_readings[syl_idx]) return;
+    Formosa::Gramambular2::ReadingGrid probe_grid(lm_);
+    probe_grid.setReadingSeparator("-");
+    for (size_t i = 0; i < n_syl; ++i) {
+      probe_grid.insertReading(i == syl_idx ? alt_reading : base_readings[i]);
+    }
+    auto walk = probe_grid.walk();
+    if (walk.nodes.empty()) return;
+
+    std::string sent;
+    double sc = 0.0;
+    bool spans_target_multichar = false;
+    size_t pos_acc = 0u;
+    for (const auto& node : walk.nodes) {
+      sent += node->value();
+      sc += node->score();
+      const size_t sp = node->spanningLength();
+      if (sp >= 2u && syl_idx >= pos_acc && syl_idx < pos_acc + sp) {
+        spans_target_multichar = true;
+      }
+      pos_acc += sp;
+    }
+    if (sent.empty() || sent == base_sentence) return;
+
+    const double delta = sc - base_score;
+    const double required = spans_target_multichar ? min_delta_multichar : min_delta_plain;
+    if (delta < required) return;
+
+    const double adj_delta = delta - static_cast<double>(dist_penalty);
+    if (!found || adj_delta > best_adjusted_delta) {
+      found = true;
+      best_adjusted_delta = adj_delta;
+      best_raw_score = sc;
+      best_sentence = std::move(sent);
+    }
+  };
+
+  for (size_t syl_idx : target_syls) {
+    const auto& key_indices = grid_syl_key_indices_[syl_idx];
+    if (key_indices.empty() || key_indices.size() > 5u) continue;
+
+    // Separate pure Bopomofo char keys from trailing Space (Tone 1)
+    std::vector<char> syl_chars;
+    bool has_explicit_tone = false;
+    for (size_t h_idx : key_indices) {
+      if (h_idx >= key_history_.size()) continue;
+      const auto& rec = key_history_[h_idx];
+      if (rec.event_type == FK_KEY_CHAR) {
+        char lc = static_cast<char>(std::tolower(static_cast<unsigned char>(rec.keycode)));
+        if (ShorthandEngine::isDaqianToneKey(lc)) has_explicit_tone = true;
+        syl_chars.push_back(lc);
+      }
+    }
+    if (syl_chars.empty()) continue;
+
+    // 1. Single-key physical neighbor swaps on non-tone (and in Aggressive, tone) keys
+    for (size_t pos = 0; pos < syl_chars.size(); ++pos) {
+      const char orig_ch = syl_chars[pos];
+      const bool orig_is_tone = ShorthandEngine::isDaqianToneKey(orig_ch);
+      if (orig_is_tone && !is_aggressive) continue;
+
+      float orig_col = 0.0f;
+      float orig_row = 0.0f;
+      if (!findDaqianGridPos(orig_ch, &orig_col, &orig_row)) continue;
+
+      for (const auto& cand : kDaqianGrid) {
+        if (cand.key == orig_ch) continue;
+        const float dc = cand.col - orig_col;
+        const float dr = cand.row - orig_row;
+        const float grid_dist = std::sqrt(dc * dc + dr * dr);
+        if (grid_dist > max_dist) continue;
+
+        const bool cand_is_tone = ShorthandEngine::isDaqianToneKey(cand.key);
+        if (orig_is_tone != cand_is_tone) continue;
+
+        Formosa::Mandarin::BopomofoReadingBuffer probe(layout);
+        bool ok = true;
+        for (size_t k = 0; k < syl_chars.size(); ++k) {
+          char kc = (k == pos) ? cand.key : syl_chars[k];
+          if (!probe.isValidKey(kc)) {
+            ok = false;
+            break;
+          }
+          auto comps = layout->keyToComponents(kc);
+          if (!comps.empty() && !probe.isEmpty()) {
+            Formosa::Mandarin::BPMF incoming(comps[0]);
+            Formosa::Mandarin::BPMF cur = probe.syllable();
+            if (cur.isOverlappingWith(incoming) || isComponentReverse(cur, incoming)) {
+              ok = false;
+              break;
+            }
+          }
+          probe.combineKey(kc);
+        }
+        if (!ok || probe.isEmpty() || probe.hasToneMarkerOnly()) continue;
+        std::string r = probe.composedString();
+        if (!hasRealMandarinUnigram(lm_, probe.syllable(), r)) continue;
+        evaluateCandidateReading(syl_idx, r, (grid_dist - 1.0f) * 0.8f);
+      }
+    }
+
+    // 2. In Aggressive mode, also allow adjacent tone substitution on Tone-1 (Space) -> ˇ/ˋ/ˊ/˙
+    if (is_aggressive && !has_explicit_tone) {
+      Formosa::Mandarin::BopomofoReadingBuffer base_probe(layout);
+      bool ok = true;
+      for (char kc : syl_chars) {
+        if (!base_probe.isValidKey(kc)) {
+          ok = false;
+          break;
+        }
+        base_probe.combineKey(kc);
+      }
+      if (ok && !base_probe.isEmpty()) {
+        static constexpr char kToneKeys[4] = {'3', '4', '6', '7'};
+        for (char tk : kToneKeys) {
+          Formosa::Mandarin::BopomofoReadingBuffer tp = base_probe;
+          tp.combineKey(tk);
+          std::string r = tp.composedString();
+          if (hasRealMandarinUnigram(lm_, tp.syllable(), r)) {
+            evaluateCandidateReading(syl_idx, r, 0.35f);
+          }
+        }
+      }
+    }
+  }
+
+  if (!found) return false;
+  if (out_sentence) *out_sentence = std::move(best_sentence);
+  if (out_score) *out_score = best_raw_score;
+  return true;
+}
+
 void KeyboardWanderEngine::replayBuffer() {
+  replaying_buffer_ = true;
   std::vector<KeyRecord> saved = std::move(key_history_);
   clearComposingState();
   for (const auto& rec : saved) {
@@ -748,16 +1164,22 @@ void KeyboardWanderEngine::replayBuffer() {
       if (!track_a_broken_ && !reading_buf_.isEmpty()) {
         std::string r = reading_buf_.composedString();
         if (hasRealMandarinUnigram(lm_, reading_buf_.syllable(), r)) {
+          cur_syl_key_indices_.push_back(key_history_.size() - 1u);
           grid_->insertReading(r);
+          grid_syl_key_indices_.push_back(cur_syl_key_indices_);
+          cur_syl_key_indices_.clear();
           reading_buf_.clear();
         } else {
           track_a_broken_ = true;
           reading_buf_.clear();
           grid_->clear();
+          cur_syl_key_indices_.clear();
+          grid_syl_key_indices_.clear();
         }
       }
     }
   }
+  replaying_buffer_ = false;
 }
 
 void KeyboardWanderEngine::rebuildCandidates() {
@@ -1691,12 +2113,32 @@ void KeyboardWanderEngine::rebuildCandidates() {
       pushCand(applyShiftCase(std::string(en_sugs[i].word), raw_ascii_), src, 4.0f);
     }
   } else if (track_a_has_full_valid) {
+    // Level 2 (Balanced) / Level 3 (Aggressive) contextual neighbor repair:
+    // If a physical adjacent key swap on the completed syllable yields a significantly stronger
+    // multi-char phrase in ReadingGrid, promote it to Candidate #1 while ALWAYS preserving the
+    // literal sentence right behind it as Candidate #2 so users can tap back in 1 touch.
+    std::string ctx_repaired_sentence;
+    double ctx_repaired_score = -1e9;
+    bool has_ctx_repair = false;
+    if (zhuyin_layout_ == FK_ZHUYIN_STANDARD &&
+        neighbor_repair_level_ >= FK_ZHUYIN_REPAIR_BALANCED &&
+        !track_a_broken_ && !segment_cursor_active_ && segment_overrides_.empty() &&
+        reading_buf_.isEmpty() && grid_ && grid_->length() >= 2u &&
+        evaluateContextualNeighborRepair(track_a_total_score, track_a_sentence,
+                                         &ctx_repaired_sentence, &ctx_repaired_score)) {
+      has_ctx_repair = true;
+      neighbor_repaired_ = true;
+    }
+
     // When user hasn't typed any tone yet (e.g. ㄕㄥㄉㄢ -> 聖誕, ㄨㄛ -> 我, ㄋㄧㄏㄠ -> 你好),
     // promote exact/verified toneless matches ahead of Tone-1-only fragmentation (e.g. 生丹)!
     if (!toneless_cands.empty() && (has_verified_multi_toneless || !track_a_has_multichar_node)) {
       for (size_t i = 0; i < toneless_cands.size() && i < 16; ++i) {
         pushCand(toneless_cands[i].text, toneless_cands[i].source, toneless_cands[i].score);
       }
+    }
+    if (has_ctx_repair) {
+      pushCand(ctx_repaired_sentence, FK_CAND_ZHUYIN_FULL, static_cast<float>(ctx_repaired_score));
     }
     pushCand(track_a_sentence, FK_CAND_ZHUYIN_FULL, static_cast<float>(track_a_total_score));
     if (en_count > 0 && !any_tone_typed_ && (has_exact_en || raw_ascii_.size() >= 4)) {
@@ -1944,6 +2386,8 @@ void KeyboardWanderEngine::populateResponse(fk_response_t* out_resp, const std::
   out_resp->segmented_reading_text =
       arena_.copyString(segmented_reading, &out_resp->segmented_reading_len);
   out_resp->segment_edit_active = segment_cursor_active_ ? 1u : 0u;
+  out_resp->invalid_syllable_alert = invalid_syllable_alert_ ? 1u : 0u;
+  out_resp->neighbor_repaired = neighbor_repaired_ ? 1u : 0u;
 
   uint32_t n = static_cast<uint32_t>(
       std::min<size_t>(current_candidates_.size(), FK_MAX_CANDIDATES));
@@ -1977,6 +2421,8 @@ fk_status_t KeyboardWanderEngine::processKey(const fk_key_event_t& ev, fk_respon
 
   auto t0 = SteadyClock::now();
   ++total_keystrokes_;
+  invalid_syllable_alert_ = false;
+  neighbor_repaired_ = false;
 
   std::string committed;
   uint32_t consumed = 1u;
@@ -2005,10 +2451,13 @@ fk_status_t KeyboardWanderEngine::processKey(const fk_key_event_t& ev, fk_respon
         std::string r = reading_buf_.composedString();
         if (hasRealMandarinUnigram(lm_, reading_buf_.syllable(), r)) {
           key_history_.push_back(KeyRecord{FK_KEY_SPACE, ' ', ev.flags});
+          cur_syl_key_indices_.push_back(key_history_.size() - 1u);
           raw_ascii_.push_back(' ');
           shorthand_eligible_ = false;
           any_tone_typed_ = true;
           grid_->insertReading(r);
+          grid_syl_key_indices_.push_back(cur_syl_key_indices_);
+          cur_syl_key_indices_.clear();
           reading_buf_.clear();
         } else {
           consumed = 0u;
@@ -2269,13 +2718,54 @@ fk_status_t KeyboardWanderEngine::processKey(const fk_key_event_t& ev, fk_respon
           grid_->setCursor(edit_cursor_);
         }
         key_history_.push_back(KeyRecord{FK_KEY_SPACE, ' ', ev.flags});
+        cur_syl_key_indices_.push_back(key_history_.size() - 1u);
         raw_ascii_.push_back(' ');
         shorthand_eligible_ = false;
         any_tone_typed_ = true;
         grid_->insertReading(reading_buf_.composedString());
+        grid_syl_key_indices_.push_back(cur_syl_key_indices_);
+        cur_syl_key_indices_.clear();
         reading_buf_.clear();
         rebuildCandidates();
       } else {
+        const uint32_t space_repair_flag =
+            (ev.flags & FK_FLAG_REPAIR_LEVEL_MASK) >> FK_FLAG_REPAIR_LEVEL_SHIFT;
+        const uint32_t effective_repair =
+            (space_repair_flag > 0u) ? space_repair_flag : neighbor_repair_level_;
+        const bool only_raw_or_empty =
+            current_candidates_.empty() ||
+            current_candidates_[0].source == FK_CAND_RAW_FALLBACK;
+        const bool invalid_completed_vowel =
+            !track_a_broken_ && !reading_buf_.isEmpty() &&
+            (reading_buf_.syllable().hasMiddleVowel() || reading_buf_.syllable().hasVowel()) &&
+            !hasRealMandarinUnigram(lm_, reading_buf_.syllable(), reading_buf_.composedString());
+
+        size_t fix_idx = 0u;
+        char fix_ch = '\0';
+        std::string fix_reading;
+        if (zhuyin_layout_ == FK_ZHUYIN_STANDARD &&
+            effective_repair >= FK_ZHUYIN_REPAIR_CONSERVATIVE &&
+            invalid_completed_vowel &&
+            (only_raw_or_empty || grid_->length() > 0u) &&
+            tryDeadEndNeighborRepair(/*triggered_by_space=*/true, &fix_idx, &fix_ch,
+                                     &fix_reading)) {
+          std::vector<SegmentOverride> saved_ov = segment_overrides_;
+          key_history_[fix_idx].keycode =
+              static_cast<uint32_t>(static_cast<unsigned char>(fix_ch));
+          key_history_.push_back(KeyRecord{FK_KEY_SPACE, ' ', ev.flags});
+          replayBuffer();
+          segment_overrides_ = std::move(saved_ov);
+          applySavedOverridesToGrid();
+          neighbor_repaired_ = true;
+          rebuildCandidates();
+          break;
+        }
+        if (only_raw_or_empty &&
+            (invalid_completed_vowel || (track_a_broken_ && any_tone_typed_))) {
+          invalid_syllable_alert_ = true;
+          break;
+        }
+
         // Commit Top-1 candidate (full sentence, shorthand, mixed English, or literal Bopomofo)
         committed = !current_candidates_.empty()
                         ? current_candidates_[0].text

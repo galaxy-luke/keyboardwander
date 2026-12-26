@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2026122606,
-  "published_at": "2026-12-26T06:28:00Z",
+  "manifest_version": 2026122607,
+  "published_at": "2026-12-26T07:15:00Z",
   "app_release": {
-    "android_latest": "1.5.42",
+    "android_latest": "1.5.43",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -11,11 +11,11 @@
   },
   "announcements": [
     {
-      "id": "ann-2026-12-26-v1542",
+      "id": "ann-2026-12-26-v1543",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.42：修復相鄰注音誤跳與 12 區校準精準度",
-      "body_zh_hant": "快速打字鎖定落下鍵根除 4 dp 指腹微滾換鍵，並修復 12 區校準視窗 edge-to-edge 1:1 高度對齊、改為中心準星與保守阻尼，徹底改善如 ㄧ↔˙ 等相鄰注音誤觸。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.43：注音 4 段鄰鍵修復、不成字三通道警示與單手 123 修復",
+      "body_zh_hant": "新增大千注音 4 段鄰鍵誤觸修復（關閉／保守／溫和／積極）與不成字警示三項獨立開關（震動／注音框閃紅／提示音）；同步修復單手模式切換 123 符號盤高度錯位，並支援單手就地調整尺寸。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }

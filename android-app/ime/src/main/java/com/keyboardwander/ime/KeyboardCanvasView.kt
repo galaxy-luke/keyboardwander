@@ -857,6 +857,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 when {
                     box.spec.action == KeyAction.QUICK_FLICK_123 -> stampFlickCross
                     box.spec.action == KeyAction.SPACE &&
+                        box.rect.width() >= 70f * density &&
                         (box.spec.label.startsWith("空白") || box.spec.label.equals("Space", ignoreCase = true)) -> stampMove
                     box.spec.longPressAction == KeyAction.OPEN_SETTINGS -> stampSettings
                     box.spec.longPressGridCols > 0 -> stampPunctGrid
@@ -1929,6 +1930,14 @@ class KeyboardCanvasView(context: Context) : View(context) {
         glideActive = false
         glideEligibleDown = false
         glideCount = 0
+    }
+
+    fun triggerInvalidSyllableAlert(suppressSound: Boolean = false) {
+        feedbackHelper.triggerInvalidSyllableAlert(
+            this,
+            prefs,
+            suppressSound = suppressSound || suppressKeySound,
+        )
     }
 
     fun releaseResources() {

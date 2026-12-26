@@ -38,11 +38,13 @@ fk_response_t sendChar(fk_engine_t* eng, char c, uint32_t flags = FK_FLAG_NONE) 
   return resp;
 }
 
-fk_response_t sendKey(fk_engine_t* eng, fk_key_event_type_t type, uint32_t code = 0) {
+fk_response_t sendKey(fk_engine_t* eng, fk_key_event_type_t type, uint32_t code = 0,
+                      uint32_t flags = FK_FLAG_NONE) {
   fk_key_event_t ev{};
   ev.struct_size = sizeof(ev);
   ev.event_type = type;
   ev.keycode = code;
+  ev.flags = flags;
   fk_response_t resp{};
   fk_status_t st = fk_engine_process_key(eng, &ev, &resp);
   assert(st == FK_OK);
@@ -53,7 +55,7 @@ fk_response_t typeKeys(fk_engine_t* eng, const std::string& keys, uint32_t flags
   fk_response_t last{};
   for (char c : keys) {
     if (c == ' ') {
-      last = sendKey(eng, FK_KEY_SPACE, ' ');
+      last = sendKey(eng, FK_KEY_SPACE, ' ', flags);
     } else {
       last = sendChar(eng, c, flags);
     }
@@ -1465,6 +1467,101 @@ int main(int argc, char** argv) {
       check(rBroken.candidate_count > 0,
             "Issue #9: broken Track A after tone (y4vf) never returns 0 candidates");
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Issue #14: Daqian 4-level neighbor mis-tap repair & invalid-syllable alert
+  // ---------------------------------------------------------------------------
+  {
+    const uint32_t lv0 = FK_FLAG_NO_MIXED_ENGLISH | (FK_ZHUYIN_REPAIR_OFF << FK_FLAG_REPAIR_LEVEL_SHIFT);
+    const uint32_t lv1 = FK_FLAG_NO_MIXED_ENGLISH | (FK_ZHUYIN_REPAIR_CONSERVATIVE << FK_FLAG_REPAIR_LEVEL_SHIFT);
+    const uint32_t lv2 = FK_FLAG_NO_MIXED_ENGLISH | (FK_ZHUYIN_REPAIR_BALANCED << FK_FLAG_REPAIR_LEVEL_SHIFT);
+    const uint32_t lv3 = FK_FLAG_NO_MIXED_ENGLISH | (FK_ZHUYIN_REPAIR_AGGRESSIVE << FK_FLAG_REPAIR_LEVEL_SHIFT);
+
+    // 1. Level 0 (OFF): ㄒ + ˙ (v7) has no Mandarin char -> invalid_syllable_alert=1, no repair
+    fk_engine_reset(eng);
+    auto rV = sendChar(eng, 'v', lv0);
+    check(rV.invalid_syllable_alert == 0u, "Issue #14: mid-syllable consonant ㄒ never fires alert");
+    auto rV7Off = sendChar(eng, '7', lv0);
+    check(rV7Off.invalid_syllable_alert == 1u, "Issue #14: Level 0 v7 (ㄒ˙) fires invalid_syllable_alert");
+    check(rV7Off.neighbor_repaired == 0u, "Issue #14: Level 0 v7 never repairs");
+    // Alert must be strictly one-shot (Backspace does not re-fire alert)
+    auto rBsOff = sendKey(eng, FK_KEY_BACKSPACE, 0);
+    check(rBsOff.invalid_syllable_alert == 0u, "Issue #14: Backspace clears invalid_syllable_alert");
+
+    // 2. Level 1 (CONSERVATIVE): v7 (ㄒ˙) rescues 7->u (ㄒㄧ) and stays open for Tone-1/4/ㄥ
+    fk_engine_reset(eng);
+    sendChar(eng, 'v', lv1);
+    auto rV7Lv1 = sendChar(eng, '7', lv1);
+    check(rV7Lv1.neighbor_repaired == 1u, "Issue #14: Level 1 rescues v7 (ㄒ˙) via neighbor");
+    check(rV7Lv1.invalid_syllable_alert == 0u, "Issue #14: rescued v7 does not fire invalid alert");
+    check(std::strcmp(rV7Lv1.reading_text, "ㄒㄧ") == 0,
+          "Issue #14: rescued v7 updates reading pill to ㄒㄧ");
+    // Can continue typing 4 (ˋ) -> 細/系!
+    auto rV7Then4 = sendChar(eng, '4', lv1);
+    check(rV7Then4.invalid_syllable_alert == 0u && rV7Then4.candidate_count > 0 &&
+              rV7Then4.syllable_count == 1u,
+          "Issue #14: rescued ㄒㄧ accepts follow-up tone 4 cleanly");
+
+    // 3. Level 1 (CONSERVATIVE): dead-end toned syllable am3 (ㄇㄩˇ) rescues to 女 (ㄋㄩˇ) or 母 (ㄇㄨˇ)
+    fk_engine_reset(eng);
+    auto rAm3 = typeKeys(eng, "am3", lv1);
+    check(rAm3.neighbor_repaired == 1u, "Issue #14: Level 1 rescues am3 (ㄇㄩˇ) via cardinal neighbor");
+    check(rAm3.invalid_syllable_alert == 0u, "Issue #14: rescued am3 suppresses invalid alert");
+    check(rAm3.candidate_count > 0 &&
+              (std::strcmp(rAm3.candidates[0].text, "女") == 0 ||
+               std::strcmp(rAm3.candidates[0].text, "母") == 0),
+          "Issue #14: rescued am3 produces valid Mandarin char (女/母)");
+
+    // 4. Level 1 (CONSERVATIVE): 0% false positive on valid syllables (2u04 dl3 = 電考 stays 電考)
+    fk_engine_reset(eng);
+    auto rDianKaoLv1 = typeKeys(eng, "2u04dl3", lv1);
+    check(rDianKaoLv1.neighbor_repaired == 0u, "Issue #14: Level 1 never modifies valid 電考");
+    check(rDianKaoLv1.candidate_count > 0 &&
+              std::strcmp(rDianKaoLv1.candidates[0].text, "電考") == 0,
+          "Issue #14: Level 1 keeps literal 電考 as #1");
+
+    // 5. Level 2 (BALANCED): contextual repair promotes 電腦 to #1 while keeping 電考 at #2!
+    fk_engine_reset(eng);
+    auto rDianKaoLv2 = typeKeys(eng, "2u04dl3", lv2);
+    check(rDianKaoLv2.neighbor_repaired == 1u, "Issue #14: Level 2 repairs 2u04dl3 contextually");
+    check(rDianKaoLv2.candidate_count >= 2u &&
+              std::strcmp(rDianKaoLv2.candidates[0].text, "電腦") == 0 &&
+              std::strcmp(rDianKaoLv2.candidates[1].text, "電考") == 0,
+          "Issue #14: Level 2 promotes 電腦 (#1) and preserves literal 電考 (#2)");
+
+    // 6. Level 3 (AGGRESSIVE): adjacent tone slip (4 ˋ next to 3 ˇ: 2u04sl4 = 電鬧 -> 電腦),
+    //    whereas Level 2 (BALANCED) does NOT rewrite tone keys!
+    fk_engine_reset(eng);
+    auto rDianNaoLv2 = typeKeys(eng, "2u04sl4", lv2);
+    check(rDianNaoLv2.candidate_count > 0 &&
+              std::strcmp(rDianNaoLv2.candidates[0].text, "電腦") != 0,
+          "Issue #14: Level 2 does not rewrite valid tone key 4->3 on 2u04sl4");
+
+    fk_engine_reset(eng);
+    auto rDianNaoLv3 = typeKeys(eng, "2u04sl4", lv3);
+    check(rDianNaoLv3.neighbor_repaired == 1u, "Issue #14: Level 3 repairs adjacent tone slip 2u04sl4");
+    check(rDianNaoLv3.candidate_count >= 2u &&
+              std::strcmp(rDianNaoLv3.candidates[0].text, "電腦") == 0,
+          "Issue #14: Level 3 promotes 電腦 (#1) on adjacent tone slip 4->3 while keeping literal fallback");
+
+    // 7. Space (Tone 1) on invalid completed syllable in Level 0 fires alert & keeps composing
+    fk_engine_reset(eng);
+    typeKeys(eng, "v8", lv0);
+    auto rV8SpaceOff = sendKey(eng, FK_KEY_SPACE, ' ', lv0);
+    check(rV8SpaceOff.invalid_syllable_alert == 1u,
+          "Issue #14: Level 0 Space on ㄒㄚ fires invalid_syllable_alert");
+    check(rV8SpaceOff.committed_len == 0u && std::strcmp(rV8SpaceOff.reading_text, "ㄒㄚ") == 0,
+          "Issue #14: Level 0 Space on ㄒㄚ keeps composing so Bopomofo pill can flash red");
+
+    // 8. Space (Tone 1) on invalid completed syllable in Level 1 rescues v8 (ㄒㄚ) -> valid Tone-1
+    fk_engine_reset(eng);
+    typeKeys(eng, "v8", lv1);
+    auto rV8SpaceLv1 = sendKey(eng, FK_KEY_SPACE, ' ', lv1);
+    check(rV8SpaceLv1.neighbor_repaired == 1u && rV8SpaceLv1.invalid_syllable_alert == 0u,
+          "Issue #14: Level 1 Space on ㄒㄚ rescues via physical neighbor");
+    check(rV8SpaceLv1.syllable_count == 1u && rV8SpaceLv1.candidate_count > 0,
+          "Issue #14: Level 1 Space rescue commits valid syllable to grid");
   }
 
   fk_engine_destroy(eng);

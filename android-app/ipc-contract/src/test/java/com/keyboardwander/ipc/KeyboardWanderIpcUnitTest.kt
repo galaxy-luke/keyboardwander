@@ -836,7 +836,7 @@ class KeyboardWanderIpcUnitTest {
                 KeyboardWanderPrefs.toProperties(KeyboardWanderPrefs(autoLearnDictEnabled = false)),
             ).autoLearnDictEnabled,
         )
-        assertEquals(24, KeyboardWanderPrefs.CURRENT_SCHEMA_VERSION)
+        assertEquals(25, KeyboardWanderPrefs.CURRENT_SCHEMA_VERSION)
         val defaultPrefs = KeyboardWanderPrefs()
         assertFalse(defaultPrefs.pixelBoardDevUnlocked)
         assertFalse(defaultPrefs.pixelBoardEnabled)
@@ -1177,6 +1177,49 @@ class KeyboardWanderIpcUnitTest {
         assertEquals(35, KeyboardWanderPrefs(voiceNoiseFilterLevel = 1).vadThresholdX100())
         assertEquals(45, KeyboardWanderPrefs(voiceNoiseFilterLevel = 2).vadThresholdX100())
         assertEquals(62, KeyboardWanderPrefs(voiceNoiseFilterLevel = 3).vadThresholdX100())
+    }
+
+    @Test
+    fun zhuyinNeighborRepairAndInvalidAlertPrefsRoundTripAndClamp() {
+        val def = KeyboardWanderPrefs()
+        assertEquals(KeyboardWanderPrefs.ZHUYIN_REPAIR_CONSERVATIVE, def.zhuyinNeighborRepairLevel)
+        assertTrue(def.zhuyinInvalidAlertHaptic)
+        assertTrue(def.zhuyinInvalidAlertFlash)
+        assertFalse(def.zhuyinInvalidAlertSound)
+
+        val custom = def.copy(
+            zhuyinNeighborRepairLevel = KeyboardWanderPrefs.ZHUYIN_REPAIR_AGGRESSIVE,
+            zhuyinInvalidAlertHaptic = false,
+            zhuyinInvalidAlertFlash = false,
+            zhuyinInvalidAlertSound = true,
+        )
+        val rt = KeyboardWanderPrefs.fromProperties(KeyboardWanderPrefs.toProperties(custom))
+        assertEquals(KeyboardWanderPrefs.ZHUYIN_REPAIR_AGGRESSIVE, rt.zhuyinNeighborRepairLevel)
+        assertFalse(rt.zhuyinInvalidAlertHaptic)
+        assertFalse(rt.zhuyinInvalidAlertFlash)
+        assertTrue(rt.zhuyinInvalidAlertSound)
+
+        val clampedHigh = KeyboardWanderPrefs.fromProperties(
+            Properties().apply {
+                setProperty("schemaVersion", "25")
+                setProperty("zhuyinNeighborRepairLevel", "99")
+            },
+        )
+        assertEquals(KeyboardWanderPrefs.ZHUYIN_REPAIR_AGGRESSIVE, clampedHigh.zhuyinNeighborRepairLevel)
+
+        val clampedLow = KeyboardWanderPrefs.fromProperties(
+            Properties().apply {
+                setProperty("schemaVersion", "25")
+                setProperty("zhuyinNeighborRepairLevel", "-5")
+            },
+        )
+        assertEquals(KeyboardWanderPrefs.ZHUYIN_REPAIR_OFF, clampedLow.zhuyinNeighborRepairLevel)
+
+        val alertWav = KeySoundSynthesizer.synthesizeInvalidAlertWav()
+        assertTrue(alertWav.size > 44)
+        assertEquals('R'.code.toByte(), alertWav[0])
+        assertEquals('I'.code.toByte(), alertWav[1])
+        assertEquals('W'.code.toByte(), alertWav[8])
     }
 
     private fun contrastRatio(fg: Int, bg: Int): Double {

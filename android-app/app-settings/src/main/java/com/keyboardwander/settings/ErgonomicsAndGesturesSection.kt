@@ -496,6 +496,95 @@ class ErgonomicsAndGesturesSection(
             mutator = { cur, on -> cur.copy(zhuyinOrderTolerance = on) },
         )
 
+        val repairCard = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12f), dp(10f), dp(12f), dp(8f))
+            background = GradientDrawable().apply { cornerRadius = dp(12f).toFloat() }
+        }
+        val repairTitleTv = TextView(context).apply {
+            text = "大千注音鄰鍵誤觸修復 ＆ 不成字警示"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 0, 0, dp(6f))
+        }
+        fun describeRepairLevel(level: Int): String = when (level) {
+            KeyboardWanderPrefs.ZHUYIN_REPAIR_OFF ->
+                "關閉：完全照實際按鍵輸出，不主動替換鄰鍵；僅依下方開關在拼不出國字時提示。"
+            KeyboardWanderPrefs.ZHUYIN_REPAIR_BALANCED ->
+                "溫和：含保守死路救援；連打詞組時若緊鄰鍵可組成高信心多字詞（如 電考→電腦），優先提為第 1 候選並於第 2 候選保留原輸入。"
+            KeyboardWanderPrefs.ZHUYIN_REPAIR_AGGRESSIVE ->
+                "積極：含保守死路救援；放寬斜角鄰鍵與相鄰聲調誤觸（如 ˋ↔ˇ）並降低上下文門檻，仍於第 2 候選保留原輸入隨時點回。"
+            else ->
+                "保守（預設）：僅在音節完全拼不出任何國字時（如 ㄒ˙→ㄒㄧ、ㄇㄩˇ→女），依大千物理鄰鍵自動救援，對合法音節零誤改。"
+        }
+        val repairDescTv = TextView(context).apply {
+            text = describeRepairLevel(currentPrefs.zhuyinNeighborRepairLevel)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setLineSpacing(dp(1.5f).toFloat(), 1f)
+            setPadding(dp(2f), dp(6f), dp(2f), dp(6f))
+        }
+        repairCard.addView(repairTitleTv)
+        val updateRepairPills = AdvancedSectionUi.addHorizontalPillGroup(
+            context = context,
+            parent = repairCard,
+            options = listOf(
+                KeyboardWanderPrefs.ZHUYIN_REPAIR_OFF to "關閉",
+                KeyboardWanderPrefs.ZHUYIN_REPAIR_CONSERVATIVE to "保守",
+                KeyboardWanderPrefs.ZHUYIN_REPAIR_BALANCED to "溫和",
+                KeyboardWanderPrefs.ZHUYIN_REPAIR_AGGRESSIVE to "積極",
+            ),
+            selectedId = currentPrefs.zhuyinNeighborRepairLevel,
+            themeAppliers = themeAppliers,
+            paletteProvider = { activePalette },
+        ) { level ->
+            onMutatePrefs { it.copy(zhuyinNeighborRepairLevel = level) }
+            repairDescTv.text = describeRepairLevel(level)
+        }
+        repairCard.addView(repairDescTv)
+        prefRenderers.add { p ->
+            updateRepairPills(p.zhuyinNeighborRepairLevel)
+            repairDescTv.text = describeRepairLevel(p.zhuyinNeighborRepairLevel)
+        }
+        addBoundSwitch(
+            parent = repairCard,
+            title = "不成字警示 · 震動回饋",
+            subtitle = "按完聲調或空白鍵仍拼不出國字時，以短促雙脈衝震動提醒（預設開啟）",
+            selector = { it.zhuyinInvalidAlertHaptic },
+            mutator = { cur, on -> cur.copy(zhuyinInvalidAlertHaptic = on) },
+        )
+        addBoundSwitch(
+            parent = repairCard,
+            title = "不成字警示 · 注音框閃紅",
+            subtitle = "不成字時浮動注音條邊框短暫閃紅 0.4 秒，保留注音方便一鍵退格修正（預設開啟）",
+            selector = { it.zhuyinInvalidAlertFlash },
+            mutator = { cur, on -> cur.copy(zhuyinInvalidAlertFlash = on) },
+        )
+        addBoundSwitch(
+            parent = repairCard,
+            title = "不成字警示 · 柔和提示音",
+            subtitle = "不成字時播放短促柔和的本機提示音，遵循手機靜音模式且零權限（預設關閉）",
+            selector = { it.zhuyinInvalidAlertSound },
+            mutator = { cur, on -> cur.copy(zhuyinInvalidAlertSound = on) },
+        )
+        themeAppliers.add { p ->
+            repairTitleTv.setTextColor(p.appTextPrimary)
+            repairDescTv.setTextColor(p.appTextSecondary)
+            (repairCard.background as? GradientDrawable)?.apply {
+                setColor(p.appSurface)
+                setStroke(dp(1f), p.appBorder)
+            }
+        }
+        parent.addView(
+            repairCard,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = dp(8f)
+                bottomMargin = dp(8f)
+            },
+        )
+
         addBoundSwitch(
             parent = parent,
             title = "長句分段改詞（點選局部候選不清空整句）",

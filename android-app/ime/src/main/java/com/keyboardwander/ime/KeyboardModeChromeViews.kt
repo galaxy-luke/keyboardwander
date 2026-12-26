@@ -35,6 +35,7 @@ class OneHandedSideRailView(context: Context) : LinearLayout(context) {
     private val density = resources.displayMetrics.density
     private val strokePx = 1.85f * density
     private var palette: ImeThemePalette = ThemeCatalog.resolve(ThemeCatalog.SYSTEM_AUTO_ID, false)
+    private var resizeActive: Boolean = false
 
     private val expandIcon = VectorIconDrawable(ImeIcon.EXPAND_FULL, dp(19f), palette.keyMainText, strokePx)
     private val flipLeftIcon = VectorIconDrawable(ImeIcon.CHEVRON_LEFT, dp(20f), palette.keyMainText, strokePx)
@@ -55,7 +56,7 @@ class OneHandedSideRailView(context: Context) : LinearLayout(context) {
 
         expandBtn = makeCircleBtn(expandIcon, "展開為全寬鍵盤") { listener?.onExpandFullWidth() }
         flipBtn = makeCircleBtn(flipRightIcon, "切換單手左右側") { listener?.onFlipSide() }
-        resizeBtn = makeCircleBtn(resizeIcon, "調整鍵盤尺寸與位置") { listener?.onOpenResize() }
+        resizeBtn = makeCircleBtn(resizeIcon, "調整單手鍵盤寬度與高度") { listener?.onOpenResize() }
 
         val btnSz = dp(42f)
         addView(expandBtn, LayoutParams(btnSz, btnSz).apply { bottomMargin = dp(18f) })
@@ -83,12 +84,18 @@ class OneHandedSideRailView(context: Context) : LinearLayout(context) {
         flipBtn.contentDescription = if (isLeft) "移至右側（右手單手）" else "移至左側（左手單手）"
     }
 
+    fun setResizeModeActive(active: Boolean) {
+        if (resizeActive == active) return
+        resizeActive = active
+        applyTheme(palette)
+    }
+
     fun applyTheme(newPalette: ImeThemePalette) {
         palette = newPalette
         setBackgroundColor(newPalette.imeBg)
         val btnBg = newPalette.fnKeyBg
         val strokeColor = if (newPalette.isDark) Color.argb(60, 255, 255, 255) else Color.argb(28, 0, 0, 0)
-        listOf(expandBtn, flipBtn, resizeBtn).forEach { btn ->
+        listOf(expandBtn, flipBtn).forEach { btn ->
             (btn.background as? GradientDrawable)?.apply {
                 setColor(btnBg)
                 setStroke(dp(1f).coerceAtLeast(1), strokeColor)
@@ -97,7 +104,19 @@ class OneHandedSideRailView(context: Context) : LinearLayout(context) {
         expandIcon.setIconColor(newPalette.keyMainText)
         flipLeftIcon.setIconColor(newPalette.keyMainText)
         flipRightIcon.setIconColor(newPalette.keyMainText)
-        resizeIcon.setIconColor(newPalette.keyMainText)
+        if (resizeActive) {
+            (resizeBtn.background as? GradientDrawable)?.apply {
+                setColor(Color.parseColor("#0F766E"))
+                setStroke(dp(1.4f).coerceAtLeast(2), Color.parseColor("#5EEAD4"))
+            }
+            resizeIcon.setIconColor(Color.WHITE)
+        } else {
+            (resizeBtn.background as? GradientDrawable)?.apply {
+                setColor(btnBg)
+                setStroke(dp(1f).coerceAtLeast(1), strokeColor)
+            }
+            resizeIcon.setIconColor(newPalette.keyMainText)
+        }
     }
 }
 
@@ -295,7 +314,14 @@ class FloatingResizeOverlayView(context: Context) : FrameLayout(context) {
     private val density = resources.displayMetrics.density
     private val readoutTv: TextView
     private val borderView: View
+    private val panelView: LinearLayout
     private val doneBtn: TextView
+    private val leftHandle: FrameLayout
+    private val rightHandle: FrameLayout
+    private val topHandle: FrameLayout
+    private val bottomHandle: FrameLayout
+    private val edgeGrips = ArrayList<View>(4)
+    private var oneHandedStyle: Boolean = false
 
     private fun dp(v: Float): Int =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, resources.displayMetrics).toInt()
@@ -315,10 +341,14 @@ class FloatingResizeOverlayView(context: Context) : FrameLayout(context) {
         addView(borderView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
         // Draggable edge bars (Left, Right, Top, Bottom)
-        addView(makeEdgeHandle(Edge.LEFT, vertical = true), LayoutParams(dp(24f), LayoutParams.MATCH_PARENT, Gravity.START))
-        addView(makeEdgeHandle(Edge.RIGHT, vertical = true), LayoutParams(dp(24f), LayoutParams.MATCH_PARENT, Gravity.END))
-        addView(makeEdgeHandle(Edge.TOP, vertical = false), LayoutParams(LayoutParams.MATCH_PARENT, dp(24f), Gravity.TOP))
-        addView(makeEdgeHandle(Edge.BOTTOM, vertical = false), LayoutParams(LayoutParams.MATCH_PARENT, dp(24f), Gravity.BOTTOM))
+        leftHandle = makeEdgeHandle(Edge.LEFT, vertical = true)
+        rightHandle = makeEdgeHandle(Edge.RIGHT, vertical = true)
+        topHandle = makeEdgeHandle(Edge.TOP, vertical = false)
+        bottomHandle = makeEdgeHandle(Edge.BOTTOM, vertical = false)
+        addView(leftHandle, LayoutParams(dp(24f), LayoutParams.MATCH_PARENT, Gravity.START))
+        addView(rightHandle, LayoutParams(dp(24f), LayoutParams.MATCH_PARENT, Gravity.END))
+        addView(topHandle, LayoutParams(LayoutParams.MATCH_PARENT, dp(24f), Gravity.TOP))
+        addView(bottomHandle, LayoutParams(LayoutParams.MATCH_PARENT, dp(24f), Gravity.BOTTOM))
 
         // Centered control card with live readout + quick +/- width/height buttons + Done
         val panel = LinearLayout(context).apply {
@@ -331,6 +361,7 @@ class FloatingResizeOverlayView(context: Context) : FrameLayout(context) {
                 setStroke(dp(1.2f).coerceAtLeast(1), Color.parseColor("#C4B5FD"))
             }
         }
+        panelView = panel
         readoutTv = TextView(context).apply {
             text = "寬 78% · 高 100%"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
@@ -398,6 +429,7 @@ class FloatingResizeOverlayView(context: Context) : FrameLayout(context) {
                 setColor(Color.parseColor("#C4B5FD"))
             }
         }
+        edgeGrips.add(grip)
         addView(
             grip,
             if (vertical) {
@@ -438,7 +470,42 @@ class FloatingResizeOverlayView(context: Context) : FrameLayout(context) {
         }
     }
 
+    fun setModeStyle(isOneHanded: Boolean, dockLeft: Boolean = true) {
+        oneHandedStyle = isOneHanded
+        val strokeCol = if (isOneHanded) Color.parseColor("#14B8A6") else Color.parseColor("#8B5CF6")
+        val panelBg = if (isOneHanded) Color.parseColor("#EE0F2E2C") else Color.parseColor("#EE1E1B4B")
+        val accentLight = if (isOneHanded) Color.parseColor("#5EEAD4") else Color.parseColor("#C4B5FD")
+        val doneFg = if (isOneHanded) Color.parseColor("#0F2E2C") else Color.parseColor("#1E1B4B")
+        (borderView.background as? GradientDrawable)?.apply {
+            cornerRadius = dp(if (isOneHanded) 6f else 18f).toFloat()
+            setStroke(dp(2.5f).coerceAtLeast(3), strokeCol)
+        }
+        (panelView.background as? GradientDrawable)?.apply {
+            setColor(panelBg)
+            setStroke(dp(1.2f).coerceAtLeast(1), accentLight)
+        }
+        doneBtn.setTextColor(doneFg)
+        edgeGrips.forEach { g ->
+            (g.background as? GradientDrawable)?.setColor(accentLight)
+        }
+        if (isOneHanded) {
+            leftHandle.visibility = if (dockLeft) View.GONE else View.VISIBLE
+            rightHandle.visibility = if (dockLeft) View.VISIBLE else View.GONE
+            topHandle.visibility = View.VISIBLE
+            bottomHandle.visibility = View.GONE
+        } else {
+            leftHandle.visibility = View.VISIBLE
+            rightHandle.visibility = View.VISIBLE
+            topHandle.visibility = View.VISIBLE
+            bottomHandle.visibility = View.VISIBLE
+        }
+    }
+
     fun updateReadout(widthPercent: Int, heightPercent: Int) {
-        readoutTv.text = "寬 $widthPercent% · 高 $heightPercent%\n拖曳紫框或按按鈕"
+        readoutTv.text = if (oneHandedStyle) {
+            "單手寬 $widthPercent% · 高 $heightPercent%\n拖曳內側／上緣或按按鈕"
+        } else {
+            "漂浮寬 $widthPercent% · 高 $heightPercent%\n拖曳紫框或按按鈕"
+        }
     }
 }

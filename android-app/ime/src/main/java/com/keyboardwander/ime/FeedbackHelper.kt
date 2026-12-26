@@ -32,4 +32,12 @@ class FeedbackHelper(context: Context) {
         }
         player.triggerKeyFeedback(view, prefs, slot, suppressSound = suppressSound)
     }
+
+    fun triggerInvalidSyllableAlert(
+        view: View,
+        prefs: KeyboardWanderPrefs,
+        suppressSound: Boolean = false,
+    ) {
+        player.triggerInvalidSyllableAlert(view, prefs, suppressSound = suppressSound)
+    }
 }

@@ -111,6 +111,10 @@ class KeyboardWanderEngine {
   void rebuildCandidates();
   void populateResponse(fk_response_t* out_resp, const std::string& committed, uint32_t consumed);
   TrackRResult evaluateTrackR() const;
+  bool tryDeadEndNeighborRepair(bool triggered_by_space, size_t* out_key_idx,
+                                char* out_replacement_ch, std::string* out_repaired_reading) const;
+  bool evaluateContextualNeighborRepair(double base_score, const std::string& base_sentence,
+                                        std::string* out_sentence, double* out_score) const;
   void applySavedOverridesToGrid();
   void recordCommitLearning(const std::string& committed, const std::string& first_sym_hint,
                             bool skip_global_zh = false);
@@ -181,6 +185,12 @@ class KeyboardWanderEngine {
   bool no_order_tolerance_ = false;
   bool no_segment_edit_ = false;
   bool no_first_symbol_assoc_ = false;
+  uint32_t neighbor_repair_level_ = FK_ZHUYIN_REPAIR_OFF;
+  bool invalid_syllable_alert_ = false;
+  bool neighbor_repaired_ = false;
+  bool replaying_buffer_ = false;
+  std::vector<size_t> cur_syl_key_indices_;
+  std::vector<std::vector<size_t>> grid_syl_key_indices_;
   bool any_tone_typed_ = false;
   bool shorthand_eligible_ = true;
   bool track_a_broken_ = false;
