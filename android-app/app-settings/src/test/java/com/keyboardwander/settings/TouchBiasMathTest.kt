@@ -105,24 +105,53 @@ class TouchBiasMathTest {
     }
 
     @Test
-    fun formatGuideAndStepPrompt_includeExactKeyAndHandSwitch() {
-        val startHead = TouchBiasMath.formatGuideHeadline(0, 24, badTap = false, done = false)
-        assertTrue(startHead.contains("粉紅發光框"))
-        val startPrompt = TouchBiasMath.formatStepPrompt(0, 24, "ㄅ", "最上·最左區", "左手拇指", badTap = false, done = false)
+    fun formatGuideAndStepPrompt_areHandAgnosticAndFullKeyboardRandom() {
+        val startHead = TouchBiasMath.formatGuideHeadline(0, TouchBiasMath.TOTAL_CALIBRATION_STEPS, badTap = false, done = false)
+        assertTrue(startHead.contains("智慧檢測"))
+        assertTrue(startHead.contains("不限左右手"))
+        assertFalse(startHead.contains("左手拇指"))
+        val startPrompt = TouchBiasMath.formatStepPrompt(0, TouchBiasMath.TOTAL_CALIBRATION_STEPS, "ㄅ", "最上·最左區", badTap = false, done = false)
         assertTrue(startPrompt.contains("「ㄅ」"))
-        assertTrue(startPrompt.contains("第 1/24 下"))
+        assertTrue(startPrompt.contains("第 1/36 下"))
+        assertFalse(startPrompt.contains("左手"))
 
-        val switchHead = TouchBiasMath.formatGuideHeadline(12, 24, badTap = false, done = false)
-        assertTrue(switchHead.contains("換手"))
-        assertTrue(switchHead.contains("右手拇指"))
+        // Mid-point step must NOT force a hand switch anymore
+        val midHead = TouchBiasMath.formatGuideHeadline(18, TouchBiasMath.TOTAL_CALIBRATION_STEPS, badTap = false, done = false)
+        assertFalse(midHead.contains("換手"))
+        assertFalse(midHead.contains("右手拇指"))
 
-        val badHead = TouchBiasMath.formatGuideHeadline(3, 24, badTap = true, done = false)
+        val badHead = TouchBiasMath.formatGuideHeadline(3, TouchBiasMath.TOTAL_CALIBRATION_STEPS, badTap = true, done = false)
         assertTrue(badHead.contains("偏離"))
-        val badPrompt = TouchBiasMath.formatStepPrompt(3, 24, "ㄐ", "中排·左中區", "左手拇指", badTap = true, done = false)
+        val badPrompt = TouchBiasMath.formatStepPrompt(3, TouchBiasMath.TOTAL_CALIBRATION_STEPS, "ㄐ", "中排·左中區", badTap = true, done = false)
         assertTrue(badPrompt.contains("「ㄐ」"))
 
-        val doneHead = TouchBiasMath.formatGuideHeadline(24, 24, badTap = false, done = true)
+        val doneHead = TouchBiasMath.formatGuideHeadline(36, TouchBiasMath.TOTAL_CALIBRATION_STEPS, badTap = false, done = true)
         assertTrue(doneHead.contains("完成"))
+        assertTrue(doneHead.contains("36"))
+
+        // Full-keyboard randomized zone builder: 12 zones x 3 taps (2 distinct keys + 1 repeated key) = 36 taps,
+        // no left/right partitioning, and no adjacent same-zone repeats.
+        val pools = (0 until 12).map { z -> listOf(z to "A", z to "B", z to "C") }
+        val shuffled = TouchBiasMath.buildRandomizedZoneSteps(pools, zoneOf = { it.first }, random = kotlin.random.Random(42))
+        assertEquals(36, shuffled.size)
+        val countsByZone = shuffled.groupingBy { it.first }.eachCount()
+        assertEquals(12, countsByZone.size)
+        assertTrue(countsByZone.values.all { it == 3 })
+        // Each zone must include one key tested twice for intra-key averaging
+        for (z in 0 until 12) {
+            val keysInZone = shuffled.filter { it.first == z }.map { it.second }
+            val keyFreqs = keysInZone.groupingBy { it }.eachCount().values.sorted()
+            assertEquals(listOf(1, 2), keyFreqs)
+        }
+        for (i in 1 until shuffled.size) {
+            assertFalse(
+                "Adjacent taps should not repeat the same spatial zone",
+                shuffled[i].first == shuffled[i - 1].first,
+            )
+        }
+        // Verify first half spans both left (col 0..1) and right (col 2..3) halves
+        val firstHalfCols = shuffled.take(18).map { it.first % 4 }.toSet()
+        assertTrue(firstHalfCols.any { it < 2 } && firstHalfCols.any { it >= 2 })
 
         assertEquals("① 注音 4×10（待測）", TouchBiasMath.formatDualModeTabLabel(false, false))
         assertEquals("① 注音 4×10  ✓已測", TouchBiasMath.formatDualModeTabLabel(false, true))

@@ -545,13 +545,13 @@ class SettingsActivity : Activity() {
             },
         ) {
             AlertDialog.Builder(this)
-                .setTitle("12 區智慧觸控校準（首次提示）")
+                .setTitle("鍵盤感應區智慧檢測（首次提示）")
                 .setMessage(
-                    "鍵盤已啟用完成！雙手打字時，鍵盤最左／中間／最右以及最上／最下排的大拇指落點會有細微視差。\n\n" +
-                        "要不要花約 15 秒，跟著發光粉紅框依序點擊 24 下，完成貼底 1:1 真實鍵盤的 12 區智慧校準？\n\n" +
-                        "※ 此提醒僅出現一次；略過後隨時可至「進階設定 → 中文輸入法、鍵盤尺寸與手感」重新測試。",
+                    "鍵盤已啟用完成！每個人慣用手與觸碰習慣不同，鍵盤左右兩側與上下排的落點會有細微視差。\n\n" +
+                        "要不要花約 20 秒進行全鍵盤隨機「智慧檢測」（不限左右手，依平常習慣自然點擊 ${TouchBiasMath.TOTAL_CALIBRATION_STEPS} 下，含同鍵複測平均更精準），讓系統自動分類您的 12 區落點？\n\n" +
+                        "※ 此提醒僅出現一次；略過後隨時可至「進階設定 → 中文輸入法、鍵盤尺寸與手感」重新進行智慧檢測。",
                 )
-                .setPositiveButton("立即校準（12 區）") { _, _ ->
+                .setPositiveButton("立即智慧檢測") { _, _ ->
                     launchCalibrationAfterDismiss = true
                 }
                 .setNegativeButton("略過", null)
