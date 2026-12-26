@@ -333,4 +333,48 @@ class PixelBoardCoreTest {
         assertEquals(0.15f, pLoop.cx, 0.001f)
         assertEquals(3.0f, pLoop.zoom, 0.001f)
     }
+
+    @Test
+    fun color256PaletteParsesValidatesAndBuildsZeroAllocLut() {
+        // 1. Standard xterm-256 spot checks: ANSI 0..15, 6x6x6 cube 16..231, grayscale 232..255
+        assertEquals(0xFF000000.toInt(), PixelColor256.argbForIndex(0))
+        assertEquals(0xFFFF0000.toInt(), PixelColor256.argbForIndex(9))
+        assertEquals(0xFFFFFFFF.toInt(), PixelColor256.argbForIndex(15))
+        assertEquals(0xFF000000.toInt(), PixelColor256.argbForIndex(16))
+        assertEquals(0xFFFF0000.toInt(), PixelColor256.argbForIndex(196)) // Pure vivid red
+        assertEquals(0xFFFF87AF.toInt(), PixelColor256.argbForIndex(211)) // Soft pink
+        assertEquals(0xFFFFFF00.toInt(), PixelColor256.argbForIndex(226)) // Bright yellow
+        assertEquals(0xFFFFFFFF.toInt(), PixelColor256.argbForIndex(231)) // Pure white
+        assertEquals(0xFF080808.toInt(), PixelColor256.argbForIndex(232)) // Darkest gray
+        assertEquals(0xFFEEEEEE.toInt(), PixelColor256.argbForIndex(255)) // Lightest gray
+
+        // 2. Valid 256-color heart item (mixing '.', '#', and palette keys 'R', 'P', 'W')
+        val colorHeartJson = """{
+            "schema":"kw-pixel-v1","pack_id":"color-heart-v1","version":"1.0.0","title":"彩色愛心",
+            "items":[{
+                "id":"red_heart","name":"紅愛心","category":"mood","triggers":["愛心","heart"],
+                "cols":5,"rows":4,
+                "palette":{"R":196,"P":211,"W":231},
+                "frames":[[".R.R.","RWPRR",".RRR.","..#.."]],
+                "en_variant":{"cols":7,"rows":4,"frames":[["..R.R..",".RWPRR.","..RRR..","...R..."]]}
+            }]
+        }"""
+        val parsed = PixelPackParser.parse(colorHeartJson)
+        assertNull(parsed.error, parsed.error)
+        val item = parsed.pack!!.items[0]
+        assertEquals(mapOf('R' to 196, 'P' to 211, 'W' to 231), item.palette)
+        assertEquals(PixelColor256.LUT_OFF, item.colorLut['.'.code])
+        assertEquals(PixelColor256.LUT_THEME_INK, item.colorLut['#'.code])
+        assertEquals(0xFFFF0000.toInt(), item.colorLut['R'.code])
+        assertEquals(0xFFFF87AF.toInt(), item.colorLut['P'.code])
+        assertEquals(0xFFFFFFFF.toInt(), item.colorLut['W'.code])
+
+        // 3. Reject out-of-range color code (>255 or <0), reserved symbol '.'/'#', empty palette, or undefined frame char
+        assertNotNull(PixelPackParser.parse(colorHeartJson.replace("\"R\":196", "\"R\":256")).error)
+        assertNotNull(PixelPackParser.parse(colorHeartJson.replace("\"R\":196", "\"R\":-1")).error)
+        assertNotNull(PixelPackParser.parse(colorHeartJson.replace("\"R\":196", "\"#\":196")).error)
+        assertNotNull(PixelPackParser.parse(colorHeartJson.replace("\"R\":196", "\".\":196")).error)
+        assertNotNull(PixelPackParser.parse(colorHeartJson.replace("\"palette\":{\"R\":196,\"P\":211,\"W\":231},", "\"palette\":{},")).error)
+        assertNotNull(PixelPackParser.parse(colorHeartJson.replace("RWPRR", "RXPRR")).error)
+    }
 }

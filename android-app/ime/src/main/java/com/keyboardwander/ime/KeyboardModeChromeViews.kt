@@ -295,15 +295,17 @@ class FloatingDragHandleBarView(context: Context) : LinearLayout(context) {
 }
 
 /**
- * Gboard-style in-place Floating Keyboard resize frame (width & height drag handles + quick -/+ buttons).
+ * Drag-first in-place resize frame for One-Handed & Floating keyboard modes.
+ * Features prominent draggable edge handles (≡ / ‖), live mode readout, independent [重設] / [完成調整],
+ * and vivid RED limit feedback whenever width or height reaches its minimum/maximum bound.
  * Pure native Views, zero Bitmap, zero extra permissions.
  */
 class FloatingResizeOverlayView(context: Context) : FrameLayout(context) {
 
     interface Listener {
-        fun onAdjustSize(widthDeltaPct: Int, heightDeltaPct: Int)
         fun onSizeDragDelta(edge: Edge, dxPx: Float, dyPx: Float)
         fun onSizeDragFinished()
+        fun onReset()
         fun onDone()
     }
 
@@ -313,15 +315,21 @@ class FloatingResizeOverlayView(context: Context) : FrameLayout(context) {
 
     private val density = resources.displayMetrics.density
     private val readoutTv: TextView
+    private val hintTv: TextView
     private val borderView: View
     private val panelView: LinearLayout
+    private val resetBtn: TextView
     private val doneBtn: TextView
     private val leftHandle: FrameLayout
     private val rightHandle: FrameLayout
     private val topHandle: FrameLayout
     private val bottomHandle: FrameLayout
-    private val edgeGrips = ArrayList<View>(4)
+    private val widthGrips = ArrayList<TextView>(2)
+    private val heightGrips = ArrayList<TextView>(2)
     private var oneHandedStyle: Boolean = false
+    private var lastWidthPct: Int = 80
+    private var lastHeightPct: Int = 100
+    private var lastWasAtLimit: Boolean = false
 
     private fun dp(v: Float): Int =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, resources.displayMetrics).toInt()
@@ -329,32 +337,33 @@ class FloatingResizeOverlayView(context: Context) : FrameLayout(context) {
     init {
         isClickable = true
         isFocusable = true
-        setBackgroundColor(Color.argb(44, 15, 23, 42))
+        isSoundEffectsEnabled = false
+        setBackgroundColor(Color.argb(56, 15, 23, 42))
 
         borderView = View(context).apply {
             background = GradientDrawable().apply {
                 cornerRadius = dp(18f).toFloat()
                 setColor(Color.TRANSPARENT)
-                setStroke(dp(2.5f).coerceAtLeast(3), Color.parseColor("#8B5CF6"))
+                setStroke(dp(3f).coerceAtLeast(3), Color.parseColor("#8B5CF6"))
             }
         }
         addView(borderView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
-        // Draggable edge bars (Left, Right, Top, Bottom)
+        // Generous 36dp draggable edge strips with prominent visual handle pills (≡ / ‖)
         leftHandle = makeEdgeHandle(Edge.LEFT, vertical = true)
         rightHandle = makeEdgeHandle(Edge.RIGHT, vertical = true)
         topHandle = makeEdgeHandle(Edge.TOP, vertical = false)
         bottomHandle = makeEdgeHandle(Edge.BOTTOM, vertical = false)
-        addView(leftHandle, LayoutParams(dp(24f), LayoutParams.MATCH_PARENT, Gravity.START))
-        addView(rightHandle, LayoutParams(dp(24f), LayoutParams.MATCH_PARENT, Gravity.END))
-        addView(topHandle, LayoutParams(LayoutParams.MATCH_PARENT, dp(24f), Gravity.TOP))
-        addView(bottomHandle, LayoutParams(LayoutParams.MATCH_PARENT, dp(24f), Gravity.BOTTOM))
+        addView(leftHandle, LayoutParams(dp(36f), LayoutParams.MATCH_PARENT, Gravity.START))
+        addView(rightHandle, LayoutParams(dp(36f), LayoutParams.MATCH_PARENT, Gravity.END))
+        addView(topHandle, LayoutParams(LayoutParams.MATCH_PARENT, dp(36f), Gravity.TOP))
+        addView(bottomHandle, LayoutParams(LayoutParams.MATCH_PARENT, dp(36f), Gravity.BOTTOM))
 
-        // Centered control card with live readout + quick +/- width/height buttons + Done
+        // Compact centered control card: live readout + drag/limit hint + [重設] [完成調整]
         val panel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+            setPadding(dp(14f), dp(10f), dp(14f), dp(10f))
             background = GradientDrawable().apply {
                 cornerRadius = dp(14f).toFloat()
                 setColor(Color.parseColor("#EE1E1B4B"))
@@ -363,39 +372,78 @@ class FloatingResizeOverlayView(context: Context) : FrameLayout(context) {
         }
         panelView = panel
         readoutTv = TextView(context).apply {
-            text = "寬 78% · 高 100%"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            text = "漂浮模式 · 寬 78% · 高 100%"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.8f)
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
         }
         panel.addView(readoutTv)
 
-        val btnRow = LinearLayout(context).apply {
+        hintTv = TextView(context).apply {
+            text = "拖曳邊緣把手調整寬度與高度"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.2f)
+            setTextColor(Color.parseColor("#E2E8F0"))
+            gravity = Gravity.CENTER
+            setPadding(dp(8f), dp(3f), dp(8f), dp(3f))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(999f).toFloat()
+                setColor(Color.TRANSPARENT)
+            }
+        }
+        panel.addView(
+            hintTv,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = dp(4f)
+                bottomMargin = dp(8f)
+            },
+        )
+
+        val actionRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(0, dp(8f), 0, dp(8f))
         }
-        btnRow.addView(makeStepBtn("寬−") { listener?.onAdjustSize(-4, 0) })
-        btnRow.addView(makeStepBtn("寬+") { listener?.onAdjustSize(+4, 0) })
-        btnRow.addView(makeStepBtn("高−") { listener?.onAdjustSize(0, -5) })
-        btnRow.addView(makeStepBtn("高+") { listener?.onAdjustSize(0, +5) })
-        panel.addView(btnRow)
-
+        resetBtn = TextView(context).apply {
+            text = "重設"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            isSoundEffectsEnabled = false
+            setPadding(dp(14f), dp(6f), dp(14f), dp(6f))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(999f).toFloat()
+                setColor(Color.argb(46, 255, 255, 255))
+                setStroke(dp(1f).coerceAtLeast(1), Color.argb(120, 255, 255, 255))
+            }
+            setOnClickListener { listener?.onReset() }
+        }
         doneBtn = TextView(context).apply {
             text = "完成調整"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#1E1B4B"))
             gravity = Gravity.CENTER
-            setPadding(dp(20f), dp(6f), dp(20f), dp(6f))
+            isSoundEffectsEnabled = false
+            setPadding(dp(18f), dp(6f), dp(18f), dp(6f))
             background = GradientDrawable().apply {
                 cornerRadius = dp(999f).toFloat()
                 setColor(Color.WHITE)
             }
             setOnClickListener { listener?.onDone() }
         }
-        panel.addView(doneBtn)
+        actionRow.addView(
+            resetBtn,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { marginEnd = dp(10f) },
+        )
+        actionRow.addView(doneBtn)
+        panel.addView(actionRow)
 
         addView(
             panel,
@@ -403,44 +451,45 @@ class FloatingResizeOverlayView(context: Context) : FrameLayout(context) {
         )
     }
 
-    private fun makeStepBtn(label: String, onClick: () -> Unit): TextView = TextView(context).apply {
-        text = label
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.8f)
-        typeface = Typeface.DEFAULT_BOLD
-        setTextColor(Color.WHITE)
-        gravity = Gravity.CENTER
-        setPadding(dp(9f), dp(6f), dp(9f), dp(6f))
-        background = GradientDrawable().apply {
-            cornerRadius = dp(8f).toFloat()
-            setColor(Color.argb(56, 255, 255, 255))
-            setStroke(dp(1f).coerceAtLeast(1), Color.argb(120, 221, 214, 254))
-        }
-        layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-        ).apply { marginStart = dp(3f); marginEnd = dp(3f) }
-        setOnClickListener { onClick() }
-    }
-
     private fun makeEdgeHandle(edge: Edge, vertical: Boolean): FrameLayout = FrameLayout(context).apply {
-        val grip = View(context).apply {
+        isSoundEffectsEnabled = false
+        val grip = TextView(context).apply {
+            text = if (vertical) "‖" else "≡"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (vertical) 15f else 19f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            includeFontPadding = false
             background = GradientDrawable().apply {
                 cornerRadius = dp(999f).toFloat()
-                setColor(Color.parseColor("#C4B5FD"))
+                setColor(Color.parseColor("#8B5CF6"))
+                setStroke(dp(1.2f).coerceAtLeast(1), Color.argb(200, 255, 255, 255))
             }
         }
-        edgeGrips.add(grip)
-        addView(
-            grip,
-            if (vertical) {
-                LayoutParams(dp(4.5f), dp(36f), Gravity.CENTER)
-            } else {
-                LayoutParams(dp(36f), dp(4.5f), Gravity.CENTER)
-            },
-        )
+        if (vertical) {
+            widthGrips.add(grip)
+        } else {
+            heightGrips.add(grip)
+        }
+        val gripGravity = when (edge) {
+            Edge.LEFT -> Gravity.START or Gravity.CENTER_VERTICAL
+            Edge.RIGHT -> Gravity.END or Gravity.CENTER_VERTICAL
+            Edge.TOP -> Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            Edge.BOTTOM -> Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+        }
+        val gripLp = if (vertical) {
+            LayoutParams(dp(22f), dp(52f), gripGravity).apply {
+                if (edge == Edge.LEFT) marginStart = dp(2f) else marginEnd = dp(2f)
+            }
+        } else {
+            LayoutParams(dp(52f), dp(22f), gripGravity).apply {
+                if (edge == Edge.TOP) topMargin = dp(2f) else bottomMargin = dp(2f)
+            }
+        }
+        addView(grip, gripLp)
         contentDescription = when (edge) {
-            Edge.LEFT, Edge.RIGHT -> "拖曳調整漂浮鍵盤寬度"
-            Edge.TOP, Edge.BOTTOM -> "拖曳調整漂浮鍵盤高度"
+            Edge.LEFT, Edge.RIGHT -> "拖曳調整鍵盤寬度"
+            Edge.TOP, Edge.BOTTOM -> "拖曳調整鍵盤高度"
         }
         var lastRawX = 0f
         var lastRawY = 0f
@@ -472,22 +521,6 @@ class FloatingResizeOverlayView(context: Context) : FrameLayout(context) {
 
     fun setModeStyle(isOneHanded: Boolean, dockLeft: Boolean = true) {
         oneHandedStyle = isOneHanded
-        val strokeCol = if (isOneHanded) Color.parseColor("#14B8A6") else Color.parseColor("#8B5CF6")
-        val panelBg = if (isOneHanded) Color.parseColor("#EE0F2E2C") else Color.parseColor("#EE1E1B4B")
-        val accentLight = if (isOneHanded) Color.parseColor("#5EEAD4") else Color.parseColor("#C4B5FD")
-        val doneFg = if (isOneHanded) Color.parseColor("#0F2E2C") else Color.parseColor("#1E1B4B")
-        (borderView.background as? GradientDrawable)?.apply {
-            cornerRadius = dp(if (isOneHanded) 6f else 18f).toFloat()
-            setStroke(dp(2.5f).coerceAtLeast(3), strokeCol)
-        }
-        (panelView.background as? GradientDrawable)?.apply {
-            setColor(panelBg)
-            setStroke(dp(1.2f).coerceAtLeast(1), accentLight)
-        }
-        doneBtn.setTextColor(doneFg)
-        edgeGrips.forEach { g ->
-            (g.background as? GradientDrawable)?.setColor(accentLight)
-        }
         if (isOneHanded) {
             leftHandle.visibility = if (dockLeft) View.GONE else View.VISIBLE
             rightHandle.visibility = if (dockLeft) View.VISIBLE else View.GONE
@@ -499,13 +532,67 @@ class FloatingResizeOverlayView(context: Context) : FrameLayout(context) {
             topHandle.visibility = View.VISIBLE
             bottomHandle.visibility = View.VISIBLE
         }
+        applyVisualState(lastWidthPct, lastHeightPct, triggerHapticOnNewLimit = false)
     }
 
-    fun updateReadout(widthPercent: Int, heightPercent: Int) {
-        readoutTv.text = if (oneHandedStyle) {
-            "單手寬 $widthPercent% · 高 $heightPercent%\n拖曳內側／上緣或按按鈕"
+    fun updateReadout(widthPercent: Int, heightPercent: Int, triggerHapticOnNewLimit: Boolean = true) {
+        lastWidthPct = widthPercent
+        lastHeightPct = heightPercent
+        applyVisualState(widthPercent, heightPercent, triggerHapticOnNewLimit = triggerHapticOnNewLimit)
+    }
+
+    private fun applyVisualState(widthPercent: Int, heightPercent: Int, triggerHapticOnNewLimit: Boolean) {
+        val limit = KeyboardLayoutModeMath.computeResizeLimitState(
+            isOneHanded = oneHandedStyle,
+            widthPercent = widthPercent,
+            heightPercent = heightPercent,
+        )
+        if (triggerHapticOnNewLimit && limit.anyAtLimit && !lastWasAtLimit) {
+            performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+        }
+        lastWasAtLimit = limit.anyAtLimit
+
+        val baseAccent = if (oneHandedStyle) Color.parseColor("#0D9488") else Color.parseColor("#7C3AED")
+        val accentLight = if (oneHandedStyle) Color.parseColor("#5EEAD4") else Color.parseColor("#C4B5FD")
+        val panelBg = if (oneHandedStyle) Color.parseColor("#EE0F2E2C") else Color.parseColor("#EE1E1B4B")
+        val doneFg = if (oneHandedStyle) Color.parseColor("#0F2E2C") else Color.parseColor("#1E1B4B")
+        val limitRed = Color.parseColor("#EF4444")
+        val limitRedBorder = Color.parseColor("#FCA5A5")
+
+        val borderCol = if (limit.anyAtLimit) limitRed else baseAccent
+        (borderView.background as? GradientDrawable)?.apply {
+            cornerRadius = dp(if (oneHandedStyle) 6f else 18f).toFloat()
+            setStroke(dp(3f).coerceAtLeast(3), borderCol)
+        }
+        (panelView.background as? GradientDrawable)?.apply {
+            setColor(panelBg)
+            setStroke(dp(1.2f).coerceAtLeast(1), if (limit.anyAtLimit) limitRedBorder else accentLight)
+        }
+        doneBtn.setTextColor(doneFg)
+
+        val widthGripCol = if (limit.widthAtLimit) limitRed else baseAccent
+        widthGrips.forEach { g ->
+            (g.background as? GradientDrawable)?.setColor(widthGripCol)
+        }
+        val heightGripCol = if (limit.heightAtLimit) limitRed else baseAccent
+        heightGrips.forEach { g ->
+            (g.background as? GradientDrawable)?.setColor(heightGripCol)
+        }
+
+        val modeTitle = if (oneHandedStyle) "單手模式" else "漂浮模式"
+        readoutTv.text = "$modeTitle · 寬 $widthPercent% · 高 $heightPercent%"
+
+        val limitMsg = limit.limitHintLabel()
+        if (limitMsg != null) {
+            hintTv.text = "● $limitMsg"
+            hintTv.setTextColor(Color.WHITE)
+            hintTv.typeface = Typeface.DEFAULT_BOLD
+            (hintTv.background as? GradientDrawable)?.setColor(limitRed)
         } else {
-            "漂浮寬 $widthPercent% · 高 $heightPercent%\n拖曳紫框或按按鈕"
+            hintTv.text = if (oneHandedStyle) "拖曳內側或上緣把手調整寬高" else "拖曳四邊把手調整寬高"
+            hintTv.setTextColor(Color.parseColor("#E2E8F0"))
+            hintTv.typeface = Typeface.DEFAULT
+            (hintTv.background as? GradientDrawable)?.setColor(Color.TRANSPARENT)
         }
     }
 }

@@ -1919,25 +1919,6 @@ class KeyboardWanderImeService : InputMethodService() {
         floatingResizeOverlay = FloatingResizeOverlayView(this).apply {
             visibility = View.GONE
             listener = object : FloatingResizeOverlayView.Listener {
-                override fun onAdjustSize(widthDeltaPct: Int, heightDeltaPct: Int) {
-                    val eff = effectiveLayoutMode()
-                    if (eff == KeyboardLayoutModeMath.EffectiveLayoutMode.ONE_HANDED_LEFT ||
-                        eff == KeyboardLayoutModeMath.EffectiveLayoutMode.ONE_HANDED_RIGHT
-                    ) {
-                        applyOneHandedSizeValues(
-                            newWidthPct = (liveOneHandedWidthPctF + widthDeltaPct).toInt(),
-                            newHeightPct = (liveFloatingHeightPctF + heightDeltaPct).toInt(),
-                            persist = true,
-                        )
-                    } else {
-                        applyFloatingSizeValues(
-                            newWidthPct = (liveFloatingWidthPctF + widthDeltaPct).toInt(),
-                            newHeightPct = (liveFloatingHeightPctF + heightDeltaPct).toInt(),
-                            persist = true,
-                        )
-                    }
-                }
-
                 override fun onSizeDragDelta(edge: FloatingResizeOverlayView.Edge, dxPx: Float, dyPx: Float) {
                     val eff = effectiveLayoutMode()
                     val winW = (if (imeWindowRoot.width > 0) imeWindowRoot.width else resources.displayMetrics.widthPixels)
@@ -1964,7 +1945,10 @@ class KeyboardWanderImeService : InputMethodService() {
                                 )
                             }
                             FloatingResizeOverlayView.Edge.TOP -> {
-                                liveFloatingHeightPctF = (prevHF - (dyPx / refKBH) * 100f).coerceIn(75f, 140f)
+                                liveFloatingHeightPctF = (prevHF - (dyPx / refKBH) * 100f).coerceIn(
+                                    KeyboardWanderPrefs.HEIGHT_MIN_PERCENT.toFloat(),
+                                    KeyboardWanderPrefs.HEIGHT_MAX_PERCENT.toFloat(),
+                                )
                             }
                             FloatingResizeOverlayView.Edge.BOTTOM -> Unit
                         }
@@ -1999,10 +1983,16 @@ class KeyboardWanderImeService : InputMethodService() {
                             liveFloatingOffsetXPxF += actualDx * 0.5f
                         }
                         FloatingResizeOverlayView.Edge.TOP -> {
-                            liveFloatingHeightPctF = (prevHF - (dyPx / refKBH) * 100f).coerceIn(75f, 140f)
+                            liveFloatingHeightPctF = (prevHF - (dyPx / refKBH) * 100f).coerceIn(
+                                KeyboardWanderPrefs.HEIGHT_MIN_PERCENT.toFloat(),
+                                KeyboardWanderPrefs.HEIGHT_MAX_PERCENT.toFloat(),
+                            )
                         }
                         FloatingResizeOverlayView.Edge.BOTTOM -> {
-                            val nextHF = (prevHF + (dyPx / refKBH) * 100f).coerceIn(75f, 140f)
+                            val nextHF = (prevHF + (dyPx / refKBH) * 100f).coerceIn(
+                                KeyboardWanderPrefs.HEIGHT_MIN_PERCENT.toFloat(),
+                                KeyboardWanderPrefs.HEIGHT_MAX_PERCENT.toFloat(),
+                            )
                             val actualDy = ((nextHF - prevHF) / 100f) * refKBH
                             liveFloatingHeightPctF = nextHF
                             liveFloatingOffsetYPxF -= actualDy
@@ -2035,6 +2025,27 @@ class KeyboardWanderImeService : InputMethodService() {
                             resetFloatAccumulators = true,
                         )
                         persistFloatingOffsets()
+                    }
+                }
+
+                override fun onReset() {
+                    val eff = effectiveLayoutMode()
+                    if (eff == KeyboardLayoutModeMath.EffectiveLayoutMode.ONE_HANDED_LEFT ||
+                        eff == KeyboardLayoutModeMath.EffectiveLayoutMode.ONE_HANDED_RIGHT
+                    ) {
+                        applyOneHandedSizeValues(
+                            newWidthPct = KeyboardWanderPrefs.DEFAULT_ONE_HANDED_WIDTH_PERCENT,
+                            newHeightPct = KeyboardWanderPrefs.DEFAULT_HEIGHT_PERCENT,
+                            persist = true,
+                            resetFloatAccumulators = true,
+                        )
+                    } else if (eff == KeyboardLayoutModeMath.EffectiveLayoutMode.FLOATING) {
+                        applyFloatingSizeValues(
+                            newWidthPct = KeyboardWanderPrefs.DEFAULT_FLOATING_WIDTH_PERCENT,
+                            newHeightPct = KeyboardWanderPrefs.DEFAULT_HEIGHT_PERCENT,
+                            persist = true,
+                            resetFloatAccumulators = true,
+                        )
                     }
                 }
 
@@ -3085,14 +3096,20 @@ class KeyboardWanderImeService : InputMethodService() {
             perfHud.setVoiceStateTag(tag)
         }
         if (::keyboardView.isInitialized) {
-            keyboardView.suppressKeySound =
-                state == VoiceContract.STATE_LISTENING || state == VoiceContract.STATE_TRANSCRIBING
+            keyboardView.suppressKeySound = voiceOpen ||
+                state == VoiceContract.STATE_LOADING ||
+                state == VoiceContract.STATE_LISTENING ||
+                state == VoiceContract.STATE_TRANSCRIBING
         }
         applyVoiceLayoutMode(voiceOpen)
     }
 
     private fun applyVoiceLayoutMode(voiceOpen: Boolean) {
         if (!::topHeaderStack.isInitialized || !::bodyStack.isInitialized) return
+        if (::keyboardView.isInitialized) {
+            keyboardView.suppressKeySound = voiceOpen ||
+                (::voiceController.isInitialized && voiceController.isActiveListeningOrTranscribing)
+        }
         // Compact Voice Mode (default ON): hides full 5-row keyboard during voice,
         // expands CandidateBar to 2 full rows of large cards, and shows sleek 42dp quick strip!
         val useCompactVoice = voiceOpen && prefs.voiceCompactMode && !voiceTempShowKeyboard && !voiceEngineSwitchOpen
@@ -3443,23 +3460,6 @@ class KeyboardWanderImeService : InputMethodService() {
 
     private fun openResizeOverlay() {
         if (!::resizeOverlay.isInitialized) return
-        if (prefs.oneHandedMode != KeyboardWanderPrefs.ONE_HANDED_OFF || prefs.floatingModeEnabled) {
-            // Return to full-width docked mode first so all 4 resize handles respond visibly
-            // with zero hidden margin mutations leaking back into Normal mode.
-            prefs = prefs.copy(
-                oneHandedMode = KeyboardWanderPrefs.ONE_HANDED_OFF,
-                floatingModeEnabled = false,
-            )
-            ioExecutor.execute {
-                KeyboardWanderPrefs.updateAtomic(this@KeyboardWanderImeService) { cur ->
-                    cur.copy(
-                        oneHandedMode = KeyboardWanderPrefs.ONE_HANDED_OFF,
-                        floatingModeEnabled = false,
-                    )
-                }
-            }
-            applyLayoutModeChrome(force = true)
-        }
         if (::voiceController.isInitialized && voiceController.isOpen) {
             voiceController.killSession("open_resize")
         }
@@ -3471,6 +3471,20 @@ class KeyboardWanderImeService : InputMethodService() {
         closeHandwritingPad()
         closeClipboardPanel()
         closeEmojiPanel()
+
+        // Auto-detect active layout mode (Normal / One-Handed / Floating) so tapping
+        // [↕ 尺寸] in the comma quick-flick menu or shortcut ALWAYS resizes the active mode
+        // directly without forcing the user back to Normal mode!
+        when (KeyboardLayoutModeMath.resolveResizeTarget(effectiveLayoutMode())) {
+            KeyboardLayoutModeMath.ResizeTarget.ONE_HANDED,
+            KeyboardLayoutModeMath.ResizeTarget.FLOATING,
+            -> {
+                setFloatingResizeOpen(!floatingResizeOpen)
+                return
+            }
+            KeyboardLayoutModeMath.ResizeTarget.NORMAL -> Unit
+        }
+
         resizeOverlayOpen = true
         syncBodyPanelHeights(keyboardView.desiredHeightPx())
         resizeOverlay.startSession(
@@ -3554,12 +3568,13 @@ class KeyboardWanderImeService : InputMethodService() {
         if (open) {
             liveFloatingWidthPctF = prefs.floatingWidthPercent.toFloat()
             liveOneHandedWidthPctF = prefs.oneHandedWidthPercent.toFloat()
-            liveFloatingHeightPctF = prefs.heightPercent.toFloat()
+            liveFloatingHeightPctF = (if (isOneHanded) prefs.oneHandedHeightPercent else prefs.floatingHeightPercent).toFloat()
             if (::floatingResizeOverlay.isInitialized) {
                 floatingResizeOverlay.setModeStyle(isOneHanded = isOneHanded, dockLeft = dockLeft)
                 floatingResizeOverlay.updateReadout(
-                    if (isOneHanded) prefs.oneHandedWidthPercent else prefs.floatingWidthPercent,
-                    prefs.heightPercent,
+                    widthPercent = if (isOneHanded) prefs.oneHandedWidthPercent else prefs.floatingWidthPercent,
+                    heightPercent = if (isOneHanded) prefs.oneHandedHeightPercent else prefs.floatingHeightPercent,
+                    triggerHapticOnNewLimit = false,
                 )
                 floatingResizeOverlay.visibility = View.VISIBLE
             }
@@ -3596,25 +3611,31 @@ class KeyboardWanderImeService : InputMethodService() {
             KeyboardWanderPrefs.ONE_HANDED_WIDTH_MIN,
             KeyboardWanderPrefs.ONE_HANDED_WIDTH_MAX,
         )
-        val clampedH = newHeightPct.coerceIn(75, 140)
+        val clampedH = newHeightPct.coerceIn(
+            KeyboardWanderPrefs.HEIGHT_MIN_PERCENT,
+            KeyboardWanderPrefs.HEIGHT_MAX_PERCENT,
+        )
         if (resetFloatAccumulators) {
             liveOneHandedWidthPctF = clampedW.toFloat()
             liveFloatingHeightPctF = clampedH.toFloat()
         }
-        val sizeChanged = (prefs.oneHandedWidthPercent != clampedW || prefs.heightPercent != clampedH)
-        prefs = prefs.copy(oneHandedWidthPercent = clampedW, heightPercent = clampedH)
+        val sizeChanged = (prefs.oneHandedWidthPercent != clampedW || prefs.oneHandedHeightPercent != clampedH)
+        prefs = prefs.copy(oneHandedWidthPercent = clampedW, oneHandedHeightPercent = clampedH)
         if (::floatingResizeOverlay.isInitialized) {
-            floatingResizeOverlay.updateReadout(clampedW, clampedH)
+            floatingResizeOverlay.updateReadout(clampedW, clampedH, triggerHapticOnNewLimit = !resetFloatAccumulators)
         }
         if (sizeChanged || resetFloatAccumulators || persist) {
-            syncBodyPanelHeights(resolveBodyPanelHeightPx())
+            if (::keyboardView.isInitialized) {
+                keyboardView.applyPrefs(prefs)
+                syncBodyPanelHeights(keyboardView.desiredHeightPx())
+            }
             applyLayoutModeChrome(force = true)
             syncFloatingResizeOverlayBounds()
         }
         if (persist) {
             ioExecutor.execute {
                 KeyboardWanderPrefs.updateAtomic(this@KeyboardWanderImeService) { cur ->
-                    cur.copy(oneHandedWidthPercent = clampedW, heightPercent = clampedH)
+                    cur.copy(oneHandedWidthPercent = clampedW, oneHandedHeightPercent = clampedH)
                 }
             }
         }
@@ -3630,25 +3651,31 @@ class KeyboardWanderImeService : InputMethodService() {
             KeyboardWanderPrefs.FLOATING_WIDTH_MIN,
             KeyboardWanderPrefs.FLOATING_WIDTH_MAX,
         )
-        val clampedH = newHeightPct.coerceIn(75, 140)
+        val clampedH = newHeightPct.coerceIn(
+            KeyboardWanderPrefs.HEIGHT_MIN_PERCENT,
+            KeyboardWanderPrefs.HEIGHT_MAX_PERCENT,
+        )
         if (resetFloatAccumulators) {
             liveFloatingWidthPctF = clampedW.toFloat()
             liveFloatingHeightPctF = clampedH.toFloat()
         }
-        val sizeChanged = (prefs.floatingWidthPercent != clampedW || prefs.heightPercent != clampedH)
-        prefs = prefs.copy(floatingWidthPercent = clampedW, heightPercent = clampedH)
+        val sizeChanged = (prefs.floatingWidthPercent != clampedW || prefs.floatingHeightPercent != clampedH)
+        prefs = prefs.copy(floatingWidthPercent = clampedW, floatingHeightPercent = clampedH)
         if (::floatingResizeOverlay.isInitialized) {
-            floatingResizeOverlay.updateReadout(clampedW, clampedH)
+            floatingResizeOverlay.updateReadout(clampedW, clampedH, triggerHapticOnNewLimit = !resetFloatAccumulators)
         }
         if (sizeChanged || resetFloatAccumulators || persist) {
-            syncBodyPanelHeights(resolveBodyPanelHeightPx())
+            if (::keyboardView.isInitialized) {
+                keyboardView.applyPrefs(prefs)
+                syncBodyPanelHeights(keyboardView.desiredHeightPx())
+            }
             updateFloatingLayoutPosition(clampOffsets = true)
             syncFloatingResizeOverlayBounds()
         }
         if (persist) {
             ioExecutor.execute {
                 KeyboardWanderPrefs.updateAtomic(this@KeyboardWanderImeService) { cur ->
-                    cur.copy(floatingWidthPercent = clampedW, heightPercent = clampedH)
+                    cur.copy(floatingWidthPercent = clampedW, floatingHeightPercent = clampedH)
                 }
             }
         }
@@ -3937,7 +3964,11 @@ class KeyboardWanderImeService : InputMethodService() {
                 }
                 if (floatingResizeOpen && ::floatingResizeOverlay.isInitialized) {
                     floatingResizeOverlay.setModeStyle(isOneHanded = true, dockLeft = dockLeft)
-                    floatingResizeOverlay.updateReadout(prefs.oneHandedWidthPercent, prefs.heightPercent)
+                    floatingResizeOverlay.updateReadout(
+                        prefs.oneHandedWidthPercent,
+                        prefs.oneHandedHeightPercent,
+                        triggerHapticOnNewLimit = false,
+                    )
                     syncFloatingResizeOverlayBounds()
                 }
             }
@@ -3968,14 +3999,23 @@ class KeyboardWanderImeService : InputMethodService() {
                     liveFloatingOffsetXPxF = prefs.floatingOffsetXDp * d
                     liveFloatingOffsetYPxF = prefs.floatingOffsetYDp * d
                     liveFloatingWidthPctF = prefs.floatingWidthPercent.toFloat()
-                    liveFloatingHeightPctF = prefs.heightPercent.toFloat()
+                    liveFloatingHeightPctF = prefs.floatingHeightPercent.toFloat()
                     if (floatingResizeOpen && ::floatingResizeOverlay.isInitialized) {
                         floatingResizeOverlay.setModeStyle(isOneHanded = false)
+                        floatingResizeOverlay.updateReadout(
+                            prefs.floatingWidthPercent,
+                            prefs.floatingHeightPercent,
+                            triggerHapticOnNewLimit = false,
+                        )
                     }
                 }
                 updateFloatingLayoutPosition(clampOffsets = true)
                 syncFloatingResizeOverlayBounds()
             }
+        }
+        if ((modeChanged || force) && ::keyboardView.isInitialized) {
+            keyboardView.applyPrefs(prefs)
+            syncBodyPanelHeights(keyboardView.desiredHeightPx())
         }
         applySideMargins()
         applyBottomSpacerHeight()

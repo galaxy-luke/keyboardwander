@@ -11,7 +11,7 @@ enum class ThemeCategory(val id: String, val displayName: String) {
     CUTE("cute", "可愛"),
     PLAYFUL("playful", "俏皮"),
     TECH("tech", "科技"),
-    PSYCHEDELIC("psychedelic", "迷幻"),
+    PSYCHEDELIC("psychedelic", "迷幻・強對比"),
 }
 
 data class ImeThemePalette(

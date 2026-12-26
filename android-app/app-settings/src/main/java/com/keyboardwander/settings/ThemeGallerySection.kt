@@ -51,7 +51,7 @@ class ThemeGallerySection(
         }
         val title = AdvancedSectionUi.makeSectionTitle(
             context = context,
-            title = "主題色系（22 款即時換膚）",
+            title = "主題色系（26 款即時換膚）",
             icon = SettingsIcon.PALETTE,
             themeAppliers = themeAppliers,
             initialPalette = activePalette,

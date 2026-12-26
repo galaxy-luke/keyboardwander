@@ -50,6 +50,7 @@ class PixelKeycapRenderer(
         strokeWidth = 1f * density
     }
     private val onPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val colorPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val offPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val beamPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val beamGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -497,6 +498,8 @@ class PixelKeycapRenderer(
                 PixelRenderStyle.MATRIX_DOT -> dotSize * 0.5f
             }
             val rows = grid.frames[state.frameIndex].rows
+            val colorLut = item.colorLut
+            val contentAlpha = state.contentAlpha
 
             if (!hasCamera) {
                 val totalCols = (availW / cell).toInt().coerceAtLeast(artCols)
@@ -513,10 +516,18 @@ class PixelKeycapRenderer(
                     val bottom = top + dotSize
                     for (c in 0 until totalCols) {
                         val artC = c - colOffset
-                        val isOn = artRowStr != null && artC in 0 until artRowStr.length && artRowStr[artC] == '#'
-                        if (!isOn && !drawOffDots) continue
+                        val chCode = if (artRowStr != null && artC in 0 until artRowStr.length) artRowStr[artC].code else 0
+                        val lutVal = if (chCode in 0..127) colorLut[chCode] else PixelColor256.LUT_OFF
+                        if (lutVal == PixelColor256.LUT_OFF && !drawOffDots) continue
                         val left = startX + c * cell
-                        val paint = if (isOn) onPaint else offPaint
+                        val paint = when (lutVal) {
+                            PixelColor256.LUT_OFF -> offPaint
+                            PixelColor256.LUT_THEME_INK -> onPaint
+                            else -> {
+                                colorPaint.color = scaleAlpha(lutVal, contentAlpha)
+                                colorPaint
+                            }
+                        }
                         if (dotCorner == 0f) {
                             canvas.drawRect(left, top, left + dotSize, bottom, paint)
                         } else if (item.style == PixelRenderStyle.MATRIX_DOT) {
@@ -551,10 +562,18 @@ class PixelKeycapRenderer(
                     val top = originY + r * cell + halfGap
                     val bottom = top + dotSize
                     for (c in cMin..cMax) {
-                        val isOn = artRowStr != null && c in 0 until artRowStr.length && artRowStr[c] == '#'
-                        if (!isOn && !drawOffDots) continue
+                        val chCode = if (artRowStr != null && c in 0 until artRowStr.length) artRowStr[c].code else 0
+                        val lutVal = if (chCode in 0..127) colorLut[chCode] else PixelColor256.LUT_OFF
+                        if (lutVal == PixelColor256.LUT_OFF && !drawOffDots) continue
                         val left = originX + c * cell + halfGap
-                        val paint = if (isOn) onPaint else offPaint
+                        val paint = when (lutVal) {
+                            PixelColor256.LUT_OFF -> offPaint
+                            PixelColor256.LUT_THEME_INK -> onPaint
+                            else -> {
+                                colorPaint.color = scaleAlpha(lutVal, contentAlpha)
+                                colorPaint
+                            }
+                        }
                         if (dotCorner == 0f) {
                             canvas.drawRect(left, top, left + dotSize, bottom, paint)
                         } else if (item.style == PixelRenderStyle.MATRIX_DOT) {

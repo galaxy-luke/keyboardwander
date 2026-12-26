@@ -147,4 +147,53 @@ class KeyboardLayoutModeMathTest {
         assertEquals(116, clampedBR.clampedOffsetXPx)
         assertEquals(0, clampedBR.clampedOffsetYPx)
     }
+
+    @Test
+    fun resolveResizeTarget_andLimitState_andIsolatedActiveHeight() {
+        assertEquals(
+            KeyboardLayoutModeMath.ResizeTarget.NORMAL,
+            KeyboardLayoutModeMath.resolveResizeTarget(KeyboardLayoutModeMath.EffectiveLayoutMode.NORMAL),
+        )
+        assertEquals(
+            KeyboardLayoutModeMath.ResizeTarget.ONE_HANDED,
+            KeyboardLayoutModeMath.resolveResizeTarget(KeyboardLayoutModeMath.EffectiveLayoutMode.ONE_HANDED_LEFT),
+        )
+        assertEquals(
+            KeyboardLayoutModeMath.ResizeTarget.ONE_HANDED,
+            KeyboardLayoutModeMath.resolveResizeTarget(KeyboardLayoutModeMath.EffectiveLayoutMode.ONE_HANDED_RIGHT),
+        )
+        assertEquals(
+            KeyboardLayoutModeMath.ResizeTarget.FLOATING,
+            KeyboardLayoutModeMath.resolveResizeTarget(KeyboardLayoutModeMath.EffectiveLayoutMode.FLOATING),
+        )
+
+        val midOh = KeyboardLayoutModeMath.computeResizeLimitState(isOneHanded = true, widthPercent = 80, heightPercent = 100)
+        assertFalse(midOh.anyAtLimit)
+        assertEquals(null, midOh.limitHintLabel())
+
+        val maxOh = KeyboardLayoutModeMath.computeResizeLimitState(isOneHanded = true, widthPercent = 88, heightPercent = 100)
+        assertTrue(maxOh.widthAtMax)
+        assertTrue(maxOh.widthAtLimit)
+        assertFalse(maxOh.heightAtLimit)
+        assertTrue(maxOh.limitHintLabel()!!.contains("寬度已達上限"))
+
+        val minMaxFloat = KeyboardLayoutModeMath.computeResizeLimitState(isOneHanded = false, widthPercent = 62, heightPercent = 140)
+        assertTrue(minMaxFloat.widthAtMin)
+        assertTrue(minMaxFloat.heightAtMax)
+        assertTrue(minMaxFloat.anyAtLimit)
+        assertTrue(minMaxFloat.limitHintLabel()!!.contains("寬度已達下限"))
+        assertTrue(minMaxFloat.limitHintLabel()!!.contains("高度已達上限"))
+
+        // Three modes MUST keep independent height percentages!
+        val isolated = KeyboardWanderPrefs(
+            heightPercent = 100,
+            oneHandedHeightPercent = 120,
+            floatingHeightPercent = 85,
+            oneHandedMode = KeyboardWanderPrefs.ONE_HANDED_OFF,
+            floatingModeEnabled = false,
+        )
+        assertEquals(100, isolated.activeHeightPercent())
+        assertEquals(120, isolated.copy(oneHandedMode = KeyboardWanderPrefs.ONE_HANDED_RIGHT).activeHeightPercent())
+        assertEquals(85, isolated.copy(oneHandedMode = KeyboardWanderPrefs.ONE_HANDED_RIGHT, floatingModeEnabled = true).activeHeightPercent())
+    }
 }

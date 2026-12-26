@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2026122608,
-  "published_at": "2026-12-26T07:40:00Z",
+  "manifest_version": 2026122609,
+  "published_at": "2026-12-26T09:15:00Z",
   "app_release": {
-    "android_latest": "1.5.44",
+    "android_latest": "1.5.45",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -11,11 +11,11 @@
   },
   "announcements": [
     {
-      "id": "ann-2026-12-26-v1544",
+      "id": "ann-2026-12-26-v1545",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.44：修正預設底部位置過高，貼齊系統導覽列",
-      "body_zh_hant": "將預設底部抬高由 46 dp 改為 0 dp，改由系統 WindowInsets 自動貼齊系統導覽列不重複墊高；曾自行調整高度的用戶完整保留設定。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.45：新增 4 款強對比主題、三模式獨立拖拉尺寸與語音靜音修正",
+      "body_zh_hant": "新增香檳武道黃／香檳奶油紅／初號機迷幻紫／烙印鐵灰紅（共 26 款主題）；正常／單手／漂浮三模式寬高獨立並升級拖拉極限紅框回饋；快捷盤尺寸鈕自動判斷模式；修復語音模式雙重音效與首次安裝校準提示時機。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }

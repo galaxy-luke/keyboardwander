@@ -25,6 +25,7 @@ object PixelBoardLimits {
     const val MAX_CAMERA_ZOOM = 8.0f
     const val MAX_TRIGGERS = 16
     const val MAX_TRIGGER_LEN = 16
+    const val MAX_PALETTE_COLORS = 64
 
     const val BUILTIN_ASSET_PATH = "pixel-board/classic-v1.kwpixel.json"
     const val CUSTOM_PACK_DIR = "pixel-board"
@@ -81,7 +82,11 @@ data class PixelItem(
     val frames: List<PixelFrame>,
     val enVariant: PixelGridVariant? = null,
     val camera: PixelCameraSpec? = null,
+    val palette: Map<Char, Int> = emptyMap(),
 ) {
+    /** Pre-baked 128-entry ASCII LUT for zero-allocation O(1) color lookup inside `onDraw`. */
+    val colorLut: IntArray = PixelColor256.buildColorLut(palette)
+
     /** Returns the English wide-space variant if explicitly defined, otherwise shares the main Zhuyin artwork. */
     fun resolveGrid(isEnglishSpace: Boolean): PixelGridVariant =
         if (isEnglishSpace && enVariant != null) {

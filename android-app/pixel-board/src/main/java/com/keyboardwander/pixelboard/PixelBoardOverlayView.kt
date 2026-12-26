@@ -20,6 +20,7 @@ class PixelBoardOverlayView(context: Context) : View(context) {
         style = Paint.Style.STROKE
     }
     private val onPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val colorPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val offPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val badgeRect = RectF()
     private val dotRect = RectF()
@@ -166,13 +167,23 @@ class PixelBoardOverlayView(context: Context) : View(context) {
             PixelRenderStyle.MATRIX_DOT -> dotSize * 0.5f
         }
 
+        val colorLut = item.colorLut
         for (r in 0 until rows.size) {
             val row = rows[r]
             val top = startY + r * cell
             val bottom = top + dotSize
             for (c in 0 until row.length) {
                 val left = startX + c * cell
-                val paint = if (row[c] == '#') onPaint else offPaint
+                val chCode = row[c].code
+                val lutVal = if (chCode in 0..127) colorLut[chCode] else PixelColor256.LUT_OFF
+                val paint = when (lutVal) {
+                    PixelColor256.LUT_OFF -> offPaint
+                    PixelColor256.LUT_THEME_INK -> onPaint
+                    else -> {
+                        colorPaint.color = lutVal
+                        colorPaint
+                    }
+                }
                 if (radius == 0f) {
                     canvas.drawRect(left, top, left + dotSize, bottom, paint)
                 } else if (item.style == PixelRenderStyle.MATRIX_DOT) {

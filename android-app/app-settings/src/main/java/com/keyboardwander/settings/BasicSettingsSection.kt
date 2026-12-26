@@ -734,7 +734,7 @@ class BasicSettingsSection(
         )
 
         val seeAllBtn = TextView(activity).apply {
-            text = "看全部 22 款主題 →"
+            text = "看全部 26 款主題 →"
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD

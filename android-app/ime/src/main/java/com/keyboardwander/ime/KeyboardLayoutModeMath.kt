@@ -15,6 +15,55 @@ internal object KeyboardLayoutModeMath {
         FLOATING,
     }
 
+    enum class ResizeTarget {
+        NORMAL,
+        ONE_HANDED,
+        FLOATING,
+    }
+
+    data class ResizeLimitState(
+        val widthAtMin: Boolean,
+        val widthAtMax: Boolean,
+        val heightAtMin: Boolean,
+        val heightAtMax: Boolean,
+    ) {
+        val widthAtLimit: Boolean get() = widthAtMin || widthAtMax
+        val heightAtLimit: Boolean get() = heightAtMin || heightAtMax
+        val anyAtLimit: Boolean get() = widthAtLimit || heightAtLimit
+
+        fun limitHintLabel(): String? {
+            val parts = ArrayList<String>(2)
+            if (widthAtMax) parts.add("寬度已達上限")
+            else if (widthAtMin) parts.add("寬度已達下限")
+            if (heightAtMax) parts.add("高度已達上限")
+            else if (heightAtMin) parts.add("高度已達下限")
+            return if (parts.isEmpty()) null else parts.joinToString(" · ")
+        }
+    }
+
+    fun resolveResizeTarget(eff: EffectiveLayoutMode): ResizeTarget = when (eff) {
+        EffectiveLayoutMode.NORMAL -> ResizeTarget.NORMAL
+        EffectiveLayoutMode.ONE_HANDED_LEFT,
+        EffectiveLayoutMode.ONE_HANDED_RIGHT,
+        -> ResizeTarget.ONE_HANDED
+        EffectiveLayoutMode.FLOATING -> ResizeTarget.FLOATING
+    }
+
+    fun computeResizeLimitState(
+        isOneHanded: Boolean,
+        widthPercent: Int,
+        heightPercent: Int,
+    ): ResizeLimitState {
+        val minW = if (isOneHanded) KeyboardWanderPrefs.ONE_HANDED_WIDTH_MIN else KeyboardWanderPrefs.FLOATING_WIDTH_MIN
+        val maxW = if (isOneHanded) KeyboardWanderPrefs.ONE_HANDED_WIDTH_MAX else KeyboardWanderPrefs.FLOATING_WIDTH_MAX
+        return ResizeLimitState(
+            widthAtMin = widthPercent <= minW,
+            widthAtMax = widthPercent >= maxW,
+            heightAtMin = heightPercent <= KeyboardWanderPrefs.HEIGHT_MIN_PERCENT,
+            heightAtMax = heightPercent >= KeyboardWanderPrefs.HEIGHT_MAX_PERCENT,
+        )
+    }
+
     data class OneHandedGeometry(
         val cardWidthPx: Int,
         val railWidthPx: Int,

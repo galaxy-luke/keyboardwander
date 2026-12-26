@@ -209,6 +209,7 @@ class CompactVoiceStripView(context: Context) : LinearLayout(context) {
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
             typeface = Typeface.DEFAULT_BOLD
+            isSoundEffectsEnabled = false
             background = GradientDrawable().apply { cornerRadius = dp(8f).toFloat() }
             setOnClickListener { onClick() }
         }

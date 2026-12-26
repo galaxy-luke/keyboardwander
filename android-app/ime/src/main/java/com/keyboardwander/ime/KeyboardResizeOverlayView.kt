@@ -80,7 +80,12 @@ class KeyboardResizeOverlayView(context: Context) : FrameLayout(context) {
             } else {
                 ""
             }
-            return "高度 ${heightPercent}% · 抬高 ${bottomOffsetDp}dp$sideTxt"
+            val atLimit = heightPercent <= KeyboardWanderPrefs.HEIGHT_MIN_PERCENT ||
+                heightPercent >= KeyboardWanderPrefs.HEIGHT_MAX_PERCENT ||
+                bottomOffsetDp >= 160 ||
+                (sideMarginLeftDp + sideMarginRightDp) >= 90
+            val limitTag = if (atLimit) " · 已達極限" else ""
+            return "正常模式 · 高度 ${heightPercent}% · 抬高 ${bottomOffsetDp}dp$sideTxt$limitTag"
         }
     }
 

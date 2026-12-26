@@ -25,7 +25,125 @@
     MAX_CAM_ZOOM: 8.0,
     MAX_TRIGGERS: 16,
     MAX_TRIGGER_LEN: 16,
+    MAX_PALETTE_COLORS: 64,
   };
+
+  const PALETTE_SYM_RE = /^[A-Za-z0-9!@$%^&*+=?_~-]$/;
+  const SYMBOL_POOL = "RGBYCPOWKM1234567890AaBbDdEeFfHhIiJjLlNnQqSsTtUuVvXxZz!@$%^&*+=?_~-";
+  const QUICK_256_PRESETS = [
+    { idx: -1,  label: "# 主題單色" },
+    { idx: 196, label: "紅 196" },
+    { idx: 211, label: "粉 211" },
+    { idx: 208, label: "橘 208" },
+    { idx: 226, label: "黃 226" },
+    { idx: 46,  label: "亮綠 46" },
+    { idx: 35,  label: "翠綠 35" },
+    { idx: 51,  label: "青 51" },
+    { idx: 39,  label: "天藍 39" },
+    { idx: 27,  label: "寶藍 27" },
+    { idx: 135, label: "紫 135" },
+    { idx: 130, label: "棕 130" },
+    { idx: 231, label: "白 231" },
+    { idx: 16,  label: "黑 16" },
+  ];
+
+  // Standard xterm-256 basic color code table (0..255) — exact parity with Android PixelColor256.kt
+  const XTERM_256_HEX = (() => {
+    const ansi16 = [
+      "#000000", "#800000", "#008000", "#808000",
+      "#000080", "#800080", "#008080", "#c0c0c0",
+      "#808080", "#ff0000", "#00ff00", "#ffff00",
+      "#0000ff", "#ff00ff", "#00ffff", "#ffffff",
+    ];
+    const cube = [0, 95, 135, 175, 215, 255];
+    const hex2 = (v) => v.toString(16).padStart(2, "0");
+    const out = new Array(256);
+    for (let i = 0; i < 256; i++) {
+      if (i < 16) {
+        out[i] = ansi16[i];
+      } else if (i < 232) {
+        const n = i - 16;
+        const r = cube[Math.floor(n / 36)];
+        const g = cube[Math.floor((n % 36) / 6)];
+        const b = cube[n % 6];
+        out[i] = `#${hex2(r)}${hex2(g)}${hex2(b)}`;
+      } else {
+        const v = 8 + (i - 232) * 10;
+        out[i] = `#${hex2(v)}${hex2(v)}${hex2(v)}`;
+      }
+    }
+    return out;
+  })();
+
+  function colorHexFor256(idx) {
+    const c = Math.max(0, Math.min(255, Math.round(Number(idx) || 0)));
+    return XTERM_256_HEX[c];
+  }
+
+  function resolvePixelColor(ch, palette, skin) {
+    if (!ch || ch === ".") return null;
+    if (ch === "#") return skin.on;
+    if (palette && Object.prototype.hasOwnProperty.call(palette, ch)) {
+      return colorHexFor256(palette[ch]);
+    }
+    return skin.on;
+  }
+
+  function preferredSymbolFor256(idx) {
+    const map = { 196: "R", 9: "R", 211: "P", 208: "O", 226: "Y", 11: "Y", 46: "G", 35: "g", 51: "C", 39: "B", 27: "b", 135: "V", 130: "N", 231: "W", 15: "W", 16: "K", 0: "K" };
+    return map[idx] || null;
+  }
+
+  function ensureSymbolForColor(item, colorIdx) {
+    if (colorIdx < 0) return "#";
+    const pal = item.palette || (item.palette = {});
+    for (const [sym, idx] of Object.entries(pal)) {
+      if (idx === colorIdx) return sym;
+    }
+    if (Object.keys(pal).length >= LIMITS.MAX_PALETTE_COLORS) {
+      return null;
+    }
+    const pref = preferredSymbolFor256(colorIdx);
+    if (pref && !Object.prototype.hasOwnProperty.call(pal, pref)) {
+      pal[pref] = colorIdx;
+      return pref;
+    }
+    for (const ch of SYMBOL_POOL) {
+      if (!Object.prototype.hasOwnProperty.call(pal, ch)) {
+        pal[ch] = colorIdx;
+        return ch;
+      }
+    }
+    return null;
+  }
+
+  function pruneUnusedPalette(item) {
+    if (!item || !item.palette) return 0;
+    const used = new Set();
+    const scanFrames = (frames) => {
+      for (const f of frames || []) {
+        for (const row of f || []) {
+          for (let i = 0; i < row.length; i++) {
+            const ch = row[i];
+            if (ch !== "." && ch !== "#") used.add(ch);
+          }
+        }
+      }
+    };
+    scanFrames(item.frames);
+    if (item.en_variant) scanFrames(item.en_variant.frames);
+    let removed = 0;
+    for (const sym of Object.keys(item.palette)) {
+      if (!used.has(sym)) {
+        delete item.palette[sym];
+        removed++;
+      }
+    }
+    if (Object.keys(item.palette).length === 0) {
+      delete item.palette;
+    }
+    return removed;
+  }
 
   const SKINS = {
     casio: { bg: "#c5d3b7", on: "#19241a", off: "rgba(25, 36, 26, 0.11)", onion: "rgba(25, 36, 26, 0.28)", grid: "rgba(25, 36, 26, 0.14)", beam: "#f4fbe8", glow: "rgba(180, 232, 160, 0.55)" },
@@ -299,7 +417,8 @@
       for (let c = 0; c < oldCols; c++) {
         const nc = c + offX;
         if (nc < 0 || nc >= newCols) continue;
-        out[nr][nc] = frame[r][c] === "#" ? "#" : ".";
+        const ch = frame[r][c];
+        out[nr][nc] = ch && ch !== "." ? ch : ".";
       }
     }
     return out.map((row) => row.join(""));
@@ -312,7 +431,7 @@
     }
     const allowedRootKeys = new Set(["schema", "pack_id", "version", "title", "description", "author", "license", "default_grid", "items"]);
     const allowedGridKeys = new Set(["cols", "rows"]);
-    const allowedItemKeys = new Set(["id", "name", "category", "triggers", "cols", "rows", "fps", "duration_ms", "loop", "pixel_style", "frames", "camera", "en_variant"]);
+    const allowedItemKeys = new Set(["id", "name", "category", "triggers", "cols", "rows", "fps", "duration_ms", "loop", "pixel_style", "palette", "frames", "camera", "en_variant"]);
     const allowedCameraKeys = new Set(["loop", "keyframes"]);
     const allowedCameraKfKeys = new Set(["at_ms", "cx", "cy", "zoom"]);
     const allowedVariantKeys = new Set(["cols", "rows", "frames"]);
@@ -416,6 +535,35 @@
         if (Number.isInteger(cols) && Number.isInteger(rows) && cols * rows > LIMITS.MAX_FRAME_CELLS) {
           errors.push(`${pfx} 總格數 ${cols * rows} 超過上限 ${LIMITS.MAX_FRAME_CELLS}`);
         }
+        const paletteKeys = new Set();
+        if (it.palette !== undefined) {
+          if (!it.palette || typeof it.palette !== "object" || Array.isArray(it.palette)) {
+            errors.push(`${pfx} palette 必須為物件`);
+          } else {
+            const entries = Object.entries(it.palette);
+            if (entries.length === 0 || entries.length > LIMITS.MAX_PALETTE_COLORS) {
+              errors.push(`${pfx} palette 色數須為 1..${LIMITS.MAX_PALETTE_COLORS}（單色請省略 palette）`);
+            }
+            for (const [sym, colorIdx] of entries) {
+              if (!PALETTE_SYM_RE.test(sym)) {
+                errors.push(`${pfx} palette 符號「${sym}」無效（須為單一 ASCII 符號且不可為 . 或 #）`);
+                break;
+              }
+              if (!Number.isInteger(colorIdx) || colorIdx < 0 || colorIdx > 255) {
+                errors.push(`${pfx} palette['${sym}'] 須為 0..255 整數色碼`);
+                break;
+              }
+              paletteKeys.add(sym);
+            }
+          }
+        }
+        const isRowCharsValid = (rowStr) => {
+          for (let ci = 0; ci < rowStr.length; ci++) {
+            const ch = rowStr[ci];
+            if (ch !== "." && ch !== "#" && !paletteKeys.has(ch)) return false;
+          }
+          return true;
+        };
         if (!Array.isArray(it.frames) || it.frames.length === 0 || it.frames.length > LIMITS.MAX_FRAMES) {
           errors.push(`${pfx} frames 須為 1..${LIMITS.MAX_FRAMES} 格`);
         } else {
@@ -425,8 +573,8 @@
               return;
             }
             for (let r = 0; r < f.length; r++) {
-              if (typeof f[r] !== "string" || f[r].length !== cols || !/^[.#]+$/.test(f[r])) {
-                errors.push(`${pfx} 影格 ${fIdx + 1} 第 ${r + 1} 列格式無效`);
+              if (typeof f[r] !== "string" || f[r].length !== cols || !isRowCharsValid(f[r])) {
+                errors.push(`${pfx} 影格 ${fIdx + 1} 第 ${r + 1} 列含未定義像素符號或長度錯誤`);
                 break;
               }
             }
@@ -499,8 +647,8 @@
                   return;
                 }
                 for (let r = 0; r < f.length; r++) {
-                  if (typeof f[r] !== "string" || f[r].length !== ev.cols || !/^[.#]+$/.test(f[r])) {
-                    errors.push(`${pfx} 英文版影格 ${fIdx + 1} 第 ${r + 1} 列格式無效`);
+                  if (typeof f[r] !== "string" || f[r].length !== ev.cols || !isRowCharsValid(f[r])) {
+                    errors.push(`${pfx} 英文版影格 ${fIdx + 1} 第 ${r + 1} 列含未定義像素符號或長度錯誤`);
                     break;
                   }
                 }
@@ -537,17 +685,19 @@
     const gap = Math.max(1, Math.floor(cell * 0.14));
     const drawSz = Math.max(1, cell - gap);
     const onionFrame = options.onionFrame || null;
+    const palette = options.palette || null;
 
     for (let r = 0; r < rows; r++) {
       const rowStr = frame[r] || "";
       const onionRow = onionFrame ? (onionFrame[r] || "") : "";
       for (let c = 0; c < cols; c++) {
-        const on = rowStr[c] === "#";
-        const onion = !on && onionRow[c] === "#";
+        const ch = rowStr[c] || ".";
+        const pxColor = resolvePixelColor(ch, palette, skin);
+        const onion = !pxColor && onionRow[c] && onionRow[c] !== ".";
         const x = padX + c * cell + Math.floor(gap / 2);
         const y = padY + r * cell + Math.floor(gap / 2);
 
-        ctx.fillStyle = on ? skin.on : (onion ? skin.onion : skin.off);
+        ctx.fillStyle = pxColor || (onion ? skin.onion : skin.off);
         if (pixelStyle === "matrix_dot") {
           ctx.beginPath();
           ctx.arc(x + drawSz / 2, y + drawSz / 2, drawSz * 0.46, 0, Math.PI * 2);
@@ -687,7 +837,7 @@
     return { phase: "CLOSE_DOT_FADE", p: Math.min(1, (ce - cl - cs) / Math.max(1, cf)) };
   }
 
-  function renderSpaceLcd(canvas, frame, artCols, artRows, skinKey, pixelStyle, crtState = null, cameraPose = null) {
+  function renderSpaceLcd(canvas, frame, artCols, artRows, skinKey, pixelStyle, crtState = null, cameraPose = null, palette = null) {
     const ctx = canvas.getContext("2d");
     const skin = SKINS[skinKey] || SKINS.casio;
     const w = canvas.width;
@@ -737,11 +887,12 @@
           const rowStr = (ar >= 0 && ar < artRows) ? (frame[ar] || "") : "";
           for (let c = 0; c < totalCols; c++) {
             const ac = c - artOffCol;
-            const on = ac >= 0 && ac < artCols && rowStr[ac] === "#";
-            if (!on && !drawOffDots) continue;
+            const ch = (ac >= 0 && ac < artCols) ? (rowStr[ac] || ".") : ".";
+            const pxColor = resolvePixelColor(ch, palette, skin);
+            if (!pxColor && !drawOffDots) continue;
             const x = startX + c * cell + halfGap;
             const y = startY + r * cell + halfGap;
-            ctx.fillStyle = on ? skin.on : skin.off;
+            ctx.fillStyle = pxColor || skin.off;
             if (pixelStyle === "matrix_dot") {
               ctx.beginPath();
               ctx.arc(x + drawSz / 2, y + drawSz / 2, drawSz * 0.44, 0, Math.PI * 2);
@@ -769,11 +920,12 @@
         for (let r = rMin; r <= rMax; r++) {
           const rowStr = frame[r] || "";
           for (let c = cMin; c <= cMax; c++) {
-            const on = rowStr[c] === "#";
-            if (!on && !drawOffDots) continue;
+            const ch = rowStr[c] || ".";
+            const pxColor = resolvePixelColor(ch, palette, skin);
+            if (!pxColor && !drawOffDots) continue;
             const x = originX + c * cell + halfGap;
             const y = originY + r * cell + halfGap;
-            ctx.fillStyle = on ? skin.on : skin.off;
+            ctx.fillStyle = pxColor || skin.off;
             if (pixelStyle === "matrix_dot") {
               ctx.beginPath();
               ctx.arc(x + drawSz / 2, y + drawSz / 2, drawSz * 0.44, 0, Math.PI * 2);
@@ -869,6 +1021,8 @@
     previewSpace: "zh", // "zh" | "en"
     selectedFrameIdx: 0,
     tool: "draw",
+    activeColorIdx: -1, // -1 = '#' theme monochrome LCD ink; 0..255 = xterm-256 basic color code
+    paletteExpanded: false,
     onionSkin: true,
     skin: "casio",
     playing: true,
@@ -933,6 +1087,7 @@
       frameIdx: state.selectedFrameIdx,
       cols: it.cols,
       rows: it.rows,
+      palette: it.palette ? deepClone(it.palette) : null,
       frames: deepClone(it.frames),
       en_variant: it.en_variant ? deepClone(it.en_variant) : null,
     });
@@ -951,6 +1106,11 @@
     state.editVariant = snap.editVariant || "zh";
     it.cols = snap.cols;
     it.rows = snap.rows;
+    if (snap.palette) {
+      it.palette = snap.palette;
+    } else {
+      delete it.palette;
+    }
     it.frames = snap.frames;
     if (snap.en_variant) {
       it.en_variant = snap.en_variant;
@@ -1113,6 +1273,7 @@
         if (ev.target && ev.target.tagName === "INPUT") return;
         state.selectedCamKfIdx = idx;
         renderCameraPanel();
+        renderPaletteBar();
         renderEditCanvas();
       });
 
@@ -1137,7 +1298,8 @@
           onChange(clamped);
           state.camStartMs = performance.now();
           renderCameraPanel();
-          renderEditCanvas();
+          renderPaletteBar();
+        renderEditCanvas();
           renderPreviewFrame();
           renderValidation();
         });
@@ -1162,6 +1324,7 @@
         state.selectedCamKfIdx = Math.min(state.selectedCamKfIdx, it.camera.keyframes.length - 1);
         state.camStartMs = performance.now();
         renderCameraPanel();
+        renderPaletteBar();
         renderEditCanvas();
         renderValidation();
       });
@@ -1181,7 +1344,7 @@
       thumb.className = "ps-item-thumb";
       thumb.width = 44;
       thumb.height = 30;
-      renderMatrix(thumb, it.frames[0], it.cols, it.rows, "casio", it.pixel_style, { pad: 2 });
+      renderMatrix(thumb, it.frames[0], it.cols, it.rows, "casio", it.pixel_style, { pad: 2, palette: it.palette });
 
       const meta = document.createElement("div");
       meta.className = "ps-item-meta";
@@ -1250,7 +1413,7 @@
       grid.rows,
       state.skin,
       it.pixel_style,
-      { pad, showGrid: true, onionFrame: onion, cameraOverlay: camOv },
+      { pad, showGrid: true, onionFrame: onion, cameraOverlay: camOv, palette: it.palette },
     );
     canvas.style.opacity = isInheritedEn() ? "0.68" : "1";
     $("psAsciiPreview").textContent = currentFrame().join("\n");
@@ -1268,7 +1431,7 @@
       const c = document.createElement("canvas");
       c.width = 66;
       c.height = 42;
-      renderMatrix(c, frame, grid.cols, grid.rows, state.skin, it.pixel_style, { pad: 3 });
+      renderMatrix(c, frame, grid.cols, grid.rows, state.skin, it.pixel_style, { pad: 3, palette: it.palette });
       const lbl = document.createElement("span");
       lbl.textContent = `格 ${idx + 1}`;
       tile.appendChild(c);
@@ -1316,7 +1479,7 @@
     const camPose = it.camera
       ? evaluateCameraPose(it.camera, camElapsedMs !== null ? camElapsedMs : Math.max(0, performance.now() - state.camStartMs))
       : null;
-    renderSpaceLcd(canvas, frame, grid.cols, grid.rows, state.skin, it.pixel_style, crtState, camPose);
+    renderSpaceLcd(canvas, frame, grid.cols, grid.rows, state.skin, it.pixel_style, crtState, camPose, it.palette);
     const zoomTag = camPose ? ` · ${camPose.zoom.toFixed(1)}×` : "";
     $("psLcdModeMeta").textContent = `SPACE LCD · ${resolved.label}${zoomTag}`;
     $("psPreviewLabel").textContent = `${String(it.id || "").toUpperCase()} · ${(it.duration_ms / 1000).toFixed(1)}s`;
@@ -1326,8 +1489,122 @@
     });
   }
 
+  function selectBrushColor(colorIdx) {
+    state.activeColorIdx = colorIdx;
+    if (state.tool === "erase" || state.tool === "eyedrop") {
+      state.tool = "draw";
+      document.querySelectorAll("[data-tool]").forEach((b) => b.classList.toggle("active", b.getAttribute("data-tool") === "draw"));
+    }
+    renderPaletteBar();
+  }
+
+  function renderPaletteBar() {
+    const it = currentItem();
+    const skin = SKINS[state.skin] || SKINS.casio;
+    const sw = $("psActiveSwatch");
+    const lbl = $("psActiveColorLabel");
+    if (!sw || !lbl) return;
+    if (state.activeColorIdx < 0) {
+      sw.style.background = skin.on;
+      lbl.textContent = "# 主題單色墨點（跟隨鍵盤主題）";
+    } else {
+      const hex = colorHexFor256(state.activeColorIdx);
+      const existingSym = it.palette
+        ? (Object.entries(it.palette).find(([, v]) => v === state.activeColorIdx)?.[0] || "自動指派")
+        : "自動指派";
+      sw.style.background = hex;
+      lbl.textContent = `色碼 ${state.activeColorIdx}（${hex.toUpperCase()} · 符號 ${existingSym}）`;
+    }
+
+    const qWrap = $("psQuickSwatches");
+    if (qWrap) {
+      qWrap.innerHTML = "";
+      QUICK_256_PRESETS.forEach((p) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "ps-qswatch" + (state.activeColorIdx === p.idx ? " active" : "");
+        const dot = document.createElement("span");
+        dot.className = "ps-qdot";
+        dot.style.background = p.idx < 0 ? skin.on : colorHexFor256(p.idx);
+        b.appendChild(dot);
+        const txt = document.createElement("span");
+        txt.textContent = p.label;
+        b.appendChild(txt);
+        b.title = p.idx < 0 ? "使用主題單色墨點 (#)" : `xterm-256 色碼 ${p.idx} (${colorHexFor256(p.idx)})`;
+        b.addEventListener("click", () => selectBrushColor(p.idx));
+        qWrap.appendChild(b);
+      });
+    }
+
+    const usedRow = $("psUsedPaletteRow");
+    if (usedRow) {
+      const entries = it.palette ? Object.entries(it.palette) : [];
+      if (entries.length === 0) {
+        usedRow.hidden = true;
+        usedRow.innerHTML = "";
+      } else {
+        usedRow.hidden = false;
+        usedRow.innerHTML = "";
+        const head = document.createElement("span");
+        head.textContent = `本圖已用彩點 (${entries.length}/${LIMITS.MAX_PALETTE_COLORS})：`;
+        usedRow.appendChild(head);
+        entries.forEach(([sym, idx]) => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "ps-qswatch" + (state.activeColorIdx === idx ? " active" : "");
+          const dot = document.createElement("span");
+          dot.className = "ps-qdot";
+          dot.style.background = colorHexFor256(idx);
+          b.appendChild(dot);
+          const txt = document.createElement("span");
+          txt.textContent = `${sym}:${idx}`;
+          b.appendChild(txt);
+          b.title = `符號 '${sym}' → 色碼 ${idx} (${colorHexFor256(idx)})`;
+          b.addEventListener("click", () => selectBrushColor(idx));
+          usedRow.appendChild(b);
+        });
+      }
+    }
+
+    const panel = $("psFull256Panel");
+    if (panel) {
+      panel.hidden = !state.paletteExpanded;
+      const toggleBtn = $("psToggle256Btn");
+      if (toggleBtn) toggleBtn.textContent = state.paletteExpanded ? "收合完整 256 色盤 ▴" : "展開完整 256 色盤 ▾";
+      if (state.paletteExpanded) {
+        panel.querySelectorAll(".ps-c256").forEach((el) => {
+          el.classList.toggle("active", Number(el.getAttribute("data-c256")) === state.activeColorIdx);
+        });
+      }
+    }
+  }
+
+  function buildFull256GridsOnce() {
+    const g16 = $("psGridAnsi16");
+    const g216 = $("psGridCube216");
+    const g24 = $("psGridGray24");
+    if (!g16 || !g216 || !g24 || g16.childElementCount > 0) return;
+    const mkBtn = (idx) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "ps-c256";
+      b.setAttribute("data-c256", String(idx));
+      b.style.background = colorHexFor256(idx);
+      b.title = `色碼 ${idx} · ${colorHexFor256(idx).toUpperCase()}`;
+      b.addEventListener("click", () => {
+        selectBrushColor(idx);
+        setStatus(`已選取 256 色碼 #${idx}（${colorHexFor256(idx).toUpperCase()}），點畫布即可繪製！`);
+      });
+      return b;
+    };
+    for (let i = 0; i < 16; i++) g16.appendChild(mkBtn(i));
+    for (let i = 16; i < 232; i++) g216.appendChild(mkBtn(i));
+    for (let i = 232; i < 256; i++) g24.appendChild(mkBtn(i));
+  }
+
   function renderAll() {
     syncItemInputs();
+    renderPaletteBar();
     renderItemList();
     renderEditCanvas();
     renderFrameStrip();
@@ -1383,6 +1660,7 @@
         state.camDragging = true;
         canvas.setPointerCapture(e.pointerId);
         renderCameraPanel();
+        renderPaletteBar();
         renderEditCanvas();
         renderPreviewFrame(null, kf.at_ms);
         renderValidation();
@@ -1394,6 +1672,21 @@
       }
       const pos = cellFromEvent(e);
       if (!pos) return;
+      if (state.tool === "eyedrop") {
+        const picked = currentFrame()[pos.row][pos.col];
+        if (picked === ".") {
+          state.tool = "erase";
+          document.querySelectorAll("[data-tool]").forEach((b) => b.classList.toggle("active", b.getAttribute("data-tool") === "erase"));
+          setStatus("吸管：已吸取空白點（切換為橡皮擦）。");
+        } else if (picked === "#") {
+          selectBrushColor(-1);
+          setStatus("吸管：已吸取 # 主題單色墨點。");
+        } else if (it.palette && Object.prototype.hasOwnProperty.call(it.palette, picked)) {
+          selectBrushColor(it.palette[picked]);
+          setStatus(`吸管：已吸取符號 '${picked}'（色碼 ${it.palette[picked]} · ${colorHexFor256(it.palette[picked]).toUpperCase()}）。`);
+        }
+        return;
+      }
       canvas.setPointerCapture(e.pointerId);
       pushUndo();
       state.painting = true;
@@ -1402,9 +1695,20 @@
         state.paintValue = ".";
       } else {
         const curChar = currentFrame()[pos.row][pos.col];
-        state.paintValue = curChar === "#" ? "." : "#";
+        let targetSym = "#";
+        if (state.activeColorIdx >= 0) {
+          const sym = ensureSymbolForColor(it, state.activeColorIdx);
+          if (!sym) {
+            state.painting = false;
+            setStatus(`單張圖案最多 ${LIMITS.MAX_PALETTE_COLORS} 種 256 色碼，請先點「清理未用色」。`, true);
+            return;
+          }
+          targetSym = sym;
+        }
+        state.paintValue = curChar === targetSym ? "." : targetSym;
       }
       paintCell(pos.row, pos.col, state.paintValue);
+      renderPaletteBar();
     });
     canvas.addEventListener("pointermove", (e) => {
       if (state.camDragging) {
@@ -1420,6 +1724,7 @@
         kf.cx = Number(Math.max(0, Math.min(1, cx)).toFixed(3));
         kf.cy = Number(Math.max(0, Math.min(1, cy)).toFixed(3));
         renderCameraPanel();
+        renderPaletteBar();
         renderEditCanvas();
         renderPreviewFrame(null, kf.at_ms);
         return;
@@ -1522,6 +1827,7 @@
       match.item.pixel_style,
       computeCrtState(0, match.item.duration_ms || 2200),
       match.item.camera ? evaluateCameraPose(match.item.camera, 0) : null,
+      match.item.palette,
     );
   }
 
@@ -1593,6 +1899,7 @@
           simIt.pixel_style,
           computeCrtState(elapsed, totalDur),
           simIt.camera ? evaluateCameraPose(simIt.camera, elapsed) : null,
+          simIt.palette,
         );
       }
     }
@@ -1644,8 +1951,26 @@
     $("psShiftRight").addEventListener("click", () => transformCurrentFrame((f, c, r) => shiftFrame(f, c, r, 1, 0), "已右移 1 格"));
     $("psFlipH").addEventListener("click", () => transformCurrentFrame((f) => f.map((row) => row.split("").reverse().join("")), "已水平鏡像"));
     $("psFlipV").addEventListener("click", () => transformCurrentFrame((f) => [...f].reverse(), "已垂直鏡像"));
-    $("psInvertBtn").addEventListener("click", () => transformCurrentFrame((f) => f.map((row) => row.replace(/[.#]/g, (ch) => (ch === "#" ? "." : "#"))), "已反轉黑白像素"));
+    $("psInvertBtn").addEventListener("click", () => {
+      const it = currentItem();
+      const fillSym = state.activeColorIdx >= 0 ? (ensureSymbolForColor(it, state.activeColorIdx) || "#") : "#";
+      transformCurrentFrame((f) => f.map((row) => Array.from(row).map((ch) => (ch === "." ? fillSym : ".")).join("")), "已反轉亮暗像素");
+    });
     $("psClearFrameBtn").addEventListener("click", () => transformCurrentFrame((_, c, r) => makeBlankFrame(c, r), "已清空目前影格"));
+
+    // 256-Color Palette Controls
+    buildFull256GridsOnce();
+    $("psToggle256Btn")?.addEventListener("click", () => {
+      state.paletteExpanded = !state.paletteExpanded;
+      renderPaletteBar();
+    });
+    $("psPrunePalBtn")?.addEventListener("click", () => {
+      const it = currentItem();
+      pushUndo();
+      const removed = pruneUnusedPalette(it);
+      renderAll();
+      setStatus(removed > 0 ? `已清理 ${removed} 個未使用的色碼。` : "目前沒有未使用的色碼。");
+    });
 
     // Variant Tabs (Zhuyin shared primary vs Optional wide English Spacebar)
     $("psVarZhBtn").addEventListener("click", () => {
@@ -2016,6 +2341,7 @@
         document.querySelectorAll("[data-skin]").forEach((b) => b.classList.toggle("active", b === btn));
         const bezel = $("psLcdBezel");
         bezel.className = `ps-lcd-bezel skin-${state.skin}`;
+        renderPaletteBar();
         renderEditCanvas();
         renderFrameStrip();
         renderPreviewFrame();

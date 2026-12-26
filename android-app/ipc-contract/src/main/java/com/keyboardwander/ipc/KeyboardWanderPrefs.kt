@@ -39,9 +39,11 @@ data class KeyboardWanderPrefs(
     val sideMarginRightDp: Int = 0,           // 0..90 dp (SwiftKey right edge resize / one-handed left align)
     val oneHandedMode: Int = ONE_HANDED_OFF,  // 0 = OFF, 1 = LEFT, 2 = RIGHT
     val lastOneHandedSide: Int = ONE_HANDED_RIGHT, // Remembered side (LEFT or RIGHT) restored on keyboard toggle
-    val oneHandedWidthPercent: Int = 80,      // 72..88 % of safe screen width
+    val oneHandedWidthPercent: Int = DEFAULT_ONE_HANDED_WIDTH_PERCENT, // 72..88 % of safe screen width
+    val oneHandedHeightPercent: Int = DEFAULT_HEIGHT_PERCENT,          // 75..140 % (isolated from Normal & Floating)
     val floatingModeEnabled: Boolean = false, // Opt-in Gboard-style draggable rounded floating keyboard
-    val floatingWidthPercent: Int = 78,       // 62..96 % of safe screen width
+    val floatingWidthPercent: Int = DEFAULT_FLOATING_WIDTH_PERCENT,    // 62..96 % of safe screen width
+    val floatingHeightPercent: Int = DEFAULT_HEIGHT_PERCENT,           // 75..140 % (isolated from Normal & One-Handed)
     val floatingOffsetXDp: Int = 0,           // -300..300 dp from horizontal center
     val floatingOffsetYDp: Int = DEFAULT_FLOATING_OFFSET_Y_DP, // 0..600 dp lifted above bottom safe inset (0 = docked at bottom)
     val showToolbarOneHandedIcon: Boolean = false, // Default OFF: user opts in via Settings
@@ -129,6 +131,13 @@ data class KeyboardWanderPrefs(
         else -> 45
     }
 
+    fun activeHeightPercent(): Int = when {
+        floatingModeEnabled -> floatingHeightPercent.coerceIn(HEIGHT_MIN_PERCENT, HEIGHT_MAX_PERCENT)
+        oneHandedMode == ONE_HANDED_LEFT || oneHandedMode == ONE_HANDED_RIGHT ->
+            oneHandedHeightPercent.coerceIn(HEIGHT_MIN_PERCENT, HEIGHT_MAX_PERCENT)
+        else -> heightPercent.coerceIn(HEIGHT_MIN_PERCENT, HEIGHT_MAX_PERCENT)
+    }
+
     fun withFloatingPositionReset(): KeyboardWanderPrefs = copy(
         floatingOffsetXDp = 0,
         floatingOffsetYDp = DEFAULT_FLOATING_OFFSET_Y_DP,
@@ -138,6 +147,11 @@ data class KeyboardWanderPrefs(
         const val CURRENT_SCHEMA_VERSION = 26
         const val DEFAULT_BOTTOM_OFFSET_DP = 0
         private const val LEGACY_DEFAULT_BOTTOM_OFFSET_DP = 46
+        const val HEIGHT_MIN_PERCENT = 75
+        const val HEIGHT_MAX_PERCENT = 140
+        const val DEFAULT_HEIGHT_PERCENT = 100
+        const val DEFAULT_ONE_HANDED_WIDTH_PERCENT = 80
+        const val DEFAULT_FLOATING_WIDTH_PERCENT = 78
         const val ZHUYIN_REPAIR_OFF = 0
         const val ZHUYIN_REPAIR_CONSERVATIVE = 1
         const val ZHUYIN_REPAIR_BALANCED = 2
@@ -531,9 +545,11 @@ data class KeyboardWanderPrefs(
                 } ?: p.getProperty("oneHandedMode")?.toIntOrNull()?.let { v ->
                     if (v == ONE_HANDED_LEFT) ONE_HANDED_LEFT else ONE_HANDED_RIGHT
                 } ?: ONE_HANDED_RIGHT,
-                oneHandedWidthPercent = p.getProperty("oneHandedWidthPercent")?.toIntOrNull()?.coerceIn(ONE_HANDED_WIDTH_MIN, ONE_HANDED_WIDTH_MAX) ?: 80,
+                oneHandedWidthPercent = p.getProperty("oneHandedWidthPercent")?.toIntOrNull()?.coerceIn(ONE_HANDED_WIDTH_MIN, ONE_HANDED_WIDTH_MAX) ?: DEFAULT_ONE_HANDED_WIDTH_PERCENT,
+                oneHandedHeightPercent = p.getProperty("oneHandedHeightPercent")?.toIntOrNull()?.coerceIn(HEIGHT_MIN_PERCENT, HEIGHT_MAX_PERCENT) ?: DEFAULT_HEIGHT_PERCENT,
                 floatingModeEnabled = p.getProperty("floatingModeEnabled")?.toBooleanStrictOrNull() ?: false,
-                floatingWidthPercent = p.getProperty("floatingWidthPercent")?.toIntOrNull()?.coerceIn(FLOATING_WIDTH_MIN, FLOATING_WIDTH_MAX) ?: 78,
+                floatingWidthPercent = p.getProperty("floatingWidthPercent")?.toIntOrNull()?.coerceIn(FLOATING_WIDTH_MIN, FLOATING_WIDTH_MAX) ?: DEFAULT_FLOATING_WIDTH_PERCENT,
+                floatingHeightPercent = p.getProperty("floatingHeightPercent")?.toIntOrNull()?.coerceIn(HEIGHT_MIN_PERCENT, HEIGHT_MAX_PERCENT) ?: DEFAULT_HEIGHT_PERCENT,
                 floatingOffsetXDp = p.getProperty("floatingOffsetXDp")?.toIntOrNull()?.coerceIn(FLOATING_OFFSET_X_MIN_DP, FLOATING_OFFSET_X_MAX_DP) ?: 0,
                 floatingOffsetYDp = p.getProperty("floatingOffsetYDp")?.toIntOrNull()?.coerceIn(FLOATING_OFFSET_Y_MIN_DP, FLOATING_OFFSET_Y_MAX_DP) ?: DEFAULT_FLOATING_OFFSET_Y_DP,
                 showToolbarOneHandedIcon = p.getProperty("showToolbarOneHandedIcon")?.toBooleanStrictOrNull() ?: false,
@@ -651,8 +667,10 @@ data class KeyboardWanderPrefs(
                 (if (prefs.lastOneHandedSide == ONE_HANDED_LEFT) ONE_HANDED_LEFT else ONE_HANDED_RIGHT).toString(),
             )
             setProperty("oneHandedWidthPercent", prefs.oneHandedWidthPercent.coerceIn(ONE_HANDED_WIDTH_MIN, ONE_HANDED_WIDTH_MAX).toString())
+            setProperty("oneHandedHeightPercent", prefs.oneHandedHeightPercent.coerceIn(HEIGHT_MIN_PERCENT, HEIGHT_MAX_PERCENT).toString())
             setProperty("floatingModeEnabled", prefs.floatingModeEnabled.toString())
             setProperty("floatingWidthPercent", prefs.floatingWidthPercent.coerceIn(FLOATING_WIDTH_MIN, FLOATING_WIDTH_MAX).toString())
+            setProperty("floatingHeightPercent", prefs.floatingHeightPercent.coerceIn(HEIGHT_MIN_PERCENT, HEIGHT_MAX_PERCENT).toString())
             setProperty("floatingOffsetXDp", prefs.floatingOffsetXDp.coerceIn(FLOATING_OFFSET_X_MIN_DP, FLOATING_OFFSET_X_MAX_DP).toString())
             setProperty("floatingOffsetYDp", prefs.floatingOffsetYDp.coerceIn(FLOATING_OFFSET_Y_MIN_DP, FLOATING_OFFSET_Y_MAX_DP).toString())
             setProperty("showToolbarOneHandedIcon", prefs.showToolbarOneHandedIcon.toString())

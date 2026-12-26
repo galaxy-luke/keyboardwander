@@ -544,7 +544,8 @@ class KeyboardCanvasView(context: Context) : View(context) {
     }
 
     fun applyPrefs(newPrefs: KeyboardWanderPrefs) {
-        val layoutChanged = prefs.heightPercent != newPrefs.heightPercent ||
+        val layoutChanged = prefs.activeHeightPercent() != newPrefs.activeHeightPercent() ||
+            prefs.heightPercent != newPrefs.heightPercent ||
             prefs.showGlobeKey != newPrefs.showGlobeKey ||
             prefs.numberRowZhuyin != newPrefs.numberRowZhuyin ||
             prefs.numberRowEnglish != newPrefs.numberRowEnglish ||
@@ -651,7 +652,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
 
     fun desiredHeightPx(): Int {
         val rowCount = rows.size.coerceAtLeast(4)
-        val scale = prefs.heightPercent / 100f
+        val scale = prefs.activeHeightPercent() / 100f
         // ChaoZhuyin / SwiftKey comfortable row heights (5-row Zhuyin ~265dp, 4-row QWERTY ~234dp)
         val baseRowDp = when {
             rowCount <= 4 -> 56f

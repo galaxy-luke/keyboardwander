@@ -145,7 +145,7 @@ class BasicSettingsProjectionTest {
     }
 
     @Test
-    fun themes_featuredSixAndSystemAutoVs16AdvancedThemes() {
+    fun themes_featuredSixAndSystemAutoVs20AdvancedThemes() {
         assertEquals(6, ThemeCatalog.FEATURED_THEME_IDS.size)
 
         val autoView = BasicSettingsProjection.project(
@@ -169,7 +169,7 @@ class BasicSettingsProjectionTest {
         }
 
         val nonFeatured = ThemeCatalog.all.filter { it.id !in ThemeCatalog.FEATURED_THEME_IDS }
-        assertEquals(16, nonFeatured.size)
+        assertEquals(20, nonFeatured.size)
 
         val advTheme = nonFeatured.first()
         val advPrefs = KeyboardWanderPrefs(themeId = advTheme.id, recentEmojisCsv = "🌙")

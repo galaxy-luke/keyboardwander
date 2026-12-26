@@ -1315,10 +1315,12 @@ export default {
         }
         const allowedRootKeys = new Set(["schema", "pack_id", "version", "title", "description", "author", "license", "default_grid", "items"]);
         const allowedGridKeys = new Set(["cols", "rows"]);
-        const allowedItemKeys = new Set(["id", "name", "category", "triggers", "cols", "rows", "fps", "duration_ms", "loop", "pixel_style", "frames", "camera", "en_variant"]);
+        const allowedItemKeys = new Set(["id", "name", "category", "triggers", "cols", "rows", "fps", "duration_ms", "loop", "pixel_style", "palette", "frames", "camera", "en_variant"]);
         const allowedCameraKeys = new Set(["loop", "keyframes"]);
         const allowedCameraKfKeys = new Set(["at_ms", "cx", "cy", "zoom"]);
         const allowedVariantKeys = new Set(["cols", "rows", "frames"]);
+        const PALETTE_SYM_RE = /^[A-Za-z0-9!@$%^&*+=?_~-]$/;
+        const MAX_PALETTE_COLORS = 64;
         const MAX_COLS = 96;
         const MAX_ROWS = 96;
         const MAX_FRAME_CELLS = 4096;
@@ -1423,12 +1425,36 @@ export default {
           ) {
             return new Response(JSON.stringify({ ok: false, error: `invalid_item_bounds:${itemId}` }), { status: 400, headers: adminHeaders });
           }
+          const paletteKeys = new Set();
+          if (item.palette !== undefined) {
+            const pal = item.palette;
+            if (!pal || typeof pal !== "object" || Array.isArray(pal)) {
+              return new Response(JSON.stringify({ ok: false, error: `invalid_palette:${itemId}` }), { status: 400, headers: adminHeaders });
+            }
+            const pEntries = Object.entries(pal);
+            if (pEntries.length < 1 || pEntries.length > MAX_PALETTE_COLORS) {
+              return new Response(JSON.stringify({ ok: false, error: `invalid_palette_size:${itemId}` }), { status: 400, headers: adminHeaders });
+            }
+            for (const [sym, colorIdx] of pEntries) {
+              if (!PALETTE_SYM_RE.test(sym) || !Number.isInteger(colorIdx) || colorIdx < 0 || colorIdx > 255) {
+                return new Response(JSON.stringify({ ok: false, error: `invalid_palette_entry:${itemId}:${sym}` }), { status: 400, headers: adminHeaders });
+              }
+              paletteKeys.add(sym);
+            }
+          }
+          const isValidRowChars = (rowStr) => {
+            for (let ci = 0; ci < rowStr.length; ci++) {
+              const ch = rowStr[ci];
+              if (ch !== "." && ch !== "#" && !paletteKeys.has(ch)) return false;
+            }
+            return true;
+          };
           for (const frame of item.frames) {
             if (!Array.isArray(frame) || frame.length !== rows) {
               return new Response(JSON.stringify({ ok: false, error: `invalid_frame_rows:${itemId}` }), { status: 400, headers: adminHeaders });
             }
             for (const row of frame) {
-              if (typeof row !== "string" || row.length !== cols || !/^[.#]+$/.test(row)) {
+              if (typeof row !== "string" || row.length !== cols || !isValidRowChars(row)) {
                 return new Response(JSON.stringify({ ok: false, error: `invalid_frame_chars:${itemId}` }), { status: 400, headers: adminHeaders });
               }
             }
@@ -1493,7 +1519,7 @@ export default {
                 return new Response(JSON.stringify({ ok: false, error: `invalid_en_variant_frame_rows:${itemId}` }), { status: 400, headers: adminHeaders });
               }
               for (const row of frame) {
-                if (typeof row !== "string" || row.length !== ev.cols || !/^[.#]+$/.test(row)) {
+                if (typeof row !== "string" || row.length !== ev.cols || !isValidRowChars(row)) {
                   return new Response(JSON.stringify({ ok: false, error: `invalid_en_variant_frame_chars:${itemId}` }), { status: 400, headers: adminHeaders });
                 }
               }

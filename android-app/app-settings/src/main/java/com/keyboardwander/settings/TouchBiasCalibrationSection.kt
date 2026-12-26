@@ -133,7 +133,11 @@ internal object TouchBiasMath {
         )
     }
 
-    fun shouldShowFirstTimeCalibrationPrompt(prefs: KeyboardWanderPrefs): Boolean {
+    fun shouldShowFirstTimeCalibrationPrompt(
+        prefs: KeyboardWanderPrefs,
+        imeEnabledAndSelected: Boolean = true,
+    ): Boolean {
+        if (!imeEnabledAndSelected) return false
         if (prefs.touchBiasPromptDismissed) return false
         if (KeyboardWanderPrefs.parseTouchBiasGridHalfDp(prefs.touchBiasGridHalfDp) != null) return false
         if (prefs.touchBiasLeftXHalfDp != 0 || prefs.touchBiasLeftYHalfDp != 0 ||

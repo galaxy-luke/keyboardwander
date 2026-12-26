@@ -1,7 +1,7 @@
-# 像素白板（`:pixel-board`）動畫製作規範、虛擬攝影機規格與照片轉像素工作流
+# 像素白板（`:pixel-board`）動畫製作規範、256 基本色碼、虛擬攝影機與照片轉像素工作流
 
-> **文件定位**：本文件為 **鍵盤漫遊（Keyboard-Wander）** `kw-pixel-v1` 聲明式單色液晶點陣動畫（空白鍵 Casio LCD 彩蛋）的完整製作與技術規格手冊，供創作者、維運後台「像素畫板工作室」與自動化轉檔腳本對照使用。
-> **單一真理來源**：[kw-pixel-v1.schema.json](../shared/pixel-board/kw-pixel-v1.schema.json)、[PixelPackModels.kt](../android-app/pixel-board/src/main/java/com/keyboardwander/pixelboard/PixelPackModels.kt)、[PixelPackParser.kt](../android-app/pixel-board/src/main/java/com/keyboardwander/pixelboard/PixelPackParser.kt)、[PixelKeycapRenderer.kt](../android-app/pixel-board/src/main/java/com/keyboardwander/pixelboard/PixelKeycapRenderer.kt)、[worker.js](../admin-console/src/worker.js)、[pixel-studio.js](../admin-console/public/pixel-studio.js)。
+> **文件定位**：本文件為 **鍵盤漫遊（Keyboard-Wander）** `kw-pixel-v1` 聲明式黑白液晶／256 基本色碼點陣動畫（空白鍵 Casio LCD 彩蛋）的完整製作與技術規格手冊，供創作者、維運後台「像素畫板工作室」與 AI／自動化轉檔腳本對照使用。
+> **單一真理來源**：[kw-pixel-v1.schema.json](../shared/pixel-board/kw-pixel-v1.schema.json)、[PixelColor256.kt](../android-app/pixel-board/src/main/java/com/keyboardwander/pixelboard/PixelColor256.kt)、[PixelPackModels.kt](../android-app/pixel-board/src/main/java/com/keyboardwander/pixelboard/PixelPackModels.kt)、[PixelPackParser.kt](../android-app/pixel-board/src/main/java/com/keyboardwander/pixelboard/PixelPackParser.kt)、[PixelKeycapRenderer.kt](../android-app/pixel-board/src/main/java/com/keyboardwander/pixelboard/PixelKeycapRenderer.kt)、[worker.js](../admin-console/src/worker.js)、[pixel-studio.js](../admin-console/public/pixel-studio.js)。
 
 > [!IMPORTANT]
 > 像素白板屬於隱藏開發者實驗功能（預設關閉，不寫入公開官網或商店文案）；本規格嚴格遵守 **零程式碼、零聯網、零 Bitmap、零 `onDraw` 記憶體配置** 與 **密碼框／裝甲態／隱身模式自動停用** 等專案安全憲法。
@@ -40,9 +40,55 @@
 | `duration_ms` | 否 | `int`（`600..60000`） | `2200` | 圖包預設播放毫秒數（使用者設定「常駐」時改由空白鍵結束） |
 | `loop` | 否 | `boolean` | `true` | 多影格是否循環播放 |
 | `pixel_style` | 否 | `lcd_square` / `lcd_round` / `matrix_dot` | `"lcd_square"` | 像素點形狀：方點／圓角方點／圓點 |
-| `frames` | 是 | `string[][]`（`1..16` 格；每格 `rows` 列，每列恰為 `cols` 個 `.` 或 `#`） | — | `.`＝暗點（液晶底）、`#`＝亮點（顯影） |
+| `palette` | 否 | `object`（`1..64` 組 `單一ASCII符號 -> 0..255` 整數） | 省略（純黑白） | 選填 **xterm-256 基本色碼調色盤**；詳見第 1.4 節 |
+| `frames` | 是 | `string[][]`（`1..16` 格；每格 `rows` 列，每列恰為 `cols` 字元） | — | `.`＝暗點（液晶底）、`#`＝跟隨主題單色墨點、或 `palette` 已定義符號 |
 | `camera` | 否 | `object`（詳見第 3 節） | 無 | 選填聲明式虛擬攝影機（Zoom In / Pan / Zoom Out） |
-| `en_variant` | 否 | `{ cols, rows, frames }`（同 `3..96` 與 `<= 4,096` 規則） | 沿用主版 | 選填英文寬空白鍵專屬畫布；省略時自動沿用主版置中鋪滿 |
+| `en_variant` | 否 | `{ cols, rows, frames }`（共用本條目 `palette`，同 `3..96` 與 `<= 4,096` 規則） | 沿用主版 | 選填英文寬空白鍵專屬畫布；省略時自動沿用主版置中鋪滿 |
+
+### 1.4 256 基本色碼調色盤規範（`palette`，向下相容純黑白）
+
+為讓像素畫在維持極低檔案體積與 `onDraw` **零記憶體配置（O(1) 128 格 ASCII LUT）**的前提下呈現繽紛色彩（如紅愛心、黃金獎盃、彩色煙火），`items[]` 支援選填 **`palette`** 欄位，採用業界通用的 **標準 xterm-256 色碼表（`0..255`）**：
+
+- **色碼結構（`0..255`）**：
+  - `0..15`：16 種經典系統／高亮 ANSI 色（`9=#FF0000` 紅、`10=#00FF00` 綠、`11=#FFFF00` 黃、`12=#0000FF` 藍、`15=#FFFFFF` 白等）。
+  - `16..231`：6×6×6 RGB 色立方（每通道 6 階 `[0, 95, 135, 175, 215, 255]`，公式 `16 + 36×r + 6×g + b`）。
+  - `232..255`：24 階平滑灰階（`v = 8 + (idx - 232) × 10`，由 `#080808` 到 `#EEEEEE`）。
+- **常用精選色碼速查表**：
+  - 鮮紅 `196`（`#FF0000`）｜柔粉 `211`（`#FF87AF`）｜暖橘 `208`（`#FF8700`）｜亮黃 `226`（`#FFFF00`）
+  - 亮綠 `46`（`#00FF00`）｜翠綠 `35`（`#00AF5F`）｜湖青 `51`（`#00FFFF`）｜天藍 `39`（`#00AFFF`）
+  - 寶藍 `27`（`#005FFF`）｜亮紫 `135`（`#AF5FFF`）｜棕咖 `130`（`#AF5F00`）｜純白 `231`（`#FFFFFF`）｜純黑 `16`（`#000000`）
+- **符號與安全約束（Fail-Closed）**：
+  - `.` 永久保留為「暗點／液晶底」，`#` 永久保留為「跟隨鍵盤主題的預設單色墨點」（可與彩色符號自由混用）。
+  - `palette` 的每個 key 必須是單一 ASCII 符號（正規式 `^[A-Za-z0-9!@$%^&*+=?_~-]$`），每個 value 必須為 `0..255` 整數；單張圖案上限 **64 色**。
+  - 若省略 `palette`，`frames` 與 `en_variant.frames` 僅允許 `.` 與 `#`（100% 相容舊版單色圖包）；若宣告了 `palette`，`frames` 中出現任何未在 `palette` 定義的字元一律拒收；`palette` 不可為空物件 `{}`。
+
+```json
+{
+  "id": "red_heart",
+  "name": "紅愛心",
+  "category": "mood",
+  "triggers": ["愛心", "喜歡", "heart"],
+  "cols": 9,
+  "rows": 8,
+  "fps": 3,
+  "duration_ms": 2400,
+  "loop": true,
+  "pixel_style": "lcd_round",
+  "palette": { "R": 196, "P": 211, "W": 231 },
+  "frames": [
+    [
+      ".RR...RR.",
+      "RWPR.RRRR",
+      "RPRRRRRRR",
+      "RRRRRRRRR",
+      ".RRRRRRR.",
+      "..RRRRR..",
+      "...RRR...",
+      "....R...."
+    ]
+  ]
+}
+```
 
 ### 1.3 最小合法範例（含大畫布虛擬運鏡）
 
@@ -150,7 +196,7 @@ flowchart LR
 ### 4.1 推薦使用工具
 - **維運後台「像素畫板工作室」**（`https://keyboardwander-admin.kiliancraft.com/pixel-studio.html`）
   1. **設定畫布尺寸**：填入 `cols` / `rows`（或一鍵點選 `16×8`、`32×8`、`96×32`、`48×48`、`32×64`、`32×96`）。
-  2. **繪製主版（注音空白鍵）**：支援畫筆／橡皮擦、洋蔥皮、上下左右微移、鏡像、反白、`Ctrl+Z` 復原與最多 16 影格。
+  2. **繪製主版（注音空白鍵）與 256 色調色盤**：支援畫筆／橡皮擦／**吸管**、洋蔥皮、上下左右微移、鏡像、反白、`Ctrl+Z` 復原與最多 16 影格。畫布上方提供 **「256 基本色快選條」** 與 **「展開完整 256 色盤（16 基本色＋216 RGB 色立方＋24 灰階）」**，點擊任一色即自動配發符號寫入 `palette`；點「清理未用色」可移除畫布上已擦掉的色碼。
   3. **（選用）建立英文寬版 `en_variant`**：切至「英文空白鍵」分頁點「+ 建立英文寬版」獨立精修；若不需要則保留沿用主版。
   4. **（大圖選用）開啟虛擬攝影機**：勾選 **「啟用虛擬攝影機運鏡」**，可一鍵套用 5 組範本（`上→下→全景`、`下→上→全景`、`左→右→全景`、`右→左→全景`、`特寫置中→全景`），也可勾選 **「畫布拖曳鏡頭紅框」** 直接用滑鼠調整每個關鍵影格的對準中心。
   5. **即時驗證**：確認右側 **注音／英文空白鍵切換**、**`▶ CRT 開關機`** 與 **「空白鍵液晶觸發實測」** 效果，且下方格式驗證顯示 **`PASS`**（含檔案大小 `< 256 KB`）。
@@ -351,10 +397,11 @@ python photo_to_kwpixel.py logo.png --cols 24 --rows 10 --mode threshold --thres
 
 - [ ] JSON 通過 `shared/pixel-board/kw-pixel-v1.schema.json` 且工作室顯示 **`PASS`**
 - [ ] `cols`、`rows` 介於 `3..96`，單幀 `cols × rows <= 4,096`，總檔 `< 256 KiB`
+- [ ] 若為彩色圖案：`palette` 鍵值符合 `1..64` 個單一 ASCII 符號 → `0..255` 整數，且 `frames` / `en_variant.frames` 無未定義符號；純單色則省略 `palette`
 - [ ] `triggers` 無重複、無前後空白、非高頻單字
 - [ ] 若含 `camera`：`2..12` 關鍵影格、`at_ms` 單調不遞減、`cx/cy ∈ [0,1]`、`zoom ∈ [1,8]`
 - [ ] 若含 `en_variant`：已於工作室右側切換「英文寬空白鍵」確認比例不裁切
-- [ ] 已播放 **`▶ CRT 開關機`** 與 **「空白鍵液晶觸發實測」**，確認縮放流暢且無孤立雜點
+- [ ] 已播放 **`▶ CRT 開關機`** 與 **「空白鍵液晶觸發實測」**，確認縮放流暢、色彩清晰且無孤立雜點
 - [ ] 若發布雲端 R2：`version` 已遞增且授權標示正確、無個資或侵權內容
 
 ---
@@ -363,10 +410,10 @@ python photo_to_kwpixel.py logo.png --cols 24 --rows 10 --mode threshold --thres
 
 > **最佳做法**：把本檔案（`docs/08-Pixel-Board-Animation-and-Camera-Spec.md`）整份附上給 AI，再貼上下列任一模板填空即可。產出後直接匯入後台 **像素畫板工作室**，若驗證亮綠燈 **`PASS`** 且右側預覽效果滿意就能立刻匯出或推播。
 
-### 模板 A：從文字主題生成多格點陣動畫（含選用運鏡）
+### 模板 A：從文字主題生成單色或 256 彩色點陣動畫（含選用運鏡）
 
 ```text
-請嚴格依照附件 docs/08-Pixel-Board-Animation-and-Camera-Spec.md 的 kw-pixel-v1 規範，幫我製作一組黑白液晶點陣動畫 JSON。
+請嚴格依照附件 docs/08-Pixel-Board-Animation-and-Camera-Spec.md 的 kw-pixel-v1 規範，幫我製作一組空白鍵點陣動畫 JSON。
 
 【製作需求】
 - pack_id：<小寫英數與連字號，例如 my-cute-pack-v1>
@@ -375,34 +422,36 @@ python photo_to_kwpixel.py logo.png --cols 24 --rows 10 --mode threshold --thres
 - 圖案名稱 name：<顯示名稱>
 - id：<小寫英數與底線>
 - 觸發詞 triggers：<2–4 個 2–6 字詞，避免高頻單字>
+- 色彩模式：<純單色（省略 palette，僅用 . 與 #） / 256 彩色（使用 palette 對應標準 xterm-256 色碼 0..255，例紅愛心 {"R":196,"P":211,"W":231}）>
 - 畫布尺寸 cols × rows：<例如 16×10、32×64（偏高）、96×32（超寬）或 48×48（方圖）>
 - 影格數 frames：<1..16，建議簡單圖 2–6 格、大圖 1–2 格>
 - fps：<1..12>｜duration_ms：<600..60000>｜loop：<true/false>
 - pixel_style：<lcd_square / lcd_round / matrix_dot>
 - 運鏡 camera：<不需要則填「無」；需要則指定「上→下→全景 / 下→上→全景 / 左→右→全景 / 特寫置中→全景」>
-- 畫面主題描述：<具體描繪造型與每一格的動作變化>
+- 畫面主題描述：<具體描繪造型、配色重點與每一格的動作變化>
 
 【硬性輸出限制（違反任一項 App 會拒收）】
 1. 僅輸出合法純 JSON（不可夾雜註解、尾隨逗號或省略號）。
 2. 嚴格遵守 additionalProperties: false，不可自創未列出的欄位。
 3. 所有識別碼／名稱／triggers 不可含前後空白，triggers 不可重複。
-4. cols 與 rows 須介於 3..96，且 cols * rows <= 4096；每格陣列長度嚴格等於 rows，每列字串長度嚴格等於 cols，字元僅限 '.'（暗）與 '#'（亮）。
-5. 若含 camera：keyframes 須 2..12 個、at_ms 單調不遞減（0..60000）、cx/cy ∈ [0, 1]、zoom ∈ [1, 8]。
-6. 輸出前請自行逐列核對字串長度、列數與總格數，並回報檢查結果。
+4. cols 與 rows 須介於 3..96，且 cols * rows <= 4096；每格陣列長度嚴格等於 rows，每列字串長度嚴格等於 cols。
+5. 色彩規則：'.' 為暗點、'#' 為跟隨主題單色墨點；若使用彩色，須在 items[].palette 定義 1..64 組「單一 ASCII 符號 (^[A-Za-z0-9!@$%^&*+=?_~-]$) -> 0..255 標準 xterm-256 整數色碼」，且 frames / en_variant.frames 不可出現未定義符號；純單色請勿寫空的 palette: {}。
+6. 若含 camera：keyframes 須 2..12 個、at_ms 單調不遞減（0..60000）、cx/cy ∈ [0, 1]、zoom ∈ [1, 8]。
+7. 輸出前請自行逐列核對字串長度、列數、色碼符號與總格數，並回報檢查結果。
 ```
 
-### 模板 B：提供照片／圖片，請 AI 協助前處理轉檔
+### 模板 B：提供照片／圖片，請 AI 協助前處理轉檔（單色或 256 彩色量化）
 
 ```text
-請依照 docs/08-Pixel-Board-Animation-and-Camera-Spec.md 第 5 節「照片／插圖轉黑白點陣像素工作流」，使用本機 Python（Pillow）幫我把附加圖片轉成 kw-pixel-v1 JSON：
+請依照 docs/08-Pixel-Board-Animation-and-Camera-Spec.md 第 1.4 與第 5 節工作流，使用本機 Python（Pillow）幫我把附加圖片轉成 kw-pixel-v1 JSON：
 
 - 目標尺寸：<例：32×64 偏高直幅 / 64×64 方圖 / 96×32 超寬長卷>
-- 二值化模式：<threshold（Logo/剪影）/ bayer（復古網點）/ floyd（寫實人像）>
-- 對比度：<建議 1.3–1.8>｜是否反白：<否 / 是>
+- 色彩模式：<單色（threshold / bayer / floyd） 或 256 彩色量化（取最接近的 4..16 色對應標準 xterm-256 色碼寫入 palette，背景壓成 '.'）>
+- 對比度：<建議 1.3–1.8>｜是否反白（僅單色）：<否 / 是>
 - triggers：<2–4 個觸發詞>
 - 運鏡 camera：<無 / top_down / bottom_up / left_right>
 
-產出 JSON 後，請同時用文字預覽確認輪廓清楚、清除邊緣 1 格孤點，並驗證符合 kw-pixel-v1 格式與 <= 256 KiB。
+產出 JSON 後，請同時確認輪廓與重點色清楚、清除邊緣 1 格孤點，並驗證符合 kw-pixel-v1 格式（含 palette 與 <= 256 KiB）。
 ```
 
 ### 模板 C：交給 AI 審查／修復既有 JSON 圖包
@@ -410,8 +459,9 @@ python photo_to_kwpixel.py logo.png --cols 24 --rows 10 --mode threshold --thres
 ```text
 請對照 docs/08-Pixel-Board-Animation-and-Camera-Spec.md 檢查這份 .kwpixel.json：
 1. 驗證是否含未允許欄位、前後空白、重複 triggers、超界尺寸或非遞減 camera.at_ms；
-2. 逐格核對每列字串長度 == cols、列數 == rows、僅含 '.' 與 '#'；
-3. 確認 UTF-8 位元組數 <= 262,144；
-4. 若有任何錯誤請列出原因並輸出修正後的完整 JSON。
+2. 若含 palette：檢查色數 1..64、鍵為單一合法 ASCII 符號（非 '.' 或 '#'）、值為 0..255 整數；不可為空物件 {}；
+3. 逐格核對 frames 與 en_variant.frames 每列字串長度 == cols、列數 == rows，且所有字元僅限 '.'、'#' 或該條目 palette 已定義符號；
+4. 確認 UTF-8 位元組數 <= 262,144；
+5. 若有任何錯誤請列出原因並輸出修正後的完整 JSON。
 ```
 

@@ -75,6 +75,7 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
             setImageDrawable(backIcon)
             scaleType = ImageView.ScaleType.CENTER
             contentDescription = "結束語音"
+            isSoundEffectsEnabled = false
             setPadding(dp(4f), 0, dp(6f), 0)
             setOnClickListener { listener?.onCloseVoiceBar() }
         }
@@ -84,6 +85,7 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             typeface = Typeface.DEFAULT_BOLD
+            isSoundEffectsEnabled = false
             setPadding(dp(7f), dp(3f), dp(7f), dp(3f))
             background = GradientDrawable().apply {
                 cornerRadius = dp(14f).toFloat()
@@ -97,6 +99,7 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
             maxLines = 1
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             typeface = Typeface.DEFAULT_BOLD
+            isSoundEffectsEnabled = false
             setPadding(dp(7f), dp(3f), dp(7f), dp(3f))
             contentDescription = "切換語音引擎"
             background = GradientDrawable().apply {
@@ -117,6 +120,7 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
             setImageDrawable(settingsIcon)
             scaleType = ImageView.ScaleType.CENTER
             contentDescription = "鍵盤漫遊 語音設定"
+            isSoundEffectsEnabled = false
             background = GradientDrawable().apply {
                 cornerRadius = dp(8f).toFloat()
             }
@@ -124,6 +128,7 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
         }
 
         waveButton = VoiceWaveCapsuleView(context).apply {
+            isSoundEffectsEnabled = false
             setOnClickListener { listener?.onMicCircleClick() }
         }
 

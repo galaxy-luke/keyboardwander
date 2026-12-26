@@ -425,6 +425,7 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
         val container = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER
+            isSoundEffectsEnabled = false
             background = bg
             addView(textCol, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
             addView(

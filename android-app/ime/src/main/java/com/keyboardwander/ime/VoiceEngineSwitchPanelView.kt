@@ -126,6 +126,7 @@ class VoiceEngineSwitchPanelView(context: Context) : LinearLayout(context) {
                 setPadding(dp(10f), dp(7f), dp(10f), dp(7f))
                 background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat() }
                 isClickable = true
+                isSoundEffectsEnabled = false
                 setOnClickListener {
                     selectedMode = choice.mode
                     refreshSelectionUi()
@@ -200,6 +201,7 @@ class VoiceEngineSwitchPanelView(context: Context) : LinearLayout(context) {
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(9f), dp(4f), dp(9f), dp(4f))
             background = GradientDrawable().apply { cornerRadius = dp(999f).toFloat() }
+            isSoundEffectsEnabled = false
             setOnClickListener {
                 val next = !spokenPunctEnabled
                 spokenPunctEnabled = next
@@ -214,6 +216,7 @@ class VoiceEngineSwitchPanelView(context: Context) : LinearLayout(context) {
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(8f), dp(4f), dp(8f), dp(4f))
             background = GradientDrawable().apply { cornerRadius = dp(999f).toFloat() }
+            isSoundEffectsEnabled = false
             setOnClickListener { listener?.onOpenSpokenPunctuationSettings() }
         }
         punctRow.addView(punctLabelTv, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6f) })
@@ -237,6 +240,7 @@ class VoiceEngineSwitchPanelView(context: Context) : LinearLayout(context) {
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(10f), dp(9f), dp(10f), dp(9f))
             background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat() }
+            isSoundEffectsEnabled = false
             setOnClickListener { listener?.onDismissSwitchPanel() }
         }
         confirmBtn = TextView(context).apply {
@@ -247,6 +251,7 @@ class VoiceEngineSwitchPanelView(context: Context) : LinearLayout(context) {
             ellipsize = TextUtils.TruncateAt.END
             setPadding(dp(12f), dp(9f), dp(12f), dp(9f))
             background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat() }
+            isSoundEffectsEnabled = false
             setOnClickListener { handleConfirmClick() }
         }
         btnRow.addView(cancelBtn, LayoutParams(0, LayoutParams.WRAP_CONTENT, 0.7f).apply { marginEnd = dp(8f) })

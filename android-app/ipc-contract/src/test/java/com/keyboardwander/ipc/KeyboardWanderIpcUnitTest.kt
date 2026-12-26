@@ -186,14 +186,18 @@ class KeyboardWanderIpcUnitTest {
     }
 
     @Test
-    fun themeCatalogHas22UniqueThemesAndPassesWcagContrast() {
-        assertEquals(22, ThemeCatalog.all.size)
-        assertEquals(22, ThemeCatalog.all.map { it.id }.toSet().size)
+    fun themeCatalogHas26UniqueThemesAndPassesWcagContrast() {
+        assertEquals(26, ThemeCatalog.all.size)
+        assertEquals(26, ThemeCatalog.all.map { it.id }.toSet().size)
 
         // System auto resolution
         assertEquals("breeze_mint", ThemeCatalog.resolve(ThemeCatalog.SYSTEM_AUTO_ID, isSystemDark = false).id)
         assertEquals("deep_mint", ThemeCatalog.resolve(ThemeCatalog.SYSTEM_AUTO_ID, isSystemDark = true).id)
         assertEquals("vapor_neon", ThemeCatalog.resolve("vapor_neon", isSystemDark = false).id)
+        assertEquals("game_of_death_yellow", ThemeCatalog.resolve("game_of_death_yellow", isSystemDark = false).id)
+        assertEquals("champagne_rosso_red", ThemeCatalog.resolve("champagne_rosso_red", isSystemDark = false).id)
+        assertEquals("eva_unit01_violet", ThemeCatalog.resolve("eva_unit01_violet", isSystemDark = true).id)
+        assertEquals("berserk_iron_crimson", ThemeCatalog.resolve("berserk_iron_crimson", isSystemDark = true).id)
         assertEquals("breeze_mint", ThemeCatalog.resolve("unknown_theme", isSystemDark = false).id)
 
         // Mathematical WCAG 2.1 contrast audit (>= 4.5:1) across every theme

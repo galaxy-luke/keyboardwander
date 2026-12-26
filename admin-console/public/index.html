@@ -703,13 +703,13 @@
         <div>
           <h2 style="margin:0 0 10px;font-size:1.05rem;">1. 產生未簽章清單草稿（供離線 <code>fk_signer</code> 雙簽）</h2>
           <label for="manifestVer">Manifest 版本號（單調遞增）</label>
-          <input id="manifestVer" type="number" value="2026122608" />
+          <input id="manifestVer" type="number" value="2026122609" />
           <label for="androidLatest" style="margin-top:8px;">Android 最新版本號</label>
-          <input id="androidLatest" value="1.5.44" />
+          <input id="androidLatest" value="1.5.45" />
           <label for="annTitle" style="margin-top:8px;">公告標題（繁中）</label>
-          <input id="annTitle" value="鍵盤漫遊 Keyboard-Wander 1.5.44 封測更新" />
+          <input id="annTitle" value="鍵盤漫遊 Keyboard-Wander 1.5.45 封測更新" />
           <label for="annBody" style="margin-top:8px;">公告內容</label>
-          <textarea id="annBody">修正快速打字時按相似位置偶發誤跳相鄰注音（如 ㄧ↔˙）：新增快速點擊落下鍵鎖定防止指腹微滾換鍵，並修復 12 區校準視窗 edge-to-edge 高度對齊、中心十字準星與 0.65× 保守阻尼（±2.5 dp 上限）。</textarea>
+          <textarea id="annBody">新增 4 款強對比主題色系（香檳武道黃、香檳奶油紅、初號機迷幻紫、烙印鐵灰紅，共 26 款）；單手／漂浮／正常三模式寬高完全獨立、修復高度調整並升級大把手拖拉＋極限紅框提示；快捷盤 [↕ 尺寸] 自動對應當下模式；消除語音模式按鍵雙重音效；首次觸控校準彈窗改為完成啟用鍵盤後才顯示。</textarea>
           <label for="hotfixId" style="margin-top:8px;">聲明式熱修 ID（僅旗標，絕不含可執行碼）</label>
           <input id="hotfixId" value="hf-20261221-01" />
           <label for="disableSocs" style="margin-top:8px;">停用硬體加速 SoC 清單（逗號分隔）</label>
@@ -1282,7 +1282,7 @@
         ctrl.className = "item-actions";
 
         const noteInput = document.createElement("input");
-        noteInput.placeholder = "處理備註（例：已於 v1.5.44 修復並通知）…";
+        noteInput.placeholder = "處理備註（例：已於 v1.5.45 修復並通知）…";
         noteInput.value = c.admin_note || "";
 
         const sel = document.createElement("select");

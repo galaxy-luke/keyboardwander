@@ -23,7 +23,7 @@ object PixelPackParser {
     private val ALLOWED_CAMERA_KEYS = setOf("loop", "keyframes")
     private val ALLOWED_CAMERA_KF_KEYS = setOf("at_ms", "cx", "cy", "zoom")
     private val ALLOWED_ITEM_KEYS = setOf(
-        "id", "name", "category", "triggers", "cols", "rows", "fps", "duration_ms", "loop", "pixel_style", "frames", "camera", "en_variant",
+        "id", "name", "category", "triggers", "cols", "rows", "fps", "duration_ms", "loop", "pixel_style", "palette", "frames", "camera", "en_variant",
     )
 
     data class ParseResult(
@@ -199,8 +199,18 @@ object PixelPackParser {
         val triggers = parseTriggers(index, trigArr)
         if (triggers.second != null) return null to triggers.second
 
+        val palette: Map<Char, Int> = if (obj.has("palette")) {
+            val palObj = obj.optJSONObject("palette")
+                ?: return null to "items[$index].palette 必須為物件"
+            val palPair = parsePalette(index, palObj)
+            if (palPair.second != null) return null to palPair.second
+            palPair.first!!
+        } else {
+            emptyMap()
+        }
+
         val framesArr = obj.optJSONArray("frames") ?: return null to "items[$index] 缺少 frames"
-        val framesPair = parseFrames("items[$index]", framesArr, cols, rows)
+        val framesPair = parseFrames("items[$index]", framesArr, cols, rows, palette.keys)
         if (framesPair.second != null) return null to framesPair.second
 
         val camera = if (obj.has("camera")) {
@@ -231,7 +241,7 @@ object PixelPackParser {
             }
             val evFramesArr = evObj.optJSONArray("frames")
                 ?: return null to "items[$index].en_variant 缺少 frames"
-            val evFramesPair = parseFrames("items[$index].en_variant", evFramesArr, evCols, evRows)
+            val evFramesPair = parseFrames("items[$index].en_variant", evFramesArr, evCols, evRows, palette.keys)
             if (evFramesPair.second != null) return null to evFramesPair.second
             PixelGridVariant(cols = evCols, rows = evRows, frames = evFramesPair.first!!)
         } else {
@@ -252,7 +262,32 @@ object PixelPackParser {
             frames = framesPair.first!!,
             enVariant = enVariant,
             camera = camera,
+            palette = palette,
         ) to null
+    }
+
+    private fun parsePalette(index: Int, obj: JSONObject): Pair<Map<Char, Int>?, String?> {
+        val keys = obj.keys()
+        val out = LinkedHashMap<Char, Int>()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            if (k.length != 1 || !PixelColor256.isValidPaletteSymbol(k[0])) {
+                return null to "items[$index].palette 符號 '$k' 無效（須為單一 ASCII 符號且不可為 '.' 或 '#'）"
+            }
+            val colorIdx = requireStrictInt(obj, k)
+                ?: return null to "items[$index].palette['$k'] 必須為 0..255 整數色碼"
+            if (colorIdx !in PixelColor256.MIN_INDEX..PixelColor256.MAX_INDEX) {
+                return null to "items[$index].palette['$k'] 色碼 $colorIdx 超界（允許 0..255）"
+            }
+            out[k[0]] = colorIdx
+            if (out.size > PixelBoardLimits.MAX_PALETTE_COLORS) {
+                return null to "items[$index].palette 超過上限 ${PixelBoardLimits.MAX_PALETTE_COLORS} 色"
+            }
+        }
+        if (out.isEmpty()) {
+            return null to "items[$index].palette 不可為空物件（單色圖案請省略 palette）"
+        }
+        return out to null
     }
 
     private fun parseCamera(index: Int, obj: JSONObject): Pair<PixelCameraSpec?, String?> {
@@ -308,6 +343,7 @@ object PixelPackParser {
         framesArr: JSONArray,
         cols: Int,
         rows: Int,
+        paletteKeys: Set<Char>,
     ): Pair<List<PixelFrame>?, String?> {
         if (framesArr.length() == 0 || framesArr.length() > PixelBoardLimits.MAX_FRAMES) {
             return null to "$pathPrefix.frames 數量需為 1..${PixelBoardLimits.MAX_FRAMES}"
@@ -329,8 +365,8 @@ object PixelPackParser {
                     return null to "$pathPrefix.frames[$fi][$ri] 欄數 ${rawRow.length} != $cols"
                 }
                 for (ch in rawRow) {
-                    if (ch != '.' && ch != '#') {
-                        return null to "$pathPrefix.frames[$fi][$ri] 含非法字元 '$ch'"
+                    if (ch != '.' && ch != '#' && ch !in paletteKeys) {
+                        return null to "$pathPrefix.frames[$fi][$ri] 含未定義字元 '$ch'"
                     }
                 }
                 rowStrings.add(rawRow)

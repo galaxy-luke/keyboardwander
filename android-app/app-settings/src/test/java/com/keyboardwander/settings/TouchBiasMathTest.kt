@@ -91,6 +91,8 @@ class TouchBiasMathTest {
         assertEquals(2, TouchBiasMath.presetModeOf(zero.copy(touchBiasGridHalfDp = gridStr)))
 
         assertTrue(TouchBiasMath.shouldShowFirstTimeCalibrationPrompt(zero))
+        assertTrue(TouchBiasMath.shouldShowFirstTimeCalibrationPrompt(zero, imeEnabledAndSelected = true))
+        assertFalse(TouchBiasMath.shouldShowFirstTimeCalibrationPrompt(zero, imeEnabledAndSelected = false))
         assertFalse(TouchBiasMath.shouldShowFirstTimeCalibrationPrompt(zero.copy(touchBiasPromptDismissed = true)))
         assertFalse(TouchBiasMath.shouldShowFirstTimeCalibrationPrompt(zero.copy(touchBiasGridHalfDp = gridStr)))
         assertFalse(TouchBiasMath.shouldShowFirstTimeCalibrationPrompt(zero.copy(touchBiasLeftXHalfDp = -2)))

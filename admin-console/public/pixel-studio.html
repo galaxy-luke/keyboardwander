@@ -16,7 +16,7 @@
           <span class="ps-pill subtle">零聯網純資料模組</span>
         </div>
         <div class="ps-sub">
-          復古 Casio 液晶手錶 / 易經黑白點陣動畫編輯器 · 產出檔案可供 Android <code>:pixel-board</code> 與未來 iOS 離線載入
+          復古 Casio 液晶手錶 / 256 基本色碼點陣動畫編輯器 · 產出檔案可供 Android <code>:pixel-board</code> 與未來 iOS 離線載入
         </div>
       </div>
       <div class="ps-top-actions">
@@ -114,6 +114,7 @@
           <div class="ps-tool-group" role="group" aria-label="繪圖工具">
             <button id="psToolDraw" type="button" class="ps-tool active" data-tool="draw">畫筆</button>
             <button id="psToolErase" type="button" class="ps-tool" data-tool="erase">橡皮擦</button>
+            <button id="psToolEyedrop" type="button" class="ps-tool" data-tool="eyedrop" title="吸取畫布像素顏色">吸管</button>
             <button id="psUndoBtn" type="button" class="ps-tool" title="Ctrl+Z">復原</button>
             <button id="psOnionBtn" type="button" class="ps-tool active" title="顯示上一影格淡影">洋蔥皮</button>
           </div>
@@ -124,8 +125,32 @@
             <button id="psShiftRight" type="button" class="ps-tool" title="右移 1 格">→</button>
             <button id="psFlipH" type="button" class="ps-tool" title="水平鏡像">⇄</button>
             <button id="psFlipV" type="button" class="ps-tool" title="垂直鏡像">⇅</button>
-            <button id="psInvertBtn" type="button" class="ps-tool" title="黑白反轉">反白</button>
+            <button id="psInvertBtn" type="button" class="ps-tool" title="反轉亮暗像素">反白</button>
             <button id="psClearFrameBtn" type="button" class="ps-tool" title="清空目前影格">清空</button>
+          </div>
+        </div>
+
+        <!-- 256-Color Palette Picker (xterm-256 standard + '#' Theme Monochrome Ink) -->
+        <div class="ps-palette-bar" id="psPaletteBar">
+          <div class="ps-pal-head">
+            <div class="ps-pal-active">
+              <span id="psActiveSwatch" class="ps-swatch-lg"></span>
+              <span id="psActiveColorLabel" class="ps-pal-label"># 主題單色墨點（黑白相容）</span>
+            </div>
+            <div class="ps-btn-row">
+              <button id="psToggle256Btn" type="button" class="ps-btn sm sec">展開完整 256 色盤 ▾</button>
+              <button id="psPrunePalBtn" type="button" class="ps-btn sm sec" title="移除未出現在畫布上的色碼">清理未用色</button>
+            </div>
+          </div>
+          <div id="psQuickSwatches" class="ps-quick-swatches" aria-label="常用 256 基本色快選"></div>
+          <div id="psUsedPaletteRow" class="ps-used-pal-row" hidden></div>
+          <div id="psFull256Panel" class="ps-full256-panel" hidden>
+            <div class="ps-pal-sec-title">16 基本經典色（色碼 0–15）</div>
+            <div id="psGridAnsi16" class="ps-swatch-grid cols-16"></div>
+            <div class="ps-pal-sec-title">216 RGB 色立方（色碼 16–231）</div>
+            <div id="psGridCube216" class="ps-swatch-grid cols-18"></div>
+            <div class="ps-pal-sec-title">24 階灰階（色碼 232–255）</div>
+            <div id="psGridGray24" class="ps-swatch-grid cols-12"></div>
           </div>
         </div>
 

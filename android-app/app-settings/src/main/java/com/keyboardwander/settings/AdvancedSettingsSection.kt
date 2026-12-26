@@ -648,8 +648,8 @@ class AdvancedSettingsSection(
         addCollapsibleCategory(
             id = "theme",
             icon = SettingsIcon.PALETTE,
-            title = "外觀與 22 款主題色系",
-            subtitle = "跟隨系統深淺模式 · 22 款精選配色即時換膚",
+            title = "外觀與 26 款主題色系",
+            subtitle = "跟隨系統深淺模式 · 26 款精選配色即時換膚",
             defaultExpanded = false,
         ) { body ->
             themeGallerySection.buildInto(body)

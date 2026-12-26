@@ -175,6 +175,7 @@ class SettingsActivity : Activity() {
     private var basicSection: BasicSettingsSection? = null
     private var advancedSection: AdvancedSettingsSection? = null
     private var touchBiasFirstPromptChecked = false
+    private var prefsLoadedInResume = false
     private var sponsorSection: SupportAndSponsorSection? = null
     private var feedbackPlayer: KeyFeedbackPlayer? = null
     private var guideTabInflated: Boolean = false
@@ -208,6 +209,11 @@ class SettingsActivity : Activity() {
     private val wizardRecheckRunnable = Runnable {
         if (!isFinishing && !isDestroyed) {
             refreshWizardStatusAndRender()
+        }
+    }
+    private val touchBiasPromptRunnable = Runnable {
+        if (!isFinishing && !isDestroyed && hasWindowFocus()) {
+            maybeShowFirstTimeTouchBiasPrompt(prefs)
         }
     }
     private val imeSettingsObserver = object : ContentObserver(mainHandler) {
@@ -476,26 +482,43 @@ class SettingsActivity : Activity() {
             val loaded = KeyboardWanderPrefs.load(this@SettingsActivity)
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                if (resumeSeq != mutationSeq) return@runOnUiThread
-                prefs = loaded
-                if (KeyboardWanderPrefs.isOfflineVoiceMode(loaded.voiceEngineMode)) {
-                    uiStore.writePreferredOfflineVoiceMode(loaded.voiceEngineMode)
+                if (resumeSeq == mutationSeq) {
+                    prefs = loaded
+                    if (KeyboardWanderPrefs.isOfflineVoiceMode(loaded.voiceEngineMode)) {
+                        uiStore.writePreferredOfflineVoiceMode(loaded.voiceEngineMode)
+                    }
+                    val resolved = ThemeCatalog.resolve(loaded.themeId, isSystemDarkMode())
+                    if (resolved != activePalette) {
+                        applyThemeToActivity(resolved)
+                    } else {
+                        renderVisibleTab()
+                    }
                 }
-                val resolved = ThemeCatalog.resolve(loaded.themeId, isSystemDarkMode())
-                if (resolved != activePalette) {
-                    applyThemeToActivity(resolved)
-                } else {
-                    renderVisibleTab()
-                }
-                maybeShowFirstTimeTouchBiasPrompt(loaded)
+                prefsLoadedInResume = true
+                scheduleFirstTimeTouchBiasPromptIfReady()
             }
         }
     }
 
+    private fun scheduleFirstTimeTouchBiasPromptIfReady() {
+        if (touchBiasFirstPromptChecked || !prefsLoadedInResume) return
+        // Never interrupt fresh-install users before they finish enabling & selecting
+        // Keyboard-Wander as their default keyboard in the quick-setup wizard.
+        if (!wizardStep1Ok || !wizardStep2Ok) return
+        mainHandler.removeCallbacks(touchBiasPromptRunnable)
+        mainHandler.postDelayed(touchBiasPromptRunnable, 320L)
+    }
+
     private fun maybeShowFirstTimeTouchBiasPrompt(loaded: KeyboardWanderPrefs) {
-        if (touchBiasFirstPromptChecked) return
-        touchBiasFirstPromptChecked = true
-        if (!TouchBiasMath.shouldShowFirstTimeCalibrationPrompt(loaded)) return
+        if (touchBiasFirstPromptChecked || !prefsLoadedInResume) return
+        // Wait until the user has enabled Keyboard-Wander and selected it as default IME.
+        // Do NOT set touchBiasFirstPromptChecked = true here so the one-shot prompt appears
+        // right after they complete quick setup.
+        if (!wizardStep1Ok || !wizardStep2Ok) return
+        if (!TouchBiasMath.shouldShowFirstTimeCalibrationPrompt(loaded, imeEnabledAndSelected = true)) {
+            touchBiasFirstPromptChecked = true
+            return
+        }
 
         // Persist immediately once the dialog actually displays so it shows strictly ONCE
         // (never nags again even if dismissed/backed out; resets only on fresh reinstall).
@@ -524,7 +547,7 @@ class SettingsActivity : Activity() {
             AlertDialog.Builder(this)
                 .setTitle("12 區智慧觸控校準（首次提示）")
                 .setMessage(
-                    "雙手打字時，鍵盤最左／中間／最右以及最上／最下排的大拇指落點會有細微視差。\n\n" +
+                    "鍵盤已啟用完成！雙手打字時，鍵盤最左／中間／最右以及最上／最下排的大拇指落點會有細微視差。\n\n" +
                         "要不要花約 15 秒，跟著發光粉紅框依序點擊 24 下，完成貼底 1:1 真實鍵盤的 12 區智慧校準？\n\n" +
                         "※ 此提醒僅出現一次；略過後隨時可至「進階設定 → 中文輸入法、鍵盤尺寸與手感」重新測試。",
                 )
@@ -535,6 +558,7 @@ class SettingsActivity : Activity() {
                 .create()
         }
         if (shown != null) {
+            touchBiasFirstPromptChecked = true
             // Immediate non-debounced persistence so even instant app-kill guarantees strictly once.
             prefs = prefs.copy(touchBiasPromptDismissed = true)
             saveExecutor.execute {
@@ -565,8 +589,7 @@ class SettingsActivity : Activity() {
             pending?.invoke(notifyGranted)
             return
         }
-        refreshWizardStatusSnapshot()
-        renderVisibleTabWizardStatus()
+        refreshWizardStatusAndRender()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -581,7 +604,9 @@ class SettingsActivity : Activity() {
 
     override fun onPause() {
         flushPendingPrefsSave()
+        prefsLoadedInResume = false
         mainHandler.removeCallbacks(wizardRecheckRunnable)
+        mainHandler.removeCallbacks(touchBiasPromptRunnable)
         super.onPause()
     }
 
@@ -589,6 +614,7 @@ class SettingsActivity : Activity() {
         flushPendingPrefsSave()
         unregisterImeSettingsObserver()
         mainHandler.removeCallbacks(wizardRecheckRunnable)
+        mainHandler.removeCallbacks(touchBiasPromptRunnable)
         if (::downloadCoordinator.isInitialized) {
             downloadCoordinator.unbindIdleMlKitServices()
         }
@@ -604,6 +630,7 @@ class SettingsActivity : Activity() {
             screenOffReceiverRegistered = false
         }
         mainHandler.removeCallbacks(wizardRecheckRunnable)
+        mainHandler.removeCallbacks(touchBiasPromptRunnable)
         mainHandler.removeCallbacks(pendingSaveRunnable)
         if (::mainFrame.isInitialized) {
             mainFrame.removeCallbacks(undoDismissRunnable)
@@ -1221,6 +1248,7 @@ class SettingsActivity : Activity() {
     private fun refreshWizardStatusAndRender() {
         refreshWizardStatusSnapshot()
         renderVisibleTabWizardStatus()
+        scheduleFirstTimeTouchBiasPromptIfReady()
     }
 
     private fun scheduleWizardStatusRecheck() {

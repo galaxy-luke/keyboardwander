@@ -137,6 +137,7 @@ class VoiceModelPromptPanelView(context: Context) : LinearLayout(context) {
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(10f), dp(10f), dp(10f), dp(10f))
             background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat() }
+            isSoundEffectsEnabled = false
             setOnClickListener { listener?.onDismissClick() }
         }
         downloadBtn = TextView(context).apply {
@@ -146,6 +147,7 @@ class VoiceModelPromptPanelView(context: Context) : LinearLayout(context) {
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
             background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat() }
+            isSoundEffectsEnabled = false
             setOnClickListener { listener?.onGoDownloadClick() }
         }
         btnRow.addView(
@@ -171,6 +173,7 @@ class VoiceModelPromptPanelView(context: Context) : LinearLayout(context) {
             setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
             background = GradientDrawable().apply { cornerRadius = dp(9f).toFloat() }
             visibility = View.GONE
+            isSoundEffectsEnabled = false
             setOnClickListener {
                 altOfflineMode?.let { mode -> listener?.onSwitchAlternateOfflineClick(mode) }
             }
@@ -189,6 +192,7 @@ class VoiceModelPromptPanelView(context: Context) : LinearLayout(context) {
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
             background = GradientDrawable().apply { cornerRadius = dp(9f).toFloat() }
+            isSoundEffectsEnabled = false
             setOnClickListener { listener?.onSwitchGoogleVoiceClick() }
         }
         addView(googleVoiceBtn, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
