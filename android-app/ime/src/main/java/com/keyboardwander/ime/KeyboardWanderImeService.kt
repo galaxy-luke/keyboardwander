@@ -1047,6 +1047,23 @@ class KeyboardWanderImeService : InputMethodService() {
     }
 
     override fun onCreateInputView(): View {
+        // Guard against Android/HyperOS re-invoking onCreateInputView() on config/theme/window rebuilds:
+        // release old view-bound audio/haptic handles and clear detached chip caches so the new
+        // bopomofoPillContainer always receives attached TextView chips (never rendering an empty 12x5dp pill).
+        if (::keyboardView.isInitialized) {
+            keyboardView.releaseResources()
+        }
+        mainHandler.removeCallbacks(bopomofoPillAlertResetRunnable)
+        bopomofoPillAlertActive = false
+        bopomofoChips.clear()
+        lastBopomofoRenderKey = ""
+        lastBopomofoChipCount = 0
+        lastAppliedPalette = null
+        lastAppliedVoiceCapsuleColor = -1
+        lastSurfaceIsFloating = null
+        lastSurfacePalette = null
+        lastWindowIsFloating = null
+
         imeWindowRoot = FrameLayout(this).apply {
             setBackgroundColor(Color.TRANSPARENT)
         }
@@ -2342,6 +2359,15 @@ class KeyboardWanderImeService : InputMethodService() {
         applySideMargins()
         applyLayoutModeChrome(force = true)
         syncChromeVisibility()
+        if (hasActiveComposing && currentReadingText.isNotEmpty()) {
+            updateBopomofoReading(
+                currentReadingText,
+                currentSegmentedReading,
+                currentSyllableCount,
+                currentActiveSyllableCursor,
+                currentSegmentEditActive,
+            )
+        }
         return imeWindowRoot
     }
 
@@ -3179,6 +3205,12 @@ class KeyboardWanderImeService : InputMethodService() {
     }
 
     private fun obtainBopomofoChip(index: Int): TextView {
+        if (bopomofoChips.isNotEmpty() && bopomofoChips[0].parent !== bopomofoPillContainer) {
+            bopomofoChips.clear()
+            bopomofoPillContainer.removeAllViews()
+            lastBopomofoRenderKey = ""
+            lastBopomofoChipCount = 0
+        }
         if (index < bopomofoChips.size) return bopomofoChips[index]
         val d = resources.displayMetrics.density
         val clampedScale = resources.configuration.fontScale.coerceIn(1.0f, 1.15f)

@@ -2760,8 +2760,11 @@ fk_status_t KeyboardWanderEngine::processKey(const fk_key_event_t& ev, fk_respon
           rebuildCandidates();
           break;
         }
-        if (only_raw_or_empty &&
-            (invalid_completed_vowel || (track_a_broken_ && any_tone_typed_))) {
+        const bool impossible_any_tone_tail =
+            invalid_completed_vowel &&
+            !hasAnyTonedMandarinUnigram(lm_, reading_buf_.syllable());
+        if ((only_raw_or_empty && (invalid_completed_vowel || (track_a_broken_ && any_tone_typed_))) ||
+            (grid_->length() > 0u && impossible_any_tone_tail)) {
           invalid_syllable_alert_ = true;
           break;
         }
@@ -2817,6 +2820,17 @@ fk_status_t KeyboardWanderEngine::processKey(const fk_key_event_t& ev, fk_respon
           KeyRecord{FK_KEY_CHAR, static_cast<uint32_t>(ch), ev.flags, ev.norm_x, ev.norm_y, has_c});
       applySingleCharToState(ch, ev.flags);
       rebuildCandidates();
+      if (!english_mode_active_ && !pinyin_mode_active_ &&
+          zhuyin_layout_ == FK_ZHUYIN_STANDARD &&
+          !replaying_buffer_ && !neighbor_repaired_ && !invalid_syllable_alert_ &&
+          track_a_broken_ && !track_r_won_top1_) {
+        const char lower_c = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        if (ShorthandEngine::isDaqianToneKey(lower_c) &&
+            (current_candidates_.empty() ||
+             current_candidates_[0].source == FK_CAND_RAW_FALLBACK)) {
+          invalid_syllable_alert_ = true;
+        }
+      }
       break;
     }
     default:

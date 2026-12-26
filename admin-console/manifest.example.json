@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2026122609,
-  "published_at": "2026-12-26T09:15:00Z",
+  "manifest_version": 2026122610,
+  "published_at": "2026-12-26T11:00:00Z",
   "app_release": {
-    "android_latest": "1.5.45",
+    "android_latest": "1.5.46",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -11,11 +11,11 @@
   },
   "announcements": [
     {
-      "id": "ann-2026-12-26-v1545",
+      "id": "ann-2026-12-26-v1546",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.45：新增 4 款強對比主題、三模式獨立拖拉尺寸與語音靜音修正",
-      "body_zh_hant": "新增香檳武道黃／香檳奶油紅／初號機迷幻紫／烙印鐵灰紅（共 26 款主題）；正常／單手／漂浮三模式寬高獨立並升級拖拉極限紅框回饋；快捷盤尺寸鈕自動判斷模式；修復語音模式雙重音效與首次安裝校準提示時機。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.46：修復浮動注音框消失、補齊不成字警示與強化雙段拒絕震動",
+      "body_zh_hant": "修復系統重建鍵盤視窗後左上角浮動注音框變空白縮條的問題；補齊破音序列＋聲調與多字句尾無效注音＋空白鍵的不成字警示漏報；強化拒絕震動雙脈衝振幅與防覆蓋時序。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }

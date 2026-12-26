@@ -1562,6 +1562,35 @@ int main(int argc, char** argv) {
           "Issue #14: Level 1 Space on ㄒㄚ rescues via physical neighbor");
     check(rV8SpaceLv1.syllable_count == 1u && rV8SpaceLv1.candidate_count > 0,
           "Issue #14: Level 1 Space rescue commits valid syllable to grid");
+
+    // 9. Unrepairable invalid syllable (1m/4 = ㄅㄩㄥˋ) fires invalid_syllable_alert even in Level 2
+    fk_engine_reset(eng);
+    auto rImpossibleLv2 = typeKeys(eng, "1m/4", lv2);
+    check(rImpossibleLv2.neighbor_repaired == 0u && rImpossibleLv2.invalid_syllable_alert == 1u,
+          "Issue #14: unrepairable ㄅㄩㄥˋ fires invalid_syllable_alert even in Level 2 Balanced");
+
+    // 10. Broken double-consonant + tone (1q4 = ㄅㄆˋ) fires invalid_syllable_alert even in Level 2
+    fk_engine_reset(eng);
+    auto rDoubleConsLv2 = typeKeys(eng, "1q4", lv2);
+    check(rDoubleConsLv2.invalid_syllable_alert == 1u,
+          "Issue #14: broken consonant sequence + tone (ㄅㄆˋ) fires invalid_syllable_alert");
+    auto rDoubleConsBs = sendKey(eng, FK_KEY_BACKSPACE, 0);
+    check(rDoubleConsBs.invalid_syllable_alert == 0u,
+          "Issue #14: Backspace after ㄅㄆˋ clears one-shot alert");
+
+    // 11. Multi-syllable valid prefix + unrepairable tail (su3cl3 + 1m/ + Space) fires alert & keeps composing
+    fk_engine_reset(eng);
+    typeKeys(eng, "su3cl31m/", lv2);
+    auto rMultiTailSpace = sendKey(eng, FK_KEY_SPACE, ' ', lv2);
+    check(rMultiTailSpace.invalid_syllable_alert == 1u && rMultiTailSpace.committed_len == 0u,
+          "Issue #14: multi-syllable impossible tail + Space fires alert without committing garbage");
+
+    // 12. Multi-syllable valid prefix + valid non-Tone1 toneless tail (su3cl3cp + Space) does NOT falsely alert
+    fk_engine_reset(eng);
+    typeKeys(eng, "su3cl3cp", lv2);
+    auto rMultiTonelessSpace = sendKey(eng, FK_KEY_SPACE, ' ', lv2);
+    check(rMultiTonelessSpace.invalid_syllable_alert == 0u,
+          "Issue #14: multi-syllable valid toneless tail (你好ㄏㄣ) + Space does not falsely alert");
   }
 
   fk_engine_destroy(eng);

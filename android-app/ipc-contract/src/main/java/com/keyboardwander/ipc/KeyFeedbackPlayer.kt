@@ -259,6 +259,10 @@ class KeyFeedbackPlayer(context: Context) {
 
         val ampPct = prefs.hapticAmplitudePercent.coerceIn(35, 100)
         val alertVol = (prefs.keySoundVolume.coerceIn(35, 85) / 100f) * 0.78f
+        if (useDirectVib) {
+            // Invalidate any queued key-down tap runnable so it never overrides the reject buzz
+            pendingHapticSeq.incrementAndGet()
+        }
         feedbackExecutor.execute {
             if (useDirectVib) {
                 playRejectHapticInternal(vib!!, ampPct)
@@ -271,20 +275,20 @@ class KeyFeedbackPlayer(context: Context) {
 
     private fun playRejectHapticInternal(vib: Vibrator, ampPct: Int) {
         runCatching {
+            val boostPct = (ampPct * 135 / 100).coerceIn(75, 100)
             val amp = if (hasAmplitudeControl) {
-                ((ampPct * 255) / 100).coerceIn(60, 255)
+                ((boostPct * 255) / 100).coerceIn(190, 255)
             } else {
                 VibrationEffect.DEFAULT_AMPLITUDE
             }
             val effect = if (hasAmplitudeControl) {
-                val secondAmp = (amp * 80 / 100).coerceIn(40, 255)
                 VibrationEffect.createWaveform(
-                    longArrayOf(0L, 18L, 28L, 22L),
-                    intArrayOf(0, amp, 0, secondAmp),
+                    longArrayOf(0L, 30L, 45L, 42L),
+                    intArrayOf(0, amp, 0, amp),
                     -1,
                 )
             } else {
-                VibrationEffect.createWaveform(longArrayOf(0L, 18L, 28L, 22L), -1)
+                VibrationEffect.createWaveform(longArrayOf(0L, 30L, 45L, 42L), -1)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && touchVibrationAttrs != null) {
                 vib.vibrate(effect, touchVibrationAttrs)
