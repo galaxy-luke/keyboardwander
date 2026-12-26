@@ -248,4 +248,86 @@ class KeyHitResolverTest {
         assertEquals(67, clamped.barSidePx)
         assertEquals(60, clamped.bopomofoMarginPx)
     }
+
+    @Test
+    fun retargetGuardLocksFastTapsAndTinyMicroRollsOnOriginalKey() {
+        val density = 3f // 12 dp = 36 px
+        // Row 0 neighbor `˙` [100..200, 0..100], Row 1 pressed `ㄧ` [100..200, 108..208]
+        // 1. Fast tap (< 140 ms) even with large 45 px upward thumb roll -> NEVER retarget
+        assertEquals(
+            false,
+            KeyHitResolver.shouldRetargetPressedKey(
+                holdMs = 80L,
+                dragDistPx = 45f,
+                density = density,
+                effCurX = 150f,
+                effCurY = 50f,
+                pressedLeft = 100f,
+                pressedTop = 108f,
+                pressedRight = 200f,
+                pressedBottom = 208f,
+                hoveredLeft = 100f,
+                hoveredTop = 0f,
+                hoveredRight = 200f,
+                hoveredBottom = 100f,
+            ),
+        )
+        // 2. Slow hold (>= 140 ms) with tiny 18 px (6 dp < 12 dp) micro-roll -> NEVER retarget
+        assertEquals(
+            false,
+            KeyHitResolver.shouldRetargetPressedKey(
+                holdMs = 220L,
+                dragDistPx = 18f,
+                density = density,
+                effCurX = 150f,
+                effCurY = 50f,
+                pressedLeft = 100f,
+                pressedTop = 108f,
+                pressedRight = 200f,
+                pressedBottom = 208f,
+                hoveredLeft = 100f,
+                hoveredTop = 0f,
+                hoveredRight = 200f,
+                hoveredBottom = 100f,
+            ),
+        )
+        // 3. Deliberate hold + >= 12 dp slide, but only grazing neighbor's outer bottom 10% edge -> NEVER retarget
+        assertEquals(
+            false,
+            KeyHitResolver.shouldRetargetPressedKey(
+                holdMs = 220L,
+                dragDistPx = 42f,
+                density = density,
+                effCurX = 150f,
+                effCurY = 92f, // within outer 16% margin of [0..100]
+                pressedLeft = 100f,
+                pressedTop = 108f,
+                pressedRight = 200f,
+                pressedBottom = 208f,
+                hoveredLeft = 100f,
+                hoveredTop = 0f,
+                hoveredRight = 200f,
+                hoveredBottom = 100f,
+            ),
+        )
+        // 4. Deliberate hold >= 140 ms + >= 12 dp slide solidly into neighbor's inner core -> RETARGET
+        assertEquals(
+            true,
+            KeyHitResolver.shouldRetargetPressedKey(
+                holdMs = 220L,
+                dragDistPx = 60f,
+                density = density,
+                effCurX = 150f,
+                effCurY = 50f,
+                pressedLeft = 100f,
+                pressedTop = 108f,
+                pressedRight = 200f,
+                pressedBottom = 208f,
+                hoveredLeft = 100f,
+                hoveredTop = 0f,
+                hoveredRight = 200f,
+                hoveredBottom = 100f,
+            ),
+        )
+    }
 }

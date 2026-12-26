@@ -9,7 +9,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
@@ -45,14 +44,23 @@ import kotlin.math.sin
  */
 internal object TouchBiasMath {
     const val MAX_SAMPLE_DEVIATION_DP = 24f
+    // Shrinkage damping + safe auto-calibration cap (±2.5 dp) prevent small-sample noise or
+    // posture shifts from over-compensating into adjacent rows (manual sliders still allow ±4.0 dp).
+    const val AUTO_CAL_DAMPING = 0.65
+    const val AUTO_CAL_MAX_HALF_DP = 5
 
     data class SpatialCalibrationResult(
-        val gridHalfDp24: IntArray, // 12 zones * 2 (dx, dy) in half-dp (-8..+8)
+        val gridHalfDp24: IntArray, // 12 zones * 2 (dx, dy) in half-dp (-5..+5 auto-calibrated)
         val avgLeftXHalfDp: Int,
         val avgLeftYHalfDp: Int,
         val avgRightXHalfDp: Int,
         val avgRightYHalfDp: Int,
     )
+
+    fun applyAutoCalibrationDamping(rawHalfDp: Int): Int {
+        val damped = (rawHalfDp * AUTO_CAL_DAMPING).roundToInt()
+        return damped.coerceIn(-AUTO_CAL_MAX_HALF_DP, AUTO_CAL_MAX_HALF_DP)
+    }
 
     fun isValidTapSample(dxPx: Float, dyPx: Float, density: Float): Boolean {
         if (density <= 0f) return false
@@ -101,8 +109,8 @@ internal object TouchBiasMath {
         for (z in 0 until zones) {
             val dxSamples = zoneDxSamples.getOrNull(z) ?: FloatArray(0)
             val dySamples = zoneDySamples.getOrNull(z) ?: FloatArray(0)
-            val dxHalf = computeTrimmedMeanHalfDp(dxSamples, density)
-            val dyHalf = computeTrimmedMeanHalfDp(dySamples, density)
+            val dxHalf = applyAutoCalibrationDamping(computeTrimmedMeanHalfDp(dxSamples, density))
+            val dyHalf = applyAutoCalibrationDamping(computeTrimmedMeanHalfDp(dySamples, density))
             grid[z * 2] = dxHalf
             grid[z * 2 + 1] = dyHalf
             val col = z % KeyboardWanderPrefs.TOUCH_BIAS_GRID_COLS
@@ -1110,7 +1118,11 @@ internal class TouchBiasCalibrationSection(
                 setBackgroundColor(p.imeBg)
                 setOnApplyWindowInsetsListener { v, insets ->
                     val sysBottom = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                        insets.getInsets(WindowInsets.Type.navigationBars()).bottom
+                        insets.getInsets(
+                            WindowInsets.Type.navigationBars() or
+                                WindowInsets.Type.displayCutout() or
+                                WindowInsets.Type.mandatorySystemGestures(),
+                        ).bottom
                     } else {
                         @Suppress("DEPRECATION")
                         insets.systemWindowInsetBottom
@@ -1182,6 +1194,19 @@ internal class TouchBiasCalibrationSection(
             dialog.setContentView(root)
             fun applyFullWidthBottomWindow() {
                 dialog.window?.apply {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        // Draw edge-to-edge to the physical bottom of the screen so kbHost's
+                        // maxOf(sysBottom, bottomOffsetDp) matches the real IME 1:1 instead of
+                        // stacking 46 dp ON TOP of the Dialog's own navigation bar inset.
+                        @Suppress("DEPRECATION")
+                        setDecorFitsSystemWindows(false)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        decorView.systemUiVisibility = (
+                            View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                            )
+                    }
                     decorView.setPadding(0, 0, 0, 0)
                     setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
                     setGravity(Gravity.BOTTOM)
@@ -1499,7 +1524,6 @@ private class FullKeyboardCalibrationView(
     private var lastTapWasBad = false
     private var pulsing = false
     private val haloRect = RectF()
-    private val arrowPath = Path()
 
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.imeBg }
     private val keyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.keyBg }
@@ -1517,9 +1541,6 @@ private class FullKeyboardCalibrationView(
         style = Paint.Style.STROKE
         strokeWidth = 2.8f * density
         color = Color.WHITE
-    }
-    private val arrowFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
     }
     private val arrowStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -1830,27 +1851,18 @@ private class FullKeyboardCalibrationView(
             canvas.drawRoundRect(activeCell.rect, cornerPx, cornerPx, if (isLeft) activeLeftPaint else activeRightPaint)
             canvas.drawRoundRect(activeCell.rect, cornerPx, cornerPx, activeRingPaint)
 
-            val ty = activeCell.rect.centerY() - (activeTextPaint.descent() + activeTextPaint.ascent()) * 0.5f
-            canvas.drawText(activeCell.label, activeCell.rect.centerX(), ty, activeTextPaint)
-
-            // Draw crisp bobbing downward triangle indicator right above (or inside top of row 0)
-            val arrowW = 8.5f * density
-            val arrowH = 8.5f * density
-            val bobPx = (2.5f * pulse) * density
-            val tipY = if (activeCell.rect.top > arrowH + 4f * density) {
-                activeCell.rect.top - 2f * density + bobPx
-            } else {
-                activeCell.rect.top + arrowH + 1f * density + bobPx
-            }
+            // Subtle centered bullseye crosshair behind the key label (replaces top-edge downward
+            // arrow which biased users to tap below the keycap center during calibration).
             val cx = activeCell.rect.centerX()
-            arrowPath.reset()
-            arrowPath.moveTo(cx, tipY)
-            arrowPath.lineTo(cx - arrowW, tipY - arrowH)
-            arrowPath.lineTo(cx + arrowW, tipY - arrowH)
-            arrowPath.close()
-            arrowFillPaint.color = baseColor
-            canvas.drawPath(arrowPath, arrowFillPaint)
-            canvas.drawPath(arrowPath, arrowStrokePaint)
+            val cy = activeCell.rect.centerY()
+            val crossR = (minOf(activeCell.rect.width(), activeCell.rect.height()) * 0.34f).coerceAtLeast(8f * density)
+            arrowStrokePaint.alpha = 95
+            canvas.drawLine(cx - crossR, cy, cx + crossR, cy, arrowStrokePaint)
+            canvas.drawLine(cx, cy - crossR, cx, cy + crossR, arrowStrokePaint)
+            arrowStrokePaint.alpha = 255
+
+            val ty = cy - (activeTextPaint.descent() + activeTextPaint.ascent()) * 0.5f
+            canvas.drawText(activeCell.label, cx, ty, activeTextPaint)
         }
     }
 

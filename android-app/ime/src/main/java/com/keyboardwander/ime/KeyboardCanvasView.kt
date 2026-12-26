@@ -95,6 +95,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
     private var pressedBox: KeyBox? = null
     private var downX = 0f
     private var downY = 0f
+    private var downEventTimeMs = 0L
     private var spaceSlideActive = false
     private var trackpadModeActive = false
     private var spaceLastStepX = 0f
@@ -1453,6 +1454,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 activePointerId = pid
                 downX = event.getX(idx)
                 downY = event.getY(idx)
+                downEventTimeMs = event.eventTime
                 pressedBox = findKeyAt(downX, downY)
                 repeatFired = false
                 longPressFired = false
@@ -1750,8 +1752,9 @@ class KeyboardCanvasView(context: Context) : View(context) {
                     }
                 }
 
-                // Sticky anti-slip hysteresis: slight thumb roll near key edge stays locked on the
-                // original pressed key; never hijack an in-progress predominantly vertical flick!
+                // Sticky tap-lock: fast normal taps (< 140 ms) and tiny fingertip lift-off rolls
+                // (< 12 dp) ALWAYS stay locked on the ACTION_DOWN key; only deliberate hold-and-slide
+                // into a neighbor key's inner core retargets pressedBox.
                 val dySigned = curY - downY
                 val dxAbs = abs(curX - downX)
                 val verticalUpIntent = canFlickUp && (-dySigned) > dxAbs * 1.15f && (-dySigned) >= 4f * density
@@ -1762,16 +1765,34 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 if (!flickDownActive && !flickUpActive && !verticalUpIntent && !verticalDownIntent &&
                     !longPressFired && !box.spec.isFunctional && !box.rect.contains(effCurX, effCurY)
                 ) {
-                    val moveHysteresisPx = 4f * density
-                    if (hypot(curX - downX, curY - downY) >= moveHysteresisPx) {
+                    val holdMs = (event.eventTime - downEventTimeMs).coerceAtLeast(0L)
+                    val dragDist = hypot(curX - downX, curY - downY)
+                    if (holdMs >= KeyHitResolver.RETARGET_MIN_HOLD_MS &&
+                        dragDist >= KeyHitResolver.RETARGET_MIN_DRAG_DP * density
+                    ) {
                         val hovered = findKeyAt(curX, curY)
-                        if (hovered != null && hovered !== pressedBox &&
-                            !hovered.spec.isFunctional && hovered.rect.contains(effCurX, effCurY)
+                        if (hovered != null && hovered !== pressedBox && !hovered.spec.isFunctional &&
+                            KeyHitResolver.shouldRetargetPressedKey(
+                                holdMs = holdMs,
+                                dragDistPx = dragDist,
+                                density = density,
+                                effCurX = effCurX,
+                                effCurY = effCurY,
+                                pressedLeft = box.rect.left,
+                                pressedTop = box.rect.top,
+                                pressedRight = box.rect.right,
+                                pressedBottom = box.rect.bottom,
+                                hoveredLeft = hovered.rect.left,
+                                hoveredTop = hovered.rect.top,
+                                hoveredRight = hovered.rect.right,
+                                hoveredBottom = hovered.rect.bottom,
+                            )
                         ) {
                             handler.removeCallbacks(longPressRunnable)
                             pressedBox = hovered
                             downX = curX
                             downY = curY
+                            downEventTimeMs = event.eventTime
                             invalidate()
                         }
                     }

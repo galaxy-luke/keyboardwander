@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2026122605,
-  "published_at": "2026-12-26T05:25:00Z",
+  "manifest_version": 2026122606,
+  "published_at": "2026-12-26T06:28:00Z",
   "app_release": {
-    "android_latest": "1.5.41",
+    "android_latest": "1.5.42",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -11,11 +11,11 @@
   },
   "announcements": [
     {
-      "id": "ann-2026-12-26-v1541",
+      "id": "ann-2026-12-26-v1542",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.41：全 App 開關全面統一灰關綠開視覺",
-      "body_zh_hant": "將加密個人字典「自動收錄常用詞與語音糾錯」同步升級為專案統一的灰關綠開高對比開關並支援點擊整列切換，全 App 零原生殘留開關。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.42：修復相鄰注音誤跳與 12 區校準精準度",
+      "body_zh_hant": "快速打字鎖定落下鍵根除 4 dp 指腹微滾換鍵，並修復 12 區校準視窗 edge-to-edge 1:1 高度對齊、改為中心準星與保守阻尼，徹底改善如 ㄧ↔˙ 等相鄰注音誤觸。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }

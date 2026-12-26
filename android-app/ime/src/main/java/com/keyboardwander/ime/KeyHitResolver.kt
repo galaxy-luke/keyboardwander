@@ -296,4 +296,44 @@ internal object KeyHitResolver {
         }
         return bestIdx
     }
+
+    const val RETARGET_MIN_HOLD_MS = 140L
+    const val RETARGET_MIN_DRAG_DP = 12f
+    const val RETARGET_INNER_MARGIN_FRAC = 0.16f
+
+    /**
+     * Guards slide-to-retarget during `ACTION_MOVE` so normal fast thumb taps (< 140 ms) and
+     * natural 3–8 dp fingertip lift-off rolls NEVER hijack the key hit at `ACTION_DOWN`
+     * (e.g., preventing `ㄧ` from randomly flipping to `˙` right above it).
+     *
+     * Deliberate press-and-slide correction still works once the finger holds >= 140 ms,
+     * drags >= 12 dp, exits the original key, and enters the inner core of the neighbor key.
+     */
+    fun shouldRetargetPressedKey(
+        holdMs: Long,
+        dragDistPx: Float,
+        density: Float,
+        effCurX: Float,
+        effCurY: Float,
+        pressedLeft: Float,
+        pressedTop: Float,
+        pressedRight: Float,
+        pressedBottom: Float,
+        hoveredLeft: Float,
+        hoveredTop: Float,
+        hoveredRight: Float,
+        hoveredBottom: Float,
+    ): Boolean {
+        if (holdMs < RETARGET_MIN_HOLD_MS) return false
+        if (dragDistPx < RETARGET_MIN_DRAG_DP * density) return false
+        val stillInPressed = effCurX >= pressedLeft && effCurX <= pressedRight &&
+            effCurY >= pressedTop && effCurY <= pressedBottom
+        if (stillInPressed) return false
+        val padX = ((hoveredRight - hoveredLeft) * RETARGET_INNER_MARGIN_FRAC).coerceAtLeast(0f)
+        val padY = ((hoveredBottom - hoveredTop) * RETARGET_INNER_MARGIN_FRAC).coerceAtLeast(0f)
+        return effCurX >= hoveredLeft + padX &&
+            effCurX <= hoveredRight - padX &&
+            effCurY >= hoveredTop + padY &&
+            effCurY <= hoveredBottom - padY
+    }
 }
