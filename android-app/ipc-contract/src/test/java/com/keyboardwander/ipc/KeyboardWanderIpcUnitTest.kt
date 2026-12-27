@@ -1224,6 +1224,18 @@ class KeyboardWanderIpcUnitTest {
         assertEquals('R'.code.toByte(), alertWav[0])
         assertEquals('I'.code.toByte(), alertWav[1])
         assertEquals('W'.code.toByte(), alertWav[8])
+
+        val tapWav = KeySoundSynthesizer.synthesizeOnboardingTapWav()
+        assertTrue(tapWav.size > 44 + 2000)
+        assertEquals('R'.code.toByte(), tapWav[0])
+        assertEquals('W'.code.toByte(), tapWav[8])
+        assertTrue(tapWav.drop(44).any { it.toInt() != 0 })
+
+        val celebrateWav = KeySoundSynthesizer.synthesizeOnboardingCelebrateWav()
+        assertTrue(celebrateWav.size > tapWav.size)
+        assertEquals('R'.code.toByte(), celebrateWav[0])
+        assertEquals('W'.code.toByte(), celebrateWav[8])
+        assertTrue(celebrateWav.drop(44).any { it.toInt() != 0 })
     }
 
     @Test

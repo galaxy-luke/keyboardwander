@@ -102,23 +102,39 @@ class KeyFeedbackPlayer(context: Context) {
     @Volatile private var cachedWaveMode: Int = -1
     @Volatile private var cachedEffect: VibrationEffect? = null
 
+    private class OneShotSoundSlot(
+        val fileName: String,
+        val synth: () -> ByteArray,
+    ) {
+        var soundId: Int = 0
+        var ready: Boolean = false
+        var pendingVol: Float = 0f
+        var cachedFile: File? = null
+    }
+
     // Lazy SoundPool state (never allocated when muted or SYSTEM sound profile is selected)
     private val soundLock = Any()
     private var soundPool: SoundPool? = null
     private var loadedProfile: Int = -1
     private val slotSoundIds = IntArray(KeySoundSynthesizer.SLOT_COUNT)
     private val slotReady = BooleanArray(KeySoundSynthesizer.SLOT_COUNT)
-    private var alertSoundId: Int = 0
-    private var alertReady: Boolean = false
-    private var pendingAlertVol: Float = 0f
-    private var cachedAlertWavPath: File? = null
+    private val alertSlot = OneShotSoundSlot("fk_invalid_alert.wav") {
+        KeySoundSynthesizer.synthesizeInvalidAlertWav()
+    }
+    private val onboardingTapSlot = OneShotSoundSlot("onboarding_tap.wav") {
+        KeySoundSynthesizer.synthesizeOnboardingTapWav()
+    }
+    private val onboardingCelebrateSlot = OneShotSoundSlot("onboarding_celebrate.wav") {
+        KeySoundSynthesizer.synthesizeOnboardingCelebrateWav()
+    }
+    private val oneShotSlots = arrayOf(alertSlot, onboardingTapSlot, onboardingCelebrateSlot)
     private val cachedWavPaths = Array(5) { arrayOfNulls<File>(KeySoundSynthesizer.SLOT_COUNT) }
     @Volatile private var cacheDirEnsured: Boolean = false
     private var pendingPreviewProfile: Int = -1
     private var pendingPreviewSlot: Int = -1
     private var pendingPreviewVol: Float = 0f
     private var pendingPreviewRate: Float = 1f
-    private var isShutdown: Boolean = false
+    @Volatile private var isShutdown: Boolean = false
 
     private val jitterCounter = AtomicLong(0L)
     private val pendingHapticSeq = AtomicInteger(0)
@@ -153,9 +169,11 @@ class KeyFeedbackPlayer(context: Context) {
             loadedProfile = -1
             slotSoundIds.fill(0)
             slotReady.fill(false)
-            alertSoundId = 0
-            alertReady = false
-            pendingAlertVol = 0f
+            for (slot in oneShotSlots) {
+                slot.soundId = 0
+                slot.ready = false
+                slot.pendingVol = 0f
+            }
         }
         feedbackExecutor.shutdownNow()
         // Release outside soundLock so UI onDestroy() never blocks on background synthesis/load
@@ -268,7 +286,7 @@ class KeyFeedbackPlayer(context: Context) {
                 playRejectHapticInternal(vib!!, ampPct)
             }
             if (doSound) {
-                playInvalidAlertSoundInternal(alertVol)
+                playOneShotSoundInternal(alertSlot, alertVol)
             }
         }
     }
@@ -299,24 +317,41 @@ class KeyFeedbackPlayer(context: Context) {
         }
     }
 
-    private fun playInvalidAlertSoundInternal(vol: Float) {
-        val am = audioManager ?: return
-        val ringerNormal = if (ringerReceiverRegistered) {
+    /**
+     * Plays a gentle synthesized UI chime for the post-install onboarding card wizard.
+     * Strictly respects system ringer mode (silent/vibrate = silent) and the card mute toggle.
+     */
+    fun playOnboardingChime(celebrate: Boolean, muted: Boolean = false) {
+        if (muted || isShutdown) return
+        val ringerMayBeNormal = if (ringerReceiverRegistered) cachedRingerNormal else true
+        if (!ringerMayBeNormal) return
+        val vol = if (celebrate) 0.56f else 0.44f
+        val slot = if (celebrate) onboardingCelebrateSlot else onboardingTapSlot
+        feedbackExecutor.execute {
+            playOneShotSoundInternal(slot, vol)
+        }
+    }
+
+    private fun isRingerNormalNow(): Boolean {
+        val am = audioManager ?: return false
+        return if (ringerReceiverRegistered) {
             cachedRingerNormal
         } else {
             runCatching { am.ringerMode == AudioManager.RINGER_MODE_NORMAL }.getOrDefault(false)
                 .also { cachedRingerNormal = it }
         }
-        if (!ringerNormal) return
+    }
 
+    private fun playOneShotSoundInternal(slot: OneShotSoundSlot, vol: Float) {
+        if (!isRingerNormalNow()) return
         var fastPool: SoundPool? = null
         var fastId = 0
         synchronized(soundLock) {
             if (isShutdown) return
             val existing = soundPool
-            if (existing != null && alertReady && alertSoundId != 0) {
+            if (existing != null && slot.ready && slot.soundId != 0) {
                 fastPool = existing
-                fastId = alertSoundId
+                fastId = slot.soundId
             }
         }
         if (fastPool != null && fastId != 0) {
@@ -324,35 +359,35 @@ class KeyFeedbackPlayer(context: Context) {
             return
         }
 
-        val wavFile = ensureAlertWavCached() ?: return
+        val wavFile = ensureOneShotWavCached(slot) ?: return
         synchronized(soundLock) {
             if (isShutdown) return
             val pool = ensureSoundPoolCreatedLocked() ?: return
-            if (alertReady && alertSoundId != 0) {
-                runCatching { pool.play(alertSoundId, vol, vol, 1, 0, 1.0f) }
+            if (slot.ready && slot.soundId != 0) {
+                runCatching { pool.play(slot.soundId, vol, vol, 1, 0, 1.0f) }
             } else {
-                pendingAlertVol = vol
-                if (alertSoundId == 0) {
-                    alertSoundId = runCatching { pool.load(wavFile.absolutePath, 1) }.getOrDefault(0)
+                slot.pendingVol = vol
+                if (slot.soundId == 0) {
+                    slot.soundId = runCatching { pool.load(wavFile.absolutePath, 1) }.getOrDefault(0)
                 }
             }
         }
     }
 
-    private fun ensureAlertWavCached(): File? {
-        cachedAlertWavPath?.takeIf { it.isFile && it.length() > 44L }?.let { return it }
+    private fun ensureOneShotWavCached(slot: OneShotSoundSlot): File? {
+        slot.cachedFile?.takeIf { it.isFile && it.length() > 44L }?.let { return it }
         if (!cacheDirEnsured) {
             runCatching { deCacheDir.mkdirs() }
             cacheDirEnsured = true
         }
-        val target = File(deCacheDir, "fk_invalid_alert.wav")
+        val target = File(deCacheDir, slot.fileName)
         if (target.isFile && target.length() > 44L) {
-            cachedAlertWavPath = target
+            slot.cachedFile = target
             return target
         }
         return runCatching {
-            val wavBytes = KeySoundSynthesizer.synthesizeInvalidAlertWav()
-            val tmp = File(deCacheDir, "fk_invalid_alert.${System.nanoTime()}.tmp")
+            val wavBytes = slot.synth()
+            val tmp = File(deCacheDir, "${slot.fileName}.${System.nanoTime()}.tmp")
             FileOutputStream(tmp).use { fos ->
                 fos.write(wavBytes)
                 fos.flush()
@@ -360,12 +395,12 @@ class KeyFeedbackPlayer(context: Context) {
             if (!tmp.renameTo(target)) {
                 tmp.delete()
                 if (target.isFile && target.length() > 44L) {
-                    cachedAlertWavPath = target
+                    slot.cachedFile = target
                     return@runCatching target
                 }
                 return@runCatching null
             }
-            cachedAlertWavPath = target
+            slot.cachedFile = target
             target
         }.getOrNull()
     }
@@ -559,13 +594,14 @@ class KeyFeedbackPlayer(context: Context) {
                         var shouldFire = false
                         synchronized(soundLock) {
                             if (isShutdown || sp !== soundPool) return@setOnLoadCompleteListener
-                            if (sampleId == alertSoundId && alertSoundId != 0) {
-                                alertReady = true
-                                if (pendingAlertVol > 0f) {
+                            val matchedOneShot = oneShotSlots.firstOrNull { it.soundId != 0 && it.soundId == sampleId }
+                            if (matchedOneShot != null) {
+                                matchedOneShot.ready = true
+                                if (matchedOneShot.pendingVol > 0f) {
                                     shouldFire = true
-                                    fireVol = pendingAlertVol
+                                    fireVol = matchedOneShot.pendingVol
                                     fireRate = 1.0f
-                                    pendingAlertVol = 0f
+                                    matchedOneShot.pendingVol = 0f
                                 }
                             } else {
                                 val idx = slotSoundIds.indexOf(sampleId)

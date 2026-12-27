@@ -703,13 +703,13 @@
         <div>
           <h2 style="margin:0 0 10px;font-size:1.05rem;">1. 產生未簽章清單草稿（供離線 <code>fk_signer</code> 雙簽）</h2>
           <label for="manifestVer">Manifest 版本號（單調遞增）</label>
-          <input id="manifestVer" type="number" value="2026122703" />
+          <input id="manifestVer" type="number" value="2026122704" />
           <label for="androidLatest" style="margin-top:8px;">Android 最新版本號</label>
-          <input id="androidLatest" value="1.5.53" />
+          <input id="androidLatest" value="1.5.54" />
           <label for="annTitle" style="margin-top:8px;">公告標題（繁中）</label>
-          <input id="annTitle" value="鍵盤漫遊 Keyboard-Wander 1.5.53 封測更新" />
+          <input id="annTitle" value="鍵盤漫遊 Keyboard-Wander 1.5.54 封測更新" />
           <label for="annBody" style="margin-top:8px;">公告內容</label>
-          <textarea id="annBody">零個資診斷報表與進階設定效能面板新增 :ime 記憶體 Java / Native / Gfx 細項拆分（java_mb_x10、native_mb_x10），一眼即可判別 ART 回收與原生堆積佔用；完整延續逐字記憶與連續上下文連字鏈。</textarea>
+          <textarea id="annBody">全新上線「安裝後卡片式問答新手引導精靈」：首次啟用鍵盤後可選立馬使用或逐一引導（感應智慧檢測 → 26 款色系即時預覽 → 離線語音背景下載不卡畫面 → 底部 1:1 高度調整 → 愛心完成動畫），附柔和提示音與右上靜音開關，基本頁隨時可點「新手引導」重開。</textarea>
           <label for="hotfixId" style="margin-top:8px;">聲明式熱修 ID（僅旗標，絕不含可執行碼）</label>
           <input id="hotfixId" value="hf-20261221-01" />
           <label for="disableSocs" style="margin-top:8px;">停用硬體加速 SoC 清單（逗號分隔）</label>
@@ -1282,7 +1282,7 @@
         ctrl.className = "item-actions";
 
         const noteInput = document.createElement("input");
-        noteInput.placeholder = "處理備註（例：已於 v1.5.53 修復並通知）…";
+        noteInput.placeholder = "處理備註（例：已於 v1.5.54 修復並通知）…";
         noteInput.value = c.admin_note || "";
 
         const sel = document.createElement("select");

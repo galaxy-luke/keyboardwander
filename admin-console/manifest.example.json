@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2026122703,
-  "published_at": "2026-12-27T12:26:00Z",
+  "manifest_version": 2026122704,
+  "published_at": "2026-12-27T15:42:00Z",
   "app_release": {
-    "android_latest": "1.5.53",
+    "android_latest": "1.5.54",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -11,11 +11,11 @@
   },
   "announcements": [
     {
-      "id": "ann-2026-12-27-v1553",
+      "id": "ann-2026-12-27-v1554",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.53：零個資診斷新增 Java / Native / Gfx 記憶體細項拆分",
-      "body_zh_hant": "於進階設定效能面板與零個資診斷 JSON（ime_runtime_diag）新增 java_mb_x10 與 native_mb_x10 純數值欄位，搭配既有 Gfx 顯存即可一目了然辨別 :ime 記憶體組成；同步保留 v1.5.52 逐字記憶與連續上下文連字鏈（絕不拆詞、不誤改無關句子、不截斷冷僻字）。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.54：全新安裝後卡片式問答新手引導精靈（感應檢測→色系→背景語音下載→1:1 調高→愛心動畫）",
+      "body_zh_hant": "完成快速啟用並設為預設鍵盤後，首次自動彈出卡片式問答精靈（入口可選「我要立馬使用，回頭再自行檢驗」或「逐一引導設定」），依序完成 1:1 按鍵感應智慧檢測、26 款即時換膚色系、離線語音模型背景下載（不卡畫面直接進下一題）、底部 1:1 鍵盤高度微調，搭配免版權溫和提示音效與原生 Canvas 愛心慶祝動畫收尾；設定頁頂部亦保留「新手引導」按鈕隨時重開。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }

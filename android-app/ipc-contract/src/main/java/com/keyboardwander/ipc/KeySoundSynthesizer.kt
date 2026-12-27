@@ -67,6 +67,50 @@ object KeySoundSynthesizer {
         return buildWav(finalizePcm(out, peakGain = 0.62), SAMPLE_RATE)
     }
 
+    /**
+     * Royalty-free soft marimba card-tap chime (~48 ms) for the post-install onboarding wizard.
+     */
+    fun synthesizeOnboardingTapWav(): ByteArray {
+        val durationMs = 48
+        val n = (SAMPLE_RATE * durationMs) / 1000
+        val out = DoubleArray(n)
+        var phase = 0.0
+        for (i in 0 until n) {
+            val t = i.toDouble() / SAMPLE_RATE
+            val env = (1.0 - exp(-t * 900.0)) * exp(-t * 82.0)
+            phase += 2.0 * PI * 660.0 / SAMPLE_RATE
+            out[i] = (sin(phase) * 0.84 + sin(phase * 2.0) * 0.16) * env
+        }
+        return buildWav(finalizePcm(out, peakGain = 0.50), SAMPLE_RATE)
+    }
+
+    /**
+     * Royalty-free warm ascending C-major triad chime (~320 ms: C5 -> E5 -> G5)
+     * played when the onboarding heart celebration card appears.
+     */
+    fun synthesizeOnboardingCelebrateWav(): ByteArray {
+        val durationMs = 320
+        val n = (SAMPLE_RATE * durationMs) / 1000
+        val out = DoubleArray(n)
+        val freqs = doubleArrayOf(523.25, 659.25, 783.99)
+        val starts = doubleArrayOf(0.0, 0.082, 0.164)
+        val decays = doubleArrayOf(18.0, 16.0, 12.5)
+        for (i in 0 until n) {
+            val t = i.toDouble() / SAMPLE_RATE
+            var sum = 0.0
+            for (k in freqs.indices) {
+                val dt = t - starts[k]
+                if (dt >= 0.0) {
+                    val env = (1.0 - exp(-dt * 420.0)) * exp(-dt * decays[k])
+                    val w = 2.0 * PI * freqs[k] * dt
+                    sum += (sin(w) * 0.78 + sin(w * 2.0) * 0.18 + sin(w * 3.0) * 0.04) * env
+                }
+            }
+            out[i] = sum * 0.58
+        }
+        return buildWav(finalizePcm(out, peakGain = 0.56), SAMPLE_RATE)
+    }
+
     fun buildWav(pcm16: ShortArray, sampleRate: Int = SAMPLE_RATE): ByteArray {
         val dataSize = pcm16.size * 2
         val buf = ByteBuffer.allocate(44 + dataSize).order(ByteOrder.LITTLE_ENDIAN)

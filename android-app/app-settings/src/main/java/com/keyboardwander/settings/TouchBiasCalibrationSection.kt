@@ -784,9 +784,10 @@ internal class TouchBiasCalibrationSection(
             palette: ImeThemePalette,
             bypassCooldown: Boolean = false,
             onApplied: (TouchBiasMath.SpatialCalibrationResult) -> Unit,
-        ) {
+            onClosed: (applied: Boolean) -> Unit = {},
+        ): Boolean {
             val act = context as? Activity
-            if (act != null && (act.isFinishing || act.isDestroyed)) return
+            if (act != null && (act.isFinishing || act.isDestroyed)) return false
             val p = palette
             fun dp(v: Float): Int =
                 TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, context.resources.displayMetrics).toInt()
@@ -1353,9 +1354,11 @@ internal class TouchBiasCalibrationSection(
                 statusTv.text = TouchBiasMath.formatStepPrompt(0, total, firstKey, firstZone, badTap = false, done = false)
                 refreshDualHeaderUi()
             }
+            var appliedInSession = false
             applyBtn.setOnClickListener {
                 val res = pendingResult ?: return@setOnClickListener
                 val scopeLabel = if (zhDone && enDone) "雙盤 2/2" else if (zhDone) "僅注音 1/2" else "僅英文 1/2"
+                appliedInSession = true
                 onApplied(res)
                 dialog.dismiss()
                 if (act != null) {
@@ -1401,6 +1404,7 @@ internal class TouchBiasCalibrationSection(
                     onDismiss = {
                         stopAllActionPulses()
                         calView.stopPulse()
+                        onClosed(appliedInSession)
                     },
                     bypassCooldown = bypassCooldown,
                 ) { dialog }
@@ -1408,16 +1412,20 @@ internal class TouchBiasCalibrationSection(
                     applyFullWidthBottomWindow()
                     styleToggle(false)
                     calView.startPulse()
+                    return true
                 }
+                return false
             } else {
                 dialog.setOnDismissListener {
                     stopAllActionPulses()
                     calView.stopPulse()
+                    onClosed(appliedInSession)
                 }
                 dialog.show()
                 applyFullWidthBottomWindow()
                 styleToggle(false)
                 calView.startPulse()
+                return true
             }
         }
     }

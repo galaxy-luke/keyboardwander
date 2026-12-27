@@ -57,6 +57,7 @@ class BasicSettingsSection(
     private val onRetryFailedTranslateBatch: () -> Unit,
     private val onRequestWizardPermissions: () -> Unit,
     private val onRefreshWizardStatus: () -> Unit = {},
+    private val onLaunchOnboardingCards: () -> Unit = {},
     private val onPreviewHaptic: (KeyboardWanderPrefs) -> Unit = {},
     private val onPreviewSound: (KeyboardWanderPrefs) -> Unit = {},
 ) {
@@ -86,8 +87,10 @@ class BasicSettingsSection(
     private lateinit var wizardCollapsedBar: LinearLayout
     private lateinit var wizardCollapsedIcon: SettingsIconDrawable
     private lateinit var wizardCollapsedLabel: TextView
+    private lateinit var wizardCollapsedGuideBtn: TextView
     private lateinit var wizardExpandHint: TextView
     private lateinit var wizardExpandedBody: LinearLayout
+    private lateinit var wizardExpandedGuideBtn: TextView
     private lateinit var wizardProgressPill: TextView
     private lateinit var step1Circle: TextView
     private lateinit var step1Label: TextView
@@ -371,6 +374,15 @@ class BasicSettingsSection(
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             typeface = Typeface.DEFAULT_BOLD
         }
+        wizardCollapsedGuideBtn = TextView(activity).apply {
+            text = "新手引導"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(9f), dp(4f), dp(9f), dp(4f))
+            background = GradientDrawable().apply { cornerRadius = dp(999f).toFloat() }
+            setOnClickListener { onLaunchOnboardingCards() }
+        }
         wizardExpandHint = TextView(activity).apply {
             text = "展開"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
@@ -388,6 +400,12 @@ class BasicSettingsSection(
                 onRefreshWizardStatus()
             }
             addView(wizardCollapsedLabel, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(
+                wizardCollapsedGuideBtn,
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    marginEnd = dp(8f)
+                },
+            )
             addView(wizardExpandHint, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
 
@@ -405,6 +423,15 @@ class BasicSettingsSection(
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
             typeface = Typeface.DEFAULT_BOLD
         }
+        wizardExpandedGuideBtn = TextView(activity).apply {
+            text = "新手引導"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(9f), dp(3f), dp(9f), dp(3f))
+            background = GradientDrawable().apply { cornerRadius = dp(999f).toFloat() }
+            setOnClickListener { onLaunchOnboardingCards() }
+        }
         wizardProgressPill = TextView(activity).apply {
             text = "進度 0/3"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
@@ -413,6 +440,12 @@ class BasicSettingsSection(
             background = GradientDrawable().apply { cornerRadius = dp(999f).toFloat() }
         }
         headerRow.addView(wizTitle, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        headerRow.addView(
+            wizardExpandedGuideBtn,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = dp(6f)
+            },
+        )
         headerRow.addView(wizardProgressPill, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         wizardExpandedBody.addView(headerRow)
 
@@ -513,6 +546,10 @@ class BasicSettingsSection(
 
         basicThemeAppliers.add { p ->
             wizTitle.setTextColor(p.appTextPrimary)
+            wizardExpandedGuideBtn.setTextColor(p.accentText)
+            (wizardExpandedGuideBtn.background as? GradientDrawable)?.setColor(p.accentBg)
+            wizardCollapsedGuideBtn.setTextColor(p.accentText)
+            (wizardCollapsedGuideBtn.background as? GradientDrawable)?.setColor(p.accentBg)
             wizardProgressPill.setTextColor(p.candPrimaryText)
             (wizardProgressPill.background as? GradientDrawable)?.setColor(p.candPrimaryBg)
             batteryLink.setTextColor(p.accentBg)
@@ -524,6 +561,8 @@ class BasicSettingsSection(
 
     private fun updateWizardVisibility() {
         val allDone = wizardStep1Ok && wizardStep2Ok && wizardStep3Ok
+        // Avoid duplicating the "新手引導" pill when wizardCollapsedBar is already visible above
+        wizardExpandedGuideBtn.visibility = if (allDone) View.GONE else View.VISIBLE
         if (allDone && !wizardManualExpand) {
             wizardCollapsedBar.visibility = View.VISIBLE
             wizardExpandedBody.visibility = View.GONE

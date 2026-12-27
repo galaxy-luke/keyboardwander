@@ -33,6 +33,8 @@ import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -77,6 +79,17 @@ class SettingsActivity : Activity() {
 
         private const val STATE_SELECTED_TAB = "state_selected_tab"
         private const val STATE_ADV_EXPANDED_IDS = "state_adv_expanded_ids"
+        private const val STATE_ONBOARDING_ACTIVE = "state_onboarding_active"
+        private const val STATE_ONBOARDING_STEP = "state_onboarding_step"
+        private const val STATE_ONBOARDING_MUTED = "state_onboarding_muted"
+        private const val STATE_ONBOARDING_THEME_EXP = "state_onboarding_theme_exp"
+        private const val STATE_ONBOARDING_HEIGHT_EXP = "state_onboarding_height_exp"
+        private const val STATE_ONBOARDING_CAL_APPLIED = "state_onboarding_cal_applied"
+        private const val STATE_ONBOARDING_THEME_NAME = "state_onboarding_theme_name"
+        private const val STATE_ONBOARDING_VOICE_LABEL = "state_onboarding_voice_label"
+        private const val STATE_ONBOARDING_HEIGHT_PCT = "state_onboarding_height_pct"
+        private const val STATE_ONBOARDING_WORK_HEIGHT = "state_onboarding_work_height"
+        private const val STATE_ONBOARDING_COMPLETED = "state_onboarding_completed"
 
         private const val REQ_WIZARD_PERMS = 1001
         private const val REQ_VOICE_BG_NOTIFY = 1002
@@ -184,9 +197,13 @@ class SettingsActivity : Activity() {
     private var pendingRestoredAdvExpandedIds: ArrayList<String>? = null
 
     private lateinit var previewOverlay: KeyboardPreviewOverlayView
+    private var onboardingWizardOverlay: OnboardingCardWizardOverlay? = null
+    private var onboardingBackCallback: Any? = null
+    private var onboardingHeightPreviewActive: Boolean = false
     private var previewOverlayEnabled: Boolean = false
     private var previewOverlayAlpha: Float = 0.72f
     private var imeVisibleNow: Boolean = false
+    private var sysTopInsetPx: Int = 0
     private var sysBottomInsetPx: Int = 0
     private var imeBottomInsetPx: Int = 0
 
@@ -332,6 +349,7 @@ class SettingsActivity : Activity() {
             addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
                 if ((bottom - top) != (oldBottom - oldTop)) {
                     updateUndoBannerInsets()
+                    onboardingWizardOverlay?.updatePreviewBottomHeight(bottom - top)
                 }
             }
         }
@@ -379,11 +397,13 @@ class SettingsActivity : Activity() {
             mainFrame.setOnApplyWindowInsetsListener { _, insets ->
                 val sys = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
                 val ime = insets.getInsets(WindowInsets.Type.ime())
+                sysTopInsetPx = sys.top
                 sysBottomInsetPx = sys.bottom
                 imeBottomInsetPx = ime.bottom
                 imeVisibleNow = ime.bottom > 0
                 mainScrollView.setPadding(sys.left, sys.top, sys.right, maxOf(sys.bottom, ime.bottom))
                 previewOverlay.setSystemNavBottomPx(sys.bottom)
+                onboardingWizardOverlay?.updateSystemInsets(sys.top, sys.bottom)
                 refreshPreviewOverlayVisibility()
                 updateUndoBannerInsets()
                 if (imeVisibleNow) {
@@ -428,6 +448,28 @@ class SettingsActivity : Activity() {
 
         if (initialDeepLink != null) {
             scrollToDeepLinkTarget(initialDeepLink)
+        } else if (savedInstanceState?.getBoolean(STATE_ONBOARDING_ACTIVE, false) == true) {
+            val stepName = savedInstanceState.getString(STATE_ONBOARDING_STEP).orEmpty()
+            val restoredStep = runCatching { OnboardingStep.valueOf(stepName) }.getOrDefault(OnboardingStep.ENTRY)
+            val savedHeightAdjusted = savedInstanceState.getInt(STATE_ONBOARDING_HEIGHT_PCT, -1)
+            val restoredState = OnboardingWizardState(
+                step = restoredStep,
+                soundMuted = savedInstanceState.getBoolean(STATE_ONBOARDING_MUTED, false),
+                themePickerExpanded = savedInstanceState.getBoolean(STATE_ONBOARDING_THEME_EXP, false),
+                heightAdjustExpanded = savedInstanceState.getBoolean(STATE_ONBOARDING_HEIGHT_EXP, false),
+                calibrationApplied = savedInstanceState.getBoolean(STATE_ONBOARDING_CAL_APPLIED, false),
+                selectedThemeName = savedInstanceState.getString(STATE_ONBOARDING_THEME_NAME),
+                voiceChoiceLabel = savedInstanceState.getString(STATE_ONBOARDING_VOICE_LABEL),
+                heightAdjustedPercent = savedHeightAdjusted.takeIf { it > 0 },
+                completed = savedInstanceState.getBoolean(STATE_ONBOARDING_COMPLETED, false),
+            )
+            val workingH = savedInstanceState.getInt(STATE_ONBOARDING_WORK_HEIGHT, prefs.heightPercent)
+            val overlay = obtainOnboardingWizardOverlay()
+            overlay.applyPalette(activePalette)
+            overlay.updateSystemInsets(sysTopInsetPx, sysBottomInsetPx)
+            overlay.restoreAndOpen(restoredState, workingH)
+            registerOnboardingBackCallback()
+            refreshPreviewOverlayVisibility()
         }
     }
 
@@ -438,6 +480,21 @@ class SettingsActivity : Activity() {
         if (expandedIds != null) {
             outState.putStringArrayList(STATE_ADV_EXPANDED_IDS, ArrayList(expandedIds))
         }
+        val wiz = onboardingWizardOverlay
+        if (wiz != null && wiz.isWizardActive()) {
+            val st = wiz.exportState()
+            outState.putBoolean(STATE_ONBOARDING_ACTIVE, true)
+            outState.putString(STATE_ONBOARDING_STEP, st.step.name)
+            outState.putBoolean(STATE_ONBOARDING_MUTED, st.soundMuted)
+            outState.putBoolean(STATE_ONBOARDING_THEME_EXP, st.themePickerExpanded)
+            outState.putBoolean(STATE_ONBOARDING_HEIGHT_EXP, st.heightAdjustExpanded)
+            outState.putBoolean(STATE_ONBOARDING_CAL_APPLIED, st.calibrationApplied)
+            outState.putString(STATE_ONBOARDING_THEME_NAME, st.selectedThemeName)
+            outState.putString(STATE_ONBOARDING_VOICE_LABEL, st.voiceChoiceLabel)
+            outState.putInt(STATE_ONBOARDING_HEIGHT_PCT, st.heightAdjustedPercent ?: -1)
+            outState.putInt(STATE_ONBOARDING_WORK_HEIGHT, wiz.exportWorkingHeightPercent())
+            outState.putBoolean(STATE_ONBOARDING_COMPLETED, st.completed)
+        }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -445,6 +502,7 @@ class SettingsActivity : Activity() {
         if (prefs.themeId == ThemeCatalog.SYSTEM_AUTO_ID) {
             applyThemeToActivity(ThemeCatalog.resolve(prefs.themeId, isSystemDarkMode()))
         }
+        onboardingWizardOverlay?.onViewportChanged()
     }
 
     override fun onNewIntent(intent: Intent?) {
@@ -512,7 +570,7 @@ class SettingsActivity : Activity() {
     private fun maybeShowFirstTimeTouchBiasPrompt(loaded: KeyboardWanderPrefs) {
         if (touchBiasFirstPromptChecked || !prefsLoadedInResume) return
         // Wait until the user has enabled Keyboard-Wander and selected it as default IME.
-        // Do NOT set touchBiasFirstPromptChecked = true here so the one-shot prompt appears
+        // Do NOT set touchBiasFirstPromptChecked = true here so the one-shot card wizard appears
         // right after they complete quick setup.
         if (!wizardStep1Ok || !wizardStep2Ok) return
         if (!TouchBiasMath.shouldShowFirstTimeCalibrationPrompt(loaded, imeEnabledAndSelected = true)) {
@@ -520,53 +578,194 @@ class SettingsActivity : Activity() {
             return
         }
 
-        // Persist immediately once the dialog actually displays so it shows strictly ONCE
-        // (never nags again even if dismissed/backed out; resets only on fresh reinstall).
-        // Defer launching the 1:1 calibration dialog to onDismiss because SettingsFeedbackGuard
-        // rejects opening a second dialog while this AlertDialog is still showing inside onClick.
-        var launchCalibrationAfterDismiss = false
-        val shown = SettingsFeedbackGuard.showDialog(
-            activity = this,
-            onDismiss = {
-                if (launchCalibrationAfterDismiss && !isFinishing && !isDestroyed) {
-                    launchCalibrationAfterDismiss = false
-                    TouchBiasCalibrationSection.launchCalibrationDialog(
-                        context = this,
-                        prefs = prefs,
-                        palette = activePalette,
-                        bypassCooldown = true,
-                        onApplied = { res ->
-                            mutatePrefsDelta { cur ->
-                                TouchBiasCalibrationSection.applySpatialResultToPrefs(cur, res)
-                            }
-                        },
-                    )
+        // Persist immediately via atomic mutationSeq-tracked delta so it auto-shows strictly ONCE
+        // without racing with onResume()'s async load (resets only on fresh reinstall).
+        markOnboardingPromptDismissedImmediate()
+        launchOnboardingCardWizard(isAutoFirstTime = true)
+    }
+
+    private fun markOnboardingPromptDismissedImmediate() {
+        touchBiasFirstPromptChecked = true
+        if (!prefs.touchBiasPromptDismissed) {
+            mutatePrefsDelta { cur -> cur.copy(touchBiasPromptDismissed = true) }
+            flushPendingPrefsSave()
+        }
+    }
+
+    private fun registerOnboardingBackCallback() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (onboardingBackCallback != null) return
+        val cb = OnBackInvokedCallback {
+            onboardingWizardOverlay?.handleBackPress()
+        }
+        runCatching {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                cb,
+            )
+            onboardingBackCallback = cb
+        }
+    }
+
+    private fun unregisterOnboardingBackCallback() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val cb = onboardingBackCallback as? OnBackInvokedCallback ?: return
+        onboardingBackCallback = null
+        runCatching {
+            onBackInvokedDispatcher.unregisterOnBackInvokedCallback(cb)
+        }
+    }
+
+    private fun obtainOnboardingWizardOverlay(): OnboardingCardWizardOverlay {
+        onboardingWizardOverlay?.let { return it }
+        val overlay = OnboardingCardWizardOverlay(
+            context = this,
+            initialPalette = activePalette,
+            prefsProvider = { prefs },
+            voiceStateProvider = { downloadCoordinator.currentState.voice },
+            onPlayChime = { celebrate, muted ->
+                obtainFeedbackPlayer().playOnboardingChime(celebrate = celebrate, muted = muted)
+            },
+            onLaunchCalibration = { onCalClosed ->
+                TouchBiasCalibrationSection.launchCalibrationDialog(
+                    context = this,
+                    prefs = prefs,
+                    palette = activePalette,
+                    bypassCooldown = true,
+                    onApplied = { res ->
+                        mutatePrefsDelta { cur ->
+                            TouchBiasCalibrationSection.applySpatialResultToPrefs(cur, res)
+                        }
+                    },
+                    onClosed = onCalClosed,
+                )
+            },
+            onSelectTheme = { themeId ->
+                mutatePrefsDelta { cur -> cur.copy(themeId = themeId) }
+            },
+            onStartVoiceBackgroundDownload = { pack ->
+                startOnboardingVoiceBackgroundDownload(pack)
+            },
+            onSelectAlreadyInstalledVoice = { pack ->
+                mutatePrefsDelta { cur -> cur.copy(voiceEngineMode = pack.engineMode) }
+            },
+            onHeightPreviewActive = { active, heightPct ->
+                onboardingHeightPreviewActive = active
+                if (::previewOverlay.isInitialized) {
+                    if (active) {
+                        previewOverlay.alpha = 1.0f
+                        previewOverlay.updatePreview(prefs.copy(heightPercent = heightPct), activePalette)
+                        refreshPreviewOverlayVisibility()
+                        previewOverlay.post {
+                            onboardingWizardOverlay?.updatePreviewBottomHeight(previewOverlay.height)
+                        }
+                    } else {
+                        previewOverlay.alpha = previewOverlayAlpha
+                        previewOverlay.updatePreview(prefs, activePalette)
+                        refreshPreviewOverlayVisibility()
+                    }
                 }
             },
+            onCommitHeight = { heightPct ->
+                mutatePrefsDelta { cur -> cur.copy(heightPercent = heightPct) }
+            },
+            onClosed = { completed, focusQuickTry ->
+                unregisterOnboardingBackCallback()
+                onboardingHeightPreviewActive = false
+                if (::previewOverlay.isInitialized) {
+                    previewOverlay.alpha = previewOverlayAlpha
+                    previewOverlay.updatePreview(prefs, activePalette)
+                }
+                refreshPreviewOverlayVisibility()
+                if (completed && focusQuickTry && !isFinishing && !isDestroyed) {
+                    selectSettingsTab(TAB_BASIC, persistPrimaryTab = true)
+                    mainScrollView.smoothScrollTo(0, 0)
+                    val input = basicSection?.quickTryInput
+                    if (input != null) {
+                        input.requestFocus()
+                        input.postDelayed({
+                            if (isFinishing || isDestroyed) return@postDelayed
+                            val imm = cachedImm ?: (getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)
+                            imm?.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT)
+                        }, 160L)
+                    }
+                }
+            },
+        )
+        overlay.updateSystemInsets(sysTopInsetPx, sysBottomInsetPx)
+        val previewIdx = mainFrame.indexOfChild(previewOverlay)
+        val insertIdx = if (previewIdx >= 0) previewIdx else mainFrame.childCount
+        mainFrame.addView(
+            overlay,
+            insertIdx,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            ),
+        )
+        onboardingWizardOverlay = overlay
+        return overlay
+    }
+
+    private fun launchOnboardingCardWizard(isAutoFirstTime: Boolean) {
+        if (isFinishing || isDestroyed) return
+        val overlay = obtainOnboardingWizardOverlay()
+        if (overlay.isWizardActive()) return
+        dismissUndoBanner()
+        runCatching {
+            val imm = cachedImm ?: (getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)
+            imm?.hideSoftInputFromWindow(mainFrame.windowToken, 0)
+        }
+        overlay.applyPalette(activePalette)
+        overlay.updateSystemInsets(sysTopInsetPx, sysBottomInsetPx)
+        overlay.open()
+        registerOnboardingBackCallback()
+        refreshPreviewOverlayVisibility()
+        if (isAutoFirstTime || (wizardStep1Ok && wizardStep2Ok)) {
+            markOnboardingPromptDismissedImmediate()
+        }
+    }
+
+    private fun startOnboardingVoiceBackgroundDownload(pack: VoiceModelDownloader.Pack): OnboardingVoiceStartResult {
+        if (downloadCoordinator.currentState.voice.isBusy) {
+            SettingsFeedbackGuard.showToast(this, "目前已有語音模型正在背景下載中", Toast.LENGTH_SHORT)
+            return OnboardingVoiceStartResult.ALREADY_BUSY_OTHER
+        }
+        if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
-            AlertDialog.Builder(this)
-                .setTitle("鍵盤感應區智慧檢測（首次提示）")
-                .setMessage(
-                    "鍵盤已啟用完成！每個人慣用手與觸碰習慣不同，鍵盤左右兩側與上下排的落點會有細微視差。\n\n" +
-                        "要不要花約 20 秒進行全鍵盤隨機「智慧檢測」（不限左右手，依平常習慣自然點擊 ${TouchBiasMath.TOTAL_CALIBRATION_STEPS} 下，含同鍵複測平均更精準），讓系統自動分類您的 12 區落點？\n\n" +
-                        "※ 此提醒僅出現一次；略過後隨時可至「進階設定 → 中文輸入法、鍵盤尺寸與手感」重新進行智慧檢測。",
+            pendingVoiceBgDownloadStart = { allowBg ->
+                downloadCoordinator.startVoiceDownload(
+                    pack = pack,
+                    selectOnComplete = true,
+                    notifyBackgroundProgress = allowBg,
                 )
-                .setPositiveButton("立即智慧檢測") { _, _ ->
-                    launchCalibrationAfterDismiss = true
-                }
-                .setNegativeButton("略過", null)
-                .create()
-        }
-        if (shown != null) {
-            touchBiasFirstPromptChecked = true
-            // Immediate non-debounced persistence so even instant app-kill guarantees strictly once.
-            prefs = prefs.copy(touchBiasPromptDismissed = true)
-            saveExecutor.execute {
-                KeyboardWanderPrefs.updateAtomic(this@SettingsActivity) { cur ->
-                    cur.copy(touchBiasPromptDismissed = true)
-                }
             }
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_VOICE_BG_NOTIFY)
+            return OnboardingVoiceStartResult.PENDING_NOTIFICATION_PERMISSION
+        } else {
+            downloadCoordinator.startVoiceDownload(
+                pack = pack,
+                selectOnComplete = true,
+                notifyBackgroundProgress = true,
+            )
+            SettingsFeedbackGuard.showToast(
+                this,
+                "已於背景開始下載 ${pack.displayName}（~${pack.approxMb} MB）",
+                Toast.LENGTH_SHORT,
+            )
+            return OnboardingVoiceStartResult.STARTED_BACKGROUND
         }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (onboardingWizardOverlay?.handleBackPress() == true) {
+            return
+        }
+        @Suppress("DEPRECATION")
+        super.onBackPressed()
     }
 
     @Deprecated("Deprecated in Activity")
@@ -623,6 +822,11 @@ class SettingsActivity : Activity() {
 
     override fun onDestroy() {
         flushPendingPrefsSave()
+        unregisterOnboardingBackCallback()
+        // Dismiss onboarding BEFORE clearForActivity so closing an active Q1 calibration dialog
+        // never triggers a stale onCalClosed render + audio chime during teardown.
+        onboardingWizardOverlay?.dismissNowSilently()
+        onboardingWizardOverlay = null
         SettingsFeedbackGuard.clearForActivity(this)
         unregisterImeSettingsObserver()
         if (screenOffReceiverRegistered) {
@@ -858,6 +1062,9 @@ class SettingsActivity : Activity() {
                         onRefreshWizardStatus = {
                             refreshWizardStatusSnapshot()
                             renderVisibleTabWizardStatus()
+                        },
+                        onLaunchOnboardingCards = {
+                            launchOnboardingCardWizard(isAutoFirstTime = false)
                         },
                         onPreviewHaptic = { previewPrefs ->
                             obtainFeedbackPlayer().previewHaptic(mainFrame, previewPrefs)
@@ -1337,6 +1544,7 @@ class SettingsActivity : Activity() {
         if (::previewOverlay.isInitialized) {
             previewOverlay.updatePreview(prefs, palette)
         }
+        onboardingWizardOverlay?.applyPalette(palette)
         refreshTabBarStyles()
         syncVisibleTabPalette(palette)
         renderVisibleTab()
@@ -1381,7 +1589,13 @@ class SettingsActivity : Activity() {
 
     private fun refreshPreviewOverlayVisibility() {
         if (!::previewOverlay.isInitialized) return
-        previewOverlay.visibility = if (previewOverlayEnabled && !imeVisibleNow) View.VISIBLE else View.GONE
+        val wizardOpen = onboardingWizardOverlay?.isWizardActive() == true
+        val showPreview = when {
+            imeVisibleNow -> false
+            wizardOpen -> onboardingHeightPreviewActive
+            else -> previewOverlayEnabled
+        }
+        previewOverlay.visibility = if (showPreview) View.VISIBLE else View.GONE
     }
 
     // -------------------------------------------------------------------------
