@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2026122614,
-  "published_at": "2026-12-26T16:00:00Z",
+  "manifest_version": 2026122701,
+  "published_at": "2026-12-27T02:55:00Z",
   "app_release": {
-    "android_latest": "1.5.50",
+    "android_latest": "1.5.51",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -11,11 +11,11 @@
   },
   "announcements": [
     {
-      "id": "ann-2026-12-26-v1550",
+      "id": "ann-2026-12-27-v1551",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.50：鍵盤感應區「智慧檢測」升級為全鍵盤隨機 36 點（不限左右手＋同鍵複測平均）",
-      "body_zh_hant": "將鍵盤感應區 12 區自訂正式更名為「智慧檢測」並強化三顆模式按鈕（標準正中／雙拇指人因／智慧檢測）立體外框與功能標示；取消左右手強制分段，注音與英文皆改為全鍵盤隨機 36 點（雙盤 72 點）且每區含同鍵複測平均，左撇子與右撇子都能自然完成 12 區自動分類補償。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.51：補齊離線語音模型 6 GB / 8 GB RAM 選用建議與全鍵盤 36 點智慧檢測",
+      "body_zh_hant": "於基本設定、進階離線 AI 模型卡片與鍵盤內下載引導明確標示離線語音記憶體建議（6 GB RAM 以下優先安裝中階 Zipformer-CTC ~350 MB；8 GB RAM 以上可選用旗艦 FireRedASR2-CTC ~740 MB，執行約佔 820 MB RAM），保留 45 秒熱待機與全鍵盤隨機 36 點智慧檢測。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }
