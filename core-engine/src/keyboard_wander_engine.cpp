@@ -202,10 +202,10 @@ std::string daqianAsciiToBopomofo(const std::string& raw) {
   return out;
 }
 
-bool hasRealMandarinUnigram(const std::shared_ptr<McBopomofo::McBopomofoLM>& lm,
+bool hasRealMandarinUnigram(const std::shared_ptr<Formosa::Gramambular2::LanguageModel>& lm,
                             const Formosa::Mandarin::BPMF& syl,
                             const std::string& reading) {
-  if (!isStandaloneValidBopomofo(syl)) return false;
+  if (!lm || !isStandaloneValidBopomofo(syl)) return false;
   auto unigrams = lm->getUnigrams(reading);
   for (const auto& u : unigrams) {
     if (!isRawBopomofoGlyph(u.value())) return true;
@@ -213,9 +213,9 @@ bool hasRealMandarinUnigram(const std::shared_ptr<McBopomofo::McBopomofoLM>& lm,
   return false;
 }
 
-bool hasAnyTonedMandarinUnigram(const std::shared_ptr<McBopomofo::McBopomofoLM>& lm,
+bool hasAnyTonedMandarinUnigram(const std::shared_ptr<Formosa::Gramambular2::LanguageModel>& lm,
                                  const Formosa::Mandarin::BPMF& syl) {
-  if (!isStandaloneValidBopomofo(syl)) return false;
+  if (!lm || !isStandaloneValidBopomofo(syl)) return false;
   static const char* kTones[5] = {"", "ˊ", "ˇ", "ˋ", "˙"};
   std::string base = syl.composedString();
   for (int t = 0; t < 5; ++t) {
@@ -262,12 +262,12 @@ bool findDaqianGridPos(char ch, float* out_col, float* out_row) {
   return false;
 }
 
-float bestRealUnigramScore(const std::shared_ptr<McBopomofo::McBopomofoLM>& lm,
+float bestRealUnigramScore(const std::shared_ptr<Formosa::Gramambular2::LanguageModel>& lm,
                            const Formosa::Mandarin::BPMF& syl,
                            const std::string& reading,
                            bool* out_found) {
   *out_found = false;
-  if (!isStandaloneValidBopomofo(syl)) return -1e9f;
+  if (!lm || !isStandaloneValidBopomofo(syl)) return -1e9f;
   auto unigrams = lm->getUnigrams(reading);
   float best = -1e9f;
   for (const auto& u : unigrams) {
@@ -281,7 +281,7 @@ float bestRealUnigramScore(const std::shared_ptr<McBopomofo::McBopomofoLM>& lm,
   return best;
 }
 
-float bestAnyTonedUnigramScore(const std::shared_ptr<McBopomofo::McBopomofoLM>& lm,
+float bestAnyTonedUnigramScore(const std::shared_ptr<Formosa::Gramambular2::LanguageModel>& lm,
                                const Formosa::Mandarin::BPMF& syl,
                                bool* out_found) {
   *out_found = false;
@@ -312,7 +312,10 @@ KeyboardWanderEngine::KeyboardWanderEngine()
       user_db_(std::make_unique<InMemoryUserDb>()) {}
 
 KeyboardWanderEngine::~KeyboardWanderEngine() {
-  clearUserPhrases();
+  // Never call refreshComposingIfActive() during destruction (noexcept destructor safety).
+  if (composite_lm_) {
+    composite_lm_->clearUserPhrases();
+  }
 }
 
 bool KeyboardWanderEngine::openAsset(const fk_asset_ref_t& ref, ReadOnlyMappedFile* out) {
@@ -344,8 +347,11 @@ fk_status_t KeyboardWanderEngine::init(const fk_config_t& config) {
     ++error_count_;
     return FK_ERR_LOAD_FAILED;
   }
-  lm_ = std::make_shared<McBopomofo::McBopomofoLM>();
-  lm_->loadLanguageModel(std::move(db));
+  base_lm_ = std::make_shared<McBopomofo::McBopomofoLM>();
+  base_lm_->loadLanguageModel(std::move(db));
+  composite_lm_ = std::make_shared<CompositeLanguageModel>(
+      base_lm_, &mounted_packs_, &dictpatch_, &style_profile_);
+  lm_ = composite_lm_;
   grid_ = std::make_unique<Formosa::Gramambular2::ReadingGrid>(lm_);
   grid_->setReadingSeparator("-");
 
@@ -374,7 +380,7 @@ fk_status_t KeyboardWanderEngine::init(const fk_config_t& config) {
     auto assoc_db = McBopomofo::ParselessPhraseDB::CreateValidatedDB(assoc_mapped_.chars(),
                                                                      assoc_mapped_.length());
     if (assoc_db) {
-      lm_->loadAssociatedPhrasesV2(std::move(assoc_db));
+      base_lm_->loadAssociatedPhrasesV2(std::move(assoc_db));
     }
   }
 
@@ -386,6 +392,7 @@ fk_status_t KeyboardWanderEngine::init(const fk_config_t& config) {
   // 5. Initial armor state (tracked separately from db_read_only_ so attachUserDb never clobbers Armor Mode!)
   armor_mode_ = (config.armor_mode_init != 0);
   db_read_only_ = false;
+  if (composite_lm_) composite_lm_->setUserPhrasesEnabled(!armor_mode_);
   user_db_->setLearningFrozen(armor_mode_ || db_read_only_);
 
   clearComposingState();
@@ -471,15 +478,11 @@ void KeyboardWanderEngine::setArmorMode(bool enabled) {
     preceding_prev2_.clear();
     preceding_tail_.clear();
   }
-  if (lm_) {
-    if (armor_mode_) {
-      const size_t zero_len = 0u;
-      lm_->loadUserPhrases(nullptr, zero_len);
-    } else if (!user_phrases_buf_.empty()) {
-      lm_->loadUserPhrases(user_phrases_buf_.data(), user_phrases_buf_.size());
-    }
+  if (composite_lm_) {
+    composite_lm_->setUserPhrasesEnabled(!armor_mode_);
   }
   if (user_db_) user_db_->setLearningFrozen(armor_mode_ || db_read_only_);
+  refreshComposingIfActive();
 }
 
 fk_status_t KeyboardWanderEngine::setOpenCcMode(fk_opencc_mode_t mode) {
@@ -550,41 +553,24 @@ void KeyboardWanderEngine::clearUserBoosts() {
 }
 
 fk_status_t KeyboardWanderEngine::setUserPhrases(const char* utf8_lines, size_t len) {
-  if (!lm_) return FK_ERR_NOT_READY;
+  if (!composite_lm_) return FK_ERR_NOT_READY;
   constexpr size_t kMaxUserPhrasesBytes = 2u * 1024u * 1024u;
   if (len > kMaxUserPhrasesBytes) return FK_ERR_INVALID_ARG;
   if (len > 0u && (!utf8_lines || std::memchr(utf8_lines, '\0', len) != nullptr)) {
     return FK_ERR_INVALID_ARG;
   }
 
-  // Drop UserPhrasesLM string_view references BEFORE mutating user_phrases_buf_.
-  const size_t zero_len = 0u;
-  lm_->loadUserPhrases(nullptr, zero_len);
-  if (!user_phrases_buf_.empty()) {
-    fk_secure_zero(user_phrases_buf_.data(), user_phrases_buf_.size());
-  }
-  if (len == 0u) {
-    user_phrases_buf_.clear();
-    user_phrases_buf_.shrink_to_fit();
-    return FK_OK;
-  }
-  user_phrases_buf_.assign(utf8_lines, len);
-  if (!armor_mode_) {
-    lm_->loadUserPhrases(user_phrases_buf_.data(), user_phrases_buf_.size());
-  }
+  composite_lm_->setUserPhrases(utf8_lines, len);
+  composite_lm_->setUserPhrasesEnabled(!armor_mode_);
+  refreshComposingIfActive();
   return FK_OK;
 }
 
 void KeyboardWanderEngine::clearUserPhrases() {
-  if (lm_) {
-    const size_t zero_len = 0u;
-    lm_->loadUserPhrases(nullptr, zero_len);
+  if (composite_lm_) {
+    composite_lm_->clearUserPhrases();
   }
-  if (!user_phrases_buf_.empty()) {
-    fk_secure_zero(user_phrases_buf_.data(), user_phrases_buf_.size());
-    user_phrases_buf_.clear();
-    user_phrases_buf_.shrink_to_fit();
-  }
+  refreshComposingIfActive();
 }
 
 int32_t KeyboardWanderEngine::popLearnedEvent(char* utf8_out, size_t out_capacity) {
@@ -619,8 +605,10 @@ void KeyboardWanderEngine::trimMemory(int level) {
   if (level >= 2 && user_db_) {
     user_db_->clearMemoryCache();
   }
-  if (level >= 2) {
-    clearUserPhrases();
+  if (level >= 2 && composite_lm_) {
+    // Wipe user phrases & release hash buckets directly without triggering refreshComposingIfActive(),
+    // which would otherwise allocate and lazily reload OpenCC from disk under low-memory pressure.
+    composite_lm_->clearUserPhrases();
   }
   if (level >= 2 && zhuyin_syllable_index_built_) {
     std::vector<ZhuyinSyllableEntry>().swap(zhuyin_syllables_);
@@ -988,7 +976,7 @@ bool KeyboardWanderEngine::evaluateContextualNeighborRepair(double base_score,
                                                             const std::string& base_sentence,
                                                             std::string* out_sentence,
                                                             double* out_score) const {
-  if (!lm_ || !grid_ || zhuyin_layout_ != FK_ZHUYIN_STANDARD ||
+  if (!base_lm_ || !grid_ || zhuyin_layout_ != FK_ZHUYIN_STANDARD ||
       neighbor_repair_level_ < FK_ZHUYIN_REPAIR_BALANCED) {
     return false;
   }
@@ -1014,10 +1002,36 @@ bool KeyboardWanderEngine::evaluateContextualNeighborRepair(double base_score,
   double best_raw_score = -1e9;
   std::string best_sentence;
 
+  // Probe strictly against built-in base_lm_ (data.txt) so physical neighbor typo repair
+  // only promotes genuinely high-frequency standard Mandarin phrases and NEVER falsely
+  // hijacks valid typed input into adjacent-key personal/imported phrases.
+  // Baseline uses max(track_a_unigram_score, base_lm_score) so neither high-scoring personal
+  // phrases nor negative DictPatch demotions / NgramTable edges can create a false delta.
+  double effective_base_score = base_score;
+  {
+    Formosa::Gramambular2::ReadingGrid base_probe(base_lm_);
+    base_probe.setReadingSeparator("-");
+    bool base_ok = true;
+    for (const auto& r : base_readings) {
+      if (!base_probe.insertReading(r)) {
+        base_ok = false;
+        break;
+      }
+    }
+    if (base_ok) {
+      auto base_walk = base_probe.walk();
+      if (!base_walk.nodes.empty()) {
+        double base_lm_sc = 0.0;
+        for (const auto& bn : base_walk.nodes) base_lm_sc += bn->score();
+        if (base_lm_sc > effective_base_score) effective_base_score = base_lm_sc;
+      }
+    }
+  }
+
   auto evaluateCandidateReading = [&](size_t syl_idx, const std::string& alt_reading,
                                       float dist_penalty) {
     if (alt_reading.empty() || alt_reading == base_readings[syl_idx]) return;
-    Formosa::Gramambular2::ReadingGrid probe_grid(lm_);
+    Formosa::Gramambular2::ReadingGrid probe_grid(base_lm_);
     probe_grid.setReadingSeparator("-");
     for (size_t i = 0; i < n_syl; ++i) {
       probe_grid.insertReading(i == syl_idx ? alt_reading : base_readings[i]);
@@ -1040,7 +1054,7 @@ bool KeyboardWanderEngine::evaluateContextualNeighborRepair(double base_score,
     }
     if (sent.empty() || sent == base_sentence) return;
 
-    const double delta = sc - base_score;
+    const double delta = sc - effective_base_score;
     const double required = spans_target_multichar ? min_delta_multichar : min_delta_plain;
     if (delta < required) return;
 
@@ -1112,7 +1126,7 @@ bool KeyboardWanderEngine::evaluateContextualNeighborRepair(double base_score,
         }
         if (!ok || probe.isEmpty() || probe.hasToneMarkerOnly()) continue;
         std::string r = probe.composedString();
-        if (!hasRealMandarinUnigram(lm_, probe.syllable(), r)) continue;
+        if (!hasRealMandarinUnigram(base_lm_, probe.syllable(), r)) continue;
         evaluateCandidateReading(syl_idx, r, (grid_dist - 1.0f) * 0.8f);
       }
     }
@@ -1134,7 +1148,7 @@ bool KeyboardWanderEngine::evaluateContextualNeighborRepair(double base_score,
           Formosa::Mandarin::BopomofoReadingBuffer tp = base_probe;
           tp.combineKey(tk);
           std::string r = tp.composedString();
-          if (hasRealMandarinUnigram(lm_, tp.syllable(), r)) {
+          if (hasRealMandarinUnigram(base_lm_, tp.syllable(), r)) {
             evaluateCandidateReading(syl_idx, r, 0.35f);
           }
         }
@@ -1364,6 +1378,22 @@ void KeyboardWanderEngine::replayBuffer() {
   replaying_buffer_ = false;
 }
 
+void KeyboardWanderEngine::refreshComposingIfActive() {
+  if (key_history_.empty() || replaying_buffer_) return;
+  std::vector<SegmentOverride> saved_ov = segment_overrides_;
+  bool was_seg_edit = segment_cursor_active_;
+  size_t saved_cursor = edit_cursor_;
+  replayBuffer();
+  segment_overrides_ = std::move(saved_ov);
+  applySavedOverridesToGrid();
+  if (was_seg_edit && !track_a_broken_ && reading_buf_.isEmpty() && grid_ && grid_->length() >= 2u) {
+    edit_cursor_ = std::min(saved_cursor, grid_->length() - 1u);
+    segment_cursor_active_ = true;
+    grid_->setCursor(edit_cursor_);
+  }
+  rebuildCandidates();
+}
+
 void KeyboardWanderEngine::rebuildCandidates() {
   current_candidates_.clear();
   if (raw_ascii_.empty()) return;
@@ -1491,6 +1521,18 @@ void KeyboardWanderEngine::rebuildCandidates() {
     }
 
     pushCand(raw_ascii_, FK_CAND_RAW_FALLBACK, -50.0f);
+    if (opencc_.mode() != FK_OPENCC_OFF && current_candidates_.size() > 1u) {
+      std::unordered_set<std::string> seen_disp;
+      seen_disp.reserve(current_candidates_.size());
+      std::vector<CandItem> deduped;
+      deduped.reserve(current_candidates_.size());
+      for (auto& c : current_candidates_) {
+        if (seen_disp.insert(maybeConvertOutput(c.text)).second) {
+          deduped.push_back(std::move(c));
+        }
+      }
+      current_candidates_ = std::move(deduped);
+    }
     return;
   }
 
@@ -1544,7 +1586,8 @@ void KeyboardWanderEngine::rebuildCandidates() {
             const std::string& val = u.value();
             if (val.empty() || isRawBopomofoGlyph(val) || val.rfind("MACRO@", 0) == 0) continue;
             if (s_start == 0u && s_end == total_len && val == active_walk_sentence_) continue;
-            std::string dedup_k = val + "\x1f" + node->reading();
+            std::string dedup_val = (opencc_.mode() != FK_OPENCC_OFF) ? maybeConvertOutput(val) : val;
+            std::string dedup_k = dedup_val + "\x1f" + node->reading();
             if (!seen_local.insert(dedup_k).second) continue;
             uint8_t is_full = (s_start == 0u && s_end == total_len) ? 1u : 0u;
             current_candidates_.push_back(
@@ -2206,7 +2249,7 @@ void KeyboardWanderEngine::rebuildCandidates() {
       }
 
       // Tier 2: Static mmap AssociatedPhrasesV2 prefix + next-syllable first-symbol filter
-      if (ctx_cands.size() < 5u && lm_->isAssociatedPhrasesV2Loaded()) {
+      if (ctx_cands.size() < 5u && base_lm_ && base_lm_->isAssociatedPhrasesV2Loaded()) {
         auto toTradIfNeeded = [&](const std::string& s) -> std::string {
           if (s.empty()) return s;
           if (opencc_.mode() == FK_OPENCC_TW_TO_S || opencc_.mode() == FK_OPENCC_TW_TO_SP) {
@@ -2248,6 +2291,25 @@ void KeyboardWanderEngine::rebuildCandidates() {
   const bool ctx_assoc_active = !ctx_cands.empty();
   if (!ctx_assoc_active && strong_toneless_b2 && track_r_would_beat_a && !track_r_beats_a) {
     strong_toneless_suppressed_track_r_ = true;
+  }
+
+  // Track whether any walked Track A segment is asserted by an overlay PROTECT_TOP1 so neither
+  // contextual chain promotion nor post-walk user_db_ boosts can overturn a protected segment.
+  bool track_a_has_protected_segment = false;
+  if (track_a_has_full_valid && composite_lm_ && grid_ && !track_a_segments.empty()) {
+    const auto& g_readings = grid_->readings();
+    for (const auto& seg : track_a_segments) {
+      if (seg.len == 0u || seg.start + seg.len > g_readings.size()) continue;
+      std::string seg_reading;
+      for (size_t k = 0u; k < seg.len; ++k) {
+        if (k > 0u) seg_reading.push_back('-');
+        seg_reading += g_readings[seg.start + k];
+      }
+      if (composite_lm_->isOverlayProtected(seg_reading, seg.value)) {
+        track_a_has_protected_segment = true;
+        break;
+      }
+    }
   }
 
   if (ctx_assoc_active) {
@@ -2343,9 +2405,9 @@ void KeyboardWanderEngine::rebuildCandidates() {
     std::string ctx_chain_sentence;
     bool ctx_chain_promote_top1 = false;
     bool has_ctx_chain = false;
-    if (!armor_mode_ && !english_mode_active_ && !pinyin_mode_active_ &&
-        !ctx_assoc_active && !segment_cursor_active_ && segment_overrides_.empty() &&
-        !track_a_broken_ && !track_a_pushed_temp && grid_ &&
+    if (!armor_mode_ && !track_a_has_protected_segment && !english_mode_active_ &&
+        !pinyin_mode_active_ && !ctx_assoc_active && !segment_cursor_active_ &&
+        segment_overrides_.empty() && !track_a_broken_ && !track_a_pushed_temp && grid_ &&
         grid_->length() >= 2u && grid_->length() <= 16u &&
         !track_a_segments.empty() &&
         buildContextualChainCandidate(grid_->readings(), track_a_segments,
@@ -2358,16 +2420,17 @@ void KeyboardWanderEngine::rebuildCandidates() {
     // multi-char phrase in ReadingGrid, promote it to Candidate #1 while ALWAYS preserving the
     // literal sentence right behind it as Candidate #2 so users can tap back in 1 touch.
     // Skip neighbor swap when exact keystrokes already match a high-confidence half-toned phrase
-    // (e.g. ㄨㄛㄕˋ -> 我是, ㄋㄧㄏㄠˇ -> 你好) or a verified contextual bigram chain.
+    // (e.g. ㄨㄛㄕˋ -> 我是, ㄋㄧㄏㄠˇ -> 你好), a protected overlay segment, or a verified contextual chain.
     std::string ctx_repaired_sentence;
     double ctx_repaired_score = -1e9;
     bool has_ctx_repair = false;
-    if (half_toned_cands.empty() && !(has_ctx_chain && ctx_chain_promote_top1) &&
+    if (half_toned_cands.empty() && !track_a_has_protected_segment &&
+        !(has_ctx_chain && ctx_chain_promote_top1) &&
         zhuyin_layout_ == FK_ZHUYIN_STANDARD &&
         neighbor_repair_level_ >= FK_ZHUYIN_REPAIR_BALANCED &&
         !track_a_broken_ && !segment_cursor_active_ && segment_overrides_.empty() &&
         reading_buf_.isEmpty() && grid_ && grid_->length() >= 2u &&
-        evaluateContextualNeighborRepair(track_a_total_score, track_a_sentence,
+        evaluateContextualNeighborRepair(track_a_unigram_score, track_a_sentence,
                                          &ctx_repaired_sentence, &ctx_repaired_score)) {
       has_ctx_repair = true;
       neighbor_repaired_ = true;
@@ -2449,26 +2512,42 @@ void KeyboardWanderEngine::rebuildCandidates() {
       pushCand(track_r.top_sentence, FK_CAND_ZHUYIN_FULL, static_cast<float>(track_r.total_score));
     }
   }
-  // Phase 2A: Declarative TopicPack & DictPatch overlays (0 KB dirty mmap, filtered by style_profile_).
-  // Apply lowest-priority TopicPacks first, highest-priority next, and DictPatch LAST so hotfixes always win.
+  // Phase 2A / Issue #17: Declarative TopicPack & DictPatch overlays (0 KB dirty mmap, filtered by style_profile_).
+  // Sub-spans (1..kMaximumSpanLength = 8 syllables) are now applied directly inside CompositeLanguageModel
+  // so TopicPack/DictPatch phrases participate natively in ReadingGrid & Bigram Lattice Viterbi segmentation
+  // without double-scoring! Here we:
+  //   1. Apply full-sentence applyOverlayDict() ONLY when the active reading exceeds ReadingGrid's max span (> 8).
+  //   2. Always check PROTECT_TOP1 status so L9 NumericClassifier & user_db_ boosts never demote a protected Top-1.
   bool top1_overlay_protected = false;
   if (!active_reading_key_.empty() && !english_mode_active_ && !pinyin_mode_active_ &&
       !ctx_assoc_active && segment_overrides_.empty()) {
-    std::vector<std::string> protected_texts;
-    for (auto rit = mounted_packs_.rbegin(); rit != mounted_packs_.rend(); ++rit) {
-      if (rit->dict && rit->dict->isLoaded()) {
-        float w = static_cast<float>(rit->weight_x100) / 100.0f;
-        if (w <= 0.0f) w = 1.0f;
-        applyOverlayDict(*rit->dict, active_reading_key_, w, false, &protected_texts);
+    const size_t active_syl_len =
+        1u + static_cast<size_t>(std::count(active_reading_key_.begin(), active_reading_key_.end(), '-'));
+    if (active_syl_len > Formosa::Gramambular2::ReadingGrid::kMaximumSpanLength) {
+      std::vector<std::string> protected_texts;
+      for (auto rit = mounted_packs_.rbegin(); rit != mounted_packs_.rend(); ++rit) {
+        if (rit->dict && rit->dict->isLoaded()) {
+          float w = static_cast<float>(rit->weight_x100) / 100.0f;
+          if (w <= 0.0f) w = 1.0f;
+          applyOverlayDict(*rit->dict, active_reading_key_, w, false, &protected_texts);
+        }
       }
-    }
-    if (dictpatch_.isLoaded()) {
-      applyOverlayDict(dictpatch_, active_reading_key_, 1.0f, true, &protected_texts);
-    }
-    if (!protected_texts.empty() && !current_candidates_.empty()) {
-      const std::string& top_text = current_candidates_[0].text;
+      if (dictpatch_.isLoaded()) {
+        applyOverlayDict(dictpatch_, active_reading_key_, 1.0f, true, &protected_texts);
+      }
+      if (!protected_texts.empty() && !current_candidates_.empty()) {
+        const std::string& top_text = current_candidates_[0].text;
+        top1_overlay_protected =
+            std::find(protected_texts.begin(), protected_texts.end(), top_text) != protected_texts.end();
+      }
+    } else if (composite_lm_ && !current_candidates_.empty()) {
       top1_overlay_protected =
-          std::find(protected_texts.begin(), protected_texts.end(), top_text) != protected_texts.end();
+          composite_lm_->isOverlayProtected(active_reading_key_, current_candidates_[0].text) ||
+          (track_a_has_protected_segment && current_candidates_[0].text == track_a_sentence);
+    }
+    if (!top1_overlay_protected && track_a_has_protected_segment && !current_candidates_.empty() &&
+        current_candidates_[0].text == track_a_sentence) {
+      top1_overlay_protected = true;
     }
   }
 
@@ -2535,6 +2614,23 @@ void KeyboardWanderEngine::rebuildCandidates() {
     std::string fallback = rawToBopomofoFallback(raw_ascii_);
     if (fallback.empty()) fallback = raw_ascii_;
     pushCand(fallback, FK_CAND_RAW_FALLBACK, -50.0f);
+  }
+
+  // In OpenCC Simplified/Variant output mode, deduplicate candidates that collapse to the same
+  // display text (e.g. built-in 軟體->软件 alongside an imported Simplified 软件) while keeping
+  // current_candidates_ indices strictly 1-to-1 with populateResponse().
+  if (opencc_.mode() != FK_OPENCC_OFF && current_candidates_.size() > 1u && !segment_cursor_active_) {
+    std::unordered_set<std::string> seen_disp;
+    seen_disp.reserve(current_candidates_.size());
+    std::vector<CandItem> deduped;
+    deduped.reserve(current_candidates_.size());
+    for (auto& c : current_candidates_) {
+      std::string disp = maybeConvertOutput(c.text);
+      if (seen_disp.insert(disp).second) {
+        deduped.push_back(std::move(c));
+      }
+    }
+    current_candidates_ = std::move(deduped);
   }
 }
 
@@ -3561,7 +3657,7 @@ bool isGrammarStopChar(const std::string& s) {
   return false;
 }
 
-bool isValidLmUnigram(const std::shared_ptr<McBopomofo::McBopomofoLM>& lm,
+bool isValidLmUnigram(const std::shared_ptr<Formosa::Gramambular2::LanguageModel>& lm,
                       const std::string& reading, const std::string& val) {
   if (!lm || reading.empty() || val.empty() || isRawBopomofoGlyph(val)) return false;
   auto unis = lm->getUnigrams(reading);
@@ -3571,7 +3667,7 @@ bool isValidLmUnigram(const std::shared_ptr<McBopomofo::McBopomofoLM>& lm,
   return false;
 }
 
-std::string resolveCanonicalSingleSylReading(const std::shared_ptr<McBopomofo::McBopomofoLM>& lm,
+std::string resolveCanonicalSingleSylReading(const std::shared_ptr<Formosa::Gramambular2::LanguageModel>& lm,
                                              const std::string& raw_reading,
                                              const std::string& single_char) {
   if (!lm || raw_reading.empty() || raw_reading.find('-') != std::string::npos) return "";
@@ -4396,6 +4492,11 @@ void KeyboardWanderEngine::applyOverlayDict(const OverlayDict& dict,
           std::remove_if(current_candidates_.begin(), current_candidates_.end(),
                          [&](const CandItem& c) { return c.text == phrase; }),
           current_candidates_.end());
+      if (is_dictpatch && protected_texts) {
+        protected_texts->erase(
+            std::remove(protected_texts->begin(), protected_texts->end(), phrase),
+            protected_texts->end());
+      }
       continue;
     }
 
@@ -4503,7 +4604,7 @@ fk_status_t KeyboardWanderEngine::mountPack(const char* pack_id, const fk_asset_
   if (!ok) return FK_ERR_LOAD_FAILED;
 
   auto existing = std::find_if(mounted_packs_.begin(), mounted_packs_.end(),
-                               [&](const MountedPack& p) { return p.pack_id == id; });
+                               [&](const MountedOverlayPack& p) { return p.pack_id == id; });
   if (existing != mounted_packs_.end()) {
     existing->dict = std::move(dict);
     existing->priority = priority;
@@ -4511,11 +4612,12 @@ fk_status_t KeyboardWanderEngine::mountPack(const char* pack_id, const fk_asset_
   } else {
     if (mounted_packs_.size() >= FK_MAX_MOUNTED_PACKS) return FK_ERR_OOM;
     mounted_packs_.push_back(
-        MountedPack{std::move(id), std::move(dict), priority,
-                    (weight_x100 > 0) ? weight_x100 : 100});
+        MountedOverlayPack{std::move(id), std::move(dict), priority,
+                           (weight_x100 > 0) ? weight_x100 : 100});
   }
   std::sort(mounted_packs_.begin(), mounted_packs_.end(),
-            [](const MountedPack& a, const MountedPack& b) { return a.priority > b.priority; });
+            [](const MountedOverlayPack& a, const MountedOverlayPack& b) { return a.priority > b.priority; });
+  refreshComposingIfActive();
   return FK_OK;
 }
 
@@ -4525,9 +4627,13 @@ fk_status_t KeyboardWanderEngine::unmountPack(const char* pack_id) {
   auto prev = mounted_packs_.size();
   mounted_packs_.erase(
       std::remove_if(mounted_packs_.begin(), mounted_packs_.end(),
-                     [&](const MountedPack& p) { return p.pack_id == id; }),
+                     [&](const MountedOverlayPack& p) { return p.pack_id == id; }),
       mounted_packs_.end());
-  return (mounted_packs_.size() != prev) ? FK_OK : FK_ERR_NOT_READY;
+  if (mounted_packs_.size() != prev) {
+    refreshComposingIfActive();
+    return FK_OK;
+  }
+  return FK_ERR_NOT_READY;
 }
 
 fk_status_t KeyboardWanderEngine::applyDictPatch(const fk_asset_ref_t& ref) {
@@ -4542,16 +4648,19 @@ fk_status_t KeyboardWanderEngine::applyDictPatch(const fk_asset_ref_t& ref) {
   }
   if (!ok) return FK_ERR_LOAD_FAILED;
   dictpatch_ = std::move(candidate);
+  refreshComposingIfActive();
   return FK_OK;
 }
 
 void KeyboardWanderEngine::clearDictPatch() {
   dictpatch_.close();
+  refreshComposingIfActive();
 }
 
 void KeyboardWanderEngine::setStyleProfile(fk_style_profile_t style) {
   if (style == FK_STYLE_CHAT || style == FK_STYLE_FORMAL || style == FK_STYLE_BALANCED) {
     style_profile_ = static_cast<uint32_t>(style);
+    refreshComposingIfActive();
   }
 }
 
@@ -4609,6 +4718,9 @@ bool KeyboardWanderEngine::runBigramLatticeWalk(
       for (const auto& u : node->unigrams()) {
         const std::string& val = u.value();
         if (val.empty() || isRawBopomofoGlyph(val) || val.rfind("MACRO@", 0) == 0) continue;
+        // Preserve PROTECT_TOP1 spans against NgramTable bigram deltas (which can reach +-6.0).
+        const double prot_bonus =
+            (composite_lm_ && composite_lm_->isOverlayProtected(node->reading(), val)) ? 20.0 : 0.0;
         double best_sc = -1e18;
         int best_prev = -1;
         for (size_t pi = 0; pi < dp[pos].size(); ++pi) {
@@ -4617,7 +4729,7 @@ bool KeyboardWanderEngine::runBigramLatticeWalk(
           if (!prev.word.empty()) {
             bi = static_cast<double>(ngram_.scoreEdge(prev.word, val, style_profile_));
           }
-          double cand_sc = prev.score + u.score() + bi;
+          double cand_sc = prev.score + u.score() + prot_bonus + bi;
           if (cand_sc > best_sc) {
             best_sc = cand_sc;
             best_prev = static_cast<int>(pi);

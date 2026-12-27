@@ -96,6 +96,13 @@ object EncryptedUserDb {
         "SELECT COUNT(*) FROM personal_shortcut WHERE group_code = ? AND trigger_key = ?"
     internal const val SQL_COUNT_VOICE_RULES =
         "SELECT COUNT(*) FROM personal_shortcut WHERE group_code = ?"
+    internal const val SQL_USER_PHRASE_SOURCE_MERGE =
+        "CASE " +
+            "WHEN user_phrase.source = 'manual' OR excluded.source = 'manual' THEN 'manual' " +
+            "WHEN user_phrase.source = 'auto' OR excluded.source = 'auto' THEN 'auto' " +
+            "ELSE 'external' END"
+    internal const val SQL_USER_PHRASE_PRIORITY_ORDER =
+        "CASE WHEN source = 'manual' THEN 0 WHEN source = 'auto' THEN 1 ELSE 2 END ASC, weight DESC, updated_at DESC"
 
     private const val TAG = "KeyboardWanderUserDb"
     private val inProcessLock = Any()
@@ -574,19 +581,27 @@ object EncryptedUserDb {
         return s
     }
 
-    /** Pure serializer producing McBopomofoLM::loadUserPhrases() in-memory lines ("phrase reading\n"),
+    fun sourceCodeForEngine(source: String): String = when (normalizePhraseSource(source)) {
+        SOURCE_MANUAL -> "m"
+        SOURCE_AUTO -> "a"
+        else -> "e"
+    }
+
+    /** Pure serializer producing CompositeLanguageModel in-memory lines ("phrase reading weight src\n"),
      *  bounded strictly by [maxUtf8Bytes] (< C++ 2 MiB hard cap) so highest-priority rows stay loaded. */
     fun formatForMcBopomofo(
         entries: List<UserPhraseEntry>,
         maxUtf8Bytes: Int = MAX_USER_PHRASES_UTF8_BYTES,
     ): String {
         if (entries.isEmpty() || maxUtf8Bytes <= 0) return ""
-        val sb = StringBuilder(minOf(entries.size * 28, maxUtf8Bytes))
+        val sb = StringBuilder(minOf(entries.size * 34, maxUtf8Bytes))
         var usedBytes = 0
         for (entry in entries) {
             val p = sanitizePhraseToken(entry.phrase) ?: continue
             val r = sanitizeReadingToken(entry.reading) ?: continue
-            val line = "$p $r\n"
+            val w = entry.weight.coerceIn(1, 1_000_000)
+            val src = sourceCodeForEngine(entry.source)
+            val line = "$p $r $w $src\n"
             val lineBytes = line.toByteArray(Charsets.UTF_8).size
             if (usedBytes + lineBytes > maxUtf8Bytes) break
             sb.append(line)
@@ -1089,14 +1104,17 @@ object EncryptedUserDb {
     fun deleteVoicePunctRule(context: Context, trigger: String): Boolean =
         deleteShortcut(context, GROUP_VOICE_PUNCT, trigger)
 
-    /** Lightweight fingerprint so :ime skips reloading 10k user phrases on unrelated selection_boost writes. */
+    /** Lightweight fingerprint so :ime skips reloading 10k user phrases on unrelated selection_boost writes.
+     *  Includes source-tier checksum so upgrading an external/auto entry to manual always invalidates cache. */
     fun getUserPhraseFingerprint(context: Context): String? {
         return withEncryptedDb(context) { db, _ ->
             db.rawQuery(
-                "SELECT COUNT(*), COALESCE(MAX(updated_at), 0), COALESCE(SUM(weight), 0) FROM user_phrase",
+                "SELECT COUNT(*), COALESCE(MAX(updated_at), 0), COALESCE(SUM(weight), 0), " +
+                    "COALESCE(SUM(CASE WHEN source = 'manual' THEN 3 WHEN source = 'auto' THEN 2 ELSE 1 END), 0) " +
+                    "FROM user_phrase",
                 null,
             ).use { c ->
-                if (c.moveToFirst()) "${c.getInt(0)}:${c.getLong(1)}:${c.getLong(2)}" else "0:0:0"
+                if (c.moveToFirst()) "${c.getInt(0)}:${c.getLong(1)}:${c.getLong(2)}:${c.getLong(3)}" else "0:0:0:0"
             }
         }
     }
@@ -1107,7 +1125,7 @@ object EncryptedUserDb {
             val out = ArrayList<UserPhraseEntry>()
             db.rawQuery(
                 "SELECT phrase, reading, weight, source FROM user_phrase " +
-                    "ORDER BY CASE WHEN source = 'manual' THEN 0 ELSE 1 END ASC, weight DESC, updated_at DESC LIMIT ?",
+                    "ORDER BY $SQL_USER_PHRASE_PRIORITY_ORDER LIMIT ?",
                 arrayOf(capped.toString()),
             ).use { c ->
                 while (c.moveToNext()) {
@@ -1171,6 +1189,40 @@ object EncryptedUserDb {
         } ?: emptyList()
     }
 
+    private fun upsertUserPhraseRowLocked(
+        db: SQLiteDatabase,
+        phrase: String,
+        reading: String,
+        weight: Int,
+        source: String,
+        now: Long,
+    ) {
+        db.execSQL(
+            """
+            INSERT INTO user_phrase(phrase, reading, weight, source, updated_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(phrase, reading) DO UPDATE SET
+                weight = MAX(weight, excluded.weight),
+                source = $SQL_USER_PHRASE_SOURCE_MERGE,
+                updated_at = excluded.updated_at
+            """.trimIndent(),
+            arrayOf<Any>(phrase, reading, weight, source, now),
+        )
+    }
+
+    private fun pruneUserPhrasesToCapLocked(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            DELETE FROM user_phrase WHERE rowid IN (
+                SELECT rowid FROM user_phrase
+                ORDER BY $SQL_USER_PHRASE_PRIORITY_ORDER
+                LIMIT -1 OFFSET ?
+            )
+            """.trimIndent(),
+            arrayOf(MAX_USER_PHRASES),
+        )
+    }
+
     fun upsertUserPhrase(
         context: Context,
         rawPhrase: String,
@@ -1186,31 +1238,8 @@ object EncryptedUserDb {
         return withEncryptedDb(context) { db, _ ->
             db.beginTransaction()
             try {
-                db.execSQL(
-                    """
-                    INSERT INTO user_phrase(phrase, reading, weight, source, updated_at)
-                    VALUES (?, ?, ?, ?, ?)
-                    ON CONFLICT(phrase, reading) DO UPDATE SET
-                        weight = MAX(weight, excluded.weight),
-                        source = CASE WHEN user_phrase.source IN ('manual', 'external') THEN user_phrase.source ELSE excluded.source END,
-                        updated_at = excluded.updated_at
-                    """.trimIndent(),
-                    arrayOf<Any>(p, r, w, s, now),
-                )
-                db.execSQL(
-                    """
-                    DELETE FROM user_phrase WHERE rowid IN (
-                        SELECT rowid FROM user_phrase
-                        ORDER BY CASE
-                            WHEN source = 'manual' THEN 0
-                            WHEN source = 'external' THEN 1
-                            ELSE 2
-                        END ASC, weight DESC, updated_at DESC
-                        LIMIT -1 OFFSET ?
-                    )
-                    """.trimIndent(),
-                    arrayOf(MAX_USER_PHRASES),
-                )
+                upsertUserPhraseRowLocked(db, p, r, w, s, now)
+                pruneUserPhrasesToCapLocked(db)
                 db.setTransactionSuccessful()
                 invalidateReadCachesLocked()
                 true
@@ -1377,17 +1406,7 @@ object EncryptedUserDb {
                     val p = sanitizePhraseToken(item.phrase) ?: continue
                     val r = sanitizeReadingToken(item.reading) ?: continue
                     val w = item.weight.coerceIn(1, 1_000_000)
-                    db.execSQL(
-                        """
-                        INSERT INTO user_phrase(phrase, reading, weight, source, updated_at)
-                        VALUES (?, ?, ?, ?, ?)
-                        ON CONFLICT(phrase, reading) DO UPDATE SET
-                            weight = MAX(weight, excluded.weight),
-                            source = CASE WHEN user_phrase.source = 'manual' THEN 'manual' ELSE excluded.source END,
-                            updated_at = excluded.updated_at
-                        """.trimIndent(),
-                        arrayOf<Any>(p, r, w, SOURCE_EXTERNAL, now),
-                    )
+                    upsertUserPhraseRowLocked(db, p, r, w, SOURCE_EXTERNAL, now)
                     phraseInserted++
                 }
                 for (sc in shortcuts.take(MAX_SHORTCUTS)) {
@@ -1405,16 +1424,7 @@ object EncryptedUserDb {
                     db.insertWithOnConflict("personal_shortcut", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
                     shortcutInserted++
                 }
-                db.execSQL(
-                    """
-                    DELETE FROM user_phrase WHERE rowid IN (
-                        SELECT rowid FROM user_phrase
-                        ORDER BY CASE WHEN source = 'manual' THEN 0 ELSE 1 END ASC, weight DESC, updated_at DESC
-                        LIMIT -1 OFFSET ?
-                    )
-                    """.trimIndent(),
-                    arrayOf(MAX_USER_PHRASES),
-                )
+                pruneUserPhrasesToCapLocked(db)
                 db.execSQL(
                     """
                     DELETE FROM personal_shortcut
@@ -1454,28 +1464,9 @@ object EncryptedUserDb {
                     val r = sanitizeReadingToken(item.reading) ?: continue
                     val w = item.weight.coerceIn(1, 1_000_000)
                     val s = normalizePhraseSource(item.source)
-                    db.execSQL(
-                        """
-                        INSERT INTO user_phrase(phrase, reading, weight, source, updated_at)
-                        VALUES (?, ?, ?, ?, ?)
-                        ON CONFLICT(phrase, reading) DO UPDATE SET
-                            weight = MAX(weight, excluded.weight),
-                            source = CASE WHEN user_phrase.source = 'manual' THEN 'manual' ELSE excluded.source END,
-                            updated_at = excluded.updated_at
-                        """.trimIndent(),
-                        arrayOf<Any>(p, r, w, s, now),
-                    )
+                    upsertUserPhraseRowLocked(db, p, r, w, s, now)
                 }
-                db.execSQL(
-                    """
-                    DELETE FROM user_phrase WHERE rowid IN (
-                        SELECT rowid FROM user_phrase
-                        ORDER BY CASE WHEN source = 'manual' THEN 0 ELSE 1 END ASC, weight DESC, updated_at DESC
-                        LIMIT -1 OFFSET ?
-                    )
-                    """.trimIndent(),
-                    arrayOf(MAX_USER_PHRASES),
-                )
+                pruneUserPhrasesToCapLocked(db)
                 db.setTransactionSuccessful()
                 invalidateReadCachesLocked()
                 true

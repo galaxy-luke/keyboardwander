@@ -351,4 +351,31 @@ class ExternalDictImporterTest {
             assertTrue(ExternalDictImporter.parseBytes(badJson.toByteArray(Charsets.UTF_8), "bad.json") is ExternalDictImporter.ParseResult.Failure)
         }
     }
+
+    @Test
+    fun parseWeights_preservesFractionalPercentAndNegativeLogOrdering() {
+        val yaml = """
+            ---
+            name: weights
+            ...
+            低權重	ㄉㄧ-ㄑㄩㄢˊ-ㄓㄨㄥˋ	0.2
+            中權重	ㄓㄨㄥ-ㄑㄩㄢˊ-ㄓㄨㄥˋ	0.5
+            高權重	ㄍㄠ-ㄑㄩㄢˊ-ㄓㄨㄥˋ	0.85
+            百分比	ㄅㄞˇ-ㄈㄣ-ㄅㄧˇ	75%
+            負對數低	ㄈㄨˋ-ㄉㄨㄟˋ-ㄕㄨˋ-ㄉㄧ	-8.0
+            負對數高	ㄈㄨˋ-ㄉㄨㄟˋ-ㄕㄨˋ-ㄍㄠ	-2.0
+        """.trimIndent()
+        val res = ExternalDictImporter.parseBytes(yaml.toByteArray(Charsets.UTF_8), "weights.dict.yaml")
+        assertTrue(res is ExternalDictImporter.ParseResult.Success)
+        val byPhrase = (res as ExternalDictImporter.ParseResult.Success).preview.phrases.associateBy { it.phrase }
+        assertEquals(20, byPhrase["低權重"]!!.weight)
+        assertEquals(50, byPhrase["中權重"]!!.weight)
+        assertEquals(85, byPhrase["高權重"]!!.weight)
+        assertEquals(75, byPhrase["百分比"]!!.weight)
+        assertEquals(20, byPhrase["負對數低"]!!.weight)
+        assertEquals(80, byPhrase["負對數高"]!!.weight)
+        assertTrue(byPhrase["高權重"]!!.weight > byPhrase["中權重"]!!.weight)
+        assertTrue(byPhrase["中權重"]!!.weight > byPhrase["低權重"]!!.weight)
+        assertTrue(byPhrase["負對數高"]!!.weight > byPhrase["負對數低"]!!.weight)
+    }
 }

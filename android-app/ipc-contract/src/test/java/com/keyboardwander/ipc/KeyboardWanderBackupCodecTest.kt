@@ -76,9 +76,15 @@ class KeyboardWanderBackupCodecTest {
         assertNotNull(legacyDecoded)
         assertEquals(0, legacyDecoded!!.userPhrases.size)
 
-        // Formatter produces McBopomofo VALUE_THEN_KEY lines and skips malformed entries
+        // Formatter produces 4-col weighted lines ("phrase reading weight src\n") and skips malformed entries
         val formatted = EncryptedUserDb.formatForMcBopomofo(snap.userPhrases)
-        assertEquals("鍵盤漫遊 ㄐㄧㄢˋ-ㄆㄢˊ-ㄇㄢˋ-ㄧㄡˊ\n", formatted)
+        assertEquals("鍵盤漫遊 ㄐㄧㄢˋ-ㄆㄢˊ-ㄇㄢˋ-ㄧㄡˊ 250 e\n", formatted)
+        assertEquals("m", EncryptedUserDb.sourceCodeForEngine(EncryptedUserDb.SOURCE_MANUAL))
+        assertEquals("a", EncryptedUserDb.sourceCodeForEngine(EncryptedUserDb.SOURCE_AUTO))
+        assertEquals("e", EncryptedUserDb.sourceCodeForEngine(EncryptedUserDb.SOURCE_EXTERNAL))
+        assertEquals("m", EncryptedUserDb.sourceCodeForEngine("unknown"))
+        assertTrue(EncryptedUserDb.SQL_USER_PHRASE_SOURCE_MERGE.contains("excluded.source = 'manual'"))
+        assertTrue(EncryptedUserDb.SQL_USER_PHRASE_PRIORITY_ORDER.contains("WHEN source = 'auto' THEN 1"))
         assertEquals("ㄉㄜ˙", EncryptedUserDb.sanitizeReadingToken("ㄉㄜ˙"))
         assertNull(EncryptedUserDb.sanitizeReadingToken("˙ㄉㄜ"))
         assertNull(EncryptedUserDb.sanitizeReadingToken("ㄉˊㄜ"))
@@ -92,12 +98,19 @@ class KeyboardWanderBackupCodecTest {
         // UTF-8 byte budget truncation keeps highest-priority leading entries (Review H1)
         val longLineEntries = listOf(
             EncryptedUserDb.UserPhraseEntry("鍵盤", "ㄐㄧㄢˋ-ㄆㄢˊ", 500, EncryptedUserDb.SOURCE_MANUAL),
-            EncryptedUserDb.UserPhraseEntry("漫遊", "ㄇㄢˋ-ㄧㄡˊ", 400, EncryptedUserDb.SOURCE_MANUAL),
+            EncryptedUserDb.UserPhraseEntry("漫遊", "ㄇㄢˋ-ㄧㄡˊ", 400, EncryptedUserDb.SOURCE_AUTO),
             EncryptedUserDb.UserPhraseEntry("台灣", "ㄊㄞˊ-ㄨㄢ", 300, EncryptedUserDb.SOURCE_EXTERNAL),
         )
-        val oneLineBytes = "鍵盤 ㄐㄧㄢˋ-ㄆㄢˊ\n".toByteArray(Charsets.UTF_8).size
+        val oneLineBytes = "鍵盤 ㄐㄧㄢˋ-ㄆㄢˊ 500 m\n".toByteArray(Charsets.UTF_8).size
         val capped = EncryptedUserDb.formatForMcBopomofo(longLineEntries, maxUtf8Bytes = oneLineBytes + 5)
-        assertEquals("鍵盤 ㄐㄧㄢˋ-ㄆㄢˊ\n", capped)
+        assertEquals("鍵盤 ㄐㄧㄢˋ-ㄆㄢˊ 500 m\n", capped)
         assertTrue(capped.toByteArray(Charsets.UTF_8).size <= oneLineBytes + 5)
+
+        // All three source codes serialize cleanly with clamped weights
+        val allThree = EncryptedUserDb.formatForMcBopomofo(longLineEntries)
+        assertEquals(
+            "鍵盤 ㄐㄧㄢˋ-ㄆㄢˊ 500 m\n漫遊 ㄇㄢˋ-ㄧㄡˊ 400 a\n台灣 ㄊㄞˊ-ㄨㄢ 300 e\n",
+            allThree,
+        )
     }
 }

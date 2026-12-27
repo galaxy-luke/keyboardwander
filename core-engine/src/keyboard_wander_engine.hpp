@@ -9,6 +9,7 @@
 
 #include "Mandarin.h"
 #include "McBopomofoLM.h"
+#include "composite_lm.hpp"
 #include "keyboard_wander_core.h"
 #include "gramambular2/reading_grid.h"
 #include "mapped_file.hpp"
@@ -114,6 +115,7 @@ class KeyboardWanderEngine {
   bool openAsset(const fk_asset_ref_t& ref, ReadOnlyMappedFile* out);
   void clearComposingState();
   void replayBuffer();
+  void refreshComposingIfActive();
   void applySingleCharToState(char ch, uint32_t flags);
   void rebuildCandidates();
   void populateResponse(fk_response_t* out_resp, const std::string& committed, uint32_t consumed);
@@ -158,10 +160,18 @@ class KeyboardWanderEngine {
                                size_t max_results,
                                std::vector<std::string>* out) const;
 
-  // Mapped read-only dictionaries (0 KB private dirty RAM)
+  // Mapped read-only dictionaries & overlays (0 KB private dirty RAM).
+  // Declared BEFORE base_lm_/composite_lm_/grid_ so RAII teardown destroys grid_ & composite_lm_
+  // before the backing mmap buffers and overlay containers.
   ReadOnlyMappedFile mcb_mapped_;
   ReadOnlyMappedFile assoc_mapped_;
-  std::shared_ptr<McBopomofo::McBopomofoLM> lm_;
+  std::vector<MountedOverlayPack> mounted_packs_;
+  OverlayDict dictpatch_;
+  NgramTable ngram_;
+  uint32_t style_profile_ = FK_STYLE_BALANCED;
+  std::shared_ptr<McBopomofo::McBopomofoLM> base_lm_;
+  std::shared_ptr<CompositeLanguageModel> composite_lm_;
+  std::shared_ptr<Formosa::Gramambular2::LanguageModel> lm_;
   std::unique_ptr<Formosa::Gramambular2::ReadingGrid> grid_;
   Formosa::Mandarin::BopomofoReadingBuffer reading_buf_;
   Formosa::Mandarin::BopomofoReadingBuffer toneless_buf_;
@@ -182,8 +192,6 @@ class KeyboardWanderEngine {
   bool zhuyin_syllable_index_built_ = false;
   bool armor_mode_ = false;
   bool db_read_only_ = false;
-  // Backing buffer owned by engine; MUST outlive McBopomofoLM::userPhrases_ views.
-  std::string user_phrases_buf_;
 
   // Active composing state
   std::vector<KeyRecord> key_history_;
@@ -226,17 +234,6 @@ class KeyboardWanderEngine {
   std::string preceding_tail_;
   std::string active_reading_key_;
   std::vector<CandItem> current_candidates_;
-
-  struct MountedPack {
-    std::string pack_id;
-    std::unique_ptr<OverlayDict> dict;
-    int32_t priority = 0;
-    int32_t weight_x100 = 100;
-  };
-  std::vector<MountedPack> mounted_packs_;
-  OverlayDict dictpatch_;
-  NgramTable ngram_;
-  uint32_t style_profile_ = FK_STYLE_BALANCED;
 
   void applyOverlayDict(const OverlayDict& dict, const std::string& reading_key,
                         float weight_scale, bool is_dictpatch,

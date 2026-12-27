@@ -1019,8 +1019,12 @@ object ExternalDictImporter {
     }
 
     private fun isNumericToken(s: String): Boolean {
-        val t = s.trim()
+        var t = s.trim()
         if (t.isEmpty()) return false
+        if (t.endsWith('%')) {
+            t = t.dropLast(1).trimEnd()
+            if (t.isEmpty()) return false
+        }
         var idx = 0
         if (t[0] == '-' || t[0] == '+') {
             if (t.length == 1) return false
@@ -1043,7 +1047,13 @@ object ExternalDictImporter {
     }
 
     private fun parseWeightString(raw: String): Int {
-        val d = raw.trim().toDoubleOrNull() ?: return 100
+        val trimmed = raw.trim()
+        if (trimmed.endsWith('%')) {
+            val pct = trimmed.dropLast(1).trim().toDoubleOrNull() ?: return 100
+            if (pct.isNaN() || pct.isInfinite()) return 100
+            return pct.roundToInt().coerceIn(1, 1_000_000)
+        }
+        val d = trimmed.toDoubleOrNull() ?: return 100
         return parseWeightDouble(d)
     }
 
@@ -1052,12 +1062,20 @@ object ExternalDictImporter {
         return parseWeightDouble(d)
     }
 
+    /**
+     * Normalizes heterogeneous external weight conventions into positive integer `[1..1_000_000]`:
+     *  - `>= 1.0`: integer frequency count (Rime `dict.yaml` / Chewing / CSV / JSON, e.g. `5`, `100`, `50000`)
+     *  - `(0.0, 1.0)`: strictly fractional relative weight (mapped linearly to `1..99`)
+     *  - `0.0`: unspecified default (`100`)
+     *  - `< 0.0`: McBopomofo negative log10 score (`-2.0 -> 80`, `-8.0 -> 20`, clamped `1..99`)
+     */
     private fun parseWeightDouble(d: Double): Int {
         if (d.isNaN() || d.isInfinite()) return 100
         return when {
             d >= 1.0 -> d.roundToInt().coerceIn(1, 1_000_000)
+            d > 0.0 -> (d * 100.0).roundToInt().coerceIn(1, 99)
             d == 0.0 -> 100
-            else -> (100.0 + d * 10.0).roundToInt().coerceIn(1, 100)
+            else -> (100.0 + d * 10.0).roundToInt().coerceIn(1, 99)
         }
     }
 

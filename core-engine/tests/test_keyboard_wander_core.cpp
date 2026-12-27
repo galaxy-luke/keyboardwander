@@ -1872,6 +1872,397 @@ int main(int argc, char** argv) {
     fk_engine_clear_user_boosts(eng);
   }
 
+  // 22. Issue #17: Unified 9-Layer Weight Calibration & Mid-Sentence .fkdict Lattice Participation
+  {
+    std::printf("\n--- Suite 22: Issue #17 Unified Weight & Lattice Overlays ---\n");
+    fk_engine_clear_user_boosts(eng);
+    fk_engine_clear_user_phrases(eng);
+    fk_engine_clear_dictpatch(eng);
+    fk_engine_set_opencc_mode(eng, FK_OPENCC_OFF);
+    fk_engine_set_style_profile(eng, FK_STYLE_BALANCED);
+    fk_engine_set_preceding_context(eng, "", 0);
+
+    // 22a. Issue #17 #1 exact repro: importing 4,600 external phrases including common 2-char "是的"
+    // (even at maximum weight 1,000,000) MUST NEVER tear apart "星際戰士的" into "星際戰是的"!
+    {
+      std::string bulk;
+      bulk.reserve(240000u);
+      bulk += "是的 ㄕˋ-ㄉㄜ˙ 100 e\n";
+      bulk += "可以 ㄎㄜˇ-ㄧˇ 500 e\n";
+      bulk += "沒有 ㄇㄟˊ-ㄧㄡˇ 1000 e\n";
+      for (int i = 0; i < 4600; ++i) {
+        bulk += "測詞" + std::to_string(i) + " ㄘㄜˋ-ㄘˊ 100 e\n";
+      }
+      check(fk_engine_set_user_phrases(eng, bulk.data(), bulk.size()) == FK_OK,
+            "Issue #17a: bulk-load 4,603 external phrases including 是的");
+      fk_engine_reset(eng);
+      auto rStar = typeKeys(eng, "vu/ ru4504g42k7");  // ㄒㄧㄥ-ㄐㄧˋ-ㄓㄢˋ-ㄕˋ-ㄉㄜ˙
+      std::printf("  [debug] Issue #17a 4600-ext 星際戰士的 -> '%s'\n",
+                  rStar.candidate_count > 0 ? rStar.candidates[0].text : "");
+      check(rStar.candidate_count > 0 && std::strcmp(rStar.candidates[0].text, "星際戰士的") == 0,
+            "Issue #17a: 4,600 external phrases with 是的(w=100) keep 星際戰士的 intact");
+
+      // Even max-weight external 是的 (w=1,000,000) must NOT tear apart adjacent built-in 戰士+的
+      const char kMaxExtShide[] = "是的 ㄕˋ-ㄉㄜ˙ 1000000 e\n";
+      check(fk_engine_set_user_phrases(eng, kMaxExtShide, std::strlen(kMaxExtShide)) == FK_OK,
+            "Issue #17a: load max-weight external 是的");
+      fk_engine_reset(eng);
+      auto rStarMax = typeKeys(eng, "vu/ ru4504g42k7");
+      check(rStarMax.candidate_count > 0 && std::strcmp(rStarMax.candidates[0].text, "星際戰士的") == 0,
+            "Issue #17a: max-weight external 是的 still keeps 星際戰士的 intact");
+    }
+
+    // 22b. External coined 4-char phrase wins cleanly mid-sentence
+    {
+      const char kExtCoined[] =
+          "是的 ㄕˋ-ㄉㄜ˙ 100 e\n"
+          "星際戰士 ㄒㄧㄥ-ㄐㄧˋ-ㄓㄢˋ-ㄕˋ 100 e\n";
+      check(fk_engine_set_user_phrases(eng, kExtCoined, std::strlen(kExtCoined)) == FK_OK,
+            "Issue #17b: load external coined 星際戰士 + 是的");
+      fk_engine_reset(eng);
+      // 我是星際戰士的隊長: ㄨㄛˇ(ji3) ㄕˋ(g4) ㄒㄧㄥ(vu/ ) ㄐㄧˋ(ru4) ㄓㄢˋ(504) ㄕˋ(g4) ㄉㄜ˙(2k7) ㄉㄨㄟˋ(2jo4) ㄓㄤˇ(5;3)
+      auto rSent = typeKeys(eng, "ji3g4vu/ ru4504g42k72jo45;3");
+      std::printf("  [debug] Issue #17b long sentence -> '%s'\n",
+                  rSent.candidate_count > 0 ? rSent.candidates[0].text : "");
+      check(rSent.candidate_count > 0 &&
+                std::strcmp(rSent.candidates[0].text, "我是星際戰士的隊長") == 0,
+            "Issue #17b: external coined 星際戰士 segments cleanly mid-sentence");
+    }
+
+    // 22c. Issue #17 #3: Weight & source-tier ranking + single-char non-disruption invariant
+    {
+      // Lower weight inserted FIRST, higher weight SECOND -> higher weight MUST rank #1!
+      const char kWeightedHomophones[] =
+          "戰槌 ㄓㄢˋ-ㄔㄨㄟˊ 20 e\n"
+          "戰錘 ㄓㄢˋ-ㄔㄨㄟˊ 5000 e\n";
+      check(fk_engine_set_user_phrases(eng, kWeightedHomophones, std::strlen(kWeightedHomophones)) == FK_OK,
+            "Issue #17c: load two homophone external phrases with distinct weights");
+      fk_engine_reset(eng);
+      auto rHom = typeKeys(eng, "504tjo6");  // ㄓㄢˋ-ㄔㄨㄟˊ
+      check(rHom.candidate_count >= 2u &&
+                std::strcmp(rHom.candidates[0].text, "戰錘") == 0,
+            "Issue #17c: higher-weight external 戰錘(5000) beats lower-weight 戰槌(20)");
+
+      // Source precedence at equal weight: manual > auto > external
+      const char kSourceOrder[] =
+          "外測詞 ㄘㄜˋ-ㄘˊ 100 e\n"
+          "自測詞 ㄘㄜˋ-ㄘˊ 100 a\n"
+          "手測詞 ㄘㄜˋ-ㄘˊ 100 m\n";
+      check(fk_engine_set_user_phrases(eng, kSourceOrder, std::strlen(kSourceOrder)) == FK_OK,
+            "Issue #17c: load manual/auto/external phrases on same reading");
+      fk_engine_reset(eng);
+      auto rSrc = typeKeys(eng, "hk4h6");  // ㄘㄜˋ-ㄘˊ
+      check(rSrc.candidate_count >= 3u &&
+                std::strcmp(rSrc.candidates[0].text, "手測詞") == 0 &&
+                std::strcmp(rSrc.candidates[1].text, "自測詞") == 0 &&
+                std::strcmp(rSrc.candidates[2].text, "外測詞") == 0,
+            "Issue #17c: source priority orders manual > auto > external at equal weight");
+
+      // Single-char manual phrase wins standalone without shattering multi-char 動作
+      const char kSingleManual[] = "丼 ㄉㄨㄥˋ 500 m\n";
+      check(fk_engine_set_user_phrases(eng, kSingleManual, std::strlen(kSingleManual)) == FK_OK,
+            "Issue #17c: load single-char manual phrase 丼");
+      fk_engine_reset(eng);
+      auto rSingle = typeKeys(eng, "2j/4");  // ㄉㄨㄥˋ
+      check(rSingle.candidate_count > 0 && std::strcmp(rSingle.candidates[0].text, "丼") == 0,
+            "Issue #17c: single-char manual 丼 wins standalone ㄉㄨㄥˋ");
+      fk_engine_reset(eng);
+      auto rAction = typeKeys(eng, "2j/4yji4");  // ㄉㄨㄥˋ-ㄗㄨㄛˋ
+      check(rAction.candidate_count > 0 && std::strcmp(rAction.candidates[0].text, "動作") == 0,
+            "Issue #17c: single-char manual 丼 NEVER breaks multi-char 動作");
+
+      fk_engine_clear_user_phrases(eng);
+    }
+
+    // 22d. Issue #17 #2: .fkdict TopicPack & DictPatch participate directly in mid-sentence ReadingGrid walk
+    {
+      auto writeOv = [](const char* path, uint32_t kind,
+                        const std::vector<std::tuple<std::string, std::string, int16_t, uint8_t, uint8_t>>& items) {
+        std::string pool;
+        std::vector<keyboard_wander::OverlayEntry> rows;
+        for (const auto& [reading, text, delta_x100, action, style_mask] : items) {
+          keyboard_wander::OverlayEntry e{};
+          e.key_hash = keyboard_wander::fnv1a64(reading.data(), reading.size());
+          e.text_off = static_cast<uint32_t>(pool.size());
+          e.text_len = static_cast<uint16_t>(text.size());
+          e.score_delta_x100 = delta_x100;
+          e.action = action;
+          e.style_mask = style_mask;
+          e.flags = 0;
+          pool.append(text);
+          rows.push_back(e);
+        }
+        std::sort(rows.begin(), rows.end(),
+                  [](const auto& a, const auto& b) { return a.key_hash < b.key_hash; });
+        uint32_t table0_off = 64u;
+        uint32_t raw_end = table0_off + static_cast<uint32_t>(rows.size() * sizeof(keyboard_wander::OverlayEntry));
+        uint32_t strpool_off = (raw_end + 63u) & ~63u;
+        keyboard_wander::FkDictHeader hdr{};
+        std::memcpy(hdr.magic, keyboard_wander::kFkDictMagic, 8);
+        hdr.format_version = keyboard_wander::kFkDictFormatVersion;
+        hdr.min_abi_version = 3u;
+        hdr.kind = kind;
+        hdr.table0_offset = table0_off;
+        hdr.table0_count = static_cast<uint32_t>(rows.size());
+        hdr.strpool_offset = strpool_off;
+        hdr.strpool_size = static_cast<uint32_t>(pool.size());
+        std::ofstream out(path, std::ios::binary);
+        out.write(reinterpret_cast<const char*>(&hdr), sizeof(hdr));
+        out.write(reinterpret_cast<const char*>(rows.data()),
+                  static_cast<std::streamsize>(rows.size() * sizeof(keyboard_wander::OverlayEntry)));
+        std::vector<char> pad(strpool_off - raw_end, 0);
+        if (!pad.empty()) out.write(pad.data(), static_cast<std::streamsize>(pad.size()));
+        out.write(pool.data(), static_cast<std::streamsize>(pool.size()));
+      };
+
+      const char* kMidPackPath = "/tmp/fk_test_issue17_topic.fkdict";
+      const char* kMidPatchPath = "/tmp/fk_test_issue17_patch.fkdict";
+      writeOv(kMidPackPath, keyboard_wander::kFkDictKindTopicPack, {
+          // Coined 4-char domain term (NOT in data.txt)
+          {"ㄐㄧㄢˋ-ㄇㄢˋ-ㄘㄜˋ-ㄘˊ", "鍵漫測詞", 150, keyboard_wander::kOverlayActionBoostOrAdd, 0u},
+          // Single-syllable strong boost/protect MUST NOT shatter multi-char 台灣
+          {"ㄊㄞˊ", "臺", 900, keyboard_wander::kOverlayActionProtectTop1, 0u},
+      });
+      writeOv(kMidPatchPath, keyboard_wander::kFkDictKindDictPatch, {
+          {"ㄐㄧㄣ-ㄊㄧㄢ", "今天", 0, keyboard_wander::kOverlayActionBlock, 0u},
+          {"ㄐㄧㄣ-ㄊㄧㄢ", "筋天", 300, keyboard_wander::kOverlayActionBoostOrAdd, 0u},
+      });
+
+      fk_asset_ref_t pack_ref{kMidPackPath, -1, 0, 0};
+      fk_asset_ref_t patch_ref{kMidPatchPath, -1, 0, 0};
+      check(fk_engine_mount_pack(eng, "issue17_pack", &pack_ref, 5, 100) == FK_OK,
+            "Issue #17d: mount mid-sentence TopicPack");
+
+      // Long sentence: 我用鍵漫測詞打字 -> TopicPack phrase participates directly in ReadingGrid walk!
+      fk_engine_reset(eng);
+      auto rPackMid = typeKeys(eng, "ji3m/4ru04a04hk4h6283y4");
+      std::printf("  [debug] Issue #17d TopicPack mid-sentence -> '%s'\n",
+                  rPackMid.candidate_count > 0 ? rPackMid.candidates[0].text : "");
+      check(rPackMid.candidate_count > 0 &&
+                std::string(rPackMid.candidates[0].text).find("鍵漫測詞") != std::string::npos,
+            "Issue #17d: .fkdict TopicPack phrase segments natively inside long sentence");
+
+      // Single-syllable TopicPack PROTECT_TOP1 wins standalone ㄊㄞˊ without tearing apart 台灣!
+      fk_engine_reset(eng);
+      auto rTaiSingle = typeKeys(eng, "w96");  // ㄊㄞˊ
+      check(rTaiSingle.candidate_count > 0 && std::strcmp(rTaiSingle.candidates[0].text, "臺") == 0,
+            "Issue #17d: single-syllable .fkdict PROTECT wins standalone ㄊㄞˊ -> 臺");
+      fk_engine_reset(eng);
+      auto rTaiwan = typeKeys(eng, "w96j0 ");  // ㄊㄞˊ-ㄨㄢ
+      check(rTaiwan.candidate_count > 0 && std::strcmp(rTaiwan.candidates[0].text, "台灣") == 0,
+            "Issue #17d: single-syllable .fkdict PROTECT NEVER shatters multi-char 台灣");
+
+      // Mid-sentence DictPatch BLOCK + BOOST works inside 我筋天很好
+      check(fk_engine_apply_dictpatch(eng, &patch_ref) == FK_OK,
+            "Issue #17d: apply mid-sentence DictPatch");
+      fk_engine_reset(eng);
+      auto rPatchMid = typeKeys(eng, "ji3rup wu0 cp3cl3");  // 我+今天+很好
+      std::printf("  [debug] Issue #17d DictPatch mid-sentence -> '%s'\n",
+                  rPatchMid.candidate_count > 0 ? rPatchMid.candidates[0].text : "");
+      check(rPatchMid.candidate_count > 0 &&
+                std::strcmp(rPatchMid.candidates[0].text, "我筋天很好") == 0,
+            "Issue #17d: .fkdict DictPatch BLOCK+BOOST applies natively mid-sentence");
+
+      fk_engine_clear_dictpatch(eng);
+      fk_engine_unmount_pack(eng, "issue17_pack");
+      std::remove(kMidPackPath);
+      std::remove(kMidPatchPath);
+    }
+
+    // 22e. Trap 4: Neighbor Repair MUST NOT falsely hijack valid built-in word into adjacent-key manual phrase
+    {
+      const char kAdjManual[] = "戰次 ㄓㄢˋ-ㄘˋ 1000000 m\n";
+      check(fk_engine_set_user_phrases(eng, kAdjManual, std::strlen(kAdjManual)) == FK_OK,
+            "Issue #17e: load max-weight manual phrase at adjacent key of 戰士");
+      fk_engine_reset(eng);
+      fk_response_t rNr{};
+      const char* seq = "504g4";  // ㄓㄢˋ-ㄕˋ (g is adjacent to h=ㄘ)
+      for (size_t i = 0; seq[i] != '\0'; ++i) {
+        fk_key_event_t ev{};
+        ev.struct_size = sizeof(ev);
+        ev.event_type = FK_KEY_CHAR;
+        ev.keycode = static_cast<uint32_t>(seq[i]);
+        ev.flags = (static_cast<uint32_t>(FK_ZHUYIN_REPAIR_BALANCED) << FK_FLAG_REPAIR_LEVEL_SHIFT);
+        fk_engine_process_key(eng, &ev, &rNr);
+      }
+      check(rNr.candidate_count > 0 && std::strcmp(rNr.candidates[0].text, "戰士") == 0 &&
+                rNr.neighbor_repaired == 0u,
+            "Issue #17e: Balanced Neighbor Repair never hijacks 戰士 into adjacent manual 戰次");
+      fk_engine_clear_user_phrases(eng);
+    }
+
+    // 22f. Trap 6: OpenCC Simplified output deduplicates built-in 電腦->电脑 + imported 电脑
+    {
+      const char kSimpImport[] = "电脑 ㄉㄧㄢˋ-ㄋㄠˇ 100 e\n";
+      check(fk_engine_set_user_phrases(eng, kSimpImport, std::strlen(kSimpImport)) == FK_OK,
+            "Issue #17f: load imported Simplified 电脑");
+      fk_engine_set_opencc_mode(eng, FK_OPENCC_TW_TO_S);
+      fk_engine_reset(eng);
+      auto rSimp = typeKeys(eng, "2u04sl3");  // ㄉㄧㄢˋ-ㄋㄠˇ
+      int pc_count = 0;
+      for (uint32_t i = 0; i < rSimp.candidate_count; ++i) {
+        if (std::strcmp(rSimp.candidates[i].text, "电脑") == 0) ++pc_count;
+      }
+      check(pc_count == 1,
+            "Issue #17f: OpenCC TW_TO_S deduplicates converted 電腦 and imported 电脑 (count == 1)");
+      fk_engine_set_opencc_mode(eng, FK_OPENCC_OFF);
+      fk_engine_clear_user_phrases(eng);
+    }
+
+    // 22g. Trap 7: Mid-composing setUserPhrases immediately refreshes active ReadingGrid
+    {
+      fk_engine_reset(eng);
+      auto rBefore = typeKeys(eng, "ru04a04hk4h6");  // ㄐㄧㄢˋ-ㄇㄢˋ-ㄘㄜˋ-ㄘˊ
+      check(rBefore.candidate_count == 0 ||
+                std::strcmp(rBefore.candidates[0].text, "鍵漫測詞") != 0,
+            "Issue #17g: baseline before live setUserPhrases does not output 鍵漫測詞");
+      const char kLive[] = "鍵漫測詞 ㄐㄧㄢˋ-ㄇㄢˋ-ㄘㄜˋ-ㄘˊ 100 m\n";
+      check(fk_engine_set_user_phrases(eng, kLive, std::strlen(kLive)) == FK_OK,
+            "Issue #17g: live setUserPhrases during active composing returns FK_OK");
+      fk_nbest_entry_t nb[4] = {};
+      uint32_t nbc = 0u;
+      check(fk_engine_get_nbest(eng, 4u, nb, &nbc) == FK_OK && nbc > 0u &&
+                std::strcmp(nb[0].text, "鍵漫測詞") == 0,
+            "Issue #17g: live setUserPhrases refreshes active composing grid without reset()");
+      fk_engine_clear_user_phrases(eng);
+      fk_engine_reset(eng);
+    }
+
+    // 22h. Review fixes: >8-syllable .fkdict fallback + multi-segment PROTECT_TOP1 lock +
+    //      TopicPack priority order + Bigram NgramTable respecting PROTECT_TOP1
+    {
+      auto writeOv2 = [](const char* path, uint32_t kind,
+                         const std::vector<std::tuple<std::string, std::string, int16_t, uint8_t, uint8_t>>& items) {
+        std::string pool;
+        std::vector<keyboard_wander::OverlayEntry> rows;
+        for (const auto& [reading, text, delta_x100, action, style_mask] : items) {
+          keyboard_wander::OverlayEntry e{};
+          e.key_hash = keyboard_wander::fnv1a64(reading.data(), reading.size());
+          e.text_off = static_cast<uint32_t>(pool.size());
+          e.text_len = static_cast<uint16_t>(text.size());
+          e.score_delta_x100 = delta_x100;
+          e.action = action;
+          e.style_mask = style_mask;
+          e.flags = 0;
+          pool.append(text);
+          rows.push_back(e);
+        }
+        std::sort(rows.begin(), rows.end(),
+                  [](const auto& a, const auto& b) { return a.key_hash < b.key_hash; });
+        uint32_t table0_off = 64u;
+        uint32_t raw_end = table0_off + static_cast<uint32_t>(rows.size() * sizeof(keyboard_wander::OverlayEntry));
+        uint32_t strpool_off = (raw_end + 63u) & ~63u;
+        keyboard_wander::FkDictHeader hdr{};
+        std::memcpy(hdr.magic, keyboard_wander::kFkDictMagic, 8);
+        hdr.format_version = keyboard_wander::kFkDictFormatVersion;
+        hdr.min_abi_version = 3u;
+        hdr.kind = kind;
+        hdr.table0_offset = table0_off;
+        hdr.table0_count = static_cast<uint32_t>(rows.size());
+        hdr.strpool_offset = strpool_off;
+        hdr.strpool_size = static_cast<uint32_t>(pool.size());
+        std::ofstream out(path, std::ios::binary);
+        out.write(reinterpret_cast<const char*>(&hdr), sizeof(hdr));
+        out.write(reinterpret_cast<const char*>(rows.data()),
+                  static_cast<std::streamsize>(rows.size() * sizeof(keyboard_wander::OverlayEntry)));
+        std::vector<char> pad(strpool_off - raw_end, 0);
+        if (!pad.empty()) out.write(pad.data(), static_cast<std::streamsize>(pad.size()));
+        out.write(pool.data(), static_cast<std::streamsize>(pool.size()));
+      };
+
+      // 1) TopicPack priority: higher-priority pack (prio=10, delta=100) beats lower-priority pack (prio=1, delta=900)
+      const char* kLowProt = "/tmp/fk_test_i17_lowprot.fkdict";
+      const char* kHighProt = "/tmp/fk_test_i17_highprot.fkdict";
+      const char* kLongOv = "/tmp/fk_test_i17_long9.fkdict";
+      const char* kBigramTest = "/tmp/fk_test_i17_ngram.fkdict";
+
+      writeOv2(kLowProt, keyboard_wander::kFkDictKindTopicPack, {
+          {"ㄐㄧㄣ-ㄊㄧㄢ", "金天", 900, keyboard_wander::kOverlayActionProtectTop1, 0u},
+      });
+      writeOv2(kHighProt, keyboard_wander::kFkDictKindTopicPack, {
+          {"ㄐㄧㄣ-ㄊㄧㄢ", "筋天", 100, keyboard_wander::kOverlayActionProtectTop1, 0u},
+      });
+      // 9-syllable sentence (> ReadingGrid::kMaximumSpanLength = 8): 我是星際戰士的隊長
+      writeOv2(kLongOv, keyboard_wander::kFkDictKindTopicPack, {
+          {"ㄨㄛˇ-ㄕˋ-ㄒㄧㄥ-ㄐㄧˋ-ㄓㄢˋ-ㄕˋ-ㄉㄜ˙-ㄉㄨㄟˋ-ㄓㄤˇ", "我是星際戰神特攻隊長", 500,
+           keyboard_wander::kOverlayActionProtectTop1, 0u},
+      });
+      // NgramTable strongly favoring 我 -> 今天 (+6.0) vs 我 -> 筋天 (-3.0)
+      {
+        std::vector<keyboard_wander::NgramEdge> edges;
+        auto pushE = [&](const char* prev, const char* cur, int16_t sc) {
+          keyboard_wander::NgramEdge e{};
+          e.prev_hash = keyboard_wander::fnv1a64(prev, std::strlen(prev));
+          e.cur_hash = keyboard_wander::fnv1a64(cur, std::strlen(cur));
+          e.chat_x100 = sc;
+          e.formal_x100 = sc;
+          edges.push_back(e);
+        };
+        pushE("我", "今天", 600);
+        pushE("我", "筋天", -300);
+        std::sort(edges.begin(), edges.end(), [](const auto& a, const auto& b) {
+          return a.prev_hash < b.prev_hash || (a.prev_hash == b.prev_hash && a.cur_hash < b.cur_hash);
+        });
+        keyboard_wander::FkDictHeader hdr{};
+        std::memcpy(hdr.magic, keyboard_wander::kFkDictMagic, 8);
+        hdr.format_version = keyboard_wander::kFkDictFormatVersion;
+        hdr.min_abi_version = 4u;
+        hdr.kind = keyboard_wander::kFkDictKindNgram;
+        hdr.table0_offset = 64u;
+        hdr.table0_count = static_cast<uint32_t>(edges.size());
+        hdr.strpool_offset = 64u + static_cast<uint32_t>(edges.size() * sizeof(keyboard_wander::NgramEdge));
+        hdr.strpool_size = 0u;
+        std::ofstream out(kBigramTest, std::ios::binary);
+        out.write(reinterpret_cast<const char*>(&hdr), sizeof(hdr));
+        out.write(reinterpret_cast<const char*>(edges.data()),
+                  static_cast<std::streamsize>(edges.size() * sizeof(keyboard_wander::NgramEdge)));
+      }
+
+      fk_asset_ref_t low_ref{kLowProt, -1, 0, 0};
+      fk_asset_ref_t high_ref{kHighProt, -1, 0, 0};
+      fk_asset_ref_t long_ref{kLongOv, -1, 0, 0};
+      fk_asset_ref_t ng_ref{kBigramTest, -1, 0, 0};
+
+      check(fk_engine_mount_pack(eng, "i17_low", &low_ref, 1, 100) == FK_OK,
+            "Issue #17h: mount lower-priority PROTECT pack");
+      check(fk_engine_mount_pack(eng, "i17_high", &high_ref, 10, 100) == FK_OK,
+            "Issue #17h: mount higher-priority PROTECT pack");
+      fk_engine_reset(eng);
+      auto rPrio = typeKeys(eng, "rup wu0");
+      check(rPrio.candidate_count > 0 && std::strcmp(rPrio.candidates[0].text, "筋天") == 0,
+            "Issue #17h: higher-priority TopicPack PROTECT (prio=10) beats lower-priority (prio=1, larger delta)");
+
+      // 2) Multi-segment PROTECT_TOP1 survives BOTH NgramTable (+6.0 opposing edge) AND user_db_ boost!
+      check(fk_engine_load_ngram_table(eng, &ng_ref) == FK_OK,
+            "Issue #17h: load opposing NgramTable");
+      fk_engine_import_user_boost(eng, "zh", "ji3rup wu0 cp3cl3", "我今天很好", 20u);
+      fk_engine_reset(eng);
+      auto rBigramProt = typeKeys(eng, "ji3rup wu0 cp3cl3");
+      check(rBigramProt.candidate_count > 0 &&
+                std::strcmp(rBigramProt.candidates[0].text, "我筋天很好") == 0,
+            "Issue #17h: multi-segment PROTECT_TOP1 survives opposing Bigram (+6.0) & user_db boost");
+      fk_engine_clear_ngram_table(eng);
+      fk_engine_remove_user_boost(eng, "zh", "ji3rup wu0 cp3cl3", "我今天很好");
+      fk_engine_unmount_pack(eng, "i17_low");
+      fk_engine_unmount_pack(eng, "i17_high");
+
+      // 3) >8-syllable .fkdict fallback still works for 9-syllable sentence
+      check(fk_engine_mount_pack(eng, "i17_long9", &long_ref, 5, 100) == FK_OK,
+            "Issue #17h: mount 9-syllable >kMaximumSpanLength TopicPack");
+      fk_engine_reset(eng);
+      auto rLong9 = typeKeys(eng, "ji3g4vu/ ru4504g42k72jo45;3");
+      check(rLong9.candidate_count > 0 &&
+                std::strcmp(rLong9.candidates[0].text, "我是星際戰神特攻隊長") == 0,
+            "Issue #17h: >8-syllable .fkdict full-sentence fallback matches 9-syllable phrase");
+      fk_engine_unmount_pack(eng, "i17_long9");
+
+      std::remove(kLowProt);
+      std::remove(kHighProt);
+      std::remove(kLongOv);
+      std::remove(kBigramTest);
+    }
+  }
+
   fk_engine_destroy(eng);
   std::printf("\n=== test_keyboard_wander_core summary: %d failures ===\n", g_failures);
   return g_failures == 0 ? 0 : 1;
