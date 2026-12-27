@@ -55,6 +55,8 @@ object EncryptedUserDb {
     const val NS_PINYIN = "py"
     const val NS_CTX1 = "ctx1"
     const val NS_CTX2 = "ctx2"
+    const val NS_ZH_SYL = "zh_syl"
+    const val NS_ZH_CTX = "zh_ctx"
 
     private const val DB_FILE_NAME = "fk_user.db"
     private const val KEY_WRAP_FILE_NAME = "fk_user_db.key.enc"
@@ -807,7 +809,7 @@ object EncryptedUserDb {
         } ?: false
     }
 
-    private fun buildBoostWhere(
+    internal fun buildBoostWhere(
         nsFilter: String?,
         searchQuery: String,
     ): Pair<String, ArrayList<String>> {
@@ -816,13 +818,22 @@ object EncryptedUserDb {
         val clauses = ArrayList<String>()
         val args = ArrayList<String>()
         if (ns != null) {
-            if (ns == "ctx") {
-                clauses.add("(ns = ? OR ns = ?)")
-                args.add(NS_CTX1)
-                args.add(NS_CTX2)
-            } else {
-                clauses.add("ns = ?")
-                args.add(ns)
+            when (ns) {
+                "ctx" -> {
+                    clauses.add("(ns = ? OR ns = ? OR ns = ?)")
+                    args.add(NS_CTX1)
+                    args.add(NS_CTX2)
+                    args.add(NS_ZH_CTX)
+                }
+                NS_ZHUYIN -> {
+                    clauses.add("(ns = ? OR ns = ?)")
+                    args.add(NS_ZHUYIN)
+                    args.add(NS_ZH_SYL)
+                }
+                else -> {
+                    clauses.add("ns = ?")
+                    args.add(ns)
+                }
             }
         }
         if (q.isNotEmpty()) {
@@ -915,6 +926,71 @@ object EncryptedUserDb {
                             count = c.getInt(3).coerceAtLeast(1),
                         ),
                     )
+                }
+            }
+            out
+        } ?: emptyList()
+    }
+
+    /**
+     * Pure helper building (reading_key, phrase) lookup pairs for `zh_ctx` contextual single-char
+     * bigram chains given a multi-character candidate [phrase] and its Bopomofo reading [rawReading].
+     * Uses codepoint iteration so CJK Extension B-F surrogate pairs are handled safely.
+     */
+    internal fun buildContextualChainPairs(
+        phrase: String,
+        rawReading: String,
+    ): List<Pair<String, String>> {
+        val normReading = AutoDictLearner.normalizeReadingForPhrase(rawReading) ?: return emptyList()
+        val syls = normReading.split('-')
+        if (syls.size < 2) return emptyList()
+        val chars = ArrayList<String>(syls.size)
+        var i = 0
+        while (i < phrase.length) {
+            val cp = Character.codePointAt(phrase, i)
+            val step = Character.charCount(cp)
+            chars.add(phrase.substring(i, i + step))
+            i += step
+        }
+        if (chars.size != syls.size) return emptyList()
+        val pairs = ArrayList<Pair<String, String>>(chars.size - 1)
+        for (idx in 1 until chars.size) {
+            pairs.add("${chars[idx - 1]}\u001f${syls[idx]}" to chars[idx])
+        }
+        return pairs
+    }
+
+    /**
+     * Queries all `zh_ctx` bigram links in [selection_boost] that participate in recalling
+     * [phrase] under [rawReading], enabling long-press candidate forget for contextual chains.
+     */
+    fun queryContextualChainBoosts(
+        context: Context,
+        phrase: String,
+        rawReading: String,
+    ): List<BoostEntry> {
+        val pairs = buildContextualChainPairs(phrase, rawReading)
+        if (pairs.isEmpty()) return emptyList()
+        return withEncryptedDb(context) { db, _ ->
+            val out = ArrayList<BoostEntry>(pairs.size)
+            val seen = HashSet<String>(pairs.size)
+            for ((key, targetChar) in pairs) {
+                if (!seen.add("$key\u0000$targetChar")) continue
+                db.rawQuery(
+                    "SELECT ns, reading_key, phrase, boost_count FROM selection_boost " +
+                        "WHERE ns = ? AND reading_key = ? AND phrase = ? LIMIT 1",
+                    arrayOf(NS_ZH_CTX, key, targetChar),
+                ).use { c ->
+                    if (c.moveToFirst()) {
+                        out.add(
+                            BoostEntry(
+                                ns = c.getString(0),
+                                key = c.getString(1),
+                                phrase = c.getString(2),
+                                count = c.getInt(3).coerceAtLeast(1),
+                            ),
+                        )
+                    }
                 }
             }
             out

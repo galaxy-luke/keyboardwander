@@ -85,6 +85,7 @@ int main(int argc, char** argv) {
   std::string sh_path = out_dir + "/fk_shorthand.fkdict";
   std::string en_path = out_dir + "/fk_symspell_en.fkdict";
   std::string assoc_path = out_dir + "/associated-phrases-v2.txt";
+  std::string opencc_dir = out_dir + "/opencc";
 
   fk_config_t cfg{};
   cfg.struct_size = sizeof(cfg);
@@ -93,6 +94,7 @@ int main(int argc, char** argv) {
   cfg.shorthand_dict = fk_asset_ref_t{sh_path.c_str(), -1, 0, 0};
   cfg.symspell_en_dict = fk_asset_ref_t{en_path.c_str(), -1, 0, 0};
   cfg.assoc_phrases = fk_asset_ref_t{assoc_path.c_str(), -1, 0, 0};
+  cfg.opencc_data_dir = opencc_dir.c_str();
 
   fk_engine_t* eng = nullptr;
   check(fk_engine_create(&cfg, &eng) == FK_OK && eng != nullptr, "engine create");
@@ -1670,6 +1672,204 @@ int main(int argc, char** argv) {
     auto rMultiTonelessSpace = sendKey(eng, FK_KEY_SPACE, ' ', lv2);
     check(rMultiTonelessSpace.invalid_syllable_alert == 0u,
           "Issue #14: multi-syllable valid toneless tail (你好ㄏㄣ) + Space does not falsely alert");
+  }
+
+  // Contextual single-character bigram chain learning (蔡峰維 vs 菜封為, zero over-suggestion):
+  {
+    fk_engine_reset(eng);
+    fk_engine_set_armor_mode(eng, 0);
+    fk_engine_set_user_db_mode(eng, 2u);
+    fk_engine_clear_user_boosts(eng);
+    fk_engine_set_preceding_context(eng, "", 0);
+
+    // Baseline BEFORE learning: ㄘㄞˋㄈㄥㄨㄟˊ (h94z/ jo6) falls back to 菜封為 (菜 + 封為)
+    auto rBefore = typeKeys(eng, "h94z/ jo6");
+    check(rBefore.candidate_count > 0 && std::strcmp(rBefore.candidates[0].text, "菜封為") == 0,
+          "CtxChain baseline: ㄘㄞˋㄈㄥㄨㄟˊ initially yields 菜封為 before learning");
+
+    // Helper to pick an exact candidate by text (without wiping preceding_prev1_!)
+    auto selectText = [&](const char* keys, const char* target) -> bool {
+      auto r = typeKeys(eng, keys);
+      for (uint32_t i = 0; i < r.candidate_count; ++i) {
+        if (std::strcmp(r.candidates[i].text, target) == 0) {
+          auto sel = sendKey(eng, FK_KEY_SELECT_CANDIDATE, i);
+          return sel.committed_len > 0 && std::strcmp(sel.committed_text, target) == 0;
+        }
+      }
+      return false;
+    };
+
+    // User types 蔡, 峰, 維 one syllable at a time in the same field (exact real-world scenario!)
+    fk_engine_reset(eng);
+    check(selectText("h94", "蔡"), "CtxChain: commit single char 蔡 (ㄘㄞˋ)");
+    check(selectText("z/ ", "峰"), "CtxChain: commit single char 峰 (ㄈㄥ)");
+    check(selectText("jo6", "維"), "CtxChain: commit single char 維 (ㄨㄟˊ)");
+
+    // Clear preceding context (simulating starting a brand-new message later)
+    fk_engine_set_preceding_context(eng, "", 0);
+    fk_engine_reset(eng);
+
+    // 1. Continuous ㄘㄞˋㄈㄥㄨㄟˊ now promotes 蔡峰維 to #1 and keeps 菜封為 as #2 fallback!
+    auto rAfter = typeKeys(eng, "h94z/ jo6");
+    check(rAfter.candidate_count >= 2u &&
+              std::strcmp(rAfter.candidates[0].text, "蔡峰維") == 0 &&
+              std::strcmp(rAfter.candidates[1].text, "菜封為") == 0,
+          "CtxChain: continuous ㄘㄞˋㄈㄥㄨㄟˊ promotes 蔡峰維 (#1) and preserves 菜封為 (#2)");
+
+    // 2. Embedded in a longer sentence: 我是蔡峰維 (ji3g4h94z/ jo6) resolves cleanly!
+    fk_engine_reset(eng);
+    auto rSentence = typeKeys(eng, "ji3g4h94z/ jo6");
+    check(rSentence.candidate_count >= 2u &&
+              std::strcmp(rSentence.candidates[0].text, "我是蔡峰維") == 0 &&
+              std::strcmp(rSentence.candidates[1].text, "我是菜封為") == 0,
+          "CtxChain: longer sentence 我是ㄘㄞˋㄈㄥㄨㄟˊ resolves to 我是蔡峰維 (#1) / 我是菜封為 (#2)");
+
+    // 3. Zero over-suggestion: unrelated sentence 菜很好吃 (h94cp3cl3t ) MUST NOT become 蔡很好吃!
+    fk_engine_reset(eng);
+    auto rTasty = typeKeys(eng, "h94cp3cl3t ");
+    check(rTasty.candidate_count > 0 &&
+              std::strcmp(rTasty.candidates[0].text, "菜很好吃") == 0,
+          "CtxChain anti-pollution: ㄘㄞˋㄏㄣˇㄏㄠˇㄔ stays 菜很好吃 (never mutates to 蔡很好吃)");
+
+    // 4. Never breaks real 2-char dictionary words: 蔬菜 (gj h94), 颱風 (w96z/ ), 以為 (u3jo6), 封為 (z/ jo6)
+    fk_engine_reset(eng);
+    auto rVeg = typeKeys(eng, "gj h94");
+    check(rVeg.candidate_count > 0 && std::strcmp(rVeg.candidates[0].text, "蔬菜") == 0,
+          "CtxChain anti-pollution: ㄕㄨㄘㄞˋ stays 蔬菜");
+    fk_engine_reset(eng);
+    auto rTyphoon = typeKeys(eng, "w96z/ ");
+    check(rTyphoon.candidate_count > 0 && std::strcmp(rTyphoon.candidates[0].text, "颱風") == 0,
+          "CtxChain anti-pollution: ㄊㄞˊㄈㄥ stays 颱風");
+    fk_engine_reset(eng);
+    auto rThink = typeKeys(eng, "u3jo6");
+    check(rThink.candidate_count > 0 && std::strcmp(rThink.candidates[0].text, "以為") == 0,
+          "CtxChain anti-pollution: ㄧˇㄨㄟˊ stays 以為");
+    fk_engine_reset(eng);
+    auto rFengWei = typeKeys(eng, "z/ jo6");
+    check(rFengWei.candidate_count >= 2u &&
+              std::strcmp(rFengWei.candidates[0].text, "封為") == 0 &&
+              std::strcmp(rFengWei.candidates[1].text, "峰維") == 0,
+          "CtxChain anti-pollution: standalone ㄈㄥㄨㄟˊ keeps 封為 (#1) and offers 峰維 (#2)");
+
+    // 5. Coexistence: even if user later picks 風 twice on standalone ㄈㄥ so 風 outranks 峰,
+    //    continuous ㄘㄞˋㄈㄥㄨㄟˊ STILL produces 蔡峰維 via zh_ctx("蔡","ㄈㄥ") -> 峰!
+    fk_engine_reset(eng);
+    check(selectText("z/ ", "風"), "CtxChain coexistence: pick 風 #1");
+    fk_engine_reset(eng);
+    check(selectText("z/ ", "風"), "CtxChain coexistence: pick 風 #2");
+    fk_engine_reset(eng);
+    auto rStandaloneFeng = typeKeys(eng, "z/ ");
+    check(rStandaloneFeng.candidate_count > 0 &&
+              std::strcmp(rStandaloneFeng.candidates[0].text, "風") == 0,
+          "CtxChain coexistence: standalone ㄈㄥ returns to 風 (#1)");
+    fk_engine_reset(eng);
+    auto rStillName = typeKeys(eng, "h94z/ jo6");
+    check(rStillName.candidate_count > 0 &&
+              std::strcmp(rStillName.candidates[0].text, "蔡峰維") == 0,
+          "CtxChain coexistence: continuous ㄘㄞˋㄈㄥㄨㄟˊ STILL yields 蔡峰維 despite 風 leading ㄈㄥ");
+
+    // 6. Armor Mode freezes both lookup and recording cleanly
+    fk_engine_set_armor_mode(eng, 1);
+    fk_engine_reset(eng);
+    auto rArmor = typeKeys(eng, "h94z/ jo6");
+    check(rArmor.candidate_count > 0 && std::strcmp(rArmor.candidates[0].text, "菜封為") == 0,
+          "CtxChain privacy: Armor Mode disables contextual chain recall (reverts to 菜封為)");
+    fk_engine_set_armor_mode(eng, 0);
+
+    // 7. Competing-prefix backtracking: 蔡->封 (count=2) MUST NOT dead-end 蔡->峰->維 (count=1)
+    fk_engine_clear_user_boosts(eng);
+    fk_engine_set_preceding_context(eng, "", 0);
+    fk_engine_reset(eng);
+    check(selectText("h94", "蔡") && selectText("z/ ", "封"), "CtxChain backtrack: commit 蔡+封 #1");
+    fk_engine_set_preceding_context(eng, "", 0);
+    fk_engine_reset(eng);
+    check(selectText("h94", "蔡") && selectText("z/ ", "封"), "CtxChain backtrack: commit 蔡+封 #2");
+    fk_engine_set_preceding_context(eng, "", 0);
+    fk_engine_reset(eng);
+    check(selectText("h94", "蔡") && selectText("z/ ", "峰") && selectText("jo6", "維"),
+          "CtxChain backtrack: commit 蔡+峰+維 #1");
+    fk_engine_set_preceding_context(eng, "", 0);
+    fk_engine_reset(eng);
+    auto rBacktrack = typeKeys(eng, "h94z/ jo6");
+    check(rBacktrack.candidate_count >= 2u &&
+              std::strcmp(rBacktrack.candidates[0].text, "蔡峰維") == 0 &&
+              std::strcmp(rBacktrack.candidates[1].text, "菜封為") == 0,
+          "CtxChain backtrack: bounded DFS backtracks past dead-end 蔡->封 to recall 蔡峰維 (#1) & 菜封為 (#2)");
+
+    // 8. Rare/uncommon character reachability (no over-rendering / no candidate truncation)
+    fk_engine_reset(eng);
+    auto rFengAfterCommon = typeKeys(eng, "z/ ");
+    check(hasCandidate(rFengAfterCommon, "峯") && hasCandidate(rFengAfterCommon, "封") &&
+              hasCandidate(rFengAfterCommon, "風") && hasCandidate(rFengAfterCommon, "峰"),
+          "CtxChain rare-char: single-syllable ㄈㄥ keeps rare 峯 and all common chars reachable");
+    fk_engine_reset(eng);
+    auto rWeiAfterCommon = typeKeys(eng, "jo6");
+    check(hasCandidate(rWeiAfterCommon, "幃") && hasCandidate(rWeiAfterCommon, "為") &&
+              hasCandidate(rWeiAfterCommon, "維"),
+          "CtxChain rare-char: single-syllable ㄨㄟˊ keeps rare 幃 and all common chars reachable");
+
+    fk_engine_clear_user_boosts(eng);
+    fk_engine_set_preceding_context(eng, "", 0);
+    fk_engine_reset(eng);
+    check(selectText("h94", "蔡") && selectText("z/ ", "峯") && selectText("jo6", "幃"),
+          "CtxChain rare-char: commit rare chain 蔡+峯+幃");
+    fk_engine_set_preceding_context(eng, "", 0);
+    fk_engine_reset(eng);
+    auto rRareChain = typeKeys(eng, "h94z/ jo6");
+    check(rRareChain.candidate_count >= 2u &&
+              std::strcmp(rRareChain.candidates[0].text, "蔡峯幃") == 0 &&
+              std::strcmp(rRareChain.candidates[1].text, "菜封為") == 0,
+          "CtxChain rare-char: continuous ㄘㄞˋㄈㄥㄨㄟˊ recalls rare 蔡峯幃 (#1) while preserving 菜封為 (#2)");
+
+    // 9. Toneless non-Tone-1 single-char commits (ㄌㄞ -> 賴, ㄨㄟ -> 維) still record zh_syl/zh_ctx
+    fk_engine_clear_user_boosts(eng);
+    fk_engine_set_preceding_context(eng, "", 0);
+    fk_engine_reset(eng);
+    check(selectText("x9", "賴") && selectText("z/ ", "峰") && selectText("jo", "維"),
+          "CtxChain toneless: commit 賴(ㄌㄞ) + 峰(ㄈㄥ) + 維(ㄨㄟ) without explicit tones");
+    fk_engine_set_preceding_context(eng, "", 0);
+    fk_engine_reset(eng);
+    auto rTonelessChain = typeKeys(eng, "x94z/ jo6");
+    check(rTonelessChain.candidate_count >= 2u &&
+              std::strcmp(rTonelessChain.candidates[0].text, "賴峰維") == 0,
+          "CtxChain toneless: continuous ㄌㄞˋㄈㄥㄨㄟˊ recalls 賴峰維 (#1)");
+
+    // 10. OpenCC Simplified mode (FK_OPENCC_TW_TO_S): commit 张+伟+杰 -> continuous recalls 张伟杰
+    fk_engine_clear_user_boosts(eng);
+    fk_engine_set_preceding_context(eng, "", 0);
+    fk_engine_set_opencc_mode(eng, FK_OPENCC_TW_TO_S);
+    fk_engine_reset(eng);
+    check(selectText("5; ", "张") && selectText("jo3", "伟") && selectText("ru,6", "杰"),
+          "CtxChain OpenCC Simp: commit 张 + 伟 + 杰 one-by-one in Simplified mode");
+    fk_engine_set_preceding_context(eng, "", 0);
+    fk_engine_reset(eng);
+    auto rSimpChain = typeKeys(eng, "5; jo3ru,6");
+    check(rSimpChain.candidate_count >= 1u &&
+              std::strcmp(rSimpChain.candidates[0].text, "张伟杰") == 0,
+          "CtxChain OpenCC Simp: continuous ㄓㄤㄨㄟˇㄐㄧㄝˊ recalls 张伟杰 (#1)");
+    fk_engine_set_opencc_mode(eng, FK_OPENCC_OFF);
+
+    // 11. Mid-syllable no-flicker + removing zh_ctx immediately restores baseline
+    fk_engine_clear_user_boosts(eng);
+    fk_engine_set_preceding_context(eng, "", 0);
+    fk_engine_reset(eng);
+    check(selectText("h94", "蔡") && selectText("z/ ", "峰") && selectText("jo6", "維"),
+          "CtxChain mid-syl: commit 蔡+峰+維");
+    fk_engine_set_preceding_context(eng, "", 0);
+    fk_engine_reset(eng);
+    auto rMidSyl = typeKeys(eng, "ji3g4h94z/ jo62");  // 我是蔡峰維 + incomplete ㄉ
+    check(rMidSyl.candidate_count >= 1u &&
+              std::string(rMidSyl.candidates[0].text).rfind("我是蔡峰維", 0) == 0,
+          "CtxChain mid-syl: unfinished trailing ㄉ preserves 我是蔡峰維 prefix without flicker");
+    fk_engine_remove_user_boost(eng, "zh_ctx", "蔡\x1fㄈㄥ", "峰");
+    fk_engine_remove_user_boost(eng, "zh_ctx", "峰\x1fㄨㄟˊ", "維");
+    fk_engine_reset(eng);
+    auto rAfterForget = typeKeys(eng, "h94z/ jo6");
+    check(rAfterForget.candidate_count >= 1u &&
+              std::strcmp(rAfterForget.candidates[0].text, "菜封為") == 0,
+          "CtxChain forget: removing zh_ctx links immediately restores 菜封為 (#1)");
+
+    fk_engine_clear_user_boosts(eng);
   }
 
   fk_engine_destroy(eng);

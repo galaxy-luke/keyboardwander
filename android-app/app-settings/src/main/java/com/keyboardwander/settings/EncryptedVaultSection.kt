@@ -862,7 +862,14 @@ class EncryptedVaultSection(
             )
             return
         }
-        val nsLabel = mapOf("zh" to "注音", "py" to "拼音", "ctx1" to "聯想1", "ctx2" to "聯想2")
+        val nsLabel = mapOf(
+            "zh" to "注音",
+            "zh_syl" to "單字",
+            "zh_ctx" to "連字",
+            "py" to "拼音",
+            "ctx1" to "聯想1",
+            "ctx2" to "聯想2",
+        )
         for (item in items) {
             val row = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL

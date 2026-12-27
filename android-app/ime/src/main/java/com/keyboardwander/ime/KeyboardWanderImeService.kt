@@ -3259,10 +3259,9 @@ class KeyboardWanderImeService : InputMethodService() {
     private fun syncPrecedingContextForFirstKey(isZhuyinMode: Boolean) {
         if (hasActiveComposing) return
         val eng = engine ?: return
-        if (!SegmentEditUiHelper.shouldReadPrecedingContext(
+        if (!SegmentEditUiHelper.canSyncLocalPrecedingContext(
                 hasActiveComposing = hasActiveComposing,
                 isZhuyinMode = isZhuyinMode,
-                featureEnabled = prefs.zhuyinFirstSymbolContextAssoc,
                 isPasswordField = isPasswordField,
                 armorActive = armorActive,
                 learningBlocked = isLearningBlocked(),
@@ -3271,15 +3270,25 @@ class KeyboardWanderImeService : InputMethodService() {
             eng.setPrecedingContext("")
             return
         }
+        val canReadExternalEditor = SegmentEditUiHelper.shouldReadPrecedingContext(
+            hasActiveComposing = hasActiveComposing,
+            isZhuyinMode = isZhuyinMode,
+            featureEnabled = prefs.zhuyinFirstSymbolContextAssoc,
+            isPasswordField = isPasswordField,
+            armorActive = armorActive,
+            learningBlocked = isLearningBlocked(),
+        )
         val rawBefore = if (translateModeActive) {
             translateSourceBuf.takeLast(6).toString()
         } else if (lastCommittedTailValid) {
             lastCommittedTail
-        } else {
+        } else if (canReadExternalEditor) {
             currentInputConnection?.getTextBeforeCursor(6, 0)?.toString().orEmpty().also {
                 lastCommittedTail = if (it.length > 6) it.takeLast(6) else it
                 lastCommittedTailValid = true
             }
+        } else {
+            ""
         }
         eng.setPrecedingContext(rawBefore)
     }
@@ -6622,13 +6631,14 @@ class KeyboardWanderImeService : InputMethodService() {
             showFloatingToast("請在注音組字時長按候選詞", autoDismissMs = 2_000L)
             return true
         }
-        // Snapshot composing reading on main thread before jumping to dbExecutor.
+        // Snapshot composing reading & Simplified flag on main thread before jumping to dbExecutor.
         val canLearnFromReading = hasActiveComposing && mode != KeyboardMode.QWERTY_EN
         val snapshotReading = if (canLearnFromReading) {
             currentSegmentedReading.ifEmpty { currentReadingText }
         } else {
             ""
         }
+        val snapshotSimplified = simplifiedMode
         dbExecutor.execute {
             if (isLearningBlocked() || isPasswordField || !isUserUnlockedSafe() || isDeviceLockedSafe()) {
                 return@execute
@@ -6642,6 +6652,28 @@ class KeyboardWanderImeService : InputMethodService() {
                 context = this,
                 phrase = phrase,
             )
+            val chainLookupPhrase = if (snapshotSimplified && canLearnFromReading) {
+                engine?.convertText(NativeCoreEngine.OPENCC_S_TO_TW, phrase)?.ifEmpty { phrase } ?: phrase
+            } else {
+                phrase
+            }
+            val tradSingleBoostMatches = if (chainLookupPhrase != phrase) {
+                EncryptedUserDb.queryBoostsExactPhrase(
+                    context = this,
+                    phrase = chainLookupPhrase,
+                ).filter { it.ns == EncryptedUserDb.NS_ZH_SYL || it.ns == EncryptedUserDb.NS_ZH_CTX }
+            } else {
+                emptyList()
+            }
+            val chainMatches = if (canLearnFromReading && snapshotReading.isNotEmpty()) {
+                EncryptedUserDb.queryContextualChainBoosts(
+                    context = this,
+                    phrase = chainLookupPhrase,
+                    rawReading = snapshotReading,
+                )
+            } else {
+                emptyList()
+            }
             val allPhraseMatches = EncryptedUserDb.queryUserPhrasesExactPhrase(
                 context = this,
                 phrase = phrase,
@@ -6650,9 +6682,15 @@ class KeyboardWanderImeService : InputMethodService() {
                 (entry.source == EncryptedUserDb.SOURCE_AUTO || entry.source == EncryptedUserDb.SOURCE_MANUAL) &&
                     (normalizedReading == null || entry.reading == normalizedReading)
             }
-            if (boostMatches.isNotEmpty() || removablePhraseMatches.isNotEmpty()) {
+            val allBoostsToRemove = if (tradSingleBoostMatches.isEmpty() && chainMatches.isEmpty()) {
+                boostMatches
+            } else {
+                (boostMatches + tradSingleBoostMatches + chainMatches)
+                    .distinctBy { Triple(it.ns, it.key, it.phrase) }
+            }
+            if (allBoostsToRemove.isNotEmpty() || removablePhraseMatches.isNotEmpty()) {
                 var removedBoosts = 0
-                for (m in boostMatches) {
+                for (m in allBoostsToRemove) {
                     if (EncryptedUserDb.deleteBoost(this, m.ns, m.key, m.phrase)) {
                         engine?.removeUserBoost(m.ns, m.key, m.phrase)
                         removedBoosts++

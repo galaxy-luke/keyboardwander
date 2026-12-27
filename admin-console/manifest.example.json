@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2026122701,
-  "published_at": "2026-12-27T02:55:00Z",
+  "manifest_version": 2026122702,
+  "published_at": "2026-12-27T05:35:00Z",
   "app_release": {
-    "android_latest": "1.5.51",
+    "android_latest": "1.5.52",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -11,11 +11,11 @@
   },
   "announcements": [
     {
-      "id": "ann-2026-12-27-v1551",
+      "id": "ann-2026-12-27-v1552",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.51：補齊離線語音模型 6 GB / 8 GB RAM 選用建議與全鍵盤 36 點智慧檢測",
-      "body_zh_hant": "於基本設定、進階離線 AI 模型卡片與鍵盤內下載引導明確標示離線語音記憶體建議（6 GB RAM 以下優先安裝中階 Zipformer-CTC ~350 MB；8 GB RAM 以上可選用旗艦 FireRedASR2-CTC ~740 MB，執行約佔 820 MB RAM），保留 45 秒熱待機與全鍵盤隨機 36 點智慧檢測。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.52：逐字輸入上下文鏈記憶（單字記憶＋連打辨識，零過度建議、完整保留冷僻字）",
+      "body_zh_hant": "新增注音單字音節記憶（zh_syl）與上下文連字鏈（zh_ctx）：逐字輸入人名或專有名詞（如 蔡→峰→維）後，日後連續輸入注音（含內嵌於長句或簡體輸出模式）即可直接辨識並保留原預設候選於次順位；絕不拆壞現有詞彙、絕不誤改無關句子，亦不截斷冷僻字候選，並支援候選詞長按一鍵忘記與加密保險庫單字／連字標籤檢視。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }

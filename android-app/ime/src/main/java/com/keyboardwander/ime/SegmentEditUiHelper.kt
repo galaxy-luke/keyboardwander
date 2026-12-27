@@ -82,6 +82,21 @@ internal object SegmentEditUiHelper {
         !hasActiveComposing && isZhuyinMode && featureEnabled &&
             !isPasswordField && !armorActive && !learningBlocked
 
+    /**
+     * Safety gate for passing our own in-memory [lastCommittedTail] to the native engine for
+     * contextual single-character bigram chain learning (`zh_ctx`) even when external editor
+     * text inspection for first-symbol association is turned off. Still strictly blocked in
+     * password fields, Armor Mode, incognito, or non-Zhuyin layouts.
+     */
+    fun canSyncLocalPrecedingContext(
+        hasActiveComposing: Boolean,
+        isZhuyinMode: Boolean,
+        isPasswordField: Boolean,
+        armorActive: Boolean,
+        learningBlocked: Boolean,
+    ): Boolean =
+        !hasActiveComposing && isZhuyinMode && !isPasswordField && !armorActive && !learningBlocked
+
     fun shouldUseConfirmCard(
         segmentEditActive: Boolean,
         candidateMetas: List<NativeCoreEngine.CandidateMeta>,

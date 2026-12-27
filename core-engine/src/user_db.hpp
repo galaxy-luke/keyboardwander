@@ -22,6 +22,9 @@ enum class UserDbMode : uint32_t {
 // Stage 1 drops in SqlCipherUserDb behind this exact interface (and adapts rime::Db).
 class IUserDb {
  public:
+  static constexpr const char* kNsZhSyl = "zh_syl";
+  static constexpr const char* kNsZhCtx = "zh_ctx";
+
   virtual ~IUserDb() = default;
 
   virtual UserDbMode mode() const = 0;
@@ -55,6 +58,9 @@ class IUserDb {
   // Returns up to max_results (phrase, count) pairs matching exact (ns, key), sorted by count desc.
   virtual std::vector<std::pair<std::string, uint32_t>> queryByNsKey(
       const std::string& ns, const std::string& key, size_t max_results) const = 0;
+
+  // Fast O(1) presence check for an indexed namespace (e.g. skip chain search when zh_ctx is empty).
+  virtual bool hasAnyInNs(const std::string& ns) const = 0;
 
   // Removes one persisted/learned boost entry (no-op when frozen or absent).
   virtual bool removeSelection(const std::string& ns, const std::string& key,
@@ -90,6 +96,7 @@ class InMemoryUserDb final : public IUserDb {
     } else {
       evictIfNeeded();
       counts_.emplace(std::move(k), 1u);
+      if (ns == kNsZhCtx) ++zh_ctx_entry_count_;
     }
     updateCtxIndex(ns, key, phrase, new_cnt);
     if (pending_queue_.size() >= kMaxPendingEvents) {
@@ -116,6 +123,7 @@ class InMemoryUserDb final : public IUserDb {
     }
     if (counts_.size() >= kMaxEntries) evictIfNeeded();
     counts_.emplace(std::move(k), count);
+    if (ns == kNsZhCtx) ++zh_ctx_entry_count_;
     updateCtxIndex(ns, key, phrase, count);
   }
 
@@ -166,6 +174,11 @@ class InMemoryUserDb final : public IUserDb {
     return out;
   }
 
+  bool hasAnyInNs(const std::string& ns) const override {
+    if (ns == kNsZhCtx) return zh_ctx_entry_count_ > 0u;
+    return !ctx_index_.empty();
+  }
+
   bool removeSelection(const std::string& ns, const std::string& key,
                        const std::string& phrase) override {
     if (frozen_ || ns.empty() || key.empty() || phrase.empty()) return false;
@@ -177,7 +190,8 @@ class InMemoryUserDb final : public IUserDb {
     auto it = counts_.find(k);
     if (it == counts_.end()) return false;
     counts_.erase(it);
-    if (ns == "ctx1" || ns == "ctx2") {
+    if (ns == kNsZhCtx && zh_ctx_entry_count_ > 0u) --zh_ctx_entry_count_;
+    if (isIndexedNs(ns)) {
       std::string idx_key;
       idx_key.reserve(ns.size() + 1u + key.size());
       idx_key.append(ns).push_back('\x1f');
@@ -204,6 +218,7 @@ class InMemoryUserDb final : public IUserDb {
     counts_.clear();
     ctx_index_.clear();
     pending_queue_.clear();
+    zh_ctx_entry_count_ = 0u;
   }
 
  private:
@@ -213,9 +228,13 @@ class InMemoryUserDb final : public IUserDb {
     std::string phrase;
   };
 
+  static bool isIndexedNs(const std::string& ns) {
+    return ns == "ctx1" || ns == "ctx2" || ns == kNsZhSyl || ns == kNsZhCtx;
+  }
+
   void updateCtxIndex(const std::string& ns, const std::string& key,
                       const std::string& phrase, uint32_t new_cnt) {
-    if (ns != "ctx1" && ns != "ctx2") return;
+    if (!isIndexedNs(ns)) return;
     std::string idx_key;
     idx_key.reserve(ns.size() + 1u + key.size());
     idx_key.append(ns).push_back('\x1f');
@@ -227,7 +246,7 @@ class InMemoryUserDb final : public IUserDb {
         return;
       }
     }
-    if (vec.size() >= 16u) {
+    if (vec.size() >= 24u) {
       auto min_it = std::min_element(vec.begin(), vec.end(),
                                      [](const auto& a, const auto& b) { return a.second < b.second; });
       if (min_it != vec.end() && new_cnt >= min_it->second) {
@@ -240,16 +259,18 @@ class InMemoryUserDb final : public IUserDb {
 
   void rebuildCtxIndexFromCounts() {
     ctx_index_.clear();
+    zh_ctx_entry_count_ = 0u;
     for (const auto& kv : counts_) {
-      if (kv.first.rfind("ctx1\x1f", 0) == 0 || kv.first.rfind("ctx2\x1f", 0) == 0) {
-        size_t p1 = kv.first.find('\x1f');
-        size_t p_last = kv.first.rfind('\x1f');
-        if (p1 != std::string::npos && p_last != std::string::npos && p_last > p1) {
-          std::string ns = kv.first.substr(0, p1);
-          std::string key = kv.first.substr(p1 + 1u, p_last - p1 - 1u);
-          std::string phrase = kv.first.substr(p_last + 1u);
-          updateCtxIndex(ns, key, phrase, kv.second);
-        }
+      size_t p1 = kv.first.find('\x1f');
+      if (p1 == std::string::npos) continue;
+      std::string ns = kv.first.substr(0, p1);
+      if (!isIndexedNs(ns)) continue;
+      if (ns == kNsZhCtx) ++zh_ctx_entry_count_;
+      size_t p_last = kv.first.rfind('\x1f');
+      if (p_last != std::string::npos && p_last > p1) {
+        std::string key = kv.first.substr(p1 + 1u, p_last - p1 - 1u);
+        std::string phrase = kv.first.substr(p_last + 1u);
+        updateCtxIndex(ns, key, phrase, kv.second);
       }
     }
   }
@@ -287,6 +308,7 @@ class InMemoryUserDb final : public IUserDb {
 
   UserDbMode mode_ = UserDbMode::kMemory;
   bool frozen_ = false;
+  size_t zh_ctx_entry_count_ = 0u;
   std::unordered_map<std::string, uint32_t> counts_;
   std::unordered_map<std::string, std::vector<std::pair<std::string, uint32_t>>> ctx_index_;
   std::deque<PendingEvent> pending_queue_;

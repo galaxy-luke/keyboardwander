@@ -244,6 +244,44 @@ class SegmentEditUiHelperTest {
                 learningBlocked = false,
             ),
         )
+        // Local preceding context for zh_ctx stays allowed when first-symbol assoc is off,
+        // but strictly blocked in password/armor/incognito/non-Zhuyin/mid-composing states.
+        assertTrue(
+            SegmentEditUiHelper.canSyncLocalPrecedingContext(
+                hasActiveComposing = false,
+                isZhuyinMode = true,
+                isPasswordField = false,
+                armorActive = false,
+                learningBlocked = false,
+            ),
+        )
+        assertFalse(
+            SegmentEditUiHelper.canSyncLocalPrecedingContext(
+                hasActiveComposing = false,
+                isZhuyinMode = true,
+                isPasswordField = true,
+                armorActive = false,
+                learningBlocked = false,
+            ),
+        )
+        assertFalse(
+            SegmentEditUiHelper.canSyncLocalPrecedingContext(
+                hasActiveComposing = false,
+                isZhuyinMode = true,
+                isPasswordField = false,
+                armorActive = true,
+                learningBlocked = false,
+            ),
+        )
+        assertFalse(
+            SegmentEditUiHelper.canSyncLocalPrecedingContext(
+                hasActiveComposing = false,
+                isZhuyinMode = true,
+                isPasswordField = false,
+                armorActive = false,
+                learningBlocked = true,
+            ),
+        )
     }
 
     @Test

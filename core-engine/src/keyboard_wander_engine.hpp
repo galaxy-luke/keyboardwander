@@ -94,6 +94,12 @@ class KeyboardWanderEngine {
     std::string value;
   };
 
+  struct WalkSegment {
+    size_t start = 0;
+    size_t len = 0;
+    std::string value;
+  };
+
   struct TrackRResult {
     bool valid = false;
     bool has_consonant_reversal = false;
@@ -119,6 +125,11 @@ class KeyboardWanderEngine {
   void evaluateHalfTonedRescue(double base_score, bool base_has_multichar,
                                const std::string& base_sentence,
                                std::vector<CandItem>* out_cands) const;
+  bool buildContextualChainCandidate(const std::vector<std::string>& readings,
+                                     const std::vector<WalkSegment>& segments,
+                                     std::string* out_sentence,
+                                     bool* out_promote_top1);
+  std::string toTraditionalIfSimplifiedMode(const std::string& s);
   void applySavedOverridesToGrid();
   void recordCommitLearning(const std::string& committed, const std::string& first_sym_hint,
                             bool skip_global_zh = false);

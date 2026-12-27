@@ -1254,6 +1254,38 @@ class KeyboardWanderIpcUnitTest {
         assertEquals(46, v26Explicit46.bottomOffsetDp)
     }
 
+    @Test
+    fun encryptedUserDb_buildBoostWhereAndContextualChainPairsCoverZhSylAndZhCtx() {
+        val (zhWhere, zhArgs) = EncryptedUserDb.buildBoostWhere("zh", "")
+        assertEquals("WHERE (ns = ? OR ns = ?)", zhWhere)
+        assertEquals(listOf(EncryptedUserDb.NS_ZHUYIN, EncryptedUserDb.NS_ZH_SYL), zhArgs)
+
+        val (ctxWhere, ctxArgs) = EncryptedUserDb.buildBoostWhere("ctx", "蔡")
+        assertEquals("WHERE (ns = ? OR ns = ? OR ns = ?) AND (phrase LIKE ? ESCAPE '\\' OR reading_key LIKE ? ESCAPE '\\')", ctxWhere)
+        assertEquals(
+            listOf(EncryptedUserDb.NS_CTX1, EncryptedUserDb.NS_CTX2, EncryptedUserDb.NS_ZH_CTX, "%蔡%", "%蔡%"),
+            ctxArgs,
+        )
+
+        val pairs = EncryptedUserDb.buildContextualChainPairs("蔡峰維", "ㄘㄞˋ|ㄈㄥ|ㄨㄟˊ")
+        assertEquals(
+            listOf(
+                "蔡\u001fㄈㄥ" to "峰",
+                "峰\u001fㄨㄟˊ" to "維",
+            ),
+            pairs,
+        )
+        // Neutral tone canonicalization + longer sentence
+        val sentPairs = EncryptedUserDb.buildContextualChainPairs("我是蔡峰維", "ㄨㄛˇ|ㄕˋ|ㄘㄞˋ|ㄈㄥ|ㄨㄟˊ")
+        assertEquals(4, sentPairs.size)
+        assertEquals("蔡\u001fㄈㄥ" to "峰", sentPairs[2])
+        assertEquals("峰\u001fㄨㄟˊ" to "維", sentPairs[3])
+
+        // Mismatched syllable count or single char yields empty
+        assertTrue(EncryptedUserDb.buildContextualChainPairs("蔡", "ㄘㄞˋ").isEmpty())
+        assertTrue(EncryptedUserDb.buildContextualChainPairs("蔡峰維", "ㄘㄞˋ|ㄈㄥ").isEmpty())
+    }
+
     private fun contrastRatio(fg: Int, bg: Int): Double {
         val l1 = relativeLuminance(fg)
         val l2 = relativeLuminance(bg)

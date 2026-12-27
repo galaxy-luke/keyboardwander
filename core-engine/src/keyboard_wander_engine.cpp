@@ -1502,6 +1502,8 @@ void KeyboardWanderEngine::rebuildCandidates() {
   bool track_a_has_multichar_node = false;
   bool track_a_tail_is_multichar = false;
   size_t track_a_syl_count = 0;
+  bool track_a_pushed_temp = false;
+  std::vector<WalkSegment> track_a_segments;
   std::vector<std::string> full_tail_cands;
 
   if (!track_a_broken_) {
@@ -1564,6 +1566,7 @@ void KeyboardWanderEngine::rebuildCandidates() {
         pushed_temp = true;
       }
     }
+    track_a_pushed_temp = pushed_temp;
     if (grid_->length() > 0 &&
         (reading_buf_.isEmpty() || pushed_temp || no_toneless_shorthand_ || any_tone_typed_)) {
       auto walk = grid_->walk();
@@ -1593,6 +1596,18 @@ void KeyboardWanderEngine::rebuildCandidates() {
           active_reading_key_ = std::move(bi_reading_key);
           active_seg_utf16_start_ = 0;
           active_seg_utf16_end_ = 0;
+          track_a_segments.clear();
+          track_a_segments.reserve(bi_prefix_by_end.size());
+          for (size_t k = 1; k < bi_prefix_by_end.size(); ++k) {
+            size_t prev_pos = bi_prefix_by_end[k - 1].first;
+            size_t cur_pos = bi_prefix_by_end[k].first;
+            const std::string& prev_txt = bi_prefix_by_end[k - 1].second;
+            const std::string& cur_txt = bi_prefix_by_end[k].second;
+            if (cur_pos > prev_pos && cur_txt.size() >= prev_txt.size()) {
+              track_a_segments.push_back(
+                  WalkSegment{prev_pos, cur_pos - prev_pos, cur_txt.substr(prev_txt.size())});
+            }
+          }
           auto raw_tails = grid_->candidatesAt(grid_->length());
           const size_t total_grid_len = grid_->length();
           for (const auto& c : raw_tails) {
@@ -1622,7 +1637,10 @@ void KeyboardWanderEngine::rebuildCandidates() {
         std::vector<std::pair<size_t, std::string>> prefix_by_end;
         prefix_by_end.emplace_back(0, "");
         size_t pos_acc = 0;
+        track_a_segments.clear();
+        track_a_segments.reserve(walk.nodes.size());
         for (const auto& node : walk.nodes) {
+          track_a_segments.push_back(WalkSegment{pos_acc, node->spanningLength(), node->value()});
           track_a_sentence += node->value();
           track_a_total_score += node->score();
           pos_acc += node->spanningLength();
@@ -1662,6 +1680,13 @@ void KeyboardWanderEngine::rebuildCandidates() {
         }
         }
       }
+    } else {
+      // Preserve single toneless reading (e.g. ㄌㄞ/賴, ㄌㄧㄤ/梁, ㄌㄩ/呂, ㄇㄧㄣ/民 which have no Tone-1 char)
+      // so committing directly from toneless_cands can still resolve canonical zh_syl/zh_ctx reading.
+      active_walk_sentence_.clear();
+      active_reading_key_ = reading_buf_.isEmpty() ? "" : reading_buf_.composedString();
+      active_seg_utf16_start_ = 0;
+      active_seg_utf16_end_ = 0;
     }
     if (pushed_temp) {
       grid_->deleteReadingBeforeCursor();
@@ -2307,16 +2332,37 @@ void KeyboardWanderEngine::rebuildCandidates() {
       pushCand(applyShiftCase(std::string(en_sugs[i].word), raw_ascii_), src, 4.0f);
     }
   } else if (track_a_has_full_valid) {
+    // Learned contextual bigram chain (zh_syl + zh_ctx):
+    // When the user previously committed characters sequentially (e.g. 蔡 -> 峰 -> 維) and now
+    // types all syllables continuously (ㄘㄞˋㄈㄥㄨㄟˊ), reconstruct the verified contiguous chain
+    // across broken ReadingGrid boundaries (even if a low-freq 2-char phrase like 封為 exists)
+    // WITHOUT ever overriding a single complete dictionary word (e.g. 蔬菜/颱風/以為/封為 alone)
+    // or mutating unrelated single-char positions (e.g. 菜很好吃 stays 菜很好吃).
+    // Works both when reading_buf_ is empty and while typing an uncommitted trailing syllable
+    // (when !track_a_pushed_temp, preventing mid-syllable preview flicker).
+    std::string ctx_chain_sentence;
+    bool ctx_chain_promote_top1 = false;
+    bool has_ctx_chain = false;
+    if (!armor_mode_ && !english_mode_active_ && !pinyin_mode_active_ &&
+        !ctx_assoc_active && !segment_cursor_active_ && segment_overrides_.empty() &&
+        !track_a_broken_ && !track_a_pushed_temp && grid_ &&
+        grid_->length() >= 2u && grid_->length() <= 16u &&
+        !track_a_segments.empty() &&
+        buildContextualChainCandidate(grid_->readings(), track_a_segments,
+                                      &ctx_chain_sentence, &ctx_chain_promote_top1)) {
+      has_ctx_chain = true;
+    }
+
     // Level 2 (Balanced) / Level 3 (Aggressive) contextual neighbor repair:
     // If a physical adjacent key swap on the completed syllable yields a significantly stronger
     // multi-char phrase in ReadingGrid, promote it to Candidate #1 while ALWAYS preserving the
     // literal sentence right behind it as Candidate #2 so users can tap back in 1 touch.
     // Skip neighbor swap when exact keystrokes already match a high-confidence half-toned phrase
-    // (e.g. ㄨㄛㄕˋ -> 我是, ㄋㄧㄏㄠˇ -> 你好).
+    // (e.g. ㄨㄛㄕˋ -> 我是, ㄋㄧㄏㄠˇ -> 你好) or a verified contextual bigram chain.
     std::string ctx_repaired_sentence;
     double ctx_repaired_score = -1e9;
     bool has_ctx_repair = false;
-    if (half_toned_cands.empty() &&
+    if (half_toned_cands.empty() && !(has_ctx_chain && ctx_chain_promote_top1) &&
         zhuyin_layout_ == FK_ZHUYIN_STANDARD &&
         neighbor_repair_level_ >= FK_ZHUYIN_REPAIR_BALANCED &&
         !track_a_broken_ && !segment_cursor_active_ && segment_overrides_.empty() &&
@@ -2337,10 +2383,18 @@ void KeyboardWanderEngine::rebuildCandidates() {
     for (size_t i = 0; i < half_toned_cands.size() && i < 8; ++i) {
       pushCand(half_toned_cands[i].text, half_toned_cands[i].source, half_toned_cands[i].score);
     }
+    if (has_ctx_chain && ctx_chain_promote_top1) {
+      pushCand(ctx_chain_sentence, FK_CAND_ZHUYIN_FULL,
+               static_cast<float>(track_a_total_score) + 0.5f);
+    }
     if (has_ctx_repair) {
       pushCand(ctx_repaired_sentence, FK_CAND_ZHUYIN_FULL, static_cast<float>(ctx_repaired_score));
     }
     pushCand(track_a_sentence, FK_CAND_ZHUYIN_FULL, static_cast<float>(track_a_total_score));
+    if (has_ctx_chain && !ctx_chain_promote_top1) {
+      pushCand(ctx_chain_sentence, FK_CAND_ZHUYIN_FULL,
+               static_cast<float>(track_a_total_score) - 0.1f);
+    }
     if (en_count > 0 && !any_tone_typed_ && (has_exact_en || raw_ascii_.size() >= 4)) {
       uint32_t src = (en_sugs[0].distance == 0) ? FK_CAND_ENGLISH_EXACT : FK_CAND_ENGLISH_FUZZY;
       pushCand(applyShiftCase(std::string(en_sugs[0].word), raw_ascii_), src, 5.0f);
@@ -2428,6 +2482,10 @@ void KeyboardWanderEngine::rebuildCandidates() {
 
   if (!ctx_assoc_active && segment_overrides_.empty() && user_db_ &&
       !user_db_->isLearningFrozen() && current_candidates_.size() > 1) {
+    const bool use_single_syl_boost =
+        !english_mode_active_ && !pinyin_mode_active_ && grid_ && grid_->length() == 1u &&
+        reading_buf_.isEmpty() && !active_reading_key_.empty() &&
+        active_reading_key_.find('-') == std::string::npos;
     struct RankedCand {
       CandItem item;
       uint32_t boost;
@@ -2438,6 +2496,11 @@ void KeyboardWanderEngine::rebuildCandidates() {
     ranked.reserve(current_candidates_.size());
     for (size_t i = 0; i < current_candidates_.size(); ++i) {
       uint32_t cnt = user_db_->querySelectionBoost("zh", raw_ascii_, current_candidates_[i].text);
+      if (use_single_syl_boost) {
+        uint32_t syl_cnt = user_db_->querySelectionBoost(
+            IUserDb::kNsZhSyl, active_reading_key_, current_candidates_[i].text);
+        if (syl_cnt > cnt) cnt = syl_cnt;
+      }
       if (cnt > 0) any_boost = true;
       ranked.push_back(RankedCand{std::move(current_candidates_[i]), cnt, i});
     }
@@ -3478,6 +3541,271 @@ std::string KeyboardWanderEngine::extractFirstBopomofoSymbolFromCommitted(const 
   return "";
 }
 
+namespace {
+
+bool isSingleCjkHanziUtf8(const std::string& s) {
+  uint32_t cp = 0;
+  return decodeSingleUtf8Codepoint(s.data(), s.size(), &cp) && isCjkHanziCodepoint(cp);
+}
+
+bool isGrammarStopChar(const std::string& s) {
+  if (s.empty()) return true;
+  static const char* const kStops[] = {
+      "的", "了", "嗎", "呢", "吧", "啊", "哦", "喔", "嘛", "呀", "耶", "囉", "啦",
+      "是", "在", "有", "把", "被", "讓", "給", "從", "就", "也", "都", "我", "你",
+      "他", "她", "它", "這", "那",
+  };
+  for (const char* w : kStops) {
+    if (s == w) return true;
+  }
+  return false;
+}
+
+bool isValidLmUnigram(const std::shared_ptr<McBopomofo::McBopomofoLM>& lm,
+                      const std::string& reading, const std::string& val) {
+  if (!lm || reading.empty() || val.empty() || isRawBopomofoGlyph(val)) return false;
+  auto unis = lm->getUnigrams(reading);
+  for (const auto& u : unis) {
+    if (u.value() == val) return true;
+  }
+  return false;
+}
+
+std::string resolveCanonicalSingleSylReading(const std::shared_ptr<McBopomofo::McBopomofoLM>& lm,
+                                             const std::string& raw_reading,
+                                             const std::string& single_char) {
+  if (!lm || raw_reading.empty() || raw_reading.find('-') != std::string::npos) return "";
+  if (isValidLmUnigram(lm, raw_reading, single_char)) return raw_reading;
+  if (raw_reading.find("ˊ") != std::string::npos || raw_reading.find("ˇ") != std::string::npos ||
+      raw_reading.find("ˋ") != std::string::npos || raw_reading.find("˙") != std::string::npos) {
+    return "";
+  }
+  static const char* const kTones[5] = {"", "ˊ", "ˇ", "ˋ", "˙"};
+  std::string matched;
+  int match_count = 0;
+  for (int t = 0; t < 5; ++t) {
+    std::string r = raw_reading + kTones[t];
+    if (isValidLmUnigram(lm, r, single_char)) {
+      matched = std::move(r);
+      match_count++;
+    }
+  }
+  return (match_count == 1) ? matched : "";
+}
+
+// Zero-allocation backward UTF-8 step returning the final valid codepoint slice of s.
+std::string lastUtf8CharOf(const std::string& s) {
+  if (s.empty()) return "";
+  size_t end = s.size();
+  size_t start = end - 1u;
+  size_t steps = 0u;
+  while (start > 0u && steps < 3u &&
+         (static_cast<uint8_t>(s[start]) & 0xC0u) == 0x80u) {
+    --start;
+    ++steps;
+  }
+  uint32_t cp = 0;
+  if (!decodeSingleUtf8Codepoint(s.data() + start, end - start, &cp)) return "";
+  return s.substr(start, end - start);
+}
+
+}  // namespace
+
+std::string KeyboardWanderEngine::toTraditionalIfSimplifiedMode(const std::string& s) {
+  if (s.empty()) return s;
+  if (opencc_.mode() == FK_OPENCC_TW_TO_S || opencc_.mode() == FK_OPENCC_TW_TO_SP) {
+    std::string conv;
+    if (opencc_.convertWithModeChecked(FK_OPENCC_S_TO_TW, s, &conv) && !conv.empty()) {
+      return conv;
+    }
+  }
+  return s;
+}
+
+bool KeyboardWanderEngine::buildContextualChainCandidate(
+    const std::vector<std::string>& readings,
+    const std::vector<WalkSegment>& segments,
+    std::string* out_sentence,
+    bool* out_promote_top1) {
+  if (!out_sentence || !out_promote_top1 || !user_db_ || user_db_->isLearningFrozen() || !lm_) {
+    return false;
+  }
+  // O(1) short-circuit: zero overhead on every keystroke when no zh_ctx habits exist.
+  if (!user_db_->hasAnyInNs(IUserDb::kNsZhCtx)) return false;
+
+  const size_t n_syl = readings.size();
+  const size_t n_seg = segments.size();
+  if (n_syl < 2u || n_syl > 16u || n_seg == 0u) return false;
+
+  // Per-syllable lazy cache of valid LM unigram sets + static top-1 Hanzi to eliminate
+  // redundant lm_->getUnigrams() calls across overlapping (i,j) spans.
+  struct SylCache {
+    bool loaded = false;
+    std::unordered_set<std::string> valid_vals;
+    std::string static_top1;
+  };
+  std::vector<SylCache> syl_cache(n_syl);
+  auto ensureSylCache = [&](size_t idx) -> const SylCache& {
+    auto& c = syl_cache[idx];
+    if (!c.loaded) {
+      c.loaded = true;
+      auto unis = lm_->getUnigrams(readings[idx]);
+      c.valid_vals.reserve(unis.size());
+      for (const auto& u : unis) {
+        const std::string& v = u.value();
+        if (v.empty() || isRawBopomofoGlyph(v) || v.rfind("MACRO@", 0) == 0) continue;
+        if (isSingleCjkHanziUtf8(v)) {
+          if (c.static_top1.empty()) c.static_top1 = v;
+          c.valid_vals.insert(v);
+        }
+      }
+    }
+    return c;
+  };
+
+  auto tryChainSpan = [&](size_t start_syl, size_t end_syl,
+                          const std::string& prev_char_before_start,
+                          std::string* out_chain, uint32_t* out_score) -> bool {
+    const size_t span_len = end_syl - start_syl;
+    if (span_len < 2u || span_len > 6u) return false;
+
+    const auto& sc0 = ensureSylCache(start_syl);
+    std::vector<std::string> seeds;
+    seeds.reserve(10u);
+    auto addSeed = [&](const std::string& c) {
+      if (c.empty() || isGrammarStopChar(c)) return;
+      if (sc0.valid_vals.find(c) == sc0.valid_vals.end()) return;
+      if (std::find(seeds.begin(), seeds.end(), c) == seeds.end()) {
+        seeds.push_back(c);
+      }
+    };
+
+    const std::string& r0 = readings[start_syl];
+    if (isSingleCjkHanziUtf8(prev_char_before_start) &&
+        !isGrammarStopChar(prev_char_before_start)) {
+      auto ctx0 = user_db_->queryByNsKey(
+          IUserDb::kNsZhCtx, prev_char_before_start + "\x1f" + r0, 3u);
+      for (const auto& h : ctx0) addSeed(h.first);
+    }
+    auto syl0 = user_db_->queryByNsKey(IUserDb::kNsZhSyl, r0, 8u);
+    for (const auto& h : syl0) addSeed(h.first);
+    if (!sc0.static_top1.empty()) addSeed(sc0.static_top1);
+
+    // Bounded backtracking DFS (up to 4 branches per step, 32 node visits max) so competing
+    // prefixes like 蔡->封 / 蔡->風 never dead-end and block valid chains like 蔡->峰->維
+    // or rare-character chains like 蔡->峯->幃.
+    uint32_t best_cnt = 0u;
+    std::string best_str;
+    size_t budget = 32u;
+    std::vector<std::string> path;
+    path.reserve(span_len);
+
+    auto dfs = [&](auto&& self, size_t pos, uint32_t acc_cnt) -> void {
+      if (budget == 0u) return;
+      --budget;
+      if (pos == end_syl) {
+        if (acc_cnt > best_cnt) {
+          best_cnt = acc_cnt;
+          best_str.clear();
+          for (const auto& ch : path) best_str += ch;
+        }
+        return;
+      }
+      const std::string& prev_c = path.back();
+      if (isGrammarStopChar(prev_c)) return;
+      auto hits = user_db_->queryByNsKey(
+          IUserDb::kNsZhCtx, prev_c + "\x1f" + readings[pos], 4u);
+      if (hits.empty()) return;
+      const auto& sc = ensureSylCache(pos);
+      for (const auto& h : hits) {
+        if (budget == 0u) break;
+        if (sc.valid_vals.find(h.first) == sc.valid_vals.end()) continue;
+        path.push_back(h.first);
+        self(self, pos + 1u, acc_cnt + h.second);
+        path.pop_back();
+      }
+    };
+
+    for (const auto& c0 : seeds) {
+      if (budget == 0u) break;
+      path.clear();
+      path.push_back(c0);
+      dfs(dfs, start_syl + 1u, 0u);
+    }
+
+    if (best_cnt == 0u || best_str.empty()) return false;
+    *out_chain = std::move(best_str);
+    *out_score = best_cnt;
+    return true;
+  };
+
+  const std::string trad_prev1 = toTraditionalIfSimplifiedMode(preceding_prev1_);
+  size_t best_seg_i = 0u;
+  size_t best_seg_j = 0u;
+  size_t best_span_syls = 0u;
+  uint32_t best_cnt = 0u;
+  bool best_promote = false;
+  std::string best_chain;
+
+  for (size_t i = 0u; i < n_seg; ++i) {
+    const std::string prev_char =
+        (i == 0u) ? trad_prev1 : lastUtf8CharOf(segments[i - 1u].value);
+    for (size_t j = i; j < n_seg; ++j) {
+      const size_t start_syl = segments[i].start;
+      const size_t end_syl = segments[j].start + segments[j].len;
+      if (end_syl <= start_syl || end_syl > n_syl) continue;
+      const size_t span_syls = end_syl - start_syl;
+      if (span_syls < 2u || span_syls > 6u) continue;
+      const size_t covered_nodes = j - i + 1u;
+
+      bool promote = false;
+      if (covered_nodes == 1u) {
+        if (n_seg != 1u) continue;
+        promote = false;
+      } else {
+        promote = true;
+      }
+
+      std::string orig_span;
+      for (size_t s = i; s <= j; ++s) orig_span += segments[s].value;
+
+      std::string chain_str;
+      uint32_t chain_cnt = 0u;
+      if (!tryChainSpan(start_syl, end_syl, prev_char, &chain_str, &chain_cnt)) continue;
+      if (chain_str == orig_span) continue;
+
+      const bool better =
+          (best_span_syls == 0u) ||
+          (promote && !best_promote) ||
+          (promote == best_promote &&
+           (span_syls > best_span_syls ||
+            (span_syls == best_span_syls && chain_cnt > best_cnt)));
+      if (better) {
+        best_seg_i = i;
+        best_seg_j = j;
+        best_span_syls = span_syls;
+        best_cnt = chain_cnt;
+        best_promote = promote;
+        best_chain = std::move(chain_str);
+      }
+    }
+  }
+
+  if (best_span_syls == 0u || best_chain.empty()) return false;
+  std::string full;
+  for (size_t s = 0u; s < n_seg; ++s) {
+    if (s == best_seg_i) {
+      full += best_chain;
+      s = best_seg_j;
+    } else {
+      full += segments[s].value;
+    }
+  }
+  *out_sentence = std::move(full);
+  *out_promote_top1 = best_promote;
+  return true;
+}
+
 void KeyboardWanderEngine::recordCommitLearning(const std::string& committed,
                                                 const std::string& first_sym_hint,
                                                 bool skip_global_zh) {
@@ -3490,6 +3818,18 @@ void KeyboardWanderEngine::recordCommitLearning(const std::string& committed,
   }
   for (const auto& ov : segment_overrides_) {
     user_db_->recordSelection("zh", ov.reading, ov.value);
+  }
+  if (!pinyin_mode_active_ && lm_ && isSingleCjkHanziUtf8(committed)) {
+    const std::string trad_committed = toTraditionalIfSimplifiedMode(committed);
+    const std::string canon_r =
+        resolveCanonicalSingleSylReading(lm_, active_reading_key_, trad_committed);
+    if (!canon_r.empty()) {
+      user_db_->recordSelection(IUserDb::kNsZhSyl, canon_r, trad_committed);
+      const std::string trad_prev1 = toTraditionalIfSimplifiedMode(preceding_prev1_);
+      if (isSingleCjkHanziUtf8(trad_prev1) && !isGrammarStopChar(trad_prev1)) {
+        user_db_->recordSelection(IUserDb::kNsZhCtx, trad_prev1 + "\x1f" + canon_r, trad_committed);
+      }
+    }
   }
   if (!pinyin_mode_active_ && (!preceding_prev2_.empty() || !preceding_prev1_.empty())) {
     std::string sym0;
