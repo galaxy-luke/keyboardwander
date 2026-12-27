@@ -56,7 +56,7 @@ object VoiceModelDownloader {
             approxMb = 350,
             engineMode = KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC,
             licenseLabel = "Apache-2.0 · 零幻覺極速",
-            advantageText = "優勢：純中文準度高、完全零幻覺、CPU 推論快且較省 RAM（預設）",
+            advantageText = "優勢：純中文準度高、完全零幻覺、省電輕量｜建議 6 GB RAM 以下（含 4–6 GB 機型）或純中文用戶優先安裝（預設）",
             destRelDir = OfflineModelRegistry.ZIPFORMER_CTC_DIR_REL,
             totalBytes = 367_074_356L + 13_366L,
             files = listOf(
@@ -81,7 +81,7 @@ object VoiceModelDownloader {
             approxMb = 740,
             engineMode = KeyboardWanderPrefs.VOICE_FIRERED_CTC,
             licenseLabel = "Apache-2.0 · 旗艦高精度",
-            advantageText = "優勢：中英夾雜與抗口音準度最強、工業級零幻覺",
+            advantageText = "優勢：中英夾雜與抗口音準度最強、工業級零幻覺｜執行需約 820 MB RAM，建議 8 GB RAM 以上機型安裝",
             destRelDir = OfflineModelRegistry.FIRERED_CTC_DIR_REL,
             totalBytes = 775_861_420L + 79_172L,
             files = listOf(

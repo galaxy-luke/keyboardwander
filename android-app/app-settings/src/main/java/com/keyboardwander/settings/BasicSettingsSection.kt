@@ -1464,13 +1464,13 @@ class BasicSettingsSection(
         formatTitleSubtitle(
             zipformerCtcRowLabel,
             "中階 · 中文主力版 (~350 MB)",
-            "Apache-2.0 · Zipformer-CTC 2025｜優勢：純中文準度高、零幻覺、省電輕量（預設）",
+            "Apache-2.0 · Zipformer-CTC 2025｜純中文準度高、零幻覺、省電輕量（建議 6 GB RAM 以下機型優先安裝）",
             p,
         )
         formatTitleSubtitle(
             fireRedCtcRowLabel,
             "旗艦 · 高精中英版 (~740 MB)",
-            "Apache-2.0 · FireRedASR2-CTC｜優勢：中英夾雜與抗口音最強、零幻覺",
+            "Apache-2.0 · FireRedASR2-CTC｜中英夾雜與抗口音最強、零幻覺（執行約佔 820 MB RAM，建議 8 GB RAM 以上安裝）",
             p,
         )
 
