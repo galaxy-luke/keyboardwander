@@ -703,13 +703,13 @@
         <div>
           <h2 style="margin:0 0 10px;font-size:1.05rem;">1. 產生未簽章清單草稿（供離線 <code>fk_signer</code> 雙簽）</h2>
           <label for="manifestVer">Manifest 版本號（單調遞增）</label>
-          <input id="manifestVer" type="number" value="2026122702" />
+          <input id="manifestVer" type="number" value="2026122703" />
           <label for="androidLatest" style="margin-top:8px;">Android 最新版本號</label>
-          <input id="androidLatest" value="1.5.52" />
+          <input id="androidLatest" value="1.5.53" />
           <label for="annTitle" style="margin-top:8px;">公告標題（繁中）</label>
-          <input id="annTitle" value="鍵盤漫遊 Keyboard-Wander 1.5.52 封測更新" />
+          <input id="annTitle" value="鍵盤漫遊 Keyboard-Wander 1.5.53 封測更新" />
           <label for="annBody" style="margin-top:8px;">公告內容</label>
-          <textarea id="annBody">新增注音單字音節記憶與上下文連字鏈：逐字輸入人名或專有名詞（如 蔡→峰→維）後，日後連續打注音即可直接辨識並保留原預設候選於第 2 位；絕不拆壞現有詞彙、不誤改無關句子、不截斷冷僻字候選，並支援長按一鍵忘記與離線裝甲自動凍結。</textarea>
+          <textarea id="annBody">零個資診斷報表與進階設定效能面板新增 :ime 記憶體 Java / Native / Gfx 細項拆分（java_mb_x10、native_mb_x10），一眼即可判別 ART 回收與原生堆積佔用；完整延續逐字記憶與連續上下文連字鏈。</textarea>
           <label for="hotfixId" style="margin-top:8px;">聲明式熱修 ID（僅旗標，絕不含可執行碼）</label>
           <input id="hotfixId" value="hf-20261221-01" />
           <label for="disableSocs" style="margin-top:8px;">停用硬體加速 SoC 清單（逗號分隔）</label>
@@ -1282,7 +1282,7 @@
         ctrl.className = "item-actions";
 
         const noteInput = document.createElement("input");
-        noteInput.placeholder = "處理備註（例：已於 v1.5.52 修復並通知）…";
+        noteInput.placeholder = "處理備註（例：已於 v1.5.53 修復並通知）…";
         noteInput.value = c.admin_note || "";
 
         const sel = document.createElement("select");

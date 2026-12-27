@@ -97,6 +97,8 @@ class PerfMetricsFormatterTest {
             imeRuntime = ImeRuntimeDiagSnapshot(
                 dirtyMbX10 = 421,
                 peakDirtyMbX10 = 583,
+                javaMbX10 = 148,
+                nativeMbX10 = 109,
                 gfxMbX10 = 164,
                 pssMbX10 = 985,
                 peakPssMbX10 = 1120,
@@ -120,7 +122,7 @@ class PerfMetricsFormatterTest {
                 maxDrawUs = 340L,
             ),
         )
-        assertTrue(text.contains("Dirty 42.1M (峰值 58.3M)"))
+        assertTrue(text.contains("Dirty 42.1M (峰值 58.3M)（Java 14.8M · Native 10.9M · Gfx 16.4M）"))
         assertTrue(text.contains("CPU 2.4% (峰值 9.6%)"))
         assertTrue(text.contains("[像素白板 :px]"))
         assertTrue(text.contains("已啟用（常駐） · 即時：常駐中"))

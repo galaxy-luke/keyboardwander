@@ -339,6 +339,8 @@ class ZeroPiiDebugSection(
         return ImeRuntimeDiagSnapshot(
             dirtyMbX10 = obj.optInt("dirty_mb_x10", 0),
             peakDirtyMbX10 = obj.optInt("peak_dirty_mb_x10", 0),
+            javaMbX10 = obj.optInt("java_mb_x10", 0),
+            nativeMbX10 = obj.optInt("native_mb_x10", 0),
             gfxMbX10 = obj.optInt("gfx_mb_x10", 0),
             pssMbX10 = obj.optInt("pss_mb_x10", 0),
             peakPssMbX10 = obj.optInt("peak_pss_mb_x10", 0),

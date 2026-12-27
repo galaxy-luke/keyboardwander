@@ -185,6 +185,8 @@ class PerfHudView(context: Context) : TextView(context) {
     private var sampleSeq = 0
     @Volatile private var lastDirtyMb = 0.0
     @Volatile private var peakDirtyMb = 0.0
+    @Volatile private var lastJavaMb = 0.0
+    @Volatile private var lastNativeMb = 0.0
     @Volatile private var lastGfxMb = 0.0
     @Volatile private var lastPssMb = 0.0
     @Volatile private var peakPssMb = 0.0
@@ -236,6 +238,8 @@ class PerfHudView(context: Context) : TextView(context) {
     fun buildImeRuntimeDiagJson(): String = JSONObject().apply {
         put("dirty_mb_x10", kotlin.math.round(lastDirtyMb * 10.0).toInt())
         put("peak_dirty_mb_x10", kotlin.math.round(peakDirtyMb * 10.0).toInt())
+        put("java_mb_x10", kotlin.math.round(lastJavaMb * 10.0).toInt())
+        put("native_mb_x10", kotlin.math.round(lastNativeMb * 10.0).toInt())
         put("gfx_mb_x10", kotlin.math.round(lastGfxMb * 10.0).toInt())
         put("pss_mb_x10", kotlin.math.round(lastPssMb * 10.0).toInt())
         put("peak_pss_mb_x10", kotlin.math.round(peakPssMb * 10.0).toInt())
@@ -251,11 +255,15 @@ class PerfHudView(context: Context) : TextView(context) {
             Debug.getMemoryInfo(oneShotMem)
             val pssMb = oneShotMem.totalPss / 1024.0
             val dirtyMb = oneShotMem.totalPrivateDirty / 1024.0
+            val javaMb = (oneShotMem.getMemoryStat("summary.java-heap")?.toDoubleOrNull() ?: 0.0) / 1024.0
+            val nativeMb = (oneShotMem.getMemoryStat("summary.native-heap")?.toDoubleOrNull() ?: 0.0) / 1024.0
             val gfxMb = (oneShotMem.getMemoryStat("summary.graphics")?.toDoubleOrNull() ?: 0.0) / 1024.0
             lastPssMb = pssMb
             if (pssMb > peakPssMb) peakPssMb = pssMb
             lastDirtyMb = dirtyMb
             if (dirtyMb > peakDirtyMb) peakDirtyMb = dirtyMb
+            lastJavaMb = javaMb
+            lastNativeMb = nativeMb
             lastGfxMb = gfxMb
         }
         if (lastPssMb > 0.0 || lastDirtyMb > 0.0) {
@@ -298,6 +306,8 @@ class PerfHudView(context: Context) : TextView(context) {
         Debug.getMemoryInfo(memInfo)
         val pssMb = memInfo.totalPss / 1024.0
         val dirtyMb = memInfo.totalPrivateDirty / 1024.0
+        val javaMb = (memInfo.getMemoryStat("summary.java-heap")?.toDoubleOrNull() ?: 0.0) / 1024.0
+        val nativeMb = (memInfo.getMemoryStat("summary.native-heap")?.toDoubleOrNull() ?: 0.0) / 1024.0
         val gfxMb = (memInfo.getMemoryStat("summary.graphics")?.toDoubleOrNull() ?: 0.0) / 1024.0
 
         val nowWall = SystemClock.elapsedRealtime()
@@ -314,6 +324,8 @@ class PerfHudView(context: Context) : TextView(context) {
 
         lastDirtyMb = dirtyMb
         if (dirtyMb > peakDirtyMb) peakDirtyMb = dirtyMb
+        lastJavaMb = javaMb
+        lastNativeMb = nativeMb
         lastGfxMb = gfxMb
         lastPssMb = pssMb
         if (pssMb > peakPssMb) peakPssMb = pssMb

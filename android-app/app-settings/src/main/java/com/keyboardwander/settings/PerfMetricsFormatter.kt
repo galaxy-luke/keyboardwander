@@ -26,6 +26,8 @@ internal data class ImePerfSnapshot(
 internal data class ImeRuntimeDiagSnapshot(
     val dirtyMbX10: Int = 0,
     val peakDirtyMbX10: Int = 0,
+    val javaMbX10: Int = 0,
+    val nativeMbX10: Int = 0,
     val gfxMbX10: Int = 0,
     val pssMbX10: Int = 0,
     val peakPssMbX10: Int = 0,
@@ -134,13 +136,24 @@ internal object PerfMetricsFormatter {
             sb.append("個人詞庫：$vaultTag\n")
         }
         if (imeRuntime != null && (imeRuntime.pssMbX10 > 0 || imeRuntime.dirtyMbX10 > 0)) {
+            val heapSplit = if (imeRuntime.javaMbX10 > 0 || imeRuntime.nativeMbX10 > 0) {
+                String.format(
+                    Locale.US,
+                    "（Java %.1fM · Native %.1fM · Gfx %.1fM）",
+                    imeRuntime.javaMbX10 / 10.0,
+                    imeRuntime.nativeMbX10 / 10.0,
+                    imeRuntime.gfxMbX10 / 10.0,
+                )
+            } else {
+                String.format(Locale.US, " · Gfx %.1fM", imeRuntime.gfxMbX10 / 10.0)
+            }
             sb.append(
                 String.format(
                     Locale.US,
-                    "行程監測：Dirty %.1fM (峰值 %.1fM) · Gfx %.1fM · PSS %.1fM (峰值 %.1fM) · CPU %.1f%% (峰值 %.1f%%)\n",
+                    "行程監測：Dirty %.1fM (峰值 %.1fM)%s · PSS %.1fM (峰值 %.1fM) · CPU %.1f%% (峰值 %.1f%%)\n",
                     imeRuntime.dirtyMbX10 / 10.0,
                     imeRuntime.peakDirtyMbX10 / 10.0,
-                    imeRuntime.gfxMbX10 / 10.0,
+                    heapSplit,
                     imeRuntime.pssMbX10 / 10.0,
                     imeRuntime.peakPssMbX10 / 10.0,
                     imeRuntime.cpuPctX10 / 10.0,

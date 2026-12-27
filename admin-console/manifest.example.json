@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2026122702,
-  "published_at": "2026-12-27T05:35:00Z",
+  "manifest_version": 2026122703,
+  "published_at": "2026-12-27T12:26:00Z",
   "app_release": {
-    "android_latest": "1.5.52",
+    "android_latest": "1.5.53",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -11,11 +11,11 @@
   },
   "announcements": [
     {
-      "id": "ann-2026-12-27-v1552",
+      "id": "ann-2026-12-27-v1553",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.52：逐字輸入上下文鏈記憶（單字記憶＋連打辨識，零過度建議、完整保留冷僻字）",
-      "body_zh_hant": "新增注音單字音節記憶（zh_syl）與上下文連字鏈（zh_ctx）：逐字輸入人名或專有名詞（如 蔡→峰→維）後，日後連續輸入注音（含內嵌於長句或簡體輸出模式）即可直接辨識並保留原預設候選於次順位；絕不拆壞現有詞彙、絕不誤改無關句子，亦不截斷冷僻字候選，並支援候選詞長按一鍵忘記與加密保險庫單字／連字標籤檢視。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.53：零個資診斷新增 Java / Native / Gfx 記憶體細項拆分",
+      "body_zh_hant": "於進階設定效能面板與零個資診斷 JSON（ime_runtime_diag）新增 java_mb_x10 與 native_mb_x10 純數值欄位，搭配既有 Gfx 顯存即可一目了然辨別 :ime 記憶體組成；同步保留 v1.5.52 逐字記憶與連續上下文連字鏈（絕不拆詞、不誤改無關句子、不截斷冷僻字）。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }
