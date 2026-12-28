@@ -525,6 +525,7 @@ class AdvancedSettingsSection(
     private lateinit var overlayPacksSection: OverlayPacksSection
     private var pixelBoardSection: PixelBoardSettingsSection? = null
     private var pixelBoardCard: LinearLayout? = null
+    private var devTouchLabCard: LinearLayout? = null
     private var zeroPiiSection: ZeroPiiDebugSection? = null
     private lateinit var noticesSection: ThirdPartyNoticesSection
 
@@ -701,12 +702,100 @@ class AdvancedSettingsSection(
                 paletteProvider = { activePalette },
                 onMutatePrefs = { transform -> onMutatePrefs(transform) },
                 onVisibilityChanged = { visible ->
-                    pixelBoardCard?.visibility = if (visible) View.VISIBLE else View.GONE
+                    val vis = if (visible) View.VISIBLE else View.GONE
+                    pixelBoardCard?.visibility = vis
+                    devTouchLabCard?.visibility = vis
                 },
             ).also { it.buildInto(body) }
         }
         pixelBoardCard = pbCard
         pbCard.visibility = if (currentPrefs.pixelBoardDevUnlocked) View.VISIBLE else View.GONE
+
+        // Hidden Developer-Mode Unlimited Touch Lab (unlocked simultaneously via *7533967#)
+        val labCard = addCollapsibleCategory(
+            id = "dev_touch_lab",
+            icon = SettingsIcon.WRENCH,
+            title = "鍵盤手感測驗室（開發者模式）",
+            subtitle = "無限中英實戰盲打 · 真實落點 Log · 8 向鄰鍵誤觸與細分區塊模擬",
+            defaultExpanded = false,
+        ) { body ->
+            val card = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+                background = GradientDrawable().apply { cornerRadius = dp(12f).toFloat() }
+            }
+            val descTv = TextView(activity).apply {
+                text = "開發者專屬調校工具（與像素白板共用 *7533967# 同步開關，一般用戶完全隱藏）。直接於真實鍵盤進行無限制中文大千／英文單字連打，僅在本測驗室頁面紀錄純幾何座標 Log，結束後立即分析 8 向鄰鍵誤觸率、視覺字心偏移、按下 vs 離手精度與 M0–M4 區塊細分重播模擬。"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setLineSpacing(dp(2f).toFloat(), 1f)
+                setPadding(0, 0, 0, dp(8f))
+            }
+            val launchBtn = TextView(activity).apply {
+                text = "開啟無限鍵盤手感測驗室 ▸"
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+                background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat() }
+                setOnClickListener {
+                    activity.startActivity(Intent(activity, DevTouchLabActivity::class.java))
+                }
+            }
+            val wipeBtn = TextView(activity).apply {
+                text = "清除所有本機測驗暫存 Log"
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(12f), dp(9f), dp(12f), dp(9f))
+                background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat() }
+                setOnClickListener {
+                    ioExecutor.execute {
+                        val removed = com.keyboardwander.ipc.DevTouchLabContract.deleteAllSessions(activity)
+                        activity.runOnUiThread {
+                            if (!activity.isFinishing && !activity.isDestroyed) {
+                                SettingsFeedbackGuard.showToast(
+                                    activity,
+                                    "已清除 $removed 份本機測驗暫存 Log",
+                                    Toast.LENGTH_SHORT,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            card.addView(descTv)
+            card.addView(
+                launchBtn,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { bottomMargin = dp(6f) },
+            )
+            card.addView(
+                wipeBtn,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ),
+            )
+            themeAppliers.add { p ->
+                descTv.setTextColor(p.appTextSecondary)
+                launchBtn.setTextColor(p.accentText)
+                (launchBtn.background as? GradientDrawable)?.setColor(p.accentBg)
+                wipeBtn.setTextColor(p.appTextPrimary)
+                (wipeBtn.background as? GradientDrawable)?.apply {
+                    setColor(p.appSurface)
+                    setStroke(dp(1f), p.appBorder)
+                }
+                (card.background as? GradientDrawable)?.apply {
+                    setColor(p.candPrimaryBg)
+                    setStroke(dp(1f), p.appBorder)
+                }
+            }
+            body.addView(card)
+        }
+        devTouchLabCard = labCard
+        labCard.visibility = if (currentPrefs.pixelBoardDevUnlocked) View.VISIBLE else View.GONE
 
         // ==================== Group 3: 安全備份與系統 ====================
         addGroupHeader("安全備份與系統")
@@ -804,7 +893,9 @@ class AdvancedSettingsSection(
         flickCustomizerSection.renderPrefs(prefs)
         themeGallerySection.renderPrefs(prefs)
         offlineAiModelsSection.renderPrefs(prefs)
-        pixelBoardCard?.visibility = if (prefs.pixelBoardDevUnlocked) View.VISIBLE else View.GONE
+        val devVis = if (prefs.pixelBoardDevUnlocked) View.VISIBLE else View.GONE
+        pixelBoardCard?.visibility = devVis
+        devTouchLabCard?.visibility = devVis
         pixelBoardSection?.renderPrefs(prefs)
         zeroPiiSection?.renderPrefs(prefs)
     }

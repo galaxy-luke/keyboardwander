@@ -406,7 +406,7 @@ internal class TouchBiasCalibrationSection(
         }
         val presetSpecs = listOf(
             "標準正中" to "歸零 0 dp\n關閉補償",
-            "雙拇指人因" to "套用預設\n輕微 1.5 dp",
+            "雙拇指人因" to "左右微內收\n↑ 往上補 1.5 dp",
             "智慧檢測 ▸" to "12 區實測\n自動分類落點",
         )
         presetSpecs.forEachIndexed { idx, (label, desc) ->
@@ -509,7 +509,7 @@ internal class TouchBiasCalibrationSection(
 
         val (lySeek, lyVal) = addBiasSlider(
             parent = card,
-            label = "左半區 · 垂直補償（指腹偏上時往下補）",
+            label = "左半區 · 垂直補償（常按到下方鍵請往左調 ↑）",
             isHorizontal = false,
             initialHalfDp = initial.touchBiasLeftYHalfDp,
         ) { v ->
@@ -533,7 +533,7 @@ internal class TouchBiasCalibrationSection(
 
         val (rySeek, ryVal) = addBiasSlider(
             parent = card,
-            label = "右半區 · 垂直補償（指腹偏上時往下補）",
+            label = "右半區 · 垂直補償（常按到下方鍵請往左調 ↑）",
             isHorizontal = false,
             initialHalfDp = initial.touchBiasRightYHalfDp,
         ) { v ->

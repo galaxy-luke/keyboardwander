@@ -144,7 +144,7 @@ data class KeyboardWanderPrefs(
     )
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 26
+        const val CURRENT_SCHEMA_VERSION = 27
         const val DEFAULT_BOTTOM_OFFSET_DP = 0
         private const val LEGACY_DEFAULT_BOTTOM_OFFSET_DP = 46
         const val HEIGHT_MIN_PERCENT = 75
@@ -175,9 +175,9 @@ data class KeyboardWanderPrefs(
         const val TOUCH_BIAS_MIN_HALF_DP = -8 // -4.0 dp
         const val TOUCH_BIAS_MAX_HALF_DP = 8  // +4.0 dp
         const val TOUCH_BIAS_PRESET_LEFT_X = -3
-        const val TOUCH_BIAS_PRESET_LEFT_Y = 3
+        const val TOUCH_BIAS_PRESET_LEFT_Y = -3
         const val TOUCH_BIAS_PRESET_RIGHT_X = 3
-        const val TOUCH_BIAS_PRESET_RIGHT_Y = 3
+        const val TOUCH_BIAS_PRESET_RIGHT_Y = -3
         const val TOUCH_BIAS_GRID_ROWS = 3
         const val TOUCH_BIAS_GRID_COLS = 4
         const val TOUCH_BIAS_GRID_ZONES = TOUCH_BIAS_GRID_ROWS * TOUCH_BIAS_GRID_COLS // 12
@@ -516,6 +516,21 @@ data class KeyboardWanderPrefs(
             } else {
                 rawVoiceMode?.takeIf { isValidVoiceMode(it) } ?: VOICE_ZIPFORMER_CTC
             }
+            val rawBiasLx = p.getProperty("touchBiasLeftXHalfDp")?.toIntOrNull()?.coerceIn(TOUCH_BIAS_MIN_HALF_DP, TOUCH_BIAS_MAX_HALF_DP) ?: 0
+            val rawBiasLy = p.getProperty("touchBiasLeftYHalfDp")?.toIntOrNull()?.coerceIn(TOUCH_BIAS_MIN_HALF_DP, TOUCH_BIAS_MAX_HALF_DP) ?: 0
+            val rawBiasRx = p.getProperty("touchBiasRightXHalfDp")?.toIntOrNull()?.coerceIn(TOUCH_BIAS_MIN_HALF_DP, TOUCH_BIAS_MAX_HALF_DP) ?: 0
+            val rawBiasRy = p.getProperty("touchBiasRightYHalfDp")?.toIntOrNull()?.coerceIn(TOUCH_BIAS_MIN_HALF_DP, TOUCH_BIAS_MAX_HALF_DP) ?: 0
+            val normBiasGrid = normalizeTouchBiasGridHalfDp(p.getProperty("touchBiasGridHalfDp"))
+            // Schema v27 corrects the ergonomic dual-thumb preset vertical sign from +3 (downward)
+            // to -3 (upward 1.5 dp) to counteract downward thumb parallax + corner-legend glyph shift.
+            val isLegacyDownwardPreset = schema < 27 &&
+                normBiasGrid.isEmpty() &&
+                rawBiasLx == TOUCH_BIAS_PRESET_LEFT_X &&
+                rawBiasLy == 3 &&
+                rawBiasRx == TOUCH_BIAS_PRESET_RIGHT_X &&
+                rawBiasRy == 3
+            val migratedBiasLy = if (isLegacyDownwardPreset) TOUCH_BIAS_PRESET_LEFT_Y else rawBiasLy
+            val migratedBiasRy = if (isLegacyDownwardPreset) TOUCH_BIAS_PRESET_RIGHT_Y else rawBiasRy
             return KeyboardWanderPrefs(
                 heightPercent = p.getProperty("heightPercent")?.toIntOrNull()?.coerceIn(75, 140) ?: 100,
                 fontScalePercent = p.getProperty("fontScalePercent")?.toIntOrNull()?.coerceIn(80, 140) ?: 100,
@@ -524,11 +539,11 @@ data class KeyboardWanderPrefs(
                 keyGapDp = p.getProperty("keyGapDp")?.toIntOrNull()?.coerceIn(0, 10) ?: DEFAULT_KEY_GAP_DP,
                 rowGapDp = p.getProperty("rowGapDp")?.toIntOrNull()?.coerceIn(0, 12) ?: DEFAULT_ROW_GAP_DP,
                 keyGapBoundarySensing = p.getProperty("keyGapBoundarySensing")?.toBooleanStrictOrNull() ?: true,
-                touchBiasLeftXHalfDp = p.getProperty("touchBiasLeftXHalfDp")?.toIntOrNull()?.coerceIn(TOUCH_BIAS_MIN_HALF_DP, TOUCH_BIAS_MAX_HALF_DP) ?: 0,
-                touchBiasLeftYHalfDp = p.getProperty("touchBiasLeftYHalfDp")?.toIntOrNull()?.coerceIn(TOUCH_BIAS_MIN_HALF_DP, TOUCH_BIAS_MAX_HALF_DP) ?: 0,
-                touchBiasRightXHalfDp = p.getProperty("touchBiasRightXHalfDp")?.toIntOrNull()?.coerceIn(TOUCH_BIAS_MIN_HALF_DP, TOUCH_BIAS_MAX_HALF_DP) ?: 0,
-                touchBiasRightYHalfDp = p.getProperty("touchBiasRightYHalfDp")?.toIntOrNull()?.coerceIn(TOUCH_BIAS_MIN_HALF_DP, TOUCH_BIAS_MAX_HALF_DP) ?: 0,
-                touchBiasGridHalfDp = normalizeTouchBiasGridHalfDp(p.getProperty("touchBiasGridHalfDp")),
+                touchBiasLeftXHalfDp = rawBiasLx,
+                touchBiasLeftYHalfDp = migratedBiasLy,
+                touchBiasRightXHalfDp = rawBiasRx,
+                touchBiasRightYHalfDp = migratedBiasRy,
+                touchBiasGridHalfDp = normBiasGrid,
                 touchBiasPromptDismissed = p.getProperty("touchBiasPromptDismissed")?.toBooleanStrictOrNull() ?: false,
                 resizeEditorMode = p.getProperty("resizeEditorMode")?.toIntOrNull()?.coerceIn(0, 1) ?: 0,
                 zhInputMode = p.getProperty("zhInputMode")?.toIntOrNull()?.coerceIn(0, 6) ?: ZH_MODE_DAQIAN_41,

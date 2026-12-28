@@ -14,6 +14,7 @@ import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import com.keyboardwander.ipc.DevTouchLabContract
 import com.keyboardwander.ipc.KeyboardWanderPrefs
 import com.keyboardwander.ipc.ImeThemePalette
 import com.keyboardwander.ipc.QuickFlickCatalog
@@ -53,13 +54,22 @@ class KeyboardCanvasView(context: Context) : View(context) {
         fun onGlideGesture(normXs: FloatArray, normYs: FloatArray)
     }
 
+    interface DevTouchTelemetryListener {
+        fun onDevLayoutSnapshot(snapshot: DevTouchLabContract.LayoutSnapshot)
+        fun onDevKeyTapEvent(record: DevTouchLabContract.TouchEventRecord)
+    }
+
     var listener: Listener? = null
+    var devTouchTelemetryListener: DevTouchTelemetryListener? = null
     var suppressKeySound: Boolean = false
     private val feedbackHelper = FeedbackHelper(context)
 
     private data class KeyBox(
         val spec: KeySpec,
         val rect: RectF,
+        val rowIdx: Int,
+        val colIdx: Int,
+        val boxIdx: Int,
     )
 
     private enum class FlickDir {
@@ -96,6 +106,22 @@ class KeyboardCanvasView(context: Context) : View(context) {
     private var downX = 0f
     private var downY = 0f
     private var downEventTimeMs = 0L
+
+    // Developer Touch Lab gated telemetry state (inactive & zero-overhead during normal typing)
+    private var devTouchLabActive: Boolean = false
+    private var devLayoutSeq: Int = 0
+    private var devEventSeq: Int = 0
+    private val devCornerLayoutOut = CornerLegendLayoutMath.Out()
+    private val devVisCenterBuf = FloatArray(2)
+    private var devInitialDownX = 0f
+    private var devInitialDownY = 0f
+    private var devInitialDownTimeMs = 0L
+    private var devTouchMajorPx = 0f
+    private var devTouchMinorPx = 0f
+    private var devEffX = 0f
+    private var devEffY = 0f
+    private var devWasRetargeted = false
+    private var devWasGapFallback = false
     private var spaceSlideActive = false
     private var trackpadModeActive = false
     private var spaceLastStepX = 0f
@@ -704,10 +730,11 @@ class KeyboardCanvasView(context: Context) : View(context) {
             val top = padTop + rIdx * (rowH + rowGap)
             val bottom = top + rowH
             var cursorX = padX
-            for (k in row) {
+            for (cIdx in row.indices) {
+                val k = row[cIdx]
                 val kw = unitW * k.weight
                 val rect = RectF(cursorX, top, cursorX + kw, bottom)
-                keyBoxes.add(KeyBox(k, rect))
+                keyBoxes.add(KeyBox(k, rect, rowIdx = rIdx, colIdx = cIdx, boxIdx = keyBoxes.size))
                 keyHitEntries.add(
                     KeyHitResolver.KeyHitEntry(
                         left = rect.left,
@@ -718,6 +745,9 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 )
                 cursorX += kw + keyGap
             }
+        }
+        if (devTouchLabActive) {
+            emitDevLayoutSnapshotIfReady()
         }
         // Cache exact letter/symbol grid bounds for normalized Glide coordinates:
         // - Daqian 41: 4x10 Zhuyin CHAR keys (excluding optional top number row LITERAL_TEXT & bottom '-')
@@ -751,6 +781,163 @@ class KeyboardCanvasView(context: Context) : View(context) {
             glideLetterRight = w.coerceAtLeast(1f)
             glideLetterBottom = h.coerceAtLeast(1f)
         }
+    }
+
+    fun setDevTouchLabActive(active: Boolean, forceSnapshot: Boolean = false) {
+        val changed = devTouchLabActive != active
+        devTouchLabActive = active
+        if (active && (changed || forceSnapshot)) {
+            emitDevLayoutSnapshotIfReady()
+        }
+    }
+
+    private fun computeVisualGlyphCenter(box: KeyBox, outXY: FloatArray) {
+        val rect = box.rect
+        if (box.spec.action == KeyAction.MODE_IME_SWITCH || box.spec.action == KeyAction.ENTER) {
+            outXY[0] = rect.centerX()
+            outXY[1] = rect.centerY()
+            return
+        }
+        val fontScale = prefs.fontScalePercent / 100f
+        val subScale = prefs.subLabelScalePercent.coerceIn(70, 160) / 100f
+        val isShort = box.spec.label.length <= 1
+        val hasCornerSub = box.spec.subLabel.isNotEmpty()
+        val isSimplifiedBadge = hasCornerSub && box.spec.action == KeyAction.MODE_TOGGLE_ZH_EN && simplifiedMode
+        val hasTopIcon = !hasCornerSub && (
+            box.spec.action == KeyAction.QUICK_FLICK_123 ||
+                (
+                    box.spec.action == KeyAction.SPACE &&
+                        rect.width() >= 70f * density &&
+                        (box.spec.label.startsWith("空白") || box.spec.label.equals("Space", ignoreCase = true))
+                    ) ||
+                box.spec.longPressAction == KeyAction.OPEN_SETTINGS ||
+                box.spec.longPressGridCols > 0 ||
+                box.spec.longPressAction == KeyAction.START_VOICE ||
+                box.spec.longPressAction == KeyAction.TOGGLE_HANDWRITING
+            )
+        val hasBottomRight = box.spec.bottomRightLabel.isNotEmpty()
+        val hasBottomRightMic = !hasBottomRight && box.spec.flickDownAction == KeyAction.START_VOICE
+        val desiredMainPx = when {
+            box.spec.isNumericHighlight -> 23f * fontScale * density
+            box.spec.action == KeyAction.BACKSPACE -> 21f * fontScale * density
+            box.spec.action == KeyAction.GROUP_ZHUYIN -> 16.5f * fontScale * density
+            box.spec.action == KeyAction.STROKE_INPUT && isShort -> 23f * fontScale * density
+            isShort -> 19f * fontScale * density
+            else -> 13.5f * fontScale * density
+        }
+        CornerLegendLayoutMath.solve(
+            out = devCornerLayoutOut,
+            keyWidth = rect.width(),
+            keyHeight = rect.height(),
+            density = density,
+            fontScale = fontScale,
+            subScale = subScale,
+            desiredMainPx = desiredMainPx,
+            isShort = isShort,
+            isEnter = false,
+            hasTopText = hasCornerSub,
+            hasTopIcon = hasTopIcon,
+            isSimplifiedBadge = isSimplifiedBadge,
+            hasBottomText = hasBottomRight,
+            hasBottomIcon = hasBottomRightMic,
+        )
+        outXY[0] = rect.centerX() + devCornerLayoutOut.mainCenterXOffsetPx
+        outXY[1] = rect.centerY() + devCornerLayoutOut.mainCenterYOffsetPx
+    }
+
+    private fun emitDevLayoutSnapshotIfReady() {
+        val cb = devTouchTelemetryListener ?: return
+        if (!devTouchLabActive || width <= 0 || height <= 0 || keyBoxes.isEmpty()) return
+        val seq = ++devLayoutSeq
+        val hasNumRow = when (mode) {
+            KeyboardMode.QWERTY_EN -> prefs.numberRowEnglish
+            KeyboardMode.QWERTY_PASSWORD -> true
+            KeyboardMode.DAQIAN_41, KeyboardMode.ZHUYIN_ETEN26, KeyboardMode.ZHUYIN_HSU26, KeyboardMode.PINYIN_26 ->
+                prefs.numberRowZhuyin
+            else -> false
+        }
+        val keys = ArrayList<DevTouchLabContract.LayoutKeyGeom>(keyBoxes.size)
+        for (b in keyBoxes) {
+            computeVisualGlyphCenter(b, devVisCenterBuf)
+            keys.add(
+                DevTouchLabContract.LayoutKeyGeom(
+                    index = b.boxIdx,
+                    label = b.spec.label,
+                    code = b.spec.code,
+                    action = b.spec.action.name,
+                    row = b.rowIdx,
+                    col = b.colIdx,
+                    left = b.rect.left,
+                    top = b.rect.top,
+                    right = b.rect.right,
+                    bottom = b.rect.bottom,
+                    visCx = devVisCenterBuf[0],
+                    visCy = devVisCenterBuf[1],
+                    isFunc = b.spec.isFunctional,
+                ),
+            )
+        }
+        cb.onDevLayoutSnapshot(
+            DevTouchLabContract.LayoutSnapshot(
+                layoutSeq = seq,
+                mode = mode.name,
+                kbW = width.toFloat(),
+                kbH = height.toFloat(),
+                rowH = cachedRowHeightPx,
+                density = density,
+                rowCount = rows.size,
+                hasNumberRow = hasNumRow,
+                keyGapDp = prefs.keyGapDp,
+                rowGapDp = prefs.rowGapDp,
+                heightPercent = prefs.activeHeightPercent(),
+                keys = keys,
+            ),
+        )
+    }
+
+    private fun emitDevKeyTapIfActive(box: KeyBox, upX: Float, upY: Float, eventTimeMs: Long) {
+        val cb = devTouchTelemetryListener ?: return
+        if (!devTouchLabActive || width <= 0 || height <= 0) return
+        if (devLayoutSeq <= 0) emitDevLayoutSnapshotIfReady()
+        computeVisualGlyphCenter(box, devVisCenterBuf)
+        val holdMs = (eventTimeMs - devInitialDownTimeMs).coerceAtLeast(0L)
+        val dragDist = hypot(upX - devInitialDownX, upY - devInitialDownY)
+        cb.onDevKeyTapEvent(
+            DevTouchLabContract.TouchEventRecord(
+                seq = ++devEventSeq,
+                tsMs = System.currentTimeMillis(),
+                layoutSeq = devLayoutSeq,
+                mode = mode.name,
+                actionName = box.spec.action.name,
+                keyLabel = box.spec.label,
+                keyCode = box.spec.code,
+                keyIndex = box.boxIdx,
+                keyRow = box.rowIdx,
+                keyCol = box.colIdx,
+                rawDownX = devInitialDownX,
+                rawDownY = devInitialDownY,
+                rawUpX = upX,
+                rawUpY = upY,
+                effX = devEffX,
+                effY = devEffY,
+                keyLeft = box.rect.left,
+                keyTop = box.rect.top,
+                keyRight = box.rect.right,
+                keyBottom = box.rect.bottom,
+                visCx = devVisCenterBuf[0],
+                visCy = devVisCenterBuf[1],
+                touchMajorPx = devTouchMajorPx,
+                touchMinorPx = devTouchMinorPx,
+                holdMs = holdMs,
+                dragDistPx = dragDist,
+                wasRetargeted = devWasRetargeted,
+                wasGapFallback = devWasGapFallback,
+                kbW = width.toFloat(),
+                kbH = height.toFloat(),
+                rowH = cachedRowHeightPx,
+                density = density,
+            ),
+        )
     }
 
     private fun findKeyAt(x: Float, y: Float): KeyBox? {
@@ -1448,6 +1635,12 @@ class KeyboardCanvasView(context: Context) : View(context) {
                         }
                         val nx = if (width > 0) (downX / width).coerceIn(0f, 1f) else 0f
                         val ny = if (height > 0) (downY / height).coerceIn(0f, 1f) else 0f
+                        if (devTouchLabActive) {
+                            val prevPtrIdx = event.findPointerIndex(activePointerId)
+                            val pUpX = if (prevPtrIdx >= 0) event.getX(prevPtrIdx) else downX
+                            val pUpY = if (prevPtrIdx >= 0) event.getY(prevPtrIdx) else downY
+                            emitDevKeyTapIfActive(prev, pUpX, pUpY, event.eventTime)
+                        }
                         listener?.onKeyTap(prev.spec, nx, ny, event.eventTime)
                     }
                 }
@@ -1458,6 +1651,17 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 downY = event.getY(idx)
                 downEventTimeMs = event.eventTime
                 pressedBox = findKeyAt(downX, downY)
+                if (devTouchLabActive) {
+                    devInitialDownX = downX
+                    devInitialDownY = downY
+                    devInitialDownTimeMs = event.eventTime
+                    devTouchMajorPx = event.getTouchMajor(idx)
+                    devTouchMinorPx = event.getTouchMinor(idx)
+                    devEffX = KeyHitResolver.effectiveX(downX, downY, width.toFloat(), height.toFloat(), touchBiasConfig)
+                    devEffY = KeyHitResolver.effectiveY(downX, downY, width.toFloat(), height.toFloat(), touchBiasConfig)
+                    devWasRetargeted = false
+                    devWasGapFallback = pressedBox != null && !pressedBox!!.rect.contains(devEffX, devEffY)
+                }
                 repeatFired = false
                 longPressFired = false
                 longPressPopupActive = false
@@ -1792,6 +1996,12 @@ class KeyboardCanvasView(context: Context) : View(context) {
                         ) {
                             handler.removeCallbacks(longPressRunnable)
                             pressedBox = hovered
+                            if (devTouchLabActive) {
+                                devWasRetargeted = true
+                                devEffX = effCurX
+                                devEffY = effCurY
+                                devWasGapFallback = !hovered.rect.contains(effCurX, effCurY)
+                            }
                             downX = curX
                             downY = curY
                             downEventTimeMs = event.eventTime
@@ -1857,6 +2067,9 @@ class KeyboardCanvasView(context: Context) : View(context) {
                     val upY = event.getY(idx)
                     val nx = if (width > 0) (upX / width).coerceIn(0f, 1f) else 0f
                     val ny = if (height > 0) (upY / height).coerceIn(0f, 1f) else 0f
+                    if (devTouchLabActive) {
+                        emitDevKeyTapIfActive(box, upX, upY, event.eventTime)
+                    }
                     listener?.onKeyTap(box.spec, nx, ny, event.eventTime)
                 }
 

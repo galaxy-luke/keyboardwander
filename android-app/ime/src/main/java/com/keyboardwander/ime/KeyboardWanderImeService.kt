@@ -49,6 +49,7 @@ import com.keyboardwander.coreffi.NativeCoreEngine
 import com.keyboardwander.pixelboard.PixelBoardController
 import com.keyboardwander.pixelboard.PixelBoardLimits
 import com.keyboardwander.ipc.AutoDictLearner
+import com.keyboardwander.ipc.DevTouchLabContract
 import com.keyboardwander.ipc.EmailHistoryStore
 import com.keyboardwander.ipc.EncryptedUserDb
 import com.keyboardwander.ipc.KeyboardWanderPrefs
@@ -85,6 +86,8 @@ class KeyboardWanderImeService : InputMethodService() {
     private var lastGroupKeyLabel: String = ""
     private var lastGroupKeyIdx: Int = 0
     private var lastGroupKeyMs: Long = 0L
+    @Volatile private var activeDevLabToken: String? = null
+    @Volatile private var activeDevLabFile: File? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val ioExecutor: ExecutorService = ThreadPoolExecutor(
         1,
@@ -227,6 +230,7 @@ class KeyboardWanderImeService : InputMethodService() {
             when (intent?.action) {
                 Intent.ACTION_USER_UNLOCKED -> hotMountEncryptedUserDbAsync()
                 Intent.ACTION_SCREEN_OFF -> {
+                    clearDevTouchLabSession()
                     mainHandler.removeCallbacks(typingStitchFlushRunnable)
                     dbExecutor.execute {
                         autoDictLearner.clearAll()
@@ -882,10 +886,10 @@ class KeyboardWanderImeService : InputMethodService() {
         pixelTailBuf = ""
         if (nextEnabled) {
             ctrl.preloadAsync(ioExecutor)
-            showFloatingToast("已開啟像素白板（開發者模式）", autoDismissMs = 2_200L)
+            showFloatingToast("已開啟開發者模式（像素白板 ＋ 手感測驗室）", autoDismissMs = 2_200L)
         } else {
             if (::keyboardView.isInitialized) keyboardView.dismissSpacePixel()
-            showFloatingToast("已關閉像素白板（開發者模式）", autoDismissMs = 2_200L)
+            showFloatingToast("已關閉像素白板（開發者模式仍解鎖）", autoDismissMs = 2_200L)
         }
         if (::perfHud.isInitialized) perfHud.refreshIfMonitoring()
     }
@@ -1193,6 +1197,19 @@ class KeyboardWanderImeService : InputMethodService() {
         }
 
         keyboardView = KeyboardCanvasView(this).apply {
+            devTouchTelemetryListener = object : KeyboardCanvasView.DevTouchTelemetryListener {
+                override fun onDevLayoutSnapshot(snapshot: DevTouchLabContract.LayoutSnapshot) {
+                    val file = activeDevLabFile ?: return
+                    val line = DevTouchLabContract.encodeLayoutLine(snapshot)
+                    ioExecutor.execute { DevTouchLabContract.appendLineCapped(file, line) }
+                }
+
+                override fun onDevKeyTapEvent(record: DevTouchLabContract.TouchEventRecord) {
+                    val file = activeDevLabFile ?: return
+                    val line = DevTouchLabContract.encodeEventLine(record)
+                    ioExecutor.execute { DevTouchLabContract.appendLineCapped(file, line) }
+                }
+            }
             listener = object : KeyboardCanvasView.Listener {
                 override fun onKeyTap(key: KeySpec, normX: Float, normY: Float, tsMs: Long) =
                     handleKeyTap(key, normX, normY, tsMs)
@@ -2594,6 +2611,9 @@ class KeyboardWanderImeService : InputMethodService() {
             closeTranslateMode(commitPending = false)
         }
         resetPixelBoardSession(dismissOverlay = sensitive || !restarting)
+        if (sensitive || !restarting) {
+            clearDevTouchLabSession()
+        }
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
@@ -2907,6 +2927,27 @@ class KeyboardWanderImeService : InputMethodService() {
         syncKeyboardLayout()
         syncBodyPanelHeights(resolveBodyPanelHeightPx())
         syncChromeVisibility()
+
+        // 3-Lock Zero-PII Developer Touch Lab telemetry gate: strictly inactive for normal users & external apps.
+        val labToken = if (unlockedNow && !sensitive && !isPasswordField && !manualIncognito) {
+            DevTouchLabContract.extractSessionToken(
+                privateImeOptions = info?.privateImeOptions,
+                editorPackageName = info?.packageName,
+                hostPackageName = packageName,
+                devUnlocked = prefs.pixelBoardDevUnlocked,
+            )
+        } else {
+            null
+        }
+        val labFile = if (labToken != null) DevTouchLabContract.sessionFile(this, labToken) else null
+        val isNewLabSession = labToken != null && labToken != activeDevLabToken
+        activeDevLabToken = labToken
+        activeDevLabFile = labFile
+        keyboardView.setDevTouchLabActive(active = labFile != null, forceSnapshot = isNewLabSession)
+        if (isNewLabSession) {
+            val keep = labToken
+            ioExecutor.execute { DevTouchLabContract.cleanupStaleSessions(this, keepToken = keep) }
+        }
         if (unlockedNow && !sensitive && prefs.pixelBoardEnabled) {
             obtainPixelBoardController().preloadAsync(ioExecutor)
         }
@@ -2943,7 +2984,14 @@ class KeyboardWanderImeService : InputMethodService() {
         }
     }
 
+    private fun clearDevTouchLabSession() {
+        activeDevLabToken = null
+        activeDevLabFile = null
+        if (::keyboardView.isInitialized) keyboardView.setDevTouchLabActive(false)
+    }
+
     override fun onFinishInputView(finishingInput: Boolean) {
+        clearDevTouchLabSession()
         if (::perfHud.isInitialized) perfHud.setHudActive(false)
         if (::topToolbar.isInitialized) topToolbar.showStatus(null)
         hideFloatingToast(immediate = true)
@@ -3494,6 +3542,7 @@ class KeyboardWanderImeService : InputMethodService() {
         manualIncognito = !manualIncognito
         val blocked = isLearningBlocked()
         if (blocked) {
+            clearDevTouchLabSession()
             mainHandler.removeCallbacks(typingStitchFlushRunnable)
             autoDictLearner.clearAll()
             resetPixelBoardSession(dismissOverlay = true)

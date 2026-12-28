@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2026122802,
-  "published_at": "2026-12-28T00:50:00Z",
+  "manifest_version": 2026122803,
+  "published_at": "2026-12-28T03:35:00Z",
   "app_release": {
-    "android_latest": "1.5.56",
+    "android_latest": "1.5.57",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -11,11 +11,11 @@
   },
   "announcements": [
     {
-      "id": "ann-2026-12-28-v1556",
+      "id": "ann-2026-12-28-v1557",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.56：新手引導第 4 題直開真實鍵盤拖拉調整",
-      "body_zh_hant": "簡化新手引導第 4 題高度調整：移除重複的預覽＋滑桿模式，改為直接呼叫既有真實鍵盤四邊拖拉拉桿與透明穿透「繼續 →」小列，調好按確定後即時讀取最新高度並接回愛心完成動畫。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.57：雙拇指人因垂直觸控補償方向校正",
+      "body_zh_hant": "校正「雙拇指人因」預設垂直觸控補償為往上補 1.5 dp（降低手持視差與副標位移導致誤按下方排按鍵的機率），並自動平滑遷移原預設套用者且優化滑桿引導文案。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }

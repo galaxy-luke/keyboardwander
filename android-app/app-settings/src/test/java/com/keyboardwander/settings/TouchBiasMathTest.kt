@@ -84,6 +84,8 @@ class TouchBiasMathTest {
             touchBiasRightXHalfDp = KeyboardWanderPrefs.TOUCH_BIAS_PRESET_RIGHT_X,
             touchBiasRightYHalfDp = KeyboardWanderPrefs.TOUCH_BIAS_PRESET_RIGHT_Y,
         )
+        assertTrue("Ergonomic preset Y must compensate upward (negative)", KeyboardWanderPrefs.TOUCH_BIAS_PRESET_LEFT_Y < 0)
+        assertTrue("Ergonomic preset Y must compensate upward (negative)", KeyboardWanderPrefs.TOUCH_BIAS_PRESET_RIGHT_Y < 0)
         assertEquals(1, TouchBiasMath.presetModeOf(preset))
         assertEquals(2, TouchBiasMath.presetModeOf(zero.copy(touchBiasLeftXHalfDp = -1)))
 

@@ -23,5 +23,11 @@
             android:exported="false"
             android:label="已學詞彙全部檢視"
             android:windowSoftInputMode="adjustResize|stateHidden" />
+        <activity
+            android:name=".DevTouchLabActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode"
+            android:exported="false"
+            android:label="開發者鍵盤手感測驗室"
+            android:windowSoftInputMode="adjustResize|stateVisible" />
     </application>
 </manifest>
