@@ -3,7 +3,7 @@
 > 🌟 **新 Session 開工請先讀這三份核心檔案**：
 > 1. **[MASTER-BLUEPRINT.md](./MASTER-BLUEPRINT.md)** —— **《終極完整企劃與工程總綱規劃書》（一檔全包最高施工藍圖）**
 > 2. **[AGENTS.md](./AGENTS.md)** —— **AI 開發代理自動遵守的架構、記憶體、開源商用授權與零個資資安憲法**
-> 3. **[05-Android-Closed-Beta-Baseline-and-Guardrails.md](./docs/05-Android-Closed-Beta-Baseline-and-Guardrails.md)** —— **Android 封測基線（`v1.5.61 / 140 / Prefs schema 28`）、版本依賴矩陣、內購與資料清冊、歷史 Bug 防復發守則與提交前檢查清單**
+> 3. **[05-Android-Closed-Beta-Baseline-and-Guardrails.md](./docs/05-Android-Closed-Beta-Baseline-and-Guardrails.md)** —— **Android 封測基線（`v1.5.62 / 141 / Prefs schema 29`）、版本依賴矩陣、內購與資料清冊、歷史 Bug 防復發守則與提交前檢查清單**
 
 ---
 

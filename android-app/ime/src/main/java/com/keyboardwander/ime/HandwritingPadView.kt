@@ -19,6 +19,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.keyboardwander.ipc.ImeThemePalette
+import com.keyboardwander.ipc.KeyboardWanderPrefs
 import com.keyboardwander.ipc.ThemeCatalog
 
 /**
@@ -67,7 +68,7 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
     private val density = resources.displayMetrics.density
     private val strokePx = 1.85f * density
     private var palette: ImeThemePalette = ThemeCatalog.resolve(ThemeCatalog.SYSTEM_AUTO_ID, isSystemDark = false)
-    private var inkColorMode: Int = 1
+    private var inkColorMode: Int = KeyboardWanderPrefs.DEFAULT_HANDWRITING_INK_COLOR
     private var keyCornerRadiusDp: Int = 5
 
     private val kbIcon: VectorIconDrawable
@@ -454,11 +455,12 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
 
     fun setInkColorMode(colorMode: Int) {
         inkColorMode = colorMode
-        val resolvedColor = when (colorMode) {
-            2 -> if (palette.isDark) 0xFF4FC3F7.toInt() else palette.accentBg
-            3 -> palette.keyMainText
-            else -> if (palette.isDark) 0xFFE040FB.toInt() else 0xFFB81D9C.toInt()
-        }
+        val resolvedColor = KeyboardWanderPrefs.resolveHandwritingInkColor(
+            colorMode = colorMode,
+            isDark = palette.isDark,
+            accentBg = palette.accentBg,
+            keyMainText = palette.keyMainText,
+        )
         inkCanvas.setInkColor(resolvedColor)
     }
 
@@ -594,7 +596,7 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
             textSize = 13.5f * density
         }
         private val inkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#E040FB")
+            color = 0xFF0F766E.toInt()
             style = Paint.Style.STROKE
             strokeWidth = 5.0f * density
             strokeCap = Paint.Cap.ROUND

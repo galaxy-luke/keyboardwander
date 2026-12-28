@@ -840,7 +840,40 @@ class KeyboardWanderIpcUnitTest {
                 KeyboardWanderPrefs.toProperties(KeyboardWanderPrefs(autoLearnDictEnabled = false)),
             ).autoLearnDictEnabled,
         )
-        assertEquals(28, KeyboardWanderPrefs.CURRENT_SCHEMA_VERSION)
+        assertEquals(29, KeyboardWanderPrefs.CURRENT_SCHEMA_VERSION)
+        // Handwriting ink color defaults to Theme Accent (2), expands to 10 swatches, and migrates legacy default 1 -> 2 on schema < 29
+        assertEquals(KeyboardWanderPrefs.HANDWRITING_INK_THEME_ACCENT, KeyboardWanderPrefs().handwritingInkColor)
+        assertEquals(10, KeyboardWanderPrefs.HANDWRITING_INK_DISPLAY_ORDER.size)
+        assertEquals(
+            KeyboardWanderPrefs.HANDWRITING_INK_THEME_ACCENT,
+            KeyboardWanderPrefs.fromProperties(
+                Properties().apply {
+                    setProperty("schemaVersion", "28")
+                    setProperty("handwritingInkColor", "1")
+                },
+            ).handwritingInkColor,
+        )
+        assertEquals(
+            KeyboardWanderPrefs.HANDWRITING_INK_MAGENTA,
+            KeyboardWanderPrefs.fromProperties(
+                Properties().apply {
+                    setProperty("schemaVersion", "29")
+                    setProperty("handwritingInkColor", "1")
+                },
+            ).handwritingInkColor,
+        )
+        assertEquals(
+            KeyboardWanderPrefs.HANDWRITING_INK_MAX_COLOR,
+            KeyboardWanderPrefs.fromProperties(
+                Properties().apply {
+                    setProperty("schemaVersion", "29")
+                    setProperty("handwritingInkColor", "99")
+                },
+            ).handwritingInkColor,
+        )
+        assertEquals(0xFF0F766E.toInt(), KeyboardWanderPrefs.resolveHandwritingInkColor(2, isDark = false, accentBg = 0xFF0F766E.toInt(), keyMainText = 0xFF12201E.toInt()))
+        assertEquals(0xFF2DD4BF.toInt(), KeyboardWanderPrefs.resolveHandwritingInkColor(2, isDark = true, accentBg = 0xFF2DD4BF.toInt(), keyMainText = 0xFFECF6F4.toInt()))
+        assertEquals(0xFF4FC3F7.toInt(), KeyboardWanderPrefs.resolveHandwritingInkColor(2, isDark = true, accentBg = 0xFF111827.toInt(), keyMainText = 0xFFECF6F4.toInt()))
         assertEquals(-12, KeyboardWanderPrefs.TOUCH_BIAS_MIN_HALF_DP)
         assertEquals(12, KeyboardWanderPrefs.TOUCH_BIAS_MAX_HALF_DP)
         assertEquals(-2, KeyboardWanderPrefs.TOUCH_BIAS_PRESET_LEFT_X)

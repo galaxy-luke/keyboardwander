@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2026122805,
-  "published_at": "2026-12-28T10:20:00Z",
+  "manifest_version": 2026122806,
+  "published_at": "2026-12-28T14:05:00Z",
   "app_release": {
-    "android_latest": "1.5.61",
+    "android_latest": "1.5.62",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -11,11 +11,11 @@
   },
   "announcements": [
     {
-      "id": "ann-2026-12-28-v1561",
+      "id": "ann-2026-12-28-v1562",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.61：內建 40 款安全點陣動畫與 1 MB 圖包上限",
-      "body_zh_hant": "像素白板（開發者 *7533967#）升級為內建 40 款 100% 原創／公有領域安全雙寬度點陣動畫（不含任何商標或受保護角色 IP）、寬版貼邊滿幅渲染與 1 MiB 圖包安全上限，並支援三層安全分類控管。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.62：手寫筆畫顏色 10 色色塊＋預設主題亮色",
+      "body_zh_hant": "設定頁手寫筆畫顏色升級為醒目獨立卡片（10 色色塊選擇＋即時筆跡波形預覽），預設改為自動跟隨主題亮色並適配深／淺色對比（Prefs schema 29）。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }

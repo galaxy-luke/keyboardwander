@@ -107,7 +107,7 @@ data class KeyboardWanderPrefs(
     val voiceSpokenPunctuationEnabled: Boolean = false, // Spoken punctuation conversion (default OFF)
     val voicePunctPromptDismissed: Boolean = false,     // True once user answers the first-time voice punctuation prompt
     val voiceBuiltinPunctMask: Int = VOICE_PUNCT_MASK_ALL, // 8-bit mask for built-in spoken punctuation symbols
-    val handwritingInkColor: Int = 1,         // 1 = SwiftKey Magenta (#E040FB), 2 = Cyan (#4FC3F7), 3 = White (#FFFFFF)
+    val handwritingInkColor: Int = DEFAULT_HANDWRITING_INK_COLOR, // 1..10; default 2 = Theme Accent (主題亮色)
     val handwritingShowBopomofo: Boolean = true, // Annotate single-char handwriting candidates with Zhuyin reading
     val handwritingAutoCommitMs: Int = 700,   // 400..1600ms pause after last stroke -> auto-commit & clear canvas
     val handwritingAdaptiveSpeed: Boolean = true, // Auto-learn & adapt auto-commit pause to user's writing rhythm
@@ -144,7 +144,7 @@ data class KeyboardWanderPrefs(
     )
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 28
+        const val CURRENT_SCHEMA_VERSION = 29
         const val DEFAULT_BOTTOM_OFFSET_DP = 0
         private const val LEGACY_DEFAULT_BOTTOM_OFFSET_DP = 46
         const val HEIGHT_MIN_PERCENT = 75
@@ -327,6 +327,66 @@ data class KeyboardWanderPrefs(
 
         /** Display order in Settings swatch grid (default 海鹽薄荷 first, pastel row then vivid row). */
         val VOICE_CAPSULE_DISPLAY_ORDER: List<Int> = listOf(5, 6, 7, 8, 9, 10, 1, 2, 3, 4)
+
+        const val HANDWRITING_INK_MAGENTA = 1
+        const val HANDWRITING_INK_THEME_ACCENT = 2
+        const val HANDWRITING_INK_HIGH_CONTRAST = 3
+        const val HANDWRITING_INK_SKY_BLUE = 4
+        const val HANDWRITING_INK_EMERALD = 5
+        const val HANDWRITING_INK_AMBER = 6
+        const val HANDWRITING_INK_CORAL_ORANGE = 7
+        const val HANDWRITING_INK_SAKURA_ROSE = 8
+        const val HANDWRITING_INK_LAVENDER = 9
+        const val HANDWRITING_INK_LIME = 10
+        const val HANDWRITING_INK_MAX_COLOR = 10
+        const val DEFAULT_HANDWRITING_INK_COLOR = HANDWRITING_INK_THEME_ACCENT
+
+        /** Display order in Settings 2x5 swatch grid (default 主題亮色 first). */
+        val HANDWRITING_INK_DISPLAY_ORDER: List<Int> = listOf(2, 3, 1, 8, 7, 6, 10, 5, 4, 9)
+
+        fun handwritingInkColorName(colorMode: Int): String = when (colorMode) {
+            HANDWRITING_INK_MAGENTA -> "霓虹紫紅"
+            HANDWRITING_INK_THEME_ACCENT -> "主題亮色"
+            HANDWRITING_INK_HIGH_CONTRAST -> "高對比"
+            HANDWRITING_INK_SKY_BLUE -> "天空青藍"
+            HANDWRITING_INK_EMERALD -> "翡翠薄荷"
+            HANDWRITING_INK_AMBER -> "暖陽琥珀"
+            HANDWRITING_INK_CORAL_ORANGE -> "珊瑚亮橘"
+            HANDWRITING_INK_SAKURA_ROSE -> "櫻花桃紅"
+            HANDWRITING_INK_LAVENDER -> "薰衣草紫"
+            HANDWRITING_INK_LIME -> "青檸亮綠"
+            else -> "主題亮色"
+        }
+
+        /** Single source of truth for handwriting stroke color across IME pad, fullscreen overlay, and Settings swatches. */
+        fun resolveHandwritingInkColor(
+            colorMode: Int,
+            isDark: Boolean,
+            accentBg: Int,
+            keyMainText: Int,
+        ): Int = when (colorMode) {
+            HANDWRITING_INK_MAGENTA -> if (isDark) 0xFFE040FB.toInt() else 0xFFB81D9C.toInt()
+            HANDWRITING_INK_THEME_ACCENT -> {
+                if (isDark) {
+                    val r = ((accentBg ushr 16) and 0xFF) / 255.0
+                    val g = ((accentBg ushr 8) and 0xFF) / 255.0
+                    val b = (accentBg and 0xFF) / 255.0
+                    val lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
+                    if (lum >= 0.18) accentBg else 0xFF4FC3F7.toInt()
+                } else {
+                    accentBg
+                }
+            }
+            HANDWRITING_INK_HIGH_CONTRAST -> keyMainText
+            HANDWRITING_INK_SKY_BLUE -> if (isDark) 0xFF38BDF8.toInt() else 0xFF0284C7.toInt()
+            HANDWRITING_INK_EMERALD -> if (isDark) 0xFF34D399.toInt() else 0xFF059669.toInt()
+            HANDWRITING_INK_AMBER -> if (isDark) 0xFFFBBF24.toInt() else 0xFFD97706.toInt()
+            HANDWRITING_INK_CORAL_ORANGE -> if (isDark) 0xFFFB923C.toInt() else 0xFFEA580C.toInt()
+            HANDWRITING_INK_SAKURA_ROSE -> if (isDark) 0xFFFB7185.toInt() else 0xFFE11D48.toInt()
+            HANDWRITING_INK_LAVENDER -> if (isDark) 0xFFA78BFA.toInt() else 0xFF7C3AED.toInt()
+            HANDWRITING_INK_LIME -> if (isDark) 0xFFA3E635.toInt() else 0xFF4D7C0F.toInt()
+            else -> if (isDark) 0xFF4FC3F7.toInt() else accentBg
+        }
 
         fun resolveVoiceCapsuleColor(colorIndex: Int): Int =
             VOICE_CAPSULE_COLORS[colorIndex.coerceIn(1, VOICE_CAPSULE_COLORS.size) - 1]
@@ -630,7 +690,10 @@ data class KeyboardWanderPrefs(
                 voiceSpokenPunctuationEnabled = p.getProperty("voiceSpokenPunctuationEnabled")?.toBooleanStrictOrNull() ?: false,
                 voicePunctPromptDismissed = p.getProperty("voicePunctPromptDismissed")?.toBooleanStrictOrNull() ?: false,
                 voiceBuiltinPunctMask = p.getProperty("voiceBuiltinPunctMask")?.toIntOrNull()?.and(VOICE_PUNCT_MASK_ALL) ?: VOICE_PUNCT_MASK_ALL,
-                handwritingInkColor = p.getProperty("handwritingInkColor")?.toIntOrNull()?.coerceIn(1, 3) ?: 1,
+                handwritingInkColor = p.getProperty("handwritingInkColor")?.toIntOrNull()?.let { raw ->
+                    val clamped = raw.coerceIn(1, HANDWRITING_INK_MAX_COLOR)
+                    if (schema < 29 && clamped == HANDWRITING_INK_MAGENTA) DEFAULT_HANDWRITING_INK_COLOR else clamped
+                } ?: DEFAULT_HANDWRITING_INK_COLOR,
                 handwritingShowBopomofo = p.getProperty("handwritingShowBopomofo")?.toBooleanStrictOrNull() ?: true,
                 handwritingAutoCommitMs = p.getProperty("handwritingAutoCommitMs")?.toIntOrNull()?.coerceIn(400, 1600) ?: 700,
                 handwritingAdaptiveSpeed = p.getProperty("handwritingAdaptiveSpeed")?.toBooleanStrictOrNull() ?: true,

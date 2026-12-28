@@ -4892,11 +4892,12 @@ class KeyboardWanderImeService : InputMethodService() {
     private fun applyFullScreenInkSettings() {
         if (!::fullScreenInkCanvas.isInitialized) return
         val palette = ThemeCatalog.resolve(prefs.themeId, isSystemDarkMode())
-        val inkColor = when (prefs.handwritingInkColor) {
-            2 -> if (palette.isDark) 0xFF4FC3F7.toInt() else palette.accentBg
-            3 -> palette.keyMainText
-            else -> if (palette.isDark) 0xFFE040FB.toInt() else 0xFFB81D9C.toInt()
-        }
+        val inkColor = KeyboardWanderPrefs.resolveHandwritingInkColor(
+            colorMode = prefs.handwritingInkColor,
+            isDark = palette.isDark,
+            accentBg = palette.accentBg,
+            keyMainText = palette.keyMainText,
+        )
         fullScreenInkCanvas.setInkColor(inkColor)
         fullScreenInkCanvas.configureTiming(prefs.handwritingAutoCommitMs, prefs.handwritingAdaptiveSpeed)
     }

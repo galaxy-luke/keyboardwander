@@ -440,17 +440,7 @@ class OfflineAiModelsSection(
         )
         prefRenderers.add { p -> updateHwAutoCommitSlider(p.handwritingAutoCommitMs) }
 
-        val updateInkColor = AdvancedSectionUi.addHorizontalPillGroup(
-            context = activity,
-            parent = parent,
-            options = listOf(1 to "紫紅筆跡", 2 to "主題亮色", 3 to "高對比原色"),
-            selectedId = currentPrefs.handwritingInkColor,
-            themeAppliers = themeAppliers,
-            paletteProvider = { activePalette },
-        ) { v ->
-            onMutatePrefs { it.copy(handwritingInkColor = v) }
-        }
-        prefRenderers.add { p -> updateInkColor(p.handwritingInkColor) }
+        buildHandwritingInkSwatchSection(parent)
 
         // ==================== Translation Sub-Section (All 10 Languages) ====================
         translateSectionView = AdvancedSectionUi.makeSectionTitle(
@@ -687,6 +677,247 @@ class OfflineAiModelsSection(
         block.addView(grid)
         parent.addView(block)
         parent.addView(AdvancedSectionUi.makeHairline(activity, themeAppliers))
+    }
+
+    private fun buildHandwritingInkSwatchSection(parent: LinearLayout) {
+        val card = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12f), dp(12f), dp(12f), dp(12f))
+            background = GradientDrawable().apply { cornerRadius = dp(14f).toFloat() }
+        }
+
+        val headerRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val titleTv = TextView(activity).apply {
+            text = "手寫筆畫顏色（10 色可選）"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val activeBadge = TextView(activity).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(8f), dp(3f), dp(8f), dp(3f))
+            background = GradientDrawable().apply { cornerRadius = dp(999f).toFloat() }
+        }
+        headerRow.addView(
+            titleTv,
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
+        )
+        headerRow.addView(activeBadge)
+
+        val subTv = TextView(activity).apply {
+            text = "預設跟隨「主題亮色」，點選下方色塊立即套用；自動適配深／淺色主題確保筆跡清晰"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setPadding(0, dp(3f), 0, dp(9f))
+        }
+
+        val grid = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        val previewWrap = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10f), dp(7f), dp(10f), dp(7f))
+            background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat() }
+        }
+        val previewLabelTv = TextView(activity).apply {
+            text = "筆跡預覽"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 0, dp(10f), 0)
+        }
+        val previewStrokeView = object : View(activity) {
+            var strokeColor: Int = 0xFF0F766E.toInt()
+                set(value) {
+                    field = value
+                    invalidate()
+                }
+            private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                style = android.graphics.Paint.Style.STROKE
+                strokeWidth = dp(4.5f).toFloat()
+                strokeCap = android.graphics.Paint.Cap.ROUND
+                strokeJoin = android.graphics.Paint.Join.ROUND
+            }
+            private val path = android.graphics.Path()
+            override fun onDraw(canvas: android.graphics.Canvas) {
+                super.onDraw(canvas)
+                val w = width.toFloat()
+                val h = height.toFloat()
+                if (w <= 4f || h <= 4f) return
+                path.reset()
+                path.moveTo(dp(4f).toFloat(), h * 0.65f)
+                path.cubicTo(w * 0.22f, h * 0.10f, w * 0.36f, h * 0.90f, w * 0.56f, h * 0.44f)
+                path.cubicTo(w * 0.72f, h * 0.12f, w * 0.84f, h * 0.82f, w - dp(4f), h * 0.38f)
+                paint.color = strokeColor
+                canvas.drawPath(path, paint)
+            }
+        }
+        previewWrap.addView(previewLabelTv)
+        previewWrap.addView(
+            previewStrokeView,
+            LinearLayout.LayoutParams(0, dp(26f), 1f),
+        )
+
+        data class InkSwatchViews(
+            val colorMode: Int,
+            val card: LinearLayout,
+            val swatchBar: TextView,
+            val labelTv: TextView,
+        )
+
+        val items = ArrayList<InkSwatchViews>(KeyboardWanderPrefs.HANDWRITING_INK_MAX_COLOR)
+
+        fun inkContrastText(color: Int): Int {
+            val r = ((color ushr 16) and 0xFF) / 255.0
+            val g = ((color ushr 8) and 0xFF) / 255.0
+            val b = (color and 0xFF) / 255.0
+            val lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
+            return if (lum > 0.52) 0xFF0F172A.toInt() else Color.WHITE
+        }
+
+        fun styleInkSwatches(p: ImeThemePalette, selectedMode: Int) {
+            val clamped = selectedMode.coerceIn(1, KeyboardWanderPrefs.HANDWRITING_INK_MAX_COLOR)
+            val activeInk = KeyboardWanderPrefs.resolveHandwritingInkColor(
+                colorMode = clamped,
+                isDark = p.isDark,
+                accentBg = p.accentBg,
+                keyMainText = p.keyMainText,
+            )
+            val activeName = KeyboardWanderPrefs.handwritingInkColorName(clamped)
+            activeBadge.text = if (clamped == KeyboardWanderPrefs.DEFAULT_HANDWRITING_INK_COLOR) {
+                "目前：$activeName（預設）"
+            } else {
+                "目前：$activeName"
+            }
+            activeBadge.setTextColor(inkContrastText(activeInk))
+            (activeBadge.background as? GradientDrawable)?.setColor(activeInk)
+            previewStrokeView.strokeColor = activeInk
+
+            (card.background as? GradientDrawable)?.apply {
+                cornerRadius = dp(14f).toFloat()
+                setColor(p.candPrimaryBg)
+                setStroke(dp(1.5f), p.accentBg)
+            }
+            (previewWrap.background as? GradientDrawable)?.apply {
+                cornerRadius = dp(10f).toFloat()
+                setColor(p.keyBg)
+                setStroke(dp(1f), p.appBorder)
+            }
+            previewLabelTv.setTextColor(p.appTextSecondary)
+            titleTv.setTextColor(p.appTextPrimary)
+            subTv.setTextColor(p.appTextSecondary)
+
+            for (item in items) {
+                val active = item.colorMode == clamped
+                val inkColor = KeyboardWanderPrefs.resolveHandwritingInkColor(
+                    colorMode = item.colorMode,
+                    isDark = p.isDark,
+                    accentBg = p.accentBg,
+                    keyMainText = p.keyMainText,
+                )
+                (item.card.background as? GradientDrawable)?.apply {
+                    cornerRadius = dp(10f).toFloat()
+                    setColor(if (active) p.appSurface else p.appBg)
+                    setStroke(if (active) dp(2.2f) else dp(1f), if (active) inkColor else p.appBorder)
+                }
+                (item.swatchBar.background as? GradientDrawable)?.apply {
+                    cornerRadius = dp(999f).toFloat()
+                    setColor(inkColor)
+                    setStroke(
+                        if (active) dp(1.5f) else dp(0.75f),
+                        if (active) inkContrastText(inkColor) else Color.argb(60, 0, 0, 0),
+                    )
+                }
+                item.swatchBar.setTextColor(inkContrastText(inkColor))
+                item.swatchBar.text = if (active) "✓" else ""
+                item.labelTv.setTextColor(if (active) p.appTextPrimary else p.appTextSecondary)
+                item.labelTv.typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            }
+        }
+
+        val rows = KeyboardWanderPrefs.HANDWRITING_INK_DISPLAY_ORDER.chunked(5)
+        rows.forEachIndexed { rowIdx, rowModes ->
+            val row = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            rowModes.forEachIndexed { colIdx, mode ->
+                val name = KeyboardWanderPrefs.handwritingInkColorName(mode)
+                val isDefault = mode == KeyboardWanderPrefs.DEFAULT_HANDWRITING_INK_COLOR
+                val swatchCard = LinearLayout(activity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    setPadding(dp(4f), dp(7f), dp(4f), dp(6f))
+                    background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat() }
+                    isClickable = true
+                    isFocusable = true
+                    contentDescription = if (isDefault) "$name（預設）" else name
+                    setOnClickListener {
+                        currentPrefs = currentPrefs.copy(handwritingInkColor = mode)
+                        styleInkSwatches(activePalette, mode)
+                        onMutatePrefs { cur -> cur.copy(handwritingInkColor = mode) }
+                    }
+                }
+                val swatchBar = TextView(activity).apply {
+                    gravity = Gravity.CENTER
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    typeface = Typeface.DEFAULT_BOLD
+                    background = GradientDrawable().apply { cornerRadius = dp(999f).toFloat() }
+                }
+                val labelTv = TextView(activity).apply {
+                    text = if (isDefault) "★$name" else name
+                    gravity = Gravity.CENTER
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                    setPadding(0, dp(4f), 0, 0)
+                }
+                swatchCard.addView(swatchBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(24f)))
+                swatchCard.addView(labelTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+                items.add(InkSwatchViews(mode, swatchCard, swatchBar, labelTv))
+                row.addView(
+                    swatchCard,
+                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        if (colIdx > 0) marginStart = dp(4f)
+                    },
+                )
+            }
+            grid.addView(
+                row,
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    if (rowIdx > 0) topMargin = dp(6f)
+                },
+            )
+        }
+
+        themeAppliers.add { p ->
+            styleInkSwatches(p, currentPrefs.handwritingInkColor)
+        }
+        prefRenderers.add { p ->
+            styleInkSwatches(activePalette, p.handwritingInkColor)
+        }
+
+        card.addView(headerRow)
+        card.addView(subTv)
+        card.addView(grid)
+        card.addView(
+            previewWrap,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(9f)
+            },
+        )
+        parent.addView(
+            card,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(6f)
+                bottomMargin = dp(10f)
+            },
+        )
+        parent.addView(AdvancedSectionUi.makeHairline(activity, themeAppliers))
+        styleInkSwatches(activePalette, currentPrefs.handwritingInkColor)
     }
 
     fun renderPrefs(prefs: KeyboardWanderPrefs) {
