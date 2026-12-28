@@ -70,6 +70,9 @@ class ErgonomicsAndGesturesSection(
     val layoutModesAnchorView: View?
         get() = layoutModesAnchor
 
+    fun layoutModeAnchorView(sectionHint: String?): View? =
+        modeLayoutSection?.getAnchorView(sectionHint) ?: layoutModesAnchor
+
     fun expandLayoutMode(sectionHint: String?) {
         modeLayoutSection?.expandMode(sectionHint)
     }
@@ -1002,7 +1005,7 @@ class ErgonomicsAndGesturesSection(
         addBoundSwitch(
             parent = parent,
             title = "注音滑行輸入（大千 41／倚天 26／許氏 26）",
-            subtitle = "在注音鍵盤一筆滑過「聲母→介音→韻母→聲調」即可連續整句組字，單鍵往下短滑仍保留副符號",
+            subtitle = "在注音鍵盤一筆滑過「聲母→介音→韻母→聲調」即可連續整句組字，單鍵純垂直上／下滑仍保留角標快輸入",
             selector = { it.zhuyinGlideEnabled },
             mutator = { cur, on -> cur.copy(zhuyinGlideEnabled = on) },
         )

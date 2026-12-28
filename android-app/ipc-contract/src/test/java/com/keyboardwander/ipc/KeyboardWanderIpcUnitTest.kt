@@ -840,7 +840,7 @@ class KeyboardWanderIpcUnitTest {
                 KeyboardWanderPrefs.toProperties(KeyboardWanderPrefs(autoLearnDictEnabled = false)),
             ).autoLearnDictEnabled,
         )
-        assertEquals(29, KeyboardWanderPrefs.CURRENT_SCHEMA_VERSION)
+        assertEquals(30, KeyboardWanderPrefs.CURRENT_SCHEMA_VERSION)
         // Handwriting ink color defaults to Theme Accent (2), expands to 10 swatches, and migrates legacy default 1 -> 2 on schema < 29
         assertEquals(KeyboardWanderPrefs.HANDWRITING_INK_THEME_ACCENT, KeyboardWanderPrefs().handwritingInkColor)
         assertEquals(10, KeyboardWanderPrefs.HANDWRITING_INK_DISPLAY_ORDER.size)
@@ -1014,19 +1014,49 @@ class KeyboardWanderIpcUnitTest {
         )
         assertTrue(defaultPrefs.commaFlickDownVoice)
         assertEquals(KeyboardWanderPrefs.FLICK_MODE_OFF, defaultPrefs.zhuyinFlickMode)
-        assertEquals(KeyboardWanderPrefs.FLICK_MODE_OFF, defaultPrefs.englishFlickMode)
+        assertEquals(KeyboardWanderPrefs.FLICK_MODE_UP_ALT_DOWN_SYM, defaultPrefs.englishFlickMode)
+        // Schema < 30 upgrades legacy untouched default (0 = OFF) to unified WYSIWYG (1 = Up Opposite Case / Down Sym)
+        assertEquals(
+            KeyboardWanderPrefs.FLICK_MODE_UP_ALT_DOWN_SYM,
+            KeyboardWanderPrefs.fromProperties(
+                Properties().apply {
+                    setProperty("schemaVersion", "29")
+                    setProperty("englishFlickMode", "0")
+                },
+            ).englishFlickMode,
+        )
+        // Schema < 30 preserves explicit mode 2 (Up Sym / Down Opposite Case)
+        assertEquals(
+            KeyboardWanderPrefs.FLICK_MODE_UP_SYM_DOWN_ALT,
+            KeyboardWanderPrefs.fromProperties(
+                Properties().apply {
+                    setProperty("schemaVersion", "29")
+                    setProperty("englishFlickMode", "2")
+                },
+            ).englishFlickMode,
+        )
+        // Schema >= 30 preserves explicit user opt-out (0 = OFF)
+        assertEquals(
+            KeyboardWanderPrefs.FLICK_MODE_OFF,
+            KeyboardWanderPrefs.fromProperties(
+                Properties().apply {
+                    setProperty("schemaVersion", "30")
+                    setProperty("englishFlickMode", "0")
+                },
+            ).englishFlickMode,
+        )
         val customQuick = KeyboardWanderPrefs(
             commaFlickDownVoice = false,
             zhuyinFlickMode = KeyboardWanderPrefs.FLICK_MODE_UP_SYM_DOWN_ALT,
-            englishFlickMode = KeyboardWanderPrefs.FLICK_MODE_UP_ALT_DOWN_SYM,
+            englishFlickMode = KeyboardWanderPrefs.FLICK_MODE_OFF,
         )
         val roundTripQuick = KeyboardWanderPrefs.fromProperties(KeyboardWanderPrefs.toProperties(customQuick))
         assertFalse(roundTripQuick.commaFlickDownVoice)
         assertEquals(KeyboardWanderPrefs.FLICK_MODE_UP_SYM_DOWN_ALT, roundTripQuick.zhuyinFlickMode)
-        assertEquals(KeyboardWanderPrefs.FLICK_MODE_UP_ALT_DOWN_SYM, roundTripQuick.englishFlickMode)
+        assertEquals(KeyboardWanderPrefs.FLICK_MODE_OFF, roundTripQuick.englishFlickMode)
         val clampedQuick = KeyboardWanderPrefs.fromProperties(
             Properties().apply {
-                setProperty("schemaVersion", "20")
+                setProperty("schemaVersion", KeyboardWanderPrefs.CURRENT_SCHEMA_VERSION.toString())
                 setProperty("zhuyinFlickMode", "99")
                 setProperty("englishFlickMode", "-5")
             },

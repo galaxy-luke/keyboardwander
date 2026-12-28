@@ -63,20 +63,20 @@ class QuickInputSettingsSection(
 
         addBoundSwitch(
             parent = parent,
-            title = "一般鍵向下撥動（下拉 Flick）輸入副符號",
-            subtitle = "單指向下滑動鍵帽直接輸入右上角數字或標點符號",
+            title = "一般鍵上下撥動（快滑 Flick）輸入角標字元",
+            subtitle = "預設開啟：統一採「右上＝上滑、右下＝下滑、長按＝多選」規則；單角符號鍵（如注音第一排 1–0 與標點）上滑必出右上角字元，並相容下滑觸發",
             selector = { it.flickDownSymbols },
             mutator = { cur, on -> cur.copy(flickDownSymbols = on) },
         )
 
         val zhFlickLabel = TextView(context).apply {
-            text = "注音鍵盤雙向快滑（上滑／下滑，預設關閉）"
+            text = "注音鍵盤雙向快滑（右上＝上滑 · 右下＝下滑）"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(0, dp(10f), 0, dp(2f))
         }
         val zhFlickSub = TextView(context).apply {
-            text = "開啟後按鍵右上角為「上滑」字元、右下角為「下滑」字元，兩組自動成對互斥；單指純垂直快滑不與注音滑行衝突。"
+            text = "按鍵右上角為「上滑」字元、右下角為「下滑」字元，所見即所得；單角鍵（如第一排 1–0 與標點）一律支援上滑，純垂直快滑不與注音滑行衝突。"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setPadding(0, 0, 0, dp(4f))
         }
@@ -91,9 +91,9 @@ class QuickInputSettingsSection(
             context = context,
             parent = parent,
             options = listOf(
-                KeyboardWanderPrefs.FLICK_MODE_OFF to "關閉（僅下滑符號，預設）",
-                KeyboardWanderPrefs.FLICK_MODE_UP_ALT_DOWN_SYM to "上滑英文 · 下滑符號",
-                KeyboardWanderPrefs.FLICK_MODE_UP_SYM_DOWN_ALT to "上滑符號 · 下滑英文",
+                KeyboardWanderPrefs.FLICK_MODE_OFF to "單角符號（右上 1–0／標點：上滑皆可出，亦相容下滑，預設）",
+                KeyboardWanderPrefs.FLICK_MODE_UP_ALT_DOWN_SYM to "右上英文（上滑） · 右下符號（下滑）",
+                KeyboardWanderPrefs.FLICK_MODE_UP_SYM_DOWN_ALT to "右上符號（上滑） · 右下英文（下滑）",
             ),
             selectedId = currentPrefs.zhuyinFlickMode,
             themeAppliers = themeAppliers,
@@ -104,13 +104,13 @@ class QuickInputSettingsSection(
         prefRenderers.add { p -> updateZhFlick(p.zhuyinFlickMode) }
 
         val enFlickLabel = TextView(context).apply {
-            text = "英文鍵盤雙向快滑（上滑／下滑，預設關閉）"
+            text = "英文鍵盤雙向快滑（右上＝上滑 · 右下＝下滑，預設開啟）"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(0, dp(10f), 0, dp(2f))
         }
         val enFlickSub = TextView(context).apply {
-            text = "開啟後可在英文 QWERTY 免按 Shift 直接上滑（或下滑）輸入大寫字母，另一方向維持數字／半形符號，鍵面不增加額外雜訊。"
+            text = "預設啟用「右上反向大小寫（上滑）· 右下數字／符號（下滑）」，免按 Shift 即時輸入大寫（大寫鎖定時上滑可輸入小寫），長按維持延伸符號膠囊。"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setPadding(0, 0, 0, dp(4f))
         }
@@ -125,9 +125,9 @@ class QuickInputSettingsSection(
             context = context,
             parent = parent,
             options = listOf(
-                KeyboardWanderPrefs.FLICK_MODE_OFF to "關閉（僅下滑數字／符號，預設）",
-                KeyboardWanderPrefs.FLICK_MODE_UP_ALT_DOWN_SYM to "上滑大寫 · 下滑數字／符號",
-                KeyboardWanderPrefs.FLICK_MODE_UP_SYM_DOWN_ALT to "上滑數字／符號 · 下滑大寫",
+                KeyboardWanderPrefs.FLICK_MODE_OFF to "單角極簡（僅右上符號：上滑／下滑皆出符號）",
+                KeyboardWanderPrefs.FLICK_MODE_UP_ALT_DOWN_SYM to "右上大小寫（上滑） · 右下數字／符號（下滑，預設）",
+                KeyboardWanderPrefs.FLICK_MODE_UP_SYM_DOWN_ALT to "右上數字／符號（上滑） · 右下大小寫（下滑）",
             ),
             selectedId = currentPrefs.englishFlickMode,
             themeAppliers = themeAppliers,

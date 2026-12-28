@@ -274,10 +274,8 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 listener?.onLongPressAction(lpAction)
                 invalidate()
             } else {
-                val fallbackSymbol = if (box.spec.flickUpLiteral.isNotEmpty() && box.spec.subLabel.isNotEmpty()) {
-                    box.spec.subLabel
-                } else {
-                    box.spec.flickLiteral
+                val fallbackSymbol = box.spec.longPressFallback.ifEmpty {
+                    box.spec.flickLiteral.ifEmpty { box.spec.flickUpLiteral }
                 }
                 if (fallbackSymbol.isNotEmpty()) {
                     longPressFired = true
@@ -464,6 +462,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
     private var colEnterFg = palette.accentText
     private var colSubEnterFg = palette.accentText
     private var colSubKeyFg = palette.keySubText
+    private var colHintKeyFg = palette.keyEnHintText
     private var colFlickHudFg = 0xFF141820.toInt()
     private var colFlickHudSelectedFg = Color.WHITE
 
@@ -529,6 +528,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
             Color.blue(newPalette.accentText),
         )
         colSubKeyFg = newPalette.keySubText
+        colHintKeyFg = newPalette.keyEnHintText
         spacePixelRenderer.applyColors(
             bgColor = newPalette.imeCandidateBg,
             onColor = newPalette.keyMainText,
@@ -1177,7 +1177,11 @@ class KeyboardCanvasView(context: Context) : View(context) {
                     val by = subBadgeRect.centerY() - (subBadgeTextPaint.descent() + subBadgeTextPaint.ascent()) * 0.5f
                     canvas.drawText(box.spec.subLabel, subBadgeRect.centerX(), by, subBadgeTextPaint)
                 } else {
-                    subLabelPaint.color = if (isEnter || isCapsLock) colSubEnterFg else colSubKeyFg
+                    subLabelPaint.color = when {
+                        isEnter || isCapsLock -> colSubEnterFg
+                        box.spec.subLabelMuted -> colHintKeyFg
+                        else -> colSubKeyFg
+                    }
                     subLabelPaint.textSize = cornerLayoutOut.topTextSizePx
                     val topBaselineY = contentRect.top + padTop - subLabelPaint.ascent()
                     canvas.drawText(
@@ -1200,6 +1204,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
             }
 
             if (hasBottomRight) {
+                bottomRightHintPaint.color = if (box.spec.bottomRightPrimary) colSubKeyFg else colHintKeyFg
                 bottomRightHintPaint.textSize = cornerLayoutOut.bottomTextSizePx
                 val bottomBaselineY = contentRect.bottom - padBottom - bottomRightHintPaint.descent()
                 canvas.drawText(
@@ -1272,9 +1277,13 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 )
             } else {
                 val isFlickPreview = flickUpActive || flickDownActive
+                val lpDisplay = active.spec.longPressFallback.ifEmpty {
+                    active.spec.flickLiteral.ifEmpty { active.spec.flickUpLiteral }
+                }
                 val displayText = when {
                     flickUpActive && active.spec.flickUpLiteral.isNotEmpty() -> active.spec.flickUpLiteral
-                    (flickDownActive || longPressFired) && active.spec.flickLiteral.isNotEmpty() -> active.spec.flickLiteral
+                    flickDownActive && active.spec.flickLiteral.isNotEmpty() -> active.spec.flickLiteral
+                    longPressFired && lpDisplay.isNotEmpty() -> lpDisplay
                     else -> active.spec.label
                 }
                 val pw = (active.rect.width() * 1.25f).coerceAtLeast(38f * density)
@@ -1772,7 +1781,12 @@ class KeyboardCanvasView(context: Context) : View(context) {
                             groupPickIndex = 0
                             groupPickDragged = false
                         }
-                        else -> if (box.spec.longPressOptions.isNotEmpty() || box.spec.longPressAction != null || box.spec.flickLiteral.isNotEmpty()) {
+                        else -> if (box.spec.longPressOptions.isNotEmpty() ||
+                            box.spec.longPressAction != null ||
+                            box.spec.longPressFallback.isNotEmpty() ||
+                            box.spec.flickLiteral.isNotEmpty() ||
+                            box.spec.flickUpLiteral.isNotEmpty()
+                        ) {
                             handler.postDelayed(longPressRunnable, prefs.longPressMs.toLong())
                         }
                     }
@@ -1934,16 +1948,11 @@ class KeyboardCanvasView(context: Context) : View(context) {
                     return true
                 }
 
-                val dualFlickModeActive = when (mode) {
-                    KeyboardMode.DAQIAN_41, KeyboardMode.ZHUYIN_ETEN26, KeyboardMode.ZHUYIN_HSU26 ->
-                        prefs.zhuyinFlickMode != KeyboardWanderPrefs.FLICK_MODE_OFF
-                    KeyboardMode.QWERTY_EN, KeyboardMode.QWERTY_PASSWORD ->
-                        prefs.englishFlickMode != KeyboardWanderPrefs.FLICK_MODE_OFF
-                    else -> false
-                }
-                val canFlickUp = box.spec.action == KeyAction.CHAR && box.spec.flickUpLiteral.isNotEmpty()
+                val canFlickUp = prefs.flickDownSymbols &&
+                    (box.spec.action == KeyAction.CHAR || box.spec.action == KeyAction.LITERAL_TEXT) &&
+                    box.spec.flickUpLiteral.isNotEmpty()
                 val canFlickDownAction = box.spec.flickDownAction != null
-                val canFlickDownLiteral = (prefs.flickDownSymbols || dualFlickModeActive) &&
+                val canFlickDownLiteral = prefs.flickDownSymbols &&
                     (box.spec.action == KeyAction.CHAR || box.spec.action == KeyAction.LITERAL_TEXT) &&
                     box.spec.flickLiteral.isNotEmpty()
 

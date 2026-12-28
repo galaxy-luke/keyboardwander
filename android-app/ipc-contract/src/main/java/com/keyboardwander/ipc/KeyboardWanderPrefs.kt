@@ -66,8 +66,8 @@ data class KeyboardWanderPrefs(
     val doubleSpacePeriod: Boolean = true,
     val flickDownSymbols: Boolean = true,
     val commaFlickDownVoice: Boolean = true,  // Flick-down on [，]/[,] launches voice (disabled in Password/Armor)
-    val zhuyinFlickMode: Int = FLICK_MODE_OFF, // 0=Off (down symbols only), 1=Up EN / Down Sym, 2=Up Sym / Down EN
-    val englishFlickMode: Int = FLICK_MODE_OFF, // 0=Off (down symbols only), 1=Up Uppercase / Down Sym, 2=Up Sym / Down Uppercase
+    val zhuyinFlickMode: Int = FLICK_MODE_OFF, // 0=Single corner (up/down sym), 1=Up EN / Down Sym, 2=Up Sym / Down EN
+    val englishFlickMode: Int = DEFAULT_ENGLISH_FLICK_MODE, // 0=Single corner, 1=Up Opposite Case / Down Sym (default), 2=Up Sym / Down Opposite Case
     val showGlobeKey: Boolean = false,        // Off by default (system bar already shows globe)
     val showTopToolbar: Boolean = true,       // Show top utility bar (can hide completely)
     val toolbarAutoCollapse: Boolean = true,  // Collapse top bar when idle; auto-expands on copy/typing/tools
@@ -144,7 +144,7 @@ data class KeyboardWanderPrefs(
     )
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 29
+        const val CURRENT_SCHEMA_VERSION = 30
         const val DEFAULT_BOTTOM_OFFSET_DP = 0
         private const val LEGACY_DEFAULT_BOTTOM_OFFSET_DP = 46
         const val HEIGHT_MIN_PERCENT = 75
@@ -184,6 +184,7 @@ data class KeyboardWanderPrefs(
         const val FLICK_MODE_OFF = 0
         const val FLICK_MODE_UP_ALT_DOWN_SYM = 1
         const val FLICK_MODE_UP_SYM_DOWN_ALT = 2
+        const val DEFAULT_ENGLISH_FLICK_MODE = FLICK_MODE_UP_ALT_DOWN_SYM
         const val DEFAULT_SUB_LABEL_SCALE_PERCENT = 100
         const val DEFAULT_KEY_GAP_DP = 3
         const val DEFAULT_ROW_GAP_DP = 5
@@ -649,7 +650,12 @@ data class KeyboardWanderPrefs(
                 flickDownSymbols = p.getProperty("flickDownSymbols")?.toBooleanStrictOrNull() ?: true,
                 commaFlickDownVoice = p.getProperty("commaFlickDownVoice")?.toBooleanStrictOrNull() ?: true,
                 zhuyinFlickMode = p.getProperty("zhuyinFlickMode")?.toIntOrNull()?.coerceIn(0, 2) ?: FLICK_MODE_OFF,
-                englishFlickMode = p.getProperty("englishFlickMode")?.toIntOrNull()?.coerceIn(0, 2) ?: FLICK_MODE_OFF,
+                englishFlickMode = p.getProperty("englishFlickMode")?.toIntOrNull()?.let { raw ->
+                    val clamped = raw.coerceIn(0, 2)
+                    // Schema v30 upgrades legacy untouched default (0 = OFF) to unified WYSIWYG (1 = Up Opposite Case / Down Sym)
+                    // while preserving explicit user choices under schema >= 30 and existing mode 2.
+                    if (schema < 30 && clamped == FLICK_MODE_OFF) DEFAULT_ENGLISH_FLICK_MODE else clamped
+                } ?: DEFAULT_ENGLISH_FLICK_MODE,
                 showGlobeKey = p.getProperty("showGlobeKey")?.toBooleanStrictOrNull() ?: false,
                 showTopToolbar = p.getProperty("showTopToolbar")?.toBooleanStrictOrNull() ?: true,
                 toolbarAutoCollapse = toolbarAutoCollapseDefault,

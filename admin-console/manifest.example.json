@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2026122806,
-  "published_at": "2026-12-28T14:05:00Z",
+  "manifest_version": 2026122901,
+  "published_at": "2026-12-28T16:30:00Z",
   "app_release": {
-    "android_latest": "1.5.62",
+    "android_latest": "1.5.63",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -11,11 +11,11 @@
   },
   "announcements": [
     {
-      "id": "ann-2026-12-28-v1562",
+      "id": "ann-2026-12-29-v1563",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.62：手寫筆畫顏色 10 色色塊＋預設主題亮色",
-      "body_zh_hant": "設定頁手寫筆畫顏色升級為醒目獨立卡片（10 色色塊選擇＋即時筆跡波形預覽），預設改為自動跟隨主題亮色並適配深／淺色對比（Prefs schema 29）。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.63：統一 WYSIWYG 上下滑手勢＋設定頁浮動字卡快找",
+      "body_zh_hant": "全鍵盤統一「右上上滑・右下下滑・長按多選」規則（注音第一排數字 1–0 與單角符號支援上滑，英文鍵盤預設右上反向大小寫＋右下數字／符號）；設定頁新增左下角自動淡化至 20% 浮動搜尋膠囊與 6 大類活潑階層字卡快速直達（Prefs schema 30）。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }

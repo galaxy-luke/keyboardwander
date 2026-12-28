@@ -89,6 +89,9 @@ class SettingsActivity : Activity() {
         private const val STATE_ONBOARDING_VOICE_LABEL = "state_onboarding_voice_label"
         private const val STATE_ONBOARDING_HEIGHT_PCT = "state_onboarding_height_pct"
         private const val STATE_ONBOARDING_COMPLETED = "state_onboarding_completed"
+        private const val STATE_SEARCH_OPEN = "state_search_open"
+        private const val STATE_SEARCH_CAT = "state_search_cat"
+        private const val STATE_SEARCH_BRANCH = "state_search_branch"
 
         private const val REQ_WIZARD_PERMS = 1001
         private const val REQ_VOICE_BG_NOTIFY = 1002
@@ -198,10 +201,14 @@ class SettingsActivity : Activity() {
     private lateinit var previewOverlay: KeyboardPreviewOverlayView
     private var onboardingWizardOverlay: OnboardingCardWizardOverlay? = null
     private var onboardingBackCallback: Any? = null
+    private var searchOverlay: SettingsChipSearchOverlay? = null
+    private var searchBackCallback: Any? = null
     private var previewOverlayEnabled: Boolean = false
     private var previewOverlayAlpha: Float = 0.72f
     private var imeVisibleNow: Boolean = false
+    private var sysLeftInsetPx: Int = 0
     private var sysTopInsetPx: Int = 0
+    private var sysRightInsetPx: Int = 0
     private var sysBottomInsetPx: Int = 0
     private var imeBottomInsetPx: Int = 0
 
@@ -383,18 +390,35 @@ class SettingsActivity : Activity() {
             )
         }
 
+        searchOverlay = SettingsChipSearchOverlay(
+            context = this,
+            initialPalette = activePalette,
+            prefsProvider = { prefs },
+            onSelectTarget = { target -> executeSearchJump(target) },
+            onModalVisibilityChanged = { isOpen ->
+                if (isOpen) {
+                    registerSearchBackCallback()
+                } else {
+                    unregisterSearchBackCallback()
+                }
+            },
+        ).also { it.attachTo(mainFrame) }
+
         shellThemeAppliers.add { p ->
             mainFrame.setBackgroundColor(p.appBg)
             mainScrollView.setBackgroundColor(p.appBg)
             rootContainer.setBackgroundColor(p.appBg)
             styleUndoBanner(p)
+            searchOverlay?.applyPalette(p)
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             mainFrame.setOnApplyWindowInsetsListener { _, insets ->
                 val sys = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
                 val ime = insets.getInsets(WindowInsets.Type.ime())
+                sysLeftInsetPx = sys.left
                 sysTopInsetPx = sys.top
+                sysRightInsetPx = sys.right
                 sysBottomInsetPx = sys.bottom
                 imeBottomInsetPx = ime.bottom
                 imeVisibleNow = ime.bottom > 0
@@ -412,6 +436,21 @@ class SettingsActivity : Activity() {
                     }
                 }
                 insets
+            }
+        } else {
+            // API 28-29 fallback: detect adjustResize IME visibility so preview & search FAB auto-hide.
+            val visibleRect = Rect()
+            mainFrame.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+                v.getWindowVisibleDisplayFrame(visibleRect)
+                val screenH = resources.displayMetrics.heightPixels
+                val keyboardPx = (screenH - visibleRect.bottom).coerceAtLeast(0)
+                val nowVisible = keyboardPx > dp(120f)
+                if (nowVisible != imeVisibleNow) {
+                    imeVisibleNow = nowVisible
+                    imeBottomInsetPx = if (nowVisible) keyboardPx else 0
+                    refreshPreviewOverlayVisibility()
+                    updateUndoBannerInsets()
+                }
             }
         }
 
@@ -464,12 +503,20 @@ class SettingsActivity : Activity() {
             val overlay = obtainOnboardingWizardOverlay()
             overlay.applyPalette(activePalette)
             overlay.updateSystemInsets(sysTopInsetPx, sysBottomInsetPx)
-        overlay.updateImeBottomInset(imeBottomInsetPx)
             overlay.updateImeBottomInset(imeBottomInsetPx)
             overlay.restoreAndOpen(restoredState)
             registerOnboardingBackCallback()
             refreshPreviewOverlayVisibility()
+        } else if (savedInstanceState?.getBoolean(STATE_SEARCH_OPEN, false) == true) {
+            searchOverlay?.restoreState(
+                SettingsSearchModalState(
+                    isOpen = true,
+                    selectedCategoryId = savedInstanceState.getString(STATE_SEARCH_CAT),
+                    expandedBranchId = savedInstanceState.getString(STATE_SEARCH_BRANCH),
+                ),
+            )
         }
+        refreshPreviewOverlayVisibility()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -493,6 +540,13 @@ class SettingsActivity : Activity() {
             outState.putInt(STATE_ONBOARDING_HEIGHT_PCT, st.heightAdjustedPercent ?: -1)
             outState.putBoolean(STATE_ONBOARDING_COMPLETED, st.completed)
         }
+        val srch = searchOverlay
+        if (srch != null && srch.isModalOpen()) {
+            val st = srch.exportState()
+            outState.putBoolean(STATE_SEARCH_OPEN, true)
+            outState.putString(STATE_SEARCH_CAT, st.selectedCategoryId)
+            outState.putString(STATE_SEARCH_BRANCH, st.expandedBranchId)
+        }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -501,6 +555,7 @@ class SettingsActivity : Activity() {
             applyThemeToActivity(ThemeCatalog.resolve(prefs.themeId, isSystemDarkMode()))
         }
         onboardingWizardOverlay?.onViewportChanged()
+        searchOverlay?.onViewportChanged()
     }
 
     override fun onNewIntent(intent: Intent?) {
@@ -510,6 +565,7 @@ class SettingsActivity : Activity() {
         }
         val target = consumeDeepLinkTarget(intent)
         if (target != null) {
+            searchOverlay?.closeModal(immediate = true)
             selectSettingsTab(target.primaryTab, persistPrimaryTab = false)
             scrollToDeepLinkTarget(target)
         }
@@ -609,6 +665,30 @@ class SettingsActivity : Activity() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
         val cb = onboardingBackCallback as? OnBackInvokedCallback ?: return
         onboardingBackCallback = null
+        runCatching {
+            onBackInvokedDispatcher.unregisterOnBackInvokedCallback(cb)
+        }
+    }
+
+    private fun registerSearchBackCallback() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (searchBackCallback != null) return
+        val cb = OnBackInvokedCallback {
+            searchOverlay?.handleBackPress()
+        }
+        runCatching {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                cb,
+            )
+            searchBackCallback = cb
+        }
+    }
+
+    private fun unregisterSearchBackCallback() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val cb = searchBackCallback as? OnBackInvokedCallback ?: return
+        searchBackCallback = null
         runCatching {
             onBackInvokedDispatcher.unregisterOnBackInvokedCallback(cb)
         }
@@ -717,6 +797,7 @@ class SettingsActivity : Activity() {
 
     private fun launchOnboardingCardWizard(isAutoFirstTime: Boolean) {
         if (isFinishing || isDestroyed) return
+        searchOverlay?.closeModal(immediate = true)
         val overlay = obtainOnboardingWizardOverlay()
         if (overlay.isWizardActive()) return
         dismissUndoBanner()
@@ -771,6 +852,9 @@ class SettingsActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         if (onboardingWizardOverlay?.handleBackPress() == true) {
+            return
+        }
+        if (searchOverlay?.handleBackPress() == true) {
             return
         }
         @Suppress("DEPRECATION")
@@ -832,6 +916,9 @@ class SettingsActivity : Activity() {
     override fun onDestroy() {
         flushPendingPrefsSave()
         unregisterOnboardingBackCallback()
+        unregisterSearchBackCallback()
+        searchOverlay?.dismissNowSilently()
+        searchOverlay = null
         // Dismiss onboarding BEFORE clearForActivity so closing an active Q1 calibration dialog
         // never triggers a stale onCalClosed render + audio chime during teardown.
         onboardingWizardOverlay?.dismissNowSilently()
@@ -1024,6 +1111,7 @@ class SettingsActivity : Activity() {
         if (::undoBanner.isInitialized) {
             undoBanner.visibility = View.GONE
         }
+        updateUndoBannerInsets()
     }
 
     private fun updateUndoBannerInsets() {
@@ -1040,6 +1128,19 @@ class SettingsActivity : Activity() {
             lp.bottomMargin = desiredBottom
             undoBanner.layoutParams = lp
         }
+        val undoExtraBottom = if (undoBanner.visibility == View.VISIBLE) {
+            val bannerH = maxOf(undoBanner.height, dp(52f))
+            desiredBottom + bannerH + dp(6f)
+        } else {
+            0
+        }
+        searchOverlay?.updateInsets(
+            sysLeftPx = sysLeftInsetPx,
+            sysTopPx = sysTopInsetPx,
+            sysRightPx = sysRightInsetPx,
+            sysBottomPx = sysBottomInsetPx,
+            extraBottomPx = undoExtraBottom,
+        )
     }
 
     // -------------------------------------------------------------------------
@@ -1191,6 +1292,7 @@ class SettingsActivity : Activity() {
         if (::mainScrollView.isInitialized) {
             mainScrollView.scrollTo(0, 0)
         }
+        searchOverlay?.notifyTabChanged()
     }
 
     private fun renderVisibleTab() {
@@ -1360,11 +1462,44 @@ class SettingsActivity : Activity() {
         }
     }
 
-    private fun scrollViewTo(view: View) {
+    private fun scrollViewTo(view: View, highlight: Boolean = false) {
         mainScrollView.post {
             if (isFinishing || isDestroyed) return@post
             val y = computeOffsetYInRoot(view)
-            mainScrollView.smoothScrollTo(0, (y - dp(12f)).coerceAtLeast(0))
+            val cushion = if (highlight) (mainScrollView.height / 4).coerceIn(dp(24f), dp(140f)) else dp(12f)
+            mainScrollView.smoothScrollTo(0, (y - cushion).coerceAtLeast(0))
+            if (highlight) {
+                searchOverlay?.highlightTargetView(view)
+            }
+        }
+    }
+
+    private fun executeSearchJump(target: SettingsSearchTarget) {
+        if (isFinishing || isDestroyed) return
+        when (target) {
+            is SettingsSearchTarget.DirectAction -> {
+                when (target.actionId) {
+                    SettingsSearchCatalog.ACTION_LIVE_RESIZE -> launchLiveKeyboardResize()
+                    SettingsSearchCatalog.ACTION_ONBOARDING_WIZARD -> launchOnboardingCardWizard(isAutoFirstTime = false)
+                }
+            }
+            is SettingsSearchTarget.TabPage -> {
+                selectSettingsTab(target.tabIndex, persistPrimaryTab = false)
+            }
+            is SettingsSearchTarget.AdvancedItem -> {
+                selectSettingsTab(TAB_ADVANCED, persistPrimaryTab = true)
+                val anchor = advancedSection?.expandAndGetAnchor(target.categoryId, target.sectionHint) ?: return
+                val searchScope = if (!target.matchText.isNullOrBlank()) {
+                    advancedSection?.getCategoryCardView(target.categoryId) ?: anchor
+                } else {
+                    anchor
+                }
+                mainScrollView.post {
+                    if (isFinishing || isDestroyed) return@post
+                    val resolved = searchOverlay?.findMatchingTargetView(searchScope, target.matchText) ?: anchor
+                    scrollViewTo(resolved, highlight = true)
+                }
+            }
         }
     }
 
@@ -1604,6 +1739,7 @@ class SettingsActivity : Activity() {
         val wizardOpen = onboardingWizardOverlay?.isWizardActive() == true
         val showPreview = !imeVisibleNow && !wizardOpen && previewOverlayEnabled
         previewOverlay.visibility = if (showPreview) View.VISIBLE else View.GONE
+        searchOverlay?.updateObstructions(imeVisibleNow || wizardOpen || showPreview)
     }
 
     // -------------------------------------------------------------------------
@@ -1774,8 +1910,8 @@ class SettingsActivity : Activity() {
             ),
             GuideItem(
                 GestureGuideKind.KEY_FLICK_TRAD_SIMP,
-                "4. 下拉副符號 ＆ [中/En] 長按繁簡高亮切換",
-                "• 任一注音／英文鍵向下微撥或長按：直接輸出右上角數字或符號。\n• 長按左下 [中/En]（或點工具列 繁/簡）：一鍵切換繁體／簡體，簡體模式下 [簡] 會以主題高亮色醒目標示。",
+                "4. 上下滑角標快輸入 ＆ [中/En] 長按繁簡高亮切換",
+                "• 統一空間規則：按鍵右上角字元「往上滑」、右下角字元「往下滑」、長按展開多選膠囊（英文預設上滑反向大小寫／下滑符號；注音單角數字 1–0 與標點上滑必出並相容下滑）。\n• 長按左下 [中/En]（或點工具列 繁/簡）：一鍵切換繁體／簡體，簡體模式下 [簡] 會以主題高亮色醒目標示。",
             ),
             GuideItem(
                 GestureGuideKind.FULLSCREEN_HANDWRITING,

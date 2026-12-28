@@ -254,8 +254,8 @@ class GestureMiniDiagramView(
             }
 
             GestureGuideKind.KEY_FLICK_TRAD_SIMP -> {
-                // Left: keycap with flick-down arrow; Right: [中/En] with highlighted [簡] badge
-                rect.set(10f * density, 14f * density, 44f * density, 50f * density)
+                // Left: keycap with WYSIWYG flick-up arrow toward top-right 1 (+ permissive down); Right: [中/En] with [簡]
+                rect.set(10f * density, 16f * density, 44f * density, 52f * density)
                 canvas.drawRoundRect(rect, 6f * density, 6f * density, tilePaint)
                 textPaint.color = palette.keyMainText
                 textPaint.textSize = 13f * density
@@ -263,7 +263,14 @@ class GestureMiniDiagramView(
                 textPaint.color = palette.accentBg
                 textPaint.textSize = 9f * density
                 canvas.drawText("1", rect.right - 6f * density, rect.top + 11f * density, textPaint)
-                canvas.drawLine(rect.centerX(), 53f * density, rect.centerX(), 65f * density, strokePaint)
+                // Upward arrow above keycap (WYSIWYG top-right -> swipe UP)
+                canvas.drawLine(rect.centerX(), 13f * density, rect.centerX(), 4f * density, strokePaint)
+                canvas.drawLine(rect.centerX() - 3.5f * density, 7.5f * density, rect.centerX(), 4f * density, strokePaint)
+                canvas.drawLine(rect.centerX() + 3.5f * density, 7.5f * density, rect.centerX(), 4f * density, strokePaint)
+                // Downward arrow below keycap (permissive down / bottom-right flick)
+                canvas.drawLine(rect.centerX(), 55f * density, rect.centerX(), 64f * density, strokePaint)
+                canvas.drawLine(rect.centerX() - 3.5f * density, 60.5f * density, rect.centerX(), 64f * density, strokePaint)
+                canvas.drawLine(rect.centerX() + 3.5f * density, 60.5f * density, rect.centerX(), 64f * density, strokePaint)
 
                 rect.set(54f * density, 14f * density, w - 10f * density, 50f * density)
                 canvas.drawRoundRect(rect, 6f * density, 6f * density, tilePaint)

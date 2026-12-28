@@ -63,10 +63,12 @@ class OfflineAiModelsSection(
 
     private lateinit var voiceSectionView: View
     private lateinit var voicePunctSectionView: View
+    private var voiceCapsuleColorView: View? = null
     private lateinit var voicePunctListContainer: LinearLayout
     private lateinit var voicePunctEmptyHint: TextView
     private var lastLoadedVoicePunctRules: List<EncryptedUserDb.ShortcutEntry> = emptyList()
     private lateinit var hwSectionView: View
+    private var handwritingInkColorView: View? = null
     private lateinit var translateSectionView: View
     private lateinit var voiceConfirmStrip: VoiceSwitchConfirmStrip
 
@@ -545,6 +547,7 @@ class OfflineAiModelsSection(
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(10f), 0, dp(10f))
         }
+        voiceCapsuleColorView = block
         val titleTv = TextView(activity).apply {
             text = "收音膠囊／波紋底色（10 種色系，預設海鹽薄荷）"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
@@ -685,6 +688,7 @@ class OfflineAiModelsSection(
             setPadding(dp(12f), dp(12f), dp(12f), dp(12f))
             background = GradientDrawable().apply { cornerRadius = dp(14f).toFloat() }
         }
+        handwritingInkColorView = card
 
         val headerRow = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -951,7 +955,9 @@ class OfflineAiModelsSection(
     fun getAnchorView(sectionHint: String?): View? = when (sectionHint) {
         "voice" -> if (::voiceSectionView.isInitialized) voiceSectionView else null
         "voice_punct" -> if (::voicePunctSectionView.isInitialized) voicePunctSectionView else null
+        "voice_capsule_color" -> voiceCapsuleColorView ?: if (::voiceSectionView.isInitialized) voiceSectionView else null
         "handwriting" -> if (::hwSectionView.isInitialized) hwSectionView else null
+        "handwriting_ink_color" -> handwritingInkColorView ?: if (::hwSectionView.isInitialized) hwSectionView else null
         "translate" -> if (::translateSectionView.isInitialized) translateSectionView else null
         else -> if (::voiceSectionView.isInitialized) voiceSectionView else null
     }

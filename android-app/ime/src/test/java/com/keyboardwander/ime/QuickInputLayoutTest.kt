@@ -78,8 +78,10 @@ class QuickInputLayoutTest {
         val pOff = offRows.flatten().first { it.label == "ㄆ" }
         assertEquals("@", pOff.subLabel)
         assertEquals("", pOff.bottomRightLabel)
-        assertEquals("", pOff.flickUpLiteral)
+        assertEquals("@", pOff.flickUpLiteral)
         assertEquals("@", pOff.flickLiteral)
+        assertFalse(pOff.subLabelMuted)
+        assertFalse(pOff.bottomRightPrimary)
 
         val upEnRows = LayoutSpec.buildRows(
             mode = KeyboardMode.DAQIAN_41,
@@ -92,6 +94,8 @@ class QuickInputLayoutTest {
         assertEquals("@", pUpEn.bottomRightLabel)
         assertEquals("q", pUpEn.flickUpLiteral)
         assertEquals("@", pUpEn.flickLiteral)
+        assertTrue(pUpEn.subLabelMuted)
+        assertTrue(pUpEn.bottomRightPrimary)
 
         val upSymRows = LayoutSpec.buildRows(
             mode = KeyboardMode.DAQIAN_41,
@@ -104,22 +108,80 @@ class QuickInputLayoutTest {
         assertEquals("q", pUpSym.bottomRightLabel)
         assertEquals("@", pUpSym.flickUpLiteral)
         assertEquals("q", pUpSym.flickLiteral)
+        assertFalse(pUpSym.subLabelMuted)
+        assertFalse(pUpSym.bottomRightPrimary)
     }
 
     @Test
-    fun englishDualDirectionFlick_supportsUppercaseSwapWithoutVisualClutter() {
-        val upUpper = LayoutSpec.buildRows(
+    fun zhuyinSingleCornerKeys_alwaysSupportSwipeUpAcrossAllFlickModes() {
+        val singleCornerExpected = mapOf(
+            "ㄅ" to "1", "ㄉ" to "2", "ˇ" to "3", "ˋ" to "4", "ㄓ" to "5",
+            "ˊ" to "6", "˙" to "7", "ㄚ" to "8", "ㄞ" to "9", "ㄢ" to "0",
+            "ㄤ" to "_", "ㄝ" to "，", "ㄡ" to "。", "ㄥ" to "？", "ㄦ" to "-",
+        )
+        val modes = listOf(
+            KeyboardWanderPrefs.FLICK_MODE_OFF,
+            KeyboardWanderPrefs.FLICK_MODE_UP_ALT_DOWN_SYM,
+            KeyboardWanderPrefs.FLICK_MODE_UP_SYM_DOWN_ALT,
+        )
+        for (flickMode in modes) {
+            val keys = LayoutSpec.buildRows(
+                mode = KeyboardMode.DAQIAN_41,
+                shiftState = ShiftState.OFF,
+                enterLabel = "↵",
+                numberRowZhuyin = false,
+                zhuyinFlickMode = flickMode,
+            ).flatten()
+            for ((label, expectedSym) in singleCornerExpected) {
+                val key = keys.first { it.label == label }
+                assertEquals("Mode $flickMode top-right for $label", expectedSym, key.subLabel)
+                assertEquals("Mode $flickMode bottom-right must stay empty for $label", "", key.bottomRightLabel)
+                assertEquals("Mode $flickMode swipe UP must emit $expectedSym for $label", expectedSym, key.flickUpLiteral)
+                assertEquals("Mode $flickMode permissive swipe DOWN must emit $expectedSym for $label", expectedSym, key.flickLiteral)
+                assertFalse("Mode $flickMode single symbol must not be muted for $label", key.subLabelMuted)
+            }
+        }
+
+        // When permanent number row is ON, Row 1 Zhuyin keys have no corner legend and no phantom flicks
+        val withNumRow1 = LayoutSpec.buildRows(
+            mode = KeyboardMode.DAQIAN_41,
+            shiftState = ShiftState.OFF,
+            enterLabel = "↵",
+            numberRowZhuyin = true,
+            zhuyinFlickMode = KeyboardWanderPrefs.FLICK_MODE_UP_ALT_DOWN_SYM,
+        )[1]
+        for (key in withNumRow1) {
+            assertEquals("", key.subLabel)
+            assertEquals("", key.flickUpLiteral)
+            assertEquals("", key.flickLiteral)
+        }
+    }
+
+    @Test
+    fun englishDualDirectionFlick_isWysiwygWithTopRightCaseAndBottomRightSymbol() {
+        // Default mode: Up Opposite Case (top-right, muted) / Down Symbol (bottom-right, primary)
+        val defaultRows = LayoutSpec.buildRows(
             mode = KeyboardMode.QWERTY_EN,
             shiftState = ShiftState.OFF,
             enterLabel = "↵",
-            englishFlickMode = KeyboardWanderPrefs.FLICK_MODE_UP_ALT_DOWN_SYM,
         )
-        val aUpUpper = upUpper.flatten().first { it.label == "a" }
-        assertEquals("@", aUpUpper.subLabel)
-        assertEquals("", aUpUpper.bottomRightLabel)
+        val qDef = defaultRows.flatten().first { it.label == "q" }
+        assertEquals("Q", qDef.subLabel)
+        assertEquals("1", qDef.bottomRightLabel)
+        assertEquals("Q", qDef.flickUpLiteral)
+        assertEquals("1", qDef.flickLiteral)
+        assertEquals("1", qDef.longPressFallback)
+        assertTrue(qDef.subLabelMuted)
+        assertTrue(qDef.bottomRightPrimary)
+
+        val aUpUpper = defaultRows.flatten().first { it.label == "a" }
+        assertEquals("A", aUpUpper.subLabel)
+        assertEquals("@", aUpUpper.bottomRightLabel)
         assertEquals("A", aUpUpper.flickUpLiteral)
         assertEquals("@", aUpUpper.flickLiteral)
+        assertEquals("@", aUpUpper.longPressOptions.first())
 
+        // Shifted / Caps Lock flips top-right to lowercase while keeping bottom-right symbol
         val shiftedRows = LayoutSpec.buildRows(
             mode = KeyboardMode.QWERTY_EN,
             shiftState = ShiftState.SINGLE,
@@ -127,8 +189,25 @@ class QuickInputLayoutTest {
             englishFlickMode = KeyboardWanderPrefs.FLICK_MODE_UP_ALT_DOWN_SYM,
         )
         val bigA = shiftedRows.flatten().first { it.label == "A" }
+        assertEquals("a", bigA.subLabel)
+        assertEquals("@", bigA.bottomRightLabel)
         assertEquals("a", bigA.flickUpLiteral)
+        assertEquals("@", bigA.flickLiteral)
 
+        // With permanent number row, Row 1 bottom-right switches to %^~|[]<>{}
+        val withNum = LayoutSpec.buildRows(
+            mode = KeyboardMode.QWERTY_EN,
+            shiftState = ShiftState.OFF,
+            enterLabel = "↵",
+            numberRowEnglish = true,
+        )
+        val qNum = withNum.flatten().first { it.label == "q" }
+        assertEquals("Q", qNum.subLabel)
+        assertEquals("%", qNum.bottomRightLabel)
+        assertEquals("Q", qNum.flickUpLiteral)
+        assertEquals("%", qNum.flickLiteral)
+
+        // Swapped mode: Up Symbol (top-right, primary) / Down Opposite Case (bottom-right, muted)
         val upSym = LayoutSpec.buildRows(
             mode = KeyboardMode.QWERTY_EN,
             shiftState = ShiftState.OFF,
@@ -136,8 +215,44 @@ class QuickInputLayoutTest {
             englishFlickMode = KeyboardWanderPrefs.FLICK_MODE_UP_SYM_DOWN_ALT,
         )
         val aUpSym = upSym.flatten().first { it.label == "a" }
+        assertEquals("@", aUpSym.subLabel)
+        assertEquals("A", aUpSym.bottomRightLabel)
         assertEquals("@", aUpSym.flickUpLiteral)
         assertEquals("A", aUpSym.flickLiteral)
+        assertFalse(aUpSym.subLabelMuted)
+        assertFalse(aUpSym.bottomRightPrimary)
+
+        // Minimal single-corner opt-out: top-right symbol supports BOTH swipe UP & permissive swipe DOWN
+        val offRows = LayoutSpec.buildRows(
+            mode = KeyboardMode.QWERTY_EN,
+            shiftState = ShiftState.OFF,
+            enterLabel = "↵",
+            englishFlickMode = KeyboardWanderPrefs.FLICK_MODE_OFF,
+        )
+        val aOff = offRows.flatten().first { it.label == "a" }
+        assertEquals("@", aOff.subLabel)
+        assertEquals("", aOff.bottomRightLabel)
+        assertEquals("@", aOff.flickUpLiteral)
+        assertEquals("@", aOff.flickLiteral)
+        assertFalse(aOff.subLabelMuted)
+
+        // Password mode preserves symbol on longPressFallback while exposing WYSIWYG up/down flicks
+        val pwRows = LayoutSpec.buildRows(
+            mode = KeyboardMode.QWERTY_PASSWORD,
+            shiftState = ShiftState.OFF,
+            enterLabel = "↵",
+            isPasswordMode = true,
+        )
+        val pwA = pwRows.flatten().first { it.label == "a" }
+        assertEquals("A", pwA.subLabel)
+        assertEquals("@", pwA.bottomRightLabel)
+        assertEquals("A", pwA.flickUpLiteral)
+        assertEquals("@", pwA.flickLiteral)
+        assertEquals("@", pwA.longPressFallback)
+        val pwUnderscore = pwRows.flatten().first { it.label == "_" }
+        assertEquals("-", pwUnderscore.subLabel)
+        assertEquals("-", pwUnderscore.flickUpLiteral)
+        assertEquals("-", pwUnderscore.flickLiteral)
     }
 
     @Test
@@ -218,9 +333,43 @@ class QuickInputLayoutTest {
             zhuyinFlickMode = KeyboardWanderPrefs.FLICK_MODE_UP_ALT_DOWN_SYM,
         ).flatten()
         val etenA = etenRows.first { it.code == 'a'.code }
+        assertEquals("a", etenA.subLabel)
+        assertEquals("@", etenA.bottomRightLabel)
         assertEquals("a", etenA.flickUpLiteral)
         assertEquals("@", etenA.flickLiteral)
+        assertTrue(etenA.subLabelMuted)
+        assertTrue(etenA.bottomRightPrimary)
         assertTrue(etenA.longPressOptions.isNotEmpty())
+        // Key with secondary Bopomofo preserves secLbl at top-right while showing symbol at bottom-right
+        val etenQ = etenRows.first { it.code == 'q'.code }
+        assertEquals("ㄟ", etenQ.subLabel)
+        assertEquals("1", etenQ.bottomRightLabel)
+        assertEquals("q", etenQ.flickUpLiteral)
+        assertEquals("1", etenQ.flickLiteral)
+        assertFalse(etenQ.subLabelMuted)
+        assertTrue(etenQ.bottomRightPrimary)
+
+        // Pinyin, 3x4, Numpad, Symbols123, SymbolsMore top-right symbols all support swipe UP
+        val pyQ = LayoutSpec.buildRows(KeyboardMode.PINYIN_26, ShiftState.OFF, "↵").flatten().first { it.label == "q" }
+        assertEquals("1", pyQ.subLabel)
+        assertEquals("1", pyQ.flickUpLiteral)
+        assertEquals("1", pyQ.flickLiteral)
+
+        val er3x4 = LayoutSpec.buildRows(KeyboardMode.ZHUYIN_3X4, ShiftState.OFF, "↵").flatten().first { it.label == "ㄦ" }
+        assertEquals("-", er3x4.subLabel)
+        assertEquals("-", er3x4.flickUpLiteral)
+
+        val numPlus = LayoutSpec.buildRows(KeyboardMode.NUMPAD, ShiftState.OFF, "↵").flatten().first { it.label == "+" }
+        assertEquals("*", numPlus.subLabel)
+        assertEquals("*", numPlus.flickUpLiteral)
+
+        val symQ = LayoutSpec.buildRows(KeyboardMode.SYMBOLS_123, ShiftState.OFF, "↵").flatten().first { it.label == "?" }
+        assertEquals("？", symQ.subLabel)
+        assertEquals("？", symQ.flickUpLiteral)
+
+        val moreEllipsis = LayoutSpec.buildRows(KeyboardMode.SYMBOLS_MORE, ShiftState.OFF, "↵").flatten().first { it.label == "…" }
+        assertEquals("……", moreEllipsis.subLabel)
+        assertEquals("……", moreEllipsis.flickUpLiteral)
     }
 
     @Test

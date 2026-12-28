@@ -26,6 +26,10 @@ internal enum class SettingsIcon {
     CHEVRON_RIGHT,
     WRENCH,
     LOCK,
+    SEARCH,
+    ARROW_LEFT,
+    CLOSE,
+    SPARKLE,
 }
 
 /**
@@ -281,6 +285,23 @@ internal class SettingsIconDrawable(
                 out.cubicTo(8f, 5.2f, 10f, 3.5f, 12f, 3.5f)
                 out.cubicTo(14f, 3.5f, 16f, 5.2f, 16f, 7.8f)
                 out.lineTo(16f, 11f)
+            }
+            SettingsIcon.SEARCH -> {
+                out.addCircle(10.5f, 10.5f, 6.5f, Path.Direction.CW)
+                out.moveTo(15.3f, 15.3f); out.lineTo(20.5f, 20.5f)
+            }
+            SettingsIcon.ARROW_LEFT -> {
+                out.moveTo(19f, 12f); out.lineTo(5.5f, 12f)
+                out.moveTo(11f, 6.5f); out.lineTo(5.5f, 12f); out.lineTo(11f, 17.5f)
+            }
+            SettingsIcon.CLOSE -> {
+                out.moveTo(6.5f, 6.5f); out.lineTo(17.5f, 17.5f)
+                out.moveTo(17.5f, 6.5f); out.lineTo(6.5f, 17.5f)
+            }
+            SettingsIcon.SPARKLE -> {
+                out.moveTo(12f, 3f); out.lineTo(14.1f, 9.9f); out.lineTo(21f, 12f)
+                out.lineTo(14.1f, 14.1f); out.lineTo(12f, 21f); out.lineTo(9.9f, 14.1f)
+                out.lineTo(3f, 12f); out.lineTo(9.9f, 9.9f); out.close()
             }
         }
     }

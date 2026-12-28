@@ -67,6 +67,14 @@ internal class KeyboardModeLayoutSection(
 
     var anchorView: View? = null
         private set
+    private var ohCardView: View? = null
+    private var flCardView: View? = null
+
+    fun getAnchorView(sectionHint: String?): View? = when (sectionHint) {
+        "layout_one_handed" -> ohCardView ?: anchorView
+        "layout_floating" -> flCardView ?: anchorView
+        else -> anchorView
+    }
 
     fun expandMode(sectionHint: String?) {
         when (sectionHint) {
@@ -144,6 +152,7 @@ internal class KeyboardModeLayoutSection(
             setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
             background = GradientDrawable()
         }
+        ohCardView = ohCard
         val ohHeadRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -272,6 +281,7 @@ internal class KeyboardModeLayoutSection(
             setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
             background = GradientDrawable()
         }
+        flCardView = flCard
         val flHeadRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL

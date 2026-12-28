@@ -78,6 +78,9 @@ data class KeySpec(
     val bottomRightLabel: String = "",
     val flickLiteral: String = "",
     val flickUpLiteral: String = "",
+    val longPressFallback: String = "",
+    val subLabelMuted: Boolean = false,
+    val bottomRightPrimary: Boolean = false,
     val code: Int = 0,
     val action: KeyAction = KeyAction.CHAR,
     val longPressAction: KeyAction? = null,
@@ -108,7 +111,7 @@ object LayoutSpec {
         isPasswordMode: Boolean = false,
         commaFlickDownVoice: Boolean = true,
         zhuyinFlickMode: Int = KeyboardWanderPrefs.FLICK_MODE_OFF,
-        englishFlickMode: Int = KeyboardWanderPrefs.FLICK_MODE_OFF,
+        englishFlickMode: Int = KeyboardWanderPrefs.DEFAULT_ENGLISH_FLICK_MODE,
     ): List<List<KeySpec>> {
         return when (mode) {
             KeyboardMode.DAQIAN_41 -> buildDaqianRows(
@@ -199,7 +202,10 @@ object LayoutSpec {
         sub: String,
         code: Char,
         flick: String = sub,
-        flickUp: String = "",
+        flickUp: String = sub,
+        longPressFallback: String = "",
+        subLabelMuted: Boolean = false,
+        bottomRightPrimary: Boolean = false,
         w: Float = 1f,
         enHint: String = "",
         longPressOptions: List<String> = emptyList(),
@@ -209,6 +215,9 @@ object LayoutSpec {
         bottomRightLabel = enHint,
         flickLiteral = flick,
         flickUpLiteral = flickUp,
+        longPressFallback = longPressFallback,
+        subLabelMuted = subLabelMuted,
+        bottomRightPrimary = bottomRightPrimary,
         code = code.code,
         action = KeyAction.CHAR,
         longPressOptions = longPressOptions,
@@ -267,6 +276,7 @@ object LayoutSpec {
         w: Float = 1f,
         sub: String = "",
         flick: String = "",
+        flickUp: String = if (sub.isNotEmpty()) flick else "",
         longPressAction: KeyAction? = null,
         longPressOptions: List<String> = emptyList(),
         numericHighlight: Boolean = false,
@@ -274,6 +284,7 @@ object LayoutSpec {
         label = label,
         subLabel = sub,
         flickLiteral = flick,
+        flickUpLiteral = flickUp,
         action = KeyAction.LITERAL_TEXT,
         longPressAction = longPressAction,
         longPressOptions = longPressOptions,
@@ -300,17 +311,23 @@ object LayoutSpec {
             )
         }
 
-    /** Resolves (flickUp, flickDown) for opt-in dual-direction flick modes (shared across Zhuyin & QWERTY). */
+    /**
+     * Resolves (flickUp, flickDown) under the unified WYSIWYG corner rule:
+     *  - Top-right corner legend -> ALWAYS triggered by swipe UP.
+     *  - Bottom-right corner legend -> ALWAYS triggered by swipe DOWN.
+     *  - Single top-right symbol (no bottom-right legend) -> swipe UP ALWAYS triggers it,
+     *    and swipe DOWN also permissively triggers the same symbol for backward compatibility.
+     */
     private fun resolveDualFlickPair(
         flickMode: Int,
         sym: String,
         alt: String,
     ): Pair<String, String> = when (flickMode) {
         KeyboardWanderPrefs.FLICK_MODE_UP_ALT_DOWN_SYM ->
-            if (alt.isNotEmpty()) alt to sym else "" to sym
+            if (alt.isNotEmpty()) alt to sym else sym to sym
         KeyboardWanderPrefs.FLICK_MODE_UP_SYM_DOWN_ALT ->
             if (alt.isNotEmpty()) sym to alt else sym to sym
-        else -> "" to sym
+        else -> sym to sym
     }
 
     private fun buildDaqianRows(
@@ -332,13 +349,12 @@ object LayoutSpec {
         ): KeySpec {
             val lpOpts = KeyLongPressCatalog.daqianOptions(code, sym)
             val (flickUp, flickDown) = resolveDualFlickPair(zhuyinFlickMode, sym, enLetter)
-            val topSub = when {
-                zhuyinFlickMode == KeyboardWanderPrefs.FLICK_MODE_UP_ALT_DOWN_SYM && enLetter.isNotEmpty() -> enLetter
-                else -> sym
-            }
+            val hasDualAlt = enLetter.isNotEmpty()
+            val isUpAltDownSym = zhuyinFlickMode == KeyboardWanderPrefs.FLICK_MODE_UP_ALT_DOWN_SYM && hasDualAlt
+            val topSub = if (isUpAltDownSym) enLetter else sym
             val bottomHint = when {
-                zhuyinFlickMode == KeyboardWanderPrefs.FLICK_MODE_UP_ALT_DOWN_SYM && enLetter.isNotEmpty() -> sym
-                zhuyinFlickMode == KeyboardWanderPrefs.FLICK_MODE_UP_SYM_DOWN_ALT && enLetter.isNotEmpty() -> enLetter
+                isUpAltDownSym -> sym
+                zhuyinFlickMode == KeyboardWanderPrefs.FLICK_MODE_UP_SYM_DOWN_ALT && hasDualAlt -> enLetter
                 zhuyinFlickMode == KeyboardWanderPrefs.FLICK_MODE_OFF && showMixedEnHints -> enLetter
                 else -> ""
             }
@@ -348,6 +364,9 @@ object LayoutSpec {
                 code = code,
                 flick = flickDown,
                 flickUp = flickUp,
+                longPressFallback = sym,
+                subLabelMuted = isUpAltDownSym,
+                bottomRightPrimary = isUpAltDownSym && sym.isNotEmpty(),
                 w = w,
                 enHint = bottomHint,
                 longPressOptions = lpOpts,
@@ -593,7 +612,7 @@ object LayoutSpec {
         isPasswordMode: Boolean = false,
         simplifiedMode: Boolean = false,
         commaFlickDownVoice: Boolean = true,
-        englishFlickMode: Int = KeyboardWanderPrefs.FLICK_MODE_OFF,
+        englishFlickMode: Int = KeyboardWanderPrefs.DEFAULT_ENGLISH_FLICK_MODE,
     ): List<List<KeySpec>> {
         val uppercase = (shiftState != ShiftState.OFF)
         val row1Flicks = if (withNumberRow) "%^~|[]<>{}" else "1234567890"
@@ -605,11 +624,23 @@ object LayoutSpec {
             val altCase = (if (uppercase) ch.lowercaseChar() else ch.uppercaseChar()).toString()
             val lpOpts = if (isPasswordMode) emptyList() else KeyLongPressCatalog.qwertyOptions(ch, sym)
             val (flickUp, flickDown) = resolveDualFlickPair(englishFlickMode, sym, altCase)
+            val isUpCaseDownSym = englishFlickMode == KeyboardWanderPrefs.FLICK_MODE_UP_ALT_DOWN_SYM
+            val isUpSymDownCase = englishFlickMode == KeyboardWanderPrefs.FLICK_MODE_UP_SYM_DOWN_ALT
+            val topSub = if (isUpCaseDownSym) altCase else sym
+            val bottomSub = when {
+                isUpCaseDownSym -> sym
+                isUpSymDownCase -> altCase
+                else -> ""
+            }
             return KeySpec(
                 label = c.toString(),
-                subLabel = sym,
+                subLabel = topSub,
+                bottomRightLabel = bottomSub,
                 flickLiteral = flickDown,
                 flickUpLiteral = flickUp,
+                longPressFallback = sym,
+                subLabelMuted = isUpCaseDownSym,
+                bottomRightPrimary = isUpCaseDownSym && sym.isNotEmpty(),
                 code = c.code,
                 action = KeyAction.CHAR,
                 longPressOptions = lpOpts,
@@ -734,17 +765,22 @@ object LayoutSpec {
             val enLetter = ch.toString()
             val (flickUp, flickDown) = resolveDualFlickPair(zhuyinFlickMode, sym, enLetter)
             val lpOpts = KeyLongPressCatalog.qwertyOptions(ch, sym)
+            val isUpAltDownSym = zhuyinFlickMode == KeyboardWanderPrefs.FLICK_MODE_UP_ALT_DOWN_SYM
+            val topSub = secLbl.ifEmpty { if (isUpAltDownSym) enLetter else sym }
             return KeySpec(
                 label = mainLbl,
-                subLabel = secLbl.ifEmpty { sym },
+                subLabel = topSub,
                 bottomRightLabel = when {
-                    zhuyinFlickMode == KeyboardWanderPrefs.FLICK_MODE_UP_ALT_DOWN_SYM && sym.isNotEmpty() -> sym
+                    isUpAltDownSym && sym.isNotEmpty() -> sym
                     zhuyinFlickMode == KeyboardWanderPrefs.FLICK_MODE_UP_SYM_DOWN_ALT -> enLetter
                     showMixedEnHints -> enLetter
                     else -> ch.uppercaseChar().toString()
                 },
                 flickLiteral = flickDown,
                 flickUpLiteral = flickUp,
+                longPressFallback = sym,
+                subLabelMuted = secLbl.isEmpty() && isUpAltDownSym,
+                bottomRightPrimary = isUpAltDownSym && sym.isNotEmpty(),
                 code = ch.code,
                 action = KeyAction.CHAR,
                 longPressOptions = lpOpts,
@@ -848,6 +884,8 @@ object LayoutSpec {
             subLabel = flick,
             bottomRightLabel = doublePinyinLegend(doublePinyinScheme, ch),
             flickLiteral = flick,
+            flickUpLiteral = flick,
+            longPressFallback = flick,
             code = ch.code,
             action = KeyAction.CHAR,
             weight = 1f,
