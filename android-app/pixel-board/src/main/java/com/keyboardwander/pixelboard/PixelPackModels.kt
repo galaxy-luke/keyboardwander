@@ -6,7 +6,7 @@ package com.keyboardwander.pixelboard
  */
 object PixelBoardLimits {
     const val SCHEMA_VERSION = "kw-pixel-v1"
-    const val MAX_PACK_BYTES = 262_144 // 256 KiB
+    const val MAX_PACK_BYTES = 1_048_576 // 1 MiB
     const val MAX_ITEMS = 200
     const val MIN_COLS = 3
     const val MAX_COLS = 96
@@ -27,7 +27,7 @@ object PixelBoardLimits {
     const val MAX_TRIGGER_LEN = 16
     const val MAX_PALETTE_COLORS = 64
 
-    const val BUILTIN_ASSET_PATH = "pixel-board/classic-v1.kwpixel.json"
+    const val BUILTIN_ASSET_PATH = "pixel-board/safe-v1.kwpixel.json"
     const val CUSTOM_PACK_DIR = "pixel-board"
     const val CUSTOM_PACK_FILE = "custom.kwpixel.json"
 }

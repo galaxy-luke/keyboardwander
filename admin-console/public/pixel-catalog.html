@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-Hant" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>像素動畫資料庫（入版勾選管理）— 鍵盤漫遊維運後台</title>
+  <link rel="stylesheet" href="./pixel-catalog.css" />
+</head>
+<body>
+  <div class="pc-wrap">
+    <header class="pc-topbar">
+      <div>
+        <div class="pc-title-row">
+          <h1>像素動畫資料庫</h1>
+          <span class="pc-pill">D1 雲端管理 · 注音＋英文雙寬度</span>
+          <span class="pc-pill subtle">勾選入版專用</span>
+        </div>
+        <div class="pc-sub">
+          同時預覽每款動畫的「注音空白鍵」與「英文寬空白鍵」實際動態效果，勾選欲入版項目後可一鍵組裝匯出或帶入工作室編輯／推送 R2。
+        </div>
+      </div>
+      <div class="pc-top-actions">
+        <a href="/" class="pc-btn sec">← 返回維運後台</a>
+        <a href="/pixel-studio.html" class="pc-btn sec">像素畫板工作室</a>
+        <button id="pcOpenSelectedStudioBtn" type="button" class="pc-btn sec">帶入工作室（已勾選）</button>
+        <button id="pcExportSelectedBtn" type="button" class="pc-btn primary">匯出已勾選 .kwpixel.json</button>
+      </div>
+    </header>
+
+    <section class="pc-pack-panel" aria-label="打包安全分類設定">
+      <div class="pc-pack-left">
+        <span class="pc-pack-title">📦 打包包含類別（勾選即只打包該類進 APP）：</span>
+        <label class="pc-tier-check safe">
+          <input id="pcTierSafe" type="checkbox" checked />
+          <span>🟢 安全 <b id="pcCountSafe">(0)</b></span>
+        </label>
+        <label class="pc-tier-check warn">
+          <input id="pcTierWarn" type="checkbox" />
+          <span>🟡 警告 <b id="pcCountWarn">(0)</b></span>
+        </label>
+        <label class="pc-tier-check risk">
+          <input id="pcTierRisk" type="checkbox" />
+          <span>🔴 風險 <b id="pcCountRisk">(0)</b></span>
+        </label>
+      </div>
+      <div class="pc-pack-right">
+        <span id="pcTierPackPreview" class="pc-pack-preview">將打包 0 款 · 0.0 KB / 1 MB</span>
+        <button id="pcOpenTiersStudioBtn" type="button" class="pc-btn sm sec">帶入工作室（依分類）</button>
+        <button id="pcExportTiersBtn" type="button" class="pc-btn sm primary">📦 依分類打包 .kwpixel.json</button>
+      </div>
+    </section>
+
+    <section class="pc-summary-bar" aria-label="入版統計與工具列">
+      <div class="pc-summary-left">
+        <div class="pc-stat">
+          <span class="pc-stat-label">個別卡片勾選</span>
+          <strong id="pcSelectedCount">0 / 0</strong>
+        </div>
+        <div class="pc-stat">
+          <span class="pc-stat-label">預估圖包大小</span>
+          <strong id="pcSelectedSize">0.0 KB / 1 MB</strong>
+        </div>
+        <div class="pc-meter"><div id="pcSizeFill" class="pc-meter-fill"></div></div>
+      </div>
+      <div class="pc-summary-right">
+        <label class="pc-skin-wrap">
+          <span>螢幕風格</span>
+          <select id="pcSkinSelect">
+            <option value="casio">Casio 經典綠</option>
+            <option value="mint">海鹽薄荷</option>
+            <option value="teal">深海靜青</option>
+            <option value="mono">高對比黑白</option>
+          </select>
+        </label>
+        <button id="pcTogglePlayBtn" type="button" class="pc-btn sm sec">⏸ 暫停動畫</button>
+        <button id="pcSelectSafeBtn" type="button" class="pc-btn sm sec" title="將個別勾選同步為所有 🟢 安全項目">同步安全類至勾選</button>
+        <button id="pcSelectAllBtn" type="button" class="pc-btn sm sec">全選目前篩選</button>
+        <button id="pcClearAllBtn" type="button" class="pc-btn sm sec">取消目前篩選</button>
+        <button id="pcSyncSeedBtn" type="button" class="pc-btn sm sec" title="將最新預設 52 款寫入資料庫（保留既有安全分類與勾選）">同步 52 款預設庫</button>
+      </div>
+    </section>
+
+    <section class="pc-filter-bar">
+      <div id="pcGroupTabs" class="pc-tabs" role="tablist" aria-label="分類篩選">
+        <button type="button" class="pc-tab active" data-group="ALL">全部</button>
+        <button type="button" class="pc-tab" data-group="TIER_SAFE">🟢 安全</button>
+        <button type="button" class="pc-tab" data-group="TIER_WARN">🟡 警告</button>
+        <button type="button" class="pc-tab" data-group="TIER_RISK">🔴 風險</button>
+        <button type="button" class="pc-tab" data-group="SELECTED">⭐ 個別已勾選</button>
+        <button type="button" class="pc-tab" data-group="動漫電玩">動漫電玩</button>
+        <button type="button" class="pc-tab" data-group="科技加密">科技加密</button>
+        <button type="button" class="pc-tab" data-group="台灣特色">台灣特色</button>
+        <button type="button" class="pc-tab" data-group="節慶祝福">節慶祝福</button>
+        <button type="button" class="pc-tab" data-group="萌寵鳥類">萌寵鳥類</button>
+      </div>
+      <input id="pcSearchInput" class="pc-search" type="search" placeholder="搜尋名稱、ID 或觸發關鍵字（如：柴犬、柯基、三花、阿薩斯、NVIDIA）…" />
+    </section>
+
+    <div id="pcStatusBar" class="pc-status" role="status" aria-live="polite">
+      正在從 Cloudflare D1 載入像素動畫資料庫…
+    </div>
+
+    <main id="pcGrid" class="pc-grid" aria-label="像素動畫卡片清單"></main>
+  </div>
+
+  <script src="./pixel-catalog.js"></script>
+</body>
+</html>

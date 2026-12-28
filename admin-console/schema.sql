@@ -71,6 +71,28 @@ CREATE TABLE IF NOT EXISTS ios_wishlist (
   contact_label TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS pixel_catalog_items (
+  item_id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT 'custom',
+  group_tag TEXT NOT NULL DEFAULT 'custom',
+  safety_tier TEXT NOT NULL DEFAULT 'safe',
+  selected_for_release INTEGER NOT NULL DEFAULT 0,
+  sort_order INTEGER NOT NULL DEFAULT 100,
+  zh_cols INTEGER NOT NULL,
+  zh_rows INTEGER NOT NULL,
+  en_cols INTEGER NOT NULL DEFAULT 0,
+  en_rows INTEGER NOT NULL DEFAULT 0,
+  frame_count INTEGER NOT NULL DEFAULT 1,
+  duration_ms INTEGER NOT NULL DEFAULT 3000,
+  item_json TEXT NOT NULL,
+  updated_at_utc TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_pixel_catalog_order ON pixel_catalog_items(sort_order ASC, item_id ASC);
+CREATE INDEX IF NOT EXISTS idx_pixel_catalog_selected ON pixel_catalog_items(selected_for_release DESC, sort_order ASC);
+CREATE INDEX IF NOT EXISTS idx_pixel_catalog_safety ON pixel_catalog_items(safety_tier ASC, sort_order ASC);
+
 CREATE INDEX IF NOT EXISTS idx_contact_replies_contact ON contact_replies(contact_id);
 CREATE INDEX IF NOT EXISTS idx_ios_wishlist_created ON ios_wishlist(created_at_utc DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_ios_wishlist_contact_lower ON ios_wishlist(LOWER(TRIM(contact_label)));

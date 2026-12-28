@@ -51,3 +51,8 @@ node_modules/
 **/node_modules/
 **/.wrangler/
 **/.dev.vars
+
+# Private local-only pixel packs containing non-safe (warn/risk) IP items (NEVER commit to public repo!)
+admin-console/public/packs/
+shared/pixel-board/packs/catalog-default-v1.kwpixel.json
+shared/pixel-board/packs/hero-pop-v1.kwpixel.json

@@ -613,15 +613,15 @@ body {
 }
 
 .ps-lcd-screen.ratio-zh canvas {
-  width: 196px;
-  height: 84px;
+  width: 204px;
+  height: 92px;
   border-radius: 2px;
 }
 
 .ps-lcd-screen.ratio-en canvas {
   width: 100%;
   max-width: 288px;
-  height: 76px;
+  height: 92px;
   border-radius: 2px;
 }
 

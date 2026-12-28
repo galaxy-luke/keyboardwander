@@ -1,7 +1,7 @@
 # Android 封測期工程基線、版本矩陣、架構內購與防回歸百科
 
 > **文件定位**：本文件為 **鍵盤漫遊（Keyboard-Wander）** 在 **Android Google Play 封閉測試（Closed Testing）** 階段的單一完整參考手冊，涵蓋版本號與依賴矩陣、三行程架構、跨行程契約與 Play Billing 內購（加購／自願贊助）規格、資料資產清冊、已實作功能、工程與資安紅線、專案進度漂移，以及歷史已修 Bug、系統衝突與防復發守則。
-> **使用原則**：凡未來提交任何新功能、修改建置／依賴／IPC／UI，或進行除錯時，必先參照本文件與 [AGENTS.md](../AGENTS.md)，嚴防重複踩雷或破壞物理隔離紅線。（最新基線：`v1.5.60 / versionCode 139 / Prefs schema 28`，含 `ABI v7` / `EncryptedUserDb v3` / 9 層統一權重 `CompositeLanguageModel` / 純文字外部個人字典匯入 [07-External-Dictionary-Format-Spec.md](./07-External-Dictionary-Format-Spec.md) / 新手引導卡片精靈 [09-Post-Install-Onboarding-Card-Wizard.md](./09-Post-Install-Onboarding-Card-Wizard.md) / 光學字心與分排觸控補償 [10-Dev-Touch-Lab-and-Ergonomic-Touch-Bias.md](./10-Dev-Touch-Lab-and-Ergonomic-Touch-Bias.md)，Phase 1–3D 強化詳見 [06-System-Hardening-Architecture-and-Progress.md](./06-System-Hardening-Architecture-and-Progress.md)）
+> **使用原則**：凡未來提交任何新功能、修改建置／依賴／IPC／UI，或進行除錯時，必先參照本文件與 [AGENTS.md](../AGENTS.md)，嚴防重複踩雷或破壞物理隔離紅線。（最新基線：`v1.5.61 / versionCode 140 / Prefs schema 28`，含 `ABI v7` / `EncryptedUserDb v3` / 9 層統一權重 `CompositeLanguageModel` / 純文字外部個人字典匯入 [07-External-Dictionary-Format-Spec.md](./07-External-Dictionary-Format-Spec.md) / 新手引導卡片精靈 [09-Post-Install-Onboarding-Card-Wizard.md](./09-Post-Install-Onboarding-Card-Wizard.md) / 光學字心與分排觸控補償 [10-Dev-Touch-Lab-and-Ergonomic-Touch-Bias.md](./10-Dev-Touch-Lab-and-Ergonomic-Touch-Bias.md)，Phase 1–3D 強化詳見 [06-System-Hardening-Architecture-and-Progress.md](./06-System-Hardening-Architecture-and-Progress.md)）
 
 ---
 
@@ -11,9 +11,9 @@
 | :--- | :--- |
 | **適用階段** | Android Google Play 封閉測試（Closed Testing Baseline） |
 | **快照日期** | `2026-12-28` |
-| **Git 基準版本** | `v1.5.60 / 139`（`v1.4.21 / 78` 以後之 Phase 1–3D 系統強化與審查修復見 [06-System-Hardening-Architecture-and-Progress.md](./06-System-Hardening-Architecture-and-Progress.md)） |
+| **Git 基準版本** | `v1.5.61 / 140`（`v1.4.21 / 78` 以後之 Phase 1–3D 系統強化與審查修復見 [06-System-Hardening-Architecture-and-Progress.md](./06-System-Hardening-Architecture-and-Progress.md)） |
 | **套件識別碼（永久鎖定）** | `com.keyboardwander.ime` |
-| **現行版號** | `versionName = "1.5.60"` ／ `versionCode = 139` |
+| **現行版號** | `versionName = "1.5.61"` ／ `versionCode = 140` |
 | **Store Listing 應用程式名稱** | 繁中 `鍵盤漫遊 Keyboard-Wander 隱私輸入法`｜英文 `Keyboard-Wander` |
 | **Store 類別與分級** | 工具（Tools）｜普遍級（Everyone / IARC 3+） |
 | **官網與更新總機** | `https://keyboardwander.kiliancraft.com`（隱私 `/privacy`、條款 `/terms`、聯絡 `/#contact`、更新清單 `/manifest.json`） |
@@ -27,7 +27,7 @@
 | :--- | :--- | :--- | :--- |
 | **早期開發期** | `FongKey` | `com.fongkey.ime` / `.fongkeybak` | `v0.6.0`（`5380a21`）～ `v1.3.0-android-release-ready`（`c704de7`） |
 | **過渡更名期** | `FengKey`（風之鍵盤） | `com.fengkey.ime` / `feng543-workshop.com` | `v1.3.0-fengkey-launch`（`2b89f09`） |
-| **現行永久鎖定** | **`Keyboard-Wander`（鍵盤漫遊）** | **`com.keyboardwander.ime`** / **`.keyboardwanderbak`** / **`keyboardwander.kiliancraft.com`** | `43373b0` 起至今 **`v1.5.60 (139)`** |
+| **現行永久鎖定** | **`Keyboard-Wander`（鍵盤漫遊）** | **`com.keyboardwander.ime`** / **`.keyboardwanderbak`** / **`keyboardwander.kiliancraft.com`** | `43373b0` 起至今 **`v1.5.61 (140)`** |
 
 ---
 
@@ -84,7 +84,7 @@
 | **個人加密資料庫** | [EncryptedUserDb.kt](../android-app/ipc-contract/src/main/java/com/keyboardwander/ipc/EncryptedUserDb.kt) | **`SCHEMA_VERSION = 3`** | `fk_user.db`（AES-256）；核心 `InMemoryUserDb.kMaxEntries = 8,192`（Phase 3 提升並支援單筆忘記）、`500` 筆快捷（trigger ≤ 32、expansion ≤ 512）；`v3`（`v1.5.3`）新增 `user_phrase` 資料表（上限 `MAX_USER_PHRASES = 10,000`、`MAX_USER_PHRASES_UTF8_BYTES = 1,900,000`）與外部純文字字典匯入轉接器（詳見 [07-External-Dictionary-Format-Spec.md](./07-External-Dictionary-Format-Spec.md)）。 |
 | **Zero-PII Debug 報表** | [worker.js](../admin-console/src/worker.js) | **`keyboardwander-zero-pii-v1`** | 上限 `16 KB` JSON；Worker 僅白名單保留 `17` 個純數值指標欄位（原 12 個＋`active_packs`、`dictpatch_loaded`、`ngram_loaded`、`style_profile`、`ngram_hit_rate_permille`）。 |
 
-### 1.5 App 完整版本演進里程碑（`versionCode 19 → 139`）
+### 1.5 App 完整版本演進里程碑（`versionCode 19 → 140`）
 
 | 階段 | `versionCode` | `versionName` | 核心交付與修正里程碑 |
 | :--- | :---: | :--- | :--- |
@@ -118,6 +118,7 @@
 | **注音引擎精進與新手引導** | `126`–`135` | `1.5.47`–`1.5.56` | 大千四級相鄰鍵修復、無效音節警示、Track R 子音劫持修正與 `evaluateHalfTonedRescue`、單字 bigram chain 學習、9 層統一權重 `CompositeLanguageModel` ＋ `.fkdict` 整句斷詞（Feedback #17）、安裝後卡片精靈（Q4 沿用真實鍵盤拖拉調整）。 |
 | **觸控手感大躍進** | `136`–`137` | `1.5.57`–`1.5.58` | 基於實機點擊分佈分析完成三段手感革新：`CornerLegendLayoutMath` 光學字心置中、`KeyHitResolver` 視覺字心錨點＋分排垂直偏移補償＋空白鍵反衰減（`±6.0 dp`）與 `ZhuyinLegalNextKeys` 大千 41 合法下一鍵 `2.0 dp` 邊界重力（`Prefs schema 28`）。 |
 | **全面審查硬化與延遲驟降** | `138`–`139` | `1.5.59`–`1.5.60` | 依 2026-12-28 全棧審查報告修復全部 P1/P2：`evaluateHalfTonedRescue` 改寫為零配置快取堆疊 DP（Gate 2 `p99: 545→166 µs`、`-70%`）、`external` 詞對 `auto` 保持黏著防誤刪、語音規則 64 條上限＋小寫統一、`ManifestUpdater` 每版必存防回滾、Q4 關閉同步收鍵盤、官網移除無 SRI Ko-fi 腳本改純靜態自託管按鈕、隱私權政策補齊 Telegram/Resend 與願望清單保留期、Worker 補 HSTS/Permissions-Policy/BLAKE3-512/PoW 單次消費與 `node:test`；`v1.5.60` 為新手引導 Q4 真實鍵盤拖拉補上深色半透明專注遮罩與置中三步驟導引卡。 |
+| **安全點陣圖包入版＋1 MB 上限** | `140` | `1.5.61` | 像素白板內建圖包改為 **100% 原創／公有領域 40 款安全雙寬度動畫**（`safe-v1.kwpixel.json`，移除舊版含 `zelda_triforce` 之 `classic-v1` 內建資產並禁止 `warn`/`risk` 商標與角色入版）、寬版場景貼邊滿幅渲染、圖包安全上限升至 `1 MiB`（`1,048,576 B`），並同步維運後台 D1 `safety_tier` 三層分類控管。 |
 | **VAD 前滾動與CTC修正** | `72` | `1.4.15` | 恢復 `300 ms` pre-roll、移除 CTC 重複裁切並加速 Silero VAD 起音偵測（`5fed1c2`）。 |
 | **快取解耦與效能優化** | `73` | `1.4.16` | 快取已解鎖 DB／KeyStore／IPC 控制碼、解耦執行緒池、修復 `KeyFeedbackPlayer` 與 CTC 標點同音字（`cd4f0b1`）。 |
 | **VAD/ORT 執行緒調優** | `74` | `1.4.17` | 移除永久預覽黑名單、收緊 VAD 切塊、動態縮放 ORT 執行緒並將 `VoiceBarView` 限幀至 `30 FPS`（`df6d297`）。 |

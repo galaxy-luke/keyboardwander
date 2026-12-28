@@ -126,7 +126,7 @@ class PerfMetricsFormatterTest {
         assertTrue(text.contains("CPU 2.4% (峰值 9.6%)"))
         assertTrue(text.contains("[像素白板 :px]"))
         assertTrue(text.contains("已啟用（常駐） · 即時：常駐中"))
-        assertTrue(text.contains("6 組（英文寬版 1 組 · 14 影格 · 3.2 KB · 預設 6 款）"))
+        assertTrue(text.contains("6 組（英文寬版 1 組 · 14 影格 · 3.2 KB · 內建安全包）"))
         assertTrue(text.contains("觸發 5 次 · 重繪 40 格 · 平均 115 µs（峰值 340 µs）"))
     }
 }

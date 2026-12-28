@@ -11,24 +11,25 @@ import java.io.File
 class PixelBoardCoreTest {
 
     @Test
-    fun starterAssetContainsExactSixPresetsAndMatchesSharedSource() {
+    fun starterAssetContainsExactFortySafeItemsAndMatchesSharedSource() {
         val asset = File("src/main/assets/${PixelBoardLimits.BUILTIN_ASSET_PATH}")
-        assertTrue("Starter asset missing at ${asset.absolutePath}", asset.isFile)
-        val shared = File("../../shared/pixel-board/packs/classic-v1.kwpixel.json")
-        assertTrue("Shared starter pack missing at ${shared.absolutePath}", shared.isFile)
-        assertEquals("Android asset drifted from shared pack", shared.readText(Charsets.UTF_8), asset.readText(Charsets.UTF_8))
+        assertTrue("Starter safe asset missing at ${asset.absolutePath}", asset.isFile)
+        val shared = File("../../shared/pixel-board/packs/safe-v1.kwpixel.json")
+        assertTrue("Shared safe pack missing at ${shared.absolutePath}", shared.isFile)
+        assertEquals("Android asset drifted from shared safe pack", shared.readText(Charsets.UTF_8), asset.readText(Charsets.UTF_8))
         val parsed = PixelPackParser.parse(asset.readText(Charsets.UTF_8))
         assertNull(parsed.error, parsed.error)
         val pack = parsed.pack!!
-        assertEquals(6, pack.items.size)
-        assertEquals(
-            listOf("pony", "taiwan", "xmas_tree", "duck", "scooter", "zelda_triforce"),
-            pack.items.map { it.id },
+        assertEquals(40, pack.items.size)
+        assertEquals("safe-v1", pack.packId)
+        val forbiddenIds = setOf(
+            "lich_helm", "frostmourne", "azure_eyes",
+            "nvidia_logo", "amd_logo", "gemini_logo", "claude_logo", "chatgpt_logo", "tsmc_logo",
+            "btc_logo", "eth_logo", "ada_logo", "zelda_triforce",
         )
-        assertEquals(
-            listOf("小馬", "台灣", "聖誕樹", "小鴨", "機車", "薩爾達(三角形)"),
-            pack.items.map { it.name },
-        )
+        for (it in pack.items) {
+            assertFalse("Forbidden warn/risk item leaked into app bundle: ${it.id}", it.id in forbiddenIds)
+        }
     }
 
     @Test
@@ -37,17 +38,17 @@ class PixelBoardCoreTest {
         val pack = PixelPackParser.parse(asset.readText(Charsets.UTF_8)).pack!!
         val matcher = PixelTriggerMatcher(pack.items)
 
-        assertEquals("taiwan", matcher.matchTail("我愛台灣", blocked = false)?.id)
-        assertEquals("xmas_tree", matcher.matchTail("今年聖誕樹", blocked = false)?.id)
-        assertEquals("pony", matcher.matchTail("可愛小馬", blocked = false)?.id)
-        assertEquals("duck", matcher.matchTail("黃色小鴨", blocked = false)?.id)
-        assertEquals("scooter", matcher.matchTail("騎機車", blocked = false)?.id)
-        assertEquals("zelda_triforce", matcher.matchTail("想玩薩爾達", blocked = false)?.id)
-        assertEquals("zelda_triforce", matcher.matchTail("三角形", blocked = false)?.id)
-        assertEquals("zelda_triforce", matcher.matchTail("Play Zelda", blocked = false)?.id)
+        assertEquals("taiwan_island", matcher.matchTail("我愛台灣", blocked = false)?.id)
+        assertEquals("christmas_tree", matcher.matchTail("今年聖誕樹", blocked = false)?.id)
+        assertEquals("running_pony", matcher.matchTail("可愛小馬", blocked = false)?.id)
+        assertEquals("scooter_tw", matcher.matchTail("騎機車", blocked = false)?.id)
+        assertEquals("shiba_dog", matcher.matchTail("可愛柴犬", blocked = false)?.id)
+        assertEquals("calico_cat", matcher.matchTail("招財三花貓", blocked = false)?.id)
+        assertEquals("bubble_tea", matcher.matchTail("我想喝珍奶", blocked = false)?.id)
+        assertEquals("happy_cny", matcher.matchTail("祝你新年快樂", blocked = false)?.id)
 
         assertNull(matcher.matchTail("台灣", blocked = true))
-        assertNull(matcher.matchTail("薩爾達", blocked = true))
+        assertNull(matcher.matchTail("柴犬", blocked = true))
         assertNull(matcher.matchTail("完全沒關係", blocked = false))
     }
 

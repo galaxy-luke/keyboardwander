@@ -1396,7 +1396,7 @@ export default {
         if (rawBytes.length === 0) {
           return new Response(JSON.stringify({ ok: false, error: "empty_pixel_pack" }), { status: 400, headers: adminHeaders });
         }
-        if (rawBytes.length > 262144) {
+        if (rawBytes.length > 1048576) {
           return new Response(JSON.stringify({ ok: false, error: "pixel_pack_too_large" }), { status: 413, headers: adminHeaders });
         }
         let pack;
@@ -1702,6 +1702,256 @@ export default {
           status: 200,
           headers: adminHeaders,
         });
+      }
+
+      // 5c-2. Pixel Animation Catalog DB (D1) — browse, edit, safety_tier (safe/warn/risk), selected_for_release, build pack
+      const normalizeSafetyTier = (raw) => {
+        const v = String(raw || "").trim().toLowerCase();
+        return v === "safe" || v === "warn" || v === "risk" ? v : "safe";
+      };
+
+      if (request.method === "GET" && path === "/api/admin/pixel-catalog") {
+        const res = await env.DB.prepare(
+          `SELECT item_id, name, category, group_tag, safety_tier, selected_for_release, sort_order,
+                  zh_cols, zh_rows, en_cols, en_rows, frame_count, duration_ms, item_json, updated_at_utc
+             FROM pixel_catalog_items
+            ORDER BY sort_order ASC, item_id ASC
+            LIMIT 250`
+        ).all();
+        const items = (res.results || []).map((r) => {
+          let parsed = null;
+          try { parsed = JSON.parse(r.item_json); } catch {}
+          return {
+            item_id: r.item_id,
+            name: r.name,
+            category: r.category,
+            group_tag: r.group_tag,
+            safety_tier: normalizeSafetyTier(r.safety_tier),
+            selected_for_release: Number(r.selected_for_release || 0) === 1,
+            sort_order: Number(r.sort_order || 100),
+            zh_cols: Number(r.zh_cols || 0),
+            zh_rows: Number(r.zh_rows || 0),
+            en_cols: Number(r.en_cols || 0),
+            en_rows: Number(r.en_rows || 0),
+            frame_count: Number(r.frame_count || 1),
+            duration_ms: Number(r.duration_ms || 3000),
+            updated_at_utc: r.updated_at_utc,
+            item: parsed,
+          };
+        });
+        return new Response(JSON.stringify({ ok: true, items }), { status: 200, headers: adminHeaders });
+      }
+
+      if (request.method === "POST" && path === "/api/admin/pixel-catalog/bulk-upsert") {
+        let body;
+        try { body = await request.json(); } catch {
+          return new Response(JSON.stringify({ ok: false, error: "invalid_json" }), { status: 400, headers: adminHeaders });
+        }
+        const entries = Array.isArray(body?.items) ? body.items : [];
+        if (entries.length === 0 || entries.length > 200) {
+          return new Response(JSON.stringify({ ok: false, error: "invalid_items_count" }), { status: 400, headers: adminHeaders });
+        }
+        const overwriteSel = body?.overwrite_selection === true;
+        const overwriteSafety = body?.overwrite_safety === true;
+        const nowIso = new Date().toISOString();
+        const stmts = [];
+        for (let i = 0; i < entries.length; i++) {
+          const entry = entries[i];
+          const item = entry?.item && typeof entry.item === "object" ? entry.item : entry;
+          const itemId = typeof item?.id === "string" ? item.id.trim() : "";
+          const name = typeof item?.name === "string" ? item.name.trim() : "";
+          if (!/^[a-z0-9_]{1,48}$/.test(itemId) || !name || name.length > 48 || !Array.isArray(item.frames) || item.frames.length < 1 || item.frames.length > 16) {
+            return new Response(JSON.stringify({ ok: false, error: `invalid_catalog_item:${itemId || i}` }), { status: 400, headers: adminHeaders });
+          }
+          const zhCols = Number(item.cols || 0);
+          const zhRows = Number(item.rows || 0);
+          const enCols = Number(item.en_variant?.cols || 0);
+          const enRows = Number(item.en_variant?.rows || 0);
+          const frameCount = item.frames.length;
+          const durationMs = Number(item.duration_ms || 3000);
+          const category = typeof item.category === "string" ? item.category.slice(0, 24) : "custom";
+          const groupTag = String(entry?.group_tag || body?.group_tag || category).trim().slice(0, 32) || "custom";
+          const safetyTier = normalizeSafetyTier(entry?.safety_tier || body?.safety_tier || "safe");
+          const sortOrder = Number.isInteger(entry?.sort_order) ? entry.sort_order : (i + 1) * 10;
+          const selVal = entry?.selected_for_release ? 1 : 0;
+          const itemJson = JSON.stringify(item);
+          if (itemJson.length > 65536) {
+            return new Response(JSON.stringify({ ok: false, error: `item_too_large:${itemId}` }), { status: 413, headers: adminHeaders });
+          }
+          const extraUpdates = [];
+          if (overwriteSel) extraUpdates.push("selected_for_release = excluded.selected_for_release");
+          if (overwriteSafety) extraUpdates.push("safety_tier = excluded.safety_tier");
+          const extraSql = extraUpdates.length > 0 ? ",\n                     " + extraUpdates.join(",\n                     ") : "";
+          stmts.push(
+            env.DB.prepare(
+              `INSERT INTO pixel_catalog_items(item_id, name, category, group_tag, safety_tier, selected_for_release, sort_order, zh_cols, zh_rows, en_cols, en_rows, frame_count, duration_ms, item_json, updated_at_utc)
+               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+               ON CONFLICT(item_id) DO UPDATE SET
+                 name = excluded.name,
+                 category = excluded.category,
+                 group_tag = excluded.group_tag${extraSql},
+                 sort_order = excluded.sort_order,
+                 zh_cols = excluded.zh_cols,
+                 zh_rows = excluded.zh_rows,
+                 en_cols = excluded.en_cols,
+                 en_rows = excluded.en_rows,
+                 frame_count = excluded.frame_count,
+                 duration_ms = excluded.duration_ms,
+                 item_json = excluded.item_json,
+                 updated_at_utc = excluded.updated_at_utc`
+            ).bind(itemId, name, category, groupTag, safetyTier, selVal, sortOrder, zhCols, zhRows, enCols, enRows, frameCount, durationMs, itemJson, nowIso)
+          );
+        }
+        await env.DB.batch(stmts);
+        return new Response(JSON.stringify({ ok: true, upserted: stmts.length }), { status: 200, headers: adminHeaders });
+      }
+
+      if (request.method === "POST" && path === "/api/admin/pixel-catalog/build-pack") {
+        let body = {};
+        try { body = await request.json(); } catch {}
+        const packId = typeof body.pack_id === "string" && /^[a-z0-9][a-z0-9-]{1,47}$/.test(body.pack_id.trim())
+          ? body.pack_id.trim()
+          : "selected-release-v1";
+        const version = typeof body.version === "string" && /^[0-9]+\.[0-9]+\.[0-9]+$/.test(body.version.trim())
+          ? body.version.trim()
+          : "1.0.0";
+        const title = typeof body.title === "string" && body.title.trim().length > 0
+          ? body.title.trim().slice(0, 64)
+          : "已勾選入版像素動畫包";
+        const requestedTiers = Array.isArray(body.safety_tiers)
+          ? [...new Set(body.safety_tiers.map((t) => String(t || "").trim().toLowerCase()).filter((t) => t === "safe" || t === "warn" || t === "risk"))]
+          : null;
+        if (Array.isArray(body.safety_tiers) && requestedTiers.length === 0) {
+          return new Response(JSON.stringify({ ok: false, error: "no_safety_tiers_selected" }), { status: 400, headers: adminHeaders });
+        }
+        const onlySelected = body.only_selected === true;
+        let rows;
+        if (requestedTiers && requestedTiers.length > 0) {
+          const placeholders = requestedTiers.map((_, idx) => `?${idx + 1}`).join(", ");
+          const whereClause = onlySelected
+            ? `selected_for_release = 1 AND safety_tier IN (${placeholders})`
+            : `safety_tier IN (${placeholders})`;
+          rows = await env.DB.prepare(
+            `SELECT item_json, safety_tier FROM pixel_catalog_items
+              WHERE ${whereClause}
+              ORDER BY sort_order ASC, item_id ASC
+              LIMIT 200`
+          ).bind(...requestedTiers).all();
+        } else {
+          rows = await env.DB.prepare(
+            `SELECT item_json, safety_tier FROM pixel_catalog_items
+              WHERE selected_for_release = 1
+              ORDER BY sort_order ASC, item_id ASC
+              LIMIT 200`
+          ).all();
+        }
+        const items = [];
+        const tierCounts = { safe: 0, warn: 0, risk: 0 };
+        for (const r of rows.results || []) {
+          try {
+            items.push(JSON.parse(r.item_json));
+            const t = normalizeSafetyTier(r.safety_tier);
+            tierCounts[t] = (tierCounts[t] || 0) + 1;
+          } catch {}
+        }
+        if (items.length === 0) {
+          return new Response(JSON.stringify({ ok: false, error: "no_selected_items" }), { status: 400, headers: adminHeaders });
+        }
+        const pack = {
+          schema: "kw-pixel-v1",
+          pack_id: packId,
+          version,
+          title,
+          description: `自維運後台像素動畫資料庫組裝（共 ${items.length} 款，皆含注音與英文雙寬度版本）。`,
+          author: "Keyboard-Wander",
+          license: "MIT",
+          default_grid: { cols: 24, rows: 10 },
+          items,
+        };
+        const compactJson = JSON.stringify(pack);
+        const sizeBytes = new TextEncoder().encode(compactJson).length;
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            item_count: items.length,
+            tier_counts: tierCounts,
+            safety_tiers: requestedTiers || ["selected"],
+            size_bytes: sizeBytes,
+            max_bytes: 1048576,
+            over_limit: sizeBytes > 1048576,
+            pack,
+          }),
+          { status: 200, headers: adminHeaders }
+        );
+      }
+
+      const catalogItemMatch = path.match(/^\/api\/admin\/pixel-catalog\/([a-z0-9_]{1,48})$/);
+      if (catalogItemMatch && request.method === "PATCH") {
+        const itemId = catalogItemMatch[1];
+        let body;
+        try { body = await request.json(); } catch {
+          return new Response(JSON.stringify({ ok: false, error: "invalid_json" }), { status: 400, headers: adminHeaders });
+        }
+        const existing = await env.DB.prepare(
+          `SELECT item_id, name, category, group_tag, safety_tier, selected_for_release, sort_order,
+                  zh_cols, zh_rows, en_cols, en_rows, frame_count, duration_ms, item_json
+             FROM pixel_catalog_items WHERE item_id = ?1`
+        ).bind(itemId).first();
+        if (!existing) {
+          return new Response(JSON.stringify({ ok: false, error: "not_found" }), { status: 404, headers: adminHeaders });
+        }
+        const sel = body.selected_for_release !== undefined
+          ? (body.selected_for_release ? 1 : 0)
+          : Number(existing.selected_for_release || 0);
+        const safetyTier = body.safety_tier !== undefined
+          ? normalizeSafetyTier(body.safety_tier)
+          : normalizeSafetyTier(existing.safety_tier);
+        const sortOrder = Number.isInteger(body.sort_order) ? body.sort_order : Number(existing.sort_order || 100);
+        const groupTag = typeof body.group_tag === "string" && body.group_tag.trim()
+          ? body.group_tag.trim().slice(0, 32)
+          : String(existing.group_tag || "custom");
+        let name = String(existing.name);
+        let category = String(existing.category);
+        let zhCols = Number(existing.zh_cols);
+        let zhRows = Number(existing.zh_rows);
+        let enCols = Number(existing.en_cols);
+        let enRows = Number(existing.en_rows);
+        let frameCount = Number(existing.frame_count);
+        let durationMs = Number(existing.duration_ms);
+        let itemJson = String(existing.item_json);
+        if (body.item && typeof body.item === "object") {
+          const it = body.item;
+          if (typeof it.name === "string" && it.name.trim()) name = it.name.trim().slice(0, 48);
+          if (typeof it.category === "string" && it.category.trim()) category = it.category.trim().slice(0, 24);
+          zhCols = Number(it.cols || zhCols);
+          zhRows = Number(it.rows || zhRows);
+          enCols = Number(it.en_variant?.cols || 0);
+          enRows = Number(it.en_variant?.rows || 0);
+          frameCount = Array.isArray(it.frames) ? it.frames.length : frameCount;
+          durationMs = Number(it.duration_ms || durationMs);
+          itemJson = JSON.stringify(it);
+          if (itemJson.length > 65536) {
+            return new Response(JSON.stringify({ ok: false, error: "item_too_large" }), { status: 413, headers: adminHeaders });
+          }
+        }
+        const nowIso = new Date().toISOString();
+        await env.DB.prepare(
+          `UPDATE pixel_catalog_items
+              SET name = ?1, category = ?2, group_tag = ?3, safety_tier = ?4, selected_for_release = ?5, sort_order = ?6,
+                  zh_cols = ?7, zh_rows = ?8, en_cols = ?9, en_rows = ?10, frame_count = ?11,
+                  duration_ms = ?12, item_json = ?13, updated_at_utc = ?14
+            WHERE item_id = ?15`
+        ).bind(name, category, groupTag, safetyTier, sel, sortOrder, zhCols, zhRows, enCols, enRows, frameCount, durationMs, itemJson, nowIso, itemId).run();
+        return new Response(
+          JSON.stringify({ ok: true, item_id: itemId, safety_tier: safetyTier, selected_for_release: sel === 1, updated_at_utc: nowIso }),
+          { status: 200, headers: adminHeaders }
+        );
+      }
+
+      if (catalogItemMatch && request.method === "DELETE") {
+        const itemId = catalogItemMatch[1];
+        await env.DB.prepare("DELETE FROM pixel_catalog_items WHERE item_id = ?1").bind(itemId).run();
+        return new Response(JSON.stringify({ ok: true, deleted: itemId }), { status: 200, headers: adminHeaders });
       }
 
       // 5d. Publish offline-signed Ed25519 + ML-DSA-65 manifest envelope directly to R2

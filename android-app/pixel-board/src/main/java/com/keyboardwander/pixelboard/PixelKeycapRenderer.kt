@@ -502,39 +502,88 @@ class PixelKeycapRenderer(
             val contentAlpha = state.contentAlpha
 
             if (!hasCamera) {
-                val totalCols = (availW / cell).toInt().coerceAtLeast(artCols)
-                val totalRows = (availH / cell).toInt().coerceAtLeast(artRows)
-                val colOffset = (totalCols - artCols) / 2
-                val rowOffset = (totalRows - artRows) / 2
-                val startX = cx - (cell * totalCols) * 0.5f + gap * 0.5f
-                val startY = cy - (cell * totalRows) * 0.5f + gap * 0.5f
-                val drawOffDots = cell >= 2.2f
-                for (r in 0 until totalRows) {
-                    val artR = r - rowOffset
-                    val artRowStr = if (artR in 0 until rows.size) rows[artR] else null
-                    val top = startY + r * cell
-                    val bottom = top + dotSize
-                    for (c in 0 until totalCols) {
-                        val artC = c - colOffset
-                        val chCode = if (artRowStr != null && artC in 0 until artRowStr.length) artRowStr[artC].code else 0
-                        val lutVal = if (chCode in 0..127) colorLut[chCode] else PixelColor256.LUT_OFF
-                        if (lutVal == PixelColor256.LUT_OFF && !drawOffDots) continue
-                        val left = startX + c * cell
-                        val paint = when (lutVal) {
-                            PixelColor256.LUT_OFF -> offPaint
-                            PixelColor256.LUT_THEME_INK -> onPaint
-                            else -> {
-                                colorPaint.color = scaleAlpha(lutVal, contentAlpha)
-                                colorPaint
+                // Wide scenes (artCols / artRows > 1.25) fill the full Space LCD edge-to-edge with
+                // ZERO unreachable padding columns so col 0 touches far-left and col artCols-1 far-right.
+                // Square emblems (<= 1.25, e.g. 11x11 Taiwan) keep 1:1 square dots centered without squishing.
+                val isWideScene = artCols * 4 > artRows * 5
+                if (isWideScene) {
+                    val cellX = availW / artCols
+                    val cellY = availH / artRows
+                    val gapX = (cellX * 0.14f).coerceIn(0.25f, 1.35f * density)
+                    val gapY = (cellY * 0.14f).coerceIn(0.25f, 1.35f * density)
+                    val dotW = (cellX - gapX).coerceAtLeast(0.65f)
+                    val dotH = (cellY - gapY).coerceAtLeast(0.65f)
+                    val minDot = minOf(dotW, dotH)
+                    val wideCorner = when (item.style) {
+                        PixelRenderStyle.LCD_SQUARE -> 0f
+                        PixelRenderStyle.LCD_ROUND -> minDot * 0.22f
+                        PixelRenderStyle.MATRIX_DOT -> minDot * 0.44f
+                    }
+                    val startX = availLeft + gapX * 0.5f
+                    val startY = availTop + gapY * 0.5f
+                    val drawOffWide = minOf(cellX, cellY) >= 2.2f
+                    for (r in 0 until artRows) {
+                        val artRowStr = if (r < rows.size) rows[r] else null
+                        val top = startY + r * cellY
+                        val bottom = top + dotH
+                        for (c in 0 until artCols) {
+                            val chCode = if (artRowStr != null && c < artRowStr.length) artRowStr[c].code else 0
+                            val lutVal = if (chCode in 0..127) colorLut[chCode] else PixelColor256.LUT_OFF
+                            if (lutVal == PixelColor256.LUT_OFF && !drawOffWide) continue
+                            val left = startX + c * cellX
+                            val paint = when (lutVal) {
+                                PixelColor256.LUT_OFF -> offPaint
+                                PixelColor256.LUT_THEME_INK -> onPaint
+                                else -> {
+                                    colorPaint.color = scaleAlpha(lutVal, contentAlpha)
+                                    colorPaint
+                                }
+                            }
+                            if (wideCorner == 0f) {
+                                canvas.drawRect(left, top, left + dotW, bottom, paint)
+                            } else if (item.style == PixelRenderStyle.MATRIX_DOT) {
+                                canvas.drawCircle(left + dotW * 0.5f, top + dotH * 0.5f, wideCorner, paint)
+                            } else {
+                                dotRect.set(left, top, left + dotW, bottom)
+                                canvas.drawRoundRect(dotRect, wideCorner, wideCorner, paint)
                             }
                         }
-                        if (dotCorner == 0f) {
-                            canvas.drawRect(left, top, left + dotSize, bottom, paint)
-                        } else if (item.style == PixelRenderStyle.MATRIX_DOT) {
-                            canvas.drawCircle(left + dotSize * 0.5f, top + dotSize * 0.5f, dotCorner, paint)
-                        } else {
-                            dotRect.set(left, top, left + dotSize, bottom)
-                            canvas.drawRoundRect(dotRect, dotCorner, dotCorner, paint)
+                    }
+                } else {
+                    val totalCols = (availW / cell).toInt().coerceAtLeast(artCols)
+                    val totalRows = (availH / cell).toInt().coerceAtLeast(artRows)
+                    val colOffset = (totalCols - artCols) / 2
+                    val rowOffset = (totalRows - artRows) / 2
+                    val startX = cx - (cell * totalCols) * 0.5f + gap * 0.5f
+                    val startY = cy - (cell * totalRows) * 0.5f + gap * 0.5f
+                    val drawOffDots = cell >= 2.2f
+                    for (r in 0 until totalRows) {
+                        val artR = r - rowOffset
+                        val artRowStr = if (artR in 0 until rows.size) rows[artR] else null
+                        val top = startY + r * cell
+                        val bottom = top + dotSize
+                        for (c in 0 until totalCols) {
+                            val artC = c - colOffset
+                            val chCode = if (artRowStr != null && artC in 0 until artRowStr.length) artRowStr[artC].code else 0
+                            val lutVal = if (chCode in 0..127) colorLut[chCode] else PixelColor256.LUT_OFF
+                            if (lutVal == PixelColor256.LUT_OFF && !drawOffDots) continue
+                            val left = startX + c * cell
+                            val paint = when (lutVal) {
+                                PixelColor256.LUT_OFF -> offPaint
+                                PixelColor256.LUT_THEME_INK -> onPaint
+                                else -> {
+                                    colorPaint.color = scaleAlpha(lutVal, contentAlpha)
+                                    colorPaint
+                                }
+                            }
+                            if (dotCorner == 0f) {
+                                canvas.drawRect(left, top, left + dotSize, bottom, paint)
+                            } else if (item.style == PixelRenderStyle.MATRIX_DOT) {
+                                canvas.drawCircle(left + dotSize * 0.5f, top + dotSize * 0.5f, dotCorner, paint)
+                            } else {
+                                dotRect.set(left, top, left + dotSize, bottom)
+                                canvas.drawRoundRect(dotRect, dotCorner, dotCorner, paint)
+                            }
                         }
                     }
                 }

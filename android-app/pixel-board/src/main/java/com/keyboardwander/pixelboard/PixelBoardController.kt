@@ -83,7 +83,7 @@ class PixelBoardController(
         val merged = LinkedHashMap<String, PixelItem>()
         var totalBytes = 0L
         var customLoaded = false
-        // 1. Load bundled starter pack (小馬, 台灣, 聖誕樹, 小鴨, 機車, 薩爾達)
+        // 1. Load bundled IP-safe starter pack (40 original/public-domain dual-width items; zero warn/risk assets)
         runCatching {
             context.assets.open(PixelBoardLimits.BUILTIN_ASSET_PATH).bufferedReader(Charsets.UTF_8).use {
                 val raw = it.readText()

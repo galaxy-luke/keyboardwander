@@ -166,7 +166,7 @@ internal object PerfMetricsFormatter {
             sb.append("\n[像素白板 :px]\n")
             val modeTag = if (pixel.enabled) "已啟用（${pixelDurationLabel(pixel.durationMs)}）" else "已暫停"
             val packKb = String.format(Locale.US, "%.1f KB", pixel.packBytes / 1024.0)
-            val customTag = if (pixel.hasCustomPack) "含自訂圖包" else "預設 6 款"
+            val customTag = if (pixel.hasCustomPack) "含自訂圖包" else "內建安全包"
             sb.append("狀態：$modeTag · 即時：${pixelStateLabel(pixel.state)}\n")
             sb.append("圖包：${pixel.itemCount} 組（英文寬版 ${pixel.enVariantCount} 組 · ${pixel.totalFrames} 影格 · $packKb · $customTag）\n")
             sb.append("繪製效能：觸發 ${pixel.triggerCount} 次 · 重繪 ${pixel.frameDraws} 格 · 平均 ${pixel.avgDrawUs} µs（峰值 ${pixel.maxDrawUs} µs）\n")

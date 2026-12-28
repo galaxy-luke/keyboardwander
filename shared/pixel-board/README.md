@@ -6,7 +6,7 @@ Declarative monochrome LCD pixel-art animation pack format inspired by classic C
 
 1. **Zero Executable Code**: `.kwpixel.json` files are pure declarative JSON containing `.` (pixel off) and `#` (pixel on) character rows.
 2. **Hard Resource Bounds** (enforced by Admin Studio, Worker upload API, canonical JSON Schema, and Android `:pixel-board` parser):
-   - Max file size: **`256 KiB`** (`262,144` bytes)
+   - Max file size: **`1 MiB`** (`1,048,576` bytes)
    - Max items per pack: **`200`**
    - Grid dimensions per item: **`3..96` cols × `3..96` rows** (`cols * rows <= 4,096` cells per frame)
    - Frames per item: **`1..16`**, FPS **`1..12`**, Duration **`600..60000` ms**
@@ -26,6 +26,7 @@ Declarative monochrome LCD pixel-art animation pack format inspired by classic C
   - Cloud `pixel_pack` push checks (`ManifestUpdater.fetchAndInspectManifest(..., includePixelPacks = true)`) are strictly gated behind `pixelBoardDevUnlocked && pixelBoardEnabled`.
 - **Files**:
   - `kw-pixel-v1.schema.json`: Canonical JSON Schema (`draft/2020-12`).
-  - `packs/classic-v1.kwpixel.json`: Built-in 6-item starter pack (**小馬, 台灣, 聖誕樹, 小鴨, 機車, 薩爾達(三角形)**), mirrored into `android-app/pixel-board/src/main/assets/pixel-board/classic-v1.kwpixel.json`.
+  - `packs/safe-v1.kwpixel.json`: Default IP-safe 40-item dual-width bundled pack (100% original/public-domain, zero `warn`/`risk` items), mirrored into `android-app/pixel-board/src/main/assets/pixel-board/safe-v1.kwpixel.json`.
+  - `packs/classic-v1.kwpixel.json`: Historical 6-item reference pack (NOT bundled into the App).
   - `admin-console/public/pixel-studio.{html,css,js}`: Admin-only interactive Casio LCD pixel studio with R2 upload + Manifest draft handoff (`POST /api/admin/pixel-pack`).
   - `android-app/pixel-board/`: Standalone zero-dependency Android library module (scanned by Gate 4C1).

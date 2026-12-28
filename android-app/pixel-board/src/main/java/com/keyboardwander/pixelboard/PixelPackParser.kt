@@ -35,7 +35,7 @@ object PixelPackParser {
         val bytes = rawJson.toByteArray(Charsets.UTF_8)
         if (bytes.isEmpty()) return ParseResult(null, "空白像素圖包")
         if (bytes.size > PixelBoardLimits.MAX_PACK_BYTES) {
-            return ParseResult(null, "像素圖包超過 256 KiB 安全上限 (${bytes.size} B)")
+            return ParseResult(null, "像素圖包超過 1 MiB 安全上限 (${bytes.size} B)")
         }
 
         val root = try {

@@ -7,7 +7,7 @@
 
   const LIMITS = {
     SCHEMA: "kw-pixel-v1",
-    MAX_BYTES: 262144,
+    MAX_BYTES: 1048576,
     MAX_ITEMS: 200,
     MIN_COLS: 3,
     MAX_COLS: 96,
@@ -658,10 +658,10 @@
         }
       });
     }
-    const jsonText = JSON.stringify(pack, null, 2);
+    const jsonText = JSON.stringify(pack);
     const bytes = new TextEncoder().encode(jsonText).length;
     if (bytes > LIMITS.MAX_BYTES) {
-      errors.push(`檔案大小 ${(bytes / 1024).toFixed(1)} KB 超過上限 256 KB`);
+      errors.push(`檔案大小 ${(bytes / 1024).toFixed(1)} KB 超過上限 1 MB`);
     }
     return { ok: errors.length === 0, errors, bytes, jsonText };
   }
@@ -875,34 +875,75 @@
       const drawOffDots = cell >= 2.2;
 
       if (!hasCam) {
-        const totalCols = Math.max(artCols, Math.floor(innerW / cell));
-        const totalRows = Math.max(artRows, Math.floor(innerH / cell));
-        const startX = innerX + (innerW - totalCols * cell) / 2;
-        const startY = innerY + (innerH - totalRows * cell) / 2;
-        const artOffCol = Math.floor((totalCols - artCols) / 2);
-        const artOffRow = Math.floor((totalRows - artRows) / 2);
+        // Wide scenes (artCols / artRows > 1.25) map edge-to-edge across the full Space LCD with
+        // ZERO unreachable padding columns so col 0 always touches far-left and col artCols-1 far-right.
+        // Square emblems (<= 1.25, e.g. 11x11 Taiwan) keep 1:1 square dots centered so they never pancake.
+        const isWideScene = artCols * 4 > artRows * 5;
+        if (isWideScene) {
+          const cellX = innerW / Math.max(artCols, 1);
+          const cellY = innerH / Math.max(artRows, 1);
+          const gapX = Math.max(0.25, cellX * 0.14);
+          const gapY = Math.max(0.25, cellY * 0.14);
+          const drawW = Math.max(0.65, cellX - gapX);
+          const drawH = Math.max(0.65, cellY - gapY);
+          const halfGapX = gapX / 2;
+          const halfGapY = gapY / 2;
+          const drawOffWide = Math.min(cellX, cellY) >= 2.2;
+          const dotRadius = Math.min(drawW, drawH) * 0.44;
+          const roundRad = Math.max(1, Math.min(drawW, drawH) * 0.25);
 
-        for (let r = 0; r < totalRows; r++) {
-          const ar = r - artOffRow;
-          const rowStr = (ar >= 0 && ar < artRows) ? (frame[ar] || "") : "";
-          for (let c = 0; c < totalCols; c++) {
-            const ac = c - artOffCol;
-            const ch = (ac >= 0 && ac < artCols) ? (rowStr[ac] || ".") : ".";
-            const pxColor = resolvePixelColor(ch, palette, skin);
-            if (!pxColor && !drawOffDots) continue;
-            const x = startX + c * cell + halfGap;
-            const y = startY + r * cell + halfGap;
-            ctx.fillStyle = pxColor || skin.off;
-            if (pixelStyle === "matrix_dot") {
-              ctx.beginPath();
-              ctx.arc(x + drawSz / 2, y + drawSz / 2, drawSz * 0.44, 0, Math.PI * 2);
-              ctx.fill();
-            } else if (pixelStyle === "lcd_round") {
-              ctx.beginPath();
-              ctx.roundRect(x, y, drawSz, drawSz, Math.max(1, drawSz * 0.25));
-              ctx.fill();
-            } else {
-              ctx.fillRect(x, y, drawSz, drawSz);
+          for (let r = 0; r < artRows; r++) {
+            const rowStr = frame[r] || "";
+            const y = innerY + r * cellY + halfGapY;
+            for (let c = 0; c < artCols; c++) {
+              const ch = rowStr[c] || ".";
+              const pxColor = resolvePixelColor(ch, palette, skin);
+              if (!pxColor && !drawOffWide) continue;
+              const x = innerX + c * cellX + halfGapX;
+              ctx.fillStyle = pxColor || skin.off;
+              if (pixelStyle === "matrix_dot") {
+                ctx.beginPath();
+                ctx.arc(x + drawW / 2, y + drawH / 2, dotRadius, 0, Math.PI * 2);
+                ctx.fill();
+              } else if (pixelStyle === "lcd_round") {
+                ctx.beginPath();
+                ctx.roundRect(x, y, drawW, drawH, roundRad);
+                ctx.fill();
+              } else {
+                ctx.fillRect(x, y, drawW, drawH);
+              }
+            }
+          }
+        } else {
+          const totalCols = Math.max(artCols, Math.floor(innerW / cell));
+          const totalRows = Math.max(artRows, Math.floor(innerH / cell));
+          const startX = innerX + (innerW - totalCols * cell) / 2;
+          const startY = innerY + (innerH - totalRows * cell) / 2;
+          const artOffCol = Math.floor((totalCols - artCols) / 2);
+          const artOffRow = Math.floor((totalRows - artRows) / 2);
+
+          for (let r = 0; r < totalRows; r++) {
+            const ar = r - artOffRow;
+            const rowStr = (ar >= 0 && ar < artRows) ? (frame[ar] || "") : "";
+            for (let c = 0; c < totalCols; c++) {
+              const ac = c - artOffCol;
+              const ch = (ac >= 0 && ac < artCols) ? (rowStr[ac] || ".") : ".";
+              const pxColor = resolvePixelColor(ch, palette, skin);
+              if (!pxColor && !drawOffDots) continue;
+              const x = startX + c * cell + halfGap;
+              const y = startY + r * cell + halfGap;
+              ctx.fillStyle = pxColor || skin.off;
+              if (pixelStyle === "matrix_dot") {
+                ctx.beginPath();
+                ctx.arc(x + drawSz / 2, y + drawSz / 2, drawSz * 0.44, 0, Math.PI * 2);
+                ctx.fill();
+              } else if (pixelStyle === "lcd_round") {
+                ctx.beginPath();
+                ctx.roundRect(x, y, drawSz, drawSz, Math.max(1, drawSz * 0.25));
+                ctx.fill();
+              } else {
+                ctx.fillRect(x, y, drawSz, drawSz);
+              }
             }
           }
         }
@@ -1452,7 +1493,7 @@
     badge.className = "ps-badge " + (res.ok ? "ok" : "err");
     if (res.ok) {
       const enCount = state.pack.items.filter((i) => Boolean(i.en_variant)).length;
-      details.textContent = `${(res.bytes / 1024).toFixed(2)} KB / 256 KB · 共 ${state.pack.items.length} 組圖案（含 ${enCount} 組獨立英文寬版）· 符合 kw-pixel-v1 規範`;
+      details.textContent = `${(res.bytes / 1024).toFixed(2)} KB / 1 MB · 共 ${state.pack.items.length} 組圖案（含 ${enCount} 組獨立英文寬版）· 符合 kw-pixel-v1 規範`;
     } else {
       details.textContent = res.errors.slice(0, 3).join("；");
     }
@@ -1468,8 +1509,9 @@
     const canvas = $("psPreviewCanvas");
     const wrap = $("psLcdScreenWrap");
     const isEn = state.previewSpace === "en";
-    const wantW = isEn ? 288 : 196;
-    const wantH = isEn ? 76 : 84;
+    // Match real Android Spacebar proportions (Zhuyin ~2.2:1, English ~3.1:1)
+    const wantW = isEn ? 288 : 204;
+    const wantH = 92;
     if (canvas.width !== wantW || canvas.height !== wantH) {
       canvas.width = wantW;
       canvas.height = wantH;
@@ -2432,13 +2474,71 @@
       }
     });
 
+    async function loadBuiltinServerPack(packName) {
+      try {
+        setStatus(`正在載入精選圖包（${packName}）…`);
+        const resp = await fetch(`./packs/${encodeURIComponent(packName)}.kwpixel.json`, {
+          credentials: "same-origin",
+          cache: "no-store",
+        });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const parsed = await resp.json();
+        const res = validatePack(parsed);
+        if (!res.ok) {
+          setStatus(`圖包驗證失敗：${res.errors[0]}`, true);
+          return;
+        }
+        state.pack = parsed;
+        state.selectedItemIdx = 0;
+        state.editVariant = "zh";
+        state.previewSpace = "zh";
+        state.selectedFrameIdx = 0;
+        state.animFrameIdx = 0;
+        state.crtDemoStartMs = 0;
+        state.playing = true;
+        state.undoStack = [];
+        syncPackMetaInputs();
+        renderAll();
+        setStatus(`已載入「${parsed.title}」（共 ${parsed.items.length} 款、每款 8 影格彩色動畫），可直接切換左側清單與右側注音／英文空白鍵即時檢視！`);
+      } catch (err) {
+        setStatus(`載入精選圖包失敗：${err.message}`, true);
+      }
+    }
+
+    const loadHeroBtn = $("psLoadHeroPackBtn");
+    if (loadHeroBtn) {
+      loadHeroBtn.addEventListener("click", () => loadBuiltinServerPack("catalog-default-v1"));
+    }
+
+    const saveCatBtn = $("psSaveToCatalogBtn");
+    if (saveCatBtn) {
+      saveCatBtn.addEventListener("click", async () => {
+        const it = currentItem();
+        if (!it) return;
+        setStatus(`正在將「${it.name}」存回 D1 像素動畫資料庫…`);
+        try {
+          const resp = await fetch("/api/admin/pixel-catalog/bulk-upsert", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ overwrite_selection: false, items: [{ item: it }] }),
+          });
+          const data = await resp.json().catch(() => ({}));
+          if (!resp.ok || !data.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+          setStatus(`已將「${it.name}」即時存回 D1 動畫資料庫（既有入版勾選狀態保留）！`);
+        } catch (err) {
+          setStatus(`存回動畫資料庫失敗：${err.message}`, true);
+        }
+      });
+    }
+
     $("psImportBtn").addEventListener("click", () => $("psImportInput").click());
     $("psImportInput").addEventListener("change", async (e) => {
       const file = e.target.files && e.target.files[0];
       e.target.value = "";
       if (!file) return;
       if (file.size > LIMITS.MAX_BYTES) {
-        setStatus("匯入失敗：檔案超過 256 KB 安全上限。", true);
+        setStatus("匯入失敗：檔案超過 1 MB 安全上限。", true);
         return;
       }
       try {
@@ -2494,6 +2594,74 @@
   syncPackMetaInputs();
   bindEvents();
   renderAll();
+  const qParams = new URLSearchParams(window.location.search);
+  const initialPackParam = qParams.get("pack");
+  const initialCatalogItem = qParams.get("catalog_item");
+  if (initialPackParam === "hero-pop-v1" || initialPackParam === "catalog-default-v1") {
+    const heroBtn = $("psLoadHeroPackBtn");
+    if (heroBtn) heroBtn.click();
+  } else if (initialPackParam === "catalog-selected" || initialPackParam === "catalog-tiers") {
+    const tiersRaw = (qParams.get("tiers") || "").split(",").map((s) => s.trim()).filter((s) => s === "safe" || s === "warn" || s === "risk");
+    const reqBody = initialPackParam === "catalog-tiers" && tiersRaw.length > 0
+      ? {
+          pack_id: `catalog-${tiersRaw.join("-")}-v1`,
+          version: "1.0.0",
+          title: `依分類打包（${tiersRaw.map((t) => t === "safe" ? "安全" : t === "warn" ? "警告" : "風險").join("＋")}）`,
+          safety_tiers: tiersRaw,
+        }
+      : { pack_id: "selected-release-v1", version: "1.0.0", title: "已勾選入版像素動畫包" };
+    fetch("/api/admin/pixel-catalog/build-pack", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(reqBody),
+    })
+      .then((r) => r.json())
+      .then((data) => {
+        if (data && data.ok && data.pack) {
+          state.pack = data.pack;
+          state.selectedItemIdx = 0;
+          state.editVariant = "zh";
+          state.previewSpace = "zh";
+          state.selectedFrameIdx = 0;
+          state.animFrameIdx = 0;
+          state.playing = true;
+          syncPackMetaInputs();
+          renderAll();
+          setStatus(`已從 D1 載入 ${data.item_count} 款動畫（${(data.size_bytes / 1024).toFixed(1)} KB / 1 MB）！`);
+        }
+      })
+      .catch(() => {});
+  } else if (initialCatalogItem) {
+    fetch("/api/admin/pixel-catalog", { credentials: "same-origin", cache: "no-store" })
+      .then((r) => r.json())
+      .then((data) => {
+        if (!data || !data.ok || !Array.isArray(data.items)) return;
+        const found = data.items.find((x) => x.item_id === initialCatalogItem);
+        if (!found || !found.item) return;
+        state.pack = {
+          schema: "kw-pixel-v1",
+          pack_id: "catalog-edit-v1",
+          version: "1.0.0",
+          title: `編輯中：${found.name}`,
+          description: "來自 D1 像素動畫資料庫，修改後點上方「存回動畫資料庫」即可同步回雲端。",
+          author: "Keyboard-Wander",
+          license: "MIT",
+          default_grid: { cols: found.item.cols, rows: found.item.rows },
+          items: [found.item],
+        };
+        state.selectedItemIdx = 0;
+        state.editVariant = "zh";
+        state.previewSpace = "zh";
+        state.selectedFrameIdx = 0;
+        state.animFrameIdx = 0;
+        state.playing = true;
+        syncPackMetaInputs();
+        renderAll();
+        setStatus(`已從 D1 資料庫載入「${found.name}」，調整完可按「💾 存回動畫資料庫」直接儲存！`);
+      })
+      .catch(() => {});
+  }
   refreshR2PacksList();
   updateClock();
   setInterval(updateClock, 15000);

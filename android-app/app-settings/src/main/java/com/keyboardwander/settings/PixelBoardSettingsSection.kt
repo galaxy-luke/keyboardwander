@@ -95,7 +95,7 @@ class PixelBoardSettingsSection(
         }
 
         val descTv = TextView(activity).apply {
-            text = "開發者實驗功能（於數字鍵盤輸入 *7533967# 解鎖／切換）。內建 6 組點陣圖：小馬、台灣、聖誕樹、小鴨、機車、薩爾達(三角形)。僅於此開關開啟時才會顯示動畫並檢查雲端像素圖包推播；密碼框、裝甲態與隱身模式一律停用。"
+            text = "開發者實驗功能（於數字鍵盤輸入 *7533967# 解鎖／切換）。內建 40 款 100% 原創／公有領域安全點陣動畫（不含註冊商標或受保護角色 IP）。僅於此開關開啟時才會顯示動畫並檢查雲端像素圖包推播；密碼框、裝甲態與隱身模式一律停用。"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setLineSpacing(dp(2f).toFloat(), 1f)
             setPadding(0, 0, 0, dp(8f))
@@ -176,7 +176,7 @@ class PixelBoardSettingsSection(
             btnParams(),
         )
         card.addView(
-            makeActionBtn("清除自訂圖包（恢復預設 6 款）", primary = false) { clearCustomPack() },
+            makeActionBtn("清除自訂圖包（恢復內建 40 款安全版）", primary = false) { clearCustomPack() },
             btnParams(),
         )
 
@@ -346,7 +346,7 @@ class PixelBoardSettingsSection(
         statusTv?.text = if (customSummary != null) {
             "目前狀態：${if (prefs.pixelBoardEnabled) "已啟用" else "已暫停"} · 自訂圖包已載入：$customSummary"
         } else {
-            "目前狀態：${if (prefs.pixelBoardEnabled) "已啟用" else "已暫停"} · 僅使用內建 6 款（小馬／台灣／聖誕樹／小鴨／機車／薩爾達）"
+            "目前狀態：${if (prefs.pixelBoardEnabled) "已啟用" else "已暫停"} · 僅使用內建 40 款安全點陣動畫（無商標／IP 風險）"
         }
         checkPushBtn?.isEnabled = !isCheckingPush
         checkPushBtn?.alpha = if (prefs.pixelBoardEnabled && !isCheckingPush) 1f else 0.5f
@@ -387,7 +387,7 @@ class PixelBoardSettingsSection(
                 postUi {
                     SettingsFeedbackGuard.showToast(
                         activity,
-                        "讀取失敗或檔案超過 256 KiB 安全上限",
+                        "讀取失敗或檔案超過 1 MiB 安全上限",
                         Toast.LENGTH_LONG,
                     )
                 }
@@ -429,7 +429,7 @@ class PixelBoardSettingsSection(
             postUi {
                 SettingsFeedbackGuard.showToast(
                     activity,
-                    "已清除自訂圖包，恢復預設 6 款點陣圖",
+                    "已清除自訂圖包，恢復內建 40 款安全點陣動畫",
                     Toast.LENGTH_SHORT,
                 )
                 refreshSummaryAsync()

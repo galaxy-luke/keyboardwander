@@ -201,3 +201,332 @@ test("POST /api/admin/pixel-pack rejects missing/non-permissive license and emit
   assert.match(body.manifest_entry.blake3_512, /^[0-9a-f]{128}$/);
   assert.equal(body.manifest_entry.license, "MIT");
 });
+
+test("safe-v1.kwpixel.json passes strict POST /api/admin/pixel-pack schema & contains zero warn/risk items", async () => {
+  const packPath = path.resolve(__dirname, "../../shared/pixel-board/packs/safe-v1.kwpixel.json");
+  const raw = fs.readFileSync(packPath, "utf8");
+  const parsed = JSON.parse(raw);
+  assert.equal(parsed.pack_id, "safe-v1");
+  assert.equal(parsed.items.length, 40);
+  const forbidden = new Set([
+    "lich_helm", "frostmourne", "azure_eyes",
+    "nvidia_logo", "amd_logo", "gemini_logo", "claude_logo", "chatgpt_logo", "tsmc_logo",
+    "btc_logo", "eth_logo", "ada_logo", "zelda_triforce",
+  ]);
+  for (const it of parsed.items) {
+    assert.ok(!forbidden.has(it.id), `Forbidden warn/risk item leaked into safe-v1: ${it.id}`);
+  }
+  const r2Store = new Map();
+  const env = {
+    ADMIN_API_TOKEN: "test-admin-token-0123456789abcdef",
+    PACKS_BUCKET: {
+      head: async (k) => r2Store.get(k) || null,
+      get: async (k) => {
+        const v = r2Store.get(k);
+        return v ? { json: async () => JSON.parse(v.body) } : null;
+      },
+      put: async (k, body, opts) => {
+        r2Store.set(k, { body, customMetadata: opts?.customMetadata || {} });
+        return { key: k };
+      },
+    },
+  };
+  const res = await worker.fetch(
+    new Request("https://keyboardwander.kiliancraft.com/api/admin/pixel-pack", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${env.ADMIN_API_TOKEN}`,
+        "content-type": "application/json",
+      },
+      body: raw,
+    }),
+    env,
+    {},
+  );
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.manifest_entry.pack_id, "safe-v1");
+  assert.equal(body.manifest_entry.license, "MIT");
+  assert.match(body.manifest_entry.sha512, /^[0-9a-f]{128}$/);
+  assert.match(body.manifest_entry.blake3_512, /^[0-9a-f]{128}$/);
+});
+
+test("hero-pop-v1.kwpixel.json passes strict POST /api/admin/pixel-pack schema & dual-hash validation", async () => {
+  const packPath = path.resolve(__dirname, "../public/packs/hero-pop-v1.kwpixel.json");
+  if (!fs.existsSync(packPath)) return;
+  const raw = fs.readFileSync(packPath, "utf8");
+  const r2Store = new Map();
+  const env = {
+    ADMIN_API_TOKEN: "test-admin-token-0123456789abcdef",
+    PACKS_BUCKET: {
+      head: async (k) => r2Store.get(k) || null,
+      get: async (k) => {
+        const v = r2Store.get(k);
+        return v ? { json: async () => JSON.parse(v.body) } : null;
+      },
+      put: async (k, body, opts) => {
+        r2Store.set(k, { body, customMetadata: opts?.customMetadata || {} });
+        return { key: k };
+      },
+    },
+  };
+  const res = await worker.fetch(
+    new Request("https://keyboardwander.kiliancraft.com/api/admin/pixel-pack", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${env.ADMIN_API_TOKEN}`,
+        "content-type": "application/json",
+      },
+      body: raw,
+    }),
+    env,
+    {},
+  );
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.manifest_entry.pack_id, "hero-pop-v1");
+  assert.match(body.manifest_entry.sha512, /^[0-9a-f]{128}$/);
+  assert.match(body.manifest_entry.blake3_512, /^[0-9a-f]{128}$/);
+});
+
+test("catalog-default-v1.kwpixel.json passes strict POST /api/admin/pixel-pack schema with all 52 dual-width items", async () => {
+  const packPath = path.resolve(__dirname, "../public/packs/catalog-default-v1.kwpixel.json");
+  if (!fs.existsSync(packPath)) return;
+  const raw = fs.readFileSync(packPath, "utf8");
+  const parsed = JSON.parse(raw);
+  assert.equal(parsed.items.length, 52);
+  for (const it of parsed.items) {
+    assert.ok(it.en_variant && Array.isArray(it.en_variant.frames), `Missing en_variant on ${it.id}`);
+    assert.ok(it.frames.length >= 6 && it.frames.length <= 16, `Expected 6..16 zh frames on ${it.id}`);
+    assert.equal(it.en_variant.frames.length, it.frames.length, `Matched frame count on ${it.id}`);
+  }
+  const r2Store = new Map();
+  const env = {
+    ADMIN_API_TOKEN: "test-admin-token-0123456789abcdef",
+    PACKS_BUCKET: {
+      head: async (k) => r2Store.get(k) || null,
+      get: async (k) => {
+        const v = r2Store.get(k);
+        return v ? { json: async () => JSON.parse(v.body) } : null;
+      },
+      put: async (k, body, opts) => {
+        r2Store.set(k, { body, customMetadata: opts?.customMetadata || {} });
+        return { key: k };
+      },
+    },
+  };
+  const res = await worker.fetch(
+    new Request("https://keyboardwander.kiliancraft.com/api/admin/pixel-pack", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${env.ADMIN_API_TOKEN}`,
+        "content-type": "application/json",
+      },
+      body: raw,
+    }),
+    env,
+    {},
+  );
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.manifest_entry.pack_id, "catalog-default-v1");
+  assert.equal(body.manifest_entry.license, "MIT");
+  assert.ok(body.manifest_entry.size_bytes > 0 && body.manifest_entry.size_bytes <= 1048576);
+  assert.match(body.manifest_entry.sha512, /^[0-9a-f]{128}$/);
+  assert.match(body.manifest_entry.blake3_512, /^[0-9a-f]{128}$/);
+});
+
+test("Pixel Catalog D1 Admin API supports safety_tier (safe/warn/risk), bulk-upsert, GET, PATCH, tier build-pack, and DELETE", async () => {
+  const rows = new Map();
+  const makeMockDb = () => ({
+    prepare: (sql) => {
+      const exec = (args = []) => ({
+        all: async () => {
+          let list = Array.from(rows.values());
+          if (sql.includes("selected_for_release = 1")) {
+            list = list.filter((r) => r.selected_for_release === 1);
+          }
+          if (sql.includes("safety_tier IN")) {
+            const allowed = new Set(args);
+            list = list.filter((r) => allowed.has(r.safety_tier));
+          }
+          list.sort((a, b) => a.sort_order - b.sort_order || a.item_id.localeCompare(b.item_id));
+          return { results: list };
+        },
+        first: async () => {
+          if (sql.includes("WHERE item_id = ?1")) {
+            return rows.get(args[0]) || null;
+          }
+          return null;
+        },
+        run: async () => {
+          if (sql.startsWith("INSERT INTO pixel_catalog_items")) {
+            const [
+              item_id, name, category, group_tag, safety_tier, selected_for_release, sort_order,
+              zh_cols, zh_rows, en_cols, en_rows, frame_count, duration_ms, item_json, updated_at_utc,
+            ] = args;
+            const prev = rows.get(item_id);
+            const keepSel = !sql.includes("selected_for_release = excluded.selected_for_release");
+            const keepSafety = !sql.includes("safety_tier = excluded.safety_tier");
+            rows.set(item_id, {
+              item_id, name, category, group_tag,
+              safety_tier: prev && keepSafety ? prev.safety_tier : safety_tier,
+              selected_for_release: prev && keepSel ? prev.selected_for_release : selected_for_release,
+              sort_order, zh_cols, zh_rows, en_cols, en_rows, frame_count, duration_ms, item_json, updated_at_utc,
+            });
+          } else if (sql.startsWith("UPDATE pixel_catalog_items")) {
+            const [
+              name, category, group_tag, safety_tier, selected_for_release, sort_order,
+              zh_cols, zh_rows, en_cols, en_rows, frame_count, duration_ms, item_json, updated_at_utc, item_id,
+            ] = args;
+            if (rows.has(item_id)) {
+              rows.set(item_id, {
+                item_id, name, category, group_tag, safety_tier, selected_for_release, sort_order,
+                zh_cols, zh_rows, en_cols, en_rows, frame_count, duration_ms, item_json, updated_at_utc,
+              });
+            }
+          } else if (sql.startsWith("DELETE FROM pixel_catalog_items")) {
+            rows.delete(args[0]);
+          }
+          return { success: true };
+        },
+      });
+      return {
+        ...exec([]),
+        bind: (...args) => exec(args),
+      };
+    },
+    batch: async (stmts) => {
+      for (const s of stmts) await s.run();
+      return [];
+    },
+  });
+
+  const env = {
+    ADMIN_API_TOKEN: "test-admin-token-0123456789abcdef",
+    DB: makeMockDb(),
+  };
+  const authHeaders = {
+    authorization: `Bearer ${env.ADMIN_API_TOKEN}`,
+    "content-type": "application/json",
+  };
+
+  // 1. Bulk upsert 2 items (safe + risk)
+  const upRes = await worker.fetch(
+    new Request("https://keyboardwander.kiliancraft.com/api/admin/pixel-catalog/bulk-upsert", {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        items: [
+          {
+            group_tag: "萌寵鳥類",
+            safety_tier: "safe",
+            sort_order: 10,
+            selected_for_release: false,
+            item: {
+              id: "running_pony",
+              name: "小馬奔跑",
+              category: "pet",
+              triggers: ["小馬"],
+              cols: 4,
+              rows: 3,
+              duration_ms: 4800,
+              frames: [["....", ".##.", "...."]],
+              en_variant: { cols: 6, rows: 3, frames: [["......", "..##..", "......"]] },
+            },
+          },
+          {
+            group_tag: "科技加密",
+            safety_tier: "risk",
+            sort_order: 20,
+            selected_for_release: true,
+            item: {
+              id: "nvidia_logo",
+              name: "NVIDIA",
+              category: "custom",
+              triggers: ["nvidia"],
+              cols: 4,
+              rows: 3,
+              duration_ms: 4800,
+              frames: [["....", ".##.", "...."]],
+              en_variant: { cols: 6, rows: 3, frames: [["......", "..##..", "......"]] },
+            },
+          },
+        ],
+      }),
+    }),
+    env,
+    {},
+  );
+  assert.equal(upRes.status, 200);
+  const upBody = await upRes.json();
+  assert.equal(upBody.upserted, 2);
+
+  // 2. PATCH nvidia_logo safety_tier -> "warn", running_pony selected -> true
+  const patchTier = await worker.fetch(
+    new Request("https://keyboardwander.kiliancraft.com/api/admin/pixel-catalog/nvidia_logo", {
+      method: "PATCH",
+      headers: authHeaders,
+      body: JSON.stringify({ safety_tier: "warn" }),
+    }),
+    env,
+    {},
+  );
+  assert.equal(patchTier.status, 200);
+  assert.equal((await patchTier.json()).safety_tier, "warn");
+
+  const patchSel = await worker.fetch(
+    new Request("https://keyboardwander.kiliancraft.com/api/admin/pixel-catalog/running_pony", {
+      method: "PATCH",
+      headers: authHeaders,
+      body: JSON.stringify({ selected_for_release: true }),
+    }),
+    env,
+    {},
+  );
+  assert.equal(patchSel.status, 200);
+
+  // 3. build-pack filtered strictly by safety_tiers: ["safe"] returns ONLY running_pony
+  const safeBuild = await worker.fetch(
+    new Request("https://keyboardwander.kiliancraft.com/api/admin/pixel-catalog/build-pack", {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ pack_id: "safe-only", version: "1.0.0", safety_tiers: ["safe"] }),
+    }),
+    env,
+    {},
+  );
+  assert.equal(safeBuild.status, 200);
+  const safeBody = await safeBuild.json();
+  assert.equal(safeBody.item_count, 1);
+  assert.equal(safeBody.pack.items[0].id, "running_pony");
+  assert.deepEqual(safeBody.tier_counts, { safe: 1, warn: 0, risk: 0 });
+
+  // 4. build-pack with ["safe", "warn"] returns both
+  const bothBuild = await worker.fetch(
+    new Request("https://keyboardwander.kiliancraft.com/api/admin/pixel-catalog/build-pack", {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ pack_id: "safe-warn", version: "1.0.0", safety_tiers: ["safe", "warn"] }),
+    }),
+    env,
+    {},
+  );
+  assert.equal(bothBuild.status, 200);
+  assert.equal((await bothBuild.json()).item_count, 2);
+
+  // 5. DELETE nvidia_logo
+  const delRes = await worker.fetch(
+    new Request("https://keyboardwander.kiliancraft.com/api/admin/pixel-catalog/nvidia_logo", {
+      method: "DELETE",
+      headers: { authorization: authHeaders.authorization },
+    }),
+    env,
+    {},
+  );
+  assert.equal(delRes.status, 200);
+  assert.equal(rows.size, 1);
+});
