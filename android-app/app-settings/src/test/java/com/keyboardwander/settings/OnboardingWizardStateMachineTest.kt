@@ -53,12 +53,12 @@ class OnboardingWizardStateMachineTest {
         assertEquals("旗艦 FireRedASR2-CTC（背景下載中）", sm.state.voiceChoiceLabel)
         assertEquals(4, sm.state.stepIndexOneBased)
 
-        // Q4 Expand height adjust & confirm -> COMPLETE heart card
-        sm.expandHeightAdjust()
-        assertTrue(sm.state.heightAdjustExpanded)
+        // Q4 Enter real live keyboard resize & confirm -> COMPLETE heart card
+        sm.enterLiveHeightResize()
+        assertTrue(sm.state.heightResizeActive)
         sm.confirmHeightAndFinish(115)
         assertEquals(OnboardingStep.COMPLETE, sm.state.step)
-        assertFalse(sm.state.heightAdjustExpanded)
+        assertFalse(sm.state.heightResizeActive)
         assertEquals(115, sm.state.heightAdjustedPercent)
         assertTrue(sm.state.completed)
         assertFalse(sm.state.dismissedEarly)
@@ -118,7 +118,7 @@ class OnboardingWizardStateMachineTest {
         sm.skipCalibration()
         sm.skipTheme()
         sm.skipVoiceModel()
-        sm.expandHeightAdjust()
+        sm.enterLiveHeightResize()
         sm.confirmHeightAndFinish(999)
         assertEquals(140, sm.state.heightAdjustedPercent)
 
@@ -128,7 +128,7 @@ class OnboardingWizardStateMachineTest {
         smMin.skipCalibration()
         smMin.skipTheme()
         smMin.skipVoiceModel()
-        smMin.expandHeightAdjust()
+        smMin.enterLiveHeightResize()
         smMin.confirmHeightAndFinish(50)
         assertEquals(75, smMin.state.heightAdjustedPercent)
 

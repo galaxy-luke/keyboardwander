@@ -20,7 +20,7 @@ data class OnboardingWizardState(
     val step: OnboardingStep = OnboardingStep.ENTRY,
     val soundMuted: Boolean = false,
     val themePickerExpanded: Boolean = false,
-    val heightAdjustExpanded: Boolean = false,
+    val heightResizeActive: Boolean = false,
     val calibrationApplied: Boolean = false,
     val selectedThemeName: String? = null,
     val voiceChoiceLabel: String? = null,
@@ -91,7 +91,7 @@ class OnboardingWizardStateMachine(
         state = state.copy(
             dismissedEarly = true,
             themePickerExpanded = false,
-            heightAdjustExpanded = false,
+            heightResizeActive = false,
         )
         return state
     }
@@ -101,7 +101,7 @@ class OnboardingWizardStateMachine(
         state = state.copy(
             step = OnboardingStep.CALIBRATION,
             themePickerExpanded = false,
-            heightAdjustExpanded = false,
+            heightResizeActive = false,
         )
         return state
     }
@@ -174,14 +174,14 @@ class OnboardingWizardStateMachine(
         return state
     }
 
-    /** Q4: user wants to adjust keyboard height -> reveal bottom 1:1 preview & inline slider. */
-    fun expandHeightAdjust(): OnboardingWizardState {
+    /** Q4: user wants to adjust keyboard height -> launch real live keyboard drag-resize overlay. */
+    fun enterLiveHeightResize(): OnboardingWizardState {
         if (state.step != OnboardingStep.HEIGHT) return state
-        state = state.copy(heightAdjustExpanded = true)
+        state = state.copy(heightResizeActive = true)
         return state
     }
 
-    /** Q4: user confirmed adjusted height -> advance to COMPLETE heart animation card. */
+    /** Q4: user finished live keyboard drag-resize -> advance to COMPLETE heart animation card. */
     fun confirmHeightAndFinish(heightPercent: Int): OnboardingWizardState {
         if (state.step != OnboardingStep.HEIGHT) return state
         val clamped = heightPercent.coerceIn(
@@ -189,7 +189,7 @@ class OnboardingWizardStateMachine(
             KeyboardWanderPrefs.HEIGHT_MAX_PERCENT,
         )
         state = state.copy(
-            heightAdjustExpanded = false,
+            heightResizeActive = false,
             heightAdjustedPercent = clamped,
             step = OnboardingStep.COMPLETE,
             completed = true,
@@ -201,7 +201,7 @@ class OnboardingWizardStateMachine(
     fun skipHeight(): OnboardingWizardState {
         if (state.step != OnboardingStep.HEIGHT) return state
         state = state.copy(
-            heightAdjustExpanded = false,
+            heightResizeActive = false,
             step = OnboardingStep.COMPLETE,
             completed = true,
         )
@@ -213,17 +213,12 @@ class OnboardingWizardStateMachine(
         state = state.copy(
             dismissedEarly = !state.completed,
             themePickerExpanded = false,
-            heightAdjustExpanded = false,
+            heightResizeActive = false,
         )
         return state
     }
 
     companion object {
         const val TOTAL_QUESTIONS = 4
-        val HEIGHT_PRESETS = listOf(
-            "精巧 90%" to 90,
-            "標準 100%" to 100,
-            "舒適大鍵 115%" to 115,
-        )
     }
 }

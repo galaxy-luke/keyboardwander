@@ -83,12 +83,11 @@ class SettingsActivity : Activity() {
         private const val STATE_ONBOARDING_STEP = "state_onboarding_step"
         private const val STATE_ONBOARDING_MUTED = "state_onboarding_muted"
         private const val STATE_ONBOARDING_THEME_EXP = "state_onboarding_theme_exp"
-        private const val STATE_ONBOARDING_HEIGHT_EXP = "state_onboarding_height_exp"
+        private const val STATE_ONBOARDING_HEIGHT_RESIZE = "state_onboarding_height_resize"
         private const val STATE_ONBOARDING_CAL_APPLIED = "state_onboarding_cal_applied"
         private const val STATE_ONBOARDING_THEME_NAME = "state_onboarding_theme_name"
         private const val STATE_ONBOARDING_VOICE_LABEL = "state_onboarding_voice_label"
         private const val STATE_ONBOARDING_HEIGHT_PCT = "state_onboarding_height_pct"
-        private const val STATE_ONBOARDING_WORK_HEIGHT = "state_onboarding_work_height"
         private const val STATE_ONBOARDING_COMPLETED = "state_onboarding_completed"
 
         private const val REQ_WIZARD_PERMS = 1001
@@ -199,7 +198,6 @@ class SettingsActivity : Activity() {
     private lateinit var previewOverlay: KeyboardPreviewOverlayView
     private var onboardingWizardOverlay: OnboardingCardWizardOverlay? = null
     private var onboardingBackCallback: Any? = null
-    private var onboardingHeightPreviewActive: Boolean = false
     private var previewOverlayEnabled: Boolean = false
     private var previewOverlayAlpha: Float = 0.72f
     private var imeVisibleNow: Boolean = false
@@ -349,7 +347,6 @@ class SettingsActivity : Activity() {
             addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
                 if ((bottom - top) != (oldBottom - oldTop)) {
                     updateUndoBannerInsets()
-                    onboardingWizardOverlay?.updatePreviewBottomHeight(bottom - top)
                 }
             }
         }
@@ -404,6 +401,7 @@ class SettingsActivity : Activity() {
                 mainScrollView.setPadding(sys.left, sys.top, sys.right, maxOf(sys.bottom, ime.bottom))
                 previewOverlay.setSystemNavBottomPx(sys.bottom)
                 onboardingWizardOverlay?.updateSystemInsets(sys.top, sys.bottom)
+                onboardingWizardOverlay?.updateImeBottomInset(ime.bottom)
                 refreshPreviewOverlayVisibility()
                 updateUndoBannerInsets()
                 if (imeVisibleNow) {
@@ -456,18 +454,18 @@ class SettingsActivity : Activity() {
                 step = restoredStep,
                 soundMuted = savedInstanceState.getBoolean(STATE_ONBOARDING_MUTED, false),
                 themePickerExpanded = savedInstanceState.getBoolean(STATE_ONBOARDING_THEME_EXP, false),
-                heightAdjustExpanded = savedInstanceState.getBoolean(STATE_ONBOARDING_HEIGHT_EXP, false),
+                heightResizeActive = savedInstanceState.getBoolean(STATE_ONBOARDING_HEIGHT_RESIZE, false),
                 calibrationApplied = savedInstanceState.getBoolean(STATE_ONBOARDING_CAL_APPLIED, false),
                 selectedThemeName = savedInstanceState.getString(STATE_ONBOARDING_THEME_NAME),
                 voiceChoiceLabel = savedInstanceState.getString(STATE_ONBOARDING_VOICE_LABEL),
                 heightAdjustedPercent = savedHeightAdjusted.takeIf { it > 0 },
                 completed = savedInstanceState.getBoolean(STATE_ONBOARDING_COMPLETED, false),
             )
-            val workingH = savedInstanceState.getInt(STATE_ONBOARDING_WORK_HEIGHT, prefs.heightPercent)
             val overlay = obtainOnboardingWizardOverlay()
             overlay.applyPalette(activePalette)
             overlay.updateSystemInsets(sysTopInsetPx, sysBottomInsetPx)
-            overlay.restoreAndOpen(restoredState, workingH)
+            overlay.updateImeBottomInset(imeBottomInsetPx)
+            overlay.restoreAndOpen(restoredState)
             registerOnboardingBackCallback()
             refreshPreviewOverlayVisibility()
         }
@@ -487,12 +485,11 @@ class SettingsActivity : Activity() {
             outState.putString(STATE_ONBOARDING_STEP, st.step.name)
             outState.putBoolean(STATE_ONBOARDING_MUTED, st.soundMuted)
             outState.putBoolean(STATE_ONBOARDING_THEME_EXP, st.themePickerExpanded)
-            outState.putBoolean(STATE_ONBOARDING_HEIGHT_EXP, st.heightAdjustExpanded)
+            outState.putBoolean(STATE_ONBOARDING_HEIGHT_RESIZE, st.heightResizeActive)
             outState.putBoolean(STATE_ONBOARDING_CAL_APPLIED, st.calibrationApplied)
             outState.putString(STATE_ONBOARDING_THEME_NAME, st.selectedThemeName)
             outState.putString(STATE_ONBOARDING_VOICE_LABEL, st.voiceChoiceLabel)
             outState.putInt(STATE_ONBOARDING_HEIGHT_PCT, st.heightAdjustedPercent ?: -1)
-            outState.putInt(STATE_ONBOARDING_WORK_HEIGHT, wiz.exportWorkingHeightPercent())
             outState.putBoolean(STATE_ONBOARDING_COMPLETED, st.completed)
         }
     }
@@ -649,29 +646,38 @@ class SettingsActivity : Activity() {
             onSelectAlreadyInstalledVoice = { pack ->
                 mutatePrefsDelta { cur -> cur.copy(voiceEngineMode = pack.engineMode) }
             },
-            onHeightPreviewActive = { active, heightPct ->
-                onboardingHeightPreviewActive = active
-                if (::previewOverlay.isInitialized) {
-                    if (active) {
-                        previewOverlay.alpha = 1.0f
-                        previewOverlay.updatePreview(prefs.copy(heightPercent = heightPct), activePalette)
-                        refreshPreviewOverlayVisibility()
-                        previewOverlay.post {
-                            onboardingWizardOverlay?.updatePreviewBottomHeight(previewOverlay.height)
+            onLaunchLiveHeightResize = {
+                flushPendingPrefsSave()
+                launchLiveKeyboardResize()
+            },
+            onFinishLiveHeightResize = { onLoaded ->
+                runCatching {
+                    val imm = cachedImm ?: (getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)
+                    imm?.hideSoftInputFromWindow(mainFrame.windowToken, 0)
+                }
+                basicSection?.quickTryInput?.clearFocus()
+                val seq = mutationSeq
+                if (saveExecutor.isShutdown) {
+                    onLoaded(prefs.heightPercent)
+                } else {
+                    saveExecutor.execute {
+                        val fresh = KeyboardWanderPrefs.load(this@SettingsActivity)
+                        runOnUiThread {
+                            if (isFinishing || isDestroyed) return@runOnUiThread
+                            if (seq == mutationSeq) {
+                                prefs = fresh
+                                if (::previewOverlay.isInitialized) {
+                                    previewOverlay.updatePreview(fresh, activePalette)
+                                }
+                                renderVisibleTab()
+                            }
+                            onLoaded(fresh.heightPercent)
                         }
-                    } else {
-                        previewOverlay.alpha = previewOverlayAlpha
-                        previewOverlay.updatePreview(prefs, activePalette)
-                        refreshPreviewOverlayVisibility()
                     }
                 }
             },
-            onCommitHeight = { heightPct ->
-                mutatePrefsDelta { cur -> cur.copy(heightPercent = heightPct) }
-            },
             onClosed = { completed, focusQuickTry ->
                 unregisterOnboardingBackCallback()
-                onboardingHeightPreviewActive = false
                 if (::previewOverlay.isInitialized) {
                     previewOverlay.alpha = previewOverlayAlpha
                     previewOverlay.updatePreview(prefs, activePalette)
@@ -1250,7 +1256,7 @@ class SettingsActivity : Activity() {
     // -------------------------------------------------------------------------
     // Live Keyboard Resize (Reuses Visible Quick-Try Input on Tab 0)
     // -------------------------------------------------------------------------
-    private fun launchLiveKeyboardResize() {
+    private fun launchLiveKeyboardResize(): Boolean {
         refreshWizardStatusSnapshot()
         renderVisibleTabWizardStatus()
         if (!wizardStep2Ok) {
@@ -1261,7 +1267,7 @@ class SettingsActivity : Activity() {
             ).show()
             val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
             imm?.showInputMethodPicker()
-            return
+            return false
         }
         KeyboardWanderPrefs.requestOpenResizeOverlay(this)
         if (selectedTabIndex != TAB_BASIC) {
@@ -1289,6 +1295,7 @@ class SettingsActivity : Activity() {
             "已啟動真實鍵盤即時調整！平時在任何 App 也能點工具列調整圖示直接拖拉。",
             Toast.LENGTH_SHORT,
         ).show()
+        return true
     }
 
     private fun obtainFeedbackPlayer(): KeyFeedbackPlayer =
@@ -1590,11 +1597,7 @@ class SettingsActivity : Activity() {
     private fun refreshPreviewOverlayVisibility() {
         if (!::previewOverlay.isInitialized) return
         val wizardOpen = onboardingWizardOverlay?.isWizardActive() == true
-        val showPreview = when {
-            imeVisibleNow -> false
-            wizardOpen -> onboardingHeightPreviewActive
-            else -> previewOverlayEnabled
-        }
+        val showPreview = !imeVisibleNow && !wizardOpen && previewOverlayEnabled
         previewOverlay.visibility = if (showPreview) View.VISIBLE else View.GONE
     }
 

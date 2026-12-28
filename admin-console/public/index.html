@@ -703,13 +703,13 @@
         <div>
           <h2 style="margin:0 0 10px;font-size:1.05rem;">1. 產生未簽章清單草稿（供離線 <code>fk_signer</code> 雙簽）</h2>
           <label for="manifestVer">Manifest 版本號（單調遞增）</label>
-          <input id="manifestVer" type="number" value="2026122801" />
+          <input id="manifestVer" type="number" value="2026122802" />
           <label for="androidLatest" style="margin-top:8px;">Android 最新版本號</label>
-          <input id="androidLatest" value="1.5.55" />
+          <input id="androidLatest" value="1.5.56" />
           <label for="annTitle" style="margin-top:8px;">公告標題（繁中）</label>
-          <input id="annTitle" value="鍵盤漫遊 Keyboard-Wander 1.5.55 封測更新" />
+          <input id="annTitle" value="鍵盤漫遊 Keyboard-Wander 1.5.56 封測更新" />
           <label for="annBody" style="margin-top:8px;">公告內容</label>
-          <textarea id="annBody">升級「9 層統一權重語言模型」：個人詞庫正式依手動＞自動學習＞外部匯入分源並支援權重對數排序，匯入數千筆外部詞庫不再撕裂相鄰詞彙；.fkdict 擴充詞包與錯詞熱修直接參與整句斷詞，並新增單字防拆、鄰鍵防誤修與繁簡轉換去重保護。</textarea>
+          <textarea id="annBody">精簡新手引導第 4 題高度調整：移除重複的滑桿預覽模式，直接複用既有「真實鍵盤四邊拖拉」拉桿並於鍵盤頂緣顯示精簡「繼續 →」提示列，調好按確定即可無縫接愛心完成動畫。</textarea>
           <label for="hotfixId" style="margin-top:8px;">聲明式熱修 ID（僅旗標，絕不含可執行碼）</label>
           <input id="hotfixId" value="hf-20261221-01" />
           <label for="disableSocs" style="margin-top:8px;">停用硬體加速 SoC 清單（逗號分隔）</label>
@@ -1282,7 +1282,7 @@
         ctrl.className = "item-actions";
 
         const noteInput = document.createElement("input");
-        noteInput.placeholder = "處理備註（例：已於 v1.5.55 修復並通知）…";
+        noteInput.placeholder = "處理備註（例：已於 v1.5.56 修復並通知）…";
         noteInput.value = c.admin_note || "";
 
         const sel = document.createElement("select");

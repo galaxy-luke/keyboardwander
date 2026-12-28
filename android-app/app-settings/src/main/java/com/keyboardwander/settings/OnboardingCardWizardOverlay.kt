@@ -2,7 +2,6 @@ package com.keyboardwander.settings
 
 import android.animation.ValueAnimator
 import android.content.Context
-import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -15,7 +14,6 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.SeekBar
 import android.widget.TextView
 import com.keyboardwander.ipc.ImeThemePalette
 import com.keyboardwander.ipc.KeyboardWanderPrefs
@@ -30,8 +28,8 @@ internal enum class OnboardingVoiceStartResult {
 /**
  * Full-screen dimmed overlay hosting the interactive post-install card Q&A wizard inside
  * [SettingsActivity]. Delegates all transitions to [OnboardingWizardStateMachine], reuses
- * existing 1:1 calibration, 26-theme catalog, background voice downloader, and bottom 1:1
- * keyboard height preview, and finishes with [OnboardingHeartView].
+ * existing 1:1 calibration, 26-theme catalog, background voice downloader, and the real
+ * live keyboard drag-resize overlay, and finishes with [OnboardingHeartView].
  */
 internal class OnboardingCardWizardOverlay(
     context: Context,
@@ -43,8 +41,8 @@ internal class OnboardingCardWizardOverlay(
     private val onSelectTheme: (themeId: String) -> Unit,
     private val onStartVoiceBackgroundDownload: (pack: VoiceModelDownloader.Pack) -> OnboardingVoiceStartResult,
     private val onSelectAlreadyInstalledVoice: (pack: VoiceModelDownloader.Pack) -> Unit,
-    private val onHeightPreviewActive: (active: Boolean, heightPercent: Int) -> Unit,
-    private val onCommitHeight: (heightPercent: Int) -> Unit,
+    private val onLaunchLiveHeightResize: () -> Boolean,
+    private val onFinishLiveHeightResize: (onLoaded: (heightPercent: Int) -> Unit) -> Unit,
     private val onClosed: (completed: Boolean, focusQuickTry: Boolean) -> Unit,
 ) : FrameLayout(context) {
 
@@ -52,11 +50,7 @@ internal class OnboardingCardWizardOverlay(
     private var activePalette: ImeThemePalette = initialPalette
     private var sysTopInsetPx: Int = 0
     private var sysBottomInsetPx: Int = 0
-    private var previewBottomObstructionPx: Int = 0
-    private var workingHeightPercent: Int = prefsProvider().heightPercent.coerceIn(
-        KeyboardWanderPrefs.HEIGHT_MIN_PERCENT,
-        KeyboardWanderPrefs.HEIGHT_MAX_PERCENT,
-    )
+    private var imeBottomInsetPx: Int = 0
     private var savedThemeScrollY: Int = 0
     private var isShowing: Boolean = false
     private var suspendedForCalibration: Boolean = false
@@ -198,8 +192,6 @@ internal class OnboardingCardWizardOverlay(
 
     fun exportState(): OnboardingWizardState = stateMachine.state
 
-    fun exportWorkingHeightPercent(): Int = workingHeightPercent
-
     fun onViewportChanged() {
         if (isShowing) {
             updateCardPositioning()
@@ -212,10 +204,10 @@ internal class OnboardingCardWizardOverlay(
         updateCardPositioning()
     }
 
-    fun updatePreviewBottomHeight(previewHeightPx: Int) {
-        if (previewBottomObstructionPx == previewHeightPx) return
-        previewBottomObstructionPx = previewHeightPx
-        if (isShowing && stateMachine.state.heightAdjustExpanded) {
+    fun updateImeBottomInset(imeBottomPx: Int) {
+        if (imeBottomInsetPx == imeBottomPx) return
+        imeBottomInsetPx = imeBottomPx
+        if (isShowing && stateMachine.state.heightResizeActive) {
             updateCardPositioning()
         }
     }
@@ -233,10 +225,6 @@ internal class OnboardingCardWizardOverlay(
         showGeneration++
         stateMachine.reset(preserveMute = true)
         savedThemeScrollY = 0
-        workingHeightPercent = prefsProvider().heightPercent.coerceIn(
-            KeyboardWanderPrefs.HEIGHT_MIN_PERCENT,
-            KeyboardWanderPrefs.HEIGHT_MAX_PERCENT,
-        )
         isShowing = true
         suspendedForCalibration = false
         visibility = View.VISIBLE
@@ -251,23 +239,16 @@ internal class OnboardingCardWizardOverlay(
         onPlayChime(false, stateMachine.state.soundMuted)
     }
 
-    fun restoreAndOpen(savedState: OnboardingWizardState, savedHeightPercent: Int) {
+    fun restoreAndOpen(savedState: OnboardingWizardState) {
         animate().cancel()
         contentHost.animate().cancel()
         showGeneration++
         stateMachine.restoreState(savedState)
         savedThemeScrollY = 0
-        workingHeightPercent = savedHeightPercent.coerceIn(
-            KeyboardWanderPrefs.HEIGHT_MIN_PERCENT,
-            KeyboardWanderPrefs.HEIGHT_MAX_PERCENT,
-        )
         isShowing = true
         suspendedForCalibration = false
         visibility = View.VISIBLE
         alpha = 1f
-        if (savedState.heightAdjustExpanded) {
-            onHeightPreviewActive(true, workingHeightPercent)
-        }
         renderCurrentStep(animate = false)
     }
 
@@ -288,7 +269,6 @@ internal class OnboardingCardWizardOverlay(
         suspendedForCalibration = false
         activeHeartView?.stopAnimation()
         activeHeartView = null
-        onHeightPreviewActive(false, workingHeightPercent)
         visibility = View.GONE
         alpha = 1f
     }
@@ -310,7 +290,6 @@ internal class OnboardingCardWizardOverlay(
         suspendedForCalibration = false
         activeHeartView?.stopAnimation()
         activeHeartView = null
-        onHeightPreviewActive(false, workingHeightPercent)
         val animEnabled = runCatching { ValueAnimator.areAnimatorsEnabled() }.getOrDefault(true)
         if (animEnabled) {
             animate()
@@ -335,34 +314,33 @@ internal class OnboardingCardWizardOverlay(
         val maxCardW = minOf(dm.widthPixels - dp(32f), dp(440f)).coerceAtLeast(dp(260f))
         lp.width = maxCardW
         val scrollLp = contentScroll.layoutParams as? LinearLayout.LayoutParams
-        if (stateMachine.state.heightAdjustExpanded) {
-            val topM = sysTopInsetPx + dp(12f)
-            val bottomM = maxOf(sysBottomInsetPx, previewBottomObstructionPx) + dp(10f)
-            lp.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            lp.topMargin = topM
-            lp.bottomMargin = bottomM
-            val availH = (dm.heightPixels - topM - bottomM - dp(76f)).coerceAtLeast(dp(140f))
-            if (scrollLp != null) {
-                scrollLp.height = LinearLayout.LayoutParams.WRAP_CONTENT
-                contentScroll.layoutParams = scrollLp
-            }
-            cardContainer.post {
-                if (!isShowing || !stateMachine.state.heightAdjustExpanded) return@post
-                if (contentScroll.height > availH) {
-                    (contentScroll.layoutParams as? LinearLayout.LayoutParams)?.let { slp ->
-                        slp.height = availH
-                        contentScroll.layoutParams = slp
-                    }
-                }
-            }
+        val inLiveResize = stateMachine.state.step == OnboardingStep.HEIGHT &&
+            stateMachine.state.heightResizeActive
+        if (inLiveResize) {
+            // Transparent, touch-through scrim so the user drags the REAL keyboard directly.
+            setBackgroundColor(Color.TRANSPARENT)
+            isClickable = false
+            isFocusable = false
+            topBar.visibility = View.GONE
+            cardContainer.setPadding(dp(14f), dp(10f), dp(12f), dp(10f))
+            (cardContainer.background as? GradientDrawable)?.cornerRadius = dp(18f).toFloat()
+            lp.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            lp.topMargin = sysTopInsetPx + dp(10f)
+            lp.bottomMargin = maxOf(sysBottomInsetPx, imeBottomInsetPx) + dp(8f)
         } else {
+            setBackgroundColor(Color.argb(186, 9, 13, 22))
+            isClickable = true
+            isFocusable = true
+            topBar.visibility = View.VISIBLE
+            cardContainer.setPadding(dp(18f), dp(14f), dp(18f), dp(18f))
+            (cardContainer.background as? GradientDrawable)?.cornerRadius = dp(22f).toFloat()
             lp.gravity = Gravity.CENTER
             lp.topMargin = sysTopInsetPx + dp(16f)
             lp.bottomMargin = sysBottomInsetPx + dp(16f)
-            if (scrollLp != null && scrollLp.height != LinearLayout.LayoutParams.WRAP_CONTENT) {
-                scrollLp.height = LinearLayout.LayoutParams.WRAP_CONTENT
-                contentScroll.layoutParams = scrollLp
-            }
+        }
+        if (scrollLp != null && scrollLp.height != LinearLayout.LayoutParams.WRAP_CONTENT) {
+            scrollLp.height = LinearLayout.LayoutParams.WRAP_CONTENT
+            contentScroll.layoutParams = scrollLp
         }
         cardContainer.layoutParams = lp
     }
@@ -427,7 +405,7 @@ internal class OnboardingCardWizardOverlay(
             OnboardingStep.CALIBRATION -> buildCalibrationStep(contentHost)
             OnboardingStep.THEME -> buildThemeStep(contentHost, st.themePickerExpanded)
             OnboardingStep.VOICE_MODEL -> buildVoiceStep(contentHost)
-            OnboardingStep.HEIGHT -> buildHeightStep(contentHost, st.heightAdjustExpanded)
+            OnboardingStep.HEIGHT -> buildHeightStep(contentHost, st.heightResizeActive)
             OnboardingStep.COMPLETE -> buildCompleteStep(contentHost, st)
         }
 
@@ -848,30 +826,29 @@ internal class OnboardingCardWizardOverlay(
     }
 
     // -------------------------------------------------------------------------
-    // Step 4: Keyboard Height Adjustment (Live 1:1 Bottom Preview)
+    // Step 4: Keyboard Height Adjustment (Reuses Real Live Keyboard Resize)
     // -------------------------------------------------------------------------
-    private fun buildHeightStep(parent: LinearLayout, expanded: Boolean) {
+    private fun buildHeightStep(parent: LinearLayout, liveResizeActive: Boolean) {
         val p = activePalette
-        parent.addView(makeStepIconBadge(SettingsIcon.KEYBOARD, "鍵盤高度微調"))
-
-        if (!expanded) {
+        if (!liveResizeActive) {
+            parent.addView(makeStepIconBadge(SettingsIcon.KEYBOARD, "鍵盤高度微調"))
             val curH = prefsProvider().heightPercent.coerceIn(
                 KeyboardWanderPrefs.HEIGHT_MIN_PERCENT,
                 KeyboardWanderPrefs.HEIGHT_MAX_PERCENT,
             )
-            workingHeightPercent = curH
             parent.addView(makeHeadline("最後一題：是否要調整鍵盤高度？"))
             parent.addView(
                 makeSubtitle(
-                    "目前高度為 $curH%。點擊下方即可在螢幕底部展開 1:1 真實比例鍵盤預覽，邊拉邊看實際高度！",
+                    "目前高度為 $curH%。點擊下方直接叫出真實鍵盤，與設定頁「調整鍵盤尺寸」完全相同，上下拖拉拉桿即可即時調整。",
                 ),
             )
             parent.addView(
-                makePrimaryButton("是，即時預覽調整高度") {
+                makePrimaryButton("是，開啟真實鍵盤拖拉調整") {
                     playTap()
-                    stateMachine.expandHeightAdjust()
-                    onHeightPreviewActive(true, workingHeightPercent)
-                    renderCurrentStep(animate = true)
+                    if (onLaunchLiveHeightResize()) {
+                        stateMachine.enterLiveHeightResize()
+                        renderCurrentStep(animate = false)
+                    }
                 }.apply {
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
@@ -885,7 +862,6 @@ internal class OnboardingCardWizardOverlay(
             parent.addView(
                 makeSecondaryButton("維持目前高度（$curH%），完成設定") {
                     stateMachine.skipHeight()
-                    onHeightPreviewActive(false, workingHeightPercent)
                     renderCurrentStep(animate = true)
                     onPlayChime(true, stateMachine.state.soundMuted)
                 },
@@ -893,108 +869,72 @@ internal class OnboardingCardWizardOverlay(
             return
         }
 
-        // Expanded live height adjuster (1:1 preview visible below card)
-        val valueTv = TextView(context).apply {
-            text = "拖曳或點選快捷比例 · 目前高度：${workingHeightPercent}%"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(p.appTextPrimary)
-            setPadding(0, dp(4f), 0, dp(8f))
-        }
-        parent.addView(valueTv)
-
-        val presetButtons = ArrayList<Pair<Int, TextView>>()
-        lateinit var seekBar: SeekBar
-        lateinit var applyHeightBtn: TextView
-
-        fun refreshPresetStyles() {
-            for ((pct, btn) in presetButtons) {
-                val active = workingHeightPercent == pct
-                btn.setTextColor(if (active) p.accentText else p.appTextPrimary)
-                (btn.background as? GradientDrawable)?.apply {
-                    setColor(if (active) p.accentBg else p.appBg)
-                    setStroke(if (active) 0 else dp(1f), p.appBorder)
-                }
-            }
-            valueTv.text = "拖曳或點選快捷比例 · 目前高度：${workingHeightPercent}%"
-            applyHeightBtn.text = "套用高度（${workingHeightPercent}%）並完成 →"
-        }
-
-        val minH = KeyboardWanderPrefs.HEIGHT_MIN_PERCENT
-        val maxH = KeyboardWanderPrefs.HEIGHT_MAX_PERCENT
-        val spanH = maxH - minH
-        val presetRow = LinearLayout(context).apply {
+        // Compact floating pill sitting right above the real draggable keyboard
+        val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        OnboardingWizardStateMachine.HEIGHT_PRESETS.forEachIndexed { idx, (label, pct) ->
-            val btn = TextView(context).apply {
-                text = label
-                gravity = Gravity.CENTER
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                typeface = Typeface.DEFAULT_BOLD
-                setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
-                background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat() }
-                setOnClickListener {
-                    playTap()
-                    workingHeightPercent = pct.coerceIn(minH, maxH)
-                    seekBar.progress = (workingHeightPercent - minH).coerceIn(0, spanH)
-                    refreshPresetStyles()
-                    onHeightPreviewActive(true, workingHeightPercent)
+        val tipTv = TextView(context).apply {
+            text = "拖拉真實鍵盤邊緣調好按「確定」，完成後點右側繼續"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(p.appTextPrimary)
+            setLineSpacing(dp(1.5f).toFloat(), 1f)
+        }
+        val doneBtn = TextView(context).apply {
+            text = "繼續 →"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(p.accentText)
+            minimumHeight = dp(38f)
+            setPadding(dp(14f), dp(8f), dp(14f), dp(8f))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(999f).toFloat()
+                setColor(p.accentBg)
+            }
+            setOnClickListener {
+                val gen = showGeneration
+                onFinishLiveHeightResize { latestHeightPct ->
+                    if (!isShowing || gen != showGeneration) return@onFinishLiveHeightResize
+                    stateMachine.confirmHeightAndFinish(latestHeightPct)
+                    renderCurrentStep(animate = true)
+                    onPlayChime(true, stateMachine.state.soundMuted)
                 }
             }
-            presetButtons.add(pct to btn)
-            presetRow.addView(
-                btn,
-                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    if (idx > 0) marginStart = dp(6f)
-                },
-            )
         }
-        parent.addView(
-            presetRow,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { bottomMargin = dp(8f) },
-        )
+        val miniCloseBtn = TextView(context).apply {
+            text = "×"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            typeface = Typeface.DEFAULT_BOLD
+            contentDescription = "關閉新手引導"
+            setTextColor(p.appTextSecondary)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(p.appBg)
+                setStroke(dp(1f), p.appBorder)
+            }
+            setOnClickListener {
+                stateMachine.dismissViaCancel()
+                dismiss(completed = stateMachine.state.completed, focusQuickTry = false)
+            }
+        }
 
-        seekBar = SeekBar(context).apply {
-            max = spanH // 75%..140%
-            progress = (workingHeightPercent - minH).coerceIn(0, spanH)
-            thumbTintList = ColorStateList.valueOf(p.accentBg)
-            progressTintList = ColorStateList.valueOf(p.accentBg)
-            setOnSeekBarChangeListener(
-                object : SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                        if (!fromUser) return
-                        workingHeightPercent = (minH + progress).coerceIn(minH, maxH)
-                        refreshPresetStyles()
-                        onHeightPreviewActive(true, workingHeightPercent)
-                    }
-                    override fun onStartTrackingTouch(sb: SeekBar?) {}
-                    override fun onStopTrackingTouch(sb: SeekBar?) {}
-                },
-            )
-        }
-        applyHeightBtn = makePrimaryButton("套用高度（${workingHeightPercent}%）並完成 →") {
-            val chosen = workingHeightPercent
-            onCommitHeight(chosen)
-            onHeightPreviewActive(false, chosen)
-            stateMachine.confirmHeightAndFinish(chosen)
-            renderCurrentStep(animate = true)
-            onPlayChime(true, stateMachine.state.soundMuted)
-        }
-        refreshPresetStyles()
-        parent.addView(
-            seekBar,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { bottomMargin = dp(10f) },
+        row.addView(
+            tipTv,
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(10f)
+            },
         )
-
-        parent.addView(applyHeightBtn)
+        row.addView(
+            doneBtn,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = dp(6f)
+            },
+        )
+        row.addView(miniCloseBtn, LinearLayout.LayoutParams(dp(30f), dp(30f)))
+        parent.addView(row)
     }
 
     // -------------------------------------------------------------------------

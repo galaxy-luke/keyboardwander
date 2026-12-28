@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2026122801,
-  "published_at": "2026-12-27T16:18:00Z",
+  "manifest_version": 2026122802,
+  "published_at": "2026-12-28T00:50:00Z",
   "app_release": {
-    "android_latest": "1.5.55",
+    "android_latest": "1.5.56",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -11,11 +11,11 @@
   },
   "announcements": [
     {
-      "id": "ann-2026-12-28-v1555",
+      "id": "ann-2026-12-28-v1556",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.55：9 層統一權重語言模型（個人詞庫分源分級＋.fkdict 擴充詞包直入整句斷詞）",
-      "body_zh_hant": "全新 C++ CompositeLanguageModel 統一對齊內建主詞庫 log10 機率尺度：個人自造詞依「手動 > 自動學習 > 外部匯入」分源與權重對數排序，匯入數千筆外部詞庫（含常見二字詞）不再撕裂相鄰斷詞；.fkdict 擴充詞包與錯詞熱修直接參與整句 Viterbi 與 Bigram 斷詞（1～8 字子區間＋>8 字整句補漏），單字詞包與鄰鍵修復皆加防拆與防誤修護欄，繁轉簡輸出同步去重。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.56：新手引導第 4 題直開真實鍵盤拖拉調整",
+      "body_zh_hant": "簡化新手引導第 4 題高度調整：移除重複的預覽＋滑桿模式，改為直接呼叫既有真實鍵盤四邊拖拉拉桿與透明穿透「繼續 →」小列，調好按確定後即時讀取最新高度並接回愛心完成動畫。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }
