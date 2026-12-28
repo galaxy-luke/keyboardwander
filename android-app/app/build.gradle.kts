@@ -310,3 +310,31 @@ tasks.register("verifyReleaseIsolation") {
     dependsOn("assembleRelease", ":ime:verifyImeClasspathRelease")
     doLast { runGate4Audit("release") }
 }
+
+// =========================================================================
+// Optional Google Play Console Automated Upload (Gradle Play Publisher)
+// Strictly build-time on :app ONLY; never touches :ime or shipped APK/AAB.
+// Configure locally in android-app/local.properties or env vars (NEVER commit JSON!):
+//   KEYBOARDWANDER_PLAY_SERVICE_ACCOUNT_JSON=C:/path/to/play-service-account.json
+//   KEYBOARDWANDER_PLAY_TRACK=alpha            (default: alpha = Closed Testing)
+//   KEYBOARDWANDER_PLAY_RELEASE_STATUS=draft   (draft | completed | inProgress | halted)
+// Usage: gradle :app:publishReleaseBundle
+// =========================================================================
+val playCredsPath = releaseProp("KEYBOARDWANDER_PLAY_SERVICE_ACCOUNT_JSON")
+val playCredsFile = playCredsPath?.let { File(it) }?.takeIf { it.isFile }
+if (playCredsFile != null) {
+    apply(plugin = "com.github.triplet.play")
+    val playTrack = releaseProp("KEYBOARDWANDER_PLAY_TRACK") ?: "alpha"
+    val playReleaseStatus = when ((releaseProp("KEYBOARDWANDER_PLAY_RELEASE_STATUS") ?: "draft").lowercase()) {
+        "completed" -> com.github.triplet.gradle.androidpublisher.ReleaseStatus.COMPLETED
+        "inprogress", "in_progress" -> com.github.triplet.gradle.androidpublisher.ReleaseStatus.IN_PROGRESS
+        "halted" -> com.github.triplet.gradle.androidpublisher.ReleaseStatus.HALTED
+        else -> com.github.triplet.gradle.androidpublisher.ReleaseStatus.DRAFT
+    }
+    extensions.configure<com.github.triplet.gradle.play.PlayPublisherExtension>("play") {
+        serviceAccountCredentials.set(playCredsFile)
+        track.set(playTrack)
+        releaseStatus.set(playReleaseStatus)
+        defaultToAppBundles.set(true)
+    }
+}

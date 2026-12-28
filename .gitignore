@@ -33,6 +33,7 @@ third_party/McBopomofo/Source/Data/__pycache__/
 
 # Local Android config & IDE
 android-app/local.properties
+*play-service-account*.json
 .idea/
 *.iml
 .vscode/
