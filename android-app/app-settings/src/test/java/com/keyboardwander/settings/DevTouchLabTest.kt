@@ -322,13 +322,15 @@ class DevTouchLabTest {
         assertTrue("Recommended left Y must be negative (upward), got ${rec!!.avgLeftYHalfDp}", rec.avgLeftYHalfDp < 0)
         assertTrue("Recommended right Y must be negative (upward), got ${rec.avgRightYHalfDp}", rec.avgRightYHalfDp < 0)
 
-        // Export JSON contains schema + all required sections including % keyH
+        // Export JSON contains schema + all required sections including % keyH and recommendedMode
         val json = report.toExportJson()
         assertTrue(json.contains("\"schema\": \"dev-touch-lab-report-v1\""))
         assertTrue(json.contains("\"meanGeomDyPctKeyH\""))
         assertTrue(json.contains("\"neighborDirCounts\""))
         assertTrue(json.contains("\"replayModels\""))
         assertTrue(json.contains("\"recommendedGrid3x4HalfDp\""))
+        assertTrue(json.contains("\"recommendedMode\": \"four_axis_row_gradient\""))
+        assertTrue("Uniform bias must prefer 4-axis+gradient over sparse 12-zone grid", report.recommendedUseFourAxisGradient)
     }
 
     @Test

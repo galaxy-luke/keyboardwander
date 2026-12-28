@@ -1228,6 +1228,30 @@ void KeyboardWanderEngine::evaluateHalfTonedRescue(
     return;
   }
 
+  struct RescueSpanBest {
+    std::string value;
+    double score = 0.0;
+    bool exists = false;
+    bool valid = false;
+  };
+  std::unordered_map<std::string, RescueSpanBest> span_cache;
+  span_cache.reserve(64u);
+
+  auto lookupSpanBest = [&](const std::string& key) -> const RescueSpanBest& {
+    auto it = span_cache.find(key);
+    if (it != span_cache.end()) return it->second;
+    RescueSpanBest sb;
+    auto unis = lm_->getUnigrams(key);
+    if (!unis.empty()) {
+      sb.exists = true;
+      sb.value = unis[0].value();
+      sb.score = unis[0].score();
+      sb.valid = !sb.value.empty() && !isRawBopomofoGlyph(sb.value) &&
+                 sb.value.rfind("MACRO@", 0) != 0;
+    }
+    return span_cache.emplace(key, std::move(sb)).first->second;
+  };
+
   static const char* kTones[5] = {"", "ˊ", "ˇ", "ˋ", "˙"};
   std::vector<std::vector<std::string>> tone_opts(untoned_idx.size());
   for (size_t u = 0; u < untoned_idx.size(); ++u) {
@@ -1235,11 +1259,24 @@ void KeyboardWanderEngine::evaluateHalfTonedRescue(
     for (int t = 0; t < 5; ++t) {
       std::string cand_r = base_r + kTones[t];
       auto unis = lm_->getUnigrams(cand_r);
+      RescueSpanBest sb;
+      if (!unis.empty()) {
+        sb.exists = true;
+        sb.value = unis[0].value();
+        sb.score = unis[0].score();
+        sb.valid = !sb.value.empty() && !isRawBopomofoGlyph(sb.value) &&
+                   sb.value.rfind("MACRO@", 0) != 0;
+      }
+      bool has_non_raw = false;
       for (const auto& uni : unis) {
         if (!isRawBopomofoGlyph(uni.value())) {
-          tone_opts[u].push_back(std::move(cand_r));
+          has_non_raw = true;
           break;
         }
+      }
+      span_cache.emplace(cand_r, std::move(sb));
+      if (has_non_raw) {
+        tone_opts[u].push_back(std::move(cand_r));
       }
     }
     if (tone_opts[u].empty()) return;
@@ -1276,6 +1313,11 @@ void KeyboardWanderEngine::evaluateHalfTonedRescue(
     return;
   }
 
+  // Exact stack-allocated Viterbi DP over cur_readings[0..n-1] (n <= 6 < kMaximumSpanLength=8,
+  // zero overrides) backed by span_cache: mathematically identical to ReadingGrid::walk(),
+  // eliminating up to 25 heap ReadingGrid rebuilds, shared_ptr<Node> churn, and clock syscalls.
+  std::string span_key;
+  span_key.reserve(48u);
   auto evalCurrentReadings = [&]() {
     if (has_valid_base) {
       bool changed = false;
@@ -1288,25 +1330,66 @@ void KeyboardWanderEngine::evaluateHalfTonedRescue(
       if (!changed) return;
     }
 
-    Formosa::Gramambular2::ReadingGrid probe_grid(lm_);
-    probe_grid.setReadingSeparator("-");
-    for (const auto& r : cur_readings) probe_grid.insertReading(r);
-    auto walk = probe_grid.walk();
-    if (walk.nodes.empty()) return;
+    double dp[7];
+    int back_idx[7];
+    const RescueSpanBest* back_span[7];
+    dp[0] = 0.0;
+    back_idx[0] = -1;
+    back_span[0] = nullptr;
+    for (size_t i = 1u; i <= n; ++i) {
+      dp[i] = -std::numeric_limits<double>::infinity();
+      back_idx[i] = -1;
+      back_span[i] = nullptr;
+    }
 
-    std::string sent;
-    double score = 0.0;
-    size_t pos = 0u;
+    for (size_t i = 0u; i < n; ++i) {
+      if (!std::isfinite(dp[i])) continue;
+      span_key.clear();
+      for (size_t span_len = 1u; i + span_len <= n; ++span_len) {
+        if (span_len > 1u) span_key.push_back('-');
+        span_key.append(cur_readings[i + span_len - 1u]);
+        const RescueSpanBest& sb = lookupSpanBest(span_key);
+        if (!sb.exists) continue;
+        const double cand_score = dp[i] + sb.score;
+        if (cand_score > dp[i + span_len]) {
+          dp[i + span_len] = cand_score;
+          back_idx[i + span_len] = static_cast<int>(i);
+          back_span[i + span_len] = &sb;
+        }
+      }
+    }
+
+    if (back_idx[n] < 0 || !std::isfinite(dp[n])) return;
+    if (has_valid_base && dp[n] <= base_score + min_delta) return;
+
+    // Reconstruct path in reverse into fixed stack arrays (max 6 segments).
+    size_t seg_pos[6];
+    size_t seg_len[6];
+    const RescueSpanBest* seg_sb[6];
+    size_t seg_count = 0u;
+    for (size_t curr = n; curr > 0u;) {
+      const int prev = back_idx[curr];
+      if (prev < 0 || !back_span[curr] || seg_count >= 6u) return;
+      const RescueSpanBest* sb = back_span[curr];
+      if (!sb->valid) return;
+      seg_pos[seg_count] = static_cast<size_t>(prev);
+      seg_len[seg_count] = curr - static_cast<size_t>(prev);
+      seg_sb[seg_count] = sb;
+      ++seg_count;
+      curr = static_cast<size_t>(prev);
+    }
+
     bool has_any_multichar = false;
     bool multichar_covers_untoned = false;
-    for (const auto& node : walk.nodes) {
-      const std::string& nv = node->value();
-      if (nv.empty() || isRawBopomofoGlyph(nv) || nv.rfind("MACRO@", 0) == 0) return;
-      sent += nv;
-      score += node->score();
-      const size_t span = node->spanningLength();
+    std::string sent;
+    sent.reserve(n * 3u);
+    for (size_t k = seg_count; k > 0u; --k) {
+      const size_t idx = k - 1u;
+      sent += seg_sb[idx]->value;
+      const size_t span = seg_len[idx];
       if (span >= 2u) {
         has_any_multichar = true;
+        const size_t pos = seg_pos[idx];
         for (size_t u : untoned_idx) {
           if (u >= pos && u < pos + span) {
             multichar_covers_untoned = true;
@@ -1314,14 +1397,12 @@ void KeyboardWanderEngine::evaluateHalfTonedRescue(
           }
         }
       }
-      pos += span;
     }
     if ((has_valid_base ? !multichar_covers_untoned : !has_any_multichar) || sent.empty()) return;
-    if (has_valid_base && score <= base_score + min_delta) return;
 
     if (seen_sentences.insert(sent).second) {
       out_cands->push_back(CandItem{std::move(sent), FK_CAND_ZHUYIN_FULL,
-                                    static_cast<float>(score)});
+                                    static_cast<float>(dp[n])});
     }
   };
 

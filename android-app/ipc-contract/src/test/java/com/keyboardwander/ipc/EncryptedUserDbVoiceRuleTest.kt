@@ -159,4 +159,36 @@ class EncryptedUserDbVoiceRuleTest {
         assertFalse(Regex("""\bgrp\b""").containsMatchIn(EncryptedUserDb.SQL_COUNT_VOICE_RULE_BY_TRIGGER))
         assertFalse(Regex("""\bgrp\b""").containsMatchIn(EncryptedUserDb.SQL_COUNT_VOICE_RULES))
     }
+
+    @Test
+    fun insertVoiceRuleIfAbsent_normalizesTriggerToLowercaseForCaseInsensitiveDedup() {
+        val table = SchemaCheckedShortcutTable(EncryptedUserDb.PERSONAL_SHORTCUT_TABLE_SQL)
+        assertTrue(
+            EncryptedUserDb.insertVoiceRuleIfAbsentCore(
+                rawTrigger = " OKAY ",
+                rawExpansion = "好",
+                nowMs = 10L,
+                queryCount = table::queryCount,
+                insertRow = table::insert,
+            ),
+        )
+        assertTrue((EncryptedUserDb.GROUP_VOICE_PUNCT to "okay") in table.rows)
+        assertFalse(
+            EncryptedUserDb.insertVoiceRuleIfAbsentCore(
+                rawTrigger = "Okay",
+                rawExpansion = "行",
+                nowMs = 20L,
+                queryCount = table::queryCount,
+                insertRow = table::insert,
+            ),
+        )
+        assertEquals("好", table.rows[EncryptedUserDb.GROUP_VOICE_PUNCT to "okay"]!!["expansion"])
+    }
+
+    @Test
+    fun userPhraseSourceMerge_keepsExternalStickyAgainstAutoAndUpgradesToManual() {
+        val sql = EncryptedUserDb.SQL_USER_PHRASE_SOURCE_MERGE
+        assertTrue(sql.contains("WHEN user_phrase.source = 'manual' OR excluded.source = 'manual' THEN 'manual'"))
+        assertTrue(sql.contains("WHEN user_phrase.source = 'external' AND excluded.source = 'auto' THEN 'external'"))
+    }
 }

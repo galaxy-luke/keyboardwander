@@ -2,7 +2,7 @@
   "manifest_version": 2026122804,
   "published_at": "2026-12-28T04:42:00Z",
   "app_release": {
-    "android_latest": "1.5.58",
+    "android_latest": "1.5.59",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -14,7 +14,7 @@
       "id": "ann-2026-12-28-v1558",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.58：三合一觸控手感深度升級",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.59：引擎 p99 降速 70% 與資安硬化",
       "body_zh_hant": "全面優化按鍵命中手感：收斂單字鍵主字偏移並加入自動視覺字心對齊、新增分排漸進人因垂直補償與空白排歸零保護（手動上限放寬至 ±6.0 dp），並在大千 41 鍵加入合法音節 2.0 dp 邊緣動態熱區。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"

@@ -99,6 +99,7 @@ object EncryptedUserDb {
     internal const val SQL_USER_PHRASE_SOURCE_MERGE =
         "CASE " +
             "WHEN user_phrase.source = 'manual' OR excluded.source = 'manual' THEN 'manual' " +
+            "WHEN user_phrase.source = 'external' AND excluded.source = 'auto' THEN 'external' " +
             "WHEN user_phrase.source = 'auto' OR excluded.source = 'auto' THEN 'auto' " +
             "ELSE 'external' END"
     internal const val SQL_USER_PHRASE_PRIORITY_ORDER =
@@ -1067,7 +1068,19 @@ object EncryptedUserDb {
                 put("updated_at", now)
             }
             db.insertWithOnConflict("personal_shortcut", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
-            if (g != GROUP_VOICE_PUNCT) {
+            if (g == GROUP_VOICE_PUNCT) {
+                db.execSQL(
+                    """
+                    DELETE FROM personal_shortcut
+                    WHERE group_code = ? AND rowid NOT IN (
+                        SELECT rowid FROM personal_shortcut
+                        WHERE group_code = ?
+                        ORDER BY updated_at DESC LIMIT ?
+                    )
+                    """.trimIndent(),
+                    arrayOf<Any>(GROUP_VOICE_PUNCT, GROUP_VOICE_PUNCT, MAX_VOICE_PUNCT_RULES),
+                )
+            } else {
                 db.execSQL(
                     """
                     DELETE FROM personal_shortcut
@@ -1309,7 +1322,7 @@ object EncryptedUserDb {
         insertRow: (table: String, values: Map<String, Any>) -> Long,
         onInserted: () -> Unit = {},
     ): Boolean {
-        val trigger = rawTrigger.trim()
+        val trigger = rawTrigger.trim().lowercase()
         val expansion = rawExpansion.trim()
         if (!isValidVoiceRule(trigger, expansion)) return false
         if (queryCount(SQL_COUNT_VOICE_RULE_BY_TRIGGER, arrayOf(GROUP_VOICE_PUNCT, trigger)) > 0) {
@@ -1342,7 +1355,7 @@ object EncryptedUserDb {
         rawTrigger: String,
         rawExpansion: String,
     ): Boolean {
-        val trigger = rawTrigger.trim()
+        val trigger = rawTrigger.trim().lowercase()
         val expansion = rawExpansion.trim()
         if (!isValidVoiceRule(trigger, expansion)) return false
         val now = System.currentTimeMillis()

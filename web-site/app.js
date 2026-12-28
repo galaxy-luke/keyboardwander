@@ -283,7 +283,7 @@
 
   // 2. Contact Us Form -> Cloudflare Worker + D1 + private R2 attachments (POST /api/contact)
   const form = document.getElementById("contactForm");
-  if (!form) return;
+  if (form) {
   const submitBtn = document.getElementById("contactSubmit");
   const statusEl = document.getElementById("contactStatus");
   const dropzone = document.getElementById("uploadDropzone");
@@ -479,6 +479,7 @@
       submitBtn.disabled = false;
     }
   });
+  } // end if (form)
 
   // 3. First-Party Zero-PII Section Heat & Interaction Stats
   // Strictly anonymous aggregate counters (day_utc + section_id/event_key) -> ZERO cookies, IP, UA or IDs.
@@ -563,8 +564,11 @@
       }).catch(() => {});
     };
 
-    // Count homepage visit once per load
-    queueView("page_home");
+    // Count homepage visit strictly on the homepage (never inflate page_home from /privacy or /terms)
+    const isHomePage = window.location.pathname === "/" || window.location.pathname === "/index.html";
+    if (isHomePage) {
+      queueView("page_home");
+    }
 
     if ("IntersectionObserver" in window) {
       const io = new IntersectionObserver(
@@ -631,10 +635,12 @@
     document.querySelectorAll(".swipe-nav-btn").forEach((btn) => {
       btn.addEventListener("click", () => trackEvent("swipe_card_nav"));
     });
-    form.addEventListener("submit", () => {
-      const cat = (document.getElementById("category").value || "other").replace(/[^a-z0-9_-]/gi, "");
-      trackEvent(`contact_${cat}`);
-    });
+    if (form) {
+      form.addEventListener("submit", () => {
+        const cat = (document.getElementById("category").value || "other").replace(/[^a-z0-9_-]/gi, "");
+        trackEvent(`contact_${cat}`);
+      });
+    }
   }
 
   // 5. iOS Wishlist Modal + Invisible ALTCHA-style SHA-256 Proof-of-Work + Animated Heart Celebration
@@ -963,38 +969,24 @@
     updateShotControls();
   }
 
-  // 7. Smoothly lift the floating Ko-fi button above the footer into the #contact <-> footer gap
+  // 7. Smoothly lift the self-hosted floating Ko-fi button above the footer into the #contact <-> footer gap
   const siteFooter = document.querySelector(".site-footer");
-  if (siteFooter) {
+  const kofiFloatBtn = document.getElementById("kofiFloatBtn");
+  if (siteFooter && kofiFloatBtn) {
     let kofiRaf = 0;
     const syncKofiAboveFooter = () => {
       kofiRaf = 0;
-      const targets = document.querySelectorAll(
-        ".floatingchat-container-wrap, .floatingchat-container-wrap-mobi, .floating-chat-kofi-popup-iframe, .floating-chat-kofi-popup-iframe-mobi",
-      );
-      if (!targets.length) return;
       const footerTop = siteFooter.getBoundingClientRect().top;
       const overlap = Math.max(0, Math.round(window.innerHeight - footerTop));
       const liftPx = overlap > 0 ? overlap + 12 : 0;
       const tf = liftPx > 0 ? `translateY(-${liftPx}px)` : "";
-      targets.forEach((el) => {
-        if (el.style.transform !== tf) el.style.transform = tf;
-      });
+      if (kofiFloatBtn.style.transform !== tf) kofiFloatBtn.style.transform = tf;
     };
     const scheduleKofiSync = () => {
       if (!kofiRaf) kofiRaf = window.requestAnimationFrame(syncKofiAboveFooter);
     };
     window.addEventListener("scroll", scheduleKofiSync, { passive: true });
     window.addEventListener("resize", scheduleKofiSync);
-    if (typeof MutationObserver !== "undefined") {
-      const mo = new MutationObserver(() => {
-        if (document.querySelector(".floatingchat-container-wrap, .floatingchat-container-wrap-mobi")) {
-          scheduleKofiSync();
-        }
-      });
-      mo.observe(document.body, { childList: true });
-      window.setTimeout(() => { mo.disconnect(); scheduleKofiSync(); }, 10000);
-    }
     scheduleKofiSync();
   }
 })();

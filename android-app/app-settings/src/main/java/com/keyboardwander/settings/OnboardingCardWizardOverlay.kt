@@ -141,7 +141,11 @@ internal class OnboardingCardWizardOverlay(
             contentDescription = "關閉新手引導"
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL }
             setOnClickListener {
+                val wasLiveResize = stateMachine.state.heightResizeActive
                 stateMachine.dismissViaCancel()
+                if (wasLiveResize) {
+                    onFinishLiveHeightResize {}
+                }
                 dismiss(completed = stateMachine.state.completed, focusQuickTry = false)
             }
         }
@@ -255,7 +259,11 @@ internal class OnboardingCardWizardOverlay(
     /** Handles Android Back button cleanly while the wizard overlay is visible. */
     fun handleBackPress(): Boolean {
         if (!isShowing || suspendedForCalibration) return false
+        val wasLiveResize = stateMachine.state.heightResizeActive
         stateMachine.dismissViaCancel()
+        if (wasLiveResize) {
+            onFinishLiveHeightResize {}
+        }
         dismiss(completed = stateMachine.state.completed, focusQuickTry = false)
         return true
     }
@@ -916,7 +924,11 @@ internal class OnboardingCardWizardOverlay(
                 setStroke(dp(1f), p.appBorder)
             }
             setOnClickListener {
+                val wasLiveResize = stateMachine.state.heightResizeActive
                 stateMachine.dismissViaCancel()
+                if (wasLiveResize) {
+                    onFinishLiveHeightResize {}
+                }
                 dismiss(completed = stateMachine.state.completed, focusQuickTry = false)
             }
         }

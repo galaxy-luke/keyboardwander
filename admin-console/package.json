@@ -1,8 +1,10 @@
 {
   "name": "keyboardwander-ops-worker",
   "private": true,
+  "type": "module",
   "scripts": {
     "dev": "wrangler dev",
+    "test": "node --test test/*.test.mjs",
     "deploy": "wrangler deploy",
     "deploy:admin": "wrangler deploy --config wrangler.admin.toml"
   },

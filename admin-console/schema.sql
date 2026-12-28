@@ -73,6 +73,7 @@ CREATE TABLE IF NOT EXISTS ios_wishlist (
 
 CREATE INDEX IF NOT EXISTS idx_contact_replies_contact ON contact_replies(contact_id);
 CREATE INDEX IF NOT EXISTS idx_ios_wishlist_created ON ios_wishlist(created_at_utc DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_ios_wishlist_contact_lower ON ios_wishlist(LOWER(TRIM(contact_label)));
 
 CREATE INDEX IF NOT EXISTS idx_debug_tickets_created ON debug_tickets(created_at_utc DESC);
 CREATE INDEX IF NOT EXISTS idx_contact_messages_created ON contact_messages(created_at_utc DESC);

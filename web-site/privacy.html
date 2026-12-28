@@ -28,7 +28,7 @@
 
   <main class="prose">
     <h1>鍵盤漫遊（Keyboard-Wander）隱私權政策</h1>
-    <p><strong>最後更新日期：</strong>2026 年 12 月 22 日 · <strong>適用套件：</strong><code>com.keyboardwander.ime</code>（Android）及 <code>keyboardwander.kiliancraft.com</code></p>
+    <p><strong>最後更新日期：</strong>2026 年 12 月 28 日 · <strong>適用套件：</strong><code>com.keyboardwander.ime</code>（Android）及 <code>keyboardwander.kiliancraft.com</code></p>
 
     <h2>1. 核心承諾：鍵盤本體物理零聯網、100% 絕不竊取個資</h2>
     <p>
@@ -43,7 +43,7 @@
     <h2>2. 本地加密儲存與敏感欄位保護</h2>
     <ul>
       <li><strong>個人字典與詞頻加密：</strong>您的個人自造詞庫（最高 10,000 筆）、個人快捷片語與學習詞頻全程以 <strong>SQLCipher AES-256</strong> 加密存放在裝置受保護區域，金鑰由 Android 硬體 KeyStore（StrongBox / TEE）保護，並強制停用系統雲端備份（<code>android:allowBackup="false"</code>）。</li>
-      <li><strong>外部純文字詞庫匯入（<code>kw-dict-v1</code> 及相容純文字格式）：</strong>僅於主程式 <code>:app-settings</code> 記憶體內解析公開純文字格式，絕不建立明文暫存檔、絕不讀取外部 SQLite 或閉源二進位檔；匯入後立即以 <strong>SQLCipher AES-256</strong> 加密儲存，並於密碼框／裝甲態／螢幕關閉或系統回收記憶體時自鍵盤記憶體歸零清除。</li>
+      <li><strong>外部純文字詞庫匯入（<code>kw-dict-v1</code> 及相容純文字格式）：</strong>僅於主程式 <code>:app-settings</code> 記憶體內解析公開純文字格式，絕不建立明文暫存檔、絕不讀取外部 SQLite 或閉源二進位檔；匯入後立即以 <strong>SQLCipher AES-256</strong> 加密儲存，於密碼框／金融裝甲態下立即停用隱藏，並於螢幕關閉、鎖屏（BFU）、系統回收記憶體或卸載資料庫時自鍵盤記憶體以原生方式歸零清除。</li>
       <li><strong>密碼與金融自動裝甲：</strong>在密碼欄、OTP 驗證碼、無痕模式，或偵測到銀行／行動支付／加密錢包／密碼管家 App 時，自動凍結詞頻學習與剪貼紀錄，並隱藏個人自造詞。</li>
       <li><strong>換機加密備份（<code>.keyboardwanderbak</code>）：</strong>由您主動匯出與自行保存，同步端對端加密個人自造詞、快捷片語與詞頻，採 Argon2id + XChaCha20-Poly1305 加密，開發者無法解密您的備份檔。</li>
       <li><strong>每 App 語言／風格記憶與本機擴充詞包：</strong>每 App 的中英／繁簡與風格切換記憶（均／聊／書）僅存於記憶體（RAM），不寫入硬碟、絕不上傳；選配匯入之 <code>.fkdict</code> 擴充詞包為純資料檔（無可執行程式碼），須通過 <code>payload_sha256</code> 與 ABI 校驗，僅於裝置解鎖後以唯讀 <code>mmap</code> 掛載並支援一鍵回滾。</li>
@@ -64,9 +64,10 @@
       <li><strong>檢查官方簽章更新清單：</strong>僅在您手動點擊檢查時拉取雙簽章 <code>manifest.json</code>。</li>
       <li><strong>自願零個資診斷回報：</strong>先將僅含版本號、Android API 等級、裝置型號與純數字效能指標的 JSON 攤開於畫面讓您親眼確認，再由您決定是否複製送出。</li>
       <li><strong>自願一次性贊助（Google Play Billing）：</strong>僅在您於主程式設定頁「贊助」分頁主動點擊一次性打賞方案時，才由 Google Play 官方結帳系統處理交易憑證；本鍵盤核心（<code>:ime</code>）永遠不含任何金流程式庫，本 App 亦不保存您的信用卡號或銀行帳務資訊。</li>
-      <li><strong>官網聯絡我們表單：</strong>僅保留您主動輸入的稱呼、回覆信箱與訊息內容於 Cloudflare D1 資料庫以回覆您的詢問，不寫入 IP 位址或跨站追蹤 Cookie。</li>
-      <li><strong>官網匿名功能熱度統計（零個資、零 Cookie）：</strong>為瞭解哪些功能介紹最常被閱讀，官網僅以同源請求累計各區塊之每日加總瀏覽次數、停留秒數與按鈕點擊次數（完全不載入 Google Analytics 或任何第三方腳本、不設 Cookie、不記錄 IP 或裝置 ID，並自動尊重瀏覽器 Do Not Track 與 Global Privacy Control 停用訊號）。</li>
-      <li><strong>官網贊助徽章、Ko-fi 浮動元件與防濫用驗證（僅限官網）：</strong>官網首頁（非輸入法 App）自 <code>https://storage.ko-fi.com</code> 載入官方 Ko-fi 贊助徽章圖片與左下角浮動贊助元件腳本／樣式，點擊展開時以 <code>iframe</code> 載入 <code>https://ko-fi.com</code>（皆已啟用 <code>referrerpolicy="no-referrer"</code> 並停用額外 Google Fonts 載入）；iOS 許願表單啟用 Cloudflare Turnstile 時僅載入 <code>https://challenges.cloudflare.com</code> 進行免輸入人機驗證（後端驗證時不傳送使用者 IP）。相關互動適用各服務自身的隱私權政策。</li>
+      <li><strong>官網聯絡我們表單與客服回覆：</strong>僅保留您主動輸入的稱呼、回覆信箱、訊息內容與選附截圖於 Cloudflare D1／R2，不寫入 IP 位址或跨站追蹤 Cookie。為能即時通知維護者並寄送回覆信件，當系統啟用通知與回信整合時，您的表單內容與附圖（文字節錄最多 700 字）會經加密連線即時轉送至維護者專屬之 <strong>Telegram Bot</strong>（<code>api.telegram.org</code>）通知頻道，維護者回覆信件時會透過 <strong>Resend</strong>（<code>api.resend.com</code>）寄送至您填寫的回覆信箱；若您希望刪除已送出的聯絡訊息或附圖，請隨時來信要求刪除。</li>
+      <li><strong>官網 iOS 版本許願名單（可選填）：</strong>僅保留您主動輸入的暱稱、稱呼或電子信箱（<code>contact_label</code>）於 Cloudflare D1 資料庫，並於系統啟用維護者通知時將該欄位同步推播至維護者專屬之 <strong>Telegram Bot</strong>。不記錄 IP、裝置 ID 或 Cookie；該資料僅用於累計需求與未來 iOS 版本上線通知，並於通知寄出或您來信請求刪除後移除。</li>
+      <li><strong>官網匿名功能熱度統計（零個資、零 Cookie）：</strong>為瞭解哪些功能介紹最常被閱讀，官網僅以同源請求累計各區塊之每日加總瀏覽次數、停留秒數與白名單按鈕點擊次數（完全不載入 Google Analytics 或任何第三方腳本、不設 Cookie、不記錄 IP 或裝置 ID，並自動尊重瀏覽器 Do Not Track 與 Global Privacy Control 停用訊號）。</li>
+      <li><strong>官網贊助連結與防濫用驗證（僅限官網）：</strong>官網首頁（非輸入法 App）不載入任何第三方贊助腳本或外部圖片，所有 Ko-fi 贊助按鈕皆為本站純靜態外連至 <code>https://ko-fi.com/I0K525EPIM</code>（啟用 <code>rel="noopener noreferrer"</code>，未點擊前不會對 Ko-fi 發出任何連線）；iOS 許願表單啟用 Cloudflare Turnstile 時僅載入 <code>https://challenges.cloudflare.com</code> 進行免輸入人機驗證（後端驗證時不傳送使用者 IP）。相關外部服務互動適用各服務自身的隱私權政策。</li>
     </ul>
 
     <h2>5. 資料刪除與聯絡方式</h2>
@@ -76,7 +77,7 @@
 
     <h2>English Summary (Google Play Policy)</h2>
     <p>
-      <strong>Keyboard-Wander (<code>com.keyboardwander.ime</code>)</strong> follows a privacy-and-security-first offline default. The keyboard process (<code>:ime</code>) contains zero networking libraries, zero advertising SDKs, zero billing SDKs, and zero telemetry. We do not collect, transmit, or sell your keystrokes, passwords, voice audio, handwriting strokes, or personal dictionary. Optional plain-text personal dictionary imports are parsed strictly in memory without temporary plaintext files and stored locally via SQLCipher AES-256. Optional offline voice, handwriting, and translation models are downloaded over HTTPS only upon explicit user action with cryptographic integrity verification, and run strictly on-device. Any online speech recognition only occurs if the user explicitly opts in to hand off voice input to Android's built-in Google System Voice Service. Optional one-time tips in Settings are processed exclusively through Google Play Billing when initiated by the user. The product website homepage (not the Android app) loads the official Ko-fi badge image and floating support widget script/CSS from <code>https://storage.ko-fi.com</code> (with <code>referrerpolicy="no-referrer"</code> and external Google Fonts disabled), and embeds <code>https://ko-fi.com</code> inside an iframe only when opened; when enabled, the iOS wishlist modal uses Cloudflare Turnstile (<code>https://challenges.cloudflare.com</code>) for frictionless anti-bot verification without sending client IP addresses during server-side verification. Contact: <a href="mailto:keyboardwander@kiliancraft.com">keyboardwander@kiliancraft.com</a>.
+      <strong>Keyboard-Wander (<code>com.keyboardwander.ime</code>)</strong> follows a privacy-and-security-first offline default. The keyboard process (<code>:ime</code>) contains zero networking libraries, zero advertising SDKs, zero billing SDKs, and zero telemetry. We do not collect, transmit, or sell your keystrokes, passwords, voice audio, handwriting strokes, or personal dictionary. Optional plain-text personal dictionary imports are parsed strictly in memory without temporary plaintext files, stored locally via SQLCipher AES-256, immediately hidden in password/armor fields, and zeroed from RAM on screen-off, lock/BFU, memory trim, or detach. Optional offline voice, handwriting, and translation models are downloaded over HTTPS only upon explicit user action with cryptographic integrity verification, and run strictly on-device. Any online speech recognition only occurs if the user explicitly opts in to hand off voice input to Android's built-in Google System Voice Service. Optional one-time tips in Settings are processed exclusively through Google Play Billing when initiated by the user. On the product website (not the Android app), contact form submissions and optional screenshots are stored in Cloudflare D1/R2 and, when maintainer notifications and email replies are enabled, forwarded to the maintainer's private Telegram Bot (<code>api.telegram.org</code>) and replied to via Resend (<code>api.resend.com</code>); optional iOS wishlist entries (<code>contact_label</code>) are stored in Cloudflare D1 (and notified via Telegram Bot) solely until iOS launch notification or user deletion request. The website loads zero third-party donation scripts (Ko-fi links are plain static outbound links with <code>noopener noreferrer</code>), and when enabled, the iOS wishlist modal uses Cloudflare Turnstile (<code>https://challenges.cloudflare.com</code>) for frictionless anti-bot verification without sending client IP addresses during server-side verification. Contact: <a href="mailto:keyboardwander@kiliancraft.com">keyboardwander@kiliancraft.com</a>.
     </p>
   </main>
 

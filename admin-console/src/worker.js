@@ -10,6 +10,8 @@
  *  - Admin endpoints enforce constant-time SHA-256 Bearer token comparison.
  */
 
+import { blake3Hex512 } from "./blake3.js";
+
 const JSON_HEADERS = {
   "content-type": "application/json; charset=utf-8",
   "cache-control": "no-store",
@@ -19,7 +21,7 @@ const JSON_HEADERS = {
 };
 
 const WEBSITE_CSP =
-  "default-src 'self'; script-src 'self' https://storage.ko-fi.com https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://storage.ko-fi.com; img-src 'self' blob: https://storage.ko-fi.com; font-src 'self'; connect-src 'self'; frame-src 'self' https://ko-fi.com https://challenges.cloudflare.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+  "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; font-src 'self'; connect-src 'self'; frame-src 'self' https://challenges.cloudflare.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
 function withSiteSecurityHeaders(assetRes) {
   const headers = new Headers(assetRes.headers);
@@ -27,6 +29,8 @@ function withSiteSecurityHeaders(assetRes) {
     headers.set("content-type", "text/plain; charset=utf-8");
   }
   headers.set("content-security-policy", WEBSITE_CSP);
+  headers.set("strict-transport-security", "max-age=31536000; includeSubDomains");
+  headers.set("permissions-policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()");
   headers.set("referrer-policy", "no-referrer");
   headers.set("x-content-type-options", "nosniff");
   headers.set("x-frame-options", "DENY");
@@ -77,8 +81,40 @@ const ALLOWED_WEB_SECTIONS = new Set([
   "support",
   "contact",
 ]);
-const WEB_EVENT_KEY_RE = /^[a-z0-9_:-]{2,48}$/;
+const ALLOWED_WEB_EVENT_KEYS = new Set([
+  "theme_light",
+  "theme_dark",
+  "crypto_tab_evm",
+  "crypto_tab_tron",
+  "crypto_tab_sol",
+  "crypto_copy",
+  "kofi_click",
+  "github_click",
+  "swipe_card_nav",
+  "contact_bug",
+  "contact_feature",
+  "contact_security",
+  "contact_sponsor",
+  "contact_other",
+]);
+const SHOT_OPEN_EVENT_RE = /^shot_open_(?:[1-9]|1[0-9]|20)$/;
+function isAllowedWebEventKey(key) {
+  return ALLOWED_WEB_EVENT_KEYS.has(key) || SHOT_OPEN_EVENT_RE.test(key);
+}
+const ALLOWED_PIXEL_PACK_LICENSES = new Set([
+  "MIT",
+  "CC0-1.0",
+  "Apache-2.0",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "ISC",
+  "Unlicense",
+  "CC-BY-4.0",
+  "CC-BY-3.0",
+]);
 const webMetricThrottle = new Map();
+const consumedWishPows = new Map();
+let ephemeralPowSecretHex = null;
 
 async function checkWebMetricRateLimit(request, maxPer10Min = 60) {
   const cfIp = request.headers.get("cf-connecting-ip") || "anon";
@@ -233,12 +269,27 @@ async function sha256Hex(str) {
     .join("");
 }
 
+function getPowSecretSource(env) {
+  if (env.POW_HMAC_SECRET && String(env.POW_HMAC_SECRET).trim().length >= 16) {
+    return `pow-dedicated:${String(env.POW_HMAC_SECRET).trim()}`;
+  }
+  if (env.ADMIN_API_TOKEN && String(env.ADMIN_API_TOKEN).trim().length >= 16) {
+    return `pow-derived-v2:${String(env.ADMIN_API_TOKEN).trim()}`;
+  }
+  if (!ephemeralPowSecretHex) {
+    const rnd = new Uint8Array(32);
+    crypto.getRandomValues(rnd);
+    ephemeralPowSecretHex = Array.from(rnd).map((x) => x.toString(16).padStart(2, "0")).join("");
+  }
+  return `pow-ephemeral:${ephemeralPowSecretHex}`;
+}
+
 async function signWishChallenge(env, ts, salt, challenge, maxNum) {
-  const secret = String(env.ADMIN_API_TOKEN || "kw-ios-wish-local-fallback");
   const enc = new TextEncoder();
+  const keyMaterial = await crypto.subtle.digest("SHA-256", enc.encode(getPowSecretSource(env)));
   const key = await crypto.subtle.importKey(
     "raw",
-    enc.encode(`ios-wish-pow:${secret}`),
+    keyMaterial,
     { name: "HMAC", hash: "SHA-256" },
     false,
     ["sign"],
@@ -249,7 +300,7 @@ async function signWishChallenge(env, ts, salt, challenge, maxNum) {
     .join("");
 }
 
-// Stateless ALTCHA-style SHA-256 Proof-of-Work: zero third-party scripts, zero user typing!
+// Single-use ALTCHA-style SHA-256 Proof-of-Work: zero third-party scripts, zero user typing!
 async function createWishChallenge(env) {
   const rnd = new Uint8Array(10);
   crypto.getRandomValues(rnd);
@@ -260,6 +311,38 @@ async function createWishChallenge(env) {
   const ts = Math.floor(Date.now() / 1000);
   const sig = await signWishChallenge(env, ts, salt, challenge, maxNum);
   return { salt, challenge, max: maxNum, token: `${ts}.${salt}.${challenge}.${maxNum}.${sig}` };
+}
+
+async function consumeWishPowOnce(challenge) {
+  const now = Date.now();
+  if (consumedWishPows.size > 4000) {
+    for (const [k, exp] of consumedWishPows.entries()) {
+      if (now >= exp) consumedWishPows.delete(k);
+    }
+    if (consumedWishPows.size > 4000) consumedWishPows.clear();
+  }
+  const existingExp = consumedWishPows.get(challenge);
+  if (existingExp && now < existingExp) return false;
+
+  const cache = typeof caches !== "undefined" && caches?.default ? caches.default : null;
+  const cacheReq = cache ? new Request(`https://pow-nonce.keyboardwander.internal/${challenge}`) : null;
+  if (cache && cacheReq) {
+    try {
+      const hit = await cache.match(cacheReq);
+      if (hit) {
+        consumedWishPows.set(challenge, now + 660_000);
+        return false;
+      }
+      await cache.put(
+        cacheReq,
+        new Response("1", { headers: { "cache-control": "public, max-age=660" } }),
+      );
+    } catch {
+      // Fall back to isolate-local ledger if Cache API is unavailable in tests/dev
+    }
+  }
+  consumedWishPows.set(challenge, now + 660_000);
+  return true;
 }
 
 async function verifyWishChallenge(env, token, powNumber) {
@@ -282,7 +365,8 @@ async function verifyWishChallenge(env, token, powNumber) {
   for (let i = 0; i < sig.length; i++) diff |= sig.charCodeAt(i) ^ expectedSig.charCodeAt(i);
   if (diff !== 0) return false;
   const digest = await sha256Hex(`${salt}:${n}`);
-  return digest === challenge;
+  if (digest !== challenge) return false;
+  return consumeWishPowOnce(challenge);
 }
 
 async function verifyTurnstileToken(env, token) {
@@ -694,7 +778,7 @@ export default {
       if (Array.isArray(body.events)) {
         for (const ev of body.events.slice(0, 20)) {
           const key = String(ev?.k || "").toLowerCase();
-          if (!WEB_EVENT_KEY_RE.test(key)) continue;
+          if (!isAllowedWebEventKey(key)) continue;
           const c = Math.min(20, Math.max(0, Math.floor(Number(ev?.c || 0))));
           if (c === 0) continue;
           stmts.push(
@@ -814,11 +898,19 @@ export default {
         if (existing) {
           alreadyWished = true;
         } else {
-          await env.DB.prepare(
-            "INSERT INTO ios_wishlist(created_at_utc, contact_label) VALUES (?1, ?2)",
-          )
-            .bind(new Date().toISOString(), contactLabel)
-            .run();
+          try {
+            await env.DB.prepare(
+              "INSERT INTO ios_wishlist(created_at_utc, contact_label) VALUES (?1, ?2)",
+            )
+              .bind(new Date().toISOString(), contactLabel)
+              .run();
+          } catch (err) {
+            if (/UNIQUE/i.test(String(err?.message || err))) {
+              alreadyWished = true;
+            } else {
+              throw err;
+            }
+          }
         }
         const row = await env.DB.prepare("SELECT COUNT(*) AS cnt FROM ios_wishlist")
           .first()
@@ -1526,8 +1618,20 @@ export default {
             }
           }
         }
+        const declaredLicense = typeof pack.license === "string" ? pack.license.trim() : "";
+        if (!ALLOWED_PIXEL_PACK_LICENSES.has(declaredLicense)) {
+          return new Response(
+            JSON.stringify({
+              ok: false,
+              error: "invalid_or_missing_permissive_license",
+              allowed_licenses: Array.from(ALLOWED_PIXEL_PACK_LICENSES),
+            }),
+            { status: 400, headers: adminHeaders }
+          );
+        }
         const shaBuf = await crypto.subtle.digest("SHA-512", rawBytes);
         const sha512 = Array.from(new Uint8Array(shaBuf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+        const blake3_512 = blake3Hex512(rawBytes);
         const r2Key = `packs/pixel/${packId}-v${version}.kwpixel.json`;
         const metaKey = `pixel-packs/items/${packId}@${version}.json`;
         const existingHead = await env.PACKS_BUCKET.head(r2Key);
@@ -1555,9 +1659,10 @@ export default {
           category: "pixel_pack",
           version,
           title,
-          license: String(pack.license || "MIT").slice(0, 48),
+          license: declaredLicense,
           size_bytes: rawBytes.length,
           sha512,
+          blake3_512,
           download_url: downloadUrl,
           target_flag: "pixel_board_dev",
           uploaded_at_utc: new Date().toISOString(),
@@ -1567,7 +1672,7 @@ export default {
           const putResult = await env.PACKS_BUCKET.put(r2Key, rawBytes, {
             onlyIf: { etagDoesNotMatch: "*" },
             httpMetadata: { contentType: "application/json; charset=utf-8" },
-            customMetadata: { sha512, pack_id: packId, version },
+            customMetadata: { sha512, blake3_512, pack_id: packId, version },
           });
           if (!putResult) {
             const racedHead = await env.PACKS_BUCKET.head(r2Key);

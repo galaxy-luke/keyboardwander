@@ -156,6 +156,7 @@ internal object DevTouchLabAnalyzer {
         val topConfusions: List<ConfusionPair>,
         val replayModels: List<ReplayModelResult>,
         val recommendedTouchBias: TouchBiasMath.SpatialCalibrationResult?,
+        val recommendedUseFourAxisGradient: Boolean = true,
         val recommendedBiasLabel: String,
         val verdictHeadline: String,
         val verdictDetails: String,
@@ -251,6 +252,7 @@ internal object DevTouchLabAnalyzer {
             } else {
                 sb.append("null,\n")
             }
+            sb.append("  \"recommendedMode\": \"").append(if (recommendedUseFourAxisGradient) "four_axis_row_gradient" else "grid_3x4").append("\",\n")
             sb.append("  \"verdict\": \"").append(esc(verdictHeadline)).append("\",\n")
             sb.append("  \"details\": \"").append(esc(verdictDetails)).append("\"\n")
             sb.append("}")
@@ -708,10 +710,21 @@ internal object DevTouchLabAnalyzer {
         // Offline What-If Replay Simulator (LOO cross-validated)
         val replayModels = runWhatIfReplay(aligned)
 
-        // Recommended 12-zone TouchBias (with Empirical-Bayes shrinkage & full ±4.0 dp range)
+        // Recommended TouchBias: compare LOO 4-axis/row (M1b/M2) vs 12-zone (M3a).
+        // When M1b/M2 ties or beats M3a (typical on < 300 taps), prefer clean 4-axis + automatic
+        // vertical row gradient (clearing sparse 12-zone grid to avoid overfitting).
         val recommendedBias = computeRecommendedTouchBias3x4(aligned)
+        val m1Loo = replayModels.firstOrNull { it.id == "M1_GLOBAL" }
+        val m2Loo = replayModels.firstOrNull { it.id == "M2_ROW" }
+        val m3aLoo = replayModels.firstOrNull { it.id == "M3A_3X4" }
+        val preferFourAxis = if (m1Loo != null && m2Loo != null && m3aLoo != null) {
+            min(m1Loo.misTaps, m2Loo.misTaps) <= m3aLoo.misTaps
+        } else {
+            true
+        }
         val recLabel = if (recommendedBias != null) {
-            "左半盤 ${TouchBiasMath.formatCompactPair(recommendedBias.avgLeftXHalfDp, recommendedBias.avgLeftYHalfDp)} ／ " +
+            val modeTag = if (preferFourAxis) "4 軸＋分排梯度（LOO 勝出）" else "12 區網格（LOO 勝出）"
+            "$modeTag｜左半盤 ${TouchBiasMath.formatCompactPair(recommendedBias.avgLeftXHalfDp, recommendedBias.avgLeftYHalfDp)} ／ " +
                 "右半盤 ${TouchBiasMath.formatCompactPair(recommendedBias.avgRightXHalfDp, recommendedBias.avgRightYHalfDp)}"
         } else {
             "樣本不足（至少需要 12 下對齊樣本）"
@@ -762,6 +775,7 @@ internal object DevTouchLabAnalyzer {
             topConfusions = topConfusions,
             replayModels = replayModels,
             recommendedTouchBias = recommendedBias,
+            recommendedUseFourAxisGradient = preferFourAxis,
             recommendedBiasLabel = recLabel,
             verdictHeadline = headline,
             verdictDetails = details,

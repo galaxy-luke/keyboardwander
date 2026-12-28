@@ -1982,28 +1982,59 @@ textarea { min-block-size: 128px; resize: vertical; }
   }
 }
 
-/* Keep Ko-fi floating chat button wide enough for short Chinese copy without excess whitespace */
-.floatingchat-container-wrap,
-.floatingchat-container-wrap-mobi {
-  max-width: 220px !important;
-  width: 220px !important;
+/* Self-hosted zero-JS Ko-fi buttons (inline & floating pill) — eliminates external unpinned script supply-chain risk */
+.kofi-self-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 18px;
+  border-radius: 999px;
+  background: #FCBF47;
+  color: #24292F;
+  font-weight: 700;
+  font-size: 0.94rem;
+  line-height: 1.2;
+  text-decoration: none;
+  border: 1.5px solid #D99B26;
+  box-shadow: 0 4px 12px rgba(36, 41, 47, 0.14);
+  transition: transform 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
 }
-.floatingchat-container,
-.floatingchat-container-mobi {
-  width: 220px !important;
+.kofi-self-btn:hover,
+.kofi-self-btn:focus-visible {
+  background: #F6B22E;
+  color: #161B22;
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(36, 41, 47, 0.2);
 }
-.floatingchat-container-wrap,
-.floatingchat-container-wrap-mobi,
-.floating-chat-kofi-popup-iframe,
-.floating-chat-kofi-popup-iframe-mobi {
+.kofi-float-pill {
+  position: fixed;
+  left: 16px;
+  bottom: 16px;
+  z-index: 900;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-radius: 999px;
+  background: #FCBF47;
+  color: #24292F;
+  font-weight: 700;
+  font-size: 0.92rem;
+  line-height: 1.1;
+  text-decoration: none;
+  border: 1.5px solid #D99B26;
+  box-shadow: 0 8px 22px rgba(18, 32, 30, 0.22);
   will-change: transform;
-  transition: transform 0.08s linear;
+  transition: transform 0.08s linear, background-color 0.14s ease, box-shadow 0.14s ease;
 }
-#kofiInlineSlot a.kofi-button span.kofitext,
-#kofiInlineSlot a.kofi-button:hover span.kofitext,
-#kofiInlineSlot a.kofi-button:visited span.kofitext {
-  color: #24292F !important;
-  text-shadow: none !important;
+.kofi-float-pill:hover,
+.kofi-float-pill:focus-visible {
+  background: #F6B22E;
+  color: #161B22;
+  box-shadow: 0 10px 26px rgba(18, 32, 30, 0.28);
+}
+.kofi-cup-icon {
+  flex: 0 0 auto;
 }
 
 /* iOS Wishlist Cumulative Card & Modal + Animated Heart Drawing */

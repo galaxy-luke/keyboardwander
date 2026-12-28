@@ -304,14 +304,21 @@ object ManifestUpdater {
                 null
             }
 
-            if (hotfix != null) {
-                val out = JSONObject().apply {
-                    put("manifest_version", version)
-                    put("hotfix_id", hotfix.hotfixId)
-                    put("disable_vulkan", hotfix.disableVulkanOnCurrentSoc)
-                }
-                writeAtomicHotfix(context, out)
+            // Always persist monotonic manifest_version on every signature-verified manifest (including
+            // announcements-only / pixel-packs-only manifests) so anti-rollback cannot be bypassed.
+            val prevState = runCatching {
+                val f = File(context.filesDir, HOTFIX_PREFS_FILE)
+                if (f.isFile) JSONObject(f.readText(Charsets.UTF_8)) else null
+            }.getOrNull()
+            val out = JSONObject().apply {
+                put("manifest_version", version)
+                put("hotfix_id", hotfix?.hotfixId ?: prevState?.optString("hotfix_id", "none") ?: "none")
+                put(
+                    "disable_vulkan",
+                    hotfix?.disableVulkanOnCurrentSoc ?: prevState?.optBoolean("disable_vulkan", false) ?: false,
+                )
             }
+            writeAtomicHotfix(context, out)
 
             val pixelPacks = ArrayList<PixelPackManifestEntry>()
             if (includePixelPacks) {

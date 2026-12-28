@@ -1135,13 +1135,18 @@ class DevTouchLabActivity : Activity() {
         )
         val rec = report.recommendedTouchBias
         if (rec != null) {
+            val applyLabel = if (report.recommendedUseFourAxisGradient) {
+                "一鍵套用 LOO 最佳 4 軸＋分排梯度補償，並開新一輪 A/B 回測"
+            } else {
+                "一鍵套用 LOO 最佳 12 區網格補償，並開新一輪 A/B 回測"
+            }
             actCard.addView(
                 makePrimaryBtn(
-                    label = "一鍵套用本輪建議補償，並開新一輪 A/B 回測",
+                    label = applyLabel,
                     bgColor = Color.parseColor("#047857"),
                     fgColor = Color.WHITE,
                 ) {
-                    applyRecommendedBiasAndRetest(rec)
+                    applyRecommendedBiasAndRetest(rec, useFourAxisGradient = report.recommendedUseFourAxisGradient)
                 },
                 btnParams(),
             )
@@ -1202,11 +1207,14 @@ class DevTouchLabActivity : Activity() {
         reportBody.addView(actCard, cardParams())
     }
 
-    private fun applyRecommendedBiasAndRetest(rec: TouchBiasMath.SpatialCalibrationResult) {
+    private fun applyRecommendedBiasAndRetest(
+        rec: TouchBiasMath.SpatialCalibrationResult,
+        useFourAxisGradient: Boolean,
+    ) {
         if (savedBiasBeforeApply == null) {
             savedBiasBeforeApply = currentPrefs
         }
-        val encoded = KeyboardWanderPrefs.encodeTouchBiasGridHalfDp(rec.gridHalfDp24)
+        val encoded = if (useFourAxisGradient) "" else KeyboardWanderPrefs.encodeTouchBiasGridHalfDp(rec.gridHalfDp24)
         ioExecutor.execute {
             val updated = KeyboardWanderPrefs.updateAtomic(this) { cur ->
                 cur.copy(
@@ -1221,9 +1229,10 @@ class DevTouchLabActivity : Activity() {
             mainHandler.post {
                 if (isFinishing || isDestroyed) return@post
                 currentPrefs = updated
+                val modeMsg = if (useFourAxisGradient) "4 軸＋分排垂直梯度補償（已清除舊 12 區網格）" else "12 區網格補償"
                 SettingsFeedbackGuard.showToast(
                     this,
-                    "已套用建議 12 區補償！現在開始新一輪 A/B 實測對照",
+                    "已套用 $modeMsg！現在開始新一輪 A/B 實測對照",
                     Toast.LENGTH_SHORT,
                 )
                 startFreshSession(resetMode = false)
