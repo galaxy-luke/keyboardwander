@@ -154,54 +154,16 @@
 
   const STARTER_PACK = {
     "schema": "kw-pixel-v1",
-    "pack_id": "classic-lcd-v1",
-    "version": "1.1.0",
-    "title": "經典液晶點陣精選包（開發者預設 6 款）",
-    "description": "復古黑白液晶點陣動畫：小馬、台灣、聖誕樹、小鴨、機車、薩爾達三角神力。100% 離線宣告式純資料。",
+    "pack_id": "safe-v1",
+    "version": "1.0.0",
+    "title": "安全精選像素動畫包",
+    "description": "100% 原創與公有領域之安全雙寬度像素動畫包（載入 D1 最新安全分類）。",
     "author": "Keyboard-Wander",
     "license": "MIT",
     "default_grid": { "cols": 16, "rows": 10 },
     "items": [
       {
-        "id": "pony",
-        "name": "小馬",
-        "category": "custom",
-        "triggers": ["小馬", "馬兒", "騎馬", "pony", "horse"],
-        "cols": 16,
-        "rows": 10,
-        "fps": 4,
-        "duration_ms": 2400,
-        "loop": true,
-        "pixel_style": "lcd_square",
-        "frames": [
-          [
-            "...........##...",
-            "..........###...",
-            ".........#####..",
-            ".#......###.##..",
-            ".##...########..",
-            "..###########...",
-            "...#########....",
-            "...##.....##....",
-            "..##.......##...",
-            "..#.........#..."
-          ],
-          [
-            "...........##...",
-            "..........###...",
-            ".........#####..",
-            ".##.....###.##..",
-            "..##..########..",
-            "...##########...",
-            "...#########....",
-            "....##...##.....",
-            "...##.....##....",
-            "...#.......#...."
-          ]
-        ]
-      },
-      {
-        "id": "taiwan",
+        "id": "taiwan_island",
         "name": "台灣",
         "category": "custom",
         "triggers": ["台灣", "臺灣", "寶島", "台灣加油", "taiwan"],
@@ -224,167 +186,6 @@
             "...####....",
             "....###....",
             ".....#....."
-          ],
-          [
-            "......###..",
-            ".....####..",
-            "....#####..",
-            "...######..",
-            "#..######..",
-            "..######...",
-            "..######...",
-            "..#####.#..",
-            "...####....",
-            "....###....",
-            ".....#....."
-          ]
-        ]
-      },
-      {
-        "id": "xmas_tree",
-        "name": "聖誕樹",
-        "category": "festival",
-        "triggers": ["聖誕樹", "聖誕快樂", "聖誕", "耶誕", "xmas", "christmas"],
-        "cols": 11,
-        "rows": 10,
-        "fps": 3,
-        "duration_ms": 2600,
-        "loop": true,
-        "pixel_style": "lcd_square",
-        "frames": [
-          [
-            ".....#.....",
-            "....###....",
-            "...##.##...",
-            "..###.###..",
-            "...#####...",
-            "..##.#.##..",
-            ".###.#.###.",
-            "##.#####.##",
-            "....###....",
-            "....###...."
-          ],
-          [
-            "...#.#.#...",
-            "....###....",
-            "...#####...",
-            "..#.###.#..",
-            "...#.###...",
-            "..###.###..",
-            ".##.###.##.",
-            "####.#.####",
-            "....###....",
-            "....###...."
-          ]
-        ]
-      },
-      {
-        "id": "duck",
-        "name": "小鴨",
-        "category": "custom",
-        "triggers": ["小鴨", "鴨子", "黃色小鴨", "duck"],
-        "cols": 12,
-        "rows": 9,
-        "fps": 3,
-        "duration_ms": 2400,
-        "loop": true,
-        "pixel_style": "lcd_square",
-        "frames": [
-          [
-            ".....###....",
-            "....##.##...",
-            "....######..",
-            "....####.#..",
-            ".#..####....",
-            ".########...",
-            ".########...",
-            "..######....",
-            ".#..#..#..#."
-          ],
-          [
-            ".....###....",
-            "....#####...",
-            "....##.###..",
-            "....####....",
-            ".##.####....",
-            ".########...",
-            ".########...",
-            "..######....",
-            "..#..#..#..."
-          ]
-        ]
-      },
-      {
-        "id": "scooter",
-        "name": "機車",
-        "category": "custom",
-        "triggers": ["機車", "摩托車", "小綿羊", "騎車", "scooter", "moto"],
-        "cols": 18,
-        "rows": 10,
-        "fps": 4,
-        "duration_ms": 2400,
-        "loop": true,
-        "pixel_style": "lcd_square",
-        "frames": [
-          [
-            "............##....",
-            "...........###....",
-            "............##.#..",
-            "....#####...###...",
-            "...######...###...",
-            "..#..####...####..",
-            "..#.#####...####..",
-            "...#############..",
-            "..#...#.....#...#.",
-            "...###.......###.."
-          ],
-          [
-            "............##.#..",
-            "...........###....",
-            "............##....",
-            "....#####...###...",
-            "...######...###...",
-            ".#...####...####..",
-            "....#####...####..",
-            "...#############..",
-            "..#..##.#...#.##.#",
-            "...###.......###.."
-          ]
-        ]
-      },
-      {
-        "id": "zelda_triforce",
-        "name": "薩爾達(三角形)",
-        "category": "custom",
-        "triggers": ["薩爾達", "三角形", "三角神力", "塞爾達", "zelda", "triforce"],
-        "cols": 15,
-        "rows": 9,
-        "fps": 3,
-        "duration_ms": 2600,
-        "loop": true,
-        "pixel_style": "lcd_square",
-        "frames": [
-          [
-            ".......#.......",
-            "......###......",
-            ".....#####.....",
-            "....#######....",
-            "...#.......#...",
-            "..###.....###..",
-            ".#####...#####.",
-            "#######.#######",
-            "..............."
-          ],
-          [
-            "...#...#...#...",
-            "......#.#......",
-            ".....##.##.....",
-            "....#######....",
-            "...#.......#...",
-            "..#.#.....#.#..",
-            ".##.##...##.##.",
-            "#######.#######",
-            "..............."
           ]
         ]
       }
@@ -2185,16 +1986,7 @@
       setStatus(`已刪除「${removed.name}」。`);
     });
     $("psResetPackBtn").addEventListener("click", () => {
-      state.pack = deepClone(STARTER_PACK);
-      state.selectedItemIdx = 0;
-      state.editVariant = "zh";
-      state.previewSpace = "zh";
-      state.selectedFrameIdx = 0;
-      state.crtDemoStartMs = 0;
-      state.undoStack = [];
-      syncPackMetaInputs();
-      renderAll();
-      setStatus("已重設為預設 6 款點陣動畫（小馬、台灣、聖誕樹、小鴨、機車、薩爾達）。");
+      loadLatestSafePack();
     });
 
     // Pack meta inputs
@@ -2590,6 +2382,58 @@
     } catch {}
   }
 
+  async function loadLatestSafePack() {
+    setStatus("正在載入目前安全規範內的預設圖包（safe-v1）…");
+    const applyPack = (pack, sourceLabel, sizeBytes) => {
+      state.pack = pack;
+      state.selectedItemIdx = 0;
+      state.editVariant = "zh";
+      state.previewSpace = "zh";
+      state.selectedFrameIdx = 0;
+      state.animFrameIdx = 0;
+      state.crtDemoStartMs = 0;
+      state.playing = true;
+      state.undoStack = [];
+      syncPackMetaInputs();
+      renderAll();
+      const kbStr = typeof sizeBytes === "number" ? ` · ${(sizeBytes / 1024).toFixed(1)} KB / 1 MB` : "";
+      setStatus(`已載入${sourceLabel}安全預設包（共 ${pack.items.length} 款，零風險／警告項目${kbStr}）！`);
+    };
+    try {
+      const resp = await fetch("/api/admin/pixel-catalog/build-pack", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          pack_id: "safe-v1",
+          version: "1.0.0",
+          title: "安全精選像素動畫包（D1 最新安全版）",
+          safety_tiers: ["safe"],
+        }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (resp.ok && data && data.ok && data.pack && validatePack(data.pack).ok) {
+        applyPack(data.pack, " D1 最新 ", data.size_bytes);
+        return;
+      }
+    } catch {}
+    try {
+      const fb = await fetch("./packs/safe-v1.kwpixel.json", { credentials: "same-origin", cache: "no-store" });
+      if (fb.ok) {
+        const parsed = await fb.json();
+        const res = validatePack(parsed);
+        if (res.ok) {
+          applyPack(parsed, "本機備援 ", res.bytes);
+          return;
+        }
+      }
+    } catch {}
+    state.pack = deepClone(STARTER_PACK);
+    syncPackMetaInputs();
+    renderAll();
+    setStatus("無法連線至 D1 安全預設包，已暫時載入內建單一「台灣」安全圖示。", true);
+  }
+
   // ---- Init ----
   syncPackMetaInputs();
   bindEvents();
@@ -2597,7 +2441,9 @@
   const qParams = new URLSearchParams(window.location.search);
   const initialPackParam = qParams.get("pack");
   const initialCatalogItem = qParams.get("catalog_item");
-  if (initialPackParam === "hero-pop-v1" || initialPackParam === "catalog-default-v1") {
+  if (!initialPackParam && !initialCatalogItem) {
+    loadLatestSafePack();
+  } else if (initialPackParam === "hero-pop-v1" || initialPackParam === "catalog-default-v1") {
     const heroBtn = $("psLoadHeroPackBtn");
     if (heroBtn) heroBtn.click();
   } else if (initialPackParam === "catalog-selected" || initialPackParam === "catalog-tiers") {

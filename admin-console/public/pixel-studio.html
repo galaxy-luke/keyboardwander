@@ -35,7 +35,7 @@
     </header>
 
     <div id="psStatusBar" class="ps-status-bar" role="status" aria-live="polite">
-      已載入預設 6 款開發者點陣圖（小馬、台灣、聖誕樹、小鴨、機車、薩爾達）· 僅於手機數字鍵盤輸入 *7533967# 開啟像素白板的使用者會收到推播。
+      正在載入目前安全規範內的預設點陣圖包（safe-v1）… · 僅於手機數字鍵盤輸入 *7533967# 開啟像素白板的使用者會收到推播。
     </div>
 
     <main class="ps-grid">
@@ -45,12 +45,12 @@
           <h2>圖包清單</h2>
           <div class="ps-btn-row">
             <button id="psAddItemBtn" type="button" class="ps-btn sm primary">+ 新增圖案</button>
-            <button id="psResetPackBtn" type="button" class="ps-btn sm sec" title="還原預設 6 款圖案">重設</button>
+            <button id="psResetPackBtn" type="button" class="ps-btn sm sec" title="還原目前安全規範預設包（safe-v1）">重設</button>
           </div>
         </div>
 
         <details class="ps-meta-box">
-          <summary>圖包中繼資料（<span id="psPackSummary">classic-lcd-v1 · v1.1.0</span>）</summary>
+          <summary>圖包中繼資料（<span id="psPackSummary">safe-v1 · v1.0.0</span>）</summary>
           <div class="ps-field-grid">
             <label>
               <span>Pack ID (小寫英數與 -)</span>
@@ -331,9 +331,9 @@
         <!-- Keyboard Space Keycap Trigger Simulator -->
         <div class="ps-sim-card">
           <h3>空白鍵液晶觸發實測</h3>
-          <p class="ps-muted-sm">輸入任意句子（例：<code>我愛台灣騎機車</code>、<code>聖誕樹與薩爾達</code>），模擬空白鍵瞬間切換 CRT 液晶彩蛋（依上方所選注音／英文鍵比例呈現）。</p>
+          <p class="ps-muted-sm">輸入任意句子（例：<code>我愛台灣騎機車</code>、<code>聖誕樹與柴犬</code>），模擬空白鍵瞬間切換 CRT 液晶彩蛋（依上方所選注音／英文鍵比例呈現）。</p>
           <div class="ps-sim-overlay" id="psSimOverlay">
-            <span class="ps-sim-idle" id="psSimIdle">尚未觸發 · 試著輸入「台灣」、「聖誕樹」或「薩爾達」</span>
+            <span class="ps-sim-idle" id="psSimIdle">尚未觸發 · 試著輸入「台灣」、「柴犬」或「珍奶」</span>
             <div class="ps-sim-active" id="psSimActive" hidden>
               <canvas id="psSimCanvas" width="156" height="44"></canvas>
               <div class="ps-sim-meta">
