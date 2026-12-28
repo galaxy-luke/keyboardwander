@@ -51,20 +51,20 @@ class TouchBiasMathTest {
 
         val res = TouchBiasMath.computeZoneGridHalfDp(dx, dy, density)
         assertEquals(24, res.gridHalfDp24.size)
-        // Conservative 0.65x shrinkage damping: raw (-3, +4) -> (-2, +3); raw (+3, -2) -> (+2, -1)
+        // Conservative 0.75x shrinkage damping: raw (-3, +4) -> (-2, +3); raw (+3, -2) -> (+2, -1) (roundToInt(-1.5) == -1)
         assertEquals(-2, res.gridHalfDp24[0])
         assertEquals(3, res.gridHalfDp24[1])
         assertEquals(2, res.gridHalfDp24[22])
         assertEquals(-1, res.gridHalfDp24[23])
-        // Hand averages after damping: left X avg(-2,-1)=-2 (or -1), right X avg(+1,+2)=+2, Y avg(3,0,-1)=+1
+        // Hand averages after damping: left X avg(-2,-1)=-1, right X avg(+1,+2)=+2, Y avg(3,0,-1)=+1
         assertEquals(-1, res.avgLeftXHalfDp)
         assertEquals(1, res.avgLeftYHalfDp)
         assertEquals(2, res.avgRightXHalfDp)
         assertEquals(1, res.avgRightYHalfDp)
 
-        // Auto-calibration damping caps extreme raw ±8 half-dp to ±5 half-dp (±2.5 dp)
-        assertEquals(TouchBiasMath.AUTO_CAL_MAX_HALF_DP, TouchBiasMath.applyAutoCalibrationDamping(8))
-        assertEquals(-TouchBiasMath.AUTO_CAL_MAX_HALF_DP, TouchBiasMath.applyAutoCalibrationDamping(-8))
+        // Auto-calibration damping caps extreme raw ±12 half-dp to ±8 half-dp (±4.0 dp)
+        assertEquals(TouchBiasMath.AUTO_CAL_MAX_HALF_DP, TouchBiasMath.applyAutoCalibrationDamping(12))
+        assertEquals(-TouchBiasMath.AUTO_CAL_MAX_HALF_DP, TouchBiasMath.applyAutoCalibrationDamping(-12))
     }
 
     @Test

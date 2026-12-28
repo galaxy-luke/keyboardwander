@@ -703,13 +703,13 @@
         <div>
           <h2 style="margin:0 0 10px;font-size:1.05rem;">1. 產生未簽章清單草稿（供離線 <code>fk_signer</code> 雙簽）</h2>
           <label for="manifestVer">Manifest 版本號（單調遞增）</label>
-          <input id="manifestVer" type="number" value="2026122803" />
+          <input id="manifestVer" type="number" value="2026122804" />
           <label for="androidLatest" style="margin-top:8px;">Android 最新版本號</label>
-          <input id="androidLatest" value="1.5.57" />
+          <input id="androidLatest" value="1.5.58" />
           <label for="annTitle" style="margin-top:8px;">公告標題（繁中）</label>
-          <input id="annTitle" value="鍵盤漫遊 Keyboard-Wander 1.5.57 封測更新" />
+          <input id="annTitle" value="鍵盤漫遊 Keyboard-Wander 1.5.58 封測更新" />
           <label for="annBody" style="margin-top:8px;">公告內容</label>
-          <textarea id="annBody">校正「雙拇指人因」預設垂直觸控補償為往上補 1.5 dp，減少誤按下方排按鍵並自動平滑遷移原預設套用者；同步優化觸控補償垂直滑桿引導文案。</textarea>
+          <textarea id="annBody">三合一觸控手感深度升級：主字回正＋自動視覺字心對齊、分排漸進人因補償＋空白排歸零保護（上限放寬至 ±6.0 dp），以及大千 41 鍵合法音節 2.0 dp 邊緣動態熱區。</textarea>
           <label for="hotfixId" style="margin-top:8px;">聲明式熱修 ID（僅旗標，絕不含可執行碼）</label>
           <input id="hotfixId" value="hf-20261221-01" />
           <label for="disableSocs" style="margin-top:8px;">停用硬體加速 SoC 清單（逗號分隔）</label>
@@ -1282,7 +1282,7 @@
         ctrl.className = "item-actions";
 
         const noteInput = document.createElement("input");
-        noteInput.placeholder = "處理備註（例：已於 v1.5.57 修復並通知）…";
+        noteInput.placeholder = "處理備註（例：已於 v1.5.58 修復並通知）…";
         noteInput.value = c.admin_note || "";
 
         const sel = document.createElement("select");

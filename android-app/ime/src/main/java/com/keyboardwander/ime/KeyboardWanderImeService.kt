@@ -3349,6 +3349,9 @@ class KeyboardWanderImeService : InputMethodService() {
         segmentEditActive: Boolean = false,
     ) {
         currentReadingText = reading
+        if (::keyboardView.isInitialized) {
+            keyboardView.setActiveBopomofoReading(reading)
+        }
         if (!::bopomofoPillScroll.isInitialized) return
         val voiceBarVisible = ::voiceBar.isInitialized && voiceBar.visibility == View.VISIBLE
         val voiceStateNow = if (::voiceController.isInitialized) voiceController.state else VoiceContract.STATE_IDLE

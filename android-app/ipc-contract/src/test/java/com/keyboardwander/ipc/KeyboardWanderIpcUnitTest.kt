@@ -840,10 +840,14 @@ class KeyboardWanderIpcUnitTest {
                 KeyboardWanderPrefs.toProperties(KeyboardWanderPrefs(autoLearnDictEnabled = false)),
             ).autoLearnDictEnabled,
         )
-        assertEquals(27, KeyboardWanderPrefs.CURRENT_SCHEMA_VERSION)
-        assertEquals(-3, KeyboardWanderPrefs.TOUCH_BIAS_PRESET_LEFT_Y)
-        assertEquals(-3, KeyboardWanderPrefs.TOUCH_BIAS_PRESET_RIGHT_Y)
-        // Schema < 27 migration flips the old downward (+3) dual-thumb preset to upward (-3)
+        assertEquals(28, KeyboardWanderPrefs.CURRENT_SCHEMA_VERSION)
+        assertEquals(-12, KeyboardWanderPrefs.TOUCH_BIAS_MIN_HALF_DP)
+        assertEquals(12, KeyboardWanderPrefs.TOUCH_BIAS_MAX_HALF_DP)
+        assertEquals(-2, KeyboardWanderPrefs.TOUCH_BIAS_PRESET_LEFT_X)
+        assertEquals(-4, KeyboardWanderPrefs.TOUCH_BIAS_PRESET_LEFT_Y)
+        assertEquals(2, KeyboardWanderPrefs.TOUCH_BIAS_PRESET_RIGHT_X)
+        assertEquals(-4, KeyboardWanderPrefs.TOUCH_BIAS_PRESET_RIGHT_Y)
+        // Schema < 28 migration upgrades legacy presets ((-3,+3,+3,+3) or (-3,-3,+3,-3)) to (-2,-4,+2,-4)
         val migratedLegacyPreset = KeyboardWanderPrefs.fromProperties(
             Properties().apply {
                 setProperty("schemaVersion", "26")
@@ -853,8 +857,21 @@ class KeyboardWanderIpcUnitTest {
                 setProperty("touchBiasRightYHalfDp", "3")
             },
         )
-        assertEquals(-3, migratedLegacyPreset.touchBiasLeftYHalfDp)
-        assertEquals(-3, migratedLegacyPreset.touchBiasRightYHalfDp)
+        assertEquals(-2, migratedLegacyPreset.touchBiasLeftXHalfDp)
+        assertEquals(-4, migratedLegacyPreset.touchBiasLeftYHalfDp)
+        assertEquals(2, migratedLegacyPreset.touchBiasRightXHalfDp)
+        assertEquals(-4, migratedLegacyPreset.touchBiasRightYHalfDp)
+        val migratedV27Preset = KeyboardWanderPrefs.fromProperties(
+            Properties().apply {
+                setProperty("schemaVersion", "27")
+                setProperty("touchBiasLeftXHalfDp", "-3")
+                setProperty("touchBiasLeftYHalfDp", "-3")
+                setProperty("touchBiasRightXHalfDp", "3")
+                setProperty("touchBiasRightYHalfDp", "-3")
+            },
+        )
+        assertEquals(-4, migratedV27Preset.touchBiasLeftYHalfDp)
+        assertEquals(-4, migratedV27Preset.touchBiasRightYHalfDp)
         // Custom user calibration on schema 26 is preserved untouched
         val preservedCustom = KeyboardWanderPrefs.fromProperties(
             Properties().apply {

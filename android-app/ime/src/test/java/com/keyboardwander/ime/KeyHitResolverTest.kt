@@ -330,4 +330,80 @@ class KeyHitResolverTest {
             ),
         )
     }
+
+    @Test
+    fun visualAnchorRowGradientAndSpaceRowDecay_alignCharRowsWithoutPullingSpacebar() {
+        val kbW = 1000f
+        val kbH = 500f
+        val bias = KeyHitResolver.TouchBiasConfig(
+            leftDxPx = 0f,
+            leftDyPx = -10f,
+            rightDxPx = 0f,
+            rightDyPx = -10f,
+            visualAnchorDxPx = 6f,
+            visualAnchorDyPx = -4f,
+            spaceRowFadeStartV = 0.78f,
+            verticalRowGradient = true,
+        )
+        // Top row (v = 0.10): rowGradientScale ≈ 0.743 -> userDy ≈ -7.43, totalDy ≈ -11.43; dx = +6
+        val topEffX = KeyHitResolver.effectiveX(200f, 50f, kbW, kbH, bias)
+        val topEffY = KeyHitResolver.effectiveY(200f, 50f, kbW, kbH, bias)
+        assertEquals(206f, topEffX, 0.2f)
+        assertEquals(50f - 11.43f, topEffY, 0.4f)
+
+        // Bottom char row (v = 0.75): rowGradientScale = 1.35 -> userDy = -13.5, totalDy = -17.5 (stronger upward!)
+        val botCharEffY = KeyHitResolver.effectiveY(200f, 375f, kbW, kbH, bias)
+        assertEquals(375f - 17.5f, botCharEffY, 0.4f)
+
+        // Spacebar row (v = 0.92 >= 0.90): spaceRowAttenuation = 0.0 -> ZERO shift, never pulls Spacebar/ㄦ up!
+        assertEquals(500f, KeyHitResolver.effectiveX(500f, 460f, kbW, kbH, bias), 0.01f)
+        assertEquals(460f, KeyHitResolver.effectiveY(500f, 460f, kbW, kbH, bias), 0.01f)
+    }
+
+    @Test
+    fun zhuyinLegalKeyEdgeGravity_rescuesOuterFringeSlipWithoutHijackingCenterTap() {
+        // Simulated Daqian keys: idx 0 = 'ㄧ' [100..200, 0..100], idx 1 = 'ㄨ' [100..200, 108..208]
+        // After typing 'ㄐ', 'ㄧ' is phonologically legal while 'ㄨ' is impossible!
+        val specs = listOf(
+            KeySpec(label = "ㄧ", code = 'u'.code, action = KeyAction.CHAR),
+            KeySpec(label = "ㄨ", code = 'j'.code, action = KeyAction.CHAR),
+            KeySpec(label = "空白 / 一聲", code = ' '.code, action = KeyAction.SPACE),
+        )
+        val maskAfterJi = ZhuyinLegalNextKeys.computeLegalKeyIndexMask("ㄐ", specs)
+        assertEquals(1L, maskAfterJi) // ONLY 'ㄧ' (bit 0) is legal after 'ㄐ' (neither 'ㄨ' nor bare Space!)
+
+        // After 'ㄐㄧ', Space (1st tone) IS legal while 'ㄨ' is not
+        val maskAfterJiYi = ZhuyinLegalNextKeys.computeLegalKeyIndexMask("ㄐㄧ", specs)
+        assertEquals(1L shl 2, maskAfterJiYi)
+
+        // After completed tone 'ㄐㄧˋ', mask is 0 (disabled)
+        assertEquals(0L, ZhuyinLegalNextKeys.computeLegalKeyIndexMask("ㄐㄧˋ", specs))
+
+        val entries = listOf(
+            KeyHitResolver.KeyHitEntry(100f, 0f, 200f, 100f),   // idx 0: ㄧ (legal)
+            KeyHitResolver.KeyHitEntry(100f, 104f, 200f, 204f), // idx 1: ㄨ (illegal after ㄐ), 4px gap
+        )
+        // Outer fringe tap inside 'ㄨ' at y=105 (1px inside top edge, 5px from 'ㄧ' <= gravity 8px) -> rescued to 'ㄧ' (0)!
+        assertEquals(
+            0,
+            KeyHitResolver.findKeyIndex(
+                entries = entries,
+                x = 150f,
+                y = 105f,
+                legalKeyBitmask = maskAfterJi,
+                legalGravityPx = 8f,
+            ),
+        )
+        // Dead-center tap inside 'ㄨ' at y=154 -> NEVER hijacked, stays on 'ㄨ' (1)!
+        assertEquals(
+            1,
+            KeyHitResolver.findKeyIndex(
+                entries = entries,
+                x = 150f,
+                y = 154f,
+                legalKeyBitmask = maskAfterJi,
+                legalGravityPx = 8f,
+            ),
+        )
+    }
 }

@@ -337,6 +337,11 @@ class KeyboardCanvasView(context: Context) : View(context) {
     private var rowGap = KeyboardWanderPrefs.DEFAULT_ROW_GAP_DP * density
     private var cornerRadius = 8.0f * density
     private var touchBiasConfig = KeyHitResolver.TouchBiasConfig.ZERO
+    private var layoutVisualAnchorDxPx = 0f
+    private var layoutVisualAnchorDyPx = 0f
+    private var activeBopomofoReading: String = ""
+    private var legalKeyIndexMask: Long = 0L
+    private val keySpecsFlat = ArrayList<KeySpec>(72)
     private val shadowOffsetPx = 1.2f * density
     private val spaceDeadzonePx = 16f * density
     private val spaceStepXPx = 11f * density
@@ -586,8 +591,21 @@ class KeyboardCanvasView(context: Context) : View(context) {
         cornerRadius = newPrefs.keyCornerRadiusDp.coerceIn(0, 14) * density
         keyGap = newPrefs.keyGapDp.coerceIn(0, 10) * density
         rowGap = newPrefs.rowGapDp.coerceIn(0, 12) * density
+        if (layoutChanged) {
+            rows = rebuildRows()
+            requestLayout()
+            rebuildKeyBoxes()
+        } else if (gapChanged) {
+            rebuildKeyBoxes()
+        } else {
+            refreshTouchBiasConfig()
+        }
+        invalidate()
+    }
+
+    private fun refreshTouchBiasConfig() {
         val halfDpPx = 0.5f * density
-        val parsedGrid = KeyboardWanderPrefs.parseTouchBiasGridHalfDp(newPrefs.touchBiasGridHalfDp)
+        val parsedGrid = KeyboardWanderPrefs.parseTouchBiasGridHalfDp(prefs.touchBiasGridHalfDp)
         var gridDx: FloatArray? = null
         var gridDy: FloatArray? = null
         if (parsedGrid != null) {
@@ -600,34 +618,48 @@ class KeyboardCanvasView(context: Context) : View(context) {
             gridDx = dxArr
             gridDy = dyArr
         }
+        val hasCharAndSpaceRows = rows.size >= 4 &&
+            (mode == KeyboardMode.DAQIAN_41 || mode == KeyboardMode.QWERTY_EN ||
+                mode == KeyboardMode.QWERTY_PASSWORD || mode == KeyboardMode.PINYIN_26 ||
+                mode == KeyboardMode.ZHUYIN_ETEN26 || mode == KeyboardMode.ZHUYIN_HSU26)
         touchBiasConfig = KeyHitResolver.TouchBiasConfig(
-            leftDxPx = newPrefs.touchBiasLeftXHalfDp.coerceIn(
+            leftDxPx = prefs.touchBiasLeftXHalfDp.coerceIn(
                 KeyboardWanderPrefs.TOUCH_BIAS_MIN_HALF_DP,
                 KeyboardWanderPrefs.TOUCH_BIAS_MAX_HALF_DP,
             ) * halfDpPx,
-            leftDyPx = newPrefs.touchBiasLeftYHalfDp.coerceIn(
+            leftDyPx = prefs.touchBiasLeftYHalfDp.coerceIn(
                 KeyboardWanderPrefs.TOUCH_BIAS_MIN_HALF_DP,
                 KeyboardWanderPrefs.TOUCH_BIAS_MAX_HALF_DP,
             ) * halfDpPx,
-            rightDxPx = newPrefs.touchBiasRightXHalfDp.coerceIn(
+            rightDxPx = prefs.touchBiasRightXHalfDp.coerceIn(
                 KeyboardWanderPrefs.TOUCH_BIAS_MIN_HALF_DP,
                 KeyboardWanderPrefs.TOUCH_BIAS_MAX_HALF_DP,
             ) * halfDpPx,
-            rightDyPx = newPrefs.touchBiasRightYHalfDp.coerceIn(
+            rightDyPx = prefs.touchBiasRightYHalfDp.coerceIn(
                 KeyboardWanderPrefs.TOUCH_BIAS_MIN_HALF_DP,
                 KeyboardWanderPrefs.TOUCH_BIAS_MAX_HALF_DP,
             ) * halfDpPx,
             gridDxPx = gridDx,
             gridDyPx = gridDy,
+            visualAnchorDxPx = if (hasCharAndSpaceRows) layoutVisualAnchorDxPx else 0f,
+            visualAnchorDyPx = if (hasCharAndSpaceRows) layoutVisualAnchorDyPx else 0f,
+            spaceRowFadeStartV = if (hasCharAndSpaceRows) 0.78f else 1.0f,
+            verticalRowGradient = hasCharAndSpaceRows && gridDx == null,
         )
-        if (layoutChanged) {
-            rows = rebuildRows()
-            requestLayout()
-            rebuildKeyBoxes()
-        } else if (gapChanged) {
-            rebuildKeyBoxes()
+    }
+
+    fun setActiveBopomofoReading(reading: String) {
+        if (activeBopomofoReading == reading) return
+        activeBopomofoReading = reading
+        recomputeLegalKeyMask()
+    }
+
+    private fun recomputeLegalKeyMask() {
+        legalKeyIndexMask = if (mode == KeyboardMode.DAQIAN_41 && activeBopomofoReading.isNotEmpty()) {
+            ZhuyinLegalNextKeys.computeLegalKeyIndexMask(activeBopomofoReading, keySpecsFlat)
+        } else {
+            0L
         }
-        invalidate()
     }
 
     fun setLayoutState(
@@ -708,6 +740,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
     private fun rebuildKeyBoxes() {
         keyBoxes.clear()
         keyHitEntries.clear()
+        keySpecsFlat.clear()
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f || rows.isEmpty()) return
@@ -735,6 +768,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 val kw = unitW * k.weight
                 val rect = RectF(cursorX, top, cursorX + kw, bottom)
                 keyBoxes.add(KeyBox(k, rect, rowIdx = rIdx, colIdx = cIdx, boxIdx = keyBoxes.size))
+                keySpecsFlat.add(k)
                 keyHitEntries.add(
                     KeyHitResolver.KeyHitEntry(
                         left = rect.left,
@@ -746,6 +780,28 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 cursorX += kw + keyGap
             }
         }
+        // Compute layout-level visual glyph anchor shift (average geomCenter - visCenter over
+        // non-functional CHAR keys) so hit lookup automatically aligns with where letters are drawn.
+        var anchorSx = 0.0
+        var anchorSy = 0.0
+        var anchorCnt = 0
+        for (b in keyBoxes) {
+            if (!b.spec.isFunctional && b.spec.action == KeyAction.CHAR) {
+                computeVisualGlyphCenter(b, devVisCenterBuf)
+                anchorSx += (b.rect.centerX() - devVisCenterBuf[0]).toDouble()
+                anchorSy += (b.rect.centerY() - devVisCenterBuf[1]).toDouble()
+                anchorCnt++
+            }
+        }
+        if (anchorCnt > 0) {
+            layoutVisualAnchorDxPx = (anchorSx / anchorCnt).toFloat()
+            layoutVisualAnchorDyPx = (anchorSy / anchorCnt).toFloat()
+        } else {
+            layoutVisualAnchorDxPx = 0f
+            layoutVisualAnchorDyPx = 0f
+        }
+        refreshTouchBiasConfig()
+        recomputeLegalKeyMask()
         if (devTouchLabActive) {
             emitDevLayoutSnapshotIfReady()
         }
@@ -950,6 +1006,8 @@ class KeyboardCanvasView(context: Context) : View(context) {
             keyboardWidthPx = width.toFloat(),
             keyboardHeightPx = height.toFloat(),
             touchBias = touchBiasConfig,
+            legalKeyBitmask = legalKeyIndexMask,
+            legalGravityPx = 2.0f * density,
         )
         return if (idx in keyBoxes.indices) keyBoxes[idx] else null
     }

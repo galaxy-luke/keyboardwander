@@ -22,10 +22,10 @@ data class KeyboardWanderPrefs(
     val keyGapDp: Int = DEFAULT_KEY_GAP_DP,   // 0..10 dp horizontal inter-key gap (expands smart boundary sensing zone)
     val rowGapDp: Int = DEFAULT_ROW_GAP_DP,   // 0..12 dp vertical inter-row gap (expands smart boundary sensing zone)
     val keyGapBoundarySensing: Boolean = true, // true = 8-direction overlap-weighted gap sensing (zero missed taps); false = nearest-edge distance
-    val touchBiasLeftXHalfDp: Int = 0,        // -8..+8 (-4.0..+4.0 dp) left-half horizontal hit compensation
-    val touchBiasLeftYHalfDp: Int = 0,        // -8..+8 (-4.0..+4.0 dp) left-half vertical hit compensation
-    val touchBiasRightXHalfDp: Int = 0,       // -8..+8 (-4.0..+4.0 dp) right-half horizontal hit compensation
-    val touchBiasRightYHalfDp: Int = 0,       // -8..+8 (-4.0..+4.0 dp) right-half vertical hit compensation
+    val touchBiasLeftXHalfDp: Int = 0,        // -12..+12 (-6.0..+6.0 dp) left-half horizontal hit compensation
+    val touchBiasLeftYHalfDp: Int = 0,        // -12..+12 (-6.0..+6.0 dp) left-half vertical hit compensation
+    val touchBiasRightXHalfDp: Int = 0,       // -12..+12 (-6.0..+6.0 dp) right-half horizontal hit compensation
+    val touchBiasRightYHalfDp: Int = 0,       // -12..+12 (-6.0..+6.0 dp) right-half vertical hit compensation
     val touchBiasGridHalfDp: String = "",     // Optional 3x4 (12-zone, 24 half-dp ints) spatial bilinear touch bias field
     val touchBiasPromptDismissed: Boolean = false, // One-shot first-run calibration prompt guard (resets only on reinstall)
     val resizeEditorMode: Int = 0,            // 0 = numeric sliders, 1 = SwiftKey-style live visual drag
@@ -144,7 +144,7 @@ data class KeyboardWanderPrefs(
     )
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 27
+        const val CURRENT_SCHEMA_VERSION = 28
         const val DEFAULT_BOTTOM_OFFSET_DP = 0
         private const val LEGACY_DEFAULT_BOTTOM_OFFSET_DP = 46
         const val HEIGHT_MIN_PERCENT = 75
@@ -172,12 +172,12 @@ data class KeyboardWanderPrefs(
         const val PIXEL_BOARD_DURATION_PERSISTENT = -1
         const val PIXEL_BOARD_DURATION_MIN_MS = 600
         const val PIXEL_BOARD_DURATION_MAX_MS = 60_000
-        const val TOUCH_BIAS_MIN_HALF_DP = -8 // -4.0 dp
-        const val TOUCH_BIAS_MAX_HALF_DP = 8  // +4.0 dp
-        const val TOUCH_BIAS_PRESET_LEFT_X = -3
-        const val TOUCH_BIAS_PRESET_LEFT_Y = -3
-        const val TOUCH_BIAS_PRESET_RIGHT_X = 3
-        const val TOUCH_BIAS_PRESET_RIGHT_Y = -3
+        const val TOUCH_BIAS_MIN_HALF_DP = -12 // -6.0 dp
+        const val TOUCH_BIAS_MAX_HALF_DP = 12  // +6.0 dp
+        const val TOUCH_BIAS_PRESET_LEFT_X = -2
+        const val TOUCH_BIAS_PRESET_LEFT_Y = -4
+        const val TOUCH_BIAS_PRESET_RIGHT_X = 2
+        const val TOUCH_BIAS_PRESET_RIGHT_Y = -4
         const val TOUCH_BIAS_GRID_ROWS = 3
         const val TOUCH_BIAS_GRID_COLS = 4
         const val TOUCH_BIAS_GRID_ZONES = TOUCH_BIAS_GRID_ROWS * TOUCH_BIAS_GRID_COLS // 12
@@ -521,16 +521,17 @@ data class KeyboardWanderPrefs(
             val rawBiasRx = p.getProperty("touchBiasRightXHalfDp")?.toIntOrNull()?.coerceIn(TOUCH_BIAS_MIN_HALF_DP, TOUCH_BIAS_MAX_HALF_DP) ?: 0
             val rawBiasRy = p.getProperty("touchBiasRightYHalfDp")?.toIntOrNull()?.coerceIn(TOUCH_BIAS_MIN_HALF_DP, TOUCH_BIAS_MAX_HALF_DP) ?: 0
             val normBiasGrid = normalizeTouchBiasGridHalfDp(p.getProperty("touchBiasGridHalfDp"))
-            // Schema v27 corrects the ergonomic dual-thumb preset vertical sign from +3 (downward)
-            // to -3 (upward 1.5 dp) to counteract downward thumb parallax + corner-legend glyph shift.
-            val isLegacyDownwardPreset = schema < 27 &&
+            // Schema v27/v28 migrates legacy ergonomic dual-thumb presets ((-3,+3,+3,+3) or (-3,-3,+3,-3))
+            // to the empirically tuned upward-row-gradient preset (-2,-4,+2,-4) while preserving custom values.
+            val isLegacyErgonomicPreset = schema < 28 &&
                 normBiasGrid.isEmpty() &&
-                rawBiasLx == TOUCH_BIAS_PRESET_LEFT_X &&
-                rawBiasLy == 3 &&
-                rawBiasRx == TOUCH_BIAS_PRESET_RIGHT_X &&
-                rawBiasRy == 3
-            val migratedBiasLy = if (isLegacyDownwardPreset) TOUCH_BIAS_PRESET_LEFT_Y else rawBiasLy
-            val migratedBiasRy = if (isLegacyDownwardPreset) TOUCH_BIAS_PRESET_RIGHT_Y else rawBiasRy
+                rawBiasLx == -3 &&
+                rawBiasRx == 3 &&
+                ((rawBiasLy == 3 && rawBiasRy == 3) || (rawBiasLy == -3 && rawBiasRy == -3))
+            val migratedBiasLx = if (isLegacyErgonomicPreset) TOUCH_BIAS_PRESET_LEFT_X else rawBiasLx
+            val migratedBiasLy = if (isLegacyErgonomicPreset) TOUCH_BIAS_PRESET_LEFT_Y else rawBiasLy
+            val migratedBiasRx = if (isLegacyErgonomicPreset) TOUCH_BIAS_PRESET_RIGHT_X else rawBiasRx
+            val migratedBiasRy = if (isLegacyErgonomicPreset) TOUCH_BIAS_PRESET_RIGHT_Y else rawBiasRy
             return KeyboardWanderPrefs(
                 heightPercent = p.getProperty("heightPercent")?.toIntOrNull()?.coerceIn(75, 140) ?: 100,
                 fontScalePercent = p.getProperty("fontScalePercent")?.toIntOrNull()?.coerceIn(80, 140) ?: 100,
@@ -539,9 +540,9 @@ data class KeyboardWanderPrefs(
                 keyGapDp = p.getProperty("keyGapDp")?.toIntOrNull()?.coerceIn(0, 10) ?: DEFAULT_KEY_GAP_DP,
                 rowGapDp = p.getProperty("rowGapDp")?.toIntOrNull()?.coerceIn(0, 12) ?: DEFAULT_ROW_GAP_DP,
                 keyGapBoundarySensing = p.getProperty("keyGapBoundarySensing")?.toBooleanStrictOrNull() ?: true,
-                touchBiasLeftXHalfDp = rawBiasLx,
+                touchBiasLeftXHalfDp = migratedBiasLx,
                 touchBiasLeftYHalfDp = migratedBiasLy,
-                touchBiasRightXHalfDp = rawBiasRx,
+                touchBiasRightXHalfDp = migratedBiasRx,
                 touchBiasRightYHalfDp = migratedBiasRy,
                 touchBiasGridHalfDp = normBiasGrid,
                 touchBiasPromptDismissed = p.getProperty("touchBiasPromptDismissed")?.toBooleanStrictOrNull() ?: false,

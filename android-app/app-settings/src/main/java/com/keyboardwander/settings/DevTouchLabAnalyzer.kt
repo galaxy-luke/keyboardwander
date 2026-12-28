@@ -723,6 +723,7 @@ internal object DevTouchLabAnalyzer {
             downwardSharePct = downwardSharePct,
             meanGx = meanGx,
             meanGy = meanGy,
+            meanVx = meanVx,
             meanVy = meanVy,
             meanDownDist = meanDownDist,
             meanUpDist = meanUpDist,
@@ -797,16 +798,22 @@ internal object DevTouchLabAnalyzer {
 
     /**
      * Computes a production-ready 12-zone (3x4) TouchBias grid using Empirical-Bayes shrinkage
-     * toward global/row means (so sparse zones stay stable while well-sampled zones preserve full ±4.0 dp correction).
+     * toward global means, trained on non-Spacebar character keys relative to the visual glyph
+     * center (`visCx/visCy`) so it composes cleanly with `:ime`'s automatic visual-anchor alignment
+     * without double-counting, across the full `±6.0 dp` (`-12..+12` half-dp) range.
      */
     fun computeRecommendedTouchBias3x4(taps: List<AlignedTap>): TouchBiasMath.SpatialCalibrationResult? {
-        if (taps.size < 12) return null
-        val globalCompDx = -meanOf(taps) { it.errGeomDxDp }
-        val globalCompDy = -meanOf(taps) { it.errGeomDyDp }
+        val charTaps = taps.filter { t ->
+            t.intendedKey.action == "CHAR" &&
+                (t.intendedKey.geomCy / t.layout.kbH.coerceAtLeast(1f)) < 0.80f
+        }.ifEmpty { taps }
+        if (charTaps.size < 12) return null
+        val globalCompDx = -meanOf(charTaps) { it.errVisDxDp }
+        val globalCompDy = -meanOf(charTaps) { it.errVisDyDp }
 
         val zoneDx = Array(12) { ArrayList<Float>() }
         val zoneDy = Array(12) { ArrayList<Float>() }
-        for (t in taps) {
+        for (t in charTaps) {
             val u = (t.intendedKey.geomCx / t.layout.kbW.coerceAtLeast(1f)).coerceIn(0f, 0.999f)
             val v = (t.intendedKey.geomCy / t.layout.kbH.coerceAtLeast(1f)).coerceIn(0f, 0.999f)
             val r = when {
@@ -815,11 +822,13 @@ internal object DevTouchLabAnalyzer {
                 else -> 2
             }
             val c = (u * 4f).toInt().coerceIn(0, 3)
-            zoneDx[r * 4 + c].add(-t.errGeomDxDp)
-            zoneDy[r * 4 + c].add(-t.errGeomDyDp)
+            zoneDx[r * 4 + c].add(-t.errVisDxDp)
+            zoneDy[r * 4 + c].add(-t.errVisDyDp)
         }
 
         val priorWeight = 3.0f
+        val minH = KeyboardWanderPrefs.TOUCH_BIAS_MIN_HALF_DP
+        val maxH = KeyboardWanderPrefs.TOUCH_BIAS_MAX_HALF_DP
         val grid = IntArray(24)
         var lxSum = 0; var lySum = 0; var rxSum = 0; var rySum = 0
         for (z in 0 until 12) {
@@ -828,14 +837,8 @@ internal object DevTouchLabAnalyzer {
             val zDy = if (n > 0) trimmedMeanFloat(zoneDy[z]) else globalCompDy
             val shrunkDx = (n * zDx + priorWeight * globalCompDx) / (n + priorWeight)
             val shrunkDy = (n * zDy + priorWeight * globalCompDy) / (n + priorWeight)
-            val dxH = (shrunkDx * 2f).roundToInt().coerceIn(
-                KeyboardWanderPrefs.TOUCH_BIAS_MIN_HALF_DP,
-                KeyboardWanderPrefs.TOUCH_BIAS_MAX_HALF_DP,
-            )
-            val dyH = (shrunkDy * 2f).roundToInt().coerceIn(
-                KeyboardWanderPrefs.TOUCH_BIAS_MIN_HALF_DP,
-                KeyboardWanderPrefs.TOUCH_BIAS_MAX_HALF_DP,
-            )
+            val dxH = (shrunkDx * 2f).roundToInt().coerceIn(minH, maxH)
+            val dyH = (shrunkDy * 2f).roundToInt().coerceIn(minH, maxH)
             grid[z * 2] = dxH
             grid[z * 2 + 1] = dyH
             if (z % 4 < 2) {
@@ -846,10 +849,10 @@ internal object DevTouchLabAnalyzer {
         }
         return TouchBiasMath.SpatialCalibrationResult(
             gridHalfDp24 = grid,
-            avgLeftXHalfDp = (lxSum / 6.0).roundToInt().coerceIn(-8, 8),
-            avgLeftYHalfDp = (lySum / 6.0).roundToInt().coerceIn(-8, 8),
-            avgRightXHalfDp = (rxSum / 6.0).roundToInt().coerceIn(-8, 8),
-            avgRightYHalfDp = (rySum / 6.0).roundToInt().coerceIn(-8, 8),
+            avgLeftXHalfDp = (lxSum / 6.0).roundToInt().coerceIn(minH, maxH),
+            avgLeftYHalfDp = (lySum / 6.0).roundToInt().coerceIn(minH, maxH),
+            avgRightXHalfDp = (rxSum / 6.0).roundToInt().coerceIn(minH, maxH),
+            avgRightYHalfDp = (rySum / 6.0).roundToInt().coerceIn(minH, maxH),
         )
     }
 
@@ -1036,8 +1039,8 @@ internal object DevTouchLabAnalyzer {
                 val selfDx = (t.intendedKey.geomCx - tapX(t)) / d
                 val selfDy = (t.intendedKey.geomCy - tapY(t)) / d
                 val looN = (idxs.size - 1).coerceAtLeast(1)
-                val dxPx = (if (idxs.size > 1) ((sumDxDp - selfDx) / looN) else 0.0).toFloat().coerceIn(-5f, 5f) * d
-                val dyPx = (if (idxs.size > 1) ((sumDyDp - selfDy) / looN) else 0.0).toFloat().coerceIn(-5f, 5f) * d
+                val dxPx = (if (idxs.size > 1) ((sumDxDp - selfDx) / looN) else 0.0).toFloat().coerceIn(-8f, 8f) * d
+                val dyPx = (if (idxs.size > 1) ((sumDyDp - selfDy) / looN) else 0.0).toFloat().coerceIn(-8f, 8f) * d
                 out[i * 2] = tapX(t) + dxPx
                 out[i * 2 + 1] = tapY(t) + dyPx
             }
@@ -1080,8 +1083,8 @@ internal object DevTouchLabAnalyzer {
                 val rn = ((rCnt[r] ?: 0) - 1).coerceAtLeast(0)
                 val rx = if (rn > 0) ((rSumX[r] ?: 0.0) - selfX) / rn else gMeanX
                 val ry = if (rn > 0) ((rSumY[r] ?: 0.0) - selfY) / rn else gMeanY
-                val compX = ((rn * rx + prior * gMeanX) / (rn + prior)).toFloat().coerceIn(-5f, 5f) * d
-                val compY = ((rn * ry + prior * gMeanY) / (rn + prior)).toFloat().coerceIn(-5f, 5f) * d
+                val compX = ((rn * rx + prior * gMeanX) / (rn + prior)).toFloat().coerceIn(-8f, 8f) * d
+                val compY = ((rn * ry + prior * gMeanY) / (rn + prior)).toFloat().coerceIn(-8f, 8f) * d
                 out[i * 2] = t.event.rawDownX + compX
                 out[i * 2 + 1] = t.event.rawDownY + compY
             }
@@ -1143,8 +1146,8 @@ internal object DevTouchLabAnalyzer {
                     val sy = zSumY[z] - if (z == selfZ) selfY else 0.0
                     val zx = if (zn > 0) sx / zn else gMeanX
                     val zy = if (zn > 0) sy / zn else gMeanY
-                    gridDx[z] = ((zn * zx + prior * gMeanX) / (zn + prior)).toFloat().coerceIn(-5f, 5f)
-                    gridDy[z] = ((zn * zy + prior * gMeanY) / (zn + prior)).toFloat().coerceIn(-5f, 5f)
+                    gridDx[z] = ((zn * zx + prior * gMeanX) / (zn + prior)).toFloat().coerceIn(-8f, 8f)
+                    gridDy[z] = ((zn * zy + prior * gMeanY) / (zn + prior)).toFloat().coerceIn(-8f, 8f)
                 }
                 val u = (t.event.rawDownX / t.layout.kbW.coerceAtLeast(1f)).coerceIn(0f, 1f)
                 val v = (t.event.rawDownY / t.layout.kbH.coerceAtLeast(1f)).coerceIn(0f, 1f)
@@ -1283,6 +1286,7 @@ internal object DevTouchLabAnalyzer {
         downwardSharePct: Float,
         meanGx: Float,
         meanGy: Float,
+        meanVx: Float,
         meanVy: Float,
         meanDownDist: Float,
         meanUpDist: Float,
@@ -1302,13 +1306,17 @@ internal object DevTouchLabAnalyzer {
         }
 
         val sb = StringBuilder()
-        // 1. Visual center hypothesis check
-        if (abs(meanGy) >= 1.0f && abs(meanVy) < abs(meanGy) - 0.5f) {
+        // 1. Visual center hypothesis check (both X and Y axes!)
+        val xVisualExplained = abs(meanGx) >= 1.5f && abs(meanVx) < abs(meanGx) - 1.0f
+        val yVisualExplained = abs(meanGy) >= 1.0f && abs(meanVy) < abs(meanGy) - 0.5f
+        if (xVisualExplained || yVisualExplained) {
             sb.append(
                 String.format(
                     Locale.US,
-                    "• 視覺字心驗證：相對鍵帽中心偏 %+.1f dp，但相對實際主字位置僅偏 %+.1f dp，證實右上副標把主字往下擠是主要誘因之一。\n",
+                    "• 視覺字心驗證：幾何殘差 (X=%+.1f, Y=%+.1f dp)，但相對主字字心僅 (X=%+.1f, Y=%+.1f dp)，證實視覺字心對齊直接消化大部分偏移。\n",
+                    meanGx,
                     meanGy,
+                    meanVx,
                     meanVy,
                 ),
             )
@@ -1316,9 +1324,10 @@ internal object DevTouchLabAnalyzer {
             sb.append(
                 String.format(
                     Locale.US,
-                    "• 落點殘差：相對鍵帽幾何中心 X=%+.1f dp / Y=%+.1f dp（相對視覺字心 Y=%+.1f dp）。\n",
+                    "• 落點殘差：幾何中心 (X=%+.1f, Y=%+.1f dp)｜視覺字心 (X=%+.1f, Y=%+.1f dp)。\n",
                     meanGx,
                     meanGy,
+                    meanVx,
                     meanVy,
                 ),
             )

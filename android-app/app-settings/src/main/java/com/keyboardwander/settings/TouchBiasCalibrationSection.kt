@@ -45,10 +45,10 @@ import kotlin.random.Random
  */
 internal object TouchBiasMath {
     const val MAX_SAMPLE_DEVIATION_DP = 24f
-    // Shrinkage damping + safe auto-calibration cap (±2.5 dp) prevent small-sample noise or
-    // posture shifts from over-compensating into adjacent rows (manual sliders still allow ±4.0 dp).
-    const val AUTO_CAL_DAMPING = 0.65
-    const val AUTO_CAL_MAX_HALF_DP = 5
+    // Shrinkage damping + safe auto-calibration cap (±4.0 dp) prevent small-sample noise while
+    // allowing genuine lower-row thumb parallax to calibrate fully (manual sliders allow ±6.0 dp).
+    const val AUTO_CAL_DAMPING = 0.75
+    const val AUTO_CAL_MAX_HALF_DP = 8
     // 3 taps per zone (2 distinct keys + 1 intentional repeat of the same key) = 36 taps per layout,
     // improving per-key & per-zone average stability (72 total samples across Zhuyin + English).
     const val TAPS_PER_ZONE = 3
@@ -406,7 +406,7 @@ internal class TouchBiasCalibrationSection(
         }
         val presetSpecs = listOf(
             "標準正中" to "歸零 0 dp\n關閉補償",
-            "雙拇指人因" to "左右微內收\n↑ 往上補 1.5 dp",
+            "雙拇指人因" to "分排漸進\n↑ 往上補 2.0 dp",
             "智慧檢測 ▸" to "12 區實測\n自動分類落點",
         )
         presetSpecs.forEachIndexed { idx, (label, desc) ->
@@ -661,10 +661,11 @@ internal class TouchBiasCalibrationSection(
         suppressSeekCallback = true
         try {
             val offset = -KeyboardWanderPrefs.TOUCH_BIAS_MIN_HALF_DP
-            leftXSeek?.progress = (prefs.touchBiasLeftXHalfDp + offset).coerceIn(0, 16)
-            leftYSeek?.progress = (prefs.touchBiasLeftYHalfDp + offset).coerceIn(0, 16)
-            rightXSeek?.progress = (prefs.touchBiasRightXHalfDp + offset).coerceIn(0, 16)
-            rightYSeek?.progress = (prefs.touchBiasRightYHalfDp + offset).coerceIn(0, 16)
+            val maxProgress = KeyboardWanderPrefs.TOUCH_BIAS_MAX_HALF_DP - KeyboardWanderPrefs.TOUCH_BIAS_MIN_HALF_DP
+            leftXSeek?.progress = (prefs.touchBiasLeftXHalfDp + offset).coerceIn(0, maxProgress)
+            leftYSeek?.progress = (prefs.touchBiasLeftYHalfDp + offset).coerceIn(0, maxProgress)
+            rightXSeek?.progress = (prefs.touchBiasRightXHalfDp + offset).coerceIn(0, maxProgress)
+            rightYSeek?.progress = (prefs.touchBiasRightYHalfDp + offset).coerceIn(0, maxProgress)
             leftXValTv?.text = TouchBiasMath.formatAxisX(prefs.touchBiasLeftXHalfDp)
             leftYValTv?.text = TouchBiasMath.formatAxisY(prefs.touchBiasLeftYHalfDp)
             rightXValTv?.text = TouchBiasMath.formatAxisX(prefs.touchBiasRightXHalfDp)
@@ -677,7 +678,7 @@ internal class TouchBiasCalibrationSection(
             } else {
                 modeBadgeTv?.text = when (TouchBiasMath.presetModeOf(prefs)) {
                     0 -> "目前狀態：標準正中（未套用視差補償）"
-                    1 -> "目前啟用：雙拇指人因輕量補償（左半盤 1.5dp · 右半盤 1.5dp）"
+                    1 -> "目前啟用：雙拇指人因分排漸進補償（預設往上 2.0 dp · 下排自動加深 · 空白排歸零保護）"
                     else -> "目前啟用：手動 4 軸補償（左半盤 ${TouchBiasMath.formatCompactPair(prefs.touchBiasLeftXHalfDp, prefs.touchBiasLeftYHalfDp)} ／ 右半盤 ${TouchBiasMath.formatCompactPair(prefs.touchBiasRightXHalfDp, prefs.touchBiasRightYHalfDp)}）"
                 }
                 visualizer?.updateSimpleBias(
@@ -713,7 +714,7 @@ internal class TouchBiasCalibrationSection(
                 }
                 1 -> {
                     holder.titleTv.text = if (selected) "✓ 雙拇指人因" else "雙拇指人因"
-                    holder.descTv.text = if (selected) "已套用預設\n輕微 1.5 dp" else "套用預設\n輕微 1.5 dp"
+                    holder.descTv.text = if (selected) "已套用漸進\n↑ 往上補 2.0 dp" else "分排漸進\n↑ 往上補 2.0 dp"
                 }
                 else -> {
                     holder.titleTv.text = if (selected) "✓ 智慧檢測" else "智慧檢測 ▸"

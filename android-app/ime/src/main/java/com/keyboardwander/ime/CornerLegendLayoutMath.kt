@@ -181,13 +181,14 @@ internal object CornerLegendLayoutMath {
                 val gapPx = min(2.4f * density, w * 0.06f)
                 val leftRoom = max(w - padRight - maxCornerW - gapPx - 2.2f * density, w * 0.40f)
                 mainMaxW = leftRoom
-                // Keep glyph optically centered inside the free left safe zone
+                // Keep single-glyph keys optically balanced near geometric center (capped at -6.5%
+                // instead of -16% so real-world visual aiming does not crowd the left keycap edge).
                 val freeCenterX = (w - padRight - maxCornerW - gapPx) * 0.5f
-                mainXOffset = (freeCenterX - w * 0.5f).coerceIn(-w * 0.16f, 0f)
+                mainXOffset = (freeCenterX - w * 0.5f).coerceIn(-w * 0.065f, 0f)
                 mainYOffset = when {
                     hasTop && hasBottom -> 0f
-                    hasTop -> min(topVisH * 0.18f, 3.0f * density)
-                    hasBottom -> -min(bottomVisH * 0.18f, 3.0f * density)
+                    hasTop -> min(topVisH * 0.12f, 1.8f * density)
+                    hasBottom -> -min(bottomVisH * 0.12f, 1.8f * density)
                     else -> 0f
                 }
             } else {

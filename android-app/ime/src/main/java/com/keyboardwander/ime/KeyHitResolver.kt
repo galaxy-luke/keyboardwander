@@ -42,13 +42,18 @@ internal object KeyHitResolver {
         val rightDyPx: Float = 0f,
         val gridDxPx: FloatArray? = null,
         val gridDyPx: FloatArray? = null,
+        val visualAnchorDxPx: Float = 0f,
+        val visualAnchorDyPx: Float = 0f,
+        val spaceRowFadeStartV: Float = 1.0f,
+        val verticalRowGradient: Boolean = false,
     ) {
         val hasSpatialGrid: Boolean =
             gridDxPx != null && gridDyPx != null &&
                 gridDxPx.size == GRID_ZONES && gridDyPx.size == GRID_ZONES
 
         val isZero: Boolean =
-            !hasSpatialGrid && leftDxPx == 0f && leftDyPx == 0f && rightDxPx == 0f && rightDyPx == 0f
+            !hasSpatialGrid && leftDxPx == 0f && leftDyPx == 0f && rightDxPx == 0f && rightDyPx == 0f &&
+                visualAnchorDxPx == 0f && visualAnchorDyPx == 0f
 
         companion object {
             const val GRID_ROWS = 3
@@ -56,10 +61,31 @@ internal object KeyHitResolver {
             const val GRID_ZONES = GRID_ROWS * GRID_COLS
             val COL_ANCHORS = floatArrayOf(0.12f, 0.38f, 0.62f, 0.88f)
             // Aligned with real character rows (top row ~12%, mid rows ~42%, bottom letter row ~72%;
-            // Spacebar row below 72% smoothly clamps to the calibrated bottom-row bias).
+            // Spacebar row below `spaceRowFadeStartV` smoothly decays back toward 0 so bottom-row
+            // upward compensation never pulls Spacebar / `ㄦ` into Row 3).
             val ROW_ANCHORS = floatArrayOf(0.12f, 0.42f, 0.72f)
+            const val SPACE_ROW_FADE_END_V = 0.90f
             val ZERO = TouchBiasConfig()
         }
+    }
+
+    /**
+     * Smooth `[1.0 -> 0.0]` attenuation across `[spaceRowFadeStartV .. 0.90]` so strong upward
+     * compensation on character rows never drags Spacebar / `ㄦ` / bottom function keys upward.
+     */
+    internal fun spaceRowAttenuation(vNorm: Float, fadeStartV: Float): Float {
+        if (fadeStartV >= 1.0f || vNorm <= fadeStartV) return 1.0f
+        val span = (TouchBiasConfig.SPACE_ROW_FADE_END_V - fadeStartV).coerceAtLeast(0.01f)
+        return (1.0f - (vNorm - fadeStartV) / span).coerceIn(0f, 1f)
+    }
+
+    /**
+     * Empirical top-to-bottom thumb-parallax gradient for simple 4-axis mode:
+     * top row (`v=0`) = `0.65x`, mid row (`v=0.375`) = `1.00x`, bottom char row (`v=0.75`) = `1.35x`.
+     */
+    internal fun rowGradientScale(vNorm: Float): Float {
+        val t = (vNorm / 0.75f).coerceIn(0f, 1f)
+        return 0.65f + 0.70f * t
     }
 
     internal fun blendRatio(x: Float, keyboardWidthPx: Float): Float {
@@ -114,16 +140,19 @@ internal object KeyHitResolver {
         bias: TouchBiasConfig,
     ): Float {
         if (bias.isZero || keyboardWidthPx <= 0f) return x
-        val dx = if (bias.hasSpatialGrid && keyboardHeightPx > 0f) {
+        val vNorm = if (keyboardHeightPx > 0f) (y / keyboardHeightPx).coerceIn(0f, 1f) else 0.5f
+        val spaceAtten = spaceRowAttenuation(vNorm, bias.spaceRowFadeStartV)
+        val userDx = if (bias.hasSpatialGrid && keyboardHeightPx > 0f) {
             sampleBilinearGrid(
                 bias.gridDxPx!!,
                 (x / keyboardWidthPx).coerceIn(0f, 1f),
-                (y / keyboardHeightPx).coerceIn(0f, 1f),
+                vNorm,
             )
         } else {
             val t = blendRatio(x, keyboardWidthPx)
             bias.leftDxPx + (bias.rightDxPx - bias.leftDxPx) * t
         }
+        val dx = (userDx + bias.visualAnchorDxPx) * spaceAtten
         return (x + dx).coerceIn(0f, keyboardWidthPx)
     }
 
@@ -135,21 +164,30 @@ internal object KeyHitResolver {
         bias: TouchBiasConfig,
     ): Float {
         if (bias.isZero || keyboardWidthPx <= 0f) return y
-        val dy = if (bias.hasSpatialGrid && keyboardHeightPx > 0f) {
+        val vNorm = if (keyboardHeightPx > 0f) (y / keyboardHeightPx).coerceIn(0f, 1f) else 0.5f
+        val spaceAtten = spaceRowAttenuation(vNorm, bias.spaceRowFadeStartV)
+        val userDy = if (bias.hasSpatialGrid && keyboardHeightPx > 0f) {
             sampleBilinearGrid(
                 bias.gridDyPx!!,
                 (x / keyboardWidthPx).coerceIn(0f, 1f),
-                (y / keyboardHeightPx).coerceIn(0f, 1f),
+                vNorm,
             )
         } else {
             val t = blendRatio(x, keyboardWidthPx)
-            bias.leftDyPx + (bias.rightDyPx - bias.leftDyPx) * t
+            val baseDy = bias.leftDyPx + (bias.rightDyPx - bias.leftDyPx) * t
+            if (bias.verticalRowGradient && keyboardHeightPx > 0f) baseDy * rowGradientScale(vNorm) else baseDy
         }
+        val dy = (userDy + bias.visualAnchorDyPx) * spaceAtten
         return if (keyboardHeightPx > 0f) (y + dy).coerceIn(0f, keyboardHeightPx) else (y + dy)
     }
 
     /**
      * Resolves a touch coordinate `(x, y)` to a key index in [entries], or `-1` only if empty.
+     *
+     * When [legalKeyBitmask] != 0L and [legalGravityPx] > 0f (e.g., active incomplete Daqian 41
+     * Bopomofo syllable), ONLY taps landing in the outer fringe (`<= legalGravityPx` from an edge)
+     * of a non-legal key or inside an inter-key gap gently favor an adjacent phonologically legal
+     * continuation key; dead-center taps always stay 100% loyal to the tapped key.
      */
     fun findKeyIndex(
         entries: List<KeyHitEntry>,
@@ -160,23 +198,72 @@ internal object KeyHitResolver {
         keyboardWidthPx: Float = 0f,
         keyboardHeightPx: Float = 0f,
         touchBias: TouchBiasConfig = TouchBiasConfig.ZERO,
+        legalKeyBitmask: Long = 0L,
+        legalGravityPx: Float = 0f,
     ): Int {
         if (entries.isEmpty()) return -1
         val effX = effectiveX(x, y, keyboardWidthPx, keyboardHeightPx, touchBias)
         val effY = effectiveY(x, y, keyboardWidthPx, keyboardHeightPx, touchBias)
 
-        // 1. Direct hit inside a key's full visual bounds always wins immediately.
+        // 1. Direct hit inside a key's full visual bounds (with optional subtle outer-fringe legal gravity).
         for (i in entries.indices) {
-            if (entries[i].contains(effX, effY)) return i
+            if (entries[i].contains(effX, effY)) {
+                if (legalKeyBitmask != 0L && legalGravityPx > 0f && !isLegalKey(i, legalKeyBitmask)) {
+                    val rescued = tryRescueFringeToLegalKey(entries, i, effX, effY, legalKeyBitmask, legalGravityPx)
+                    if (rescued >= 0) return rescued
+                }
+                return i
+            }
         }
 
         // 2. Smart 8-direction boundary sensing: zero dead gaps inside the keyboard grid.
         if (boundarySensing) {
-            return findBestGapNeighbor(entries, effX, effY, rowHeightPx)
+            return findBestGapNeighbor(entries, effX, effY, rowHeightPx, legalKeyBitmask)
         }
 
         // 3. Fallback when smart sensing is disabled: nearest-edge squared distance.
         return findNearestEdgeFallback(entries, effX, effY)
+    }
+
+    private fun isLegalKey(idx: Int, mask: Long): Boolean =
+        idx in 0..63 && ((mask ushr idx) and 1L) != 0L
+
+    private fun tryRescueFringeToLegalKey(
+        entries: List<KeyHitEntry>,
+        hitIdx: Int,
+        x: Float,
+        y: Float,
+        legalMask: Long,
+        gravityPx: Float,
+    ): Int {
+        val hit = entries[hitIdx]
+        val innerDist = minOf(x - hit.left, hit.right - x, y - hit.top, hit.bottom - y)
+        // Inner core hit: NEVER override deliberate user intent (preserves shorthand & out-of-order typing).
+        if (innerDist > gravityPx) return -1
+
+        val maxDistSq = gravityPx * gravityPx
+        var bestIdx = -1
+        var bestDistSq = Float.MAX_VALUE
+        for (i in entries.indices) {
+            if (i == hitIdx || !isLegalKey(i, legalMask)) continue
+            val e = entries[i]
+            val dx = when {
+                x < e.left -> e.left - x
+                x > e.right -> x - e.right
+                else -> 0f
+            }
+            val dy = when {
+                y < e.top -> e.top - y
+                y > e.bottom -> y - e.bottom
+                else -> 0f
+            }
+            val dSq = dx * dx + dy * dy
+            if (dSq <= maxDistSq && dSq < bestDistSq) {
+                bestDistSq = dSq
+                bestIdx = i
+            }
+        }
+        return bestIdx
     }
 
     /**
@@ -189,6 +276,7 @@ internal object KeyHitResolver {
         x: Float,
         y: Float,
         rowHeightPx: Float,
+        legalKeyBitmask: Long = 0L,
     ): Int {
         val refHeight = if (rowHeightPx > 0f) {
             rowHeightPx
@@ -230,7 +318,12 @@ internal object KeyHitResolver {
             }
             val edgeDistSq = dx * dx + dy * dy
             val edgeDist = kotlin.math.sqrt(edgeDistSq)
-            val score = overlapArea / ((edgeDist / radius) + 0.05f)
+            val baseScore = overlapArea / ((edgeDist / radius) + 0.05f)
+            val score = if (legalKeyBitmask != 0L && isLegalKey(i, legalKeyBitmask)) {
+                baseScore * 1.35f
+            } else {
+                baseScore
+            }
 
             val hw = ((e.right - e.left) * 0.5f).coerceAtLeast(1f)
             val hh = ((e.bottom - e.top) * 0.5f).coerceAtLeast(1f)
