@@ -21,11 +21,11 @@
 
 ---
 
-## 2. 跨層版本與契約總表（同步現行 `v1.5.59 / 138` 契約）
+## 2. 跨層版本與契約總表（同步現行 `v1.5.60 / 139` 契約）
 
 | 層級 | 權威檔案 | 當前版本／常數 | 關鍵不變量 |
 | :--- | :--- | :---: | :--- |
-| **App 基線** | `android-app/app/build.gradle.kts` | `1.5.59 (138)` | §1 紀錄原 `2f674a6 → 52b489c` 歷史段落，本表追蹤現行發版契約 |
+| **App 基線** | `android-app/app/build.gradle.kts` | `1.5.60 (139)` | §1 紀錄原 `2f674a6 → 52b489c` 歷史段落，本表追蹤現行發版契約 |
 | **C Engine ABI** | [keyboard_wander_core.h](../core-engine/include/keyboard_wander_core.h) | **`FK_ABI_VERSION = 7`** | 結構體大小與版本雙重校驗；對齊 `NativeCoreEngine.EXPECTED_ABI_VERSION = 7` 與 `OverlayPackStore.SUPPORTED_MAX_ABI_VERSION = 7`（`v1.5.3` 新增 `fk_engine_set_user_phrases` / `fk_engine_clear_user_phrases`） |
 | **二進位詞庫格式** | [fkdict_reader.hpp](../core-engine/src/fkdict_reader.hpp) | **`format_version = 1`** | `FKDICT01` 固定 64B 標頭；`kind = 1` Shorthand / `2` SymSpellEn / `3` Pinyin / `4` TopicPack / `5` DictPatch / `6` NgramTable；含 `payload_sha256[8]` |
 | **偏好設定 Schema** | [KeyboardWanderPrefs.kt](../android-app/ipc-contract/src/main/java/com/keyboardwander/ipc/KeyboardWanderPrefs.kt) | **`CURRENT_SCHEMA_VERSION = 28`** | 原子寫入＋跨行程 `FileChannel` 鎖＋`v15→v28` 演進涵蓋按鍵間距、雙款離線語音整併、語音糾錯學習、26 主題、單手／浮動三模式獨立調整、36 點空間觸控校正、新手引導、`bottomOffsetDp = 0 dp` 預設與分排觸控補償／大千鄰鍵重力 |

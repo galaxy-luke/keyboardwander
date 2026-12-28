@@ -464,6 +464,7 @@ class SettingsActivity : Activity() {
             val overlay = obtainOnboardingWizardOverlay()
             overlay.applyPalette(activePalette)
             overlay.updateSystemInsets(sysTopInsetPx, sysBottomInsetPx)
+        overlay.updateImeBottomInset(imeBottomInsetPx)
             overlay.updateImeBottomInset(imeBottomInsetPx)
             overlay.restoreAndOpen(restoredState)
             registerOnboardingBackCallback()
@@ -648,7 +649,7 @@ class SettingsActivity : Activity() {
             },
             onLaunchLiveHeightResize = {
                 flushPendingPrefsSave()
-                launchLiveKeyboardResize()
+                launchLiveKeyboardResize(showLaunchToast = false)
             },
             onFinishLiveHeightResize = { onLoaded ->
                 runCatching {
@@ -699,6 +700,7 @@ class SettingsActivity : Activity() {
             },
         )
         overlay.updateSystemInsets(sysTopInsetPx, sysBottomInsetPx)
+        overlay.updateImeBottomInset(imeBottomInsetPx)
         val previewIdx = mainFrame.indexOfChild(previewOverlay)
         val insertIdx = if (previewIdx >= 0) previewIdx else mainFrame.childCount
         mainFrame.addView(
@@ -724,6 +726,7 @@ class SettingsActivity : Activity() {
         }
         overlay.applyPalette(activePalette)
         overlay.updateSystemInsets(sysTopInsetPx, sysBottomInsetPx)
+        overlay.updateImeBottomInset(imeBottomInsetPx)
         overlay.open()
         registerOnboardingBackCallback()
         refreshPreviewOverlayVisibility()
@@ -1256,7 +1259,7 @@ class SettingsActivity : Activity() {
     // -------------------------------------------------------------------------
     // Live Keyboard Resize (Reuses Visible Quick-Try Input on Tab 0)
     // -------------------------------------------------------------------------
-    private fun launchLiveKeyboardResize(): Boolean {
+    private fun launchLiveKeyboardResize(showLaunchToast: Boolean = true): Boolean {
         refreshWizardStatusSnapshot()
         renderVisibleTabWizardStatus()
         if (!wizardStep2Ok) {
@@ -1290,11 +1293,13 @@ class SettingsActivity : Activity() {
             pendingShowImeRunnable = showTask
             mainFrame.postDelayed(showTask, 80L)
         }
-        Toast.makeText(
-            this,
-            "已啟動真實鍵盤即時調整！平時在任何 App 也能點工具列調整圖示直接拖拉。",
-            Toast.LENGTH_SHORT,
-        ).show()
+        if (showLaunchToast) {
+            Toast.makeText(
+                this,
+                "已啟動真實鍵盤即時調整！平時在任何 App 也能點工具列調整圖示直接拖拉。",
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
         return true
     }
 

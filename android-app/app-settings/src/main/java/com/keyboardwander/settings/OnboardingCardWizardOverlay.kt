@@ -324,31 +324,57 @@ internal class OnboardingCardWizardOverlay(
         val scrollLp = contentScroll.layoutParams as? LinearLayout.LayoutParams
         val inLiveResize = stateMachine.state.step == OnboardingStep.HEIGHT &&
             stateMachine.state.heightResizeActive
+        topBar.visibility = View.VISIBLE
         if (inLiveResize) {
-            // Transparent, touch-through scrim so the user drags the REAL keyboard directly.
-            setBackgroundColor(Color.TRANSPARENT)
-            isClickable = false
+            // Keep a full dark dimmed scrim covering the Settings UI behind the keyboard so the
+            // screen stays calm and focused. Android's IME window sits ABOVE this Activity window,
+            // so the real keyboard remains 100% directly draggable; isFocusable=false prevents
+            // accidental taps on the dimmed backdrop from stealing focus from quickTryInput.
+            setBackgroundColor(Color.argb(212, 9, 13, 22))
+            isClickable = true
             isFocusable = false
-            topBar.visibility = View.GONE
-            cardContainer.setPadding(dp(14f), dp(10f), dp(12f), dp(10f))
-            (cardContainer.background as? GradientDrawable)?.cornerRadius = dp(18f).toFloat()
-            lp.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            lp.topMargin = sysTopInsetPx + dp(10f)
-            lp.bottomMargin = maxOf(sysBottomInsetPx, imeBottomInsetPx) + dp(8f)
+            cardContainer.setPadding(dp(16f), dp(12f), dp(16f), dp(14f))
+            (cardContainer.background as? GradientDrawable)?.cornerRadius = dp(20f).toFloat()
+            val reservedBottomPx = if (imeBottomInsetPx > 0) {
+                imeBottomInsetPx + dp(12f)
+            } else {
+                maxOf(sysBottomInsetPx + dp(16f), (dm.heightPixels * 0.42f).toInt())
+            }
+            setPadding(0, sysTopInsetPx + dp(10f), 0, reservedBottomPx)
+            lp.gravity = Gravity.CENTER
+            lp.topMargin = 0
+            lp.bottomMargin = 0
+            if (scrollLp != null) {
+                val maxScrollH = (dm.heightPixels - sysTopInsetPx - reservedBottomPx - dp(92f))
+                    .coerceAtLeast(dp(96f))
+                contentScroll.measure(
+                    MeasureSpec.makeMeasureSpec(maxCardW - dp(32f), MeasureSpec.AT_MOST),
+                    MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED),
+                )
+                val targetH = if (contentScroll.measuredHeight > maxScrollH) {
+                    maxScrollH
+                } else {
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                }
+                if (scrollLp.height != targetH) {
+                    scrollLp.height = targetH
+                    contentScroll.layoutParams = scrollLp
+                }
+            }
         } else {
             setBackgroundColor(Color.argb(186, 9, 13, 22))
             isClickable = true
             isFocusable = true
-            topBar.visibility = View.VISIBLE
             cardContainer.setPadding(dp(18f), dp(14f), dp(18f), dp(18f))
             (cardContainer.background as? GradientDrawable)?.cornerRadius = dp(22f).toFloat()
+            setPadding(0, sysTopInsetPx + dp(16f), 0, sysBottomInsetPx + dp(16f))
             lp.gravity = Gravity.CENTER
-            lp.topMargin = sysTopInsetPx + dp(16f)
-            lp.bottomMargin = sysBottomInsetPx + dp(16f)
-        }
-        if (scrollLp != null && scrollLp.height != LinearLayout.LayoutParams.WRAP_CONTENT) {
-            scrollLp.height = LinearLayout.LayoutParams.WRAP_CONTENT
-            contentScroll.layoutParams = scrollLp
+            lp.topMargin = 0
+            lp.bottomMargin = 0
+            if (scrollLp != null && scrollLp.height != LinearLayout.LayoutParams.WRAP_CONTENT) {
+                scrollLp.height = LinearLayout.LayoutParams.WRAP_CONTENT
+                contentScroll.layoutParams = scrollLp
+            }
         }
         cardContainer.layoutParams = lp
     }
@@ -404,7 +430,6 @@ internal class OnboardingCardWizardOverlay(
         activeHeartView?.stopAnimation()
         activeHeartView = null
         styleHeaderChrome()
-        updateCardPositioning()
 
         contentHost.removeAllViews()
         val st = stateMachine.state
@@ -416,6 +441,7 @@ internal class OnboardingCardWizardOverlay(
             OnboardingStep.HEIGHT -> buildHeightStep(contentHost, st.heightResizeActive)
             OnboardingStep.COMPLETE -> buildCompleteStep(contentHost, st)
         }
+        updateCardPositioning()
 
         if (animate && runCatching { ValueAnimator.areAnimatorsEnabled() }.getOrDefault(true)) {
             contentHost.alpha = 0f
@@ -877,31 +903,62 @@ internal class OnboardingCardWizardOverlay(
             return
         }
 
-        // Compact floating pill sitting right above the real draggable keyboard
-        val row = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val tipTv = TextView(context).apply {
-            text = "拖拉真實鍵盤邊緣調好按「確定」，完成後點右側繼續"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(p.appTextPrimary)
-            setLineSpacing(dp(1.5f).toFloat(), 1f)
-        }
-        val doneBtn = TextView(context).apply {
-            text = "繼續 →"
-            gravity = Gravity.CENTER
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(p.accentText)
-            minimumHeight = dp(38f)
-            setPadding(dp(14f), dp(8f), dp(14f), dp(8f))
+        // Guided focus card centered inside the dimmed backdrop above the real draggable keyboard
+        parent.addView(
+            TextView(context).apply {
+                text = "請直接拖拉下方鍵盤調整高度"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(p.appTextPrimary)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = dp(2f) }
+            },
+        )
+
+        val stepsBox = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
             background = GradientDrawable().apply {
-                cornerRadius = dp(999f).toFloat()
-                setColor(p.accentBg)
+                cornerRadius = dp(12f).toFloat()
+                setColor(p.appBg)
+                setStroke(dp(1f), p.appBorder)
             }
-            setOnClickListener {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = dp(10f)
+                bottomMargin = dp(12f)
+            }
+        }
+        val guideLines = listOf(
+            "① 上下拖拉下方紅框邊緣，調整到最順手的高度",
+            "② 調好後點鍵盤上的「確定」套用尺寸",
+            "③ 點下方按鈕結束引導並開始使用",
+        )
+        guideLines.forEachIndexed { idx, line ->
+            stepsBox.addView(
+                TextView(context).apply {
+                    text = line
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.8f)
+                    setTextColor(if (idx == 0) p.appTextPrimary else p.appTextSecondary)
+                    typeface = if (idx == 0) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                    setLineSpacing(dp(2f).toFloat(), 1f)
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    ).apply {
+                        if (idx > 0) topMargin = dp(4f)
+                    }
+                },
+            )
+        }
+        parent.addView(stepsBox)
+
+        parent.addView(
+            makePrimaryButton("調好了，完成設定 →") {
                 val gen = showGeneration
                 onFinishLiveHeightResize { latestHeightPct ->
                     if (!isShowing || gen != showGeneration) return@onFinishLiveHeightResize
@@ -909,44 +966,24 @@ internal class OnboardingCardWizardOverlay(
                     renderCurrentStep(animate = true)
                     onPlayChime(true, stateMachine.state.soundMuted)
                 }
-            }
-        }
-        val miniCloseBtn = TextView(context).apply {
-            text = "×"
-            gravity = Gravity.CENTER
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
-            typeface = Typeface.DEFAULT_BOLD
-            contentDescription = "關閉新手引導"
-            setTextColor(p.appTextSecondary)
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(p.appBg)
-                setStroke(dp(1f), p.appBorder)
-            }
-            setOnClickListener {
-                val wasLiveResize = stateMachine.state.heightResizeActive
-                stateMachine.dismissViaCancel()
-                if (wasLiveResize) {
-                    onFinishLiveHeightResize {}
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { bottomMargin = dp(6f) }
+            },
+        )
+        parent.addView(
+            makeSecondaryButton("不調整，直接完成") {
+                val gen = showGeneration
+                onFinishLiveHeightResize { latestHeightPct ->
+                    if (!isShowing || gen != showGeneration) return@onFinishLiveHeightResize
+                    stateMachine.confirmHeightAndFinish(latestHeightPct)
+                    renderCurrentStep(animate = true)
+                    onPlayChime(true, stateMachine.state.soundMuted)
                 }
-                dismiss(completed = stateMachine.state.completed, focusQuickTry = false)
-            }
-        }
-
-        row.addView(
-            tipTv,
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = dp(10f)
             },
         )
-        row.addView(
-            doneBtn,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                marginEnd = dp(6f)
-            },
-        )
-        row.addView(miniCloseBtn, LinearLayout.LayoutParams(dp(30f), dp(30f)))
-        parent.addView(row)
     }
 
     // -------------------------------------------------------------------------
