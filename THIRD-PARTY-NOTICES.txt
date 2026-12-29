@@ -552,15 +552,40 @@ Apache License
    limitations under the License.
 
 ================================================================================
-Component: FireRedASR2-CTC（FireRedTeam / 小紅書語音開源）
+Component: X-ASR-zh-en（SJTU / SII / Fudan / HUST 開源中英雙語語音模型）
 License:   Apache-2.0 License
-Copyright: Copyright (c) 2025-2026 FireRedTeam (Xiaohongshu Inc.)
-Homepage:  https://github.com/FireRedTeam/FireRedASR2S
+Copyright: Copyright (c) 2026 X-ASR Contributors (Gilgamesh-J/X-ASR)
+Homepage:  https://github.com/Gilgamesh-J/X-ASR
 --------------------------------------------------------------------------------
-FireRedASR2-CTC (exported to sherpa-onnx INT8 ONNX by k2-fsa / sherpa-onnx contributors)
-Copyright (c) 2025-2026 FireRedTeam (Xiaohongshu Inc.)
-Source: https://github.com/FireRedTeam/FireRedASR2S
-Model Package: https://huggingface.co/csukuangfj2/sherpa-onnx-fire-red-asr2-ctc-zh_en-int8-2026-02-25
+X-ASR-zh-en (Zipformer-Transducer with punctuation & casing, exported to sherpa-onnx INT8 ONNX)
+Copyright (c) 2026 X-ASR Contributors
+Source: https://github.com/Gilgamesh-J/X-ASR
+Model Package: https://huggingface.co/csukuangfj2/sherpa-onnx-x-asr-zipformer-transducer-zh-en-punct-int8-2026-06-03
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+
+（完整 Apache License 2.0 條款全文詳見本授權檔上方「sherpa-onnx ＆ k2-fsa Zipformer」區段。）
+
+================================================================================
+Component: Qwen3-ASR-0.6B（Alibaba Cloud / Qwen Team 開源多語語音模型）
+License:   Apache-2.0 License
+Copyright: Copyright (c) 2026 Alibaba Cloud / Qwen Team
+Homepage:  https://github.com/QwenLM/Qwen3-ASR
+--------------------------------------------------------------------------------
+Qwen3-ASR-0.6B (exported to sherpa-onnx INT8 ONNX by Wasser1462 / k2-fsa contributors)
+Copyright (c) 2026 Alibaba Cloud / Qwen Team
+Source: https://github.com/QwenLM/Qwen3-ASR
+Model Package: https://huggingface.co/csukuangfj2/sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.

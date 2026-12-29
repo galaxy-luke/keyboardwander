@@ -71,8 +71,8 @@ internal data class VoiceDiagSnapshot(
 internal object PerfMetricsFormatter {
 
     fun voiceEngineLabel(mode: Int): String = when (mode) {
-        KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC -> "中階 Zipformer-CTC"
-        KeyboardWanderPrefs.VOICE_FIRERED_CTC -> "旗艦 FireRedASR2-CTC"
+        KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC -> "中階 X-ASR 中英"
+        KeyboardWanderPrefs.VOICE_FIRERED_CTC -> "旗艦 Qwen3-ASR"
         KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM -> "Google 系統語音"
         else -> "未設定 ($mode)"
     }

@@ -48,9 +48,9 @@ class OnboardingWizardStateMachineTest {
         assertEquals(3, sm.state.stepIndexOneBased)
 
         // Q3 Choose offline voice background download -> Q4 Height
-        sm.chooseVoiceModel("旗艦 FireRedASR2-CTC（背景下載中）")
+        sm.chooseVoiceModel("中階 X-ASR 中英主力（背景下載中）")
         assertEquals(OnboardingStep.HEIGHT, sm.state.step)
-        assertEquals("旗艦 FireRedASR2-CTC（背景下載中）", sm.state.voiceChoiceLabel)
+        assertEquals("中階 X-ASR 中英主力（背景下載中）", sm.state.voiceChoiceLabel)
         assertEquals(4, sm.state.stepIndexOneBased)
 
         // Q4 Enter real live keyboard resize & confirm -> COMPLETE heart card
@@ -68,7 +68,7 @@ class OnboardingWizardStateMachineTest {
         assertEquals(4, summary.size)
         assertTrue(summary[0].contains("12 區"))
         assertTrue(summary[1].contains("初號機迷幻紫"))
-        assertTrue(summary[2].contains("FireRedASR2-CTC"))
+        assertTrue(summary[2].contains("X-ASR"))
         assertTrue(summary[3].contains("115%"))
     }
 

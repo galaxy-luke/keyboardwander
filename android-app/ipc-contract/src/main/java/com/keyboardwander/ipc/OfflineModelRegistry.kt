@@ -11,14 +11,16 @@ import java.io.File
  */
 object OfflineModelRegistry {
 
-    const val ZIPFORMER_CTC_DIR_REL = "models/zipformer-ctc-zh-2025"
-    const val FIRERED_CTC_DIR_REL = "models/firered-asr2-ctc-zh-en"
+    const val ZIPFORMER_CTC_DIR_REL = "models/x-asr-zh-en-punct-int8"
+    const val FIRERED_CTC_DIR_REL = "models/qwen3-asr-0.6b-int8"
 
     internal val LEGACY_MODEL_DIR_RELS = listOf(
         "models/whisper-base-int8",
         "models/zipformer-small-zh-en",
         "models/whisper-small-int8",
         "models/streaming-zipformer-zh-14m",
+        "models/zipformer-ctc-zh-2025",
+        "models/firered-asr2-ctc-zh-en",
     )
 
     private const val DIR_CACHE_TTL_NS = 15_000_000_000L
@@ -78,18 +80,30 @@ object OfflineModelRegistry {
 
     fun isValidZipformerCtcDir(dir: File): Boolean {
         if (!dir.isDirectory) return false
-        val model = File(dir, "model.int8.onnx")
+        val enc = File(dir, "encoder-epoch-99-avg-1.int8.onnx")
+        val dec = File(dir, "decoder-epoch-99-avg-1.onnx")
+        val join = File(dir, "joiner-epoch-99-avg-1.int8.onnx")
         val tok = File(dir, "tokens.txt")
-        return model.isFile && model.length() > 1024L &&
+        return enc.isFile && enc.length() > 1024L &&
+            dec.isFile && dec.length() > 1024L &&
+            join.isFile && join.length() > 1024L &&
             tok.isFile && tok.length() > 128L
     }
 
     fun isValidFireRedCtcDir(dir: File): Boolean {
         if (!dir.isDirectory) return false
-        val model = File(dir, "model.int8.onnx")
-        val tok = File(dir, "tokens.txt")
-        return model.isFile && model.length() > 1024L &&
-            tok.isFile && tok.length() > 128L
+        val conv = File(dir, "conv_frontend.onnx")
+        val enc = File(dir, "encoder.int8.onnx")
+        val dec = File(dir, "decoder.int8.onnx")
+        val merges = File(dir, "tokenizer/merges.txt")
+        val vocab = File(dir, "tokenizer/vocab.json")
+        val tokCfg = File(dir, "tokenizer/tokenizer_config.json")
+        return conv.isFile && conv.length() > 1024L &&
+            enc.isFile && enc.length() > 1024L &&
+            dec.isFile && dec.length() > 1024L &&
+            merges.isFile && merges.length() > 128L &&
+            vocab.isFile && vocab.length() > 128L &&
+            tokCfg.isFile && tokCfg.length() > 16L
     }
 
     fun isZipformerCtcReady(context: Context): Boolean = resolveZipformerCtcDir(context) != null
@@ -146,10 +160,10 @@ object OfflineModelRegistry {
     }
 
     fun engineDisplayName(engineMode: Int): String = when (engineMode) {
-        KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC -> "Zipformer-CTC 中階中文包 (~350 MB)"
-        KeyboardWanderPrefs.VOICE_FIRERED_CTC -> "FireRedASR2-CTC 旗艦中英包 (~740 MB)"
+        KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC -> "X-ASR 中英主力包 (~168 MB)"
+        KeyboardWanderPrefs.VOICE_FIRERED_CTC -> "Qwen3-ASR 旗艦多語包 (~941 MB)"
         KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM -> "系統／Google 線上語音服務（由用戶自主開啟）"
-        else -> "Zipformer-CTC 中階中文包 (~350 MB)"
+        else -> "X-ASR 中英主力包 (~168 MB)"
     }
 
     /** Compact pill badge label shared across IME quick-switch confirmation UI. */
@@ -170,9 +184,9 @@ object OfflineModelRegistry {
 
     /** Explicit user-facing engine label shown on confirm buttons and active-state banners. */
     fun engineConfirmLabel(engineMode: Int): String = when (engineMode) {
-        KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC -> "離線語音（Zipformer-CTC 中階中文）"
-        KeyboardWanderPrefs.VOICE_FIRERED_CTC -> "離線語音（FireRedASR2 旗艦中英）"
+        KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC -> "離線語音（X-ASR 中英主力）"
+        KeyboardWanderPrefs.VOICE_FIRERED_CTC -> "離線語音（Qwen3-ASR 旗艦多語）"
         KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM -> "Google 系統語音"
-        else -> "離線語音（Zipformer-CTC 中階中文）"
+        else -> "離線語音（X-ASR 中英主力）"
     }
 }

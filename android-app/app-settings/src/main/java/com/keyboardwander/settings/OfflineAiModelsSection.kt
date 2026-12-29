@@ -117,7 +117,7 @@ class OfflineAiModelsSection(
             text = buildString {
                 append("• 資料安全第一性原則（預設完全離線）：App 預設不進行任何線上語音傳輸，您可以選擇下方 100% 完全離線語音，飛航模式也能隨時語音輸入。\n")
                 append("• 連線服務僅限 Google 系統語音：除您手動點擊下載離線模型包外，語音辨識連線服務僅限於您依個人需求「自主開啟系統／Google 線上語音辨識」時由 Google 系統服務處理，未開啟前絕不觸發連線。\n")
-                append("• 官方開源來源＋512-bit 驗證：提供兩款 Apache-2.0 官方開源離線語音包（HuggingFace k2-fsa / sherpa-onnx：中階 Zipformer-CTC 2025 ~350 MB ／ 旗艦 FireRedASR2-CTC ~740 MB），強制 HTTPS ＋ SHA-512 雜湊驗證，竄改 1 bit 即拒收。\n")
+                append("• 官方開源來源＋512-bit 驗證：提供兩款 Apache-2.0 官方開源離線語音包（HuggingFace k2-fsa / sherpa-onnx：中階 X-ASR-zh-en ~168 MB ／ 旗艦 Qwen3-ASR-0.6B ~941 MB），強制 HTTPS ＋ SHA-512 雜湊驗證，竄改 1 bit 即拒收。\n")
                 append("• 鍵盤實體斷網＋記憶體即時歸零：鍵盤進程 (:ime) 實體 0 網路權限，離線音訊辨識完立即原生 C++ 歸零抹除不落盤；密碼欄與金融裝甲自動停用所有語音。")
             }
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
@@ -149,14 +149,14 @@ class OfflineAiModelsSection(
 
         zipformerCtcStatusPill = addModelStatusRow(
             parent = parent,
-            title = "中階 · Zipformer-CTC 中文主力 (~350 MB)",
-            subtitle = "Apache-2.0 · 優勢：純中文準度高、完全零幻覺、CPU 推論快且較省 RAM（預設）",
+            title = "中階 · X-ASR 中英主力 (~168 MB)",
+            subtitle = "Apache-2.0 · 優勢：中英混說極準、自動標點大小寫、零幻覺極速省電（全機型預設推薦）",
         ) { handleVoicePackAction(VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH) }
 
         fireRedCtcStatusPill = addModelStatusRow(
             parent = parent,
-            title = "旗艦 · FireRedASR2-CTC 高精中英 (~740 MB)",
-            subtitle = "Apache-2.0 · 優勢：中英夾雜與抗口音最強、工業級零幻覺",
+            title = "旗艦 · Qwen3-ASR 多語台語 (~941 MB)",
+            subtitle = "Apache-2.0 · 優勢：中英混說、台語／粵語與多國口音、精準英文格式（建議 12 GB RAM 以上）",
         ) { handleVoicePackAction(VoiceModelDownloader.Pack.FIRERED_ASR2_CTC) }
 
         hwStatusPill = addModelStatusRow(
@@ -210,14 +210,14 @@ class OfflineAiModelsSection(
 
         zipformerCtcActionBtn = AdvancedSectionUi.makePrimaryButton(
             context = activity,
-            label = "安全下載 Zipformer-CTC 中階中文包 (~350 MB)",
+            label = "安全下載 X-ASR 中英主力包 (~168 MB)",
             themeAppliers = themeAppliers,
         ) {
             handleVoicePackAction(VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH)
         }
         fireRedCtcActionBtn = AdvancedSectionUi.makeSecondaryButton(
             context = activity,
-            label = "安全下載 FireRedASR2-CTC 旗艦中英包 (~740 MB)",
+            label = "安全下載 Qwen3-ASR 旗艦多語包 (~941 MB)",
             icon = null,
             themeAppliers = themeAppliers,
             initialPalette = activePalette,
@@ -233,8 +233,8 @@ class OfflineAiModelsSection(
             context = activity,
             parent = parent,
             options = listOf(
-                KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC to "中階 · Zipformer-CTC 中文主力（~350 MB｜優勢：純中文準度高、零幻覺、省電輕量）",
-                KeyboardWanderPrefs.VOICE_FIRERED_CTC to "旗艦 · FireRedASR2-CTC 高精中英（~740 MB｜優勢：中英夾雜與抗口音最強、零幻覺）",
+                KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC to "中階 · X-ASR 中英主力（~168 MB｜優勢：中英混說極準、自動標點、零幻覺極速省電）",
+                KeyboardWanderPrefs.VOICE_FIRERED_CTC to "旗艦 · Qwen3-ASR 多語台語（~941 MB｜優勢：中英混說、台語／多國口音，建議 12 GB RAM 以上）",
                 KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM to "系統／Google 線上語音（須自主開啟，僅語音串流交由 Google 系統服務處理）",
             ),
             selectedId = currentPrefs.voiceEngineMode,
@@ -251,7 +251,7 @@ class OfflineAiModelsSection(
                             .setTitle("此裝置缺少系統／Google 語音辨識服務")
                             .setMessage(
                                 "本機目前未偵測到可用的 Android RecognitionService（例如未安裝 Google App 或系統未內建語音辨識服務）。\n\n" +
-                                    "建議使用本 App 內建的 2 款 100% 離線語音包（Zipformer-CTC 2025 / FireRedASR2-CTC），飛航模式也能隨時語音轉文字；或先於系統安裝 Google App 並開啟語音服務。",
+                                    "建議使用本 App 內建的 2 款 100% 離線語音包（X-ASR-zh-en / Qwen3-ASR-0.6B），飛航模式也能隨時語音轉文字；或先於系統安裝 Google App 並開啟語音服務。",
                             )
                             .setPositiveButton("知道了", null)
                             .create()
@@ -976,7 +976,7 @@ class OfflineAiModelsSection(
             context = activity,
             parent = parent,
             title = "開啟語音口說符號判斷（預設關閉）",
-            subtitle = "唸出「逗號、句號、換行」或自訂語詞時自動轉符號（中階／旗艦離線語音引擎皆不自動加標點，開啟本項即可口說輸入標點）",
+            subtitle = "唸出「逗號、句號、換行」或自訂語詞時額外轉成符號（X-ASR 與 Qwen3-ASR 皆已內建自動標點，若希望口說精準控制換行或自訂符號可開啟本項）",
             initial = currentPrefs.voiceSpokenPunctuationEnabled,
             themeAppliers = themeAppliers,
         ) { on ->
@@ -1246,9 +1246,9 @@ class OfflineAiModelsSection(
         zipformerCtcActionBtn.isEnabled = !busy
         zipformerCtcActionBtn.alpha = if (busy) 0.55f else 1.0f
         zipformerCtcActionBtn.text = when {
-            activePack == VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH -> "正在 HTTPS 下載並校驗 Zipformer-CTC…"
-            zCtcReady -> "刪除 Zipformer-CTC 已下載檔案 (~350 MB)"
-            else -> "安全下載 Zipformer-CTC 中階中文包 (~350 MB)"
+            activePack == VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH -> "正在 HTTPS 下載並校驗 X-ASR…"
+            zCtcReady -> "刪除 X-ASR 已下載檔案 (~168 MB)"
+            else -> "安全下載 X-ASR 中英主力包 (~168 MB)"
         }
         val zCtcWarn = zCtcReady && activePack != VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH
         zipformerCtcActionBtn.setTextColor(if (zCtcWarn) p.warnText else p.accentText)
@@ -1260,9 +1260,9 @@ class OfflineAiModelsSection(
         fireRedCtcActionBtn.isEnabled = !busy
         fireRedCtcActionBtn.alpha = if (busy) 0.55f else 1.0f
         fireRedCtcActionBtn.text = when {
-            activePack == VoiceModelDownloader.Pack.FIRERED_ASR2_CTC -> "正在 HTTPS 下載並校驗 FireRedASR2-CTC…"
-            fCtcReady -> "刪除 FireRedASR2-CTC 已下載檔案 (~740 MB)"
-            else -> "安全下載 FireRedASR2-CTC 旗艦中英包 (~740 MB)"
+            activePack == VoiceModelDownloader.Pack.FIRERED_ASR2_CTC -> "正在 HTTPS 下載並校驗 Qwen3-ASR…"
+            fCtcReady -> "刪除 Qwen3-ASR 已下載檔案 (~941 MB)"
+            else -> "安全下載 Qwen3-ASR 旗艦多語包 (~941 MB)"
         }
         val fCtcWarn = fCtcReady && activePack != VoiceModelDownloader.Pack.FIRERED_ASR2_CTC
         fireRedCtcActionBtn.setTextColor(if (fCtcWarn) p.warnText else p.appTextPrimary)

@@ -1502,14 +1502,14 @@ class BasicSettingsSection(
 
         formatTitleSubtitle(
             zipformerCtcRowLabel,
-            "中階 · 中文主力版 (~350 MB)",
-            "Apache-2.0 · Zipformer-CTC 2025｜純中文準度高、零幻覺、省電輕量（建議 6 GB RAM 以下機型優先安裝）",
+            "中階 · X-ASR 極速中英版 (~168 MB)",
+            "Apache-2.0 · X-ASR-zh-en｜中英混說極準、自動標點大小寫、零幻覺極速省電（全機型推薦）",
             p,
         )
         formatTitleSubtitle(
             fireRedCtcRowLabel,
-            "旗艦 · 高精中英版 (~740 MB)",
-            "Apache-2.0 · FireRedASR2-CTC｜中英夾雜與抗口音最強、零幻覺（執行約佔 820 MB RAM，建議 8 GB RAM 以上安裝）",
+            "旗艦 · Qwen3-ASR 多語台語版 (~941 MB)",
+            "Apache-2.0 · Qwen3-ASR-0.6B｜支援中英混說、台語／粵語與多國口音（建議 12 GB RAM 以上安裝）",
             p,
         )
 

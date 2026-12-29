@@ -841,13 +841,13 @@ internal class OnboardingCardWizardOverlay(
 
         addPackOption(
             pack = VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH,
-            ramBadge = "6 GB RAM 以下推薦 · 純中文最省記憶體、速度快",
-            highlight = false,
+            ramBadge = "全機型首選推薦 · 僅 ~168 MB、中英混說極準＋自動標點、極速省電",
+            highlight = true,
         )
         addPackOption(
             pack = VoiceModelDownloader.Pack.FIRERED_ASR2_CTC,
-            ramBadge = "8 GB RAM 以上推薦 · 中英夾雜最強（執行約佔 820 MB）",
-            highlight = true,
+            ramBadge = "12 GB RAM 以上旗艦推薦 · 支援中英混說、台語／粵語與多國口音",
+            highlight = false,
         )
 
         parent.addView(

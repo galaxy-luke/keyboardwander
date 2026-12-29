@@ -82,7 +82,7 @@ class VoiceModelPromptPanelView(context: Context) : LinearLayout(context) {
         )
 
         missingBadgeTv = TextView(context).apply {
-            text = "缺少模型：Zipformer-CTC 中階中文包 (~350 MB)"
+            text = "缺少模型：X-ASR 中英主力包 (~168 MB)"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(9f), dp(4f), dp(9f), dp(4f))
@@ -98,7 +98,7 @@ class VoiceModelPromptPanelView(context: Context) : LinearLayout(context) {
         trustBodyTv = TextView(context).apply {
             text = buildString {
                 append("資料安全第一性原則（App 預設完全離線）：\n")
-                append("• 提供兩款 100% 離線語音包：中階「Zipformer-CTC 中文主力 (~350 MB)」（Apache-2.0，純中文零幻覺、省電輕量，建議 6 GB RAM 以下機型優先安裝）與旗艦「FireRedASR2-CTC 高精中英 (~740 MB)」（Apache-2.0，中英夾雜與抗口音最強、執行約佔 820 MB RAM，建議 8 GB RAM 以上安裝）。\n")
+                append("• 提供兩款 100% 離線語音包：中階「X-ASR 中英主力 (~168 MB)」（Apache-2.0，中英混說極準、自動標點大小寫、零幻覺極速省電，全機型優先推薦）與旗艦「Qwen3-ASR 多語台語 (~941 MB)」（Apache-2.0，支援中英混說、台語／粵語與多國口音，建議 12 GB RAM 以上安裝）。\n")
                 append("• 來源為 HuggingFace k2-fsa / sherpa-onnx 官方開源庫，強制 HTTPS ＋ 512-bit SHA-512 驗證，下載後鍵盤進程實體 0 網路權限。\n")
                 append("• 即時抹除＋硬體加密：音訊辨識完立即原生 C++ 歸零抹除不落盤，密碼欄自動停用語音。\n")
                 append("• 連線服務邊界：若您沒有下載離線包，或有特殊需求，亦可自主點擊下方改用系統內建「Google 線上語音辨識」（僅此項目由 Google 系統語音服務處理）。")

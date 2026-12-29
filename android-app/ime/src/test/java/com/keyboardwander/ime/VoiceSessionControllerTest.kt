@@ -332,13 +332,30 @@ class VoiceSessionControllerTest {
         assertEquals(2, transport.unbindCalls)
     }
 
+    private fun seedXAsrDir(tempRoot: File) {
+        val zDir = File(tempRoot, OfflineModelRegistry.ZIPFORMER_CTC_DIR_REL).apply { mkdirs() }
+        File(zDir, "encoder-epoch-99-avg-1.int8.onnx").writeBytes(ByteArray(2048) { 1 })
+        File(zDir, "decoder-epoch-99-avg-1.onnx").writeBytes(ByteArray(2048) { 1 })
+        File(zDir, "joiner-epoch-99-avg-1.int8.onnx").writeBytes(ByteArray(2048) { 1 })
+        File(zDir, "tokens.txt").writeText("0 a\n".repeat(64))
+    }
+
+    private fun seedQwen3AsrDir(tempRoot: File) {
+        val qDir = File(tempRoot, OfflineModelRegistry.FIRERED_CTC_DIR_REL).apply { mkdirs() }
+        File(qDir, "conv_frontend.onnx").writeBytes(ByteArray(2048) { 2 })
+        File(qDir, "encoder.int8.onnx").writeBytes(ByteArray(2048) { 2 })
+        File(qDir, "decoder.int8.onnx").writeBytes(ByteArray(2048) { 2 })
+        val tokDir = File(qDir, "tokenizer").apply { mkdirs() }
+        File(tokDir, "merges.txt").writeText("a b\n".repeat(64))
+        File(tokDir, "vocab.json").writeText("{\"a\":0" + ",\"k0\":1".repeat(32) + "}")
+        File(tokDir, "tokenizer_config.json").writeText("{\"model_max_length\":1024}")
+    }
+
     @Test
     fun prewarmBindingUpgradesToImportantWithoutDroppingServiceBeforeBind() {
         val tempRoot = Files.createTempDirectory("fk_voice_prewarm_test").toFile()
         try {
-            val zDir = File(tempRoot, OfflineModelRegistry.ZIPFORMER_CTC_DIR_REL).apply { mkdirs() }
-            File(zDir, "model.int8.onnx").writeBytes(ByteArray(2048) { 1 })
-            File(zDir, "tokens.txt").writeText("0 a\n".repeat(64))
+            seedXAsrDir(tempRoot)
 
             val ctx = FakeOfflineContext(tempRoot)
             val svc = FakeVoiceService { _, _, _ -> true }
@@ -595,9 +612,7 @@ class VoiceSessionControllerTest {
     private fun withFakeHybridContext(block: (FakeOfflineContext) -> Unit) {
         val tempRoot = Files.createTempDirectory("fk_voice_offline_test").toFile()
         try {
-            val fireRedDir = File(tempRoot, OfflineModelRegistry.FIRERED_CTC_DIR_REL).apply { mkdirs() }
-            File(fireRedDir, "model.int8.onnx").writeBytes(ByteArray(2048) { 1 })
-            File(fireRedDir, "tokens.txt").writeText("0 a\n".repeat(64))
+            seedQwen3AsrDir(tempRoot)
 
             block(FakeOfflineContext(tempRoot))
         } finally {
@@ -686,9 +701,7 @@ class VoiceSessionControllerTest {
             assertEquals(VoiceContract.STATE_IDLE, ctrlMissing.state)
             assertEquals(1, hostMissing.missingCalls)
 
-            val zDir = File(tempRoot, OfflineModelRegistry.ZIPFORMER_CTC_DIR_REL).apply { mkdirs() }
-            File(zDir, "model.int8.onnx").writeBytes(ByteArray(2048) { 1 })
-            File(zDir, "tokens.txt").writeText("0 a\n".repeat(64))
+            seedXAsrDir(tempRoot)
 
             var capturedNonce = 0L
             var capturedCb: IVoiceCallback? = null
@@ -730,12 +743,8 @@ class VoiceSessionControllerTest {
     fun prewarmSkipsFireRedAndAllowsZipformerWithinThreeMinutes() {
         val tempRoot = Files.createTempDirectory("fk_voice_prewarm_policy_test").toFile()
         try {
-            val fDir = File(tempRoot, OfflineModelRegistry.FIRERED_CTC_DIR_REL).apply { mkdirs() }
-            File(fDir, "model.int8.onnx").writeBytes(ByteArray(2048) { 2 })
-            File(fDir, "tokens.txt").writeText("0 a\n".repeat(64))
-            val zDir = File(tempRoot, OfflineModelRegistry.ZIPFORMER_CTC_DIR_REL).apply { mkdirs() }
-            File(zDir, "model.int8.onnx").writeBytes(ByteArray(2048) { 1 })
-            File(zDir, "tokens.txt").writeText("0 a\n".repeat(64))
+            seedQwen3AsrDir(tempRoot)
+            seedXAsrDir(tempRoot)
 
             val ctx = FakeOfflineContext(tempRoot)
             val svc = FakeVoiceService { _, _, _ -> true }
@@ -772,9 +781,7 @@ class VoiceSessionControllerTest {
     fun emptyFinalClearsPartialAndStaleUtteranceIdIsDropped() {
         val tempRoot = Files.createTempDirectory("fk_voice_clear_partial_test").toFile()
         try {
-            val zDir = File(tempRoot, OfflineModelRegistry.ZIPFORMER_CTC_DIR_REL).apply { mkdirs() }
-            File(zDir, "model.int8.onnx").writeBytes(ByteArray(2048) { 1 })
-            File(zDir, "tokens.txt").writeText("0 a\n".repeat(64))
+            seedXAsrDir(tempRoot)
 
             var capturedNonce = 0L
             var capturedCb: IVoiceCallback? = null
@@ -812,9 +819,7 @@ class VoiceSessionControllerTest {
     fun manualStopPausedStateClosesToIdleSoTopToolbarAndClipboardRestore() {
         val tempRoot = Files.createTempDirectory("fk_voice_manual_stop_test").toFile()
         try {
-            val zDir = File(tempRoot, OfflineModelRegistry.ZIPFORMER_CTC_DIR_REL).apply { mkdirs() }
-            File(zDir, "model.int8.onnx").writeBytes(ByteArray(2048) { 1 })
-            File(zDir, "tokens.txt").writeText("0 a\n".repeat(64))
+            seedXAsrDir(tempRoot)
 
             var capturedNonce = 0L
             var capturedCb: IVoiceCallback? = null

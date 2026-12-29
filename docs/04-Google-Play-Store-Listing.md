@@ -22,8 +22,8 @@
   > • **兩岸詞彙繁簡互轉**：工具列一鍵 `[繁 / 簡]`，內建 OpenCC 兩岸慣用詞轉換（軟體 ↔ 软件）。
   > • **高效率神級手勢**：空白鍵左右滑移游標、退格鍵左滑整詞刪除、8 向十字盲撥快捷盤、SwiftKey 風格鍵盤現場拖拉調高度、無段大字體與 22 套精選深淺主題（WCAG AA 對比）。
   >
-  > **【資料安全第一性原則：預設 4 階離線語音，亦可自主開啟 Google 系統語音】**
-  > • **完全離線 4 階單引擎語音包（預設原則）**：可選下載 Apache-2.0 Streaming Zipformer-zh-14M（~25 MB 串流即時跳字）、Zipformer-CTC（極速中文零幻覺）、MIT Whisper-small（標點多語）與 Apache-2.0 FireRedASR2-CTC（旗艦中英），搭配 10 組收音膠囊配色、口語標點與 Silero VAD 降噪；辨識完畢原生記憶體立即歸零，飛航模式也能用。
+  > **【資料安全第一性原則：預設雙款離線語音，亦可自主開啟 Google 系統語音】**
+  > • **完全離線雙款單引擎語音包（預設原則）**：可選下載 Apache-2.0 **X-ASR 中英主力**（~168 MB，極速中英混說＋自動標點與大小寫、零幻覺）與 **Qwen3-ASR 旗艦多語**（~941 MB，中英混說＋多語／台語／粵語，建議 12 GB+ RAM），搭配 OpenCC 自動轉台灣繁體、10 組收音膠囊配色、口語標點與 Silero VAD 降噪；辨識完畢原生記憶體立即歸零，飛航模式也能用。
   > • **自主選用 Google 系統線上語音**：若您不想下載模型或需要系統雲端詞庫，亦可依需求於設定自主開啟「系統／Google 語音服務」；僅於您主動啟用該模式時才會由 Android 系統語音服務連線辨識，其餘時候保持離線。
   > • **全螢幕離線草書手寫 ＆ 即時雙語翻譯**：選配下載模型後飛航模式即可使用，生僻字手寫自動標註注音讀音。
   >
@@ -35,19 +35,20 @@
   > • **AES-256 本地加密個人字典 ＆ 零帳號換機備份**：使用 SQLCipher + 硬體 KeyStore（StrongBox / TEE）加密；匯出 `.keyboardwanderbak` 採 Argon2id + XChaCha20-Poly1305 端對端加密（含個人自造詞）。
   > • **認證來源 ＋ 抗量子雙簽章核驗**：離線套件皆經 512-bit BLAKE3 / SHA-512 完整性雜湊與 Ed25519 ＋ NIST FIPS 204 ML-DSA-65 抗量子雙簽章驗證。
 
-### 本次版本更新日誌（What's New — `v1.5.67 / versionCode 146`）
+### 本次版本更新日誌（What's New — `v1.5.68 / versionCode 147`）
 
 **繁體中文（`zh-TW`，500 字內）**：
-> • 36 點觸控校正精靈新增狀態保存，旋轉螢幕或切換視窗不再遺失校正進度。
-> • 個人字典來源合併升級為雙向保護：外部匯入的詞彙若曾被自動收錄，會自動升格為外部詞，點擊「清除自動收錄詞」時不再誤刪。
-> • 強化雲端更新雙雜湊完整性驗證（強制同時校驗 SHA-512 與 BLAKE3-512）與本地診斷記錄抗損毀隔離。
-> • 延續 v1.5.66 注音「ㄇㄜ」邊界重力救援與 v1.5.65 候選字列震動・音效・水波紋三感回饋。
+> • 離線語音雙引擎全面升級（Apache-2.0，支援 OpenCC 自動轉台灣繁體）：
+>   - 中階主力改為「X-ASR 中英主力 (~168 MB)」：體積減半、極速零幻覺，中英混說準度大幅提升並內建自動標點與英文大小寫。
+>   - 旗艦多語改為「Qwen3-ASR 旗艦多語 (~941 MB)」：強化中英混說與多語／台語／粵語辨識（建議 12 GB+ RAM）。
+> • 升級後自動回收舊版語音模型空間，支援巢狀 tokenizer 檔案安全原子搬移與 512-bit 本機雙雜湊核驗。
+> • 延續 v1.5.67 觸控校正旋轉保存、外部詞庫防誤刪保護與雲端雙雜湊驗簽。
 
 **English (`en-US`, 500 chars max)**:
-> • Preserved 36-point touch bias calibration progress across screen rotations and configuration changes.
-> • Upgraded user dictionary source merge to protect externally imported phrases from "Clear auto-learned phrases".
-> • Enforced mandatory dual-hash (SHA-512 + BLAKE3-512) verification for cloud updates and isolated malformed diagnostic records.
-> • Builds on v1.5.66 Zhuyin ㄇ→ㄜ edge gravity and v1.5.65 candidate-bar haptic/sound/ripple feedback.
+> • Major offline voice ASR upgrade (Apache-2.0, with automatic OpenCC Traditional Chinese conversion):
+>   - Mid/default engine upgraded to X-ASR zh-en (~168 MB): half the size, ultra-fast zero-hallucination code-switching with built-in punctuation and casing.
+>   - Flagship engine upgraded to Qwen3-ASR 0.6B (~941 MB): stronger zh-en code-switching plus multilingual/Taiwanese/Cantonese support (12 GB+ RAM recommended).
+> • Automatically reclaims retired voice packs and verifies nested tokenizer files with SHA-512 & BLAKE3-512.
 
 ### English (`en-US`)
 - **App Name**: `Keyboard-Wander`

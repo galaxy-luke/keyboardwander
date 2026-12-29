@@ -48,7 +48,7 @@ class PerfMetricsFormatterTest {
         assertTrue(text.contains("24.5 MB"))
         assertTrue(text.contains("詞包：2 個 · 熱修：已套用 · N-gram：已載入 (62.5%) · 風格：書面正式"))
         assertTrue(text.contains("SQLCipher 加密 (StrongBox)"))
-        assertTrue(text.contains("旗艦 FireRedASR2-CTC"))
+        assertTrue(text.contains("旗艦 Qwen3-ASR"))
         assertTrue(text.contains("TTFT：1716 ms"))
         assertTrue(text.contains("RTF：0.20×"))
         assertTrue(text.contains("PSS 1024.0 MB · Dirty 900.0 MB"))
@@ -83,7 +83,7 @@ class PerfMetricsFormatterTest {
             vaultMounted = true,
             vaultHwTier = "TEE",
         )
-        assertTrue(text.contains("中階 Zipformer-CTC"))
+        assertTrue(text.contains("中階 X-ASR 中英"))
         assertTrue(text.contains("異常 [OOM]（累計 2） · commit:OOM:OutOfMemoryError"))
     }
 

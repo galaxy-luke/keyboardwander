@@ -51,13 +51,13 @@ class VoiceEngineSwitchPanelView(context: Context) : LinearLayout(context) {
     private val choices = listOf(
         EngineChoice(
             KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC,
-            "中階 · Zipformer-CTC 中文主力 (~350 MB)",
-            "100% 離線 · 純中文準度高、零幻覺、省電輕量（預設）",
+            "中階 · X-ASR 中英主力 (~168 MB)",
+            "100% 離線 · 中英混說極準、自動標點、零幻覺極速省電（推薦）",
         ),
         EngineChoice(
             KeyboardWanderPrefs.VOICE_FIRERED_CTC,
-            "旗艦 · FireRedASR2 高精中英 (~740 MB)",
-            "100% 離線 · 中英夾雜與抗口音最強、零幻覺",
+            "旗艦 · Qwen3-ASR 多語台語 (~941 MB)",
+            "100% 離線 · 中英混說、台語／粵語與多國口音（建議 12 GB RAM 以上）",
         ),
         EngineChoice(
             KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM,

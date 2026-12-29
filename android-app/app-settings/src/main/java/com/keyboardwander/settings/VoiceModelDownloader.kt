@@ -50,52 +50,88 @@ object VoiceModelDownloader {
         val files: List<VerifiedFile>,
     ) {
         ZIPFORMER_CTC_ZH(
-            id = "zipformer_ctc",
-            displayName = "Zipformer-CTC 中階中文",
-            tierLabel = "中階 · 中文主力",
-            approxMb = 350,
+            id = "x_asr_zh_en",
+            displayName = "X-ASR 中英主力",
+            tierLabel = "中階 · 極速中英",
+            approxMb = 168,
             engineMode = KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC,
-            licenseLabel = "Apache-2.0 · 零幻覺極速",
-            advantageText = "優勢：純中文準度高、完全零幻覺、省電輕量｜建議 6 GB RAM 以下（含 4–6 GB 機型）或純中文用戶優先安裝（預設）",
+            licenseLabel = "Apache-2.0 · 零幻覺極速中英",
+            advantageText = "優勢：中英混說準度極高、內建自動標點與英文大小寫、完全零幻覺、極速省電｜體積僅 ~168 MB，全機型優先推薦（預設）",
             destRelDir = OfflineModelRegistry.ZIPFORMER_CTC_DIR_REL,
-            totalBytes = 367_074_356L + 13_366L,
+            totalBytes = 161_744_450L + 11_309_084L + 2_581_422L + 58_806L,
             files = listOf(
                 VerifiedFile(
-                    name = "model.int8.onnx",
-                    url = "https://huggingface.co/csukuangfj/sherpa-onnx-zipformer-ctc-zh-int8-2025-07-03/resolve/main/model.int8.onnx",
-                    expectedBytes = 367_074_356L,
-                    sha512Hex = "87ea836a79be78b67e3873ab24ef9abfec71f5daad85fa3d8c3b1c5e30b2a4e3c58f418404f1a5fcd5ffd090d70470ede51e2d183e58b7ea9cd113e1acbc583d",
+                    name = "encoder-epoch-99-avg-1.int8.onnx",
+                    url = "https://huggingface.co/csukuangfj2/sherpa-onnx-x-asr-zipformer-transducer-zh-en-punct-int8-2026-06-03/resolve/main/encoder-epoch-99-avg-1.int8.onnx",
+                    expectedBytes = 161_744_450L,
+                    sha512Hex = "96c4f42fd7802907eb52349c08f77c827cc9717cd537e1f143ea27080832f4331e2f4a4bed63eba385bcfd30a1f5d4d4c0fa3aa74cd547c22596404cd7f147b6",
+                ),
+                VerifiedFile(
+                    name = "decoder-epoch-99-avg-1.onnx",
+                    url = "https://huggingface.co/csukuangfj2/sherpa-onnx-x-asr-zipformer-transducer-zh-en-punct-int8-2026-06-03/resolve/main/decoder-epoch-99-avg-1.onnx",
+                    expectedBytes = 11_309_084L,
+                    sha512Hex = "cf64d7b3514eca2c5ce9a4e84d05c9cb41922eb329d5e5791198ded8f8b939fb2a02ceefaec9f88a49e8b65adc616c69a1f5a7f61d0bb9aa6f79aa1373f9fb1d",
+                ),
+                VerifiedFile(
+                    name = "joiner-epoch-99-avg-1.int8.onnx",
+                    url = "https://huggingface.co/csukuangfj2/sherpa-onnx-x-asr-zipformer-transducer-zh-en-punct-int8-2026-06-03/resolve/main/joiner-epoch-99-avg-1.int8.onnx",
+                    expectedBytes = 2_581_422L,
+                    sha512Hex = "35899061e5aaae1f09731333fc2e04e411c03e18bfd336bc8a983263bd72624dc3027577ed28dd4e99129013bfde1208f42f10f730f94dfa74399a0cae6c2c24",
                 ),
                 VerifiedFile(
                     name = "tokens.txt",
-                    url = "https://huggingface.co/csukuangfj/sherpa-onnx-zipformer-ctc-zh-int8-2025-07-03/resolve/main/tokens.txt",
-                    expectedBytes = 13_366L,
-                    sha512Hex = "b5edf75bccedecb7c52d03016ad830de7c9e911fce21e066b97d6063247c9ddc5632cf2bd9864927953811754b4968e9e82b35b0ee4c823547c76d03490db38d",
+                    url = "https://huggingface.co/csukuangfj2/sherpa-onnx-x-asr-zipformer-transducer-zh-en-punct-int8-2026-06-03/resolve/main/tokens.txt",
+                    expectedBytes = 58_806L,
+                    sha512Hex = "34477f7fdc0db246f09efb0d962f88bce797f451c12fe4b90117441768758edb580a8001bf7d492402b7e17973bd5707fd4af009c96fa0292b2adc38375d270e",
                 ),
             ),
         ),
         FIRERED_ASR2_CTC(
-            id = "firered_ctc",
-            displayName = "FireRedASR2-CTC 旗艦中英",
-            tierLabel = "旗艦 · 高精中英",
-            approxMb = 740,
+            id = "qwen3_asr_06b",
+            displayName = "Qwen3-ASR 旗艦多語",
+            tierLabel = "旗艦 · 多語台語",
+            approxMb = 941,
             engineMode = KeyboardWanderPrefs.VOICE_FIRERED_CTC,
-            licenseLabel = "Apache-2.0 · 旗艦高精度",
-            advantageText = "優勢：中英夾雜與抗口音準度最強、工業級零幻覺｜執行需約 820 MB RAM，建議 8 GB RAM 以上機型安裝",
+            licenseLabel = "Apache-2.0 · 旗艦 LLM 語音",
+            advantageText = "優勢：支援中英混說、台語／粵語與多國口音、精準英文大小寫與數字格式｜建議 12 GB RAM 以上旗艦機安裝",
             destRelDir = OfflineModelRegistry.FIRERED_CTC_DIR_REL,
-            totalBytes = 775_861_420L + 79_172L,
+            totalBytes = 44_148_281L + 182_491_662L + 755_914_231L + 1_671_853L + 2_776_833L + 12_487L,
             files = listOf(
                 VerifiedFile(
-                    name = "model.int8.onnx",
-                    url = "https://huggingface.co/csukuangfj2/sherpa-onnx-fire-red-asr2-ctc-zh_en-int8-2026-02-25/resolve/main/model.int8.onnx",
-                    expectedBytes = 775_861_420L,
-                    sha512Hex = "3c53334476493476aa68158c2585b3208b2c7453ef39922e2a6eaebf24a34d0e8d46563472b7a30f14717c9c0ccfcb427a5aae7de982360d74d85fb63761ccc9",
+                    name = "conv_frontend.onnx",
+                    url = "https://huggingface.co/csukuangfj2/sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25/resolve/main/conv_frontend.onnx",
+                    expectedBytes = 44_148_281L,
+                    sha512Hex = "8f3149e298945a8aa8b2968c78888698a5aaa8f654c2171e3fd9f1cd2fc5819fccc5aa02227c01e9062af594d91b21fe6c246cd112af3c495b1e9a0620df65c6",
                 ),
                 VerifiedFile(
-                    name = "tokens.txt",
-                    url = "https://huggingface.co/csukuangfj2/sherpa-onnx-fire-red-asr2-ctc-zh_en-int8-2026-02-25/resolve/main/tokens.txt",
-                    expectedBytes = 79_172L,
-                    sha512Hex = "539a8632e0f089242546b9621c5bec519ef33db37356255cc3cb2371aa53c4fbacb58a2d2d0b40e087f8938a291fc848eb78816f6eb72bdf017e81464e87a099",
+                    name = "encoder.int8.onnx",
+                    url = "https://huggingface.co/csukuangfj2/sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25/resolve/main/encoder.int8.onnx",
+                    expectedBytes = 182_491_662L,
+                    sha512Hex = "7c3e56d42b7deb3023b7b9a1a30a26ece98ae589222e25a554ea6167837d4f28e900d89c6a8c68b5826880af07e96a2a09ef8cd2bc163f3d84fa3cb63210107f",
+                ),
+                VerifiedFile(
+                    name = "decoder.int8.onnx",
+                    url = "https://huggingface.co/csukuangfj2/sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25/resolve/main/decoder.int8.onnx",
+                    expectedBytes = 755_914_231L,
+                    sha512Hex = "7d153766b9df9182970e9d26b97813b8d3c9779fc580ae497801252cbd5e8d534d7299321e0148e2d2bcbc0b7634ec32da22efca951b220d05f829528b61a9f0",
+                ),
+                VerifiedFile(
+                    name = "tokenizer/merges.txt",
+                    url = "https://huggingface.co/csukuangfj2/sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25/resolve/main/tokenizer/merges.txt",
+                    expectedBytes = 1_671_853L,
+                    sha512Hex = "fbbe1cecbde7fd7547d19f6d4ef356cdfea2cdd776e4072d4f8168bf612a8e62b15e262d813fe0335d69ed7ac390c0c75f49c11eae903ebc8cfc98c86cc56f73",
+                ),
+                VerifiedFile(
+                    name = "tokenizer/vocab.json",
+                    url = "https://huggingface.co/csukuangfj2/sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25/resolve/main/tokenizer/vocab.json",
+                    expectedBytes = 2_776_833L,
+                    sha512Hex = "6bde91e19d3a51bed58941265aa869021f38e1d9bbc5fb9939645f70f8c775ed881817b3c02e2ac8290c42c0ecb6a0f37a26b0d3407f702931dc4bf81ae3ad1e",
+                ),
+                VerifiedFile(
+                    name = "tokenizer/tokenizer_config.json",
+                    url = "https://huggingface.co/csukuangfj2/sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25/resolve/main/tokenizer/tokenizer_config.json",
+                    expectedBytes = 12_487L,
+                    sha512Hex = "05b01f459f9732b733129547f68077682a81e6d2c6fc3ff848e9f347eb60e4ae4f853afe81e5eb5d2e87ae26d023be7d0aa0593b773091badd5627ea0be75822",
                 ),
             ),
         ),
@@ -393,6 +429,7 @@ object VoiceModelDownloader {
                         "HTTPS 下載中 (${idx + 1}/${pack.files.size})：${spec.name}",
                     )
                     val target = File(stagingDir, spec.name)
+                    target.parentFile?.mkdirs()
                     val gotBytes = downloadWithRetryAndVerifySha512(
                         myId = myId,
                         spec = spec,
@@ -439,10 +476,11 @@ object VoiceModelDownloader {
                 }
                 try {
                     if (!stagingDir.renameTo(finalDir)) {
-                        // Fallback copy if rename across dirs fails
+                        // Fallback recursive copy if rename across dirs fails (supports nested tokenizer/ subdir)
                         finalDir.mkdirs()
-                        stagingDir.listFiles().orEmpty().forEach { f ->
-                            f.copyTo(File(finalDir, f.name), overwrite = true)
+                        if (!stagingDir.copyRecursively(finalDir, overwrite = true)) {
+                            finalDir.deleteRecursively()
+                            throw IllegalStateException("無法搬移模型檔案至本機安全目錄")
                         }
                         stagingDir.deleteRecursively()
                     }
@@ -453,7 +491,8 @@ object VoiceModelDownloader {
                     if (backupDir.exists()) backupDir.deleteRecursively()
                     OfflineModelRegistry.invalidateCache()
                 } catch (e: Exception) {
-                    if (movedToBackup && backupDir.exists() && !finalDir.exists()) {
+                    if (movedToBackup && backupDir.exists()) {
+                        if (finalDir.exists()) finalDir.deleteRecursively()
                         backupDir.renameTo(finalDir)
                     }
                     throw e

@@ -2,11 +2,12 @@ package com.keyboardwander.offlineai
 
 import android.content.res.AssetManager
 import android.os.SystemClock
-import com.k2fsa.sherpa.onnx.OfflineFireRedAsrCtcModelConfig
+import com.k2fsa.sherpa.onnx.FeatureConfig
 import com.k2fsa.sherpa.onnx.OfflineModelConfig
+import com.k2fsa.sherpa.onnx.OfflineQwen3AsrModelConfig
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
-import com.k2fsa.sherpa.onnx.OfflineZipformerCtcModelConfig
+import com.k2fsa.sherpa.onnx.OfflineTransducerModelConfig
 import com.k2fsa.sherpa.onnx.SileroVadModelConfig
 import com.k2fsa.sherpa.onnx.Vad
 import com.k2fsa.sherpa.onnx.VadModelConfig
@@ -16,8 +17,8 @@ import java.io.File
 import kotlin.math.abs
 
 /**
- * Thread-safe native sherpa-onnx model lifecycle manager for the two offline CTC ASR models
- * (Zipformer-CTC 2025 ~350 MB Mid/default & FireRedASR2-CTC zh_en ~740 MB High) plus Silero VAD.
+ * Thread-safe native sherpa-onnx model lifecycle manager for the two offline ASR models
+ * (X-ASR-zh-en punct ~168 MB Mid/default & Qwen3-ASR-0.6B ~941 MB High) plus Silero VAD.
  *
  * Strictly holds at most ONE offline ASR recognizer resident in RAM at any time.
  */
@@ -255,31 +256,44 @@ internal class VoiceModelStore(
 
             val providerSpec = resolveCpuProviderSpec()
             val decodeThreads = resolveOptimalDecodeThreads()
-            val modelCfg = when (engineMode) {
-                KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC -> OfflineModelConfig(
-                    zipformerCtc = OfflineZipformerCtcModelConfig(
-                        model = File(modelDir, "model.int8.onnx").absolutePath,
+            val recogConfig = when (engineMode) {
+                KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC -> OfflineRecognizerConfig(
+                    featConfig = FeatureConfig(sampleRate = SAMPLE_RATE, featureDim = 80),
+                    modelConfig = OfflineModelConfig(
+                        transducer = OfflineTransducerModelConfig(
+                            encoder = File(modelDir, "encoder-epoch-99-avg-1.int8.onnx").absolutePath,
+                            decoder = File(modelDir, "decoder-epoch-99-avg-1.onnx").absolutePath,
+                            joiner = File(modelDir, "joiner-epoch-99-avg-1.int8.onnx").absolutePath,
+                        ),
+                        tokens = File(modelDir, "tokens.txt").absolutePath,
+                        numThreads = decodeThreads,
+                        debug = false,
+                        provider = providerSpec,
+                        modelType = "transducer",
                     ),
-                    tokens = File(modelDir, "tokens.txt").absolutePath,
-                    numThreads = decodeThreads,
-                    debug = false,
-                    provider = providerSpec,
+                    decodingMethod = "greedy_search",
                 )
-                KeyboardWanderPrefs.VOICE_FIRERED_CTC -> OfflineModelConfig(
-                    fireRedAsrCtc = OfflineFireRedAsrCtcModelConfig(
-                        model = File(modelDir, "model.int8.onnx").absolutePath,
+                KeyboardWanderPrefs.VOICE_FIRERED_CTC -> OfflineRecognizerConfig(
+                    featConfig = FeatureConfig(sampleRate = SAMPLE_RATE, featureDim = 128),
+                    modelConfig = OfflineModelConfig(
+                        qwen3Asr = OfflineQwen3AsrModelConfig(
+                            convFrontend = File(modelDir, "conv_frontend.onnx").absolutePath,
+                            encoder = File(modelDir, "encoder.int8.onnx").absolutePath,
+                            decoder = File(modelDir, "decoder.int8.onnx").absolutePath,
+                            tokenizer = File(modelDir, "tokenizer").absolutePath,
+                        ),
+                        numThreads = decodeThreads,
+                        debug = false,
+                        provider = providerSpec,
                     ),
-                    tokens = File(modelDir, "tokens.txt").absolutePath,
-                    numThreads = decodeThreads,
-                    debug = false,
-                    provider = providerSpec,
+                    decodingMethod = "greedy_search",
                 )
                 else -> return false
             }
 
             val created = OfflineRecognizer(
                 assetManager = null,
-                config = OfflineRecognizerConfig(modelConfig = modelCfg),
+                config = recogConfig,
             )
             if (isCancelled()) {
                 runCatching { created.release() }
@@ -315,7 +329,7 @@ internal class VoiceModelStore(
                 val audioMs = (feedSamples.size * 1000L) / SAMPLE_RATE
                 lastTtftMs = decodeMs
                 lastRtfX100 = if (audioMs > 0) ((decodeMs * 100L) / audioMs).toInt() else 0
-                cleanTranscript(raw)
+                cleanTranscript(raw, engineMode)
             } finally {
                 stream.release()
                 if (padded != null) NativePcmWipe.scrub(padded)
@@ -323,5 +337,12 @@ internal class VoiceModelStore(
         }
     }
 
-    fun cleanTranscript(raw: String): String = VoiceTranscriptGuard.sanitizeCtcText(raw)
+    fun cleanTranscript(raw: String, engineMode: Int = KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC): String {
+        val guarded = if (engineMode == KeyboardWanderPrefs.VOICE_FIRERED_CTC) {
+            VoiceTranscriptGuard.sanitizeWhisperText(raw)
+        } else {
+            raw
+        }
+        return VoiceTranscriptGuard.sanitizeCtcText(guarded)
+    }
 }

@@ -1072,23 +1072,30 @@ class KeyboardWanderIpcUnitTest {
         assertEquals("旗艦", OfflineModelRegistry.engineBarPillLabel(KeyboardWanderPrefs.VOICE_FIRERED_CTC))
         assertEquals("Google", OfflineModelRegistry.engineBarPillLabel(KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM))
 
-        assertTrue(OfflineModelRegistry.engineConfirmLabel(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC).contains("Zipformer"))
-        assertTrue(OfflineModelRegistry.engineConfirmLabel(KeyboardWanderPrefs.VOICE_FIRERED_CTC).contains("FireRedASR2"))
-        assertTrue(OfflineModelRegistry.engineDisplayName(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC).contains("350 MB"))
-        assertTrue(OfflineModelRegistry.engineDisplayName(KeyboardWanderPrefs.VOICE_FIRERED_CTC).contains("740 MB"))
+        assertTrue(OfflineModelRegistry.engineConfirmLabel(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC).contains("X-ASR"))
+        assertTrue(OfflineModelRegistry.engineConfirmLabel(KeyboardWanderPrefs.VOICE_FIRERED_CTC).contains("Qwen3-ASR"))
+        assertTrue(OfflineModelRegistry.engineDisplayName(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC).contains("168 MB"))
+        assertTrue(OfflineModelRegistry.engineDisplayName(KeyboardWanderPrefs.VOICE_FIRERED_CTC).contains("941 MB"))
 
         val root = java.nio.file.Files.createTempDirectory("fk_reg_test").toFile()
         try {
             val zDir = File(root, OfflineModelRegistry.ZIPFORMER_CTC_DIR_REL).apply { mkdirs() }
             assertFalse(OfflineModelRegistry.isValidZipformerCtcDir(zDir))
-            File(zDir, "model.int8.onnx").writeBytes(ByteArray(2048) { 2 })
+            File(zDir, "encoder-epoch-99-avg-1.int8.onnx").writeBytes(ByteArray(2048) { 2 })
+            File(zDir, "decoder-epoch-99-avg-1.onnx").writeBytes(ByteArray(2048) { 2 })
+            File(zDir, "joiner-epoch-99-avg-1.int8.onnx").writeBytes(ByteArray(2048) { 2 })
             File(zDir, "tokens.txt").writeText("0 a\n".repeat(64))
             assertTrue(OfflineModelRegistry.isValidZipformerCtcDir(zDir))
 
             val fDir = File(root, OfflineModelRegistry.FIRERED_CTC_DIR_REL).apply { mkdirs() }
             assertFalse(OfflineModelRegistry.isValidFireRedCtcDir(fDir))
-            File(fDir, "model.int8.onnx").writeBytes(ByteArray(2048) { 3 })
-            File(fDir, "tokens.txt").writeText("0 a\n".repeat(64))
+            File(fDir, "conv_frontend.onnx").writeBytes(ByteArray(2048) { 3 })
+            File(fDir, "encoder.int8.onnx").writeBytes(ByteArray(2048) { 3 })
+            File(fDir, "decoder.int8.onnx").writeBytes(ByteArray(2048) { 3 })
+            val tokDir = File(fDir, "tokenizer").apply { mkdirs() }
+            File(tokDir, "merges.txt").writeText("a b\n".repeat(64))
+            File(tokDir, "vocab.json").writeText("{\"a\":1}".repeat(32))
+            File(tokDir, "tokenizer_config.json").writeText("{\"model_max_length\":512}")
             assertTrue(OfflineModelRegistry.isValidFireRedCtcDir(fDir))
 
             val modelsRoot = File(root, "models")
@@ -1105,6 +1112,8 @@ class KeyboardWanderIpcUnitTest {
 
             assertTrue(OfflineModelRegistry.LEGACY_MODEL_DIR_RELS.contains("models/whisper-small-int8"))
             assertTrue(OfflineModelRegistry.LEGACY_MODEL_DIR_RELS.contains("models/streaming-zipformer-zh-14m"))
+            assertTrue(OfflineModelRegistry.LEGACY_MODEL_DIR_RELS.contains("models/zipformer-ctc-zh-2025"))
+            assertTrue(OfflineModelRegistry.LEGACY_MODEL_DIR_RELS.contains("models/firered-asr2-ctc-zh-en"))
             assertFalse(OfflineModelRegistry.LEGACY_MODEL_DIR_RELS.contains(OfflineModelRegistry.ZIPFORMER_CTC_DIR_REL))
             assertFalse(OfflineModelRegistry.LEGACY_MODEL_DIR_RELS.contains(OfflineModelRegistry.FIRERED_CTC_DIR_REL))
         } finally {

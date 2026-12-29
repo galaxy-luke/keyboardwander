@@ -440,37 +440,43 @@ class ZeroPiiDebugSection(
         runCatching {
             auditExecutor.execute {
                 try {
-                    val targets = ArrayList<File>()
+                    val targets = ArrayList<Pair<String, File>>()
                     OfflineModelRegistry.resolveZipformerCtcDir(activity)?.let { dir ->
-                        listOf("model.int8.onnx", "tokens.txt").forEach { name ->
-                            File(dir, name).takeIf { it.isFile }?.let { targets.add(it) }
+                        VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH.files.forEach { spec ->
+                            File(dir, spec.name).takeIf { it.isFile }?.let {
+                                targets.add("${dir.name}/${spec.name}" to it)
+                            }
                         }
                     }
                     OfflineModelRegistry.resolveFireRedCtcDir(activity)?.let { dir ->
-                        listOf("model.int8.onnx", "tokens.txt").forEach { name ->
-                            File(dir, name).takeIf { it.isFile }?.let { targets.add(it) }
+                        VoiceModelDownloader.Pack.FIRERED_ASR2_CTC.files.forEach { spec ->
+                            File(dir, spec.name).takeIf { it.isFile }?.let {
+                                targets.add("${dir.name}/${spec.name}" to it)
+                            }
                         }
                     }
 
                     if (targets.isEmpty()) {
                         activity.runOnUiThread {
                             if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
-                            statusTv.text = "尚未下載離線語音模型包（Zipformer-CTC / FireRedASR2-CTC），可於「本機離線 AI 模型（語音 ＆ 手寫 ＆ 翻譯）」下載後執行 512-bit 完整性核驗。"
+                            statusTv.text = "尚未下載離線語音模型包（X-ASR 中英主力包 / Qwen3-ASR 旗艦多語包），可於「本機離線 AI 模型（語音 ＆ 手寫 ＆ 翻譯）」下載後執行 512-bit 完整性核驗。"
                             hashOutputTv.visibility = android.view.View.GONE
                         }
                         return@execute
                     }
 
-                    val audits = targets.mapNotNull { ManifestUpdater.auditLocalFile(it) }
+                    val audits = targets.mapNotNull { (relLabel, file) ->
+                        ManifestUpdater.auditLocalFile(file)?.let { relLabel to it }
+                    }
                     activity.runOnUiThread {
                         if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                         if (audits.isEmpty()) {
                             statusTv.text = "本機雜湊運算失敗。"
                             return@runOnUiThread
                         }
-                        val summary = audits.joinToString("\n\n") { a ->
+                        val summary = audits.joinToString("\n\n") { (relLabel, a) ->
                             val mb = String.format(Locale.US, "%.1f MB", a.sizeBytes / (1024.0 * 1024.0))
-                            "檔案：${a.fileName} ($mb · 雙核驗耗時 ${a.elapsedMs} ms)\n" +
+                            "檔案：$relLabel ($mb · 雙核驗耗時 ${a.elapsedMs} ms)\n" +
                                 "BLAKE3-512: ${a.blake3Hex512}\n" +
                                 "SHA-512:    ${a.sha512Hex}"
                         }
