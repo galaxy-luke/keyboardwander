@@ -4,7 +4,7 @@ When working in this repository (`Keyboard-Wander`), you MUST read `MASTER-BLUEP
 
 ## 1. Documentation Source of Truth
 - **`MASTER-BLUEPRINT.md`**: Single master blueprint consolidating product positioning, competitor benchmarks (ChaoZhuyin / Gboard / SwiftKey), approved open-source stack, full V1.0 feature checklist, post-quantum security architecture, admin console, and Stage 0–3 roadmap.
-- **`docs/05-Android-Closed-Beta-Baseline-and-Guardrails.md`**: **Android Closed-Beta engineering baseline (`v1.5.74 / versionCode 153 / Prefs schema 32`), exact dependency/version matrix, 3-process architecture, Play Billing 9.2.1 IAP specs, data asset inventory, Gate 4 enforcement rules, historical bug/conflict regression ledger (`v0.6.1 → v1.5.69`), and pre-submission checklist — MUST be consulted before submitting any new feature or bugfix.**
+- **`docs/05-Android-Closed-Beta-Baseline-and-Guardrails.md`**: **Android Closed-Beta engineering baseline (`v1.5.75 / versionCode 154 / Prefs schema 32`), exact dependency/version matrix, 3-process architecture, Play Billing 9.2.1 IAP specs, data asset inventory, Gate 4 enforcement rules, historical bug/conflict regression ledger (`v0.6.1 → v1.5.69`), and pre-submission checklist — MUST be consulted before submitting any new feature or bugfix.**
 - **`docs/00-Master-Proposal-and-Competitor-Comparison.md`**: Executive decision & competitor comparison matrix.
 - **`docs/01-PRD-Product-Requirements.md`**: Detailed functional specs, iOS/Android dual-process memory budgets, and `.langpack` plugin schema.
 - **`docs/02-Lexicon-Security-and-Compliance-Whitepaper.md`**: Open-source license audit, zero-PII guarantees, and App Store (4.4.1 / 3.1.1) & Google Play review checklists.

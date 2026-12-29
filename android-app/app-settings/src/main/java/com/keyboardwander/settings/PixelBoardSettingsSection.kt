@@ -23,7 +23,7 @@ import java.util.concurrent.ExecutorService
  *
  * Visibility & Push Invariants:
  *  - Controls are strictly hidden until the user enters `*7533967#` on the keyboard's numeric/symbol pad.
- *  - Display (`pixelBoardEnabled`) defaults to ON (`true`) with the fixed bundled 40-item safe pack (1/6 probability).
+ *  - Display (`pixelBoardEnabled`) defaults to ON (`true`) with the fixed bundled 40-item safe pack (25% independent chance).
  *  - Cloud pixel pack push checks (`ManifestUpdater.fetchAndInspectManifest(..., includePixelPacks = true)`)
  *    and verified R2 downloads are strictly gated behind the separate `pixelBoardPushEnabled` switch (default OFF)
  *    plus `pixelBoardDevUnlocked`.
@@ -98,7 +98,7 @@ class PixelBoardSettingsSection(
         }
 
         val descTv = TextView(activity).apply {
-            text = "開發者實驗面板（於數字鍵盤輸入 *7533967# 解鎖／切換）。一般使用者預設開啟內建 40 款 100% 原創／公有領域安全點陣動畫（1/6 機率觸發、播完停 1 秒關閉，不含商標或受保護角色 IP）。本面板之開關、雲端推播接收與 JSON 匯入皆僅限開發者模式；密碼框、裝甲態與隱身模式一律停用。"
+            text = "開發者實驗面板（於數字鍵盤輸入 *7533967# 解鎖／切換）。一般使用者預設開啟內建 40 款 100% 原創／公有領域安全點陣動畫（每次命中關鍵字獨立 25% 機率觸發、播完停 1 秒關閉，不含商標或受保護角色 IP）。本面板之開關、雲端推播接收與 JSON 匯入皆僅限開發者模式；密碼框、裝甲態與隱身模式一律停用。"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setLineSpacing(dp(2f).toFloat(), 1f)
             setPadding(0, 0, 0, dp(8f))
@@ -109,7 +109,7 @@ class PixelBoardSettingsSection(
             context = activity,
             parent = card,
             title = "啟用像素白板",
-            subtitle = "預設開啟；內建 40 款安全動畫（關鍵字 1/6 機率觸發）",
+            subtitle = "預設開啟；內建 40 款安全動畫（每次命中關鍵字獨立 25% 機率觸發）",
             initial = currentPrefs.pixelBoardEnabled,
             themeAppliers = themeAppliers,
         ) { enabled ->
@@ -373,9 +373,9 @@ class PixelBoardSettingsSection(
         val customSummary = cachedCustomSummary
         val pushLabel = if (prefs.pixelBoardPushEnabled) "推播開" else "推播關"
         statusTv?.text = if (customSummary != null) {
-            "目前狀態：${if (prefs.pixelBoardEnabled) "已啟用" else "已暫停"}（$pushLabel · 1/6 機率）· 自訂圖包已載入：$customSummary"
+            "目前狀態：${if (prefs.pixelBoardEnabled) "已啟用" else "已暫停"}（$pushLabel · 25% 機率）· 自訂圖包已載入：$customSummary"
         } else {
-            "目前狀態：${if (prefs.pixelBoardEnabled) "已啟用" else "已暫停"}（$pushLabel · 1/6 機率）· 僅使用內建 40 款安全點陣動畫（無商標／IP 風險）"
+            "目前狀態：${if (prefs.pixelBoardEnabled) "已啟用" else "已暫停"}（$pushLabel · 25% 機率）· 僅使用內建 40 款安全點陣動畫（無商標／IP 風險）"
         }
         checkPushBtn?.isEnabled = !isCheckingPush
         checkPushBtn?.alpha = if (prefs.pixelBoardPushEnabled && !isCheckingPush) 1f else 0.5f

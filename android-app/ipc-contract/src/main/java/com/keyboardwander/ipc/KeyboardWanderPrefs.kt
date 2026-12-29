@@ -113,7 +113,7 @@ data class KeyboardWanderPrefs(
     val handwritingAdaptiveSpeed: Boolean = true, // Auto-learn & adapt auto-commit pause to user's writing rhythm
     val debugPerfHudEnabled: Boolean = false, // Live RAM & CPU telemetry strip above keyboard
     val pixelBoardDevUnlocked: Boolean = false, // Hidden dev feature unlocked by numeric code *7533967#
-    val pixelBoardEnabled: Boolean = true,      // Default ON for general users (fixed bundled safe pack, 1/6 probability); toggle hidden in Dev Mode
+    val pixelBoardEnabled: Boolean = true,      // Default ON for general users (fixed bundled safe pack, 25% independent chance); toggle hidden in Dev Mode
     val pixelBoardPushEnabled: Boolean = false, // Strictly OFF by default; gates cloud pixel pack push checks/downloads in Dev Mode
     val pixelBoardDurationMs: Int = PIXEL_BOARD_DURATION_PACK_DEFAULT, // 0 = play once + hold 1s + CRT close (default); -1 = persistent until Space tap / hide; 600..60000 = override (ms)
     val themeId: String = ThemeCatalog.SYSTEM_AUTO_ID, // "system_auto" or one of 22 ThemeCatalog IDs
@@ -708,7 +708,7 @@ data class KeyboardWanderPrefs(
                 pixelBoardDevUnlocked = p.getProperty("pixelBoardDevUnlocked")?.toBooleanStrictOrNull() ?: false,
                 pixelBoardEnabled = run {
                     val devUnlocked = p.getProperty("pixelBoardDevUnlocked")?.toBooleanStrictOrNull() ?: false
-                    // Schema v32 enables the fixed bundled safe pixel board by default (1/6 probability) for general users.
+                    // Schema v32 enables the fixed bundled safe pixel board by default (25% independent chance) for general users.
                     if (schema < 32 && !devUnlocked) {
                         true
                     } else {

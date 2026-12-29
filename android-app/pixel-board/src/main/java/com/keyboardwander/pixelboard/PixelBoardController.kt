@@ -153,7 +153,7 @@ class PixelBoardController(
         return snap.matcher.matchTail(tail, blocked = false)
     }
 
-    /** Returns true with 1/6 probability (or per injected [triggerRoll] in tests). */
+    /** Returns true with an independent 25% (1-in-4) probability on each call (or per injected [triggerRoll] in tests). */
     fun rollDisplayChance(): Boolean = triggerRoll()
 
     fun onNumericSymbolKey(literal: String, allowed: Boolean): Boolean =

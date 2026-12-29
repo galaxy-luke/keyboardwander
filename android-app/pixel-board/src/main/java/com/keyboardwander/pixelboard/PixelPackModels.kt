@@ -26,7 +26,7 @@ object PixelBoardLimits {
     const val MAX_TRIGGERS = 16
     const val MAX_TRIGGER_LEN = 16
     const val MAX_PALETTE_COLORS = 64
-    const val TRIGGER_PROBABILITY_DENOMINATOR = 6 // 1-in-6 chance (~16.7%) when a keyword matches
+    const val TRIGGER_PROBABILITY_DENOMINATOR = 4 // Independent 25% (1-in-4) chance on every keyword match
 
     const val BUILTIN_ASSET_PATH = "pixel-board/safe-v1.kwpixel.json"
     const val CUSTOM_PACK_DIR = "pixel-board"
