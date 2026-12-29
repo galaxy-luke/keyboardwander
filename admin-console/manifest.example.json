@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2026122905,
+  "manifest_version": 2026122906,
   "published_at": "2026-12-29T06:00:00Z",
   "app_release": {
-    "android_latest": "1.5.69",
+    "android_latest": "1.5.70",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -14,8 +14,8 @@
       "id": "ann-2026-12-29-v1568",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.69：候選字亮閃微上浮確認回饋＋核心詞庫與抗量子密碼學全升版",
-      "body_zh_hant": "離線語音全面升級為 Apache-2.0 X-ASR 中英主力 (~168 MB，極速零幻覺＋自動標點與大小寫) 與 Qwen3-ASR 旗艦多語 (~941 MB，強化中英混說＋台語／粵語)，全程 OpenCC 自動轉台灣繁體並自動清理舊模型空間。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.70：正式啟用抗量子雙簽清單核驗與預設更新",
+      "body_zh_hant": "已內建 Ed25519 + NIST ML-DSA-65 官方公鑰完成離線雙簽清單驗簽，並包含穩定度與效能優化。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }

@@ -104,7 +104,7 @@
           },
           "loop": {
             "type": "boolean",
-            "default": true
+            "default": false
           },
           "pixel_style": {
             "type": "string",

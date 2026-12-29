@@ -181,7 +181,7 @@ object PixelPackParser {
             if (raw !is Boolean) return null to "items[$index].loop 必須為布林值"
             raw
         } else {
-            true
+            false
         }
 
         val style = if (obj.has("pixel_style")) {

@@ -209,7 +209,137 @@
       border: 1px solid var(--border);
     }
     .btn.sm { padding: 5px 10px; font-size: 0.78rem; }
-    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    .grid-2 > * { min-width: 0; }
+    .mf-steps {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    .mf-step-pill {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      min-width: 0;
+    }
+    .mf-step-num {
+      flex: 0 0 28px;
+      width: 28px;
+      height: 28px;
+      border-radius: 999px;
+      background: var(--accent);
+      color: #ffffff;
+      font-weight: 800;
+      font-size: 0.86rem;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .mf-step-title { font-size: 0.88rem; font-weight: 800; color: var(--text); line-height: 1.25; }
+    .mf-step-sub { font-size: 0.76rem; color: var(--muted); line-height: 1.3; margin-top: 2px; }
+    .mf-section {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+      margin-bottom: 14px;
+      min-width: 0;
+    }
+    .mf-section:last-child { margin-bottom: 0; }
+    .mf-section-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 12px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+    }
+    .mf-section-head h2 { margin: 0; font-size: 1rem; display: flex; align-items: center; gap: 8px; }
+    .mf-subcard {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      min-width: 0;
+    }
+    .mf-subcard-title {
+      font-size: 0.84rem;
+      font-weight: 800;
+      color: var(--accent-ink);
+      margin: 0 0 10px;
+    }
+    .mf-field { margin-bottom: 10px; min-width: 0; }
+    .mf-field:last-child { margin-bottom: 0; }
+    .mf-field input, .mf-field textarea, .mf-field select { background: var(--surface2); }
+    .mf-field input.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.8rem; }
+    .mf-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    .mf-code-box {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      background: #0f1c1e;
+      color: #d9f9f3;
+      border: 1px solid #244044;
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.8rem;
+      overflow-wrap: anywhere;
+    }
+    .mf-pre {
+      margin: 10px 0 0;
+      max-height: 280px;
+      overflow: auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.78rem;
+      line-height: 1.45;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+    .mf-alert {
+      margin-top: 10px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 0.84rem;
+      line-height: 1.45;
+      border: 1px solid transparent;
+      overflow-wrap: anywhere;
+    }
+    .mf-alert.warn { background: var(--amber-bg); color: var(--amber-ink); border-color: color-mix(in srgb, var(--amber-ink) 28%, transparent); font-weight: 600; }
+    .mf-alert.err { background: var(--red-bg); color: var(--red-ink); border-color: color-mix(in srgb, var(--red-ink) 28%, transparent); font-weight: 600; }
+    .mf-alert.ok { background: var(--green-bg); color: var(--green-ink); border-color: color-mix(in srgb, var(--green-ink) 28%, transparent); font-weight: 600; }
+    .mf-alert.info { background: var(--surface); color: var(--muted); border-color: var(--border); }
+    .mf-check-badge {
+      font-size: 0.78rem;
+      font-weight: 700;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: var(--slate-bg);
+      color: var(--slate-ink);
+    }
+    .mf-check-badge.ok { background: var(--green-bg); color: var(--green-ink); }
+    .mf-check-badge.warn { background: var(--amber-bg); color: var(--amber-ink); }
+    .mf-check-badge.err { background: var(--red-bg); color: var(--red-ink); }
     .item-box {
       background: var(--surface2);
       border: 1px solid var(--border);
@@ -306,6 +436,9 @@
       overflow-x: auto;
       font-size: 0.8rem;
       white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+      max-width: 100%;
     }
     .lightbox {
       position: fixed;
@@ -533,7 +666,7 @@
     .hbar-meta { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; font-size: 0.8rem; }
     @media (max-width: 820px) {
       .stats-grid { grid-template-columns: repeat(2, 1fr); }
-      .auth-row, .grid-2 { grid-template-columns: 1fr; }
+      .auth-row, .grid-2, .mf-steps { grid-template-columns: 1fr; }
       .hbar-row { grid-template-columns: 1fr; gap: 4px; }
       .hbar-meta { text-align: left; }
     }
@@ -700,29 +833,78 @@
 
     <!-- Tab 4: Hybrid Signed Manifest Generator & R2 Publisher -->
     <section id="panel-manifest" class="panel card">
-      <div class="grid-2">
-        <div>
-          <h2 style="margin:0 0 10px;font-size:1.05rem;">1. 產生未簽章清單草稿（供離線 <code>fk_signer</code> 雙簽）</h2>
-          <label for="manifestVer">Manifest 版本號（單調遞增）</label>
-          <input id="manifestVer" type="number" value="2026122905" />
-          <label for="androidLatest" style="margin-top:8px;">Android 最新版本號</label>
-          <input id="androidLatest" value="1.5.69" />
-          <label for="annTitle" style="margin-top:8px;">公告標題（繁中）</label>
-          <input id="annTitle" value="鍵盤漫遊 Keyboard-Wander 1.5.69 封測更新" />
-          <label for="annBody" style="margin-top:8px;">公告內容</label>
-          <textarea id="annBody">離線語音雙引擎全面升級為 Apache-2.0 X-ASR 中英主力 (~168 MB，極速零幻覺＋自動標點與大小寫) 與 Qwen3-ASR 旗艦多語 (~941 MB，強化中英混說＋台語／粵語)，全程 OpenCC 自動轉台灣繁體並自動回收舊模型空間。</textarea>
-          <label for="hotfixId" style="margin-top:8px;">聲明式熱修 ID（僅旗標，絕不含可執行碼）</label>
-          <input id="hotfixId" value="hf-20261221-01" />
-          <label for="disableSocs" style="margin-top:8px;">停用硬體加速 SoC 清單（逗號分隔）</label>
-          <input id="disableSocs" placeholder="例如 SM6115,MT6765" />
-          <div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);">
-            <div style="font-size:0.84rem;font-weight:700;margin-bottom:6px;">選填：附帶宣告式資源包項目（僅純資料 <code>.fkdict</code>）</div>
+      <div class="mf-steps" aria-label="發佈三步驟流程">
+        <div class="mf-step-pill">
+          <span class="mf-step-num">1</span>
+          <div>
+            <div class="mf-step-title">產生未簽章草稿</div>
+            <div class="mf-step-sub">下載 <code>manifest_payload.json</code></div>
+          </div>
+        </div>
+        <div class="mf-step-pill">
+          <span class="mf-step-num">2</span>
+          <div>
+            <div class="mf-step-title">本機離線雙簽章</div>
+            <div class="mf-step-sub">用 <code>fk_signer</code> 產出信封檔</div>
+          </div>
+        </div>
+        <div class="mf-step-pill">
+          <span class="mf-step-num">3</span>
+          <div>
+            <div class="mf-step-title">貼上信封並發佈 R2</div>
+            <div class="mf-step-sub">含 <code>payload_b64</code> 與雙簽章</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Step 1 -->
+      <div class="mf-section">
+        <div class="mf-section-head">
+          <h2><span class="mf-step-num">1</span> 產生未簽章清單草稿（<code>manifest_payload.json</code>）</h2>
+          <span class="badge">純數據 · 零可執行碼</span>
+        </div>
+
+        <div class="grid-2">
+          <div class="mf-subcard">
+            <div class="mf-subcard-title">版本與公告資訊</div>
             <div class="grid-2">
-              <div>
+              <div class="mf-field">
+                <label for="manifestVer">Manifest 版本號（單調遞增）</label>
+                <input id="manifestVer" type="number" value="2026122906" />
+              </div>
+              <div class="mf-field">
+                <label for="androidLatest">Android 最新版本號</label>
+                <input id="androidLatest" value="1.5.70" />
+              </div>
+            </div>
+            <div class="mf-field">
+              <label for="annTitle">公告標題（繁中）</label>
+              <input id="annTitle" value="鍵盤漫遊 Keyboard-Wander 1.5.70 封測更新" />
+            </div>
+            <div class="mf-field">
+              <label for="annBody">公告內容</label>
+              <textarea id="annBody" style="min-height:110px;">離線語音雙引擎全面升級為 Apache-2.0 X-ASR 中英主力 (~168 MB，極速零幻覺＋自動標點與大小寫) 與 Qwen3-ASR 旗艦多語 (~941 MB，強化中英混說＋台語／粵語)，全程 OpenCC 自動轉台灣繁體並自動回收舊模型空間。</textarea>
+            </div>
+            <div class="grid-2">
+              <div class="mf-field">
+                <label for="hotfixId">聲明式熱修 ID（僅旗標）</label>
+                <input id="hotfixId" value="hf-20261221-01" />
+              </div>
+              <div class="mf-field">
+                <label for="disableSocs">停用硬體加速 SoC（逗號分隔）</label>
+                <input id="disableSocs" placeholder="例如 SM6115,MT6765" />
+              </div>
+            </div>
+          </div>
+
+          <div class="mf-subcard">
+            <div class="mf-subcard-title">選填：附帶宣告式資源包項目（<code>.fkdict</code> / <code>.kwpixel.json</code>）</div>
+            <div class="grid-2">
+              <div class="mf-field">
                 <label for="pkgId">Pack ID</label>
                 <input id="pkgId" placeholder="例：dictpatch-zh-tw" />
               </div>
-              <div>
+              <div class="mf-field">
                 <label for="pkgCategory">類別</label>
                 <select id="pkgCategory">
                   <option value="dictpatch">dictpatch (kind=5)</option>
@@ -730,41 +912,75 @@
                   <option value="ngram_pack">ngram_pack (kind=6)</option>
                   <option value="language_pack">language_pack</option>
                   <option value="voice_model">voice_model</option>
-                  <option value="pixel_pack">pixel_pack (像素白板圖包 · 僅開發者模式接收)</option>
+                  <option value="pixel_pack">pixel_pack（僅開發者模式接收）</option>
                 </select>
               </div>
-              <div>
+              <div class="mf-field">
                 <label for="pkgVersion">資源包版本</label>
                 <input id="pkgVersion" placeholder="1.0.0" />
               </div>
-              <div>
+              <div class="mf-field">
                 <label for="pkgLicense">授權（須為寬鬆商用）</label>
                 <input id="pkgLicense" value="MIT" />
               </div>
             </div>
-            <label for="pkgUrl" style="margin-top:6px;">HTTPS 主下載網址</label>
-            <input id="pkgUrl" placeholder="https://keyboardwander.kiliancraft.com/packs/v1.0.0/active_dictpatch.fkdict" />
-            <label for="pkgSha512" style="margin-top:6px;">SHA-512（128 hex，<code>pixel_pack</code> 必填）</label>
-            <input id="pkgSha512" placeholder="完整 128 位十六進位 SHA-512（pixel_pack 必填）" />
-            <label for="pkgBlake3" style="margin-top:6px;">BLAKE3-512（128 hex，<code>pixel_pack</code> 必填）</label>
-            <input id="pkgBlake3" placeholder="完整 128 位十六進位 BLAKE3-512（pixel_pack 必填）" />
+            <div class="mf-field">
+              <label for="pkgUrl">HTTPS 主下載網址</label>
+              <input id="pkgUrl" class="mono" placeholder="https://keyboardwander.kiliancraft.com/packs/..." />
+            </div>
+            <div class="mf-field">
+              <label for="pkgSha512">SHA-512（128 hex，<code>pixel_pack</code> 必填）</label>
+              <input id="pkgSha512" class="mono" placeholder="完整 128 位十六進位 SHA-512" />
+            </div>
+            <div class="mf-field">
+              <label for="pkgBlake3">BLAKE3-512（128 hex，<code>pixel_pack</code> 必填）</label>
+              <input id="pkgBlake3" class="mono" placeholder="完整 128 位十六進位 BLAKE3-512" />
+            </div>
           </div>
-          <button id="genBtn" class="btn sec" type="button" style="margin-top:10px;">產生 payload JSON</button>
-          <div id="manifestWarn" style="margin-top:8px;font-size:0.84rem;color:var(--amber-ink);font-weight:700;" hidden></div>
-          <pre id="manifestOut" style="margin-top:10px;"></pre>
         </div>
 
-        <div>
-          <h2 style="margin:0 0 10px;font-size:1.05rem;">2. 發佈已簽章信封至 R2（<code>/manifest.json</code>）</h2>
-          <p style="font-size:0.82rem;color:var(--muted);margin-top:0;">
-            先於本機離線執行：<code>fk_signer sign manifest_payload.json ed25519.sk mldsa65.sk manifest_signed.json</code>，
-            再將產出的完整信封（含 <code>payload_b64</code>、<code>signature_ed25519</code>、<code>signature_mldsa65</code>）貼到下方發佈。
-          </p>
-          <label for="signedEnvelopeInput">已簽章 manifest_signed.json 內容</label>
-          <textarea id="signedEnvelopeInput" style="min-height:240px;" placeholder='{"payload_b64":"...","signature_ed25519":"...","signature_mldsa65":"..."}'></textarea>
-          <button id="publishManifestBtn" class="btn" type="button" style="margin-top:10px;">發佈簽章清單至 R2</button>
-          <div id="publishStatus" style="margin-top:8px;font-size:0.84rem;color:var(--muted);"></div>
+        <div class="mf-toolbar">
+          <button id="genBtn" class="btn" type="button">重新產生草稿 JSON</button>
+          <button id="copyPayloadBtn" class="btn sec" type="button">複製草稿 JSON</button>
+          <button id="downloadPayloadBtn" class="btn sec" type="button">下載 manifest_payload.json</button>
+          <span style="font-size:0.78rem;color:var(--muted);">※ 這是「未簽章草稿」，請勿直接貼到下方步驟 3。</span>
         </div>
+        <div id="manifestWarn" class="mf-alert warn" hidden></div>
+        <pre id="manifestOut" class="mf-pre"></pre>
+      </div>
+
+      <!-- Step 2 -->
+      <div class="mf-section">
+        <div class="mf-section-head">
+          <h2><span class="mf-step-num">2</span> 本機離線雙簽章（<code>Ed25519 + NIST ML-DSA-65</code>）</h2>
+          <span class="badge warn">私鑰永不上傳雲端</span>
+        </div>
+        <div class="mf-code-box">
+          <span id="signCmdText">fk_signer sign manifest_payload.json ed25519.sk mldsa65.sk manifest_signed.json</span>
+          <button id="copySignCmdBtn" class="btn sm sec" type="button">複製指令</button>
+        </div>
+        <div style="font-size:0.8rem;color:var(--muted);margin-top:8px;">
+          簽完會產出 <code>manifest_signed.json</code>，內含 <code>payload_b64</code>、<code>signature_ed25519</code>、<code>signature_mldsa65</code> 三個欄位。
+          （Windows 最快作法：點步驟 1「下載 <code>manifest_payload.json</code>」後，直接雙擊本機 <code>C:\Users\Luke\Documents\KeyboardWander-Release\manifest-keys\Sign_Manifest_OneClick.bat</code>，會自動蓋章、驗簽並複製到剪貼簿！）
+        </div>
+      </div>
+
+      <!-- Step 3 -->
+      <div class="mf-section">
+        <div class="mf-section-head">
+          <h2><span class="mf-step-num">3</span> 貼上已簽章信封並發佈至 R2（<code>/manifest.json</code>）</h2>
+          <span id="envelopeCheckBadge" class="mf-check-badge">等待貼上信封</span>
+        </div>
+        <div class="mf-field">
+          <label for="signedEnvelopeInput">已簽章 <code>manifest_signed.json</code> 完整內容</label>
+          <textarea id="signedEnvelopeInput" style="min-height:200px;background:var(--surface);" placeholder='{"payload_b64": "...", "signature_ed25519": "...", "signature_mldsa65": "..."}'></textarea>
+        </div>
+        <div id="envelopeHint" class="mf-alert info" hidden></div>
+        <div class="mf-toolbar">
+          <button id="publishManifestBtn" class="btn" type="button">發佈簽章清單至 R2</button>
+          <button id="clearEnvelopeBtn" class="btn sec" type="button">清空內容</button>
+        </div>
+        <div id="publishStatus" class="mf-alert info" hidden></div>
       </div>
     </section>
   </div>
@@ -1819,13 +2035,127 @@
       }
     });
 
+    const setPublishStatus = (msg, kind = "info") => {
+      const el = $("publishStatus");
+      el.textContent = msg;
+      el.className = `mf-alert ${kind}`;
+      el.hidden = !msg;
+    };
+
+    const inspectEnvelopeDraft = () => {
+      const raw = $("signedEnvelopeInput").value.trim();
+      const badge = $("envelopeCheckBadge");
+      const hint = $("envelopeHint");
+      if (!raw) {
+        badge.className = "mf-check-badge";
+        badge.textContent = "等待貼上信封";
+        hint.hidden = true;
+        return { ok: false, reason: "empty" };
+      }
+      let obj = null;
+      try {
+        obj = JSON.parse(raw);
+      } catch {
+        badge.className = "mf-check-badge err";
+        badge.textContent = "JSON 格式錯誤";
+        hint.className = "mf-alert err";
+        hint.textContent = "內容不是有效的 JSON，請確認有完整複製 manifest_signed.json（含頭尾大括號）。";
+        hint.hidden = false;
+        return { ok: false, reason: "invalid_json" };
+      }
+      const hasPayload = typeof obj?.payload_b64 === "string" && obj.payload_b64.length > 0;
+      const hasEd = typeof obj?.signature_ed25519 === "string" && obj.signature_ed25519.length > 0;
+      const hasPq = typeof obj?.signature_mldsa65 === "string" && obj.signature_mldsa65.length > 0;
+      if (hasPayload && hasEd && hasPq) {
+        badge.className = "mf-check-badge ok";
+        badge.textContent = "雙簽信封格式正確";
+        hint.className = "mf-alert ok";
+        hint.textContent = "已偵測到 payload_b64、signature_ed25519 與 signature_mldsa65，可以發佈至 R2（伺服器將二次驗簽）。";
+        hint.hidden = false;
+        return { ok: true };
+      }
+      if (obj && (obj.manifest_version !== undefined || Array.isArray(obj.packages) || obj.hotfix_config)) {
+        badge.className = "mf-check-badge warn";
+        badge.textContent = "偵測到未簽章草稿";
+        hint.className = "mf-alert warn";
+        hint.textContent = "您貼上的是「步驟 1 的未簽章草稿（manifest_payload.json）」。請先存成檔案並在本機執行步驟 2 的 fk_signer 雙簽指令，再貼上產出的 manifest_signed.json。";
+        hint.hidden = false;
+        return { ok: false, reason: "unsigned_draft" };
+      }
+      const missing = [];
+      if (!hasPayload) missing.push("payload_b64");
+      if (!hasEd) missing.push("signature_ed25519");
+      if (!hasPq) missing.push("signature_mldsa65");
+      badge.className = "mf-check-badge err";
+      badge.textContent = "缺少雙簽欄位";
+      hint.className = "mf-alert err";
+      hint.textContent = `缺少必要欄位：${missing.join("、")}。`;
+      hint.hidden = false;
+      return { ok: false, reason: "missing_fields", missing };
+    };
+
+    $("signedEnvelopeInput").addEventListener("input", inspectEnvelopeDraft);
+    $("clearEnvelopeBtn").addEventListener("click", () => {
+      $("signedEnvelopeInput").value = "";
+      inspectEnvelopeDraft();
+      setPublishStatus("");
+    });
+
+    $("copyPayloadBtn").addEventListener("click", async () => {
+      const text = $("manifestOut").textContent.trim();
+      if (!text || text.startsWith("⚠️")) {
+        setPublishStatus("目前沒有可複製的有效草稿 JSON。", "warn");
+        return;
+      }
+      try {
+        await navigator.clipboard.writeText(text);
+        $("copyPayloadBtn").textContent = "已複製草稿";
+        setTimeout(() => { $("copyPayloadBtn").textContent = "複製草稿 JSON"; }, 1800);
+      } catch {
+        setPublishStatus("瀏覽器拒絕剪貼簿權限，請改用「下載 manifest_payload.json」。", "warn");
+      }
+    });
+
+    $("downloadPayloadBtn").addEventListener("click", () => {
+      const text = $("manifestOut").textContent.trim();
+      if (!text || text.startsWith("⚠️")) {
+        setPublishStatus("目前沒有可下載的有效草稿 JSON。", "warn");
+        return;
+      }
+      const blob = new Blob([text], { type: "application/json;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "manifest_payload.json";
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    $("copySignCmdBtn").addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText($("signCmdText").textContent.trim());
+        $("copySignCmdBtn").textContent = "已複製";
+        setTimeout(() => { $("copySignCmdBtn").textContent = "複製指令"; }, 1800);
+      } catch {}
+    });
+
     $("publishManifestBtn").addEventListener("click", async () => {
       const raw = $("signedEnvelopeInput").value.trim();
       if (!raw) {
-        $("publishStatus").textContent = "請先貼上已雙簽章的 manifest_signed.json 內容。";
+        setPublishStatus("請先貼上已雙簽章的 manifest_signed.json 內容。", "warn");
         return;
       }
-      $("publishStatus").textContent = "發佈至 R2 中…";
+      const pre = inspectEnvelopeDraft();
+      if (!pre.ok) {
+        if (pre.reason === "unsigned_draft") {
+          setPublishStatus("已攔截發佈：不可直接發佈未簽章草稿，請先完成步驟 2 離線 fk_signer 雙簽。", "warn");
+        } else {
+          setPublishStatus("已攔截發佈：信封格式不完整，請確認包含 payload_b64、signature_ed25519、signature_mldsa65。", "err");
+        }
+        return;
+      }
+      setPublishStatus("發佈至 R2 中…", "info");
+      $("publishManifestBtn").disabled = true;
       try {
         const res = await fetch(apiUrl("/api/admin/manifest"), {
           method: "PUT",
@@ -1835,9 +2165,11 @@
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-        $("publishStatus").textContent = `發佈成功！已寫入 R2 manifest.json（${data.bytes} bytes）。`;
+        setPublishStatus(`發佈成功！已寫入 R2 manifest.json（${data.bytes} bytes）。手機設定頁點「檢查雲端像素圖包推播」即可接收。`, "ok");
       } catch (e) {
-        $("publishStatus").textContent = "發佈失敗：" + e.message;
+        setPublishStatus("發佈失敗：" + e.message, "err");
+      } finally {
+        $("publishManifestBtn").disabled = false;
       }
     });
 

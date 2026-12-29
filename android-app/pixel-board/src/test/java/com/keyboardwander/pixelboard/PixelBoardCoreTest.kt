@@ -30,6 +30,7 @@ class PixelBoardCoreTest {
         val directions = LinkedHashSet<String>()
         for (it in pack.items) {
             assertFalse("Forbidden warn/risk item leaked into app bundle: ${it.id}", it.id in forbiddenIds)
+            assertFalse("Animation loop should default to false on ${it.id}", it.loop)
             val cam = it.camera
             assertNotNull("Expected cinematic camera pan on ${it.id}", cam)
             assertFalse("Camera should settle on full view (loop=false) on ${it.id}", cam!!.loop)
@@ -232,6 +233,9 @@ class PixelBoardCoreTest {
             "frames":[["...",".#.","..."]]}]}"""
         val parsedZhOnly = PixelPackParser.parse(noEnJson).pack!!.items.first()
         assertEquals(3, parsedZhOnly.resolveGrid(isEnglishSpace = true).cols)
+        assertFalse("Omitted loop must default to false", parsedZhOnly.loop)
+        val explicitLoopJson = noEnJson.replace("\"cols\":3,", "\"cols\":3,\"loop\":true,")
+        assertTrue("Explicit loop:true must remain supported", PixelPackParser.parse(explicitLoopJson).pack!!.items.first().loop)
     }
 
     @Test

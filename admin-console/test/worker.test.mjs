@@ -695,6 +695,21 @@ test("Pixel Catalog D1 Admin API supports safety_tier (safe/warn/risk), bulk-ups
   assert.equal(rows.size, 1);
 });
 
+test("Pixel Studio build-pack callers always declare permissive license and support catalog handoff", () => {
+  const studioJs = fs.readFileSync(new URL("../public/pixel-studio.js", import.meta.url), "utf8");
+  const catalogJs = fs.readFileSync(new URL("../public/pixel-catalog.js", import.meta.url), "utf8");
+  const studioBuildCalls = [...studioJs.matchAll(/fetch\("\/api\/admin\/pixel-catalog\/build-pack"/g)];
+  assert.equal(studioBuildCalls.length, 2, "Expected loadLatestSafePack and URL handoff build-pack callers");
+  const catalogBuildCalls = [...catalogJs.matchAll(/fetch\("\/api\/admin\/pixel-catalog\/build-pack"/g)];
+  assert.equal(catalogBuildCalls.length, 2, "Expected tier export and selected export build-pack callers");
+  // Every build-pack request body block must include license: "MIT"
+  const licenseMatches = studioJs.match(/license:\s*"MIT"/g) || [];
+  assert.ok(licenseMatches.length >= 3, `Expected license: "MIT" in safe-v1, catalog-tiers, and catalog-selected callers (found ${licenseMatches.length})`);
+  assert.match(studioJs, /only_selected:\s*true/, "catalog-selected handoff must pass only_selected: true");
+  assert.doesNotMatch(studioJs, /it\.loop\s*!==\s*false/, "Studio loop check must default omitted loop to false");
+  assert.doesNotMatch(studioJs, /simIt\.loop\s*!==\s*false/, "Studio sim loop check must default omitted loop to false");
+});
+
 test("DELETE /api/admin/ios-wishlist/:id enforces admin auth, validates ID, returns 404 when absent, and deletes record", async () => {
   const wishRows = new Map([
     [1, { id: 1, created_at_utc: "2026-12-29T00:00:00.000Z", contact_label: "alice@example.com" }],

@@ -171,7 +171,7 @@
         "rows": 11,
         "fps": 2,
         "duration_ms": 2600,
-        "loop": true,
+        "loop": false,
         "pixel_style": "lcd_square",
         "frames": [
           [
@@ -1014,7 +1014,7 @@
     $("psItemDur").value = it.duration_ms;
     $("psDurSecHint").textContent = `${(it.duration_ms / 1000).toFixed(1)} 秒`;
     $("psItemStyle").value = it.pixel_style || "lcd_square";
-    $("psItemLoop").checked = it.loop !== false;
+    $("psItemLoop").checked = it.loop === true;
     $("psFrameCount").textContent = `${state.selectedFrameIdx + 1} / ${grid.frames.length}`;
     const budgetEl = $("psCellBudget");
     if (budgetEl) {
@@ -1214,6 +1214,7 @@
         state.selectedCamKfIdx = 0;
         state.camStartMs = performance.now();
         state.animFrameIdx = 0;
+        state.camStartMs = performance.now();
         state.crtDemoStartMs = 0;
         renderAll();
       });
@@ -1690,7 +1691,7 @@
           const interval = 1000 / Math.max(1, it.fps || 4);
           if (grid.frames.length > 1) {
             const rawIdx = Math.floor(elapsed / interval);
-            state.animFrameIdx = it.loop !== false ? (rawIdx % grid.frames.length) : Math.min(rawIdx, grid.frames.length - 1);
+            state.animFrameIdx = it.loop === true ? (rawIdx % grid.frames.length) : Math.min(rawIdx, grid.frames.length - 1);
           } else {
             state.animFrameIdx = 0;
           }
@@ -1701,7 +1702,7 @@
         if (now - state.lastAnimMs >= interval) {
           state.lastAnimMs = now;
           if (!it.camera) {
-            if (it.loop !== false) {
+            if (it.loop === true) {
               state.animFrameIdx = (state.animFrameIdx + 1) % grid.frames.length;
             } else {
               state.animFrameIdx = Math.min(state.animFrameIdx + 1, grid.frames.length - 1);
@@ -1711,7 +1712,7 @@
             const camElapsed = Math.max(0, now - state.camStartMs);
             const fInterval = 1000 / Math.max(1, it.fps || 4);
             const rawF = Math.floor(camElapsed / fInterval);
-            state.animFrameIdx = it.loop !== false ? (rawF % grid.frames.length) : Math.min(rawF, grid.frames.length - 1);
+            state.animFrameIdx = it.loop === true ? (rawF % grid.frames.length) : Math.min(rawF, grid.frames.length - 1);
             renderPreviewFrame(null, camElapsed);
           }
         }
@@ -1732,7 +1733,7 @@
         const elapsed = Math.max(0, now - state.simStartMs);
         const simInterval = 1000 / Math.max(1, simIt.fps || 4);
         const rawIdx = Math.floor(elapsed / simInterval);
-        state.simFrameIdx = simIt.loop !== false ? (rawIdx % grid.frames.length) : Math.min(rawIdx, grid.frames.length - 1);
+        state.simFrameIdx = simIt.loop === true ? (rawIdx % grid.frames.length) : Math.min(rawIdx, grid.frames.length - 1);
         renderSpaceLcd(
           $("psSimCanvas"),
           grid.frames[state.simFrameIdx] || grid.frames[0],
@@ -1821,6 +1822,7 @@
       state.previewSpace = "zh";
       state.selectedFrameIdx = 0;
       state.animFrameIdx = 0;
+      state.camStartMs = performance.now();
       state.crtDemoStartMs = 0;
       renderAll();
     });
@@ -1829,6 +1831,7 @@
       state.previewSpace = "en";
       state.selectedFrameIdx = 0;
       state.animFrameIdx = 0;
+      state.camStartMs = performance.now();
       state.crtDemoStartMs = 0;
       renderAll();
     });
@@ -1948,7 +1951,7 @@
         rows,
         fps: 4,
         duration_ms: 2200,
-        loop: true,
+        loop: false,
         pixel_style: "lcd_square",
         frames: [makeBlankFrame(cols, rows)],
       });
@@ -2183,6 +2186,7 @@
     });
     $("psPlayBtn").addEventListener("click", () => {
       state.playing = !state.playing;
+      if (state.playing) state.camStartMs = performance.now();
       $("psPlayBtn").textContent = state.playing ? "暫停動畫" : "播放動畫";
       renderPreviewFrame();
     });
@@ -2286,6 +2290,7 @@
         state.previewSpace = "zh";
         state.selectedFrameIdx = 0;
         state.animFrameIdx = 0;
+        state.camStartMs = performance.now();
         state.crtDemoStartMs = 0;
         state.playing = true;
         state.undoStack = [];
@@ -2346,6 +2351,7 @@
         state.editVariant = "zh";
         state.previewSpace = "zh";
         state.selectedFrameIdx = 0;
+        state.camStartMs = performance.now();
         state.crtDemoStartMs = 0;
         state.undoStack = [];
         syncPackMetaInputs();
@@ -2391,6 +2397,7 @@
       state.previewSpace = "zh";
       state.selectedFrameIdx = 0;
       state.animFrameIdx = 0;
+      state.camStartMs = performance.now();
       state.crtDemoStartMs = 0;
       state.playing = true;
       state.undoStack = [];
@@ -2409,6 +2416,7 @@
           version: "1.0.0",
           title: "安全精選像素動畫包（D1 最新安全版）",
           safety_tiers: ["safe"],
+          license: "MIT",
         }),
       });
       const data = await resp.json().catch(() => ({}));
@@ -2448,36 +2456,65 @@
     if (heroBtn) heroBtn.click();
   } else if (initialPackParam === "catalog-selected" || initialPackParam === "catalog-tiers") {
     const tiersRaw = (qParams.get("tiers") || "").split(",").map((s) => s.trim()).filter((s) => s === "safe" || s === "warn" || s === "risk");
-    const reqBody = initialPackParam === "catalog-tiers" && tiersRaw.length > 0
-      ? {
-          pack_id: `catalog-${tiersRaw.join("-")}-v1`,
-          version: "1.0.0",
-          title: `依分類打包（${tiersRaw.map((t) => t === "safe" ? "安全" : t === "warn" ? "警告" : "風險").join("＋")}）`,
-          safety_tiers: tiersRaw,
-        }
-      : { pack_id: "selected-release-v1", version: "1.0.0", title: "已勾選入版像素動畫包" };
-    fetch("/api/admin/pixel-catalog/build-pack", {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(reqBody),
-    })
-      .then((r) => r.json())
-      .then((data) => {
-        if (data && data.ok && data.pack) {
+    if (initialPackParam === "catalog-tiers" && tiersRaw.length === 0) {
+      setStatus("未指定任何有效安全類別，無法從 D1 載入圖包。", true);
+    } else {
+      const reqBody = initialPackParam === "catalog-tiers"
+        ? {
+            pack_id: `catalog-${tiersRaw.join("-")}-v1`,
+            version: "1.0.0",
+            title: `依分類打包（${tiersRaw.map((t) => t === "safe" ? "安全" : t === "warn" ? "警告" : "風險").join("＋")}）`,
+            safety_tiers: tiersRaw,
+            license: "MIT",
+          }
+        : {
+            pack_id: "selected-release-v1",
+            version: "1.0.0",
+            title: "已勾選入版像素動畫包",
+            only_selected: true,
+            safety_tiers: ["safe", "warn", "risk"],
+            license: "MIT",
+          };
+      setStatus("正在從 D1 載入所選像素動畫…");
+      fetch("/api/admin/pixel-catalog/build-pack", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(reqBody),
+      })
+        .then(async (r) => {
+          const data = await r.json().catch(() => ({}));
+          if (!r.ok || !data || !data.ok || !data.pack) {
+            throw new Error(data?.error || `HTTP ${r.status}`);
+          }
+          const check = validatePack(data.pack);
+          if (!check.ok) {
+            throw new Error(check.errors[0] || "圖包格式驗證失敗");
+          }
           state.pack = data.pack;
           state.selectedItemIdx = 0;
           state.editVariant = "zh";
           state.previewSpace = "zh";
           state.selectedFrameIdx = 0;
           state.animFrameIdx = 0;
+          state.camStartMs = performance.now();
+          state.crtDemoStartMs = 0;
           state.playing = true;
+          state.undoStack = [];
           syncPackMetaInputs();
           renderAll();
-          setStatus(`已從 D1 載入 ${data.item_count} 款動畫（${(data.size_bytes / 1024).toFixed(1)} KB / 1 MB）！`);
-        }
-      })
-      .catch(() => {});
+          const tc = data.tier_counts || {};
+          const warnNote = (tc.risk || 0) > 0
+            ? ` ⚠️ 含 ${tc.risk} 風險／${tc.warn || 0} 警告（限內測編輯）`
+            : (tc.warn || 0) > 0
+              ? `（含 ${tc.warn} 警告）`
+              : "（全安全）";
+          setStatus(`已從 D1 載入 ${data.item_count} 款動畫（${(data.size_bytes / 1024).toFixed(1)} KB / 1 MB）${warnNote}！`);
+        })
+        .catch((err) => {
+          setStatus(`無法從 D1 載入所選圖包：${err.message}`, true);
+        });
+    }
   } else if (initialCatalogItem) {
     fetch("/api/admin/pixel-catalog", { credentials: "same-origin", cache: "no-store" })
       .then((r) => r.json())
@@ -2501,6 +2538,7 @@
         state.previewSpace = "zh";
         state.selectedFrameIdx = 0;
         state.animFrameIdx = 0;
+        state.camStartMs = performance.now();
         state.playing = true;
         syncPackMetaInputs();
         renderAll();
