@@ -164,7 +164,7 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
 
     companion object {
         private val EMPTY_FLOATS = FloatArray(0)
-        internal const val GHOST_DURATION_MS = 120L
+        internal const val GHOST_DURATION_MS = 220L
         internal const val GHOST_LIFT_DP = 5f
         internal const val MAX_CONCURRENT_GHOSTS = 4
 

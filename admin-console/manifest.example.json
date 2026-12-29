@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2026122907,
+  "manifest_version": 2026122908,
   "published_at": "2026-12-29T06:00:00Z",
   "app_release": {
-    "android_latest": "1.5.71",
+    "android_latest": "1.5.72",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -14,8 +14,8 @@
       "id": "ann-2026-12-29-v1568",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.71：台灣注音譯音字頻校正與常用詞補強",
-      "body_zh_hant": "修正注音「ㄙㄚˋ」預設選字（薩優先於卅）並補齊常見譯音詞彙，維持零個資離線詞庫與雙簽安全核驗。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.72：候選字確認淡出柔和放慢至 220 ms＋譯音選字優化",
+      "body_zh_hant": "候選字點擊確認鬼影淡出放慢至 220 ms 提升柔和辨識度（仍維持零延遲上字），並包含「薩」優先於「卅」與常用譯音詞補強。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }
