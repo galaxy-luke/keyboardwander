@@ -325,34 +325,20 @@ object ManifestUpdater {
             if (includePixelPacks) {
                 val pkgs = json.optJSONArray("packages")
                 if (pkgs != null) {
-                    val hex128 = Regex("^[0-9a-f]{128}$")
                     for (i in 0 until minOf(pkgs.length(), 40)) {
                         val pObj = pkgs.optJSONObject(i) ?: continue
-                        if (pObj.optString("category") != "pixel_pack") continue
-                        val targetFlag = pObj.optString("target_flag", "").trim()
-                        if (targetFlag.isNotEmpty() && targetFlag != "pixel_board_dev") continue
-                        val dlUrl = pObj.optString("download_url", "").trim()
-                        if (!isAllowedPixelPackUrl(dlUrl)) continue
-                        val sizeBytes = pObj.optLong("size_bytes", -1L)
-                        if (sizeBytes !in 1L..MAX_PIXEL_PACK_BYTES) continue
-                        val sha512 = pObj.optString("sha512", "").trim().lowercase()
-                        if (!hex128.matches(sha512)) continue
-                        val blake3 = pObj.optString("blake3_512", "").trim().lowercase()
-                        if (blake3.isNotEmpty() && !hex128.matches(blake3)) continue
-                        val packId = pObj.optString("pack_id", "").trim().take(48)
-                        if (packId.isEmpty()) continue
-                        pixelPacks.add(
-                            PixelPackManifestEntry(
-                                packId = packId,
-                                version = pObj.optString("version", "1.0.0").trim().take(16),
-                                title = pObj.optString("title", packId).trim().take(64),
-                                sizeBytes = sizeBytes,
-                                sha512 = sha512,
-                                blake3Hex512 = blake3,
-                                downloadUrl = dlUrl,
-                                targetFlag = targetFlag,
-                            ),
-                        )
+                        val parsedEntry = parsePixelPackEntry(
+                            category = pObj.optString("category"),
+                            targetFlag = pObj.optString("target_flag", ""),
+                            downloadUrl = pObj.optString("download_url", ""),
+                            sizeBytes = pObj.optLong("size_bytes", -1L),
+                            sha512 = pObj.optString("sha512", ""),
+                            blake3Hex512 = pObj.optString("blake3_512", ""),
+                            packId = pObj.optString("pack_id", ""),
+                            version = pObj.optString("version", "1.0.0"),
+                            title = pObj.optString("title", ""),
+                        ) ?: continue
+                        pixelPacks.add(parsedEntry)
                     }
                 }
             }
@@ -380,6 +366,51 @@ object ManifestUpdater {
         }
     }
 
+    private val HEX_128_REGEX = Regex("^[0-9a-f]{128}$")
+
+    private fun normalizedHex128(raw: String): String? {
+        val normalized = raw.trim().lowercase()
+        return normalized.takeIf { HEX_128_REGEX.matches(it) }
+    }
+
+    internal fun hasValidDualHashes(entry: PixelPackManifestEntry): Boolean =
+        normalizedHex128(entry.sha512) != null && normalizedHex128(entry.blake3Hex512) != null
+
+    internal fun parsePixelPackEntry(
+        category: String,
+        targetFlag: String,
+        downloadUrl: String,
+        sizeBytes: Long,
+        sha512: String,
+        blake3Hex512: String,
+        packId: String,
+        version: String = "1.0.0",
+        title: String = "",
+    ): PixelPackManifestEntry? {
+        if (category != "pixel_pack") return null
+        val normTarget = targetFlag.trim()
+        if (normTarget.isNotEmpty() && normTarget != "pixel_board_dev") return null
+        val normUrl = downloadUrl.trim()
+        if (!isAllowedPixelPackUrl(normUrl)) return null
+        if (sizeBytes !in 1L..MAX_PIXEL_PACK_BYTES) return null
+        val normSha = normalizedHex128(sha512) ?: return null
+        val normB3 = normalizedHex128(blake3Hex512) ?: return null
+        val normPackId = packId.trim().take(48)
+        if (normPackId.isEmpty()) return null
+        val normVersion = version.trim().ifEmpty { "1.0.0" }.take(16)
+        val normTitle = title.trim().ifEmpty { normPackId }.take(64)
+        return PixelPackManifestEntry(
+            packId = normPackId,
+            version = normVersion,
+            title = normTitle,
+            sizeBytes = sizeBytes,
+            sha512 = normSha,
+            blake3Hex512 = normB3,
+            downloadUrl = normUrl,
+            targetFlag = normTarget,
+        )
+    }
+
     internal fun isAllowedPixelPackUrl(rawUrl: String): Boolean {
         return runCatching {
             val u = URL(rawUrl)
@@ -396,7 +427,7 @@ object ManifestUpdater {
 
     /**
      * Downloads a verified manifest `pixel_pack` entry into a bounded temp file,
-     * checks exact `size_bytes`, `SHA-512`, and optional `BLAKE3-512` before returning UTF-8 JSON.
+     * checks exact `size_bytes`, `SHA-512`, and mandatory `BLAKE3-512` before returning UTF-8 JSON.
      */
     fun downloadAndVerifyPixelPack(
         context: Context,
@@ -404,6 +435,8 @@ object ManifestUpdater {
     ): String? {
         if (!isAllowedPixelPackUrl(entry.downloadUrl)) return null
         if (entry.sizeBytes !in 1L..MAX_PIXEL_PACK_BYTES) return null
+        val expectedSha = normalizedHex128(entry.sha512) ?: return null
+        val expectedB3 = normalizedHex128(entry.blake3Hex512) ?: return null
         val tmp = File(context.cacheDir, "kw_pixel_dl_${Process.myPid()}_${System.nanoTime()}.tmp")
         var conn: HttpURLConnection? = null
         return try {
@@ -430,11 +463,9 @@ object ManifestUpdater {
             }
             if (total != entry.sizeBytes) return null
             val actualSha = NativeCrypto.sha512File(tmp.absolutePath)?.lowercase() ?: return null
-            if (actualSha != entry.sha512.lowercase()) return null
-            if (entry.blake3Hex512.isNotEmpty()) {
-                val actualB3 = NativeCrypto.blake3File512(tmp.absolutePath)?.lowercase() ?: return null
-                if (actualB3 != entry.blake3Hex512.lowercase()) return null
-            }
+            if (actualSha != expectedSha) return null
+            val actualB3 = NativeCrypto.blake3File512(tmp.absolutePath)?.lowercase() ?: return null
+            if (actualB3 != expectedB3) return null
             tmp.readText(Charsets.UTF_8)
         } catch (_: Throwable) {
             null

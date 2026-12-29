@@ -185,10 +185,59 @@ class EncryptedUserDbVoiceRuleTest {
         assertEquals("好", table.rows[EncryptedUserDb.GROUP_VOICE_PUNCT to "okay"]!!["expansion"])
     }
 
+    /**
+     * Evaluates the SQLite `CASE WHEN ... THEN ... ELSE ... END` expression in
+     * [EncryptedUserDb.SQL_USER_PHRASE_SOURCE_MERGE] against concrete `(existing, incoming)`
+     * source values, failing immediately if the SQL contains an unrecognized predicate shape.
+     */
+    private fun evaluateSourceMergeCase(sql: String, existing: String, incoming: String): String {
+        val trimmed = sql.trim()
+        assertTrue("Expected CASE expression: $trimmed", trimmed.startsWith("CASE ") && trimmed.endsWith(" END"))
+        val whenMatches = Regex("""WHEN\s+(.+?)\s+THEN\s+'([a-z]+)'""").findAll(trimmed).toList()
+        assertTrue("Expected at least one WHEN branch in $trimmed", whenMatches.isNotEmpty())
+        val elseVal = Regex("""ELSE\s+'([a-z]+)'\s+END$""").find(trimmed)?.groupValues?.get(1)
+            ?: throw AssertionError("Missing ELSE branch in $trimmed")
+
+        fun evalAtom(atom: String): Boolean {
+            val m = Regex("""^(user_phrase|excluded)\.source\s*=\s*'([a-z]+)'$""").matchEntire(atom.trim())
+                ?: throw AssertionError("Unsupported predicate atom: '$atom'")
+            val target = if (m.groupValues[1] == "user_phrase") existing else incoming
+            return target == m.groupValues[2]
+        }
+
+        fun evalCondition(cond: String): Boolean =
+            cond.split(Regex("""\s+OR\s+""")).any { orBranch ->
+                orBranch.split(Regex("""\s+AND\s+""")).all { atom -> evalAtom(atom) }
+            }
+
+        for (wm in whenMatches) {
+            if (evalCondition(wm.groupValues[1])) {
+                return wm.groupValues[2]
+            }
+        }
+        return elseVal
+    }
+
     @Test
-    fun userPhraseSourceMerge_keepsExternalStickyAgainstAutoAndUpgradesToManual() {
+    fun userPhraseSourceMerge_executesCasePrecedenceManualOverExternalOverAuto() {
         val sql = EncryptedUserDb.SQL_USER_PHRASE_SOURCE_MERGE
-        assertTrue(sql.contains("WHEN user_phrase.source = 'manual' OR excluded.source = 'manual' THEN 'manual'"))
-        assertTrue(sql.contains("WHEN user_phrase.source = 'external' AND excluded.source = 'auto' THEN 'external'"))
+        val cases = listOf(
+            Triple("manual", "manual", "manual"),
+            Triple("manual", "external", "manual"),
+            Triple("manual", "auto", "manual"),
+            Triple("external", "manual", "manual"),
+            Triple("external", "external", "external"),
+            Triple("external", "auto", "external"),
+            Triple("auto", "manual", "manual"),
+            Triple("auto", "external", "external"),
+            Triple("auto", "auto", "auto"),
+        )
+        for ((existing, incoming, expected) in cases) {
+            assertEquals(
+                "Merge ($existing, $incoming)",
+                expected,
+                evaluateSourceMergeCase(sql, existing, incoming),
+            )
+        }
     }
 }

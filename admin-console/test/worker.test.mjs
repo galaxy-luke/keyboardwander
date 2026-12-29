@@ -414,13 +414,17 @@ test("Pixel Catalog D1 Admin API supports safety_tier (safe/warn/risk), bulk-ups
               zh_cols, zh_rows, en_cols, en_rows, frame_count, duration_ms, item_json, updated_at_utc,
             ] = args;
             const prev = rows.get(item_id);
+            const keepGroup = !sql.includes("group_tag = excluded.group_tag");
+            const keepSort = !sql.includes("sort_order = excluded.sort_order");
             const keepSel = !sql.includes("selected_for_release = excluded.selected_for_release");
             const keepSafety = !sql.includes("safety_tier = excluded.safety_tier");
             rows.set(item_id, {
-              item_id, name, category, group_tag,
+              item_id, name, category,
+              group_tag: prev && keepGroup ? prev.group_tag : group_tag,
               safety_tier: prev && keepSafety ? prev.safety_tier : safety_tier,
               selected_for_release: prev && keepSel ? prev.selected_for_release : selected_for_release,
-              sort_order, zh_cols, zh_rows, en_cols, en_rows, frame_count, duration_ms, item_json, updated_at_utc,
+              sort_order: prev && keepSort ? prev.sort_order : sort_order,
+              zh_cols, zh_rows, en_cols, en_rows, frame_count, duration_ms, item_json, updated_at_utc,
             });
           } else if (sql.startsWith("UPDATE pixel_catalog_items")) {
             const [
@@ -534,6 +538,71 @@ test("Pixel Catalog D1 Admin API supports safety_tier (safe/warn/risk), bulk-ups
   );
   assert.equal(patchSel.status, 200);
 
+  // 2b. Re-upserting without overwrite_group / overwrite_sort preserves existing group_tag & sort_order
+  const reUpRes = await worker.fetch(
+    new Request("https://keyboardwander.kiliancraft.com/api/admin/pixel-catalog/bulk-upsert", {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        items: [
+          {
+            item: {
+              id: "running_pony",
+              name: "小馬奔跑 v2",
+              category: "pet",
+              triggers: ["小馬"],
+              cols: 4,
+              rows: 3,
+              duration_ms: 4800,
+              frames: [["....", ".##.", "...."]],
+              en_variant: { cols: 6, rows: 3, frames: [["......", "..##..", "......"]] },
+            },
+          },
+        ],
+      }),
+    }),
+    env,
+    {},
+  );
+  assert.equal(reUpRes.status, 200);
+  assert.equal(rows.get("running_pony").group_tag, "萌寵鳥類");
+  assert.equal(rows.get("running_pony").sort_order, 10);
+  assert.equal(rows.get("running_pony").selected_for_release, 1);
+
+  // 2c. Explicit overwrite_group + overwrite_sort updates them when requested
+  const explicitUpRes = await worker.fetch(
+    new Request("https://keyboardwander.kiliancraft.com/api/admin/pixel-catalog/bulk-upsert", {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        overwrite_group: true,
+        overwrite_sort: true,
+        items: [
+          {
+            group_tag: "精選萌寵",
+            sort_order: 5,
+            item: {
+              id: "running_pony",
+              name: "小馬奔跑",
+              category: "pet",
+              triggers: ["小馬"],
+              cols: 4,
+              rows: 3,
+              duration_ms: 4800,
+              frames: [["....", ".##.", "...."]],
+              en_variant: { cols: 6, rows: 3, frames: [["......", "..##..", "......"]] },
+            },
+          },
+        ],
+      }),
+    }),
+    env,
+    {},
+  );
+  assert.equal(explicitUpRes.status, 200);
+  assert.equal(rows.get("running_pony").group_tag, "精選萌寵");
+  assert.equal(rows.get("running_pony").sort_order, 5);
+
   // 3. build-pack without license must fail 400; without safety_tiers must default strictly to ["safe"]
   const noLicBuild = await worker.fetch(
     new Request("https://keyboardwander.kiliancraft.com/api/admin/pixel-catalog/build-pack", {
@@ -624,4 +693,103 @@ test("Pixel Catalog D1 Admin API supports safety_tier (safe/warn/risk), bulk-ups
   );
   assert.equal(delRes.status, 200);
   assert.equal(rows.size, 1);
+});
+
+test("DELETE /api/admin/ios-wishlist/:id enforces admin auth, validates ID, returns 404 when absent, and deletes record", async () => {
+  const wishRows = new Map([
+    [1, { id: 1, created_at_utc: "2026-12-29T00:00:00.000Z", contact_label: "alice@example.com" }],
+    [2, { id: 2, created_at_utc: "2026-12-29T01:00:00.000Z", contact_label: "bob" }],
+  ]);
+  const env = {
+    ADMIN_API_TOKEN: "test-admin-token-0123456789abcdef",
+    ADMIN_DOMAIN: "keyboardwander-admin.kiliancraft.com",
+    DB: {
+      prepare: (sql) => {
+        const exec = (args = []) => ({
+          first: async () => {
+            if (sql.includes("COUNT(*)")) return { cnt: wishRows.size };
+            if (sql.includes("WHERE id = ?1")) return wishRows.get(args[0]) || null;
+            return null;
+          },
+          run: async () => {
+            if (sql.startsWith("DELETE FROM ios_wishlist")) wishRows.delete(args[0]);
+            return { success: true };
+          },
+        });
+        return { ...exec([]), bind: (...args) => exec(args) };
+      },
+    },
+  };
+  const auth = { authorization: `Bearer ${env.ADMIN_API_TOKEN}` };
+
+  // CORS preflight allows DELETE for trusted admin origin
+  const corsRes = await worker.fetch(
+    new Request("https://keyboardwander.kiliancraft.com/api/admin/ios-wishlist/1", {
+      method: "OPTIONS",
+      headers: { origin: "https://keyboardwander-admin.kiliancraft.com" },
+    }),
+    env,
+    {},
+  );
+  assert.equal(corsRes.status, 204);
+  assert.ok(
+    (corsRes.headers.get("access-control-allow-methods") || "").includes("DELETE"),
+    "Admin CORS must allow DELETE",
+  );
+
+  // Unauthorized -> 401
+  const unauth = await worker.fetch(
+    new Request("https://keyboardwander.kiliancraft.com/api/admin/ios-wishlist/1", { method: "DELETE" }),
+    env,
+    {},
+  );
+  assert.equal(unauth.status, 401);
+
+  // Invalid ID (0) -> 400
+  const invalidId = await worker.fetch(
+    new Request("https://keyboardwander.kiliancraft.com/api/admin/ios-wishlist/0", {
+      method: "DELETE",
+      headers: auth,
+    }),
+    env,
+    {},
+  );
+  assert.equal(invalidId.status, 400);
+
+  // Missing row -> 404
+  const notFound = await worker.fetch(
+    new Request("https://keyboardwander.kiliancraft.com/api/admin/ios-wishlist/999", {
+      method: "DELETE",
+      headers: auth,
+    }),
+    env,
+    {},
+  );
+  assert.equal(notFound.status, 404);
+
+  // Existing row -> 200 and remaining_count decremented
+  const deleted = await worker.fetch(
+    new Request("https://keyboardwander.kiliancraft.com/api/admin/ios-wishlist/1", {
+      method: "DELETE",
+      headers: auth,
+    }),
+    env,
+    {},
+  );
+  assert.equal(deleted.status, 200);
+  const delBody = await deleted.json();
+  assert.equal(delBody.ok, true);
+  assert.equal(delBody.deleted_id, 1);
+  assert.equal(delBody.remaining_count, 1);
+  assert.equal(wishRows.size, 1);
+  assert.equal(wishRows.has(1), false);
+
+  // Public GET reflects updated count
+  const pubGet = await worker.fetch(
+    new Request("https://keyboardwander.kiliancraft.com/api/ios-wishlist"),
+    env,
+    {},
+  );
+  assert.equal(pubGet.status, 200);
+  assert.equal((await pubGet.json()).count, 1);
 });

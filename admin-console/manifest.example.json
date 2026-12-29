@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2026122903,
-  "published_at": "2026-12-29T03:00:00Z",
+  "manifest_version": 2026122904,
+  "published_at": "2026-12-29T04:00:00Z",
   "app_release": {
-    "android_latest": "1.5.66",
+    "android_latest": "1.5.67",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -11,11 +11,11 @@
   },
   "announcements": [
     {
-      "id": "ann-2026-12-29-v1566",
+      "id": "ann-2026-12-29-v1567",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.66：安全性與封裝管線強化、注音「ㄇㄜ」邊界救援與 Q4 體驗修正",
-      "body_zh_hant": "對齊 ManifestUpdater 雲端像素包 1 MiB 上限、強制自動上傳接上 Gate 4 隔離驗證、後台 build-pack 預設嚴格只取 safe 並移除公開倉庫舊版 IP 圖包；修復新手引導 Q4「不調整」誤寫高度與大千注音「ㄇㄜ」邊界重力救援。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.67：校正狀態保存、外部詞庫保護與雙雜湊驗簽強化",
+      "body_zh_hant": "新增觸控校正精靈旋轉不遺失進度、外部匯入詞庫雙向升級防誤刪保護、雲端套件強制 SHA-512 + BLAKE3-512 雙雜湊核驗，以及本地診斷紀錄抗損毀隔離。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }

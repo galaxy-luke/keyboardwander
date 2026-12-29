@@ -173,4 +173,66 @@ class DevTouchLabContractTest {
         assertTrue(gotE.wasGapFallback)
         assertFalse(gotE.wasRetargeted)
     }
+
+    @Test
+    fun parseSessionLines_isolatesBadUnicodeEscapesAndDeepNestingWithoutCrashing() {
+        val goodLayout = DevTouchLabContract.LayoutSnapshot(
+            layoutSeq = 7,
+            mode = "EN",
+            kbW = 1080f,
+            kbH = 720f,
+            rowH = 144f,
+            density = 3f,
+            rowCount = 4,
+            hasNumberRow = false,
+            keyGapDp = 3,
+            rowGapDp = 5,
+            heightPercent = 100,
+            keys = emptyList(),
+        )
+        val deeplyNested = "{\"a\":".repeat(500) + "1" + "}".repeat(500)
+        val deeplyNestedArr = "{\"a\":" + "[".repeat(500) + "1" + "]".repeat(500) + "}"
+        val badHexEscape = "{\"t\":\"L\",\"mode\":\"\\uZZZZ\"}"
+        val negativeHexEscape = "{\"t\":\"L\",\"mode\":\"\\u-123\"}"
+        val shortHexEscape = "{\"t\":\"L\",\"mode\":\"\\u12\"}"
+        val badNumberToken = "{\"t\":\"L\",\"seq\":1.2.3,\"mode\":\"BAD\"}"
+        val badBareToken = "{\"t\":\"L\",\"seq\":xyz,\"mode\":\"BAD\"}"
+
+        val parsed = DevTouchLabContract.parseSessionLines(
+            sequenceOf(
+                badHexEscape,
+                negativeHexEscape,
+                shortHexEscape,
+                badNumberToken,
+                badBareToken,
+                deeplyNested,
+                deeplyNestedArr,
+                DevTouchLabContract.encodeLayoutLine(goodLayout),
+            ),
+        )
+        assertEquals(1, parsed.layouts.size)
+        assertEquals("EN", parsed.layouts[7]?.mode)
+        assertTrue(parsed.events.isEmpty())
+    }
+
+    @Test
+    fun appendLineCapped_enforcesMaxSessionLinesCap() {
+        val tmp = java.io.File.createTempFile("dev_touch_cap_", ".jsonl")
+        try {
+            // Seed file with MAX_SESSION_LINES - 2 lines, then append up to cap
+            val seedCount = DevTouchLabContract.MAX_SESSION_LINES - 2
+            tmp.bufferedWriter(Charsets.UTF_8).use { w ->
+                repeat(seedCount) {
+                    w.write("{}\n")
+                }
+            }
+            assertTrue(DevTouchLabContract.appendLineCapped(tmp, "{\"seq\":1}"))
+            assertTrue(DevTouchLabContract.appendLineCapped(tmp, "{\"seq\":2}"))
+            val sizeAtCap = tmp.length()
+            assertFalse(DevTouchLabContract.appendLineCapped(tmp, "{\"seq\":3}"))
+            assertEquals(sizeAtCap, tmp.length())
+        } finally {
+            tmp.delete()
+        }
+    }
 }

@@ -35,19 +35,19 @@
   > • **AES-256 本地加密個人字典 ＆ 零帳號換機備份**：使用 SQLCipher + 硬體 KeyStore（StrongBox / TEE）加密；匯出 `.keyboardwanderbak` 採 Argon2id + XChaCha20-Poly1305 端對端加密（含個人自造詞）。
   > • **認證來源 ＋ 抗量子雙簽章核驗**：離線套件皆經 512-bit BLAKE3 / SHA-512 完整性雜湊與 Ed25519 ＋ NIST FIPS 204 ML-DSA-65 抗量子雙簽章驗證。
 
-### 本次版本更新日誌（What's New — `v1.5.66 / versionCode 145`）
+### 本次版本更新日誌（What's New — `v1.5.67 / versionCode 146`）
 
 **繁體中文（`zh-TW`，500 字內）**：
-> • 修復新手引導最後一步點「不調整，直接完成」時誤記高度的問題。
-> • 補齊大千注音「ㄇ」後接「ㄜ」（如「麼」）的 2 dp 邊界重力救援，打字更順手。
-> • 強化雲端圖包驗證上限（對齊 1 MiB）、公開授權檔同步清理與後台安全把關。
-> • 延續 v1.5.65 候選字列震動・音效・按壓水波紋三感回饋與 v1.5.64「帶我去」白話導覽。
+> • 36 點觸控校正精靈新增狀態保存，旋轉螢幕或切換視窗不再遺失校正進度。
+> • 個人字典來源合併升級為雙向保護：外部匯入的詞彙若曾被自動收錄，會自動升格為外部詞，點擊「清除自動收錄詞」時不再誤刪。
+> • 強化雲端更新雙雜湊完整性驗證（強制同時校驗 SHA-512 與 BLAKE3-512）與本地診斷記錄抗損毀隔離。
+> • 延續 v1.5.66 注音「ㄇㄜ」邊界重力救援與 v1.5.65 候選字列震動・音效・水波紋三感回饋。
 
 **English (`en-US`, 500 chars max)**:
-> • Fixed onboarding Step 4 "Skip without adjusting" recording a resized height instead of skipping.
-> • Added missing 2 dp legal-key edge gravity for Zhuyin ㄇ→ㄜ (e.g. 麼).
-> • Aligned cloud pixel pack verification limit to 1 MiB and hardened release isolation and catalog safety checks.
-> • Builds on v1.5.65 candidate-bar haptic/sound/ripple feedback and v1.5.64 guided wizard.
+> • Preserved 36-point touch bias calibration progress across screen rotations and configuration changes.
+> • Upgraded user dictionary source merge to protect externally imported phrases from "Clear auto-learned phrases".
+> • Enforced mandatory dual-hash (SHA-512 + BLAKE3-512) verification for cloud updates and isolated malformed diagnostic records.
+> • Builds on v1.5.66 Zhuyin ㄇ→ㄜ edge gravity and v1.5.65 candidate-bar haptic/sound/ripple feedback.
 
 ### English (`en-US`)
 - **App Name**: `Keyboard-Wander`

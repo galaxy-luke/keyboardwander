@@ -51,7 +51,7 @@ function adminCorsHeaders(request, env) {
   const headers = { ...JSON_HEADERS, vary: "Origin" };
   if (origin && allowed.has(origin)) {
     headers["access-control-allow-origin"] = origin;
-    headers["access-control-allow-methods"] = "GET, POST, PUT, PATCH, OPTIONS";
+    headers["access-control-allow-methods"] = "GET, POST, PUT, PATCH, DELETE, OPTIONS";
     headers["access-control-allow-headers"] = "authorization, content-type";
     headers["access-control-max-age"] = "86400";
   }
@@ -1046,6 +1046,45 @@ export default {
         );
       }
 
+      // 5a1. Delete an iOS wishlist entry (honors privacy.html user deletion request promise)
+      const wishDeleteMatch = request.method === "DELETE" && path.match(/^\/api\/admin\/ios-wishlist\/(\d+)$/);
+      if (wishDeleteMatch) {
+        const wishId = Number(wishDeleteMatch[1]);
+        if (!Number.isSafeInteger(wishId) || wishId <= 0) {
+          return new Response(JSON.stringify({ ok: false, error: "invalid_id" }), {
+            status: 400,
+            headers: adminHeaders,
+          });
+        }
+        if (!env.DB) {
+          return new Response(JSON.stringify({ ok: false, error: "db_not_configured" }), {
+            status: 500,
+            headers: adminHeaders,
+          });
+        }
+        const existing = await env.DB.prepare(
+          `SELECT id FROM ios_wishlist WHERE id = ?1`
+        ).bind(wishId).first();
+        if (!existing) {
+          return new Response(JSON.stringify({ ok: false, error: "not_found" }), {
+            status: 404,
+            headers: adminHeaders,
+          });
+        }
+        await env.DB.prepare(`DELETE FROM ios_wishlist WHERE id = ?1`).bind(wishId).run();
+        const countRow = await env.DB.prepare(`SELECT COUNT(*) AS cnt FROM ios_wishlist`)
+          .first()
+          .catch(() => ({ cnt: 0 }));
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            deleted_id: wishId,
+            remaining_count: Number(countRow?.cnt || 0),
+          }),
+          { status: 200, headers: adminHeaders },
+        );
+      }
+
       // 5a2. Serve private contact attachment image (admin-only, never exposed on public /packs/)
       if (request.method === "GET" && path.startsWith("/api/admin/attachment/")) {
         const attId = Number(path.slice("/api/admin/attachment/".length));
@@ -1763,6 +1802,8 @@ export default {
         }
         const overwriteSel = body?.overwrite_selection === true;
         const overwriteSafety = body?.overwrite_safety === true;
+        const overwriteGroup = body?.overwrite_group === true;
+        const overwriteSort = body?.overwrite_sort === true;
         const nowIso = new Date().toISOString();
         const stmts = [];
         for (let i = 0; i < entries.length; i++) {
@@ -1793,6 +1834,8 @@ export default {
             return new Response(JSON.stringify({ ok: false, error: `item_too_large:${itemId}` }), { status: 413, headers: adminHeaders });
           }
           const extraUpdates = [];
+          if (overwriteGroup) extraUpdates.push("group_tag = excluded.group_tag");
+          if (overwriteSort) extraUpdates.push("sort_order = excluded.sort_order");
           if (overwriteSel) extraUpdates.push("selected_for_release = excluded.selected_for_release");
           if (overwriteSafety) extraUpdates.push("safety_tier = excluded.safety_tier");
           const extraSql = extraUpdates.length > 0 ? ",\n                     " + extraUpdates.join(",\n                     ") : "";
@@ -1802,9 +1845,7 @@ export default {
                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
                ON CONFLICT(item_id) DO UPDATE SET
                  name = excluded.name,
-                 category = excluded.category,
-                 group_tag = excluded.group_tag${extraSql},
-                 sort_order = excluded.sort_order,
+                 category = excluded.category${extraSql},
                  zh_cols = excluded.zh_cols,
                  zh_rows = excluded.zh_rows,
                  en_cols = excluded.en_cols,

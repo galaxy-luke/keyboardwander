@@ -704,13 +704,13 @@
         <div>
           <h2 style="margin:0 0 10px;font-size:1.05rem;">1. 產生未簽章清單草稿（供離線 <code>fk_signer</code> 雙簽）</h2>
           <label for="manifestVer">Manifest 版本號（單調遞增）</label>
-          <input id="manifestVer" type="number" value="2026122806" />
+          <input id="manifestVer" type="number" value="2026122904" />
           <label for="androidLatest" style="margin-top:8px;">Android 最新版本號</label>
-          <input id="androidLatest" value="1.5.66" />
+          <input id="androidLatest" value="1.5.67" />
           <label for="annTitle" style="margin-top:8px;">公告標題（繁中）</label>
-          <input id="annTitle" value="鍵盤漫遊 Keyboard-Wander 1.5.66 封測更新" />
+          <input id="annTitle" value="鍵盤漫遊 Keyboard-Wander 1.5.67 封測更新" />
           <label for="annBody" style="margin-top:8px;">公告內容</label>
-          <textarea id="annBody">三合一觸控手感深度升級：主字回正＋自動視覺字心對齊、分排漸進人因補償＋空白排歸零保護（上限放寬至 ±6.0 dp），以及大千 41 鍵合法音節 2.0 dp 邊緣動態熱區。</textarea>
+          <textarea id="annBody">新增 36 點觸控校正精靈旋轉不斷線保存、外部匯入詞庫防誤刪雙向升級保護、雲端更新強制 SHA-512 + BLAKE3-512 雙雜湊核驗與診斷紀錄抗損毀隔離。</textarea>
           <label for="hotfixId" style="margin-top:8px;">聲明式熱修 ID（僅旗標，絕不含可執行碼）</label>
           <input id="hotfixId" value="hf-20261221-01" />
           <label for="disableSocs" style="margin-top:8px;">停用硬體加速 SoC 清單（逗號分隔）</label>
@@ -744,12 +744,13 @@
             </div>
             <label for="pkgUrl" style="margin-top:6px;">HTTPS 主下載網址</label>
             <input id="pkgUrl" placeholder="https://keyboardwander.kiliancraft.com/packs/v1.0.0/active_dictpatch.fkdict" />
-            <label for="pkgSha512" style="margin-top:6px;">SHA-512（128 hex）</label>
-            <input id="pkgSha512" placeholder="選填或貼上完整 512-bit SHA-512" />
-            <label for="pkgBlake3" style="margin-top:6px;">BLAKE3-512（128 hex）</label>
-            <input id="pkgBlake3" placeholder="選填或貼上完整 512-bit BLAKE3" />
+            <label for="pkgSha512" style="margin-top:6px;">SHA-512（128 hex，<code>pixel_pack</code> 必填）</label>
+            <input id="pkgSha512" placeholder="完整 128 位十六進位 SHA-512（pixel_pack 必填）" />
+            <label for="pkgBlake3" style="margin-top:6px;">BLAKE3-512（128 hex，<code>pixel_pack</code> 必填）</label>
+            <input id="pkgBlake3" placeholder="完整 128 位十六進位 BLAKE3-512（pixel_pack 必填）" />
           </div>
           <button id="genBtn" class="btn sec" type="button" style="margin-top:10px;">產生 payload JSON</button>
+          <div id="manifestWarn" style="margin-top:8px;font-size:0.84rem;color:var(--amber-ink);font-weight:700;" hidden></div>
           <pre id="manifestOut" style="margin-top:10px;"></pre>
         </div>
 
@@ -1283,7 +1284,7 @@
         ctrl.className = "item-actions";
 
         const noteInput = document.createElement("input");
-        noteInput.placeholder = "處理備註（例：已於 v1.5.66 修復並通知）…";
+        noteInput.placeholder = "處理備註（例：已於 v1.5.67 修復並通知）…";
         noteInput.value = c.admin_note || "";
 
         const sel = document.createElement("select");
@@ -1381,7 +1382,7 @@
       }
       const tbl = document.createElement("table");
       const htr = document.createElement("tr");
-      for (const h of ["序號", "許願時間（台灣時間）", "暱稱 / 姓名 / 信箱"]) {
+      for (const h of ["序號", "許願時間（台灣時間）", "暱稱 / 姓名 / 信箱", "操作"]) {
         const th = document.createElement("th");
         th.textContent = h;
         htr.appendChild(th);
@@ -1398,7 +1399,37 @@
         const tdLabel = document.createElement("td");
         tdLabel.textContent = w.contact_label || "-";
         tdLabel.style.fontWeight = "600";
-        tr.append(tdId, tdTime, tdLabel);
+        const tdAct = document.createElement("td");
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "btn sec";
+        delBtn.style.padding = "4px 10px";
+        delBtn.style.fontSize = "0.78rem";
+        delBtn.textContent = "刪除";
+        delBtn.addEventListener("click", async () => {
+          if (!confirm(`確定要永久刪除 #${w.id}（${w.contact_label || ""}）的 iOS 許願紀錄？`)) return;
+          delBtn.disabled = true;
+          try {
+            const res = await fetch(apiUrl(`/api/admin/ios-wishlist/${encodeURIComponent(w.id)}`), {
+              method: "DELETE",
+              headers: authHeaders(),
+              credentials: "same-origin",
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
+            allIosWishes = allIosWishes.filter((item) => item.id !== w.id);
+            iosWishTotalCount = Number.isFinite(Number(data.remaining_count))
+              ? Number(data.remaining_count)
+              : Math.max(0, iosWishTotalCount - 1);
+            renderIosWishlist();
+            $("globalStatus").textContent = `已刪除 iOS 許願紀錄 #${w.id}（剩餘 ${iosWishTotalCount} 位）`;
+          } catch (e) {
+            delBtn.disabled = false;
+            $("globalStatus").textContent = `刪除 iOS 許願紀錄失敗：${e.message}`;
+          }
+        });
+        tdAct.appendChild(delBtn);
+        tr.append(tdId, tdTime, tdLabel, tdAct);
         tbl.appendChild(tr);
       }
       area.appendChild(tbl);
@@ -1535,6 +1566,11 @@
 
     function generateManifest() {
       clearMismatchedPendingPixelMeta();
+      const warnEl = $("manifestWarn");
+      if (warnEl) {
+        warnEl.hidden = true;
+        warnEl.textContent = "";
+      }
       const socs = $("disableSocs").value.split(",").map((s) => s.trim()).filter(Boolean);
       const packages = [];
       const pkgId = $("pkgId").value.trim();
@@ -1548,6 +1584,18 @@
           pendingPixelMeta.pack_id === pkgId &&
           pendingPixelMeta.download_url === pkgUrl
         ) ? pendingPixelMeta : null;
+        const sha512Val = $("pkgSha512").value.trim().toLowerCase();
+        const blake3Val = $("pkgBlake3").value.trim().toLowerCase();
+        const hex128 = /^[0-9a-f]{128}$/;
+        if (cat === "pixel_pack" && (!hex128.test(sha512Val) || !hex128.test(blake3Val))) {
+          const msg = "⚠️ pixel_pack 必須同時具備完整 128 位十六進位 SHA-512 與 BLAKE3-512 雜湊（App 端強制雙雜湊驗簽，缺一不可），請先補齊或重新由像素工坊上傳。";
+          if (warnEl) {
+            warnEl.textContent = msg;
+            warnEl.hidden = false;
+          }
+          $("manifestOut").textContent = msg;
+          return;
+        }
         const entry = {
           pack_id: pkgId,
           category: cat,
@@ -1560,8 +1608,6 @@
           if (matchedPixelMeta?.title) entry.title = matchedPixelMeta.title;
           entry.target_flag = matchedPixelMeta?.target_flag || "pixel_board_dev";
         }
-        const sha512Val = $("pkgSha512").value.trim();
-        const blake3Val = $("pkgBlake3").value.trim();
         if (sha512Val) entry.sha512 = sha512Val;
         if (blake3Val) entry.blake3_512 = blake3Val;
         if (kindMap[cat]) entry.fkdict_kind = kindMap[cat];
@@ -1814,6 +1860,7 @@
           $("pkgLicense").value = entry.license || "MIT";
           $("pkgUrl").value = entry.download_url;
           $("pkgSha512").value = entry.sha512 || "";
+          $("pkgBlake3").value = entry.blake3_512 || "";
           document.querySelector('[data-tab="manifest"]')?.click();
         }
       }

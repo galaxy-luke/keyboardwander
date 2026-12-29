@@ -154,22 +154,96 @@ object DevTouchLabContract {
         return File(sessionDir(context), "$FILE_PREFIX$token$FILE_SUFFIX")
     }
 
+    private const val MAX_JSON_DEPTH = 16
+    private const val LINE_COUNT_CACHE_LIMIT = 16
+
+    private data class CachedLineCount(
+        val length: Long,
+        val lastModified: Long,
+        val lines: Int,
+    )
+
+    private val appendLock = Any()
+    private val lineCountCache = LinkedHashMap<String, CachedLineCount>()
+
+    private fun cacheKey(file: File): String =
+        runCatching { file.canonicalPath }.getOrDefault(file.absolutePath)
+
+    private fun countFileLines(file: File): Int {
+        if (!file.isFile) return 0
+        val len = file.length()
+        if (len <= 0L) return 0
+        var lines = 0
+        var lastByte = -1
+        file.inputStream().buffered(8192).use { ins ->
+            val buf = ByteArray(8192)
+            while (true) {
+                val n = ins.read(buf)
+                if (n <= 0) break
+                for (i in 0 until n) {
+                    if (buf[i] == '\n'.code.toByte()) lines++
+                }
+                lastByte = buf[n - 1].toInt() and 0xFF
+            }
+        }
+        if (lastByte != -1 && lastByte != '\n'.code) lines++
+        return lines
+    }
+
+    private fun putLineCountLocked(key: String, entry: CachedLineCount) {
+        lineCountCache.remove(key)
+        lineCountCache[key] = entry
+        while (lineCountCache.size > LINE_COUNT_CACHE_LIMIT) {
+            val eldest = lineCountCache.keys.iterator().next()
+            lineCountCache.remove(eldest)
+        }
+    }
+
     fun appendLineCapped(file: File, line: String): Boolean {
-        return try {
-            val parent = file.parentFile
-            if (parent != null && !parent.exists()) {
-                parent.mkdirs()
+        return synchronized(appendLock) {
+            try {
+                val parent = file.parentFile
+                if (parent != null && !parent.exists()) {
+                    parent.mkdirs()
+                }
+                val exists = file.exists()
+                val existingLen = if (exists) file.length() else 0L
+                val payload = line.toByteArray(Charsets.UTF_8)
+                val newLen = existingLen + payload.size + 1L
+                if (existingLen >= MAX_SESSION_BYTES || newLen > MAX_SESSION_BYTES) {
+                    return@synchronized false
+                }
+                val key = cacheKey(file)
+                val existingMod = if (exists) file.lastModified() else 0L
+                val currentLines = when {
+                    !exists || existingLen == 0L -> 0
+                    else -> {
+                        val cached = lineCountCache[key]
+                        if (cached != null && cached.length == existingLen && cached.lastModified == existingMod) {
+                            cached.lines
+                        } else {
+                            countFileLines(file).also { scanned ->
+                                putLineCountLocked(key, CachedLineCount(existingLen, existingMod, scanned))
+                            }
+                        }
+                    }
+                }
+                var addedLines = 1
+                for (b in payload) {
+                    if (b == '\n'.code.toByte()) addedLines++
+                }
+                if (currentLines + addedLines > MAX_SESSION_LINES) {
+                    return@synchronized false
+                }
+                FileOutputStream(file, true).use { fos ->
+                    fos.write(payload)
+                    fos.write('\n'.code)
+                }
+                putLineCountLocked(key, CachedLineCount(newLen, file.lastModified(), currentLines + addedLines))
+                true
+            } catch (_: Exception) {
+                false
             }
-            if (file.exists() && file.length() >= MAX_SESSION_BYTES) {
-                return false
-            }
-            FileOutputStream(file, true).use { fos ->
-                fos.write(line.toByteArray(Charsets.UTF_8))
-                fos.write('\n'.code)
-            }
-            true
-        } catch (_: Exception) {
-            false
         }
     }
 
@@ -187,7 +261,10 @@ object DevTouchLabContract {
             if (!f.isFile) return@forEach
             if (keepName != null && f.name == keepName) return@forEach
             if (nowMs - f.lastModified() > maxAgeMs) {
-                if (f.delete()) removed++
+                if (f.delete()) {
+                    synchronized(appendLock) { lineCountCache.remove(cacheKey(f)) }
+                    removed++
+                }
             }
         }
         return removed
@@ -198,7 +275,10 @@ object DevTouchLabContract {
         if (!dir.isDirectory) return 0
         var removed = 0
         dir.listFiles()?.forEach { f ->
-            if (f.isFile && f.delete()) removed++
+            if (f.isFile && f.delete()) {
+                synchronized(appendLock) { lineCountCache.remove(cacheKey(f)) }
+                removed++
+            }
         }
         return removed
     }
@@ -319,11 +399,15 @@ object DevTouchLabContract {
             val line = rawLine.trim()
             if (line.isEmpty() || line[0] != '{') continue
             count++
-            val p = MiniJsonParser(line)
-            val obj = p.parseObject() ?: continue
-            when (obj["t"] as? String) {
-                "L" -> decodeLayout(obj)?.let { layouts[it.layoutSeq] = it }
-                "K" -> decodeEvent(obj)?.let { events.add(it) }
+            try {
+                val p = MiniJsonParser(line)
+                val obj = p.parseObject() ?: continue
+                when (obj["t"] as? String) {
+                    "L" -> decodeLayout(obj)?.let { layouts[it.layoutSeq] = it }
+                    "K" -> decodeEvent(obj)?.let { events.add(it) }
+                }
+            } catch (_: Exception) {
+                // Isolate single corrupted JSONL record without discarding the entire session.
             }
         }
         return ParsedSession(layouts = layouts, events = events)
@@ -419,86 +503,133 @@ object DevTouchLabContract {
     /** Zero-dependency recursive-descent mini JSON parser for lab session JSONL lines. */
     private class MiniJsonParser(private val src: String) {
         private var pos = 0
+        private var depth = 0
+        private var failed = false
 
         private fun skipWs() {
             while (pos < src.length && src[pos].isWhitespace()) pos++
         }
 
+        private fun isHexDigit(c: Char): Boolean =
+            c in '0'..'9' || c in 'a'..'f' || c in 'A'..'F'
+
         fun parseObject(): Map<String, Any?>? {
             skipWs()
-            if (pos >= src.length || src[pos] != '{') return null
-            pos++
-            val map = LinkedHashMap<String, Any?>()
-            skipWs()
-            if (pos < src.length && src[pos] == '}') {
-                pos++
-                return map
+            if (failed || depth >= MAX_JSON_DEPTH || pos >= src.length || src[pos] != '{') {
+                failed = true
+                return null
             }
-            while (pos < src.length) {
-                skipWs()
-                val key = parseString() ?: return null
-                skipWs()
-                if (pos >= src.length || src[pos] != ':') return null
+            depth++
+            try {
                 pos++
-                val value = parseValue()
-                map[key] = value
+                val map = LinkedHashMap<String, Any?>()
                 skipWs()
-                if (pos >= src.length) return null
-                when (src[pos]) {
-                    ',' -> pos++
-                    '}' -> {
-                        pos++
-                        return map
-                    }
-                    else -> return null
+                if (pos < src.length && src[pos] == '}') {
+                    pos++
+                    return map
                 }
+                while (pos < src.length) {
+                    skipWs()
+                    val key = parseString() ?: return null
+                    skipWs()
+                    if (pos >= src.length || src[pos] != ':') {
+                        failed = true
+                        return null
+                    }
+                    pos++
+                    val value = parseValue()
+                    if (failed) return null
+                    map[key] = value
+                    skipWs()
+                    if (pos >= src.length) {
+                        failed = true
+                        return null
+                    }
+                    when (src[pos]) {
+                        ',' -> pos++
+                        '}' -> {
+                            pos++
+                            return map
+                        }
+                        else -> {
+                            failed = true
+                            return null
+                        }
+                    }
+                }
+                failed = true
+                return null
+            } finally {
+                depth--
             }
-            return null
         }
 
         private fun parseArray(): List<Any?>? {
             skipWs()
-            if (pos >= src.length || src[pos] != '[') return null
-            pos++
-            val list = ArrayList<Any?>()
-            skipWs()
-            if (pos < src.length && src[pos] == ']') {
+            if (failed || depth >= MAX_JSON_DEPTH || pos >= src.length || src[pos] != '[') {
+                failed = true
+                return null
+            }
+            depth++
+            try {
                 pos++
-                return list
-            }
-            while (pos < src.length) {
-                list.add(parseValue())
+                val list = ArrayList<Any?>()
                 skipWs()
-                if (pos >= src.length) return null
-                when (src[pos]) {
-                    ',' -> pos++
-                    ']' -> {
-                        pos++
-                        return list
-                    }
-                    else -> return null
+                if (pos < src.length && src[pos] == ']') {
+                    pos++
+                    return list
                 }
+                while (pos < src.length) {
+                    val value = parseValue()
+                    if (failed) return null
+                    list.add(value)
+                    skipWs()
+                    if (pos >= src.length) {
+                        failed = true
+                        return null
+                    }
+                    when (src[pos]) {
+                        ',' -> pos++
+                        ']' -> {
+                            pos++
+                            return list
+                        }
+                        else -> {
+                            failed = true
+                            return null
+                        }
+                    }
+                }
+                failed = true
+                return null
+            } finally {
+                depth--
             }
-            return null
         }
 
         private fun parseValue(): Any? {
             skipWs()
-            if (pos >= src.length) return null
+            if (failed || pos >= src.length) {
+                failed = true
+                return null
+            }
             return when (src[pos]) {
                 '{' -> parseObject()
                 '[' -> parseArray()
                 '"' -> parseString()
-                't' -> if (src.startsWith("true", pos)) { pos += 4; true } else null
-                'f' -> if (src.startsWith("false", pos)) { pos += 5; false } else null
-                'n' -> if (src.startsWith("null", pos)) { pos += 4; null } else null
+                't' -> if (src.startsWith("true", pos)) { pos += 4; true } else { failed = true; null }
+                'f' -> if (src.startsWith("false", pos)) { pos += 5; false } else { failed = true; null }
+                'n' -> if (src.startsWith("null", pos)) { pos += 4; null } else { failed = true; null }
                 else -> parseNumber()
             }
         }
 
         private fun parseString(): String? {
             skipWs()
-            if (pos >= src.length || src[pos] != '"') return null
+            if (failed || pos >= src.length || src[pos] != '"') {
+                failed = true
+                return null
+            }
             pos++
             val sb = StringBuilder()
             while (pos < src.length) {
@@ -506,7 +637,10 @@ object DevTouchLabContract {
                 when (c) {
                     '"' -> return sb.toString()
                     '\\' -> {
-                        if (pos >= src.length) return null
+                        if (pos >= src.length) {
+                            failed = true
+                            return null
+                        }
                         when (val e = src[pos++]) {
                             '"', '\\', '/' -> sb.append(e)
                             'n' -> sb.append('\n')
@@ -515,8 +649,15 @@ object DevTouchLabContract {
                             'b' -> sb.append('\b')
                             'f' -> sb.append('\u000C')
                             'u' -> {
-                                if (pos + 4 > src.length) return null
+                                if (pos + 4 > src.length) {
+                                    failed = true
+                                    return null
+                                }
                                 val hex = src.substring(pos, pos + 4)
+                                if (!hex.all(::isHexDigit)) {
+                                    failed = true
+                                    return null
+                                }
                                 pos += 4
                                 sb.append(hex.toInt(16).toChar())
                             }
@@ -526,6 +667,7 @@ object DevTouchLabContract {
                     else -> sb.append(c)
                 }
             }
+            failed = true
             return null
         }
 
@@ -544,9 +686,17 @@ object DevTouchLabContract {
                     break
                 }
             }
-            if (pos == start) return null
+            if (pos == start) {
+                failed = true
+                return null
+            }
             val token = src.substring(start, pos)
-            return if (isFloat) token.toDoubleOrNull() else token.toLongOrNull() ?: token.toDoubleOrNull()
+            val parsed = if (isFloat) token.toDoubleOrNull() else token.toLongOrNull() ?: token.toDoubleOrNull()
+            if (parsed == null) {
+                failed = true
+                return null
+            }
+            return parsed
         }
     }
 }

@@ -99,7 +99,7 @@ object EncryptedUserDb {
     internal const val SQL_USER_PHRASE_SOURCE_MERGE =
         "CASE " +
             "WHEN user_phrase.source = 'manual' OR excluded.source = 'manual' THEN 'manual' " +
-            "WHEN user_phrase.source = 'external' AND excluded.source = 'auto' THEN 'external' " +
+            "WHEN user_phrase.source = 'external' OR excluded.source = 'external' THEN 'external' " +
             "WHEN user_phrase.source = 'auto' OR excluded.source = 'auto' THEN 'auto' " +
             "ELSE 'external' END"
     internal const val SQL_USER_PHRASE_PRIORITY_ORDER =

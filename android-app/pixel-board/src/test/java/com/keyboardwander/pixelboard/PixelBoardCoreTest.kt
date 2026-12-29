@@ -27,9 +27,36 @@ class PixelBoardCoreTest {
             "nvidia_logo", "amd_logo", "gemini_logo", "claude_logo", "chatgpt_logo", "tsmc_logo",
             "btc_logo", "eth_logo", "ada_logo", "zelda_triforce",
         )
+        val directions = LinkedHashSet<String>()
         for (it in pack.items) {
             assertFalse("Forbidden warn/risk item leaked into app bundle: ${it.id}", it.id in forbiddenIds)
+            val cam = it.camera
+            assertNotNull("Expected cinematic camera pan on ${it.id}", cam)
+            assertFalse("Camera should settle on full view (loop=false) on ${it.id}", cam!!.loop)
+            assertEquals("Expected 3-keyframe close-up->pan->full-view on ${it.id}", 3, cam.keyframes.size)
+            val k0 = cam.keyframes[0]
+            val k1 = cam.keyframes[1]
+            val k2 = cam.keyframes[2]
+            assertEquals(0, k0.atMs)
+            assertTrue("Close-up zoom must exceed 1.5x on ${it.id}", k0.zoom >= 1.8f && k1.zoom >= 1.8f)
+            assertEquals("Final keyframe must zoom out to full view (1.0f) on ${it.id}", 1.0f, k2.zoom, 0.001f)
+            assertEquals("Final keyframe must center cx=0.5 on ${it.id}", 0.5f, k2.cx, 0.001f)
+            assertEquals("Final keyframe must center cy=0.5 on ${it.id}", 0.5f, k2.cy, 0.001f)
+            assertTrue(
+                "Final keyframe must finish before timed CRT close on ${it.id}",
+                k2.atMs < it.durationMs - PixelKeycapRenderer.OPEN_TOTAL_MS - PixelKeycapRenderer.CLOSE_TOTAL_MS,
+            )
+            when {
+                k0.cy < k1.cy -> directions.add("top_down")
+                k0.cy > k1.cy -> directions.add("bottom_up")
+                k0.cx < k1.cx -> directions.add("left_right")
+                k0.cx > k1.cx -> directions.add("right_left")
+            }
         }
+        assertEquals(
+            setOf("top_down", "bottom_up", "left_right", "right_left"),
+            directions,
+        )
     }
 
     @Test
