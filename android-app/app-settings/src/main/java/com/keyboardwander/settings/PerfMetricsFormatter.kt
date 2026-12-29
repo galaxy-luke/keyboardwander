@@ -92,7 +92,7 @@ internal object PerfMetricsFormatter {
 
     fun pixelDurationLabel(ms: Int): String = when {
         ms == KeyboardWanderPrefs.PIXEL_BOARD_DURATION_PERSISTENT -> "常駐"
-        ms <= 0 -> "依圖包預設"
+        ms <= 0 -> "播完停 1 秒"
         ms % 1000 == 0 -> "${ms / 1000} 秒"
         else -> String.format(Locale.US, "%.1f 秒", ms / 1000.0)
     }

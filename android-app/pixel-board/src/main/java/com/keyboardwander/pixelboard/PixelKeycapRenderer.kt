@@ -165,10 +165,7 @@ class PixelKeycapRenderer(
         } else if (durationOverrideMs in PixelBoardLimits.MIN_DURATION_MS..PixelBoardLimits.MAX_DURATION_MS) {
             durationOverrideMs.toLong()
         } else {
-            item.durationMs.toLong().coerceIn(
-                PixelBoardLimits.MIN_DURATION_MS.toLong(),
-                PixelBoardLimits.MAX_DURATION_MS.toLong(),
-            )
+            computeAutoCloseDurationMs(item, targetGrid)
         }
 
         val hasVisibleActive = activeItem != null && activeGrid != null && (
@@ -678,7 +675,8 @@ class PixelKeycapRenderer(
         const val OPEN_DOT_MS = 45L
         const val OPEN_LINE_MS = 85L
         const val OPEN_EXPAND_MS = 100L
-        const val OPEN_TOTAL_MS = OPEN_DOT_MS + OPEN_LINE_MS + OPEN_EXPAND_MS // 230ms
+        const val OPEN_TOTAL_MS = OPEN_DOT_MS + OPEN_LINE_MS + OPEN_EXPAND_MS
+        const val HOLD_AFTER_PLAY_MS = 1_000L // 230ms
 
         const val CLOSE_LINE_MS = 100L
         const val CLOSE_DOT_SHRINK_MS = 80L
@@ -914,6 +912,37 @@ class PixelKeycapRenderer(
                 backdropAlpha = 0f,
             )
             return true
+        }
+
+        /**
+         * Computes auto-close duration so the artwork finishes playing all frames AND any camera pan,
+         * holds on the final frame for [HOLD_AFTER_PLAY_MS] (1s), then runs CRT TV shutdown.
+         */
+        fun computeAutoCloseDurationMs(
+            item: PixelItem,
+            grid: PixelGridVariant,
+            holdMs: Long = HOLD_AFTER_PLAY_MS,
+        ): Long {
+            val safeFps = item.fps.coerceAtLeast(1)
+            val frameCount = grid.frames.size.coerceAtLeast(1)
+            val framesMs = (frameCount * 1000L) / safeFps
+            val camMs = item.camera
+                ?.takeIf { it.keyframes.size >= 2 }
+                ?.keyframes
+                ?.last()
+                ?.atMs
+                ?.toLong()
+                ?: 0L
+            val contentPlayMs = maxOf(framesMs, camMs)
+            val total = if (camMs <= 0L && frameCount <= 1) {
+                item.durationMs.toLong()
+            } else {
+                OPEN_TOTAL_MS + contentPlayMs + holdMs.coerceAtLeast(0L) + CLOSE_TOTAL_MS
+            }
+            return total.coerceIn(
+                PixelBoardLimits.MIN_DURATION_MS.toLong(),
+                PixelBoardLimits.MAX_DURATION_MS.toLong(),
+            )
         }
 
         fun computeFrameState(

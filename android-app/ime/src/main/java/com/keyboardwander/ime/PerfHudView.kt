@@ -82,7 +82,7 @@ class PerfHudView(context: Context) : TextView(context) {
 
         internal fun formatPixelDurationShort(durationMs: Int): String = when {
             durationMs == KeyboardWanderPrefs.PIXEL_BOARD_DURATION_PERSISTENT -> "常駐"
-            durationMs <= 0 -> "預設"
+            durationMs <= 0 -> "停1s關"
             durationMs % 1000 == 0 -> "${durationMs / 1000}s"
             else -> String.format(Locale.US, "%.1fs", durationMs / 1000.0)
         }

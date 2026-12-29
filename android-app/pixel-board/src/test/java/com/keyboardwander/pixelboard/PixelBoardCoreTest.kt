@@ -437,4 +437,40 @@ class PixelBoardCoreTest {
         val rows64 = (1..64).joinToString(",") { "\"$row65\"" }
         assertNotNull(PixelPackParser.parse("""{"schema":"kw-pixel-v1","pack_id":"lim","version":"1.0.0","title":"L","items":[{"id":"c","name":"C","triggers":["c"],"cols":65,"rows":64,"frames":[[$rows64]]}]}""").error)
     }
+
+    @Test
+    fun autoCloseDurationPlaysFullAnimationAndCameraThenHoldsOneSecondAndCloses() {
+        val frames = List(6) { PixelFrame(listOf("...", ".#.", "...")) }
+        val cam = PixelCameraSpec(
+            loop = false,
+            keyframes = listOf(
+                PixelCameraKeyframe(atMs = 0, cx = 0.2f, cy = 0.5f, zoom = 2.0f),
+                PixelCameraKeyframe(atMs = 2400, cx = 0.8f, cy = 0.5f, zoom = 2.0f),
+                PixelCameraKeyframe(atMs = 3000, cx = 0.5f, cy = 0.5f, zoom = 1.0f),
+            ),
+        )
+        val item = PixelItem(
+            id = "anim_cam",
+            name = "Anim",
+            category = "custom",
+            triggers = listOf("anim"),
+            cols = 3,
+            rows = 3,
+            fps = 5, // 6 frames / 5 fps = 1200ms < 3000ms camera pan
+            durationMs = 4500,
+            loop = false,
+            style = PixelRenderStyle.LCD_SQUARE,
+            frames = frames,
+            camera = cam,
+        )
+        val grid = item.resolveGrid(isEnglishSpace = false)
+        val expectedMs = PixelKeycapRenderer.OPEN_TOTAL_MS + 3000L + 1000L + PixelKeycapRenderer.CLOSE_TOTAL_MS
+        assertEquals(expectedMs, PixelKeycapRenderer.computeAutoCloseDurationMs(item, grid))
+
+        val renderer = PixelKeycapRenderer(density = 1f)
+        renderer.play(item, nowUptimeMs = 1000L, durationOverrideMs = 0)
+        assertFalse(renderer.isPersistentActive())
+        assertTrue(renderer.isActive(1000L + expectedMs - 10L))
+        assertFalse(renderer.isActive(1000L + expectedMs))
+    }
 }

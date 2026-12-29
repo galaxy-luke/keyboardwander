@@ -840,7 +840,7 @@ class KeyboardWanderIpcUnitTest {
                 KeyboardWanderPrefs.toProperties(KeyboardWanderPrefs(autoLearnDictEnabled = false)),
             ).autoLearnDictEnabled,
         )
-        assertEquals(30, KeyboardWanderPrefs.CURRENT_SCHEMA_VERSION)
+        assertEquals(31, KeyboardWanderPrefs.CURRENT_SCHEMA_VERSION)
         // Handwriting ink color defaults to Theme Accent (2), expands to 10 swatches, and migrates legacy default 1 -> 2 on schema < 29
         assertEquals(KeyboardWanderPrefs.HANDWRITING_INK_THEME_ACCENT, KeyboardWanderPrefs().handwritingInkColor)
         assertEquals(10, KeyboardWanderPrefs.HANDWRITING_INK_DISPLAY_ORDER.size)
@@ -920,7 +920,21 @@ class KeyboardWanderIpcUnitTest {
         val defaultPrefs = KeyboardWanderPrefs()
         assertFalse(defaultPrefs.pixelBoardDevUnlocked)
         assertFalse(defaultPrefs.pixelBoardEnabled)
-        assertEquals(KeyboardWanderPrefs.PIXEL_BOARD_DURATION_PERSISTENT, defaultPrefs.pixelBoardDurationMs)
+        assertEquals(KeyboardWanderPrefs.PIXEL_BOARD_DURATION_PACK_DEFAULT, defaultPrefs.pixelBoardDurationMs)
+        val migratedFromLegacyPersistent = KeyboardWanderPrefs.fromProperties(
+            Properties().apply {
+                setProperty("schemaVersion", "30")
+                setProperty("pixelBoardDurationMs", KeyboardWanderPrefs.PIXEL_BOARD_DURATION_PERSISTENT.toString())
+            },
+        )
+        assertEquals(KeyboardWanderPrefs.PIXEL_BOARD_DURATION_PACK_DEFAULT, migratedFromLegacyPersistent.pixelBoardDurationMs)
+        val preservedPersistentV31 = KeyboardWanderPrefs.fromProperties(
+            Properties().apply {
+                setProperty("schemaVersion", "31")
+                setProperty("pixelBoardDurationMs", KeyboardWanderPrefs.PIXEL_BOARD_DURATION_PERSISTENT.toString())
+            },
+        )
+        assertEquals(KeyboardWanderPrefs.PIXEL_BOARD_DURATION_PERSISTENT, preservedPersistentV31.pixelBoardDurationMs)
         val pbRoundTrip = KeyboardWanderPrefs.fromProperties(
             KeyboardWanderPrefs.toProperties(
                 defaultPrefs.copy(

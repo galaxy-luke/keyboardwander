@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2026122908,
+  "manifest_version": 2026122909,
   "published_at": "2026-12-29T06:00:00Z",
   "app_release": {
-    "android_latest": "1.5.72",
+    "android_latest": "1.5.73",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -14,8 +14,8 @@
       "id": "ann-2026-12-29-v1568",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.72：候選字確認淡出柔和放慢至 220 ms＋譯音選字優化",
-      "body_zh_hant": "候選字點擊確認鬼影淡出放慢至 220 ms 提升柔和辨識度（仍維持零延遲上字），並包含「薩」優先於「卅」與常用譯音詞補強。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.73：例行穩定度與體驗優化",
+      "body_zh_hant": "例行穩定度、安全性與流暢度優化。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }
