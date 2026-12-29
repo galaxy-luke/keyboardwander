@@ -1005,80 +1005,38 @@
     updateShotControls();
   }
 
-  // 7. Smoothly lift the self-hosted floating Ko-fi button & zero-script support drawer above the footer
+  // 7. Smoothly lift the official Ko-fi floating chat widget above the footer into the #contact <-> footer gap
   const siteFooter = document.querySelector(".site-footer");
-  const kofiFloatBtn = document.getElementById("kofiFloatBtn");
-  const kofiWidgetPanel = document.getElementById("kofiWidgetPanel");
-  const kofiWidgetClose = document.getElementById("kofiWidgetClose");
-  let kofiLastTrigger = null;
-
-  const setKofiWidgetOpen = (open, triggerEl) => {
-    if (!kofiWidgetPanel) return;
-    if (open) {
-      kofiLastTrigger = triggerEl || document.activeElement;
-      kofiWidgetPanel.hidden = false;
-      if (kofiFloatBtn) kofiFloatBtn.setAttribute("aria-expanded", "true");
-      if (kofiWidgetClose) kofiWidgetClose.focus();
-    } else {
-      kofiWidgetPanel.hidden = true;
-      if (kofiFloatBtn) kofiFloatBtn.setAttribute("aria-expanded", "false");
-      if (kofiLastTrigger && typeof kofiLastTrigger.focus === "function") {
-        kofiLastTrigger.focus();
-      }
-      kofiLastTrigger = null;
-    }
-  };
-
-  if (kofiWidgetPanel) {
-    document.querySelectorAll('[data-kofi-widget-open="true"]').forEach((el) => {
-      el.addEventListener("click", (ev) => {
-        // Respect Cmd/Ctrl/Shift/middle-click so users can always open in a new tab naturally.
-        if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
-        ev.preventDefault();
-        const isToggle = el === kofiFloatBtn;
-        setKofiWidgetOpen(isToggle ? kofiWidgetPanel.hidden : true, el);
-      });
-    });
-    kofiWidgetPanel.querySelectorAll('[data-kofi-widget-dismiss="true"]').forEach((el) => {
-      el.addEventListener("click", () => {
-        kofiWidgetPanel.hidden = true;
-        if (kofiFloatBtn) kofiFloatBtn.setAttribute("aria-expanded", "false");
-        kofiLastTrigger = null;
-      });
-    });
-    if (kofiWidgetClose) {
-      kofiWidgetClose.addEventListener("click", () => setKofiWidgetOpen(false));
-    }
-    document.addEventListener("keydown", (ev) => {
-      if (ev.key === "Escape" && !kofiWidgetPanel.hidden) {
-        setKofiWidgetOpen(false);
-      }
-    });
-    document.addEventListener("click", (ev) => {
-      if (kofiWidgetPanel.hidden) return;
-      const target = ev.target;
-      if (kofiWidgetPanel.contains(target)) return;
-      if (target && typeof target.closest === "function" && target.closest('[data-kofi-widget-open="true"]')) return;
-      setKofiWidgetOpen(false);
-    });
-  }
-
-  if (siteFooter && kofiFloatBtn) {
+  if (siteFooter) {
     let kofiRaf = 0;
     const syncKofiAboveFooter = () => {
       kofiRaf = 0;
+      const targets = document.querySelectorAll(
+        ".floatingchat-container-wrap, .floatingchat-container-wrap-mobi, .floating-chat-kofi-popup-iframe, .floating-chat-kofi-popup-iframe-mobi",
+      );
+      if (!targets.length) return;
       const footerTop = siteFooter.getBoundingClientRect().top;
       const overlap = Math.max(0, Math.round(window.innerHeight - footerTop));
       const liftPx = overlap > 0 ? overlap + 12 : 0;
       const tf = liftPx > 0 ? `translateY(-${liftPx}px)` : "";
-      if (kofiFloatBtn.style.transform !== tf) kofiFloatBtn.style.transform = tf;
-      if (kofiWidgetPanel && kofiWidgetPanel.style.transform !== tf) kofiWidgetPanel.style.transform = tf;
+      targets.forEach((el) => {
+        if (el.style.transform !== tf) el.style.transform = tf;
+      });
     };
     const scheduleKofiSync = () => {
       if (!kofiRaf) kofiRaf = window.requestAnimationFrame(syncKofiAboveFooter);
     };
     window.addEventListener("scroll", scheduleKofiSync, { passive: true });
     window.addEventListener("resize", scheduleKofiSync);
+    if (typeof MutationObserver !== "undefined") {
+      const mo = new MutationObserver(() => {
+        if (document.querySelector(".floatingchat-container-wrap, .floatingchat-container-wrap-mobi")) {
+          scheduleKofiSync();
+        }
+      });
+      mo.observe(document.body, { childList: true });
+      window.setTimeout(() => { mo.disconnect(); scheduleKofiSync(); }, 10000);
+    }
     scheduleKofiSync();
   }
 })();

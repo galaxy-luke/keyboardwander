@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; font-src 'self'; connect-src 'self'; frame-src 'self' https://challenges.cloudflare.com; object-src 'none'; base-uri 'none'; form-action 'self'" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://storage.ko-fi.com https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://storage.ko-fi.com; img-src 'self' blob: https://storage.ko-fi.com; font-src 'self'; connect-src 'self'; frame-src 'self' https://ko-fi.com https://challenges.cloudflare.com; object-src 'none'; base-uri 'none'; form-action 'self'" />
   <meta name="referrer" content="no-referrer" />
   <title>鍵盤漫遊 Keyboard-Wander — 鍵盤零聯網・預設離線抗量子隱私輸入法</title>
   <meta name="description" content="鍵盤漫遊（Keyboard-Wander）是為極致隱私打造的純原生 Android 輸入法：注音、拼音、雙拼、五筆畫、中英滑行、8 方向智慧邊界感應、離線語音、草書手寫與即時翻譯；鍵盤核心物理零聯網、預設離線、零廣告、抗量子雙簽章驗證。" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-  <link rel="stylesheet" href="/styles.css?v=20261229-kofi-card" />
+  <link rel="stylesheet" href="/styles.css?v=20261229-kofi-official" />
 </head>
 <body>
   <div class="beta-banner" role="region" aria-label="封閉測試更新公告">
@@ -1254,7 +1254,7 @@
               支援全球各國貨幣信用卡與 PayPal 一次性自願支持，免強制訂閱、無需提供鍵盤使用資料，安全由國際金流處理。
             </p>
             <div id="kofiInlineSlot" class="cta-row">
-              <a class="kofi-self-btn" href="https://ko-fi.com/I0K525EPIM" target="_blank" rel="noopener noreferrer" data-kofi-widget-open="true" aria-controls="kofiWidgetPanel">
+              <a class="kofi-self-btn" href="https://ko-fi.com/I0K525EPIM" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">
                 <svg class="kofi-cup-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                   <path d="M4 7.5h12.5a3.5 3.5 0 0 1 0 7H15v.5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5v-7.5Z" fill="#FFFDF8" stroke="#24292F" stroke-width="1.8" stroke-linejoin="round"/>
                   <path d="M16.5 9.3h.2a1.7 1.7 0 0 1 0 3.4H15" stroke="#24292F" stroke-width="1.8" stroke-linecap="round"/>
@@ -1513,40 +1513,8 @@
     <div id="lightboxCaption" class="lightbox-caption"></div>
   </div>
 
-  <div id="kofiWidgetPanel" class="kofi-widget-panel" hidden role="dialog" aria-modal="false" aria-labelledby="kofiWidgetTitle">
-    <div class="kofi-widget-head">
-      <div class="kofi-widget-title-wrap">
-        <span id="kofiWidgetTitle" class="kofi-widget-title">支持鍵盤漫遊開發</span>
-        <span class="kofi-widget-badge" title="零外部腳本・零跨網域內嵌・點擊才連線">安全直連</span>
-      </div>
-      <div class="kofi-widget-actions">
-        <button id="kofiWidgetClose" class="kofi-widget-close" type="button" aria-label="關閉支持開發小視窗">×</button>
-      </div>
-    </div>
-    <div class="kofi-widget-body">
-      <p class="kofi-widget-desc">核心永久免費、鍵盤本體永遠 0 廣告。純自願支持，不會亦無需解鎖任何功能。</p>
-      <a class="kofi-widget-cta-primary" href="https://ko-fi.com/I0K525EPIM" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">
-        <svg class="kofi-cup-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path d="M4 7.5h12.5a3.5 3.5 0 0 1 0 7H15v.5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5v-7.5Z" fill="#FFFDF8" stroke="#24292F" stroke-width="1.8" stroke-linejoin="round"/>
-          <path d="M16.5 9.3h.2a1.7 1.7 0 0 1 0 3.4H15" stroke="#24292F" stroke-width="1.8" stroke-linecap="round"/>
-          <path d="M9.5 14.9c-1.5-1.1-2.2-1.9-2.2-2.8a1.4 1.4 0 0 1 2.2-1.1 1.4 1.4 0 0 1 2.2 1.1c0 .9-.7 1.7-2.2 2.8Z" fill="#E11D48"/>
-        </svg>
-        <span>前往 Ko-fi 贊助（刷卡 / PayPal）↗</span>
-      </a>
-      <a class="kofi-widget-cta-secondary" href="#support" data-kofi-widget-dismiss="true">改用 USDT 加密貨幣贊助 ↓</a>
-      <p class="kofi-widget-trust">因 Ko-fi 啟用 Cloudflare 防護（<code>X-Frame-Options: SAMEORIGIN</code>），瀏覽器會阻擋跨網域內嵌畫面；本小視窗採零外部腳本、零 iframe 設計，點擊前絕不向外連線。</p>
-    </div>
-  </div>
-
-  <a id="kofiFloatBtn" class="kofi-float-pill" href="https://ko-fi.com/I0K525EPIM" target="_blank" rel="noopener noreferrer" data-kofi-widget-open="true" aria-controls="kofiWidgetPanel" aria-expanded="false" aria-label="開啟 Ko-fi 支持開發小視窗">
-    <svg class="kofi-cup-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path d="M4 7.5h12.5a3.5 3.5 0 0 1 0 7H15v.5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5v-7.5Z" fill="#FFFDF8" stroke="#24292F" stroke-width="1.8" stroke-linejoin="round"/>
-      <path d="M16.5 9.3h.2a1.7 1.7 0 0 1 0 3.4H15" stroke="#24292F" stroke-width="1.8" stroke-linecap="round"/>
-      <path d="M9.5 14.9c-1.5-1.1-2.2-1.9-2.2-2.8a1.4 1.4 0 0 1 2.2-1.1 1.4 1.4 0 0 1 2.2 1.1c0 .9-.7 1.7-2.2 2.8Z" fill="#E11D48"/>
-    </svg>
-    <span>請喝杯咖啡</span>
-  </a>
-
-  <script src="/app.js?v=20261229-kofi-card"></script>
+  <script src="/app.js?v=20261229-kofi-official"></script>
+  <script src="https://storage.ko-fi.com/cdn/scripts/overlay-widget.js" defer></script>
+  <script src="/kofi-init.js?v=20261229-kofi-official" defer></script>
 </body>
 </html>
