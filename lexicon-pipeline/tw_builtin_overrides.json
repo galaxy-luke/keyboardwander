@@ -1,0 +1,37 @@
+{
+  "schema": "kw-lexicon-overrides-v1",
+  "license": "MIT",
+  "description": "Minimal original Taiwan Zhuyin frequency overrides applied on top of MIT McBopomofo data.txt (keeps binary-search sort order intact; zero third-party GPL/CC-BY-ND data).",
+  "entries": [
+    {
+      "reading": "ㄙㄚˋ",
+      "phrase": "薩",
+      "score": -4.72,
+      "note": "Prefer common transliteration character 薩 over rare literary numeral 卅 (-4.754); 卅 remains candidate #2."
+    },
+    {
+      "reading": "ㄚ-ㄙㄚˋ-ㄙ",
+      "phrase": "阿薩斯",
+      "score": -5.50,
+      "note": "Common game/name transliteration missing from base McBopomofo corpus."
+    },
+    {
+      "reading": "ㄙㄚˋ-ㄦˇ-ㄉㄚˊ",
+      "phrase": "薩爾達",
+      "score": -5.50,
+      "note": "Common game/name transliteration missing from base McBopomofo corpus."
+    },
+    {
+      "reading": "ㄨ-ㄧㄠ-ㄨㄤˊ",
+      "phrase": "巫妖王",
+      "score": -5.80,
+      "note": "Common game term missing from base McBopomofo corpus."
+    },
+    {
+      "reading": "ㄐㄧˊ-ㄧ-ㄎㄚˇ-ㄨㄚ",
+      "phrase": "吉伊卡哇",
+      "score": -5.80,
+      "note": "Common pop-culture phrase missing from base McBopomofo corpus."
+    }
+  ]
+}
