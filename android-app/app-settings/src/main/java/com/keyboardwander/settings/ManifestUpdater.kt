@@ -34,6 +34,7 @@ object ManifestUpdater {
 
     private const val HOTFIX_PREFS_FILE = "fk_declarative_hotfix.json"
     private const val MAX_MANIFEST_BYTES = 512 * 1024
+    internal const val MAX_PIXEL_PACK_BYTES = 1_048_576L // 1 MiB, matches PixelBoardLimits.MAX_PACK_BYTES
 
     /**
      * Pinned offline maintainer root public keys (generated offline via `fk_signer keygen`).
@@ -333,7 +334,7 @@ object ManifestUpdater {
                         val dlUrl = pObj.optString("download_url", "").trim()
                         if (!isAllowedPixelPackUrl(dlUrl)) continue
                         val sizeBytes = pObj.optLong("size_bytes", -1L)
-                        if (sizeBytes !in 1L..262_144L) continue
+                        if (sizeBytes !in 1L..MAX_PIXEL_PACK_BYTES) continue
                         val sha512 = pObj.optString("sha512", "").trim().lowercase()
                         if (!hex128.matches(sha512)) continue
                         val blake3 = pObj.optString("blake3_512", "").trim().lowercase()
@@ -402,7 +403,7 @@ object ManifestUpdater {
         entry: PixelPackManifestEntry,
     ): String? {
         if (!isAllowedPixelPackUrl(entry.downloadUrl)) return null
-        if (entry.sizeBytes !in 1L..262_144L) return null
+        if (entry.sizeBytes !in 1L..MAX_PIXEL_PACK_BYTES) return null
         val tmp = File(context.cacheDir, "kw_pixel_dl_${Process.myPid()}_${System.nanoTime()}.tmp")
         var conn: HttpURLConnection? = null
         return try {
@@ -421,7 +422,7 @@ object ManifestUpdater {
                         val n = ins.read(buf)
                         if (n <= 0) break
                         total += n
-                        if (total > 262_144L || total > entry.sizeBytes) return null
+                        if (total > MAX_PIXEL_PACK_BYTES || total > entry.sizeBytes) return null
                         fos.write(buf, 0, n)
                     }
                 }

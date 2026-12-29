@@ -8,19 +8,26 @@ import worker from "../src/worker.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-test("BLAKE3-512 matches official third_party/BLAKE3 test_vectors.json across all vector lengths", () => {
+const SELF_CONTAINED_BLAKE3_512_VECTORS = [
+  { len: 0, hash512: "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262e00f03e7b69af26b7faaf09fcd333050338ddfe085b8cc869ca98b206c08243a" },
+  { len: 3, hash512: "e1be4d7a8ab5560aa4199eea339849ba8e293d55ca0a81006726d184519e647f5b49b82f805a538c68915c1ae8035c900fd1d4b13902920fd05e1450822f36de" },
+  { len: 1024, hash512: "42214739f095a406f3fc83deb889744ac00df831c10daa55189b5d121c855af71cf8107265ecdaf8505b95d8fcec83a98a6a96ea5109d2c179c47a387ffbb404" },
+  { len: 1025, hash512: "d00278ae47eb27b34faecf67b4fe263f82d5412916c1ffd97c8cb7fb814b8444f4c4a22b4b399155358a994e52bf255de60035742ec71bd08ac275a1b51cc6bf" },
+  { len: 2048, hash512: "e776b6028c7cd22a4d0ba182a8bf62205d2ef576467e838ed6f2529b85fba24a9a60bf80001410ec9eea6698cd537939fad4749edd484cb541aced55cd9bf547" },
+  { len: 3072, hash512: "b98cb0ff3623be03326b373de6b9095218513e64f1ee2edd2525c7ad1e5cffd29a3f6b0b978d6608335c09dc94ccf682f9951cdfc501bfe47b9c9189a6fc7b40" },
+  { len: 4096, hash512: "015094013f57a5277b59d8475c0501042c0b642e531b0a1c8f58d2163229e9690289e9409ddb1b99768eafe1623da896faf7e1114bebeadc1be30829b6f8af70" },
+];
+
+test("BLAKE3-512 matches official test vectors across single- and multi-chunk lengths", () => {
   const vecPath = path.resolve(__dirname, "../../third_party/BLAKE3/test_vectors/test_vectors.json");
-  const vectors = JSON.parse(fs.readFileSync(vecPath, "utf8"));
-  for (const c of vectors.cases) {
-    if (c.input_len > 102400) continue;
-    const input = new Uint8Array(c.input_len);
+  const cases = fs.existsSync(vecPath)
+    ? JSON.parse(fs.readFileSync(vecPath, "utf8")).cases.filter((c) => c.input_len <= 102400).map((c) => ({ len: c.input_len, hash512: c.hash.slice(0, 128) }))
+    : SELF_CONTAINED_BLAKE3_512_VECTORS;
+  for (const c of cases) {
+    const input = new Uint8Array(c.len);
     for (let i = 0; i < input.length; i++) input[i] = i % 251;
     const actual512 = blake3Hex512(input);
-    assert.equal(
-      actual512,
-      c.hash.slice(0, 128),
-      `BLAKE3-512 mismatch for input_len=${c.input_len}`,
-    );
+    assert.equal(actual512, c.hash512, `BLAKE3-512 mismatch for input_len=${c.len}`);
   }
 });
 
@@ -200,6 +207,34 @@ test("POST /api/admin/pixel-pack rejects missing/non-permissive license and emit
   assert.match(body.manifest_entry.sha512, /^[0-9a-f]{128}$/);
   assert.match(body.manifest_entry.blake3_512, /^[0-9a-f]{128}$/);
   assert.equal(body.manifest_entry.license, "MIT");
+  assert.equal(body.manifest_entry.safety_tier, "unspecified");
+
+  // Unauthorized request must return 401
+  const unauthRes = await worker.fetch(
+    new Request("https://keyboardwander.kiliancraft.com/api/admin/pixel-pack", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(okPack),
+    }),
+    env,
+    {},
+  );
+  assert.equal(unauthRes.status, 401);
+
+  // Oversized payload (> 1 MiB) must return 413
+  const oversizedRes = await worker.fetch(
+    new Request("https://keyboardwander.kiliancraft.com/api/admin/pixel-pack", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${env.ADMIN_API_TOKEN}`,
+        "content-type": "application/json",
+      },
+      body: " ".repeat(1048577),
+    }),
+    env,
+    {},
+  );
+  assert.equal(oversizedRes.status, 413);
 });
 
 test("safe-v1.kwpixel.json passes strict POST /api/admin/pixel-pack schema & contains zero warn/risk items", async () => {
@@ -252,9 +287,12 @@ test("safe-v1.kwpixel.json passes strict POST /api/admin/pixel-pack schema & con
   assert.match(body.manifest_entry.blake3_512, /^[0-9a-f]{128}$/);
 });
 
-test("hero-pop-v1.kwpixel.json passes strict POST /api/admin/pixel-pack schema & dual-hash validation", async () => {
+test("hero-pop-v1.kwpixel.json passes strict POST /api/admin/pixel-pack schema & dual-hash validation", async (t) => {
   const packPath = path.resolve(__dirname, "../public/packs/hero-pop-v1.kwpixel.json");
-  if (!fs.existsSync(packPath)) return;
+  if (!fs.existsSync(packPath)) {
+    t.skip("private local pack not present in fresh clone");
+    return;
+  }
   const raw = fs.readFileSync(packPath, "utf8");
   const r2Store = new Map();
   const env = {
@@ -291,9 +329,12 @@ test("hero-pop-v1.kwpixel.json passes strict POST /api/admin/pixel-pack schema &
   assert.match(body.manifest_entry.blake3_512, /^[0-9a-f]{128}$/);
 });
 
-test("catalog-default-v1.kwpixel.json passes strict POST /api/admin/pixel-pack schema with all 52 dual-width items", async () => {
+test("catalog-default-v1.kwpixel.json passes strict POST /api/admin/pixel-pack schema with all 52 dual-width items", async (t) => {
   const packPath = path.resolve(__dirname, "../public/packs/catalog-default-v1.kwpixel.json");
-  if (!fs.existsSync(packPath)) return;
+  if (!fs.existsSync(packPath)) {
+    t.skip("private local pack not present in fresh clone");
+    return;
+  }
   const raw = fs.readFileSync(packPath, "utf8");
   const parsed = JSON.parse(raw);
   assert.equal(parsed.items.length, 52);
@@ -489,12 +530,50 @@ test("Pixel Catalog D1 Admin API supports safety_tier (safe/warn/risk), bulk-ups
   );
   assert.equal(patchSel.status, 200);
 
-  // 3. build-pack filtered strictly by safety_tiers: ["safe"] returns ONLY running_pony
+  // 3. build-pack without license must fail 400; without safety_tiers must default strictly to ["safe"]
+  const noLicBuild = await worker.fetch(
+    new Request("https://keyboardwander.kiliancraft.com/api/admin/pixel-catalog/build-pack", {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ pack_id: "no-lic", version: "1.0.0" }),
+    }),
+    env,
+    {},
+  );
+  assert.equal(noLicBuild.status, 400);
+
+  const badTierBuild = await worker.fetch(
+    new Request("https://keyboardwander.kiliancraft.com/api/admin/pixel-catalog/build-pack", {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ pack_id: "bad-tier", version: "1.0.0", license: "MIT", safety_tiers: ["sfae"] }),
+    }),
+    env,
+    {},
+  );
+  assert.equal(badTierBuild.status, 400);
+
+  const defaultBuild = await worker.fetch(
+    new Request("https://keyboardwander.kiliancraft.com/api/admin/pixel-catalog/build-pack", {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ pack_id: "default-safe", version: "1.0.0", license: "MIT" }),
+    }),
+    env,
+    {},
+  );
+  assert.equal(defaultBuild.status, 200);
+  const defaultBody = await defaultBuild.json();
+  assert.equal(defaultBody.item_count, 1);
+  assert.equal(defaultBody.pack.items[0].id, "running_pony");
+  assert.deepEqual(defaultBody.safety_tiers, ["safe"]);
+
+  // 4. build-pack filtered strictly by safety_tiers: ["safe"] returns ONLY running_pony
   const safeBuild = await worker.fetch(
     new Request("https://keyboardwander.kiliancraft.com/api/admin/pixel-catalog/build-pack", {
       method: "POST",
       headers: authHeaders,
-      body: JSON.stringify({ pack_id: "safe-only", version: "1.0.0", safety_tiers: ["safe"] }),
+      body: JSON.stringify({ pack_id: "safe-only", version: "1.0.0", license: "MIT", safety_tiers: ["safe"] }),
     }),
     env,
     {},
@@ -505,12 +584,12 @@ test("Pixel Catalog D1 Admin API supports safety_tier (safe/warn/risk), bulk-ups
   assert.equal(safeBody.pack.items[0].id, "running_pony");
   assert.deepEqual(safeBody.tier_counts, { safe: 1, warn: 0, risk: 0 });
 
-  // 4. build-pack with ["safe", "warn"] returns both
+  // 5. build-pack with ["safe", "warn"] returns both
   const bothBuild = await worker.fetch(
     new Request("https://keyboardwander.kiliancraft.com/api/admin/pixel-catalog/build-pack", {
       method: "POST",
       headers: authHeaders,
-      body: JSON.stringify({ pack_id: "safe-warn", version: "1.0.0", safety_tiers: ["safe", "warn"] }),
+      body: JSON.stringify({ pack_id: "safe-warn", version: "1.0.0", license: "MIT", safety_tiers: ["safe", "warn"] }),
     }),
     env,
     {},
@@ -518,7 +597,19 @@ test("Pixel Catalog D1 Admin API supports safety_tier (safe/warn/risk), bulk-ups
   assert.equal(bothBuild.status, 200);
   assert.equal((await bothBuild.json()).item_count, 2);
 
-  // 5. DELETE nvidia_logo
+  // 6. Invalid safety_tier on PATCH must fail 400
+  const badPatch = await worker.fetch(
+    new Request("https://keyboardwander.kiliancraft.com/api/admin/pixel-catalog/nvidia_logo", {
+      method: "PATCH",
+      headers: authHeaders,
+      body: JSON.stringify({ safety_tier: "unknown" }),
+    }),
+    env,
+    {},
+  );
+  assert.equal(badPatch.status, 400);
+
+  // 7. DELETE nvidia_logo
   const delRes = await worker.fetch(
     new Request("https://keyboardwander.kiliancraft.com/api/admin/pixel-catalog/nvidia_logo", {
       method: "DELETE",

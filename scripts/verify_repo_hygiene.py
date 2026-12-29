@@ -62,6 +62,12 @@ BANNED_LICENSE_RE = re.compile(
     re.IGNORECASE,
 )
 
+FORBIDDEN_PIXEL_PACK_IDS = {
+    "lich_helm", "frostmourne", "azure_eyes",
+    "nvidia_logo", "amd_logo", "gemini_logo", "claude_logo", "chatgpt_logo", "tsmc_logo",
+    "btc_logo", "eth_logo", "ada_logo", "zelda_triforce",
+}
+
 ICU_U_FLAG_RE = re.compile(r"\(\?[a-zA-Z]*U")
 
 # Matches Regex("""..."""), Regex("..."), Regex(pattern = "..."), "...".toRegex(), or Pattern.compile("...") in Kotlin/Java.
@@ -224,11 +230,49 @@ def check_icu_regexes(errors: list[str]) -> int:
     return scanned_regexes
 
 
+def check_tracked_pixel_packs(errors: list[str]) -> int:
+    import json
+    import subprocess
+
+    packs_dir = ROOT / "shared" / "pixel-board" / "packs"
+    if not packs_dir.is_dir():
+        return 0
+    try:
+        res = subprocess.run(
+            ["git", "ls-files", "--", "shared/pixel-board/packs"],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        candidates = [ROOT / ln.strip() for ln in res.stdout.splitlines() if ln.strip().endswith(".json")]
+    except Exception:
+        candidates = sorted(packs_dir.glob("*.json"))
+    checked = 0
+    for pf in candidates:
+        if not pf.is_file():
+            continue
+        checked += 1
+        try:
+            data = json.loads(pf.read_text(encoding="utf-8"))
+        except Exception as exc:
+            errors.append(f"[pixel-pack] Invalid JSON in {pf.relative_to(ROOT)}: {exc}")
+            continue
+        for item in data.get("items") or []:
+            item_id = item.get("id")
+            if item_id in FORBIDDEN_PIXEL_PACK_IDS:
+                errors.append(
+                    f"[pixel-pack] Forbidden warn/risk item '{item_id}' in public pack {pf.relative_to(ROOT)}"
+                )
+    return checked
+
+
 def main() -> int:
     errors: list[str] = []
     check_notices_sync(errors)
     check_maven_and_licenses(errors)
     regex_count = check_icu_regexes(errors)
+    pack_count = check_tracked_pixel_packs(errors)
 
     if errors:
         print("FAIL: verify_repo_hygiene found issues:")
@@ -238,7 +282,7 @@ def main() -> int:
 
     print(
         f"PASS: notices synced (3/3), {len(TRACKED_MAVEN_DEPS)} tracked deps & license table clean, "
-        f"{regex_count} main-source regex literal(s) Android-ICU4C-safe."
+        f"{regex_count} main-source regex literal(s) Android-ICU4C-safe, {pack_count} public pixel pack(s) IP-safe."
     )
     return 0
 

@@ -378,4 +378,32 @@ class PixelBoardCoreTest {
         assertNotNull(PixelPackParser.parse(colorHeartJson.replace("\"palette\":{\"R\":196,\"P\":211,\"W\":231},", "\"palette\":{},")).error)
         assertNotNull(PixelPackParser.parse(colorHeartJson.replace("RWPRR", "RXPRR")).error)
     }
+
+    @Test
+    fun parserStrictlyEnforcesPackBytesItemsFramesAndCellLimits() {
+        val baseItem = """{"id":"a","name":"A","triggers":["a"],"cols":3,"rows":3,"frames":[["...",".#.","..."]]}"""
+        val basePack = """{"schema":"kw-pixel-v1","pack_id":"lim","version":"1.0.0","title":"L","items":[$baseItem]}"""
+        // Exact 1 MiB byte boundary (UTF-8 padding with leading whitespace)
+        val padOk = " ".repeat(PixelBoardLimits.MAX_PACK_BYTES - basePack.toByteArray(Charsets.UTF_8).size)
+        assertNull(PixelPackParser.parse(basePack + padOk).error)
+        assertNotNull(PixelPackParser.parse(basePack + padOk + " ").error)
+
+        // MAX_ITEMS = 200 pass, 201 fail
+        val items200 = (1..PixelBoardLimits.MAX_ITEMS).joinToString(",") { i ->
+            """{"id":"i$i","name":"I$i","triggers":["t$i"],"cols":3,"rows":3,"frames":[["...",".#.","..."]]}"""
+        }
+        assertNull(PixelPackParser.parse("""{"schema":"kw-pixel-v1","pack_id":"lim","version":"1.0.0","title":"L","items":[$items200]}""").error)
+        val items201 = "$items200," + """{"id":"i201","name":"I201","triggers":["t201"],"cols":3,"rows":3,"frames":[["...",".#.","..."]]}"""
+        assertNotNull(PixelPackParser.parse("""{"schema":"kw-pixel-v1","pack_id":"lim","version":"1.0.0","title":"L","items":[$items201]}""").error)
+
+        // MAX_FRAMES = 16 pass, 17 fail
+        val oneFrame = """["...",".#.","..."]"""
+        val frames17 = (1..PixelBoardLimits.MAX_FRAMES + 1).joinToString(",") { oneFrame }
+        assertNotNull(PixelPackParser.parse("""{"schema":"kw-pixel-v1","pack_id":"lim","version":"1.0.0","title":"L","items":[{"id":"f","name":"F","triggers":["f"],"cols":3,"rows":3,"frames":[$frames17]}]}""").error)
+
+        // MAX_FRAME_CELLS = 4096 (65x64 = 4160 fails)
+        val row65 = ".".repeat(65)
+        val rows64 = (1..64).joinToString(",") { "\"$row65\"" }
+        assertNotNull(PixelPackParser.parse("""{"schema":"kw-pixel-v1","pack_id":"lim","version":"1.0.0","title":"L","items":[{"id":"c","name":"C","triggers":["c"],"cols":65,"rows":64,"frames":[[$rows64]]}]}""").error)
+    }
 }

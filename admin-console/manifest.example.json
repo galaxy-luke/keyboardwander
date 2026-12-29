@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2026122902,
-  "published_at": "2026-12-29T02:02:00Z",
+  "manifest_version": 2026122903,
+  "published_at": "2026-12-29T03:00:00Z",
   "app_release": {
-    "android_latest": "1.5.65",
+    "android_latest": "1.5.66",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -11,11 +11,11 @@
   },
   "announcements": [
     {
-      "id": "ann-2026-12-29-v1565",
+      "id": "ann-2026-12-29-v1566",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.65：候選字列補齊觸覺、音效與按壓波紋三感回饋",
-      "body_zh_hant": "點擊候選字、關聯字與清空確認鈕新增跟隨全域設定的震動與按鍵音效回饋，並加入深淺主題自適應按壓水波紋（RippleDrawable），橫向滑動與無效索引零誤觸；長按候選詞學習／忘記同步震動回饋（Prefs schema 30）。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.66：安全性與封裝管線強化、注音「ㄇㄜ」邊界救援與 Q4 體驗修正",
+      "body_zh_hant": "對齊 ManifestUpdater 雲端像素包 1 MiB 上限、強制自動上傳接上 Gate 4 隔離驗證、後台 build-pack 預設嚴格只取 safe 並移除公開倉庫舊版 IP 圖包；修復新手引導 Q4「不調整」誤寫高度與大千注音「ㄇㄜ」邊界重力救援。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }

@@ -9,7 +9,7 @@
 
 ## 1. 前置條件
 1. 確認公司網域 `kiliancraft.com` 託管至 Cloudflare DNS（`www.kiliancraft.com` 與根網域維持公司介紹頁面，完全不受影響）。
-2. 安裝 Node.js 20+ 並登入 Wrangler：
+2. 安裝 Node.js `22.19+`（`wrangler ^4` 需求）並登入 Wrangler：
    ```bash
    cd admin-console
    npx wrangler login
@@ -23,7 +23,8 @@
 # 1. 建立 D1 資料庫（記下輸出的 database_id，填入 wrangler.toml）
 npx wrangler d1 create keyboardwander-zero-pii-ops
 
-# 2. 匯入零個資資料表（含聯絡表單、下載統計、診斷工單）
+# 2. 匯入／遷移零個資資料表（含聯絡表單、下載統計、診斷工單、許願名單與像素目錄）
+#    ⚠️ 若線上 D1 已有重複的 ios_wishlist.contact_label，請先去重再建立 idx_ios_wishlist_contact_lower UNIQUE 索引！
 npx wrangler d1 execute keyboardwander-zero-pii-ops --remote --file=./schema.sql
 
 # 3. 建立 R2 免費免流量費儲存桶（放 manifest.json 與模型鏡像包）
@@ -59,7 +60,8 @@ npx wrangler pages deploy ./public --project-name=keyboardwander-admin
 2. 前往 **Cloudflare Zero Trust → Access → Applications → Add an application → Self-hosted**：
    - Application domain：`keyboardwander-admin.kiliancraft.com`
    - Policy：僅允許你自己的 Email（One-time PIN 驗證）。
-3. 打開 `https://keyboardwander-admin.kiliancraft.com`，於「Worker API 網域」填入 `https://keyboardwander.kiliancraft.com` 與剛剛設定的 `ADMIN_API_TOKEN`，即可管理聯絡我們收件匣、匿名下載數、診斷單與發佈抗量子簽章清單！
+3. 打開 `https://keyboardwander-admin.kiliancraft.com`（通過 Cloudflare Zero Trust 身分驗證後即可管理聯絡我們收件匣、匿名下載數、診斷單、iOS 許願名單與像素目錄；如需透過外部工具直呼 `/api/admin/*`，再使用 `wrangler secret put` 設定的 Bearer Token，切勿將 Token 寫入 URL 或本機文件）。
+4. 若為全新部署 `admin-console` 且需使用像素動畫工作室「同步預設／重設」本地檔案，請將 `shared/pixel-board/packs/safe-v1.kwpixel.json` 複製至 `admin-console/public/packs/`（已設 `.gitignore`，不會進入公開 Git；未放置時會自動退回 D1 既有安全項目）。
 
 ---
 

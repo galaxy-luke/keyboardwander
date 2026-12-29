@@ -976,9 +976,9 @@ internal class OnboardingCardWizardOverlay(
         parent.addView(
             makeSecondaryButton("不調整，直接完成") {
                 val gen = showGeneration
-                onFinishLiveHeightResize { latestHeightPct ->
+                onFinishLiveHeightResize { _ ->
                     if (!isShowing || gen != showGeneration) return@onFinishLiveHeightResize
-                    stateMachine.confirmHeightAndFinish(latestHeightPct)
+                    stateMachine.skipHeight()
                     renderCurrentStep(animate = true)
                     onPlayChime(true, stateMachine.state.soundMuted)
                 }

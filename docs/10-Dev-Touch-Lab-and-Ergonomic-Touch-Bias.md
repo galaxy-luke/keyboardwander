@@ -10,7 +10,7 @@
 實測回報「按鍵感應不盡理想、很容易按到偏下方按鍵」，經盤點觸控管線定位出 4 項根因：
 
 1. **視覺字心與幾何中心偏移（`CornerLegendLayoutMath.kt:181-185`）**：大千注音與英文鍵皆有右上副標，主字被向下推 `mainYOffset ≈ +1.8 ~ +3.0 dp`（並往左偏移）。人眼自然瞄準主字墨跡中心，加上拇指視差，落點靠近鍵帽下緣而容易跨進下方排。舊 `FullKeyboardCalibrationView` 未繪製右上副標且採單點慢瞄，無法反映連續盲打的實際落點。
-2. **「雙拇指人因」預設垂直方向偏下（`KeyboardWanderPrefs.kt:177-180`）**：舊預設 `TOUCH_BIAS_PRESET_LEFT_Y = +3`、`RIGHT_Y = +3`（`+1.5 dp`），在 `KeyHitResolver` `effY = y + dy` 中會把觸控點再往下推 `+1.5 dp`。修正為 **`-3`（`↑ 往上補 1.5 dp`）**，並於 Schema v27 遷移原預設套用者。
+2. **「雙拇指人因」預設垂直方向偏下（`KeyboardWanderPrefs.kt:177-180`）**：舊預設 `TOUCH_BIAS_PRESET_LEFT_Y = +3`、`RIGHT_Y = +3`（`+1.5 dp`），在 `KeyHitResolver` `effY = y + dy` 中會把觸控點再往下推 `+1.5 dp`。現行預設修正為 **`(-2, -4, +2, -4)`**（水平 `±1.0 dp`、垂直 **`↑ 往上補 2.0 dp`**），並於 Schema v27/v28 遷移原預設套用者。
 3. **單一共用 3×4 網格與衰減上限**：大千 41 鍵有 4 排字鍵（第 1、2 排混入同中排）且與 4 排英文共用同網格；智慧檢測衰減 `0.65` 與 `±2.5 dp` 上限不足以補償較大垂直視差。
 4. **缺乏真實連打幾何實測數據**：需於真實 `:ime` 鍵盤上量化 `ACTION_DOWN` vs `ACTION_UP`、8 方向鄰鍵誤觸、逐排與不同區塊切分（3×4 vs 4×4 vs 4×5）、前鍵轉移方向（Co-articulation），以及動態語境熱區潛力。
 
@@ -34,8 +34,8 @@
 
 ### 1. `:ipc-contract`
 - `KeyboardWanderPrefs.kt`：
-  - `TOUCH_BIAS_PRESET_LEFT_Y = -3`、`TOUCH_BIAS_PRESET_RIGHT_Y = -3`（`↑ 往上補 1.5 dp`）。
-  - `CURRENT_SCHEMA_VERSION = 27`：若 `schema < 27` 且 `(lx, ly, rx, ry) == (-3, +3, +3, +3)` 且無 12 區網格，自動遷移為 `(-3, -3, +3, -3)`。
+  - `TOUCH_BIAS_PRESET_LEFT_X = -2`、`TOUCH_BIAS_PRESET_LEFT_Y = -4`、`TOUCH_BIAS_PRESET_RIGHT_X = 2`、`TOUCH_BIAS_PRESET_RIGHT_Y = -4`（`↑ 往上補 2.0 dp`）。
+  - `CURRENT_SCHEMA_VERSION = 30`（本規格遷移始於 v27/v28）：若 `schema < 27` 且 `(lx, ly, rx, ry) == (-3, +3, +3, +3)` 且無 12 區網格，自動遷移為 `(-2, -4, +2, -4)`。
 - `DevTouchLabContract.kt`：
   - 3 重鎖驗證 `extractSessionToken(...)`。
   - 無外部相依純 Kotlin 序列化／反序列化：

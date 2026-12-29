@@ -21,7 +21,7 @@
 1. **新手上手路徑冗長且入口冗餘**：首次安裝用戶打開設定即面對 9 個高密度折疊分類與 50 餘項技術術語開關（如 `OpenCC`、`SQLCipher`、`Zipformer`、`BLAKE3`），缺乏快速挑選色系、高度、大字體與一鍵下載常用語音／翻譯包的入口；「贊助」同時重複出現在頂層 `$ 贊助` 分頁（美元符號易引發付費牆誤解）與 `一般設定` 底部；調整完外觀或尺寸後首頁沒有隨手可測的輸入框。
 2. **簡化介面與進階細調衝突**：當用戶於進階設定調整非預設值（例如字體 `112% / 26sp`、雙擎混合語音 `VOICE_HYBRID`、僅開中文聯想而關閉英文建議、或關閉整條候選列／工具列主開關）後回到基本頁，若缺乏明確的投影規則與單步復原機制，容易造成無預警覆寫、無效開關或頻繁中斷操作的確認視窗。
 3. **既有程式碼存在資料覆寫、快取碰撞、下載競態與語音防忘關缺口**：
-   * 未使用的 [VisualKeyboardResizeCard.kt](../../android-app/app-settings/src/main/java/com/keyboardwander/settings/VisualKeyboardResizeCard.kt) 硬鎖 `80..130%`／`0..80 dp`，會截斷進階支援的 `75..140%`／`0..160 dp` 尺寸；既有的真鍵盤四邊拖拉函式 `launchLiveKeyboardResize()` 則因依賴預設收合（`View.GONE`）的 `sandboxNormalInput` 取得焦點而無法在其他分頁呼叫。
+   * 未使用的 `VisualKeyboardResizeCard.kt`（已移除）硬鎖 `80..130%`／`0..80 dp`，會截斷進階支援的 `75..140%`／`0..160 dp` 尺寸；既有的真鍵盤四邊拖拉函式 `launchLiveKeyboardResize()` 則因依賴預設收合（`View.GONE`）的 `sandboxNormalInput` 取得焦點而無法在其他分頁呼叫。
    * `SettingsActivity.updatePrefs()` 呼叫整檔覆蓋 `KeyboardWanderPrefs.save()`，會靜默覆寫 `:ime` 透過 `updateAtomic()` 寫入的常用 Emoji、手寫自適應速度與真鍵盤尺寸；`fileStamp()` 僅比對毫秒／秒級 `lastModified()` 與檔案長度，同秒等長寫入會命中過期快取。
    * 既有 2 處垂直 `RadioGroup` 程式化設值會反向觸發監聽器副作用（自動彈下載或語音對話框）；備份還原 `onRestoredCallback` 與 `onResume()` 未刷新進階控制項；`VoiceModelDownloader` 僅有單一監聽槽位；翻譯與手寫皆存在「詢問 `POST_NOTIFICATIONS` 卻丟棄 `allowBackground` 參數」的無效呼叫；`:app-settings` 模組目前無任何單元測試依賴。
    * 鍵盤端 `TopToolbarView` 在未下載離線語音包時將語音鍵設為 `View.GONE` 且未在密碼框／離線裝甲（偵測密碼、OTP、信用卡或金融銀行 App 時凍結詞頻學習與停用麥克風之保護態）隱藏語音鍵；`VoiceBarView` 底色與鍵盤同色、僅在偵測到人聲時高亮 `36dp` 小圓鈕；`OfflineVoiceService` 對手動停錄與靜默超時同發 `state == 4`，且手動打字觸發 `interruptCurrentUtterance()` 與 Google 語音重啟 `onReadyForSpeech()` 皆會重設靜默計時器，導致切回打字時靜默自動關閉永遠不觸發；`TopToolbarView.showStatus()` 缺乏自動清除計時器，呼叫後會鎖死 `toolbarAutoCollapse`。

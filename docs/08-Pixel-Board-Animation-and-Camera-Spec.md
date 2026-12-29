@@ -23,7 +23,7 @@
 | `license` | 否 | `string` | `<= 48` 字元 | 授權標示（如 `MIT` / `CC0-1.0`） |
 | `default_grid` | 否 | `object` | 僅允許 `cols`, `rows` | 新增圖案時的預設畫布尺寸 |
 | `items` | 是 | `array` | `1..200` 組 | 像素動畫條目陣列 |
-| **整包檔案大小** | — | UTF-8 JSON | **`<= 262,144 bytes`（256 KiB）** | 超過會被工作室、Worker 與 App 拒收 |
+| **整包檔案大小** | — | UTF-8 JSON | **`<= 1,048,576 bytes`（1 MiB）** | 超過會被工作室、Worker 與 App 拒收 |
 
 ### 1.2 單張圖案 `items[]` 欄位（`additionalProperties: false`）
 
@@ -144,7 +144,7 @@
 | **極長直條（電影滾捲）** | `32 × 96` | `3,072` | `~3.4 KB` | 強烈建議**停在局部特寫亮點收尾**，因 `zoom = 1.0` 全覽時點陣極細 |
 
 > [!TIP]
-> 在單幀 `<= 4,096` 格前提下，若希望把一個圖包控制在 `256 KiB` 內，單圖 `64×64` 建議控制 **1–4 影格**；若需要 8–16 格流暢逐幀動畫，建議用 `16×10`～`32×16` 尺寸。
+> 在單幀 `<= 4,096` 格前提下，若希望把一個圖包控制在 `1 MiB` 內，單圖 `64×64` 建議控制 **1–4 影格**；若需要 8–16 格流暢逐幀動畫，建議用 `16×10`～`32×16` 尺寸。
 
 ---
 
@@ -357,8 +357,8 @@ def main():
     }
     raw = json.dumps(pack, ensure_ascii=False, indent=2)
     size = len(raw.encode("utf-8"))
-    if size > 262_144:
-        raise SystemExit(f"超過 256 KiB 上限：{size} B")
+    if size > 1_048_576:
+        raise SystemExit(f"超過 1 MiB 上限：{size} B")
     Path(args.out).write_text(raw, encoding="utf-8")
     print(f"OK: {args.out} ({size} B, {args.cols}x{args.rows}, mode={args.mode})")
 
@@ -396,7 +396,7 @@ python photo_to_kwpixel.py logo.png --cols 24 --rows 10 --mode threshold --thres
 ## 7. 交付前快速檢核表（Checklist）
 
 - [ ] JSON 通過 `shared/pixel-board/kw-pixel-v1.schema.json` 且工作室顯示 **`PASS`**
-- [ ] `cols`、`rows` 介於 `3..96`，單幀 `cols × rows <= 4,096`，總檔 `< 256 KiB`
+- [ ] `cols`、`rows` 介於 `3..96`，單幀 `cols × rows <= 4,096`，總檔 `<= 1 MiB`
 - [ ] 若為彩色圖案：`palette` 鍵值符合 `1..64` 個單一 ASCII 符號 → `0..255` 整數，且 `frames` / `en_variant.frames` 無未定義符號；純單色則省略 `palette`
 - [ ] `triggers` 無重複、無前後空白、非高頻單字
 - [ ] 若含 `camera`：`2..12` 關鍵影格、`at_ms` 單調不遞減、`cx/cy ∈ [0,1]`、`zoom ∈ [1,8]`
@@ -451,7 +451,7 @@ python photo_to_kwpixel.py logo.png --cols 24 --rows 10 --mode threshold --thres
 - triggers：<2–4 個觸發詞>
 - 運鏡 camera：<無 / top_down / bottom_up / left_right>
 
-產出 JSON 後，請同時確認輪廓與重點色清楚、清除邊緣 1 格孤點，並驗證符合 kw-pixel-v1 格式（含 palette 與 <= 256 KiB）。
+產出 JSON 後，請同時確認輪廓與重點色清楚、清除邊緣 1 格孤點，並驗證符合 kw-pixel-v1 格式（含 palette 與 <= 1 MiB）。
 ```
 
 ### 模板 C：交給 AI 審查／修復既有 JSON 圖包
@@ -461,7 +461,7 @@ python photo_to_kwpixel.py logo.png --cols 24 --rows 10 --mode threshold --thres
 1. 驗證是否含未允許欄位、前後空白、重複 triggers、超界尺寸或非遞減 camera.at_ms；
 2. 若含 palette：檢查色數 1..64、鍵為單一合法 ASCII 符號（非 '.' 或 '#'）、值為 0..255 整數；不可為空物件 {}；
 3. 逐格核對 frames 與 en_variant.frames 每列字串長度 == cols、列數 == rows，且所有字元僅限 '.'、'#' 或該條目 palette 已定義符號；
-4. 確認 UTF-8 位元組數 <= 262,144；
+4. 確認 UTF-8 位元組數 <= 1,048,576；
 5. 若有任何錯誤請列出原因並輸出修正後的完整 JSON。
 ```
 

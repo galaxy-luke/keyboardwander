@@ -35,19 +35,19 @@
   > • **AES-256 本地加密個人字典 ＆ 零帳號換機備份**：使用 SQLCipher + 硬體 KeyStore（StrongBox / TEE）加密；匯出 `.keyboardwanderbak` 採 Argon2id + XChaCha20-Poly1305 端對端加密（含個人自造詞）。
   > • **認證來源 ＋ 抗量子雙簽章核驗**：離線套件皆經 512-bit BLAKE3 / SHA-512 完整性雜湊與 Ed25519 ＋ NIST FIPS 204 ML-DSA-65 抗量子雙簽章驗證。
 
-### 本次版本更新日誌（What's New — `v1.5.3 / versionCode 82`）
+### 本次版本更新日誌（What's New — `v1.5.66 / versionCode 145`）
 
 **繁體中文（`zh-TW`，500 字內）**：
-> • 新增「個人自造詞庫」（上限 10,000 筆），直接參與注音整句自動選字，留空可自動補注音。
-> • 新增純文字外部字典自動偵測匯入（支援 kw-dict-v1 CSV/TSV/JSON、新酷音、自然、小麥、微軟 TXT、Rime、Gboard ZIP、Apple plist）；僅於記憶體解析、絕不讀取外部 SQLite 或閉源二進位檔，匯入即以 SQLCipher AES-256 加密落盤並支援覆蓋／清除外部詞。
-> • `.keyboardwanderbak` 加密備份同步納入個人自造詞（向下相容舊版備份）。
-> • 優化注音無聲調多音節詞空白鍵行為（所見即所得送出 Top-1，且不影響正常一聲輸入）。
-> • 密碼框、離線裝甲與鎖屏時即時隱藏並歸零記憶體中的個人自造詞緩衝；強化多項格式驗證與穩定性。
+> • 修復新手引導最後一步點「不調整，直接完成」時誤記高度的問題。
+> • 補齊大千注音「ㄇ」後接「ㄜ」（如「麼」）的 2 dp 邊界重力救援，打字更順手。
+> • 強化雲端圖包驗證上限（對齊 1 MiB）、公開授權檔同步清理與後台安全把關。
+> • 延續 v1.5.65 候選字列震動・音效・按壓水波紋三感回饋與 v1.5.64「帶我去」白話導覽。
 
 **English (`en-US`, 500 chars max)**:
-> • Added Personal User Phrases (up to 10,000 entries) integrated into full-sentence Zhuyin decoding, with offline auto-reading.
-> • Added in-memory pure-text external dict import (kw-dict-v1 CSV/TSV/JSON, Chewing, Nature, McBopomofo, MS TXT, Rime, Gboard ZIP, Apple plist). No external SQLite or closed binaries; encrypted via SQLCipher AES-256.
-> • Included user phrases in `.keyboardwanderbak` backups & fixed Spacebar commit on toneless phrases.
+> • Fixed onboarding Step 4 "Skip without adjusting" recording a resized height instead of skipping.
+> • Added missing 2 dp legal-key edge gravity for Zhuyin ㄇ→ㄜ (e.g. 麼).
+> • Aligned cloud pixel pack verification limit to 1 MiB and hardened release isolation and catalog safety checks.
+> • Builds on v1.5.65 candidate-bar haptic/sound/ripple feedback and v1.5.64 guided wizard.
 
 ### English (`en-US`)
 - **App Name**: `Keyboard-Wander`

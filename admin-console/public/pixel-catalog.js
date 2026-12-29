@@ -607,6 +607,7 @@
           version: "1.0.0",
           title: `鍵盤漫遊像素包（${tiers.map((t) => t === "safe" ? "安全" : t === "warn" ? "警告" : "風險").join("＋")}）`,
           safety_tiers: tiers,
+          license: "MIT",
         }),
       });
       const data = await resp.json().catch(() => ({}));
@@ -640,6 +641,9 @@
           pack_id: "selected-release-v1",
           version: "1.0.0",
           title: "鍵盤漫遊已勾選入版像素動畫包",
+          only_selected: true,
+          safety_tiers: ["safe"],
+          license: "MIT",
         }),
       });
       const data = await resp.json().catch(() => ({}));

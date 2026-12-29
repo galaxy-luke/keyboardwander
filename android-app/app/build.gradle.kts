@@ -37,8 +37,8 @@ android {
         applicationId = "com.keyboardwander.ime"
         minSdk = 28
         targetSdk = 37
-        versionCode = 144
-        versionName = "1.5.65"
+        versionCode = 145
+        versionName = "1.5.66"
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }
@@ -336,5 +336,8 @@ if (playCredsFile != null) {
         track.set(playTrack)
         releaseStatus.set(playReleaseStatus)
         defaultToAppBundles.set(true)
+    }
+    tasks.matching { it.name == "publishReleaseBundle" }.configureEach {
+        dependsOn("verifyReleaseIsolation")
     }
 }

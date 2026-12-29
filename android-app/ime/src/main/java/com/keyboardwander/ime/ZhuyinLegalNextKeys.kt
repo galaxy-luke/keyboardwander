@@ -93,9 +93,13 @@ internal object ZhuyinLegalNextKeys {
                         allowTones = true
                         "ㄨㄚㄜㄞㄟㄠㄡㄢㄣㄤㄥ"
                     }
-                    'ㄅ', 'ㄆ', 'ㄇ' -> {
+                    'ㄅ', 'ㄆ' -> {
                         allowTones = false
                         "ㄧㄨㄚㄛㄞㄟㄠㄡㄢㄣㄤㄥ"
+                    }
+                    'ㄇ' -> {
+                        allowTones = false
+                        "ㄧㄨㄚㄛㄜㄞㄟㄠㄡㄢㄣㄤㄥ"
                     }
                     'ㄈ' -> {
                         allowTones = false

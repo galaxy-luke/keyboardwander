@@ -1654,12 +1654,21 @@ export default {
           }
         }
         const downloadUrl = `https://${env.PUBLIC_DOMAIN || "keyboardwander.kiliancraft.com"}/${r2Key}`;
+        const declaredSafetyTierRaw = typeof pack.safety_tier === "string" ? pack.safety_tier.trim().toLowerCase() : "";
+        if (declaredSafetyTierRaw && declaredSafetyTierRaw !== "safe" && declaredSafetyTierRaw !== "warn" && declaredSafetyTierRaw !== "risk") {
+          return new Response(
+            JSON.stringify({ ok: false, error: "invalid_safety_tier", allowed_tiers: ["safe", "warn", "risk"] }),
+            { status: 400, headers: adminHeaders }
+          );
+        }
+        const declaredSafetyTier = declaredSafetyTierRaw || "unspecified";
         const manifestEntry = {
           pack_id: packId,
           category: "pixel_pack",
           version,
           title,
           license: declaredLicense,
+          safety_tier: declaredSafetyTier,
           size_bytes: rawBytes.length,
           sha512,
           blake3_512,
@@ -1672,7 +1681,7 @@ export default {
           const putResult = await env.PACKS_BUCKET.put(r2Key, rawBytes, {
             onlyIf: { etagDoesNotMatch: "*" },
             httpMetadata: { contentType: "application/json; charset=utf-8" },
-            customMetadata: { sha512, blake3_512, pack_id: packId, version },
+            customMetadata: { sha512, blake3_512, pack_id: packId, version, safety_tier: declaredSafetyTier },
           });
           if (!putResult) {
             const racedHead = await env.PACKS_BUCKET.head(r2Key);
@@ -1705,10 +1714,11 @@ export default {
       }
 
       // 5c-2. Pixel Animation Catalog DB (D1) — browse, edit, safety_tier (safe/warn/risk), selected_for_release, build pack
-      const normalizeSafetyTier = (raw) => {
-        const v = String(raw || "").trim().toLowerCase();
-        return v === "safe" || v === "warn" || v === "risk" ? v : "safe";
+      const parseSafetyTierStrict = (raw) => {
+        const v = String(raw ?? "").trim().toLowerCase();
+        return v === "safe" || v === "warn" || v === "risk" ? v : null;
       };
+      const normalizeSafetyTier = (raw) => parseSafetyTierStrict(raw) || "safe";
 
       if (request.method === "GET" && path === "/api/admin/pixel-catalog") {
         const res = await env.DB.prepare(
@@ -1771,7 +1781,11 @@ export default {
           const durationMs = Number(item.duration_ms || 3000);
           const category = typeof item.category === "string" ? item.category.slice(0, 24) : "custom";
           const groupTag = String(entry?.group_tag || body?.group_tag || category).trim().slice(0, 32) || "custom";
-          const safetyTier = normalizeSafetyTier(entry?.safety_tier || body?.safety_tier || "safe");
+          const rawSafetyTier = entry?.safety_tier !== undefined ? entry.safety_tier : body?.safety_tier;
+          const safetyTier = rawSafetyTier === undefined ? "safe" : parseSafetyTierStrict(rawSafetyTier);
+          if (!safetyTier) {
+            return new Response(JSON.stringify({ ok: false, error: `invalid_safety_tier:${itemId}` }), { status: 400, headers: adminHeaders });
+          }
           const sortOrder = Number.isInteger(entry?.sort_order) ? entry.sort_order : (i + 1) * 10;
           const selVal = entry?.selected_for_release ? 1 : 0;
           const itemJson = JSON.stringify(item);
@@ -1818,39 +1832,55 @@ export default {
         const title = typeof body.title === "string" && body.title.trim().length > 0
           ? body.title.trim().slice(0, 64)
           : "已勾選入版像素動畫包";
-        const requestedTiers = Array.isArray(body.safety_tiers)
-          ? [...new Set(body.safety_tiers.map((t) => String(t || "").trim().toLowerCase()).filter((t) => t === "safe" || t === "warn" || t === "risk"))]
-          : null;
-        if (Array.isArray(body.safety_tiers) && requestedTiers.length === 0) {
-          return new Response(JSON.stringify({ ok: false, error: "no_safety_tiers_selected" }), { status: 400, headers: adminHeaders });
+        const declaredLicense = typeof body.license === "string" ? body.license.trim() : "";
+        if (!ALLOWED_PIXEL_PACK_LICENSES.has(declaredLicense)) {
+          return new Response(
+            JSON.stringify({
+              ok: false,
+              error: "invalid_or_missing_permissive_license",
+              allowed_licenses: Array.from(ALLOWED_PIXEL_PACK_LICENSES),
+            }),
+            { status: 400, headers: adminHeaders }
+          );
+        }
+        let requestedTiers;
+        if (body.safety_tiers === undefined) {
+          // AGENTS.md §4 fail-safe default: bundle ONLY safety_tier='safe' unless caller explicitly requests other tiers.
+          requestedTiers = ["safe"];
+        } else {
+          if (!Array.isArray(body.safety_tiers) || body.safety_tiers.length === 0) {
+            return new Response(JSON.stringify({ ok: false, error: "no_safety_tiers_selected" }), { status: 400, headers: adminHeaders });
+          }
+          const validated = [];
+          for (const rawT of body.safety_tiers) {
+            const parsedT = parseSafetyTierStrict(rawT);
+            if (!parsedT) {
+              return new Response(
+                JSON.stringify({ ok: false, error: "invalid_safety_tier", allowed_tiers: ["safe", "warn", "risk"] }),
+                { status: 400, headers: adminHeaders }
+              );
+            }
+            if (!validated.includes(parsedT)) validated.push(parsedT);
+          }
+          requestedTiers = validated;
         }
         const onlySelected = body.only_selected === true;
-        let rows;
-        if (requestedTiers && requestedTiers.length > 0) {
-          const placeholders = requestedTiers.map((_, idx) => `?${idx + 1}`).join(", ");
-          const whereClause = onlySelected
-            ? `selected_for_release = 1 AND safety_tier IN (${placeholders})`
-            : `safety_tier IN (${placeholders})`;
-          rows = await env.DB.prepare(
-            `SELECT item_json, safety_tier FROM pixel_catalog_items
-              WHERE ${whereClause}
-              ORDER BY sort_order ASC, item_id ASC
-              LIMIT 200`
-          ).bind(...requestedTiers).all();
-        } else {
-          rows = await env.DB.prepare(
-            `SELECT item_json, safety_tier FROM pixel_catalog_items
-              WHERE selected_for_release = 1
-              ORDER BY sort_order ASC, item_id ASC
-              LIMIT 200`
-          ).all();
-        }
+        const placeholders = requestedTiers.map((_, idx) => `?${idx + 1}`).join(", ");
+        const whereClause = onlySelected
+          ? `selected_for_release = 1 AND safety_tier IN (${placeholders})`
+          : `safety_tier IN (${placeholders})`;
+        const rows = await env.DB.prepare(
+          `SELECT item_json, safety_tier FROM pixel_catalog_items
+            WHERE ${whereClause}
+            ORDER BY sort_order ASC, item_id ASC
+            LIMIT 200`
+        ).bind(...requestedTiers).all();
         const items = [];
         const tierCounts = { safe: 0, warn: 0, risk: 0 };
         for (const r of rows.results || []) {
           try {
             items.push(JSON.parse(r.item_json));
-            const t = normalizeSafetyTier(r.safety_tier);
+            const t = parseSafetyTierStrict(r.safety_tier) || "unspecified";
             tierCounts[t] = (tierCounts[t] || 0) + 1;
           } catch {}
         }
@@ -1864,7 +1894,7 @@ export default {
           title,
           description: `自維運後台像素動畫資料庫組裝（共 ${items.length} 款，皆含注音與英文雙寬度版本）。`,
           author: "Keyboard-Wander",
-          license: "MIT",
+          license: declaredLicense,
           default_grid: { cols: 24, rows: 10 },
           items,
         };
@@ -1875,7 +1905,7 @@ export default {
             ok: true,
             item_count: items.length,
             tier_counts: tierCounts,
-            safety_tiers: requestedTiers || ["selected"],
+            safety_tiers: requestedTiers,
             size_bytes: sizeBytes,
             max_bytes: 1048576,
             over_limit: sizeBytes > 1048576,
@@ -1903,9 +1933,17 @@ export default {
         const sel = body.selected_for_release !== undefined
           ? (body.selected_for_release ? 1 : 0)
           : Number(existing.selected_for_release || 0);
-        const safetyTier = body.safety_tier !== undefined
-          ? normalizeSafetyTier(body.safety_tier)
-          : normalizeSafetyTier(existing.safety_tier);
+        let safetyTier = normalizeSafetyTier(existing.safety_tier);
+        if (body.safety_tier !== undefined) {
+          const parsedTier = parseSafetyTierStrict(body.safety_tier);
+          if (!parsedTier) {
+            return new Response(
+              JSON.stringify({ ok: false, error: "invalid_safety_tier", allowed_tiers: ["safe", "warn", "risk"] }),
+              { status: 400, headers: adminHeaders }
+            );
+          }
+          safetyTier = parsedTier;
+        }
         const sortOrder = Number.isInteger(body.sort_order) ? body.sort_order : Number(existing.sort_order || 100);
         const groupTag = typeof body.group_tag === "string" && body.group_tag.trim()
           ? body.group_tag.trim().slice(0, 32)

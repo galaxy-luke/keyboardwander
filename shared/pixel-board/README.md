@@ -27,6 +27,6 @@ Declarative monochrome LCD pixel-art animation pack format inspired by classic C
 - **Files**:
   - `kw-pixel-v1.schema.json`: Canonical JSON Schema (`draft/2020-12`).
   - `packs/safe-v1.kwpixel.json`: Default IP-safe 40-item dual-width bundled pack (100% original/public-domain, zero `warn`/`risk` items), mirrored into `android-app/pixel-board/src/main/assets/pixel-board/safe-v1.kwpixel.json`.
-  - `packs/classic-v1.kwpixel.json`: Historical 6-item reference pack (NOT bundled into the App).
+  - *(Legacy `classic-v1.kwpixel.json` containing `zelda_triforce` has been removed from the public repository per `AGENTS.md` §4.)*
   - `admin-console/public/pixel-studio.{html,css,js}`: Admin-only interactive Casio LCD pixel studio with R2 upload + Manifest draft handoff (`POST /api/admin/pixel-pack`).
   - `android-app/pixel-board/`: Standalone zero-dependency Android library module (scanned by Gate 4C1).
