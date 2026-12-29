@@ -806,10 +806,13 @@ class KeyboardWanderImeService : InputMethodService() {
         if (!allowPlay) return
         val existed = pixelBoardController != null
         val ctrl = obtainPixelBoardController()
-        if (!existed) ctrl.preloadAsync(ioExecutor)
+        if (!existed || ctrl.loadedWithCustomAllowed() != prefs.pixelBoardDevUnlocked) {
+            ctrl.preloadAsync(ioExecutor, allowCustomPack = prefs.pixelBoardDevUnlocked)
+        }
         // Pure in-memory lookup (zero disk I/O / JSON parsing on the UI thread).
         val matched = ctrl.matchCommitted(pixelTailBuf, enabled = true, blocked = false) ?: return
         pixelTailBuf = ""
+        if (!ctrl.rollDisplayChance()) return
         if (::keyboardView.isInitialized) {
             keyboardView.playSpacePixel(
                 item = matched,
@@ -885,7 +888,7 @@ class KeyboardWanderImeService : InputMethodService() {
         }
         pixelTailBuf = ""
         if (nextEnabled) {
-            ctrl.preloadAsync(ioExecutor)
+            ctrl.preloadAsync(ioExecutor, allowCustomPack = true)
             showFloatingToast("已開啟開發者模式（像素白板 ＋ 手感測驗室）", autoDismissMs = 2_200L)
         } else {
             if (::keyboardView.isInitialized) keyboardView.dismissSpacePixel()
@@ -2967,7 +2970,7 @@ class KeyboardWanderImeService : InputMethodService() {
             ioExecutor.execute { DevTouchLabContract.cleanupStaleSessions(this, keepToken = keep) }
         }
         if (unlockedNow && !sensitive && prefs.pixelBoardEnabled) {
-            obtainPixelBoardController().preloadAsync(ioExecutor)
+            obtainPixelBoardController().preloadAsync(ioExecutor, allowCustomPack = prefs.pixelBoardDevUnlocked)
         }
         ioExecutor.execute {
             val ready = if (unlockedNow) OfflineModelRegistry.isEngineReady(this, engineModeNow) else false

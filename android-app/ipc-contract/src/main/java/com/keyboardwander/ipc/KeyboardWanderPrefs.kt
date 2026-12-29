@@ -113,7 +113,8 @@ data class KeyboardWanderPrefs(
     val handwritingAdaptiveSpeed: Boolean = true, // Auto-learn & adapt auto-commit pause to user's writing rhythm
     val debugPerfHudEnabled: Boolean = false, // Live RAM & CPU telemetry strip above keyboard
     val pixelBoardDevUnlocked: Boolean = false, // Hidden dev feature unlocked by numeric code *7533967#
-    val pixelBoardEnabled: Boolean = false,     // Strictly OFF by default; gates both overlay & pixel pack push checks
+    val pixelBoardEnabled: Boolean = true,      // Default ON for general users (fixed bundled safe pack, 1/6 probability); toggle hidden in Dev Mode
+    val pixelBoardPushEnabled: Boolean = false, // Strictly OFF by default; gates cloud pixel pack push checks/downloads in Dev Mode
     val pixelBoardDurationMs: Int = PIXEL_BOARD_DURATION_PACK_DEFAULT, // 0 = play once + hold 1s + CRT close (default); -1 = persistent until Space tap / hide; 600..60000 = override (ms)
     val themeId: String = ThemeCatalog.SYSTEM_AUTO_ID, // "system_auto" or one of 22 ThemeCatalog IDs
     val flickLeft: String = QuickFlickCatalog.DEFAULT_LEFT,
@@ -144,7 +145,7 @@ data class KeyboardWanderPrefs(
     )
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 31
+        const val CURRENT_SCHEMA_VERSION = 32
         const val DEFAULT_BOTTOM_OFFSET_DP = 0
         private const val LEGACY_DEFAULT_BOTTOM_OFFSET_DP = 46
         const val HEIGHT_MIN_PERCENT = 75
@@ -705,7 +706,16 @@ data class KeyboardWanderPrefs(
                 handwritingAdaptiveSpeed = p.getProperty("handwritingAdaptiveSpeed")?.toBooleanStrictOrNull() ?: true,
                 debugPerfHudEnabled = p.getProperty("debugPerfHudEnabled")?.toBooleanStrictOrNull() ?: false,
                 pixelBoardDevUnlocked = p.getProperty("pixelBoardDevUnlocked")?.toBooleanStrictOrNull() ?: false,
-                pixelBoardEnabled = p.getProperty("pixelBoardEnabled")?.toBooleanStrictOrNull() ?: false,
+                pixelBoardEnabled = run {
+                    val devUnlocked = p.getProperty("pixelBoardDevUnlocked")?.toBooleanStrictOrNull() ?: false
+                    // Schema v32 enables the fixed bundled safe pixel board by default (1/6 probability) for general users.
+                    if (schema < 32 && !devUnlocked) {
+                        true
+                    } else {
+                        p.getProperty("pixelBoardEnabled")?.toBooleanStrictOrNull() ?: true
+                    }
+                },
+                pixelBoardPushEnabled = p.getProperty("pixelBoardPushEnabled")?.toBooleanStrictOrNull() ?: false,
                 pixelBoardDurationMs = p.getProperty("pixelBoardDurationMs")?.toIntOrNull()?.let { v ->
                     val norm = normalizePixelBoardDurationMs(v)
                     // Schema v31 switches default pixel duration from persistent (-1) to play-once + 1s hold + auto CRT close (0).
@@ -835,6 +845,7 @@ data class KeyboardWanderPrefs(
             setProperty("debugPerfHudEnabled", prefs.debugPerfHudEnabled.toString())
             setProperty("pixelBoardDevUnlocked", prefs.pixelBoardDevUnlocked.toString())
             setProperty("pixelBoardEnabled", prefs.pixelBoardEnabled.toString())
+            setProperty("pixelBoardPushEnabled", prefs.pixelBoardPushEnabled.toString())
             setProperty(
                 "pixelBoardDurationMs",
                 normalizePixelBoardDurationMs(prefs.pixelBoardDurationMs).toString(),

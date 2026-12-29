@@ -6,6 +6,7 @@ import java.io.FileOutputStream
 import java.nio.file.Files
 import java.nio.file.attribute.BasicFileAttributes
 import java.util.concurrent.Executor
+import java.util.concurrent.ThreadLocalRandom
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -15,10 +16,14 @@ import java.util.concurrent.atomic.AtomicBoolean
  *  - [matchCommitted] performs STRICTLY in-memory lookup against a volatile snapshot (ZERO disk I/O / JSON parsing on UI thread).
  *  - Disk loads run strictly on a caller-provided background [Executor] via [preloadAsync],
  *    using full `Files.readAttributes` [FileStamp] (`size + mtime + fileKey`) to avoid coarse cache misses.
- *  - Custom packs live in CE storage (`context.filesDir`) because Pixel Board is disabled before unlock.
+ *  - Custom/pushed packs live in CE storage (`context.filesDir`) and are overlaid ONLY when
+ *    `allowCustomPack = true` (Developer Mode); general users always load the fixed bundled safe pack only.
  */
 class PixelBoardController(
     private val context: Context,
+    private val triggerRoll: () -> Boolean = {
+        ThreadLocalRandom.current().nextInt(PixelBoardLimits.TRIGGER_PROBABILITY_DENOMINATOR) == 0
+    },
 ) {
     data class PackStats(
         val loaded: Boolean = false,
@@ -37,6 +42,7 @@ class PixelBoardController(
 
     private data class Snapshot(
         val stamp: FileStamp?,
+        val allowCustomPack: Boolean,
         val hasLoadedBuiltin: Boolean,
         val matcher: PixelTriggerMatcher,
         val stats: PackStats = PackStats(),
@@ -45,25 +51,30 @@ class PixelBoardController(
     private val secretMatcher = PixelSecretCodeMatcher()
     private val loadInFlight = AtomicBoolean(false)
     private val pendingReload = AtomicBoolean(false)
+    private val pendingAllowCustom = AtomicBoolean(false)
 
     @Volatile
     private var snapshot: Snapshot = Snapshot(
         stamp = null,
+        allowCustomPack = false,
         hasLoadedBuiltin = false,
         matcher = PixelTriggerMatcher(),
     )
 
-    fun preloadAsync(executor: Executor) {
+    fun preloadAsync(executor: Executor, allowCustomPack: Boolean = false) {
+        pendingAllowCustom.set(allowCustomPack)
         pendingReload.set(true)
         drainPreloadLoop(executor)
     }
+
+    fun loadedWithCustomAllowed(): Boolean = snapshot.allowCustomPack
 
     private fun drainPreloadLoop(executor: Executor) {
         if (!loadInFlight.compareAndSet(false, true)) return
         executor.execute {
             try {
                 while (pendingReload.getAndSet(false)) {
-                    reloadBlocking()
+                    reloadBlocking(pendingAllowCustom.get())
                 }
             } finally {
                 loadInFlight.set(false)
@@ -74,11 +85,11 @@ class PixelBoardController(
         }
     }
 
-    private fun reloadBlocking() {
+    private fun reloadBlocking(allowCustomPack: Boolean) {
         val customFile = customPackFile(context)
-        val curStamp = readFileStamp(customFile)
+        val curStamp = if (allowCustomPack) readFileStamp(customFile) else null
         val prev = snapshot
-        if (prev.hasLoadedBuiltin && prev.stamp == curStamp) return
+        if (prev.hasLoadedBuiltin && prev.allowCustomPack == allowCustomPack && prev.stamp == curStamp) return
 
         val merged = LinkedHashMap<String, PixelItem>()
         var totalBytes = 0L
@@ -92,8 +103,8 @@ class PixelBoardController(
                 if (res.pack != null) totalBytes += raw.toByteArray(Charsets.UTF_8).size.toLong()
             }
         }
-        // 2. Overlay user/admin custom pack if present & valid
-        if (curStamp != null && curStamp.sizeBytes <= PixelBoardLimits.MAX_PACK_BYTES) {
+        // 2. Overlay user/admin custom pack ONLY in Developer Mode when present & valid
+        if (allowCustomPack && curStamp != null && curStamp.sizeBytes <= PixelBoardLimits.MAX_PACK_BYTES) {
             runCatching {
                 val raw = customFile.readText(Charsets.UTF_8)
                 val res = PixelPackParser.parse(raw)
@@ -117,6 +128,7 @@ class PixelBoardController(
         }
         snapshot = Snapshot(
             stamp = curStamp,
+            allowCustomPack = allowCustomPack,
             hasLoadedBuiltin = true,
             matcher = PixelTriggerMatcher(items),
             stats = PackStats(
@@ -140,6 +152,9 @@ class PixelBoardController(
         if (!snap.hasLoadedBuiltin) return null
         return snap.matcher.matchTail(tail, blocked = false)
     }
+
+    /** Returns true with 1/6 probability (or per injected [triggerRoll] in tests). */
+    fun rollDisplayChance(): Boolean = triggerRoll()
 
     fun onNumericSymbolKey(literal: String, allowed: Boolean): Boolean =
         secretMatcher.onNumericSymbolKey(literal, allowed)

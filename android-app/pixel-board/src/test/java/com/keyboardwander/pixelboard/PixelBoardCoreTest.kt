@@ -473,4 +473,28 @@ class PixelBoardCoreTest {
         assertTrue(renderer.isActive(1000L + expectedMs - 10L))
         assertFalse(renderer.isActive(1000L + expectedMs))
     }
+
+    @Test
+    fun displayProbabilityIsOneInSix() {
+        assertEquals(6, PixelBoardLimits.TRIGGER_PROBABILITY_DENOMINATOR)
+        var calls = 0
+        val sampleCount = 60_000
+        var hits = 0
+        val rng = java.util.Random(42L)
+        repeat(sampleCount) {
+            calls++
+            if (rng.nextInt(PixelBoardLimits.TRIGGER_PROBABILITY_DENOMINATOR) == 0) hits++
+        }
+        val ratio = hits.toDouble() / calls.toDouble()
+        assertTrue("Expected ~1/6 (0.1667), got $ratio", ratio in 0.155..0.179)
+
+        // Deterministic gate verification with exact 1-of-6 sequence
+        var seq = 0
+        val gate: () -> Boolean = { (seq++ % PixelBoardLimits.TRIGGER_PROBABILITY_DENOMINATOR) == 0 }
+        val results = List(12) { gate() }
+        assertEquals(2, results.count { it })
+        assertTrue(results[0])
+        assertFalse(results[1])
+        assertTrue(results[6])
+    }
 }

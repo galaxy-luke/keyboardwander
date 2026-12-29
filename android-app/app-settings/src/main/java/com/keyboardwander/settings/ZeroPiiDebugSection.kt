@@ -537,6 +537,7 @@ class ZeroPiiDebugSection(
             put("zhuyin_invalid_alert_sound", prefs.zhuyinInvalidAlertSound)
             put("perf_hud_enabled", prefs.debugPerfHudEnabled)
             put("pixel_board_enabled", prefs.pixelBoardEnabled)
+            put("pixel_board_push_enabled", prefs.pixelBoardPushEnabled)
             put("pixel_board_duration_ms", prefs.pixelBoardDurationMs)
             put(
                 "touch_bias_half_dp",
