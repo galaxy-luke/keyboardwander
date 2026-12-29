@@ -969,9 +969,77 @@
     updateShotControls();
   }
 
-  // 7. Smoothly lift the self-hosted floating Ko-fi button above the footer into the #contact <-> footer gap
+  // 7. Smoothly lift the self-hosted floating Ko-fi button & sandboxed click-to-load widget panel above the footer
   const siteFooter = document.querySelector(".site-footer");
   const kofiFloatBtn = document.getElementById("kofiFloatBtn");
+  const kofiWidgetPanel = document.getElementById("kofiWidgetPanel");
+  const kofiWidgetClose = document.getElementById("kofiWidgetClose");
+  const kofiWidgetFrameHost = document.getElementById("kofiWidgetFrameHost");
+  const KOFI_EMBED_URL = "https://ko-fi.com/I0K525EPIM/?hidefeed=true&widget=true&embed=true&preview=true";
+  let kofiLastTrigger = null;
+
+  const ensureKofiIframeLoaded = () => {
+    if (!kofiWidgetFrameHost || kofiWidgetFrameHost.querySelector("iframe")) return;
+    const frame = document.createElement("iframe");
+    frame.className = "kofi-widget-iframe";
+    frame.title = "Ko-fi 支持開發小視窗";
+    frame.src = KOFI_EMBED_URL;
+    frame.loading = "lazy";
+    frame.referrerPolicy = "no-referrer";
+    // Zero allow-top-navigation / allow-downloads / allow-modals / allow-pointer-lock.
+    frame.setAttribute(
+      "sandbox",
+      "allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox",
+    );
+    frame.setAttribute("allow", "");
+    kofiWidgetFrameHost.appendChild(frame);
+  };
+
+  const setKofiWidgetOpen = (open, triggerEl) => {
+    if (!kofiWidgetPanel) return;
+    if (open) {
+      kofiLastTrigger = triggerEl || document.activeElement;
+      ensureKofiIframeLoaded();
+      kofiWidgetPanel.hidden = false;
+      if (kofiFloatBtn) kofiFloatBtn.setAttribute("aria-expanded", "true");
+      if (kofiWidgetClose) kofiWidgetClose.focus();
+    } else {
+      kofiWidgetPanel.hidden = true;
+      if (kofiFloatBtn) kofiFloatBtn.setAttribute("aria-expanded", "false");
+      if (kofiLastTrigger && typeof kofiLastTrigger.focus === "function") {
+        kofiLastTrigger.focus();
+      }
+      kofiLastTrigger = null;
+    }
+  };
+
+  if (kofiWidgetPanel) {
+    document.querySelectorAll('[data-kofi-widget-open="true"]').forEach((el) => {
+      el.addEventListener("click", (ev) => {
+        // Respect Cmd/Ctrl/Shift/middle-click so users can always open in a new tab naturally.
+        if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
+        ev.preventDefault();
+        const isToggle = el === kofiFloatBtn;
+        setKofiWidgetOpen(isToggle ? kofiWidgetPanel.hidden : true, el);
+      });
+    });
+    if (kofiWidgetClose) {
+      kofiWidgetClose.addEventListener("click", () => setKofiWidgetOpen(false));
+    }
+    document.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape" && !kofiWidgetPanel.hidden) {
+        setKofiWidgetOpen(false);
+      }
+    });
+    document.addEventListener("click", (ev) => {
+      if (kofiWidgetPanel.hidden) return;
+      const target = ev.target;
+      if (kofiWidgetPanel.contains(target)) return;
+      if (target && typeof target.closest === "function" && target.closest('[data-kofi-widget-open="true"]')) return;
+      setKofiWidgetOpen(false);
+    });
+  }
+
   if (siteFooter && kofiFloatBtn) {
     let kofiRaf = 0;
     const syncKofiAboveFooter = () => {
@@ -981,6 +1049,7 @@
       const liftPx = overlap > 0 ? overlap + 12 : 0;
       const tf = liftPx > 0 ? `translateY(-${liftPx}px)` : "";
       if (kofiFloatBtn.style.transform !== tf) kofiFloatBtn.style.transform = tf;
+      if (kofiWidgetPanel && kofiWidgetPanel.style.transform !== tf) kofiWidgetPanel.style.transform = tf;
     };
     const scheduleKofiSync = () => {
       if (!kofiRaf) kofiRaf = window.requestAnimationFrame(syncKofiAboveFooter);

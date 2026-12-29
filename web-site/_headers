@@ -1,7 +1,7 @@
 # Security Headers for Keyboard-Wander Official Website (Cloudflare Pages / Workers Assets)
-# Note: Only Cloudflare Turnstile (challenges.cloudflare.com) is allowed for optional iOS wishlist anti-bot verification; ZERO third-party donation/analytics scripts.
+# Note: ZERO third-party donation/analytics scripts. script-src allows only 'self' + Turnstile; Ko-fi opens strictly on click inside a sandboxed cross-origin iframe (frame-src https://ko-fi.com only).
 /*
-  Content-Security-Policy: default-src 'self'; script-src 'self' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; font-src 'self'; connect-src 'self'; frame-src 'self' https://challenges.cloudflare.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; font-src 'self'; connect-src 'self'; frame-src 'self' https://challenges.cloudflare.com https://ko-fi.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
   Strict-Transport-Security: max-age=31536000; includeSubDomains
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
   Referrer-Policy: no-referrer
