@@ -1,7 +1,7 @@
 # Security Headers for Keyboard-Wander Official Website (Cloudflare Pages / Workers Assets)
-# Note: Only Cloudflare Turnstile (challenges.cloudflare.com) and Ko-fi official floating widget (storage.ko-fi.com / ko-fi.com) are allowed; zero Google Fonts or analytics scripts.
+# Note: ZERO third-party donation/analytics scripts or cross-origin donation iframes. script-src/frame-src allow only 'self' + Cloudflare Turnstile.
 /*
-  Content-Security-Policy: default-src 'self'; script-src 'self' https://storage.ko-fi.com https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://storage.ko-fi.com; img-src 'self' blob: https://storage.ko-fi.com; font-src 'self'; connect-src 'self'; frame-src 'self' https://ko-fi.com https://challenges.cloudflare.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; font-src 'self'; connect-src 'self'; frame-src 'self' https://challenges.cloudflare.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
   Strict-Transport-Security: max-age=31536000; includeSubDomains
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
   Referrer-Policy: no-referrer

@@ -2006,26 +2006,35 @@ textarea { min-block-size: 128px; resize: vertical; }
   transform: translateY(-1px);
   box-shadow: 0 6px 16px rgba(36, 41, 47, 0.2);
 }
+.kofi-float-pill {
+  position: fixed;
+  left: 16px;
+  bottom: 16px;
+  z-index: 900;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-radius: 999px;
+  background: #FCBF47;
+  color: #24292F;
+  font-weight: 700;
+  font-size: 0.92rem;
+  line-height: 1.1;
+  text-decoration: none;
+  border: 1.5px solid #D99B26;
+  box-shadow: 0 8px 22px rgba(18, 32, 30, 0.22);
+  will-change: transform;
+  transition: transform 0.08s linear, background-color 0.14s ease, box-shadow 0.14s ease;
+}
+.kofi-float-pill:hover,
+.kofi-float-pill:focus-visible {
+  background: #F6B22E;
+  color: #161B22;
+  box-shadow: 0 10px 26px rgba(18, 32, 30, 0.28);
+}
 .kofi-cup-icon {
   flex: 0 0 auto;
-}
-
-/* Keep official Ko-fi floating chat widget compact and smoothly lifted above the footer */
-.floatingchat-container-wrap,
-.floatingchat-container-wrap-mobi {
-  max-width: 220px !important;
-  width: 220px !important;
-}
-.floatingchat-container,
-.floatingchat-container-mobi {
-  width: 220px !important;
-}
-.floatingchat-container-wrap,
-.floatingchat-container-wrap-mobi,
-.floating-chat-kofi-popup-iframe,
-.floating-chat-kofi-popup-iframe-mobi {
-  will-change: transform;
-  transition: transform 0.08s linear;
 }
 
 /* iOS Wishlist Cumulative Card & Modal + Animated Heart Drawing */
