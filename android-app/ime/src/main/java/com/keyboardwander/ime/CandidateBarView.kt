@@ -1,9 +1,11 @@
 package com.keyboardwander.ime
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -42,6 +44,9 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
     private val clearAllMsg: TextView
     private val clearAllConfirmBtn: TextView
     private val clearAllCancelBtn: TextView
+    private val clearAllCancelBg: GradientDrawable
+    private val clearAllCancelRipple: RippleDrawable
+    private var lastCancelRippleColor: Int = Color.TRANSPARENT
     private val candScroll: HorizontalScrollView
     private val candStack: LinearLayout
     private val candRowTop: LinearLayout
@@ -54,7 +59,9 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
         val subTv: TextView,
         val rubyView: VerticalBopomofoView,
         val bg: GradientDrawable,
+        val ripple: RippleDrawable,
         var lastBgColor: Int = Color.TRANSPARENT,
+        var lastRippleColor: Int = Color.TRANSPARENT,
         var lastMainTextSizePx: Float = -1f,
         var lastSubTextSizePx: Float = -1f,
     )
@@ -96,6 +103,31 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
 
     companion object {
         private val EMPTY_FLOATS = FloatArray(0)
+
+        private fun srgbChannelToLinear(channel8: Int): Double {
+            val c = (channel8 and 0xFF) / 255.0
+            return if (c <= 0.04045) c / 12.92 else Math.pow((c + 0.055) / 1.055, 2.4)
+        }
+
+        /**
+         * Computes a theme-aware ripple overlay color from the card's actual fill relative
+         * luminance (linearized WCAG sRGB) and foreground RGB so taps show crisp visual
+         * feedback across all 26 light, dark, and mid-tone themes.
+         */
+        internal fun computeRippleColor(bgColor: Int, fgColor: Int): Int {
+            val lum = 0.2126 * srgbChannelToLinear(bgColor shr 16) +
+                0.7152 * srgbChannelToLinear(bgColor shr 8) +
+                0.0722 * srgbChannelToLinear(bgColor)
+            val alpha = if (lum < 0.5) 0x3D else 0x2E
+            return (alpha shl 24) or (fgColor and 0x00FFFFFF)
+        }
+
+        private fun wrapRipple(bg: GradientDrawable, bgColor: Int, fgColor: Int): RippleDrawable =
+            RippleDrawable(
+                ColorStateList.valueOf(computeRippleColor(bgColor, fgColor)),
+                bg,
+                null,
+            )
 
         /**
          * Splits [candidatesSize] across 2 rows when [twoRowMode] has at least 4 cards,
@@ -188,28 +220,37 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
             setCompoundDrawables(trashIcon, null, null, null)
             compoundDrawablePadding = dp(4f)
             gravity = Gravity.CENTER
+            isSoundEffectsEnabled = false
+            isHapticFeedbackEnabled = false
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(12f), dp(4f), dp(12f), dp(4f))
-            background = GradientDrawable().apply {
-                setColor(0xFFC62828.toInt())
+            val confirmBgColor = 0xFFC62828.toInt()
+            val confirmBg = GradientDrawable().apply {
+                setColor(confirmBgColor)
                 cornerRadius = dp(7f).toFloat()
             }
+            background = wrapRipple(confirmBg, confirmBgColor, Color.WHITE)
             setOnClickListener {
                 showClearAllConfirm(false)
                 listener?.onConfirmClearAll()
             }
         }
+        clearAllCancelBg = GradientDrawable().apply {
+            cornerRadius = dp(7f).toFloat()
+        }
+        clearAllCancelRipple = wrapRipple(clearAllCancelBg, palette.fnKeyBg, palette.keyMainText)
+        lastCancelRippleColor = computeRippleColor(palette.fnKeyBg, palette.keyMainText)
         clearAllCancelBtn = TextView(context).apply {
             text = "取消"
             gravity = Gravity.CENTER
+            isSoundEffectsEnabled = false
+            isHapticFeedbackEnabled = false
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(12f), dp(4f), dp(12f), dp(4f))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(7f).toFloat()
-            }
+            background = clearAllCancelRipple
             setOnClickListener {
                 showClearAllConfirm(false)
                 listener?.onCancelClearAll()
@@ -278,7 +319,12 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
         warnIcon.setIconColor(newPalette.warnText)
 
         clearAllCancelBtn.setTextColor(newPalette.keyMainText)
-        (clearAllCancelBtn.background as? GradientDrawable)?.setColor(newPalette.fnKeyBg)
+        clearAllCancelBg.setColor(newPalette.fnKeyBg)
+        val wantCancelRipple = computeRippleColor(newPalette.fnKeyBg, newPalette.keyMainText)
+        if (lastCancelRippleColor != wantCancelRipple) {
+            lastCancelRippleColor = wantCancelRipple
+            clearAllCancelRipple.setColor(ColorStateList.valueOf(wantCancelRipple))
+        }
 
         colCardDefaultBg = newPalette.candPrimaryBg
         colCardNormalBg = if (newPalette.isDark) newPalette.keyBg else newPalette.appBg
@@ -399,6 +445,7 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
             setColor(colCardNormalBg)
             cornerRadius = corner
         }
+        val ripple = wrapRipple(bg, colCardNormalBg, colCardNormalFg)
         val mainTv = TextView(context).apply {
             gravity = Gravity.CENTER
             maxLines = 1
@@ -426,7 +473,8 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER
             isSoundEffectsEnabled = false
-            background = bg
+            isHapticFeedbackEnabled = false
+            background = ripple
             addView(textCol, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
             addView(
                 rubyView,
@@ -438,7 +486,7 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
             setOnLongClickListener(sharedCardLongClick)
         }
         row.addView(container)
-        return CardSlot(container, textCol, mainTv, subTv, rubyView, bg).also { pool.add(it) }
+        return CardSlot(container, textCol, mainTv, subTv, rubyView, bg, ripple).also { pool.add(it) }
     }
 
     private fun renderCandidateCards(
@@ -455,8 +503,14 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
             lastTopWeights = EMPTY_FLOATS
             lastBottomWeights = EMPTY_FLOATS
             lastAppliedStretchWidthPx = -1
-            for (s in topSlots) s.container.visibility = View.GONE
-            for (s in bottomSlots) s.container.visibility = View.GONE
+            for (s in topSlots) {
+                if (s.container.visibility != View.GONE) s.ripple.jumpToCurrentState()
+                s.container.visibility = View.GONE
+            }
+            for (s in bottomSlots) {
+                if (s.container.visibility != View.GONE) s.ripple.jumpToCurrentState()
+                s.container.visibility = View.GONE
+            }
             return
         }
 
@@ -523,6 +577,9 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
             }
 
             if (slot.mainTv.text != word) {
+                if (slot.container.visibility == View.VISIBLE) {
+                    slot.ripple.jumpToCurrentState()
+                }
                 slot.mainTv.text = word
             }
             val wantTypeface = if (isConfirmCard || isDefaultTop) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
@@ -536,6 +593,11 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
             }
             if (slot.mainTv.currentTextColor != wantFg) {
                 slot.mainTv.setTextColor(wantFg)
+            }
+            val wantRippleColor = computeRippleColor(wantBgColor, wantFg)
+            if (slot.lastRippleColor != wantRippleColor) {
+                slot.lastRippleColor = wantRippleColor
+                slot.ripple.setColor(ColorStateList.valueOf(wantRippleColor))
             }
             val padV = dp(2f)
             if (slot.container.paddingLeft != hPad || slot.container.paddingTop != padV) {
@@ -632,11 +694,13 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
 
         for (idx in topCount until topSlots.size) {
             if (topSlots[idx].container.visibility != View.GONE) {
+                topSlots[idx].ripple.jumpToCurrentState()
                 topSlots[idx].container.visibility = View.GONE
             }
         }
         for (idx in bottomCount until bottomSlots.size) {
             if (bottomSlots[idx].container.visibility != View.GONE) {
+                bottomSlots[idx].ripple.jumpToCurrentState()
                 bottomSlots[idx].container.visibility = View.GONE
             }
         }

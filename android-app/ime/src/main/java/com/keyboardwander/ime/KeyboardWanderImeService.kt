@@ -1186,11 +1186,26 @@ class KeyboardWanderImeService : InputMethodService() {
                 syncChromeVisibility()
             }
             listener = object : CandidateBarView.Listener {
-                override fun onCandidateClick(index: Int) = handleCandidateSelected(index)
-                override fun onCandidateLongClick(index: Int, phrase: String): Boolean =
-                    handleCandidateToggleLearn(phrase)
-                override fun onConfirmClearAll() = performClearAllText()
+                override fun onCandidateClick(index: Int) {
+                    if (handleCandidateSelected(index)) {
+                        keyboardView.triggerKeyTapFeedback()
+                    }
+                }
+                override fun onCandidateLongClick(index: Int, phrase: String): Boolean {
+                    val handled = handleCandidateToggleLearn(phrase)
+                    if (handled) {
+                        keyboardView.triggerLongPressFeedback()
+                    }
+                    return handled
+                }
+                override fun onConfirmClearAll() {
+                    if (currentInputConnection != null) {
+                        keyboardView.triggerKeyTapFeedback()
+                    }
+                    performClearAllText()
+                }
                 override fun onCancelClearAll() {
+                    keyboardView.triggerKeyTapFeedback()
                     topToolbar.showStatus(null)
                 }
             }
@@ -5605,10 +5620,10 @@ class KeyboardWanderImeService : InputMethodService() {
         }
     }
 
-    private fun handleCandidateSelected(index: Int) {
+    private fun handleCandidateSelected(index: Int): Boolean {
         if (showingGlideAlternatives) {
-            val picked = lastGlideAlternatives.getOrNull(index) ?: return
-            val ic = currentInputConnection ?: return
+            val picked = lastGlideAlternatives.getOrNull(index) ?: return false
+            val ic = currentInputConnection ?: return false
             if (translateModeActive) {
                 if (lastGlideCommittedLen > 0 && translateSourceBuf.length >= lastGlideCommittedLen) {
                     translateSourceBuf.setLength(translateSourceBuf.length - lastGlideCommittedLen)
@@ -5622,21 +5637,23 @@ class KeyboardWanderImeService : InputMethodService() {
                 recordLocalCommittedTail(picked)
             }
             lastGlideCommittedLen = picked.length
-            return
+            return true
         }
         if (showingStrokeCandidates) {
-            val picked = currentStrokeCandidates.getOrNull(index) ?: return
+            val picked = currentStrokeCandidates.getOrNull(index) ?: return false
+            if (!translateModeActive && currentInputConnection == null) return false
             commitStrokeCandidate(picked)
-            return
+            return true
         }
         if (showingHandwritingCandidates) {
-            val picked = currentHandwritingCandidates.getOrNull(index) ?: return
+            val picked = currentHandwritingCandidates.getOrNull(index) ?: return false
+            if (!translateModeActive && currentInputConnection == null) return false
             commitHandwritingCandidate(picked)
-            return
+            return true
         }
         if (showingEmailSuggestions) {
-            val domain = currentEmailSuggestions.getOrNull(index) ?: return
-            val ic = currentInputConnection ?: return
+            val domain = currentEmailSuggestions.getOrNull(index) ?: return false
+            val ic = currentInputConnection ?: return false
             if (hasActiveComposing) {
                 engine?.reset()
                 hasActiveComposing = false
@@ -5650,11 +5667,12 @@ class KeyboardWanderImeService : InputMethodService() {
             ic.commitText(domain, 1)
             maybeRecordEmailBeforeCursor()
             clearEmailSuggestionsAndBar()
-            return
+            return true
         }
         if (showingNextPredictions && !hasActiveComposing) {
             val punct = pendingPunctSuggestion
             if (punct != null && index == 0) {
+                if (!translateModeActive && currentInputConnection == null) return false
                 pendingPunctSuggestion = null
                 showingNextPredictions = false
                 currentNextPredictions = emptyList()
@@ -5667,9 +5685,10 @@ class KeyboardWanderImeService : InputMethodService() {
                     recordLocalCommittedTail(punct)
                 }
                 candidateBar.setCandidates(emptyList())
-                return
+                return true
             }
-            val picked = currentNextPredictions.getOrNull(index) ?: return
+            val picked = currentNextPredictions.getOrNull(index) ?: return false
+            if (!translateModeActive && currentInputConnection == null) return false
             pendingPunctSuggestion = null
             interruptVoicePartialIfNeeded()
             if (translateModeActive) {
@@ -5681,10 +5700,11 @@ class KeyboardWanderImeService : InputMethodService() {
                 recordLocalCommittedTail(picked)
                 refreshNextWordPredictions(picked)
             }
-            return
+            return true
         }
         if (activeShortcutMatches.isNotEmpty()) {
             if (index < activeShortcutMatches.size) {
+                if (!translateModeActive && currentInputConnection == null) return false
                 val expansion = activeShortcutMatches[index]
                 activeShortcutMatches = emptyList()
                 engine?.reset()
@@ -5699,16 +5719,17 @@ class KeyboardWanderImeService : InputMethodService() {
                     if (!armorActive) refreshNextWordPredictions(expansion)
                 }
                 if (!enterIsNewlineMode) syncKeyboardLayout()
-                return
+                return true
             }
             val adjIndex = index - activeShortcutMatches.size
             activeShortcutMatches = emptyList()
-            val resp = engine?.processKey(NativeCoreEngine.KEY_SELECT_CANDIDATE, adjIndex) ?: return
+            val resp = engine?.processKey(NativeCoreEngine.KEY_SELECT_CANDIDATE, adjIndex) ?: return false
             applyEngineResponse(resp)
-            return
+            return resp.consumed
         }
-        val resp = engine?.processKey(NativeCoreEngine.KEY_SELECT_CANDIDATE, index) ?: return
+        val resp = engine?.processKey(NativeCoreEngine.KEY_SELECT_CANDIDATE, index) ?: return false
         applyEngineResponse(resp)
+        return resp.consumed
     }
 
     private fun actionDisplayName(action: Int): String = when (action) {

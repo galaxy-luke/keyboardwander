@@ -2213,6 +2213,21 @@ class KeyboardCanvasView(context: Context) : View(context) {
         glideCount = 0
     }
 
+    fun triggerKeyTapFeedback(suppressSound: Boolean = false) {
+        feedbackHelper.triggerKeyFeedback(
+            this,
+            prefs,
+            KeyAction.CHAR,
+            suppressSound = suppressSound || suppressKeySound,
+        )
+    }
+
+    fun triggerLongPressFeedback() {
+        if (prefs.hapticEnabled) {
+            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        }
+    }
+
     fun triggerInvalidSyllableAlert(suppressSound: Boolean = false) {
         feedbackHelper.triggerInvalidSyllableAlert(
             this,

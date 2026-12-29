@@ -95,4 +95,36 @@ class CandidateBarLayoutTest {
         assertEquals(300, badWeights.sum() + 10 * 2)
         assertTrue(badWeights.all { it > 0 })
     }
+
+    @Test
+    fun rippleColor_adaptsAlphaToCardSurfaceLuminanceAndPreservesFgRgb() {
+        val lightSurface = CandidateBarView.computeRippleColor(
+            bgColor = 0xFFF6FAF9.toInt(),
+            fgColor = 0xFF12201E.toInt(),
+        )
+        assertEquals(0x2E, (lightSurface ushr 24) and 0xFF)
+        assertEquals(0x12201E, lightSurface and 0x00FFFFFF)
+
+        val darkSurface = CandidateBarView.computeRippleColor(
+            bgColor = 0xFF0F766E.toInt(),
+            fgColor = 0xFFFFFFFF.toInt(),
+        )
+        assertEquals(0x3D, (darkSurface ushr 24) and 0xFF)
+        assertEquals(0xFFFFFF, darkSurface and 0x00FFFFFF)
+
+        val confirmDanger = CandidateBarView.computeRippleColor(
+            bgColor = 0xFFC62828.toInt(),
+            fgColor = 0xFFFFFFFF.toInt(),
+        )
+        assertEquals(0x3D, (confirmDanger ushr 24) and 0xFF)
+        assertEquals(0xFFFFFF, confirmDanger and 0x00FFFFFF)
+
+        // Mid-gray #808080 has WCAG linear luminance ~0.216 (< 0.5), unlike raw sRGB ~0.502
+        val midGray = CandidateBarView.computeRippleColor(
+            bgColor = 0xFF808080.toInt(),
+            fgColor = 0xAAFFFFFF.toInt(),
+        )
+        assertEquals(0x3D, (midGray ushr 24) and 0xFF)
+        assertEquals(0xFFFFFF, midGray and 0x00FFFFFF)
+    }
 }

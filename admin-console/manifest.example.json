@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2026122901,
-  "published_at": "2026-12-28T16:30:00Z",
+  "manifest_version": 2026122902,
+  "published_at": "2026-12-29T02:02:00Z",
   "app_release": {
-    "android_latest": "1.5.64",
+    "android_latest": "1.5.65",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -11,11 +11,11 @@
   },
   "announcements": [
     {
-      "id": "ann-2026-12-29-v1563",
+      "id": "ann-2026-12-29-v1565",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.64：設定頁「帶我去」一題一頁白話問答導覽升級",
-      "body_zh_hant": "全鍵盤統一「右上上滑・右下下滑・長按多選」規則（注音第一排數字 1–0 與單角符號支援上滑，英文鍵盤預設右上反向大小寫＋右下數字／符號）；設定頁新增左下角自動淡化至 20% 浮動搜尋膠囊與 6 大類活潑階層字卡快速直達（Prefs schema 30）。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.65：候選字列補齊觸覺、音效與按壓波紋三感回饋",
+      "body_zh_hant": "點擊候選字、關聯字與清空確認鈕新增跟隨全域設定的震動與按鍵音效回饋，並加入深淺主題自適應按壓水波紋（RippleDrawable），橫向滑動與無效索引零誤觸；長按候選詞學習／忘記同步震動回饋（Prefs schema 30）。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }
