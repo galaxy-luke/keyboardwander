@@ -8,7 +8,7 @@
   <title>隱私權政策 — 鍵盤漫遊 Keyboard-Wander</title>
   <meta name="description" content="鍵盤漫遊（Keyboard-Wander）零個資隱私權政策：鍵盤本體物理零聯網、零打字上傳、本地 AES-256 加密與認證來源驗證。" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/styles.css?v=20261229-kofi-card" />
 </head>
 <body>
   <header class="site-header">
@@ -28,7 +28,7 @@
 
   <main class="prose">
     <h1>鍵盤漫遊（Keyboard-Wander）隱私權政策</h1>
-    <p><strong>最後更新日期：</strong>2026 年 12 月 28 日 · <strong>適用套件：</strong><code>com.keyboardwander.ime</code>（Android）及 <code>keyboardwander.kiliancraft.com</code></p>
+    <p><strong>最後更新日期：</strong>2026 年 12 月 29 日 · <strong>適用套件：</strong><code>com.keyboardwander.ime</code>（Android）及 <code>keyboardwander.kiliancraft.com</code></p>
 
     <h2>1. 核心承諾：鍵盤本體物理零聯網、100% 絕不竊取個資</h2>
     <p>
@@ -67,7 +67,7 @@
       <li><strong>官網聯絡我們表單與客服回覆：</strong>僅保留您主動輸入的稱呼、回覆信箱、訊息內容與選附截圖於 Cloudflare D1／R2，不寫入 IP 位址或跨站追蹤 Cookie。為能即時通知維護者並寄送回覆信件，當系統啟用通知與回信整合時，您的表單內容與附圖（文字節錄最多 700 字）會經加密連線即時轉送至維護者專屬之 <strong>Telegram Bot</strong>（<code>api.telegram.org</code>）通知頻道，維護者回覆信件時會透過 <strong>Resend</strong>（<code>api.resend.com</code>）寄送至您填寫的回覆信箱；若您希望刪除已送出的聯絡訊息或附圖，請隨時來信要求刪除。</li>
       <li><strong>官網 iOS 版本許願名單（可選填）：</strong>僅保留您主動輸入的暱稱、稱呼或電子信箱（<code>contact_label</code>）於 Cloudflare D1 資料庫，並於系統啟用維護者通知時將該欄位同步推播至維護者專屬之 <strong>Telegram Bot</strong>。不記錄 IP、裝置 ID 或 Cookie；該資料僅用於累計需求與未來 iOS 版本上線通知，並於通知寄出或您來信請求刪除後移除。</li>
       <li><strong>官網匿名功能熱度統計（零個資、零 Cookie）：</strong>為瞭解哪些功能介紹最常被閱讀，官網僅以同源請求累計各區塊之每日加總瀏覽次數、停留秒數與白名單按鈕點擊次數（完全不載入 Google Analytics 或任何第三方腳本、不設 Cookie、不記錄 IP 或裝置 ID，並自動尊重瀏覽器 Do Not Track 與 Global Privacy Control 停用訊號）。</li>
-      <li><strong>官網贊助小視窗與防濫用驗證（僅限官網）：</strong>官網首頁（非輸入法 App）不載入任何第三方贊助腳本或外部圖片；點擊 Ko-fi 贊助按鈕後，才會在受 <code>sandbox</code> 隔離且啟用 <code>referrerpolicy="no-referrer"</code> 的跨網域 <code>iframe</code> 內按需載入 <code>https://ko-fi.com/I0K525EPIM</code>（未點擊前絕不對 Ko-fi 發出任何連線，且無權限執行主頁面腳本或導離主頁面）；iOS 許願表單啟用 Cloudflare Turnstile 時僅載入 <code>https://challenges.cloudflare.com</code> 進行免輸入人機驗證（後端驗證時不傳送使用者 IP）。相關外部服務互動適用各服務自身的隱私權政策。</li>
+      <li><strong>官網贊助小視窗與防濫用驗證（僅限官網）：</strong>官網首頁（非輸入法 App）不載入任何第三方贊助腳本、外部圖片或跨網域 <code>iframe</code>；左下角「請喝杯咖啡」為完全自建之零腳本小視窗，僅於您主動點擊「前往 Ko-fi 贊助」連結時才以 <code>rel="noopener noreferrer"</code> 與 <code>referrerpolicy="no-referrer"</code> 另開 <code>https://ko-fi.com/I0K525EPIM</code>；iOS 許願表單啟用 Cloudflare Turnstile 時僅載入 <code>https://challenges.cloudflare.com</code> 進行免輸入人機驗證（後端驗證時不傳送使用者 IP）。相關外部服務互動適用各服務自身的隱私權政策。</li>
     </ul>
 
     <h2>5. 資料刪除與聯絡方式</h2>
@@ -77,7 +77,7 @@
 
     <h2>English Summary (Google Play Policy)</h2>
     <p>
-      <strong>Keyboard-Wander (<code>com.keyboardwander.ime</code>)</strong> follows a privacy-and-security-first offline default. The keyboard process (<code>:ime</code>) contains zero networking libraries, zero advertising SDKs, zero billing SDKs, and zero telemetry. We do not collect, transmit, or sell your keystrokes, passwords, voice audio, handwriting strokes, or personal dictionary. Optional plain-text personal dictionary imports are parsed strictly in memory without temporary plaintext files, stored locally via SQLCipher AES-256, immediately hidden in password/armor fields, and zeroed from RAM on screen-off, lock/BFU, memory trim, or detach. Optional offline voice, handwriting, and translation models are downloaded over HTTPS only upon explicit user action with cryptographic integrity verification, and run strictly on-device. Any online speech recognition only occurs if the user explicitly opts in to hand off voice input to Android's built-in Google System Voice Service. Optional one-time tips in Settings are processed exclusively through Google Play Billing when initiated by the user. On the product website (not the Android app), contact form submissions and optional screenshots are stored in Cloudflare D1/R2 and, when maintainer notifications and email replies are enabled, forwarded to the maintainer's private Telegram Bot (<code>api.telegram.org</code>) and replied to via Resend (<code>api.resend.com</code>); optional iOS wishlist entries (<code>contact_label</code>) are stored in Cloudflare D1 (and notified via Telegram Bot) solely until iOS launch notification or user deletion request. The website loads zero third-party donation scripts (Ko-fi opens only after explicit click inside a sandboxed cross-origin <code>iframe</code> with <code>referrerpolicy="no-referrer"</code> and no top-navigation permissions, with a plain <code>noopener noreferrer</code> outbound fallback link), and when enabled, the iOS wishlist modal uses Cloudflare Turnstile (<code>https://challenges.cloudflare.com</code>) for frictionless anti-bot verification without sending client IP addresses during server-side verification. Contact: <a href="mailto:keyboardwander@kiliancraft.com">keyboardwander@kiliancraft.com</a>.
+      <strong>Keyboard-Wander (<code>com.keyboardwander.ime</code>)</strong> follows a privacy-and-security-first offline default. The keyboard process (<code>:ime</code>) contains zero networking libraries, zero advertising SDKs, zero billing SDKs, and zero telemetry. We do not collect, transmit, or sell your keystrokes, passwords, voice audio, handwriting strokes, or personal dictionary. Optional plain-text personal dictionary imports are parsed strictly in memory without temporary plaintext files, stored locally via SQLCipher AES-256, immediately hidden in password/armor fields, and zeroed from RAM on screen-off, lock/BFU, memory trim, or detach. Optional offline voice, handwriting, and translation models are downloaded over HTTPS only upon explicit user action with cryptographic integrity verification, and run strictly on-device. Any online speech recognition only occurs if the user explicitly opts in to hand off voice input to Android's built-in Google System Voice Service. Optional one-time tips in Settings are processed exclusively through Google Play Billing when initiated by the user. On the product website (not the Android app), contact form submissions and optional screenshots are stored in Cloudflare D1/R2 and, when maintainer notifications and email replies are enabled, forwarded to the maintainer's private Telegram Bot (<code>api.telegram.org</code>) and replied to via Resend (<code>api.resend.com</code>); optional iOS wishlist entries (<code>contact_label</code>) are stored in Cloudflare D1 (and notified via Telegram Bot) solely until iOS launch notification or user deletion request. The website loads zero third-party donation scripts or cross-origin donation iframes (the floating support drawer is fully self-hosted, and Ko-fi opens only when the user explicitly clicks the outbound <code>noopener noreferrer</code> / <code>referrerpolicy="no-referrer"</code> link), and when enabled, the iOS wishlist modal uses Cloudflare Turnstile (<code>https://challenges.cloudflare.com</code>) for frictionless anti-bot verification without sending client IP addresses during server-side verification. Contact: <a href="mailto:keyboardwander@kiliancraft.com">keyboardwander@kiliancraft.com</a>.
     </p>
   </main>
 
@@ -91,6 +91,6 @@
       </div>
     </div>
   </footer>
-  <script src="/app.js"></script>
+  <script src="/app.js?v=20261229-kofi-card"></script>
 </body>
 </html>

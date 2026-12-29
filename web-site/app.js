@@ -795,12 +795,25 @@
       }
     };
 
+    let wishLastTrigger = null;
+    const getWishFocusable = () =>
+      Array.from(
+        wishModal.querySelectorAll(
+          'button:not([disabled]), [href], input:not([disabled]):not([tabindex="-1"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter((el) => el.offsetParent !== null && !el.closest("[hidden]"));
+
     const closeWishModal = () => {
       wishModal.hidden = true;
       document.body.style.overflow = "";
+      if (wishLastTrigger && typeof wishLastTrigger.focus === "function") {
+        wishLastTrigger.focus();
+      }
+      wishLastTrigger = null;
     };
 
     const openWishModal = async () => {
+      wishLastTrigger = document.activeElement;
       wishError.textContent = "";
       wishFormView.hidden = false;
       wishDoneView.hidden = true;
@@ -818,7 +831,30 @@
       if (e.target === wishModal) closeWishModal();
     });
     document.addEventListener("keydown", (e) => {
-      if (!wishModal.hidden && e.key === "Escape") closeWishModal();
+      if (wishModal.hidden) return;
+      if (e.key === "Escape") {
+        closeWishModal();
+        return;
+      }
+      if (e.key === "Tab") {
+        const focusable = getWishFocusable();
+        if (focusable.length === 0) {
+          e.preventDefault();
+          return;
+        }
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        const active = document.activeElement;
+        if (e.shiftKey) {
+          if (active === first || !wishModal.contains(active)) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else if (active === last || !wishModal.contains(active)) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
     });
 
     wishForm.addEventListener("submit", async (e) => {
@@ -969,37 +1005,17 @@
     updateShotControls();
   }
 
-  // 7. Smoothly lift the self-hosted floating Ko-fi button & sandboxed click-to-load widget panel above the footer
+  // 7. Smoothly lift the self-hosted floating Ko-fi button & zero-script support drawer above the footer
   const siteFooter = document.querySelector(".site-footer");
   const kofiFloatBtn = document.getElementById("kofiFloatBtn");
   const kofiWidgetPanel = document.getElementById("kofiWidgetPanel");
   const kofiWidgetClose = document.getElementById("kofiWidgetClose");
-  const kofiWidgetFrameHost = document.getElementById("kofiWidgetFrameHost");
-  const KOFI_EMBED_URL = "https://ko-fi.com/I0K525EPIM/?hidefeed=true&widget=true&embed=true&preview=true";
   let kofiLastTrigger = null;
-
-  const ensureKofiIframeLoaded = () => {
-    if (!kofiWidgetFrameHost || kofiWidgetFrameHost.querySelector("iframe")) return;
-    const frame = document.createElement("iframe");
-    frame.className = "kofi-widget-iframe";
-    frame.title = "Ko-fi 支持開發小視窗";
-    frame.src = KOFI_EMBED_URL;
-    frame.loading = "lazy";
-    frame.referrerPolicy = "no-referrer";
-    // Zero allow-top-navigation / allow-downloads / allow-modals / allow-pointer-lock.
-    frame.setAttribute(
-      "sandbox",
-      "allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox",
-    );
-    frame.setAttribute("allow", "");
-    kofiWidgetFrameHost.appendChild(frame);
-  };
 
   const setKofiWidgetOpen = (open, triggerEl) => {
     if (!kofiWidgetPanel) return;
     if (open) {
       kofiLastTrigger = triggerEl || document.activeElement;
-      ensureKofiIframeLoaded();
       kofiWidgetPanel.hidden = false;
       if (kofiFloatBtn) kofiFloatBtn.setAttribute("aria-expanded", "true");
       if (kofiWidgetClose) kofiWidgetClose.focus();
@@ -1021,6 +1037,13 @@
         ev.preventDefault();
         const isToggle = el === kofiFloatBtn;
         setKofiWidgetOpen(isToggle ? kofiWidgetPanel.hidden : true, el);
+      });
+    });
+    kofiWidgetPanel.querySelectorAll('[data-kofi-widget-dismiss="true"]').forEach((el) => {
+      el.addEventListener("click", () => {
+        kofiWidgetPanel.hidden = true;
+        if (kofiFloatBtn) kofiFloatBtn.setAttribute("aria-expanded", "false");
+        kofiLastTrigger = null;
       });
     });
     if (kofiWidgetClose) {

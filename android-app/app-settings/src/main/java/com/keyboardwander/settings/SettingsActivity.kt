@@ -92,6 +92,7 @@ class SettingsActivity : Activity() {
         private const val STATE_SEARCH_OPEN = "state_search_open"
         private const val STATE_SEARCH_CAT = "state_search_cat"
         private const val STATE_SEARCH_BRANCH = "state_search_branch"
+        private const val STATE_CALIBRATION_SESSION = "state_calibration_session"
 
         private const val REQ_WIZARD_PERMS = 1001
         private const val REQ_VOICE_BG_NOTIFY = 1002
@@ -526,6 +527,21 @@ class SettingsActivity : Activity() {
                 ),
             )
         }
+        val savedCalSession = savedInstanceState?.getString(STATE_CALIBRATION_SESSION)
+        if (!savedCalSession.isNullOrBlank()) {
+            TouchBiasCalibrationSection.launchCalibrationDialog(
+                context = this,
+                prefs = prefs,
+                palette = activePalette,
+                bypassCooldown = true,
+                restoredStateJson = savedCalSession,
+                onApplied = { res ->
+                    mutatePrefsDelta { cur ->
+                        TouchBiasCalibrationSection.applySpatialResultToPrefs(cur, res)
+                    }
+                },
+            )
+        }
         refreshPreviewOverlayVisibility()
     }
 
@@ -556,6 +572,9 @@ class SettingsActivity : Activity() {
             outState.putBoolean(STATE_SEARCH_OPEN, true)
             outState.putString(STATE_SEARCH_CAT, st.selectedCategoryId)
             outState.putString(STATE_SEARCH_BRANCH, st.selectedBranchId)
+        }
+        TouchBiasCalibrationSection.exportActiveSession(this)?.let {
+            outState.putString(STATE_CALIBRATION_SESSION, it)
         }
     }
 

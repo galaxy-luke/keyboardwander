@@ -31,7 +31,7 @@ test("BLAKE3-512 matches official test vectors across single- and multi-chunk le
   }
 });
 
-test("Website static asset responses include strict CSP (zero Ko-fi scripts, sandbox frame-src only), HSTS, and Permissions-Policy", async () => {
+test("Website static asset responses include strict CSP (zero Ko-fi scripts or iframes), HSTS, and Permissions-Policy", async () => {
   const env = {
     ASSETS: {
       fetch: async () => new Response("<html>ok</html>", { status: 200, headers: { "content-type": "text/html" } }),
@@ -44,11 +44,7 @@ test("Website static asset responses include strict CSP (zero Ko-fi scripts, san
     const found = csp.split(";").map((s) => s.trim()).find((s) => s.startsWith(`${name} `));
     return found || "";
   };
-  assert.ok(!csp.includes("storage.ko-fi.com"), `CSP must never allow storage.ko-fi.com: ${csp}`);
-  assert.ok(!directive("script-src").includes("ko-fi.com"), `script-src must never allow Ko-fi JS: ${csp}`);
-  assert.ok(!directive("style-src").includes("ko-fi.com"), `style-src must never allow Ko-fi CSS: ${csp}`);
-  assert.ok(!directive("img-src").includes("ko-fi.com"), `img-src must never allow Ko-fi images: ${csp}`);
-  assert.ok(directive("frame-src").includes("https://ko-fi.com"), `frame-src must allow sandboxed Ko-fi embed: ${csp}`);
+  assert.ok(!csp.includes("ko-fi.com"), `CSP must never allow ko-fi.com scripts, images, or iframes: ${csp}`);
   assert.ok(directive("script-src").includes("https://challenges.cloudflare.com"));
   assert.ok((res.headers.get("strict-transport-security") || "").includes("max-age=31536000"));
   assert.ok((res.headers.get("permissions-policy") || "").includes("camera=()"));

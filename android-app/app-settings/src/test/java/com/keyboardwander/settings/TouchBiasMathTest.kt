@@ -172,4 +172,45 @@ class TouchBiasMathTest {
         // Trimmed mean of [1.5, 1.5, 4.5, 4.5] is 3.0 px = 1.0 dp = 2 half-dp at density 3f
         assertEquals(2, TouchBiasMath.computeTrimmedMeanHalfDp(merged[0], 3f))
     }
+
+    @Test
+    fun calibrationSessionSnapshot_roundTripsAndRejectsCorruptInput() {
+        val steps = listOf(
+            TouchBiasCalibrationSection.EncodedCalibrationStep(0, 1, 0, 0, "最上·最左區"),
+            TouchBiasCalibrationSection.EncodedCalibrationStep(2, 7, 2, 3, "最下·最右區"),
+        )
+        val activeDx = Array(12) { i -> if (i == 0) floatArrayOf(1.25f, -0.5f) else FloatArray(0) }
+        val activeDy = Array(12) { i -> if (i == 0) floatArrayOf(-2.0f, 0.75f) else FloatArray(0) }
+        val zhDx = Array(12) { floatArrayOf(1.0f) }
+        val zhDy = Array(12) { floatArrayOf(-1.5f) }
+        val orig = TouchBiasCalibrationSection.CalibrationSessionSnapshot(
+            activeIsEn = true,
+            zhDone = true,
+            enDone = false,
+            activeStepIdx = 1,
+            activeSteps = steps,
+            activeSamples = activeDx to activeDy,
+            zhSamples = zhDx to zhDy,
+            enSamples = null,
+        )
+        val encoded = TouchBiasCalibrationSection.encodeCalibrationSnapshot(orig)
+        val decoded = TouchBiasCalibrationSection.decodeCalibrationSnapshot(encoded)
+        assertTrue(decoded != null)
+        decoded!!
+        assertEquals(true, decoded.activeIsEn)
+        assertEquals(true, decoded.zhDone)
+        assertEquals(false, decoded.enDone)
+        assertEquals(1, decoded.activeStepIdx)
+        assertEquals(steps, decoded.activeSteps)
+        assertEquals(1.25f, decoded.activeSamples.first[0][0], 0.001f)
+        assertEquals(-0.5f, decoded.activeSamples.first[0][1], 0.001f)
+        assertEquals(-1.5f, decoded.zhSamples!!.second[5][0], 0.001f)
+        assertEquals(null, decoded.enSamples)
+
+        // Corrupt / out-of-range / wrong-version inputs must return null safely
+        assertEquals(null, TouchBiasCalibrationSection.decodeCalibrationSnapshot(null))
+        assertEquals(null, TouchBiasCalibrationSection.decodeCalibrationSnapshot("v2|bad"))
+        assertEquals(null, TouchBiasCalibrationSection.decodeCalibrationSnapshot(encoded.replace("v1|1|", "v1|9|")))
+        assertEquals(null, TouchBiasCalibrationSection.decodeCalibrationSnapshot(encoded.replace("|1|0:1:", "|9|0:1:")))
+    }
 }

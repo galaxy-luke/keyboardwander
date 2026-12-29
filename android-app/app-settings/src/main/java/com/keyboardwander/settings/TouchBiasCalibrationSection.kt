@@ -766,7 +766,124 @@ internal class TouchBiasCalibrationSection(
         )
     }
 
+    internal data class EncodedCalibrationStep(
+        val row: Int,
+        val col: Int,
+        val zoneRow: Int,
+        val zoneCol: Int,
+        val zoneLabel: String,
+    )
+
+    internal data class CalibrationSessionSnapshot(
+        val activeIsEn: Boolean,
+        val zhDone: Boolean,
+        val enDone: Boolean,
+        val activeStepIdx: Int,
+        val activeSteps: List<EncodedCalibrationStep>,
+        val activeSamples: Pair<Array<FloatArray>, Array<FloatArray>>,
+        val zhSamples: Pair<Array<FloatArray>, Array<FloatArray>>?,
+        val enSamples: Pair<Array<FloatArray>, Array<FloatArray>>?,
+    )
+
     companion object {
+        private val activeExporters = java.util.WeakHashMap<Activity, () -> String>()
+
+        fun exportActiveSession(activity: Activity): String? =
+            activeExporters[activity]?.invoke()
+
+        private fun encodeSamplesMatrix(samples: Pair<Array<FloatArray>, Array<FloatArray>>?): String {
+            if (samples == null) return ""
+            fun enc(mat: Array<FloatArray>): String =
+                mat.joinToString(";") { row ->
+                    row.filter { it.isFinite() }.joinToString(",")
+                }
+            return "${enc(samples.first)}~${enc(samples.second)}"
+        }
+
+        private fun decodeSamplesMatrix(raw: String, zones: Int): Pair<Array<FloatArray>, Array<FloatArray>>? {
+            if (raw.isEmpty()) return null
+            val halves = raw.split("~")
+            if (halves.size != 2) return null
+            fun dec(part: String): Array<FloatArray>? {
+                val rows = part.split(";")
+                if (rows.size != zones) return null
+                return Array(zones) { i ->
+                    if (rows[i].isEmpty()) {
+                        FloatArray(0)
+                    } else {
+                        val vals = rows[i].split(",")
+                        FloatArray(vals.size) { j ->
+                            val f = vals[j].toFloatOrNull() ?: return null
+                            if (!f.isFinite()) return null
+                            f
+                        }
+                    }
+                }
+            }
+            val dx = dec(halves[0]) ?: return null
+            val dy = dec(halves[1]) ?: return null
+            return dx to dy
+        }
+
+        internal fun encodeCalibrationSnapshot(snap: CalibrationSessionSnapshot): String {
+            val stepsStr = snap.activeSteps.joinToString(";") { s ->
+                val cleanLbl = s.zoneLabel.replace("|", "").replace(";", "").replace(":", "")
+                "${s.row}:${s.col}:${s.zoneRow}:${s.zoneCol}:$cleanLbl"
+            }
+            return listOf(
+                "v1",
+                if (snap.activeIsEn) "1" else "0",
+                if (snap.zhDone) "1" else "0",
+                if (snap.enDone) "1" else "0",
+                snap.activeStepIdx.toString(),
+                stepsStr,
+                encodeSamplesMatrix(snap.activeSamples),
+                encodeSamplesMatrix(snap.zhSamples),
+                encodeSamplesMatrix(snap.enSamples),
+            ).joinToString("|")
+        }
+
+        internal fun decodeCalibrationSnapshot(raw: String?): CalibrationSessionSnapshot? {
+            if (raw.isNullOrBlank()) return null
+            val parts = raw.split("|")
+            if (parts.size != 9 || parts[0] != "v1") return null
+            val zones = KeyboardWanderPrefs.TOUCH_BIAS_GRID_ZONES
+            val activeIsEn = when (parts[1]) { "1" -> true; "0" -> false; else -> return null }
+            val zhDone = when (parts[2]) { "1" -> true; "0" -> false; else -> return null }
+            val enDone = when (parts[3]) { "1" -> true; "0" -> false; else -> return null }
+            val stepIdx = parts[4].toIntOrNull() ?: return null
+            val steps = if (parts[5].isEmpty()) {
+                emptyList()
+            } else {
+                val rawSteps = parts[5].split(";")
+                if (rawSteps.size > 72) return null
+                rawSteps.map { token ->
+                    val segs = token.split(":", limit = 5)
+                    if (segs.size != 5) return null
+                    val r = segs[0].toIntOrNull() ?: return null
+                    val c = segs[1].toIntOrNull() ?: return null
+                    val zr = segs[2].toIntOrNull() ?: return null
+                    val zc = segs[3].toIntOrNull() ?: return null
+                    if (r !in 0..5 || c !in 0..12 || zr !in 0..2 || zc !in 0..3 || segs[4].isEmpty()) return null
+                    EncodedCalibrationStep(r, c, zr, zc, segs[4])
+                }
+            }
+            if (stepIdx < 0 || stepIdx > steps.size) return null
+            val activeSamples = decodeSamplesMatrix(parts[6], zones) ?: return null
+            val zhSamples = decodeSamplesMatrix(parts[7], zones)
+            val enSamples = decodeSamplesMatrix(parts[8], zones)
+            return CalibrationSessionSnapshot(
+                activeIsEn = activeIsEn,
+                zhDone = zhDone && zhSamples != null,
+                enDone = enDone && enSamples != null,
+                activeStepIdx = stepIdx,
+                activeSteps = steps,
+                activeSamples = activeSamples,
+                zhSamples = zhSamples,
+                enSamples = enSamples,
+            )
+        }
+
         fun applySpatialResultToPrefs(
             cur: KeyboardWanderPrefs,
             res: TouchBiasMath.SpatialCalibrationResult,
@@ -784,6 +901,7 @@ internal class TouchBiasCalibrationSection(
             prefs: KeyboardWanderPrefs,
             palette: ImeThemePalette,
             bypassCooldown: Boolean = false,
+            restoredStateJson: String? = null,
             onApplied: (TouchBiasMath.SpatialCalibrationResult) -> Unit,
             onClosed: (applied: Boolean) -> Unit = {},
         ): Boolean {
@@ -1399,10 +1517,79 @@ internal class TouchBiasCalibrationSection(
                 }
             }
             applyFullWidthBottomWindow()
+            val restored = decodeCalibrationSnapshot(restoredStateJson)
+            fun applyRestoredState() {
+                if (restored == null) {
+                    styleToggle(false)
+                    return
+                }
+                zhDone = restored.zhDone
+                enDone = restored.enDone
+                zhSamples = restored.zhSamples
+                enSamples = restored.enSamples
+                styleToggle(restored.activeIsEn)
+                if (restored.activeSteps.isNotEmpty()) {
+                    calView.restoreInProgressState(
+                        stepIdx = restored.activeStepIdx,
+                        savedSteps = restored.activeSteps.map {
+                            FullKeyboardCalibrationView.CalStep(it.row, it.col, it.zoneRow, it.zoneCol, it.zoneLabel)
+                        },
+                        samples = restored.activeSamples,
+                    )
+                }
+                val total = if (restored.activeSteps.isNotEmpty()) restored.activeSteps.size else TouchBiasMath.TOTAL_CALIBRATION_STEPS
+                val activeDone = if (activeIsEn) enDone else zhDone
+                val clampedStep = restored.activeStepIdx.coerceIn(0, total)
+                progressView.updateProgress(clampedStep, total)
+                refreshDualHeaderUi()
+                val merged = pendingResult
+                if (activeDone && merged != null) {
+                    val bothDone = zhDone && enDone
+                    guideHeadlineTv.text = if (bothDone) {
+                        "✓ 注音＋英文（2/2）都已測完！請點「套用」生效"
+                    } else if (activeIsEn) {
+                        "✓ 英文已測完（1/2）！請點「下一步：測 ① 注音 →」完成第 2 種"
+                    } else {
+                        "✓ 注音已測完（1/2）！請點「下一步：測 ② 英文 →」完成第 2 種"
+                    }
+                    guideHeadlineTv.setTextColor(guideDoneColor)
+                    statusTv.text = if (bothDone) {
+                        "已合併雙盤 ${TouchBiasMath.TOTAL_CALIBRATION_STEPS * 2} 下樣本 · 左半盤 ${TouchBiasMath.formatCompactPair(merged.avgLeftXHalfDp, merged.avgLeftYHalfDp)} ／ 右半盤 ${TouchBiasMath.formatCompactPair(merged.avgRightXHalfDp, merged.avgRightYHalfDp)}"
+                    } else {
+                        "已完成 ${if (activeIsEn) "② 英文 QWERTY" else "① 注音 4×10"} · 建議接著測完另一種鍵盤更準確！"
+                    }
+                    updateBannerAccent(guideDoneColor, if (p.isDark) Color.argb(46, 16, 185, 129) else Color.parseColor("#ECFDF5"))
+                } else {
+                    guideHeadlineTv.text = TouchBiasMath.formatGuideHeadline(clampedStep, total, badTap = false, done = false)
+                    guideHeadlineTv.setTextColor(guideHeadlineColor)
+                    val curKey = calView.currentTargetLabel()
+                    val curZone = calView.currentTargetZoneLabel()
+                    statusTv.text = TouchBiasMath.formatStepPrompt(clampedStep, total, curKey, curZone, badTap = false, done = false)
+                    updateBannerAccent(guideBannerStroke, guideBannerBg)
+                }
+            }
+            val sessionExporter: () -> String = {
+                val (curStepIdx, curSteps, curSamples) = calView.snapshotInProgressState()
+                encodeCalibrationSnapshot(
+                    CalibrationSessionSnapshot(
+                        activeIsEn = activeIsEn,
+                        zhDone = zhDone,
+                        enDone = enDone,
+                        activeStepIdx = curStepIdx,
+                        activeSteps = curSteps.map {
+                            EncodedCalibrationStep(it.row, it.col, it.zoneRow, it.zoneCol, it.zoneLabel)
+                        },
+                        activeSamples = curSamples,
+                        zhSamples = zhSamples,
+                        enSamples = enSamples,
+                    ),
+                )
+            }
             if (act != null) {
                 val shown = SettingsFeedbackGuard.showManagedDialog(
                     activity = act,
                     onDismiss = {
+                        activeExporters.remove(act)
                         stopAllActionPulses()
                         calView.stopPulse()
                         onClosed(appliedInSession)
@@ -1410,8 +1597,9 @@ internal class TouchBiasCalibrationSection(
                     bypassCooldown = bypassCooldown,
                 ) { dialog }
                 if (shown != null) {
+                    activeExporters[act] = sessionExporter
                     applyFullWidthBottomWindow()
-                    styleToggle(false)
+                    applyRestoredState()
                     calView.startPulse()
                     return true
                 }
@@ -1424,7 +1612,7 @@ internal class TouchBiasCalibrationSection(
                 }
                 dialog.show()
                 applyFullWidthBottomWindow()
-                styleToggle(false)
+                applyRestoredState()
                 calView.startPulse()
                 return true
             }
@@ -1677,7 +1865,7 @@ private class FullKeyboardCalibrationView(
         val rect: RectF = RectF(),
     )
 
-    private data class CalStep(
+    internal data class CalStep(
         val row: Int, // relative to main character rows (0..3 for Zhuyin, 0..2 for English)
         val col: Int,
         val zoneRow: Int, // 0=top, 1=mid, 2=bottom
@@ -1789,6 +1977,33 @@ private class FullKeyboardCalibrationView(
     fun snapshotSamples(): Pair<Array<FloatArray>, Array<FloatArray>> =
         Array(zoneDx.size) { i -> zoneDx[i].toFloatArray() } to
             Array(zoneDy.size) { i -> zoneDy[i].toFloatArray() }
+
+    internal fun snapshotInProgressState(): Triple<Int, List<CalStep>, Pair<Array<FloatArray>, Array<FloatArray>>> =
+        Triple(stepIdx, steps.toList(), snapshotSamples())
+
+    internal fun restoreInProgressState(
+        stepIdx: Int,
+        savedSteps: List<CalStep>,
+        samples: Pair<Array<FloatArray>, Array<FloatArray>>,
+    ) {
+        if (savedSteps.isEmpty()) return
+        steps = savedSteps
+        this.stepIdx = stepIdx.coerceIn(0, savedSteps.size)
+        lastTapX = -1f
+        lastTapY = -1f
+        lastTapWasBad = false
+        for (i in zoneDx.indices) {
+            zoneDx[i].clear()
+            zoneDy[i].clear()
+            samples.first.getOrNull(i)?.forEach { if (it.isFinite()) zoneDx[i].add(it) }
+            samples.second.getOrNull(i)?.forEach { if (it.isFinite()) zoneDy[i].add(it) }
+        }
+        if (pulsing && isAttachedToWindow && this.stepIdx < steps.size) {
+            removeCallbacks(pulseTicker)
+            postOnAnimation(pulseTicker)
+        }
+        invalidate()
+    }
 
     fun setEnglishLayout(isEnglish: Boolean) {
         rebuildLayout(isEnglish)
