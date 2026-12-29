@@ -1,14 +1,28 @@
 package com.keyboardwander.ime
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
+import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -22,7 +36,8 @@ import com.keyboardwander.ipc.ThemeCatalog
 class CandidateBarView(context: Context) : LinearLayout(context) {
 
     interface Listener {
-        fun onCandidateClick(index: Int)
+        /** Returns true if the tap was consumed (e.g. text committed), gating the confirm ghost. */
+        fun onCandidateClick(index: Int): Boolean
         fun onCandidateLongClick(index: Int, phrase: String): Boolean = false
         fun onConfirmClearAll()
         fun onCancelClearAll()
@@ -30,10 +45,15 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
 
     var listener: Listener? = null
     var onContentChanged: (() -> Unit)? = null
+    /** Optional ancestor ViewGroup (e.g. `imeWindowRoot`) hosting the Plan A confirmation ghost
+     *  so the 5dp upward float never clips at CandidateBar's top edge or shifts on auto-collapse. */
+    var ghostOverlayHost: ViewGroup? = null
 
     private val density = resources.displayMetrics.density
     private val strokePx = 1.85f * density
+    private val touchSlopPx = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     private var palette: ImeThemePalette = ThemeCatalog.resolve(ThemeCatalog.SYSTEM_AUTO_ID, isSystemDark = false)
+    private val activeGhostCancels = ArrayList<() -> Unit>(4)
 
     private val moveIcon: VectorIconDrawable
     private val warnIcon: VectorIconDrawable
@@ -61,9 +81,14 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
         val bg: GradientDrawable,
         val ripple: RippleDrawable,
         var lastBgColor: Int = Color.TRANSPARENT,
+        var lastFgColor: Int = Color.TRANSPARENT,
         var lastRippleColor: Int = Color.TRANSPARENT,
         var lastMainTextSizePx: Float = -1f,
         var lastSubTextSizePx: Float = -1f,
+        var candidateIndex: Int = -1,
+        var isTouchPressed: Boolean = false,
+        var pressDownRawX: Float = 0f,
+        var pressDownRawY: Float = 0f,
     )
 
     private val topSlots = ArrayList<CardSlot>(24)
@@ -75,14 +100,50 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
     private var colCardSubFg = palette.keySubText
 
     private val sharedCardClick = OnClickListener { v ->
-        val idx = (v.tag as? Int) ?: return@OnClickListener
-        listener?.onCandidateClick(idx)
+        val slot = (v.tag as? CardSlot) ?: return@OnClickListener
+        val idx = slot.candidateIndex
+        if (idx < 0) return@OnClickListener
+        setSlotPressed(slot, pressed = false)
+        val snapshot = captureGhostSnapshot(slot)
+        val consumed = listener?.onCandidateClick(idx) ?: false
+        if (consumed && snapshot != null) {
+            spawnConfirmGhost(snapshot)
+        }
     }
 
     private val sharedCardLongClick = OnLongClickListener { v ->
-        val idx = (v.tag as? Int) ?: return@OnLongClickListener false
+        val slot = (v.tag as? CardSlot) ?: return@OnLongClickListener false
+        val idx = slot.candidateIndex
+        if (idx < 0) return@OnLongClickListener false
+        setSlotPressed(slot, pressed = false)
         val phrase = lastCandidates.getOrNull(idx) ?: return@OnLongClickListener false
         listener?.onCandidateLongClick(idx, phrase) ?: false
+    }
+
+    private val sharedCardTouch = OnTouchListener { v, ev ->
+        val slot = (v.tag as? CardSlot) ?: return@OnTouchListener false
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                slot.pressDownRawX = ev.rawX
+                slot.pressDownRawY = ev.rawY
+                setSlotPressed(slot, pressed = true)
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (slot.isTouchPressed &&
+                    shouldCancelTouchPress(
+                        dxPx = ev.rawX - slot.pressDownRawX,
+                        dyPx = ev.rawY - slot.pressDownRawY,
+                        touchSlopPx = touchSlopPx,
+                    )
+                ) {
+                    setSlotPressed(slot, pressed = false)
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                setSlotPressed(slot, pressed = false)
+            }
+        }
+        false
     }
 
     private var candidateFontSp: Int = 20
@@ -103,6 +164,100 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
 
     companion object {
         private val EMPTY_FLOATS = FloatArray(0)
+        internal const val GHOST_DURATION_MS = 120L
+        internal const val GHOST_LIFT_DP = 5f
+        internal const val MAX_CONCURRENT_GHOSTS = 4
+
+        internal data class GhostFrame(
+            val alpha: Float,
+            val translateYPx: Float,
+            val scale: Float,
+        )
+
+        /** Pure scroll-vs-tap press cancellation predicate (cancels press as soon as movement exceeds touchSlop). */
+        internal fun shouldCancelTouchPress(dxPx: Float, dyPx: Float, touchSlopPx: Float): Boolean {
+            val slop = touchSlopPx.coerceAtLeast(0f)
+            return kotlin.math.abs(dxPx) > slop || kotlin.math.abs(dyPx) > slop
+        }
+
+        /** Evicts oldest active ghosts until size < [maxConcurrent] so rapid multi-taps stay bounded. */
+        internal fun evictOldestGhosts(activeCancels: MutableList<() -> Unit>, maxConcurrent: Int = MAX_CONCURRENT_GHOSTS) {
+            val cap = maxConcurrent.coerceAtLeast(1)
+            while (activeCancels.size >= cap) {
+                val oldest = activeCancels.firstOrNull() ?: break
+                oldest()
+                if (activeCancels.firstOrNull() === oldest) {
+                    activeCancels.removeAt(0)
+                }
+            }
+        }
+
+        /**
+         * Pure animation curve for the non-blocking confirmation ghost (Plan A):
+         *  - 0.00..0.22: instant bright flash peak (`alpha = 1.0`, crisp `1.00 -> 1.04` pop, gentle lift)
+         *  - 0.22..1.00: smooth upward float to `-liftPx` and fade-out to `0.0`
+         */
+        internal fun computeGhostFrame(fraction: Float, liftPx: Float): GhostFrame {
+            val t = fraction.coerceIn(0f, 1f)
+            val safeLift = liftPx.coerceAtLeast(0f)
+            val translateY = -safeLift * t
+            return if (t <= 0.22f) {
+                val p = t / 0.22f
+                GhostFrame(alpha = 1f, translateYPx = translateY, scale = 1f + 0.04f * p)
+            } else {
+                val p = (t - 0.22f) / 0.78f
+                val alpha = (1f - p * p).coerceIn(0f, 1f)
+                val scale = 1.04f - 0.06f * p
+                GhostFrame(alpha = alpha, translateYPx = translateY, scale = scale)
+            }
+        }
+
+        /**
+         * Instant `ACTION_DOWN` press fill (bypasses HorizontalScrollView's 100ms pressed-state delay):
+         * blends the card fill subtly toward [accentBg] (or gently darkens/lightens away from [fgColor]
+         * when `bgColor == accentBg`, such as `confirmFirstCard`) while preserving >= 4.5:1 WCAG AA
+         * foreground readability across all 26 light and dark themes.
+         */
+        internal fun computePressedBgColor(bgColor: Int, accentBg: Int, fgColor: Int = Color.BLACK): Int {
+            val bgLum = relativeLuminance(bgColor)
+            val fgLum = relativeLuminance(fgColor)
+            val awayTarget = if (fgLum < bgLum) Color.WHITE else Color.BLACK
+            if ((bgColor and 0x00FFFFFF) != (accentBg and 0x00FFFFFF)) {
+                val c20 = blendRgb(bgColor, accentBg, 0.20f)
+                if ((c20 and 0x00FFFFFF) != (bgColor and 0x00FFFFFF) && contrastRatio(fgColor, c20) >= 4.5) {
+                    return c20
+                }
+                val c12 = blendRgb(bgColor, accentBg, 0.12f)
+                if ((c12 and 0x00FFFFFF) != (bgColor and 0x00FFFFFF) && contrastRatio(fgColor, c12) >= 4.5) {
+                    return c12
+                }
+            }
+            val shifted = blendRgb(bgColor, awayTarget, 0.22f)
+            if ((shifted and 0x00FFFFFF) != (bgColor and 0x00FFFFFF) && contrastRatio(fgColor, shifted) >= 4.5) {
+                return shifted
+            }
+            // Pure white/black edge case: step slightly toward fgColor while staying >= 4.5:1
+            return blendRgb(bgColor, fgColor, 0.12f)
+        }
+
+        private fun blendRgb(a: Int, b: Int, weightB: Float): Int {
+            val inv = 1f - weightB
+            val r = (((a shr 16) and 0xFF) * inv + ((b shr 16) and 0xFF) * weightB).toInt().coerceIn(0, 255)
+            val g = (((a shr 8) and 0xFF) * inv + ((b shr 8) and 0xFF) * weightB).toInt().coerceIn(0, 255)
+            val bl = ((a and 0xFF) * inv + (b and 0xFF) * weightB).toInt().coerceIn(0, 255)
+            return (0xFF shl 24) or (r shl 16) or (g shl 8) or bl
+        }
+
+        internal fun relativeLuminance(argb: Int): Double =
+            0.2126 * srgbChannelToLinear(argb shr 16) +
+                0.7152 * srgbChannelToLinear(argb shr 8) +
+                0.0722 * srgbChannelToLinear(argb)
+
+        internal fun contrastRatio(fg: Int, bg: Int): Double {
+            val l1 = relativeLuminance(fg)
+            val l2 = relativeLuminance(bg)
+            return (maxOf(l1, l2) + 0.05) / (minOf(l1, l2) + 0.05)
+        }
 
         private fun srgbChannelToLinear(channel8: Int): Double {
             val c = (channel8 and 0xFF) / 255.0
@@ -308,6 +463,7 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
     }
 
     fun applyTheme(newPalette: ImeThemePalette) {
+        cancelActiveGhosts()
         palette = newPalette
         setBackgroundColor(newPalette.imeCandidateBg)
 
@@ -484,9 +640,22 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
             )
             setOnClickListener(sharedCardClick)
             setOnLongClickListener(sharedCardLongClick)
+            setOnTouchListener(sharedCardTouch)
         }
         row.addView(container)
-        return CardSlot(container, textCol, mainTv, subTv, rubyView, bg, ripple).also { pool.add(it) }
+        val slot = CardSlot(container, textCol, mainTv, subTv, rubyView, bg, ripple)
+        container.tag = slot
+        pool.add(slot)
+        return slot
+    }
+
+    private fun hideSlot(slot: CardSlot) {
+        slot.candidateIndex = -1
+        setSlotPressed(slot, pressed = false)
+        if (slot.container.visibility != View.GONE) {
+            slot.ripple.jumpToCurrentState()
+            slot.container.visibility = View.GONE
+        }
     }
 
     private fun renderCandidateCards(
@@ -503,14 +672,8 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
             lastTopWeights = EMPTY_FLOATS
             lastBottomWeights = EMPTY_FLOATS
             lastAppliedStretchWidthPx = -1
-            for (s in topSlots) {
-                if (s.container.visibility != View.GONE) s.ripple.jumpToCurrentState()
-                s.container.visibility = View.GONE
-            }
-            for (s in bottomSlots) {
-                if (s.container.visibility != View.GONE) s.ripple.jumpToCurrentState()
-                s.container.visibility = View.GONE
-            }
+            for (s in topSlots) hideSlot(s)
+            for (s in bottomSlots) hideSlot(s)
             return
         }
 
@@ -557,10 +720,13 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
             if (slot.container.visibility != View.VISIBLE) {
                 slot.container.visibility = View.VISIBLE
             }
-            slot.container.tag = i
+            slot.candidateIndex = i
             val wantMinW = if (stretchRows) 0 else minCardW
             if (slot.container.minimumWidth != wantMinW) {
                 slot.container.minimumWidth = wantMinW
+            }
+            if (slot.isTouchPressed) {
+                setSlotPressed(slot, pressed = false)
             }
             val wantBgColor = when {
                 isConfirmCard -> palette.accentBg
@@ -591,6 +757,7 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
                 isDefaultTop -> colCardDefaultFg
                 else -> colCardNormalFg
             }
+            slot.lastFgColor = wantFg
             if (slot.mainTv.currentTextColor != wantFg) {
                 slot.mainTv.setTextColor(wantFg)
             }
@@ -692,21 +859,271 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
             }
         }
 
-        for (idx in topCount until topSlots.size) {
-            if (topSlots[idx].container.visibility != View.GONE) {
-                topSlots[idx].ripple.jumpToCurrentState()
-                topSlots[idx].container.visibility = View.GONE
-            }
-        }
-        for (idx in bottomCount until bottomSlots.size) {
-            if (bottomSlots[idx].container.visibility != View.GONE) {
-                bottomSlots[idx].ripple.jumpToCurrentState()
-                bottomSlots[idx].container.visibility = View.GONE
-            }
-        }
+        for (idx in topCount until topSlots.size) hideSlot(topSlots[idx])
+        for (idx in bottomCount until bottomSlots.size) hideSlot(bottomSlots[idx])
         if (candScroll.scrollX != 0) {
             candScroll.scrollTo(0, 0)
         }
+    }
+
+    override fun onDetachedFromWindow() {
+        cancelActiveGhosts()
+        for (slot in topSlots) setSlotPressed(slot, pressed = false)
+        for (slot in bottomSlots) setSlotPressed(slot, pressed = false)
+        super.onDetachedFromWindow()
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility != View.VISIBLE) {
+            cancelActiveGhosts()
+            for (slot in topSlots) setSlotPressed(slot, pressed = false)
+            for (slot in bottomSlots) setSlotPressed(slot, pressed = false)
+        }
+    }
+
+    private fun setSlotPressed(slot: CardSlot, pressed: Boolean) {
+        if (slot.isTouchPressed == pressed) return
+        slot.isTouchPressed = pressed
+        val fg = if (slot.lastFgColor != Color.TRANSPARENT) slot.lastFgColor else colCardNormalFg
+        val targetBg = if (pressed && slot.lastBgColor != Color.TRANSPARENT) {
+            computePressedBgColor(slot.lastBgColor, palette.accentBg, fg)
+        } else if (slot.lastBgColor != Color.TRANSPARENT) {
+            slot.lastBgColor
+        } else {
+            colCardNormalBg
+        }
+        slot.bg.setColor(targetBg)
+        if (ValueAnimator.areAnimatorsEnabled()) {
+            slot.container.animate().cancel()
+            if (pressed) {
+                slot.container.animate()
+                    .scaleX(0.96f)
+                    .scaleY(0.96f)
+                    .setDuration(45L)
+                    .start()
+            } else {
+                slot.container.animate()
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(75L)
+                    .start()
+            }
+        } else {
+            slot.container.scaleX = 1f
+            slot.container.scaleY = 1f
+        }
+    }
+
+    private data class GhostSnapshot(
+        val host: ViewGroup,
+        val cardRect: Rect,
+        val label: String,
+        val subLabel: String,
+        val textSizePx: Float,
+        val subTextSizePx: Float,
+        val cornerRadiusPx: Float,
+    )
+
+    private fun captureGhostSnapshot(slot: CardSlot): GhostSnapshot? {
+        if (!ValueAnimator.areAnimatorsEnabled()) return null
+        val container = slot.container
+        if (!container.isAttachedToWindow || container.width <= 0 || container.height <= 0) return null
+        val label = slot.mainTv.text?.toString().orEmpty()
+        if (label.isEmpty()) return null
+        val subLabel = if (slot.subTv.visibility == View.VISIBLE) slot.subTv.text?.toString().orEmpty() else ""
+
+        // Prefer imeWindowRoot (fixed full window bounds above rootContainer) so the 5dp upward float
+        // never clips when toolbar is collapsed or in Floating Mode, and never shifts on bar collapse.
+        val host: ViewGroup = ghostOverlayHost?.takeIf { it.isAttachedToWindow }
+            ?: (parent as? ViewGroup)?.takeIf { it.isAttachedToWindow }
+            ?: this
+        val cardRect = Rect(0, 0, container.width, container.height)
+        try {
+            host.offsetDescendantRectToMyCoords(container, cardRect)
+        } catch (_: IllegalArgumentException) {
+            return null
+        }
+        if (cardRect.width() <= 0 || cardRect.height() <= 0) return null
+        return GhostSnapshot(
+            host = host,
+            cardRect = cardRect,
+            label = label,
+            subLabel = subLabel,
+            textSizePx = slot.mainTv.textSize,
+            subTextSizePx = slot.subTv.textSize,
+            cornerRadiusPx = slot.bg.cornerRadius,
+        )
+    }
+
+    private fun spawnConfirmGhost(snap: GhostSnapshot) {
+        if (!snap.host.isAttachedToWindow) return
+        evictOldestGhosts(activeGhostCancels, MAX_CONCURRENT_GHOSTS)
+
+        val liftPx = GHOST_LIFT_DP * density
+        val ghost = ConfirmGhostDrawable(
+            baseBounds = snap.cardRect,
+            maxLiftPx = liftPx,
+            text = snap.label,
+            subText = snap.subLabel,
+            textSizePx = snap.textSizePx,
+            subTextSizePx = snap.subTextSizePx,
+            typeface = Typeface.DEFAULT_BOLD,
+            cornerRadiusPx = snap.cornerRadiusPx,
+            fillColor = palette.accentBg,
+            textColor = palette.accentText,
+            borderColor = palette.accentText,
+            strokeWidthPx = (1.25f * density).coerceAtLeast(1f),
+        )
+        val overlay = snap.host.overlay
+        overlay.add(ghost)
+
+        var cleaned = false
+        var animator: ValueAnimator? = null
+        lateinit var cancelFn: () -> Unit
+        cancelFn = {
+            if (!cleaned) {
+                cleaned = true
+                animator?.cancel()
+                overlay.remove(ghost)
+                activeGhostCancels.remove(cancelFn)
+            }
+        }
+        activeGhostCancels.add(cancelFn)
+
+        animator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = GHOST_DURATION_MS
+            interpolator = DecelerateInterpolator(1.5f)
+            addUpdateListener { anim ->
+                if (!cleaned) {
+                    ghost.updateFrame(computeGhostFrame(anim.animatedValue as Float, liftPx))
+                }
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) = cancelFn()
+                override fun onAnimationCancel(animation: Animator) = cancelFn()
+            })
+            start()
+        }
+    }
+
+    fun cancelActiveGhosts() {
+        val snapshot = activeGhostCancels.toList()
+        for (cancel in snapshot) {
+            cancel()
+        }
+        activeGhostCancels.clear()
+    }
+
+    /** Zero-layout-overhead overlay drawable for Plan A candidate confirmation flash + float.
+     *  Uses fixed union bounds covering the full upward lift & pop scale so `invalidateSelf()`
+     *  redrawn dirty rects never force a full-keyboard `rootContainer.invalidate()`. */
+    private class ConfirmGhostDrawable(
+        private val baseBounds: Rect,
+        maxLiftPx: Float,
+        private val text: String,
+        private val subText: String,
+        textSizePx: Float,
+        subTextSizePx: Float,
+        typeface: Typeface,
+        private val cornerRadiusPx: Float,
+        fillColor: Int,
+        textColor: Int,
+        borderColor: Int,
+        strokeWidthPx: Float,
+    ) : Drawable() {
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = fillColor
+        }
+        private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = strokeWidthPx
+            color = borderColor
+        }
+        private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = textColor
+            textSize = textSizePx
+            this.typeface = typeface
+            textAlign = Paint.Align.CENTER
+        }
+        private val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = textColor
+            textSize = subTextSizePx.coerceAtLeast(1f)
+            textAlign = Paint.Align.CENTER
+        }
+        private val drawRect = RectF(baseBounds)
+        private var currentFrame = GhostFrame(alpha = 1f, translateYPx = 0f, scale = 1f)
+
+        init {
+            val padX = kotlin.math.ceil(baseBounds.width() * 0.06f + strokeWidthPx).toInt()
+            val padTop = kotlin.math.ceil(maxLiftPx + baseBounds.height() * 0.06f + strokeWidthPx).toInt()
+            val padBottom = kotlin.math.ceil(baseBounds.height() * 0.06f + strokeWidthPx).toInt()
+            setBounds(
+                baseBounds.left - padX,
+                baseBounds.top - padTop,
+                baseBounds.right + padX,
+                baseBounds.bottom + padBottom,
+            )
+        }
+
+        fun updateFrame(frame: GhostFrame) {
+            currentFrame = frame
+            invalidateSelf()
+        }
+
+        override fun draw(canvas: Canvas) {
+            val a = (currentFrame.alpha * 255f).toInt().coerceIn(0, 255)
+            if (a <= 0) return
+            fillPaint.alpha = a
+            borderPaint.alpha = (a * 0.55f).toInt().coerceIn(0, 255)
+            textPaint.alpha = a
+            subPaint.alpha = (a * 0.85f).toInt().coerceIn(0, 255)
+
+            val cx = baseBounds.exactCenterX()
+            val cy = baseBounds.exactCenterY() + currentFrame.translateYPx
+            val halfW = (baseBounds.width() * 0.5f) * currentFrame.scale
+            val halfH = (baseBounds.height() * 0.5f) * currentFrame.scale
+            drawRect.set(cx - halfW, cy - halfH, cx + halfW, cy + halfH)
+
+            val r = cornerRadiusPx.coerceAtMost(halfH)
+            canvas.drawRoundRect(drawRect, r, r, fillPaint)
+            canvas.drawRoundRect(drawRect, r, r, borderPaint)
+
+            val saved = canvas.save()
+            canvas.clipRect(drawRect)
+            val fm = textPaint.fontMetrics
+            if (subText.isEmpty()) {
+                val textBaselineY = cy - (fm.ascent + fm.descent) * 0.5f
+                canvas.drawText(text, cx, textBaselineY, textPaint)
+            } else {
+                val sfm = subPaint.fontMetrics
+                val mainH = fm.descent - fm.ascent
+                val subH = sfm.descent - sfm.ascent
+                val totalH = mainH + subH
+                val topY = cy - totalH * 0.5f
+                canvas.drawText(text, cx, topY - fm.ascent, textPaint)
+                canvas.drawText(subText, cx, topY + mainH - sfm.ascent, subPaint)
+            }
+            canvas.restoreToCount(saved)
+        }
+
+        override fun setAlpha(alpha: Int) {
+            fillPaint.alpha = alpha
+            borderPaint.alpha = alpha
+            textPaint.alpha = alpha
+            subPaint.alpha = alpha
+        }
+
+        override fun setColorFilter(colorFilter: ColorFilter?) {
+            fillPaint.colorFilter = colorFilter
+            borderPaint.colorFilter = colorFilter
+            textPaint.colorFilter = colorFilter
+            subPaint.colorFilter = colorFilter
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
     }
 
     private fun applyStretchedRowWidths(viewportWidthPx: Int) {

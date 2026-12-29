@@ -1,6 +1,6 @@
 KEYBOARD-WANDER (鍵盤漫遊) — THIRD-PARTY SOFTWARE NOTICES AND LICENSES
 Package: com.keyboardwander.ime | Website: https://keyboardwander.kiliancraft.com
-Updated: 2026-12-16
+Updated: 2026-12-29
 
 本軟體整合以下第三方開源專案與軟體開發套件（SDK），其版權歸屬與授權條款全文如下。
 This software incorporates the following third-party open-source components and
@@ -664,13 +664,13 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ================================================================================
 Component: libsodium
 License:   ISC License
-Copyright: Copyright (c) 2013-2024 Frank Denis
+Copyright: Copyright (c) 2013-2026 Frank Denis
 Homepage:  https://github.com/jedisct1/libsodium
 --------------------------------------------------------------------------------
 /*
  * ISC License
  *
- * Copyright (c) 2013-2024
+ * Copyright (c) 2013-2026
  * Frank Denis <j at pureftpd dot org>
  *
  * Permission to use, copy, modify, and/or distribute this software for any
@@ -902,8 +902,8 @@ Apache License
 
 ================================================================================
 Component: liboqs（NIST FIPS 204 ML-DSA-65 演算法實作）
-License:   MIT License (+ pq-crystals CC0 / Apache-2.0)
-Copyright: Copyright (c) 2016-2024 The Open Quantum Safe project authors
+License:   MIT License (+ mldsa-native MIT / ISC / Apache-2.0)
+Copyright: Copyright (c) 2016-2026 The Open Quantum Safe project authors & mldsa-native contributors
 Homepage:  https://github.com/open-quantum-safe/liboqs
 --------------------------------------------------------------------------------
 Open Quantum Safe — liboqs (NIST FIPS 204 ML-DSA-65)
@@ -937,14 +937,11 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-=== Included Upstream Reference Implementation: pq-crystals ML-DSA-65 ===
-Public Domain (https://creativecommons.org/share-your-work/public-domain/cc0/);
-or Apache 2.0 License (https://www.apache.org/licenses/LICENSE-2.0.html).
-
-For Keccak and the random number generator 
-we are using public-domain code from sources 
-and by authors listed in comments on top of 
-the respective files.
+=== Included Upstream Reference Implementation: mldsa-native (ML-DSA-65) ===
+Copyright (c) The mldsa-native project authors
+Source: https://github.com/pq-code-package/mldsa-native (vendored in open-quantum-safe/liboqs 0.17.0)
+Triple-licensed under MIT License, ISC License, or Apache License 2.0.
+Keyboard-Wander elects the MIT License (same terms as liboqs MIT text above).
 
 ================================================================================
 Component: Google ML Kit Digital Ink Recognition ＆ On-Device Translation

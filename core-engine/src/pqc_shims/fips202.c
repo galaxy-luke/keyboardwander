@@ -2,6 +2,7 @@
  * Zero heap allocations, zero external dependencies, endian-safe across ARM64 & x86_64. */
 #include "fips202.h"
 
+#include <sodium/utils.h>
 #include <string.h>
 
 #define ROL(a, offset) (((a) << (offset)) ^ ((a) >> (64 - (offset))))
@@ -268,15 +269,8 @@ void shake128_squeezeblocks(uint8_t *out, size_t nblocks, shake128incctx *state)
   keccak_squeeze(out, nblocks * SHAKE128_RATE, state->s, &state->pos, SHAKE128_RATE);
 }
 
-static void volatile_zero(void *ptr, size_t len) {
-  volatile uint8_t *p = (volatile uint8_t *)ptr;
-  while (len--) {
-    *p++ = 0;
-  }
-}
-
 void shake128_inc_ctx_release(shake128incctx *state) {
-  volatile_zero(state, sizeof(*state));
+  sodium_memzero(state, sizeof(*state));
 }
 
 void shake128_absorb_once(shake128incctx *state, const uint8_t *in, size_t inlen) {
@@ -307,7 +301,7 @@ void shake256_squeezeblocks(uint8_t *out, size_t nblocks, shake256incctx *state)
 }
 
 void shake256_inc_ctx_release(shake256incctx *state) {
-  volatile_zero(state, sizeof(*state));
+  sodium_memzero(state, sizeof(*state));
 }
 
 void shake256_absorb_once(shake256incctx *state, const uint8_t *in, size_t inlen) {

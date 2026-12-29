@@ -1,5 +1,6 @@
 package com.keyboardwander.ime
 
+import com.keyboardwander.ipc.ThemeCatalog
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -126,5 +127,79 @@ class CandidateBarLayoutTest {
         )
         assertEquals(0x3D, (midGray ushr 24) and 0xFF)
         assertEquals(0xFFFFFF, midGray and 0x00FFFFFF)
+    }
+
+    @Test
+    fun pressedBgColor_blendsVisiblyIncludingConfirmCardAndPreservesWcagAcrossAllThemes() {
+        for (p in ThemeCatalog.all) {
+            val normalBg = if (p.isDark) p.keyBg else p.appBg
+            val cases = listOf(
+                Triple("normal", normalBg, p.keyMainText),
+                Triple("primary", p.candPrimaryBg, p.candPrimaryText),
+                Triple("confirm", p.accentBg, p.accentText),
+            )
+            for ((kind, bg, fg) in cases) {
+                val pressed = CandidateBarView.computePressedBgColor(bg, p.accentBg, fg)
+                assertEquals("${p.id}/$kind opaque", 0xFF, (pressed ushr 24) and 0xFF)
+                assertFalse("${p.id}/$kind press must visibly change fill", pressed == bg)
+                val baseRatio = CandidateBarView.contrastRatio(fg, bg)
+                if (baseRatio >= 4.5) {
+                    val pressedRatio = CandidateBarView.contrastRatio(fg, pressed)
+                    assertTrue(
+                        "${p.id}/$kind pressed contrast=$pressedRatio < 4.5 (base=$baseRatio)",
+                        pressedRatio >= 4.5,
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun touchPressCancellationAndGhostCapEnforcedCleanly() {
+        assertFalse(CandidateBarView.shouldCancelTouchPress(0f, 0f, 24f))
+        assertFalse(CandidateBarView.shouldCancelTouchPress(24f, -24f, 24f))
+        assertTrue(CandidateBarView.shouldCancelTouchPress(25f, 0f, 24f))
+        assertTrue(CandidateBarView.shouldCancelTouchPress(0f, -25f, 24f))
+
+        val cancels = ArrayList<() -> Unit>()
+        val evicted = ArrayList<Int>()
+        for (i in 1..6) {
+            CandidateBarView.evictOldestGhosts(cancels, maxConcurrent = 4)
+            lateinit var fn: () -> Unit
+            fn = {
+                evicted.add(i)
+                cancels.remove(fn)
+            }
+            cancels.add(fn)
+            assertTrue(cancels.size <= 4)
+        }
+        assertEquals(listOf(1, 2), evicted)
+        assertEquals(4, cancels.size)
+    }
+
+    @Test
+    fun ghostFrame_flashesBrightThenFloatsUpAndFadesOutCleanly() {
+        val liftPx = 15f
+        val start = CandidateBarView.computeGhostFrame(0f, liftPx)
+        assertEquals(1f, start.alpha, 0.0001f)
+        assertEquals(0f, start.translateYPx, 0.0001f)
+        assertEquals(1f, start.scale, 0.0001f)
+
+        val flashPeak = CandidateBarView.computeGhostFrame(0.22f, liftPx)
+        assertEquals(1f, flashPeak.alpha, 0.0001f)
+        assertTrue(flashPeak.scale > 1.03f)
+        assertTrue(flashPeak.translateYPx < 0f)
+
+        val mid = CandidateBarView.computeGhostFrame(0.60f, liftPx)
+        assertTrue(mid.alpha in 0.5f..0.95f)
+        assertTrue(mid.translateYPx < flashPeak.translateYPx)
+
+        val end = CandidateBarView.computeGhostFrame(1f, liftPx)
+        assertEquals(0f, end.alpha, 0.0001f)
+        assertEquals(-liftPx, end.translateYPx, 0.0001f)
+
+        // Out-of-range inputs clamp cleanly
+        assertEquals(1f, CandidateBarView.computeGhostFrame(-0.5f, liftPx).alpha, 0.0001f)
+        assertEquals(0f, CandidateBarView.computeGhostFrame(1.5f, liftPx).alpha, 0.0001f)
     }
 }

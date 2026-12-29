@@ -16,7 +16,7 @@ set(MCB_ENGINE_DIR "${KEYBOARD_WANDER_ROOT}/third_party/McBopomofo/Source/Engine
 set(OPENCC_DIR "${KEYBOARD_WANDER_ROOT}/third_party/OpenCC")
 set(SODIUM_DIR "${KEYBOARD_WANDER_ROOT}/third_party/libsodium/src/libsodium")
 set(BLAKE3_DIR "${KEYBOARD_WANDER_ROOT}/third_party/BLAKE3/c")
-set(MLDSA65_DIR "${KEYBOARD_WANDER_ROOT}/third_party/liboqs/src/sig/ml_dsa/pqcrystals-dilithium-standard_ml-dsa-65_ref")
+set(MLDSA65_DIR "${KEYBOARD_WANDER_ROOT}/third_party/liboqs/src/sig/ml_dsa/mldsa-native_ml-dsa-65_ref")
 
 # 1. McBopomofo Engine (MIT)
 set(ENABLE_TEST OFF CACHE BOOL "" FORCE)
@@ -41,9 +41,9 @@ endif()
 if(KEYBOARD_WANDER_ENABLE_SODIUM AND EXISTS "${SODIUM_DIR}/sodium/core.c")
   set(SODIUM_GEN_INC "${CMAKE_CURRENT_BINARY_DIR}/libsodium_gen/include")
   file(MAKE_DIRECTORY "${SODIUM_GEN_INC}/sodium")
-  set(VERSION "1.0.20")
+  set(VERSION "1.0.23")
   set(SODIUM_LIBRARY_VERSION_MAJOR 26)
-  set(SODIUM_LIBRARY_VERSION_MINOR 2)
+  set(SODIUM_LIBRARY_VERSION_MINOR 5)
   set(SODIUM_LIBRARY_MINIMAL_DEF "")
   configure_file(
     "${SODIUM_DIR}/include/sodium/version.h.in"
@@ -125,33 +125,36 @@ if(KEYBOARD_WANDER_ENABLE_BLAKE3 AND EXISTS "${BLAKE3_DIR}/blake3.c")
   target_compile_options(keyboard_wander_blake3 PRIVATE -O3 -ffunction-sections -fdata-sections -Wno-unused-parameter)
 endif()
 
-# 2d. liboqs NIST FIPS 204 ML-DSA-65 static library (MIT, portable C + zero-alloc FIPS 202 Keccak)
-if(KEYBOARD_WANDER_ENABLE_MLDSA65 AND TARGET keyboard_wander_sodium AND EXISTS "${MLDSA65_DIR}/sign.c")
+# 2d. liboqs 0.17.0 mldsa-native NIST FIPS 204 ML-DSA-65 static library (MIT/ISC/Apache-2.0, portable C + zero-alloc FIPS 202 Keccak)
+if(KEYBOARD_WANDER_ENABLE_MLDSA65 AND TARGET keyboard_wander_sodium AND EXISTS "${MLDSA65_DIR}/mldsa/src/sign.c")
   add_library(keyboard_wander_mldsa65 STATIC
     "${CMAKE_CURRENT_LIST_DIR}/src/pqc_shims/fips202.c"
-    "${MLDSA65_DIR}/ntt.c"
-    "${MLDSA65_DIR}/packing.c"
-    "${MLDSA65_DIR}/poly.c"
-    "${MLDSA65_DIR}/polyvec.c"
-    "${MLDSA65_DIR}/reduce.c"
-    "${MLDSA65_DIR}/rounding.c"
-    "${MLDSA65_DIR}/sign.c"
-    "${MLDSA65_DIR}/symmetric-shake.c"
+    "${MLDSA65_DIR}/mldsa/src/ct.c"
+    "${MLDSA65_DIR}/mldsa/src/packing.c"
+    "${MLDSA65_DIR}/mldsa/src/poly.c"
+    "${MLDSA65_DIR}/mldsa/src/poly_kl.c"
+    "${MLDSA65_DIR}/mldsa/src/polyvec.c"
+    "${MLDSA65_DIR}/mldsa/src/polyvec_lazy.c"
+    "${MLDSA65_DIR}/mldsa/src/sign.c"
   )
   target_include_directories(keyboard_wander_mldsa65
     PUBLIC
-      "${MLDSA65_DIR}"
-    PRIVATE
+      "${MLDSA65_DIR}/mldsa"
       "${CMAKE_CURRENT_LIST_DIR}/src/pqc_shims"
   )
-  target_compile_definitions(keyboard_wander_mldsa65 PRIVATE DILITHIUM_MODE=3)
-  target_link_libraries(keyboard_wander_mldsa65 PRIVATE keyboard_wander_sodium)
+  target_compile_definitions(keyboard_wander_mldsa65
+    PUBLIC
+      MLD_CONFIG_FILE="mldsa_native_config.h"
+  )
+  target_link_libraries(keyboard_wander_mldsa65 PUBLIC keyboard_wander_sodium)
   target_compile_options(keyboard_wander_mldsa65 PRIVATE
     -O2
+    -fvisibility=hidden
     -ffunction-sections
     -fdata-sections
     -Wno-unused-parameter
     -Wno-sign-compare
+    -Wno-unused-function
   )
 endif()
 

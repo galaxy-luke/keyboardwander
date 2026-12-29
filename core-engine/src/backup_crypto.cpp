@@ -13,17 +13,10 @@
 #endif
 
 #ifdef KEYBOARD_WANDER_ENABLE_MLDSA65
-extern "C" {
-int pqcrystals_ml_dsa_65_ref_keypair(uint8_t* pk, uint8_t* sk);
-int pqcrystals_ml_dsa_65_ref_signature(uint8_t* sig, size_t* siglen,
-                                       const uint8_t* m, size_t mlen,
-                                       const uint8_t* ctx, size_t ctxlen,
-                                       const uint8_t* sk);
-int pqcrystals_ml_dsa_65_ref_verify(const uint8_t* sig, size_t siglen,
-                                    const uint8_t* m, size_t mlen,
-                                    const uint8_t* ctx, size_t ctxlen,
-                                    const uint8_t* pk);
-}
+#include <mldsa_native.h>
+static_assert(MLDSA65_PUBLICKEYBYTES == FK_MLDSA65_PK_BYTES, "ML-DSA-65 PK size mismatch");
+static_assert(MLDSA65_SECRETKEYBYTES == FK_MLDSA65_SK_BYTES, "ML-DSA-65 SK size mismatch");
+static_assert(MLDSA65_BYTES == FK_MLDSA65_SIG_BYTES, "ML-DSA-65 SIG size mismatch");
 #endif
 
 namespace {
@@ -293,7 +286,7 @@ fk_status_t fk_mldsa65_keypair(uint8_t pk[FK_MLDSA65_PK_BYTES], uint8_t sk[FK_ML
 #else
   if (!pk || !sk) return FK_ERR_INVALID_ARG;
   if (!ensureSodiumReady()) return FK_ERR_NOT_READY;
-  return (pqcrystals_ml_dsa_65_ref_keypair(pk, sk) == 0) ? FK_OK : FK_ERR_LOAD_FAILED;
+  return (kw_mldsa65_keypair(pk, sk) == 0) ? FK_OK : FK_ERR_LOAD_FAILED;
 #endif
 }
 
@@ -306,11 +299,10 @@ fk_status_t fk_mldsa65_sign(const uint8_t* msg, size_t msg_len,
 #else
   if (!sk || !sig_out || !sig_len_out || (msg_len > 0u && !msg)) return FK_ERR_INVALID_ARG;
   if (!ensureSodiumReady()) return FK_ERR_NOT_READY;
-  size_t out_len = 0;
-  int rc = pqcrystals_ml_dsa_65_ref_signature(
-      sig_out, &out_len, msg, msg_len, kMlDsaContext, sizeof(kMlDsaContext), sk);
-  if (rc != 0 || out_len != FK_MLDSA65_SIG_BYTES) return FK_ERR_LOAD_FAILED;
-  *sig_len_out = out_len;
+  int rc = kw_mldsa65_signature(
+      sig_out, msg, msg_len, kMlDsaContext, sizeof(kMlDsaContext), sk);
+  if (rc != 0) return FK_ERR_LOAD_FAILED;
+  *sig_len_out = FK_MLDSA65_SIG_BYTES;
   return FK_OK;
 #endif
 }
@@ -323,8 +315,8 @@ fk_status_t fk_mldsa65_verify(const uint8_t* msg, size_t msg_len, const uint8_t*
 #else
   if (!sig || !pk || (msg_len > 0u && !msg)) return FK_ERR_INVALID_ARG;
   if (sig_len != FK_MLDSA65_SIG_BYTES || pk_len != FK_MLDSA65_PK_BYTES) return FK_ERR_INVALID_ARG;
-  int rc = pqcrystals_ml_dsa_65_ref_verify(
-      sig, sig_len, msg, msg_len, kMlDsaContext, sizeof(kMlDsaContext), pk);
+  int rc = kw_mldsa65_verify(
+      sig, msg, msg_len, kMlDsaContext, sizeof(kMlDsaContext), pk);
   return (rc == 0) ? FK_OK : FK_ERR_LOAD_FAILED;
 #endif
 }

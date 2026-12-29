@@ -1181,15 +1181,18 @@ class KeyboardWanderImeService : InputMethodService() {
         }
 
         candidateBar = CandidateBarView(this).apply {
+            ghostOverlayHost = imeWindowRoot
             onContentChanged = {
                 applyCandidateBarSizing()
                 syncChromeVisibility()
             }
             listener = object : CandidateBarView.Listener {
-                override fun onCandidateClick(index: Int) {
-                    if (handleCandidateSelected(index)) {
+                override fun onCandidateClick(index: Int): Boolean {
+                    val consumed = handleCandidateSelected(index)
+                    if (consumed) {
                         keyboardView.triggerKeyTapFeedback()
                     }
+                    return consumed
                 }
                 override fun onCandidateLongClick(index: Int, phrase: String): Boolean {
                     val handled = handleCandidateToggleLearn(phrase)
@@ -3009,6 +3012,7 @@ class KeyboardWanderImeService : InputMethodService() {
         clearDevTouchLabSession()
         if (::perfHud.isInitialized) perfHud.setHudActive(false)
         if (::topToolbar.isInitialized) topToolbar.showStatus(null)
+        if (::candidateBar.isInitialized) candidateBar.cancelActiveGhosts()
         hideFloatingToast(immediate = true)
         resetPixelBoardSession(dismissOverlay = true)
         closeResizeOverlay()
