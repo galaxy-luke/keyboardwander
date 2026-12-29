@@ -7,6 +7,7 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
@@ -15,9 +16,9 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityEvent
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
-import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -26,14 +27,16 @@ import com.keyboardwander.ipc.ImeThemePalette
 import com.keyboardwander.ipc.KeyboardWanderPrefs
 
 /**
- * Floating bottom-left auto-fading Search Capsule (`🔍 搜尋`) + Lively Hierarchical Chip-Card
- * Bottom-Sheet Modal for one-thumb Settings discovery without typing keywords.
+ * Floating bottom-left auto-fading 「帶我去」 compass capsule + one-question-per-page guide sheet.
  *
- * Ergonomic invariants:
- *  - Capsule idles down to `0.20f` alpha after 3.5s (NEVER 0% / invisible).
- *  - Tapping the capsule at `0.20f` immediately snaps to `1.0f` AND opens the modal in ONE tap.
+ * Ergonomic & accessibility invariants:
+ *  - Pure native Android Canvas vector icons (`SettingsIconDrawable`, zero system Emoji).
+ *  - Capsule idles down to [SettingsSearchCatalog.FAB_IDLE_ALPHA] (80% visible) after 3.5s.
+ *  - Tapping the capsule immediately snaps to `1.0f` AND opens the guide in ONE tap.
  *  - Auto-hides cleanly whenever IME keyboard, Preview Overlay, or Onboarding Wizard is active.
- *  - Uses `ViewOverlay` for the 1.2s landing highlight pulse so target backgrounds are never mutated.
+ *  - The sheet is always light ([GuideSheetColors]) so it stands apart from dark-themed Settings.
+ *  - Sheet height wraps snugly to content up to 78% of the live host window (API 37 multi-window safe).
+ *  - Uses `ViewOverlay` for the 1.25s landing highlight pulse so target backgrounds are never mutated.
  */
 internal class SettingsChipSearchOverlay(
     private val context: Context,
@@ -60,11 +63,11 @@ internal class SettingsChipSearchOverlay(
 
     private val fabIdleRunnable = Runnable { fadeFabToIdle() }
 
-    // 1. Floating Bottom-Left Capsule View
-    private val fabIcon = SettingsIconDrawable(SettingsIcon.SEARCH, dp(17f), palette.accentText, strokePx)
+    // 1. Floating Bottom-Left Capsule View (Vector Compass + 「帶我去」)
+    private val fabIcon = SettingsIconDrawable(SettingsSearchCatalog.FAB_ICON, dp(19f), palette.accentText, strokePx)
     private val fabLabel = TextView(context).apply {
-        text = "搜尋"
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+        text = SettingsSearchCatalog.FAB_LABEL
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
         typeface = Typeface.DEFAULT_BOLD
         maxLines = 1
     }
@@ -73,15 +76,17 @@ internal class SettingsChipSearchOverlay(
         gravity = Gravity.CENTER_VERTICAL
         isClickable = true
         isFocusable = true
-        contentDescription = "快速搜尋設定字卡"
+        contentDescription = "帶我去：一步一步找到想調的設定"
         elevation = dp(8f).toFloat()
-        setPadding(dp(14f), dp(10f), dp(16f), dp(10f))
+        minimumHeight = dp(44f)
+        setPadding(dp(13f), dp(9f), dp(16f), dp(9f))
         background = GradientDrawable().apply { cornerRadius = dp(999f).toFloat() }
         val iconView = ImageView(context).apply {
             setImageDrawable(fabIcon)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
-        addView(iconView, LinearLayout.LayoutParams(dp(18f), dp(18f)).apply { marginEnd = dp(6f) })
+        addView(iconView, LinearLayout.LayoutParams(dp(20f), dp(20f)).apply { marginEnd = dp(6f) })
         addView(fabLabel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         setOnClickListener {
             openModal()
@@ -99,8 +104,8 @@ internal class SettingsChipSearchOverlay(
         })
     }
 
-    // 2. Fullscreen Dimmed Scrim + Bottom-Sheet Chip Modal
-    private val sheetContainer: LinearLayout
+    // 2. Fullscreen Dimmed Scrim + Light Bottom-Sheet Guide
+    private val sheetContainer: MaxHeightLinearLayout
     private val headerHost: LinearLayout
     private val bodyScroll: ScrollView
     private val bodyHost: LinearLayout
@@ -110,8 +115,13 @@ internal class SettingsChipSearchOverlay(
         visibility = View.GONE
         isClickable = true
         isFocusable = true
-        setBackgroundColor(0x8A000000.toInt())
+        setBackgroundColor(GuideSheetColors.SCRIM_ON_LIGHT_THEME)
         setOnClickListener { closeModal() }
+        addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+            if ((bottom - top) != (oldBottom - oldTop)) {
+                updateSheetMaxHeight()
+            }
+        }
     }
 
     init {
@@ -119,13 +129,12 @@ internal class SettingsChipSearchOverlay(
             background = GradientDrawable().apply { cornerRadius = dp(999f).toFloat() }
         }
         headerHost = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(18f), dp(4f), dp(14f), dp(10f))
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18f), dp(2f), dp(14f), dp(12f))
         }
         bodyHost = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16f), dp(4f), dp(16f), dp(12f))
+            setPadding(dp(16f), dp(2f), dp(16f), dp(16f))
         }
         bodyScroll = ScrollView(context).apply {
             isVerticalScrollBarEnabled = true
@@ -135,7 +144,7 @@ internal class SettingsChipSearchOverlay(
                 ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
             )
         }
-        sheetContainer = LinearLayout(context).apply {
+        sheetContainer = MaxHeightLinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             isClickable = true
             elevation = dp(16f).toFloat()
@@ -157,7 +166,7 @@ internal class SettingsChipSearchOverlay(
             )
             addView(
                 bodyScroll,
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f),
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
             )
         }
         modalView.addView(
@@ -178,9 +187,9 @@ internal class SettingsChipSearchOverlay(
                 FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT,
-                    Gravity.BOTTOM or Gravity.START,
+                    Gravity.BOTTOM or Gravity.LEFT,
                 ).apply {
-                    marginStart = dp(16f)
+                    leftMargin = dp(16f)
                     bottomMargin = dp(16f)
                 },
             )
@@ -209,18 +218,21 @@ internal class SettingsChipSearchOverlay(
             refreshFabVisibility()
             return
         }
-        val validCat = SettingsSearchCatalog.categoryById(restored.selectedCategoryId)?.id
+        val devUnlocked = prefsProvider().pixelBoardDevUnlocked
+        val validCat = SettingsSearchCatalog.categoryById(restored.selectedCategoryId)
+        val validBranch = SettingsSearchCatalog.branchById(validCat, restored.selectedBranchId)
+            ?.takeIf { !it.isDirect && (!it.devOnly || devUnlocked) }
         state = SettingsSearchModalState(
             isOpen = true,
-            selectedCategoryId = validCat,
-            expandedBranchId = if (validCat != null) restored.expandedBranchId else null,
+            selectedCategoryId = validCat?.id,
+            selectedBranchId = validBranch?.id,
         )
         cancelFabFade()
         fabView.visibility = View.GONE
         modalView.visibility = View.VISIBLE
         modalView.alpha = 1f
         sheetContainer.translationY = 0f
-        renderModalContent(slideDir = 0)
+        renderModalContent(slideDir = 0, focusAccessibility = true)
         onModalVisibilityChanged(true)
     }
 
@@ -229,7 +241,14 @@ internal class SettingsChipSearchOverlay(
         styleFab()
         styleSheetChrome()
         if (state.isOpen) {
-            renderModalContent(slideDir = 0)
+            renderModalContent(slideDir = 0, focusAccessibility = false)
+        }
+    }
+
+    /** Re-renders live badges and dev-only gating if prefs changed (e.g. in Activity.onResume). */
+    fun refreshIfOpen() {
+        if (state.isOpen) {
+            renderModalContent(slideDir = 0, focusAccessibility = false)
         }
     }
 
@@ -271,12 +290,13 @@ internal class SettingsChipSearchOverlay(
         cancelFabFade()
         modalView.animate().setListener(null).cancel()
         sheetContainer.animate().cancel()
+        headerHost.animate().cancel()
         bodyHost.animate().cancel()
         fabView.alpha = SettingsSearchCatalog.FAB_ACTIVE_ALPHA
         fabView.visibility = View.GONE
         state = state.open()
         modalAnimGeneration++
-        renderModalContent(slideDir = 0)
+        renderModalContent(slideDir = 0, focusAccessibility = true)
         updateSheetMaxHeight()
         modalView.visibility = View.VISIBLE
         if (ValueAnimator.areAnimatorsEnabled()) {
@@ -306,6 +326,7 @@ internal class SettingsChipSearchOverlay(
         if (immediate || !ValueAnimator.areAnimatorsEnabled()) {
             modalView.animate().setListener(null).cancel()
             sheetContainer.animate().cancel()
+            headerHost.animate().cancel()
             bodyHost.animate().cancel()
             modalView.visibility = View.GONE
             sheetContainer.translationY = 0f
@@ -339,7 +360,7 @@ internal class SettingsChipSearchOverlay(
             closeModal()
         } else {
             state = next
-            renderModalContent(slideDir = -1)
+            renderModalContent(slideDir = -1, focusAccessibility = true)
         }
         return true
     }
@@ -351,13 +372,18 @@ internal class SettingsChipSearchOverlay(
         modalAnimGeneration++
         modalView.animate().setListener(null).cancel()
         sheetContainer.animate().cancel()
+        headerHost.animate().cancel()
         bodyHost.animate().cancel()
+        val wasOpen = state.isOpen
         state = state.close()
         modalView.visibility = View.GONE
+        if (wasOpen) {
+            onModalVisibilityChanged(false)
+        }
     }
 
     // -------------------------------------------------------------------------
-    // Floating Capsule Styling & Auto-Fade to 20% Floor
+    // Floating Capsule Styling & Auto-Fade to 80% Visible
     // -------------------------------------------------------------------------
     private fun styleFab() {
         val p = palette
@@ -378,32 +404,37 @@ internal class SettingsChipSearchOverlay(
     }
 
     private fun styleSheetChrome() {
-        val p = palette
         (sheetContainer.background as? GradientDrawable)?.apply {
-            setColor(p.appSurface)
-            setStroke(dp(1f).coerceAtLeast(1), p.appBorder)
+            setColor(GuideSheetColors.SHEET_BG)
+            setStroke(dp(1f).coerceAtLeast(1), GuideSheetColors.BORDER)
         }
-        (dragHandle.background as? GradientDrawable)?.setColor(p.appBorder)
+        (dragHandle.background as? GradientDrawable)?.setColor(GuideSheetColors.HANDLE)
+        modalView.setBackgroundColor(
+            if (palette.isDark) GuideSheetColors.SCRIM_ON_DARK_THEME else GuideSheetColors.SCRIM_ON_LIGHT_THEME,
+        )
     }
 
     private fun updateFabLayout() {
         val lp = fabView.layoutParams as? FrameLayout.LayoutParams ?: return
-        val desiredStart = sysLeftInsetPx + dp(16f)
+        val desiredLeft = sysLeftInsetPx + dp(16f)
         val desiredBottom = maxOf(sysBottomInsetPx, extraBottomOffsetPx) + dp(14f)
-        if (lp.marginStart != desiredStart || lp.bottomMargin != desiredBottom) {
-            lp.marginStart = desiredStart
+        if (lp.leftMargin != desiredLeft || lp.bottomMargin != desiredBottom) {
+            lp.leftMargin = desiredLeft
             lp.bottomMargin = desiredBottom
             fabView.layoutParams = lp
         }
     }
 
     private fun updateSheetMaxHeight() {
-        val metrics = context.resources.displayMetrics
-        val availH = (metrics.heightPixels - sysTopInsetPx - dp(36f)).coerceAtLeast(dp(260f))
-        val targetMaxH = (availH * 0.76f).toInt().coerceAtLeast(dp(260f))
+        val hostH = modalView.height.takeIf { it > 0 } ?: context.resources.displayMetrics.heightPixels
+        val availH = (hostH - sysTopInsetPx - dp(24f)).coerceAtLeast(dp(180f))
+        val targetMaxH = (availH * 0.78f).toInt().coerceAtMost(availH)
+        if (sheetContainer.maxHeightPx != targetMaxH) {
+            sheetContainer.maxHeightPx = targetMaxH
+            sheetContainer.requestLayout()
+        }
         val lp = sheetContainer.layoutParams as? FrameLayout.LayoutParams ?: return
-        if (lp.height != targetMaxH || lp.leftMargin != sysLeftInsetPx || lp.rightMargin != sysRightInsetPx) {
-            lp.height = targetMaxH
+        if (lp.leftMargin != sysLeftInsetPx || lp.rightMargin != sysRightInsetPx) {
             lp.leftMargin = sysLeftInsetPx
             lp.rightMargin = sysRightInsetPx
             sheetContainer.layoutParams = lp
@@ -465,222 +496,250 @@ internal class SettingsChipSearchOverlay(
     }
 
     // -------------------------------------------------------------------------
-    // Modal Rendering (Home: Hot Shortcuts + 6 Color Cards | L2: Breadcrumb + Inline L3 Chips)
+    // Guide Rendering: one question per page (Step 1 grid | Step 2/3 answer list)
     // -------------------------------------------------------------------------
-    private fun renderModalContent(slideDir: Int, resetScroll: Boolean = true, focusBranchId: String? = null) {
+    private fun renderModalContent(slideDir: Int, focusAccessibility: Boolean = false) {
         val prefs = prefsProvider()
-        val activeCategory = SettingsSearchCatalog.categoryById(state.selectedCategoryId)
-        val preservedScrollY = if (resetScroll) 0 else bodyScroll.scrollY
+        val devUnlocked = prefs.pixelBoardDevUnlocked
+        val category = SettingsSearchCatalog.categoryById(state.selectedCategoryId)
+        val branch = SettingsSearchCatalog.branchById(category, state.selectedBranchId)
+            ?.takeIf { !it.isDirect && (!it.devOnly || devUnlocked) }
+
+        // Normalize stale branch/category IDs so Back never becomes a no-op if devUnlocked flipped.
+        if (state.selectedCategoryId != category?.id || state.selectedBranchId != branch?.id) {
+            state = state.copy(selectedCategoryId = category?.id, selectedBranchId = branch?.id)
+        }
 
         headerHost.removeAllViews()
         bodyHost.removeAllViews()
 
-        if (activeCategory == null) {
-            buildHomeHeader()
-            buildHomeBody(prefs)
-        } else {
-            buildCategoryHeader(activeCategory)
-            buildCategoryBody(activeCategory, prefs)
-        }
-
-        if (resetScroll) {
-            bodyScroll.scrollTo(0, 0)
-        } else {
-            bodyScroll.post {
-                bodyScroll.scrollTo(0, preservedScrollY)
-                if (focusBranchId != null) {
-                    val targetCard = bodyHost.findViewWithTag<View>(focusBranchId)
-                    if (targetCard != null) {
-                        val bottom = targetCard.bottom + bodyHost.paddingBottom
-                        val visibleBottom = bodyScroll.scrollY + bodyScroll.height
-                        if (bottom > visibleBottom) {
-                            val targetY = (bottom - bodyScroll.height + dp(12f)).coerceAtMost(targetCard.top)
-                            bodyScroll.smoothScrollTo(0, targetY.coerceAtLeast(0))
+        val questionView: TextView
+        val paneTitle: String
+        when {
+            category == null -> {
+                paneTitle = SettingsSearchCatalog.HOME_QUESTION
+                questionView = buildHeader(
+                    step = 1,
+                    question = SettingsSearchCatalog.HOME_QUESTION,
+                    hint = SettingsSearchCatalog.HOME_HINT,
+                    accentInk = GuideSheetColors.HOME_ACCENT,
+                )
+                buildHomeGrid()
+            }
+            branch == null -> {
+                paneTitle = category.question
+                questionView = buildHeader(
+                    step = 2,
+                    question = category.question,
+                    hint = category.title,
+                    accentInk = category.accent.ink,
+                )
+                SettingsSearchCatalog.visibleBranches(category, devUnlocked).forEachIndexed { idx, br ->
+                    addAnswerCard(
+                        index = idx,
+                        accent = category.accent,
+                        icon = br.icon,
+                        label = br.label,
+                        hint = br.hint,
+                        badge = br.liveBadge?.invoke(prefs),
+                        isDirect = br.isDirect,
+                    ) {
+                        val direct = br.directTarget
+                        if (br.isDirect && direct != null) {
+                            triggerTarget(direct)
+                        } else {
+                            state = state.selectBranch(br.id)
+                            renderModalContent(slideDir = 1, focusAccessibility = true)
                         }
                     }
                 }
             }
+            else -> {
+                paneTitle = branch.question ?: branch.label
+                questionView = buildHeader(
+                    step = 3,
+                    question = paneTitle,
+                    hint = "${category.title}  ›  ${branch.label}",
+                    accentInk = category.accent.ink,
+                )
+                SettingsSearchCatalog.visibleLeaves(branch, devUnlocked).forEachIndexed { idx, leaf ->
+                    addAnswerCard(
+                        index = idx,
+                        accent = category.accent,
+                        icon = null,
+                        label = leaf.label,
+                        hint = leaf.hint,
+                        badge = leaf.liveBadge?.invoke(prefs),
+                        isDirect = true,
+                    ) { triggerTarget(leaf.target) }
+                }
+            }
         }
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            sheetContainer.accessibilityPaneTitle = "帶我去，$paneTitle"
+        }
+        if (focusAccessibility) {
+            questionView.post {
+                if (state.isOpen && questionView.isAttachedToWindow) {
+                    questionView.sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_FOCUSED)
+                }
+            }
+        }
+
+        bodyScroll.scrollTo(0, 0)
         if (slideDir != 0 && ValueAnimator.areAnimatorsEnabled()) {
-            val offset = dp(24f).toFloat() * slideDir
-            bodyHost.alpha = 0f
-            bodyHost.translationX = offset
-            bodyHost.animate()
-                .alpha(1f)
-                .translationX(0f)
-                .setDuration(170L)
-                .setInterpolator(DecelerateInterpolator(1.5f))
-                .start()
+            val offset = dp(28f).toFloat() * slideDir
+            for (host in listOf(headerHost, bodyHost)) {
+                host.animate().cancel()
+                host.alpha = 0f
+                host.translationX = offset
+                host.animate()
+                    .alpha(1f)
+                    .translationX(0f)
+                    .setDuration(180L)
+                    .setInterpolator(DecelerateInterpolator(1.5f))
+                    .start()
+            }
         } else {
+            headerHost.alpha = 1f
+            headerHost.translationX = 0f
             bodyHost.alpha = 1f
             bodyHost.translationX = 0f
         }
     }
 
-    private fun buildHomeHeader() {
-        val p = palette
-        val titleCol = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        val titleRow = LinearLayout(context).apply {
+    /** Top bar (← 上一步 · centered step dots · ×), then the big question and a small breadcrumb hint. */
+    private fun buildHeader(step: Int, question: String, hint: String, accentInk: Int): TextView {
+        val topRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val icon = SettingsIconDrawable(SettingsIcon.SEARCH, dp(18f), p.accentBg, strokePx)
-        val titleTv = TextView(context).apply {
-            text = "快速找設定"
-            setCompoundDrawables(icon, null, null, null)
-            compoundDrawablePadding = dp(7f)
-            gravity = Gravity.CENTER_VERTICAL
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(p.appTextPrimary)
+        if (step > 1) {
+            val backIcon = SettingsIconDrawable(SettingsIcon.ARROW_LEFT, dp(15f), GuideSheetColors.TEXT_PRIMARY, strokePx)
+            val backPill = TextView(context).apply {
+                text = "上一步"
+                setCompoundDrawables(backIcon, null, null, null)
+                compoundDrawablePadding = dp(4f)
+                gravity = Gravity.CENTER_VERTICAL
+                maxLines = 1
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(GuideSheetColors.TEXT_PRIMARY)
+                setPadding(dp(11f), dp(8f), dp(14f), dp(8f))
+                minHeight = dp(44f)
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(999f).toFloat()
+                    setColor(GuideSheetColors.CARD_BG)
+                    setStroke(dp(1f).coerceAtLeast(1), GuideSheetColors.BORDER)
+                }
+                setOnClickListener {
+                    state = state.stepBack()
+                    renderModalContent(slideDir = -1, focusAccessibility = true)
+                }
+            }
+            topRow.addView(backPill)
+        } else {
+            // Balance the 44dp close button on the right so step dots stay centered on Step 1.
+            topRow.addView(View(context), LinearLayout.LayoutParams(dp(44f), dp(1f)))
         }
-        val subTv = TextView(context).apply {
-            text = "點選字卡 1～2 步精準帶路，不用打字找開關"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setTextColor(p.appTextSecondary)
-            setPadding(0, dp(2f), 0, 0)
+        val dotsWrap = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(6f), 0, dp(6f), 0)
+            addView(makeStepDots(step, accentInk))
         }
-        titleRow.addView(titleTv)
-        titleCol.addView(titleRow)
-        titleCol.addView(subTv)
+        topRow.addView(dotsWrap, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        topRow.addView(makeCloseButton(), LinearLayout.LayoutParams(dp(44f), dp(44f)))
+        headerHost.addView(
+            topRow,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+        )
 
-        headerHost.addView(titleCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        headerHost.addView(makeCloseButton())
+        val questionTv = TextView(context).apply {
+            text = question
+            isFocusable = true
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                isAccessibilityHeading = true
+            }
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(GuideSheetColors.TEXT_PRIMARY)
+            setPadding(dp(2f), dp(12f), 0, 0)
+        }
+        val hintTv = TextView(context).apply {
+            text = hint
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = if (step > 1) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            setTextColor(if (step > 1) accentInk else GuideSheetColors.TEXT_SECONDARY)
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(dp(2f), dp(3f), 0, 0)
+        }
+        headerHost.addView(questionTv)
+        headerHost.addView(hintTv)
+        return questionTv
     }
 
-    private fun buildCategoryHeader(category: SearchCategory) {
-        val p = palette
-        val accentInk = accentInk(category.accent, p.isDark)
-        val accentChipBg = accentChipBg(category.accent, p.isDark)
-
-        val backIcon = SettingsIconDrawable(SettingsIcon.ARROW_LEFT, dp(15f), p.appTextPrimary, strokePx)
-        val backPill = TextView(context).apply {
-            text = "全部"
-            setCompoundDrawables(backIcon, null, null, null)
-            compoundDrawablePadding = dp(4f)
-            gravity = Gravity.CENTER_VERTICAL
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(p.appTextPrimary)
-            setPadding(dp(10f), dp(6f), dp(11f), dp(6f))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(999f).toFloat()
-                setColor(p.appBg)
-                setStroke(dp(1f), p.appBorder)
-            }
-            setOnClickListener {
-                state = state.goHome()
-                renderModalContent(slideDir = -1)
-            }
-        }
-        val sep = TextView(context).apply {
-            text = "›"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(p.appTextSecondary)
-            setPadding(dp(7f), 0, dp(7f), 0)
-        }
-        val catIcon = SettingsIconDrawable(category.icon, dp(15f), accentInk, strokePx)
-        val catPill = TextView(context).apply {
-            text = category.title
-            setCompoundDrawables(catIcon, null, null, null)
-            compoundDrawablePadding = dp(5f)
-            gravity = Gravity.CENTER_VERTICAL
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(accentInk)
-            setPadding(dp(10f), dp(6f), dp(12f), dp(6f))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(999f).toFloat()
-                setColor(accentChipBg)
-            }
-        }
-
-        val crumbRow = LinearLayout(context).apply {
+    private fun makeStepDots(step: Int, accentInk: Int): View {
+        val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(backPill)
-            addView(sep)
-            addView(catPill, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            contentDescription = "第 $step 步，共 ${SettingsSearchCatalog.MAX_STEPS} 步"
         }
-        headerHost.addView(crumbRow, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8f) })
-        headerHost.addView(makeCloseButton())
+        for (i in 1..SettingsSearchCatalog.MAX_STEPS) {
+            val active = i == step
+            val dot = View(context).apply {
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(999f).toFloat()
+                    setColor(if (i <= step) accentInk else GuideSheetColors.BORDER)
+                }
+            }
+            row.addView(
+                dot,
+                LinearLayout.LayoutParams(if (active) dp(20f) else dp(8f), dp(8f)).apply {
+                    if (i > 1) marginStart = dp(5f)
+                },
+            )
+        }
+        val label = TextView(context).apply {
+            text = "第 $step 步"
+            maxLines = 1
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(GuideSheetColors.TEXT_SECONDARY)
+            setPadding(dp(8f), 0, 0, 0)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        row.addView(label)
+        return row
     }
 
     private fun makeCloseButton(): View {
-        val p = palette
-        val closeIcon = SettingsIconDrawable(SettingsIcon.CLOSE, dp(16f), p.appTextSecondary, strokePx)
+        val closeIcon = SettingsIconDrawable(SettingsIcon.CLOSE, dp(16f), GuideSheetColors.TEXT_SECONDARY, strokePx)
         return ImageView(context).apply {
             setImageDrawable(closeIcon)
             scaleType = ImageView.ScaleType.CENTER
-            contentDescription = "關閉搜尋字卡"
+            contentDescription = "關閉帶我去"
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(p.appBg)
-                setStroke(dp(1f), p.appBorder)
+                setColor(GuideSheetColors.CARD_BG)
+                setStroke(dp(1f).coerceAtLeast(1), GuideSheetColors.BORDER)
             }
-            layoutParams = LinearLayout.LayoutParams(dp(36f), dp(36f))
             setOnClickListener { closeModal() }
         }
     }
 
-    private fun buildHomeBody(prefs: KeyboardWanderPrefs) {
-        val p = palette
-
-        // Section 1: 1-Tap Hot Shortcuts
-        val hotLabel = TextView(context).apply {
-            text = "最常找 · 一點直達"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(p.accentBg)
-            setPadding(dp(2f), 0, dp(2f), dp(7f))
-        }
-        bodyHost.addView(hotLabel)
-
-        val hotRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        for (shortcut in SettingsSearchCatalog.quickShortcuts) {
-            hotRow.addView(
-                makeHotShortcutChip(shortcut, prefs),
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    marginEnd = dp(8f)
-                },
-            )
-        }
-        val hotScroll = HorizontalScrollView(context).apply {
-            isHorizontalScrollBarEnabled = false
-            clipToPadding = false
-            setPadding(0, 0, dp(4f), dp(14f))
-            addView(hotRow)
-        }
-        bodyHost.addView(hotScroll)
-
-        // Section 2: 6 Human-Centric Color-Coded Categories (2x3 Grid)
-        val gridLabel = TextView(context).apply {
-            text = "依功能分類（6 大類）"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(p.appTextSecondary)
-            setPadding(dp(2f), 0, dp(2f), dp(8f))
-        }
-        bodyHost.addView(gridLabel)
-
-        val devUnlocked = prefs.pixelBoardDevUnlocked
-        val rows = SettingsSearchCatalog.categories.chunked(2)
-        rows.forEachIndexed { rowIdx, pair ->
+    /** Step 1: 6 big vector-icon answers in a 2×3 grid. */
+    private fun buildHomeGrid() {
+        SettingsSearchCatalog.categories.chunked(2).forEachIndexed { rowIdx, pair ->
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.TOP
             }
             pair.forEachIndexed { colIdx, cat ->
-                val card = makeCategoryCard(cat, devUnlocked)
                 row.addView(
-                    card,
+                    makeCategoryCard(cat),
                     LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
                         if (colIdx > 0) marginStart = dp(10f)
                     },
@@ -698,205 +757,100 @@ internal class SettingsChipSearchOverlay(
         }
     }
 
-    private fun makeHotShortcutChip(shortcut: QuickShortcut, prefs: KeyboardWanderPrefs): View {
-        val isDark = palette.isDark
-        val bg = accentBg(shortcut.accent, isDark)
-        val border = accentBorder(shortcut.accent, isDark)
-        val ink = accentInk(shortcut.accent, isDark)
-        val badgeBg = accentChipBg(shortcut.accent, isDark)
-        val badgeText = shortcut.liveBadge?.invoke(prefs)
-
-        val chip = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            isClickable = true
-            isFocusable = true
-            setPadding(dp(12f), dp(8f), dp(12f), dp(8f))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(999f).toFloat()
-                setColor(bg)
-                setStroke(dp(1.2f).coerceAtLeast(1), border)
-            }
-            attachPressScale(this)
-            setOnClickListener { triggerTarget(shortcut.target) }
-        }
-        val lbl = TextView(context).apply {
-            text = shortcut.label
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(ink)
-            maxLines = 1
-        }
-        chip.addView(lbl)
-        if (!badgeText.isNullOrBlank()) {
-            val badge = TextView(context).apply {
-                text = badgeText
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-                typeface = Typeface.DEFAULT_BOLD
-                setTextColor(ink)
-                maxLines = 1
-                setPadding(dp(6f), dp(2f), dp(6f), dp(2f))
-                background = GradientDrawable().apply {
-                    cornerRadius = dp(999f).toFloat()
-                    setColor(badgeBg)
-                }
-            }
-            chip.addView(
-                badge,
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    marginStart = dp(6f)
-                },
-            )
-        }
-        return chip
-    }
-
-    private fun makeCategoryCard(category: SearchCategory, devUnlocked: Boolean): View {
-        val isDark = palette.isDark
-        val bg = accentBg(category.accent, isDark)
-        val border = accentBorder(category.accent, isDark)
-        val ink = accentInk(category.accent, isDark)
-        val chipBg = accentChipBg(category.accent, isDark)
-        val branchCount = SettingsSearchCatalog.visibleBranches(category, devUnlocked).size
-
+    private fun makeCategoryCard(category: SearchCategory): View {
+        val accent = category.accent
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             isClickable = true
             isFocusable = true
-            setPadding(dp(13f), dp(12f), dp(12f), dp(12f))
+            contentDescription = "${category.title}：${category.subtitle}"
+            setPadding(dp(14f), dp(13f), dp(12f), dp(13f))
             background = GradientDrawable().apply {
-                cornerRadius = dp(16f).toFloat()
-                setColor(bg)
-                setStroke(dp(1.3f).coerceAtLeast(1), border)
+                cornerRadius = dp(18f).toFloat()
+                setColor(accent.bg)
+                setStroke(dp(1.4f).coerceAtLeast(1), accent.border)
             }
             attachPressScale(this)
             setOnClickListener {
                 state = state.selectCategory(category.id)
-                renderModalContent(slideDir = 1)
+                renderModalContent(slideDir = 1, focusAccessibility = true)
             }
         }
-
-        val topRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val iconCircle = ImageView(context).apply {
-            setImageDrawable(SettingsIconDrawable(category.icon, dp(18f), ink, strokePx))
+        val iconBadge = ImageView(context).apply {
+            setImageDrawable(SettingsIconDrawable(category.icon, dp(22f), accent.ink, strokePx))
             scaleType = ImageView.ScaleType.CENTER
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(chipBg)
+                setColor(accent.chipBg)
             }
         }
-        val countPill = TextView(context).apply {
-            text = "${branchCount} 類"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(ink)
-            setPadding(dp(7f), dp(2f), dp(7f), dp(2f))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(999f).toFloat()
-                setColor(chipBg)
-            }
-        }
-        topRow.addView(iconCircle, LinearLayout.LayoutParams(dp(32f), dp(32f)))
-        topRow.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
-        topRow.addView(countPill)
-
         val titleTv = TextView(context).apply {
             text = category.title
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.2f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(palette.appTextPrimary)
-            maxLines = 1
+            setTextColor(accent.ink)
+            maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
             setPadding(0, dp(9f), 0, dp(3f))
         }
         val subTv = TextView(context).apply {
             text = category.subtitle
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.4f)
-            setTextColor(palette.appTextSecondary)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(GuideSheetColors.TEXT_SECONDARY)
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
             setLineSpacing(dp(1.5f).toFloat(), 1f)
         }
-
-        card.addView(topRow)
+        card.addView(iconBadge, LinearLayout.LayoutParams(dp(42f), dp(42f)))
         card.addView(titleTv)
         card.addView(subTv)
         return card
     }
 
-    private fun buildCategoryBody(category: SearchCategory, prefs: KeyboardWanderPrefs) {
-        val devUnlocked = prefs.pixelBoardDevUnlocked
-        val branches = SettingsSearchCatalog.visibleBranches(category, devUnlocked)
-
-        val helperTv = TextView(context).apply {
-            text = "點「直達」立刻帶路；點有細項的卡片展開小類字卡"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.8f)
-            setTextColor(palette.appTextSecondary)
-            setPadding(dp(2f), 0, dp(2f), dp(8f))
-        }
-        bodyHost.addView(helperTv)
-
-        branches.forEachIndexed { idx, branch ->
-            val card = makeBranchCard(category.accent, branch, prefs, devUnlocked)
-            bodyHost.addView(
-                card,
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    if (idx > 0) topMargin = dp(9f)
-                },
-            )
-        }
-    }
-
-    private fun makeBranchCard(
+    /**
+     * Step 2/3 answer: big full-width card. [isDirect] answers jump straight to the setting
+     * (「前往」); otherwise they ask one more question (vector chevron).
+     */
+    private fun addAnswerCard(
+        index: Int,
         accent: SearchAccent,
-        branch: SearchBranch,
-        prefs: KeyboardWanderPrefs,
-        devUnlocked: Boolean,
-    ): View {
-        val p = palette
-        val isDark = p.isDark
-        val bg = accentBg(accent, isDark)
-        val border = accentBorder(accent, isDark)
-        val ink = accentInk(accent, isDark)
-        val chipBg = accentChipBg(accent, isDark)
-        val visibleLeaves = SettingsSearchCatalog.visibleLeaves(branch, devUnlocked)
-        val isExpanded = !branch.isDirect && state.expandedBranchId == branch.id
-
+        icon: SettingsIcon?,
+        label: String,
+        hint: String,
+        badge: String?,
+        isDirect: Boolean,
+        onTap: () -> Unit,
+    ) {
         val card = LinearLayout(context).apply {
-            tag = branch.id
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(13f), dp(11f), dp(13f), dp(11f))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(15f).toFloat()
-                setColor(if (isExpanded || branch.isDirect) bg else p.appBg)
-                setStroke(
-                    if (isExpanded) dp(1.6f).coerceAtLeast(2) else dp(1.1f).coerceAtLeast(1),
-                    if (isExpanded || branch.isDirect) border else p.appBorder,
-                )
-            }
-        }
-
-        val headRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             isClickable = true
             isFocusable = true
-            setOnClickListener {
-                val direct = branch.directTarget
-                if (direct != null && visibleLeaves.isEmpty()) {
-                    triggerTarget(direct)
-                } else {
-                    state = state.toggleBranch(branch.id)
-                    renderModalContent(
-                        slideDir = 0,
-                        resetScroll = false,
-                        focusBranchId = state.expandedBranchId,
-                    )
+            minimumHeight = dp(64f)
+            setPadding(dp(14f), dp(12f), dp(12f), dp(12f))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(16f).toFloat()
+                setColor(accent.bg)
+                setStroke(dp(1.3f).coerceAtLeast(1), accent.border)
+            }
+            attachPressScale(this)
+            setOnClickListener { onTap() }
+        }
+        if (icon != null) {
+            val iconBadge = ImageView(context).apply {
+                setImageDrawable(SettingsIconDrawable(icon, dp(20f), accent.ink, strokePx))
+                scaleType = ImageView.ScaleType.CENTER
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(accent.chipBg)
                 }
             }
+            card.addView(
+                iconBadge,
+                LinearLayout.LayoutParams(dp(38f), dp(38f)).apply { marginEnd = dp(11f) },
+            )
         }
 
         val textCol = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
@@ -905,23 +859,23 @@ internal class SettingsChipSearchOverlay(
             gravity = Gravity.CENTER_VERTICAL
         }
         val titleTv = TextView(context).apply {
-            text = if (branch.isCrossLink) "${branch.label} ↗" else branch.label
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            text = label
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(p.appTextPrimary)
+            setTextColor(GuideSheetColors.TEXT_PRIMARY)
         }
         titleLine.addView(titleTv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        val liveVal = branch.liveBadge?.invoke(prefs)
-        if (!liveVal.isNullOrBlank()) {
+        if (!badge.isNullOrBlank()) {
             val valPill = TextView(context).apply {
-                text = liveVal
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                text = badge
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                 typeface = Typeface.DEFAULT_BOLD
-                setTextColor(ink)
+                setTextColor(accent.ink)
+                maxLines = 1
                 setPadding(dp(7f), dp(2f), dp(7f), dp(2f))
                 background = GradientDrawable().apply {
                     cornerRadius = dp(999f).toFloat()
-                    setColor(chipBg)
+                    setColor(accent.chipBg)
                 }
             }
             titleLine.addView(
@@ -932,106 +886,54 @@ internal class SettingsChipSearchOverlay(
             )
         }
         val hintTv = TextView(context).apply {
-            text = branch.hint
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.6f)
-            setTextColor(p.appTextSecondary)
+            text = hint
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextColor(GuideSheetColors.TEXT_SECONDARY)
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
             setLineSpacing(dp(1.5f).toFloat(), 1f)
             setPadding(0, dp(3f), 0, 0)
         }
         textCol.addView(titleLine)
         textCol.addView(hintTv)
+        card.addView(textCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8f) })
 
-        val directTextColor = if (isDark) 0xFF0F172A.toInt() else Color.WHITE
-        val actionPill = TextView(context).apply {
-            text = when {
-                branch.isDirect -> "直達 →"
-                isExpanded -> "收起 ▴"
-                else -> "${visibleLeaves.size} 項 ▾"
-            }
-            gravity = Gravity.CENTER
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(if (branch.isDirect) directTextColor else ink)
-            setPadding(dp(9f), dp(5f), dp(9f), dp(5f))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(999f).toFloat()
-                setColor(if (branch.isDirect) ink else chipBg)
-            }
-        }
-        headRow.addView(textCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8f) })
-        headRow.addView(actionPill)
-        card.addView(headRow)
-
-        if (isExpanded && visibleLeaves.isNotEmpty()) {
-            val divider = View(context).apply {
-                setBackgroundColor(border)
-                alpha = 0.45f
-            }
-            card.addView(
-                divider,
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1f).coerceAtLeast(1)).apply {
-                    topMargin = dp(9f)
-                    bottomMargin = dp(9f)
-                },
-            )
-            val flow = WrapChipLayout(context, hGapPx = dp(7f), vGapPx = dp(7f))
-            for (leaf in visibleLeaves) {
-                flow.addView(makeLeafChip(accent, leaf, prefs))
-            }
-            card.addView(flow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        }
-        return card
-    }
-
-    private fun makeLeafChip(accent: SearchAccent, leaf: SearchLeaf, prefs: KeyboardWanderPrefs): View {
-        val p = palette
-        val isDark = p.isDark
-        val ink = accentInk(accent, isDark)
-        val border = accentBorder(accent, isDark)
-        val chipBg = accentChipBg(accent, isDark)
-        val liveVal = leaf.liveBadge?.invoke(prefs)
-
-        val chip = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            isClickable = true
-            isFocusable = true
-            setPadding(dp(11f), dp(7f), dp(11f), dp(7f))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(12f).toFloat()
-                setColor(p.appSurface)
-                setStroke(dp(1.2f).coerceAtLeast(1), border)
-            }
-            attachPressScale(this)
-            setOnClickListener { triggerTarget(leaf.target) }
-        }
-        val lbl = TextView(context).apply {
-            text = if (leaf.isCrossLink) "${leaf.label} ↗" else leaf.label
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.6f)
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(p.appTextPrimary)
-        }
-        chip.addView(lbl)
-        if (!liveVal.isNullOrBlank()) {
-            val badge = TextView(context).apply {
-                text = liveVal
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.2f)
+        if (isDirect) {
+            val goPill = TextView(context).apply {
+                text = "前往"
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 typeface = Typeface.DEFAULT_BOLD
-                setTextColor(ink)
-                setPadding(dp(6f), dp(1.5f), dp(6f), dp(1.5f))
+                setTextColor(Color.WHITE)
+                setPadding(dp(11f), dp(6f), dp(11f), dp(6f))
                 background = GradientDrawable().apply {
                     cornerRadius = dp(999f).toFloat()
-                    setColor(chipBg)
+                    setColor(accent.ink)
                 }
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }
-            chip.addView(
-                badge,
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    marginStart = dp(6f)
-                },
-            )
+            card.addView(goPill)
+        } else {
+            val chevron = ImageView(context).apply {
+                setImageDrawable(SettingsIconDrawable(SettingsIcon.CHEVRON_RIGHT, dp(18f), accent.ink, strokePx))
+                scaleType = ImageView.ScaleType.CENTER
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            card.addView(chevron, LinearLayout.LayoutParams(dp(24f), dp(24f)))
         }
-        return chip
+        card.contentDescription = buildString {
+            append(label)
+            if (!badge.isNullOrBlank()) append("，目前：").append(badge)
+            append("。").append(hint)
+            append(if (isDirect) "。點兩下前往" else "。點兩下看更多")
+        }
+
+        bodyHost.addView(
+            card,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                if (index > 0) topMargin = dp(10f)
+            },
+        )
     }
 
     private fun triggerTarget(target: SettingsSearchTarget) {
@@ -1061,7 +963,7 @@ internal class SettingsChipSearchOverlay(
         // Climb 1 level to highlight the full switch/slider row if it's a compact container inside root.
         val parent = foundText.parent as? ViewGroup
         val parentH = if (parent != null) maxOf(parent.height, parent.measuredHeight) else 0
-        return if (parent != null && parent !== root && parent.childCount <= 4 && parentH in 1..dp(220f)) {
+        return if (parent != null && parent !== root && parent.childCount <= 4 && (parentH == 0 || parentH <= dp(220f))) {
             parent
         } else {
             foundText
@@ -1095,20 +997,9 @@ internal class SettingsChipSearchOverlay(
         var animator: ValueAnimator? = null
         var postRunnable: Runnable? = null
         var fallbackRunnable: Runnable? = null
-        val detachListener = object : View.OnAttachStateChangeListener {
-            override fun onViewAttachedToWindow(v: View) = Unit
-            override fun onViewDetachedFromWindow(v: View) {
-                if (!cleaned) {
-                    cleaned = true
-                    postRunnable?.let { v.removeCallbacks(it) }
-                    fallbackRunnable?.let { mainHandler.removeCallbacks(it) }
-                    animator?.cancel()
-                    overlay.remove(drawable)
-                    v.removeOnAttachStateChangeListener(this)
-                }
-            }
-        }
-        val cleanup = {
+        lateinit var detachListener: View.OnAttachStateChangeListener
+        lateinit var cleanup: () -> Unit
+        cleanup = {
             if (!cleaned) {
                 cleaned = true
                 postRunnable?.let { target.removeCallbacks(it) }
@@ -1116,7 +1007,14 @@ internal class SettingsChipSearchOverlay(
                 animator?.cancel()
                 overlay.remove(drawable)
                 target.removeOnAttachStateChangeListener(detachListener)
+                if (activeHighlightCancel === cleanup) {
+                    activeHighlightCancel = null
+                }
             }
+        }
+        detachListener = object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) = Unit
+            override fun onViewDetachedFromWindow(v: View) = cleanup()
         }
         activeHighlightCancel = cleanup
         target.addOnAttachStateChangeListener(detachListener)
@@ -1169,64 +1067,23 @@ internal class SettingsChipSearchOverlay(
         activeHighlightCancel = null
     }
 
-    private fun accentBg(a: SearchAccent, dark: Boolean): Int = if (dark) a.darkBg else a.lightBg
-    private fun accentBorder(a: SearchAccent, dark: Boolean): Int = if (dark) a.darkBorder else a.lightBorder
-    private fun accentInk(a: SearchAccent, dark: Boolean): Int = if (dark) a.darkInk else a.lightInk
-    private fun accentChipBg(a: SearchAccent, dark: Boolean): Int = if (dark) a.darkChipBg else a.lightChipBg
-
     private fun dp(v: Float): Int =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, context.resources.displayMetrics).toInt()
 
-    /** Lightweight zero-dependency multi-line flow layout for L3 pill chips. */
-    private class WrapChipLayout(
-        context: Context,
-        private val hGapPx: Int,
-        private val vGapPx: Int,
-    ) : ViewGroup(context) {
-        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            val maxW = (MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight).coerceAtLeast(1)
-            val childWSpec = MeasureSpec.makeMeasureSpec(maxW, MeasureSpec.AT_MOST)
-            val childHSpec = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
-            var x = 0
-            var y = 0
-            var rowH = 0
-            for (i in 0 until childCount) {
-                val c = getChildAt(i)
-                if (c.visibility == GONE) continue
-                c.measure(childWSpec, childHSpec)
-                val cw = c.measuredWidth
-                val ch = c.measuredHeight
-                if (x > 0 && x + cw > maxW) {
-                    x = 0
-                    y += rowH + vGapPx
-                    rowH = 0
-                }
-                x += cw + hGapPx
-                if (ch > rowH) rowH = ch
-            }
-            val totalH = y + rowH + paddingTop + paddingBottom
-            setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), resolveSize(totalH, heightMeasureSpec))
-        }
+    /** LinearLayout that wraps content cleanly up to [maxHeightPx] for adaptive split-screen & short pages. */
+    private class MaxHeightLinearLayout(context: Context) : LinearLayout(context) {
+        var maxHeightPx: Int = Int.MAX_VALUE
 
-        override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
-            val maxW = (r - l - paddingLeft - paddingRight).coerceAtLeast(1)
-            var x = paddingLeft
-            var y = paddingTop
-            var rowH = 0
-            for (i in 0 until childCount) {
-                val c = getChildAt(i)
-                if (c.visibility == GONE) continue
-                val cw = c.measuredWidth
-                val ch = c.measuredHeight
-                if (x > paddingLeft && (x - paddingLeft) + cw > maxW) {
-                    x = paddingLeft
-                    y += rowH + vGapPx
-                    rowH = 0
-                }
-                c.layout(x, y, x + cw, y + ch)
-                x += cw + hGapPx
-                if (ch > rowH) rowH = ch
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val cappedH = if (maxHeightPx in 1 until Int.MAX_VALUE) {
+                val specSize = MeasureSpec.getSize(heightMeasureSpec)
+                val specMode = MeasureSpec.getMode(heightMeasureSpec)
+                val bound = if (specMode == MeasureSpec.UNSPECIFIED) maxHeightPx else minOf(specSize, maxHeightPx)
+                MeasureSpec.makeMeasureSpec(bound, MeasureSpec.AT_MOST)
+            } else {
+                heightMeasureSpec
             }
+            super.onMeasure(widthMeasureSpec, cappedH)
         }
     }
 }

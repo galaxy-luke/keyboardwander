@@ -30,6 +30,7 @@ internal enum class SettingsIcon {
     ARROW_LEFT,
     CLOSE,
     SPARKLE,
+    COMPASS,
 }
 
 /**
@@ -302,6 +303,14 @@ internal class SettingsIconDrawable(
                 out.moveTo(12f, 3f); out.lineTo(14.1f, 9.9f); out.lineTo(21f, 12f)
                 out.lineTo(14.1f, 14.1f); out.lineTo(12f, 21f); out.lineTo(9.9f, 14.1f)
                 out.lineTo(3f, 12f); out.lineTo(9.9f, 9.9f); out.close()
+            }
+            SettingsIcon.COMPASS -> {
+                out.addCircle(12f, 12f, 9f, Path.Direction.CW)
+                out.moveTo(16.2f, 7.8f)
+                out.lineTo(14.1f, 14.1f)
+                out.lineTo(7.8f, 16.2f)
+                out.lineTo(9.9f, 9.9f)
+                out.close()
             }
         }
     }

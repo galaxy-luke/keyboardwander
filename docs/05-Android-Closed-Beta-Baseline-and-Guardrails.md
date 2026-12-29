@@ -1,7 +1,7 @@
 # Android 封測期工程基線、版本矩陣、架構內購與防回歸百科
 
 > **文件定位**：本文件為 **鍵盤漫遊（Keyboard-Wander）** 在 **Android Google Play 封閉測試（Closed Testing）** 階段的單一完整參考手冊，涵蓋版本號與依賴矩陣、三行程架構、跨行程契約與 Play Billing 內購（加購／自願贊助）規格、資料資產清冊、已實作功能、工程與資安紅線、專案進度漂移，以及歷史已修 Bug、系統衝突與防復發守則。
-> **使用原則**：凡未來提交任何新功能、修改建置／依賴／IPC／UI，或進行除錯時，必先參照本文件與 [AGENTS.md](../AGENTS.md)，嚴防重複踩雷或破壞物理隔離紅線。（最新基線：`v1.5.63 / versionCode 142 / Prefs schema 30`，含 `ABI v7` / `EncryptedUserDb v3` / 9 層統一權重 `CompositeLanguageModel` / 純文字外部個人字典匯入 [07-External-Dictionary-Format-Spec.md](./07-External-Dictionary-Format-Spec.md) / 新手引導卡片精靈 [09-Post-Install-Onboarding-Card-Wizard.md](./09-Post-Install-Onboarding-Card-Wizard.md) / 光學字心與分排觸控補償 [10-Dev-Touch-Lab-and-Ergonomic-Touch-Bias.md](./10-Dev-Touch-Lab-and-Ergonomic-Touch-Bias.md)，Phase 1–3D 強化詳見 [06-System-Hardening-Architecture-and-Progress.md](./06-System-Hardening-Architecture-and-Progress.md)）
+> **使用原則**：凡未來提交任何新功能、修改建置／依賴／IPC／UI，或進行除錯時，必先參照本文件與 [AGENTS.md](../AGENTS.md)，嚴防重複踩雷或破壞物理隔離紅線。（最新基線：`v1.5.64 / versionCode 143 / Prefs schema 30`，含 `ABI v7` / `EncryptedUserDb v3` / 9 層統一權重 `CompositeLanguageModel` / 純文字外部個人字典匯入 [07-External-Dictionary-Format-Spec.md](./07-External-Dictionary-Format-Spec.md) / 新手引導卡片精靈 [09-Post-Install-Onboarding-Card-Wizard.md](./09-Post-Install-Onboarding-Card-Wizard.md) / 光學字心與分排觸控補償 [10-Dev-Touch-Lab-and-Ergonomic-Touch-Bias.md](./10-Dev-Touch-Lab-and-Ergonomic-Touch-Bias.md)，Phase 1–3D 強化詳見 [06-System-Hardening-Architecture-and-Progress.md](./06-System-Hardening-Architecture-and-Progress.md)）
 
 ---
 
@@ -11,9 +11,9 @@
 | :--- | :--- |
 | **適用階段** | Android Google Play 封閉測試（Closed Testing Baseline） |
 | **快照日期** | `2026-12-29` |
-| **Git 基準版本** | `v1.5.63 / 142`（`v1.4.21 / 78` 以後之 Phase 1–3D 系統強化與審查修復見 [06-System-Hardening-Architecture-and-Progress.md](./06-System-Hardening-Architecture-and-Progress.md)） |
+| **Git 基準版本** | `v1.5.64 / 143`（`v1.4.21 / 78` 以後之 Phase 1–3D 系統強化與審查修復見 [06-System-Hardening-Architecture-and-Progress.md](./06-System-Hardening-Architecture-and-Progress.md)） |
 | **套件識別碼（永久鎖定）** | `com.keyboardwander.ime` |
-| **現行版號** | `versionName = "1.5.63"` ／ `versionCode = 142` |
+| **現行版號** | `versionName = "1.5.64"` ／ `versionCode = 143` |
 | **Store Listing 應用程式名稱** | 繁中 `鍵盤漫遊 Keyboard-Wander 隱私輸入法`｜英文 `Keyboard-Wander` |
 | **Store 類別與分級** | 工具（Tools）｜普遍級（Everyone / IARC 3+） |
 | **官網與更新總機** | `https://keyboardwander.kiliancraft.com`（隱私 `/privacy`、條款 `/terms`、聯絡 `/#contact`、更新清單 `/manifest.json`） |
@@ -27,7 +27,7 @@
 | :--- | :--- | :--- | :--- |
 | **早期開發期** | `FongKey` | `com.fongkey.ime` / `.fongkeybak` | `v0.6.0`（`5380a21`）～ `v1.3.0-android-release-ready`（`c704de7`） |
 | **過渡更名期** | `FengKey`（風之鍵盤） | `com.fengkey.ime` / `feng543-workshop.com` | `v1.3.0-fengkey-launch`（`2b89f09`） |
-| **現行永久鎖定** | **`Keyboard-Wander`（鍵盤漫遊）** | **`com.keyboardwander.ime`** / **`.keyboardwanderbak`** / **`keyboardwander.kiliancraft.com`** | `43373b0` 起至今 **`v1.5.63 (142)`** |
+| **現行永久鎖定** | **`Keyboard-Wander`（鍵盤漫遊）** | **`com.keyboardwander.ime`** / **`.keyboardwanderbak`** / **`keyboardwander.kiliancraft.com`** | `43373b0` 起至今 **`v1.5.64 (143)`** |
 
 ---
 
@@ -121,6 +121,7 @@
 | **安全點陣圖包入版＋1 MB 上限** | `140` | `1.5.61` | 像素白板內建圖包改為 **100% 原創／公有領域 40 款安全雙寬度動畫**（`safe-v1.kwpixel.json`，移除舊版含 `zelda_triforce` 之 `classic-v1` 內建資產並禁止 `warn`/`risk` 商標與角色入版）、寬版場景貼邊滿幅渲染、圖包安全上限升至 `1 MiB`（`1,048,576 B`），並同步維運後台 D1 `safety_tier` 三層分類控管。 |
 | **手寫筆畫 10 色色塊＋預設主題亮色** | `141` | `1.5.62` | 手寫筆畫顏色擴充為 **10 色**（`2×5` 色塊卡片＋目前色徽章＋即時筆跡波形預覽），預設由舊版紫紅改為 **`主題亮色`**（`Prefs schema 29`，遷移舊預設 `1 → 2` 並統一 `resolveHandwritingInkColor` 於半螢幕手寫板、全螢幕疊層與設定頁）。 |
 | **統一 WYSIWYG 上下滑手勢＋設定頁浮動字卡搜尋** | `142` | `1.5.63` | 全鍵盤統一「右上＝上滑、右下＝下滑、長按＝多選」規則：注音單角數字鍵 `ㄅ¹..ㄢ⁰` 與所有單角符號鍵全面支援上滑並保留寬容下滑；英文鍵盤（含密碼盤）預設啟用右上反向大小寫（柔和次色上滑）＋右下數字／符號（清晰主色下滑）（`Prefs schema 30`），修復倚天／許氏 26 重複角標；設定頁新增左下角 3.5 秒自動淡化至 `20%` 不透明度（硬底線）之浮動搜尋膠囊與人性化 6 大類階層字卡 Modal（頂部 7 項最常找＋WCAG AA 彩卡＋`ViewOverlay` 精準落地亮框＋API 37 `displayCutout`／預測返回與 API 28–29 IME 自動避讓）。 |
+| **設定頁「帶我去」一題一頁問答導覽升級** | `143` | `1.5.64` | 將設定頁左下角浮動鈕更名為 **「帶我去」**（原生向量指南針 `SettingsIcon.COMPASS`，符合 §5.3 De-Emojification）並將閒置可見度調升至 **80%**（`FAB_IDLE_ALPHA = 0.80f`）；彈出層改為**固定高對比淺色紙卡**＋加深遮罩（深色主題一眼區隔），採 **「一題一頁、最多 3 步、每頁最多 6 張大卡」** 連小朋友都看得懂的白話問答樹（移除令人猶豫的雙層常用＋分類），補齊全部 Step 3 單行說明、API 37 內容自適應高度與 RTL 左下挖孔避讓、TalkBack 背景遮蔽與焦點朗讀、修復「關聯字卡自動收合」／「空白區智慧邊界感應」徽章對應與 `ViewOverlay` 釋放洩漏。 |
 | **VAD 前滾動與CTC修正** | `72` | `1.4.15` | 恢復 `300 ms` pre-roll、移除 CTC 重複裁切並加速 Silero VAD 起音偵測（`5fed1c2`）。 |
 | **快取解耦與效能優化** | `73` | `1.4.16` | 快取已解鎖 DB／KeyStore／IPC 控制碼、解耦執行緒池、修復 `KeyFeedbackPlayer` 與 CTC 標點同音字（`cd4f0b1`）。 |
 | **VAD/ORT 執行緒調優** | `74` | `1.4.17` | 移除永久預覽黑名單、收緊 VAD 切塊、動態縮放 ORT 執行緒並將 `VoiceBarView` 限幀至 `30 FPS`（`df6d297`）。 |

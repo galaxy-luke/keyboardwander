@@ -396,6 +396,16 @@ class SettingsActivity : Activity() {
             prefsProvider = { prefs },
             onSelectTarget = { target -> executeSearchJump(target) },
             onModalVisibilityChanged = { isOpen ->
+                mainScrollView.importantForAccessibility = if (isOpen) {
+                    View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                } else {
+                    View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+                }
+                undoBanner.importantForAccessibility = if (isOpen) {
+                    View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                } else {
+                    View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+                }
                 if (isOpen) {
                     registerSearchBackCallback()
                 } else {
@@ -512,7 +522,7 @@ class SettingsActivity : Activity() {
                 SettingsSearchModalState(
                     isOpen = true,
                     selectedCategoryId = savedInstanceState.getString(STATE_SEARCH_CAT),
-                    expandedBranchId = savedInstanceState.getString(STATE_SEARCH_BRANCH),
+                    selectedBranchId = savedInstanceState.getString(STATE_SEARCH_BRANCH),
                 ),
             )
         }
@@ -545,7 +555,7 @@ class SettingsActivity : Activity() {
             val st = srch.exportState()
             outState.putBoolean(STATE_SEARCH_OPEN, true)
             outState.putString(STATE_SEARCH_CAT, st.selectedCategoryId)
-            outState.putString(STATE_SEARCH_BRANCH, st.expandedBranchId)
+            outState.putString(STATE_SEARCH_BRANCH, st.selectedBranchId)
         }
     }
 
@@ -604,6 +614,7 @@ class SettingsActivity : Activity() {
                         applyThemeToActivity(resolved)
                     } else {
                         renderVisibleTab()
+                        searchOverlay?.refreshIfOpen()
                     }
                 }
                 prefsLoadedInResume = true

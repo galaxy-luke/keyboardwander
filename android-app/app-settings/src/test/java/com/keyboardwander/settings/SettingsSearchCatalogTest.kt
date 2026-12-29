@@ -11,22 +11,27 @@ import org.junit.Test
 class SettingsSearchCatalogTest {
 
     @Test
-    fun catalogHasExactlySixBalancedCategoriesAndValidUniqueRoutes() {
+    fun catalogHasSixStepOneAnswersBoundedDepthPlainHintsAndValidUniqueRoutes() {
         assertEquals(6, SettingsSearchCatalog.categories.size)
-        assertEquals(7, SettingsSearchCatalog.quickShortcuts.size)
+        assertTrue(SettingsSearchCatalog.categories.size <= SettingsSearchCatalog.MAX_ANSWERS_PER_PAGE)
+        assertEquals("帶我去", SettingsSearchCatalog.FAB_LABEL)
+        assertEquals(SettingsIcon.COMPASS, SettingsSearchCatalog.FAB_ICON)
+        assertTrue(SettingsSearchCatalog.HOME_QUESTION.isNotBlank())
+        assertTrue(SettingsSearchCatalog.HOME_HINT.isNotBlank())
 
         val seenIds = HashSet<String>()
-        for (shortcut in SettingsSearchCatalog.quickShortcuts) {
-            assertTrue("Duplicate shortcut id: ${shortcut.id}", seenIds.add(shortcut.id))
-            assertTrue(shortcut.label.isNotBlank())
-            assertValidTarget(shortcut.target)
-        }
-
         for (cat in SettingsSearchCatalog.categories) {
             assertTrue("Duplicate category id: ${cat.id}", seenIds.add(cat.id))
             assertTrue(cat.title.isNotBlank())
+            assertTrue("Step 1 title too long (${cat.title})", cat.title.length <= 6)
             assertTrue(cat.subtitle.isNotBlank())
+            assertTrue("Category ${cat.id} must have a Step 2 question", cat.question.isNotBlank())
             assertTrue("Category ${cat.id} must have branches", cat.branches.isNotEmpty())
+            assertTrue(
+                "Category ${cat.id} has ${cat.branches.size} answers (> ${SettingsSearchCatalog.MAX_ANSWERS_PER_PAGE})",
+                cat.branches.size <= SettingsSearchCatalog.MAX_ANSWERS_PER_PAGE,
+            )
+
             for (br in cat.branches) {
                 assertTrue("Duplicate branch id: ${br.id}", seenIds.add(br.id))
                 assertTrue(br.label.isNotBlank())
@@ -34,10 +39,21 @@ class SettingsSearchCatalogTest {
                 val hasDirect = br.directTarget != null
                 val hasLeaves = br.leaves.isNotEmpty()
                 assertTrue("Branch ${br.id} must have either directTarget or leaves", hasDirect xor hasLeaves)
+                if (hasLeaves) {
+                    assertTrue(
+                        "Branch ${br.id} with leaves must declare a Step 3 question",
+                        !br.question.isNullOrBlank(),
+                    )
+                    assertTrue(
+                        "Branch ${br.id} has ${br.leaves.size} answers (> ${SettingsSearchCatalog.MAX_ANSWERS_PER_PAGE})",
+                        br.leaves.size <= SettingsSearchCatalog.MAX_ANSWERS_PER_PAGE,
+                    )
+                }
                 br.directTarget?.let { assertValidTarget(it) }
                 for (leaf in br.leaves) {
                     assertTrue("Duplicate leaf id: ${leaf.id}", seenIds.add(leaf.id))
                     assertTrue(leaf.label.isNotBlank())
+                    assertTrue("Leaf ${leaf.id} must have a plain-language hint", leaf.hint.isNotBlank())
                     assertValidTarget(leaf.target)
                 }
             }
@@ -74,50 +90,58 @@ class SettingsSearchCatalogTest {
     }
 
     @Test
-    fun fabIdleAlphaRespectsMinimum20PercentFloor() {
-        assertEquals(0.20f, SettingsSearchCatalog.FAB_IDLE_ALPHA, 0.0001f)
-        assertTrue("Idle alpha must never drop below 20%", SettingsSearchCatalog.FAB_IDLE_ALPHA >= 0.20f)
+    fun fabIdleAlphaIs80PercentVisible() {
+        assertEquals(0.80f, SettingsSearchCatalog.FAB_IDLE_ALPHA, 0.0001f)
+        assertTrue("Idle alpha must stay clearly visible (>= 0.80)", SettingsSearchCatalog.FAB_IDLE_ALPHA >= 0.80f)
         assertTrue("Idle delay must be positive", SettingsSearchCatalog.FAB_IDLE_DELAY_MS >= 2000L)
         assertEquals(1.0f, SettingsSearchCatalog.FAB_ACTIVE_ALPHA, 0.0001f)
     }
 
     @Test
-    fun modalStateMachineTransitionsAndBackStackWorkCleanly() {
+    fun modalStateMachineNavigatesThreeStepsAndBackStackCleanly() {
         val initial = SettingsSearchModalState()
         assertFalse(initial.isOpen)
+        assertEquals(1, initial.step)
         assertFalse(initial.handleBack().second)
 
-        val opened = initial.open()
-        assertTrue(opened.isOpen)
-        assertNull(opened.selectedCategoryId)
-        assertNull(opened.expandedBranchId)
+        val step1 = initial.open()
+        assertTrue(step1.isOpen)
+        assertEquals(1, step1.step)
+        assertNull(step1.selectedCategoryId)
+        assertNull(step1.selectedBranchId)
+        assertEquals(step1, step1.selectBranch("br_visual_details"))
 
-        val inColor = opened.selectCategory("color_look")
-        assertEquals("color_look", inColor.selectedCategoryId)
-        assertNull(inColor.expandedBranchId)
+        val step2 = step1.selectCategory("color_look")
+        assertEquals(2, step2.step)
+        assertEquals("color_look", step2.selectedCategoryId)
+        assertNull(step2.selectedBranchId)
 
-        val expanded = inColor.toggleBranch("br_visual_details")
-        assertEquals("br_visual_details", expanded.expandedBranchId)
+        val step3 = step2.selectBranch("br_visual_details")
+        assertEquals(3, step3.step)
+        assertEquals("color_look", step3.selectedCategoryId)
+        assertEquals("br_visual_details", step3.selectedBranchId)
 
-        // Tapping same branch collapses it; tapping another switches cleanly
-        assertNull(expanded.toggleBranch("br_visual_details").expandedBranchId)
-        assertEquals("br_other", expanded.toggleBranch("br_other").expandedBranchId)
-
-        // First Back from L2 returns to Home (not closing modal yet)
-        val (afterBack1, consumed1) = expanded.handleBack()
+        val (backTo2, consumed1) = step3.handleBack()
         assertTrue(consumed1)
-        assertTrue(afterBack1.isOpen)
-        assertNull(afterBack1.selectedCategoryId)
-        assertNull(afterBack1.expandedBranchId)
+        assertTrue(backTo2.isOpen)
+        assertEquals(2, backTo2.step)
+        assertEquals("color_look", backTo2.selectedCategoryId)
+        assertNull(backTo2.selectedBranchId)
 
-        // Second Back from Home closes modal cleanly
-        val (afterBack2, consumed2) = afterBack1.handleBack()
+        val (backTo1, consumed2) = backTo2.handleBack()
         assertTrue(consumed2)
-        assertFalse(afterBack2.isOpen)
+        assertTrue(backTo1.isOpen)
+        assertEquals(1, backTo1.step)
+        assertNull(backTo1.selectedCategoryId)
+        assertNull(backTo1.selectedBranchId)
+
+        val (closed, consumed3) = backTo1.handleBack()
+        assertTrue(consumed3)
+        assertFalse(closed.isOpen)
     }
 
     @Test
-    fun liveStatusBadgesReflectCurrentPreferencesAccurately() {
+    fun liveStatusBadgesReflectExactTargetPreferences() {
         val defaultPrefs = KeyboardWanderPrefs()
         assertEquals("跟隨系統", SettingsSearchCatalog.themeBadge(defaultPrefs))
         assertEquals("大千 41", SettingsSearchCatalog.zhInputModeBadge(defaultPrefs))
@@ -141,25 +165,69 @@ class SettingsSearchCatalogTest {
         assertEquals("震＋音", SettingsSearchCatalog.hapticAndSoundBadge(customPrefs))
         assertEquals("單角", SettingsSearchCatalog.englishFlickBadge(customPrefs))
         assertEquals("溫和", SettingsSearchCatalog.repairLevelBadge(customPrefs))
+
+        // Regression guard: leaf_cand_bar tracks candidateAutoCollapse (not showCandidateBar)
+        val candLeaf = findLeaf("size_layout", "br_bars_numbers", "leaf_cand_bar")
+        assertEquals(
+            "關",
+            candLeaf.liveBadge?.invoke(defaultPrefs.copy(showCandidateBar = true, candidateAutoCollapse = false)),
+        )
+        assertEquals(
+            "開",
+            candLeaf.liveBadge?.invoke(defaultPrefs.copy(showCandidateBar = false, candidateAutoCollapse = true)),
+        )
+
+        // Regression guard: leaf_gap_sensing tracks keyGapBoundarySensing boolean (not keyGapDp)
+        val gapLeaf = findLeaf("gesture_sound", "br_touch_accuracy", "leaf_gap_sensing")
+        assertEquals("開", gapLeaf.liveBadge?.invoke(defaultPrefs.copy(keyGapBoundarySensing = true)))
+        assertEquals("關", gapLeaf.liveBadge?.invoke(defaultPrefs.copy(keyGapBoundarySensing = false)))
+
+        // Regression guard: leaf_perf_pqc uses plain-language label instead of "HUD" jargon
+        val perfLeaf = findLeaf("vault_other", "br_help_more", "leaf_perf_pqc")
+        assertEquals("效能顯示開", perfLeaf.liveBadge?.invoke(defaultPrefs.copy(debugPerfHudEnabled = true)))
+        assertNull(perfLeaf.liveBadge?.invoke(defaultPrefs.copy(debugPerfHudEnabled = false)))
     }
 
     @Test
-    fun searchAccentPalettesPassWcagAaContrastInLightAndDarkModes() {
+    fun lightGuideSheetColorsAndAccentsPassWcagAaContrast() {
+        assertTrue(
+            "TEXT_PRIMARY on SHEET_BG",
+            contrastRatio(GuideSheetColors.TEXT_PRIMARY, GuideSheetColors.SHEET_BG) >= 4.5,
+        )
+        assertTrue(
+            "TEXT_SECONDARY on SHEET_BG",
+            contrastRatio(GuideSheetColors.TEXT_SECONDARY, GuideSheetColors.SHEET_BG) >= 4.5,
+        )
+        assertTrue(
+            "HOME_ACCENT on SHEET_BG",
+            contrastRatio(GuideSheetColors.HOME_ACCENT, GuideSheetColors.SHEET_BG) >= 4.5,
+        )
+        assertTrue(
+            "TEXT_PRIMARY on CARD_BG",
+            contrastRatio(GuideSheetColors.TEXT_PRIMARY, GuideSheetColors.CARD_BG) >= 4.5,
+        )
         for (accent in SearchAccent.values()) {
-            val lightBgRatio = contrastRatio(accent.lightInk, accent.lightBg)
-            val lightChipRatio = contrastRatio(accent.lightInk, accent.lightChipBg)
-            val lightDirectBtnRatio = contrastRatio(0xFFFFFFFF.toInt(), accent.lightInk)
-            assertTrue("${accent.name} lightInk on lightBg=$lightBgRatio < 4.5", lightBgRatio >= 4.5)
-            assertTrue("${accent.name} lightInk on lightChipBg=$lightChipRatio < 4.5", lightChipRatio >= 4.5)
-            assertTrue("${accent.name} white on lightInk=$lightDirectBtnRatio < 4.5", lightDirectBtnRatio >= 4.5)
-
-            val darkBgRatio = contrastRatio(accent.darkInk, accent.darkBg)
-            val darkChipRatio = contrastRatio(accent.darkInk, accent.darkChipBg)
-            val darkDirectBtnRatio = contrastRatio(0xFF0F172A.toInt(), accent.darkInk)
-            assertTrue("${accent.name} darkInk on darkBg=$darkBgRatio < 4.5", darkBgRatio >= 4.5)
-            assertTrue("${accent.name} darkInk on darkChipBg=$darkChipRatio < 4.5", darkChipRatio >= 4.5)
-            assertTrue("${accent.name} slate on darkInk=$darkDirectBtnRatio < 4.5", darkDirectBtnRatio >= 4.5)
+            val bgRatio = contrastRatio(accent.ink, accent.bg)
+            val chipRatio = contrastRatio(accent.ink, accent.chipBg)
+            val directBtnRatio = contrastRatio(0xFFFFFFFF.toInt(), accent.ink)
+            val primaryOnBgRatio = contrastRatio(GuideSheetColors.TEXT_PRIMARY, accent.bg)
+            val secondaryOnBgRatio = contrastRatio(GuideSheetColors.TEXT_SECONDARY, accent.bg)
+            assertTrue("${accent.name} ink on bg=$bgRatio < 4.5", bgRatio >= 4.5)
+            assertTrue("${accent.name} ink on chipBg=$chipRatio < 4.5", chipRatio >= 4.5)
+            assertTrue("${accent.name} white on ink=$directBtnRatio < 4.5", directBtnRatio >= 4.5)
+            assertTrue("${accent.name} primary on bg=$primaryOnBgRatio < 4.5", primaryOnBgRatio >= 4.5)
+            assertTrue("${accent.name} secondary on bg=$secondaryOnBgRatio < 4.5", secondaryOnBgRatio >= 4.5)
         }
+    }
+
+    private fun findLeaf(catId: String, branchId: String, leafId: String): SearchLeaf {
+        val cat = SettingsSearchCatalog.categoryById(catId)
+        assertNotNull(cat)
+        val br = SettingsSearchCatalog.branchById(cat, branchId)
+        assertNotNull(br)
+        val leaf = br!!.leaves.firstOrNull { it.id == leafId }
+        assertNotNull(leaf)
+        return leaf!!
     }
 
     private fun contrastRatio(fg: Int, bg: Int): Double {
