@@ -120,6 +120,7 @@ class PixelKeycapRenderer(
     @Volatile private var activeItem: PixelItem? = null
     @Volatile private var activeGrid: PixelGridVariant? = null
     @Volatile private var activeDurationMs: Long = 2200L
+    @Volatile private var activeHoldFreezeMs: Long = -1L
     @Volatile private var persistentMode: Boolean = false
     @Volatile private var startedAtMs: Long = 0L
 
@@ -129,6 +130,7 @@ class PixelKeycapRenderer(
     @Volatile private var pendingItem: PixelItem? = null
     @Volatile private var pendingGrid: PixelGridVariant? = null
     @Volatile private var pendingDurationMs: Long = 2200L
+    @Volatile private var pendingHoldFreezeMs: Long = -1L
     @Volatile private var pendingPersistent: Boolean = false
 
     // Zero-PII numeric telemetry counters (primitive fields -> 0 allocations in onDraw)
@@ -160,6 +162,13 @@ class PixelKeycapRenderer(
     ) {
         val targetGrid = item.resolveGrid(isEnglishSpace)
         val targetPersistent = durationOverrideMs == PixelBoardLimits.PERSISTENT_DURATION_MS
+        val isAutoCloseMode = !targetPersistent &&
+            durationOverrideMs !in PixelBoardLimits.MIN_DURATION_MS..PixelBoardLimits.MAX_DURATION_MS
+        val targetHoldFreezeMs = if (isAutoCloseMode) {
+            computeAutoCloseHoldFreezeMs(item, targetGrid)
+        } else {
+            -1L
+        }
         val targetDurationMs = if (targetPersistent) {
             Long.MAX_VALUE
         } else if (durationOverrideMs in PixelBoardLimits.MIN_DURATION_MS..PixelBoardLimits.MAX_DURATION_MS) {
@@ -183,6 +192,7 @@ class PixelKeycapRenderer(
             activeGrid = targetGrid
             persistentMode = targetPersistent
             activeDurationMs = targetDurationMs
+            activeHoldFreezeMs = targetHoldFreezeMs
             startedAtMs = nowUptimeMs
             return
         }
@@ -192,6 +202,7 @@ class PixelKeycapRenderer(
         pendingGrid = targetGrid
         pendingPersistent = targetPersistent
         pendingDurationMs = targetDurationMs
+        pendingHoldFreezeMs = targetHoldFreezeMs
         if (closingOverrideMs <= 0L) {
             closingOverrideMs = CHANNEL_SWITCH_CLOSE_MS
             closingStartedAtMs = nowUptimeMs
@@ -204,6 +215,7 @@ class PixelKeycapRenderer(
         pendingGrid = null
         pendingPersistent = false
         pendingDurationMs = 2200L
+        pendingHoldFreezeMs = -1L
     }
 
     private fun promotePendingIfDue(nowUptimeMs: Long): Boolean {
@@ -220,6 +232,7 @@ class PixelKeycapRenderer(
             activeGrid = nextGrid
             persistentMode = pendingPersistent
             activeDurationMs = pendingDurationMs
+            activeHoldFreezeMs = pendingHoldFreezeMs
             startedAtMs = nowUptimeMs
             clearPending()
             return true
@@ -350,15 +363,20 @@ class PixelKeycapRenderer(
         if (elapsed < openTotal || remaining <= closeTotal) {
             return CRT_TICK_MS.coerceAtMost(remaining.coerceAtLeast(12L))
         }
+        val untilClose = remaining - closeTotal
+        val holdFreezeAt = activeHoldFreezeMs
+        val steadyElapsed = (elapsed - openTotal).coerceAtLeast(0L)
+        if (holdFreezeAt >= 0L && steadyElapsed >= holdFreezeAt) {
+            return untilClose.coerceAtLeast(16L)
+        }
         val camMoving = hasCamera && (
-            item.camera!!.loop || (elapsed - openTotal) < item.camera.keyframes.last().atMs.toLong()
+            item.camera!!.loop || steadyElapsed < item.camera.keyframes.last().atMs.toLong()
             )
         val frameStep = if (camMoving) {
             CAMERA_TICK_MS
         } else {
             (1000L / item.fps.coerceAtLeast(1)).coerceIn(80L, 1000L)
         }
-        val untilClose = remaining - closeTotal
         return frameStep.coerceAtMost(untilClose.coerceAtLeast(16L))
     }
 
@@ -395,7 +413,10 @@ class PixelKeycapRenderer(
             val elapsedMs = (nowUptimeMs - startedAtMs).coerceAtLeast(0L)
             val openTotal = if (persistentMode) OPEN_TOTAL_MS else openDurationFor(activeDurationMs)
             val steadyElapsed = (elapsedMs - openTotal).coerceAtLeast(0L)
-            fillCameraState(item.camera, steadyElapsed, scratchState)
+            val holdFreezeAt = activeHoldFreezeMs
+            val inAutoCloseHold = !persistentMode && holdFreezeAt >= 0L && steadyElapsed >= holdFreezeAt
+            val camElapsed = if (inAutoCloseHold) holdFreezeAt else steadyElapsed
+            fillCameraState(item.camera, camElapsed, scratchState, forceNoLoop = inAutoCloseHold)
             fillFrameState(
                 elapsedMs = elapsedMs,
                 durationMs = activeDurationMs,
@@ -403,6 +424,7 @@ class PixelKeycapRenderer(
                 frameCount = grid.frames.size,
                 loop = item.loop,
                 persistent = persistentMode,
+                holdFreezeAtSteadyMs = if (persistentMode) -1L else holdFreezeAt,
                 out = scratchState,
             )
         }
@@ -675,8 +697,8 @@ class PixelKeycapRenderer(
         const val OPEN_DOT_MS = 45L
         const val OPEN_LINE_MS = 85L
         const val OPEN_EXPAND_MS = 100L
-        const val OPEN_TOTAL_MS = OPEN_DOT_MS + OPEN_LINE_MS + OPEN_EXPAND_MS
-        const val HOLD_AFTER_PLAY_MS = 1_000L // 230ms
+        const val OPEN_TOTAL_MS = OPEN_DOT_MS + OPEN_LINE_MS + OPEN_EXPAND_MS // 230ms
+        const val HOLD_AFTER_PLAY_MS = 1_000L // 1s hold on final frame before CRT auto-close
 
         const val CLOSE_LINE_MS = 100L
         const val CLOSE_DOT_SHRINK_MS = 80L
@@ -702,6 +724,7 @@ class PixelKeycapRenderer(
             camera: PixelCameraSpec?,
             steadyElapsedMs: Long,
             out: MutableFrameState,
+            forceNoLoop: Boolean = false,
         ) {
             if (camera == null || camera.keyframes.isEmpty()) {
                 out.camCx = 0.5f
@@ -719,7 +742,7 @@ class PixelKeycapRenderer(
             val totalSpan = kfs.last().atMs.toLong()
             val tMs = when {
                 totalSpan <= 0L -> 0L
-                camera.loop -> steadyElapsedMs.coerceAtLeast(0L) % totalSpan
+                camera.loop && !forceNoLoop -> steadyElapsedMs.coerceAtLeast(0L) % totalSpan
                 else -> steadyElapsedMs.coerceIn(0L, totalSpan)
             }
             if (tMs <= kfs.first().atMs.toLong()) {
@@ -826,6 +849,7 @@ class PixelKeycapRenderer(
             frameCount: Int,
             loop: Boolean,
             persistent: Boolean,
+            holdFreezeAtSteadyMs: Long = -1L,
             out: MutableFrameState,
         ): Boolean {
             if (frameCount <= 0 || elapsedMs < 0L) return false
@@ -836,11 +860,16 @@ class PixelKeycapRenderer(
             val openTotal = if (persistent) OPEN_TOTAL_MS else openDurationFor(durationMs)
             val closeTotal = if (persistent) 0L else closeDurationFor(durationMs)
             val steadyElapsed = (elapsedMs - openTotal).coerceAtLeast(0L)
-            val rawFrame = steadyElapsed * safeFps / 1000L
-            val frameIndex = if (loop) {
-                (rawFrame % frameCount).toInt()
+            val frameIndex = if (!persistent && holdFreezeAtSteadyMs >= 0L && steadyElapsed >= holdFreezeAtSteadyMs) {
+                // Freeze cleanly on the final frame during the post-playback hold & CRT close, even if loop = true.
+                frameCount - 1
             } else {
-                rawFrame.toInt().coerceAtMost(frameCount - 1)
+                val rawFrame = steadyElapsed * safeFps / 1000L
+                if (loop) {
+                    (rawFrame % frameCount).toInt()
+                } else {
+                    rawFrame.toInt().coerceAtMost(frameCount - 1)
+                }
             }
 
             // 1. CRT Power-On: Dot -> Horizontal Line -> Full Screen Expand
@@ -915,13 +944,13 @@ class PixelKeycapRenderer(
         }
 
         /**
-         * Computes auto-close duration so the artwork finishes playing all frames AND any camera pan,
-         * holds on the final frame for [HOLD_AFTER_PLAY_MS] (1s), then runs CRT TV shutdown.
+         * Returns the steady-playback duration after which auto-close mode freezes on the final frame
+         * for [HOLD_AFTER_PLAY_MS], or `-1L` for single-frame static artwork without camera motion
+         * (whose display length is defined directly by `item.durationMs`).
          */
-        fun computeAutoCloseDurationMs(
+        fun computeAutoCloseHoldFreezeMs(
             item: PixelItem,
             grid: PixelGridVariant,
-            holdMs: Long = HOLD_AFTER_PLAY_MS,
         ): Long {
             val safeFps = item.fps.coerceAtLeast(1)
             val frameCount = grid.frames.size.coerceAtLeast(1)
@@ -933,8 +962,21 @@ class PixelKeycapRenderer(
                 ?.atMs
                 ?.toLong()
                 ?: 0L
-            val contentPlayMs = maxOf(framesMs, camMs)
-            val total = if (camMs <= 0L && frameCount <= 1) {
+            return if (camMs <= 0L && frameCount <= 1) -1L else maxOf(framesMs, camMs)
+        }
+
+        /**
+         * Computes auto-close duration so the artwork finishes playing all frames AND any camera pan,
+         * holds on the final frame for [HOLD_AFTER_PLAY_MS] (1s), then runs CRT TV shutdown.
+         * Single-frame static items without camera motion preserve `item.durationMs`.
+         */
+        fun computeAutoCloseDurationMs(
+            item: PixelItem,
+            grid: PixelGridVariant,
+            holdMs: Long = HOLD_AFTER_PLAY_MS,
+        ): Long {
+            val contentPlayMs = computeAutoCloseHoldFreezeMs(item, grid)
+            val total = if (contentPlayMs < 0L) {
                 item.durationMs.toLong()
             } else {
                 OPEN_TOTAL_MS + contentPlayMs + holdMs.coerceAtLeast(0L) + CLOSE_TOTAL_MS
@@ -952,9 +994,10 @@ class PixelKeycapRenderer(
             frameCount: Int,
             loop: Boolean,
             persistent: Boolean = false,
+            holdFreezeAtSteadyMs: Long = -1L,
         ): FrameState? {
             val out = MutableFrameState()
-            return if (fillFrameState(elapsedMs, durationMs, fps, frameCount, loop, persistent, out)) {
+            return if (fillFrameState(elapsedMs, durationMs, fps, frameCount, loop, persistent, holdFreezeAtSteadyMs, out)) {
                 out.toImmutable()
             } else {
                 null

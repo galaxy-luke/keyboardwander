@@ -8,6 +8,7 @@ import java.nio.file.attribute.BasicFileAttributes
 import java.util.concurrent.Executor
 import java.util.concurrent.ThreadLocalRandom
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Thread-safe, UI-thread-non-blocking coordinator for `:pixel-board`.
@@ -19,12 +20,31 @@ import java.util.concurrent.atomic.AtomicBoolean
  *  - Custom/pushed packs live in CE storage (`context.filesDir`) and are overlaid ONLY when
  *    `allowCustomPack = true` (Developer Mode); general users always load the fixed bundled safe pack only.
  */
-class PixelBoardController(
-    private val context: Context,
+class PixelBoardController internal constructor(
+    private val builtinJsonProvider: () -> String?,
+    private val customFileProvider: () -> File?,
     private val triggerRoll: () -> Boolean = {
         ThreadLocalRandom.current().nextInt(PixelBoardLimits.TRIGGER_PROBABILITY_DENOMINATOR) == 0
     },
 ) {
+    constructor(
+        context: Context,
+        triggerRoll: () -> Boolean = {
+            ThreadLocalRandom.current().nextInt(PixelBoardLimits.TRIGGER_PROBABILITY_DENOMINATOR) == 0
+        },
+    ) : this(
+        builtinJsonProvider = {
+            try {
+                context.assets.open(PixelBoardLimits.BUILTIN_ASSET_PATH).bufferedReader(Charsets.UTF_8).use {
+                    it.readText()
+                }
+            } catch (_: Throwable) {
+                null
+            }
+        },
+        customFileProvider = { PixelBoardController.customPackFile(context) },
+        triggerRoll = triggerRoll,
+    )
     data class PackStats(
         val loaded: Boolean = false,
         val itemCount: Int = 0,
@@ -50,20 +70,20 @@ class PixelBoardController(
 
     private val secretMatcher = PixelSecretCodeMatcher()
     private val loadInFlight = AtomicBoolean(false)
-    private val pendingReload = AtomicBoolean(false)
-    private val pendingAllowCustom = AtomicBoolean(false)
+    // Single atomic reload request state to avoid non-atomic (pendingReload, pendingAllowCustom) skew:
+    // 0 = none, 1 = reload safe-only, 2 = reload with custom pack allowed.
+    private val pendingReloadState = AtomicInteger(PENDING_NONE)
 
     @Volatile
-    private var snapshot: Snapshot = Snapshot(
-        stamp = null,
-        allowCustomPack = false,
-        hasLoadedBuiltin = false,
-        matcher = PixelTriggerMatcher(),
-    )
+    private var snapshot: Snapshot = EMPTY_SNAPSHOT
 
     fun preloadAsync(executor: Executor, allowCustomPack: Boolean = false) {
-        pendingAllowCustom.set(allowCustomPack)
-        pendingReload.set(true)
+        // Immediately revoke any in-memory custom pack snapshot when leaving Developer Mode
+        // so UI-thread matchCommitted() can NEVER transiently leak custom items while reloading.
+        if (!allowCustomPack && snapshot.allowCustomPack) {
+            snapshot = EMPTY_SNAPSHOT
+        }
+        pendingReloadState.set(if (allowCustomPack) PENDING_ALLOW_CUSTOM else PENDING_SAFE_ONLY)
         drainPreloadLoop(executor)
     }
 
@@ -73,12 +93,14 @@ class PixelBoardController(
         if (!loadInFlight.compareAndSet(false, true)) return
         executor.execute {
             try {
-                while (pendingReload.getAndSet(false)) {
-                    reloadBlocking(pendingAllowCustom.get())
+                while (true) {
+                    val req = pendingReloadState.getAndSet(PENDING_NONE)
+                    if (req == PENDING_NONE) break
+                    reloadBlocking(allowCustomPack = (req == PENDING_ALLOW_CUSTOM))
                 }
             } finally {
                 loadInFlight.set(false)
-                if (pendingReload.get()) {
+                if (pendingReloadState.get() != PENDING_NONE) {
                     drainPreloadLoop(executor)
                 }
             }
@@ -86,8 +108,8 @@ class PixelBoardController(
     }
 
     private fun reloadBlocking(allowCustomPack: Boolean) {
-        val customFile = customPackFile(context)
-        val curStamp = if (allowCustomPack) readFileStamp(customFile) else null
+        val customFile = if (allowCustomPack) customFileProvider() else null
+        val curStamp = if (allowCustomPack && customFile != null) readFileStamp(customFile) else null
         val prev = snapshot
         if (prev.hasLoadedBuiltin && prev.allowCustomPack == allowCustomPack && prev.stamp == curStamp) return
 
@@ -96,15 +118,15 @@ class PixelBoardController(
         var customLoaded = false
         // 1. Load bundled IP-safe starter pack (40 original/public-domain dual-width items; zero warn/risk assets)
         runCatching {
-            context.assets.open(PixelBoardLimits.BUILTIN_ASSET_PATH).bufferedReader(Charsets.UTF_8).use {
-                val raw = it.readText()
+            val raw = builtinJsonProvider()
+            if (raw != null) {
                 val res = PixelPackParser.parse(raw)
                 res.pack?.items?.forEach { item -> merged[item.id] = item }
                 if (res.pack != null) totalBytes += raw.toByteArray(Charsets.UTF_8).size.toLong()
             }
         }
         // 2. Overlay user/admin custom pack ONLY in Developer Mode when present & valid
-        if (allowCustomPack && curStamp != null && curStamp.sizeBytes <= PixelBoardLimits.MAX_PACK_BYTES) {
+        if (allowCustomPack && customFile != null && curStamp != null && curStamp.sizeBytes <= PixelBoardLimits.MAX_PACK_BYTES) {
             runCatching {
                 val raw = customFile.readText(Charsets.UTF_8)
                 val res = PixelPackParser.parse(raw)
@@ -146,10 +168,16 @@ class PixelBoardController(
     fun getPackStats(): PackStats = snapshot.stats
 
     /** Pure in-memory match — safe on the UI thread (zero filesystem or JSON calls). */
-    fun matchCommitted(tail: String, enabled: Boolean, blocked: Boolean): PixelItem? {
+    fun matchCommitted(
+        tail: String,
+        enabled: Boolean,
+        blocked: Boolean,
+        allowCustomPack: Boolean = false,
+    ): PixelItem? {
         if (!enabled || blocked) return null
         val snap = snapshot
         if (!snap.hasLoadedBuiltin) return null
+        if (!allowCustomPack && snap.allowCustomPack) return null
         return snap.matcher.matchTail(tail, blocked = false)
     }
 
@@ -171,6 +199,17 @@ class PixelBoardController(
     val secretPrefixDeleteCount: Int get() = secretMatcher.prefixDeleteCount
 
     companion object {
+        private const val PENDING_NONE = 0
+        private const val PENDING_SAFE_ONLY = 1
+        private const val PENDING_ALLOW_CUSTOM = 2
+
+        private val EMPTY_SNAPSHOT = Snapshot(
+            stamp = null,
+            allowCustomPack = false,
+            hasLoadedBuiltin = false,
+            matcher = PixelTriggerMatcher(),
+        )
+
         private fun readFileStamp(file: File): FileStamp? {
             if (!file.isFile) return null
             return runCatching {
@@ -190,7 +229,12 @@ class PixelBoardController(
         fun customPackFile(context: Context): File =
             File(ceDir(context), PixelBoardLimits.CUSTOM_PACK_FILE)
 
-        fun writeCustomPackAtomic(context: Context, rawJson: String): Boolean {
+        fun writeCustomPackAtomic(
+            context: Context,
+            rawJson: String,
+            shouldCommit: () -> Boolean = { true },
+        ): Boolean {
+            if (!shouldCommit()) return false
             val dir = ceDir(context)
             if (!dir.exists() && !dir.mkdirs()) return false
             val target = customPackFile(context)
@@ -201,7 +245,7 @@ class PixelBoardController(
                     fos.flush()
                     runCatching { fos.fd.sync() }
                 }
-                if (!tmp.renameTo(target)) {
+                if (!shouldCommit() || !tmp.renameTo(target)) {
                     runCatching { tmp.delete() }
                     false
                 } else {

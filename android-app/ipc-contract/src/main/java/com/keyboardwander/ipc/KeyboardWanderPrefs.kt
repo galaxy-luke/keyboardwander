@@ -594,6 +594,7 @@ data class KeyboardWanderPrefs(
             val migratedBiasLy = if (isLegacyErgonomicPreset) TOUCH_BIAS_PRESET_LEFT_Y else rawBiasLy
             val migratedBiasRx = if (isLegacyErgonomicPreset) TOUCH_BIAS_PRESET_RIGHT_X else rawBiasRx
             val migratedBiasRy = if (isLegacyErgonomicPreset) TOUCH_BIAS_PRESET_RIGHT_Y else rawBiasRy
+            val devUnlocked = p.getProperty("pixelBoardDevUnlocked")?.toBooleanStrictOrNull() ?: false
             return KeyboardWanderPrefs(
                 heightPercent = p.getProperty("heightPercent")?.toIntOrNull()?.coerceIn(75, 140) ?: 100,
                 fontScalePercent = p.getProperty("fontScalePercent")?.toIntOrNull()?.coerceIn(80, 140) ?: 100,
@@ -705,15 +706,12 @@ data class KeyboardWanderPrefs(
                 handwritingAutoCommitMs = p.getProperty("handwritingAutoCommitMs")?.toIntOrNull()?.coerceIn(400, 1600) ?: 700,
                 handwritingAdaptiveSpeed = p.getProperty("handwritingAdaptiveSpeed")?.toBooleanStrictOrNull() ?: true,
                 debugPerfHudEnabled = p.getProperty("debugPerfHudEnabled")?.toBooleanStrictOrNull() ?: false,
-                pixelBoardDevUnlocked = p.getProperty("pixelBoardDevUnlocked")?.toBooleanStrictOrNull() ?: false,
-                pixelBoardEnabled = run {
-                    val devUnlocked = p.getProperty("pixelBoardDevUnlocked")?.toBooleanStrictOrNull() ?: false
+                pixelBoardDevUnlocked = devUnlocked,
+                pixelBoardEnabled = if (schema < 32 && !devUnlocked) {
                     // Schema v32 enables the fixed bundled safe pixel board by default (25% independent chance) for general users.
-                    if (schema < 32 && !devUnlocked) {
-                        true
-                    } else {
-                        p.getProperty("pixelBoardEnabled")?.toBooleanStrictOrNull() ?: true
-                    }
+                    true
+                } else {
+                    p.getProperty("pixelBoardEnabled")?.toBooleanStrictOrNull() ?: true
                 },
                 pixelBoardPushEnabled = p.getProperty("pixelBoardPushEnabled")?.toBooleanStrictOrNull() ?: false,
                 pixelBoardDurationMs = p.getProperty("pixelBoardDurationMs")?.toIntOrNull()?.let { v ->

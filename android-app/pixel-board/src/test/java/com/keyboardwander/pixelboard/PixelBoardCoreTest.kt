@@ -11,7 +11,7 @@ import java.io.File
 class PixelBoardCoreTest {
 
     @Test
-    fun starterAssetContainsExactFortySafeItemsAndMatchesSharedSource() {
+    fun starterAssetContainsExactFortyOneSafeItemsAndMatchesSharedSource() {
         val asset = File("src/main/assets/${PixelBoardLimits.BUILTIN_ASSET_PATH}")
         assertTrue("Starter safe asset missing at ${asset.absolutePath}", asset.isFile)
         val shared = File("../../shared/pixel-board/packs/safe-v1.kwpixel.json")
@@ -20,8 +20,11 @@ class PixelBoardCoreTest {
         val parsed = PixelPackParser.parse(asset.readText(Charsets.UTF_8))
         assertNull(parsed.error, parsed.error)
         val pack = parsed.pack!!
-        assertEquals(40, pack.items.size)
+        assertEquals(41, pack.items.size)
         assertEquals("safe-v1", pack.packId)
+        val ally = pack.items.firstOrNull { it.id == "helpful_ally" }
+        assertNotNull("Expected helpful_ally item in safe-v1", ally)
+        assertTrue("Expected 亞修連 trigger on helpful_ally", ally!!.triggers.contains("亞修連"))
         val forbiddenIds = setOf(
             "lich_helm", "frostmourne", "azure_eyes",
             "nvidia_logo", "amd_logo", "gemini_logo", "claude_logo", "chatgpt_logo", "tsmc_logo",
@@ -475,22 +478,169 @@ class PixelBoardCoreTest {
     }
 
     @Test
-    fun displayProbabilityIsTwentyFivePercent() {
+    fun controllerDefaultTriggerRollIsIndependentTwentyFivePercent() {
         assertEquals(4, PixelBoardLimits.TRIGGER_PROBABILITY_DENOMINATOR)
+        assertEquals(25, PixelBoardLimits.TRIGGER_PROBABILITY_PERCENT)
+
+        // Exercise real PixelBoardController default triggerRoll directly (ThreadLocalRandom 1-in-4)
+        val defaultCtrl = PixelBoardController(
+            builtinJsonProvider = { null },
+            customFileProvider = { null },
+        )
         val sampleCount = 60_000
         var hits = 0
-        val rng = java.util.Random(42L)
+        var prevHit = false
+        var consecutiveHits = 0
         repeat(sampleCount) {
-            if (rng.nextInt(PixelBoardLimits.TRIGGER_PROBABILITY_DENOMINATOR) == 0) hits++
+            val h = defaultCtrl.rollDisplayChance()
+            if (h) {
+                hits++
+                if (prevHit) consecutiveHits++
+            }
+            prevHit = h
         }
         val ratio = hits.toDouble() / sampleCount.toDouble()
         assertTrue("Expected independent ~25% (0.25), got $ratio", ratio in 0.235..0.265)
+        assertTrue("Expected independent consecutive hits (~6.25%), got $consecutiveHits", consecutiveHits > 2_500)
 
-        // Independent roll gate verification (each call checks rng == 0, not a cyclic counter)
-        val sampleRolls = listOf(0, 0, 2, 1, 0, 3, 3, 0)
+        // Exercise injected triggerRoll gate via PixelBoardController.rollDisplayChance()
+        val seq = listOf(true, true, false, false, true, false, false, true)
         var idx = 0
-        val gate: () -> Boolean = { sampleRolls[idx++] == 0 }
-        val results = List(sampleRolls.size) { gate() }
-        assertEquals(listOf(true, true, false, false, true, false, false, true), results)
+        val injectedCtrl = PixelBoardController(
+            builtinJsonProvider = { null },
+            customFileProvider = { null },
+            triggerRoll = { seq[idx++] },
+        )
+        assertEquals(seq, List(seq.size) { injectedCtrl.rollDisplayChance() })
+    }
+
+    @Test
+    fun controllerLeavingDevModeImmediatelyRevokesCustomPackSnapshotWithoutLeak() {
+        val safeJson = """
+            {
+              "schema": "kw-pixel-v1",
+              "pack_id": "safe-test",
+              "version": "1.0.0",
+              "title": "Safe",
+              "items": [
+                {
+                  "id": "builtin_heart",
+                  "name": "Heart",
+                  "triggers": ["愛心"],
+                  "cols": 3,
+                  "rows": 3,
+                  "fps": 4,
+                  "duration_ms": 1800,
+                  "frames": [[".#.", "###", ".#."]]
+                }
+              ]
+            }
+        """.trimIndent()
+        val customJson = """
+            {
+              "schema": "kw-pixel-v1",
+              "pack_id": "custom-test",
+              "version": "1.0.0",
+              "title": "Custom",
+              "items": [
+                {
+                  "id": "dev_secret_item",
+                  "name": "Secret",
+                  "triggers": ["秘技"],
+                  "cols": 3,
+                  "rows": 3,
+                  "fps": 4,
+                  "duration_ms": 1800,
+                  "frames": [["#.#", ".#.", "#.#"]]
+                }
+              ]
+            }
+        """.trimIndent()
+        val tmpCustom = java.io.File.createTempFile("kw_custom_pixel_", ".json")
+        try {
+            tmpCustom.writeText(customJson, Charsets.UTF_8)
+            val directExec = java.util.concurrent.Executor { it.run() }
+            val ctrl = PixelBoardController(
+                builtinJsonProvider = { safeJson },
+                customFileProvider = { tmpCustom },
+            )
+
+            // 1. Developer mode loads both builtin and custom pack
+            ctrl.preloadAsync(directExec, allowCustomPack = true)
+            assertTrue(ctrl.loadedWithCustomAllowed())
+            assertTrue(ctrl.getPackStats().hasCustomPack)
+            assertEquals("dev_secret_item", ctrl.matchCommitted("秘技", enabled = true, blocked = false, allowCustomPack = true)?.id)
+
+            // Even before preloadAsync runs, safe-only matchCommitted MUST refuse custom-loaded snapshot
+            assertNull(ctrl.matchCommitted("秘技", enabled = true, blocked = false, allowCustomPack = false))
+
+            // 2. Leaving dev mode queues async safe-only reload AND immediately revokes custom snapshot
+            val pendingJobs = ArrayDeque<Runnable>()
+            val deferredExec = java.util.concurrent.Executor { pendingJobs.addLast(it) }
+            ctrl.preloadAsync(deferredExec, allowCustomPack = false)
+            assertFalse("Stale custom snapshot must be cleared synchronously on dev-mode exit", ctrl.loadedWithCustomAllowed())
+            assertNull(ctrl.matchCommitted("秘技", enabled = true, blocked = false, allowCustomPack = false))
+            assertNull(ctrl.matchCommitted("秘技", enabled = true, blocked = false, allowCustomPack = true))
+
+            // 3. After background safe-only reload completes, only builtin safe items match
+            while (pendingJobs.isNotEmpty()) pendingJobs.removeFirst().run()
+            assertFalse(ctrl.loadedWithCustomAllowed())
+            assertFalse(ctrl.getPackStats().hasCustomPack)
+            assertEquals("builtin_heart", ctrl.matchCommitted("愛心", enabled = true, blocked = false, allowCustomPack = false)?.id)
+            assertNull(ctrl.matchCommitted("秘技", enabled = true, blocked = false, allowCustomPack = false))
+        } finally {
+            tmpCustom.delete()
+        }
+    }
+
+    @Test
+    fun autoCloseFreezesOnFinalFrameDuringOneSecondHoldEvenWhenLoopIsTrue() {
+        val frames = List(6) { PixelFrame(listOf("...", ".#.", "...")) }
+        val item = PixelItem(
+            id = "looping_custom",
+            name = "LoopingCustom",
+            category = "custom",
+            triggers = listOf("loop"),
+            cols = 3,
+            rows = 3,
+            fps = 5, // 6 frames / 5 fps = 1200ms
+            durationMs = 3000,
+            loop = true,
+            style = PixelRenderStyle.LCD_SQUARE,
+            frames = frames,
+            camera = null,
+        )
+        val grid = item.resolveGrid(isEnglishSpace = false)
+        val holdFreezeAt = PixelKeycapRenderer.computeAutoCloseHoldFreezeMs(item, grid)
+        val totalDuration = PixelKeycapRenderer.computeAutoCloseDurationMs(item, grid)
+        assertEquals(1200L, holdFreezeAt)
+        assertEquals(PixelKeycapRenderer.OPEN_TOTAL_MS + 1200L + 1000L + PixelKeycapRenderer.CLOSE_TOTAL_MS, totalDuration)
+
+        // During the 1-second hold window (steadyElapsed = 1400ms & 1900ms), frame MUST stay frozen at last frame (5),
+        // rather than wrapping back to frame 0/1 despite item.loop == true.
+        val holdMid = PixelKeycapRenderer.computeFrameState(
+            elapsedMs = PixelKeycapRenderer.OPEN_TOTAL_MS + 1400L,
+            durationMs = totalDuration,
+            fps = item.fps,
+            frameCount = frames.size,
+            loop = true,
+            persistent = false,
+            holdFreezeAtSteadyMs = holdFreezeAt,
+        )
+        assertNotNull(holdMid)
+        assertEquals(PixelKeycapRenderer.TransitionPhase.STEADY, holdMid!!.phase)
+        assertEquals(5, holdMid.frameIndex)
+
+        val holdLate = PixelKeycapRenderer.computeFrameState(
+            elapsedMs = PixelKeycapRenderer.OPEN_TOTAL_MS + 1900L,
+            durationMs = totalDuration,
+            fps = item.fps,
+            frameCount = frames.size,
+            loop = true,
+            persistent = false,
+            holdFreezeAtSteadyMs = holdFreezeAt,
+        )
+        assertNotNull(holdLate)
+        assertEquals(5, holdLate!!.frameIndex)
     }
 }

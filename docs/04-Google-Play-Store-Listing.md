@@ -35,20 +35,17 @@
   > • **AES-256 本地加密個人字典 ＆ 零帳號換機備份**：使用 SQLCipher + 硬體 KeyStore（StrongBox / TEE）加密；匯出 `.keyboardwanderbak` 採 Argon2id + XChaCha20-Poly1305 端對端加密（含個人自造詞）。
   > • **認證來源 ＋ 抗量子雙簽章核驗**：離線套件皆經 512-bit BLAKE3 / SHA-512 完整性雜湊與 Ed25519 ＋ NIST FIPS 204 ML-DSA-65 抗量子雙簽章驗證。
 
-### 本次版本更新日誌（What's New — `v1.5.68 / versionCode 147`）
+### 本次版本更新日誌（What's New — `v1.5.76 / versionCode 155`）
 
 **繁體中文（`zh-TW`，500 字內）**：
-> • 離線語音雙引擎全面升級（Apache-2.0，支援 OpenCC 自動轉台灣繁體）：
->   - 中階主力改為「X-ASR 中英主力 (~168 MB)」：體積減半、極速零幻覺，中英混說準度大幅提升並內建自動標點與英文大小寫。
->   - 旗艦多語改為「Qwen3-ASR 旗艦多語 (~941 MB)」：強化中英混說與多語／台語／粵語辨識（建議 12 GB+ RAM）。
-> • 升級後自動回收舊版語音模型空間，支援巢狀 tokenizer 檔案安全原子搬移與 512-bit 本機雙雜湊核驗。
-> • 延續 v1.5.67 觸控校正旋轉保存、外部詞庫防誤刪保護與雲端雙雜湊驗簽。
+> • 深度審查穩定度與併發安全硬化：強化背景資源快照隔離、下載寫入原子鎖定與自動收合末幀定格保護，提升長時間打字與模式切換的流暢度與可靠性。
+> • 延續 v1.5.72 候選字確認鬼影淡出 220 ms 手感優化、v1.5.71 台灣注音常用譯音字頻校正（薩 > 卅、阿薩斯／薩爾達等）與 v1.5.70 抗量子雙簽推播開通。
+> • 維持 v1.5.69 最新台灣原生詞庫／OpenCC 字典、抗量子核心（BLAKE3 1.8.9／libsodium 1.0.23／liboqs 0.17.0）及 v1.5.68 X-ASR／Qwen3-ASR 離線語音引擎。
 
 **English (`en-US`, 500 chars max)**:
-> • Major offline voice ASR upgrade (Apache-2.0, with automatic OpenCC Traditional Chinese conversion):
->   - Mid/default engine upgraded to X-ASR zh-en (~168 MB): half the size, ultra-fast zero-hallucination code-switching with built-in punctuation and casing.
->   - Flagship engine upgraded to Qwen3-ASR 0.6B (~941 MB): stronger zh-en code-switching plus multilingual/Taiwanese/Cantonese support (12 GB+ RAM recommended).
-> • Automatically reclaims retired voice packs and verifies nested tokenizer files with SHA-512 & BLAKE3-512.
+> • Deep code-review stability and concurrency hardening: tightened background asset snapshot isolation, atomic write cancellation guards, and animation hold-frame consistency for smoother everyday typing.
+> • Builds on v1.5.72 220 ms candidate-confirm feedback, v1.5.71 Taiwan Zhuyin transliteration frequency tuning, and v1.5.70 post-quantum dual-signed manifest verification.
+> • Retains v1.5.69 upgraded lexicon/OpenCC & post-quantum crypto stack plus v1.5.68 X-ASR/Qwen3-ASR offline voice engines.
 
 ### English (`en-US`)
 - **App Name**: `Keyboard-Wander`

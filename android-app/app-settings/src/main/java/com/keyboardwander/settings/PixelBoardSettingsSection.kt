@@ -62,6 +62,7 @@ class PixelBoardSettingsSection(
 
     @Volatile
     private var currentPrefs: KeyboardWanderPrefs = initialPrefs
+    private val pushSessionEpoch = java.util.concurrent.atomic.AtomicLong(0L)
     private var suppressSwitchCallback: Boolean = false
     private var cachedCustomSummary: String? = null
     private var summaryRequestSeq: Long = 0L
@@ -97,8 +98,9 @@ class PixelBoardSettingsSection(
             background = GradientDrawable().apply { cornerRadius = dp(12f).toFloat() }
         }
 
+        val chancePct = PixelBoardLimits.TRIGGER_PROBABILITY_PERCENT
         val descTv = TextView(activity).apply {
-            text = "開發者實驗面板（於數字鍵盤輸入 *7533967# 解鎖／切換）。一般使用者預設開啟內建 40 款 100% 原創／公有領域安全點陣動畫（每次命中關鍵字獨立 25% 機率觸發、播完停 1 秒關閉，不含商標或受保護角色 IP）。本面板之開關、雲端推播接收與 JSON 匯入皆僅限開發者模式；密碼框、裝甲態與隱身模式一律停用。"
+            text = "開發者實驗面板（於數字鍵盤輸入 *7533967# 解鎖／切換）。一般使用者預設開啟內建 41 款 100% 原創／公有領域安全點陣動畫（每次命中關鍵字獨立 $chancePct% 機率觸發、播完停 1 秒關閉，不含商標或受保護角色 IP）。本面板之開關、雲端推播接收與 JSON 匯入皆僅限開發者模式；密碼框、裝甲態與隱身模式一律停用。"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setLineSpacing(dp(2f).toFloat(), 1f)
             setPadding(0, 0, 0, dp(8f))
@@ -109,7 +111,7 @@ class PixelBoardSettingsSection(
             context = activity,
             parent = card,
             title = "啟用像素白板",
-            subtitle = "預設開啟；內建 40 款安全動畫（每次命中關鍵字獨立 25% 機率觸發）",
+            subtitle = "預設開啟；內建 41 款安全動畫（每次命中關鍵字獨立 $chancePct% 機率觸發）",
             initial = currentPrefs.pixelBoardEnabled,
             themeAppliers = themeAppliers,
         ) { enabled ->
@@ -129,6 +131,7 @@ class PixelBoardSettingsSection(
             themeAppliers = themeAppliers,
         ) { pushEnabled ->
             if (suppressPushSwitchCallback) return@addHairlineSwitchRow
+            if (!pushEnabled) pushSessionEpoch.incrementAndGet()
             currentPrefs = currentPrefs.copy(pixelBoardPushEnabled = pushEnabled)
             onMutatePrefs { it.copy(pixelBoardPushEnabled = pushEnabled) }
             if (!pushEnabled) clearPushListViews()
@@ -194,7 +197,7 @@ class PixelBoardSettingsSection(
             btnParams(),
         )
         card.addView(
-            makeActionBtn("清除自訂圖包（恢復內建 40 款安全版）", primary = false) { clearCustomPack() },
+            makeActionBtn("清除自訂圖包（恢復內建 41 款安全版）", primary = false) { clearCustomPack() },
             btnParams(),
         )
 
@@ -220,12 +223,23 @@ class PixelBoardSettingsSection(
         card.addView(listBox)
 
         val lockBtn = makeActionBtn("隱藏開發者模式並關閉推播", primary = false) {
-            currentPrefs = currentPrefs.copy(pixelBoardPushEnabled = false, pixelBoardDevUnlocked = false)
-            onMutatePrefs { it.copy(pixelBoardPushEnabled = false, pixelBoardDevUnlocked = false) }
+            pushSessionEpoch.incrementAndGet()
+            currentPrefs = currentPrefs.copy(
+                pixelBoardEnabled = true,
+                pixelBoardPushEnabled = false,
+                pixelBoardDevUnlocked = false,
+            )
+            onMutatePrefs {
+                it.copy(
+                    pixelBoardEnabled = true,
+                    pixelBoardPushEnabled = false,
+                    pixelBoardDevUnlocked = false,
+                )
+            }
             clearPushListViews()
             SettingsFeedbackGuard.showToast(
                 activity,
-                "已隱藏開發者模式並關閉推播接收（恢復內建安全圖包；可再輸入 *7533967# 開啟）",
+                "已隱藏開發者模式並關閉推播接收（恢復預設內建安全圖包；可再輸入 *7533967# 開啟）",
                 Toast.LENGTH_SHORT,
             )
             onVisibilityChanged(false)
@@ -307,7 +321,8 @@ class PixelBoardSettingsSection(
                 }
             }
         }
-        if (!prefs.pixelBoardPushEnabled) {
+        if (!prefs.pixelBoardPushEnabled || !prefs.pixelBoardDevUnlocked) {
+            pushSessionEpoch.incrementAndGet()
             clearPushListViews()
         }
         durationSeekBar?.let { sb ->
@@ -372,10 +387,11 @@ class PixelBoardSettingsSection(
         val prefs = currentPrefs
         val customSummary = cachedCustomSummary
         val pushLabel = if (prefs.pixelBoardPushEnabled) "推播開" else "推播關"
+        val chancePct = PixelBoardLimits.TRIGGER_PROBABILITY_PERCENT
         statusTv?.text = if (customSummary != null) {
-            "目前狀態：${if (prefs.pixelBoardEnabled) "已啟用" else "已暫停"}（$pushLabel · 25% 機率）· 自訂圖包已載入：$customSummary"
+            "目前狀態：${if (prefs.pixelBoardEnabled) "已啟用" else "已暫停"}（$pushLabel · $chancePct% 機率）· 自訂圖包已載入：$customSummary"
         } else {
-            "目前狀態：${if (prefs.pixelBoardEnabled) "已啟用" else "已暫停"}（$pushLabel · 25% 機率）· 僅使用內建 40 款安全點陣動畫（無商標／IP 風險）"
+            "目前狀態：${if (prefs.pixelBoardEnabled) "已啟用" else "已暫停"}（$pushLabel · $chancePct% 機率）· 僅使用內建 41 款安全點陣動畫（無商標／IP 風險）"
         }
         checkPushBtn?.isEnabled = !isCheckingPush
         checkPushBtn?.alpha = if (prefs.pixelBoardPushEnabled && !isCheckingPush) 1f else 0.5f
@@ -458,7 +474,7 @@ class PixelBoardSettingsSection(
             postUi {
                 SettingsFeedbackGuard.showToast(
                     activity,
-                    "已清除自訂圖包，恢復內建 40 款安全點陣動畫",
+                    "已清除自訂圖包，恢復內建 41 款安全點陣動畫",
                     Toast.LENGTH_SHORT,
                 )
                 refreshSummaryAsync()
@@ -533,21 +549,31 @@ class PixelBoardSettingsSection(
     private fun downloadAndInstallEntry(entry: ManifestUpdater.PixelPackManifestEntry, btn: TextView) {
         val prefs = currentPrefs
         if (!prefs.pixelBoardDevUnlocked || !prefs.pixelBoardPushEnabled) return
+        val startEpoch = pushSessionEpoch.get()
         btn.isEnabled = false
         btn.text = "下載與雜湊校驗中…"
         val appCtx = activity.applicationContext
         networkExecutor.execute {
-            val raw = ManifestUpdater.downloadAndVerifyPixelPack(appCtx, entry)
+            val isStillAuthorized: () -> Boolean = {
+                startEpoch == pushSessionEpoch.get() &&
+                    currentPrefs.pixelBoardDevUnlocked &&
+                    currentPrefs.pixelBoardPushEnabled
+            }
+            val raw = if (isStillAuthorized()) {
+                ManifestUpdater.downloadAndVerifyPixelPack(appCtx, entry)
+            } else {
+                null
+            }
             val parsed = raw?.let { PixelPackParser.parse(it) }
-            val stillEnabled = currentPrefs.pixelBoardDevUnlocked && currentPrefs.pixelBoardPushEnabled
-            val saved = if (stillEnabled && raw != null && parsed?.pack != null) {
-                PixelBoardController.writeCustomPackAtomic(appCtx, raw)
+            val saved = if (raw != null && parsed?.pack != null) {
+                PixelBoardController.writeCustomPackAtomic(appCtx, raw, shouldCommit = isStillAuthorized)
             } else {
                 false
             }
+            val abortedByToggle = !isStillAuthorized()
             postUi {
                 btn.isEnabled = true
-                if (!stillEnabled || !currentPrefs.pixelBoardDevUnlocked || !currentPrefs.pixelBoardPushEnabled) {
+                if (abortedByToggle || !currentPrefs.pixelBoardDevUnlocked || !currentPrefs.pixelBoardPushEnabled) {
                     clearPushListViews()
                     pushStatusTv?.text = "雲端推播開關已於下載期間關閉，已取消套用雲端圖包。"
                     return@postUi

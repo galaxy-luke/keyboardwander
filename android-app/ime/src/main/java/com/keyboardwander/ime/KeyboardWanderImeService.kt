@@ -804,13 +804,20 @@ class KeyboardWanderImeService : InputMethodService() {
         val maxTail = PixelBoardLimits.MAX_TRIGGER_LEN
         pixelTailBuf = if (merged.length > maxTail) merged.takeLast(maxTail) else merged
         if (!allowPlay) return
+        val allowCustom = prefs.pixelBoardDevUnlocked
         val existed = pixelBoardController != null
         val ctrl = obtainPixelBoardController()
-        if (!existed || ctrl.loadedWithCustomAllowed() != prefs.pixelBoardDevUnlocked) {
-            ctrl.preloadAsync(ioExecutor, allowCustomPack = prefs.pixelBoardDevUnlocked)
+        if (!existed || ctrl.loadedWithCustomAllowed() != allowCustom) {
+            ctrl.preloadAsync(ioExecutor, allowCustomPack = allowCustom)
+            if (!allowCustom) return
         }
         // Pure in-memory lookup (zero disk I/O / JSON parsing on the UI thread).
-        val matched = ctrl.matchCommitted(pixelTailBuf, enabled = true, blocked = false) ?: return
+        val matched = ctrl.matchCommitted(
+            tail = pixelTailBuf,
+            enabled = true,
+            blocked = false,
+            allowCustomPack = allowCustom,
+        ) ?: return
         pixelTailBuf = ""
         if (!ctrl.rollDisplayChance()) return
         if (::keyboardView.isInitialized) {
