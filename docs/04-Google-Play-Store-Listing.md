@@ -35,17 +35,17 @@
   > • **AES-256 本地加密個人字典 ＆ 零帳號換機備份**：使用 SQLCipher + 硬體 KeyStore（StrongBox / TEE）加密；匯出 `.keyboardwanderbak` 採 Argon2id + XChaCha20-Poly1305 端對端加密（含個人自造詞）。
   > • **認證來源 ＋ 抗量子雙簽章核驗**：離線套件皆經 512-bit BLAKE3 / SHA-512 完整性雜湊與 Ed25519 ＋ NIST FIPS 204 ML-DSA-65 抗量子雙簽章驗證。
 
-### 本次版本更新日誌（What's New — `v1.5.78 / versionCode 157`）
+### 本次版本更新日誌（What's New — `v1.5.79 / versionCode 158`）
 
 **繁體中文（`zh-TW`，500 字內）**：
-> • 新增「多國語言鍵盤（9 國亞洲語系）」選配：支援日文羅馬字、韓文 2-Set、越南文 Telex、泰文 Kedmanee、印尼／馬來、菲律賓、緬甸 Unicode（非 Zawgyi）、高棉 NiDA 與寮文（預設 0 勾選，對中英打字零影響；勾選後短按 [中/En] 輪換、長按快速直選）。
-> • 日文支援選配下載 Google Mozc 離線漢字詞庫（BSD-3-Clause，約 3.5 MB），通過 Ed25519 + NIST ML-DSA-65 抗量子雙簽與 SHA-512 + BLAKE3-512 雙雜湊核驗，零聯網唯讀掛載。
-> • 完成併發安全、UTF-8 邊界校驗與多語生命週期硬化。
+> • 修復於非日文語系狀態下移除日文漢字詞庫後未即時卸載舊 mmap 快取的問題，切換回日文立即退回純假名／羅馬字模式。
+> • 收斂多語組字清除流程統一走隔離輸出通道，並重構 9 國亞洲語系版面與雙雜湊下載驗證管線。
+> • 延續選配 9 國亞洲語系離線鍵盤（預設 0 勾選零干擾）與 Google Mozc 離線日文漢字詞庫雙簽支援。
 
 **English (`en-US`, 500 chars max)**:
-> • New opt-in 9-language Asian keyboard module (Japanese Romaji, Korean 2-Set, Vietnamese Telex, Thai Kedmanee, Indonesian/Malay, Filipino, Myanmar Unicode, Khmer NiDA, Lao). Off by default with zero impact on Chinese/English typing; short-press [中/En] cycles and long-press opens the quick picker.
-> • Optional BSD-3-Clause Google Mozc offline Japanese Kanji pack (~3.5 MB) with Ed25519 + ML-DSA-65 and SHA-512 + BLAKE3-512 verification.
-> • Hardened concurrency, mmap UTF-8 validation, and lifecycle safety.
+> • Fixed a hot-reload edge case where removing the Japanese Kanji pack while another language was active did not immediately unload the previously mounted mmap reader.
+> • Unified external-language composing clear routing through CommitSink and refactored 9-language layout builders and dual-hash pack downloads.
+> • Continues opt-in 9-language Asian offline keyboards (off by default) and dual-signed Google Mozc offline Kanji pack support.
 
 ### English (`en-US`)
 - **App Name**: `Keyboard-Wander`
