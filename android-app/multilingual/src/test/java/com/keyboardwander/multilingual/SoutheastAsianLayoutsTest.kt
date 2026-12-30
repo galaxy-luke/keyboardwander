@@ -144,22 +144,40 @@ class SoutheastAsianLayoutsTest {
     }
 
     @Test
-    fun coordinator_directOutputResetsShiftAndDelegatesBackspace() {
-        val samples = listOf(
+    fun coordinator_directAndSmartClusterModesResetShiftProperly() {
+        val directSamples = listOf(
             ExtLanguageId.ID_MS to "E",
             ExtLanguageId.TL_PH to "Ñ",
-            ExtLanguageId.MY_MM to "က",
-            ExtLanguageId.KM_KH to "ក",
-            ExtLanguageId.LO_LA to "ກ",
         )
         val coord = ExtInputCoordinator()
-        for ((id, sample) in samples) {
+        for ((id, sample) in directSamples) {
             assertEquals("", coord.selectLanguage(id))
             val out = coord.onChar(sample.codePointAt(0), shifted = true)
             assertEquals(sample, out.commitText)
             assertTrue(out.handled)
             assertTrue(out.resetShift)
             assertFalse(coord.onBackspace().handled)
+            assertFalse(coord.hasComposing)
+        }
+
+        val composingSamples = listOf(
+            ExtLanguageId.MY_MM to "က",
+            ExtLanguageId.KM_KH to "ក",
+            ExtLanguageId.LO_LA to "ກ",
+        )
+        for ((id, sample) in composingSamples) {
+            assertEquals("", coord.selectLanguage(id))
+            val out = coord.onChar(sample.codePointAt(0), shifted = true)
+            assertEquals("", out.commitText)
+            assertEquals(sample, out.composingText)
+            assertTrue(out.handled)
+            assertTrue(out.resetShift)
+            assertTrue(coord.hasComposing)
+            val flushed = coord.onEnter()
+            assertEquals(sample, flushed.commitText)
+            assertFalse(coord.hasComposing)
+            coord.onChar(sample.codePointAt(0))
+            assertTrue(coord.onBackspace().handled)
             assertFalse(coord.hasComposing)
         }
     }

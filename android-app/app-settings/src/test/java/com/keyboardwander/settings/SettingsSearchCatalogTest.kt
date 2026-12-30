@@ -186,6 +186,13 @@ class SettingsSearchCatalogTest {
         val perfLeaf = findLeaf("vault_other", "br_help_more", "leaf_perf_pqc")
         assertEquals("效能顯示開", perfLeaf.liveBadge?.invoke(defaultPrefs.copy(debugPerfHudEnabled = true)))
         assertNull(perfLeaf.liveBadge?.invoke(defaultPrefs.copy(debugPerfHudEnabled = false)))
+
+        // Multilingual badge & direct jump route
+        assertEquals("中／英", SettingsSearchCatalog.extLanguagesBadge(defaultPrefs))
+        assertEquals(
+            "已開 2 語",
+            SettingsSearchCatalog.extLanguagesBadge(defaultPrefs.copy(enabledExtLangsCsv = "ja_romaji,de_de")),
+        )
     }
 
     @Test

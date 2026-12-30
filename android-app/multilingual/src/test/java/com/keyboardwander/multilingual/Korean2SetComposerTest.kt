@@ -230,5 +230,25 @@ class Korean2SetComposerTest {
         assertEquals("ㅒ", shiftedWithNum[1][8].label)
         assertEquals("ㅖ", shiftedWithNum[1][9].label)
         assertTrue(shiftedWithNum.last().any { it.kind == ExtKeyKind.GLOBE })
+
+        // Unshifted row 1 exposes tense/compound Hangul via flick-up & long-press while keeping flick-down digits.
+        val expectedPairs = listOf(
+            0 to ("ㅃ" to "1"),
+            1 to ("ㅉ" to "2"),
+            2 to ("ㄸ" to "3"),
+            3 to ("ㄲ" to "4"),
+            4 to ("ㅆ" to "5"),
+            8 to ("ㅒ" to "9"),
+            9 to ("ㅖ" to "0"),
+        )
+        for ((idx, pair) in expectedPairs) {
+            val (tense, sym) = pair
+            val cell = off[0][idx]
+            assertEquals(tense, cell.subLabel)
+            assertEquals(tense, cell.flickUpLiteral)
+            assertEquals(tense, cell.longPressFallback)
+            assertEquals(sym, cell.flickDownLiteral)
+            assertEquals(listOf(tense, sym), cell.longPressOptions)
+        }
     }
 }

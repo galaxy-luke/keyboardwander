@@ -40,6 +40,10 @@ internal class ExtLanguagesSection(
     private val switches = LinkedHashMap<String, KeyboardWanderToggleSwitch>()
     private var suppressCallbacks: Boolean = false
     private var currentPrefs: KeyboardWanderPrefs = initialPrefs
+    private var capsuleChipsContainer: LinearLayout? = null
+    private var capsuleCountTv: TextView? = null
+    private var lastCapsuleSignature: String = ""
+    private var latestPalette: ImeThemePalette? = null
     private var jaPackStatusTv: TextView? = null
     private var jaCloudBtn: TextView? = null
     private var jaImportBtn: TextView? = null
@@ -71,12 +75,13 @@ internal class ExtLanguagesSection(
             }
         }
         val tipTv = TextView(activity).apply {
-            text = "預設全不勾選時，鍵盤與 [中/En] 行為維持 100% 不變、零額外記憶體佔用。勾選任一語言後：\n• 短按 [中/En] 依序輪換中文、英文與已啟用語言\n• 長按 [中/En] 展開直選膠囊列（同時保留繁↔簡切換）\n• 全部語言均為純本機零聯網演算法，密碼框與未解鎖前維持安全防護。"
+            text = "預設全不勾選時，鍵盤維持 100% 原生中英體驗（短按 [中/En] 切換中英、長按直接繁↔簡切換）。勾選任一外部語系（第 3 語系起）：\n• 左下切換鍵即時顯示「目前／下一個」順序（例如 繁/En → En/日 → 日/韓）\n• 長按展開上方完整語系列（繁中與簡中獨立分離）\n• 長按未放開前可直接在鍵盤上滑選「快選膠囊」（最多 5 個語系，預設繁中／簡中／En）\n• 全部語言均為純本機零聯網演算法，密碼框與未解鎖前維持安全防護。"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setLineSpacing(dp(2f).toFloat(), 1f)
         }
         tipCard.addView(tipTv)
         themeAppliers.add { p ->
+            latestPalette = p
             (tipCard.background as? GradientDrawable)?.apply {
                 setColor(p.candPrimaryBg)
                 setStroke(dp(1f), p.appBorder)
@@ -85,27 +90,46 @@ internal class ExtLanguagesSection(
         }
         parent.addView(tipCard)
 
+        buildQuickCapsuleCard(parent)
+
         val enabledSet = ExtLanguageCatalog.parseEnabledIds(currentPrefs.enabledExtLangsCsv).toSet()
-        for (entry in ExtLanguageCatalog.SUPPORTED) {
-            val sw = AdvancedSectionUi.addHairlineSwitchRow(
-                context = activity,
-                parent = parent,
-                title = entry.displayName,
-                subtitle = entry.scriptSummary,
-                initial = entry.id in enabledSet,
-                themeAppliers = themeAppliers,
-                onChange = { checked ->
-                    if (suppressCallbacks) return@addHairlineSwitchRow
-                    toggleLanguage(entry.id, checked)
-                },
-            )
-            switches[entry.id] = sw
+        fun addRegionHeader(label: String, topMarginDp: Float) {
+            val hdr = TextView(activity).apply {
+                text = label
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(0, dp(topMarginDp), 0, dp(4f))
+            }
+            themeAppliers.add { p -> hdr.setTextColor(p.candPrimaryText) }
+            parent.addView(hdr)
         }
+        fun addRegionSwitches(region: ExtLanguageCatalog.Region) {
+            for (entry in ExtLanguageCatalog.SUPPORTED) {
+                if (entry.region != region) continue
+                val sw = AdvancedSectionUi.addHairlineSwitchRow(
+                    context = activity,
+                    parent = parent,
+                    title = entry.displayName,
+                    subtitle = entry.scriptSummary,
+                    initial = entry.id in enabledSet,
+                    themeAppliers = themeAppliers,
+                    onChange = { checked ->
+                        if (suppressCallbacks) return@addHairlineSwitchRow
+                        toggleLanguage(entry.id, checked)
+                    },
+                )
+                switches[entry.id] = sw
+            }
+        }
+        addRegionHeader("亞洲語系（9 國 · 12 種在地版面）", 4f)
+        addRegionSwitches(ExtLanguageCatalog.Region.ASIA)
+        addRegionHeader("歐洲大國語系（6 國 · 原生鍵位零負擔）", 12f)
+        addRegionSwitches(ExtLanguageCatalog.Region.EUROPE)
 
         buildJaKanjiPackCard(parent)
 
         val hintFooter = TextView(activity).apply {
-            text = "說明：日文首版支援平假名／片假名／羅馬字即時切換（ra-men → らーめん / ラーメン）；長音 ー 可由 。 鍵上滑／長按、P 鍵長按或符號頁長按 — 直打。泰文／緬甸文／高棉文／寮文版面固定 4 排不疊加數字列。"
+            text = "說明：日文羅馬字與 12 鍵五十音滑動共用同一套離線 Google Mozc 漢字詞庫並支援長句自動轉換。12 鍵日文／韓文天地人／泰文／緬甸文／高棉文／寮文固定 4 排不疊加數字列；越南文 VNI 常駐 1–0 數字修飾列。歐洲 6 國均為零組字器原生鍵位，預設關閉零記憶體負擔。"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             typeface = Typeface.DEFAULT
             gravity = Gravity.START
@@ -441,7 +465,7 @@ internal class ExtLanguagesSection(
                 .firstOrNull { it.targetName == OverlayPackStore.LANG_JA_KANJI_NAME }
             postUi {
                 if (jaPack == null) {
-                    jaPackStatusTv?.text = "尚未安裝，日文目前以純平／片假名運作。"
+                    jaPackStatusTv?.text = "尚未安裝，日文（羅馬字與 12 鍵滑動）目前以純平／片假名運作。"
                     jaRollbackBtn?.visibility = android.view.View.GONE
                     jaRemoveBtn?.visibility = android.view.View.GONE
                 } else {
@@ -455,6 +479,154 @@ internal class ExtLanguagesSection(
         }
     }
 
+    private fun buildQuickCapsuleCard(parent: LinearLayout) {
+        val card = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+            background = GradientDrawable().apply { cornerRadius = dp(12f).toFloat() }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = dp(2f)
+                bottomMargin = dp(8f)
+            }
+        }
+        val hdrRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val titleTv = TextView(activity).apply {
+            text = "長按未放開快選膠囊（最多 5 個語系）"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val countTv = TextView(activity).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        capsuleCountTv = countTv
+        hdrRow.addView(titleTv)
+        hdrRow.addView(countTv)
+        val descTv = TextView(activity).apply {
+            text = "勾選第 3 語系後生效；預設為繁中、簡中、En，可自行加入最多 5 個常駐快選。"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setPadding(0, dp(3f), 0, dp(6f))
+        }
+        val chipsContainer = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        capsuleChipsContainer = chipsContainer
+        card.addView(hdrRow)
+        card.addView(descTv)
+        card.addView(chipsContainer)
+        themeAppliers.add { p ->
+            latestPalette = p
+            (card.background as? GradientDrawable)?.apply {
+                setColor(p.appSurface)
+                setStroke(dp(1f), p.appBorder)
+            }
+            titleTv.setTextColor(p.appTextPrimary)
+            countTv.setTextColor(p.candPrimaryText)
+            descTv.setTextColor(p.appTextSecondary)
+            lastCapsuleSignature = ""
+            rebuildQuickCapsuleChips(currentPrefs)
+        }
+        parent.addView(card)
+        rebuildQuickCapsuleChips(currentPrefs)
+    }
+
+    private fun rebuildQuickCapsuleChips(prefs: KeyboardWanderPrefs) {
+        val container = capsuleChipsContainer ?: return
+        val enabledIds = ExtLanguageCatalog.parseEnabledIds(prefs.enabledExtLangsCsv)
+        val availableIds = ExtLanguageCatalog.availableQuickCapsuleIds(enabledIds)
+        val selectedIds = ExtLanguageCatalog.parseQuickCapsuleIds(prefs.quickLangCapsuleCsv, enabledIds)
+        capsuleCountTv?.text = "已選 ${selectedIds.size} / ${ExtLanguageCatalog.MAX_QUICK_CAPSULE_ITEMS}"
+        val palette = latestPalette
+        val sig = "$availableIds|$selectedIds|${palette?.accentBg ?: 0}"
+        if (sig == lastCapsuleSignature) return
+        lastCapsuleSignature = sig
+
+        container.removeAllViews()
+        val selectedSet = selectedIds.toSet()
+        val chunks = availableIds.chunked(4)
+        for ((rowIdx, chunk) in chunks.withIndex()) {
+            val row = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { if (rowIdx > 0) topMargin = dp(6f) }
+            }
+            for ((colIdx, id) in chunk.withIndex()) {
+                val label = ExtLanguageCatalog.quickCapsuleLabelOf(id) ?: id
+                val isSelected = id in selectedSet
+                val chip = TextView(activity).apply {
+                    text = if (isSelected) "✓ $label" else label
+                    gravity = Gravity.CENTER
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    typeface = Typeface.DEFAULT_BOLD
+                    setPadding(dp(4f), dp(7f), dp(4f), dp(7f))
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(999f).toFloat()
+                        if (palette != null) {
+                            setColor(if (isSelected) palette.accentBg else palette.candPrimaryBg)
+                            setStroke(dp(1f), if (isSelected) palette.accentBg else palette.appBorder)
+                        }
+                    }
+                    if (palette != null) {
+                        setTextColor(if (isSelected) palette.accentText else palette.appTextPrimary)
+                    }
+                    setOnClickListener { toggleQuickCapsuleLang(id) }
+                }
+                row.addView(
+                    chip,
+                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        if (colIdx < chunk.lastIndex) marginEnd = dp(6f)
+                    },
+                )
+            }
+            for (pad in chunk.size until 4) {
+                row.addView(
+                    android.view.View(activity),
+                    LinearLayout.LayoutParams(0, 1, 1f).apply {
+                        if (pad < 3) marginEnd = dp(6f)
+                    },
+                )
+            }
+            container.addView(row)
+        }
+    }
+
+    private fun toggleQuickCapsuleLang(id: String) {
+        val enabledIds = ExtLanguageCatalog.parseEnabledIds(currentPrefs.enabledExtLangsCsv)
+        val currentSelected = ExtLanguageCatalog.parseQuickCapsuleIds(currentPrefs.quickLangCapsuleCsv, enabledIds)
+        if (id in currentSelected) {
+            if (currentSelected.size <= 1) {
+                SettingsFeedbackGuard.showToast(activity, "至少保留 1 個快選語系", Toast.LENGTH_SHORT)
+                return
+            }
+        } else if (currentSelected.size >= ExtLanguageCatalog.MAX_QUICK_CAPSULE_ITEMS) {
+            SettingsFeedbackGuard.showToast(
+                activity,
+                "長按快選膠囊最多選擇 ${ExtLanguageCatalog.MAX_QUICK_CAPSULE_ITEMS} 個語系",
+                Toast.LENGTH_SHORT,
+            )
+            return
+        }
+        onMutatePrefs { cur ->
+            val curEnabled = ExtLanguageCatalog.parseEnabledIds(cur.enabledExtLangsCsv)
+            val list = ExtLanguageCatalog.parseQuickCapsuleIds(cur.quickLangCapsuleCsv, curEnabled).toMutableList()
+            if (id in list) {
+                if (list.size > 1) list.remove(id)
+            } else if (list.size < ExtLanguageCatalog.MAX_QUICK_CAPSULE_ITEMS) {
+                list.add(id)
+            }
+            cur.copy(quickLangCapsuleCsv = ExtLanguageCatalog.sanitizeQuickCapsuleCsv(list.joinToString(","), curEnabled))
+        }
+    }
+
     private fun toggleLanguage(langId: String, enabled: Boolean) {
         onMutatePrefs { cur ->
             val currentSet = ExtLanguageCatalog.parseEnabledIds(cur.enabledExtLangsCsv).toMutableSet()
@@ -462,9 +634,11 @@ internal class ExtLanguagesSection(
             val ordered = ExtLanguageCatalog.SUPPORTED_IDS.filter { it in currentSet }
             val nextCsv = ordered.joinToString(",")
             val nextActive = ExtLanguageCatalog.sanitizeActiveId(cur.activeExtLang, ordered)
+            val nextCapsule = ExtLanguageCatalog.sanitizeQuickCapsuleCsv(cur.quickLangCapsuleCsv, ordered)
             cur.copy(
                 enabledExtLangsCsv = nextCsv,
                 activeExtLang = nextActive,
+                quickLangCapsuleCsv = nextCapsule,
             )
         }
     }
@@ -483,5 +657,6 @@ internal class ExtLanguagesSection(
         } finally {
             suppressCallbacks = false
         }
+        rebuildQuickCapsuleChips(prefs)
     }
 }

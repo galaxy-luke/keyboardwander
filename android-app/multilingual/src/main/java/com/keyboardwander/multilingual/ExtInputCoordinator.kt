@@ -34,6 +34,7 @@ class ExtInputCoordinator(
         return when (profile.numberRowPolicy) {
             NumberRowPolicy.FOLLOW_EN -> numberRowEnglish
             NumberRowPolicy.FORCE_OFF -> false
+            NumberRowPolicy.FORCE_ON -> true
         }
     }
 

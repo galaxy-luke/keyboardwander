@@ -133,6 +133,12 @@ class ExtModeBridgeTest {
             ExtLanguageId.VI_TELEX,
             ExtLanguageId.ID_MS,
             ExtLanguageId.TL_PH,
+            ExtLanguageId.ES_ES,
+            ExtLanguageId.FR_FR,
+            ExtLanguageId.DE_DE,
+            ExtLanguageId.PT_BR,
+            ExtLanguageId.IT_IT,
+            ExtLanguageId.RU_RU,
         )) {
             bridge.selectLanguage(id)
             assertTrue(bridge.effectiveHasNumberRow(numberRowEnglish = true))
@@ -146,14 +152,28 @@ class ExtModeBridgeTest {
     }
 
     @Test
-    fun forceOffLayouts_produceFiveRowsDirectCommitAndResetShift() {
-        val samples = listOf(
-            ExtLanguageId.TH_KEDMANEE to "ฆ",
+    fun forceOffLayouts_produceFiveRowsAndResetShift() {
+        val sinkTh = FakeSink()
+        val bridgeTh = ExtModeBridge(sinkTh)
+        assertTrue(bridgeTh.selectLanguage(ExtLanguageId.TH_KEDMANEE))
+        assertFalse(bridgeTh.effectiveHasNumberRow(numberRowEnglish = true))
+        val thRows = bridgeTh.buildKeyRows(ShiftState.SINGLE, true, false, "↵", "", false)
+        assertEquals(5, thRows.size)
+        assertEquals(KeyAction.CHAR, thRows[0][0].action)
+        assertTrue(bridgeTh.onChar("ฆ".codePointAt(0), shifted = true))
+        assertEquals(listOf("ฆ"), sinkTh.commits)
+        assertEquals(1, sinkTh.clearShiftCalls)
+        bridgeTh.onBackspace()
+        assertEquals(1, sinkTh.deleteBackwardCalls)
+        bridgeTh.onEnter()
+        assertEquals(1, sinkTh.defaultEnterCalls)
+
+        val seaSamples = listOf(
             ExtLanguageId.MY_MM to "က",
             ExtLanguageId.KM_KH to "ក",
             ExtLanguageId.LO_LA to "ກ",
         )
-        for ((id, ch) in samples) {
+        for ((id, ch) in seaSamples) {
             val sink = FakeSink()
             val bridge = ExtModeBridge(sink)
             assertTrue(bridge.selectLanguage(id))
@@ -162,12 +182,117 @@ class ExtModeBridgeTest {
             assertEquals("Expected 5 total rows for $id", 5, rows.size)
             assertEquals(KeyAction.CHAR, rows[0][0].action)
             assertTrue(bridge.onChar(ch.codePointAt(0), shifted = true))
-            assertEquals(listOf(ch), sink.commits)
+            assertTrue(bridge.hasActiveComposing)
             assertEquals(1, sink.clearShiftCalls)
+            bridge.onEnter()
+            assertEquals(listOf(ch), sink.commits)
+            assertFalse(bridge.hasActiveComposing)
             bridge.onBackspace()
             assertEquals(1, sink.deleteBackwardCalls)
             bridge.onEnter()
             assertEquals(1, sink.defaultEnterCalls)
+        }
+    }
+
+    @Test
+    fun japanese12Key_mountsKanjiLookupMapsFourWayFlicksAndCommitsWithoutSpace() {
+        val pendingExec = ArrayList<Runnable>()
+        val pendingMain = ArrayList<Runnable>()
+        val sink = FakeSink()
+        val bridge = ExtModeBridge(
+            sink = sink,
+            lookupExecutor = java.util.concurrent.Executor { pendingExec.add(it) },
+            postToMain = { pendingMain.add(it) },
+        )
+        bridge.setJaKanjiLookupForTest(
+            object : com.keyboardwander.multilingual.JaKanjiLookup {
+                override fun lookup(hiragana: String, exactLimit: Int, prefixLimit: Int): List<String> =
+                    if (hiragana == "あい") listOf("愛") else emptyList()
+            },
+        )
+        assertTrue(bridge.selectLanguage(ExtLanguageId.JA_FLICK))
+        assertFalse(bridge.effectiveHasNumberRow(numberRowEnglish = true))
+        val rows = bridge.buildKeyRows(ShiftState.OFF, true, false, "↵", "", false)
+        assertEquals(4, rows.size)
+        val aKey = rows[0][1]
+        assertEquals("あ", aKey.label)
+        assertEquals("い", aKey.flickLeftLiteral)
+        assertEquals("う", aKey.flickUpLiteral)
+        assertEquals("え", aKey.flickRightLiteral)
+        assertEquals("お", aKey.flickLiteral)
+
+        bridge.onChar('あ'.code, false)
+        bridge.onChar('い'.code, false)
+        pendingExec.last().run()
+        pendingMain.last().run()
+        assertEquals(listOf("愛", "あい", "アイ"), sink.lastCandidates)
+        bridge.onSpace()
+        assertEquals(listOf("愛"), sink.commits)
+        assertFalse(bridge.hasActiveComposing)
+    }
+
+    @Test
+    fun handlesSecondaryCodePoint_routesComposerCharsAndBlocksNonComposerSymbols() {
+        val bridge = ExtModeBridge(FakeSink())
+        bridge.selectLanguage(ExtLanguageId.KO_2SET)
+        assertTrue(bridge.handlesSecondaryCodePoint('ㅃ'.code))
+        assertFalse(bridge.handlesSecondaryCodePoint('@'.code))
+        assertFalse(bridge.handlesSecondaryCodePoint('#'.code))
+        assertFalse(bridge.handlesSecondaryCodePoint('*'.code))
+
+        bridge.selectLanguage(ExtLanguageId.KO_CHEONJIIN)
+        assertTrue(bridge.handlesSecondaryCodePoint('ㆍ'.code))
+        assertTrue(bridge.handlesSecondaryCodePoint('→'.code))
+
+        bridge.selectLanguage(ExtLanguageId.JA_FLICK)
+        assertTrue(bridge.handlesSecondaryCodePoint('い'.code))
+        assertTrue(bridge.handlesSecondaryCodePoint('゛'.code))
+        assertFalse(bridge.handlesSecondaryCodePoint('@'.code))
+
+        bridge.selectLanguage(ExtLanguageId.VI_VNI)
+        assertTrue(bridge.handlesSecondaryCodePoint('1'.code))
+        assertTrue(bridge.handlesSecondaryCodePoint('9'.code))
+        assertFalse(bridge.handlesSecondaryCodePoint('@'.code))
+
+        bridge.selectLanguage(ExtLanguageId.MY_MM)
+        assertTrue(bridge.handlesSecondaryCodePoint(0x1031))
+        bridge.selectLanguage(ExtLanguageId.KM_KH)
+        assertTrue(bridge.handlesSecondaryCodePoint(0x17D2))
+        bridge.selectLanguage(ExtLanguageId.LO_LA)
+        assertTrue(bridge.handlesSecondaryCodePoint(0x0EC9))
+
+        bridge.selectLanguage(ExtLanguageId.DE_DE)
+        assertFalse(bridge.handlesSecondaryCodePoint('ä'.code))
+    }
+
+    @Test
+    fun vietnameseVni_forcesCharDigitNumberRowRegardlessOfSetting() {
+        val sink = FakeSink()
+        val bridge = ExtModeBridge(sink)
+        assertTrue(bridge.selectLanguage(ExtLanguageId.VI_VNI))
+        assertTrue(bridge.effectiveHasNumberRow(numberRowEnglish = false))
+        val rows = bridge.buildKeyRows(ShiftState.OFF, numberRowEnglish = false, false, "↵", "", false)
+        assertEquals(5, rows.size)
+        assertEquals(10, rows[0].size)
+        for (k in rows[0]) {
+            assertEquals(KeyAction.CHAR, k.action)
+        }
+    }
+
+    @Test
+    fun europeanLayouts_commitDirectlyWithResetShiftAndNoComposing() {
+        for ((id, sample) in listOf(
+            ExtLanguageId.DE_DE to "ä",
+            ExtLanguageId.RU_RU to "я",
+            ExtLanguageId.FR_FR to "ç",
+        )) {
+            val sink = FakeSink()
+            val bridge = ExtModeBridge(sink)
+            assertTrue(bridge.selectLanguage(id))
+            assertTrue(bridge.onChar(sample.codePointAt(0), shifted = true))
+            assertEquals(listOf(sample), sink.commits)
+            assertFalse(bridge.hasActiveComposing)
+            assertEquals(1, sink.clearShiftCalls)
         }
     }
 
@@ -480,5 +605,76 @@ class ExtModeBridgeTest {
         assertEquals(1, sink.finishComposingCalls)
         assertTrue(sink.lastCandidates.isEmpty())
         assertFalse(bridge.clearComposing())
+    }
+
+    @Test
+    fun ensureSetPendingThenSelectJa_mountsKanjiWithoutSelfUnloading() {
+        val dir = java.nio.file.Files.createTempDirectory("kw_bridge_fifo").toFile()
+        try {
+            // Build minimal valid FKDICT01 kind=7 mapping "にほんご" -> "日本語"
+            val rBytes = "にほんご".toByteArray(Charsets.UTF_8)
+            val sBytes = "日本語".toByteArray(Charsets.UTF_8)
+            val sp = rBytes + sBytes
+            val t0 = java.nio.ByteBuffer.allocate(12).order(java.nio.ByteOrder.LITTLE_ENDIAN).apply {
+                putInt(0); putInt(0); putShort(rBytes.size.toShort()); putShort(1)
+            }.array()
+            val t1 = java.nio.ByteBuffer.allocate(8).order(java.nio.ByteOrder.LITTLE_ENDIAN).apply {
+                putInt(rBytes.size); putShort(sBytes.size.toShort()); putShort(2000)
+            }.array()
+            val payload = t0 + ByteArray(64 - 12) + t1 + ByteArray(64 - 8) + sp
+            val sha8 = java.security.MessageDigest.getInstance("SHA-256").digest(payload).copyOfRange(0, 8)
+            val hdr = java.nio.ByteBuffer.allocate(64).order(java.nio.ByteOrder.LITTLE_ENDIAN).apply {
+                put("FKDICT01".toByteArray(Charsets.US_ASCII))
+                putInt(1); putInt(7); putInt(7); putInt(0)
+                putInt(64); putInt(1); putInt(128); putInt(1); putInt(0); putInt(0)
+                putInt(192); putInt(sp.size); put(sha8)
+            }.array()
+            val dictFile = java.io.File(dir, "lang_ja_kanji.fkdict").apply { writeBytes(hdr + payload) }
+
+            val fifoQueue = ArrayDeque<Runnable>()
+            val mainQueue = ArrayDeque<Runnable>()
+            val sink = FakeSink()
+            val bridge = ExtModeBridge(
+                sink = sink,
+                lookupExecutor = java.util.concurrent.Executor { fifoQueue.addLast(it) },
+                postToMain = { mainQueue.addLast(it) },
+            )
+            // Production sequence: ensureExtModeBridge sets pending map synchronously, THEN selectLanguage(JA).
+            bridge.setPendingLangDicts(mapOf("ja_kanji" to dictFile))
+            bridge.selectLanguage(ExtLanguageId.JA_ROMAJI)
+            while (fifoQueue.isNotEmpty()) fifoQueue.removeFirst().run()
+
+            for (ch in "nihongo") bridge.onChar(ch.code, false)
+            while (fifoQueue.isNotEmpty()) fifoQueue.removeFirst().run()
+            while (mainQueue.isNotEmpty()) mainQueue.removeFirst().run()
+            assertEquals("日本語", sink.lastCandidates.first())
+            bridge.close()
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun resolveLangToggleLabel_tracksCurrentSlashNextInCycleOrder() {
+        // 0 external languages: preserve exact CN/EN labels + Trad/Simp sub-badge
+        assertEquals("中/En" to "繁", LayoutSpec.resolveLangToggleLabel(KeyboardMode.DAQIAN_41, false, "", emptyList()))
+        assertEquals("中/En" to "簡", LayoutSpec.resolveLangToggleLabel(KeyboardMode.DAQIAN_41, true, "", emptyList()))
+        assertEquals("En/中" to "繁", LayoutSpec.resolveLangToggleLabel(KeyboardMode.QWERTY_EN, false, "", emptyList()))
+        assertEquals("En/中" to "簡", LayoutSpec.resolveLangToggleLabel(KeyboardMode.QWERTY_EN, true, "", emptyList()))
+
+        // 1 external language (ja_romaji)
+        val oneExt = listOf(ExtLanguageId.JA_ROMAJI)
+        assertEquals("繁/En" to "", LayoutSpec.resolveLangToggleLabel(KeyboardMode.DAQIAN_41, false, "", oneExt))
+        assertEquals("簡/En" to "", LayoutSpec.resolveLangToggleLabel(KeyboardMode.DAQIAN_41, true, "", oneExt))
+        assertEquals("En/日" to "", LayoutSpec.resolveLangToggleLabel(KeyboardMode.QWERTY_EN, false, "", oneExt))
+        assertEquals("日/繁" to "", LayoutSpec.resolveLangToggleLabel(KeyboardMode.EXT_LANG, false, ExtLanguageId.JA_ROMAJI, oneExt))
+        assertEquals("日/簡" to "", LayoutSpec.resolveLangToggleLabel(KeyboardMode.EXT_LANG, true, ExtLanguageId.JA_ROMAJI, oneExt))
+
+        // 3 external languages
+        val threeExt = listOf(ExtLanguageId.JA_ROMAJI, ExtLanguageId.KO_2SET, ExtLanguageId.DE_DE)
+        assertEquals("En/日" to "", LayoutSpec.resolveLangToggleLabel(KeyboardMode.QWERTY_EN, false, "", threeExt))
+        assertEquals("日/韓" to "", LayoutSpec.resolveLangToggleLabel(KeyboardMode.EXT_LANG, false, ExtLanguageId.JA_ROMAJI, threeExt))
+        assertEquals("韓/DE" to "", LayoutSpec.resolveLangToggleLabel(KeyboardMode.EXT_LANG, false, ExtLanguageId.KO_2SET, threeExt))
+        assertEquals("DE/繁" to "", LayoutSpec.resolveLangToggleLabel(KeyboardMode.EXT_LANG, false, ExtLanguageId.DE_DE, threeExt))
     }
 }

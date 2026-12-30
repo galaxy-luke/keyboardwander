@@ -28,7 +28,7 @@
 
   <main class="prose">
     <h1>鍵盤漫遊（Keyboard-Wander）隱私權政策</h1>
-    <p><strong>最後更新日期：</strong>2026 年 12 月 29 日 · <strong>適用套件：</strong><code>com.keyboardwander.ime</code>（Android）及 <code>keyboardwander.kiliancraft.com</code></p>
+    <p><strong>最後更新日期：</strong>2026 年 12 月 30 日 · <strong>適用套件：</strong><code>com.keyboardwander.ime</code>（Android）及 <code>keyboardwander.kiliancraft.com</code></p>
 
     <h2>1. 核心承諾：鍵盤本體物理零聯網、100% 絕不竊取個資</h2>
     <p>
@@ -60,7 +60,7 @@
     <p>主程式設定中心（<code>:app-settings</code>，與鍵盤本體物理隔離）遵循資料安全第一性原則：在未經您主動操作或自主切換前維持完全離線。僅在以下由您主動觸發的情況下使用系統網路：</p>
     <ul>
       <li><strong>用戶自主開啟系統／Google 語音辨識：</strong>僅限於您明確選用「系統／Google 線上語音辨識」並點擊語音輸入時，交由 Android 系統內建之 Google 語音服務處理（隨時可一鍵切回 100% 完全離線語音）。</li>
-      <li><strong>下載離線語音／手寫／翻譯模型包：</strong>由您點擊同意後自認證來源 HTTPS 下載，並強制校驗 512-bit 雜湊值。</li>
+      <li><strong>下載離線語音／手寫／翻譯模型包與選配詞庫：</strong>由您點擊同意後自認證來源 HTTPS 下載（含選配日文漢字離線詞庫 <code>Google Mozc .fkdict</code>，BSD-3-Clause），並強制校驗 <code>SHA-512 + BLAKE3-512</code> 雙雜湊與抗量子雙簽章（<code>Ed25519 + ML-DSA-65</code>）。</li>
       <li><strong>檢查官方簽章更新清單：</strong>僅在您手動點擊檢查時拉取雙簽章 <code>manifest.json</code>。</li>
       <li><strong>自願零個資診斷回報：</strong>先將僅含版本號、Android API 等級、裝置型號與純數字效能指標的 JSON 攤開於畫面讓您親眼確認，再由您決定是否複製送出。</li>
       <li><strong>自願一次性贊助（Google Play Billing）：</strong>僅在您於主程式設定頁「贊助」分頁主動點擊一次性打賞方案時，才由 Google Play 官方結帳系統處理交易憑證；本鍵盤核心（<code>:ime</code>）永遠不含任何金流程式庫，本 App 亦不保存您的信用卡號或銀行帳務資訊。</li>

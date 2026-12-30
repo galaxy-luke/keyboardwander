@@ -106,14 +106,43 @@ internal object ExtLayoutHelpers {
         spaceLabel: String,
         commaLabel: String,
         periodLabel: String,
+        numberRowBuilder: () -> List<ExtKeyCell> = ::numberRow,
+        keyCustomizer: ((ch: Char, defaultSym: String, base: ExtKeyCell) -> ExtKeyCell)? = null,
+    ): List<List<ExtKeyCell>> = latinRows(
+        req = req,
+        row1Chars = "qwertyuiop",
+        row2Chars = "asdfghjkl",
+        row3Chars = "zxcvbnm",
+        keyBadge = keyBadge,
+        spaceLabel = spaceLabel,
+        commaLabel = commaLabel,
+        periodLabel = periodLabel,
+        numberRowBuilder = numberRowBuilder,
+        keyCustomizer = keyCustomizer,
+    )
+
+    fun latinRows(
+        req: ExtLayoutRequest,
+        row1Chars: String,
+        row2Chars: String,
+        row3Chars: String,
+        keyBadge: String,
+        spaceLabel: String,
+        commaLabel: String = ",",
+        periodLabel: String = ".",
+        periodSubLabel: String = "",
+        periodFlickUp: String = "",
+        periodLongPressOptions: List<String> = emptyList(),
+        numberRowBuilder: () -> List<ExtKeyCell> = ::numberRow,
         keyCustomizer: ((ch: Char, defaultSym: String, base: ExtKeyCell) -> ExtKeyCell)? = null,
     ): List<List<ExtKeyCell>> {
         val uppercase = req.shiftState != ExtShiftState.OFF
-        val row1Flicks = if (req.withNumberRow) "%^~|[]<>{}" else "1234567890"
-        val row2Flicks = "@#&*-+=()"
-        val row3Flicks = "_\$\"':;/"
+        val row1Flicks = if (req.withNumberRow) "%^~|[]<>{}_" else "1234567890-"
+        val row2Flicks = "@#&*-+=()!?"
+        val row3Flicks = "_\$\"':;/,."
+        val sideWeight = if (row3Chars.length >= 9) 1.25f else 1.50f
 
-        fun qCell(ch: Char, sym: String): ExtKeyCell {
+        fun cell(ch: Char, sym: String): ExtKeyCell {
             val outCh = if (uppercase) ch.uppercaseChar() else ch
             val base = ExtKeyCell(
                 label = outCh.toString(),
@@ -129,9 +158,9 @@ internal object ExtLayoutHelpers {
         }
 
         val rows = ArrayList<List<ExtKeyCell>>(5)
-        if (req.withNumberRow) rows.add(numberRow())
-        rows.add("qwertyuiop".mapIndexed { i, ch -> qCell(ch, row1Flicks[i].toString()) })
-        rows.add("asdfghjkl".mapIndexed { i, ch -> qCell(ch, row2Flicks[i].toString()) })
+        if (req.withNumberRow) rows.add(numberRowBuilder())
+        rows.add(row1Chars.mapIndexed { i, ch -> cell(ch, row1Flicks.getOrNull(i)?.toString().orEmpty()) })
+        rows.add(row2Chars.mapIndexed { i, ch -> cell(ch, row2Flicks.getOrNull(i)?.toString().orEmpty()) })
         rows.add(
             buildList {
                 add(
@@ -139,16 +168,16 @@ internal object ExtLayoutHelpers {
                         label = shiftLabel(req.shiftState),
                         subLabel = shiftSubLabel(req.shiftState),
                         kind = ExtKeyKind.SHIFT,
-                        weight = 1.50f,
+                        weight = sideWeight,
                         isFunctional = true,
                     ),
                 )
-                addAll("zxcvbnm".mapIndexed { i, ch -> qCell(ch, row3Flicks[i].toString()) })
+                addAll(row3Chars.mapIndexed { i, ch -> cell(ch, row3Flicks.getOrNull(i)?.toString().orEmpty()) })
                 add(
                     ExtKeyCell(
                         label = "⌫",
                         kind = ExtKeyKind.BACKSPACE,
-                        weight = 1.50f,
+                        weight = sideWeight,
                         isFunctional = true,
                     ),
                 )
@@ -160,6 +189,10 @@ internal object ExtLayoutHelpers {
                 spaceLabel = spaceLabel,
                 commaLabel = commaLabel,
                 periodLabel = periodLabel,
+                periodSubLabel = periodSubLabel,
+                periodFlickUp = periodFlickUp,
+                periodLongPressFallback = periodFlickUp,
+                periodLongPressOptions = periodLongPressOptions,
                 showGlobeKey = req.showGlobeKey,
                 enterLabel = req.enterLabel,
                 enterSubLabel = req.enterSubLabel,

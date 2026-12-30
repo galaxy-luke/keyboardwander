@@ -823,7 +823,7 @@
           <article class="card">
             <div class="step-num">6</div>
             <h3>下載、驗證與最新封測版本</h3>
-            <p>Android 版（<code>com.keyboardwander.ime</code>，支援 Android 17 / API 37 與 16 KB 頁面對齊）目前封閉測試版本為 <strong>v1.5.79</strong>（<strong>多語熱重載修復與穩定度硬化</strong>：修復於非日文語系狀態下移除日文 <code>Mozc</code> 漢字詞庫後未即時卸載舊 <code>mmap</code> 快取的問題，並完成多語組字清除通道收斂、9 國亞洲語系版面與雙雜湊下載驗證管線重構；延續選配 9 國亞洲語系離線鍵盤（預設 0 勾選零干擾，短按 <code>[中/En]</code> 輪換、長按快速直選）、<code>Ed25519 + ML-DSA-65</code> 與 <code>SHA-512 + BLAKE3-512</code> 驗證之 Google <code>Mozc</code> 詞庫、<code>220 ms</code> 候選字確認動效與雙款 Apache-2.0 離線語音引擎）。核心功能永久免費，亦可在 App「贊助」分頁自願小額支持。</p>
+            <p>Android 版（<code>com.keyboardwander.ime</code>，支援 Android 17 / API 37 與 16 KB 頁面對齊）目前 Google Play 封閉測試線上版本為 <strong>v1.5.79</strong>（最新開發版已就緒 <strong>15 國亞歐語系 · 18 種在地手感版面</strong>：亞洲 9 國 12 版面含日文羅馬字＋12 鍵五十音四向滑動＋長句漢字轉換、韓文 2-Set 上滑緊音＋Samsung 天地人 10 鍵、越南文 Telex 英文自動還原＋VNI 數字鍵、泰／印馬／菲／緬／高棉／寮智慧音節重排防 <code>◌</code>；歐洲 6 大國零負擔原生鍵位：西／法 AZERTY／德 QWERTZ／葡／義／俄 33 字母 ЙЦУКЕН；預設 0 勾選零干擾；啟用第 3 語系後左下切換鍵動態顯示 <code>目前/下一個</code> 順序並支援長按未放開滑選最多 5 語快選膠囊，且獨立分離 <strong>繁中／簡中</strong>）。延續 <code>Ed25519 + ML-DSA-65</code> 與 <code>SHA-512 + BLAKE3-512</code> 驗證之 Google <code>Mozc</code> 詞庫、<code>220 ms</code> 候選字確認動效與雙款 Apache-2.0 離線語音引擎，核心功能永久免費。</p>
           </article>
         </div>
 
@@ -915,7 +915,12 @@
                 <tr>
                   <td class="swipe-card-title"><strong>鍵盤快捷長按鍵 ＆ 標點盤</strong></td>
                   <td data-label="使用方式或設定路徑">長按 <code>[中/En]</code>、<code>[，]</code>、<code>[。]</code> 或下滑 <code>[，]</code></td>
-                  <td data-label="效果說明">長按 <code>[中/En]</code> 切換繁簡、長按 <code>[，]</code> 開啟 Gboard 風 4×7 常用標點盤（含 <code>… …… 「」『』“”‘’</code>）、下滑 <code>[，]</code> 開離線語音（可在「快捷輸入設定」關閉）、長按 <code>[。]</code> 開手寫</td>
+                  <td data-label="效果說明">僅中英時長按 <code>[中/En]</code> 切換繁簡（啟用第 3 語系後改為多語快選膠囊＋上方完整語系列）；長按 <code>[，]</code> 開啟 Gboard 風 4×7 常用標點盤（含 <code>… …… 「」『』“”‘’</code>）、下滑 <code>[，]</code> 開離線語音（可在「快捷輸入設定」關閉）、長按 <code>[。]</code> 開手寫</td>
+                </tr>
+                <tr>
+                  <td class="swipe-card-title"><strong>多國語言動態切換鍵 ＆ 5 語滑選膠囊</strong></td>
+                  <td data-label="使用方式或設定路徑"><code>進階</code> → <code>多國語言鍵盤（15 國亞歐語系 · 18 種版面）</code>；亦可在「帶我去 → 打字更順 → 多國語言鍵盤」直達</td>
+                  <td data-label="效果說明">預設全不勾選零負擔（維持 <code>[中/En]</code> 短按中英、長按繁簡）。啟用第 3 語系後，左下鍵即時顯示 <code>繁/En</code> → <code>En/日</code> → <code>日/韓</code> 順序；長按未放開可直接在鍵盤上滑選<strong>最多 5 個語系快選膠囊</strong>（預設 <code>繁中</code>、<code>簡中</code>、<code>En</code>，可於設定自由勾選），放開不拖曳則展開上方完整語系列（<strong>繁中與簡中獨立分離</strong>）</td>
                 </tr>
                 <tr>
                   <td class="swipe-card-title"><strong>四區長按多選膠囊（40/10/10/40）</strong></td>

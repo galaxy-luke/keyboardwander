@@ -213,6 +213,40 @@ test("POST /api/admin/pixel-pack rejects missing/non-permissive license and emit
   assert.equal(body.manifest_entry.license, "MIT");
   assert.equal(body.manifest_entry.safety_tier, "unspecified");
 
+  // Explicit safety_tier="safe" must pass root-key allowlist and populate manifest_entry
+  const safeRes = await worker.fetch(
+    new Request("https://keyboardwander.kiliancraft.com/api/admin/pixel-pack", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${env.ADMIN_API_TOKEN}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ ...okPack, pack_id: "demo-safe", safety_tier: "safe" }),
+    }),
+    env,
+    {},
+  );
+  assert.equal(safeRes.status, 200);
+  const safeBody = await safeRes.json();
+  assert.equal(safeBody.manifest_entry.safety_tier, "safe");
+
+  // Invalid safety_tier must fail 400
+  const badTierRes = await worker.fetch(
+    new Request("https://keyboardwander.kiliancraft.com/api/admin/pixel-pack", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${env.ADMIN_API_TOKEN}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ ...okPack, pack_id: "demo-bad-tier", safety_tier: "unknown_tier" }),
+    }),
+    env,
+    {},
+  );
+  assert.equal(badTierRes.status, 400);
+  const badTierBody = await badTierRes.json();
+  assert.equal(badTierBody.error, "invalid_safety_tier");
+
   // Unauthorized request must return 401
   const unauthRes = await worker.fetch(
     new Request("https://keyboardwander.kiliancraft.com/api/admin/pixel-pack", {

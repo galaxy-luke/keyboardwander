@@ -31,6 +31,8 @@ data class ExtKeyCell(
     val subLabel: String = "",
     val flickUpLiteral: String = "",
     val flickDownLiteral: String = "",
+    val flickLeftLiteral: String = "",
+    val flickRightLiteral: String = "",
     val longPressFallback: String = "",
     val longPressOptions: List<String> = emptyList(),
     val weight: Float = 1.0f,

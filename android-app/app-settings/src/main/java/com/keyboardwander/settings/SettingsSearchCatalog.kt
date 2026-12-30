@@ -159,6 +159,7 @@ internal object SettingsSearchCatalog {
 
     val VALID_ADVANCED_CATEGORY_IDS: Set<String> = setOf(
         "ergonomics",
+        "ext_languages",
         "quick_input",
         "flick",
         "gestures",
@@ -212,6 +213,11 @@ internal object SettingsSearchCatalog {
     }
 
     fun onOffBadge(enabled: Boolean): String = if (enabled) "開" else "關"
+
+    fun extLanguagesBadge(prefs: KeyboardWanderPrefs): String {
+        val cnt = prefs.effectiveEnabledExtLangs().size
+        return if (cnt == 0) "中／英" else "已開 ${cnt} 語"
+    }
 
     val categories: List<SearchCategory> = listOf(
         // 1. 換顏色
@@ -551,6 +557,14 @@ internal object SettingsSearchCatalog {
                             liveBadge = { onOffBadge(it.openccRegionalIdioms) },
                         ),
                     ),
+                ),
+                SearchBranch(
+                    id = "br_ext_languages",
+                    icon = SettingsIcon.KEYBOARD,
+                    label = "多國語言鍵盤（亞歐 15 國）",
+                    hint = "日韓越泰東南亞＋西法德葡義俄，與長按 5 語快選膠囊",
+                    directTarget = SettingsSearchTarget.AdvancedItem("ext_languages"),
+                    liveBadge = ::extLanguagesBadge,
                 ),
             ),
         ),

@@ -1,7 +1,18 @@
 package com.keyboardwander.multilingual
 
+import com.keyboardwander.multilingual.VietnameseOrthography.HornApplyResult
+import com.keyboardwander.multilingual.VietnameseOrthography.LetterCell
+import com.keyboardwander.multilingual.VietnameseOrthography.MOD_CIRCUMFLEX
+import com.keyboardwander.multilingual.VietnameseOrthography.MOD_HORN
+import com.keyboardwander.multilingual.VietnameseOrthography.MOD_NONE
+import com.keyboardwander.multilingual.VietnameseOrthography.MOD_STROKE
+import com.keyboardwander.multilingual.VietnameseOrthography.findLastModifiableVowel
+import com.keyboardwander.multilingual.VietnameseOrthography.findToneTargetIndex
+import com.keyboardwander.multilingual.VietnameseOrthography.isAsciiLetter
+import com.keyboardwander.multilingual.VietnameseOrthography.isVowelBase
+
 /**
- * Original MIT-licensed Vietnamese Telex composer.
+ * Original MIT-licensed Vietnamese Telex composer with Laban Key-style phonology auto-restore.
  *
  * Strict ART/JVM parity invariants:
  *  - ZERO Regex usage (Android ICU4C safety).
@@ -10,6 +21,9 @@ package com.keyboardwander.multilingual
  *  - New-style orthography for oa/oe/uy (tone placed on the 2nd vowel: hoà, hoè, thuỷ).
  *  - Explicit escape rules: double tone key (`pass`), triple vowel (`boook` -> `book`,
  *    `goood` -> `good`, `freee` -> `free`), and non-standard triple `d` (`adddress` -> `address`).
+ *  - Phonology auto-restore: invalid English words (e.g. `good`, `book`, `free`, `address`,
+ *    `window`, `water`, `work`, `server`, `error`, `text`, `coffee`, `google`) auto-restore
+ *    to raw ASCII while keeping the alternate form selectable as candidate #2.
  */
 class VietnameseTelexComposer : ExtComposer {
 
@@ -18,13 +32,26 @@ class VietnameseTelexComposer : ExtComposer {
     override val hasComposing: Boolean
         get() = rawKeys.isNotEmpty()
 
+    private fun outcomeForCurrent(commit: String = "", resetShift: Boolean = false): ExtComposeOutcome {
+        val raw = rawKeys.toString()
+        val (primary, cands) = evaluate(raw)
+        return ExtComposeOutcome(
+            commitText = commit,
+            composingText = primary,
+            candidates = cands,
+            handled = true,
+            resetShift = resetShift,
+        )
+    }
+
     override fun onChar(codePoint: Int, shifted: Boolean): ExtComposeOutcome {
         if (!Character.isBmpCodePoint(codePoint)) {
-            val committed = render(rawKeys.toString()) + String(Character.toChars(codePoint))
+            val committed = evaluate(rawKeys.toString()).first + String(Character.toChars(codePoint))
             rawKeys.setLength(0)
             return ExtComposeOutcome(
                 commitText = committed,
                 composingText = "",
+                candidates = emptyList(),
                 handled = true,
                 resetShift = shifted,
             )
@@ -32,49 +59,50 @@ class VietnameseTelexComposer : ExtComposer {
         val rawCh = codePoint.toChar()
         val ch = if (shifted && rawCh in 'a'..'z') rawCh.uppercaseChar() else rawCh
         if (!isAsciiLetter(ch)) {
-            val committed = render(rawKeys.toString()) + ch.toString()
+            val committed = evaluate(rawKeys.toString()).first + ch.toString()
             rawKeys.setLength(0)
             return ExtComposeOutcome(
                 commitText = committed,
                 composingText = "",
+                candidates = emptyList(),
                 handled = true,
                 resetShift = shifted,
             )
         }
         var prefixCommit = ""
-        if (rawKeys.length >= MAX_WORD_LEN) {
-            prefixCommit = render(rawKeys.toString())
+        if (rawKeys.length >= VietnameseOrthography.MAX_WORD_LEN) {
+            prefixCommit = evaluate(rawKeys.toString()).first
             rawKeys.setLength(0)
         }
         rawKeys.append(ch)
-        return ExtComposeOutcome(
-            commitText = prefixCommit,
-            composingText = render(rawKeys.toString()),
-            handled = true,
-            resetShift = shifted,
-        )
+        return outcomeForCurrent(commit = prefixCommit, resetShift = shifted)
     }
 
     override fun onBackspace(): ExtComposeOutcome {
         if (rawKeys.isEmpty()) return ExtComposeOutcome(handled = false)
         rawKeys.setLength(rawKeys.length - 1)
-        return ExtComposeOutcome(composingText = render(rawKeys.toString()), handled = true)
+        return outcomeForCurrent()
     }
 
     override fun onSpace(): ExtComposeOutcome {
         val flushed = flush()
-        return ExtComposeOutcome(commitText = "$flushed ", composingText = "", handled = true)
+        return ExtComposeOutcome(commitText = "$flushed ", composingText = "", candidates = emptyList(), handled = true)
     }
 
     override fun onEnter(): ExtComposeOutcome {
         if (rawKeys.isEmpty()) return ExtComposeOutcome(handled = false)
-        return ExtComposeOutcome(commitText = flush(), composingText = "", handled = true)
+        return ExtComposeOutcome(commitText = flush(), composingText = "", candidates = emptyList(), handled = true)
     }
 
-    override fun onSelectCandidate(index: Int): ExtComposeOutcome = ExtComposeOutcome(handled = false)
+    override fun onSelectCandidate(index: Int): ExtComposeOutcome {
+        if (rawKeys.isEmpty()) return ExtComposeOutcome(handled = false)
+        val picked = evaluate(rawKeys.toString()).second.getOrNull(index) ?: return ExtComposeOutcome(handled = false)
+        rawKeys.setLength(0)
+        return ExtComposeOutcome(commitText = picked, composingText = "", candidates = emptyList(), handled = true)
+    }
 
     override fun flush(): String {
-        val out = render(rawKeys.toString())
+        val out = evaluate(rawKeys.toString()).first
         rawKeys.setLength(0)
         return out
     }
@@ -82,12 +110,6 @@ class VietnameseTelexComposer : ExtComposer {
     override fun reset() {
         rawKeys.setLength(0)
     }
-
-    private data class LetterCell(
-        var base: Char,       // lowercase ASCII base: a, e, i, o, u, y, d, or consonant
-        var mod: Int = MOD_NONE,
-        val upper: Boolean = false,
-    )
 
     private sealed class LastTransform {
         data class VowelMod(val idx: Int, val triggerLower: Char, val prevMod: Int) : LastTransform()
@@ -97,8 +119,8 @@ class VietnameseTelexComposer : ExtComposer {
         data class Tone(val toneId: Int, val origChar: Char) : LastTransform()
     }
 
-    private fun render(input: String): String {
-        if (input.isEmpty()) return ""
+    private fun evaluate(input: String): Pair<String, List<String>> {
+        if (input.isEmpty()) return "" to emptyList()
         val cells = ArrayList<LetterCell>(input.length)
         var tone = 0
         var escaped = false
@@ -170,7 +192,7 @@ class VietnameseTelexComposer : ExtComposer {
                 continue
             }
 
-            // 4. dd -> đ (supports both contiguous "dd" and immediate previous 'd').
+            // 4. dd -> đ.
             if (lower == 'd' && cells.isNotEmpty()) {
                 val prevCell = cells.last()
                 if (prevCell.base == 'd' && prevCell.mod == MOD_NONE) {
@@ -180,7 +202,7 @@ class VietnameseTelexComposer : ExtComposer {
                 }
             }
 
-            // 5. Circumflex vowel doubling: aa->â, ee->ê, oo->ô (in active vowel cluster).
+            // 5. Circumflex vowel doubling: aa->â, ee->ê, oo->ô.
             if (lower == 'a' || lower == 'e' || lower == 'o') {
                 val targetIdx = findLastModifiableVowel(cells, lower)
                 if (targetIdx >= 0 && cells[targetIdx].mod == MOD_NONE) {
@@ -204,14 +226,20 @@ class VietnameseTelexComposer : ExtComposer {
             lastTx = null
         }
 
-        val toneIdx = if (tone != 0) findToneTargetIndex(cells) else -1
-        val sb = StringBuilder(cells.size)
-        for (i in cells.indices) {
-            val c = cells[i]
-            val t = if (i == toneIdx) tone else 0
-            sb.append(resolveGlyph(c.base, c.mod, t, c.upper))
+        val rendered = VietnameseOrthography.renderCells(cells, tone)
+        if (rendered == input) {
+            return rendered to emptyList()
         }
-        return sb.toString()
+        if (VietnameseOrthography.isValidVietnameseSyllable(cells, tone)) {
+            return rendered to listOf(rendered, input)
+        }
+        if (escaped && !VietnameseOrthography.hasAnyModification(cells, tone)) {
+            // Pure ASCII explicit escape (e.g. boook -> book, goood -> good, adddress -> address, ww -> w).
+            return rendered to emptyList()
+        }
+        // Invalid Vietnamese syllable (e.g. good->gôd, book->bôk, free->frê, address->ađess, window, text):
+        // auto-restore raw English as primary while offering the Telex form as candidate #2.
+        return input to listOf(input, rendered)
     }
 
     private fun LastTransform.Tone.triggerToneChar(): Char = when (toneId) {
@@ -224,170 +252,20 @@ class VietnameseTelexComposer : ExtComposer {
     }
 
     private fun applyWModifier(cells: MutableList<LetterCell>, isUpper: Boolean): LastTransform? {
-        // Find the last contiguous vowel run.
         var runEnd = cells.lastIndex
         while (runEnd >= 0 && !isVowelBase(cells[runEnd].base)) runEnd--
         if (runEnd < 0) {
-            // Standalone or post-onset 'w' -> 'ư'.
             cells.add(LetterCell(base = 'u', mod = MOD_HORN, upper = isUpper))
             return LastTransform.StandaloneW(cells.lastIndex)
         }
-        var runStart = runEnd
-        while (runStart > 0 && isVowelBase(cells[runStart - 1].base)) runStart--
-
-        // Skip leading "qu" onset when followed by another vowel (quow -> quơ, quowr -> quở).
-        val nucStart = if (runStart < runEnd && runStart > 0 &&
-            cells[runStart - 1].base == 'q' && cells[runStart].base == 'u'
-        ) {
-            runStart + 1
-        } else {
-            runStart
+        return when (val res = VietnameseOrthography.applyHornOrBreve(cells, allowBreveA = true)) {
+            is HornApplyResult.Pair -> LastTransform.HornPair(res.uIdx, res.oIdx, 'w')
+            is HornApplyResult.Single -> LastTransform.VowelMod(res.idx, 'w', MOD_NONE)
+            null -> null
         }
-
-        // Priority 1: uo / ưo pair -> ươ BEFORE single-vowel modification
-        // (fixes ruouw -> rươu, huouw -> hươu, nguowif -> người, nguwoiwf -> người, nuocw -> nươc).
-        for (i in runEnd downTo nucStart + 1) {
-            if (cells[i].base == 'o' && cells[i].mod == MOD_NONE && cells[i - 1].base == 'u') {
-                return if (cells[i - 1].mod == MOD_NONE) {
-                    cells[i - 1].mod = MOD_HORN
-                    cells[i].mod = MOD_HORN
-                    LastTransform.HornPair(i - 1, i, 'w')
-                } else if (cells[i - 1].mod == MOD_HORN) {
-                    cells[i].mod = MOD_HORN
-                    LastTransform.VowelMod(i, 'w', MOD_NONE)
-                } else {
-                    continue
-                }
-            }
-        }
-
-        // Priority 2: single modifiable vowel (a -> ă, o -> ơ, u -> ư) within nucleus.
-        for (i in runEnd downTo nucStart) {
-            val c = cells[i]
-            if (c.mod == MOD_NONE && (c.base == 'a' || c.base == 'o' || c.base == 'u')) {
-                c.mod = if (c.base == 'a') MOD_BREVE else MOD_HORN
-                return LastTransform.VowelMod(i, 'w', MOD_NONE)
-            }
-        }
-
-        // No modifiable vowel in nucleus (e.g. tiw, tenw) -> pass literal 'w' through.
-        return null
-    }
-
-    private fun findLastModifiableVowel(cells: List<LetterCell>, target: Char): Int {
-        // Look backwards from end across at most the current syllable's vowel run.
-        var i = cells.lastIndex
-        while (i >= 0 && !isVowelBase(cells[i].base)) i--
-        val runEnd = i
-        if (runEnd < 0) return -1
-        while (i >= 0 && isVowelBase(cells[i].base)) {
-            if (cells[i].base == target && cells[i].mod == MOD_NONE) {
-                return i
-            }
-            i--
-        }
-        return -1
-    }
-
-    private fun findToneTargetIndex(cells: List<LetterCell>): Int {
-        // Locate the last contiguous vowel run.
-        var end = cells.lastIndex
-        while (end >= 0 && !isVowelBase(cells[end].base)) end--
-        if (end < 0) return -1
-        var start = end
-        while (start > 0 && isVowelBase(cells[start - 1].base)) start--
-
-        // Treat leading "qu" and "gi" as onset consonants ONLY when followed by another vowel.
-        if (start < end && start > 0) {
-            val onset = cells[start - 1].base
-            if (onset == 'q' && cells[start].base == 'u') {
-                start++
-            } else if (onset == 'g' && cells[start].base == 'i') {
-                start++
-            }
-        }
-        val len = end - start + 1
-        if (len == 1) return start
-
-        // 1. Prefer ơ in ươ (e.g. người, được, mười).
-        for (i in start until end) {
-            if (cells[i].base == 'u' && cells[i].mod == MOD_HORN &&
-                cells[i + 1].base == 'o' && cells[i + 1].mod == MOD_HORN
-            ) {
-                return i + 1
-            }
-        }
-
-        // 2. Prefer any vowel carrying circumflex, breve, or horn (tiếng, mắt, của? no, u is plain).
-        for (i in end downTo start) {
-            if (cells[i].mod != MOD_NONE && cells[i].base != 'd') {
-                return i
-            }
-        }
-
-        // 3. Triphthong -> middle vowel (oai -> a, oeo -> e).
-        if (len >= 3) {
-            return start + 1
-        }
-
-        // 4. Diphthong:
-        val hasCoda = end < cells.lastIndex
-        if (hasCoda) {
-            return end
-        }
-        // New-style orthography for oa / oe / uy: tone sits on the 2nd vowel (hoà, hoè, thuỷ).
-        val v1 = cells[start].base
-        val v2 = cells[end].base
-        if ((v1 == 'o' && (v2 == 'a' || v2 == 'e')) || (v1 == 'u' && v2 == 'y')) {
-            return end
-        }
-        return start
     }
 
     companion object {
-        private const val MAX_WORD_LEN = 32
-        private const val MOD_NONE = 0
-        private const val MOD_CIRCUMFLEX = 1 // â, ê, ô
-        private const val MOD_BREVE = 2      // ă
-        private const val MOD_HORN = 3       // ơ, ư
-        private const val MOD_STROKE = 4     // đ
-
-        // Precomposed tables: index 0=none, 1=s(acute), 2=f(grave), 3=r(hook), 4=x(tilde), 5=j(dot)
-        private val LOWER_TABLE = arrayOf(
-            "aáàảãạ", // 0 a
-            "ăắằẳẵặ", // 1 ă
-            "âấầẩẫậ", // 2 â
-            "eéèẻẽẹ", // 3 e
-            "êếềểễệ", // 4 ê
-            "iíìỉĩị", // 5 i
-            "oóòỏõọ", // 6 o
-            "ôốồổỗộ", // 7 ô
-            "ơớờởỡợ", // 8 ơ
-            "uúùủũụ", // 9 u
-            "ưứừửữự", // 10 ư
-            "yýỳỷỹỵ", // 11 y
-        )
-
-        private val UPPER_TABLE = arrayOf(
-            "AÁÀẢÃẠ", // 0 A
-            "ĂẮẰẲẴẶ", // 1 Ă
-            "ÂẤẦẨẪẬ", // 2 Â
-            "EÉÈẺẼẸ", // 3 E
-            "ÊẾỀỂỄỆ", // 4 Ê
-            "IÍÌỈĨỊ", // 5 I
-            "OÓÒỎÕỌ", // 6 O
-            "ÔỐỒỔỖỘ", // 7 Ô
-            "ƠỚỜỞỠỢ", // 8 Ơ
-            "UÚÙỦŨỤ", // 9 U
-            "ƯỨỪỬỮỰ", // 10 Ư
-            "YÝỲỶỸỴ", // 11 Y
-        )
-
-        private fun isAsciiLetter(ch: Char): Boolean = (ch in 'a'..'z') || (ch in 'A'..'Z')
-
-        private fun isVowelBase(ch: Char): Boolean =
-            ch == 'a' || ch == 'e' || ch == 'i' || ch == 'o' || ch == 'u' || ch == 'y'
-
         private fun toneIdFor(lower: Char): Int = when (lower) {
             's' -> 1
             'f' -> 2
@@ -395,34 +273,6 @@ class VietnameseTelexComposer : ExtComposer {
             'x' -> 4
             'j' -> 5
             else -> 0
-        }
-
-        private fun resolveGlyph(base: Char, mod: Int, tone: Int, upper: Boolean): Char {
-            if (base == 'd') {
-                return if (mod == MOD_STROKE) {
-                    if (upper) 'Đ' else 'đ'
-                } else {
-                    if (upper) 'D' else 'd'
-                }
-            }
-            val row = when {
-                base == 'a' && mod == MOD_NONE -> 0
-                base == 'a' && mod == MOD_BREVE -> 1
-                base == 'a' && mod == MOD_CIRCUMFLEX -> 2
-                base == 'e' && mod == MOD_NONE -> 3
-                base == 'e' && mod == MOD_CIRCUMFLEX -> 4
-                base == 'i' -> 5
-                base == 'o' && mod == MOD_NONE -> 6
-                base == 'o' && mod == MOD_CIRCUMFLEX -> 7
-                base == 'o' && mod == MOD_HORN -> 8
-                base == 'u' && mod == MOD_NONE -> 9
-                base == 'u' && mod == MOD_HORN -> 10
-                base == 'y' -> 11
-                else -> -1
-            }
-            if (row < 0) return if (upper) base.uppercaseChar() else base
-            val table = if (upper) UPPER_TABLE else LOWER_TABLE
-            return table[row][tone]
         }
     }
 }

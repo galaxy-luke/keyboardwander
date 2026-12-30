@@ -840,7 +840,7 @@ class KeyboardWanderIpcUnitTest {
                 KeyboardWanderPrefs.toProperties(KeyboardWanderPrefs(autoLearnDictEnabled = false)),
             ).autoLearnDictEnabled,
         )
-        assertEquals(33, KeyboardWanderPrefs.CURRENT_SCHEMA_VERSION)
+        assertEquals(34, KeyboardWanderPrefs.CURRENT_SCHEMA_VERSION)
         // Handwriting ink color defaults to Theme Accent (2), expands to 10 swatches, and migrates legacy default 1 -> 2 on schema < 29
         assertEquals(KeyboardWanderPrefs.HANDWRITING_INK_THEME_ACCENT, KeyboardWanderPrefs().handwritingInkColor)
         assertEquals(10, KeyboardWanderPrefs.HANDWRITING_INK_DISPLAY_ORDER.size)
@@ -1474,16 +1474,41 @@ class KeyboardWanderIpcUnitTest {
     @Test
     fun extLanguageCatalogAndPrefs_sanitizeWhitelistAndHonorFeatureFlag() {
         assertEquals(
-            listOf("ja_romaji", "ko_2set", "vi_telex", "th_kedmanee", "id_ms", "tl_ph", "my_mm", "km_kh", "lo_la"),
+            listOf(
+                "ja_romaji",
+                "ja_flick",
+                "ko_2set",
+                "ko_cheonjiin",
+                "vi_telex",
+                "vi_vni",
+                "th_kedmanee",
+                "id_ms",
+                "tl_ph",
+                "my_mm",
+                "km_kh",
+                "lo_la",
+                "es_es",
+                "fr_fr",
+                "de_de",
+                "pt_br",
+                "it_it",
+                "ru_ru",
+            ),
             ExtLanguageCatalog.SUPPORTED_IDS,
         )
         assertTrue(ExtLanguageCatalog.isValidId("ja_romaji"))
+        assertTrue(ExtLanguageCatalog.isValidId("ja_flick"))
+        assertTrue(ExtLanguageCatalog.isValidId("ko_cheonjiin"))
+        assertTrue(ExtLanguageCatalog.isValidId("vi_vni"))
         assertTrue(ExtLanguageCatalog.isValidId("id_ms"))
         assertTrue(ExtLanguageCatalog.isValidId("my_mm"))
+        assertTrue(ExtLanguageCatalog.isValidId("de_de"))
+        assertTrue(ExtLanguageCatalog.isValidId("fr_fr"))
+        assertTrue(ExtLanguageCatalog.isValidId("ru_ru"))
         assertFalse(ExtLanguageCatalog.isValidId("unknown_lang"))
         assertEquals(
-            "ja_romaji,ko_2set,id_ms,my_mm",
-            ExtLanguageCatalog.sanitizeCsv(" ja_romaji , bogus , ko_2set , id_ms , my_mm , ja_romaji , "),
+            "ja_romaji,ja_flick,ko_2set,ko_cheonjiin,vi_vni,de_de,fr_fr,ru_ru",
+            ExtLanguageCatalog.sanitizeCsv(" ja_romaji , ja_flick , bogus , ko_2set , ko_cheonjiin , vi_vni , de_de , fr_fr , ru_ru , ja_romaji , "),
         )
         assertEquals("", ExtLanguageCatalog.sanitizeActiveId("th_kedmanee", listOf("ja_romaji", "ko_2set")))
         assertEquals("ko_2set", ExtLanguageCatalog.sanitizeActiveId("ko_2set", listOf("ja_romaji", "ko_2set")))
@@ -1533,6 +1558,30 @@ class KeyboardWanderIpcUnitTest {
         val restoredPrefs = KeyboardWanderPrefs.fromProperties(restoredProps)
         assertEquals("ja_romaji,th_kedmanee", restoredPrefs.enabledExtLangsCsv)
         assertEquals("th_kedmanee", restoredPrefs.activeExtLang)
+
+        // Quick language capsule: default zh_tw,zh_cn,en; max 5; drops disabled ext IDs; legacy schema 33 defaults cleanly
+        assertEquals(
+            "zh_tw,zh_cn,en",
+            ExtLanguageCatalog.sanitizeQuickCapsuleCsv("", listOf("ja_romaji")),
+        )
+        assertEquals(
+            "zh_tw,zh_cn,en,ja_romaji,ko_2set",
+            ExtLanguageCatalog.sanitizeQuickCapsuleCsv(
+                "zh_tw,zh_cn,en,ja_romaji,ko_2set,de_de,fr_fr",
+                listOf("ja_romaji", "ko_2set", "de_de", "fr_fr"),
+            ),
+        )
+        assertEquals(
+            "zh_tw,en,ja_romaji",
+            ExtLanguageCatalog.sanitizeQuickCapsuleCsv("zh_tw,en,disabled_ext,ja_romaji,bogus", listOf("ja_romaji")),
+        )
+        val legacy33 = KeyboardWanderPrefs.fromProperties(
+            Properties().apply {
+                setProperty("schemaVersion", "33")
+                setProperty("enabledExtLangsCsv", "ja_romaji")
+            },
+        )
+        assertEquals("zh_tw,zh_cn,en", legacy33.quickLangCapsuleCsv)
     }
 
     private fun contrastRatio(fg: Int, bg: Int): Double {

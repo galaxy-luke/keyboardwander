@@ -1833,6 +1833,7 @@
         };
         if (cat === "pixel_pack") {
           if (matchedPixelMeta?.title) entry.title = matchedPixelMeta.title;
+          if (matchedPixelMeta?.safety_tier) entry.safety_tier = matchedPixelMeta.safety_tier;
           entry.target_flag = matchedPixelMeta?.target_flag || "pixel_board_dev";
         }
         if (cat === "lang_pack") {
@@ -2200,6 +2201,7 @@
             size_bytes: Number(entry.size_bytes) || 0,
             title: String(entry.title || "").slice(0, 64),
             target_flag: String(entry.target_flag || "pixel_board_dev"),
+            safety_tier: String(entry.safety_tier || "").trim().toLowerCase(),
           };
           $("pkgId").value = entry.pack_id;
           $("pkgCategory").value = "pixel_pack";

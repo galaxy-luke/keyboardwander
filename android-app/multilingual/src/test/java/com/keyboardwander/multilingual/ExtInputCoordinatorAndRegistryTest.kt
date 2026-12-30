@@ -14,14 +14,23 @@ class ExtInputCoordinatorAndRegistryTest {
         assertEquals(
             listOf(
                 ExtLanguageId.JA_ROMAJI,
+                ExtLanguageId.JA_FLICK,
                 ExtLanguageId.KO_2SET,
+                ExtLanguageId.KO_CHEONJIIN,
                 ExtLanguageId.VI_TELEX,
+                ExtLanguageId.VI_VNI,
                 ExtLanguageId.TH_KEDMANEE,
                 ExtLanguageId.ID_MS,
                 ExtLanguageId.TL_PH,
                 ExtLanguageId.MY_MM,
                 ExtLanguageId.KM_KH,
                 ExtLanguageId.LO_LA,
+                ExtLanguageId.ES_ES,
+                ExtLanguageId.FR_FR,
+                ExtLanguageId.DE_DE,
+                ExtLanguageId.PT_BR,
+                ExtLanguageId.IT_IT,
+                ExtLanguageId.RU_RU,
             ),
             LanguageRegistry.allIds,
         )
@@ -66,36 +75,55 @@ class ExtInputCoordinatorAndRegistryTest {
             ExtLanguageId.VI_TELEX,
             ExtLanguageId.ID_MS,
             ExtLanguageId.TL_PH,
+            ExtLanguageId.ES_ES,
+            ExtLanguageId.FR_FR,
+            ExtLanguageId.DE_DE,
+            ExtLanguageId.PT_BR,
+            ExtLanguageId.IT_IT,
+            ExtLanguageId.RU_RU,
         )) {
             coord.selectLanguage(id)
-            assertTrue(coord.effectiveHasNumberRow(numberRowEnglish = true))
-            assertFalse(coord.effectiveHasNumberRow(numberRowEnglish = false))
+            assertTrue("Expected FOLLOW_EN true for $id", coord.effectiveHasNumberRow(numberRowEnglish = true))
+            assertFalse("Expected FOLLOW_EN false for $id", coord.effectiveHasNumberRow(numberRowEnglish = false))
         }
         for (id in listOf(
+            ExtLanguageId.JA_FLICK,
+            ExtLanguageId.KO_CHEONJIIN,
             ExtLanguageId.TH_KEDMANEE,
             ExtLanguageId.MY_MM,
             ExtLanguageId.KM_KH,
             ExtLanguageId.LO_LA,
         )) {
             coord.selectLanguage(id)
-            assertFalse(coord.effectiveHasNumberRow(numberRowEnglish = true))
-            assertFalse(coord.effectiveHasNumberRow(numberRowEnglish = false))
+            assertFalse("Expected FORCE_OFF true->false for $id", coord.effectiveHasNumberRow(numberRowEnglish = true))
+            assertFalse("Expected FORCE_OFF false->false for $id", coord.effectiveHasNumberRow(numberRowEnglish = false))
         }
+        coord.selectLanguage(ExtLanguageId.VI_VNI)
+        assertTrue(coord.effectiveHasNumberRow(numberRowEnglish = true))
+        assertTrue(coord.effectiveHasNumberRow(numberRowEnglish = false))
     }
 
     @Test
     fun jaKanjiDictKindMatchesCanonicalId() {
-        val ja = LanguageRegistry.profileOf(ExtLanguageId.JA_ROMAJI)!!
-        assertEquals(7, ja.dictKind)
+        assertEquals(7, LanguageRegistry.profileOf(ExtLanguageId.JA_ROMAJI)!!.dictKind)
+        assertEquals(7, LanguageRegistry.profileOf(ExtLanguageId.JA_FLICK)!!.dictKind)
         for (id in listOf(
             ExtLanguageId.KO_2SET,
+            ExtLanguageId.KO_CHEONJIIN,
             ExtLanguageId.VI_TELEX,
+            ExtLanguageId.VI_VNI,
             ExtLanguageId.TH_KEDMANEE,
             ExtLanguageId.ID_MS,
             ExtLanguageId.TL_PH,
             ExtLanguageId.MY_MM,
             ExtLanguageId.KM_KH,
             ExtLanguageId.LO_LA,
+            ExtLanguageId.ES_ES,
+            ExtLanguageId.FR_FR,
+            ExtLanguageId.DE_DE,
+            ExtLanguageId.PT_BR,
+            ExtLanguageId.IT_IT,
+            ExtLanguageId.RU_RU,
         )) {
             assertNull("Expected null dictKind for $id", LanguageRegistry.profileOf(id)!!.dictKind)
         }

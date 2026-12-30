@@ -43,6 +43,8 @@ class KeyboardCanvasView(context: Context) : View(context) {
         fun onGroupZhuyinPick(key: KeySpec, symbolIndex: Int, wasDragged: Boolean)
         fun onSecondarySymbol(literal: String)
         fun onLongPressAction(action: KeyAction)
+        fun onLangPickerLongPressOpen() {}
+        fun onQuickLangCapsulePick(langId: String) {}
         fun onEnterLongPress()
         fun onCursorMove(deltaX: Int, deltaY: Int)
         fun onTrackpadModeChanged(active: Boolean)
@@ -92,6 +94,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
         val hasNumberRow: Boolean,
         val showGlobe: Boolean,
         val commaVoice: Boolean,
+        val modeToggleLabel: String = "",
     )
 
     private var simplifiedMode: Boolean = false
@@ -101,6 +104,14 @@ class KeyboardCanvasView(context: Context) : View(context) {
     private var extLayoutKey: ExtLayoutKey? = null
     private var hasExtLangs: Boolean = false
     private var extHasNumberRow: Boolean = false
+    private var langToggleLabelOverride: String? = null
+    private var langToggleSubOverride: String? = null
+    private var quickLangCapsuleEntries: List<Pair<String, String>> = emptyList()
+    private var langCapsuleActive = false
+    private var langCapsuleIndex = -1
+    private val langCapsuleRect = RectF()
+    private var langCapsuleCellW = 0f
+    private var langCapsulePad = 0f
     private var incognitoActive: Boolean = false
     private var enterLabel: String = "換行 ↵"
     private var enterSubLabel: String = ""
@@ -142,6 +153,12 @@ class KeyboardCanvasView(context: Context) : View(context) {
     private var backspaceLastSteps = 0
     private var flickDownActive = false
     private var flickUpActive = false
+    private var flickLeftActive = false
+    private var flickRightActive = false
+
+    private fun isFourWayFlickKey(spec: KeySpec): Boolean =
+        (spec.action == KeyAction.CHAR || spec.action == KeyAction.LITERAL_TEXT) &&
+            (spec.flickLeftLiteral.isNotEmpty() || spec.flickRightLiteral.isNotEmpty())
     private var longPressFired = false
     private var longPressPopupActive = false
     private var longPressPopupIndex = 0
@@ -277,6 +294,16 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 if (prefs.hapticEnabled) {
                     performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                 }
+                invalidate()
+            } else if (lpAction == KeyAction.OPEN_LANG_PICKER && quickLangCapsuleEntries.isNotEmpty()) {
+                longPressFired = true
+                langCapsuleActive = true
+                langCapsuleIndex = -1
+                computeLangCapsuleGeometry(box)
+                if (prefs.hapticEnabled) {
+                    performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                }
+                listener?.onLangPickerLongPressOpen()
                 invalidate()
             } else if (lpAction != null) {
                 longPressFired = true
@@ -583,6 +610,8 @@ class KeyboardCanvasView(context: Context) : View(context) {
             zhuyinFlickMode = prefs.zhuyinFlickMode,
             englishFlickMode = prefs.englishFlickMode,
             hasExtLangs = hasExtLangs,
+            langToggleLabelOverride = langToggleLabelOverride,
+            langToggleSubOverride = langToggleSubOverride,
         )
     }
 
@@ -691,6 +720,9 @@ class KeyboardCanvasView(context: Context) : View(context) {
         newExtLayoutKey: ExtLayoutKey? = null,
         newHasExtLangs: Boolean = false,
         newExtHasNumberRow: Boolean = false,
+        newLangToggleLabel: String? = null,
+        newLangToggleSub: String? = null,
+        newQuickLangCapsule: List<Pair<String, String>> = emptyList(),
     ) {
         val structureUnchanged = rows.isNotEmpty() &&
             mode == newMode &&
@@ -700,7 +732,9 @@ class KeyboardCanvasView(context: Context) : View(context) {
             isVoiceBlocked == voiceBlocked &&
             extLayoutKey == newExtLayoutKey &&
             hasExtLangs == newHasExtLangs &&
-            extHasNumberRow == newExtHasNumberRow
+            extHasNumberRow == newExtHasNumberRow &&
+            langToggleLabelOverride == newLangToggleLabel &&
+            langToggleSubOverride == newLangToggleSub
         val modeChanged = mode != newMode
         mode = newMode
         if (modeChanged) {
@@ -714,6 +748,9 @@ class KeyboardCanvasView(context: Context) : View(context) {
         extLayoutKey = newExtLayoutKey
         hasExtLangs = newHasExtLangs
         extHasNumberRow = newExtHasNumberRow
+        langToggleLabelOverride = newLangToggleLabel
+        langToggleSubOverride = newLangToggleSub
+        quickLangCapsuleEntries = newQuickLangCapsule
         enterLabel = newEnterLabel
         enterSubLabel = newEnterSubLabel
         enterVisual = newEnterVisual
@@ -1062,7 +1099,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
             val isNumpadDigit = box.spec.isNumericHighlight
             val isSymNav = (box.spec.action == KeyAction.MODE_SYMBOLS_MORE || box.spec.action == KeyAction.MODE_RETURN_ALPHA)
             val paint = when {
-                isPressed && (flickDownActive || flickUpActive || (quickFlickActive && (quickFlickDir != FlickDir.NONE || quickFlickPeeking))) -> flickPaint
+                isPressed && (flickDownActive || flickUpActive || flickLeftActive || flickRightActive || (quickFlickActive && (quickFlickDir != FlickDir.NONE || quickFlickPeeking))) -> flickPaint
                 isPressed && (isEnter || isCapsLock) -> enterPressedPaint
                 isPressed -> pressedPaint
                 isEnter && enterIsNewlineVisual -> enterNewlineKeyPaint
@@ -1275,7 +1312,11 @@ class KeyboardCanvasView(context: Context) : View(context) {
         }
 
         val active = pressedBox
-        if (active != null && !active.spec.isFunctional && !glideActive && !longPressPopupActive &&
+        if (active != null && isFourWayFlickKey(active.spec) && !glideActive && !longPressPopupActive &&
+            !spaceSlideActive && !backspaceSwipeActive
+        ) {
+            drawFourWayFlickCross(canvas, active)
+        } else if (active != null && !active.spec.isFunctional && !glideActive && !longPressPopupActive &&
             (active.spec.action == KeyAction.CHAR || active.spec.action == KeyAction.LITERAL_TEXT) &&
             !spaceSlideActive && !backspaceSwipeActive
         ) {
@@ -1340,7 +1381,122 @@ class KeyboardCanvasView(context: Context) : View(context) {
             drawQuickFlickHud(canvas, active)
         } else if (active != null && groupPickActive && active.spec.groupLabels.isNotEmpty()) {
             drawGroupZhuyinRibbon(canvas, active)
+        } else if (langCapsuleActive && quickLangCapsuleEntries.isNotEmpty() && !langCapsuleRect.isEmpty) {
+            drawLangCapsulePopup(canvas)
         }
+    }
+
+    private fun computeLangCapsuleGeometry(anchorBox: KeyBox) {
+        val count = quickLangCapsuleEntries.size
+        if (count == 0) {
+            langCapsuleRect.setEmpty()
+            return
+        }
+        val pad = 5f * density
+        val cellH = 40f * density
+        val margin = 4f * density
+        val availW = (width - margin * 2f).coerceAtLeast(120f * density)
+        val cellW = ((availW - pad * 2f) / count).coerceIn(48f * density, 68f * density)
+        val totalW = cellW * count + pad * 2f
+        val left = anchorBox.rect.left.coerceIn(margin, (width - totalW - margin).coerceAtLeast(margin))
+        val bottom = (anchorBox.rect.top - 8f * density).coerceAtLeast(cellH + pad * 2f + margin)
+        langCapsulePad = pad
+        langCapsuleCellW = cellW
+        langCapsuleRect.set(left, bottom - cellH - pad * 2f, left + totalW, bottom)
+    }
+
+    private fun drawLangCapsulePopup(canvas: Canvas) {
+        val count = quickLangCapsuleEntries.size
+        if (count == 0 || langCapsuleRect.isEmpty) return
+        val outerR = 22f * density
+        val innerR = 18f * density
+        flickShadowRect.set(
+            langCapsuleRect.left,
+            langCapsuleRect.top + 2.5f * density,
+            langCapsuleRect.right,
+            langCapsuleRect.bottom + 2.5f * density,
+        )
+        canvas.drawRoundRect(flickShadowRect, outerR, outerR, flickHudShadowPaint)
+        canvas.drawRoundRect(langCapsuleRect, outerR, outerR, flickHudBgPaint)
+        canvas.drawRoundRect(langCapsuleRect, outerR, outerR, flickHudBorderPaint)
+
+        val prevTextSize = popupTextPaint.textSize
+        popupTextPaint.textSize = 13.5f * density
+        val innerTop = langCapsuleRect.top + langCapsulePad
+        val innerBottom = langCapsuleRect.bottom - langCapsulePad
+        val padX = 2f * density
+        for (i in 0 until count) {
+            val l = langCapsuleRect.left + langCapsulePad + i * langCapsuleCellW + padX
+            val r = l + langCapsuleCellW - padX * 2f
+            flickChipRect.set(l, innerTop, r, innerBottom)
+            val selected = i == langCapsuleIndex
+            if (selected) {
+                canvas.drawRoundRect(flickChipRect, innerR, innerR, flickHudSelectedPaint)
+            }
+            popupTextPaint.color = if (selected) palette.accentText else palette.candPrimaryText
+            val ty = flickChipRect.centerY() - (popupTextPaint.descent() + popupTextPaint.ascent()) * 0.5f
+            canvas.drawText(quickLangCapsuleEntries[i].second, flickChipRect.centerX(), ty, popupTextPaint)
+        }
+        popupTextPaint.textSize = prevTextSize
+    }
+
+    private fun drawFlickPetal(
+        canvas: Canvas,
+        left: Float,
+        top: Float,
+        right: Float,
+        bottom: Float,
+        radius: Float,
+        text: String,
+        selected: Boolean,
+    ) {
+        flickChipRect.set(left, top, right, bottom)
+        if (selected) {
+            canvas.drawRoundRect(flickChipRect, radius, radius, flickHudSelectedPaint)
+        } else {
+            canvas.drawRoundRect(flickChipRect, radius, radius, flickHudBgPaint)
+            canvas.drawRoundRect(flickChipRect, radius, radius, flickHudBorderPaint)
+        }
+        popupTextPaint.color = if (selected) palette.accentText else palette.candPrimaryText
+        val ty = flickChipRect.centerY() - (popupTextPaint.descent() + popupTextPaint.ascent()) * 0.5f
+        canvas.drawText(text, flickChipRect.centerX(), ty, popupTextPaint)
+    }
+
+    private fun drawFourWayFlickCross(canvas: Canvas, active: KeyBox) {
+        val cellW = 40f * density
+        val cellH = 36f * density
+        val gap = 3f * density
+        val rad = 9f * density
+        val margin = 4f * density
+        val halfW = cellW * 1.5f + gap
+        val halfH = cellH * 1.5f + gap
+        val cx = if (width > (halfW + margin) * 2f) {
+            active.rect.centerX().coerceIn(margin + halfW, width - margin - halfW)
+        } else {
+            width * 0.5f
+        }
+        val cy = if (height > (halfH + margin) * 2f) {
+            (active.rect.centerY() - 10f * density).coerceIn(margin + halfH, height - margin - halfH)
+        } else {
+            height * 0.5f
+        }
+        val prevTextSize = popupTextPaint.textSize
+        popupTextPaint.textSize = 17f * density
+        val noneActive = !flickLeftActive && !flickUpActive && !flickRightActive && !flickDownActive
+        drawFlickPetal(canvas, cx - cellW * 0.5f, cy - cellH * 0.5f, cx + cellW * 0.5f, cy + cellH * 0.5f, rad, active.spec.label, noneActive)
+        if (active.spec.flickLeftLiteral.isNotEmpty()) {
+            drawFlickPetal(canvas, cx - cellW * 1.5f - gap, cy - cellH * 0.5f, cx - cellW * 0.5f - gap, cy + cellH * 0.5f, rad, active.spec.flickLeftLiteral, flickLeftActive)
+        }
+        if (active.spec.flickUpLiteral.isNotEmpty()) {
+            drawFlickPetal(canvas, cx - cellW * 0.5f, cy - cellH * 1.5f - gap, cx + cellW * 0.5f, cy - cellH * 0.5f - gap, rad, active.spec.flickUpLiteral, flickUpActive)
+        }
+        if (active.spec.flickRightLiteral.isNotEmpty()) {
+            drawFlickPetal(canvas, cx + cellW * 0.5f + gap, cy - cellH * 0.5f, cx + cellW * 1.5f + gap, cy + cellH * 0.5f, rad, active.spec.flickRightLiteral, flickRightActive)
+        }
+        if (active.spec.flickLiteral.isNotEmpty()) {
+            drawFlickPetal(canvas, cx - cellW * 0.5f, cy + cellH * 0.5f + gap, cx + cellW * 0.5f, cy + cellH * 1.5f + gap, rad, active.spec.flickLiteral, flickDownActive)
+        }
+        popupTextPaint.textSize = prevTextSize
     }
 
     private fun computeLongPressPopupGeometry(activeBox: KeyBox) {
@@ -1708,16 +1864,20 @@ class KeyboardCanvasView(context: Context) : View(context) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 // Ignore accidental second finger while in active swipe-delete, space-slide, trackpad, quick-flick, or long-press popup mode
                 if (action == MotionEvent.ACTION_POINTER_DOWN &&
-                    (backspaceSwipeActive || trackpadModeActive || spaceSlideActive || quickFlickActive || groupPickActive || longPressPopupActive)
+                    (backspaceSwipeActive || trackpadModeActive || spaceSlideActive || quickFlickActive || groupPickActive || longPressPopupActive || langCapsuleActive)
                 ) {
                     return true
                 }
                 if (activePointerId != MotionEvent.INVALID_POINTER_ID && pressedBox != null &&
                     !spaceSlideActive && !trackpadModeActive && !backspaceSwipeActive &&
-                    !quickFlickActive && !groupPickActive && !longPressPopupActive && !repeatFired && !longPressFired
+                    !quickFlickActive && !groupPickActive && !longPressPopupActive && !langCapsuleActive && !repeatFired && !longPressFired
                 ) {
                     val prev = pressedBox!!
-                    if (flickUpActive && prev.spec.flickUpLiteral.isNotEmpty()) {
+                    if (flickLeftActive && prev.spec.flickLeftLiteral.isNotEmpty()) {
+                        listener?.onSecondarySymbol(prev.spec.flickLeftLiteral)
+                    } else if (flickRightActive && prev.spec.flickRightLiteral.isNotEmpty()) {
+                        listener?.onSecondarySymbol(prev.spec.flickRightLiteral)
+                    } else if (flickUpActive && prev.spec.flickUpLiteral.isNotEmpty()) {
                         listener?.onSecondarySymbol(prev.spec.flickUpLiteral)
                     } else if (flickDownActive && prev.spec.flickDownAction != null) {
                         listener?.onLongPressAction(prev.spec.flickDownAction)
@@ -1762,6 +1922,8 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 longPressPopupDragged = false
                 flickDownActive = false
                 flickUpActive = false
+                flickLeftActive = false
+                flickRightActive = false
 
                 val box = pressedBox
                 glideActive = false
@@ -1808,12 +1970,13 @@ class KeyboardCanvasView(context: Context) : View(context) {
                             groupPickIndex = 0
                             groupPickDragged = false
                         }
-                        else -> if (box.spec.longPressOptions.isNotEmpty() ||
+                        else -> if (!isFourWayFlickKey(box.spec) && (
+                            box.spec.longPressOptions.isNotEmpty() ||
                             box.spec.longPressAction != null ||
                             box.spec.longPressFallback.isNotEmpty() ||
                             box.spec.flickLiteral.isNotEmpty() ||
                             box.spec.flickUpLiteral.isNotEmpty()
-                        ) {
+                        )) {
                             handler.postDelayed(longPressRunnable, prefs.longPressMs.toLong())
                         }
                     }
@@ -1975,6 +2138,71 @@ class KeyboardCanvasView(context: Context) : View(context) {
                     return true
                 }
 
+                // Finger-held 5-language quick capsule above bottom-left toggle key.
+                if (langCapsuleActive && quickLangCapsuleEntries.isNotEmpty()) {
+                    val inBandY = curY in (langCapsuleRect.top - 28f * density)..(langCapsuleRect.bottom + 14f * density)
+                    val inBandX = curX in (langCapsuleRect.left - 12f * density)..(langCapsuleRect.right + 12f * density)
+                    val nextIdx = if (inBandY && inBandX && langCapsuleCellW > 0f) {
+                        ((curX - (langCapsuleRect.left + langCapsulePad)) / langCapsuleCellW)
+                            .toInt()
+                            .coerceIn(0, quickLangCapsuleEntries.lastIndex)
+                    } else {
+                        -1
+                    }
+                    if (nextIdx != langCapsuleIndex) {
+                        langCapsuleIndex = nextIdx
+                        if (nextIdx >= 0 && prefs.hapticEnabled) {
+                            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        }
+                        invalidate()
+                    }
+                    return true
+                }
+
+                // 4-way cardinal flick (e.g. Japanese 12-key 50-on). Always active regardless of
+                // flickDownSymbols and locked to ACTION_DOWN key so neighbor retargeting cannot steal taps.
+                if (isFourWayFlickKey(box.spec)) {
+                    val dx = curX - downX
+                    val dy = curY - downY
+                    val absDx = abs(dx)
+                    val absDy = abs(dy)
+                    val threshold = 18f * density
+                    val releaseThreshold = threshold * 0.65f
+                    var nextL = false
+                    var nextU = false
+                    var nextR = false
+                    var nextD = false
+                    if (absDx >= threshold || absDy >= threshold) {
+                        if (absDx >= absDy) {
+                            if (dx < 0f && box.spec.flickLeftLiteral.isNotEmpty()) nextL = true
+                            else if (dx > 0f && box.spec.flickRightLiteral.isNotEmpty()) nextR = true
+                        } else {
+                            if (dy < 0f && box.spec.flickUpLiteral.isNotEmpty()) nextU = true
+                            else if (dy > 0f && box.spec.flickLiteral.isNotEmpty()) nextD = true
+                        }
+                    } else if (absDx >= releaseThreshold || absDy >= releaseThreshold) {
+                        nextL = flickLeftActive
+                        nextU = flickUpActive
+                        nextR = flickRightActive
+                        nextD = flickDownActive
+                    }
+                    val changed = nextL != flickLeftActive || nextU != flickUpActive ||
+                        nextR != flickRightActive || nextD != flickDownActive
+                    if (changed) {
+                        val entering = (nextL && !flickLeftActive) || (nextU && !flickUpActive) ||
+                            (nextR && !flickRightActive) || (nextD && !flickDownActive)
+                        flickLeftActive = nextL
+                        flickUpActive = nextU
+                        flickRightActive = nextR
+                        flickDownActive = nextD
+                        if (entering && prefs.hapticEnabled) {
+                            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        }
+                        invalidate()
+                    }
+                    return true
+                }
+
                 val canFlickUp = prefs.flickDownSymbols &&
                     (box.spec.action == KeyAction.CHAR || box.spec.action == KeyAction.LITERAL_TEXT) &&
                     box.spec.flickUpLiteral.isNotEmpty()
@@ -2125,6 +2353,14 @@ class KeyboardCanvasView(context: Context) : View(context) {
                         nys[i] = ((glidePtsY[i] - glideLetterTop) / gh).coerceIn(0f, 1f)
                     }
                     listener?.onGlideGesture(nxs, nys)
+                } else if (langCapsuleActive) {
+                    val chosenId = quickLangCapsuleEntries.getOrNull(langCapsuleIndex)?.first
+                    cancelActiveGestures(notifyCancel = false)
+                    if (chosenId != null) {
+                        listener?.onQuickLangCapsulePick(chosenId)
+                    }
+                    invalidate()
+                    return true
                 } else if (longPressPopupActive && box != null && box.spec.longPressOptions.isNotEmpty()) {
                     val chosen = box.spec.longPressOptions[longPressPopupIndex.coerceIn(0, box.spec.longPressOptions.lastIndex)]
                     listener?.onSecondarySymbol(chosen)
@@ -2147,6 +2383,10 @@ class KeyboardCanvasView(context: Context) : View(context) {
                     listener?.onBackspaceSwipeCommit()
                 } else if (trackpadModeActive) {
                     listener?.onTrackpadModeChanged(false)
+                } else if (flickLeftActive && box != null && box.spec.flickLeftLiteral.isNotEmpty()) {
+                    listener?.onSecondarySymbol(box.spec.flickLeftLiteral)
+                } else if (flickRightActive && box != null && box.spec.flickRightLiteral.isNotEmpty()) {
+                    listener?.onSecondarySymbol(box.spec.flickRightLiteral)
                 } else if (flickUpActive && box != null && box.spec.flickUpLiteral.isNotEmpty()) {
                     listener?.onSecondarySymbol(box.spec.flickUpLiteral)
                 } else if (flickDownActive && box != null && box.spec.flickDownAction != null) {
@@ -2220,11 +2460,16 @@ class KeyboardCanvasView(context: Context) : View(context) {
         backspaceLastSteps = 0
         flickDownActive = false
         flickUpActive = false
+        flickLeftActive = false
+        flickRightActive = false
         longPressFired = false
         longPressPopupActive = false
         longPressPopupIndex = 0
         longPressPopupDragged = false
         lpPopupRect.setEmpty()
+        langCapsuleActive = false
+        langCapsuleIndex = -1
+        langCapsuleRect.setEmpty()
         lpPopupReversed = false
         lpPopupZone = LongPressPopupMath.AnchorZone.LEFT
         repeatFired = false

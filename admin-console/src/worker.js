@@ -1444,7 +1444,7 @@ export default {
         } catch {
           return new Response(JSON.stringify({ ok: false, error: "invalid_json" }), { status: 400, headers: adminHeaders });
         }
-        const allowedRootKeys = new Set(["schema", "pack_id", "version", "title", "description", "author", "license", "default_grid", "items"]);
+        const allowedRootKeys = new Set(["schema", "pack_id", "version", "title", "description", "author", "license", "safety_tier", "default_grid", "items"]);
         const allowedGridKeys = new Set(["cols", "rows"]);
         const allowedItemKeys = new Set(["id", "name", "category", "triggers", "cols", "rows", "fps", "duration_ms", "loop", "pixel_style", "palette", "frames", "camera", "en_variant"]);
         const allowedCameraKeys = new Set(["loop", "keyframes"]);

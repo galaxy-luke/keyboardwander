@@ -42,6 +42,7 @@ class ExtModeBridge(
         fun onFuseTripped(langOrdinal: Int, permanentlyDisabled: Boolean)
     }
 
+    @Volatile
     var activeLangId: String = ""
         private set
 
@@ -55,6 +56,7 @@ class ExtModeBridge(
     @Volatile private var pendingLangDicts: Map<String, File> = emptyMap()
     @Volatile private var closed: Boolean = false
     private var mountedJaPathStamp: String = ""
+    private var failedJaPathStamp: String = ""
     private val dictLock = Any()
     private var fuseTripCount: Int = 0
 
@@ -71,6 +73,38 @@ class ExtModeBridge(
         composeGeneration.incrementAndGet()
     }
 
+    private fun isJapaneseKanjiMode(langId: String): Boolean =
+        langId == ExtLanguageId.JA_ROMAJI || langId == ExtLanguageId.JA_FLICK
+
+    fun handlesSecondaryCodePoint(cp: Int): Boolean = when (activeLangId) {
+        ExtLanguageId.JA_ROMAJI ->
+            cp in 'a'.code..'z'.code || cp in 'A'.code..'Z'.code ||
+                cp == '-'.code || cp == '\''.code || cp == 'ー'.code || cp in 0x3040..0x30FF
+        ExtLanguageId.JA_FLICK ->
+            cp in 0x3040..0x30FF || cp == '、'.code || cp == '。'.code ||
+                cp == '？'.code || cp == '！'.code || cp == '「'.code || cp == '」'.code ||
+                cp == '（'.code || cp == '）'.code || cp == '『'.code || cp == '…'.code ||
+                cp == '・'.code || cp == '〜'.code
+        ExtLanguageId.KO_2SET ->
+            cp in 0x3131..0x3163 || cp in 'a'.code..'z'.code || cp in 'A'.code..'Z'.code
+        ExtLanguageId.KO_CHEONJIIN ->
+            cp in 0x3131..0x3163 || cp == 'ㆍ'.code || cp == '→'.code
+        ExtLanguageId.VI_TELEX ->
+            cp in 'a'.code..'z'.code || cp in 'A'.code..'Z'.code
+        ExtLanguageId.VI_VNI ->
+            cp in 'a'.code..'z'.code || cp in 'A'.code..'Z'.code || cp in '0'.code..'9'.code
+        ExtLanguageId.MY_MM -> cp in 0x1000..0x109F
+        ExtLanguageId.KM_KH -> cp in 0x1780..0x17FF
+        ExtLanguageId.LO_LA -> cp in 0x0E80..0x0EFF
+        else -> false
+    }
+
+    fun setPendingLangDicts(langDicts: Map<String, File>) {
+        if (!closed) {
+            pendingLangDicts = langDicts
+        }
+    }
+
     fun mountLangDicts(langDicts: Map<String, File>) {
         if (closed) return
         pendingLangDicts = langDicts
@@ -80,7 +114,7 @@ class ExtModeBridge(
         } else {
             ""
         }
-        if (activeLangId != ExtLanguageId.JA_ROMAJI) {
+        if (!isJapaneseKanjiMode(activeLangId)) {
             // Lazy mount: keep non-Japanese external modes free of the JA Kanji mmap,
             // and immediately release any previously mounted mmap if the pack was removed or replaced.
             synchronized(dictLock) {
@@ -88,14 +122,15 @@ class ExtModeBridge(
                     val old = jaKanjiLookup
                     jaKanjiLookup = null
                     mountedJaPathStamp = ""
+                    failedJaPathStamp = ""
                     old?.close()
                 }
             }
             return
         }
         synchronized(dictLock) {
-            if (closed || activeLangId != ExtLanguageId.JA_ROMAJI) return
-            if (nextStamp == mountedJaPathStamp) return
+            if (closed || !isJapaneseKanjiMode(activeLangId)) return
+            if (nextStamp == mountedJaPathStamp || (nextStamp.isNotEmpty() && nextStamp == failedJaPathStamp)) return
             val old = jaKanjiLookup
             val opened = if (file != null && nextStamp.isNotEmpty()) {
                 JaKanjiMmapReader.open(file)
@@ -107,7 +142,13 @@ class ExtModeBridge(
                 return
             }
             jaKanjiLookup = opened
-            mountedJaPathStamp = if (file == null || opened != null) nextStamp else ""
+            if (file == null || opened != null) {
+                mountedJaPathStamp = nextStamp
+                failedJaPathStamp = ""
+            } else {
+                mountedJaPathStamp = ""
+                failedJaPathStamp = nextStamp
+            }
             old?.close()
         }
     }
@@ -117,6 +158,7 @@ class ExtModeBridge(
             val old = jaKanjiLookup
             jaKanjiLookup = lookup
             mountedJaPathStamp = if (lookup != null) "test" else ""
+            failedJaPathStamp = ""
             old?.close()
         }
     }
@@ -128,6 +170,7 @@ class ExtModeBridge(
             val old = jaKanjiLookup
             jaKanjiLookup = null
             mountedJaPathStamp = ""
+            failedJaPathStamp = ""
             pendingLangDicts = emptyMap()
             old?.close()
         }
@@ -145,7 +188,7 @@ class ExtModeBridge(
             syncComposingSnapshot("")
             activeCandidates = emptyList()
             sink.setCandidates(emptyList())
-            if (activeLangId == ExtLanguageId.JA_ROMAJI && !closed) {
+            if (isJapaneseKanjiMode(activeLangId) && !closed) {
                 val snap = pendingLangDicts
                 val exec = lookupExecutor
                 if (exec != null) {
@@ -168,6 +211,7 @@ class ExtModeBridge(
         enterLabel: String,
         enterSubLabel: String,
         commaFlickDownVoice: Boolean,
+        modeToggleLabelOverride: String? = null,
     ): List<List<KeySpec>> {
         var result: List<List<KeySpec>> = emptyList()
         runGuarded {
@@ -183,7 +227,7 @@ class ExtModeBridge(
                 enterLabel = enterLabel,
                 enterSubLabel = enterSubLabel,
             )
-            result = mapCellsToKeySpecs(cells, commaFlickDownVoice)
+            result = mapCellsToKeySpecs(cells, commaFlickDownVoice, modeToggleLabelOverride)
             true
         }
         return result
@@ -336,7 +380,7 @@ class ExtModeBridge(
         if (outcome.resetShift) {
             sink.clearShiftIfSingle()
         }
-        if (activeLangId == ExtLanguageId.JA_ROMAJI && hasActiveComposing && outcome.candidates.isNotEmpty()) {
+        if (isJapaneseKanjiMode(activeLangId) && hasActiveComposing && outcome.candidates.isNotEmpty()) {
             val hira = outcome.candidates[0]
             val reader = jaKanjiLookup
             val exec = lookupExecutor
@@ -396,6 +440,7 @@ class ExtModeBridge(
         fun mapCellsToKeySpecs(
             rows: List<List<ExtKeyCell>>,
             commaFlickDownVoice: Boolean,
+            modeToggleLabelOverride: String? = null,
         ): List<List<KeySpec>> = rows.map { row ->
             row.map { cell ->
                 val isComma = cell.kind == ExtKeyKind.LITERAL && (cell.literal == "," || cell.literal == "、")
@@ -405,6 +450,8 @@ class ExtModeBridge(
                         subLabel = cell.subLabel,
                         flickLiteral = cell.flickDownLiteral,
                         flickUpLiteral = cell.flickUpLiteral,
+                        flickLeftLiteral = cell.flickLeftLiteral,
+                        flickRightLiteral = cell.flickRightLiteral,
                         longPressFallback = cell.longPressFallback,
                         code = cell.code,
                         action = KeyAction.CHAR,
@@ -417,6 +464,8 @@ class ExtModeBridge(
                         subLabel = cell.subLabel,
                         flickLiteral = cell.flickDownLiteral,
                         flickUpLiteral = cell.flickUpLiteral,
+                        flickLeftLiteral = cell.flickLeftLiteral,
+                        flickRightLiteral = cell.flickRightLiteral,
                         longPressFallback = cell.longPressFallback,
                         code = cell.code,
                         action = KeyAction.LITERAL_TEXT,
@@ -455,7 +504,7 @@ class ExtModeBridge(
                         isFunctional = true,
                     )
                     ExtKeyKind.MODE_TOGGLE -> KeySpec(
-                        label = cell.label,
+                        label = modeToggleLabelOverride ?: cell.label,
                         action = KeyAction.MODE_TOGGLE_ZH_EN,
                         longPressAction = KeyAction.OPEN_LANG_PICKER,
                         weight = cell.weight,

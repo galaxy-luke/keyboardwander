@@ -1,5 +1,6 @@
 package com.keyboardwander.ime
 
+import com.keyboardwander.ipc.ExtLanguageCatalog
 import com.keyboardwander.ipc.KeyboardWanderPrefs
 
 /**
@@ -195,6 +196,8 @@ data class KeySpec(
     val bottomRightLabel: String = "",
     val flickLiteral: String = "",
     val flickUpLiteral: String = "",
+    val flickLeftLiteral: String = "",
+    val flickRightLiteral: String = "",
     val longPressFallback: String = "",
     val subLabelMuted: Boolean = false,
     val bottomRightPrimary: Boolean = false,
@@ -214,6 +217,35 @@ data class KeySpec(
 )
 
 object LayoutSpec {
+    fun resolveLangToggleLabel(
+        mode: KeyboardMode,
+        simplifiedMode: Boolean,
+        activeExtLangId: String,
+        enabledExtLangIds: List<String>,
+    ): Pair<String, String> {
+        val scriptBadge = if (simplifiedMode) "簡" else "繁"
+        if (enabledExtLangIds.isEmpty()) {
+            val baseLabel = if (mode == KeyboardMode.QWERTY_EN) "En/中" else "中/En"
+            return baseLabel to scriptBadge
+        }
+        val badges = ArrayList<String>(2 + enabledExtLangIds.size)
+        badges.add(scriptBadge)
+        badges.add("En")
+        for (id in enabledExtLangIds) {
+            badges.add(ExtLanguageCatalog.entryOf(id)?.keyBadge ?: id.take(2))
+        }
+        val curIdx = when {
+            mode == KeyboardMode.EXT_LANG -> {
+                val extIdx = enabledExtLangIds.indexOf(activeExtLangId)
+                if (extIdx >= 0) 2 + extIdx else 0
+            }
+            mode == KeyboardMode.QWERTY_EN -> 1
+            else -> 0
+        }
+        val nextIdx = (curIdx + 1) % badges.size
+        return "${badges[curIdx]}/${badges[nextIdx]}" to ""
+    }
+
     fun buildRows(
         mode: KeyboardMode,
         shiftState: ShiftState,
@@ -230,6 +262,8 @@ object LayoutSpec {
         zhuyinFlickMode: Int = KeyboardWanderPrefs.FLICK_MODE_OFF,
         englishFlickMode: Int = KeyboardWanderPrefs.DEFAULT_ENGLISH_FLICK_MODE,
         hasExtLangs: Boolean = false,
+        langToggleLabelOverride: String? = null,
+        langToggleSubOverride: String? = null,
     ): List<List<KeySpec>> {
         return when (mode) {
             KeyboardMode.DAQIAN_41 -> buildDaqianRows(
@@ -242,6 +276,8 @@ object LayoutSpec {
                 commaFlickDownVoice,
                 zhuyinFlickMode,
                 hasExtLangs,
+                langToggleLabelOverride,
+                langToggleSubOverride,
             )
             KeyboardMode.ZHUYIN_ETEN26 -> buildZhuyin26Rows(
                 isHsu = false,
@@ -254,6 +290,8 @@ object LayoutSpec {
                 commaFlickDownVoice = commaFlickDownVoice,
                 zhuyinFlickMode = zhuyinFlickMode,
                 hasExtLangs = hasExtLangs,
+                langToggleLabelOverride = langToggleLabelOverride,
+                langToggleSubOverride = langToggleSubOverride,
             )
             KeyboardMode.ZHUYIN_HSU26 -> buildZhuyin26Rows(
                 isHsu = true,
@@ -266,6 +304,8 @@ object LayoutSpec {
                 commaFlickDownVoice = commaFlickDownVoice,
                 zhuyinFlickMode = zhuyinFlickMode,
                 hasExtLangs = hasExtLangs,
+                langToggleLabelOverride = langToggleLabelOverride,
+                langToggleSubOverride = langToggleSubOverride,
             )
             KeyboardMode.ZHUYIN_3X4 -> buildZhuyin3x4Rows(
                 enterLabel,
@@ -274,6 +314,8 @@ object LayoutSpec {
                 simplifiedMode,
                 commaFlickDownVoice,
                 hasExtLangs,
+                langToggleLabelOverride,
+                langToggleSubOverride,
             )
             KeyboardMode.STROKE_5 -> buildStrokeRows(
                 enterLabel,
@@ -282,6 +324,8 @@ object LayoutSpec {
                 simplifiedMode,
                 commaFlickDownVoice,
                 hasExtLangs,
+                langToggleLabelOverride,
+                langToggleSubOverride,
             )
             KeyboardMode.PINYIN_26 -> buildPinyin26Rows(
                 enterLabel = enterLabel,
@@ -292,6 +336,8 @@ object LayoutSpec {
                 doublePinyinScheme = doublePinyinScheme,
                 commaFlickDownVoice = commaFlickDownVoice,
                 hasExtLangs = hasExtLangs,
+                langToggleLabelOverride = langToggleLabelOverride,
+                langToggleSubOverride = langToggleSubOverride,
             )
             KeyboardMode.QWERTY_EN,
             KeyboardMode.EXT_LANG,
@@ -306,6 +352,8 @@ object LayoutSpec {
                 commaFlickDownVoice = commaFlickDownVoice,
                 englishFlickMode = englishFlickMode,
                 hasExtLangs = hasExtLangs,
+                langToggleLabelOverride = langToggleLabelOverride,
+                langToggleSubOverride = langToggleSubOverride,
             )
             KeyboardMode.QWERTY_PASSWORD -> buildQwertyRows(
                 shiftState,
@@ -471,6 +519,8 @@ object LayoutSpec {
         commaFlickDownVoice: Boolean,
         zhuyinFlickMode: Int,
         hasExtLangs: Boolean = false,
+        langToggleLabelOverride: String? = null,
+        langToggleSubOverride: String? = null,
     ): List<List<KeySpec>> {
         fun dk(
             label: String,
@@ -555,10 +605,10 @@ object LayoutSpec {
             buildList {
                 add(
                     fn(
-                        label = "中/En",
+                        label = langToggleLabelOverride ?: "中/En",
                         action = KeyAction.MODE_TOGGLE_ZH_EN,
                         w = 1.18f,
-                        sub = if (simplifiedMode) "簡" else "繁",
+                        sub = langToggleSubOverride ?: if (simplifiedMode) "簡" else "繁",
                         longPressAction = langToggleLongPress(hasExtLangs),
                     )
                 )
@@ -620,6 +670,8 @@ object LayoutSpec {
         simplifiedMode: Boolean,
         commaFlickDownVoice: Boolean,
         hasExtLangs: Boolean = false,
+        langToggleLabelOverride: String? = null,
+        langToggleSubOverride: String? = null,
     ): List<List<KeySpec>> = listOf(
         listOf(
             lit("？", "？", 0.88f),
@@ -652,10 +704,10 @@ object LayoutSpec {
         buildList {
             add(
                 fn(
-                    label = "中/En",
+                    label = langToggleLabelOverride ?: "中/En",
                     action = KeyAction.MODE_TOGGLE_ZH_EN,
                     w = 1.18f,
-                    sub = if (simplifiedMode) "簡" else "繁",
+                    sub = langToggleSubOverride ?: if (simplifiedMode) "簡" else "繁",
                     longPressAction = langToggleLongPress(hasExtLangs),
                 )
             )
@@ -687,6 +739,8 @@ object LayoutSpec {
         simplifiedMode: Boolean,
         commaFlickDownVoice: Boolean,
         hasExtLangs: Boolean = false,
+        langToggleLabelOverride: String? = null,
+        langToggleSubOverride: String? = null,
     ): List<List<KeySpec>> = listOf(
         listOf(
             lit("？", "？", 0.90f),
@@ -712,10 +766,10 @@ object LayoutSpec {
         buildList {
             add(
                 fn(
-                    label = "中/En",
+                    label = langToggleLabelOverride ?: "中/En",
                     action = KeyAction.MODE_TOGGLE_ZH_EN,
                     w = 1.16f,
-                    sub = if (simplifiedMode) "簡" else "繁",
+                    sub = langToggleSubOverride ?: if (simplifiedMode) "簡" else "繁",
                     longPressAction = langToggleLongPress(hasExtLangs),
                 )
             )
@@ -748,6 +802,8 @@ object LayoutSpec {
         commaFlickDownVoice: Boolean = true,
         englishFlickMode: Int = KeyboardWanderPrefs.DEFAULT_ENGLISH_FLICK_MODE,
         hasExtLangs: Boolean = false,
+        langToggleLabelOverride: String? = null,
+        langToggleSubOverride: String? = null,
     ): List<List<KeySpec>> {
         val uppercase = (shiftState != ShiftState.OFF)
         val row1Flicks = if (withNumberRow) "%^~|[]<>{}" else "1234567890"
@@ -821,10 +877,10 @@ object LayoutSpec {
                 } else {
                     add(
                         fn(
-                            label = "En/中",
+                            label = langToggleLabelOverride ?: "En/中",
                             action = KeyAction.MODE_TOGGLE_ZH_EN,
                             w = 1.28f,
-                            sub = if (simplifiedMode) "簡" else "繁",
+                            sub = langToggleSubOverride ?: if (simplifiedMode) "簡" else "繁",
                             longPressAction = langToggleLongPress(hasExtLangs),
                         )
                     )
@@ -863,6 +919,8 @@ object LayoutSpec {
         commaFlickDownVoice: Boolean,
         zhuyinFlickMode: Int = KeyboardWanderPrefs.FLICK_MODE_OFF,
         hasExtLangs: Boolean = false,
+        langToggleLabelOverride: String? = null,
+        langToggleSubOverride: String? = null,
     ): List<List<KeySpec>> {
         // 100% WYSIWYG mappings matching third_party/McBopomofo/Source/Engine/Mandarin/Mandarin.cpp
         fun legendOf(ch: Char): Pair<String, String> = if (!isHsu) {
@@ -939,10 +997,10 @@ object LayoutSpec {
             buildList {
                 add(
                     fn(
-                        label = "中/En",
+                        label = langToggleLabelOverride ?: "中/En",
                         action = KeyAction.MODE_TOGGLE_ZH_EN,
                         w = 1.18f,
-                        sub = if (simplifiedMode) "簡" else "繁",
+                        sub = langToggleSubOverride ?: if (simplifiedMode) "簡" else "繁",
                         longPressAction = langToggleLongPress(hasExtLangs),
                     )
                 )
@@ -1010,6 +1068,8 @@ object LayoutSpec {
         doublePinyinScheme: Int,
         commaFlickDownVoice: Boolean,
         hasExtLangs: Boolean = false,
+        langToggleLabelOverride: String? = null,
+        langToggleSubOverride: String? = null,
     ): List<List<KeySpec>> {
         val row1Flicks = if (withNumberRow) "%^~|[]<>{}" else "1234567890"
         val row2Flicks = "@#&*-+=()"
@@ -1068,10 +1128,10 @@ object LayoutSpec {
             buildList {
                 add(
                     fn(
-                        label = "中/En",
+                        label = langToggleLabelOverride ?: "中/En",
                         action = KeyAction.MODE_TOGGLE_ZH_EN,
                         w = 1.18f,
-                        sub = if (simplifiedMode) "簡" else "繁",
+                        sub = langToggleSubOverride ?: if (simplifiedMode) "簡" else "繁",
                         longPressAction = langToggleLongPress(hasExtLangs),
                     )
                 )

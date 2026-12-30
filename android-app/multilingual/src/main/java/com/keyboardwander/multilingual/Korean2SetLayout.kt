@@ -13,20 +13,41 @@ object Korean2SetLayout {
         val row2Flicks = "@#&*-+=()"
         val row3Flicks = "_\$\"':;/"
 
-        fun jamoCell(ch: Char, sym: String): ExtKeyCell = ExtKeyCell(
-            label = ch.toString(),
-            kind = ExtKeyKind.CHAR,
-            code = ch.code,
-            subLabel = sym,
-            flickUpLiteral = sym,
-            flickDownLiteral = sym,
-            longPressFallback = sym,
-            weight = 1f,
-        )
+        fun jamoCell(ch: Char, sym: String, shiftedCh: Char? = null): ExtKeyCell =
+            if (shiftedCh != null && shiftedCh != ch) {
+                val up = shiftedCh.toString()
+                ExtKeyCell(
+                    label = ch.toString(),
+                    kind = ExtKeyKind.CHAR,
+                    code = ch.code,
+                    subLabel = up,
+                    flickUpLiteral = up,
+                    flickDownLiteral = sym,
+                    longPressFallback = up,
+                    longPressOptions = listOf(up, sym),
+                    weight = 1f,
+                )
+            } else {
+                ExtKeyCell(
+                    label = ch.toString(),
+                    kind = ExtKeyKind.CHAR,
+                    code = ch.code,
+                    subLabel = sym,
+                    flickUpLiteral = sym,
+                    flickDownLiteral = sym,
+                    longPressFallback = sym,
+                    weight = 1f,
+                )
+            }
 
         val rows = ArrayList<List<ExtKeyCell>>(5)
         if (req.withNumberRow) rows.add(ExtLayoutHelpers.numberRow())
-        rows.add(row1Chars.mapIndexed { i, ch -> jamoCell(ch, row1Flicks[i].toString()) })
+        rows.add(
+            row1Chars.mapIndexed { i, ch ->
+                val pair = if (!shifted) ROW1_UPPER[i] else null
+                jamoCell(ch, row1Flicks[i].toString(), shiftedCh = pair)
+            },
+        )
         rows.add(ROW2.mapIndexed { i, ch -> jamoCell(ch, row2Flicks[i].toString()) })
         rows.add(
             buildList {

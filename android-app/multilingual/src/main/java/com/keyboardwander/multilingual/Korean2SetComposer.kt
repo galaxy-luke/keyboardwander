@@ -231,13 +231,13 @@ class Korean2SetComposer : ExtComposer {
         )
 
         // Lead index (0..18) -> Tail index (1..27), or -1 if disallowed as final (ㄸ, ㅃ, ㅉ).
-        private val LEAD_TO_TAIL = intArrayOf(
+        internal val LEAD_TO_TAIL = intArrayOf(
             1, 2, 4, 7, -1, 8, 16, 17, -1, 19,
             20, 21, 22, -1, 23, 24, 25, 26, 27,
         )
 
         // Tail index (0..27) -> Lead index (0..18), or -1 for none / double finals.
-        private val TAIL_TO_LEAD = intArrayOf(
+        internal val TAIL_TO_LEAD = intArrayOf(
             -1, // 0 none
             0,  // 1 ㄱ
             1,  // 2 ㄲ
@@ -268,7 +268,7 @@ class Korean2SetComposer : ExtComposer {
             18, // 27 ㅎ
         )
 
-        private fun combineCompoundVowel(v1: Int, v2: Int): Int = when {
+        internal fun combineCompoundVowel(v1: Int, v2: Int): Int = when {
             v1 == 8 && v2 == 0 -> 9    // ㅗ + ㅏ = ㅘ
             v1 == 8 && v2 == 1 -> 10   // ㅗ + ㅐ = ㅙ
             v1 == 8 && v2 == 20 -> 11  // ㅗ + ㅣ = ㅚ
@@ -279,7 +279,7 @@ class Korean2SetComposer : ExtComposer {
             else -> -1
         }
 
-        private fun combineDoubleFinal(t1: Int, t2: Int): Int = when {
+        internal fun combineDoubleFinal(t1: Int, t2: Int): Int = when {
             t1 == 1 && t2 == 19 -> 3   // ㄱ + ㅅ = ㄳ
             t1 == 4 && t2 == 22 -> 5   // ㄴ + ㅈ = ㄵ
             t1 == 4 && t2 == 27 -> 6   // ㄴ + ㅎ = ㄶ
@@ -294,7 +294,7 @@ class Korean2SetComposer : ExtComposer {
             else -> 0
         }
 
-        private fun splitDoubleFinal(t: Int): Pair<Int, Int>? = when (t) {
+        internal fun splitDoubleFinal(t: Int): Pair<Int, Int>? = when (t) {
             3 -> 1 to 19
             5 -> 4 to 22
             6 -> 4 to 27

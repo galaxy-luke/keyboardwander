@@ -3,6 +3,7 @@ package com.keyboardwander.multilingual
 enum class NumberRowPolicy {
     FOLLOW_EN,
     FORCE_OFF,
+    FORCE_ON,
 }
 
 enum class SpacePolicy {

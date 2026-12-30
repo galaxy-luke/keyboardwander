@@ -118,6 +118,7 @@ data class KeyboardWanderPrefs(
     val pixelBoardDurationMs: Int = PIXEL_BOARD_DURATION_PACK_DEFAULT, // 0 = play once + hold 1s + CRT close (default); -1 = persistent until Space tap / hide; 600..60000 = override (ms)
     val enabledExtLangsCsv: String = "",      // Comma-separated ExtLanguageCatalog IDs (empty = zero impact to zh/en users)
     val activeExtLang: String = "",           // Last active external language ID (must be in enabledExtLangsCsv)
+    val quickLangCapsuleCsv: String = ExtLanguageCatalog.DEFAULT_QUICK_CAPSULE_CSV, // Up to 5 finger-held quick capsule IDs
     val themeId: String = ThemeCatalog.SYSTEM_AUTO_ID, // "system_auto" or one of 22 ThemeCatalog IDs
     val flickLeft: String = QuickFlickCatalog.DEFAULT_LEFT,
     val flickUpLeft: String = QuickFlickCatalog.DEFAULT_UP_LEFT,
@@ -152,8 +153,11 @@ data class KeyboardWanderPrefs(
     fun effectiveActiveExtLang(featureEnabled: Boolean = KwFeatureFlags.MULTILINGUAL): String =
         if (!featureEnabled) "" else ExtLanguageCatalog.sanitizeActiveId(activeExtLang, effectiveEnabledExtLangs(true))
 
+    fun effectiveQuickLangCapsuleIds(featureEnabled: Boolean = KwFeatureFlags.MULTILINGUAL): List<String> =
+        ExtLanguageCatalog.parseQuickCapsuleIds(quickLangCapsuleCsv, effectiveEnabledExtLangs(featureEnabled))
+
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 33
+        const val CURRENT_SCHEMA_VERSION = 34
         const val DEFAULT_BOTTOM_OFFSET_DP = 0
         private const val LEGACY_DEFAULT_BOTTOM_OFFSET_DP = 46
         const val HEIGHT_MIN_PERCENT = 75
@@ -606,6 +610,10 @@ data class KeyboardWanderPrefs(
             val sanitizedExtCsv = ExtLanguageCatalog.sanitizeCsv(p.getProperty("enabledExtLangsCsv"))
             val sanitizedExtIds = ExtLanguageCatalog.parseEnabledIds(sanitizedExtCsv)
             val sanitizedActiveExt = ExtLanguageCatalog.sanitizeActiveId(p.getProperty("activeExtLang"), sanitizedExtIds)
+            val sanitizedQuickCapsuleCsv = ExtLanguageCatalog.sanitizeQuickCapsuleCsv(
+                p.getProperty("quickLangCapsuleCsv"),
+                sanitizedExtIds,
+            )
             return KeyboardWanderPrefs(
                 heightPercent = p.getProperty("heightPercent")?.toIntOrNull()?.coerceIn(75, 140) ?: 100,
                 fontScalePercent = p.getProperty("fontScalePercent")?.toIntOrNull()?.coerceIn(80, 140) ?: 100,
@@ -736,6 +744,7 @@ data class KeyboardWanderPrefs(
                 } ?: PIXEL_BOARD_DURATION_PACK_DEFAULT,
                 enabledExtLangsCsv = sanitizedExtCsv,
                 activeExtLang = sanitizedActiveExt,
+                quickLangCapsuleCsv = sanitizedQuickCapsuleCsv,
                 themeId = p.getProperty("themeId")?.takeIf { ThemeCatalog.isValidThemeSelection(it) }
                     ?: ThemeCatalog.SYSTEM_AUTO_ID,
                 flickLeft = loadFlick("flickLeft", QuickFlickCatalog.DEFAULT_LEFT),
@@ -864,8 +873,13 @@ data class KeyboardWanderPrefs(
             val sanitizedExtCsv = ExtLanguageCatalog.sanitizeCsv(prefs.enabledExtLangsCsv)
             val sanitizedExtIds = ExtLanguageCatalog.parseEnabledIds(sanitizedExtCsv)
             val sanitizedActiveExt = ExtLanguageCatalog.sanitizeActiveId(prefs.activeExtLang, sanitizedExtIds)
+            val sanitizedQuickCapsuleCsv = ExtLanguageCatalog.sanitizeQuickCapsuleCsv(
+                prefs.quickLangCapsuleCsv,
+                sanitizedExtIds,
+            )
             setProperty("enabledExtLangsCsv", sanitizedExtCsv)
             setProperty("activeExtLang", sanitizedActiveExt)
+            setProperty("quickLangCapsuleCsv", sanitizedQuickCapsuleCsv)
             setProperty("themeId", prefs.themeId)
             setProperty("flickLeft", prefs.flickLeft)
             setProperty("flickUpLeft", prefs.flickUpLeft)

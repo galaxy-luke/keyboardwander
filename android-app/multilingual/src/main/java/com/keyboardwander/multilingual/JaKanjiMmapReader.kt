@@ -33,6 +33,11 @@ class JaKanjiMmapReader private constructor(
         val subIdx: Int,
     )
 
+    private class DpResult(
+        val candidates: List<String>,
+        val totalCost: Long,
+    )
+
     @Volatile
     private var closed: Boolean = false
 
@@ -51,7 +56,7 @@ class JaKanjiMmapReader private constructor(
             var exactIdx = -1
             while (lo <= hi) {
                 val mid = (lo + hi) ushr 1
-                val cmp = compareReadingAt(dup, mid, target)
+                val cmp = compareReadingSliceAt(dup, mid, target, 0, target.size)
                 when {
                     cmp == 0 -> {
                         exactIdx = mid
@@ -62,41 +67,49 @@ class JaKanjiMmapReader private constructor(
                 }
             }
 
-            if (exactIdx >= 0 && exactLimit > 0) {
-                collectSurfaces(dup, exactIdx, exactLimit, tmp, out)
+            if (exactIdx >= 0) {
+                if (exactLimit > 0) {
+                    collectSurfaces(dup, exactIdx, exactLimit, tmp, out)
+                }
+                if (hiragana.length >= 2 && prefixLimit > 0) {
+                    val prefixHits = scanPrefixHits(dup, exactIdx + 1, target)
+                    appendPrefixHits(dup, prefixHits, prefixLimit, tmp, out)
+                }
+                return@runCatching out.toList()
             }
 
-            // Two-phase cost-ranked prefix completion for readings >= 2 chars
-            // (e.g. ありが scans past higher-cost ありがた* conjugations to surface ありがとう first).
-            if (hiragana.length >= 2 && prefixLimit > 0) {
-                val startIdx = if (exactIdx >= 0) exactIdx + 1 else lo
-                val endIdx = minOf(table0Count, startIdx + MAX_PREFIX_SCAN_ROWS)
-                val prefixHits = ArrayList<PrefixHit>()
-                for (i in startIdx until endIdx) {
-                    if (!hasStrictPrefixAt(dup, i, target)) break
-                    val rowOff = table0Offset + i * TABLE0_STRIDE
-                    val entryStart = dup.getInt(rowOff + 4).toLong() and 0xFFFFFFFFL
-                    val entryCount = dup.getShort(rowOff + 10).toInt() and 0xFFFF
-                    if (entryCount <= 0 || entryStart + entryCount > table1Count.toLong()) continue
-                    val take = minOf(entryCount, 2)
-                    for (j in 0 until take) {
-                        val t1Off = table1Offset + (entryStart.toInt() + j) * TABLE1_STRIDE
-                        val sOff = dup.getInt(t1Off).toLong() and 0xFFFFFFFFL
-                        val sLen = dup.getShort(t1Off + 4).toInt() and 0xFFFF
-                        if (sLen <= 0 || sOff + sLen > strpoolSize.toLong()) continue
-                        val cost = dup.getShort(t1Off + 6).toInt() and 0xFFFF
-                        prefixHits.add(PrefixHit(sOff.toInt(), sLen, cost, i, j))
-                    }
+            // No exact reading hit: combine cost-ranked prefix completion with bounded DP sentence segmentation.
+            val prefixHits = if (hiragana.length >= 2 && prefixLimit > 0) {
+                scanPrefixHits(dup, lo, target)
+            } else {
+                emptyList()
+            }
+            val dpResult = if (hiragana.length in 2..MAX_DP_CHARS && exactLimit > 0) {
+                segmentSentence(dup, hiragana, target, tmp)
+            } else {
+                null
+            }
+
+            val dpFirst = dpResult != null && (
+                hiragana.length >= 4 ||
+                    prefixHits.isEmpty() ||
+                    dpResult.totalCost < prefixHits[0].cost.toLong() + DP_PRIORITY_MARGIN
+                )
+
+            if (dpFirst) {
+                var added = 0
+                for (c in dpResult.candidates) {
+                    if (added >= exactLimit) break
+                    if (out.add(c)) added++
                 }
-                if (prefixHits.isNotEmpty()) {
-                    prefixHits.sortWith(compareBy<PrefixHit>({ it.cost }, { it.rowIdx }, { it.subIdx }))
-                    var addedPrefix = 0
-                    for (hit in prefixHits) {
-                        if (addedPrefix >= prefixLimit) break
-                        val surface = decodeSurface(dup, hit.sOff, hit.sLen, tmp)
-                        if (surface.isNotEmpty() && out.add(surface)) {
-                            addedPrefix++
-                        }
+                appendPrefixHits(dup, prefixHits, prefixLimit, tmp, out)
+            } else {
+                appendPrefixHits(dup, prefixHits, prefixLimit, tmp, out)
+                if (dpResult != null) {
+                    var added = 0
+                    for (c in dpResult.candidates) {
+                        if (added >= exactLimit) break
+                        if (out.add(c)) added++
                     }
                 }
             }
@@ -105,25 +118,254 @@ class JaKanjiMmapReader private constructor(
         }.getOrDefault(emptyList())
     }
 
+    private fun scanPrefixHits(dup: ByteBuffer, startIdx: Int, target: ByteArray): List<PrefixHit> {
+        val endIdx = minOf(table0Count, startIdx + MAX_PREFIX_SCAN_ROWS)
+        val prefixHits = ArrayList<PrefixHit>()
+        for (i in startIdx until endIdx) {
+            if (!hasStrictPrefixAt(dup, i, target)) break
+            val rowOff = table0Offset + i * TABLE0_STRIDE
+            val entryStart = dup.getInt(rowOff + 4).toLong() and 0xFFFFFFFFL
+            val entryCount = dup.getShort(rowOff + 10).toInt() and 0xFFFF
+            if (entryCount <= 0 || entryStart + entryCount > table1Count.toLong()) continue
+            val take = minOf(entryCount, 2)
+            for (j in 0 until take) {
+                val t1Off = table1Offset + (entryStart.toInt() + j) * TABLE1_STRIDE
+                val sOff = dup.getInt(t1Off).toLong() and 0xFFFFFFFFL
+                val sLen = dup.getShort(t1Off + 4).toInt() and 0xFFFF
+                if (sLen <= 0 || sOff + sLen > strpoolSize.toLong()) continue
+                val cost = dup.getShort(t1Off + 6).toInt() and 0xFFFF
+                prefixHits.add(PrefixHit(sOff.toInt(), sLen, cost, i, j))
+            }
+        }
+        if (prefixHits.isNotEmpty()) {
+            prefixHits.sortWith(compareBy<PrefixHit>({ it.cost }, { it.rowIdx }, { it.subIdx }))
+        }
+        return prefixHits
+    }
+
+    private fun appendPrefixHits(
+        dup: ByteBuffer,
+        prefixHits: List<PrefixHit>,
+        prefixLimit: Int,
+        tmp: ByteArray,
+        out: MutableSet<String>,
+    ) {
+        if (prefixLimit <= 0 || prefixHits.isEmpty()) return
+        var addedPrefix = 0
+        for (hit in prefixHits) {
+            if (addedPrefix >= prefixLimit) break
+            val surface = decodeSurface(dup, hit.sOff, hit.sLen, tmp)
+            if (surface.isNotEmpty() && out.add(surface)) {
+                addedPrefix++
+            }
+        }
+    }
+
+    private fun segmentSentence(
+        buf: ByteBuffer,
+        hiragana: String,
+        target: ByteArray,
+        tmp: ByteArray,
+    ): DpResult? {
+        val n = hiragana.length
+        // Map UTF-16 char indices to UTF-8 byte offsets without allocating substrings.
+        val byteOff = IntArray(n + 1)
+        var bPos = 0
+        for (i in 0 until n) {
+            byteOff[i] = bPos
+            val c = hiragana[i].code
+            bPos += when {
+                c <= 0x7F -> 1
+                c <= 0x7FF -> 2
+                c in 0xD800..0xDBFF -> 4
+                c in 0xDC00..0xDFFF -> 0
+                else -> 3
+            }
+        }
+        byteOff[n] = target.size
+        if (bPos != target.size) return null
+
+        val inf = Long.MAX_VALUE / 4
+        val dpCost = LongArray(n + 1) { inf }
+        val prevIdx = IntArray(n + 1) { -1 }
+        val segRow = IntArray(n + 1) { -1 }
+        dpCost[0] = 0L
+
+        for (i in 0 until n) {
+            val baseCost = dpCost[i]
+            if (baseCost >= Long.MAX_VALUE / 8) continue
+            val maxLen = minOf(MAX_DP_WORD_LEN, n - i)
+            val offI = byteOff[i]
+            for (len in 1..maxLen) {
+                val endIdx = i + len
+                val sliceLen = byteOff[endIdx] - offI
+                if (sliceLen <= 0) continue
+                val rowIdx = findExactReadingSlice(buf, target, offI, sliceLen)
+                if (rowIdx >= 0) {
+                    val wordCost = readTopEntryCost(buf, rowIdx)
+                    if (wordCost >= 0) {
+                        val candCost = baseCost + wordCost.toLong() + SEGMENT_BOUNDARY_PENALTY
+                        if (candCost < dpCost[endIdx]) {
+                            dpCost[endIdx] = candCost
+                            prevIdx[endIdx] = i
+                            segRow[endIdx] = rowIdx
+                        }
+                    }
+                }
+            }
+            // Single-char passthrough fallback keeps partial phrases convertible.
+            val next = i + 1
+            val passCost = baseCost + UNKNOWN_CHAR_COST + SEGMENT_BOUNDARY_PENALTY
+            if (passCost < dpCost[next]) {
+                dpCost[next] = passCost
+                prevIdx[next] = i
+                segRow[next] = -1
+            }
+        }
+
+        if (prevIdx[n] < 0) return null
+
+        // Backtrack segment spans [start, end, rowIdx].
+        val segStarts = IntArray(n)
+        val segEnds = IntArray(n)
+        val segRows = IntArray(n)
+        var segCount = 0
+        var cur = n
+        while (cur > 0) {
+            val p = prevIdx[cur]
+            if (p < 0) return null
+            segStarts[segCount] = p
+            segEnds[segCount] = cur
+            segRows[segCount] = segRow[cur]
+            segCount++
+            cur = p
+        }
+
+        var matchedWords = 0
+        var matchedChars = 0
+        var maxMatchedLen = 0
+        val primarySb = StringBuilder(n)
+        var altSegPos = -1
+        for (k in segCount - 1 downTo 0) {
+            val s = segStarts[k]
+            val e = segEnds[k]
+            val r = segRows[k]
+            val spanLen = e - s
+            if (r >= 0) {
+                matchedWords++
+                matchedChars += spanLen
+                if (spanLen > maxMatchedLen) maxMatchedLen = spanLen
+                val surface = readEntrySurface(buf, r, 0, tmp)
+                primarySb.append(if (surface.isNotEmpty()) surface else hiragana.substring(s, e))
+                if (altSegPos < 0 && spanLen >= 2 && readEntryCount(buf, r) >= 2) {
+                    altSegPos = k
+                }
+            } else {
+                primarySb.append(hiragana, s, e)
+            }
+        }
+
+        val primarySentence = primarySb.toString()
+        if (matchedWords == 0 ||
+            matchedChars < (n + 1) / 2 ||
+            (matchedWords < 2 && maxMatchedLen < 2) ||
+            primarySentence == hiragana
+        ) {
+            return null
+        }
+
+        val results = ArrayList<String>(2)
+        results.add(primarySentence)
+
+        if (altSegPos >= 0) {
+            val altSb = StringBuilder(n)
+            for (k in segCount - 1 downTo 0) {
+                val s = segStarts[k]
+                val e = segEnds[k]
+                val r = segRows[k]
+                if (r >= 0) {
+                    val subIdx = if (k == altSegPos) 1 else 0
+                    val surface = readEntrySurface(buf, r, subIdx, tmp)
+                    altSb.append(if (surface.isNotEmpty()) surface else hiragana.substring(s, e))
+                } else {
+                    altSb.append(hiragana, s, e)
+                }
+            }
+            val altSentence = altSb.toString()
+            if (altSentence.isNotEmpty() && altSentence != hiragana && altSentence != primarySentence) {
+                results.add(altSentence)
+            }
+        }
+
+        return DpResult(results, dpCost[n])
+    }
+
+    private fun findExactReadingSlice(buf: ByteBuffer, target: ByteArray, sliceOff: Int, sliceLen: Int): Int {
+        var lo = 0
+        var hi = table0Count - 1
+        while (lo <= hi) {
+            val mid = (lo + hi) ushr 1
+            val cmp = compareReadingSliceAt(buf, mid, target, sliceOff, sliceLen)
+            when {
+                cmp == 0 -> return mid
+                cmp < 0 -> lo = mid + 1
+                else -> hi = mid - 1
+            }
+        }
+        return -1
+    }
+
+    private fun readEntryCount(buf: ByteBuffer, rowIdx: Int): Int {
+        val rowOff = table0Offset + rowIdx * TABLE0_STRIDE
+        return buf.getShort(rowOff + 10).toInt() and 0xFFFF
+    }
+
+    private fun readTopEntryCost(buf: ByteBuffer, rowIdx: Int): Int {
+        val rowOff = table0Offset + rowIdx * TABLE0_STRIDE
+        val entryStart = buf.getInt(rowOff + 4).toLong() and 0xFFFFFFFFL
+        val entryCount = buf.getShort(rowOff + 10).toInt() and 0xFFFF
+        if (entryCount <= 0 || entryStart + entryCount > table1Count.toLong()) return -1
+        val t1Off = table1Offset + entryStart.toInt() * TABLE1_STRIDE
+        return buf.getShort(t1Off + 6).toInt() and 0xFFFF
+    }
+
+    private fun readEntrySurface(buf: ByteBuffer, rowIdx: Int, subIdx: Int, tmp: ByteArray): String {
+        val rowOff = table0Offset + rowIdx * TABLE0_STRIDE
+        val entryStart = buf.getInt(rowOff + 4).toLong() and 0xFFFFFFFFL
+        val entryCount = buf.getShort(rowOff + 10).toInt() and 0xFFFF
+        if (subIdx < 0 || subIdx >= entryCount || entryStart + entryCount > table1Count.toLong()) return ""
+        val t1Off = table1Offset + (entryStart.toInt() + subIdx) * TABLE1_STRIDE
+        val sOff = buf.getInt(t1Off).toLong() and 0xFFFFFFFFL
+        val sLen = buf.getShort(t1Off + 4).toInt() and 0xFFFF
+        if (sLen <= 0 || sOff + sLen > strpoolSize.toLong()) return ""
+        return decodeSurface(buf, sOff.toInt(), sLen, tmp)
+    }
+
     override fun close() {
         closed = true
         runCatching { channel.close() }
         runCatching { raf.close() }
     }
 
-    private fun compareReadingAt(buf: ByteBuffer, rowIdx: Int, target: ByteArray): Int {
+    private fun compareReadingSliceAt(
+        buf: ByteBuffer,
+        rowIdx: Int,
+        target: ByteArray,
+        sliceOff: Int,
+        sliceLen: Int,
+    ): Int {
         val rowOff = table0Offset + rowIdx * TABLE0_STRIDE
         val rOff = buf.getInt(rowOff).toLong() and 0xFFFFFFFFL
         val rLen = buf.getShort(rowOff + 8).toInt() and 0xFFFF
         if (rLen <= 0 || rOff + rLen > strpoolSize.toLong()) return -1
         val base = strpoolOffset + rOff.toInt()
-        val minLen = minOf(rLen, target.size)
+        val minLen = minOf(rLen, sliceLen)
         for (i in 0 until minLen) {
             val a = buf.get(base + i).toInt() and 0xFF
-            val b = target[i].toInt() and 0xFF
+            val b = target[sliceOff + i].toInt() and 0xFF
             if (a != b) return a - b
         }
-        return rLen - target.size
+        return rLen - sliceLen
     }
 
     private fun hasStrictPrefixAt(buf: ByteBuffer, rowIdx: Int, prefix: ByteArray): Boolean {
@@ -178,6 +420,11 @@ class JaKanjiMmapReader private constructor(
         const val MAX_FILE_BYTES = 32L * 1024L * 1024L
         const val MAX_ROWS = 2_000_000L
         private const val MAX_PREFIX_SCAN_ROWS = 512
+        private const val MAX_DP_CHARS = 32
+        private const val MAX_DP_WORD_LEN = 12
+        private const val SEGMENT_BOUNDARY_PENALTY = 1500L
+        private const val UNKNOWN_CHAR_COST = 16000L
+        private const val DP_PRIORITY_MARGIN = 2500L
 
         private val MAGIC = "FKDICT01".toByteArray(Charsets.US_ASCII)
 
