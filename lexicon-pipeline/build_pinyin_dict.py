@@ -11,8 +11,13 @@ Namespaces in sorted FNV-1a-64 key table:
 import argparse
 import hashlib
 import os
+import pathlib
 import struct
+import sys
 from collections import defaultdict
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from fkdict_kinds import FKDICT_KIND_PINYIN
 
 HEADER_FMT = "<8s12I8s"
 assert struct.calcsize(HEADER_FMT) == 64
@@ -250,7 +255,7 @@ def compile_pinyin(data_txt_path: str, out_path: str) -> dict:
         b"FKDICT01",
         1,  # format_version
         1,  # min_abi_version
-        3,  # kind = PINYIN
+        FKDICT_KIND_PINYIN,  # kind = PINYIN
         0,  # flags
         t0_off, len(sorted_keys),
         t1_off, posting_cursor,

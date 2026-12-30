@@ -17,13 +17,15 @@ import argparse
 import hashlib
 import pathlib
 import struct
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from fkdict_kinds import FKDICT_KIND_NGRAM
 
 HEADER_FMT = "<8s12I8s"
 EDGE_FMT = "<QQhhI"
 assert struct.calcsize(HEADER_FMT) == 64
 assert struct.calcsize(EDGE_FMT) == 24
-
-FKDICT_KIND_NGRAM = 6
 
 
 def fnv1a_64(data: bytes) -> int:

@@ -2730,11 +2730,7 @@ class KeyboardWanderImeService : InputMethodService() {
         } else if (lastAlphaMode == KeyboardMode.QWERTY_PASSWORD) {
             lastAlphaMode = if (isAsciiOnly) KeyboardMode.QWERTY_EN else preferredChineseMode()
         }
-        if (mode == KeyboardMode.DAQIAN_41 || mode == KeyboardMode.ZHUYIN_ETEN26 ||
-            mode == KeyboardMode.ZHUYIN_HSU26 || mode == KeyboardMode.ZHUYIN_3X4 ||
-            mode == KeyboardMode.STROKE_5 || mode == KeyboardMode.PINYIN_26 ||
-            mode == KeyboardMode.QWERTY_EN || mode == KeyboardMode.QWERTY_PASSWORD
-        ) {
+        if (mode.traits.remembersAsAlpha) {
             lastAlphaMode = mode
         }
         shiftState = ShiftState.OFF
@@ -5196,11 +5192,7 @@ class KeyboardWanderImeService : InputMethodService() {
                 commitActiveComposingIfAny()
                 clearStrokeComposing(commitTop = true)
                 clearGlideAlternatives()
-                mode = when (mode) {
-                    KeyboardMode.DAQIAN_41, KeyboardMode.ZHUYIN_ETEN26, KeyboardMode.ZHUYIN_HSU26,
-                    KeyboardMode.ZHUYIN_3X4, KeyboardMode.STROKE_5, KeyboardMode.PINYIN_26 -> KeyboardMode.QWERTY_EN
-                    else -> preferredChineseMode()
-                }
+                mode = if (mode.traits.togglesToEnglish) KeyboardMode.QWERTY_EN else preferredChineseMode()
                 lastAlphaMode = mode
                 shiftState = ShiftState.OFF
                 lastShiftTapMs = 0L
@@ -5248,11 +5240,7 @@ class KeyboardWanderImeService : InputMethodService() {
             KeyAction.MODE_SYMBOLS, KeyAction.QUICK_FLICK_123 -> {
                 commitActiveComposingIfAny()
                 clearStrokeComposing(commitTop = true)
-                if (mode == KeyboardMode.DAQIAN_41 || mode == KeyboardMode.ZHUYIN_ETEN26 ||
-                    mode == KeyboardMode.ZHUYIN_HSU26 || mode == KeyboardMode.ZHUYIN_3X4 ||
-                    mode == KeyboardMode.STROKE_5 || mode == KeyboardMode.PINYIN_26 ||
-                    mode == KeyboardMode.QWERTY_EN || mode == KeyboardMode.QWERTY_PASSWORD
-                ) {
+                if (mode.traits.remembersAsAlpha) {
                     lastAlphaMode = mode
                 }
                 mode = if (mode == KeyboardMode.SYMBOLS_123) lastAlphaMode else KeyboardMode.SYMBOLS_123
@@ -5602,9 +5590,7 @@ class KeyboardWanderImeService : InputMethodService() {
                     }
                     return
                 }
-                val isZhuyinMode = (mode == KeyboardMode.DAQIAN_41 ||
-                    mode == KeyboardMode.ZHUYIN_ETEN26 || mode == KeyboardMode.ZHUYIN_HSU26 ||
-                    mode == KeyboardMode.ZHUYIN_3X4)
+                val isZhuyinMode = mode.traits.isZhuyinTyping
                 val disableMixedEn = (mode == KeyboardMode.ZHUYIN_3X4) ||
                     ((isZhuyinMode || mode == KeyboardMode.PINYIN_26) && !prefs.zhuyinMixedEnglish)
                 val flags = (if (mode == KeyboardMode.QWERTY_EN) NativeCoreEngine.FLAG_ENGLISH_MODE else 0) or
@@ -6045,8 +6031,7 @@ class KeyboardWanderImeService : InputMethodService() {
     private fun refreshNextWordPredictions(justCommitted: String? = null) {
         pendingPunctSuggestion = null
         if (isLearningBlocked() || isPasswordField || isDeviceLockedSafe() || hasActiveComposing) return
-        val isNonChineseKeyboard = (mode == KeyboardMode.QWERTY_EN ||
-            mode == KeyboardMode.QWERTY_PASSWORD || mode == KeyboardMode.NUMPAD)
+        val isNonChineseKeyboard = mode.traits.nonChineseForPrediction
         val committedHasCjk = justCommitted?.any { it.code >= 0x3400 } == true
         val canPredictNext = !(isNonChineseKeyboard && !committedHasCjk) &&
             prefs.zhNextWordPredictions && prefs.showCandidateBar
@@ -6249,8 +6234,7 @@ class KeyboardWanderImeService : InputMethodService() {
         val ic = currentInputConnection ?: return
 
         // Zhuyin Glide Typing (Daqian 41 / ETen 26 / Hsu 26): single-syllable glide -> live McBopomofo sentence!
-        val isZhuyinMode = (mode == KeyboardMode.DAQIAN_41 ||
-            mode == KeyboardMode.ZHUYIN_ETEN26 || mode == KeyboardMode.ZHUYIN_HSU26)
+        val isZhuyinMode = mode.traits.supportsZhuyinGlide
         if (isZhuyinMode && prefs.zhuyinGlideEnabled) {
             markTypedInSession()
             clearGlideAlternatives()
@@ -6961,7 +6945,7 @@ class KeyboardWanderImeService : InputMethodService() {
 
     private fun maybeAutoLearnCommittedPhrase(committed: String, reading: String) {
         if (!prefs.autoLearnDictEnabled || isLearningBlocked() || isPasswordField ||
-            !isUserUnlockedSafe() || isDeviceLockedSafe() || mode == KeyboardMode.QWERTY_EN
+            !isUserUnlockedSafe() || isDeviceLockedSafe() || !mode.traits.allowsAutoLearn
         ) return
         val nowMs = SystemClock.elapsedRealtime()
         val voiceFix = autoDictLearner.onManualCommitAfterVoice(committed, reading, nowMs)

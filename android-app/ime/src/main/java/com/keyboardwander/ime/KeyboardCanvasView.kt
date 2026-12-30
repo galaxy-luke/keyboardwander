@@ -618,10 +618,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
             gridDx = dxArr
             gridDy = dyArr
         }
-        val hasCharAndSpaceRows = rows.size >= 4 &&
-            (mode == KeyboardMode.DAQIAN_41 || mode == KeyboardMode.QWERTY_EN ||
-                mode == KeyboardMode.QWERTY_PASSWORD || mode == KeyboardMode.PINYIN_26 ||
-                mode == KeyboardMode.ZHUYIN_ETEN26 || mode == KeyboardMode.ZHUYIN_HSU26)
+        val hasCharAndSpaceRows = rows.size >= 4 && mode.traits.hasCharAndSpaceRows
         touchBiasConfig = KeyHitResolver.TouchBiasConfig(
             leftDxPx = prefs.touchBiasLeftXHalfDp.coerceIn(
                 KeyboardWanderPrefs.TOUCH_BIAS_MIN_HALF_DP,

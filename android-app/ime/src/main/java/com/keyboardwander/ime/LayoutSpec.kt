@@ -25,6 +25,111 @@ enum class KeyboardMode {
     SYMBOLS_MORE,
 }
 
+/**
+ * Exhaustive per-mode behavioral traits table preserving exact v1.5.77 semantics.
+ * Note: [isZhuyinTyping] includes [KeyboardMode.ZHUYIN_3X4] whereas [supportsZhuyinGlide]
+ * intentionally excludes it; do not merge these two predicates.
+ */
+data class KeyboardModeTraits(
+    val remembersAsAlpha: Boolean,
+    val isChineseIme: Boolean,
+    val isZhuyinTyping: Boolean,
+    val supportsZhuyinGlide: Boolean,
+    val togglesToEnglish: Boolean,
+    val nonChineseForPrediction: Boolean,
+    val allowsAutoLearn: Boolean,
+    val hasCharAndSpaceRows: Boolean,
+)
+
+val KeyboardMode.traits: KeyboardModeTraits
+    get() = when (this) {
+        KeyboardMode.DAQIAN_41,
+        KeyboardMode.ZHUYIN_ETEN26,
+        KeyboardMode.ZHUYIN_HSU26,
+        -> KeyboardModeTraits(
+            remembersAsAlpha = true,
+            isChineseIme = true,
+            isZhuyinTyping = true,
+            supportsZhuyinGlide = true,
+            togglesToEnglish = true,
+            nonChineseForPrediction = false,
+            allowsAutoLearn = true,
+            hasCharAndSpaceRows = true,
+        )
+        KeyboardMode.ZHUYIN_3X4 -> KeyboardModeTraits(
+            remembersAsAlpha = true,
+            isChineseIme = true,
+            isZhuyinTyping = true,
+            supportsZhuyinGlide = false,
+            togglesToEnglish = true,
+            nonChineseForPrediction = false,
+            allowsAutoLearn = true,
+            hasCharAndSpaceRows = false,
+        )
+        KeyboardMode.STROKE_5 -> KeyboardModeTraits(
+            remembersAsAlpha = true,
+            isChineseIme = true,
+            isZhuyinTyping = false,
+            supportsZhuyinGlide = false,
+            togglesToEnglish = true,
+            nonChineseForPrediction = false,
+            allowsAutoLearn = true,
+            hasCharAndSpaceRows = false,
+        )
+        KeyboardMode.PINYIN_26 -> KeyboardModeTraits(
+            remembersAsAlpha = true,
+            isChineseIme = true,
+            isZhuyinTyping = false,
+            supportsZhuyinGlide = false,
+            togglesToEnglish = true,
+            nonChineseForPrediction = false,
+            allowsAutoLearn = true,
+            hasCharAndSpaceRows = true,
+        )
+        KeyboardMode.QWERTY_EN -> KeyboardModeTraits(
+            remembersAsAlpha = true,
+            isChineseIme = false,
+            isZhuyinTyping = false,
+            supportsZhuyinGlide = false,
+            togglesToEnglish = false,
+            nonChineseForPrediction = true,
+            allowsAutoLearn = false,
+            hasCharAndSpaceRows = true,
+        )
+        KeyboardMode.QWERTY_PASSWORD -> KeyboardModeTraits(
+            remembersAsAlpha = true,
+            isChineseIme = false,
+            isZhuyinTyping = false,
+            supportsZhuyinGlide = false,
+            togglesToEnglish = false,
+            nonChineseForPrediction = true,
+            allowsAutoLearn = false,
+            hasCharAndSpaceRows = true,
+        )
+        KeyboardMode.NUMPAD -> KeyboardModeTraits(
+            remembersAsAlpha = false,
+            isChineseIme = false,
+            isZhuyinTyping = false,
+            supportsZhuyinGlide = false,
+            togglesToEnglish = false,
+            nonChineseForPrediction = true,
+            allowsAutoLearn = false,
+            hasCharAndSpaceRows = false,
+        )
+        KeyboardMode.SYMBOLS_123,
+        KeyboardMode.SYMBOLS_MORE,
+        -> KeyboardModeTraits(
+            remembersAsAlpha = false,
+            isChineseIme = false,
+            isZhuyinTyping = false,
+            supportsZhuyinGlide = false,
+            togglesToEnglish = false,
+            nonChineseForPrediction = false,
+            allowsAutoLearn = true,
+            hasCharAndSpaceRows = false,
+        )
+    }
+
 enum class ShiftState {
     OFF,
     SINGLE,
