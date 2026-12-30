@@ -1,6 +1,6 @@
 # 亞洲多國語言鍵盤架構計畫書與零回歸防護設計（里程碑 M1 ＋ M2）
 
-> **文件狀態**：M0 ＋ M1（已完成雙軸 Code Review 與全數修補 `f9913f9`）＋ M2（Google `Mozc` BSD-3-Clause `FKDICT01 kind=7` 管線、`JaKanjiMmapReader`、`OverlayPackStore`／`ManifestUpdater` 整合與設定 UI）皆已於獨立分支 `feat/asian-multilingual-stage1` 實作（L1 編譯期旗標 `kw.multilingual=false` 預設關閉，未合併 `main`、未異動 `v1.5.77` 上架線；採納 §6 #4 `EXT_LANG`／`ExtLanguageId` 命名）  
+> **文件狀態**：M0 ＋ M1（已完成雙軸 Code Review 與修補 `f9913f9`）＋ M2（Google `Mozc` `83e3c2bc` `BSD-3-Clause` + NAIST/ICOT/PD 授權齊備、`FKDICT01 kind=7` 正式詞庫 `ja_mozc_v1.fkdict` 與雙簽清單 `v2026123001` 已發布 R2 並驗證通過、`JaKanjiMmapReader` 前綴補全已改為依 Mozc `cost` 排序）＋ M3（零詞庫東南亞 5 語 `id_ms` / `tl_ph` / `my_mm` / `km_kh` / `lo_la` 已擴充至共 9 語，`:ime` 主程式零改動）＋ 合併前 4 份權威文件同步皆已於獨立分支 `feat/asian-multilingual-stage1` 完成（L1 編譯期旗標 `kw.multilingual=false` 預設關閉，待使用者指示合併 `main`；採納 §6 #4 `EXT_LANG`／`ExtLanguageId` 命名）  
 > **基準版本**：`v1.5.77 / versionCode 156 / Prefs schema 32 / C++ ABI v7`  
 > **審查修訂**：`2026-12-30` 已對 `v1.5.77` 實際程式碼逐項核實（修正健檢數據、接點清單 6 → 12 處（第二輪再擴至 ImeService 18 處）、補齊異動清冊、定案 4 項語言規格；詳見各節「審查」標註）  
 > **第二輪審查（全盤影響評估）**：`2026-12-30` 再對 `v1.5.77` 全系統做影響掃描：新增 **8 個原稿遺漏接點**（個人學習／下一詞預測洩漏、游標外移組字殘留、翻譯模式、繁簡鍵、長按次字元）、發現 **Gate 4C1 靜默略過風險**、M2 改為**複用既有 `OverlayPackStore`／`OverlayPackMountRegistry`**（不另建 `langpacks/` 與新 Registry），並新增「M0 行為中性重構 ＋ 三層熔斷 ＋ 擴容契約」；詳見**第五章**。  
