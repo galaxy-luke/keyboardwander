@@ -106,7 +106,7 @@
       lightboxCaption.textContent = "";
     };
     const openLightbox = (img, captionText) => {
-      lightboxImg.src = img.currentSrc || img.src;
+      lightboxImg.src = img.getAttribute("src") || img.currentSrc || img.src;
       lightboxImg.alt = img.alt || captionText;
       lightboxCaption.textContent = captionText;
       lightbox.hidden = false;
@@ -116,12 +116,12 @@
       const img = card.querySelector("img");
       const cap = card.querySelector("figcaption");
       if (!img) return;
-      const label = cap ? cap.textContent.trim() : (img.alt || "");
-      card.addEventListener("click", () => openLightbox(img, label));
+      const getLabel = () => (cap ? cap.textContent.trim() : "") || img.alt || "";
+      card.addEventListener("click", () => openLightbox(img, getLabel()));
       card.addEventListener("keydown", (e) => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          openLightbox(img, label);
+          openLightbox(img, getLabel());
         }
       });
     });

@@ -1,9 +1,10 @@
 (() => {
   "use strict";
 
-  const VERSION_TAG = "20261230-i18n";
+  const VERSION_TAG = "20261230-i18n4";
   const STORAGE_KEY = "keyboardwander_web_lang";
   const DEFAULT_SLUG = "zh-tw";
+  const SHOT_LOCALES = new Set(["zh-tw", "zh-cn", "en", "ja", "ko", "vi", "th", "fr"]);
 
   const LOCALES = [
     { slug: "zh-tw", bcp47: "zh-Hant", label: "繁體中文", shortLabel: "繁體中文", group: "core" },
@@ -214,12 +215,18 @@
     document.querySelectorAll("[data-i18n-href]").forEach((el) => {
       hrefNodes.push({ el, base: el.getAttribute("data-i18n-href") || "/" });
     });
+    const shotNodes = [];
+    document.querySelectorAll("img[data-i18n-shot]").forEach((el) => {
+      const file = el.getAttribute("data-i18n-shot");
+      if (file) shotNodes.push({ el, file });
+    });
     zhSnapshot = {
       title: document.title,
       textNodes,
       htmlNodes,
       attrNodes,
       hrefNodes,
+      shotNodes,
     };
     return zhSnapshot;
   }
@@ -335,6 +342,16 @@
 
     for (const item of snap.hrefNodes) {
       item.el.setAttribute("href", buildLocalizedUrl(loc.slug, item.base));
+    }
+
+    const shotSlug = SHOT_LOCALES.has(loc.slug) ? loc.slug : "en";
+    for (const item of snap.shotNodes) {
+      const nextSrc = shotSlug === DEFAULT_SLUG
+        ? `/screenshots/${item.file}?v=${VERSION_TAG}`
+        : `/screenshots/${shotSlug}/${item.file}?v=${VERSION_TAG}`;
+      if (item.el.getAttribute("src") !== nextSrc) {
+        item.el.setAttribute("src", nextSrc);
+      }
     }
 
     const labelEl = document.getElementById("langSwitcherLabel");
