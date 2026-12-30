@@ -35,17 +35,19 @@
   > • **AES-256 本地加密個人字典 ＆ 零帳號換機備份**：使用 SQLCipher + 硬體 KeyStore（StrongBox / TEE）加密；匯出 `.keyboardwanderbak` 採 Argon2id + XChaCha20-Poly1305 端對端加密（含個人自造詞）。
   > • **認證來源 ＋ 抗量子雙簽章核驗**：離線套件皆經 512-bit BLAKE3 / SHA-512 完整性雜湊與 Ed25519 ＋ NIST FIPS 204 ML-DSA-65 抗量子雙簽章驗證。
 
-### 本次版本更新日誌（What's New — `v1.5.77 / versionCode 156`）
+### 本次版本更新日誌（What's New — `v1.5.78 / versionCode 157`）
 
 **繁體中文（`zh-TW`，500 字內）**：
-> • 擴充台灣預設注音常用詞庫（同步補強常見讀音與名稱直接選字，維持零拷貝二分搜尋極速）。
-> • 延續 v1.5.76 深度審查併發安全與背景快照隔離硬化、v1.5.72 候選字確認鬼影淡出 220 ms 手感優化與 v1.5.71 台灣注音譯音字頻校正。
-> • 維持 v1.5.70 抗量子雙簽推播、v1.5.69 最新核心詞庫／OpenCC／抗量子密碼學核心及 v1.5.68 X-ASR／Qwen3-ASR 離線語音引擎。
+> • 新增「多國語言鍵盤（9 國亞洲語系）」選配：支援日文羅馬字、韓文 2-Set、越南文 Telex、泰文 Kedmanee、印尼／馬來、菲律賓、緬甸 Unicode（非 Zawgyi）、高棉 NiDA 與寮文（預設 0 勾選，對中英打字零影響；勾選後短按 [中/En] 輪換、長按快速直選）。
+> • 日文支援選配下載 Google Mozc 離線漢字詞庫（BSD-3-Clause，約 3.5 MB），通過 Ed25519 + NIST ML-DSA-65 抗量子雙簽與 SHA-512 + BLAKE3-512 雙雜湊核驗，零聯網唯讀掛載。
+> • 內建安全點陣小彩蛋新增 9 國亞洲語言關鍵字（維持獨立 25% 機率與播完停 1 秒收合）。
+> • 完成併發安全、UTF-8 邊界校驗與多語生命週期硬化。
 
 **English (`en-US`, 500 chars max)**:
-> • Expanded built-in Taiwan Zhuyin lexicon entries with common tone variants while preserving zero-copy binary-search speed.
-> • Builds on v1.5.76 code-review concurrency/snapshot hardening, v1.5.72 220 ms candidate-confirm feedback, and v1.5.71 Zhuyin transliteration tuning.
-> • Retains v1.5.70 post-quantum dual-signed updates, v1.5.69 upgraded lexicon/OpenCC & crypto stack, and v1.5.68 X-ASR/Qwen3-ASR offline voice engines.
+> • New opt-in 9-language Asian keyboard module (Japanese Romaji, Korean 2-Set, Vietnamese Telex, Thai Kedmanee, Indonesian/Malay, Filipino, Myanmar Unicode, Khmer NiDA, Lao). Off by default with zero impact on Chinese/English typing; short-press [中/En] cycles and long-press opens the quick picker.
+> • Optional BSD-3-Clause Google Mozc offline Japanese Kanji pack (~3.5 MB) with Ed25519 + ML-DSA-65 and SHA-512 + BLAKE3-512 verification.
+> • Built-in safe pixel animations now support 9-language keywords.
+> • Hardened concurrency, mmap UTF-8 validation, and lifecycle safety.
 
 ### English (`en-US`)
 - **App Name**: `Keyboard-Wander`

@@ -1,7 +1,7 @@
 # 亞洲多國語言鍵盤架構計畫書與零回歸防護設計（里程碑 M1 ＋ M2）
 
-> **文件狀態**：M0 ＋ M1（已完成雙軸 Code Review 與修補 `f9913f9`）＋ M2（Google `Mozc` `83e3c2bc` `BSD-3-Clause` + NAIST/ICOT/PD 授權齊備、`FKDICT01 kind=7` 正式詞庫 `ja_mozc_v1.fkdict` 與雙簽清單 `v2026123001` 已發布 R2 並驗證通過、`JaKanjiMmapReader` 前綴補全已改為依 Mozc `cost` 排序）＋ M3（零詞庫東南亞 5 語 `id_ms` / `tl_ph` / `my_mm` / `km_kh` / `lo_la` 已擴充至共 9 語，`:ime` 主程式零改動）＋ 合併前 4 份權威文件同步皆已於獨立分支 `feat/asian-multilingual-stage1` 完成（L1 編譯期旗標 `kw.multilingual=false` 預設關閉，待使用者指示合併 `main`；採納 §6 #4 `EXT_LANG`／`ExtLanguageId` 命名）  
-> **基準版本**：`v1.5.77 / versionCode 156 / Prefs schema 32 / C++ ABI v7`  
+> **文件狀態**：已於 **`v1.5.78 / versionCode 157`** 正式合併回 `main` 並開啟 `kw.multilingual=true` — 涵蓋 M0＋M1（含雙軸 Code Review 修補 `f9913f9`）、M2（Google `Mozc` `83e3c2bc` 完整授權、`ja_mozc_v1.fkdict` 與雙簽清單 `v2026123001` 已發布 R2、前綴補全依 `cost` 排序）、M3（東南亞 5 語擴至共 9 語）、M2＋M3 審查修補（`26cc91f`）與 `safe-v1 v1.4.0`（+360 組 9 語關鍵字）。  
+> **基準版本**：`v1.5.78 / versionCode 157 / Prefs schema 33 / C++ ABI v7`  
 > **審查修訂**：`2026-12-30` 已對 `v1.5.77` 實際程式碼逐項核實（修正健檢數據、接點清單 6 → 12 處（第二輪再擴至 ImeService 18 處）、補齊異動清冊、定案 4 項語言規格；詳見各節「審查」標註）  
 > **第二輪審查（全盤影響評估）**：`2026-12-30` 再對 `v1.5.77` 全系統做影響掃描：新增 **8 個原稿遺漏接點**（個人學習／下一詞預測洩漏、游標外移組字殘留、翻譯模式、繁簡鍵、長按次字元）、發現 **Gate 4C1 靜默略過風險**、M2 改為**複用既有 `OverlayPackStore`／`OverlayPackMountRegistry`**（不另建 `langpacks/` 與新 Registry），並新增「M0 行為中性重構 ＋ 三層熔斷 ＋ 擴容契約」；詳見**第五章**。  
 > **第三輪實碼核對**：`2026-12-30` 對照 `ipc-contract/build.gradle.kts`、`pixel-board/build.gradle.kts`、`OverlayPackStore.kt`、`OverlayPackMountRegistry.kt` 補齊 5 項實作契約：`:ipc-contract` 放 `ExtLanguageCatalog` 解除循環依賴、`:multilingual` 改輸出純資料 `ExtKeyCell`（由 `:ime` 轉 `KeySpec`）、韓文單獨初聲改採相容字母 `U+3131..U+314E`、修正日文 `ra-men` 長音範例與主層快滑入口、補註 M0-d `buildConfig = true` 與 M2 `ALLOWED_TARGET_NAME_REGEX`／`computeStamp()` 接縫並整理 §4 清冊縮排。  
