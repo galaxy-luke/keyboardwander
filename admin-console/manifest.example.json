@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2026123002,
-  "published_at": "2026-12-30T00:00:00Z",
+  "manifest_version": 2026123003,
+  "published_at": "2026-12-30T01:30:00Z",
   "app_release": {
-    "android_latest": "1.5.76",
+    "android_latest": "1.5.77",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -11,11 +11,11 @@
   },
   "announcements": [
     {
-      "id": "ann-2026-12-30-v1576",
+      "id": "ann-2026-12-30-v1577",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.76：穩定度與併發安全硬化",
-      "body_zh_hant": "完成深度審查併發安全與快照隔離硬化，持續維持 220 ms 候選字確認動效、台灣注音譯音字頻校正與抗量子雙簽驗證。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.77：台灣注音詞庫補強與穩定度硬化",
+      "body_zh_hant": "擴充預設注音常用讀音與詞條，並延續深度審查併發安全硬化、220 ms 候選字確認動效與抗量子雙簽驗證。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }

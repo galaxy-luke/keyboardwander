@@ -35,17 +35,17 @@
   > • **AES-256 本地加密個人字典 ＆ 零帳號換機備份**：使用 SQLCipher + 硬體 KeyStore（StrongBox / TEE）加密；匯出 `.keyboardwanderbak` 採 Argon2id + XChaCha20-Poly1305 端對端加密（含個人自造詞）。
   > • **認證來源 ＋ 抗量子雙簽章核驗**：離線套件皆經 512-bit BLAKE3 / SHA-512 完整性雜湊與 Ed25519 ＋ NIST FIPS 204 ML-DSA-65 抗量子雙簽章驗證。
 
-### 本次版本更新日誌（What's New — `v1.5.76 / versionCode 155`）
+### 本次版本更新日誌（What's New — `v1.5.77 / versionCode 156`）
 
 **繁體中文（`zh-TW`，500 字內）**：
-> • 深度審查穩定度與併發安全硬化：強化背景資源快照隔離、下載寫入原子鎖定與自動收合末幀定格保護，提升長時間打字與模式切換的流暢度與可靠性。
-> • 延續 v1.5.72 候選字確認鬼影淡出 220 ms 手感優化、v1.5.71 台灣注音常用譯音字頻校正（薩 > 卅、阿薩斯／薩爾達等）與 v1.5.70 抗量子雙簽推播開通。
-> • 維持 v1.5.69 最新台灣原生詞庫／OpenCC 字典、抗量子核心（BLAKE3 1.8.9／libsodium 1.0.23／liboqs 0.17.0）及 v1.5.68 X-ASR／Qwen3-ASR 離線語音引擎。
+> • 擴充台灣預設注音常用詞庫（同步補強常見讀音與名稱直接選字，維持零拷貝二分搜尋極速）。
+> • 延續 v1.5.76 深度審查併發安全與背景快照隔離硬化、v1.5.72 候選字確認鬼影淡出 220 ms 手感優化與 v1.5.71 台灣注音譯音字頻校正。
+> • 維持 v1.5.70 抗量子雙簽推播、v1.5.69 最新核心詞庫／OpenCC／抗量子密碼學核心及 v1.5.68 X-ASR／Qwen3-ASR 離線語音引擎。
 
 **English (`en-US`, 500 chars max)**:
-> • Deep code-review stability and concurrency hardening: tightened background asset snapshot isolation, atomic write cancellation guards, and animation hold-frame consistency for smoother everyday typing.
-> • Builds on v1.5.72 220 ms candidate-confirm feedback, v1.5.71 Taiwan Zhuyin transliteration frequency tuning, and v1.5.70 post-quantum dual-signed manifest verification.
-> • Retains v1.5.69 upgraded lexicon/OpenCC & post-quantum crypto stack plus v1.5.68 X-ASR/Qwen3-ASR offline voice engines.
+> • Expanded built-in Taiwan Zhuyin lexicon entries with common tone variants while preserving zero-copy binary-search speed.
+> • Builds on v1.5.76 code-review concurrency/snapshot hardening, v1.5.72 220 ms candidate-confirm feedback, and v1.5.71 Zhuyin transliteration tuning.
+> • Retains v1.5.70 post-quantum dual-signed updates, v1.5.69 upgraded lexicon/OpenCC & crypto stack, and v1.5.68 X-ASR/Qwen3-ASR offline voice engines.
 
 ### English (`en-US`)
 - **App Name**: `Keyboard-Wander`

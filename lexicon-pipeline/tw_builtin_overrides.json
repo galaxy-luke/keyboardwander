@@ -32,6 +32,18 @@
       "phrase": "吉伊卡哇",
       "score": -5.80,
       "note": "Common pop-culture phrase missing from base McBopomofo corpus."
+    },
+    {
+      "reading": "ㄧㄚˋ-ㄒㄧㄡ-ㄌㄧㄢˊ",
+      "phrase": "亞修連",
+      "score": -5.50,
+      "note": "Helpful beta collaborator name (Taiwan everyday 4th-tone 亞 reading)."
+    },
+    {
+      "reading": "ㄧㄚˇ-ㄒㄧㄡ-ㄌㄧㄢˊ",
+      "phrase": "亞修連",
+      "score": -5.50,
+      "note": "Helpful beta collaborator name (standard 3rd-tone 亞 reading)."
     }
   ]
 }
