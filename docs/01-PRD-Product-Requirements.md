@@ -147,8 +147,9 @@ flowchart TD
 
 ---
 
-## 5. V2.0 多国语言体系插件化预埋（`.langpack`）
+## 5. V2.0 多国语言体系隔离架构（`:multilingual` ＋ `.fkdict` 离线词库）
 
-核心引擎第一天即按多语种插件接口 `ILanguageEngine` 封装：
-* **文字键盘扩展**：通过标准 `.langpack`（含键盘布局 JSON + `mmap` 词典 + `Ed25519` 官方数字签名）未来可直接下发日语（`Mozc` BSD-3-Clause）、韩语（`libhangul` LGPL 动态/外部配置或 BSD 方案）、越南语、泰语及欧美多语种词包。
-* **语音与手写天然就绪**：我们选用的 **OpenAI Whisper（支持 99 种语言离线识别）** 与 **Google ML Kit Digital Ink（支持 300+ 种语言离线手写）** 已经天然具备全球多语种能力，V2.0 扩充外语时几乎零重复研发成本！
+为保障 C++ 核心零改动与严格商业合规（严禁 GPL/LGPL）：
+* **纯 Kotlin 隔离模块（`:multilingual`）**：键盘布局与纯演算法组字器（MIT 自研，默认由 `kw.multilingual=false` 编译期熔断开关保护并纳入 Gate 4C1 零联网字节码审计）支持 **9 种主流亚洲语言**：日文罗马字、韩文 2-Set 两套式、越南文 Telex、泰文 Kedmanee、印尼／马来文、菲律宾文（Tagalog）、缅甸文（Unicode，非 Zawgyi）、高棉文（NiDA）与寮文。**不使用**任何 LGPL/GPL 组件（已移除 `libhangul` 规划）。
+* **大型离线词库 `.langpack`（`FKDICT01`）**：例如日文汉字词库采用 Google **`Mozc`**（`BSD-3-Clause` + NAIST / ICOT Free Software / Public Domain 字典数据）编译为 `FKDICT01 kind=7`（`ja_mozc_v1.fkdict`），经 **`Ed25519 + NIST ML-DSA-65`** 抗量子双签与 **`SHA-512 + BLAKE3-512`** 双杂凑核验后，按需从 R2 下载并由只读 `mmap` 挂载。
+* **语音与手写天然就绪**：我们选用的离线多语语音模型（**Qwen3-ASR** / **X-ASR**）与 **Google ML Kit Digital Ink（支持 300+ 种语言离线手写）** 具备多语种扩展基础，后续迭代重复研发成本低！

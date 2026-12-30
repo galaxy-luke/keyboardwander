@@ -11,10 +11,14 @@ android {
     defaultConfig {
         minSdk = 28
         consumerProguardFiles("consumer-rules.pro")
+        val multilingualEnabled = (providers.gradleProperty("kw.multilingual").orNull ?: "false")
+            .toBooleanStrictOrNull() ?: false
+        buildConfigField("boolean", "MULTILINGUAL_ENABLED", multilingualEnabled.toString())
     }
 
     buildFeatures {
         aidl = true
+        buildConfig = true
     }
 
     compileOptions {

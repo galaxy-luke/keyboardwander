@@ -840,7 +840,7 @@ class KeyboardWanderIpcUnitTest {
                 KeyboardWanderPrefs.toProperties(KeyboardWanderPrefs(autoLearnDictEnabled = false)),
             ).autoLearnDictEnabled,
         )
-        assertEquals(32, KeyboardWanderPrefs.CURRENT_SCHEMA_VERSION)
+        assertEquals(33, KeyboardWanderPrefs.CURRENT_SCHEMA_VERSION)
         // Handwriting ink color defaults to Theme Accent (2), expands to 10 swatches, and migrates legacy default 1 -> 2 on schema < 29
         assertEquals(KeyboardWanderPrefs.HANDWRITING_INK_THEME_ACCENT, KeyboardWanderPrefs().handwritingInkColor)
         assertEquals(10, KeyboardWanderPrefs.HANDWRITING_INK_DISPLAY_ORDER.size)
@@ -1454,6 +1454,85 @@ class KeyboardWanderIpcUnitTest {
         // Mismatched syllable count or single char yields empty
         assertTrue(EncryptedUserDb.buildContextualChainPairs("蔡", "ㄘㄞˋ").isEmpty())
         assertTrue(EncryptedUserDb.buildContextualChainPairs("蔡峰維", "ㄘㄞˋ|ㄈㄥ").isEmpty())
+    }
+
+    @Test
+    fun fkDictKind_valuesAreUniqueAndMatchRegistry() {
+        val kinds = FkDictKind.ALL_DEFINED_KINDS
+        assertEquals(8, kinds.size)
+        assertEquals(kinds.size, kinds.values.toSet().size)
+        assertEquals(1, FkDictKind.SHORTHAND)
+        assertEquals(2, FkDictKind.SYMSPELL_EN)
+        assertEquals(3, FkDictKind.PINYIN)
+        assertEquals(4, FkDictKind.TOPIC_PACK)
+        assertEquals(5, FkDictKind.DICT_PATCH)
+        assertEquals(6, FkDictKind.NGRAM)
+        assertEquals(7, FkDictKind.JA_KANJI)
+        assertEquals(8, FkDictKind.YUE_JYUTPING)
+    }
+
+    @Test
+    fun extLanguageCatalogAndPrefs_sanitizeWhitelistAndHonorFeatureFlag() {
+        assertEquals(
+            listOf("ja_romaji", "ko_2set", "vi_telex", "th_kedmanee", "id_ms", "tl_ph", "my_mm", "km_kh", "lo_la"),
+            ExtLanguageCatalog.SUPPORTED_IDS,
+        )
+        assertTrue(ExtLanguageCatalog.isValidId("ja_romaji"))
+        assertTrue(ExtLanguageCatalog.isValidId("id_ms"))
+        assertTrue(ExtLanguageCatalog.isValidId("my_mm"))
+        assertFalse(ExtLanguageCatalog.isValidId("unknown_lang"))
+        assertEquals(
+            "ja_romaji,ko_2set,id_ms,my_mm",
+            ExtLanguageCatalog.sanitizeCsv(" ja_romaji , bogus , ko_2set , id_ms , my_mm , ja_romaji , "),
+        )
+        assertEquals("", ExtLanguageCatalog.sanitizeActiveId("th_kedmanee", listOf("ja_romaji", "ko_2set")))
+        assertEquals("ko_2set", ExtLanguageCatalog.sanitizeActiveId("ko_2set", listOf("ja_romaji", "ko_2set")))
+
+        val defaults = KeyboardWanderPrefs()
+        assertEquals("", defaults.enabledExtLangsCsv)
+        assertEquals("", defaults.activeExtLang)
+        assertTrue(defaults.effectiveEnabledExtLangs(featureEnabled = true).isEmpty())
+
+        val populated = KeyboardWanderPrefs(
+            enabledExtLangsCsv = "vi_telex,bad,ko_2set,vi_telex",
+            activeExtLang = "ko_2set",
+        )
+        val roundTripped = KeyboardWanderPrefs.fromProperties(KeyboardWanderPrefs.toProperties(populated))
+        assertEquals("vi_telex,ko_2set", roundTripped.enabledExtLangsCsv)
+        assertEquals("ko_2set", roundTripped.activeExtLang)
+        assertEquals(listOf("vi_telex", "ko_2set"), roundTripped.effectiveEnabledExtLangs(featureEnabled = true))
+        assertEquals("ko_2set", roundTripped.effectiveActiveExtLang(featureEnabled = true))
+        assertTrue(roundTripped.effectiveEnabledExtLangs(featureEnabled = false).isEmpty())
+        assertEquals("", roundTripped.effectiveActiveExtLang(featureEnabled = false))
+
+        // Invalid activeExtLang dropped when not in enabled list
+        val droppedActive = KeyboardWanderPrefs.fromProperties(
+            Properties().apply {
+                setProperty("schemaVersion", KeyboardWanderPrefs.CURRENT_SCHEMA_VERSION.toString())
+                setProperty("enabledExtLangsCsv", "ja_romaji,evil_pack")
+                setProperty("activeExtLang", "th_kedmanee")
+            },
+        )
+        assertEquals("ja_romaji", droppedActive.enabledExtLangsCsv)
+        assertEquals("", droppedActive.activeExtLang)
+
+        // Backup codec carries sanitized ext prefs while dropping invalid IDs
+        val backupBytes = KeyboardWanderBackupCodec.encodeToUtf8(
+            KeyboardWanderBackupCodec.BackupSnapshot(
+                prefsProperties = """
+                    schemaVersion=33
+                    enabledExtLangsCsv=ja_romaji,hacker_id,th_kedmanee
+                    activeExtLang=th_kedmanee
+                """.trimIndent(),
+            ),
+        )
+        val decodedBackup = KeyboardWanderBackupCodec.decodeFromUtf8(backupBytes)!!
+        val restoredProps = Properties().apply {
+            java.io.StringReader(decodedBackup.prefsProperties).use { load(it) }
+        }
+        val restoredPrefs = KeyboardWanderPrefs.fromProperties(restoredProps)
+        assertEquals("ja_romaji,th_kedmanee", restoredPrefs.enabledExtLangsCsv)
+        assertEquals("th_kedmanee", restoredPrefs.activeExtLang)
     }
 
     private fun contrastRatio(fg: Int, bg: Int): Double {

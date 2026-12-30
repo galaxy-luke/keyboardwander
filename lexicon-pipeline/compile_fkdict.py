@@ -28,8 +28,13 @@ import argparse
 import hashlib
 import math
 import os
+import pathlib
 import struct
+import sys
 from collections import defaultdict
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from fkdict_kinds import FKDICT_KIND_SHORTHAND, FKDICT_KIND_SYMSPELL_EN
 
 # All 37 Bopomofo symbols -> IDs 1..37 (fits in 6 bits, max 10 syllables in uint64_t)
 BPMF_SYMBOLS = (
@@ -171,7 +176,7 @@ def compile_shorthand(data_txt_path: str, out_path: str) -> dict:
         b"FKDICT01",
         1,  # format_version
         1,  # min_abi_version
-        1,  # kind = SHORTHAND
+        FKDICT_KIND_SHORTHAND,  # kind = SHORTHAND
         0,  # flags
         t0_off, len(sorted_keys),
         t1_off, posting_cursor,
@@ -306,7 +311,7 @@ def compile_symspell_en(freq_path: str, out_path: str, max_words: int = 85000) -
         b"FKDICT01",
         1,  # format_version
         1,  # min_abi_version
-        2,  # kind = SYMSPELL_EN
+        FKDICT_KIND_SYMSPELL_EN,  # kind = SYMSPELL_EN
         0,  # flags
         t0_off, len(words),
         t1_off, len(sorted_hashes),

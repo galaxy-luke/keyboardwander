@@ -26,6 +26,7 @@ class DiagnosticsRingBuffer(private val capacity: Int = 1024) {
         const val EVT_VOICE_ERROR = 203
         const val EVT_OFFLINE_AI_DIED = 204
         const val EVT_TRIM_MEMORY = 300
+        const val EVT_EXT_LANG_FUSE = 400
     }
 
     @Synchronized

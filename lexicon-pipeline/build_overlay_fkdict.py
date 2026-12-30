@@ -26,6 +26,10 @@ import hashlib
 import json
 import pathlib
 import struct
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from fkdict_kinds import FKDICT_KIND_DICT_PATCH, FKDICT_KIND_TOPIC_PACK
 
 HEADER_FMT = "<8s12I8s"
 ENTRY_FMT = "<QIHhBBH"
@@ -34,7 +38,7 @@ assert struct.calcsize(ENTRY_FMT) == 20
 
 ACTION_MAP = {"boost": 0, "add": 0, "block": 1, "protect": 2}
 STYLE_MAP = {"all": 0, "balanced": 0, "chat": 1, "formal": 2}
-KIND_MAP = {"topic_pack": 4, "dictpatch": 5}
+KIND_MAP = {"topic_pack": FKDICT_KIND_TOPIC_PACK, "dictpatch": FKDICT_KIND_DICT_PATCH}
 
 
 def align64(n: int) -> int:

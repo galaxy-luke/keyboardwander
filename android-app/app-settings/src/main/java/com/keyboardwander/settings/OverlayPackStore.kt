@@ -1,10 +1,13 @@
 package com.keyboardwander.settings
 
+import com.keyboardwander.ipc.FkDictKind
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.channels.FileChannel
 import java.security.MessageDigest
 
 /**
@@ -26,15 +29,18 @@ object OverlayPackStore {
     const val ACTIVE_DICTPATCH_NAME = "active_dictpatch.fkdict"
     const val ACTIVE_NGRAM_NAME = "active_ngram.fkdict"
     const val TOPIC_PREFIX = "topic_"
+    const val LANG_PREFIX = "lang_"
+    const val LANG_JA_KANJI_NAME = "lang_ja_kanji.fkdict"
     const val FKDICT_SUFFIX = ".fkdict"
 
     const val HEADER_BYTES = 64
     const val FORMAT_VERSION = 1
     /** Mirrors `NativeCoreEngine.EXPECTED_ABI_VERSION` without loading native libs during JVM tests. */
     const val SUPPORTED_MAX_ABI_VERSION = 7
-    const val KIND_TOPIC_PACK = 4
-    const val KIND_DICTPATCH = 5
-    const val KIND_NGRAM = 6
+    const val KIND_TOPIC_PACK = FkDictKind.TOPIC_PACK
+    const val KIND_DICTPATCH = FkDictKind.DICT_PATCH
+    const val KIND_NGRAM = FkDictKind.NGRAM
+    const val KIND_JA_KANJI = FkDictKind.JA_KANJI
     const val MAX_TOPIC_PACKS = 8
     const val MIN_OVERLAY_BYTES = 64L
     const val MAX_OVERLAY_BYTES = 32L * 1024L * 1024L
@@ -42,7 +48,7 @@ object OverlayPackStore {
     private val MAGIC = "FKDICT01".toByteArray(Charsets.US_ASCII)
     private val storeLock = Any()
     private val INVALID_TOPIC_ID_REGEX = Regex("[^a-z0-9_-]+")
-    private val ALLOWED_TARGET_NAME_REGEX = Regex("^(active_dictpatch\\.fkdict|active_ngram\\.fkdict|topic_[a-z0-9_-]{1,48}\\.fkdict)$")
+    private val ALLOWED_TARGET_NAME_REGEX = Regex("^(active_dictpatch\\.fkdict|active_ngram\\.fkdict|topic_[a-z0-9_-]{1,48}\\.fkdict|lang_[a-z0-9_]{1,32}\\.fkdict)$")
 
     data class FkDictInfo(
         val kind: Int,
@@ -59,6 +65,7 @@ object OverlayPackStore {
                 KIND_TOPIC_PACK -> "TopicPack"
                 KIND_DICTPATCH -> "DictPatch"
                 KIND_NGRAM -> "NgramTable"
+                KIND_JA_KANJI -> "日文漢字詞庫 (JaKanjiDict)"
                 else -> "Unknown($kind)"
             }
     }
@@ -87,6 +94,7 @@ object OverlayPackStore {
                 KIND_TOPIC_PACK -> "TopicPack"
                 KIND_DICTPATCH -> "DictPatch"
                 KIND_NGRAM -> "NgramTable"
+                KIND_JA_KANJI -> "日文漢字詞庫 (JaKanjiDict)"
                 else -> "Overlay($kind)"
             }
     }
@@ -107,6 +115,7 @@ object OverlayPackStore {
         KIND_DICTPATCH -> ACTIVE_DICTPATCH_NAME
         KIND_NGRAM -> ACTIVE_NGRAM_NAME
         KIND_TOPIC_PACK -> "${TOPIC_PREFIX}${sanitizeTopicId(topicId)}${FKDICT_SUFFIX}"
+        KIND_JA_KANJI -> LANG_JA_KANJI_NAME
         else -> null
     }
 
@@ -164,75 +173,141 @@ object OverlayPackStore {
         if (minAbiVersion <= 0 || minAbiVersion > SUPPORTED_MAX_ABI_VERSION) {
             return InspectResult.Invalid("需求 ABI 版本不相容（需要 v$minAbiVersion，本機支援 <= v$SUPPORTED_MAX_ABI_VERSION）")
         }
-        val stride = when (kind) {
-            KIND_TOPIC_PACK, KIND_DICTPATCH -> 20L
-            KIND_NGRAM -> 24L
-            else -> return InspectResult.Invalid("不支援的擴充包種類：kind=$kind（僅允許 4/5/6）")
-        }
-        if (table0Count == 0L || table0Count > 2_000_000L) {
-            return InspectResult.Invalid("索引筆數異常：$table0Count")
-        }
-        if (table0Offset < HEADER_BYTES || table0Offset > size || (size - table0Offset) / stride < table0Count) {
-            return InspectResult.Invalid("table0 區段邊界越界")
-        }
-        if (table1Count != 0L || table2Count != 0L) {
-            return InspectResult.Invalid("擴充包不允許額外區段（table1/table2 須為空）")
-        }
-        if (kind == KIND_NGRAM && (table0Offset % 8L) != 0L) {
-            return InspectResult.Invalid("NgramTable table0 偏移未達 8-byte 對齊")
-        }
-        if (strpoolSize > 0L && (strpoolOffset < HEADER_BYTES || strpoolOffset > size || size - strpoolOffset < strpoolSize)) {
-            return InspectResult.Invalid("strpool 區段邊界越界")
-        }
-
-        // Validate entry sort order, action enum, and string bounds matching C++ bind() invariants.
-        FileInputStream(file).use { input ->
-            var skipRem = table0Offset
-            while (skipRem > 0L) {
-                val skipped = input.skip(skipRem)
-                if (skipped <= 0L) {
-                    if (input.read() < 0) return InspectResult.Invalid("table0 讀取失敗")
-                    skipRem -= 1L
-                } else {
-                    skipRem -= skipped
+        if (kind == KIND_JA_KANJI) {
+            if (table0Count == 0L || table0Count > 2_000_000L || table1Count == 0L || table1Count > 2_000_000L) {
+                return InspectResult.Invalid("日文詞庫索引筆數異常：t0=$table0Count, t1=$table1Count")
+            }
+            if (table2Count != 0L) {
+                return InspectResult.Invalid("日文詞庫不允許 table2 區段")
+            }
+            if (table0Offset < HEADER_BYTES || table0Offset > size || (size - table0Offset) / 12L < table0Count) {
+                return InspectResult.Invalid("日文詞庫 table0 區段邊界越界")
+            }
+            if (table1Offset < HEADER_BYTES || table1Offset > size || (size - table1Offset) / 8L < table1Count) {
+                return InspectResult.Invalid("日文詞庫 table1 區段邊界越界")
+            }
+            if (strpoolSize == 0L || strpoolOffset < HEADER_BYTES || strpoolOffset > size || size - strpoolOffset < strpoolSize) {
+                return InspectResult.Invalid("日文詞庫 strpool 區段邊界越界")
+            }
+            RandomAccessFile(file, "r").use { raf ->
+                raf.channel.use { ch ->
+                    val mapped = ch.map(FileChannel.MapMode.READ_ONLY, 0L, size).order(ByteOrder.LITTLE_ENDIAN)
+                    var prevReadingOff = -1
+                    var prevReadingLen = 0
+                    for (idx in 0 until table0Count.toInt()) {
+                        val off = table0Offset.toInt() + idx * 12
+                        val rOff = mapped.getInt(off).toLong() and 0xFFFFFFFFL
+                        val es = mapped.getInt(off + 4).toLong() and 0xFFFFFFFFL
+                        val rLen = mapped.getShort(off + 8).toInt() and 0xFFFF
+                        val ec = mapped.getShort(off + 10).toInt() and 0xFFFF
+                        if (rLen <= 0 || ec <= 0 || rOff + rLen > strpoolSize || es + ec > table1Count) {
+                            return InspectResult.Invalid("日文詞庫 table0 偏移或筆數越界（idx=$idx）")
+                        }
+                        val absOff = strpoolOffset.toInt() + rOff.toInt()
+                        if (idx > 0) {
+                            val prevAbs = strpoolOffset.toInt() + prevReadingOff
+                            val minLen = minOf(prevReadingLen, rLen)
+                            var cmp = 0
+                            for (k in 0 until minLen) {
+                                val a = mapped.get(prevAbs + k).toInt() and 0xFF
+                                val b = mapped.get(absOff + k).toInt() and 0xFF
+                                if (a != b) {
+                                    cmp = a - b
+                                    break
+                                }
+                            }
+                            if (cmp == 0) cmp = prevReadingLen - rLen
+                            if (cmp >= 0) {
+                                return InspectResult.Invalid("日文詞庫 table0 未依 UTF-8 嚴格遞增排序（idx=$idx）")
+                            }
+                        }
+                        prevReadingOff = rOff.toInt()
+                        prevReadingLen = rLen
+                    }
+                    for (idx in 0 until table1Count.toInt()) {
+                        val off = table1Offset.toInt() + idx * 8
+                        val sOff = mapped.getInt(off).toLong() and 0xFFFFFFFFL
+                        val sLen = mapped.getShort(off + 4).toInt() and 0xFFFF
+                        if (sLen <= 0 || sOff + sLen > strpoolSize) {
+                            return InspectResult.Invalid("日文詞庫 table1 字串偏移越界（idx=$idx）")
+                        }
+                    }
+                    if (!isValidUtf8Slice(mapped, strpoolOffset.toInt(), strpoolSize.toInt())) {
+                        return InspectResult.Invalid("日文詞庫 strpool 含無效 UTF-8 字節序列")
+                    }
                 }
             }
-            val rowBuf = ByteArray(stride.toInt())
-            val rowBb = ByteBuffer.wrap(rowBuf).order(ByteOrder.LITTLE_ENDIAN)
-            var prevHash = 0uL
-            var prevCur = 0uL
-            for (idx in 0L until table0Count) {
-                var got = 0
-                while (got < rowBuf.size) {
-                    val n = input.read(rowBuf, got, rowBuf.size - got)
-                    if (n <= 0) return InspectResult.Invalid("table0 資料截斷")
-                    got += n
+        } else {
+            val stride = when (kind) {
+                KIND_TOPIC_PACK, KIND_DICTPATCH -> 20L
+                KIND_NGRAM -> 24L
+                else -> return InspectResult.Invalid("不支援的擴充包種類：kind=$kind（僅允許 4/5/6/7）")
+            }
+            if (table0Count == 0L || table0Count > 2_000_000L) {
+                return InspectResult.Invalid("索引筆數異常：$table0Count")
+            }
+            if (table0Offset < HEADER_BYTES || table0Offset > size || (size - table0Offset) / stride < table0Count) {
+                return InspectResult.Invalid("table0 區段邊界越界")
+            }
+            if (table1Count != 0L || table2Count != 0L) {
+                return InspectResult.Invalid("擴充包不允許額外區段（table1/table2 須為空）")
+            }
+            if (kind == KIND_NGRAM && (table0Offset % 8L) != 0L) {
+                return InspectResult.Invalid("NgramTable table0 偏移未達 8-byte 對齊")
+            }
+            if (strpoolSize > 0L && (strpoolOffset < HEADER_BYTES || strpoolOffset > size || size - strpoolOffset < strpoolSize)) {
+                return InspectResult.Invalid("strpool 區段邊界越界")
+            }
+
+            // Validate entry sort order, action enum, and string bounds matching C++ bind() invariants.
+            FileInputStream(file).use { input ->
+                var skipRem = table0Offset
+                while (skipRem > 0L) {
+                    val skipped = input.skip(skipRem)
+                    if (skipped <= 0L) {
+                        if (input.read() < 0) return InspectResult.Invalid("table0 讀取失敗")
+                        skipRem -= 1L
+                    } else {
+                        skipRem -= skipped
+                    }
                 }
-                rowBb.position(0)
-                if (kind == KIND_NGRAM) {
-                    val ph = rowBb.long.toULong()
-                    val ch = rowBb.long.toULong()
-                    if (idx > 0L && (ph < prevHash || (ph == prevHash && ch <= prevCur))) {
-                        return InspectResult.Invalid("NgramTable 未嚴格遞增或含重複邊")
+                val rowBuf = ByteArray(stride.toInt())
+                val rowBb = ByteBuffer.wrap(rowBuf).order(ByteOrder.LITTLE_ENDIAN)
+                var prevHash = 0uL
+                var prevCur = 0uL
+                for (idx in 0L until table0Count) {
+                    var got = 0
+                    while (got < rowBuf.size) {
+                        val n = input.read(rowBuf, got, rowBuf.size - got)
+                        if (n <= 0) return InspectResult.Invalid("table0 資料截斷")
+                        got += n
                     }
-                    prevHash = ph
-                    prevCur = ch
-                } else {
-                    val kh = rowBb.long.toULong()
-                    val textOff = rowBb.int.toLong() and 0xFFFFFFFFL
-                    val textLen = rowBb.short.toLong() and 0xFFFFL
-                    rowBb.short // score_delta_x100
-                    val action = rowBb.get().toInt() and 0xFF
-                    if (idx > 0L && kh < prevHash) {
-                        return InspectResult.Invalid("擴充包索引未依 key_hash 排序")
+                    rowBb.position(0)
+                    if (kind == KIND_NGRAM) {
+                        val ph = rowBb.long.toULong()
+                        val ch = rowBb.long.toULong()
+                        if (idx > 0L && (ph < prevHash || (ph == prevHash && ch <= prevCur))) {
+                            return InspectResult.Invalid("NgramTable 未嚴格遞增或含重複邊")
+                        }
+                        prevHash = ph
+                        prevCur = ch
+                    } else {
+                        val kh = rowBb.long.toULong()
+                        val textOff = rowBb.int.toLong() and 0xFFFFFFFFL
+                        val textLen = rowBb.short.toLong() and 0xFFFFL
+                        rowBb.short // score_delta_x100
+                        val action = rowBb.get().toInt() and 0xFF
+                        if (idx > 0L && kh < prevHash) {
+                            return InspectResult.Invalid("擴充包索引未依 key_hash 排序")
+                        }
+                        if (textOff + textLen > strpoolSize) {
+                            return InspectResult.Invalid("擴充包文字偏移超出 strpool 邊界")
+                        }
+                        if (action > 2) {
+                            return InspectResult.Invalid("擴充包包含未知 action=$action")
+                        }
+                        prevHash = kh
                     }
-                    if (textOff + textLen > strpoolSize) {
-                        return InspectResult.Invalid("擴充包文字偏移超出 strpool 邊界")
-                    }
-                    if (action > 2) {
-                        return InspectResult.Invalid("擴充包包含未知 action=$action")
-                    }
-                    prevHash = kh
                 }
             }
         }
@@ -256,6 +331,57 @@ object OverlayPackStore {
         )
     }
 
+    private fun isValidUtf8Slice(buf: ByteBuffer, offset: Int, length: Int): Boolean {
+        var i = offset
+        val end = offset + length
+        while (i < end) {
+            val b0 = buf.get(i).toInt() and 0xFF
+            when {
+                b0 <= 0x7F -> i += 1
+                b0 in 0xC2..0xDF -> {
+                    if (i + 1 >= end) return false
+                    val b1 = buf.get(i + 1).toInt() and 0xFF
+                    if ((b1 and 0xC0) != 0x80) return false
+                    i += 2
+                }
+                b0 in 0xE0..0xEF -> {
+                    if (i + 2 >= end) return false
+                    val b1 = buf.get(i + 1).toInt() and 0xFF
+                    val b2 = buf.get(i + 2).toInt() and 0xFF
+                    if ((b1 and 0xC0) != 0x80 || (b2 and 0xC0) != 0x80) return false
+                    if (b0 == 0xE0 && b1 < 0xA0) return false
+                    if (b0 == 0xED && b1 >= 0xA0) return false
+                    i += 3
+                }
+                b0 in 0xF0..0xF4 -> {
+                    if (i + 3 >= end) return false
+                    val b1 = buf.get(i + 1).toInt() and 0xFF
+                    val b2 = buf.get(i + 2).toInt() and 0xFF
+                    val b3 = buf.get(i + 3).toInt() and 0xFF
+                    if ((b1 and 0xC0) != 0x80 || (b2 and 0xC0) != 0x80 || (b3 and 0xC0) != 0x80) return false
+                    if (b0 == 0xF0 && b1 < 0x90) return false
+                    if (b0 == 0xF4 && b1 >= 0x90) return false
+                    i += 4
+                }
+                else -> return false
+            }
+        }
+        return true
+    }
+
+    private fun readHeaderKindOrNull(file: File): Int? = runCatching {
+        val hdr = ByteArray(20)
+        FileInputStream(file).use { input ->
+            var got = 0
+            while (got < hdr.size) {
+                val n = input.read(hdr, got, hdr.size - got)
+                if (n <= 0) return@runCatching null
+                got += n
+            }
+        }
+        ByteBuffer.wrap(hdr).order(ByteOrder.LITTLE_ENDIAN).getInt(16)
+    }.getOrNull()
+
     fun installPackFromFile(
         filesDir: File,
         sourceFile: File,
@@ -264,9 +390,9 @@ object OverlayPackStore {
         licenseLabel: String = "本機匯入（請確認為寬鬆商用授權）",
         blake3Hex512: String = "",
         sha512Hex: String = "",
+        preInspected: FkDictInfo? = null,
     ): InstallOutcome {
-        val inspected = inspectFkDict(sourceFile)
-        val info = when (inspected) {
+        val info = preInspected ?: when (val inspected = inspectFkDict(sourceFile)) {
             is InspectResult.Invalid -> return InstallOutcome(false, message = inspected.reason)
             is InspectResult.Valid -> inspected.info
         }
@@ -385,12 +511,12 @@ object OverlayPackStore {
         }
     }
 
-    fun listInstalledPacks(filesDir: File): List<InstalledPack> {
+    fun listInstalledPacks(filesDir: File): List<InstalledPack> = synchronized(storeLock) {
         val packsDir = File(filesDir, PACKS_DIR_REL)
-        if (!packsDir.isDirectory) return emptyList()
+        if (!packsDir.isDirectory) return@synchronized emptyList()
         val metaDir = File(packsDir, META_DIR_NAME)
         val prevDir = File(packsDir, PREV_DIR_NAME)
-        return packsDir.listFiles()
+        packsDir.listFiles()
             .orEmpty()
             .filter { it.isFile && isAllowedTargetName(it.name) }
             .sortedBy { it.name }
@@ -399,9 +525,11 @@ object OverlayPackStore {
                     val mf = File(metaDir, "${file.name}.json")
                     if (mf.isFile) decodeMetaJson(mf.readText(Charsets.UTF_8)) else null
                 }.getOrNull()
-                val fallbackKind = when (file.name) {
-                    ACTIVE_DICTPATCH_NAME -> KIND_DICTPATCH
-                    ACTIVE_NGRAM_NAME -> KIND_NGRAM
+                val fallbackKind = when {
+                    file.name == ACTIVE_DICTPATCH_NAME -> KIND_DICTPATCH
+                    file.name == ACTIVE_NGRAM_NAME -> KIND_NGRAM
+                    file.name == LANG_JA_KANJI_NAME -> KIND_JA_KANJI
+                    file.name.startsWith(LANG_PREFIX) -> readHeaderKindOrNull(file) ?: -1
                     else -> KIND_TOPIC_PACK
                 }
                 InstalledPack(

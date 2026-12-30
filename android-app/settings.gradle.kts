@@ -18,6 +18,7 @@ rootProject.name = "KeyboardWander"
 include(":ipc-contract")
 include(":core-ffi")
 include(":pixel-board")
+include(":multilingual")
 include(":ime")
 include(":sherpa-onnx-prebuilt")
 include(":offline_ai")

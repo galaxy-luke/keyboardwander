@@ -22,6 +22,7 @@ import android.widget.TextView
 import android.widget.Toast
 import com.keyboardwander.ipc.ImeThemePalette
 import com.keyboardwander.ipc.KeyboardWanderPrefs
+import com.keyboardwander.ipc.KwFeatureFlags
 import java.util.concurrent.ExecutorService
 
 /**
@@ -521,6 +522,7 @@ class AdvancedSettingsSection(
     private val flickCustomizerSection: FlickCustomizerSection
     private val themeGallerySection: ThemeGallerySection
     private val offlineAiModelsSection: OfflineAiModelsSection
+    private var extLanguagesSection: ExtLanguagesSection? = null
     private lateinit var vaultSection: EncryptedVaultSection
     private lateinit var overlayPacksSection: OverlayPacksSection
     private var pixelBoardSection: PixelBoardSettingsSection? = null
@@ -624,6 +626,25 @@ class AdvancedSettingsSection(
             defaultExpanded = false,
         ) { body ->
             quickInputSettingsSection.buildInto(body)
+        }
+
+        if (KwFeatureFlags.MULTILINGUAL) {
+            addCollapsibleCategory(
+                id = "ext_languages",
+                icon = SettingsIcon.KEYBOARD,
+                title = "多國語言鍵盤（9 國亞洲語系）",
+                subtitle = "日／韓／越／泰／印馬／菲／緬／高棉／寮 · 勾選後短按 [中/En] 輪換、長按直選",
+                defaultExpanded = false,
+            ) { body ->
+                extLanguagesSection = ExtLanguagesSection(
+                    activity = activity,
+                    initialPrefs = currentPrefs,
+                    ioExecutor = ioExecutor,
+                    networkExecutor = networkExecutor,
+                    themeAppliers = themeAppliers,
+                    onMutatePrefs = onMutatePrefs,
+                ).also { it.buildInto(body) }
+            }
         }
 
         addCollapsibleCategory(
@@ -890,6 +911,7 @@ class AdvancedSettingsSection(
         currentPrefs = prefs
         ergonomicsAndGesturesSection.renderPrefs(prefs)
         quickInputSettingsSection.renderPrefs(prefs)
+        extLanguagesSection?.renderPrefs(prefs)
         flickCustomizerSection.renderPrefs(prefs)
         themeGallerySection.renderPrefs(prefs)
         offlineAiModelsSection.renderPrefs(prefs)
@@ -942,6 +964,7 @@ class AdvancedSettingsSection(
         if (::overlayPacksSection.isInitialized) {
             overlayPacksSection.handleActivityResult(requestCode, resultCode, data)
         }
+        extLanguagesSection?.handleActivityResult(requestCode, resultCode, data)
         pixelBoardSection?.handleActivityResult(requestCode, resultCode, data)
     }
 
@@ -954,6 +977,7 @@ class AdvancedSettingsSection(
         if (::overlayPacksSection.isInitialized) {
             overlayPacksSection.refresh()
         }
+        extLanguagesSection?.refreshPackStatus()
         pixelBoardSection?.refreshSummaryAsync()
         metricsView?.let { mv ->
             val m = KeyboardWanderPrefs.readImeMetricsSnapshot(activity)

@@ -204,7 +204,7 @@ fun runGate4Audit(variant: String) {
     }
     println("[Gate 4A:$variant] PASS: XML DOM verified allowBackup=false, usesCleartextTraffic=false, :ime (directBootAware), 0 Clearcut telemetry, all MLKit/WorkManager pinned to :offline_ai")
 
-    // Layer C1: Bytecode scan across ALL compiled classes in :ime, :core-ffi, and :ipc-contract (Kotlin + Java)
+    // Layer C1: Bytecode scan across ALL compiled classes in air-gapped modules (per-module > 0 enforcement)
     val bannedBytecodeTokens = listOf(
         "java/net/Socket", "java/net/ServerSocket", "java/net/DatagramSocket", "java/net/URL",
         "java/net/InetAddress", "java/net/HttpURLConnection", "java/net/URLConnection",
@@ -212,33 +212,52 @@ fun runGate4Audit(variant: String) {
         "com/android/billingclient/", "com/google/mlkit/", "com/google/android/datatransport/",
         "android/speech/SpeechRecognizer", "android/speech/RecognitionListener"
     )
-    val scanRoots = listOf(
-        project(":ime").file("build/tmp/kotlin-classes/$variant"),
-        project(":ime").file("build/intermediates/built_in_kotlinc/$variant"),
-        project(":ime").file("build/intermediates/javac/$variant"),
-        project(":core-ffi").file("build/tmp/kotlin-classes/$variant"),
-        project(":core-ffi").file("build/intermediates/built_in_kotlinc/$variant"),
-        project(":core-ffi").file("build/intermediates/javac/$variant"),
-        project(":ipc-contract").file("build/tmp/kotlin-classes/$variant"),
-        project(":ipc-contract").file("build/intermediates/built_in_kotlinc/$variant"),
-        project(":ipc-contract").file("build/intermediates/javac/$variant"),
-        project(":pixel-board").file("build/tmp/kotlin-classes/$variant"),
-        project(":pixel-board").file("build/intermediates/built_in_kotlinc/$variant"),
-        project(":pixel-board").file("build/intermediates/javac/$variant"),
+    val moduleScanRoots = linkedMapOf(
+        ":ime" to listOf(
+            project(":ime").file("build/tmp/kotlin-classes/$variant"),
+            project(":ime").file("build/intermediates/built_in_kotlinc/$variant"),
+            project(":ime").file("build/intermediates/javac/$variant"),
+        ),
+        ":core-ffi" to listOf(
+            project(":core-ffi").file("build/tmp/kotlin-classes/$variant"),
+            project(":core-ffi").file("build/intermediates/built_in_kotlinc/$variant"),
+            project(":core-ffi").file("build/intermediates/javac/$variant"),
+        ),
+        ":ipc-contract" to listOf(
+            project(":ipc-contract").file("build/tmp/kotlin-classes/$variant"),
+            project(":ipc-contract").file("build/intermediates/built_in_kotlinc/$variant"),
+            project(":ipc-contract").file("build/intermediates/javac/$variant"),
+        ),
+        ":pixel-board" to listOf(
+            project(":pixel-board").file("build/tmp/kotlin-classes/$variant"),
+            project(":pixel-board").file("build/intermediates/built_in_kotlinc/$variant"),
+            project(":pixel-board").file("build/intermediates/javac/$variant"),
+        ),
+        ":multilingual" to listOf(
+            project(":multilingual").file("build/tmp/kotlin-classes/$variant"),
+            project(":multilingual").file("build/intermediates/built_in_kotlinc/$variant"),
+            project(":multilingual").file("build/intermediates/javac/$variant"),
+        ),
     )
-    var scannedCount = 0
-    for (root in scanRoots) {
-        if (!root.exists()) continue
-        root.walkTopDown().filter { it.extension == "class" }.forEach { cls ->
-            scannedCount++
-            val raw = cls.readBytes().toString(Charsets.ISO_8859_1)
-            for (tok in bannedBytecodeTokens) {
-                require(!raw.contains(tok)) { "GATE 4C1 ($variant) FAIL: Banned token '$tok' found in ${cls.path}!" }
+    var totalScanned = 0
+    val moduleCounts = ArrayList<String>()
+    for ((modName, roots) in moduleScanRoots) {
+        var modCount = 0
+        for (root in roots) {
+            if (!root.exists()) continue
+            root.walkTopDown().filter { it.extension == "class" }.forEach { cls ->
+                modCount++
+                val raw = cls.readBytes().toString(Charsets.ISO_8859_1)
+                for (tok in bannedBytecodeTokens) {
+                    require(!raw.contains(tok)) { "GATE 4C1 ($variant) FAIL: Banned token '$tok' found in ${cls.path}!" }
+                }
             }
         }
+        require(modCount > 0) { "GATE 4C1 ($variant) FAIL: Zero class files scanned for $modName!" }
+        totalScanned += modCount
+        moduleCounts.add("$modName=$modCount")
     }
-    require(scannedCount > 0) { "GATE 4C1 ($variant) FAIL: Zero class files scanned!" }
-    println("[Gate 4C1:$variant] PASS: Scanned $scannedCount :ime/:core-ffi/:ipc-contract/:pixel-board class files, 0 banned network/telemetry/WebView/AdMob refs")
+    println("[Gate 4C1:$variant] PASS: Scanned $totalScanned class files (${moduleCounts.joinToString(", ")}), 0 banned network/telemetry/WebView/AdMob refs")
 
     // Layer C2: Dynamic ELF undefined symbol audit (llvm-nm -D -u works even on stripped release .so!)
     val sdkRootDir = System.getenv("ANDROID_SDK_ROOT")?.takeIf { it.isNotBlank() }
