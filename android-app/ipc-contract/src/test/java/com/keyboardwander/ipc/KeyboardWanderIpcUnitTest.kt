@@ -1637,23 +1637,47 @@ class KeyboardWanderIpcUnitTest {
         assertEquals(null, AppLocaleResolver.matchingExtLangIdForSystem(listOf(java.util.Locale("zh", "TW"))))
         assertEquals(null, AppLocaleResolver.matchingExtLangIdForSystem(listOf(java.util.Locale("en", "US"))))
 
-        // AppI18n fallback chain: active -> en -> zh-tw + placeholder interpolation + tr()
+        // AppI18n fallback chain: active -> en -> zh-tw + placeholder interpolation + cache trim + failed-load flag
         try {
             AppI18n.installForTest(
                 slug = "ja",
-                entries = mapOf("greet" to "こんにちは {name}", "設定" to "設定(JA)"),
+                entries = mapOf(
+                    "greet" to "こんにちは {name}",
+                    "voice.cap.5" to "シーミント",
+                    "flick.short.settings" to "設定",
+                ),
                 enFallback = mapOf("only_en" to "English Fallback"),
             )
-            assertEquals("こんにちは Luke", AppI18n.tf("greet", "你好 {name}", "name" to "Luke"))
+            AppI18n.installForTest(
+                slug = "fr",
+                entries = mapOf("greet" to "Bonjour {name}"),
+                enFallback = mapOf("only_en" to "English Fallback"),
+            )
+            assertEquals("Bonjour Luke", AppI18n.tf("greet", "你好 {name}", "name" to "Luke"))
             assertEquals("English Fallback", AppI18n.t("only_en", "繁中預設"))
             assertEquals("繁中預設", AppI18n.t("missing_key", "繁中預設"))
-            assertEquals("設定(JA)", AppI18n.tr("設定"))
-            assertEquals("未翻譯", AppI18n.tr("未翻譯"))
+            // Precomputed QuickFlickCatalog keys avoid per-frame string interpolation
+            val settingsOpt = QuickFlickCatalog.optionFor(QuickFlickCatalog.ACTION_SETTINGS)
+            assertEquals("flick.short.settings", settingsOpt.shortKey)
+            assertEquals("flick.title.settings", settingsOpt.titleKey)
+            assertEquals("flick.desc.settings", settingsOpt.descKey)
+            // Cache trim keeps active slug and drops inactive non-en packs
+            assertTrue("ja" in AppI18n.cachedSlugsForTest())
+            AppI18n.trimCacheExceptActive()
+            assertFalse("ja" in AppI18n.cachedSlugsForTest())
+            assertTrue("fr" in AppI18n.cachedSlugsForTest())
+            // voiceCapsuleColorName resolves via voice.cap.* key
+            AppI18n.installForTest(
+                slug = "en",
+                entries = mapOf("voice.cap.5" to "Breeze Mint"),
+            )
+            assertEquals("Breeze Mint", KeyboardWanderPrefs.voiceCapsuleColorName(5))
         } finally {
             AppI18n.resetForTest()
         }
         assertEquals("zh-tw", AppI18n.activeSlug)
         assertEquals("繁中預設", AppI18n.t("greet", "繁中預設"))
+        assertEquals("海鹽薄荷", KeyboardWanderPrefs.voiceCapsuleColorName(5))
     }
 
     private fun contrastRatio(fg: Int, bg: Int): Double {

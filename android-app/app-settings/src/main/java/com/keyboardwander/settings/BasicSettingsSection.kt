@@ -267,8 +267,7 @@ class BasicSettingsSection(
         lastViewState = state
         pruneStagedVoiceIfInvalid()
 
-        // Card 0: Language & System Locale Suggestion
-        renderCard0Language(prefs)
+        // Card 0: Language & System Locale Suggestion (rendered once inside styleCard0LanguageDynamic)
         styleCard0LanguageDynamic(currentPalette)
 
         // Card 1
@@ -776,7 +775,9 @@ class BasicSettingsSection(
             val suggested = AppLocaleResolver.matchingExtLangIdForSystem(AppLocaleResolver.detectSystemLocales(activity))
             if (suggested != null && suggested !in enabledIds) {
                 sysSuggestedExtLangId = suggested
-                val entryName = ExtLanguageCatalog.entryOf(suggested)?.displayName ?: suggested
+                val entryName = ExtLanguageCatalog.entryOf(suggested)?.let {
+                    ExtLanguageCatalog.localizedDisplayName(it)
+                } ?: suggested
                 sysLangBannerTv?.text = AppI18n.tf(
                     "basic.lang_sys_banner",
                     "偵測到系統語言：{lang} — 可一鍵加入鍵盤",

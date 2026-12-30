@@ -580,7 +580,7 @@ internal class ExtLanguagesSection(
                 ).apply { if (rowIdx > 0) topMargin = dp(6f) }
             }
             for ((colIdx, id) in chunk.withIndex()) {
-                val label = ExtLanguageCatalog.quickCapsuleLabelOf(id) ?: id
+                val label = ExtLanguageCatalog.localizedQuickCapsuleLabel(id) ?: id
                 val chipSelected = id in selectedSet
                 val chip = TextView(activity).apply {
                     text = if (chipSelected) "✓ $label" else label

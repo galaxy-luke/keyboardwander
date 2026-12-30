@@ -736,7 +736,9 @@ object BasicSettingsProjection {
             capsuleIds.add(extLangId)
         }
         val nextCapsuleCsv = ExtLanguageCatalog.sanitizeQuickCapsuleCsv(capsuleIds.joinToString(","), enabledIds)
-        val displayName = ExtLanguageCatalog.entryOf(extLangId)?.displayName ?: extLangId
+        val displayName = ExtLanguageCatalog.entryOf(extLangId)?.let {
+            ExtLanguageCatalog.localizedDisplayName(it)
+        } ?: extLangId
         return ProjectionMutation(
             applyToPrefs = { cur ->
                 cur.copy(

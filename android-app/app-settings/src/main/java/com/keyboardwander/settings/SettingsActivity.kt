@@ -1039,9 +1039,12 @@ class SettingsActivity : Activity() {
         mainHandler.postDelayed(pendingSaveRunnable, PREFS_SAVE_DEBOUNCE_MS)
     }
 
-    private fun flushPendingPrefsSave() {
+    private fun flushPendingPrefsSave(onPersisted: (() -> Unit)? = null) {
         mainHandler.removeCallbacks(pendingSaveRunnable)
-        if (pendingPrefsTransforms.isEmpty()) return
+        if (pendingPrefsTransforms.isEmpty()) {
+            onPersisted?.invoke()
+            return
+        }
         val batch = ArrayList(pendingPrefsTransforms)
         pendingPrefsTransforms.clear()
         val seq = mutationSeq
@@ -1051,6 +1054,7 @@ class SettingsActivity : Activity() {
                     batch.fold(cur) { acc, fn -> fn(acc) }
                 }
             }
+            onPersisted?.invoke()
             return
         }
         saveExecutor.execute {
@@ -1062,6 +1066,7 @@ class SettingsActivity : Activity() {
                 if (seq == mutationSeq) {
                     prefs = persisted
                 }
+                onPersisted?.invoke()
             }
         }
     }
@@ -1420,11 +1425,11 @@ class SettingsActivity : Activity() {
         refreshWizardStatusSnapshot()
         renderVisibleTabWizardStatus()
         if (!wizardStep2Ok) {
-            Toast.makeText(
+            SettingsFeedbackGuard.showToast(
                 this,
                 AppI18n.t("resize.need_default_ime", "請先將「鍵盤漫遊」切換為預設鍵盤，即可開啟真實鍵盤四邊拖拉調整。"),
                 Toast.LENGTH_LONG,
-            ).show()
+            )
             val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
             imm?.showInputMethodPicker()
             return false
@@ -1451,11 +1456,11 @@ class SettingsActivity : Activity() {
             mainFrame.postDelayed(showTask, 80L)
         }
         if (showLaunchToast) {
-            Toast.makeText(
+            SettingsFeedbackGuard.showToast(
                 this,
                 AppI18n.t("resize.started_toast", "已啟動真實鍵盤即時調整！平時在任何 App 也能點工具列調整圖示直接拖拉。"),
                 Toast.LENGTH_SHORT,
-            ).show()
+            )
         }
         return true
     }
@@ -1834,7 +1839,8 @@ class SettingsActivity : Activity() {
             maxLines = 1
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(dp(8f), dp(5f), dp(9f), dp(5f))
+            minimumHeight = dp(44f)
+            setPadding(dp(10f), dp(6f), dp(11f), dp(6f))
             contentDescription = AppI18n.t("common.lang_choose", "選擇語言 / Language")
             background = GradientDrawable().apply { cornerRadius = dp(999f).toFloat() }
             setOnClickListener { showAppLanguagePickerDialog() }
@@ -1910,9 +1916,12 @@ class SettingsActivity : Activity() {
         val currentPref = AppLocaleResolver.sanitizePrefLang(prefs.appUiLang)
         val detected = AppI18n.detectedSystemMeta(this)
 
-        val scroll = ScrollView(this)
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(p.appSurface)
+        }
         val list = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            setBackgroundColor(p.appSurface)
             setPadding(dp(14f), dp(8f), dp(14f), dp(14f))
         }
         scroll.addView(list)
@@ -1926,13 +1935,14 @@ class SettingsActivity : Activity() {
                 AppLocaleResolver.detectSystemLocales(this),
             )
             mutatePrefsDelta { cur -> cur.copy(appUiLang = chosenPref) }
-            flushPendingPrefsSave()
-            AppI18n.init(this, chosenPref)
-            if (nextEffective != inflatedUiSlug) {
-                recreate()
-            } else {
-                renderVisibleTab()
-                searchOverlay?.refreshIfOpen()
+            flushPendingPrefsSave {
+                AppI18n.init(this@SettingsActivity, chosenPref)
+                if (nextEffective != inflatedUiSlug) {
+                    recreate()
+                } else {
+                    renderVisibleTab()
+                    searchOverlay?.refreshIfOpen()
+                }
             }
         }
 
@@ -1944,7 +1954,7 @@ class SettingsActivity : Activity() {
                 setPadding(dp(12f), dp(9f), dp(12f), dp(9f))
                 background = GradientDrawable().apply {
                     cornerRadius = dp(10f).toFloat()
-                    setColor(if (isActive) p.candPrimaryBg else Color.TRANSPARENT)
+                    setColor(if (isActive) p.candPrimaryBg else p.appSurface)
                     if (isActive) setStroke(dp(1.2f), p.accentBg)
                 }
                 layoutParams = LinearLayout.LayoutParams(
@@ -2001,7 +2011,7 @@ class SettingsActivity : Activity() {
 
         val groups = listOf(
             AppLocaleResolver.LocaleGroup.CORE to AppI18n.t("lang.group_core", "主要語言"),
-            AppLocaleResolver.LocaleGroup.ASIA to AppI18n.t("lang.group_asia", "亞洲語系（9 國）"),
+            AppLocaleResolver.LocaleGroup.ASIA to AppI18n.t("lang.group_asia", "亞洲語系（9 國 · 10 語）"),
             AppLocaleResolver.LocaleGroup.EUROPE to AppI18n.t("lang.group_europe", "歐洲語系（6 國）"),
         )
         for ((grp, label) in groups) {
@@ -2017,13 +2027,34 @@ class SettingsActivity : Activity() {
             }
         }
 
+        val customTitleTv = TextView(this).apply {
+            text = AppI18n.t("lang.dialog_title", "App 介面語言 / Language")
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(p.appTextPrimary)
+            setBackgroundColor(p.appSurface)
+            setPadding(dp(20f), dp(18f), dp(20f), dp(10f))
+        }
+
         SettingsFeedbackGuard.showDialog(this) {
             AlertDialog.Builder(this)
-                .setTitle(AppI18n.t("lang.dialog_title", "App 介面語言 / Language"))
+                .setCustomTitle(customTitleTv)
                 .setView(scroll)
                 .setNegativeButton(AppI18n.t("common.cancel", "取消"), null)
                 .create()
-                .also { dialogRef = it }
+                .also { dlg ->
+                    dialogRef = dlg
+                    dlg.setOnShowListener {
+                        dlg.window?.setBackgroundDrawable(
+                            GradientDrawable().apply {
+                                cornerRadius = dp(16f).toFloat()
+                                setColor(p.appSurface)
+                                setStroke(dp(1f), p.appBorder)
+                            },
+                        )
+                        dlg.getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(p.accentBg)
+                    }
+                }
         }
     }
 

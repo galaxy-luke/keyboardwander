@@ -83,6 +83,10 @@ def extract_all_keys() -> tuple[dict[str, str], list[str]]:
             keys[k] = v
 
     # 1. Static AppI18n.t / AppI18n.tf calls in src/main
+    allowed_dynamic_prefixes = (
+        "theme.name.", "theme.cat.", "ext.name.", "ext.desc.", "ext.cap.",
+        "tx.name.", "tx.short.", "flick.", "basic.tier.", "voice.cap.",
+    )
     for kt in sorted(ANDROID_DIR.rglob("*.kt")):
         parts = kt.parts
         if "build" in parts or "test" in parts or "androidTest" in parts:
@@ -93,7 +97,8 @@ def extract_all_keys() -> tuple[dict[str, str], list[str]]:
         for m in T_CALL_RE.finditer(text):
             k = m.group(1)
             if "$" in k:
-                # Dynamic template key handled explicitly below.
+                if not any(k.startswith(p) for p in allowed_dynamic_prefixes):
+                    conflicts.append(f"untracked dynamic i18n key template '{k}' in {kt.name}")
                 continue
             record(k, unescape_kt(m.group(2)), kt.name)
 
@@ -162,6 +167,17 @@ def extract_all_keys() -> tuple[dict[str, str], list[str]]:
         if blk:
             for m in re.finditer(pat, blk.group(1)):
                 record(f"{prefix}.{m.group(1).lower()}", unescape_kt(m.group(2)), "BasicSettingsProjection.kt")
+
+    # 7. KeyboardWanderPrefs voice capsule color names (voice.cap.1..10)
+    prefs_kt = ANDROID_DIR / "ipc-contract" / "src" / "main" / "java" / "com" / "keyboardwander" / "ipc" / "KeyboardWanderPrefs.kt"
+    prefs_text = prefs_kt.read_text(encoding="utf-8")
+    cap_names_blk = re.search(r"val VOICE_CAPSULE_COLOR_NAMES\s*:\s*List<String>\s*=\s*listOf\((.*?)\)", prefs_text, re.DOTALL)
+    if cap_names_blk:
+        names = re.findall(r'"((?:\\.|[^"\\])*)"', cap_names_blk.group(1))
+        for idx, nm in enumerate(names, start=1):
+            record(f"voice.cap.{idx}", unescape_kt(nm), "KeyboardWanderPrefs.kt")
+    else:
+        conflicts.append("failed to parse VOICE_CAPSULE_COLOR_NAMES in KeyboardWanderPrefs.kt")
 
     return dict(sorted(keys.items())), conflicts
 

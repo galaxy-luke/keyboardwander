@@ -9,6 +9,9 @@ data class QuickFlickOption(
     val title: String,
     val shortLabel: String,
     val description: String,
+    val titleKey: String = "flick.title.$id",
+    val shortKey: String = "flick.short.$id",
+    val descKey: String = "flick.desc.$id",
 )
 
 object QuickFlickCatalog {
@@ -61,16 +64,16 @@ object QuickFlickCatalog {
 
     fun shortLabelFor(id: String?): String {
         val opt = optionFor(id)
-        return AppI18n.t("flick.short.${opt.id}", opt.shortLabel)
+        return AppI18n.t(opt.shortKey, opt.shortLabel)
     }
 
     fun titleFor(id: String?): String {
         val opt = optionFor(id)
-        return AppI18n.t("flick.title.${opt.id}", opt.title)
+        return AppI18n.t(opt.titleKey, opt.title)
     }
 
     fun descriptionFor(id: String?): String {
         val opt = optionFor(id)
-        return AppI18n.t("flick.desc.${opt.id}", opt.description)
+        return AppI18n.t(opt.descKey, opt.description)
     }
 }

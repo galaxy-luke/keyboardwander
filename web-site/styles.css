@@ -186,6 +186,21 @@ code {
 :root[data-theme="dark"] .beta-banner-cta:hover {
   background: #5EEAD4;
 }
+.beta-banner-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+.beta-banner-cta-ghost {
+  background: transparent;
+  color: var(--accent);
+  border: 1.5px solid color-mix(in oklab, var(--accent) 55%, transparent);
+}
+.beta-banner-cta-ghost:hover {
+  background: color-mix(in oklab, var(--accent) 12%, transparent);
+}
 @media (max-width: 720px) {
   .beta-banner {
     font-size: 0.84rem;
@@ -3039,22 +3054,6 @@ textarea { min-block-size: 128px; resize: vertical; }
 }
 
 /* Top Beta Banner Actions & 3-Step Closed Beta Join Card */
-.beta-banner-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  flex-shrink: 0;
-}
-.beta-banner-cta-ghost {
-  background: transparent;
-  color: var(--accent);
-  border: 1.5px solid color-mix(in oklab, var(--accent) 55%, transparent);
-}
-.beta-banner-cta-ghost:hover {
-  background: color-mix(in oklab, var(--accent) 12%, transparent);
-}
-
 .beta-join-card {
   margin-top: 24px;
   padding: 22px 24px;
@@ -3230,6 +3229,8 @@ textarea { min-block-size: 128px; resize: vertical; }
   right: 16px;
   bottom: calc(16px + env(safe-area-inset-bottom, 0px));
   z-index: 910;
+  will-change: transform;
+  transition: transform 0.08s linear;
 }
 .lang-fab {
   display: inline-flex;
@@ -3244,7 +3245,6 @@ textarea { min-block-size: 128px; resize: vertical; }
   color: var(--accent);
   box-shadow: 0 8px 22px rgba(18, 32, 30, 0.22);
   cursor: pointer;
-  will-change: transform;
   transition: transform 0.14s ease, background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
 }
 .lang-fab:hover,
@@ -3263,7 +3263,7 @@ textarea { min-block-size: 128px; resize: vertical; }
 .lang-menu {
   position: fixed;
   right: 16px;
-  bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(74px + var(--float-lift, 0px) + env(safe-area-inset-bottom, 0px));
   top: auto;
   z-index: 920;
   inline-size: min(440px, calc(100vw - 24px));
@@ -3303,8 +3303,8 @@ textarea { min-block-size: 128px; resize: vertical; }
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  inline-size: 32px;
-  block-size: 32px;
+  inline-size: 44px;
+  block-size: 44px;
   border-radius: 999px;
   border: 1px solid var(--border);
   background: var(--surface-2);
@@ -3369,15 +3369,19 @@ textarea { min-block-size: 128px; resize: vertical; }
     display: none;
   }
   .theme-btn {
-    inline-size: 40px;
-    block-size: 40px;
+    inline-size: 44px;
+    block-size: 44px;
     padding: 0;
     border-radius: 12px;
+  }
+  .mobile-menu-btn {
+    inline-size: 44px;
+    block-size: 44px;
   }
   .lang-menu {
     left: 12px;
     right: 12px;
-    bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(74px + var(--float-lift, 0px) + env(safe-area-inset-bottom, 0px));
     inline-size: auto;
     max-block-size: min(68dvh, 500px);
   }
@@ -3407,10 +3411,20 @@ textarea { min-block-size: 128px; resize: vertical; }
     padding-block-end: 84px;
   }
 }
+.prose-nav-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+}
+.prose-nav-actions a {
+  white-space: nowrap;
+  font-size: 0.86rem;
+  font-weight: 700;
+}
 @media (max-width: 540px) {
   .brand > span {
-    display: flex;
-    flex-direction: column;
+    display: block;
     line-height: 1.18;
   }
   .brand-sub {
@@ -3472,15 +3486,4 @@ textarea { min-block-size: 128px; resize: vertical; }
   .ml-region-grid {
     grid-template-columns: 1fr;
   }
-}
-.prose-nav-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 12px;
-  flex-shrink: 0;
-}
-.prose-nav-actions a {
-  white-space: nowrap;
-  font-size: 0.86rem;
-  font-weight: 700;
 }

@@ -389,7 +389,7 @@
     const closeBtn = document.createElement("button");
     closeBtn.type = "button";
     closeBtn.className = "lang-menu-close";
-    closeBtn.setAttribute("aria-label", "✕");
+    closeBtn.setAttribute("aria-label", t("ui.menu_close", null, "關閉快速導覽選單"));
     closeBtn.textContent = "✕";
     closeBtn.addEventListener("click", () => closeLangMenu(true));
     head.appendChild(headTitle);

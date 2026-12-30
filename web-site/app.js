@@ -1043,11 +1043,11 @@
     updateShotControls();
   }
 
-  // 7. Smoothly lift the floating Ko-fi pill and globe language FAB above the footer
+  // 7. Smoothly lift the floating Ko-fi pill, globe dock, and lang menu above the footer
   const siteFooter = document.querySelector(".site-footer");
   const kofiFloatBtn = document.getElementById("kofiFloatBtn");
-  const langFabBtn = document.getElementById("langSwitcherBtn");
-  if (siteFooter && (kofiFloatBtn || langFabBtn)) {
+  const langFloatDock = document.getElementById("langFloatDock");
+  if (siteFooter && (kofiFloatBtn || langFloatDock)) {
     let floatRaf = 0;
     const syncFloatsAboveFooter = () => {
       floatRaf = 0;
@@ -1055,8 +1055,12 @@
       const overlap = Math.max(0, Math.round(window.innerHeight - footerTop));
       const liftPx = overlap > 0 ? overlap + 12 : 0;
       const tf = liftPx > 0 ? `translateY(-${liftPx}px)` : "";
+      const liftVal = liftPx > 0 ? `${liftPx}px` : "0px";
       if (kofiFloatBtn && kofiFloatBtn.style.transform !== tf) kofiFloatBtn.style.transform = tf;
-      if (langFabBtn && langFabBtn.style.transform !== tf) langFabBtn.style.transform = tf;
+      if (langFloatDock && langFloatDock.style.transform !== tf) langFloatDock.style.transform = tf;
+      if (root.style.getPropertyValue("--float-lift") !== liftVal) {
+        root.style.setProperty("--float-lift", liftVal);
+      }
     };
     const scheduleFloatSync = () => {
       if (!floatRaf) floatRaf = window.requestAnimationFrame(syncFloatsAboveFooter);

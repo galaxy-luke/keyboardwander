@@ -18,6 +18,7 @@ import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
 import android.util.Log
+import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.IVoiceCallback
 import com.keyboardwander.ipc.IVoiceService
 import com.keyboardwander.ipc.KeyboardWanderPrefs
@@ -399,6 +400,12 @@ class OfflineVoiceService : Service() {
                 errorCount++
                 runCatching { callback.onError(sessionNonce, VoiceContract.ERR_NO_MIC_PERM, "RECORD_AUDIO denied") }
                 return false
+            }
+
+            // Initialize AppI18n on Binder worker thread so error/model labels match user's UI language.
+            val appLang = KeyboardWanderPrefs.load(this@OfflineVoiceService).appUiLang
+            if (!AppI18n.isReadyFor(this@OfflineVoiceService, appLang)) {
+                AppI18n.init(applicationContext, appLang)
             }
 
             val useGoogleSystem = (engineMode == KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM)

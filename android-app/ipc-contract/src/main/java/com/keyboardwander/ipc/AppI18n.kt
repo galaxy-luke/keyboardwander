@@ -10,26 +10,38 @@ import java.util.Locale
  *
  * Reads bundled APK assets (`assets/i18n/app_<slug>.json`) only — zero CE storage access,
  * zero network calls, zero third-party deps, and zero RAM overhead on the default `zh-tw` path.
+ * Uses a single immutable [State] snapshot so readers never observe torn slug/map state.
  */
 object AppI18n {
 
-    @Volatile
-    var activeSlug: String = AppLocaleResolver.DEFAULT_ZH_TW
-        private set
+    private data class State(
+        val activeSlug: String = AppLocaleResolver.DEFAULT_ZH_TW,
+        val activePrefLang: String = AppLocaleResolver.LANG_SYSTEM,
+        val activeMap: Map<String, String> = emptyMap(),
+        val fallbackEnMap: Map<String, String> = emptyMap(),
+        val loadFailed: Boolean = false,
+    )
 
     @Volatile
-    var activePrefLang: String = AppLocaleResolver.LANG_SYSTEM
-        private set
+    private var state: State = State()
 
-    @Volatile
-    private var activeMap: Map<String, String> = emptyMap()
-
-    @Volatile
-    private var fallbackEnMap: Map<String, String> = emptyMap()
+    val activeSlug: String get() = state.activeSlug
+    val activePrefLang: String get() = state.activePrefLang
 
     private val lock = Any()
     private val cache = HashMap<String, Map<String, String>>(4)
     private val placeholderRegex = Regex("\\{([a-zA-Z0-9_]+)\\}")
+
+    /** Pure in-memory readiness check safe to call on `:ime`'s main thread without disk I/O. */
+    fun isReadyFor(context: Context, prefLang: String): Boolean {
+        val sanitizedPref = AppLocaleResolver.sanitizePrefLang(prefLang)
+        val effective = AppLocaleResolver.resolveEffectiveSlug(
+            sanitizedPref,
+            AppLocaleResolver.detectSystemLocales(context),
+        )
+        val cur = state
+        return !cur.loadFailed && cur.activeSlug == effective && cur.activePrefLang == sanitizedPref
+    }
 
     fun init(context: Context, prefLang: String) {
         val sanitizedPref = AppLocaleResolver.sanitizePrefLang(prefLang)
@@ -37,26 +49,56 @@ object AppI18n {
             sanitizedPref,
             AppLocaleResolver.detectSystemLocales(context),
         )
-        if (effective == activeSlug && sanitizedPref == activePrefLang) {
+        val cur = state
+        if (!cur.loadFailed && effective == cur.activeSlug && sanitizedPref == cur.activePrefLang) {
             return
         }
         synchronized(lock) {
-            activePrefLang = sanitizedPref
+            val lockedCur = state
+            if (!lockedCur.loadFailed && effective == lockedCur.activeSlug && sanitizedPref == lockedCur.activePrefLang) {
+                return
+            }
             if (effective == AppLocaleResolver.DEFAULT_ZH_TW) {
-                activeMap = emptyMap()
-                activeSlug = AppLocaleResolver.DEFAULT_ZH_TW
+                state = State(
+                    activeSlug = AppLocaleResolver.DEFAULT_ZH_TW,
+                    activePrefLang = sanitizedPref,
+                    activeMap = emptyMap(),
+                    fallbackEnMap = lockedCur.fallbackEnMap,
+                    loadFailed = false,
+                )
                 return
             }
             val appCtx = context.applicationContext ?: context
-            if (fallbackEnMap.isEmpty()) {
-                fallbackEnMap = loadAssetPackLocked(appCtx, AppLocaleResolver.DEFAULT_EN)
+            val enMap = lockedCur.fallbackEnMap.ifEmpty {
+                loadAssetPackLocked(appCtx, AppLocaleResolver.DEFAULT_EN)
             }
-            activeMap = if (effective == AppLocaleResolver.DEFAULT_EN) {
-                fallbackEnMap
+            val targetMap = if (effective == AppLocaleResolver.DEFAULT_EN) {
+                enMap
             } else {
                 loadAssetPackLocked(appCtx, effective)
             }
-            activeSlug = effective
+            val failed = targetMap.isEmpty()
+            state = State(
+                activeSlug = if (failed && enMap.isNotEmpty()) AppLocaleResolver.DEFAULT_EN else if (failed) AppLocaleResolver.DEFAULT_ZH_TW else effective,
+                activePrefLang = sanitizedPref,
+                activeMap = if (failed) enMap else targetMap,
+                fallbackEnMap = enMap,
+                loadFailed = failed,
+            )
+        }
+    }
+
+    /** Releases non-active cached locale packs (retaining active and `en` fallback) under memory pressure. */
+    fun trimCacheExceptActive() {
+        synchronized(lock) {
+            val keep = state.activeSlug
+            val it = cache.keys.iterator()
+            while (it.hasNext()) {
+                val slug = it.next()
+                if (slug != keep && slug != AppLocaleResolver.DEFAULT_EN) {
+                    it.remove()
+                }
+            }
         }
     }
 
@@ -85,9 +127,9 @@ object AppI18n {
     }
 
     fun t(key: String, zhTwFallback: String): String {
-        val slug = activeSlug
-        if (slug == AppLocaleResolver.DEFAULT_ZH_TW) return zhTwFallback
-        return activeMap[key] ?: fallbackEnMap[key] ?: zhTwFallback
+        val snap = state
+        if (snap.activeSlug == AppLocaleResolver.DEFAULT_ZH_TW) return zhTwFallback
+        return snap.activeMap[key] ?: snap.fallbackEnMap[key] ?: zhTwFallback
     }
 
     fun tf(key: String, zhTwFallback: String, vararg args: Pair<String, Any>): String {
@@ -102,15 +144,8 @@ object AppI18n {
         }
     }
 
-    /** Translates a literal `zh-tw` label/subtitle directly by exact text key (used with `View.tag` anchors). */
-    fun tr(zhTwText: String): String {
-        if (zhTwText.isBlank()) return zhTwText
-        if (activeSlug == AppLocaleResolver.DEFAULT_ZH_TW) return zhTwText
-        return activeMap[zhTwText] ?: fallbackEnMap[zhTwText] ?: zhTwText
-    }
-
     /** Formats a UI locale label suitable for display (`跟隨系統` or native name). */
-    fun activeShortChip(): String = AppLocaleResolver.metaOf(activeSlug).shortChip
+    fun activeShortChip(): String = AppLocaleResolver.metaOf(state.activeSlug).shortChip
 
     /** Returns the resolved system default locale metadata (ignoring manual override). */
     fun detectedSystemMeta(context: Context): AppLocaleResolver.UiLocaleMeta {
@@ -127,22 +162,30 @@ object AppI18n {
         entries: Map<String, String>,
         enFallback: Map<String, String> = emptyMap(),
         prefLang: String = slug,
+        loadFailed: Boolean = false,
     ) {
         synchronized(lock) {
-            activeSlug = AppLocaleResolver.metaOf(slug).slug.lowercase(Locale.ROOT)
-            activePrefLang = AppLocaleResolver.sanitizePrefLang(prefLang)
-            activeMap = entries
-            fallbackEnMap = enFallback
+            val normalizedSlug = AppLocaleResolver.metaOf(slug).slug.lowercase(Locale.ROOT)
+            state = State(
+                activeSlug = normalizedSlug,
+                activePrefLang = AppLocaleResolver.sanitizePrefLang(prefLang),
+                activeMap = entries,
+                fallbackEnMap = enFallback,
+                loadFailed = loadFailed,
+            )
+            if (entries.isNotEmpty()) {
+                cache[normalizedSlug] = entries
+            }
         }
     }
+
+    /** Test-only hook: inspects cached slug count (for trim-memory verification). */
+    internal fun cachedSlugsForTest(): Set<String> = synchronized(lock) { cache.keys.toSet() }
 
     /** Test-only hook: restores default `zh-tw` state. */
     fun resetForTest() {
         synchronized(lock) {
-            activeSlug = AppLocaleResolver.DEFAULT_ZH_TW
-            activePrefLang = AppLocaleResolver.LANG_SYSTEM
-            activeMap = emptyMap()
-            fallbackEnMap = emptyMap()
+            state = State()
             cache.clear()
         }
     }

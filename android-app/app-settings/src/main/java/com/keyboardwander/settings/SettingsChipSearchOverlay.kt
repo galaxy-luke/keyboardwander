@@ -654,8 +654,8 @@ internal class SettingsChipSearchOverlay(
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(GuideSheetColors.HOME_ACCENT)
-                setPadding(dp(10f), dp(7f), dp(11f), dp(7f))
-                minHeight = dp(40f)
+                setPadding(dp(11f), dp(8f), dp(12f), dp(8f))
+                minHeight = dp(44f)
                 contentDescription = AppI18n.t("common.lang_choose", "選擇語言 / Language")
                 background = GradientDrawable().apply {
                     cornerRadius = dp(999f).toFloat()

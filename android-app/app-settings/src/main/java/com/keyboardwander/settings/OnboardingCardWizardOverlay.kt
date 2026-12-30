@@ -639,7 +639,7 @@ internal class OnboardingCardWizardOverlay(
             }
             setOnClickListener {
                 playTap()
-                stateMachine.recordThemeSelected("跟隨系統")
+                stateMachine.recordThemeSelected(AppI18n.t("search.badge.follow_sys", "跟隨系統"))
                 val before = activePalette
                 onSelectTheme(ThemeCatalog.SYSTEM_AUTO_ID)
                 // Only re-render directly if activePalette did not change (otherwise applyPalette already re-rendered)
@@ -763,7 +763,7 @@ internal class OnboardingCardWizardOverlay(
             addView(swatchRow)
             setOnClickListener {
                 playTap()
-                stateMachine.recordThemeSelected(theme.displayName)
+                stateMachine.recordThemeSelected(ThemeCatalog.localizedName(theme))
                 val before = activePalette
                 onSelectTheme(theme.id)
                 if (activePalette == before) {

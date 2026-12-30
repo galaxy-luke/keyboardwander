@@ -48,7 +48,7 @@ internal object AdvancedSectionUi {
         val drawable = SettingsIconDrawable(icon, dp(context, 16f), initialPalette.accentBg, strokePx(context))
         return TextView(context).apply {
             tag = title
-            text = AppI18n.tr(title)
+            text = title
             setCompoundDrawables(drawable, null, null, null)
             compoundDrawablePadding = dp(context, 7f)
             gravity = Gravity.CENTER_VERTICAL
@@ -90,12 +90,12 @@ internal object AdvancedSectionUi {
         }
         val tView = TextView(context).apply {
             tag = title
-            text = AppI18n.tr(title)
+            text = title
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
             typeface = Typeface.DEFAULT_BOLD
         }
         val sView = TextView(context).apply {
-            text = AppI18n.tr(subtitle)
+            text = subtitle
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setPadding(0, dp(context, 2f), 0, 0)
         }
@@ -147,7 +147,7 @@ internal object AdvancedSectionUi {
         }
         val labelTv = TextView(context).apply {
             tag = label
-            text = AppI18n.tr(label)
+            text = label
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
             typeface = Typeface.DEFAULT_BOLD
         }
@@ -164,7 +164,7 @@ internal object AdvancedSectionUi {
 
         val subTv = if (!subtitle.isNullOrBlank()) {
             TextView(context).apply {
-                text = AppI18n.tr(subtitle)
+                text = subtitle
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                 setPadding(0, dp(context, 3f), 0, 0)
             }
@@ -267,7 +267,7 @@ internal object AdvancedSectionUi {
         options.forEachIndexed { idx, (value, label) ->
             val pill = TextView(context).apply {
                 tag = label
-                text = AppI18n.tr(label)
+                text = label
                 gravity = Gravity.CENTER
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
@@ -390,7 +390,7 @@ internal object AdvancedSectionUi {
 
             val labelTv = TextView(context).apply {
                 tag = label
-                text = AppI18n.tr(label)
+                text = label
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                 setPadding(dp(context, 10f), 0, 0, 0)
             }
@@ -424,7 +424,7 @@ internal object AdvancedSectionUi {
         onClick: () -> Unit,
     ): TextView = TextView(context).apply {
         tag = label
-        text = AppI18n.tr(label)
+        text = label
         gravity = Gravity.CENTER
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
         typeface = Typeface.DEFAULT_BOLD
@@ -458,7 +458,7 @@ internal object AdvancedSectionUi {
         }
         return TextView(context).apply {
             tag = label
-            text = AppI18n.tr(label)
+            text = label
             if (drawable != null) {
                 setCompoundDrawables(drawable, null, null, null)
                 compoundDrawablePadding = dp(context, 6f)

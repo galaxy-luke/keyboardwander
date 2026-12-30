@@ -2725,7 +2725,14 @@ class KeyboardWanderImeService : InputMethodService() {
         mainHandler.removeCallbacks(idleUnbindRunnable)
         val sessionSeq = ++inputSessionSeq
         prefs = KeyboardWanderPrefs.load(this)
-        AppI18n.init(this, prefs.appUiLang)
+        val appLang = prefs.appUiLang
+        if (!AppI18n.isReadyFor(this, appLang)) {
+            val appCtx = applicationContext
+            ioExecutor.execute {
+                AppI18n.init(appCtx, appLang)
+                keyboardView.postInvalidate()
+            }
+        }
         syncPinyinEngineConfig()
         applyCurrentTheme()
         keyboardView.applyPrefs(prefs)
@@ -3213,6 +3220,7 @@ class KeyboardWanderImeService : InputMethodService() {
         @Suppress("DEPRECATION")
         val lowMemLevel = TRIM_MEMORY_RUNNING_LOW
         if (level >= lowMemLevel) {
+            AppI18n.trimCacheExceptActive()
             mainHandler.removeCallbacks(idleUnbindRunnable)
             unbindIdleOfflineServices()
         }
