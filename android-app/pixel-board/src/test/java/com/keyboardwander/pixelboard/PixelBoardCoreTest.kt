@@ -22,6 +22,29 @@ class PixelBoardCoreTest {
         val pack = parsed.pack!!
         assertEquals(41, pack.items.size)
         assertEquals("safe-v1", pack.packId)
+        assertEquals("1.4.0", pack.version)
+        for (item in pack.items) {
+            assertTrue("Too many triggers on ${item.id}: ${item.triggers.size}", item.triggers.size in 1..PixelBoardLimits.MAX_TRIGGERS)
+            for (t in item.triggers) {
+                assertTrue("Trigger too long on ${item.id}: '$t'", t.length in 1..PixelBoardLimits.MAX_TRIGGER_LEN)
+            }
+        }
+        val matcher = PixelTriggerMatcher(pack.items)
+        val multilingualSamples = listOf(
+            "大好き" to "beating_heart",
+            "사랑해" to "beating_heart",
+            "trà sữa" to "bubble_tea",
+            "ชานมไข่มุก" to "bubble_tea",
+            "ayam goreng" to "fried_chicken",
+            "mahal" to "beating_heart",
+            "ချစ်တယ်" to "beating_heart",
+            "ស្រឡាញ់" to "beating_heart",
+            "ເບຍ" to "taiwan_beer",
+        )
+        for ((trig, expectedId) in multilingualSamples) {
+            val hit = matcher.matchTail("test $trig", blocked = false)
+            assertEquals("Failed multilingual pixel match for '$trig'", expectedId, hit?.id)
+        }
         val ally = pack.items.firstOrNull { it.id == "helpful_ally" }
         assertNotNull("Expected helpful_ally item in safe-v1", ally)
         assertTrue("Expected 亞修連 trigger on helpful_ally", ally!!.triggers.contains("亞修連"))
