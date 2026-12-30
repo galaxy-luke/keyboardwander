@@ -20,11 +20,14 @@
 
   const toggleBtn = document.getElementById("themeToggle");
   if (toggleBtn) {
+    const toggleLabelEl = document.getElementById("themeToggleLabel") || toggleBtn;
     const syncLabel = () => {
       const cur = root.getAttribute("data-theme") === "dark" ? "dark" : "light";
-      toggleBtn.textContent = cur === "dark"
+      const label = cur === "dark"
         ? i18nT("ui.theme_light", null, "海鹽薄荷")
         : i18nT("ui.theme_dark", null, "深海靜青");
+      toggleLabelEl.textContent = label;
+      toggleBtn.setAttribute("title", label);
     };
     syncLabel();
     document.addEventListener("kw:langchange", syncLabel);
@@ -1040,24 +1043,26 @@
     updateShotControls();
   }
 
-  // 7. Smoothly lift the self-hosted floating Ko-fi link pill above the footer into the #contact <-> footer gap
+  // 7. Smoothly lift the floating Ko-fi pill and globe language FAB above the footer
   const siteFooter = document.querySelector(".site-footer");
   const kofiFloatBtn = document.getElementById("kofiFloatBtn");
-  if (siteFooter && kofiFloatBtn) {
-    let kofiRaf = 0;
-    const syncKofiAboveFooter = () => {
-      kofiRaf = 0;
+  const langFabBtn = document.getElementById("langSwitcherBtn");
+  if (siteFooter && (kofiFloatBtn || langFabBtn)) {
+    let floatRaf = 0;
+    const syncFloatsAboveFooter = () => {
+      floatRaf = 0;
       const footerTop = siteFooter.getBoundingClientRect().top;
       const overlap = Math.max(0, Math.round(window.innerHeight - footerTop));
       const liftPx = overlap > 0 ? overlap + 12 : 0;
       const tf = liftPx > 0 ? `translateY(-${liftPx}px)` : "";
-      if (kofiFloatBtn.style.transform !== tf) kofiFloatBtn.style.transform = tf;
+      if (kofiFloatBtn && kofiFloatBtn.style.transform !== tf) kofiFloatBtn.style.transform = tf;
+      if (langFabBtn && langFabBtn.style.transform !== tf) langFabBtn.style.transform = tf;
     };
-    const scheduleKofiSync = () => {
-      if (!kofiRaf) kofiRaf = window.requestAnimationFrame(syncKofiAboveFooter);
+    const scheduleFloatSync = () => {
+      if (!floatRaf) floatRaf = window.requestAnimationFrame(syncFloatsAboveFooter);
     };
-    window.addEventListener("scroll", scheduleKofiSync, { passive: true });
-    window.addEventListener("resize", scheduleKofiSync);
-    scheduleKofiSync();
+    window.addEventListener("scroll", scheduleFloatSync, { passive: true });
+    window.addEventListener("resize", scheduleFloatSync);
+    scheduleFloatSync();
   }
 })();

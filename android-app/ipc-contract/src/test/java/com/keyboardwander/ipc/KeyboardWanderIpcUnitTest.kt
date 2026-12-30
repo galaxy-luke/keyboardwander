@@ -840,7 +840,7 @@ class KeyboardWanderIpcUnitTest {
                 KeyboardWanderPrefs.toProperties(KeyboardWanderPrefs(autoLearnDictEnabled = false)),
             ).autoLearnDictEnabled,
         )
-        assertEquals(34, KeyboardWanderPrefs.CURRENT_SCHEMA_VERSION)
+        assertEquals(35, KeyboardWanderPrefs.CURRENT_SCHEMA_VERSION)
         // Handwriting ink color defaults to Theme Accent (2), expands to 10 swatches, and migrates legacy default 1 -> 2 on schema < 29
         assertEquals(KeyboardWanderPrefs.HANDWRITING_INK_THEME_ACCENT, KeyboardWanderPrefs().handwritingInkColor)
         assertEquals(10, KeyboardWanderPrefs.HANDWRITING_INK_DISPLAY_ORDER.size)
@@ -1582,6 +1582,78 @@ class KeyboardWanderIpcUnitTest {
             },
         )
         assertEquals("zh_tw,zh_cn,en", legacy33.quickLangCapsuleCsv)
+    }
+
+    @Test
+    fun appLocaleResolverAndPrefsSchema35_autoDetectAndFallbackCleanly() {
+        // Default pref is "system" and schema 34 -> 35 migrates smoothly to "system"
+        assertEquals(AppLocaleResolver.LANG_SYSTEM, KeyboardWanderPrefs().appUiLang)
+        val legacy34 = KeyboardWanderPrefs.fromProperties(
+            Properties().apply {
+                setProperty("schemaVersion", "34")
+            },
+        )
+        assertEquals(AppLocaleResolver.LANG_SYSTEM, legacy34.appUiLang)
+
+        // Round-trip & invalid value sanitization
+        val saved = KeyboardWanderPrefs.toProperties(KeyboardWanderPrefs(appUiLang = "ja"))
+        assertEquals("ja", KeyboardWanderPrefs.fromProperties(saved).appUiLang)
+        val bogus = KeyboardWanderPrefs.fromProperties(
+            Properties().apply {
+                setProperty("schemaVersion", KeyboardWanderPrefs.CURRENT_SCHEMA_VERSION.toString())
+                setProperty("appUiLang", "xx_invalid")
+            },
+        )
+        assertEquals(AppLocaleResolver.LANG_SYSTEM, bogus.appUiLang)
+
+        // All 19 supported locales resolve directly when set explicitly
+        assertEquals(19, AppLocaleResolver.SUPPORTED.size)
+        assertEquals(18, AppLocaleResolver.BUNDLED_ASSET_SLUGS.size)
+        for (meta in AppLocaleResolver.SUPPORTED) {
+            assertEquals(meta.slug, AppLocaleResolver.resolveEffectiveSlug(meta.slug, emptyList()))
+        }
+
+        // System locale mapping edge cases
+        assertEquals("zh-tw", AppLocaleResolver.resolveEffectiveSlug("system", listOf(java.util.Locale("zh", "TW"))))
+        assertEquals("zh-tw", AppLocaleResolver.resolveEffectiveSlug("system", listOf(java.util.Locale("zh", "HK"))))
+        assertEquals("zh-tw", AppLocaleResolver.resolveEffectiveSlug("system", listOf(java.util.Locale("zh", "MO"))))
+        assertEquals("zh-cn", AppLocaleResolver.resolveEffectiveSlug("system", listOf(java.util.Locale("zh", "CN"))))
+        assertEquals("zh-cn", AppLocaleResolver.resolveEffectiveSlug("system", listOf(java.util.Locale("zh", "SG"))))
+        assertEquals("id", AppLocaleResolver.resolveEffectiveSlug("system", listOf(java.util.Locale("in", "ID"))))
+        assertEquals("fil", AppLocaleResolver.resolveEffectiveSlug("system", listOf(java.util.Locale("tl", "PH"))))
+        assertEquals("ja", AppLocaleResolver.resolveEffectiveSlug("system", listOf(java.util.Locale("ja", "JP"))))
+        assertEquals("ko", AppLocaleResolver.resolveEffectiveSlug("system", listOf(java.util.Locale("ko", "KR"))))
+        assertEquals("vi", AppLocaleResolver.resolveEffectiveSlug("system", listOf(java.util.Locale("vi", "VN"))))
+        assertEquals("de", AppLocaleResolver.resolveEffectiveSlug("system", listOf(java.util.Locale("de", "DE"))))
+        assertEquals("ru", AppLocaleResolver.resolveEffectiveSlug("system", listOf(java.util.Locale("ru", "RU"))))
+        // Unsupported non-Chinese system locale falls back to "en" (never traps user in Chinese)
+        assertEquals("en", AppLocaleResolver.resolveEffectiveSlug("system", listOf(java.util.Locale("sv", "SE"))))
+        // Empty locale list defaults to "zh-tw"
+        assertEquals("zh-tw", AppLocaleResolver.resolveEffectiveSlug("system", emptyList()))
+
+        // Suggested external keyboard layout
+        assertEquals("ja_romaji", AppLocaleResolver.matchingExtLangIdForSystem(listOf(java.util.Locale("ja", "JP"))))
+        assertEquals("de_de", AppLocaleResolver.matchingExtLangIdForSystem(listOf(java.util.Locale("de", "DE"))))
+        assertEquals(null, AppLocaleResolver.matchingExtLangIdForSystem(listOf(java.util.Locale("zh", "TW"))))
+        assertEquals(null, AppLocaleResolver.matchingExtLangIdForSystem(listOf(java.util.Locale("en", "US"))))
+
+        // AppI18n fallback chain: active -> en -> zh-tw + placeholder interpolation + tr()
+        try {
+            AppI18n.installForTest(
+                slug = "ja",
+                entries = mapOf("greet" to "こんにちは {name}", "設定" to "設定(JA)"),
+                enFallback = mapOf("only_en" to "English Fallback"),
+            )
+            assertEquals("こんにちは Luke", AppI18n.tf("greet", "你好 {name}", "name" to "Luke"))
+            assertEquals("English Fallback", AppI18n.t("only_en", "繁中預設"))
+            assertEquals("繁中預設", AppI18n.t("missing_key", "繁中預設"))
+            assertEquals("設定(JA)", AppI18n.tr("設定"))
+            assertEquals("未翻譯", AppI18n.tr("未翻譯"))
+        } finally {
+            AppI18n.resetForTest()
+        }
+        assertEquals("zh-tw", AppI18n.activeSlug)
+        assertEquals("繁中預設", AppI18n.t("greet", "繁中預設"))
     }
 
     private fun contrastRatio(fg: Int, bg: Int): Double {

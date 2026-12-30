@@ -779,4 +779,10 @@ object ThemeCatalog {
         }
         return byId[themeId] ?: byId[if (isSystemDark) DEFAULT_DARK_ID else DEFAULT_LIGHT_ID]!!
     }
+
+    fun localizedName(palette: ImeThemePalette): String =
+        AppI18n.t("theme.name.${palette.id}", palette.displayName)
+
+    fun localizedCategoryName(category: ThemeCategory): String =
+        AppI18n.t("theme.cat.${category.name.lowercase()}", category.displayName)
 }

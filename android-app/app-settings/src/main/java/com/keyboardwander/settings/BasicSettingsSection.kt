@@ -31,8 +31,12 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
+import com.keyboardwander.ipc.AppI18n
+import com.keyboardwander.ipc.AppLocaleResolver
+import com.keyboardwander.ipc.ExtLanguageCatalog
 import com.keyboardwander.ipc.ImeThemePalette
 import com.keyboardwander.ipc.KeyboardWanderPrefs
+import com.keyboardwander.ipc.KwFeatureFlags
 import com.keyboardwander.ipc.OfflineModelRegistry
 import com.keyboardwander.ipc.ThemeCatalog
 import com.keyboardwander.ipc.TranslateLanguageCatalog
@@ -60,6 +64,7 @@ class BasicSettingsSection(
     private val onLaunchOnboardingCards: () -> Unit = {},
     private val onPreviewHaptic: (KeyboardWanderPrefs) -> Unit = {},
     private val onPreviewSound: (KeyboardWanderPrefs) -> Unit = {},
+    private val onOpenAppLanguagePicker: () -> Unit = {},
 ) {
     private val basicThemeAppliers = ArrayList<(ImeThemePalette) -> Unit>()
     private var currentPalette: ImeThemePalette = ThemeCatalog.resolve(ThemeCatalog.SYSTEM_AUTO_ID, false)
@@ -99,9 +104,20 @@ class BasicSettingsSection(
     private lateinit var step3Circle: TextView
     private lateinit var step3Label: TextView
     private lateinit var wizardCtaBtn: TextView
-    private var step1SubText: String = "前往系統輸入法清單開啟 鍵盤漫遊"
-    private var step2SubText: String = "點選彈出系統輸入法選單"
-    private var step3SubText: String = "離線語音必備，全程本機運算不上傳"
+    private var step1SubText: String = AppI18n.t("basic.wiz.s1_sub_init", "前往系統輸入法清單開啟 鍵盤漫遊")
+    private var step2SubText: String = AppI18n.t("basic.wiz.s2_sub_init", "點選彈出系統輸入法選單")
+    private var step3SubText: String = AppI18n.t("basic.wiz.s3_sub_init", "離線語音必備，全程本機運算不上傳")
+
+    // Card 0: App UI Language & Keyboard Languages
+    private lateinit var langUiIcon: SettingsIconDrawable
+    private lateinit var langUiStatusTv: TextView
+    private lateinit var langUiSwitchBtn: TextView
+    private var langExtStatusTv: TextView? = null
+    private var langExtManageBtn: TextView? = null
+    private var sysLangBanner: LinearLayout? = null
+    private var sysLangBannerTv: TextView? = null
+    private var sysLangBannerBtn: TextView? = null
+    private var sysSuggestedExtLangId: String? = null
 
     // Card 1: Chinese input mode & shorthand
     private lateinit var zhModeBadge: TextView
@@ -156,7 +172,7 @@ class BasicSettingsSection(
     private lateinit var hwRowLabel: TextView
     private lateinit var hwPill: TextView
     private lateinit var hwProgressBar: ProgressBar
-    private var hwSubText: String = "長壓句號 . 開啟 · 支援鍵盤疊寫與生僻字讀音反查"
+    private var hwSubText: String = AppI18n.t("basic.hw.sub_default", "長壓句號 . 開啟 · 支援鍵盤疊寫與生僻字讀音反查")
 
     // Card 6: Basic 4-Language Translation
     private lateinit var card6View: LinearLayout
@@ -178,7 +194,7 @@ class BasicSettingsSection(
         // 2. Always-visible quick-try typing bar (reused by launchLiveKeyboardResize)
         val kbIcon = SettingsIconDrawable(SettingsIcon.KEYBOARD, dp(18f), currentPalette.accentBg, strokePx)
         quickTryInput = EditText(activity).apply {
-            hint = "點這裡立刻試打，測試主題、字體與鍵盤高度"
+            hint = AppI18n.t("basic.quick_try_hint", "點這裡立刻試打，測試主題、字體與鍵盤高度")
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
             imeOptions = EditorInfo.IME_ACTION_DONE
             maxLines = 2
@@ -206,15 +222,16 @@ class BasicSettingsSection(
             ).apply { bottomMargin = dp(14f) },
         )
 
-        // 3. Upper group: Local Settings (4 cards)
-        rootView.addView(makeGroupHeader("本機設定"))
+        // 3. Upper group: Language & Local Settings
+        rootView.addView(makeGroupHeader(AppI18n.t("basic.group_local", "本機設定")))
+        buildCard0Language(rootView)
         buildCard1ZhInputAndShorthand(rootView)
         buildCard2Themes(rootView)
         buildCard3HeightFontAndResize(rootView)
         buildCard4TypingExperience(rootView)
 
         // 4. Lower group: Optional Offline AI Packs (2 cards)
-        rootView.addView(makeGroupHeader("選用離線 AI 資源包（選用，免下載即可打字）"))
+        rootView.addView(makeGroupHeader(AppI18n.t("basic.group_offline_ai", "選用離線 AI 資源包（選用，免下載即可打字）")))
         buildCard5VoiceAndHandwriting(rootView)
         buildCard6TranslateFourLangs(rootView)
 
@@ -227,6 +244,7 @@ class BasicSettingsSection(
             applier(palette)
         }
         styleWizardDynamic(palette)
+        styleCard0LanguageDynamic(palette)
         styleCard1Dynamic(palette)
         styleCard2Dynamic(palette)
         styleCard3Dynamic(palette)
@@ -248,6 +266,10 @@ class BasicSettingsSection(
         )
         lastViewState = state
         pruneStagedVoiceIfInvalid()
+
+        // Card 0: Language & System Locale Suggestion
+        renderCard0Language(prefs)
+        styleCard0LanguageDynamic(currentPalette)
 
         // Card 1
         shorthandSwitch.isChecked = state.zhuyinShorthandEnabled
@@ -324,29 +346,29 @@ class BasicSettingsSection(
         wizardNotifPermOk = notifPermOk
 
         val doneCount = listOf(step1Ok, step2Ok, step3Ok).count { it }
-        wizardProgressPill.text = "進度 $doneCount/3"
+        wizardProgressPill.text = AppI18n.tf("basic.wiz.progress", "進度 {done}/3", "done" to doneCount)
         step1SubText = if (step1Ok) {
-            "已在系統輸入法清單開啟"
+            AppI18n.t("basic.wiz.s1_done", "已在系統輸入法清單開啟")
         } else {
-            "點擊前往系統設定開啟 鍵盤漫遊"
+            AppI18n.t("basic.wiz.s1_todo", "點擊前往系統設定開啟 鍵盤漫遊")
         }
         step2SubText = if (step2Ok) {
-            "已設為目前預設輸入法"
+            AppI18n.t("basic.wiz.s2_done", "已設為目前預設輸入法")
         } else {
-            "點擊彈出系統輸入法選單切換"
+            AppI18n.t("basic.wiz.s2_todo", "點擊彈出系統輸入法選單切換")
         }
         step3SubText = when {
-            step3Ok && voicePermOk && notifPermOk -> "已授權麥克風與背景下載通知（純離線本機辨識）"
-            step3Ok && voicePermOk -> "已授權麥克風（純離線本機辨識）"
-            voicePermOk -> "已授權麥克風，尚待確認系統權限"
-            else -> "點擊授予麥克風權限（離線語音必備，全程不上傳）"
+            step3Ok && voicePermOk && notifPermOk -> AppI18n.t("basic.wiz.s3_all", "已授權麥克風與背景下載通知（純離線本機辨識）")
+            step3Ok && voicePermOk -> AppI18n.t("basic.wiz.s3_mic", "已授權麥克風（純離線本機辨識）")
+            voicePermOk -> AppI18n.t("basic.wiz.s3_wait", "已授權麥克風，尚待確認系統權限")
+            else -> AppI18n.t("basic.wiz.s3_todo", "點擊授予麥克風權限（離線語音必備，全程不上傳）")
         }
 
         wizardCtaBtn.text = when {
-            !step1Ok -> "1. 立即啟用 鍵盤漫遊 輸入法"
-            !step2Ok -> "2. 立即切換為預設鍵盤"
-            !step3Ok -> "3. 授予離線語音麥克風權限"
-            else -> "收合精靈"
+            !step1Ok -> AppI18n.t("basic.wiz.cta1", "1. 立即啟用 鍵盤漫遊 輸入法")
+            !step2Ok -> AppI18n.t("basic.wiz.cta2", "2. 立即切換為預設鍵盤")
+            !step3Ok -> AppI18n.t("basic.wiz.cta3", "3. 授予離線語音麥克風權限")
+            else -> AppI18n.t("basic.wiz.cta_collapse", "收合精靈")
         }
         updateWizardVisibility()
         styleWizardDynamic(currentPalette)
@@ -367,7 +389,7 @@ class BasicSettingsSection(
 
         wizardCollapsedIcon = SettingsIconDrawable(SettingsIcon.SHIELD_CHECK, dp(16f), 0xFF16A34A.toInt(), strokePx)
         wizardCollapsedLabel = TextView(activity).apply {
-            text = "鍵盤漫遊 已完整就緒（3/3）"
+            text = AppI18n.t("basic.wiz.ready", "鍵盤漫遊 已完整就緒（3/3）")
             setCompoundDrawables(wizardCollapsedIcon, null, null, null)
             compoundDrawablePadding = dp(7f)
             gravity = Gravity.CENTER_VERTICAL
@@ -375,7 +397,7 @@ class BasicSettingsSection(
             typeface = Typeface.DEFAULT_BOLD
         }
         wizardCollapsedGuideBtn = TextView(activity).apply {
-            text = "新手引導"
+            text = AppI18n.t("basic.wiz.guide_btn", "新手引導")
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             typeface = Typeface.DEFAULT_BOLD
@@ -384,7 +406,7 @@ class BasicSettingsSection(
             setOnClickListener { onLaunchOnboardingCards() }
         }
         wizardExpandHint = TextView(activity).apply {
-            text = "展開"
+            text = AppI18n.t("basic.wiz.expand", "展開")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.DEFAULT_BOLD
         }
@@ -419,12 +441,12 @@ class BasicSettingsSection(
             setPadding(0, 0, 0, dp(8f))
         }
         val wizTitle = TextView(activity).apply {
-            text = "快速啟用設定"
+            text = AppI18n.t("basic.wiz.title", "快速啟用設定")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
             typeface = Typeface.DEFAULT_BOLD
         }
         wizardExpandedGuideBtn = TextView(activity).apply {
-            text = "新手引導"
+            text = AppI18n.t("basic.wiz.guide_btn", "新手引導")
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             typeface = Typeface.DEFAULT_BOLD
@@ -433,7 +455,7 @@ class BasicSettingsSection(
             setOnClickListener { onLaunchOnboardingCards() }
         }
         wizardProgressPill = TextView(activity).apply {
-            text = "進度 0/3"
+            text = AppI18n.tf("basic.wiz.progress", "進度 {done}/3", "done" to 0)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(9f), dp(3f), dp(9f), dp(3f))
@@ -494,7 +516,7 @@ class BasicSettingsSection(
         wizardExpandedBody.addView(r3)
 
         val batteryLink = TextView(activity).apply {
-            text = "電池無限制設定（HyperOS / MIUI 防語音進程被殺）"
+            text = AppI18n.t("basic.wiz.battery", "電池無限制設定（HyperOS / MIUI 防語音進程被殺）")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(37f), dp(2f), 0, dp(8f))
@@ -509,7 +531,7 @@ class BasicSettingsSection(
         wizardExpandedBody.addView(batteryLink)
 
         wizardCtaBtn = TextView(activity).apply {
-            text = "1. 立即啟用 鍵盤漫遊 輸入法"
+            text = AppI18n.t("basic.wiz.cta1", "1. 立即啟用 鍵盤漫遊 輸入法")
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
             typeface = Typeface.DEFAULT_BOLD
@@ -566,12 +588,12 @@ class BasicSettingsSection(
         if (allDone && !wizardManualExpand) {
             wizardCollapsedBar.visibility = View.VISIBLE
             wizardExpandedBody.visibility = View.GONE
-            wizardExpandHint.text = "展開"
+            wizardExpandHint.text = AppI18n.t("basic.wiz.expand", "展開")
             (wizardExpandedBody.layoutParams as? LinearLayout.LayoutParams)?.topMargin = 0
         } else {
             wizardCollapsedBar.visibility = if (allDone) View.VISIBLE else View.GONE
             wizardExpandedBody.visibility = View.VISIBLE
-            wizardExpandHint.text = "收合"
+            wizardExpandHint.text = AppI18n.t("basic.wiz.collapse", "收合")
             (wizardExpandedBody.layoutParams as? LinearLayout.LayoutParams)?.topMargin = if (allDone) dp(10f) else 0
         }
     }
@@ -617,9 +639,181 @@ class BasicSettingsSection(
         styleCircle(step2Circle, wizardStep2Ok, wizardStep1Ok && !wizardStep2Ok, "2")
         styleCircle(step3Circle, wizardStep3Ok, wizardStep1Ok && wizardStep2Ok && !wizardStep3Ok, "3")
 
-        formatTitleSubtitle(step1Label, "啟用 鍵盤漫遊 輸入法", step1SubText, p)
-        formatTitleSubtitle(step2Label, "切換為預設鍵盤", step2SubText, p)
-        formatTitleSubtitle(step3Label, "麥克風權限與防殺進程", step3SubText, p)
+        formatTitleSubtitle(step1Label, AppI18n.t("basic.wiz.s1_title", "啟用 鍵盤漫遊 輸入法"), step1SubText, p)
+        formatTitleSubtitle(step2Label, AppI18n.t("basic.wiz.s2_title", "切換為預設鍵盤"), step2SubText, p)
+        formatTitleSubtitle(step3Label, AppI18n.t("basic.wiz.s3_title", "麥克風權限與防殺進程"), step3SubText, p)
+    }
+
+    // -------------------------------------------------------------------------
+    // Card 0: App UI Language (Auto-Detect / 19 Locales) + Keyboard Languages
+    // -------------------------------------------------------------------------
+    private fun buildCard0Language(parent: LinearLayout) {
+        val card = makeCard()
+        val uiRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(2f), 0, if (KwFeatureFlags.MULTILINGUAL) dp(8f) else dp(2f))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onOpenAppLanguagePicker() }
+        }
+        langUiIcon = SettingsIconDrawable(SettingsIcon.GLOBE, dp(20f), currentPalette.accentBg, strokePx)
+        val iconView = android.widget.ImageView(activity).apply {
+            setImageDrawable(langUiIcon)
+            scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        langUiStatusTv = TextView(activity).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setLineSpacing(dp(2f).toFloat(), 1f)
+            setPadding(dp(10f), 0, dp(10f), 0)
+        }
+        langUiSwitchBtn = TextView(activity).apply {
+            text = AppI18n.t("basic.lang_switch_btn", "切換")
+            gravity = Gravity.CENTER
+            maxLines = 1
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(12f), dp(6f), dp(12f), dp(6f))
+            background = GradientDrawable().apply { cornerRadius = dp(999f).toFloat() }
+            setOnClickListener { onOpenAppLanguagePicker() }
+        }
+        uiRow.addView(iconView, LinearLayout.LayoutParams(dp(22f), dp(22f)))
+        uiRow.addView(langUiStatusTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        uiRow.addView(langUiSwitchBtn)
+        card.addView(uiRow)
+
+        if (KwFeatureFlags.MULTILINGUAL) {
+            card.addView(makeHairline())
+            val extRow = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(8f), 0, dp(2f))
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { onJumpToAdvanced("ext_languages", null) }
+            }
+            val statusTv = TextView(activity).apply {
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                setLineSpacing(dp(2f).toFloat(), 1f)
+                setPadding(0, 0, dp(10f), 0)
+            }
+            val manageBtn = TextView(activity).apply {
+                text = AppI18n.t("basic.lang_manage_btn", "管理")
+                gravity = Gravity.CENTER
+                maxLines = 1
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(12f), dp(6f), dp(12f), dp(6f))
+                background = GradientDrawable().apply { cornerRadius = dp(999f).toFloat() }
+                setOnClickListener { onJumpToAdvanced("ext_languages", null) }
+            }
+            langExtStatusTv = statusTv
+            langExtManageBtn = manageBtn
+            extRow.addView(statusTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            extRow.addView(manageBtn)
+            card.addView(extRow)
+
+            val banner = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                visibility = View.GONE
+                setPadding(dp(11f), dp(9f), dp(9f), dp(9f))
+                background = GradientDrawable().apply { cornerRadius = dp(12f).toFloat() }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = dp(8f) }
+            }
+            val bannerTv = TextView(activity).apply {
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                setLineSpacing(dp(1.5f).toFloat(), 1f)
+                setPadding(0, 0, dp(8f), 0)
+            }
+            val bannerBtn = TextView(activity).apply {
+                text = AppI18n.t("basic.lang_enable_btn", "一鍵啟用")
+                gravity = Gravity.CENTER
+                maxLines = 1
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(11f), dp(6f), dp(11f), dp(6f))
+                background = GradientDrawable().apply { cornerRadius = dp(999f).toFloat() }
+                setOnClickListener {
+                    val targetId = sysSuggestedExtLangId ?: return@setOnClickListener
+                    onBasicAction(BasicAction.EnableExtLanguage(targetId))
+                }
+            }
+            sysLangBanner = banner
+            sysLangBannerTv = bannerTv
+            sysLangBannerBtn = bannerBtn
+            banner.addView(bannerTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            banner.addView(bannerBtn)
+            card.addView(banner)
+        }
+        parent.addView(card)
+    }
+
+    private fun renderCard0Language(prefs: KeyboardWanderPrefs) {
+        val activeMeta = AppLocaleResolver.metaOf(AppI18n.activeSlug)
+        val isAuto = AppLocaleResolver.sanitizePrefLang(prefs.appUiLang) == AppLocaleResolver.LANG_SYSTEM
+        val uiSub = if (isAuto) {
+            AppI18n.tf("basic.lang_ui_auto_sub", "跟隨系統 · {lang}", "lang" to activeMeta.nativeName)
+        } else {
+            activeMeta.nativeName
+        }
+        formatTitleSubtitle(langUiStatusTv, AppI18n.t("basic.lang_ui_title", "App 介面語言"), uiSub, currentPalette)
+
+        if (KwFeatureFlags.MULTILINGUAL) {
+            val enabledIds = prefs.effectiveEnabledExtLangs()
+            val extSub = if (enabledIds.isEmpty()) {
+                AppI18n.t("basic.lang_ext_none", "目前：繁中／簡中／英文")
+            } else {
+                AppI18n.tf("basic.lang_ext_count", "已啟用 {count} 種亞歐鍵盤", "count" to enabledIds.size)
+            }
+            langExtStatusTv?.let {
+                formatTitleSubtitle(it, AppI18n.t("basic.lang_ext_title", "多國語言鍵盤"), extSub, currentPalette)
+            }
+            val suggested = AppLocaleResolver.matchingExtLangIdForSystem(AppLocaleResolver.detectSystemLocales(activity))
+            if (suggested != null && suggested !in enabledIds) {
+                sysSuggestedExtLangId = suggested
+                val entryName = ExtLanguageCatalog.entryOf(suggested)?.displayName ?: suggested
+                sysLangBannerTv?.text = AppI18n.tf(
+                    "basic.lang_sys_banner",
+                    "偵測到系統語言：{lang} — 可一鍵加入鍵盤",
+                    "lang" to entryName,
+                )
+                sysLangBanner?.visibility = View.VISIBLE
+            } else {
+                sysSuggestedExtLangId = null
+                sysLangBanner?.visibility = View.GONE
+            }
+        }
+    }
+
+    private fun styleCard0LanguageDynamic(p: ImeThemePalette) {
+        if (!::langUiIcon.isInitialized) return
+        langUiIcon.setIconColor(p.accentBg)
+        langUiSwitchBtn.setTextColor(p.accentText)
+        (langUiSwitchBtn.background as? GradientDrawable)?.setColor(p.accentBg)
+        langExtManageBtn?.let { btn ->
+            btn.setTextColor(p.appTextPrimary)
+            (btn.background as? GradientDrawable)?.apply {
+                setColor(p.appBg)
+                setStroke(dp(1f), p.appBorder)
+            }
+        }
+        sysLangBanner?.let { banner ->
+            (banner.background as? GradientDrawable)?.apply {
+                setColor(p.candPrimaryBg)
+                setStroke(dp(1f), p.accentBg)
+            }
+        }
+        sysLangBannerTv?.setTextColor(p.candPrimaryText)
+        sysLangBannerBtn?.let { btn ->
+            btn.setTextColor(p.accentText)
+            (btn.background as? GradientDrawable)?.setColor(p.accentBg)
+        }
+        lastPrefs?.let { renderCard0Language(it) }
     }
 
     // -------------------------------------------------------------------------
@@ -627,16 +821,16 @@ class BasicSettingsSection(
     // -------------------------------------------------------------------------
     private fun buildCard1ZhInputAndShorthand(parent: LinearLayout) {
         val card = makeCard()
-        val header = makeCardHeaderRow("中文輸入方式")
+        val header = makeCardHeaderRow(AppI18n.t("basic.c1.title", "中文輸入方式"))
         zhModeBadge = makeBadgeView { onJumpToAdvanced("ergonomics", null) }
         header.addView(zhModeBadge)
         card.addView(header)
 
         val options = listOf(
-            KeyboardWanderPrefs.ZH_MODE_DAQIAN_41 to "大千 41",
-            KeyboardWanderPrefs.ZH_MODE_ZHUYIN_3X4 to "九宮格",
-            KeyboardWanderPrefs.ZH_MODE_PINYIN_FULL to "全拼",
-            KeyboardWanderPrefs.ZH_MODE_PINYIN_DOUBLE to "雙拼",
+            KeyboardWanderPrefs.ZH_MODE_DAQIAN_41 to AppI18n.t("search.badge.zh_daqian41", "大千 41"),
+            KeyboardWanderPrefs.ZH_MODE_ZHUYIN_3X4 to AppI18n.t("search.badge.zh_3x4", "九宮格"),
+            KeyboardWanderPrefs.ZH_MODE_PINYIN_FULL to AppI18n.t("search.badge.zh_py_full", "全拼"),
+            KeyboardWanderPrefs.ZH_MODE_PINYIN_DOUBLE to AppI18n.t("search.badge.zh_py_double", "雙拼"),
         )
         renderZhModePills = buildSegmentedBar(card, options) { mode ->
             onBasicAction(BasicAction.SelectZhInputMode(mode))
@@ -653,8 +847,8 @@ class BasicSettingsSection(
 
         shorthandSwitch = addSwitchRow(
             parent = card,
-            title = "注音首碼簡拼與無聲調即時聯想",
-            subtitle = "開啟時打單一注音或免聲調首碼（如 ㄋㄕㄅㄕ）即自動推薦詞彙；關閉後需完整輸入聲調（含一聲空白鍵）才顯示候選字",
+            title = AppI18n.t("basic.c1.short_title", "注音首碼簡拼與無聲調即時聯想"),
+            subtitle = AppI18n.t("basic.c1.short_sub", "開啟時打單一注音或免聲調首碼（如 ㄋㄕㄅㄕ）即自動推薦詞彙；關閉後需完整輸入聲調（含一聲空白鍵）才顯示候選字"),
             addHairlineAfter = false,
         ) { checked ->
             onBasicAction(BasicAction.SetZhuyinShorthand(checked))
@@ -672,9 +866,9 @@ class BasicSettingsSection(
     // -------------------------------------------------------------------------
     private fun buildCard2Themes(parent: LinearLayout) {
         val card = makeCard()
-        val header = makeCardHeaderRow("色系風格")
+        val header = makeCardHeaderRow(AppI18n.t("basic.c2.title", "色系風格"))
         followSystemBtn = TextView(activity).apply {
-            text = "跟隨系統"
+            text = AppI18n.t("search.badge.follow_sys", "跟隨系統")
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.DEFAULT_BOLD
@@ -705,7 +899,7 @@ class BasicSettingsSection(
                         borderColor = Color.argb(60, 128, 128, 128),
                     )
                     val tile = TextView(activity).apply {
-                        text = theme.displayName
+                        text = ThemeCatalog.localizedName(theme)
                         gravity = Gravity.CENTER
                         maxLines = 1
                         ellipsize = TextUtils.TruncateAt.END
@@ -773,7 +967,7 @@ class BasicSettingsSection(
         )
 
         val seeAllBtn = TextView(activity).apply {
-            text = "看全部 26 款主題 →"
+            text = AppI18n.t("basic.c2.see_all", "看全部 26 款主題 →")
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
@@ -804,7 +998,7 @@ class BasicSettingsSection(
             setPadding(0, dp(2f), 0, dp(10f))
         }
         val ohJump = TextView(activity).apply {
-            text = "單手模式（左／右）\n點此設定 ›"
+            text = AppI18n.t("basic.c2.oh_jump", "單手模式（左／右）\n點此設定 ›")
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.6f)
             typeface = Typeface.DEFAULT_BOLD
@@ -813,7 +1007,7 @@ class BasicSettingsSection(
             setOnClickListener { onJumpToAdvanced("ergonomics", "layout_one_handed") }
         }
         val flJump = TextView(activity).apply {
-            text = "漂浮模式（可拖移）\n點此設定 ›"
+            text = AppI18n.t("basic.c2.fl_jump", "漂浮模式（可拖移）\n點此設定 ›")
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.6f)
             typeface = Typeface.DEFAULT_BOLD
@@ -876,15 +1070,15 @@ class BasicSettingsSection(
     // -------------------------------------------------------------------------
     private fun buildCard3HeightFontAndResize(parent: LinearLayout) {
         val card = makeCard()
-        card.addView(makeCardHeaderRow("鍵盤高度與字體大小"))
+        card.addView(makeCardHeaderRow(AppI18n.t("basic.c3.title", "鍵盤高度與字體大小")))
 
         // Height row
-        val heightHeader = makeSubHeaderRow("鍵盤高度")
+        val heightHeader = makeSubHeaderRow(AppI18n.t("basic.c3.height", "鍵盤高度"))
         heightCustomBadge = makeBadgeView { onJumpToAdvanced("ergonomics", null) }
         heightHeader.addView(heightCustomBadge)
         card.addView(heightHeader)
 
-        val heightOptions = HeightTier.entries.map { it to "${it.label} ${it.percent}%" }
+        val heightOptions = HeightTier.entries.map { it to "${it.localizedLabel()} ${it.percent}%" }
         renderHeightPills = buildSegmentedBar(card, heightOptions) { tier ->
             onBasicAction(BasicAction.SelectHeightTier(tier))
         }
@@ -900,12 +1094,12 @@ class BasicSettingsSection(
         })
 
         // Font row
-        val fontHeader = makeSubHeaderRow("字體大小")
+        val fontHeader = makeSubHeaderRow(AppI18n.t("basic.c3.font", "字體大小"))
         fontCustomBadge = makeBadgeView { onJumpToAdvanced("ergonomics", null) }
         fontHeader.addView(fontCustomBadge)
         card.addView(fontHeader)
 
-        val fontOptions = FontTier.entries.map { it to it.label }
+        val fontOptions = FontTier.entries.map { it to it.localizedLabel() }
         renderFontPills = buildSegmentedBar(card, fontOptions) { tier ->
             onBasicAction(BasicAction.SelectFontTier(tier))
         }
@@ -922,7 +1116,7 @@ class BasicSettingsSection(
 
         val slidersIcon = SettingsIconDrawable(SettingsIcon.SLIDERS, dp(16f), currentPalette.appTextPrimary, strokePx)
         val liveResizeBtn = TextView(activity).apply {
-            text = "開啟真實鍵盤四邊拖拉"
+            text = AppI18n.t("basic.c3.live_resize", "開啟真實鍵盤四邊拖拉")
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             typeface = Typeface.DEFAULT_BOLD
@@ -965,12 +1159,12 @@ class BasicSettingsSection(
     // -------------------------------------------------------------------------
     private fun buildCard4TypingExperience(parent: LinearLayout) {
         val card = makeCard()
-        card.addView(makeCardHeaderRow("常用打字體驗"))
+        card.addView(makeCardHeaderRow(AppI18n.t("basic.c4.title", "常用打字體驗")))
 
         numberRowEnSwitch = addSwitchRow(
             parent = card,
-            title = "英文頂部數字列",
-            subtitle = "於英文鍵盤上方常駐 1–0 數字排（僅影響英文鍵盤）",
+            title = AppI18n.t("basic.c4.num_en_t", "英文頂部數字列"),
+            subtitle = AppI18n.t("basic.c4.num_en_s", "於英文鍵盤上方常駐 1–0 數字排（僅影響英文鍵盤）"),
             addHairlineAfter = true,
         ) { checked ->
             onBasicAction(BasicAction.SetNumberRowEnglish(checked))
@@ -979,8 +1173,8 @@ class BasicSettingsSection(
         candidateHiddenBadge = makeBadgeView { onJumpToAdvanced("ergonomics", null) }
         candidateAutoCollapseSwitch = addSwitchRow(
             parent = card,
-            title = "候選列空時自動收合",
-            subtitle = "無候選字詞時自動收合，保留更大瀏覽空間",
+            title = AppI18n.t("basic.c4.cand_t", "候選列空時自動收合"),
+            subtitle = AppI18n.t("basic.c4.cand_s", "無候選字詞時自動收合，保留更大瀏覽空間"),
             addHairlineAfter = true,
             badges = listOf(candidateHiddenBadge),
         ) { checked ->
@@ -991,8 +1185,8 @@ class BasicSettingsSection(
         smartAssistHiddenBadge = makeBadgeView { onJumpToAdvanced("ergonomics", null) }
         smartAssistSwitch = addSwitchRow(
             parent = card,
-            title = "智慧聯想與拼字建議",
-            subtitle = "同時開關中文下一詞預測與英文拼字建議",
+            title = AppI18n.t("basic.c4.smart_t", "智慧聯想與拼字建議"),
+            subtitle = AppI18n.t("basic.c4.smart_s", "同時開關中文下一詞預測與英文拼字建議"),
             addHairlineAfter = true,
             badges = listOf(smartAssistPartialBadge, smartAssistHiddenBadge),
         ) { checked ->
@@ -1002,8 +1196,8 @@ class BasicSettingsSection(
         toolbarHiddenBadge = makeBadgeView { onJumpToAdvanced("ergonomics", null) }
         toolbarAutoCollapseSwitch = addSwitchRow(
             parent = card,
-            title = "頂部工具列自動收合",
-            subtitle = "空輸入框時自動收合，打字或複製時即刻展開",
+            title = AppI18n.t("basic.c4.tb_t", "頂部工具列自動收合"),
+            subtitle = AppI18n.t("basic.c4.tb_s", "空輸入框時自動收合，打字或複製時即刻展開"),
             addHairlineAfter = true,
             badges = listOf(toolbarHiddenBadge),
         ) { checked ->
@@ -1016,12 +1210,12 @@ class BasicSettingsSection(
             setPadding(0, dp(10f), 0, dp(6f))
         }
         val hapticTitleTv = TextView(activity).apply {
-            text = "按鍵震動手感"
+            text = AppI18n.t("basic.c4.haptic_t", "按鍵震動手感")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             typeface = Typeface.DEFAULT_BOLD
         }
         val hapticAdvLink = TextView(activity).apply {
-            text = "進階微調 ›"
+            text = AppI18n.t("basic.c4.adv_tune", "進階微調 ›")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.DEFAULT_BOLD
             setOnClickListener { onJumpToAdvanced("ergonomics", null) }
@@ -1044,7 +1238,7 @@ class BasicSettingsSection(
 
         renderHapticPills = buildSegmentedBar(
             card,
-            HapticTier.entries.map { it to it.label },
+            HapticTier.entries.map { it to it.localizedLabel() },
         ) { tier ->
             onBasicAction(BasicAction.SelectHapticTier(tier))
             if (tier.enabled) {
@@ -1071,12 +1265,12 @@ class BasicSettingsSection(
             setPadding(0, dp(10f), 0, dp(6f))
         }
         val soundTitleTv = TextView(activity).apply {
-            text = "按鍵音效（含機械軸合成音）"
+            text = AppI18n.t("basic.c4.sound_t", "按鍵音效（含機械軸合成音）")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             typeface = Typeface.DEFAULT_BOLD
         }
         val soundAdvLink = TextView(activity).apply {
-            text = "進階微調 ›"
+            text = AppI18n.t("basic.c4.adv_tune", "進階微調 ›")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.DEFAULT_BOLD
             setOnClickListener { onJumpToAdvanced("ergonomics", null) }
@@ -1112,7 +1306,7 @@ class BasicSettingsSection(
         }
         renderSoundPillsRow1 = buildSegmentedBar(
             card,
-            listOf(SoundTier.MUTE, SoundTier.SYSTEM, SoundTier.SOFT).map { it to it.label },
+            listOf(SoundTier.MUTE, SoundTier.SYSTEM, SoundTier.SOFT).map { it to it.localizedLabel() },
             onSelect = onSoundTierClick,
         )
         val soundRowSpacer = View(activity).apply {
@@ -1121,7 +1315,7 @@ class BasicSettingsSection(
         card.addView(soundRowSpacer)
         renderSoundPillsRow2 = buildSegmentedBar(
             card,
-            listOf(SoundTier.RED, SoundTier.BROWN, SoundTier.BLUE).map { it to it.label },
+            listOf(SoundTier.RED, SoundTier.BROWN, SoundTier.BLUE).map { it to it.localizedLabel() },
             onSelect = onSoundTierClick,
         )
 
@@ -1152,14 +1346,14 @@ class BasicSettingsSection(
     // -------------------------------------------------------------------------
     private fun buildCard5VoiceAndHandwriting(parent: LinearLayout) {
         card5View = makeCard()
-        val header = makeCardHeaderRow("離線語音與手寫")
+        val header = makeCardHeaderRow(AppI18n.t("basic.c5.title", "離線語音與手寫"))
         card5View.addView(header)
 
         renderVoiceSourcePills = buildSegmentedBar(
             card5View,
             listOf(
-                VoiceSource.OFFLINE to "離線語音",
-                VoiceSource.GOOGLE to "Google 語音",
+                VoiceSource.OFFLINE to AppI18n.t("basic.c5.src_offline", "離線語音"),
+                VoiceSource.GOOGLE to AppI18n.t("basic.c5.src_google", "Google 語音"),
             ),
             outPills = voiceSourcePills,
         ) { source ->
@@ -1207,7 +1401,7 @@ class BasicSettingsSection(
         )
 
         voiceSourceHintTv = TextView(activity).apply {
-            text = "可自由選擇下方離線語音包（免下載仍可正常打字）"
+            text = AppI18n.t("basic.c5.hint_free", "可自由選擇下方離線語音包（免下載仍可正常打字）")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setPadding(0, dp(6f), 0, dp(6f))
         }
@@ -1488,11 +1682,11 @@ class BasicSettingsSection(
         voicePacksContainer.alpha = if (dimmed) 0.62f else 1.0f
 
         voiceSourceHintTv.text = when {
-            pendingMode != null -> "已預選切換目標，請點擊上方「確定啟用」才會真正切換"
-            vs?.isGoogleVoiceActive == true -> "目前使用 Google 語音（下方離線語音包目前非使用中，點選可切換或下載）"
-            liveAvail != null && !liveAvail.anyOfflineReady -> "尚未安裝離線語音包；可點選下方任一語音包下載"
-            !activeReady -> "目前設定的語音包尚未下載；請點選已安裝包並按「確定啟用」或下載目前語音包"
-            else -> "100% 本機離線語音運作中；點選已安裝包並按「確定啟用」即可切換"
+            pendingMode != null -> AppI18n.t("basic.c5.hint_pending", "已預選切換目標，請點擊上方「確定啟用」才會真正切換")
+            vs?.isGoogleVoiceActive == true -> AppI18n.t("basic.c5.hint_google", "目前使用 Google 語音（下方離線語音包目前非使用中，點選可切換或下載）")
+            liveAvail != null && !liveAvail.anyOfflineReady -> AppI18n.t("basic.c5.hint_none", "尚未安裝離線語音包；可點選下方任一語音包下載")
+            !activeReady -> AppI18n.t("basic.c5.hint_missing", "目前設定的語音包尚未下載；請點選已安裝包並按「確定啟用」或下載目前語音包")
+            else -> AppI18n.t("basic.c5.hint_ready", "100% 本機離線語音運作中；點選已安裝包並按「確定啟用」即可切換")
         }
 
         val zCtcInstalled = voiceDl?.zipformerCtcInstalled ?: vs?.voiceAvailability?.zipformerCtcInstalled ?: false
@@ -1502,14 +1696,14 @@ class BasicSettingsSection(
 
         formatTitleSubtitle(
             zipformerCtcRowLabel,
-            "中階 · X-ASR 極速中英版 (~168 MB)",
-            "Apache-2.0 · X-ASR-zh-en｜中英混說極準、自動標點大小寫、零幻覺極速省電（全機型推薦）",
+            AppI18n.t("basic.c5.mid_t", "中階 · X-ASR 極速中英版 (~168 MB)"),
+            AppI18n.t("basic.c5.mid_s", "Apache-2.0 · X-ASR-zh-en｜中英混說極準、自動標點大小寫、零幻覺極速省電（全機型推薦）"),
             p,
         )
         formatTitleSubtitle(
             fireRedCtcRowLabel,
-            "旗艦 · Qwen3-ASR 多語台語版 (~941 MB)",
-            "Apache-2.0 · Qwen3-ASR-0.6B｜支援中英混說、台語／粵語與多國口音（建議 12 GB RAM 以上安裝）",
+            AppI18n.t("basic.c5.high_t", "旗艦 · Qwen3-ASR 多語台語版 (~941 MB)"),
+            AppI18n.t("basic.c5.high_s", "Apache-2.0 · Qwen3-ASR-0.6B｜支援中英混說、台語／粵語與多國口音（建議 12 GB RAM 以上安裝）"),
             p,
         )
 
@@ -1569,17 +1763,17 @@ class BasicSettingsSection(
         // Handwriting row
         val hw = dl?.handwriting
         hwSubText = when {
-            hw?.inFlight == true -> "長壓句號 . 開啟 · 正在下載離線草書模型 (~18 MB)…"
-            hw?.modelDownloaded == true -> "長壓句號 . 開啟 · 已就緒，飛航模式也能離線手寫"
-            !hw?.lastError.isNullOrEmpty() -> "長壓句號 . 開啟 · 下載失敗：${hw?.lastError}"
-            else -> "長壓句號 . 開啟 · 支援鍵盤疊寫與生僻字讀音反查"
+            hw?.inFlight == true -> AppI18n.t("basic.hw.sub_dl", "長壓句號 . 開啟 · 正在下載離線草書模型 (~18 MB)…")
+            hw?.modelDownloaded == true -> AppI18n.t("basic.hw.sub_ok", "長壓句號 . 開啟 · 已就緒，飛航模式也能離線手寫")
+            !hw?.lastError.isNullOrEmpty() -> AppI18n.tf("basic.hw.sub_err", "長壓句號 . 開啟 · 下載失敗：{err}", "err" to hw?.lastError.orEmpty())
+            else -> AppI18n.t("basic.hw.sub_default", "長壓句號 . 開啟 · 支援鍵盤疊寫與生僻字讀音反查")
         }
-        formatTitleSubtitle(hwRowLabel, "繁體草書離線手寫包 (~18 MB)", hwSubText, p)
+        formatTitleSubtitle(hwRowLabel, AppI18n.t("basic.hw.title", "繁體草書離線手寫包 (~18 MB)"), hwSubText, p)
         hwProgressBar.visibility = if (hw?.inFlight == true) View.VISIBLE else View.GONE
 
         when {
             hw?.inFlight == true -> {
-                hwPill.text = "下載中…"
+                hwPill.text = AppI18n.t("basic.pill.downloading", "下載中…")
                 hwPill.setTextColor(p.accentText)
                 (hwPill.background as? GradientDrawable)?.apply {
                     setColor(p.accentBg)
@@ -1587,7 +1781,7 @@ class BasicSettingsSection(
                 }
             }
             hw?.modelDownloaded == true -> {
-                hwPill.text = "已就緒 ✓"
+                hwPill.text = AppI18n.t("basic.pill.ready", "已就緒 ✓")
                 hwPill.setTextColor(p.candPrimaryText)
                 (hwPill.background as? GradientDrawable)?.apply {
                     setColor(p.candPrimaryBg)
@@ -1595,7 +1789,7 @@ class BasicSettingsSection(
                 }
             }
             !hw?.lastError.isNullOrEmpty() -> {
-                hwPill.text = "失敗・重試"
+                hwPill.text = AppI18n.t("basic.pill.retry", "失敗・重試")
                 hwPill.setTextColor(p.warnText)
                 (hwPill.background as? GradientDrawable)?.apply {
                     setColor(p.warnBg)
@@ -1603,7 +1797,7 @@ class BasicSettingsSection(
                 }
             }
             else -> {
-                hwPill.text = "點擊下載"
+                hwPill.text = AppI18n.t("basic.pill.download", "點擊下載")
                 hwPill.setTextColor(p.appTextPrimary)
                 (hwPill.background as? GradientDrawable)?.apply {
                     setColor(p.appBg)
@@ -1624,7 +1818,11 @@ class BasicSettingsSection(
     ) {
         when {
             downloading -> {
-                pill.text = if (cancelling) "取消中…" else "下載中…"
+                pill.text = if (cancelling) {
+                    AppI18n.t("basic.pill.cancelling", "取消中…")
+                } else {
+                    AppI18n.t("basic.pill.downloading", "下載中…")
+                }
                 pill.setTextColor(p.accentText)
                 (pill.background as? GradientDrawable)?.apply {
                     setColor(p.accentBg)
@@ -1632,7 +1830,7 @@ class BasicSettingsSection(
                 }
             }
             installed && pending -> {
-                pill.text = "待確定啟用 ●"
+                pill.text = AppI18n.t("basic.pill.pending", "待確定啟用 ●")
                 pill.setTextColor(p.candPrimaryText)
                 (pill.background as? GradientDrawable)?.apply {
                     setColor(p.candPrimaryBg)
@@ -1640,7 +1838,7 @@ class BasicSettingsSection(
                 }
             }
             installed && selected -> {
-                pill.text = "使用中 ✓"
+                pill.text = AppI18n.t("basic.pill.active", "使用中 ✓")
                 pill.setTextColor(p.accentText)
                 (pill.background as? GradientDrawable)?.apply {
                     setColor(p.accentBg)
@@ -1648,7 +1846,7 @@ class BasicSettingsSection(
                 }
             }
             installed -> {
-                pill.text = "切換（需確定）"
+                pill.text = AppI18n.t("basic.pill.switch_confirm", "切換（需確定）")
                 pill.setTextColor(p.candPrimaryText)
                 (pill.background as? GradientDrawable)?.apply {
                     setColor(p.candPrimaryBg)
@@ -1656,7 +1854,7 @@ class BasicSettingsSection(
                 }
             }
             else -> {
-                pill.text = "點擊下載"
+                pill.text = AppI18n.t("basic.pill.download", "點擊下載")
                 pill.setTextColor(p.appTextPrimary)
                 (pill.background as? GradientDrawable)?.apply {
                     setColor(p.appBg)
@@ -1671,10 +1869,10 @@ class BasicSettingsSection(
     // -------------------------------------------------------------------------
     private fun buildCard6TranslateFourLangs(parent: LinearLayout) {
         card6View = makeCard()
-        card6View.addView(makeCardHeaderRow("離線翻譯包（中・英・日・韓）"))
+        card6View.addView(makeCardHeaderRow(AppI18n.t("basic.c6.title", "離線翻譯包（中・英・日・韓）")))
 
         val descTv = TextView(activity).apply {
-            text = "下載後可在鍵盤工具列即時雙向翻譯，飛航模式也能使用，文字絕不上傳。"
+            text = AppI18n.t("basic.c6.desc", "下載後可在鍵盤工具列即時雙向翻譯，飛航模式也能使用，文字絕不上傳。")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setPadding(0, 0, 0, dp(8f))
         }
@@ -1688,7 +1886,7 @@ class BasicSettingsSection(
             visibility = View.GONE
         }
         txActionBtn = TextView(activity).apply {
-            text = "正在檢查已安裝語言包…"
+            text = AppI18n.t("basic.c6.checking", "正在檢查已安裝語言包…")
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             typeface = Typeface.DEFAULT_BOLD
@@ -1721,7 +1919,7 @@ class BasicSettingsSection(
         txCapsules.clear()
         DownloadStateMachine.BASIC_FOUR_LANGS.forEachIndexed { idx, code ->
             val cap = TextView(activity).apply {
-                text = "$code ${TranslateLanguageCatalog.shortName(code)}"
+                text = "$code ${TranslateLanguageCatalog.localizedShortName(code)}"
                 gravity = Gravity.CENTER
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
@@ -1740,7 +1938,7 @@ class BasicSettingsSection(
         }
 
         val manageAllBtn = TextView(activity).apply {
-            text = "管理全部 10 國語言 →"
+            text = AppI18n.t("basic.c6.manage_all", "管理全部 10 國語言 →")
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
@@ -1793,10 +1991,10 @@ class BasicSettingsSection(
             val initError = tx?.lastError
             if (!initError.isNullOrEmpty()) {
                 txStatusTv.visibility = View.VISIBLE
-                txStatusTv.text = "操作失敗：$initError"
+                txStatusTv.text = AppI18n.tf("basic.c6.fail", "操作失敗：{err}", "err" to initError)
                 txStatusTv.setTextColor(p.warnText)
                 txProgressBar.visibility = View.GONE
-                txActionBtn.text = "重新初始化離線翻譯模組"
+                txActionBtn.text = AppI18n.t("basic.c6.reinit", "重新初始化離線翻譯模組")
                 txActionBtn.isEnabled = true
                 txActionBtn.alpha = 1f
                 txActionBtn.setTextColor(p.warnText)
@@ -1807,7 +2005,7 @@ class BasicSettingsSection(
             } else {
                 txStatusTv.visibility = View.GONE
                 txProgressBar.visibility = View.GONE
-                txActionBtn.text = "正在檢查已安裝語言包…"
+                txActionBtn.text = AppI18n.t("basic.c6.checking", "正在檢查已安裝語言包…")
                 txActionBtn.isEnabled = false
                 txActionBtn.alpha = 0.6f
                 txActionBtn.setTextColor(p.appTextSecondary)
@@ -1820,14 +2018,16 @@ class BasicSettingsSection(
             val activeCode = tx.activeLangCode!!
             val remaining = tx.pendingQueue.size
             txStatusTv.visibility = View.VISIBLE
+            val name = TranslateLanguageCatalog.localizedDisplayName(activeCode)
+            val shortName = TranslateLanguageCatalog.localizedShortName(activeCode)
             txStatusTv.text = if (remaining > 0) {
-                "正在下載 ${TranslateLanguageCatalog.displayName(activeCode)}（其餘 $remaining 語排隊中）…"
+                AppI18n.tf("basic.c6.dl_queue", "正在下載 {name}（其餘 {count} 語排隊中）…", "name" to name, "count" to remaining)
             } else {
-                "正在下載 ${TranslateLanguageCatalog.displayName(activeCode)}…"
+                AppI18n.tf("basic.c6.dl_one", "正在下載 {name}…", "name" to name)
             }
             txStatusTv.setTextColor(p.accentBg)
             txProgressBar.visibility = View.VISIBLE
-            txActionBtn.text = "下載中：${TranslateLanguageCatalog.shortName(activeCode)}…"
+            txActionBtn.text = AppI18n.tf("basic.c6.dl_btn", "下載中：{name}…", "name" to shortName)
             txActionBtn.isEnabled = false
             txActionBtn.alpha = 0.65f
             txActionBtn.setTextColor(p.accentText)
@@ -1838,7 +2038,7 @@ class BasicSettingsSection(
         } else if (tx.missingBasicFourLangs.isEmpty()) {
             txStatusTv.visibility = View.GONE
             txProgressBar.visibility = View.GONE
-            txActionBtn.text = "常用四語已全部就緒 ✓"
+            txActionBtn.text = AppI18n.t("basic.c6.all_ready", "常用四語已全部就緒 ✓")
             txActionBtn.isEnabled = false
             txActionBtn.alpha = 1f
             txActionBtn.setTextColor(p.candPrimaryText)
@@ -1856,7 +2056,7 @@ class BasicSettingsSection(
             } else {
                 txStatusTv.visibility = View.GONE
             }
-            txActionBtn.text = "重試剩餘 $retryCount 語（約 ${retryCount * 30} MB）"
+            txActionBtn.text = AppI18n.tf("basic.c6.retry_n", "重試剩餘 {n} 語（約 {mb} MB）", "n" to retryCount, "mb" to (retryCount * 30))
             txActionBtn.isEnabled = true
             txActionBtn.alpha = 1f
             txActionBtn.setTextColor(p.warnText)
@@ -1874,7 +2074,7 @@ class BasicSettingsSection(
             } else {
                 txStatusTv.visibility = View.GONE
             }
-            txActionBtn.text = "一鍵下載常用四語（剩餘 $n 語，約 ${n * 30} MB）"
+            txActionBtn.text = AppI18n.tf("basic.c6.dl_all_n", "一鍵下載常用四語（剩餘 {n} 語，約 {mb} MB）", "n" to n, "mb" to (n * 30))
             txActionBtn.isEnabled = true
             txActionBtn.alpha = 1f
             txActionBtn.setTextColor(p.accentText)
@@ -1887,7 +2087,7 @@ class BasicSettingsSection(
         for ((code, cap) in txCapsules) {
             val installed = tx?.isLangInstalled(code) == true
             val downloading = tx?.isLangDownloading(code) == true
-            val short = TranslateLanguageCatalog.shortName(code)
+            val short = TranslateLanguageCatalog.localizedShortName(code)
             when {
                 downloading -> {
                     cap.text = "$code $short ↓"

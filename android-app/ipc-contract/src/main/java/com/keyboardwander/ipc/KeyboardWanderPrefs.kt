@@ -119,6 +119,7 @@ data class KeyboardWanderPrefs(
     val enabledExtLangsCsv: String = "",      // Comma-separated ExtLanguageCatalog IDs (empty = zero impact to zh/en users)
     val activeExtLang: String = "",           // Last active external language ID (must be in enabledExtLangsCsv)
     val quickLangCapsuleCsv: String = ExtLanguageCatalog.DEFAULT_QUICK_CAPSULE_CSV, // Up to 5 finger-held quick capsule IDs
+    val appUiLang: String = AppLocaleResolver.LANG_SYSTEM, // "system" (auto-detect) or one of 19 AppLocaleResolver slugs
     val themeId: String = ThemeCatalog.SYSTEM_AUTO_ID, // "system_auto" or one of 22 ThemeCatalog IDs
     val flickLeft: String = QuickFlickCatalog.DEFAULT_LEFT,
     val flickUpLeft: String = QuickFlickCatalog.DEFAULT_UP_LEFT,
@@ -157,7 +158,7 @@ data class KeyboardWanderPrefs(
         ExtLanguageCatalog.parseQuickCapsuleIds(quickLangCapsuleCsv, effectiveEnabledExtLangs(featureEnabled))
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 34
+        const val CURRENT_SCHEMA_VERSION = 35
         const val DEFAULT_BOTTOM_OFFSET_DP = 0
         private const val LEGACY_DEFAULT_BOTTOM_OFFSET_DP = 46
         const val HEIGHT_MIN_PERCENT = 75
@@ -359,17 +360,17 @@ data class KeyboardWanderPrefs(
         val HANDWRITING_INK_DISPLAY_ORDER: List<Int> = listOf(2, 3, 1, 8, 7, 6, 10, 5, 4, 9)
 
         fun handwritingInkColorName(colorMode: Int): String = when (colorMode) {
-            HANDWRITING_INK_MAGENTA -> "霓虹紫紅"
-            HANDWRITING_INK_THEME_ACCENT -> "主題亮色"
-            HANDWRITING_INK_HIGH_CONTRAST -> "高對比"
-            HANDWRITING_INK_SKY_BLUE -> "天空青藍"
-            HANDWRITING_INK_EMERALD -> "翡翠薄荷"
-            HANDWRITING_INK_AMBER -> "暖陽琥珀"
-            HANDWRITING_INK_CORAL_ORANGE -> "珊瑚亮橘"
-            HANDWRITING_INK_SAKURA_ROSE -> "櫻花桃紅"
-            HANDWRITING_INK_LAVENDER -> "薰衣草紫"
-            HANDWRITING_INK_LIME -> "青檸亮綠"
-            else -> "主題亮色"
+            HANDWRITING_INK_MAGENTA -> AppI18n.t("hw.ink.1", "霓虹紫紅")
+            HANDWRITING_INK_THEME_ACCENT -> AppI18n.t("hw.ink.2", "主題亮色")
+            HANDWRITING_INK_HIGH_CONTRAST -> AppI18n.t("hw.ink.3", "高對比")
+            HANDWRITING_INK_SKY_BLUE -> AppI18n.t("hw.ink.4", "天空青藍")
+            HANDWRITING_INK_EMERALD -> AppI18n.t("hw.ink.5", "翡翠薄荷")
+            HANDWRITING_INK_AMBER -> AppI18n.t("hw.ink.6", "暖陽琥珀")
+            HANDWRITING_INK_CORAL_ORANGE -> AppI18n.t("hw.ink.7", "珊瑚亮橘")
+            HANDWRITING_INK_SAKURA_ROSE -> AppI18n.t("hw.ink.8", "櫻花桃紅")
+            HANDWRITING_INK_LAVENDER -> AppI18n.t("hw.ink.9", "薰衣草紫")
+            HANDWRITING_INK_LIME -> AppI18n.t("hw.ink.10", "青檸亮綠")
+            else -> AppI18n.t("hw.ink.2", "主題亮色")
         }
 
         /** Single source of truth for handwriting stroke color across IME pad, fullscreen overlay, and Settings swatches. */
@@ -408,8 +409,10 @@ data class KeyboardWanderPrefs(
         fun resolveVoiceCapsuleBarColor(colorIndex: Int): Int =
             VOICE_CAPSULE_BAR_COLORS[colorIndex.coerceIn(1, VOICE_CAPSULE_BAR_COLORS.size) - 1]
 
-        fun voiceCapsuleColorName(colorIndex: Int): String =
-            VOICE_CAPSULE_COLOR_NAMES[colorIndex.coerceIn(1, VOICE_CAPSULE_COLOR_NAMES.size) - 1]
+        fun voiceCapsuleColorName(colorIndex: Int): String {
+            val idx = colorIndex.coerceIn(1, VOICE_CAPSULE_COLOR_NAMES.size)
+            return AppI18n.t("voice.cap.$idx", VOICE_CAPSULE_COLOR_NAMES[idx - 1])
+        }
 
         private const val FILE_NAME = "fk_prefs.properties"
         private const val LOCK_NAME = "fk_prefs.lock"
@@ -745,6 +748,7 @@ data class KeyboardWanderPrefs(
                 enabledExtLangsCsv = sanitizedExtCsv,
                 activeExtLang = sanitizedActiveExt,
                 quickLangCapsuleCsv = sanitizedQuickCapsuleCsv,
+                appUiLang = AppLocaleResolver.sanitizePrefLang(p.getProperty("appUiLang")),
                 themeId = p.getProperty("themeId")?.takeIf { ThemeCatalog.isValidThemeSelection(it) }
                     ?: ThemeCatalog.SYSTEM_AUTO_ID,
                 flickLeft = loadFlick("flickLeft", QuickFlickCatalog.DEFAULT_LEFT),
@@ -880,6 +884,7 @@ data class KeyboardWanderPrefs(
             setProperty("enabledExtLangsCsv", sanitizedExtCsv)
             setProperty("activeExtLang", sanitizedActiveExt)
             setProperty("quickLangCapsuleCsv", sanitizedQuickCapsuleCsv)
+            setProperty("appUiLang", AppLocaleResolver.sanitizePrefLang(prefs.appUiLang))
             setProperty("themeId", prefs.themeId)
             setProperty("flickLeft", prefs.flickLeft)
             setProperty("flickUpLeft", prefs.flickUpLeft)

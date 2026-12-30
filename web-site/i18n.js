@@ -339,6 +339,10 @@
 
     const labelEl = document.getElementById("langSwitcherLabel");
     if (labelEl) labelEl.textContent = loc.shortLabel;
+    const btnEl = document.getElementById("langSwitcherBtn");
+    if (btnEl) btnEl.setAttribute("title", loc.label);
+    const curEl = document.getElementById("langMenuCurrent");
+    if (curEl) curEl.textContent = loc.label;
 
     updateLangMenuActiveState(loc.slug);
   }
@@ -350,6 +354,47 @@
     if (!menu || langMenuBuilt) return;
     langMenuBuilt = true;
     menu.textContent = "";
+
+    const head = document.createElement("div");
+    head.className = "lang-menu-head";
+    const headTitle = document.createElement("span");
+    headTitle.className = "lang-menu-cur";
+    const iconSvg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    iconSvg.setAttribute("width", "16");
+    iconSvg.setAttribute("height", "16");
+    iconSvg.setAttribute("viewBox", "0 0 24 24");
+    iconSvg.setAttribute("fill", "none");
+    iconSvg.setAttribute("stroke", "currentColor");
+    iconSvg.setAttribute("stroke-width", "2");
+    iconSvg.setAttribute("stroke-linecap", "round");
+    iconSvg.setAttribute("stroke-linejoin", "round");
+    iconSvg.setAttribute("aria-hidden", "true");
+    const c = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    c.setAttribute("cx", "12");
+    c.setAttribute("cy", "12");
+    c.setAttribute("r", "10");
+    const p1 = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    p1.setAttribute("d", "M2 12h20");
+    const p2 = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    p2.setAttribute("d", "M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z");
+    iconSvg.appendChild(c);
+    iconSvg.appendChild(p1);
+    iconSvg.appendChild(p2);
+    const curText = document.createElement("span");
+    curText.id = "langMenuCurrent";
+    const activeLoc = LOCALE_BY_SLUG.get(currentSlug) || LOCALES[0];
+    curText.textContent = activeLoc.label;
+    headTitle.appendChild(iconSvg);
+    headTitle.appendChild(curText);
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "lang-menu-close";
+    closeBtn.setAttribute("aria-label", "✕");
+    closeBtn.textContent = "✕";
+    closeBtn.addEventListener("click", () => closeLangMenu(true));
+    head.appendChild(headTitle);
+    head.appendChild(closeBtn);
+    menu.appendChild(head);
 
     for (const grp of GROUP_META) {
       const section = document.createElement("div");
@@ -406,6 +451,7 @@
     const menu = document.getElementById("langMenu");
     if (!btn || !menu || menu.hidden) return;
     menu.hidden = true;
+    btn.classList.remove("is-open");
     btn.setAttribute("aria-expanded", "false");
     if (restoreFocus) btn.focus();
   }
@@ -417,6 +463,7 @@
     buildLangMenu();
     updateLangMenuActiveState(currentSlug);
     menu.hidden = false;
+    btn.classList.add("is-open");
     btn.setAttribute("aria-expanded", "true");
     const activeOpt = menu.querySelector(".lang-option.is-active") || menu.querySelector(".lang-option");
     if (activeOpt) activeOpt.focus();

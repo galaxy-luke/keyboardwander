@@ -23,6 +23,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.ImeThemePalette
 import com.keyboardwander.ipc.KeyboardWanderPrefs
 
@@ -44,6 +45,7 @@ internal class SettingsChipSearchOverlay(
     private val prefsProvider: () -> KeyboardWanderPrefs,
     private val onSelectTarget: (SettingsSearchTarget) -> Unit,
     private val onModalVisibilityChanged: (isOpen: Boolean) -> Unit,
+    private val onOpenAppLanguagePicker: () -> Unit = {},
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val density: Float get() = context.resources.displayMetrics.density
@@ -66,7 +68,7 @@ internal class SettingsChipSearchOverlay(
     // 1. Floating Bottom-Left Capsule View (Vector Compass + 「帶我去」)
     private val fabIcon = SettingsIconDrawable(SettingsSearchCatalog.FAB_ICON, dp(19f), palette.accentText, strokePx)
     private val fabLabel = TextView(context).apply {
-        text = SettingsSearchCatalog.FAB_LABEL
+        text = SettingsSearchCatalog.fabLabel()
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
         typeface = Typeface.DEFAULT_BOLD
         maxLines = 1
@@ -76,7 +78,7 @@ internal class SettingsChipSearchOverlay(
         gravity = Gravity.CENTER_VERTICAL
         isClickable = true
         isFocusable = true
-        contentDescription = "帶我去：一步一步找到想調的設定"
+        contentDescription = AppI18n.t("search.fab_a11y", "帶我去：一步一步找到想調的設定")
         elevation = dp(8f).toFloat()
         minimumHeight = dp(44f)
         setPadding(dp(13f), dp(9f), dp(16f), dp(9f))
@@ -517,11 +519,11 @@ internal class SettingsChipSearchOverlay(
         val paneTitle: String
         when {
             category == null -> {
-                paneTitle = SettingsSearchCatalog.HOME_QUESTION
+                paneTitle = SettingsSearchCatalog.homeQuestion()
                 questionView = buildHeader(
                     step = 1,
-                    question = SettingsSearchCatalog.HOME_QUESTION,
-                    hint = SettingsSearchCatalog.HOME_HINT,
+                    question = SettingsSearchCatalog.homeQuestion(),
+                    hint = SettingsSearchCatalog.homeHint(),
                     accentInk = GuideSheetColors.HOME_ACCENT,
                 )
                 buildHomeGrid()
@@ -577,7 +579,7 @@ internal class SettingsChipSearchOverlay(
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            sheetContainer.accessibilityPaneTitle = "帶我去，$paneTitle"
+            sheetContainer.accessibilityPaneTitle = AppI18n.tf("search.pane_title", "帶我去，{title}", "title" to paneTitle)
         }
         if (focusAccessibility) {
             questionView.post {
@@ -618,7 +620,7 @@ internal class SettingsChipSearchOverlay(
         if (step > 1) {
             val backIcon = SettingsIconDrawable(SettingsIcon.ARROW_LEFT, dp(15f), GuideSheetColors.TEXT_PRIMARY, strokePx)
             val backPill = TextView(context).apply {
-                text = "上一步"
+                text = AppI18n.t("search.btn_back", "上一步")
                 setCompoundDrawables(backIcon, null, null, null)
                 compoundDrawablePadding = dp(4f)
                 gravity = Gravity.CENTER_VERTICAL
@@ -640,8 +642,32 @@ internal class SettingsChipSearchOverlay(
             }
             topRow.addView(backPill)
         } else {
-            // Balance the 44dp close button on the right so step dots stay centered on Step 1.
-            topRow.addView(View(context), LinearLayout.LayoutParams(dp(44f), dp(1f)))
+            // Surface a one-tap native-script Language pill right on Step 1 so non-Chinese users spot it immediately.
+            val globeIcon = SettingsIconDrawable(SettingsIcon.GLOBE, dp(15f), GuideSheetColors.HOME_ACCENT, strokePx)
+            val langPill = TextView(context).apply {
+                text = AppI18n.activeShortChip()
+                setCompoundDrawables(globeIcon, null, null, null)
+                compoundDrawablePadding = dp(4f)
+                gravity = Gravity.CENTER_VERTICAL
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(GuideSheetColors.HOME_ACCENT)
+                setPadding(dp(10f), dp(7f), dp(11f), dp(7f))
+                minHeight = dp(40f)
+                contentDescription = AppI18n.t("common.lang_choose", "選擇語言 / Language")
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(999f).toFloat()
+                    setColor(SearchAccent.EMERALD.bg)
+                    setStroke(dp(1.2f).coerceAtLeast(1), SearchAccent.EMERALD.border)
+                }
+                setOnClickListener {
+                    closeModal(immediate = true)
+                    onOpenAppLanguagePicker()
+                }
+            }
+            topRow.addView(langPill)
         }
         val dotsWrap = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -685,7 +711,12 @@ internal class SettingsChipSearchOverlay(
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            contentDescription = "第 $step 步，共 ${SettingsSearchCatalog.MAX_STEPS} 步"
+            contentDescription = AppI18n.tf(
+                "search.step_a11y",
+                "第 {step} 步，共 {total} 步",
+                "step" to step,
+                "total" to SettingsSearchCatalog.MAX_STEPS,
+            )
         }
         for (i in 1..SettingsSearchCatalog.MAX_STEPS) {
             val active = i == step
@@ -703,7 +734,7 @@ internal class SettingsChipSearchOverlay(
             )
         }
         val label = TextView(context).apply {
-            text = "第 $step 步"
+            text = AppI18n.tf("search.step_label", "第 {step} 步", "step" to step)
             maxLines = 1
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.DEFAULT_BOLD
@@ -720,7 +751,7 @@ internal class SettingsChipSearchOverlay(
         return ImageView(context).apply {
             setImageDrawable(closeIcon)
             scaleType = ImageView.ScaleType.CENTER
-            contentDescription = "關閉帶我去"
+            contentDescription = AppI18n.t("search.btn_close", "關閉帶我去")
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(GuideSheetColors.CARD_BG)
@@ -900,7 +931,7 @@ internal class SettingsChipSearchOverlay(
 
         if (isDirect) {
             val goPill = TextView(context).apply {
-                text = "前往"
+                text = AppI18n.t("search.btn_go", "前往")
                 gravity = Gravity.CENTER
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 typeface = Typeface.DEFAULT_BOLD
@@ -923,9 +954,17 @@ internal class SettingsChipSearchOverlay(
         }
         card.contentDescription = buildString {
             append(label)
-            if (!badge.isNullOrBlank()) append("，目前：").append(badge)
-            append("。").append(hint)
-            append(if (isDirect) "。點兩下前往" else "。點兩下看更多")
+            if (!badge.isNullOrBlank()) {
+                append(AppI18n.tf("search.a11y_current", "，目前：{badge}", "badge" to badge))
+            }
+            append(". ").append(hint)
+            append(
+                if (isDirect) {
+                    AppI18n.t("search.a11y_go", "。點兩下前往")
+                } else {
+                    AppI18n.t("search.a11y_more", "。點兩下看更多")
+                },
+            )
         }
 
         bodyHost.addView(
@@ -972,7 +1011,10 @@ internal class SettingsChipSearchOverlay(
 
     private fun findFirstMatchingTextView(node: View, matchText: String): TextView? {
         if (node.visibility != View.VISIBLE) return null
-        if (node is TextView && node.text?.contains(matchText) == true) {
+        if (
+            node is TextView &&
+            ((node.tag as? String)?.contains(matchText) == true || node.text?.contains(matchText) == true)
+        ) {
             return node
         }
         if (node is ViewGroup) {

@@ -12,6 +12,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import com.keyboardwander.coreffi.NativeCrypto
+import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.ExtLanguageCatalog
 import com.keyboardwander.ipc.FkDictKind
 import com.keyboardwander.ipc.ImeThemePalette
@@ -75,7 +76,7 @@ internal class ExtLanguagesSection(
             }
         }
         val tipTv = TextView(activity).apply {
-            text = "預設全不勾選時，鍵盤維持 100% 原生中英體驗（短按 [中/En] 切換中英、長按直接繁↔簡切換）。勾選任一外部語系（第 3 語系起）：\n• 左下切換鍵即時顯示「目前／下一個」順序（例如 繁/En → En/日 → 日/韓）\n• 長按展開上方完整語系列（繁中與簡中獨立分離）\n• 長按未放開前可直接在鍵盤上滑選「快選膠囊」（最多 5 個語系，預設繁中／簡中／En）\n• 全部語言均為純本機零聯網演算法，密碼框與未解鎖前維持安全防護。"
+            text = AppI18n.t("ext.tip", "預設全不勾選時，鍵盤維持 100% 原生中英體驗（短按 [中/En] 切換中英、長按直接繁↔簡切換）。勾選任一外部語系（第 3 語系起）：\n• 左下切換鍵即時顯示「目前／下一個」順序（例如 繁/En → En/日 → 日/韓）\n• 長按展開上方完整語系列（繁中與簡中獨立分離）\n• 長按未放開前可直接在鍵盤上滑選「快選膠囊」（最多 5 個語系，預設繁中／簡中／En）\n• 全部語言均為純本機零聯網演算法，密碼框與未解鎖前維持安全防護。")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setLineSpacing(dp(2f).toFloat(), 1f)
         }
@@ -109,8 +110,8 @@ internal class ExtLanguagesSection(
                 val sw = AdvancedSectionUi.addHairlineSwitchRow(
                     context = activity,
                     parent = parent,
-                    title = entry.displayName,
-                    subtitle = entry.scriptSummary,
+                    title = ExtLanguageCatalog.localizedDisplayName(entry),
+                    subtitle = ExtLanguageCatalog.localizedScriptSummary(entry),
                     initial = entry.id in enabledSet,
                     themeAppliers = themeAppliers,
                     onChange = { checked ->
@@ -121,15 +122,15 @@ internal class ExtLanguagesSection(
                 switches[entry.id] = sw
             }
         }
-        addRegionHeader("亞洲語系（9 國 · 12 種在地版面）", 4f)
+        addRegionHeader(AppI18n.t("ext.hdr.asia", "亞洲語系（9 國 · 12 種在地版面）"), 4f)
         addRegionSwitches(ExtLanguageCatalog.Region.ASIA)
-        addRegionHeader("歐洲大國語系（6 國 · 原生鍵位零負擔）", 12f)
+        addRegionHeader(AppI18n.t("ext.hdr.europe", "歐洲大國語系（6 國 · 原生鍵位零負擔）"), 12f)
         addRegionSwitches(ExtLanguageCatalog.Region.EUROPE)
 
         buildJaKanjiPackCard(parent)
 
         val hintFooter = TextView(activity).apply {
-            text = "說明：日文羅馬字與 12 鍵五十音滑動共用同一套離線 Google Mozc 漢字詞庫並支援長句自動轉換。12 鍵日文／韓文天地人／泰文／緬甸文／高棉文／寮文固定 4 排不疊加數字列；越南文 VNI 常駐 1–0 數字修飾列。歐洲 6 國均為零組字器原生鍵位，預設關閉零記憶體負擔。"
+            text = AppI18n.t("ext.footer", "說明：日文羅馬字與 12 鍵五十音滑動共用同一套離線 Google Mozc 漢字詞庫並支援長句自動轉換。12 鍵日文／韓文天地人／泰文／緬甸文／高棉文／寮文固定 4 排不疊加數字列；越南文 VNI 常駐 1–0 數字修飾列。歐洲 6 國均為零組字器原生鍵位，預設關閉零記憶體負擔。")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             typeface = Typeface.DEFAULT
             gravity = Gravity.START
@@ -152,12 +153,12 @@ internal class ExtLanguagesSection(
             ).apply { topMargin = dp(10f) }
         }
         val titleTv = TextView(activity).apply {
-            text = "日文離線漢字詞庫（Google Mozc · BSD-3-Clause）"
+            text = AppI18n.t("ext.mozc.title", "日文離線漢字詞庫（Google Mozc · BSD-3-Clause）")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             typeface = Typeface.DEFAULT_BOLD
         }
         val statusTv = TextView(activity).apply {
-            text = "狀態讀取中…"
+            text = AppI18n.t("common.loading_status", "狀態讀取中…")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setPadding(0, dp(4f), 0, dp(8f))
             setLineSpacing(dp(2f).toFloat(), 1f)
@@ -182,22 +183,22 @@ internal class ExtLanguagesSection(
                 }
             }
 
-        val cloudBtn = makeActionBtn("檢查雲端日文漢字詞庫 (~4 MB · BSD-3-Clause)", true) {
+        val cloudBtn = makeActionBtn(AppI18n.t("ext.mozc.btn_cloud", "檢查雲端日文漢字詞庫 (~4 MB · BSD-3-Clause)"), true) {
             checkAndDownloadJaPack()
         }
         jaCloudBtn = cloudBtn
 
-        val importBtn = makeActionBtn("本機匯入 .fkdict", false) {
+        val importBtn = makeActionBtn(AppI18n.t("ext.mozc.btn_import", "本機匯入 .fkdict"), false) {
             if (!packOpBusy) launchLocalImportPicker()
         }
         jaImportBtn = importBtn
 
-        val rollbackBtn = makeActionBtn("還原上一版", false) {
+        val rollbackBtn = makeActionBtn(AppI18n.t("ext.mozc.btn_rollback", "還原上一版"), false) {
             rollbackJaPack()
         }.apply { visibility = android.view.View.GONE }
         jaRollbackBtn = rollbackBtn
 
-        val removeBtn = makeActionBtn("移除詞庫", false) {
+        val removeBtn = makeActionBtn(AppI18n.t("ext.mozc.btn_remove", "移除詞庫"), false) {
             confirmRemoveJaPack()
         }.apply { visibility = android.view.View.GONE }
         jaRemoveBtn = removeBtn
@@ -249,7 +250,11 @@ internal class ExtLanguagesSection(
                 postUi {
                     SettingsFeedbackGuard.showToast(
                         activity,
-                        if (ok) "已還原上一版日文漢字詞庫" else "尚無可還原的舊版詞庫",
+                        if (ok) {
+                            AppI18n.t("ext.mozc.rollback_ok", "已還原上一版日文漢字詞庫")
+                        } else {
+                            AppI18n.t("ext.mozc.rollback_none", "尚無可還原的舊版詞庫")
+                        },
                         Toast.LENGTH_SHORT,
                     )
                     refreshPackStatus()
@@ -267,9 +272,9 @@ internal class ExtLanguagesSection(
         if (packOpBusy || !isAlive()) return
         SettingsFeedbackGuard.showDialog(activity) {
             AlertDialog.Builder(activity)
-                .setTitle("移除日文漢字詞庫")
-                .setMessage("確定要移除已下載的 Google Mozc 日文漢字詞庫嗎？移除後將自動退回純平／片假名模式（可隨時重新下載）。")
-                .setPositiveButton("移除") { _, _ ->
+                .setTitle(AppI18n.t("ext.mozc.rm_title", "移除日文漢字詞庫"))
+                .setMessage(AppI18n.t("ext.mozc.rm_msg", "確定要移除已下載的 Google Mozc 日文漢字詞庫嗎？移除後將自動退回純平／片假名模式（可隨時重新下載）。"))
+                .setPositiveButton(AppI18n.t("ext.mozc.rm_pos", "移除")) { _, _ ->
                     if (packOpBusy) return@setPositiveButton
                     packOpBusy = true
                     setPackActionsEnabled(false)
@@ -279,7 +284,11 @@ internal class ExtLanguagesSection(
                             postUi {
                                 SettingsFeedbackGuard.showToast(
                                     activity,
-                                    if (ok) "已移除日文漢字詞庫（自動退回純假名模式）" else "移除失敗",
+                                    if (ok) {
+                                        AppI18n.t("ext.mozc.rm_ok", "已移除日文漢字詞庫（自動退回純假名模式）")
+                                    } else {
+                                        AppI18n.t("ext.mozc.rm_fail", "移除失敗")
+                                    },
                                     Toast.LENGTH_SHORT,
                                 )
                                 refreshPackStatus()
@@ -292,7 +301,7 @@ internal class ExtLanguagesSection(
                         }
                     }
                 }
-                .setNegativeButton("取消", null)
+                .setNegativeButton(AppI18n.t("common.cancel", "取消"), null)
                 .create()
         }
     }
@@ -301,7 +310,7 @@ internal class ExtLanguagesSection(
         if (packOpBusy) return
         packOpBusy = true
         setPackActionsEnabled(false)
-        jaPackStatusTv?.text = "正在核驗 Ed25519 + ML-DSA-65 官方清單…"
+        jaPackStatusTv?.text = AppI18n.t("ext.mozc.checking", "正在核驗 Ed25519 + ML-DSA-65 官方清單…")
         networkExecutor.execute {
             try {
                 val res = ManifestUpdater.fetchAndInspectManifest(
@@ -319,7 +328,7 @@ internal class ExtLanguagesSection(
                     it.langId == "ja_romaji" && it.dictKind == FkDictKind.JA_KANJI
                 }
                 if (entry == null) {
-                    val msg = "官方清單目前尚未發布日文漢字詞庫，可先使用純假名或本機匯入 .fkdict。"
+                    val msg = AppI18n.t("ext.mozc.not_pub", "官方清單目前尚未發布日文漢字詞庫，可先使用純假名或本機匯入 .fkdict。")
                     postUi {
                         jaPackStatusTv?.text = msg
                         SettingsFeedbackGuard.showToast(activity, msg, Toast.LENGTH_LONG)
@@ -327,11 +336,11 @@ internal class ExtLanguagesSection(
                     return@execute
                 }
                 postUi {
-                    jaPackStatusTv?.text = "正在下載並執行 SHA-512 + BLAKE3-512 雙雜湊驗證…"
+                    jaPackStatusTv?.text = AppI18n.t("ext.mozc.verifying", "正在下載並執行 SHA-512 + BLAKE3-512 雙雜湊驗證…")
                 }
                 val tmp = ManifestUpdater.downloadAndVerifyLangPack(activity, entry)
                 if (tmp == null) {
-                    val msg = "日文漢字詞庫下載或雙雜湊校驗失敗，已自動捨棄暫存檔。"
+                    val msg = AppI18n.t("ext.mozc.dl_fail", "日文漢字詞庫下載或雙雜湊校驗失敗，已自動捨棄暫存檔。")
                     postUi {
                         jaPackStatusTv?.text = msg
                         SettingsFeedbackGuard.showToast(activity, msg, Toast.LENGTH_LONG)
@@ -465,13 +474,19 @@ internal class ExtLanguagesSection(
                 .firstOrNull { it.targetName == OverlayPackStore.LANG_JA_KANJI_NAME }
             postUi {
                 if (jaPack == null) {
-                    jaPackStatusTv?.text = "尚未安裝，日文（羅馬字與 12 鍵滑動）目前以純平／片假名運作。"
+                    jaPackStatusTv?.text = AppI18n.t("ext.mozc.not_installed", "尚未安裝，日文（羅馬字與 12 鍵滑動）目前以純平／片假名運作。")
                     jaRollbackBtn?.visibility = android.view.View.GONE
                     jaRemoveBtn?.visibility = android.view.View.GONE
                 } else {
                     val mb = jaPack.sizeBytes / (1024.0 * 1024.0)
                     val mbText = "%.2f".format(mb)
-                    jaPackStatusTv?.text = "已安裝（${jaPack.entryCount} 筆讀音 · $mbText MB · ${jaPack.licenseLabel}）"
+                    jaPackStatusTv?.text = AppI18n.tf(
+                        "ext.mozc.installed",
+                        "已安裝（{entries} 筆讀音 · {mb} MB · {lic}）",
+                        "entries" to jaPack.entryCount,
+                        "mb" to mbText,
+                        "lic" to jaPack.licenseLabel,
+                    )
                     jaRollbackBtn?.visibility = if (jaPack.hasPrevious) android.view.View.VISIBLE else android.view.View.GONE
                     jaRemoveBtn?.visibility = android.view.View.VISIBLE
                 }
@@ -497,7 +512,7 @@ internal class ExtLanguagesSection(
             gravity = Gravity.CENTER_VERTICAL
         }
         val titleTv = TextView(activity).apply {
-            text = "長按未放開快選膠囊（最多 5 個語系）"
+            text = AppI18n.t("ext.cap.title", "長按未放開快選膠囊（最多 5 個語系）")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             typeface = Typeface.DEFAULT_BOLD
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -510,7 +525,7 @@ internal class ExtLanguagesSection(
         hdrRow.addView(titleTv)
         hdrRow.addView(countTv)
         val descTv = TextView(activity).apply {
-            text = "勾選第 3 語系後生效；預設為繁中、簡中、En，可自行加入最多 5 個常駐快選。"
+            text = AppI18n.t("ext.cap.desc", "勾選第 3 語系後生效；預設為繁中、簡中、En，可自行加入最多 5 個常駐快選。")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             setPadding(0, dp(3f), 0, dp(6f))
         }
@@ -542,7 +557,12 @@ internal class ExtLanguagesSection(
         val enabledIds = ExtLanguageCatalog.parseEnabledIds(prefs.enabledExtLangsCsv)
         val availableIds = ExtLanguageCatalog.availableQuickCapsuleIds(enabledIds)
         val selectedIds = ExtLanguageCatalog.parseQuickCapsuleIds(prefs.quickLangCapsuleCsv, enabledIds)
-        capsuleCountTv?.text = "已選 ${selectedIds.size} / ${ExtLanguageCatalog.MAX_QUICK_CAPSULE_ITEMS}"
+        capsuleCountTv?.text = AppI18n.tf(
+            "ext.cap.count",
+            "已選 {count} / {max}",
+            "count" to selectedIds.size,
+            "max" to ExtLanguageCatalog.MAX_QUICK_CAPSULE_ITEMS,
+        )
         val palette = latestPalette
         val sig = "$availableIds|$selectedIds|${palette?.accentBg ?: 0}"
         if (sig == lastCapsuleSignature) return
@@ -607,13 +627,17 @@ internal class ExtLanguagesSection(
         val currentSelected = ExtLanguageCatalog.parseQuickCapsuleIds(currentPrefs.quickLangCapsuleCsv, enabledIds)
         if (id in currentSelected) {
             if (currentSelected.size <= 1) {
-                SettingsFeedbackGuard.showToast(activity, "至少保留 1 個快選語系", Toast.LENGTH_SHORT)
+                SettingsFeedbackGuard.showToast(activity, AppI18n.t("ext.cap.min_one", "至少保留 1 個快選語系"), Toast.LENGTH_SHORT)
                 return
             }
         } else if (currentSelected.size >= ExtLanguageCatalog.MAX_QUICK_CAPSULE_ITEMS) {
             SettingsFeedbackGuard.showToast(
                 activity,
-                "長按快選膠囊最多選擇 ${ExtLanguageCatalog.MAX_QUICK_CAPSULE_ITEMS} 個語系",
+                AppI18n.tf(
+                    "ext.cap.max_err",
+                    "長按快選膠囊最多選擇 {max} 個語系",
+                    "max" to ExtLanguageCatalog.MAX_QUICK_CAPSULE_ITEMS,
+                ),
                 Toast.LENGTH_SHORT,
             )
             return

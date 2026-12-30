@@ -14,6 +14,8 @@ import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import com.keyboardwander.ipc.AppI18n
+import com.keyboardwander.ipc.AppLocaleResolver
 import com.keyboardwander.ipc.ImeThemePalette
 
 /**
@@ -26,6 +28,23 @@ object OfficialLinks {
     const val TERMS_URL = "https://keyboardwander.kiliancraft.com/terms"
     const val GITHUB_ISSUES_URL = "https://github.com/galaxy-luke/keyboardwander/issues"
     const val SUPPORT_EMAIL = "keyboardwander@kiliancraft.com"
+
+    private fun prefixFor(slug: String): String {
+        val norm = AppLocaleResolver.metaOf(slug).slug
+        return if (norm == AppLocaleResolver.DEFAULT_ZH_TW) "" else "/$norm"
+    }
+
+    fun localizedWebsiteUrl(slug: String = AppI18n.activeSlug): String =
+        if (prefixFor(slug).isEmpty()) WEBSITE_URL else "$WEBSITE_URL${prefixFor(slug)}/"
+
+    fun localizedContactUrl(slug: String = AppI18n.activeSlug): String =
+        if (prefixFor(slug).isEmpty()) CONTACT_URL else "$WEBSITE_URL${prefixFor(slug)}/#contact"
+
+    fun localizedPrivacyUrl(slug: String = AppI18n.activeSlug): String =
+        "$WEBSITE_URL${prefixFor(slug)}/privacy"
+
+    fun localizedTermsUrl(slug: String = AppI18n.activeSlug): String =
+        "$WEBSITE_URL${prefixFor(slug)}/terms"
 }
 
 /**
@@ -42,7 +61,7 @@ internal fun openExternalBrowserUrl(
     }.onFailure {
         SettingsFeedbackGuard.showToast(
             activity,
-            "找不到可用的瀏覽器，請手動前往：$fallbackLabel",
+            AppI18n.tf("official.no_browser", "找不到可用的瀏覽器，請手動前往：{url}", "url" to fallbackLabel),
             Toast.LENGTH_LONG,
         )
     }
@@ -72,38 +91,38 @@ internal class OfficialLinksSection(
             }
         }
         val titleTv = TextView(activity).apply {
-            text = "鍵盤漫遊官方網站 ＆ 問題回報"
+            text = AppI18n.t("official.title", "鍵盤漫遊官方網站 ＆ 問題回報")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
             typeface = Typeface.DEFAULT_BOLD
         }
         val descTv = TextView(activity).apply {
-            text = "檢視完整產品特色、更新公告與抗量子安全白皮書，或前往官網「聯絡我們」留言回報。以下皆透過系統外部瀏覽器開啟，App 不內嵌 WebView，鍵盤本體維持物理零聯網。"
+            text = AppI18n.t("official.desc", "檢視完整產品特色、更新公告與抗量子安全白皮書，或前往官網「聯絡我們」留言回報。以下皆透過系統外部瀏覽器開啟，App 不內嵌 WebView，鍵盤本體維持物理零聯網。")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f)
             setLineSpacing(dp(2f).toFloat(), 1f)
             setPadding(0, dp(4f), 0, dp(12f))
         }
         val websitePrimaryBtn = TextView(activity).apply {
-            text = "開啟鍵盤漫遊官方網站 ↗"
+            text = AppI18n.t("official.btn_website", "開啟鍵盤漫遊官方網站 ↗")
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.8f)
             typeface = Typeface.DEFAULT_BOLD
             minimumHeight = dp(44f)
             setPadding(dp(14f), dp(10f), dp(14f), dp(10f))
             background = GradientDrawable().apply { cornerRadius = dp(11f).toFloat() }
-            setOnClickListener { openExternalBrowserUrl(activity, OfficialLinks.WEBSITE_URL) }
+            setOnClickListener { openExternalBrowserUrl(activity, OfficialLinks.localizedWebsiteUrl()) }
         }
         val contactSecondaryBtn = TextView(activity).apply {
-            text = "前往官網「聯絡我們」回報問題 ↗"
+            text = AppI18n.t("official.btn_contact", "前往官網「聯絡我們」回報問題 ↗")
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
             minimumHeight = dp(42f)
             setPadding(dp(14f), dp(9f), dp(14f), dp(9f))
             background = GradientDrawable().apply { cornerRadius = dp(11f).toFloat() }
-            setOnClickListener { openExternalBrowserUrl(activity, OfficialLinks.CONTACT_URL) }
+            setOnClickListener { openExternalBrowserUrl(activity, OfficialLinks.localizedContactUrl()) }
         }
         val githubSecondaryBtn = TextView(activity).apply {
-            text = "前往 GitHub Issues 問題追蹤 ↗"
+            text = AppI18n.t("official.btn_github", "前往 GitHub Issues 問題追蹤 ↗")
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
@@ -149,7 +168,7 @@ internal class OfficialLinksSection(
             }
         }
         val infoTitle = TextView(activity).apply {
-            text = "官方聯絡資訊 ＆ 隱私條款"
+            text = AppI18n.t("official.info_title", "官方聯絡資訊 ＆ 隱私條款")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
             typeface = Typeface.DEFAULT_BOLD
         }
@@ -162,16 +181,20 @@ internal class OfficialLinksSection(
             (pkgInfo?.versionCode ?: 0).toLong()
         }
         val metaTv = TextView(activity).apply {
-            text = "目前版本：v$versionName ($versionCode)\n" +
-                "官方網站：${OfficialLinks.WEBSITE_URL}\n" +
-                "客服信箱：${OfficialLinks.SUPPORT_EMAIL}\n" +
-                "提示：回報異常時可先至「進階 → 抗量子雙簽章更新核驗 ＆ 零個資回報」一鍵複製零個資診斷 JSON。"
+            text = AppI18n.tf(
+                "official.meta",
+                "目前版本：v{ver} ({code})\n官方網站：{site}\n客服信箱：{email}\n提示：回報異常時可先至「進階 → 抗量子雙簽章更新核驗 ＆ 零個資回報」一鍵複製零個資診斷 JSON。",
+                "ver" to versionName,
+                "code" to versionCode,
+                "site" to OfficialLinks.localizedWebsiteUrl(),
+                "email" to OfficialLinks.SUPPORT_EMAIL,
+            )
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setLineSpacing(dp(2.5f).toFloat(), 1f)
             setPadding(0, dp(6f), 0, dp(10f))
         }
         val copyEmailBtn = TextView(activity).apply {
-            text = "複製客服信箱（${OfficialLinks.SUPPORT_EMAIL}）"
+            text = AppI18n.tf("official.copy_email", "複製客服信箱（{email}）", "email" to OfficialLinks.SUPPORT_EMAIL)
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             typeface = Typeface.DEFAULT_BOLD
@@ -183,7 +206,7 @@ internal class OfficialLinksSection(
                 cm?.setPrimaryClip(ClipData.newPlainText("Keyboard-Wander Support Email", OfficialLinks.SUPPORT_EMAIL))
                 SettingsFeedbackGuard.showToast(
                     activity,
-                    "已複製客服信箱：${OfficialLinks.SUPPORT_EMAIL}",
+                    AppI18n.tf("official.copied_email", "已複製客服信箱：{email}", "email" to OfficialLinks.SUPPORT_EMAIL),
                     Toast.LENGTH_SHORT,
                 )
             }
@@ -194,22 +217,22 @@ internal class OfficialLinksSection(
             setPadding(0, dp(10f), 0, dp(2f))
         }
         val privacyLink = TextView(activity).apply {
-            text = "隱私權政策 ↗"
+            text = AppI18n.t("official.privacy_link", "隱私權政策 ↗")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(10f), dp(4f), dp(10f), dp(4f))
-            setOnClickListener { openExternalBrowserUrl(activity, OfficialLinks.PRIVACY_URL) }
+            setOnClickListener { openExternalBrowserUrl(activity, OfficialLinks.localizedPrivacyUrl()) }
         }
         val legalDot = TextView(activity).apply {
             text = "·"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
         }
         val termsLink = TextView(activity).apply {
-            text = "使用條款與授權 ↗"
+            text = AppI18n.t("official.terms_link", "使用條款與授權 ↗")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(10f), dp(4f), dp(10f), dp(4f))
-            setOnClickListener { openExternalBrowserUrl(activity, OfficialLinks.TERMS_URL) }
+            setOnClickListener { openExternalBrowserUrl(activity, OfficialLinks.localizedTermsUrl()) }
         }
         legalRow.addView(privacyLink)
         legalRow.addView(legalDot)

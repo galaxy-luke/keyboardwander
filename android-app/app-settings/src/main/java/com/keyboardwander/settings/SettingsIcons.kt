@@ -31,6 +31,7 @@ internal enum class SettingsIcon {
     CLOSE,
     SPARKLE,
     COMPASS,
+    GLOBE,
 }
 
 /**
@@ -311,6 +312,13 @@ internal class SettingsIconDrawable(
                 out.lineTo(7.8f, 16.2f)
                 out.lineTo(9.9f, 9.9f)
                 out.close()
+            }
+            SettingsIcon.GLOBE -> {
+                out.addCircle(12f, 12f, 9f, Path.Direction.CW)
+                out.addOval(RectF(8f, 3f, 16f, 21f), Path.Direction.CW)
+                out.moveTo(3f, 12f); out.lineTo(21f, 12f)
+                out.moveTo(4.6f, 7.8f); out.quadTo(12f, 9.6f, 19.4f, 7.8f)
+                out.moveTo(4.6f, 16.2f); out.quadTo(12f, 14.4f, 19.4f, 16.2f)
             }
         }
     }

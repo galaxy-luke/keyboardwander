@@ -1,5 +1,6 @@
 package com.keyboardwander.settings
 
+import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.KeyboardWanderPrefs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -193,6 +194,35 @@ class SettingsSearchCatalogTest {
             "已開 2 語",
             SettingsSearchCatalog.extLanguagesBadge(defaultPrefs.copy(enabledExtLangsCsv = "ja_romaji,de_de")),
         )
+
+        // App UI language badge & localized catalog via AppI18n
+        assertEquals("系統 · 繁中", SettingsSearchCatalog.appUiLangBadge(defaultPrefs))
+        assertEquals("EN", SettingsSearchCatalog.appUiLangBadge(defaultPrefs.copy(appUiLang = "en")))
+        try {
+            AppI18n.installForTest(
+                slug = "en",
+                entries = mapOf(
+                    "search.cat.typing.title" to "Lang & Typing",
+                    "search.badge.lang_system" to "Sys · {chip}",
+                ),
+            )
+            assertEquals("Lang & Typing", SettingsSearchCatalog.categoryById("typing_zh_en")?.title)
+            assertEquals("Sys · EN", SettingsSearchCatalog.appUiLangBadge(defaultPrefs))
+        } finally {
+            AppI18n.resetForTest()
+        }
+    }
+
+    @Test
+    fun appLanguageBranchIsTopOfTypingCategoryAndDirectAction() {
+        val typingCat = SettingsSearchCatalog.categoryById("typing_zh_en")
+        assertNotNull(typingCat)
+        val firstBranch = typingCat!!.branches.first()
+        assertEquals("br_app_ui_lang", firstBranch.id)
+        assertEquals(
+            SettingsSearchTarget.DirectAction(SettingsSearchCatalog.ACTION_APP_LANGUAGE),
+            firstBranch.directTarget,
+        )
     }
 
     @Test
@@ -290,7 +320,8 @@ class SettingsSearchCatalogTest {
                 assertTrue(
                     "Unknown DirectAction: ${target.actionId}",
                     target.actionId == SettingsSearchCatalog.ACTION_LIVE_RESIZE ||
-                        target.actionId == SettingsSearchCatalog.ACTION_ONBOARDING_WIZARD,
+                        target.actionId == SettingsSearchCatalog.ACTION_ONBOARDING_WIZARD ||
+                        target.actionId == SettingsSearchCatalog.ACTION_APP_LANGUAGE,
                 )
             }
         }

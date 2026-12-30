@@ -1,5 +1,7 @@
 package com.keyboardwander.settings
 
+import com.keyboardwander.ipc.AppI18n
+import com.keyboardwander.ipc.ExtLanguageCatalog
 import com.keyboardwander.ipc.ImeThemePalette
 import com.keyboardwander.ipc.KeyboardWanderPrefs
 import com.keyboardwander.ipc.ThemeCatalog
@@ -26,7 +28,9 @@ data class VoiceAvailability(
 enum class HeightTier(val percent: Int, val label: String) {
     LOW(88, "偏低"),
     STANDARD(100, "標準"),
-    HIGH(116, "偏高"),
+    HIGH(116, "偏高");
+
+    fun localizedLabel(): String = AppI18n.t("basic.tier.height.${name.lowercase()}", label)
 }
 
 enum class FontTier(
@@ -36,7 +40,9 @@ enum class FontTier(
 ) {
     STANDARD(100, 20, "標準"),
     LARGE(115, 24, "大字"),
-    EXTRA_LARGE(130, 28, "最大"),
+    EXTRA_LARGE(130, 28, "最大");
+
+    fun localizedLabel(): String = AppI18n.t("basic.tier.font.${name.lowercase()}", label)
 }
 
 enum class VoiceSource {
@@ -55,7 +61,9 @@ enum class HapticTier(
     LIGHT("輕觸", true, 8, 35, KeyboardWanderPrefs.HAPTIC_WAVE_CRISP),
     CRISP("清脆", true, 14, 65, KeyboardWanderPrefs.HAPTIC_WAVE_CRISP),
     FIRM("紮實", true, 22, 90, KeyboardWanderPrefs.HAPTIC_WAVE_CRISP),
-    TACTILE("段落", true, 16, 75, KeyboardWanderPrefs.HAPTIC_WAVE_TACTILE_DUAL),
+    TACTILE("段落", true, 16, 75, KeyboardWanderPrefs.HAPTIC_WAVE_TACTILE_DUAL);
+
+    fun localizedLabel(): String = AppI18n.t("basic.tier.haptic.${name.lowercase()}", label)
 }
 
 enum class SoundTier(
@@ -68,7 +76,9 @@ enum class SoundTier(
     SOFT("柔音", true, KeyboardWanderPrefs.SOUND_PROFILE_SOFT_TAP),
     RED("紅軸", true, KeyboardWanderPrefs.SOUND_PROFILE_MECH_RED),
     BROWN("茶軸", true, KeyboardWanderPrefs.SOUND_PROFILE_MECH_BROWN),
-    BLUE("青軸", true, KeyboardWanderPrefs.SOUND_PROFILE_MECH_BLUE),
+    BLUE("青軸", true, KeyboardWanderPrefs.SOUND_PROFILE_MECH_BLUE);
+
+    fun localizedLabel(): String = AppI18n.t("basic.tier.sound.${name.lowercase()}", label)
 }
 
 data class AdvancedThemePreview(
@@ -150,6 +160,7 @@ sealed interface BasicAction {
     data class SelectSoundTier(val tier: SoundTier) : BasicAction
     data class SelectVoiceSource(val source: VoiceSource) : BasicAction
     data class SelectOfflineVoicePack(val mode: Int) : BasicAction
+    data class EnableExtLanguage(val extLangId: String) : BasicAction
 }
 
 /**
@@ -206,14 +217,14 @@ object BasicSettingsProjection {
     val BASIC_TRANSLATE_LANGS: Set<String> = setOf("zh", "en", "ja", "ko")
 
     fun zhModeDisplayName(mode: Int): String = when (mode) {
-        KeyboardWanderPrefs.ZH_MODE_DAQIAN_41 -> "標準大千 41 鍵"
-        KeyboardWanderPrefs.ZH_MODE_ZHUYIN_3X4 -> "九宮格注音 3×4"
-        KeyboardWanderPrefs.ZH_MODE_STROKE -> "五筆畫"
-        KeyboardWanderPrefs.ZH_MODE_PINYIN_FULL -> "漢語全拼"
-        KeyboardWanderPrefs.ZH_MODE_PINYIN_DOUBLE -> "雙拼 26 鍵"
-        KeyboardWanderPrefs.ZH_MODE_ZHUYIN_ETEN26 -> "倚天 26 鍵"
-        KeyboardWanderPrefs.ZH_MODE_ZHUYIN_HSU26 -> "許氏 26 鍵"
-        else -> "標準大千 41 鍵"
+        KeyboardWanderPrefs.ZH_MODE_DAQIAN_41 -> AppI18n.t("zh.mode.daqian41", "標準大千 41 鍵")
+        KeyboardWanderPrefs.ZH_MODE_ZHUYIN_3X4 -> AppI18n.t("zh.mode.zhuyin3x4", "九宮格注音 3×4")
+        KeyboardWanderPrefs.ZH_MODE_STROKE -> AppI18n.t("zh.mode.stroke", "五筆畫")
+        KeyboardWanderPrefs.ZH_MODE_PINYIN_FULL -> AppI18n.t("zh.mode.pinyin_full", "漢語全拼")
+        KeyboardWanderPrefs.ZH_MODE_PINYIN_DOUBLE -> AppI18n.t("zh.mode.pinyin_double", "雙拼 26 鍵")
+        KeyboardWanderPrefs.ZH_MODE_ZHUYIN_ETEN26 -> AppI18n.t("zh.mode.eten26", "倚天 26 鍵")
+        KeyboardWanderPrefs.ZH_MODE_ZHUYIN_HSU26 -> AppI18n.t("zh.mode.hsu26", "許氏 26 鍵")
+        else -> AppI18n.t("zh.mode.daqian41", "標準大千 41 鍵")
     }
 
     fun project(
@@ -227,7 +238,7 @@ object BasicSettingsProjection {
         val isBasicZhMode = prefs.zhInputMode in BASIC_ZH_MODES
         val selectedBasicZhMode = if (isBasicZhMode) prefs.zhInputMode else null
         val zhModeAdvancedBadge = if (prefs.zhInputMode in ADVANCED_ZH_MODES) {
-            "進階模式：${zhModeDisplayName(prefs.zhInputMode)}"
+            AppI18n.tf("basic.badge.zh_adv", "進階模式：{mode}", "mode" to zhModeDisplayName(prefs.zhInputMode))
         } else {
             null
         }
@@ -237,10 +248,11 @@ object BasicSettingsProjection {
         val isFeatured = prefs.themeId in ThemeCatalog.FEATURED_THEME_IDS
         val advancedThemePreview = if (!isFollowSystem && !isFeatured) {
             ThemeCatalog.findById(prefs.themeId)?.let { palette ->
+                val locName = ThemeCatalog.localizedName(palette)
                 AdvancedThemePreview(
                     themeId = palette.id,
-                    displayName = palette.displayName,
-                    badgeText = "目前使用：${palette.displayName}",
+                    displayName = locName,
+                    badgeText = AppI18n.tf("basic.badge.theme_cur", "目前使用：{name}", "name" to locName),
                     palette = palette,
                     swatchColors = listOf(palette.imeBg, palette.keyBg, palette.accentBg),
                 )
@@ -252,7 +264,7 @@ object BasicSettingsProjection {
         // Card 3
         val selectedHeightTier = HeightTier.entries.firstOrNull { it.percent == prefs.heightPercent }
         val heightCustomBadge = if (selectedHeightTier == null) {
-            "進階自訂（${prefs.heightPercent}%）"
+            AppI18n.tf("basic.badge.height_custom", "進階自訂（{pct}%）", "pct" to prefs.heightPercent)
         } else {
             null
         }
@@ -694,7 +706,53 @@ object BasicSettingsProjection {
                 voiceAvailability = voiceAvailability,
                 targetMode = action.mode,
             )
+
+            is BasicAction.EnableExtLanguage -> handleEnableExtLanguage(
+                prefs = prefs,
+                safePreferredOffline = safePreferredOffline,
+                extLangId = action.extLangId,
+            )
         }
+    }
+
+    private fun handleEnableExtLanguage(
+        prefs: KeyboardWanderPrefs,
+        safePreferredOffline: Int,
+        extLangId: String,
+    ): ProjectionMutation {
+        if (!ExtLanguageCatalog.isValidId(extLangId)) {
+            return noOp(safePreferredOffline, blockedMessage = AppI18n.t("basic.err_invalid_lang", "不支援的鍵盤語系"))
+        }
+        val prevEnabledCsv = prefs.enabledExtLangsCsv
+        val prevCapsuleCsv = prefs.quickLangCapsuleCsv
+        val enabledIds = ExtLanguageCatalog.parseEnabledIds(prevEnabledCsv).toMutableList()
+        if (extLangId in enabledIds) {
+            return noOp(safePreferredOffline, blockedMessage = null)
+        }
+        enabledIds.add(extLangId)
+        val nextEnabledCsv = enabledIds.joinToString(",")
+        val capsuleIds = ExtLanguageCatalog.parseQuickCapsuleIds(prevCapsuleCsv, enabledIds).toMutableList()
+        if (extLangId !in capsuleIds && capsuleIds.size < ExtLanguageCatalog.MAX_QUICK_CAPSULE_ITEMS) {
+            capsuleIds.add(extLangId)
+        }
+        val nextCapsuleCsv = ExtLanguageCatalog.sanitizeQuickCapsuleCsv(capsuleIds.joinToString(","), enabledIds)
+        val displayName = ExtLanguageCatalog.entryOf(extLangId)?.displayName ?: extLangId
+        return ProjectionMutation(
+            applyToPrefs = { cur ->
+                cur.copy(
+                    enabledExtLangsCsv = nextEnabledCsv,
+                    quickLangCapsuleCsv = nextCapsuleCsv,
+                )
+            },
+            revertPrefs = { cur ->
+                cur.copy(
+                    enabledExtLangsCsv = prevEnabledCsv,
+                    quickLangCapsuleCsv = prevCapsuleCsv,
+                )
+            },
+            nextPreferredOfflineVoiceMode = safePreferredOffline,
+            undoLabel = AppI18n.tf("basic.lang_enabled_undo", "已啟用 {lang} 鍵盤", "lang" to displayName),
+        )
     }
 
     private fun handleVoiceSourceAction(

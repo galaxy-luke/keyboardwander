@@ -68,7 +68,13 @@ object Japanese12KeyLayout {
         ),
         // Row 3
         listOf(
-            ExtKeyCell(label = "123", kind = ExtKeyKind.SYMBOLS, weight = 1.05f, isFunctional = true),
+            ExtKeyCell(
+                label = "゛゜小",
+                kind = ExtKeyKind.CHAR,
+                code = JapaneseKanaComposer.DAKUTEN_CYCLE_CODE,
+                weight = 1.05f,
+                isFunctional = true,
+            ),
             flickKana("ま", "み", "む", "め", "も", "みむめも"),
             flickKana("や", "（", "ゆ", "）", "よ", "ゆよ"),
             flickKana("ら", "り", "る", "れ", "ろ", "りるれろ"),
@@ -77,13 +83,7 @@ object Japanese12KeyLayout {
         // Row 4
         listOf(
             ExtKeyCell(label = "あ/中", kind = ExtKeyKind.MODE_TOGGLE, weight = 1.05f, isFunctional = true),
-            ExtKeyCell(
-                label = "゛゜小",
-                kind = ExtKeyKind.CHAR,
-                code = JapaneseKanaComposer.DAKUTEN_CYCLE_CODE,
-                weight = 1.20f,
-                isFunctional = true,
-            ),
+            ExtKeyCell(label = "123", kind = ExtKeyKind.SYMBOLS, weight = 1.20f, isFunctional = true),
             flickKana("わ", "を", "ん", "ー", "〜", "をんー"),
             flickKana("。", "、", "？", "！", "…", "、?!"),
             ExtKeyCell(

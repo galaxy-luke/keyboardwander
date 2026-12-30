@@ -160,33 +160,33 @@ object OfflineModelRegistry {
     }
 
     fun engineDisplayName(engineMode: Int): String = when (engineMode) {
-        KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC -> "X-ASR 中英主力包 (~168 MB)"
-        KeyboardWanderPrefs.VOICE_FIRERED_CTC -> "Qwen3-ASR 旗艦多語包 (~941 MB)"
-        KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM -> "系統／Google 線上語音服務（由用戶自主開啟）"
-        else -> "X-ASR 中英主力包 (~168 MB)"
+        KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC -> AppI18n.t("voice.engine.mid_full", "X-ASR 中英主力包 (~168 MB)")
+        KeyboardWanderPrefs.VOICE_FIRERED_CTC -> AppI18n.t("voice.engine.high_full", "Qwen3-ASR 旗艦多語包 (~941 MB)")
+        KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM -> AppI18n.t("voice.engine.sys_full", "系統／Google 線上語音服務（由用戶自主開啟）")
+        else -> AppI18n.t("voice.engine.mid_full", "X-ASR 中英主力包 (~168 MB)")
     }
 
     /** Compact pill badge label shared across IME quick-switch confirmation UI. */
     fun engineShortLabel(engineMode: Int): String = when (engineMode) {
-        KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC -> "離線·中階"
-        KeyboardWanderPrefs.VOICE_FIRERED_CTC -> "離線·旗艦"
+        KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC -> AppI18n.t("voice.engine.mid_short", "離線·中階")
+        KeyboardWanderPrefs.VOICE_FIRERED_CTC -> AppI18n.t("voice.engine.high_short", "離線·旗艦")
         KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM -> "Google"
-        else -> "離線·中階"
+        else -> AppI18n.t("voice.engine.mid_short", "離線·中階")
     }
 
     /** Ultra-compact pill label for narrow IME VoiceBarView so status text stays readable on 360dp phones. */
     fun engineBarPillLabel(engineMode: Int): String = when (engineMode) {
-        KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC -> "中階"
-        KeyboardWanderPrefs.VOICE_FIRERED_CTC -> "旗艦"
+        KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC -> AppI18n.t("voice.engine.mid_pill", "中階")
+        KeyboardWanderPrefs.VOICE_FIRERED_CTC -> AppI18n.t("voice.engine.high_pill", "旗艦")
         KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM -> "Google"
-        else -> "中階"
+        else -> AppI18n.t("voice.engine.mid_pill", "中階")
     }
 
     /** Explicit user-facing engine label shown on confirm buttons and active-state banners. */
     fun engineConfirmLabel(engineMode: Int): String = when (engineMode) {
-        KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC -> "離線語音（X-ASR 中英主力）"
-        KeyboardWanderPrefs.VOICE_FIRERED_CTC -> "離線語音（Qwen3-ASR 旗艦多語）"
-        KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM -> "Google 系統語音"
-        else -> "離線語音（X-ASR 中英主力）"
+        KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC -> AppI18n.t("voice.engine.mid_confirm", "離線語音（X-ASR 中英主力）")
+        KeyboardWanderPrefs.VOICE_FIRERED_CTC -> AppI18n.t("voice.engine.high_confirm", "離線語音（Qwen3-ASR 旗艦多語）")
+        KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM -> AppI18n.t("voice.engine.sys_confirm", "Google 系統語音")
+        else -> AppI18n.t("voice.engine.mid_confirm", "離線語音（X-ASR 中英主力）")
     }
 }

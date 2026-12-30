@@ -14,6 +14,7 @@ import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.DevTouchLabContract
 import com.keyboardwander.ipc.KeyboardWanderPrefs
 import com.keyboardwander.ipc.ImeThemePalette
@@ -1744,7 +1745,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 row2Bottom,
                 chipR,
                 stampClose,
-                "取消",
+                AppI18n.t("common.cancel", "取消"),
                 selected = (quickFlickDir == FlickDir.NONE),
                 isSinglePill = false,
             )

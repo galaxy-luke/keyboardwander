@@ -271,4 +271,13 @@ object ExtLanguageCatalog {
 
     fun sanitizeActiveId(activeId: String?, enabledIds: List<String>): String =
         activeId?.trim()?.takeIf { it in enabledIds }.orEmpty()
+
+    fun localizedDisplayName(entry: LangEntry): String =
+        AppI18n.t("ext.name.${entry.id}", entry.displayName)
+
+    fun localizedScriptSummary(entry: LangEntry): String =
+        AppI18n.t("ext.desc.${entry.id}", entry.scriptSummary)
+
+    fun localizedQuickCapsuleLabel(id: String): String? =
+        quickCapsuleLabelOf(id)?.let { AppI18n.t("ext.cap.$id", it) }
 }

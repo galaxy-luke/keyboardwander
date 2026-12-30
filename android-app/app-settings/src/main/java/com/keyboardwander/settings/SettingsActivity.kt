@@ -41,6 +41,8 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import com.keyboardwander.ipc.AppI18n
+import com.keyboardwander.ipc.AppLocaleResolver
 import com.keyboardwander.ipc.EmailHistoryStore
 import com.keyboardwander.ipc.EncryptedUserDb
 import com.keyboardwander.ipc.ImeThemePalette
@@ -175,6 +177,7 @@ class SettingsActivity : Activity() {
     private var lastAppliedSponsorPalette: ImeThemePalette? = null
 
     private var prefs: KeyboardWanderPrefs = KeyboardWanderPrefs()
+    private var inflatedUiSlug: String = AppLocaleResolver.DEFAULT_ZH_TW
     private var mutationSeq: Long = 0L
 
     private lateinit var mainFrame: FrameLayout
@@ -290,6 +293,8 @@ class SettingsActivity : Activity() {
             screenOffReceiverRegistered = true
         }
         prefs = KeyboardWanderPrefs.load(this)
+        AppI18n.init(this, prefs.appUiLang)
+        inflatedUiSlug = AppI18n.activeSlug
         if (KeyboardWanderPrefs.isOfflineVoiceMode(prefs.voiceEngineMode)) {
             uiStore.writePreferredOfflineVoiceMode(prefs.voiceEngineMode)
         }
@@ -413,6 +418,7 @@ class SettingsActivity : Activity() {
                     unregisterSearchBackCallback()
                 }
             },
+            onOpenAppLanguagePicker = { showAppLanguagePickerDialog() },
         ).also { it.attachTo(mainFrame) }
 
         shellThemeAppliers.add { p ->
@@ -580,6 +586,15 @@ class SettingsActivity : Activity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        val effectiveSlug = AppLocaleResolver.resolveEffectiveSlug(
+            prefs.appUiLang,
+            AppLocaleResolver.detectSystemLocales(this),
+        )
+        if (effectiveSlug != inflatedUiSlug) {
+            AppI18n.init(this, prefs.appUiLang)
+            recreate()
+            return
+        }
         if (prefs.themeId == ThemeCatalog.SYSTEM_AUTO_ID) {
             applyThemeToActivity(ThemeCatalog.resolve(prefs.themeId, isSystemDarkMode()))
         }
@@ -625,6 +640,15 @@ class SettingsActivity : Activity() {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 if (resumeSeq == mutationSeq) {
                     prefs = loaded
+                    val effectiveSlug = AppLocaleResolver.resolveEffectiveSlug(
+                        loaded.appUiLang,
+                        AppLocaleResolver.detectSystemLocales(this@SettingsActivity),
+                    )
+                    if (effectiveSlug != inflatedUiSlug) {
+                        AppI18n.init(this@SettingsActivity, loaded.appUiLang)
+                        recreate()
+                        return@runOnUiThread
+                    }
                     if (KeyboardWanderPrefs.isOfflineVoiceMode(loaded.voiceEngineMode)) {
                         uiStore.writePreferredOfflineVoiceMode(loaded.voiceEngineMode)
                     }
@@ -848,7 +872,7 @@ class SettingsActivity : Activity() {
 
     private fun startOnboardingVoiceBackgroundDownload(pack: VoiceModelDownloader.Pack): OnboardingVoiceStartResult {
         if (downloadCoordinator.currentState.voice.isBusy) {
-            SettingsFeedbackGuard.showToast(this, "目前已有語音模型正在背景下載中", Toast.LENGTH_SHORT)
+            SettingsFeedbackGuard.showToast(this, AppI18n.t("voice.dl_busy_bg", "目前已有語音模型正在背景下載中"), Toast.LENGTH_SHORT)
             return OnboardingVoiceStartResult.ALREADY_BUSY_OTHER
         }
         if (
@@ -872,7 +896,7 @@ class SettingsActivity : Activity() {
             )
             SettingsFeedbackGuard.showToast(
                 this,
-                "已於背景開始下載 ${pack.displayName}（~${pack.approxMb} MB）",
+                AppI18n.tf("voice.dl_started_bg", "已於背景開始下載 {name}（~{mb} MB）", "name" to pack.displayName, "mb" to pack.approxMb),
                 Toast.LENGTH_SHORT,
             )
             return OnboardingVoiceStartResult.STARTED_BACKGROUND
@@ -1072,7 +1096,7 @@ class SettingsActivity : Activity() {
             ellipsize = TextUtils.TruncateAt.END
         }
         undoActionBtn = TextView(this).apply {
-            text = "復原"
+            text = AppI18n.t("common.undo", "復原")
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
@@ -1212,6 +1236,7 @@ class SettingsActivity : Activity() {
                         onPreviewSound = { previewPrefs ->
                             obtainFeedbackPlayer().previewSound(previewPrefs)
                         },
+                        onOpenAppLanguagePicker = { showAppLanguagePickerDialog() },
                     )
                     basicSection = section
                     tabBasicContainer.addView(section.rootView)
@@ -1397,7 +1422,7 @@ class SettingsActivity : Activity() {
         if (!wizardStep2Ok) {
             Toast.makeText(
                 this,
-                "請先將「鍵盤漫遊」切換為預設鍵盤，即可開啟真實鍵盤四邊拖拉調整。",
+                AppI18n.t("resize.need_default_ime", "請先將「鍵盤漫遊」切換為預設鍵盤，即可開啟真實鍵盤四邊拖拉調整。"),
                 Toast.LENGTH_LONG,
             ).show()
             val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
@@ -1428,7 +1453,7 @@ class SettingsActivity : Activity() {
         if (showLaunchToast) {
             Toast.makeText(
                 this,
-                "已啟動真實鍵盤即時調整！平時在任何 App 也能點工具列調整圖示直接拖拉。",
+                AppI18n.t("resize.started_toast", "已啟動真實鍵盤即時調整！平時在任何 App 也能點工具列調整圖示直接拖拉。"),
                 Toast.LENGTH_SHORT,
             ).show()
         }
@@ -1511,6 +1536,7 @@ class SettingsActivity : Activity() {
                 when (target.actionId) {
                     SettingsSearchCatalog.ACTION_LIVE_RESIZE -> launchLiveKeyboardResize()
                     SettingsSearchCatalog.ACTION_ONBOARDING_WIZARD -> launchOnboardingCardWizard(isAutoFirstTime = false)
+                    SettingsSearchCatalog.ACTION_APP_LANGUAGE -> showAppLanguagePickerDialog()
                 }
             }
             is SettingsSearchTarget.TabPage -> {
@@ -1548,7 +1574,7 @@ class SettingsActivity : Activity() {
     // -------------------------------------------------------------------------
     private fun requestVoicePackDownload(pack: VoiceModelDownloader.Pack, selectOnComplete: Boolean) {
         if (downloadCoordinator.currentState.voice.isBusy) {
-            SettingsFeedbackGuard.showToast(this, "目前已有語音包正在下載中，請稍候或先取消", Toast.LENGTH_SHORT)
+            SettingsFeedbackGuard.showToast(this, AppI18n.t("voice.dl_busy_wait", "目前已有語音包正在下載中，請稍候或先取消"), Toast.LENGTH_SHORT)
             return
         }
         val effectiveSelectOnComplete =
@@ -1557,15 +1583,18 @@ class SettingsActivity : Activity() {
         val sizeHint = "~${pack.approxMb} MB"
         SettingsFeedbackGuard.showDialog(this) {
             AlertDialog.Builder(this)
-                .setTitle("是否允許背景下載？")
+                .setTitle(AppI18n.t("voice.bg_dlg_title", "是否允許背景下載？"))
                 .setMessage(
-                    "即將下載離線語音包：${pack.displayName}（${pack.tierLabel} · $sizeHint）\n" +
-                        "${pack.advantageText}\n\n" +
-                        "全程透過 HTTPS 下載並於本機執行 SHA-512 完整性驗證，下載完成即可 100% 離線語音輸入。\n\n" +
-                        "• 允許背景下載：切回聊天或其他 App 時仍繼續背景下載，並於通知欄顯示即時進度。\n" +
-                        "• 僅在前景下載：不跳通知權限請求，留在目前設定頁面完成下載。",
+                    AppI18n.tf(
+                        "voice.bg_dlg_msg",
+                        "即將下載離線語音包：{name}（{tier} · {size}）\n{adv}\n\n全程透過 HTTPS 下載並於本機執行 SHA-512 完整性驗證，下載完成即可 100% 離線語音輸入。\n\n• 允許背景下載：切回聊天或其他 App 時仍繼續背景下載，並於通知欄顯示即時進度。\n• 僅在前景下載：不跳通知權限請求，留在目前設定頁面完成下載。",
+                        "name" to pack.displayName,
+                        "tier" to pack.tierLabel,
+                        "size" to sizeHint,
+                        "adv" to pack.advantageText,
+                    ),
                 )
-                .setPositiveButton("允許背景下載並開始") { _, _ ->
+                .setPositiveButton(AppI18n.t("voice.bg_dlg_allow", "允許背景下載並開始")) { _, _ ->
                     if (
                         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                         checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -1586,14 +1615,14 @@ class SettingsActivity : Activity() {
                         )
                     }
                 }
-                .setNeutralButton("僅在前景下載") { _, _ ->
+                .setNeutralButton(AppI18n.t("voice.bg_dlg_fg", "僅在前景下載")) { _, _ ->
                     downloadCoordinator.startVoiceDownload(
                         pack = pack,
                         selectOnComplete = effectiveSelectOnComplete,
                         notifyBackgroundProgress = false,
                     )
                 }
-                .setNegativeButton("取消", null)
+                .setNegativeButton(AppI18n.t("common.cancel", "取消"), null)
                 .create()
         }
     }
@@ -1789,29 +1818,61 @@ class SettingsActivity : Activity() {
         }
 
         val wordmark = TextView(this).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(dp(10f), 0, 0, 0)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(dp(8f), 0, dp(6f), 0)
         }
 
-        val shieldIcon = SettingsIconDrawable(SettingsIcon.SHIELD_CHECK, dp(14f), activePalette.candPrimaryText, strokePx)
-        val armorPill = TextView(this).apply {
-            text = "離線裝甲運作中"
-            setCompoundDrawables(shieldIcon, null, null, null)
-            compoundDrawablePadding = dp(5f)
+        val globeIcon = SettingsIconDrawable(SettingsIcon.GLOBE, dp(14f), activePalette.appTextPrimary, strokePx)
+        val langChipBtn = TextView(this).apply {
+            text = AppI18n.activeShortChip()
+            setCompoundDrawables(globeIcon, null, null, null)
+            compoundDrawablePadding = dp(4f)
             gravity = Gravity.CENTER_VERTICAL
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            maxLines = 1
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(dp(10f), dp(6f), dp(11f), dp(6f))
+            setPadding(dp(8f), dp(5f), dp(9f), dp(5f))
+            contentDescription = AppI18n.t("common.lang_choose", "選擇語言 / Language")
+            background = GradientDrawable().apply { cornerRadius = dp(999f).toFloat() }
+            setOnClickListener { showAppLanguagePickerDialog() }
+        }
+
+        val shieldIcon = SettingsIconDrawable(SettingsIcon.SHIELD_CHECK, dp(13f), activePalette.candPrimaryText, strokePx)
+        val armorPill = TextView(this).apply {
+            text = AppI18n.t("app.armor_pill", "離線裝甲運作中")
+            setCompoundDrawables(shieldIcon, null, null, null)
+            compoundDrawablePadding = dp(4f)
+            gravity = Gravity.CENTER_VERTICAL
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(8f), dp(5f), dp(9f), dp(5f))
             background = GradientDrawable().apply { cornerRadius = dp(999f).toFloat() }
         }
 
         shellThemeAppliers.add { p ->
             logoDrawable.setPaletteColors(p.accentBg, p.accentText)
-            val ss = SpannableString("鍵盤漫遊")
-            ss.setSpan(ForegroundColorSpan(p.appTextPrimary), 0, 2, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            ss.setSpan(ForegroundColorSpan(p.accentBg), 2, 4, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            wordmark.text = ss
+            val mark = AppI18n.t("app.wordmark", "鍵盤漫遊")
+            if (mark == "鍵盤漫遊" || mark == "键盘漫游") {
+                val ss = SpannableString(mark)
+                ss.setSpan(ForegroundColorSpan(p.appTextPrimary), 0, 2, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                ss.setSpan(ForegroundColorSpan(p.accentBg), 2, mark.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                wordmark.text = ss
+            } else {
+                wordmark.text = mark
+                wordmark.setTextColor(p.appTextPrimary)
+            }
+
+            globeIcon.setIconColor(p.accentBg)
+            langChipBtn.setTextColor(p.appTextPrimary)
+            (langChipBtn.background as? GradientDrawable)?.apply {
+                setColor(p.appSurface)
+                setStroke(dp(1f), p.appBorder)
+            }
 
             shieldIcon.setIconColor(p.candPrimaryText)
             armorPill.setTextColor(p.candPrimaryText)
@@ -1820,6 +1881,13 @@ class SettingsActivity : Activity() {
 
         bar.addView(logoView, LinearLayout.LayoutParams(dp(34f), dp(34f)))
         bar.addView(wordmark, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        bar.addView(
+            langChipBtn,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { marginEnd = dp(6f) },
+        )
         bar.addView(
             armorPill,
             LinearLayout.LayoutParams(
@@ -1836,6 +1904,129 @@ class SettingsActivity : Activity() {
         )
     }
 
+    private fun showAppLanguagePickerDialog() {
+        if (isFinishing || isDestroyed) return
+        val p = activePalette
+        val currentPref = AppLocaleResolver.sanitizePrefLang(prefs.appUiLang)
+        val detected = AppI18n.detectedSystemMeta(this)
+
+        val scroll = ScrollView(this)
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14f), dp(8f), dp(14f), dp(14f))
+        }
+        scroll.addView(list)
+
+        var dialogRef: AlertDialog? = null
+        fun applySelection(chosenPref: String) {
+            dialogRef?.dismiss()
+            if (chosenPref == currentPref) return
+            val nextEffective = AppLocaleResolver.resolveEffectiveSlug(
+                chosenPref,
+                AppLocaleResolver.detectSystemLocales(this),
+            )
+            mutatePrefsDelta { cur -> cur.copy(appUiLang = chosenPref) }
+            flushPendingPrefsSave()
+            AppI18n.init(this, chosenPref)
+            if (nextEffective != inflatedUiSlug) {
+                recreate()
+            } else {
+                renderVisibleTab()
+                searchOverlay?.refreshIfOpen()
+            }
+        }
+
+        fun addLangRow(title: String, subtitle: String?, slugValue: String, isActive: Boolean) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = dp(46f)
+                setPadding(dp(12f), dp(9f), dp(12f), dp(9f))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(10f).toFloat()
+                    setColor(if (isActive) p.candPrimaryBg else Color.TRANSPARENT)
+                    if (isActive) setStroke(dp(1.2f), p.accentBg)
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { bottomMargin = dp(4f) }
+                setOnClickListener { applySelection(slugValue) }
+            }
+            val textCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            val tTv = TextView(this).apply {
+                text = title
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+                typeface = if (isActive) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                setTextColor(if (isActive) p.candPrimaryText else p.appTextPrimary)
+            }
+            textCol.addView(tTv)
+            if (!subtitle.isNullOrBlank()) {
+                val sTv = TextView(this).apply {
+                    text = subtitle
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                    setTextColor(p.appTextSecondary)
+                }
+                textCol.addView(sTv)
+            }
+            row.addView(textCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            if (isActive) {
+                val check = ImageView(this).apply {
+                    setImageDrawable(SettingsIconDrawable(SettingsIcon.CHECK, dp(18f), p.accentBg, strokePx))
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                }
+                row.addView(check, LinearLayout.LayoutParams(dp(20f), dp(20f)))
+            }
+            list.addView(row)
+        }
+
+        fun addGroupHeader(label: String) {
+            val tv = TextView(this).apply {
+                text = label
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(p.accentBg)
+                setPadding(dp(6f), dp(10f), dp(6f), dp(4f))
+            }
+            list.addView(tv)
+        }
+
+        // System auto-detect option at top
+        addLangRow(
+            title = AppI18n.t("lang.follow_system", "跟隨系統語言 (Follow System)"),
+            subtitle = AppI18n.tf("lang.auto_detected", "自動偵測：{lang}", "lang" to detected.nativeName),
+            slugValue = AppLocaleResolver.LANG_SYSTEM,
+            isActive = currentPref == AppLocaleResolver.LANG_SYSTEM,
+        )
+
+        val groups = listOf(
+            AppLocaleResolver.LocaleGroup.CORE to AppI18n.t("lang.group_core", "主要語言"),
+            AppLocaleResolver.LocaleGroup.ASIA to AppI18n.t("lang.group_asia", "亞洲語系（9 國）"),
+            AppLocaleResolver.LocaleGroup.EUROPE to AppI18n.t("lang.group_europe", "歐洲語系（6 國）"),
+        )
+        for ((grp, label) in groups) {
+            addGroupHeader(label)
+            for (meta in AppLocaleResolver.SUPPORTED) {
+                if (meta.group != grp) continue
+                addLangRow(
+                    title = meta.nativeName,
+                    subtitle = null,
+                    slugValue = meta.slug,
+                    isActive = currentPref == meta.slug,
+                )
+            }
+        }
+
+        SettingsFeedbackGuard.showDialog(this) {
+            AlertDialog.Builder(this)
+                .setTitle(AppI18n.t("lang.dialog_title", "App 介面語言 / Language"))
+                .setView(scroll)
+                .setNegativeButton(AppI18n.t("common.cancel", "取消"), null)
+                .create()
+                .also { dialogRef = it }
+        }
+    }
+
     private fun buildSettingsTabBar(parent: LinearLayout) {
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1848,7 +2039,13 @@ class SettingsActivity : Activity() {
             ).apply { bottomMargin = dp(14f) }
         }
         tabButtons.clear()
-        val titles = listOf("基本", "進階", "教學", "官網", "贊助")
+        val titles = listOf(
+            AppI18n.t("tab.basic", "基本"),
+            AppI18n.t("tab.advanced", "進階"),
+            AppI18n.t("tab.guide", "教學"),
+            AppI18n.t("tab.website", "官網"),
+            AppI18n.t("tab.sponsor", "贊助"),
+        )
         titles.forEachIndexed { idx, title ->
             val btn = TextView(this).apply {
                 text = title
@@ -1907,7 +2104,7 @@ class SettingsActivity : Activity() {
     private fun buildGestureGuideTab(parent: LinearLayout) {
         val icon = SettingsIconDrawable(SettingsIcon.KEYBOARD, dp(18f), activePalette.accentBg, strokePx)
         val header = TextView(this).apply {
-            text = "鍵盤漫遊 手勢與快捷操作圖解"
+            text = AppI18n.t("guide.header", "鍵盤漫遊 手勢與快捷操作圖解")
             setCompoundDrawables(icon, null, null, null)
             compoundDrawablePadding = dp(8f)
             gravity = Gravity.CENTER_VERTICAL
@@ -1925,33 +2122,33 @@ class SettingsActivity : Activity() {
         val guides = listOf(
             GuideItem(
                 GestureGuideKind.FLICK_CROSS,
-                "1. [123] 八向極速盲撥十字鍵",
-                "• 短按 [123]：立即開啟計算機數字與符號頁。\n• 0.1 秒盲撥：按住往 8 個方向（←↖↑↗→↘↓↙）滑開即觸發（零畫面遮擋）。\n• 按住 0.34 秒偷看：展開空間快捷地圖，中央永遠為安全取消；左下角因易遮擋預設停用，全部方向皆可在「進階 → 八方向十字快捷」自訂。",
+                AppI18n.t("guide.c1.title", "1. [123] 八向極速盲撥十字鍵"),
+                AppI18n.t("guide.c1.desc", "• 短按 [123]：立即開啟計算機數字與符號頁。\n• 0.1 秒盲撥：按住往 8 個方向（←↖↑↗→↘↓↙）滑開即觸發（零畫面遮擋）。\n• 按住 0.34 秒偷看：展開空間快捷地圖，中央永遠為安全取消；左下角因易遮擋預設停用，全部方向皆可在「進階 → 八方向十字快捷」自訂。"),
             ),
             GuideItem(
                 GestureGuideKind.SPACE_TRACKPAD,
-                "2. 空白鍵：左右滑移游標 ＋ 長按 4 向觸控板",
-                "• 左右輕滑空白鍵：精準單行左右移動游標。\n• 長按空白鍵 0.34 秒：全鍵盤化為空白 4 向觸控板，手指上下左右滑動直接精細定位游標。",
+                AppI18n.t("guide.c2.title", "2. 空白鍵：左右滑移游標 ＋ 長按 4 向觸控板"),
+                AppI18n.t("guide.c2.desc", "• 左右輕滑空白鍵：精準單行左右移動游標。\n• 長按空白鍵 0.34 秒：全鍵盤化為空白 4 向觸控板，手指上下左右滑動直接精細定位游標。"),
             ),
             GuideItem(
                 GestureGuideKind.BACKSPACE_SWIPE,
-                "3. 退格鍵 [⌫]：左滑整詞刪除 ＋ 10 秒全文清空",
-                "• 從 [⌫] 向左滑動：即時高亮選取前幾個詞，放手整段刪除（工具列提供 1 鍵「復原」）。\n• 按住 [⌫] 連刪 10 秒：跳出「確定刪除／取消」安全確認防誤刪。",
+                AppI18n.t("guide.c3.title", "3. 退格鍵 [⌫]：左滑整詞刪除 ＋ 10 秒全文清空"),
+                AppI18n.t("guide.c3.desc", "• 從 [⌫] 向左滑動：即時高亮選取前幾個詞，放手整段刪除（工具列提供 1 鍵「復原」）。\n• 按住 [⌫] 連刪 10 秒：跳出「確定刪除／取消」安全確認防誤刪。"),
             ),
             GuideItem(
                 GestureGuideKind.KEY_FLICK_TRAD_SIMP,
-                "4. 上下滑角標快輸入 ＆ [中/En] 長按繁簡高亮切換",
-                "• 統一空間規則：按鍵右上角字元「往上滑」、右下角字元「往下滑」、長按展開多選膠囊（英文預設上滑反向大小寫／下滑符號；注音單角數字 1–0 與標點上滑必出並相容下滑）。\n• 長按左下 [中/En]（或點工具列 繁/簡）：一鍵切換繁體／簡體，簡體模式下 [簡] 會以主題高亮色醒目標示。",
+                AppI18n.t("guide.c4.title", "4. 上下滑角標快輸入 ＆ [中/En] 長按繁簡高亮切換"),
+                AppI18n.t("guide.c4.desc", "• 統一空間規則：按鍵右上角字元「往上滑」、右下角字元「往下滑」、長按展開多選膠囊（英文預設上滑反向大小寫／下滑符號；注音單角數字 1–0 與標點上滑必出並相容下滑）。\n• 長按左下 [中/En]（或點工具列 繁/簡）：一鍵切換繁體／簡體，簡體模式下 [簡] 會以主題高亮色醒目標示。"),
             ),
             GuideItem(
                 GestureGuideKind.FULLSCREEN_HANDWRITING,
-                "5. 免額外權限「全螢幕透明手寫」",
-                "• 開啟離線手寫板後，點擊空白鍵右側 [⤢] 縮放鈕：底列自動收斂為 2 排精簡工具，整個螢幕瞬間變身透明書寫區（可透視下方聊天或搜尋畫面連續書寫），再按一次縮放鈕即可恢復。",
+                AppI18n.t("guide.c5.title", "5. 免額外權限「全螢幕透明手寫」"),
+                AppI18n.t("guide.c5.desc", "• 開啟離線手寫板後，點擊空白鍵右側 [⤢] 縮放鈕：底列自動收斂為 2 排精簡工具，整個螢幕瞬間變身透明書寫區（可透視下方聊天或搜尋畫面連續書寫），再按一次縮放鈕即可恢復。"),
             ),
             GuideItem(
                 GestureGuideKind.INCOGNITO_AND_RESIZE,
-                "6. 隱身無痕、現場調尺寸 ＆ 字卡／語音切換",
-                "• 在「進階 → 八方向十字快捷」把任一方向綁定為「隱身模式」或「調整鍵盤尺寸」，或於「基本／進階」點擊「開啟真實鍵盤四邊拖拉」直接調整高度與邊距。\n• 想純打全聲調注音或管理聯想建議，可於「基本」頁快速切換，或於「進階 → 中文輸入法、鍵盤尺寸與手感」個別細調。\n• 工具列翻譯鍵右側常駐語音按鈕（密碼框與離線裝甲自動隱藏），收音期間右側亮色膠囊恆亮並於無語音達設定秒數後自動關閉；語音來源與 4 色膠囊可於「基本」或「進階 → 本機離線 AI 模型」切換。",
+                AppI18n.t("guide.c6.title", "6. 隱身無痕、現場調尺寸 ＆ 字卡／語音切換"),
+                AppI18n.t("guide.c6.desc", "• 在「進階 → 八方向十字快捷」把任一方向綁定為「隱身模式」或「調整鍵盤尺寸」，或於「基本／進階」點擊「開啟真實鍵盤四邊拖拉」直接調整高度與邊距。\n• 想純打全聲調注音或管理聯想建議，可於「基本」頁快速切換，或於「進階 → 中文輸入法、鍵盤尺寸與手感」個別細調。\n• 工具列翻譯鍵右側常駐語音按鈕（密碼框與離線裝甲自動隱藏），收音期間右側亮色膠囊恆亮並於無語音達設定秒數後自動關閉；語音來源與 4 色膠囊可於「基本」或「進階 → 本機離線 AI 模型」切換。"),
             ),
         )
 
@@ -2018,12 +2215,12 @@ class SettingsActivity : Activity() {
             background = GradientDrawable().apply { cornerRadius = dp(16f).toFloat() }
         }
         val titleTv = TextView(this).apply {
-            text = "贊助支持 Keyboard-Wander"
+            text = AppI18n.t("sponsor.title", "贊助支持 Keyboard-Wander")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
             typeface = Typeface.DEFAULT_BOLD
         }
         val subTv = TextView(this).apply {
-            text = "一次性小額贊助 · 零訂閱陷阱 · 鍵盤本體永遠 0 廣告"
+            text = AppI18n.t("sponsor.subtitle", "一次性小額贊助 · 零訂閱陷阱 · 鍵盤本體永遠 0 廣告")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f)
             setPadding(0, dp(3f), 0, dp(10f))
         }

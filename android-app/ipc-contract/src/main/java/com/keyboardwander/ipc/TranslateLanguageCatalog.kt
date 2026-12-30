@@ -36,4 +36,10 @@ object TranslateLanguageCatalog {
     fun displayName(code: String): String = byCode[code]?.displayName ?: code
 
     fun shortName(code: String): String = byCode[code]?.shortName ?: code
+
+    fun localizedDisplayName(code: String): String =
+        byCode[code]?.let { AppI18n.t("tx.name.$code", it.displayName) } ?: code
+
+    fun localizedShortName(code: String): String =
+        byCode[code]?.let { AppI18n.t("tx.short.$code", it.shortName) } ?: code
 }

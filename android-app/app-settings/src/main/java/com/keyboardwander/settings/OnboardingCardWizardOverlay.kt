@@ -15,6 +15,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.ImeThemePalette
 import com.keyboardwander.ipc.KeyboardWanderPrefs
 import com.keyboardwander.ipc.ThemeCatalog
@@ -95,7 +96,7 @@ internal class OnboardingCardWizardOverlay(
             setPadding(0, 0, 0, dp(10f))
         }
         stepBadgeTv = TextView(context).apply {
-            text = "歡迎使用"
+            text = AppI18n.t("onb.badge.welcome", "歡迎使用")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(9f), dp(3f), dp(9f), dp(3f))
@@ -119,7 +120,7 @@ internal class OnboardingCardWizardOverlay(
             )
         }
         muteBtn = TextView(context).apply {
-            text = "音效開"
+            text = AppI18n.t("onb.mute_off", "音效開")
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             typeface = Typeface.DEFAULT_BOLD
@@ -138,7 +139,7 @@ internal class OnboardingCardWizardOverlay(
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             typeface = Typeface.DEFAULT_BOLD
-            contentDescription = "關閉新手引導"
+            contentDescription = AppI18n.t("onb.close_a11y", "關閉新手引導")
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL }
             setOnClickListener {
                 val wasLiveResize = stateMachine.state.heightResizeActive
@@ -388,12 +389,12 @@ internal class OnboardingCardWizardOverlay(
         }
 
         stepBadgeTv.text = when (st.step) {
-            OnboardingStep.ENTRY -> "歡迎使用"
-            OnboardingStep.CALIBRATION -> "第 1 / 4 題"
-            OnboardingStep.THEME -> "第 2 / 4 題"
-            OnboardingStep.VOICE_MODEL -> "第 3 / 4 題"
-            OnboardingStep.HEIGHT -> "第 4 / 4 題"
-            OnboardingStep.COMPLETE -> "設定完成"
+            OnboardingStep.ENTRY -> AppI18n.t("onb.badge.welcome", "歡迎使用")
+            OnboardingStep.CALIBRATION -> AppI18n.tf("onb.badge.step", "第 {step} / 4 題", "step" to 1)
+            OnboardingStep.THEME -> AppI18n.tf("onb.badge.step", "第 {step} / 4 題", "step" to 2)
+            OnboardingStep.VOICE_MODEL -> AppI18n.tf("onb.badge.step", "第 {step} / 4 題", "step" to 3)
+            OnboardingStep.HEIGHT -> AppI18n.tf("onb.badge.step", "第 {step} / 4 題", "step" to 4)
+            OnboardingStep.COMPLETE -> AppI18n.t("onb.badge.done", "設定完成")
         }
         stepBadgeTv.setTextColor(p.candPrimaryText)
         (stepBadgeTv.background as? GradientDrawable)?.setColor(p.candPrimaryBg)
@@ -412,7 +413,11 @@ internal class OnboardingCardWizardOverlay(
             dot.requestLayout()
         }
 
-        muteBtn.text = if (st.soundMuted) "靜音中" else "音效開"
+        muteBtn.text = if (st.soundMuted) {
+            AppI18n.t("onb.mute_on", "靜音中")
+        } else {
+            AppI18n.t("onb.mute_off", "音效開")
+        }
         muteBtn.setTextColor(if (st.soundMuted) p.appTextSecondary else p.candPrimaryText)
         (muteBtn.background as? GradientDrawable)?.apply {
             setColor(if (st.soundMuted) p.appBg else p.candPrimaryBg)
@@ -475,19 +480,19 @@ internal class OnboardingCardWizardOverlay(
             },
         )
         parent.addView(
-            makeHeadline("鍵盤已啟用！怎麼開始最順手？", centered = true),
+            makeHeadline(AppI18n.t("onb.entry.title", "鍵盤已啟用！怎麼開始最順手？"), centered = true),
         )
         parent.addView(
             makeSubtitle(
-                "您可以直接開始打字，或跟著 4 張小卡片依序把感應區、色系、離線語音與鍵盤高度一次調到位。",
+                AppI18n.t("onb.entry.sub", "您可以直接開始打字，或跟著 4 張小卡片依序把感應區、色系、離線語音與鍵盤高度一次調到位。"),
                 centered = true,
             ),
         )
 
         parent.addView(
             makeChoiceCard(
-                title = "我要立馬使用，回頭再自行檢驗",
-                subtitle = "立刻開始打字，所有設定之後都能在設定頁自由調整或重開引導",
+                title = AppI18n.t("onb.entry.skip_t", "我要立馬使用，回頭再自行檢驗"),
+                subtitle = AppI18n.t("onb.entry.skip_s", "立刻開始打字，所有設定之後都能在設定頁自由調整或重開引導"),
                 accent = false,
             ) {
                 playTap()
@@ -506,8 +511,8 @@ internal class OnboardingCardWizardOverlay(
 
         parent.addView(
             makeChoiceCard(
-                title = "逐一引導設定（4 題快速完成）",
-                subtitle = "依序問答：感應檢測 → 顏色樣式 → 離線語音 → 鍵盤高度",
+                title = AppI18n.t("onb.entry.guide_t", "逐一引導設定（4 題快速完成）"),
+                subtitle = AppI18n.t("onb.entry.guide_s", "依序問答：感應檢測 → 顏色樣式 → 離線語音 → 鍵盤高度"),
                 accent = true,
             ) {
                 playTap()
@@ -521,16 +526,16 @@ internal class OnboardingCardWizardOverlay(
     // Step 1: Touch Bias Smart Calibration
     // -------------------------------------------------------------------------
     private fun buildCalibrationStep(parent: LinearLayout) {
-        parent.addView(makeStepIconBadge(SettingsIcon.SLIDERS, "按鍵感應智慧檢測"))
-        parent.addView(makeHeadline("是否要進行「按鍵感應檢測」？"))
+        parent.addView(makeStepIconBadge(SettingsIcon.SLIDERS, AppI18n.t("onb.s1.badge", "按鍵感應智慧檢測")))
+        parent.addView(makeHeadline(AppI18n.t("onb.s1.title", "是否要進行「按鍵感應檢測」？")))
         parent.addView(
             makeSubtitle(
-                "左右手與上下排按鍵的觸碰視覺落點各有細微落差。花約 20 秒自然點擊全鍵盤隨機按鍵，系統自動建立 12 區補償、減少誤觸。",
+                AppI18n.t("onb.s1.sub", "左右手與上下排按鍵的觸碰視覺落點各有細微落差。花約 20 秒自然點擊全鍵盤隨機按鍵，系統自動建立 12 區補償、減少誤觸。"),
             ),
         )
 
         parent.addView(
-            makePrimaryButton("是，立即進行智慧檢測") {
+            makePrimaryButton(AppI18n.t("onb.s1.yes", "是，立即進行智慧檢測")) {
                 playTap()
                 suspendedForCalibration = true
                 visibility = View.GONE
@@ -560,7 +565,7 @@ internal class OnboardingCardWizardOverlay(
         )
 
         parent.addView(
-            makeSecondaryButton("先跳過，進入下一題") {
+            makeSecondaryButton(AppI18n.t("onb.s1.skip", "先跳過，進入下一題")) {
                 playTap()
                 stateMachine.skipCalibration()
                 renderCurrentStep(animate = true)
@@ -573,23 +578,23 @@ internal class OnboardingCardWizardOverlay(
     // -------------------------------------------------------------------------
     private fun buildThemeStep(parent: LinearLayout, expanded: Boolean) {
         val p = activePalette
-        parent.addView(makeStepIconBadge(SettingsIcon.PALETTE, "鍵盤顏色樣式"))
-        parent.addView(makeHeadline("是否要選擇鍵盤顏色樣式？"))
+        parent.addView(makeStepIconBadge(SettingsIcon.PALETTE, AppI18n.t("onb.s2.badge", "鍵盤顏色樣式")))
+        parent.addView(makeHeadline(AppI18n.t("onb.s2.title", "是否要選擇鍵盤顏色樣式？")))
 
         val curThemeLabel = if (prefsProvider().themeId == ThemeCatalog.SYSTEM_AUTO_ID) {
-            "跟隨系統（${p.displayName}）"
+            AppI18n.tf("onb.s2.follow_cur", "跟隨系統（{name}）", "name" to ThemeCatalog.localizedName(p))
         } else {
-            p.displayName
+            ThemeCatalog.localizedName(p)
         }
 
         if (!expanded) {
             parent.addView(
                 makeSubtitle(
-                    "內建 26 款通過 WCAG AA 對比度驗證的深淺色系（目前：$curThemeLabel），點擊即可即時換膚試看。",
+                    AppI18n.tf("onb.s2.sub", "內建 26 款通過 WCAG AA 對比度驗證的深淺色系（目前：{name}），點擊即可即時換膚試看。", "name" to curThemeLabel),
                 ),
             )
             parent.addView(
-                makePrimaryButton("是，挑選喜歡色系") {
+                makePrimaryButton(AppI18n.t("onb.s2.yes", "是，挑選喜歡色系")) {
                     playTap()
                     stateMachine.expandThemePicker()
                     renderCurrentStep(animate = true)
@@ -604,7 +609,7 @@ internal class OnboardingCardWizardOverlay(
                 },
             )
             parent.addView(
-                makeSecondaryButton("先用目前色系，下一題") {
+                makeSecondaryButton(AppI18n.t("onb.s2.skip", "先用目前色系，下一題")) {
                     playTap()
                     stateMachine.skipTheme()
                     renderCurrentStep(animate = true)
@@ -617,7 +622,11 @@ internal class OnboardingCardWizardOverlay(
         val curPrefs = prefsProvider()
         val isAuto = curPrefs.themeId == ThemeCatalog.SYSTEM_AUTO_ID
         val autoPill = TextView(context).apply {
-            text = if (isAuto) "✓ 跟隨系統深淺模式（使用中 · ${p.displayName}）" else "跟隨系統深淺模式（海鹽薄荷 / 深海靜青）"
+            text = if (isAuto) {
+                AppI18n.tf("onb.s2.auto_on", "✓ 跟隨系統深淺模式（使用中 · {name}）", "name" to ThemeCatalog.localizedName(p))
+            } else {
+                AppI18n.t("onb.s2.auto_off", "跟隨系統深淺模式（海鹽薄荷 / 深海靜青）")
+            }
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.DEFAULT_BOLD
@@ -704,7 +713,7 @@ internal class OnboardingCardWizardOverlay(
         )
 
         parent.addView(
-            makePrimaryButton("選好了（$curThemeLabel），下一題 →") {
+            makePrimaryButton(AppI18n.tf("onb.s2.confirm", "選好了（{name}），下一題 →", "name" to curThemeLabel)) {
                 playTap()
                 stateMachine.confirmThemeAndNext()
                 renderCurrentStep(animate = true)
@@ -732,7 +741,8 @@ internal class OnboardingCardWizardOverlay(
             )
         }
         val nameTv = TextView(context).apply {
-            text = if (selected) "✓ ${theme.displayName}" else theme.displayName
+            val localizedName = ThemeCatalog.localizedName(theme)
+            text = if (selected) "✓ $localizedName" else localizedName
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = if (selected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             setTextColor(if (selected) p.accentBg else p.appTextPrimary)
@@ -769,12 +779,12 @@ internal class OnboardingCardWizardOverlay(
     private fun buildVoiceStep(parent: LinearLayout) {
         val p = activePalette
         val voiceState = voiceStateProvider()
-        parent.addView(makeStepIconBadge(SettingsIcon.MIC, "100% 離線語音模型"))
-        parent.addView(makeHeadline("是否要選擇離線語音模型？"))
+        parent.addView(makeStepIconBadge(SettingsIcon.MIC, AppI18n.t("onb.s3.badge", "100% 離線語音模型")))
+        parent.addView(makeHeadline(AppI18n.t("onb.s3.title", "是否要選擇離線語音模型？")))
 
         // Reassurance callout: background download does NOT block continuing
         val bgHintCard = TextView(context).apply {
-            text = "下載模型會在背景自動進行（HTTPS + SHA-512 驗證），您點選後可直接進入下一題與正常打字，無需停在畫面等待；下載完畢飛航模式也能離線語音輸入。"
+            text = AppI18n.t("onb.s3.bg_hint", "下載模型會在背景自動進行（HTTPS + SHA-512 驗證），您點選後可直接進入下一題與正常打字，無需停在畫面等待；下載完畢飛航模式也能離線語音輸入。")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setLineSpacing(dp(2f).toFloat(), 1f)
             setTextColor(p.candPrimaryText)
@@ -841,17 +851,17 @@ internal class OnboardingCardWizardOverlay(
 
         addPackOption(
             pack = VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH,
-            ramBadge = "全機型首選推薦 · 僅 ~168 MB、中英混說極準＋自動標點、極速省電",
+            ramBadge = AppI18n.t("onb.s3.mid_desc", "全機型首選推薦 · 僅 ~168 MB、中英混說極準＋自動標點、極速省電"),
             highlight = true,
         )
         addPackOption(
             pack = VoiceModelDownloader.Pack.FIRERED_ASR2_CTC,
-            ramBadge = "12 GB RAM 以上旗艦推薦 · 支援中英混說、台語／粵語與多國口音",
+            ramBadge = AppI18n.t("onb.s3.high_desc", "12 GB RAM 以上旗艦推薦 · 支援中英混說、台語／粵語與多國口音"),
             highlight = false,
         )
 
         parent.addView(
-            makeSecondaryButton("暫不下載，進入下一題") {
+            makeSecondaryButton(AppI18n.t("onb.s3.skip", "暫不下載，進入下一題")) {
                 playTap()
                 stateMachine.skipVoiceModel()
                 renderCurrentStep(animate = true)
@@ -865,19 +875,19 @@ internal class OnboardingCardWizardOverlay(
     private fun buildHeightStep(parent: LinearLayout, liveResizeActive: Boolean) {
         val p = activePalette
         if (!liveResizeActive) {
-            parent.addView(makeStepIconBadge(SettingsIcon.KEYBOARD, "鍵盤高度微調"))
+            parent.addView(makeStepIconBadge(SettingsIcon.KEYBOARD, AppI18n.t("onb.s4.badge", "鍵盤高度微調")))
             val curH = prefsProvider().heightPercent.coerceIn(
                 KeyboardWanderPrefs.HEIGHT_MIN_PERCENT,
                 KeyboardWanderPrefs.HEIGHT_MAX_PERCENT,
             )
-            parent.addView(makeHeadline("最後一題：是否要調整鍵盤高度？"))
+            parent.addView(makeHeadline(AppI18n.t("onb.s4.title", "最後一題：是否要調整鍵盤高度？")))
             parent.addView(
                 makeSubtitle(
-                    "目前高度為 $curH%。點擊下方直接叫出真實鍵盤，與設定頁「調整鍵盤尺寸」完全相同，上下拖拉拉桿即可即時調整。",
+                    AppI18n.tf("onb.s4.sub", "目前高度為 {pct}%。點擊下方直接叫出真實鍵盤，與設定頁「調整鍵盤尺寸」完全相同，上下拖拉拉桿即可即時調整。", "pct" to curH),
                 ),
             )
             parent.addView(
-                makePrimaryButton("是，開啟真實鍵盤拖拉調整") {
+                makePrimaryButton(AppI18n.t("onb.s4.yes", "是，開啟真實鍵盤拖拉調整")) {
                     playTap()
                     if (onLaunchLiveHeightResize()) {
                         stateMachine.enterLiveHeightResize()
@@ -894,7 +904,7 @@ internal class OnboardingCardWizardOverlay(
                 },
             )
             parent.addView(
-                makeSecondaryButton("維持目前高度（$curH%），完成設定") {
+                makeSecondaryButton(AppI18n.tf("onb.s4.skip", "維持目前高度（{pct}%），完成設定", "pct" to curH)) {
                     stateMachine.skipHeight()
                     renderCurrentStep(animate = true)
                     onPlayChime(true, stateMachine.state.soundMuted)
@@ -906,7 +916,7 @@ internal class OnboardingCardWizardOverlay(
         // Guided focus card centered inside the dimmed backdrop above the real draggable keyboard
         parent.addView(
             TextView(context).apply {
-                text = "請直接拖拉下方鍵盤調整高度"
+                text = AppI18n.t("onb.s4.live_title", "請直接拖拉下方鍵盤調整高度")
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(p.appTextPrimary)
@@ -934,9 +944,9 @@ internal class OnboardingCardWizardOverlay(
             }
         }
         val guideLines = listOf(
-            "① 上下拖拉下方紅框邊緣，調整到最順手的高度",
-            "② 調好後點鍵盤上的「確定」套用尺寸",
-            "③ 點下方按鈕結束引導並開始使用",
+            AppI18n.t("onb.s4.live_1", "① 上下拖拉下方紅框邊緣，調整到最順手的高度"),
+            AppI18n.t("onb.s4.live_2", "② 調好後點鍵盤上的「確定」套用尺寸"),
+            AppI18n.t("onb.s4.live_3", "③ 點下方按鈕結束引導並開始使用"),
         )
         guideLines.forEachIndexed { idx, line ->
             stepsBox.addView(
@@ -958,7 +968,7 @@ internal class OnboardingCardWizardOverlay(
         parent.addView(stepsBox)
 
         parent.addView(
-            makePrimaryButton("調好了，完成設定 →") {
+            makePrimaryButton(AppI18n.t("onb.s4.live_done", "調好了，完成設定 →")) {
                 val gen = showGeneration
                 onFinishLiveHeightResize { latestHeightPct ->
                     if (!isShowing || gen != showGeneration) return@onFinishLiveHeightResize
@@ -974,7 +984,7 @@ internal class OnboardingCardWizardOverlay(
             },
         )
         parent.addView(
-            makeSecondaryButton("不調整，直接完成") {
+            makeSecondaryButton(AppI18n.t("onb.s4.live_skip", "不調整，直接完成")) {
                 val gen = showGeneration
                 onFinishLiveHeightResize { _ ->
                     if (!isShowing || gen != showGeneration) return@onFinishLiveHeightResize
@@ -1005,10 +1015,10 @@ internal class OnboardingCardWizardOverlay(
         )
         heartView.startAnimation()
 
-        parent.addView(makeHeadline("已完成設定！", centered = true))
+        parent.addView(makeHeadline(AppI18n.t("onb.done.title", "已完成設定！"), centered = true))
         parent.addView(
             makeSubtitle(
-                "鍵盤漫遊已經為您調校就緒，享受流暢、隱私又零廣告的打字體驗吧！",
+                AppI18n.t("onb.done.sub", "鍵盤漫遊已經為您調校就緒，享受流暢、隱私又零廣告的打字體驗吧！"),
                 centered = true,
             ),
         )
@@ -1050,7 +1060,7 @@ internal class OnboardingCardWizardOverlay(
         )
 
         parent.addView(
-            makePrimaryButton("開始使用") {
+            makePrimaryButton(AppI18n.t("onb.done.start", "開始使用")) {
                 playTap()
                 dismiss(completed = true, focusQuickTry = true)
             },

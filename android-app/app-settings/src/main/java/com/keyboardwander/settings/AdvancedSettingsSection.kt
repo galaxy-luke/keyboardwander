@@ -20,6 +20,7 @@ import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.ImeThemePalette
 import com.keyboardwander.ipc.KeyboardWanderPrefs
 import com.keyboardwander.ipc.KwFeatureFlags
@@ -46,7 +47,8 @@ internal object AdvancedSectionUi {
     ): TextView {
         val drawable = SettingsIconDrawable(icon, dp(context, 16f), initialPalette.accentBg, strokePx(context))
         return TextView(context).apply {
-            text = title
+            tag = title
+            text = AppI18n.tr(title)
             setCompoundDrawables(drawable, null, null, null)
             compoundDrawablePadding = dp(context, 7f)
             gravity = Gravity.CENTER_VERTICAL
@@ -87,12 +89,13 @@ internal object AdvancedSectionUi {
             setPadding(0, 0, dp(context, 12f), 0)
         }
         val tView = TextView(context).apply {
-            text = title
+            tag = title
+            text = AppI18n.tr(title)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
             typeface = Typeface.DEFAULT_BOLD
         }
         val sView = TextView(context).apply {
-            text = subtitle
+            text = AppI18n.tr(subtitle)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setPadding(0, dp(context, 2f), 0, 0)
         }
@@ -143,7 +146,8 @@ internal object AdvancedSectionUi {
             gravity = Gravity.CENTER_VERTICAL
         }
         val labelTv = TextView(context).apply {
-            text = label
+            tag = label
+            text = AppI18n.tr(label)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
             typeface = Typeface.DEFAULT_BOLD
         }
@@ -160,7 +164,7 @@ internal object AdvancedSectionUi {
 
         val subTv = if (!subtitle.isNullOrBlank()) {
             TextView(context).apply {
-                text = subtitle
+                text = AppI18n.tr(subtitle)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                 setPadding(0, dp(context, 3f), 0, 0)
             }
@@ -262,7 +266,8 @@ internal object AdvancedSectionUi {
 
         options.forEachIndexed { idx, (value, label) ->
             val pill = TextView(context).apply {
-                text = label
+                tag = label
+                text = AppI18n.tr(label)
                 gravity = Gravity.CENTER
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
@@ -384,7 +389,8 @@ internal object AdvancedSectionUi {
             outerRing.addView(innerDot, LinearLayout.LayoutParams(dp(context, 10f), dp(context, 10f)))
 
             val labelTv = TextView(context).apply {
-                text = label
+                tag = label
+                text = AppI18n.tr(label)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                 setPadding(dp(context, 10f), 0, 0, 0)
             }
@@ -417,7 +423,8 @@ internal object AdvancedSectionUi {
         themeAppliers: MutableList<(ImeThemePalette) -> Unit>,
         onClick: () -> Unit,
     ): TextView = TextView(context).apply {
-        text = label
+        tag = label
+        text = AppI18n.tr(label)
         gravity = Gravity.CENTER
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
         typeface = Typeface.DEFAULT_BOLD
@@ -450,7 +457,8 @@ internal object AdvancedSectionUi {
             SettingsIconDrawable(it, dp(context, 15f), initialPalette.appTextPrimary, strokePx(context))
         }
         return TextView(context).apply {
-            text = label
+            tag = label
+            text = AppI18n.tr(label)
             if (drawable != null) {
                 setCompoundDrawables(drawable, null, null, null)
                 compoundDrawablePadding = dp(context, 6f)
@@ -607,12 +615,12 @@ class AdvancedSettingsSection(
         buildCategoryQuickControls(rootView)
 
         // ==================== Group 1: 輸入與快捷 ====================
-        addGroupHeader("輸入與快捷")
+        addGroupHeader(AppI18n.t("adv.grp.input", "輸入與快捷"))
         addCollapsibleCategory(
             id = "ergonomics",
             icon = SettingsIcon.SLIDERS,
-            title = "中文輸入法、鍵盤尺寸與手感",
-            subtitle = "大千注音 / 九宮格 / 筆畫 / 全拼 / 雙拼 · 高度、邊距與長輩大字",
+            title = AppI18n.t("adv.cat.ergonomics.title", "中文輸入法、鍵盤尺寸與手感"),
+            subtitle = AppI18n.t("adv.cat.ergonomics.sub", "大千注音 / 九宮格 / 筆畫 / 全拼 / 雙拼 · 高度、邊距與長輩大字"),
             defaultExpanded = true,
         ) { body ->
             ergonomicsAndGesturesSection.buildErgonomicsInto(body)
@@ -621,8 +629,8 @@ class AdvancedSettingsSection(
         addCollapsibleCategory(
             id = "quick_input",
             icon = SettingsIcon.SLIDERS,
-            title = "快捷輸入設定",
-            subtitle = "逗號標點盤與下滑麥克風 · 注音／英文雙向快滑（上滑／下滑）· 長按多選膠囊",
+            title = AppI18n.t("adv.cat.quick_input.title", "快捷輸入設定"),
+            subtitle = AppI18n.t("adv.cat.quick_input.sub", "逗號標點盤與下滑麥克風 · 注音／英文雙向快滑（上滑／下滑）· 長按多選膠囊"),
             defaultExpanded = false,
         ) { body ->
             quickInputSettingsSection.buildInto(body)
@@ -632,8 +640,8 @@ class AdvancedSettingsSection(
             addCollapsibleCategory(
                 id = "ext_languages",
                 icon = SettingsIcon.KEYBOARD,
-                title = "多國語言鍵盤（15 國亞歐語系 · 18 種版面）",
-                subtitle = "亞洲 9 國（日／韓／越／泰／印馬／菲／緬／高棉／寮）＋歐洲 6 國（西／法／德／葡／義／俄）· 預設全關閉",
+                title = AppI18n.t("adv.cat.ext_languages.title", "多國語言鍵盤（15 國亞歐語系 · 18 種版面）"),
+                subtitle = AppI18n.t("adv.cat.ext_languages.sub", "亞洲 9 國（日／韓／越／泰／印馬／菲／緬／高棉／寮）＋歐洲 6 國（西／法／德／葡／義／俄）· 預設全關閉"),
                 defaultExpanded = false,
             ) { body ->
                 extLanguagesSection = ExtLanguagesSection(
@@ -650,8 +658,8 @@ class AdvancedSettingsSection(
         addCollapsibleCategory(
             id = "flick",
             icon = SettingsIcon.SLIDERS,
-            title = "八方向十字快捷鍵自訂（[123] 鍵）",
-            subtitle = "自訂 [123] 盲撥 8 個方向功能（設定／翻譯／語音／手寫／隱身）",
+            title = AppI18n.t("adv.cat.flick.title", "八方向十字快捷鍵自訂（[123] 鍵）"),
+            subtitle = AppI18n.t("adv.cat.flick.sub", "自訂 [123] 盲撥 8 個方向功能（設定／翻譯／語音／手寫／隱身）"),
             defaultExpanded = false,
         ) { body ->
             flickCustomizerSection.buildInto(body)
@@ -660,20 +668,20 @@ class AdvancedSettingsSection(
         addCollapsibleCategory(
             id = "gestures",
             icon = SettingsIcon.KEYBOARD,
-            title = "手勢操作、繁簡詞彙、剪貼簿與信箱",
-            subtitle = "游標微調 · OpenCC 兩岸轉換 · 裝甲剪貼簿 · 常用信箱",
+            title = AppI18n.t("adv.cat.gestures.title", "手勢操作、繁簡詞彙、剪貼簿與信箱"),
+            subtitle = AppI18n.t("adv.cat.gestures.sub", "游標微調 · OpenCC 兩岸轉換 · 裝甲剪貼簿 · 常用信箱"),
             defaultExpanded = false,
         ) { body ->
             ergonomicsAndGesturesSection.buildGesturesInto(body)
         }
 
         // ==================== Group 2: 外觀與離線資源 ====================
-        addGroupHeader("外觀與離線資源")
+        addGroupHeader(AppI18n.t("adv.grp.appearance", "外觀與離線資源"))
         addCollapsibleCategory(
             id = "theme",
             icon = SettingsIcon.PALETTE,
-            title = "外觀與 26 款主題色系",
-            subtitle = "跟隨系統深淺模式 · 26 款精選配色即時換膚",
+            title = AppI18n.t("adv.cat.theme.title", "外觀與 26 款主題色系"),
+            subtitle = AppI18n.t("adv.cat.theme.sub", "跟隨系統深淺模式 · 26 款精選配色即時換膚"),
             defaultExpanded = false,
         ) { body ->
             themeGallerySection.buildInto(body)
@@ -682,8 +690,8 @@ class AdvancedSettingsSection(
         addCollapsibleCategory(
             id = "offline_ai",
             icon = SettingsIcon.MIC,
-            title = "本機離線 AI 模型（語音 ＆ 手寫 ＆ 翻譯）",
-            subtitle = "離線語音（串流 / 極速 / 標點 / 旗艦）· 10 色波紋 · 手寫 · 10 國翻譯",
+            title = AppI18n.t("adv.cat.offline_ai.title", "本機離線 AI 模型（語音 ＆ 手寫 ＆ 翻譯）"),
+            subtitle = AppI18n.t("adv.cat.offline_ai.sub", "離線語音（串流 / 極速 / 標點 / 旗艦）· 10 色波紋 · 手寫 · 10 國翻譯"),
             defaultExpanded = false,
         ) { body ->
             offlineAiModelsSection.buildInto(body)
@@ -692,8 +700,8 @@ class AdvancedSettingsSection(
         addCollapsibleCategory(
             id = "overlay_packs",
             icon = SettingsIcon.SHIELD_CHECK,
-            title = "擴充詞包與宣告式熱修 (.fkdict)",
-            subtitle = "TopicPack · DictPatch · NgramTable · 來源／授權／一鍵回滾",
+            title = AppI18n.t("adv.cat.overlay_packs.title", "擴充詞包與宣告式熱修 (.fkdict)"),
+            subtitle = AppI18n.t("adv.cat.overlay_packs.sub", "TopicPack · DictPatch · NgramTable · 來源／授權／一鍵回滾"),
             defaultExpanded = false,
             onExpand = { if (::overlayPacksSection.isInitialized) overlayPacksSection.refresh() },
         ) { body ->
@@ -819,12 +827,12 @@ class AdvancedSettingsSection(
         labCard.visibility = if (currentPrefs.pixelBoardDevUnlocked) View.VISIBLE else View.GONE
 
         // ==================== Group 3: 安全備份與系統 ====================
-        addGroupHeader("安全備份與系統")
+        addGroupHeader(AppI18n.t("adv.grp.security", "安全備份與系統"))
         addCollapsibleCategory(
             id = "vault",
             icon = SettingsIcon.SHIELD_CHECK,
-            title = "加密個人字典 ＆ 換機備份 (.keyboardwanderbak)",
-            subtitle = "SQLCipher AES-256 · StrongBox/TEE · 零帳號端對端備份",
+            title = AppI18n.t("adv.cat.vault.title", "加密個人字典 ＆ 換機備份 (.keyboardwanderbak)"),
+            subtitle = AppI18n.t("adv.cat.vault.sub", "SQLCipher AES-256 · StrongBox/TEE · 零帳號端對端備份"),
             defaultExpanded = false,
         ) { body ->
             vaultSection = EncryptedVaultSection(
@@ -846,11 +854,15 @@ class AdvancedSettingsSection(
         addCollapsibleCategory(
             id = "sandbox",
             icon = SettingsIcon.WRENCH,
-            title = if (isDebuggable) "即時打字試煉場 ＆ 開發者診斷" else "即時打字試煉場",
-            subtitle = if (isDebuggable) {
-                "實測打字手感、密碼框裝甲驗證與零個資效能統計"
+            title = if (isDebuggable) {
+                AppI18n.t("adv.cat.sandbox.title_dbg", "即時打字試煉場 ＆ 開發者診斷")
             } else {
-                "實測打字手感、主題外觀與密碼框裝甲驗證"
+                AppI18n.t("adv.cat.sandbox.title", "即時打字試煉場")
+            },
+            subtitle = if (isDebuggable) {
+                AppI18n.t("adv.cat.sandbox.sub_dbg", "實測打字手感、密碼框裝甲驗證與零個資效能統計")
+            } else {
+                AppI18n.t("adv.cat.sandbox.sub", "實測打字手感、主題外觀與密碼框裝甲驗證")
             },
             defaultExpanded = false,
         ) { body ->
@@ -863,8 +875,8 @@ class AdvancedSettingsSection(
         addCollapsibleCategory(
             id = "pqc_updates",
             icon = SettingsIcon.SHIELD_CHECK,
-            title = "抗量子雙簽章更新核驗 ＆ 零個資回報",
-            subtitle = "BLAKE3-512 / SHA-512 · 透明診斷 JSON · 即時效能偵測",
+            title = AppI18n.t("adv.cat.pqc.title", "抗量子雙簽章更新核驗 ＆ 零個資回報"),
+            subtitle = AppI18n.t("adv.cat.pqc.sub", "BLAKE3-512 / SHA-512 · 透明診斷 JSON · 即時效能偵測"),
             defaultExpanded = false,
             onExpand = { zeroPiiSection?.refreshPerfMetricsIfEnabled() },
         ) { body ->
@@ -886,8 +898,8 @@ class AdvancedSettingsSection(
         addCollapsibleCategory(
             id = "about_licenses",
             icon = SettingsIcon.SHIELD_CHECK,
-            title = "關於與開放原始碼授權",
-            subtitle = "第三方開源元件與專有 SDK 完整版權宣告與授權全文（離線內建）",
+            title = AppI18n.t("adv.cat.licenses.title", "關於與開放原始碼授權"),
+            subtitle = AppI18n.t("adv.cat.licenses.sub", "第三方開源元件與專有 SDK 完整版權宣告與授權全文（離線內建）"),
             defaultExpanded = false,
             onExpand = { noticesSection.ensureLoadedAsync(ioExecutor) },
         ) { body ->
@@ -997,11 +1009,11 @@ class AdvancedSettingsSection(
             setPadding(dp(2f), dp(2f), dp(2f), dp(8f))
         }
         val hintTv = TextView(activity).apply {
-            text = "設定類別（點擊標題可各自展開／收合）"
+            text = AppI18n.t("adv.quick_hint", "設定類別（點擊標題可各自展開／收合）")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
         }
         val expandAllBtn = TextView(activity).apply {
-            text = "全部展開"
+            text = AppI18n.t("adv.expand_all", "全部展開")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(10f), dp(5f), dp(10f), dp(5f))
@@ -1009,7 +1021,7 @@ class AdvancedSettingsSection(
             setOnClickListener { categoryExpanders.values.forEach { it(true) } }
         }
         val collapseAllBtn = TextView(activity).apply {
-            text = "全部收合"
+            text = AppI18n.t("adv.collapse_all", "全部收合")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(10f), dp(5f), dp(10f), dp(5f))

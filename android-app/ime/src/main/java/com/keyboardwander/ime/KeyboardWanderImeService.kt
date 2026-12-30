@@ -48,6 +48,7 @@ import android.widget.TextView
 import com.keyboardwander.coreffi.NativeCoreEngine
 import com.keyboardwander.pixelboard.PixelBoardController
 import com.keyboardwander.pixelboard.PixelBoardLimits
+import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.AutoDictLearner
 import com.keyboardwander.ipc.DevTouchLabContract
 import com.keyboardwander.ipc.ExtLanguageCatalog
@@ -2724,6 +2725,7 @@ class KeyboardWanderImeService : InputMethodService() {
         mainHandler.removeCallbacks(idleUnbindRunnable)
         val sessionSeq = ++inputSessionSeq
         prefs = KeyboardWanderPrefs.load(this)
+        AppI18n.init(this, prefs.appUiLang)
         syncPinyinEngineConfig()
         applyCurrentTheme()
         keyboardView.applyPrefs(prefs)

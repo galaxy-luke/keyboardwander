@@ -87,38 +87,38 @@ object VoiceErrorClassifier {
             isOom -> {
                 code = "OOM"
                 userMsg = if (engineMode == KeyboardWanderPrefs.VOICE_FIRERED_CTC) {
-                    "旗艦記憶體不足，請切極速"
+                    AppI18n.t("voice.err.oom_flagship", "旗艦記憶體不足，請切極速")
                 } else {
-                    "記憶體不足，請重試 [OOM]"
+                    AppI18n.t("voice.err.oom", "記憶體不足，請重試 [OOM]")
                 }
                 release = true
             }
             isShape -> {
                 code = "SHAPE"
-                userMsg = "語音段落異常，請重試 [SHAPE]"
+                userMsg = AppI18n.t("voice.err.shape", "語音段落異常，請重試 [SHAPE]")
                 release = false
             }
             isConfig -> {
                 code = "CFG"
-                userMsg = "引擎設定異常 [CFG]"
+                userMsg = AppI18n.t("voice.err.cfg", "引擎設定異常 [CFG]")
                 release = true
             }
             isJni -> {
                 code = "JNI"
-                userMsg = "引擎連結異常 [JNI]"
+                userMsg = AppI18n.t("voice.err.jni", "引擎連結異常 [JNI]")
                 release = true
             }
             isOrt -> {
                 code = "ORT"
-                userMsg = "辨識引擎異常 [ORT]"
+                userMsg = AppI18n.t("voice.err.ort", "辨識引擎異常 [ORT]")
                 release = true
             }
             else -> {
                 code = clsName.take(8).uppercase()
                 userMsg = if (stage == "load") {
-                    "模型載入異常 [$code]"
+                    AppI18n.tf("voice.err.load", "模型載入異常 [{code}]", "code" to code)
                 } else {
-                    "語音辨識異常 [$code]"
+                    AppI18n.tf("voice.err.decode", "語音辨識異常 [{code}]", "code" to code)
                 }
                 release = true
             }

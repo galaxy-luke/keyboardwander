@@ -147,6 +147,8 @@ class Japanese12KeyAndSentenceDpTest {
         }
         assertTrue(rows.flatten().any { it.label == "゛゜小" })
         assertTrue(rows.flatten().any { it.kind == ExtKeyKind.SYMBOLS })
+        assertEquals("゛゜小", rows[2][0].label)
+        assertEquals(ExtKeyKind.SYMBOLS, rows[3][1].kind)
         assertTrue(rows.flatten().any { it.kind == ExtKeyKind.MODE_TOGGLE && it.label == "あ/中" })
         assertTrue(rows.flatten().any { it.kind == ExtKeyKind.LITERAL && it.literal == "、" })
         assertTrue(rows.flatten().any { it.kind == ExtKeyKind.SPACE })
@@ -154,6 +156,29 @@ class Japanese12KeyAndSentenceDpTest {
 
         val withGlobe = Japanese12KeyLayout.buildRows(ExtLayoutRequest(ExtShiftState.OFF, showGlobeKey = true))
         assertEquals(ExtKeyKind.GLOBE, withGlobe[0][0].kind)
+    }
+
+    @Test
+    fun allMultilingualLayouts_neverPlaceSymbolsCrossFlickInLeftmostColumn() {
+        for (spec in LanguageRegistry.PROFILES) {
+            for (showGlobe in listOf(false, true)) {
+                for (withNumRow in listOf(false, true)) {
+                    val rows = spec.layoutFactory(
+                        ExtLayoutRequest(
+                            shiftState = ExtShiftState.OFF,
+                            withNumberRow = withNumRow,
+                            showGlobeKey = showGlobe,
+                        ),
+                    )
+                    for ((rowIdx, row) in rows.withIndex()) {
+                        assertFalse(
+                            "Layout ${spec.id} row $rowIdx places SYMBOLS cross-flick at column 0 (showGlobe=$showGlobe, withNumRow=$withNumRow)",
+                            row.firstOrNull()?.kind == ExtKeyKind.SYMBOLS,
+                        )
+                    }
+                }
+            }
+        }
     }
 
     @Test

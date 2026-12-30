@@ -59,7 +59,18 @@ object QuickFlickCatalog {
 
     fun optionFor(id: String?): QuickFlickOption = byId[id] ?: byId.getValue(ACTION_NONE)
 
-    fun shortLabelFor(id: String?): String = optionFor(id).shortLabel
+    fun shortLabelFor(id: String?): String {
+        val opt = optionFor(id)
+        return AppI18n.t("flick.short.${opt.id}", opt.shortLabel)
+    }
 
-    fun titleFor(id: String?): String = optionFor(id).title
+    fun titleFor(id: String?): String {
+        val opt = optionFor(id)
+        return AppI18n.t("flick.title.${opt.id}", opt.title)
+    }
+
+    fun descriptionFor(id: String?): String {
+        val opt = optionFor(id)
+        return AppI18n.t("flick.desc.${opt.id}", opt.description)
+    }
 }
