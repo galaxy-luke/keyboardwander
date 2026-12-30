@@ -126,7 +126,13 @@ class ExtModeBridgeTest {
     fun otherExtLanguages_addNumberRowWhenEnglishNumberRowEnabled() {
         val sink = FakeSink()
         val bridge = ExtModeBridge(sink)
-        for (id in listOf(ExtLanguageId.JA_ROMAJI, ExtLanguageId.KO_2SET, ExtLanguageId.VI_TELEX)) {
+        for (id in listOf(
+            ExtLanguageId.JA_ROMAJI,
+            ExtLanguageId.KO_2SET,
+            ExtLanguageId.VI_TELEX,
+            ExtLanguageId.ID_MS,
+            ExtLanguageId.TL_PH,
+        )) {
             bridge.selectLanguage(id)
             assertTrue(bridge.effectiveHasNumberRow(numberRowEnglish = true))
             val rows = bridge.buildKeyRows(ShiftState.OFF, true, false, "↵", "", true)
@@ -135,6 +141,32 @@ class ExtModeBridgeTest {
             assertEquals(KeyAction.OPEN_LANG_PICKER, toggle.longPressAction)
             val comma = rows.last().first { it.literal == "," || it.literal == "、" }
             assertEquals(KeyAction.START_VOICE, comma.flickDownAction)
+        }
+    }
+
+    @Test
+    fun forceOffLayouts_produceFiveRowsDirectCommitAndResetShift() {
+        val samples = listOf(
+            ExtLanguageId.TH_KEDMANEE to "ฆ",
+            ExtLanguageId.MY_MM to "က",
+            ExtLanguageId.KM_KH to "ក",
+            ExtLanguageId.LO_LA to "ກ",
+        )
+        for ((id, ch) in samples) {
+            val sink = FakeSink()
+            val bridge = ExtModeBridge(sink)
+            assertTrue(bridge.selectLanguage(id))
+            assertFalse("Expected number row FORCE_OFF for $id", bridge.effectiveHasNumberRow(numberRowEnglish = true))
+            val rows = bridge.buildKeyRows(ShiftState.SINGLE, true, false, "↵", "", false)
+            assertEquals("Expected 5 total rows for $id", 5, rows.size)
+            assertEquals(KeyAction.CHAR, rows[0][0].action)
+            assertTrue(bridge.onChar(ch.codePointAt(0), shifted = true))
+            assertEquals(listOf(ch), sink.commits)
+            assertEquals(1, sink.clearShiftCalls)
+            bridge.onBackspace()
+            assertEquals(1, sink.deleteBackwardCalls)
+            bridge.onEnter()
+            assertEquals(1, sink.defaultEnterCalls)
         }
     }
 

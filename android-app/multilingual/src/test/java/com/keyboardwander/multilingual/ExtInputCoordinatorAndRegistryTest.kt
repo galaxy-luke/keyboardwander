@@ -17,6 +17,11 @@ class ExtInputCoordinatorAndRegistryTest {
                 ExtLanguageId.KO_2SET,
                 ExtLanguageId.VI_TELEX,
                 ExtLanguageId.TH_KEDMANEE,
+                ExtLanguageId.ID_MS,
+                ExtLanguageId.TL_PH,
+                ExtLanguageId.MY_MM,
+                ExtLanguageId.KM_KH,
+                ExtLanguageId.LO_LA,
             ),
             LanguageRegistry.allIds,
         )
@@ -55,23 +60,45 @@ class ExtInputCoordinatorAndRegistryTest {
     @Test
     fun numberRowPolicy_matchesPerLanguageSpec() {
         val coord = ExtInputCoordinator()
-        for (id in listOf(ExtLanguageId.JA_ROMAJI, ExtLanguageId.KO_2SET, ExtLanguageId.VI_TELEX)) {
+        for (id in listOf(
+            ExtLanguageId.JA_ROMAJI,
+            ExtLanguageId.KO_2SET,
+            ExtLanguageId.VI_TELEX,
+            ExtLanguageId.ID_MS,
+            ExtLanguageId.TL_PH,
+        )) {
             coord.selectLanguage(id)
             assertTrue(coord.effectiveHasNumberRow(numberRowEnglish = true))
             assertFalse(coord.effectiveHasNumberRow(numberRowEnglish = false))
         }
-        coord.selectLanguage(ExtLanguageId.TH_KEDMANEE)
-        assertFalse(coord.effectiveHasNumberRow(numberRowEnglish = true))
-        assertFalse(coord.effectiveHasNumberRow(numberRowEnglish = false))
+        for (id in listOf(
+            ExtLanguageId.TH_KEDMANEE,
+            ExtLanguageId.MY_MM,
+            ExtLanguageId.KM_KH,
+            ExtLanguageId.LO_LA,
+        )) {
+            coord.selectLanguage(id)
+            assertFalse(coord.effectiveHasNumberRow(numberRowEnglish = true))
+            assertFalse(coord.effectiveHasNumberRow(numberRowEnglish = false))
+        }
     }
 
     @Test
     fun jaKanjiDictKindMatchesCanonicalId() {
         val ja = LanguageRegistry.profileOf(ExtLanguageId.JA_ROMAJI)!!
         assertEquals(7, ja.dictKind)
-        assertNull(LanguageRegistry.profileOf(ExtLanguageId.KO_2SET)!!.dictKind)
-        assertNull(LanguageRegistry.profileOf(ExtLanguageId.VI_TELEX)!!.dictKind)
-        assertNull(LanguageRegistry.profileOf(ExtLanguageId.TH_KEDMANEE)!!.dictKind)
+        for (id in listOf(
+            ExtLanguageId.KO_2SET,
+            ExtLanguageId.VI_TELEX,
+            ExtLanguageId.TH_KEDMANEE,
+            ExtLanguageId.ID_MS,
+            ExtLanguageId.TL_PH,
+            ExtLanguageId.MY_MM,
+            ExtLanguageId.KM_KH,
+            ExtLanguageId.LO_LA,
+        )) {
+            assertNull("Expected null dictKind for $id", LanguageRegistry.profileOf(id)!!.dictKind)
+        }
     }
 
     @Test

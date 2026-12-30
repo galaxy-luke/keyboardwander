@@ -50,6 +50,46 @@ object ExtLanguageCatalog {
             scriptSummary = "TIS 820-2538 四排鍵盤直出（含 Shift 層）",
             dictKind = null,
         ),
+        LangEntry(
+            id = "id_ms",
+            displayName = "印尼文／馬來文",
+            shortLabel = "Bahasa",
+            keyBadge = "印",
+            scriptSummary = "標準拉丁 QWERTY（長按 e 支援重音）",
+            dictKind = null,
+        ),
+        LangEntry(
+            id = "tl_ph",
+            displayName = "菲律賓文（Tagalog）",
+            shortLabel = "Filipino",
+            keyBadge = "菲",
+            scriptSummary = "拉丁 QWERTY（N 鍵支援 Ñ/ñ 與母音重音）",
+            dictKind = null,
+        ),
+        LangEntry(
+            id = "my_mm",
+            displayName = "緬甸文（Unicode）",
+            shortLabel = "မြန်မာ",
+            keyBadge = "緬",
+            scriptSummary = "標準 Unicode 4 排直出（全 34 字元＋介音／聲調，非 Zawgyi）",
+            dictKind = null,
+        ),
+        LangEntry(
+            id = "km_kh",
+            displayName = "高棉文（NiDA）",
+            shortLabel = "ខ្មែរ",
+            keyBadge = "高",
+            scriptSummary = "柬埔寨 NiDA 4 排直出（全 33 子音＋16 母音＋下標 ្）",
+            dictKind = null,
+        ),
+        LangEntry(
+            id = "lo_la",
+            displayName = "寮文（Lao）",
+            shortLabel = "ລາວ",
+            keyBadge = "寮",
+            scriptSummary = "標準寮文 4 排直出（全 27 子音＋4 聲調＋寮文數字）",
+            dictKind = null,
+        ),
     )
 
     val SUPPORTED_IDS: List<String> = SUPPORTED.map { it.id }

@@ -1473,12 +1473,17 @@ class KeyboardWanderIpcUnitTest {
 
     @Test
     fun extLanguageCatalogAndPrefs_sanitizeWhitelistAndHonorFeatureFlag() {
-        assertEquals(listOf("ja_romaji", "ko_2set", "vi_telex", "th_kedmanee"), ExtLanguageCatalog.SUPPORTED_IDS)
+        assertEquals(
+            listOf("ja_romaji", "ko_2set", "vi_telex", "th_kedmanee", "id_ms", "tl_ph", "my_mm", "km_kh", "lo_la"),
+            ExtLanguageCatalog.SUPPORTED_IDS,
+        )
         assertTrue(ExtLanguageCatalog.isValidId("ja_romaji"))
+        assertTrue(ExtLanguageCatalog.isValidId("id_ms"))
+        assertTrue(ExtLanguageCatalog.isValidId("my_mm"))
         assertFalse(ExtLanguageCatalog.isValidId("unknown_lang"))
         assertEquals(
-            "ja_romaji,ko_2set",
-            ExtLanguageCatalog.sanitizeCsv(" ja_romaji , bogus , ko_2set , ja_romaji , "),
+            "ja_romaji,ko_2set,id_ms,my_mm",
+            ExtLanguageCatalog.sanitizeCsv(" ja_romaji , bogus , ko_2set , id_ms , my_mm , ja_romaji , "),
         )
         assertEquals("", ExtLanguageCatalog.sanitizeActiveId("th_kedmanee", listOf("ja_romaji", "ko_2set")))
         assertEquals("ko_2set", ExtLanguageCatalog.sanitizeActiveId("ko_2set", listOf("ja_romaji", "ko_2set")))
