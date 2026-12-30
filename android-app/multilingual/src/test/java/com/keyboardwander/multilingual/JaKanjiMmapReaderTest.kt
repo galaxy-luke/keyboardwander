@@ -195,6 +195,37 @@ class JaKanjiMmapReaderTest {
     }
 
     @Test
+    fun lookup_prefixCompletionRanksByLowestCostAcrossLexicographicalRows() {
+        val dir = Files.createTempDirectory("kw_ja_cost_prefix").toFile()
+        try {
+            val entries = ArrayList<Triple<String, String, Int>>()
+            // 25 higher-cost readings starting with ありがた* sort strictly BEFORE ありがとう in UTF-8.
+            for (i in 0 until 25) {
+                val suffix = ('あ' + (i % 20))
+                entries.add(Triple("ありがた$suffix", "有り難た$i", 7000 + i))
+            }
+            entries.add(Triple("ありがとう", "ありがとう", 384))
+            entries.add(Triple("ありがとう", "有り難う", 1149))
+            entries.add(Triple("ありがとうございます", "ありがとうございます", 920))
+
+            val file = File(dir, "lang_ja_kanji.fkdict").apply { writeBytes(buildDictBytes(entries)) }
+            val reader = JaKanjiMmapReader.open(file)!!
+            try {
+                val hits = reader.lookup("ありが", exactLimit = 12, prefixLimit = 4)
+                assertEquals(4, hits.size)
+                assertEquals(
+                    listOf("ありがとう", "ありがとうございます", "有り難う", "有り難た0"),
+                    hits,
+                )
+            } finally {
+                reader.close()
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun lookup_isThreadSafeUnderConcurrentReads() {
         val dir = Files.createTempDirectory("kw_ja_conc").toFile()
         try {

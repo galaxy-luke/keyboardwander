@@ -25,6 +25,14 @@ class JaKanjiMmapReader private constructor(
     private val strpoolSize: Int,
 ) : JaKanjiLookup {
 
+    private class PrefixHit(
+        val sOff: Int,
+        val sLen: Int,
+        val cost: Int,
+        val rowIdx: Int,
+        val subIdx: Int,
+    )
+
     @Volatile
     private var closed: Boolean = false
 
@@ -35,6 +43,7 @@ class JaKanjiMmapReader private constructor(
             val dup = mapped.duplicate().order(ByteOrder.LITTLE_ENDIAN)
             val target = hiragana.toByteArray(Charsets.UTF_8)
             val out = LinkedHashSet<String>()
+            val tmp = ByteArray(256)
 
             // O(log N) binary search over strictly ascending UTF-8 readings in table0.
             var lo = 0
@@ -54,21 +63,41 @@ class JaKanjiMmapReader private constructor(
             }
 
             if (exactIdx >= 0 && exactLimit > 0) {
-                collectSurfaces(dup, exactIdx, exactLimit, out)
+                collectSurfaces(dup, exactIdx, exactLimit, tmp, out)
             }
 
-            // Prefix completion for readings >= 2 chars (e.g. ありが -> ありがとう / 有難う).
+            // Two-phase cost-ranked prefix completion for readings >= 2 chars
+            // (e.g. ありが scans past higher-cost ありがた* conjugations to surface ありがとう first).
             if (hiragana.length >= 2 && prefixLimit > 0) {
-                var addedPrefix = 0
                 val startIdx = if (exactIdx >= 0) exactIdx + 1 else lo
                 val endIdx = minOf(table0Count, startIdx + MAX_PREFIX_SCAN_ROWS)
+                val prefixHits = ArrayList<PrefixHit>()
                 for (i in startIdx until endIdx) {
-                    if (addedPrefix >= prefixLimit) break
-                    val cmpPrefix = hasStrictPrefixAt(dup, i, target)
-                    if (!cmpPrefix) break
-                    val before = out.size
-                    collectSurfaces(dup, i, 2, out)
-                    addedPrefix += (out.size - before)
+                    if (!hasStrictPrefixAt(dup, i, target)) break
+                    val rowOff = table0Offset + i * TABLE0_STRIDE
+                    val entryStart = dup.getInt(rowOff + 4).toLong() and 0xFFFFFFFFL
+                    val entryCount = dup.getShort(rowOff + 10).toInt() and 0xFFFF
+                    if (entryCount <= 0 || entryStart + entryCount > table1Count.toLong()) continue
+                    val take = minOf(entryCount, 2)
+                    for (j in 0 until take) {
+                        val t1Off = table1Offset + (entryStart.toInt() + j) * TABLE1_STRIDE
+                        val sOff = dup.getInt(t1Off).toLong() and 0xFFFFFFFFL
+                        val sLen = dup.getShort(t1Off + 4).toInt() and 0xFFFF
+                        if (sLen <= 0 || sOff + sLen > strpoolSize.toLong()) continue
+                        val cost = dup.getShort(t1Off + 6).toInt() and 0xFFFF
+                        prefixHits.add(PrefixHit(sOff.toInt(), sLen, cost, i, j))
+                    }
+                }
+                if (prefixHits.isNotEmpty()) {
+                    prefixHits.sortWith(compareBy<PrefixHit>({ it.cost }, { it.rowIdx }, { it.subIdx }))
+                    var addedPrefix = 0
+                    for (hit in prefixHits) {
+                        if (addedPrefix >= prefixLimit) break
+                        val surface = decodeSurface(dup, hit.sOff, hit.sLen, tmp)
+                        if (surface.isNotEmpty() && out.add(surface)) {
+                            addedPrefix++
+                        }
+                    }
                 }
             }
 
@@ -109,29 +138,32 @@ class JaKanjiMmapReader private constructor(
         return true
     }
 
-    private fun collectSurfaces(buf: ByteBuffer, rowIdx: Int, limit: Int, out: MutableSet<String>) {
+    private fun collectSurfaces(buf: ByteBuffer, rowIdx: Int, limit: Int, tmp: ByteArray, out: MutableSet<String>) {
         if (limit <= 0) return
         val rowOff = table0Offset + rowIdx * TABLE0_STRIDE
         val entryStart = buf.getInt(rowOff + 4).toLong() and 0xFFFFFFFFL
         val entryCount = buf.getShort(rowOff + 10).toInt() and 0xFFFF
         if (entryCount <= 0 || entryStart + entryCount > table1Count.toLong()) return
         val take = minOf(entryCount, limit)
-        val tmp = ByteArray(256)
         for (j in 0 until take) {
             val t1Off = table1Offset + (entryStart.toInt() + j) * TABLE1_STRIDE
             val sOff = buf.getInt(t1Off).toLong() and 0xFFFFFFFFL
             val sLen = buf.getShort(t1Off + 4).toInt() and 0xFFFF
             if (sLen <= 0 || sOff + sLen > strpoolSize.toLong()) continue
-            val abs = strpoolOffset + sOff.toInt()
-            val bytes = if (sLen <= tmp.size) {
-                for (k in 0 until sLen) tmp[k] = buf.get(abs + k)
-                String(tmp, 0, sLen, Charsets.UTF_8)
-            } else {
-                val big = ByteArray(sLen)
-                for (k in 0 until sLen) big[k] = buf.get(abs + k)
-                String(big, Charsets.UTF_8)
-            }
-            if (bytes.isNotEmpty()) out.add(bytes)
+            val surface = decodeSurface(buf, sOff.toInt(), sLen, tmp)
+            if (surface.isNotEmpty()) out.add(surface)
+        }
+    }
+
+    private fun decodeSurface(buf: ByteBuffer, sOff: Int, sLen: Int, tmp: ByteArray): String {
+        val abs = strpoolOffset + sOff
+        return if (sLen <= tmp.size) {
+            for (k in 0 until sLen) tmp[k] = buf.get(abs + k)
+            String(tmp, 0, sLen, Charsets.UTF_8)
+        } else {
+            val big = ByteArray(sLen)
+            for (k in 0 until sLen) big[k] = buf.get(abs + k)
+            String(big, Charsets.UTF_8)
         }
     }
 
@@ -145,7 +177,7 @@ class JaKanjiMmapReader private constructor(
         const val MIN_FILE_BYTES = 64L
         const val MAX_FILE_BYTES = 32L * 1024L * 1024L
         const val MAX_ROWS = 2_000_000L
-        private const val MAX_PREFIX_SCAN_ROWS = 32
+        private const val MAX_PREFIX_SCAN_ROWS = 512
 
         private val MAGIC = "FKDICT01".toByteArray(Charsets.US_ASCII)
 
