@@ -42,6 +42,36 @@ function withSiteSecurityHeaders(assetRes) {
   });
 }
 
+const WEB_LOCALE_BCP47 = Object.freeze({
+  "zh-tw": "zh-Hant",
+  "zh-cn": "zh-Hans",
+  en: "en",
+  ja: "ja",
+  ko: "ko",
+  vi: "vi",
+  th: "th",
+  id: "id",
+  ms: "ms",
+  fil: "fil",
+  my: "my",
+  km: "km",
+  lo: "lo",
+  es: "es",
+  fr: "fr",
+  de: "de",
+  pt: "pt",
+  it: "it",
+  ru: "ru",
+});
+
+function withLocaleHeaders(assetRes, bcp47) {
+  const res = withSiteSecurityHeaders(assetRes);
+  if (bcp47) {
+    res.headers.set("content-language", bcp47);
+  }
+  return res;
+}
+
 function adminCorsHeaders(request, env) {
   const origin = request.headers.get("origin") || "";
   const allowed = new Set([
@@ -2070,13 +2100,51 @@ export default {
       return new Response(JSON.stringify({ error: "not_found" }), { status: 404, headers: adminHeaders });
     }
 
-    // 6. Clean static website routing for keyboardwander.kiliancraft.com (/privacy -> /privacy.html, /terms -> /terms.html)
+    // 6. Clean static website routing for keyboardwander.kiliancraft.com (including 19 localized routes)
     if (env.ASSETS) {
-      if (path === "/privacy") {
-        return withSiteSecurityHeaders(await env.ASSETS.fetch(new Request(new URL("/privacy.html", url.origin), request)));
+      if (path === "/" || path === "/index.html") {
+        return withLocaleHeaders(await env.ASSETS.fetch(request), "zh-Hant");
       }
-      if (path === "/terms") {
-        return withSiteSecurityHeaders(await env.ASSETS.fetch(new Request(new URL("/terms.html", url.origin), request)));
+      if (path === "/privacy" || path === "/privacy/") {
+        return withLocaleHeaders(await env.ASSETS.fetch(new Request(new URL("/privacy", url.origin), request)), "zh-Hant");
+      }
+      if (path === "/terms" || path === "/terms/") {
+        return withLocaleHeaders(await env.ASSETS.fetch(new Request(new URL("/terms", url.origin), request)), "zh-Hant");
+      }
+      const bareLocaleMatch = path.match(/^\/([a-z]{2,3}(?:-[a-z]{2})?)$/i);
+      if (bareLocaleMatch) {
+        const slug = bareLocaleMatch[1].toLowerCase();
+        if (Object.prototype.hasOwnProperty.call(WEB_LOCALE_BCP47, slug)) {
+          return withSiteSecurityHeaders(
+            new Response(null, {
+              status: 301,
+              headers: { location: `/${slug}/${url.search}` },
+            }),
+          );
+        }
+      }
+      const localeHomeMatch = path.match(/^\/([a-z]{2,3}(?:-[a-z]{2})?)\/$/i);
+      if (localeHomeMatch) {
+        const slug = localeHomeMatch[1].toLowerCase();
+        if (Object.prototype.hasOwnProperty.call(WEB_LOCALE_BCP47, slug)) {
+          // Fetch canonical "/" (not "/index.html") so Cloudflare Static Assets auto-trailing-slash never emits 307 -> "/".
+          return withLocaleHeaders(
+            await env.ASSETS.fetch(new Request(new URL("/", url.origin), request)),
+            WEB_LOCALE_BCP47[slug],
+          );
+        }
+      }
+      const localePageMatch = path.match(/^\/([a-z]{2,3}(?:-[a-z]{2})?)\/(privacy|terms)\/?$/i);
+      if (localePageMatch) {
+        const slug = localePageMatch[1].toLowerCase();
+        const page = localePageMatch[2].toLowerCase();
+        if (Object.prototype.hasOwnProperty.call(WEB_LOCALE_BCP47, slug)) {
+          // Fetch canonical "/privacy" or "/terms" (not "*.html") so Static Assets serves 200 directly instead of 307.
+          return withLocaleHeaders(
+            await env.ASSETS.fetch(new Request(new URL(`/${page}`, url.origin), request)),
+            WEB_LOCALE_BCP47[slug],
+          );
+        }
       }
       return withSiteSecurityHeaders(await env.ASSETS.fetch(request));
     }

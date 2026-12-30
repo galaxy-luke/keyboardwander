@@ -5,92 +5,125 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'" />
   <meta name="referrer" content="no-referrer" />
-  <title>隱私權政策 — 鍵盤漫遊 Keyboard-Wander</title>
-  <meta name="description" content="鍵盤漫遊（Keyboard-Wander）零個資隱私權政策：鍵盤本體物理零聯網、零打字上傳、本地 AES-256 加密與認證來源驗證。" />
+  <title data-i18n="privacy.meta.title">隱私權政策 — 鍵盤漫遊 Keyboard-Wander</title>
+  <meta name="description" data-i18n-attr="content:privacy.meta.description" content="鍵盤漫遊（Keyboard-Wander）零個資隱私權政策：鍵盤本體物理零聯網、零打字上傳、本地 AES-256 加密與認證來源驗證。" />
+  <link rel="alternate" hreflang="x-default" href="https://keyboardwander.kiliancraft.com/privacy" />
+  <link rel="alternate" hreflang="zh-Hant" href="https://keyboardwander.kiliancraft.com/privacy" />
+  <link rel="alternate" hreflang="zh-Hans" href="https://keyboardwander.kiliancraft.com/zh-cn/privacy" />
+  <link rel="alternate" hreflang="en" href="https://keyboardwander.kiliancraft.com/en/privacy" />
+  <link rel="alternate" hreflang="ja" href="https://keyboardwander.kiliancraft.com/ja/privacy" />
+  <link rel="alternate" hreflang="ko" href="https://keyboardwander.kiliancraft.com/ko/privacy" />
+  <link rel="alternate" hreflang="vi" href="https://keyboardwander.kiliancraft.com/vi/privacy" />
+  <link rel="alternate" hreflang="th" href="https://keyboardwander.kiliancraft.com/th/privacy" />
+  <link rel="alternate" hreflang="id" href="https://keyboardwander.kiliancraft.com/id/privacy" />
+  <link rel="alternate" hreflang="ms" href="https://keyboardwander.kiliancraft.com/ms/privacy" />
+  <link rel="alternate" hreflang="fil" href="https://keyboardwander.kiliancraft.com/fil/privacy" />
+  <link rel="alternate" hreflang="my" href="https://keyboardwander.kiliancraft.com/my/privacy" />
+  <link rel="alternate" hreflang="km" href="https://keyboardwander.kiliancraft.com/km/privacy" />
+  <link rel="alternate" hreflang="lo" href="https://keyboardwander.kiliancraft.com/lo/privacy" />
+  <link rel="alternate" hreflang="es" href="https://keyboardwander.kiliancraft.com/es/privacy" />
+  <link rel="alternate" hreflang="fr" href="https://keyboardwander.kiliancraft.com/fr/privacy" />
+  <link rel="alternate" hreflang="de" href="https://keyboardwander.kiliancraft.com/de/privacy" />
+  <link rel="alternate" hreflang="pt" href="https://keyboardwander.kiliancraft.com/pt/privacy" />
+  <link rel="alternate" hreflang="it" href="https://keyboardwander.kiliancraft.com/it/privacy" />
+  <link rel="alternate" hreflang="ru" href="https://keyboardwander.kiliancraft.com/ru/privacy" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-  <link rel="stylesheet" href="/styles.css?v=20261229-kofi-pill" />
+  <link rel="stylesheet" href="/styles.css?v=20261230-i18n" />
 </head>
 <body>
   <header class="site-header">
     <div class="container nav-inner">
-      <a class="brand" href="/">
+      <a class="brand" href="/" data-i18n-href="/">
         <svg width="30" height="30" viewBox="0 0 100 100" fill="none" aria-hidden="true">
           <rect x="3" y="3" width="94" height="94" rx="21" fill="#F6FAF9" stroke="#0F766E" stroke-width="2.6" />
           <path d="M31.5 31.5 C43.5 28.2 56.5 28.2 68.5 31.5 C71.6 32.4 73.2 35.1 73.9 39.2 L77.4 61.5 C78.4 67.6 74.6 71.5 68.4 71.5 L31.6 71.5 C25.4 71.5 21.6 67.6 22.6 61.5 L26.1 39.2 C26.8 35.1 28.4 32.4 31.5 31.5 Z" stroke="#12201E" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" />
           <path d="M32.8 40.2 C36.2 44.0 37.8 57.8 41.2 58.6 C44.5 59.4 47.0 44.8 50.0 44.8 C53.0 44.8 55.5 59.4 58.8 58.6 C62.3 57.8 64.8 41.8 72.8 36.6" stroke="#12201E" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" />
           <circle cx="82.5" cy="70.8" r="4.0" fill="#0D9488" />
         </svg>
-        <span>鍵盤漫遊 <span class="brand-sub">Keyboard-Wander</span></span>
+        <span data-i18n-html="common.brand_html">鍵盤漫遊 <span class="brand-sub">Keyboard-Wander</span></span>
       </a>
-      <a href="/">← 返回官網首頁</a>
+      <div class="prose-nav-actions">
+        <div class="lang-switcher">
+          <button id="langSwitcherBtn" class="lang-btn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="langMenu" data-i18n-attr="aria-label:common.lang_choose" aria-label="選擇語言">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+            <span id="langSwitcherLabel" data-i18n-keep="true">繁體中文</span>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
+          <div id="langMenu" class="lang-menu" hidden role="dialog" data-i18n-attr="aria-label:common.lang_choose" aria-label="選擇語言"></div>
+        </div>
+        <a href="/" data-i18n-href="/" data-i18n="common.back_home">← 返回官網首頁</a>
+      </div>
     </div>
   </header>
 
   <main class="prose">
-    <h1>鍵盤漫遊（Keyboard-Wander）隱私權政策</h1>
-    <p><strong>最後更新日期：</strong>2026 年 12 月 30 日 · <strong>適用套件：</strong><code>com.keyboardwander.ime</code>（Android）及 <code>keyboardwander.kiliancraft.com</code></p>
+    <h1 data-i18n="privacy.h1">鍵盤漫遊（Keyboard-Wander）隱私權政策</h1>
+    <p data-i18n-html="privacy.updated_html"><strong>最後更新日期：</strong>2026 年 12 月 30 日 · <strong>適用套件：</strong><code>com.keyboardwander.ime</code>（Android）及 <code>keyboardwander.kiliancraft.com</code></p>
 
-    <h2>1. 核心承諾：鍵盤本體物理零聯網、100% 絕不竊取個資</h2>
-    <p>
+    <h2 data-i18n="privacy.sec1_h2">1. 核心承諾：鍵盤本體物理零聯網、100% 絕不竊取個資</h2>
+    <p data-i18n-html="privacy.sec1_p">
       <strong>鍵盤漫遊（Keyboard-Wander）</strong> 將使用者隱私視為不可妥協的最高原則。我們的鍵盤輸入法核心（<code>:ime</code> 獨立進程）在程式碼與二進位層級皆<strong>完全不含任何網路連線函式庫、廣告 SDK、內購 SDK 或第三方分析追蹤碼</strong>。
     </p>
     <ul>
-      <li><strong>絕不收集打字內容：</strong>您的任何按鍵紀錄、聊天文字、密碼、搜尋關鍵字或剪貼簿內容，永遠只留在您的裝置本機，絕不上傳至任何伺服器。</li>
-      <li><strong>零帳號、零雲端同步：</strong>本軟體不需要註冊或登入任何帳號，也不會索取通訊錄、位置、相簿或簡訊權限。</li>
-      <li><strong>認證來源與完整性驗證：</strong>所有核心詞庫與選配離線模型皆來自認證來源，並於本機通過 512-bit 雜湊與抗量子雙簽章完整性核驗。</li>
+      <li data-i18n-html="privacy.sec1_li1"><strong>絕不收集打字內容：</strong>您的任何按鍵紀錄、聊天文字、密碼、搜尋關鍵字或剪貼簿內容，永遠只留在您的裝置本機，絕不上傳至任何伺服器。</li>
+      <li data-i18n-html="privacy.sec1_li2"><strong>零帳號、零雲端同步：</strong>本軟體不需要註冊或登入任何帳號，也不會索取通訊錄、位置、相簿或簡訊權限。</li>
+      <li data-i18n-html="privacy.sec1_li3"><strong>認證來源與完整性驗證：</strong>所有核心詞庫與選配離線模型皆來自認證來源，並於本機通過 512-bit 雜湊與抗量子雙簽章完整性核驗。</li>
     </ul>
 
-    <h2>2. 本地加密儲存與敏感欄位保護</h2>
+    <h2 data-i18n="privacy.sec2_h2">2. 本地加密儲存與敏感欄位保護</h2>
     <ul>
-      <li><strong>個人字典與詞頻加密：</strong>您的個人自造詞庫（最高 10,000 筆）、個人快捷片語與學習詞頻全程以 <strong>SQLCipher AES-256</strong> 加密存放在裝置受保護區域，金鑰由 Android 硬體 KeyStore（StrongBox / TEE）保護，並強制停用系統雲端備份（<code>android:allowBackup="false"</code>）。</li>
-      <li><strong>外部純文字詞庫匯入（<code>kw-dict-v1</code> 及相容純文字格式）：</strong>僅於主程式 <code>:app-settings</code> 記憶體內解析公開純文字格式，絕不建立明文暫存檔、絕不讀取外部 SQLite 或閉源二進位檔；匯入後立即以 <strong>SQLCipher AES-256</strong> 加密儲存，於密碼框／金融裝甲態下立即停用隱藏，並於螢幕關閉、鎖屏（BFU）、系統回收記憶體或卸載資料庫時自鍵盤記憶體以原生方式歸零清除。</li>
-      <li><strong>密碼與金融自動裝甲：</strong>在密碼欄、OTP 驗證碼、無痕模式，或偵測到銀行／行動支付／加密錢包／密碼管家 App 時，自動凍結詞頻學習與剪貼紀錄，並隱藏個人自造詞。</li>
-      <li><strong>換機加密備份（<code>.keyboardwanderbak</code>）：</strong>由您主動匯出與自行保存，同步端對端加密個人自造詞、快捷片語與詞頻，採 Argon2id + XChaCha20-Poly1305 加密，開發者無法解密您的備份檔。</li>
-      <li><strong>每 App 語言／風格記憶與本機擴充詞包：</strong>每 App 的中英／繁簡與風格切換記憶（均／聊／書）僅存於記憶體（RAM），不寫入硬碟、絕不上傳；選配匯入之 <code>.fkdict</code> 擴充詞包為純資料檔（無可執行程式碼），須通過 <code>payload_sha256</code> 與 ABI 校驗，僅於裝置解鎖後以唯讀 <code>mmap</code> 掛載並支援一鍵回滾。</li>
+      <li data-i18n-html="privacy.sec2_li1"><strong>個人字典與詞頻加密：</strong>您的個人自造詞庫（最高 10,000 筆）、個人快捷片語與學習詞頻全程以 <strong>SQLCipher AES-256</strong> 加密存放在裝置受保護區域，金鑰由 Android 硬體 KeyStore（StrongBox / TEE）保護，並強制停用系統雲端備份（<code>android:allowBackup="false"</code>）。</li>
+      <li data-i18n-html="privacy.sec2_li2"><strong>外部純文字詞庫匯入（<code>kw-dict-v1</code> 及相容純文字格式）：</strong>僅於主程式 <code>:app-settings</code> 記憶體內解析公開純文字格式，絕不建立明文暫存檔、絕不讀取外部 SQLite 或閉源二進位檔；匯入後立即以 <strong>SQLCipher AES-256</strong> 加密儲存，於密碼框／金融裝甲態下立即停用隱藏，並於螢幕關閉、鎖屏（BFU）、系統回收記憶體或卸載資料庫時自鍵盤記憶體以原生方式歸零清除。</li>
+      <li data-i18n-html="privacy.sec2_li3"><strong>密碼與金融自動裝甲：</strong>在密碼欄、OTP 驗證碼、無痕模式，或偵測到銀行／行動支付／加密錢包／密碼管家 App 時，自動凍結詞頻學習與剪貼紀錄，並隱藏個人自造詞。</li>
+      <li data-i18n-html="privacy.sec2_li4"><strong>換機加密備份（<code>.keyboardwanderbak</code>）：</strong>由您主動匯出與自行保存，同步端對端加密個人自造詞、快捷片語與詞頻，採 Argon2id + XChaCha20-Poly1305 加密，開發者無法解密您的備份檔。</li>
+      <li data-i18n-html="privacy.sec2_li5"><strong>每 App 語言／風格記憶與本機擴充詞包：</strong>每 App 的中英／繁簡與風格切換記憶（均／聊／書）僅存於記憶體（RAM），不寫入硬碟、絕不上傳；選配匯入之 <code>.fkdict</code> 擴充詞包為純資料檔（無可執行程式碼），須通過 <code>payload_sha256</code> 與 ABI 校驗，僅於裝置解鎖後以唯讀 <code>mmap</code> 掛載並支援一鍵回滾。</li>
     </ul>
 
-    <h2>3. 語音、草書手寫與即時翻譯（資料安全第一性原則）</h2>
+    <h2 data-i18n="privacy.sec3_h2">3. 語音、草書手寫與即時翻譯（資料安全第一性原則）</h2>
     <ul>
-      <li><strong>預設完全離線語音（100% 本機推論）：</strong>本 App 預設採用資料安全第一性原則，您可選配下載 Apache-2.0 X-ASR-zh-en（~168 MB 中階中英主力）或 Apache-2.0 Qwen3-ASR-0.6B（~941 MB 旗艦多語台語）兩款離線語音包。僅在您主動開啟離線語音時才申請 <code>RECORD_AUDIO</code> 權限，辨識全程於隔離進程（<code>:offline_ai</code>）離線完成，音訊於辨識瞬間立即以原生記憶體歸零抹除，絕不錄音存檔、絕不上傳雲端。</li>
-      <li><strong>自主開啟 Google 系統線上語音辨識（預設關閉）：</strong>我們絕不預設或背景啟用線上語音。若您因特殊名詞或個人習慣需要，可於設定頁自主切換開啟「系統／Google 語音輸入」，切換後語音辨識才會透過 Android 系統內建語音辨識服務於鍵盤內語音列即時轉寫，<strong>除該系統語音服務本身之外，本 App 本體不進行任何語音連線或蒐集</strong>。</li>
-      <li><strong>離線手寫與翻譯（選配）：</strong>筆跡與待翻譯文字完全在裝置本地離線推論，不傳送至任何外部伺服器。</li>
+      <li data-i18n-html="privacy.sec3_li1"><strong>預設完全離線語音（100% 本機推論）：</strong>本 App 預設採用資料安全第一性原則，您可選配下載 Apache-2.0 X-ASR-zh-en（~168 MB 中階中英主力）或 Apache-2.0 Qwen3-ASR-0.6B（~941 MB 旗艦多語台語）兩款離線語音包。僅在您主動開啟離線語音時才申請 <code>RECORD_AUDIO</code> 權限，辨識全程於隔離進程（<code>:offline_ai</code>）離線完成，音訊於辨識瞬間立即以原生記憶體歸零抹除，絕不錄音存檔、絕不上傳雲端。</li>
+      <li data-i18n-html="privacy.sec3_li2"><strong>自主開啟 Google 系統線上語音辨識（預設關閉）：</strong>我們絕不預設或背景啟用線上語音。若您因特殊名詞或個人習慣需要，可於設定頁自主切換開啟「系統／Google 語音輸入」，切換後語音辨識才會透過 Android 系統內建語音辨識服務於鍵盤內語音列即時轉寫，<strong>除該系統語音服務本身之外，本 App 本體不進行任何語音連線或蒐集</strong>。</li>
+      <li data-i18n-html="privacy.sec3_li3"><strong>離線手寫與翻譯（選配）：</strong>筆跡與待翻譯文字完全在裝置本地離線推論，不傳送至任何外部伺服器。</li>
     </ul>
 
-    <h2>4. 僅在使用者主動點擊時才發起的必要網路連線</h2>
-    <p>主程式設定中心（<code>:app-settings</code>，與鍵盤本體物理隔離）遵循資料安全第一性原則：在未經您主動操作或自主切換前維持完全離線。僅在以下由您主動觸發的情況下使用系統網路：</p>
+    <h2 data-i18n="privacy.sec4_h2">4. 僅在使用者主動點擊時才發起的必要網路連線</h2>
+    <p data-i18n-html="privacy.sec4_p">主程式設定中心（<code>:app-settings</code>，與鍵盤本體物理隔離）遵循資料安全第一性原則：在未經您主動操作或自主切換前維持完全離線。僅在以下由您主動觸發的情況下使用系統網路：</p>
     <ul>
-      <li><strong>用戶自主開啟系統／Google 語音辨識：</strong>僅限於您明確選用「系統／Google 線上語音辨識」並點擊語音輸入時，交由 Android 系統內建之 Google 語音服務處理（隨時可一鍵切回 100% 完全離線語音）。</li>
-      <li><strong>下載離線語音／手寫／翻譯模型包與選配詞庫：</strong>由您點擊同意後自認證來源 HTTPS 下載（含選配日文漢字離線詞庫 <code>Google Mozc .fkdict</code>，BSD-3-Clause），並強制校驗 <code>SHA-512 + BLAKE3-512</code> 雙雜湊與抗量子雙簽章（<code>Ed25519 + ML-DSA-65</code>）。</li>
-      <li><strong>檢查官方簽章更新清單：</strong>僅在您手動點擊檢查時拉取雙簽章 <code>manifest.json</code>。</li>
-      <li><strong>自願零個資診斷回報：</strong>先將僅含版本號、Android API 等級、裝置型號與純數字效能指標的 JSON 攤開於畫面讓您親眼確認，再由您決定是否複製送出。</li>
-      <li><strong>自願一次性贊助（Google Play Billing）：</strong>僅在您於主程式設定頁「贊助」分頁主動點擊一次性打賞方案時，才由 Google Play 官方結帳系統處理交易憑證；本鍵盤核心（<code>:ime</code>）永遠不含任何金流程式庫，本 App 亦不保存您的信用卡號或銀行帳務資訊。</li>
-      <li><strong>官網聯絡我們表單與客服回覆：</strong>僅保留您主動輸入的稱呼、回覆信箱、訊息內容與選附截圖於 Cloudflare D1／R2，不寫入 IP 位址或跨站追蹤 Cookie。為能即時通知維護者並寄送回覆信件，當系統啟用通知與回信整合時，您的表單內容與附圖（文字節錄最多 700 字）會經加密連線即時轉送至維護者專屬之 <strong>Telegram Bot</strong>（<code>api.telegram.org</code>）通知頻道，維護者回覆信件時會透過 <strong>Resend</strong>（<code>api.resend.com</code>）寄送至您填寫的回覆信箱；若您希望刪除已送出的聯絡訊息或附圖，請隨時來信要求刪除。</li>
-      <li><strong>官網 iOS 版本許願名單（可選填）：</strong>僅保留您主動輸入的暱稱、稱呼或電子信箱（<code>contact_label</code>）於 Cloudflare D1 資料庫，並於系統啟用維護者通知時將該欄位同步推播至維護者專屬之 <strong>Telegram Bot</strong>。不記錄 IP、裝置 ID 或 Cookie；該資料僅用於累計需求與未來 iOS 版本上線通知，並於通知寄出或您來信請求刪除後移除。</li>
-      <li><strong>官網匿名功能熱度統計（零個資、零 Cookie）：</strong>為瞭解哪些功能介紹最常被閱讀，官網僅以同源請求累計各區塊之每日加總瀏覽次數、停留秒數與白名單按鈕點擊次數（完全不載入 Google Analytics 或任何第三方腳本、不設 Cookie、不記錄 IP 或裝置 ID，並自動尊重瀏覽器 Do Not Track 與 Global Privacy Control 停用訊號）。</li>
-      <li><strong>官網贊助連結與防濫用驗證（僅限官網）：</strong>官網首頁（非輸入法 App）不載入任何第三方贊助腳本、外部圖片或跨網域 <code>iframe</code>；左下角「請喝杯咖啡」浮動按鈕與「支持開發」區塊按鈕皆為純靜態外連（點擊後才以 <code>rel="noopener noreferrer"</code> 與 <code>referrerpolicy="no-referrer"</code> 另開 <code>https://ko-fi.com/I0K525EPIM</code>，未點擊前零連線）；iOS 許願表單啟用 Cloudflare Turnstile 時僅載入 <code>https://challenges.cloudflare.com</code> 進行免輸入人機驗證（後端驗證時不傳送使用者 IP）。相關外部服務互動適用各服務自身的隱私權政策。</li>
+      <li data-i18n-html="privacy.sec4_li1"><strong>用戶自主開啟系統／Google 語音辨識：</strong>僅限於您明確選用「系統／Google 線上語音辨識」並點擊語音輸入時，交由 Android 系統內建之 Google 語音服務處理（隨時可一鍵切回 100% 完全離線語音）。</li>
+      <li data-i18n-html="privacy.sec4_li2"><strong>下載離線語音／手寫／翻譯模型包與選配詞庫：</strong>由您點擊同意後自認證來源 HTTPS 下載（含選配日文漢字離線詞庫 <code>Google Mozc .fkdict</code>，BSD-3-Clause），並強制校驗 <code>SHA-512 + BLAKE3-512</code> 雙雜湊與抗量子雙簽章（<code>Ed25519 + ML-DSA-65</code>）。</li>
+      <li data-i18n-html="privacy.sec4_li3"><strong>檢查官方簽章更新清單：</strong>僅在您手動點擊檢查時拉取雙簽章 <code>manifest.json</code>。</li>
+      <li data-i18n-html="privacy.sec4_li4"><strong>自願零個資診斷回報：</strong>先將僅含版本號、Android API 等級、裝置型號與純數字效能指標的 JSON 攤開於畫面讓您親眼確認，再由您決定是否複製送出。</li>
+      <li data-i18n-html="privacy.sec4_li5"><strong>自願一次性贊助（Google Play Billing）：</strong>僅在您於主程式設定頁「贊助」分頁主動點擊一次性打賞方案時，才由 Google Play 官方結帳系統處理交易憑證；本鍵盤核心（<code>:ime</code>）永遠不含任何金流程式庫，本 App 亦不保存您的信用卡號或銀行帳務資訊。</li>
+      <li data-i18n-html="privacy.sec4_li6"><strong>官網聯絡我們表單與客服回覆：</strong>僅保留您主動輸入的稱呼、回覆信箱、訊息內容與選附截圖於 Cloudflare D1／R2，不寫入 IP 位址或跨站追蹤 Cookie。為能即時通知維護者並寄送回覆信件，當系統啟用通知與回信整合時，您的表單內容與附圖（文字節錄最多 700 字）會經加密連線即時轉送至維護者專屬之 <strong>Telegram Bot</strong>（<code>api.telegram.org</code>）通知頻道，維護者回覆信件時會透過 <strong>Resend</strong>（<code>api.resend.com</code>）寄送至您填寫的回覆信箱；若您希望刪除已送出的聯絡訊息或附圖，請隨時來信要求刪除。</li>
+      <li data-i18n-html="privacy.sec4_li7"><strong>官網 iOS 版本許願名單（可選填）：</strong>僅保留您主動輸入的暱稱、稱呼或電子信箱（<code>contact_label</code>）於 Cloudflare D1 資料庫，並於系統啟用維護者通知時將該欄位同步推播至維護者專屬之 <strong>Telegram Bot</strong>。不記錄 IP、裝置 ID 或 Cookie；該資料僅用於累計需求與未來 iOS 版本上線通知，並於通知寄出或您來信請求刪除後移除。</li>
+      <li data-i18n-html="privacy.sec4_li8"><strong>官網匿名功能熱度統計（零個資、零 Cookie）：</strong>為瞭解哪些功能介紹最常被閱讀，官網僅以同源請求累計各區塊之每日加總瀏覽次數、停留秒數與白名單按鈕點擊次數（完全不載入 Google Analytics 或任何第三方腳本、不設 Cookie、不記錄 IP 或裝置 ID，並自動尊重瀏覽器 Do Not Track 與 Global Privacy Control 停用訊號）。</li>
+      <li data-i18n-html="privacy.sec4_li9"><strong>官網贊助連結與防濫用驗證（僅限官網）：</strong>官網首頁（非輸入法 App）不載入任何第三方贊助腳本、外部圖片或跨網域 <code>iframe</code>；左下角「請喝杯咖啡」浮動按鈕與「支持開發」區塊按鈕皆為純靜態外連（點擊後才以 <code>rel="noopener noreferrer"</code> 與 <code>referrerpolicy="no-referrer"</code> 另開 <code>https://ko-fi.com/I0K525EPIM</code>，未點擊前零連線）；iOS 許願表單啟用 Cloudflare Turnstile 時僅載入 <code>https://challenges.cloudflare.com</code> 進行免輸入人機驗證（後端驗證時不傳送使用者 IP）。相關外部服務互動適用各服務自身的隱私權政策。</li>
     </ul>
 
-    <h2>5. 資料刪除與聯絡方式</h2>
-    <p>由於所有輸入法資料皆僅存於您的手機本機，您可隨時於設定頁清除個人字典／學習詞頻，或直接解除安裝鍵盤漫遊以徹底清除裝置內所有資料。若您曾透過官網聯絡表單留下訊息並希望刪除，請來信至 <a href="mailto:keyboardwander@kiliancraft.com">keyboardwander@kiliancraft.com</a>。</p>
+    <h2 data-i18n="privacy.sec5_h2">5. 資料刪除與聯絡方式</h2>
+    <p data-i18n-html="privacy.sec5_p">由於所有輸入法資料皆僅存於您的手機本機，您可隨時於設定頁清除個人字典／學習詞頻，或直接解除安裝鍵盤漫遊以徹底清除裝置內所有資料。若您曾透過官網聯絡表單留下訊息並希望刪除，請來信至 <a href="mailto:keyboardwander@kiliancraft.com">keyboardwander@kiliancraft.com</a>。</p>
 
     <hr style="border:none;border-top:1px solid var(--border);margin:32px 0;" />
 
-    <h2>English Summary (Google Play Policy)</h2>
-    <p>
-      <strong>Keyboard-Wander (<code>com.keyboardwander.ime</code>)</strong> follows a privacy-and-security-first offline default. The keyboard process (<code>:ime</code>) contains zero networking libraries, zero advertising SDKs, zero billing SDKs, and zero telemetry. We do not collect, transmit, or sell your keystrokes, passwords, voice audio, handwriting strokes, or personal dictionary. Optional plain-text personal dictionary imports are parsed strictly in memory without temporary plaintext files, stored locally via SQLCipher AES-256, immediately hidden in password/armor fields, and zeroed from RAM on screen-off, lock/BFU, memory trim, or detach. Optional offline voice, handwriting, and translation models are downloaded over HTTPS only upon explicit user action with cryptographic integrity verification, and run strictly on-device. Any online speech recognition only occurs if the user explicitly opts in to hand off voice input to Android's built-in Google System Voice Service. Optional one-time tips in Settings are processed exclusively through Google Play Billing when initiated by the user. On the product website (not the Android app), contact form submissions and optional screenshots are stored in Cloudflare D1/R2 and, when maintainer notifications and email replies are enabled, forwarded to the maintainer's private Telegram Bot (<code>api.telegram.org</code>) and replied to via Resend (<code>api.resend.com</code>); optional iOS wishlist entries (<code>contact_label</code>) are stored in Cloudflare D1 (and notified via Telegram Bot) solely until iOS launch notification or user deletion request. The website loads zero third-party donation scripts or cross-origin donation iframes (both the inline and floating Ko-fi buttons are plain static outbound links with <code>rel="noopener noreferrer"</code> and <code>referrerpolicy="no-referrer"</code>), and when enabled, the iOS wishlist modal uses Cloudflare Turnstile (<code>https://challenges.cloudflare.com</code>) for frictionless anti-bot verification without sending client IP addresses during server-side verification. Contact: <a href="mailto:keyboardwander@kiliancraft.com">keyboardwander@kiliancraft.com</a>.
-    </p>
+    <div data-i18n-keep="true">
+      <h2>English Summary (Google Play Policy)</h2>
+      <p>
+        <strong>Keyboard-Wander (<code>com.keyboardwander.ime</code>)</strong> follows a privacy-and-security-first offline default. The keyboard process (<code>:ime</code>) contains zero networking libraries, zero advertising SDKs, zero billing SDKs, and zero telemetry. We do not collect, transmit, or sell your keystrokes, passwords, voice audio, handwriting strokes, or personal dictionary. Optional plain-text personal dictionary imports are parsed strictly in memory without temporary plaintext files, stored locally via SQLCipher AES-256, immediately hidden in password/armor fields, and zeroed from RAM on screen-off, lock/BFU, memory trim, or detach. Optional offline voice, handwriting, and translation models are downloaded over HTTPS only upon explicit user action with cryptographic integrity verification, and run strictly on-device. Any online speech recognition only occurs if the user explicitly opts in to hand off voice input to Android's built-in Google System Voice Service. Optional one-time tips in Settings are processed exclusively through Google Play Billing when initiated by the user. On the product website (not the Android app), contact form submissions and optional screenshots are stored in Cloudflare D1/R2 and, when maintainer notifications and email replies are enabled, forwarded to the maintainer's private Telegram Bot (<code>api.telegram.org</code>) and replied to via Resend (<code>api.resend.com</code>); optional iOS wishlist entries (<code>contact_label</code>) are stored in Cloudflare D1 (and notified via Telegram Bot) solely until iOS launch notification or user deletion request. The website loads zero third-party donation scripts or cross-origin donation iframes (both the inline and floating Ko-fi buttons are plain static outbound links with <code>rel="noopener noreferrer"</code> and <code>referrerpolicy="no-referrer"</code>), and when enabled, the iOS wishlist modal uses Cloudflare Turnstile (<code>https://challenges.cloudflare.com</code>) for frictionless anti-bot verification without sending client IP addresses during server-side verification. Contact: <a href="mailto:keyboardwander@kiliancraft.com">keyboardwander@kiliancraft.com</a>.
+      </p>
+    </div>
   </main>
 
   <footer class="site-footer">
     <div class="container footer-inner">
-      <div>© 2026 鍵盤漫遊 Keyboard-Wander · <code>keyboardwander.kiliancraft.com</code></div>
+      <div data-i18n-html="common.footer_prose">© 2026 鍵盤漫遊 Keyboard-Wander · <code>keyboardwander.kiliancraft.com</code></div>
       <div class="footer-links">
-        <a href="/">首頁</a>
-        <a href="/terms">使用條款與授權</a>
-        <a href="/#contact">聯絡我們</a>
+        <a href="/" data-i18n-href="/" data-i18n="common.nav_home">首頁</a>
+        <a href="/terms" data-i18n-href="/terms" data-i18n="common.nav_terms">使用條款與授權</a>
+        <a href="/#contact" data-i18n-href="/#contact" data-i18n="common.nav_contact">聯絡我們</a>
       </div>
     </div>
   </footer>
-  <script src="/app.js?v=20261229-kofi-pill"></script>
+  <script src="/i18n.js?v=20261230-i18n"></script>
+  <script src="/app.js?v=20261230-i18n"></script>
 </body>
 </html>

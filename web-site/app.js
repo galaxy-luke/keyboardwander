@@ -1,4 +1,15 @@
 (() => {
+  const i18nT = (key, vars, fallback) => {
+    if (window.KWI18n && typeof window.KWI18n.t === "function") {
+      return window.KWI18n.t(key, vars, fallback);
+    }
+    const raw = fallback !== undefined ? fallback : key;
+    if (!vars || typeof vars !== "object") return raw;
+    return String(raw).replace(/\{([a-zA-Z0-9_]+)\}/g, (m, k) =>
+      Object.prototype.hasOwnProperty.call(vars, k) ? String(vars[k]) : m,
+    );
+  };
+
   // 1. Theme Toggle: default to "light" (Breeze Mint), optional "dark" (Deep Sea Teal)
   const root = document.documentElement;
   const saved = (() => {
@@ -11,9 +22,12 @@
   if (toggleBtn) {
     const syncLabel = () => {
       const cur = root.getAttribute("data-theme") === "dark" ? "dark" : "light";
-      toggleBtn.textContent = cur === "dark" ? "海鹽薄荷" : "深海靜青";
+      toggleBtn.textContent = cur === "dark"
+        ? i18nT("ui.theme_light", null, "海鹽薄荷")
+        : i18nT("ui.theme_dark", null, "深海靜青");
     };
     syncLabel();
+    document.addEventListener("kw:langchange", syncLabel);
     toggleBtn.addEventListener("click", () => {
       const cur = root.getAttribute("data-theme") === "dark" ? "dark" : "light";
       const next = cur === "dark" ? "light" : "dark";
@@ -28,12 +42,22 @@
   const mobileNavDrawer = document.getElementById("mobileNavDrawer");
   const mobileMenuClose = document.getElementById("mobileMenuClose");
   if (mobileMenuBtn && mobileNavDrawer) {
+    const syncMenuAria = () => {
+      const isOpen = !mobileNavDrawer.hidden;
+      mobileMenuBtn.setAttribute(
+        "aria-label",
+        isOpen
+          ? i18nT("ui.menu_close", null, "關閉快速導覽選單")
+          : i18nT("ui.menu_open", null, "開啟快速導覽選單"),
+      );
+    };
+    document.addEventListener("kw:langchange", syncMenuAria);
     const closeMobileNav = (restoreFocus = false) => {
       if (mobileNavDrawer.hidden) return;
       mobileNavDrawer.hidden = true;
       mobileMenuBtn.classList.remove("is-open");
       mobileMenuBtn.setAttribute("aria-expanded", "false");
-      mobileMenuBtn.setAttribute("aria-label", "開啟快速導覽選單");
+      mobileMenuBtn.setAttribute("aria-label", i18nT("ui.menu_open", null, "開啟快速導覽選單"));
       document.body.style.overflow = "";
       if (restoreFocus) mobileMenuBtn.focus();
     };
@@ -41,7 +65,7 @@
       mobileNavDrawer.hidden = false;
       mobileMenuBtn.classList.add("is-open");
       mobileMenuBtn.setAttribute("aria-expanded", "true");
-      mobileMenuBtn.setAttribute("aria-label", "關閉快速導覽選單");
+      mobileMenuBtn.setAttribute("aria-label", i18nT("ui.menu_close", null, "關閉快速導覽選單"));
       document.body.style.overflow = "hidden";
       if (mobileMenuClose) mobileMenuClose.focus();
     };
@@ -160,8 +184,8 @@
       }
 
       if (statusEl) {
-        const okMsg = btn.getAttribute("data-copy-ok") || "已複製錢包地址 ✓";
-        const failMsg = btn.getAttribute("data-copy-fail") || "請長按上方地址手動複製";
+        const okMsg = btn.getAttribute("data-copy-ok") || i18nT("ui.copy_wallet_ok", null, "已複製錢包地址 ✓");
+        const failMsg = btn.getAttribute("data-copy-fail") || i18nT("ui.copy_wallet_fail", null, "請長按上方地址手動複製");
         statusEl.textContent = copied ? okMsg : failMsg;
         clearTimeout(btn._copyTimer);
         btn._copyTimer = setTimeout(() => {
@@ -179,7 +203,7 @@
     const total = cards.length;
     if (total <= 1) return;
 
-    const label = wrap.getAttribute("data-swipe-label") || "卡片";
+    const getLabel = () => wrap.getAttribute("data-swipe-label") || i18nT("ui.swipe_default_label", null, "卡片");
     const bar = document.createElement("div");
     bar.className = "swipe-hint-bar";
 
@@ -190,7 +214,7 @@
     arrow.setAttribute("aria-hidden", "true");
     arrow.textContent = "⇄";
     const hintText = document.createElement("span");
-    hintText.textContent = `左右滑動瀏覽${label}`;
+    hintText.textContent = i18nT("ui.swipe_hint", { label: getLabel() }, "左右滑動瀏覽{label}");
     hint.append(arrow, hintText);
 
     const nav = document.createElement("div");
@@ -199,7 +223,7 @@
     const prevBtn = document.createElement("button");
     prevBtn.type = "button";
     prevBtn.className = "swipe-nav-btn";
-    prevBtn.setAttribute("aria-label", `上一張${label}`);
+    prevBtn.setAttribute("aria-label", i18nT("ui.swipe_prev", { label: getLabel() }, "上一張{label}"));
     prevBtn.textContent = "‹";
 
     const counter = document.createElement("span");
@@ -209,8 +233,15 @@
     const nextBtn = document.createElement("button");
     nextBtn.type = "button";
     nextBtn.className = "swipe-nav-btn";
-    nextBtn.setAttribute("aria-label", `下一張${label}`);
+    nextBtn.setAttribute("aria-label", i18nT("ui.swipe_next", { label: getLabel() }, "下一張{label}"));
     nextBtn.textContent = "›";
+
+    document.addEventListener("kw:langchange", () => {
+      const lbl = getLabel();
+      hintText.textContent = i18nT("ui.swipe_hint", { label: lbl }, "左右滑動瀏覽{label}");
+      prevBtn.setAttribute("aria-label", i18nT("ui.swipe_prev", { label: lbl }, "上一張{label}"));
+      nextBtn.setAttribute("aria-label", i18nT("ui.swipe_next", { label: lbl }, "下一張{label}"));
+    });
 
     nav.append(prevBtn, counter, nextBtn);
     bar.append(hint, nav);
@@ -317,12 +348,12 @@
 
       const img = document.createElement("img");
       img.src = item.url;
-      img.alt = item.file.name || `截圖 ${idx + 1}`;
+      img.alt = item.file.name || i18nT("ui.upload_alt_thumb", { n: idx + 1 }, "截圖 {n}");
 
       const removeBtn = document.createElement("button");
       removeBtn.type = "button";
       removeBtn.className = "upload-thumb-remove";
-      removeBtn.setAttribute("aria-label", `移除截圖 ${idx + 1}`);
+      removeBtn.setAttribute("aria-label", i18nT("ui.upload_remove_thumb", { n: idx + 1 }, "移除截圖 {n}"));
       removeBtn.textContent = "×";
       removeBtn.addEventListener("click", (ev) => {
         ev.stopPropagation();
@@ -356,15 +387,15 @@
     const errors = [];
     for (const file of Array.from(fileList)) {
       if (selectedImages.length >= MAX_FILES) {
-        errors.push(`最多僅能附上 ${MAX_FILES} 張圖片。`);
+        errors.push(i18nT("ui.upload_max_files", { max: MAX_FILES }, "最多僅能附上 {max} 張圖片。"));
         break;
       }
       if (!ALLOWED_MIMES.has(file.type)) {
-        errors.push(`「${file.name || "檔案"}」格式不支援（僅限 PNG / JPG / WebP）。`);
+        errors.push(i18nT("ui.upload_bad_type", { name: file.name || "file" }, "「{name}」格式不支援（僅限 PNG / JPG / WebP）。"));
         continue;
       }
       if (file.size > MAX_FILE_BYTES) {
-        errors.push(`「${file.name || "圖片"}」超過 4 MB 上限（${fmtBytes(file.size)}）。`);
+        errors.push(i18nT("ui.upload_too_large", { name: file.name || "image", size: fmtBytes(file.size) }, "「{name}」超過 4 MB 上限（{size}）。"));
         continue;
       }
       selectedImages.push({ file, url: URL.createObjectURL(file) });
@@ -420,7 +451,7 @@
     const message = (document.getElementById("message").value || "").trim();
     if (message.length < 5) {
       statusEl.className = "form-status err";
-      statusEl.textContent = "請輸入至少 5 個字的訊息內容。";
+      statusEl.textContent = i18nT("ui.contact_min_len", null, "請輸入至少 5 個字的訊息內容。");
       return;
     }
 
@@ -432,8 +463,8 @@
     submitBtn.disabled = true;
     statusEl.className = "form-status";
     statusEl.textContent = selectedImages.length
-      ? `正在安全送出訊息與 ${selectedImages.length} 張截圖…`
-      : "正在安全送出訊息…";
+      ? i18nT("ui.contact_sending_imgs", { count: selectedImages.length }, "正在安全送出訊息與 {count} 張截圖…")
+      : i18nT("ui.contact_sending", null, "正在安全送出訊息…");
 
     try {
       let res;
@@ -465,16 +496,18 @@
       if (!res.ok || !data.ok) {
         throw new Error(data.error || `HTTP ${res.status}`);
       }
-      const attNote = data.attachment_count > 0 ? `（含 ${data.attachment_count} 張截圖）` : "";
+      const attNote = data.attachment_count > 0
+        ? i18nT("ui.contact_att_note", { count: data.attachment_count }, "（含 {count} 張截圖）")
+        : "";
       statusEl.className = "form-status ok";
       statusEl.textContent = data.id
-        ? `已收到您的訊息${attNote}（單號 #${data.id}），感謝您支持鍵盤漫遊！`
-        : `已收到您的訊息${attNote}，感謝您支持鍵盤漫遊！`;
+        ? i18nT("ui.contact_ok_id", { att: attNote, id: data.id }, "已收到您的訊息{att}（單號 #{id}），感謝您支持鍵盤漫遊！")
+        : i18nT("ui.contact_ok", { att: attNote }, "已收到您的訊息{att}，感謝您支持鍵盤漫遊！");
       form.reset();
       clearSelectedImages();
     } catch (err) {
       statusEl.className = "form-status err";
-      statusEl.textContent = `目前無法連線至表單後端（${err.message}），您也可直接來信 keyboardwander@kiliancraft.com。`;
+      statusEl.textContent = i18nT("ui.contact_err", { err: err.message }, "目前無法連線至表單後端（{err}），您也可直接來信 keyboardwander@kiliancraft.com。");
     } finally {
       submitBtn.disabled = false;
     }
@@ -565,7 +598,9 @@
     };
 
     // Count homepage visit strictly on the homepage (never inflate page_home from /privacy or /terms)
-    const isHomePage = window.location.pathname === "/" || window.location.pathname === "/index.html";
+    const pNorm = window.location.pathname;
+    const isHomePage = pNorm === "/" || pNorm === "/index.html" ||
+      /^\/[a-z]{2,3}(?:-[a-z]{2})?(?:\/(?:index\.html)?)?$/i.test(pNorm);
     if (isHomePage) {
       queueView("page_home");
     }
@@ -710,7 +745,7 @@
           window.turnstile.reset(turnstileWidgetId);
         }
       } catch {
-        wishError.textContent = "Cloudflare 驗證元件載入失敗，請關閉廣告攔截器或稍後再試";
+        wishError.textContent = i18nT("ui.wish_turnstile_err", null, "Cloudflare 驗證元件載入失敗，請關閉廣告攔截器或稍後再試");
       }
     };
 
@@ -755,16 +790,16 @@
       wishChallenge = ch || null;
       wishPowSolution = null;
       if (!ch || !ch.token) {
-        setPowUi(false, "自動安全驗證準備中…");
+        setPowUi(false, i18nT("ui.wish_pow_prep", null, "自動安全驗證準備中…"));
         wishSolvePromise = null;
         return;
       }
-      setPowUi(false, "正在自動完成安全驗證（免輸入）…");
+      setPowUi(false, i18nT("ui.wish_pow_solving", null, "正在自動完成安全驗證（免輸入）…"));
       const targetToken = ch.token;
       wishSolvePromise = solvePow(ch).then((num) => {
         if (wishChallenge && wishChallenge.token === targetToken && num !== null) {
           wishPowSolution = num;
-          setPowUi(true, "✓ 已通過自動安全驗證（免輸入、零追蹤）");
+          setPowUi(true, i18nT("ui.wish_pow_ready", null, "✓ 已通過自動安全驗證（免輸入、零追蹤）"));
         }
         return num;
       }).catch(() => null);
@@ -791,7 +826,7 @@
           }
         }
       } catch {
-        if (solveNow) setPowUi(false, "安全驗證連線失敗，請稍後重試");
+        if (solveNow) setPowUi(false, i18nT("ui.wish_pow_fail", null, "安全驗證連線失敗，請稍後重試"));
       }
     };
 
@@ -862,17 +897,17 @@
       wishError.textContent = "";
       const label = wishInput.value.trim();
       if (!label) {
-        wishError.textContent = "請先輸入暱稱、姓名或信箱";
+        wishError.textContent = i18nT("ui.wish_input_req", null, "請先輸入暱稱、姓名或信箱");
         wishInput.focus();
         return;
       }
       wishSubmitBtn.disabled = true;
-      wishSubmitBtn.textContent = "驗證送出中…";
+      wishSubmitBtn.textContent = i18nT("ui.wish_submitting", null, "驗證送出中…");
       try {
         let payload;
         if (turnstileSiteKey) {
           if (!turnstileToken) {
-            wishError.textContent = "請稍候 Cloudflare 自動安全驗證完成";
+            wishError.textContent = i18nT("ui.wish_turnstile_wait", null, "請稍候 Cloudflare 自動安全驗證完成");
             return;
           }
           payload = {
@@ -888,7 +923,7 @@
             await wishSolvePromise;
           }
           if (!wishChallenge || wishPowSolution === null) {
-            wishError.textContent = "自動安全驗證尚未完成，請稍後再按一次送出";
+            wishError.textContent = i18nT("ui.wish_pow_wait", null, "自動安全驗證尚未完成，請稍後再按一次送出");
             await fetchWishState(true);
             return;
           }
@@ -911,7 +946,7 @@
             window.turnstile.reset(turnstileWidgetId);
           }
           if (data.challenge) beginSolve(data.challenge);
-          wishError.textContent = data.error || "送出失敗，請稍後再試";
+          wishError.textContent = data.error || i18nT("ui.wish_fail", null, "送出失敗，請稍後再試");
           return;
         }
         setWishCount(data.count);
@@ -925,17 +960,17 @@
         void wishHeartAnim.offsetWidth;
         wishHeartAnim.classList.add("is-animating");
         if (data.already_wished) {
-          wishDoneTitle.textContent = "你先前已許願過囉！";
-          wishDoneDesc.textContent = `感謝持續支持，目前累積 ${data.count} 位朋友期待 iOS 版本。`;
+          wishDoneTitle.textContent = i18nT("ui.wish_dup_title", null, "你先前已許願過囉！");
+          wishDoneDesc.textContent = i18nT("ui.wish_dup_desc", { count: data.count }, "感謝持續支持，目前累積 {count} 位朋友期待 iOS 版本。");
         } else {
-          wishDoneTitle.textContent = "已收到你的許願！";
-          wishDoneDesc.textContent = `你是第 ${data.count} 位期待 iOS 版本的朋友，謝謝你的鼓勵！`;
+          wishDoneTitle.textContent = i18nT("ui.wish_ok_title", null, "已收到你的許願！");
+          wishDoneDesc.textContent = i18nT("ui.wish_ok_desc", { count: data.count }, "你是第 {count} 位期待 iOS 版本的朋友，謝謝你的鼓勵！");
         }
       } catch {
-        wishError.textContent = "網路連線失敗，請稍後再試";
+        wishError.textContent = i18nT("ui.wish_net_err", null, "網路連線失敗，請稍後再試");
       } finally {
         wishSubmitBtn.disabled = false;
-        wishSubmitBtn.textContent = "送出許願";
+        wishSubmitBtn.textContent = i18nT("ui.wish_submit", null, "送出許願");
       }
     });
 

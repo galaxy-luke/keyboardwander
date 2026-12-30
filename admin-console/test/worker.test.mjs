@@ -842,3 +842,64 @@ test("DELETE /api/admin/ios-wishlist/:id enforces admin auth, validates ID, retu
   assert.equal(pubGet.status, 200);
   assert.equal((await pubGet.json()).count, 1);
 });
+
+test("Website localized routes serve clean URLs with Content-Language and strict CSP", async () => {
+  const fetchedPaths = [];
+  const env = {
+    ASSETS: {
+      fetch: async (req) => {
+        const u = new URL(req.url);
+        fetchedPaths.push(u.pathname);
+        if (u.pathname === "/xx/") {
+          return new Response("Not Found", { status: 404, headers: { "content-type": "text/plain" } });
+        }
+        return new Response(`<html>${u.pathname}</html>`, {
+          status: 200,
+          headers: { "content-type": "text/html; charset=utf-8" },
+        });
+      },
+    },
+  };
+
+  // Default root sets zh-Hant
+  const home = await worker.fetch(new Request("https://keyboardwander.kiliancraft.com/"), env, {});
+  assert.equal(home.status, 200);
+  assert.equal(home.headers.get("content-language"), "zh-Hant");
+  assert.ok((home.headers.get("content-security-policy") || "").includes("default-src 'self'"));
+
+  // /en/ rewrites to canonical / (avoiding Static Assets 307) with Content-Language: en + CSP
+  const enHome = await worker.fetch(new Request("https://keyboardwander.kiliancraft.com/en/"), env, {});
+  assert.equal(enHome.status, 200);
+  assert.equal(enHome.headers.get("content-language"), "en");
+  assert.equal(fetchedPaths.at(-1), "/");
+  assert.ok((enHome.headers.get("content-security-policy") || "").includes("default-src 'self'"));
+
+  // /ja redirects 301 to /ja/ preserving query string
+  const jaRedir = await worker.fetch(new Request("https://keyboardwander.kiliancraft.com/ja?ref=app"), env, {});
+  assert.equal(jaRedir.status, 301);
+  assert.equal(jaRedir.headers.get("location"), "/ja/?ref=app");
+  assert.ok((jaRedir.headers.get("content-security-policy") || "").includes("default-src 'self'"));
+
+  // /de/privacy rewrites to canonical /privacy with Content-Language: de
+  const dePrivacy = await worker.fetch(new Request("https://keyboardwander.kiliancraft.com/de/privacy"), env, {});
+  assert.equal(dePrivacy.status, 200);
+  assert.equal(dePrivacy.headers.get("content-language"), "de");
+  assert.equal(fetchedPaths.at(-1), "/privacy");
+
+  // /ru/terms rewrites to canonical /terms with Content-Language: ru
+  const ruTerms = await worker.fetch(new Request("https://keyboardwander.kiliancraft.com/ru/terms"), env, {});
+  assert.equal(ruTerms.status, 200);
+  assert.equal(ruTerms.headers.get("content-language"), "ru");
+  assert.equal(fetchedPaths.at(-1), "/terms");
+
+  // Unknown /xx/ must NOT rewrite to /index.html
+  const unknown = await worker.fetch(new Request("https://keyboardwander.kiliancraft.com/xx/"), env, {});
+  assert.equal(unknown.status, 404);
+  assert.equal(fetchedPaths.at(-1), "/xx/");
+  assert.equal(unknown.headers.get("content-language"), null);
+
+  // /i18n/ja.json must pass through untouched
+  const jsonReq = await worker.fetch(new Request("https://keyboardwander.kiliancraft.com/i18n/ja.json"), env, {});
+  assert.equal(jsonReq.status, 200);
+  assert.equal(fetchedPaths.at(-1), "/i18n/ja.json");
+});
