@@ -79,6 +79,20 @@ class KoreanCheonjiinComposerTest {
     }
 
     @Test
+    fun doubleFinalCycling_keepsFirstTailWhenRecombineFails() {
+        // 달콤: ㄷ+ㅏ+ㄹ(ㄴㄴ)+ㄱ(닭) + ㄱ(ㅋ -> 달+ㅋ) + ㅗ(ㆍㅡ) + ㅁ(ㅇㅇ)
+        assertEquals("달콤", typeAll("ㄷㅣㆍㄴㄴㄱㄱㆍㅡㅇㅇ"))
+        // 밥해: ㅂ+ㅏ+ㅂ+ㅅ(밦) + ㅅ(ㅎ -> 밥+ㅎ) + ㅐ(ㅣㆍㅣ)
+        assertEquals("밥해", typeAll("ㅂㅣㆍㅂㅅㅅㅣㆍㅣ"))
+        // 안차: ㅇ+ㅏ+ㄴ+ㅈ(앉) + ㅈ(ㅊ -> 안+ㅊ) + ㅏ(ㅣㆍ)
+        assertEquals("안차", typeAll("ㅇㅣㆍㄴㅈㅈㅣㆍ"))
+        // 읊: ㅇ+ㅡ+ㄹ(ㄴㄴ)+ㅂ+ㅂ(ㅍ recombines into double final 읊)
+        assertEquals("읊", typeAll("ㅇㅡㄴㄴㅂㅂ"))
+        // 을빠: ㅇ+ㅡ+ㄹ(ㄴㄴ)+ㅂ+ㅂ+ㅂ(ㅃ cannot recombine -> 을+ㅃ) + ㅏ(ㅣㆍ)
+        assertEquals("을빠", typeAll("ㅇㅡㄴㄴㅂㅂㅂㅣㆍ"))
+    }
+
+    @Test
     fun stepwiseBackspace_decomposesDoubleFinalAndCompoundVowels() {
         val c = KoreanCheonjiinComposer()
         for (ch in "ㄷㅣㆍㄴㄴㄱ") c.onChar(ch.code) // 닭

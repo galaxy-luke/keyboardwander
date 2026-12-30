@@ -196,6 +196,25 @@ class SettingsSearchCatalogTest {
     }
 
     @Test
+    fun multilingualBranchRespectsFeatureFlag() {
+        val typingCat = SettingsSearchCatalog.categoryById("typing_zh_en")
+        assertNotNull(typingCat)
+        val hiddenWhenDisabled = SettingsSearchCatalog.visibleBranches(
+            typingCat!!,
+            devUnlocked = false,
+            multilingualEnabled = false,
+        )
+        assertTrue(hiddenWhenDisabled.none { it.id == "br_ext_languages" })
+
+        val shownWhenEnabled = SettingsSearchCatalog.visibleBranches(
+            typingCat,
+            devUnlocked = false,
+            multilingualEnabled = true,
+        )
+        assertTrue(shownWhenEnabled.any { it.id == "br_ext_languages" })
+    }
+
+    @Test
     fun lightGuideSheetColorsAndAccentsPassWcagAaContrast() {
         assertTrue(
             "TEXT_PRIMARY on SHEET_BG",

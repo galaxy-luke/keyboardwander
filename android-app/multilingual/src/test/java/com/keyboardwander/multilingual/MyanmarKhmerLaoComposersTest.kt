@@ -45,6 +45,26 @@ class MyanmarKhmerLaoComposersTest {
     }
 
     @Test
+    fun myanmar_consecutiveVisualOrderSyllablesAndClosedClusters() {
+        assertEquals("မ\u1031မ\u1031", runSeq(MyanmarUnicodeComposer(), "\u1031မ\u1031မ")) // မေမေ
+        assertEquals("က\u103Cက\u103C", runSeq(MyanmarUnicodeComposer(), "\u103Cက\u103Cက")) // ကြကြ
+        assertEquals("က\u103C\u1031က\u103C\u1031", runSeq(MyanmarUnicodeComposer(), "\u1031\u103Cက\u1031\u103Cက")) // ကြေကြေ
+        assertEquals("လက\u103Aမ\u1031", runSeq(MyanmarUnicodeComposer(), "လက\u103A\u1031မ")) // လက်မေ
+        assertEquals("လ\u102Cပ\u1031\u1038", runSeq(MyanmarUnicodeComposer(), "လ\u102C\u1031ပ\u1038")) // လာပေး
+        assertEquals("လက\u103Aက\u103C", runSeq(MyanmarUnicodeComposer(), "လက\u103A\u103Cက")) // လက်ကြ
+        assertEquals("မ\u1031", runSeq(MyanmarUnicodeComposer(), "\u1031\u1031မ")) // duplicate pre-base ignored
+
+        // Backspace undo after starting 2nd syllable pre-base ေ
+        val c = MyanmarUnicodeComposer()
+        assertEquals("မ\u1031", c.onChar('\u1031'.code).let { c.onChar('မ'.code).composingText })
+        val startSecond = c.onChar('\u1031'.code)
+        assertEquals("မ\u1031", startSecond.commitText)
+        assertEquals("\u1031", startSecond.composingText)
+        assertEquals("", c.onBackspace().composingText)
+        assertFalse(c.hasComposing)
+    }
+
+    @Test
     fun khmer_canonicalClusterOrderingDuplicateGuardAndBackspace() {
         assertEquals("ក\u17C9\u17B7", runSeq(KhmerNidaComposer(), "ក\u17B7\u17C9")) // ក + ិ + ៉ → ក៉ិ
         assertEquals("ក\u17B6\u17C6", runSeq(KhmerNidaComposer(), "ក\u17C6\u17B6")) // ក + ំ + ា → កាំ
@@ -70,7 +90,8 @@ class MyanmarKhmerLaoComposersTest {
         assertEquals("\u0EC0ກ", runSeq(LaoStandardComposer(), "\u0EC0ກ")) // ເ + ກ stays visual order
         assertEquals("ກ\u0EB4\u0EC9", runSeq(LaoStandardComposer(), "ກ\u0EC9\u0EB4")) // ກ + ້ + ິ → ກິ້
         assertEquals("ຫ\u0EBC\u0EB4\u0EC9", runSeq(LaoStandardComposer(), "ຫ\u0EC9\u0EBC\u0EB4")) // ຫ + ້ + ຼ + ິ → ຫຼິ້
-        assertEquals("ກ\u0EC8\u0ECD", runSeq(LaoStandardComposer(), "ກ\u0ECD\u0EC8")) // ກ + ໍ + ່ → ກໍ່
+        assertEquals("ກ\u0ECD\u0EC8", runSeq(LaoStandardComposer(), "ກ\u0ECD\u0EC8")) // ກ + ໍ + ່ → ກໍ່
+        assertEquals("ກ\u0ECD\u0EC8", runSeq(LaoStandardComposer(), "ກ\u0EC8\u0ECD")) // ກ + ່ + ໍ → ກໍ່
         assertEquals("ກ\u0EC9\u0EB3", runSeq(LaoStandardComposer(), "ກ\u0EB3\u0EC9")) // ກ + ຳ + ້ → ກ້ຳ
 
         val c = LaoStandardComposer()

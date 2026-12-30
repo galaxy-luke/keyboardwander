@@ -177,7 +177,7 @@ class KoreanCheonjiinComposer : ExtComposer {
                         tail = recombined
                         tailCycle = nextCycle
                     } else {
-                        commit = composingText()
+                        commit = composingText(lead, vowelState, tailComposedFrom)
                         clearState()
                         lead = nextLead
                         leadGroup = groupIdx

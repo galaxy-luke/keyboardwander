@@ -35,17 +35,17 @@
   > • **AES-256 本地加密個人字典 ＆ 零帳號換機備份**：使用 SQLCipher + 硬體 KeyStore（StrongBox / TEE）加密；匯出 `.keyboardwanderbak` 採 Argon2id + XChaCha20-Poly1305 端對端加密（含個人自造詞）。
   > • **認證來源 ＋ 抗量子雙簽章核驗**：離線套件皆經 512-bit BLAKE3 / SHA-512 完整性雜湊與 Ed25519 ＋ NIST FIPS 204 ML-DSA-65 抗量子雙簽章驗證。
 
-### 本次版本更新日誌（What's New — `v1.5.79 / versionCode 158`）
+### 本次版本更新日誌（What's New — `v1.5.80 / versionCode 159`）
 
 **繁體中文（`zh-TW`，500 字內）**：
-> • 修復於非日文語系狀態下移除日文漢字詞庫後未即時卸載舊 mmap 快取的問題，切換回日文立即退回純假名／羅馬字模式。
-> • 收斂多語組字清除流程統一走隔離輸出通道，並重構 9 國亞洲語系版面與雙雜湊下載驗證管線。
-> • 延續選配 9 國亞洲語系離線鍵盤（預設 0 勾選零干擾）與 Google Mozc 離線日文漢字詞庫雙簽支援。
+> • 15 國亞歐離線鍵盤（18 種版面，預設全關零干擾）：亞洲 9 國升級在地手感（日文長句漢字轉換＋12 鍵五十音四向滑動、韓文 2-Set 上滑緊音＋天地人 10 鍵、越南文 Telex 英文還原＋VNI、泰／印馬／菲／緬／高棉／寮智慧音節重排），並新增歐洲 6 國原生版面（西／法 AZERTY／德 QWERTZ／葡／義／俄）。
+> • 全新多語切換：啟用第 3 語系後左下切換鍵動態顯示「目前/下一個」、支援長按滑選最多 5 語快選膠囊，並獨立分離「繁中／簡中」；純中英用戶維持原本 [中/En] 體驗。
+> • 設定頁「帶我去」直達多國語言設定，並完成雙軸程式碼審查修復（高對比 HUD 文字、韓文天地人／緬甸／寮文組字修正）。
 
 **English (`en-US`, 500 chars max)**:
-> • Fixed a hot-reload edge case where removing the Japanese Kanji pack while another language was active did not immediately unload the previously mounted mmap reader.
-> • Unified external-language composing clear routing through CommitSink and refactored 9-language layout builders and dual-hash pack downloads.
-> • Continues opt-in 9-language Asian offline keyboards (off by default) and dual-signed Google Mozc offline Kanji pack support.
+> • 15 Asian & European offline keyboards (18 layouts, all opt-in): Japanese multi-segment Kanji & 12-key 4-way flick, Korean 2-Set swipe-up & Cheonjiin 10-key, Vietnamese Telex auto-restore & VNI, Myanmar/Khmer/Lao reordering, plus 6 European layouts (ES/FR/DE/PT/IT/RU).
+> • Dynamic switcher with hold-and-slide 5-language quick capsule and separate Trad/Simp entries (Zh/En-only keeps classic [中/En]).
+> • Review fixes for HUD contrast, capsule fit, and Asian composers.
 
 ### English (`en-US`)
 - **App Name**: `Keyboard-Wander`

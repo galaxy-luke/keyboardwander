@@ -4,7 +4,7 @@ package com.keyboardwander.multilingual
  * Original MIT-licensed Lao Unicode smart syllable cluster composer.
  *
  * Canonical storage order:
- *  `Base Consonant` + `Subjoined Lo (ຼ)` + `Above/Below Vowel` + `Tone/Cancel Mark` + `ຳ/ໍ`.
+ *  `Base Consonant` + `Subjoined Lo (ຼ)` + `Above/Below Vowel or Nikhahit (ໍ)` + `Tone/Cancel Mark` + `AM (ຳ)`.
  *
  * Keeps visual pre-base vowels (`ເ ແ ໂ ໃ ໄ`) directly in front of the consonant without
  * reordering, while auto-reordering above/below vowels before tone marks (`ກ + ້ + ິ → ກິ້`,
@@ -17,14 +17,14 @@ class LaoStandardComposer : ExtComposer {
         val subLo: Boolean = false,
         val vowel: Char = '\u0000',
         val tone: Char = '\u0000',
-        val amOrNikhahit: Char = '\u0000',
+        val hasAm: Boolean = false,
     ) {
         val isEmpty: Boolean
             get() = base == '\u0000' &&
                 !subLo &&
                 vowel == '\u0000' &&
                 tone == '\u0000' &&
-                amOrNikhahit == '\u0000'
+                !hasAm
 
         fun render(): String {
             if (isEmpty) return ""
@@ -33,7 +33,7 @@ class LaoStandardComposer : ExtComposer {
             if (subLo) sb.append(SUB_LO)
             if (vowel != '\u0000') sb.append(vowel)
             if (tone != '\u0000') sb.append(tone)
-            if (amOrNikhahit != '\u0000') sb.append(amOrNikhahit)
+            if (hasAm) sb.append(AM_VOWEL)
             return sb.toString()
         }
     }
@@ -73,9 +73,9 @@ class LaoStandardComposer : ExtComposer {
             return applyMark(ch) { if (it.tone == ch) null else it.copy(tone = ch) }.copy(resetShift = shifted)
         }
 
-        // 5. AM (ຳ U+0EB3) and Nikhahit (ໍ U+0ECD) emitted after tone.
-        if (isAmOrNikhahit(ch)) {
-            return applyMark(ch) { if (it.amOrNikhahit == ch) null else it.copy(amOrNikhahit = ch) }.copy(resetShift = shifted)
+        // 5. AM (ຳ U+0EB3) emitted after tone.
+        if (ch == AM_VOWEL) {
+            return applyMark(ch) { if (it.hasAm) null else it.copy(hasAm = true) }.copy(resetShift = shifted)
         }
 
         // 6. Visual pre-base vowels (ເ ແ ໂ ໃ ໄ), spacing vowels (ະ າ ຽ), digits, ໆ/ຯ/₭, or non-Lao.
@@ -139,6 +139,7 @@ class LaoStandardComposer : ExtComposer {
     companion object {
         private const val MAX_HISTORY = 24
         private const val SUB_LO = '\u0EBC'
+        private const val AM_VOWEL = '\u0EB3'
 
         private fun isBaseConsonant(ch: Char): Boolean =
             ch in '\u0E81'..'\u0EAE' || ch == '\u0EDC' || ch == '\u0EDD'
@@ -152,12 +153,11 @@ class LaoStandardComposer : ExtComposer {
             '\u0EB8', // ຸ
             '\u0EB9', // ູ
             '\u0EBB', // ົ
+            '\u0ECD', // ໍ (Nikhahit, ccc=0, precedes tone marks)
             -> true
             else -> false
         }
 
         private fun isToneOrCancel(ch: Char): Boolean = ch in '\u0EC8'..'\u0ECC'
-
-        private fun isAmOrNikhahit(ch: Char): Boolean = ch == '\u0EB3' || ch == '\u0ECD'
     }
 }

@@ -1,7 +1,7 @@
 # Android 封測期工程基線、版本矩陣、架構內購與防回歸百科
 
 > **文件定位**：本文件為 **鍵盤漫遊（Keyboard-Wander）** 在 **Android Google Play 封閉測試（Closed Testing）** 階段的單一完整參考手冊，涵蓋版本號與依賴矩陣、三行程架構、跨行程契約與 Play Billing 內購（加購／自願贊助）規格、資料資產清冊、已實作功能、工程與資安紅線、專案進度漂移，以及歷史已修 Bug、系統衝突與防復發守則。
-> **使用原則**：凡未來提交任何新功能、修改建置／依賴／IPC／UI，或進行除錯時，必先參照本文件與 [AGENTS.md](../AGENTS.md)，嚴防重複踩雷或破壞物理隔離紅線。（現行基線：`v1.5.79 / versionCode 158 / Prefs schema 33`，已開啟 `kw.multilingual=true` 整合 M0–M3 九國亞洲語系離線鍵盤＋Google `Mozc` `FKDICT01 kind=7` 詞庫，含 `ABI v7` / `EncryptedUserDb v3` / 9 層統一權重 `CompositeLanguageModel` / 純文字外部個人字典匯入 [07-External-Dictionary-Format-Spec.md](./07-External-Dictionary-Format-Spec.md) / 新手引導卡片精靈 [09-Post-Install-Onboarding-Card-Wizard.md](./09-Post-Install-Onboarding-Card-Wizard.md) / 光學字心與分排觸控補償 [10-Dev-Touch-Lab-and-Ergonomic-Touch-Bias.md](./10-Dev-Touch-Lab-and-Ergonomic-Touch-Bias.md)，Phase 1–3D 強化詳見 [06-System-Hardening-Architecture-and-Progress.md](./06-System-Hardening-Architecture-and-Progress.md)）
+> **使用原則**：凡未來提交任何新功能、修改建置／依賴／IPC／UI，或進行除錯時，必先參照本文件與 [AGENTS.md](../AGENTS.md)，嚴防重複踩雷或破壞物理隔離紅線。（現行基線：`v1.5.80 / versionCode 159 / Prefs schema 34`，已開啟 `kw.multilingual=true` 整合 M0–M4 **15 國亞歐語系 · 18 種版面**離線鍵盤＋Google `Mozc` `FKDICT01 kind=7` 詞庫＋5 語長按滑選快選膠囊，含 `ABI v7` / `EncryptedUserDb v3` / 9 層統一權重 `CompositeLanguageModel` / 純文字外部個人字典匯入 [07-External-Dictionary-Format-Spec.md](./07-External-Dictionary-Format-Spec.md) / 新手引導卡片精靈 [09-Post-Install-Onboarding-Card-Wizard.md](./09-Post-Install-Onboarding-Card-Wizard.md) / 光學字心與分排觸控補償 [10-Dev-Touch-Lab-and-Ergonomic-Touch-Bias.md](./10-Dev-Touch-Lab-and-Ergonomic-Touch-Bias.md)，Phase 1–3D 強化詳見 [06-System-Hardening-Architecture-and-Progress.md](./06-System-Hardening-Architecture-and-Progress.md)）
 
 ---
 
@@ -11,9 +11,9 @@
 | :--- | :--- |
 | **適用階段** | Android Google Play 封閉測試（Closed Testing Baseline） |
 | **快照日期** | `2026-12-30` |
-| **Git 基準版本** | `v1.5.79 / 158`（`v1.4.21 / 78` 以後之 Phase 1–3D 系統強化與審查修復見 [06-System-Hardening-Architecture-and-Progress.md](./06-System-Hardening-Architecture-and-Progress.md)） |
+| **Git 基準版本** | `v1.5.80 / 159`（`v1.4.21 / 78` 以後之 Phase 1–3D 系統強化與審查修復見 [06-System-Hardening-Architecture-and-Progress.md](./06-System-Hardening-Architecture-and-Progress.md)） |
 | **套件識別碼（永久鎖定）** | `com.keyboardwander.ime` |
-| **現行版號** | `versionName = "1.5.79"` ／ `versionCode = 158` |
+| **現行版號** | `versionName = "1.5.80"` ／ `versionCode = 159` |
 | **Store Listing 應用程式名稱** | 繁中 `鍵盤漫遊 Keyboard-Wander 隱私輸入法`｜英文 `Keyboard-Wander` |
 | **Store 類別與分級** | 工具（Tools）｜普遍級（Everyone / IARC 3+） |
 | **官網與更新總機** | `https://keyboardwander.kiliancraft.com`（隱私 `/privacy`、條款 `/terms`、聯絡 `/#contact`、更新清單 `/manifest.json`） |
@@ -27,7 +27,7 @@
 | :--- | :--- | :--- | :--- |
 | **早期開發期** | `FongKey` | `com.fongkey.ime` / `.fongkeybak` | `v0.6.0`（`5380a21`）～ `v1.3.0-android-release-ready`（`c704de7`） |
 | **過渡更名期** | `FengKey`（風之鍵盤） | `com.fengkey.ime` / `feng543-workshop.com` | `v1.3.0-fengkey-launch`（`2b89f09`） |
-| **現行永久鎖定** | **`Keyboard-Wander`（鍵盤漫遊）** | **`com.keyboardwander.ime`** / **`.keyboardwanderbak`** / **`keyboardwander.kiliancraft.com`** | `43373b0` 起至今 **`v1.5.79 (158)`** |
+| **現行永久鎖定** | **`Keyboard-Wander`（鍵盤漫遊）** | **`com.keyboardwander.ime`** / **`.keyboardwanderbak`** / **`keyboardwander.kiliancraft.com`** | `43373b0` 起至今 **`v1.5.80 (159)`** |
 
 ---
 
@@ -138,6 +138,7 @@
 | **預設注音詞庫補強「亞修連」雙讀音** | `156` | `1.5.77` | 於 [tw_builtin_overrides.json](../lexicon-pipeline/tw_builtin_overrides.json) 與 `data.txt` 新增 **`亞修連`**（`ㄧㄚˋ-ㄒㄧㄡ-ㄌㄧㄢˊ` 與標準三聲 `ㄧㄚˇ-ㄒㄧㄡ-ㄌㄧㄢˊ`，`-5.50`），維持嚴格 UTF-8 鍵序 `bad_key_order = 0`，輸入 `ㄧㄚˋ ㄒㄧㄡ ㄌㄧㄢˊ` 直接 #1 候選並連動 25% 機率「熱心協力者」徽章動畫。 |
 | **9 國亞洲語系離線鍵盤＋Mozc 日文詞庫＋安全點陣 9 語關鍵字** | `157` | `1.5.78` | 合併 `feat/asian-multilingual-stage1`（M0–M3）並開啟 `kw.multilingual=true`（預設 0 勾選零干擾）：新增零依賴純 Kotlin `:multilingual` 模組（日文羅馬字／韓文 2-Set／越南文 Telex／泰文 Kedmanee／印尼馬來／菲律賓／緬甸 Unicode／高棉 NiDA／寮文）、R2 雙簽 BSD-3-Clause Google `Mozc` `FKDICT01 kind=7`（`ja_mozc_v1.fkdict` `v2026123001`，依 `cost` 排序前綴補全）、M2+M3 雙軸 Code Review 修補（`26cc91f`：背景 `close()`、`markClosing()` 防洩漏、懶掛載、UTF-8 嚴格校驗、`storeLock`、L1 隔離、`AlertDialog` 移除確認），以及 `safe-v1 v1.4.0`（+360 組 9 語原生關鍵字）。 |
 | **雙軸審查修補：日文 `mmap` 熱卸載、去重重構與授權同步** | `158` | `1.5.79` | 完整落地 `v1.5.77..v1.5.78` 雙軸 Code Review 修補（`0ce12df`，`373 / 373 PASS`）：修復 `ExtModeBridge` 於非日文模式移除日文詞庫後未立即卸載舊 `mmap` 的熱重載缺陷、抽出 `ExtModeBridge.clearComposing()` 統一走 `CommitSink`、以 `ExtLayoutRequest` ＋ `ExtLayoutHelpers.fourRowDirect()` 重構 9 國版面、合併 `ManifestUpdater` 限額串流雙雜湊下載器；同步補齊 `web-site/terms.html` Google Mozc 完整授權聲明、`admin-console` `lang_pack (kind=7)` 清單格式與權威文件。 |
+| **M4 亞歐 15 國離線鍵盤＋5 語快選膠囊＋雙軸審查修復** | `159` | `1.5.80` | 落地 M4 亞洲 9 國在地手感升級（12 版面：日文有界 DP 長句漢字轉換＋12 鍵五十音四向滑動、韓文 2-Set 上滑緊音＋Samsung 天地人 10 鍵、越南文 Telex 自動還原＋VNI、緬／高棉／寮智慧重排）與歐洲 6 國零組字原生版面（西／法 AZERTY／德 QWERTZ／葡／義／俄 33 字母 ЙЦУКЕН，合計 **15 國 · 18 版面**，預設全關）；重構左下切換鍵動態顯示 `目前/下一個`、獨立分離 **繁中／簡中** 與長按滑選最多 5 語快選膠囊（`Prefs schema 34`），「帶我去」新增多國語言直達；整合 Thread `702af0cd` P1–P3 修復（`ExtModeBridge` FIFO 競態、`admin-console` `safety_tier` 白名單、`onFuseTripped` 記錄狀態）與 `v1.5.80` 雙軸 Code Review 全數修復（反轉 HUD 文字 WCAG 對比、快選膠囊窄幅縮放與命中帶防重疊、`KoreanCheonjiinComposer` Case 5、`MyanmarUnicodeComposer` 連續前置韻母、`LaoStandardComposer` Nikhahit 順序、`applyCurrentTheme` / 過期 `activeExtLangId`、TalkBack 與 `KwFeatureFlags` 對齊、後台 `lang_pack` `size_bytes` 驗證）。 |
 | **VAD 前滾動與CTC修正** | `72` | `1.4.15` | 恢復 `300 ms` pre-roll、移除 CTC 重複裁切並加速 Silero VAD 起音偵測（`5fed1c2`）。 |
 | **快取解耦與效能優化** | `73` | `1.4.16` | 快取已解鎖 DB／KeyStore／IPC 控制碼、解耦執行緒池、修復 `KeyFeedbackPlayer` 與 CTC 標點同音字（`cd4f0b1`）。 |
 | **VAD/ORT 執行緒調優** | `74` | `1.4.17` | 移除永久預覽黑名單、收緊 VAD 切塊、動態縮放 ORT 執行緒並將 `VoiceBarView` 限幀至 `30 FPS`（`df6d297`）。 |
@@ -393,7 +394,7 @@ flowchart TD
 
 ### 6.1 目前進度狀態
 
-* ✅ **已完成並進入 Android 封測（Stage 0 ＋ Stage 1 ＋ Phase 1–3D ＋ M0–M3 ＋ `v1.5.79 / 158`）**：C++ 核心引擎（ABI v7、統一權重 `CompositeLanguageModel`）通過 PC Gate 1–4；Android 三行程完整版（Prefs v33 / EncryptedUserDb v3 / 6 支 AIDL / `kw.multilingual=true` 整合 9 國亞洲語系 `:multilingual` 與 R2 `ja_mozc_v1.fkdict` `v2026123001`）、Play Billing 9.2.1、選用 Play Publisher 4.1.2（已強制串接 `verifyReleaseIsolation`）、離線雙簽抗量子根公鑰（`v1.5.70` 起釘選）、商店資產包與 Cloudflare Workers/D1/R2/Zero Trust 後台皆已就緒（最新明細見 `docs/06`）。
+* ✅ **已完成並進入 Android 封測（Stage 0 ＋ Stage 1 ＋ Phase 1–3D ＋ M0–M4 ＋ `v1.5.80 / 159`）**：C++ 核心引擎（ABI v7、統一權重 `CompositeLanguageModel`）通過 PC Gate 1–4；Android 三行程完整版（Prefs v34 / EncryptedUserDb v3 / 6 支 AIDL / `kw.multilingual=true` 整合 **15 國亞歐語系 · 18 版面** `:multilingual`、5 語快選膠囊與 R2 `ja_mozc_v1.fkdict` `v2026123001`）、Play Billing 9.2.1、選用 Play Publisher 4.1.2（已強制串接 `verifyReleaseIsolation`）、離線雙簽抗量子根公鑰（`v1.5.70` 起釘選）、商店資產包與 Cloudflare Workers/D1/R2/Zero Trust 後台皆已就緒（最新明細見 `docs/06`）。
 * ⏳ **封測／正式上架前尚待補齊項目**：
   1. **Play Console 封測驗證與內購商品啟用**：個人帳號須跑滿封閉測試規則，並在後台建立啟用 3 個同名消耗型商品 ID（`keyboardwander_tip_coffee` / `boba` / `armor`）。
   2. **AdMob 啟用決策**：目前封測版無 AdMob SDK（`app-ads.txt` 僅預留）；若日後啟用 `npa=1` 橫幅，僅限 `:app-settings` 並須同步更新 Play Data Safety。
@@ -407,7 +408,7 @@ flowchart TD
 
 ---
 
-## 第七章：歷史封測前已修復 Bug、系統衝突與防復發守則（`v0.6.1 → v1.5.79` 演進與封存紀錄）
+## 第七章：歷史封測前已修復 Bug、系統衝突與防復發守則（`v0.6.1 → v1.5.80` 演進與封存紀錄）
 
 ### 領域 A：AGP 9.5.3、Gradle 9.6、R8 Full Mode、ML Kit 與 WorkManager 地雷
 

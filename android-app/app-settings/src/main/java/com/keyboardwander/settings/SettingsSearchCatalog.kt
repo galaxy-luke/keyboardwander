@@ -1,6 +1,7 @@
 package com.keyboardwander.settings
 
 import com.keyboardwander.ipc.KeyboardWanderPrefs
+import com.keyboardwander.ipc.KwFeatureFlags
 import com.keyboardwander.ipc.OfflineModelRegistry
 import com.keyboardwander.ipc.ThemeCatalog
 
@@ -82,6 +83,7 @@ internal data class SearchBranch(
     val directTarget: SettingsSearchTarget? = null,
     val leaves: List<SearchLeaf> = emptyList(),
     val devOnly: Boolean = false,
+    val multilingualOnly: Boolean = false,
     val liveBadge: ((KeyboardWanderPrefs) -> String?)? = null,
 ) {
     val isDirect: Boolean get() = directTarget != null && leaves.isEmpty()
@@ -564,6 +566,7 @@ internal object SettingsSearchCatalog {
                     label = "多國語言鍵盤（亞歐 15 國）",
                     hint = "日韓越泰東南亞＋西法德葡義俄，與長按 5 語快選膠囊",
                     directTarget = SettingsSearchTarget.AdvancedItem("ext_languages"),
+                    multilingualOnly = true,
                     liveBadge = ::extLanguagesBadge,
                 ),
             ),
@@ -962,8 +965,14 @@ internal object SettingsSearchCatalog {
     fun branchById(category: SearchCategory?, id: String?): SearchBranch? =
         if (category == null || id == null) null else category.branches.firstOrNull { it.id == id }
 
-    fun visibleBranches(category: SearchCategory, devUnlocked: Boolean): List<SearchBranch> =
-        category.branches.filter { !it.devOnly || devUnlocked }
+    fun visibleBranches(
+        category: SearchCategory,
+        devUnlocked: Boolean,
+        multilingualEnabled: Boolean = KwFeatureFlags.MULTILINGUAL,
+    ): List<SearchBranch> =
+        category.branches.filter {
+            (!it.devOnly || devUnlocked) && (!it.multilingualOnly || multilingualEnabled)
+        }
 
     fun visibleLeaves(branch: SearchBranch, devUnlocked: Boolean): List<SearchLeaf> =
         branch.leaves.filter { !it.devOnly || devUnlocked }

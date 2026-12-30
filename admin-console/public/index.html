@@ -870,20 +870,20 @@
             <div class="grid-2">
               <div class="mf-field">
                 <label for="manifestVer">Manifest 版本號（單調遞增）</label>
-                <input id="manifestVer" type="number" value="2026123005" />
+                <input id="manifestVer" type="number" value="2026123006" />
               </div>
               <div class="mf-field">
                 <label for="androidLatest">Android 最新版本號</label>
-                <input id="androidLatest" value="1.5.79" />
+                <input id="androidLatest" value="1.5.80" />
               </div>
             </div>
             <div class="mf-field">
               <label for="annTitle">公告標題（繁中）</label>
-              <input id="annTitle" value="鍵盤漫遊 Keyboard-Wander 1.5.79 封測更新" />
+              <input id="annTitle" value="鍵盤漫遊 Keyboard-Wander 1.5.80 封測更新" />
             </div>
             <div class="mf-field">
               <label for="annBody">公告內容</label>
-              <textarea id="annBody" style="min-height:110px;">修復非日文語系下移除日文 Mozc 漢字詞庫之即時卸載熱重載、統一多語組字清除通道並完成版面與雙雜湊下載器重構硬化。</textarea>
+              <textarea id="annBody" style="min-height:110px;">開放選配 15 國亞歐離線鍵盤（18 種版面，預設全關）、動態切換鍵與長按滑選 5 語快選膠囊（分離繁中／簡中），並修復 HUD 對比、快選膠囊排版及韓文天地人／緬甸／寮文組字問題。</textarea>
             </div>
             <div class="grid-2">
               <div class="mf-field">
@@ -1823,6 +1823,15 @@
           return;
         }
         const manualSize = Number($("pkgSizeBytes").value.trim()) || 0;
+        if (cat === "lang_pack" && (!Number.isInteger(manualSize) || manualSize < 64 || manualSize > 33554432)) {
+          const msg = "⚠️ lang_pack 必須填寫有效檔案大小 size_bytes（64 ～ 33,554,432 bytes），否則 App 端 ManifestUpdater 會拒絕此項目。";
+          if (warnEl) {
+            warnEl.textContent = msg;
+            warnEl.hidden = false;
+          }
+          $("manifestOut").textContent = msg;
+          return;
+        }
         const entry = {
           pack_id: pkgId,
           category: cat,

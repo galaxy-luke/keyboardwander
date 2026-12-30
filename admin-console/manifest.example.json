@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2026123005,
-  "published_at": "2026-12-30T08:30:00Z",
+  "manifest_version": 2026123006,
+  "published_at": "2026-12-30T11:30:00Z",
   "app_release": {
-    "android_latest": "1.5.79",
+    "android_latest": "1.5.80",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -11,11 +11,11 @@
   },
   "announcements": [
     {
-      "id": "ann-2026-12-30-v1579",
+      "id": "ann-2026-12-30-v1580",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.79：日文詞庫熱卸載修復與多語硬化",
-      "body_zh_hant": "修復非日文語系下移除日文 Mozc 漢字詞庫之即時卸載熱重載、統一多語組字清除通道並完成版面與雙雜湊下載器重構硬化。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.80：亞歐 15 國離線鍵盤與雙軸審查修復",
+      "body_zh_hant": "開放選配 15 國亞歐離線鍵盤（18 種版面，預設全關）、動態切換鍵與長按滑選 5 語快選膠囊（分離繁中／簡中），並修復 HUD 對比、快選膠囊排版及韓文天地人／緬甸／寮文組字問題。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }

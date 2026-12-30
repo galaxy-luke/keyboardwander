@@ -190,4 +190,44 @@ class Japanese12KeyAndSentenceDpTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun dpSentenceConversion_returnsAltSentenceDpFirstAndPassthroughFallback() {
+        val dir = Files.createTempDirectory("kw_ja_dp_ext").toFile()
+        try {
+            val entries = listOf(
+                Triple("あした", "明日", 1800),
+                Triple("あした", "あした", 2500),
+                Triple("は", "は", 1000),
+                Triple("はれ", "晴れ", 1900),
+                Triple("はれ", "腫れ", 2600),
+                Triple("きょうははれたいいひ", "今日は晴れたいい日", 9500),
+                Triple("が", "が", 1000),
+                Triple("で", "で", 1000),
+                Triple("にほん", "日本", 1800),
+                Triple("にほんでくらす", "日本で暮らす", 12000),
+            )
+            val file = File(dir, "lang_ja_kanji.fkdict").apply { writeBytes(buildDictBytes(entries)) }
+            val reader = JaKanjiMmapReader.open(file)!!
+            try {
+                // Alt sentence picks the 2nd surface of the first 2+ char multi-entry segment.
+                val results = reader.lookup("あしたははれ")
+                assertEquals("明日は晴れ", results.first())
+                assertTrue("Expected altSentence in $results", "あしたは晴れ" in results)
+
+                // No exact hit + length >= 4 + high-cost prefix still places DP sentence conversion first.
+                val dpFirstResults = reader.lookup("にほんで")
+                assertEquals("日本で", dpFirstResults.first())
+                assertTrue("Expected prefix hit after DP in $dpFirstResults", "日本で暮らす" in dpFirstResults)
+
+                // Single-char passthrough preserves unmatched char when matchedChars >= (n+1)/2.
+                val passthrough = reader.lookup("にほんX")
+                assertEquals("日本X", passthrough.first())
+            } finally {
+                reader.close()
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

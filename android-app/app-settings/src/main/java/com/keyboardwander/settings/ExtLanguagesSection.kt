@@ -561,22 +561,25 @@ internal class ExtLanguagesSection(
             }
             for ((colIdx, id) in chunk.withIndex()) {
                 val label = ExtLanguageCatalog.quickCapsuleLabelOf(id) ?: id
-                val isSelected = id in selectedSet
+                val chipSelected = id in selectedSet
                 val chip = TextView(activity).apply {
-                    text = if (isSelected) "✓ $label" else label
+                    text = if (chipSelected) "✓ $label" else label
                     gravity = Gravity.CENTER
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                     typeface = Typeface.DEFAULT_BOLD
+                    minimumHeight = dp(44f)
+                    isSelected = chipSelected
+                    contentDescription = "$label，${if (chipSelected) "已加入快選膠囊" else "未加入快選膠囊"}"
                     setPadding(dp(4f), dp(7f), dp(4f), dp(7f))
                     background = GradientDrawable().apply {
                         cornerRadius = dp(999f).toFloat()
                         if (palette != null) {
-                            setColor(if (isSelected) palette.accentBg else palette.candPrimaryBg)
-                            setStroke(dp(1f), if (isSelected) palette.accentBg else palette.appBorder)
+                            setColor(if (chipSelected) palette.accentBg else palette.candPrimaryBg)
+                            setStroke(dp(1f), if (chipSelected) palette.accentBg else palette.appBorder)
                         }
                     }
                     if (palette != null) {
-                        setTextColor(if (isSelected) palette.accentText else palette.appTextPrimary)
+                        setTextColor(if (chipSelected) palette.accentText else palette.appTextPrimary)
                     }
                     setOnClickListener { toggleQuickCapsuleLang(id) }
                 }

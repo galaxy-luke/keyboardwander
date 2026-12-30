@@ -1396,7 +1396,8 @@ class KeyboardCanvasView(context: Context) : View(context) {
         val cellH = 40f * density
         val margin = 4f * density
         val availW = (width - margin * 2f).coerceAtLeast(120f * density)
-        val cellW = ((availW - pad * 2f) / count).coerceIn(48f * density, 68f * density)
+        val maxFitCellW = ((availW - pad * 2f) / count).coerceAtLeast(24f * density)
+        val cellW = minOf(68f * density, maxFitCellW)
         val totalW = cellW * count + pad * 2f
         val left = anchorBox.rect.left.coerceIn(margin, (width - totalW - margin).coerceAtLeast(margin))
         val bottom = (anchorBox.rect.top - 8f * density).coerceAtLeast(cellH + pad * 2f + margin)
@@ -1433,9 +1434,16 @@ class KeyboardCanvasView(context: Context) : View(context) {
             if (selected) {
                 canvas.drawRoundRect(flickChipRect, innerR, innerR, flickHudSelectedPaint)
             }
-            popupTextPaint.color = if (selected) palette.accentText else palette.candPrimaryText
+            popupTextPaint.color = if (selected) colFlickHudSelectedFg else colFlickHudFg
+            val label = quickLangCapsuleEntries[i].second
+            popupTextPaint.textSize = 13.5f * density
+            val maxTextW = (r - l - 4f * density).coerceAtLeast(16f * density)
+            val measured = popupTextPaint.measureText(label)
+            if (measured > maxTextW && measured > 0f) {
+                popupTextPaint.textSize = popupTextPaint.textSize * (maxTextW / measured)
+            }
             val ty = flickChipRect.centerY() - (popupTextPaint.descent() + popupTextPaint.ascent()) * 0.5f
-            canvas.drawText(quickLangCapsuleEntries[i].second, flickChipRect.centerX(), ty, popupTextPaint)
+            canvas.drawText(label, flickChipRect.centerX(), ty, popupTextPaint)
         }
         popupTextPaint.textSize = prevTextSize
     }
@@ -1457,7 +1465,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
             canvas.drawRoundRect(flickChipRect, radius, radius, flickHudBgPaint)
             canvas.drawRoundRect(flickChipRect, radius, radius, flickHudBorderPaint)
         }
-        popupTextPaint.color = if (selected) palette.accentText else palette.candPrimaryText
+        popupTextPaint.color = if (selected) colFlickHudSelectedFg else colFlickHudFg
         val ty = flickChipRect.centerY() - (popupTextPaint.descent() + popupTextPaint.ascent()) * 0.5f
         canvas.drawText(text, flickChipRect.centerX(), ty, popupTextPaint)
     }
@@ -2140,7 +2148,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
 
                 // Finger-held 5-language quick capsule above bottom-left toggle key.
                 if (langCapsuleActive && quickLangCapsuleEntries.isNotEmpty()) {
-                    val inBandY = curY in (langCapsuleRect.top - 28f * density)..(langCapsuleRect.bottom + 14f * density)
+                    val inBandY = curY in (langCapsuleRect.top - 28f * density)..(langCapsuleRect.bottom + 4f * density)
                     val inBandX = curX in (langCapsuleRect.left - 12f * density)..(langCapsuleRect.right + 12f * density)
                     val nextIdx = if (inBandY && inBandX && langCapsuleCellW > 0f) {
                         ((curX - (langCapsuleRect.left + langCapsulePad)) / langCapsuleCellW)

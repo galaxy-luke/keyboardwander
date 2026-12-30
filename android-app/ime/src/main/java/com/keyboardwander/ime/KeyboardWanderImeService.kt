@@ -2634,7 +2634,9 @@ class KeyboardWanderImeService : InputMethodService() {
         extLangPickerRow?.setBackgroundColor(palette.candPrimaryBg)
         if (extLangPickerScroll?.visibility == View.VISIBLE) {
             closeExtLangPicker()
-            toggleExtLangPicker()
+            if (effectiveEnabledExtLangs().isNotEmpty() && !isPasswordField) {
+                showExtLangPicker()
+            }
         }
         resizeOverlay.applyTheme(palette)
         if (::bopomofoPillScroll.isInitialized) {
@@ -2792,6 +2794,10 @@ class KeyboardWanderImeService : InputMethodService() {
         engine?.setOpenCcMode(activeOpenCcModeId())
 
         val enabledExt = effectiveEnabledExtLangs()
+        if (activeExtLangId.isNotEmpty() && activeExtLangId !in enabledExt) {
+            extModeBridge?.reset()
+            activeExtLangId = ""
+        }
         if (activeExtLangId.isEmpty() && !sensitive && !isPasswordField) {
             val savedActive = prefs.effectiveActiveExtLang()
             if (savedActive in enabledExt) {
@@ -7066,6 +7072,9 @@ class KeyboardWanderImeService : InputMethodService() {
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                 typeface = Typeface.DEFAULT_BOLD
                 setPadding((10f * dp).toInt(), (5f * dp).toInt(), (10f * dp).toInt(), (5f * dp).toInt())
+                minimumHeight = (36f * dp).toInt()
+                isSelected = selected
+                contentDescription = "$label，${if (selected) "目前使用中" else "切換至此語系"}"
                 setTextColor(if (selected) p.accentText else p.keyMainText)
                 background = GradientDrawable().apply {
                     cornerRadius = 999f * dp

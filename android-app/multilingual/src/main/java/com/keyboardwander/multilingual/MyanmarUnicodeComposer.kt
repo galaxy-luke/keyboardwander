@@ -21,6 +21,7 @@ class MyanmarUnicodeComposer : ExtComposer {
         val pendingVirama: Boolean = false,
         val hasY: Boolean = false,
         val hasR: Boolean = false,
+        val preBaseR: Boolean = false,
         val hasW: Boolean = false,
         val hasH: Boolean = false,
         val eVowel: Boolean = false,
@@ -81,6 +82,14 @@ class MyanmarUnicodeComposer : ExtComposer {
             if (visarga) sb.append(VISARGA)
             return sb.toString()
         }
+
+        fun hasPostEVowelOrFinal(): Boolean =
+            aboveVowel != '\u0000' ||
+                belowVowel != '\u0000' ||
+                postVowel != '\u0000' ||
+                anusvara || asat || dotBelow || visarga
+
+        fun hasAnyVowelOrFinal(): Boolean = eVowel || hasPostEVowelOrFinal()
 
         fun isPureNgaAsat(): Boolean =
             !kinziPrefix &&
@@ -144,13 +153,29 @@ class MyanmarUnicodeComposer : ExtComposer {
         // 3. Medials (ျ ြ ွ ှ). Allow visual pre-base ြ before consonant.
         when (ch) {
             MEDIAL_Y -> return applyMark(ch, requireBase = true) { if (it.hasY) null else it.copy(hasY = true) }.copy(resetShift = shifted)
-            MEDIAL_R -> return applyMark(ch, requireBase = false) { if (it.hasR) null else it.copy(hasR = true) }.copy(resetShift = shifted)
+            MEDIAL_R -> {
+                if (state.base != '\u0000' &&
+                    (state.hasPostEVowelOrFinal() || (state.hasR && (state.preBaseR || state.hasAnyVowelOrFinal())))
+                ) {
+                    val committed = flush()
+                    pushAndSet(ClusterState(hasR = true, preBaseR = true))
+                    return ExtComposeOutcome(commitText = committed, composingText = state.render(), handled = true, resetShift = shifted)
+                }
+                return applyMark(ch, requireBase = false) {
+                    if (it.hasR) null else it.copy(hasR = true, preBaseR = it.preBaseR || it.base == '\u0000')
+                }.copy(resetShift = shifted)
+            }
             MEDIAL_W -> return applyMark(ch, requireBase = true) { if (it.hasW) null else it.copy(hasW = true) }.copy(resetShift = shifted)
             MEDIAL_H -> return applyMark(ch, requireBase = true) { if (it.hasH) null else it.copy(hasH = true) }.copy(resetShift = shifted)
         }
 
         // 4. Pre-base visual vowel ေ (U+1031).
         if (ch == E_VOWEL) {
+            if (state.base != '\u0000' && (state.eVowel || state.hasPostEVowelOrFinal())) {
+                val committed = flush()
+                pushAndSet(ClusterState(eVowel = true))
+                return ExtComposeOutcome(commitText = committed, composingText = state.render(), handled = true, resetShift = shifted)
+            }
             return applyMark(ch, requireBase = false) { if (it.eVowel) null else it.copy(eVowel = true) }.copy(resetShift = shifted)
         }
 
