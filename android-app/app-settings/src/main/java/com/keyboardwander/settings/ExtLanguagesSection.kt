@@ -379,7 +379,11 @@ internal class ExtLanguagesSection(
         }
         runCatching { activity.startActivityForResult(intent, REQ_IMPORT_LANG_PACK) }
             .onFailure {
-                SettingsFeedbackGuard.showToast(activity, "無法開啟檔案選擇器", Toast.LENGTH_SHORT)
+                SettingsFeedbackGuard.showToast(
+                    activity,
+                    AppI18n.t("ext.import.picker_failed", "無法開啟檔案選擇器"),
+                    Toast.LENGTH_SHORT,
+                )
             }
     }
 
@@ -397,7 +401,7 @@ internal class ExtLanguagesSection(
             val tmpFile = File(activity.cacheDir, "import_lang_${System.nanoTime()}.fkdict")
             try {
                 val input = activity.contentResolver.openInputStream(uri)
-                    ?: throw IllegalStateException("無法讀取選取檔案")
+                    ?: throw IllegalStateException(AppI18n.t("ext.import.read_failed", "無法讀取選取檔案"))
                 input.use { src ->
                     FileOutputStream(tmpFile).use { dst ->
                         val buf = ByteArray(64 * 1024)
@@ -407,7 +411,7 @@ internal class ExtLanguagesSection(
                             if (n <= 0) break
                             total += n
                             if (total > OverlayPackStore.MAX_OVERLAY_BYTES) {
-                                throw IllegalStateException("檔案超過安全上限 (32 MB)")
+                                throw IllegalStateException(AppI18n.t("ext.import.size_limit", "檔案超過安全上限 (32 MB)"))
                             }
                             dst.write(buf, 0, n)
                         }
@@ -428,7 +432,12 @@ internal class ExtLanguagesSection(
                     postUi {
                         SettingsFeedbackGuard.showToast(
                             activity,
-                            "此檔案為 kind=${info.kind}，非日文漢字詞庫（kind=${FkDictKind.JA_KANJI}）",
+                            AppI18n.tf(
+                                "ext.import.wrong_kind",
+                                "此檔案為 kind={actual}，非日文漢字詞庫（kind={expected}）",
+                                "actual" to info.kind,
+                                "expected" to FkDictKind.JA_KANJI,
+                            ),
                             Toast.LENGTH_LONG,
                         )
                     }
@@ -440,7 +449,7 @@ internal class ExtLanguagesSection(
                     filesDir = activity.filesDir,
                     sourceFile = tmpFile,
                     sourceUrl = "local-import",
-                    licenseLabel = "Google Mozc / BSD-3-Clause（本機匯入）",
+                    licenseLabel = AppI18n.t("ext.ja.local_import_license", "Google Mozc / BSD-3-Clause（本機匯入）"),
                     blake3Hex512 = blake3,
                     sha512Hex = sha512,
                     preInspected = info,
@@ -453,7 +462,11 @@ internal class ExtLanguagesSection(
                 postUi {
                     SettingsFeedbackGuard.showToast(
                         activity,
-                        "匯入失敗：${t.message ?: t.javaClass.simpleName}",
+                        AppI18n.tf(
+                            "ext.import.failed",
+                            "匯入失敗：{msg}",
+                            "msg" to (t.message ?: t.javaClass.simpleName),
+                        ),
                         Toast.LENGTH_LONG,
                     )
                 }
@@ -589,7 +602,16 @@ internal class ExtLanguagesSection(
                     typeface = Typeface.DEFAULT_BOLD
                     minimumHeight = dp(44f)
                     isSelected = chipSelected
-                    contentDescription = "$label，${if (chipSelected) "已加入快選膠囊" else "未加入快選膠囊"}"
+                    contentDescription = AppI18n.tf(
+                        "ext.capsule.chip_cd",
+                        "{label}，{state}",
+                        "label" to label,
+                        "state" to if (chipSelected) {
+                            AppI18n.t("ext.capsule.added", "已加入快選膠囊")
+                        } else {
+                            AppI18n.t("ext.capsule.not_added", "未加入快選膠囊")
+                        },
+                    )
                     setPadding(dp(4f), dp(7f), dp(4f), dp(7f))
                     background = GradientDrawable().apply {
                         cornerRadius = dp(999f).toFloat()

@@ -185,6 +185,7 @@ class KeyboardWanderImeService : InputMethodService() {
     private var extLangPickerScroll: HorizontalScrollView? = null
     private var extLangPickerRow: LinearLayout? = null
     @Volatile private var prefs: KeyboardWanderPrefs = KeyboardWanderPrefs()
+    private var lastRenderedImeUiSlug: String = ""
     private var shiftState: ShiftState = ShiftState.OFF
     private var lastShiftTapMs: Long = 0L
     private var simplifiedMode: Boolean = false
@@ -363,7 +364,7 @@ class KeyboardWanderImeService : InputMethodService() {
                     lastMissingTranslateLangs = missing
                     translateBar.showMissingModels(missing)
                 } else {
-                    translateBar.showStatusError(detail ?: "離線翻譯暫時無法使用")
+                    translateBar.showStatusError(detail ?: AppI18n.t("tx.err.temp_unavailable", "離線翻譯暫時無法使用"))
                 }
             }
         }
@@ -373,7 +374,7 @@ class KeyboardWanderImeService : InputMethodService() {
         if (txService == null && txBound) {
             unbindTranslateService()
             if (translateModeActive && ::translateBar.isInitialized) {
-                translateBar.showStatusError("連線離線翻譯服務逾時，請重試")
+                translateBar.showStatusError(AppI18n.t("tx.err.connect_timeout", "連線離線翻譯服務逾時，請重試"))
             }
         }
     }
@@ -385,7 +386,7 @@ class KeyboardWanderImeService : InputMethodService() {
             if (svc == null) {
                 unbindTranslateService()
                 if (translateModeActive && ::translateBar.isInitialized) {
-                    translateBar.showStatusError("無法連線離線翻譯服務")
+                    translateBar.showStatusError(AppI18n.t("tx.err.cannot_connect", "無法連線離線翻譯服務"))
                 }
                 return
             }
@@ -396,7 +397,7 @@ class KeyboardWanderImeService : InputMethodService() {
                 }.onFailure {
                     unbindTranslateService()
                     if (::translateBar.isInitialized) {
-                        translateBar.showStatusError("離線翻譯服務連線異常，請重試")
+                        translateBar.showStatusError(AppI18n.t("tx.err.conn_anomaly", "離線翻譯服務連線異常，請重試"))
                     }
                 }
             }
@@ -406,7 +407,7 @@ class KeyboardWanderImeService : InputMethodService() {
             runOnUiThreadSafe {
                 unbindTranslateService()
                 if (translateModeActive && ::translateBar.isInitialized) {
-                    translateBar.showStatusError("離線翻譯服務已中斷，下次輸入將自動重連")
+                    translateBar.showStatusError(AppI18n.t("tx.err.disconnected_reconnect", "離線翻譯服務已中斷，下次輸入將自動重連"))
                 }
             }
         }
@@ -415,7 +416,7 @@ class KeyboardWanderImeService : InputMethodService() {
             runOnUiThreadSafe {
                 unbindTranslateService()
                 if (translateModeActive && ::translateBar.isInitialized) {
-                    translateBar.showStatusError("離線翻譯服務已重啟，請再試一次")
+                    translateBar.showStatusError(AppI18n.t("tx.err.restarted", "離線翻譯服務已重啟，請再試一次"))
                 }
             }
         }
@@ -424,7 +425,7 @@ class KeyboardWanderImeService : InputMethodService() {
             runOnUiThreadSafe {
                 unbindTranslateService()
                 if (translateModeActive && ::translateBar.isInitialized) {
-                    translateBar.showStatusError("無法連線離線翻譯服務")
+                    translateBar.showStatusError(AppI18n.t("tx.err.cannot_connect", "無法連線離線翻譯服務"))
                 }
             }
         }
@@ -468,7 +469,7 @@ class KeyboardWanderImeService : InputMethodService() {
             unbindHandwritingService()
             pendingHwRecognize = null
             if (handwritingOpen && ::topToolbar.isInitialized) {
-                topToolbar.showStatus("連線離線手寫服務逾時，請重試")
+                topToolbar.showStatus(AppI18n.t("hw.err.connect_timeout", "連線離線手寫服務逾時，請重試"))
             }
         }
     }
@@ -481,7 +482,7 @@ class KeyboardWanderImeService : InputMethodService() {
                 unbindHandwritingService()
                 pendingHwRecognize = null
                 if (handwritingOpen && ::topToolbar.isInitialized) {
-                    topToolbar.showStatus("無法連線離線手寫服務")
+                    topToolbar.showStatus(AppI18n.t("hw.err.cannot_connect", "無法連線離線手寫服務"))
                 }
                 return
             }
@@ -493,7 +494,7 @@ class KeyboardWanderImeService : InputMethodService() {
                         unbindHandwritingService()
                         pendingHwRecognize = null
                         if (::topToolbar.isInitialized) {
-                            topToolbar.showStatus("手寫連線異常，請重試")
+                            topToolbar.showStatus(AppI18n.t("hw.err.conn_anomaly", "手寫連線異常，請重試"))
                         }
                         return
                     }
@@ -509,7 +510,7 @@ class KeyboardWanderImeService : InputMethodService() {
                 unbindHandwritingService()
                 pendingHwRecognize = null
                 if (handwritingOpen && ::topToolbar.isInitialized) {
-                    topToolbar.showStatus("手寫服務連線中斷，書寫時將自動重連")
+                    topToolbar.showStatus(AppI18n.t("hw.err.disconnected_reconnect", "手寫服務連線中斷，書寫時將自動重連"))
                 }
             }
         }
@@ -519,7 +520,7 @@ class KeyboardWanderImeService : InputMethodService() {
                 unbindHandwritingService()
                 pendingHwRecognize = null
                 if (handwritingOpen && ::topToolbar.isInitialized) {
-                    topToolbar.showStatus("手寫服務已重啟，請再試一次")
+                    topToolbar.showStatus(AppI18n.t("hw.err.restarted", "手寫服務已重啟，請再試一次"))
                 }
             }
         }
@@ -529,7 +530,7 @@ class KeyboardWanderImeService : InputMethodService() {
                 unbindHandwritingService()
                 pendingHwRecognize = null
                 if (handwritingOpen && ::topToolbar.isInitialized) {
-                    topToolbar.showStatus("無法連線離線手寫服務")
+                    topToolbar.showStatus(AppI18n.t("hw.err.cannot_connect", "無法連線離線手寫服務"))
                 }
             }
         }
@@ -611,11 +612,11 @@ class KeyboardWanderImeService : InputMethodService() {
                 if (!::handwritingPad.isInitialized) return@runOnUiThreadSafe
                 handwritingPad.setModelDownloaded(downloaded)
                 if (downloaded) {
-                    handwritingPad.setHintMessage("在此手寫繁體中文／英文／數字（停筆自動上字清畫布）")
+                    handwritingPad.setHintMessage(AppI18n.t("hw.pad.canvas_hint", "在此手寫繁體中文／英文／數字（停筆自動上字清畫布）"))
                     topToolbar.showStatus(null)
                 } else {
-                    handwritingPad.setHintMessage("尚未下載離線手寫模型 (~18 MB)")
-                    topToolbar.showStatus("尚未下載手寫模型，點畫布中央或右上設定下載 (~18 MB)")
+                    handwritingPad.setHintMessage(AppI18n.t("hw.hint.not_downloaded", "尚未下載離線手寫模型 (~18 MB)"))
+                    topToolbar.showStatus(AppI18n.t("hw.status.not_downloaded_cta", "尚未下載手寫模型，點畫布中央或右上設定下載 (~18 MB)"))
                 }
             }
         }
@@ -628,12 +629,18 @@ class KeyboardWanderImeService : InputMethodService() {
                 if (errorCode == 2) {
                     handwritingPad.setModelDownloaded(false)
                     handwritingPad.clearCanvas()
-                    topToolbar.showStatus("請先下載離線手寫模型 (~18 MB)")
+                    topToolbar.showStatus(AppI18n.t("hw.status.download_first", "請先下載離線手寫模型 (~18 MB)"))
                 } else {
                     if (anyHandwritingStrokes() && !hasHandwritingComposing) {
                         clearAllHandwritingStrokes()
                     }
-                    topToolbar.showStatus("手寫辨識失敗：${detail ?: "請重試"}")
+                    topToolbar.showStatus(
+                        AppI18n.tf(
+                            "hw.status.rec_failed",
+                            "手寫辨識失敗：{detail}",
+                            "detail" to (detail ?: AppI18n.t("common.please_retry", "請重試")),
+                        ),
+                    )
                 }
             }
         }
@@ -732,7 +739,7 @@ class KeyboardWanderImeService : InputMethodService() {
                     voiceTempShowKeyboard = false
                     updateVoiceBarState(VoiceContract.STATE_IDLE)
                     syncChromeVisibility()
-                    topToolbar.showStatus("無語音輸入，已自動關閉收音", autoDismissMs = 2000L)
+                    topToolbar.showStatus(AppI18n.t("voice.status.silence_closed", "無語音輸入，已自動關閉收音"), autoDismissMs = 2000L)
                 }
                 override fun onServiceRestartedToast(message: String) {
                     if (::topToolbar.isInitialized) topToolbar.showStatus(message)
@@ -1372,7 +1379,13 @@ class KeyboardWanderImeService : InputMethodService() {
                 override fun onBackspaceSwipeCancel() = handleBackspaceSwipeCancel()
                 override fun onBackspaceClearAllCountdown(secondsRemaining: Int) {
                     if (secondsRemaining > 0) {
-                        topToolbar.showStatus("長壓刪除 ${secondsRemaining} 秒後詢問全文清空")
+                        topToolbar.showStatus(
+                            AppI18n.tf(
+                                "kb.status.clear_all_countdown",
+                                "長壓刪除 {sec} 秒後詢問全文清空",
+                                "sec" to secondsRemaining,
+                            ),
+                        )
                     } else {
                         topToolbar.showStatus(null)
                     }
@@ -1624,7 +1637,7 @@ class KeyboardWanderImeService : InputMethodService() {
                 override fun onSwitchGoogleVoiceClick() {
                     closeVoiceModelPromptPanel()
                     if (!SystemVoiceImeHelper.isSpeechServiceReady(this@KeyboardWanderImeService)) {
-                        topToolbar.showStatus("此裝置未偵測到系統／Google 語音辨識服務", autoDismissMs = 3000L)
+                        topToolbar.showStatus(AppI18n.t("voice.status.google_not_detected", "此裝置未偵測到系統／Google 語音辨識服務"), autoDismissMs = 3000L)
                         return
                     }
                     confirmSwitchVoiceEngineFromIme(KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM)
@@ -1666,14 +1679,14 @@ class KeyboardWanderImeService : InputMethodService() {
 
         val dPrompt = resources.displayMetrics.density
         voicePunctPromptText = TextView(this).apply {
-            text = "開啟「口說標點」？唸逗號／句號／換行自動轉符號"
+            text = AppI18n.t("voice.punct_prompt.text", "開啟「口說標點」？唸逗號／句號／換行自動轉符號")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             typeface = Typeface.DEFAULT_BOLD
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
         }
         voicePunctEnableBtn = TextView(this).apply {
-            text = "開啟"
+            text = AppI18n.t("voice.punct_prompt.enable", "開啟")
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             typeface = Typeface.DEFAULT_BOLD
@@ -1688,7 +1701,7 @@ class KeyboardWanderImeService : InputMethodService() {
             }
         }
         voicePunctDismissBtn = TextView(this).apply {
-            text = "暫不"
+            text = AppI18n.t("voice.punct_prompt.dismiss", "暫不")
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             typeface = Typeface.DEFAULT_BOLD
@@ -1703,7 +1716,7 @@ class KeyboardWanderImeService : InputMethodService() {
             }
         }
         voicePunctCustomBtn = TextView(this).apply {
-            text = "自訂"
+            text = AppI18n.t("voice.punct_prompt.custom", "自訂")
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             typeface = Typeface.DEFAULT_BOLD
@@ -2730,8 +2743,10 @@ class KeyboardWanderImeService : InputMethodService() {
             val appCtx = applicationContext
             ioExecutor.execute {
                 AppI18n.init(appCtx, appLang)
-                keyboardView.postInvalidate()
+                mainHandler.post { refreshImeLocalizedUiIfNeeded() }
             }
+        } else {
+            refreshImeLocalizedUiIfNeeded()
         }
         syncPinyinEngineConfig()
         applyCurrentTheme()
@@ -2844,7 +2859,13 @@ class KeyboardWanderImeService : InputMethodService() {
         lastShiftTapMs = 0L
 
         if (financialArmorCategory != null && !isPasswordField) {
-            topToolbar.showStatus("金融裝甲已自動啟用（${financialArmorCategory}）")
+            topToolbar.showStatus(
+                AppI18n.tf(
+                    "armor.status.auto_enabled",
+                    "金融裝甲已自動啟用（{category}）",
+                    "category" to FinancialArmorRegistry.localizedCategory(financialArmorCategory.orEmpty()),
+                ),
+            )
         }
         if (::voiceController.isInitialized && voiceController.isOpen &&
             (sensitive || (!prefs.showToolbarVoiceIcon && voiceController.state == VoiceContract.STATE_PAUSED_MANUAL))
@@ -3045,7 +3066,7 @@ class KeyboardWanderImeService : InputMethodService() {
         // - Search bar (SEARCH): Magnifying glass (🔍) when idle; flips to Newline/Confirm (↵) while composing!
         // - URL bar / Form (GO / SEND / DONE / NEXT): Submit/Go icon when idle; flips to Newline (↵) while composing!
         enterIsNewlineMode = !hasAppAction || noEnterAction
-        val actionText = if (enterIsNewlineMode) "換行 ↵" else actionDisplayName(appImeAction)
+        val actionText = if (enterIsNewlineMode) AppI18n.t("kb.key.enter_newline", "換行 ↵") else actionDisplayName(appImeAction)
         compactVoiceStrip.setEnterActionLabel(actionText, enterIsNewlineMode)
         if (::handwritingPad.isInitialized) {
             handwritingPad.setKeyCornerRadiusDp(prefs.keyCornerRadiusDp)
@@ -3707,7 +3728,11 @@ class KeyboardWanderImeService : InputMethodService() {
         if (::topToolbar.isInitialized) {
             topToolbar.setIncognitoActive(manualIncognito)
             topToolbar.showStatus(
-                if (manualIncognito) "隱身模式已開啟：停止學習詞頻與剪貼紀錄" else "隱身模式已關閉",
+                if (manualIncognito) {
+                    AppI18n.t("incognito.status.on", "隱身模式已開啟：停止學習詞頻與剪貼紀錄")
+                } else {
+                    AppI18n.t("incognito.status.off", "隱身模式已關閉")
+                },
             )
         }
         syncChromeVisibility()
@@ -4320,9 +4345,9 @@ class KeyboardWanderImeService : InputMethodService() {
         }
         applyLayoutModeChrome(force = true)
         val msg = when (clamped) {
-            KeyboardWanderPrefs.ONE_HANDED_LEFT -> "單手模式：左手靠左"
-            KeyboardWanderPrefs.ONE_HANDED_RIGHT -> "單手模式：右手靠右"
-            else -> "已恢復全寬鍵盤"
+            KeyboardWanderPrefs.ONE_HANDED_LEFT -> AppI18n.t("mode.onehand.status_left", "單手模式：左手靠左")
+            KeyboardWanderPrefs.ONE_HANDED_RIGHT -> AppI18n.t("mode.onehand.status_right", "單手模式：右手靠右")
+            else -> AppI18n.t("mode.onehand.status_full", "已恢復全寬鍵盤")
         }
         showFloatingToast(msg, autoDismissMs = 1_800L)
     }
@@ -4368,7 +4393,11 @@ class KeyboardWanderImeService : InputMethodService() {
         }
         applyLayoutModeChrome(force = true)
         showFloatingToast(
-            if (next) "漂浮模式已開啟（拖曳底部把手移動）" else "已結束漂浮模式並貼齊底部",
+            if (next) {
+                AppI18n.t("mode.float.status_on", "漂浮模式已開啟（拖曳底部把手移動）")
+            } else {
+                AppI18n.t("mode.float.status_off", "已結束漂浮模式並貼齊底部")
+            },
             autoDismissMs = 2_000L,
         )
     }
@@ -4565,9 +4594,9 @@ class KeyboardWanderImeService : InputMethodService() {
             activeVoicePromptMode = nextMode
             when (nextMode) {
                 VoicePromptMode.SPOKEN_PUNCT -> {
-                    voicePunctPromptText.text = "開啟「口說標點」？唸逗號／句號／換行自動轉符號"
-                    voicePunctEnableBtn.text = "開啟"
-                    voicePunctDismissBtn.text = "暫不"
+                    voicePunctPromptText.text = AppI18n.t("voice.punct_prompt.text", "開啟「口說標點」？唸逗號／句號／換行自動轉符號")
+                    voicePunctEnableBtn.text = AppI18n.t("voice.punct_prompt.enable", "開啟")
+                    voicePunctDismissBtn.text = AppI18n.t("voice.punct_prompt.dismiss", "暫不")
                     voicePunctCustomBtn.visibility = View.VISIBLE
                 }
                 VoicePromptMode.NONE -> Unit
@@ -4596,7 +4625,7 @@ class KeyboardWanderImeService : InputMethodService() {
             }
         }
         if (enabled && ::topToolbar.isInitialized) {
-            topToolbar.showStatus("已開啟語音口說標點", autoDismissMs = 2000L)
+            topToolbar.showStatus(AppI18n.t("voice.punct_prompt.enabled_toast", "已開啟語音口說標點"), autoDismissMs = 2000L)
         }
     }
 
@@ -4609,7 +4638,7 @@ class KeyboardWanderImeService : InputMethodService() {
         missingTranslateLangs: List<String> = lastMissingTranslateLangs,
     ) {
         if (!isUserUnlockedSafe() || isDeviceLockedSafe()) {
-            topToolbar.showStatus("解鎖螢幕後才能開啟設定")
+            topToolbar.showStatus(AppI18n.t("settings.status.unlock_first", "解鎖螢幕後才能開啟設定"))
             return
         }
         if (::voiceController.isInitialized && voiceController.isOpen) {
@@ -4638,7 +4667,7 @@ class KeyboardWanderImeService : InputMethodService() {
             startActivity(intent)
             requestHideSelf(0)
         }.onFailure {
-            topToolbar.showStatus("無法開啟設定頁")
+            topToolbar.showStatus(AppI18n.t("settings.status.open_failed", "無法開啟設定頁"))
         }
     }
 
@@ -4648,7 +4677,7 @@ class KeyboardWanderImeService : InputMethodService() {
             return
         }
         if (armorActive || isPasswordField || isDeviceLockedSafe() || !isUserUnlockedSafe()) {
-            topToolbar.showStatus("密碼框／鎖屏狀態停用翻譯")
+            topToolbar.showStatus(AppI18n.t("tx.status.disabled_secure", "密碼框／鎖屏狀態停用翻譯"))
             return
         }
         closeVoiceModelPromptPanel()
@@ -4716,7 +4745,7 @@ class KeyboardWanderImeService : InputMethodService() {
             mainHandler.removeCallbacks(txBindTimeoutRunnable)
             mainHandler.postDelayed(txBindTimeoutRunnable, 10_000L)
         } else if (translateModeActive && ::translateBar.isInitialized) {
-            translateBar.showStatusError("無法啟動離線翻譯服務")
+            translateBar.showStatusError(AppI18n.t("tx.err.cannot_start", "無法啟動離線翻譯服務"))
         }
     }
 
@@ -4783,7 +4812,7 @@ class KeyboardWanderImeService : InputMethodService() {
         runCatching {
             svc.translate(reqId, prefs.translateSourceLang, prefs.translateTargetLang, srcText, txCallback)
         }.onFailure {
-            translateBar.showStatusError("離線翻譯服務重連中…")
+            translateBar.showStatusError(AppI18n.t("tx.err.reconnecting", "離線翻譯服務重連中…"))
             unbindTranslateService()
             bindTranslateService()
         }
@@ -4865,9 +4894,9 @@ class KeyboardWanderImeService : InputMethodService() {
         }
         if (!isUserUnlockedSafe() || isDeviceLockedSafe() || armorActive || isPasswordField) {
             if (::voiceBar.isInitialized && voiceBar.visibility == View.VISIBLE) {
-                voiceBar.updateState(VoiceContract.STATE_PAUSED_MANUAL, "密碼框／鎖屏狀態停用語音")
+                voiceBar.updateState(VoiceContract.STATE_PAUSED_MANUAL, AppI18n.t("voice.status.disabled_secure", "密碼框／鎖屏狀態停用語音"))
             } else if (::topToolbar.isInitialized) {
-                topToolbar.showStatus("密碼框／鎖屏狀態停用語音")
+                topToolbar.showStatus(AppI18n.t("voice.status.disabled_secure", "密碼框／鎖屏狀態停用語音"))
             }
             return
         }
@@ -4908,7 +4937,7 @@ class KeyboardWanderImeService : InputMethodService() {
     private fun confirmSwitchVoiceEngineFromIme(targetMode: Int) {
         if (!isUserUnlockedSafe() || isDeviceLockedSafe() || armorActive || isPasswordField) {
             if (::voiceBar.isInitialized && voiceBar.visibility == View.VISIBLE) {
-                voiceBar.updateState(VoiceContract.STATE_PAUSED_MANUAL, "密碼框／鎖屏狀態停用語音")
+                voiceBar.updateState(VoiceContract.STATE_PAUSED_MANUAL, AppI18n.t("voice.status.disabled_secure", "密碼框／鎖屏狀態停用語音"))
             }
             return
         }
@@ -4919,7 +4948,7 @@ class KeyboardWanderImeService : InputMethodService() {
         }
         if (!ready) {
             if (targetMode == KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM) {
-                topToolbar.showStatus("此裝置未偵測到系統／Google 語音辨識服務", autoDismissMs = 3000L)
+                topToolbar.showStatus(AppI18n.t("voice.status.google_not_detected", "此裝置未偵測到系統／Google 語音辨識服務"), autoDismissMs = 3000L)
             } else {
                 openVoiceModelPromptPanel()
             }
@@ -4965,7 +4994,7 @@ class KeyboardWanderImeService : InputMethodService() {
             return
         }
         if (!isUserUnlockedSafe() || isDeviceLockedSafe() || armorActive || isPasswordField) {
-            topToolbar.showStatus("密碼框／鎖屏狀態停用手寫")
+            topToolbar.showStatus(AppI18n.t("hw.status.disabled_secure", "密碼框／鎖屏狀態停用手寫"))
             return
         }
         if (::voiceController.isInitialized && voiceController.isOpen) {
@@ -5078,7 +5107,7 @@ class KeyboardWanderImeService : InputMethodService() {
                 hwService?.recognize(reqId, xs, ys, ts, strokeLens, preCtx, canvasWidth, canvasHeight, hwCallback)
             }.onFailure { e ->
                 Log.e("KeyboardWanderImeHW", "recognize IPC failed req=$reqId: ${e.message}")
-                topToolbar.showStatus("手寫連線異常，正在重連…")
+                topToolbar.showStatus(AppI18n.t("hw.err.reconnecting", "手寫連線異常，正在重連…"))
                 unbindHandwritingService()
                 bindHandwritingService()
             }
@@ -5179,7 +5208,7 @@ class KeyboardWanderImeService : InputMethodService() {
             mainHandler.removeCallbacks(hwBindTimeoutRunnable)
             mainHandler.postDelayed(hwBindTimeoutRunnable, 10_000L)
         } else if (handwritingOpen && ::topToolbar.isInitialized) {
-            topToolbar.showStatus("無法啟動離線手寫服務")
+            topToolbar.showStatus(AppI18n.t("hw.err.cannot_start", "無法啟動離線手寫服務"))
         }
     }
 
@@ -5231,12 +5260,12 @@ class KeyboardWanderImeService : InputMethodService() {
     private fun toggleClipboardPanel(fromQuickFlick: Boolean = false) {
         if (!prefs.clipboardHistoryEnabled) {
             if (fromQuickFlick) {
-                topToolbar.showStatus("裝甲剪貼簿目前關閉，往左滑 123 可進設定開啟", autoDismissMs = 2500L)
+                topToolbar.showStatus(AppI18n.t("clip.status.disabled_hint", "裝甲剪貼簿目前關閉，往左滑 123 可進設定開啟"), autoDismissMs = 2500L)
             }
             return
         }
         if (armorActive || isPasswordField || isDeviceLockedSafe() || !isUserUnlockedSafe()) {
-            topToolbar.showStatus("密碼框／鎖屏狀態停用剪貼簿", autoDismissMs = 2500L)
+            topToolbar.showStatus(AppI18n.t("clip.status.disabled_secure", "密碼框／鎖屏狀態停用剪貼簿"), autoDismissMs = 2500L)
             return
         }
         if (clipboardPanelOpen) {
@@ -5911,13 +5940,69 @@ class KeyboardWanderImeService : InputMethodService() {
         return resp.consumed
     }
 
+    private fun refreshImeLocalizedUiIfNeeded() {
+        val slug = AppI18n.activeSlug
+        if (slug == lastRenderedImeUiSlug) return
+        lastRenderedImeUiSlug = slug
+        if (::topToolbar.isInitialized) topToolbar.refreshLocalizedTexts()
+        if (::voiceBar.isInitialized) voiceBar.refreshLocalizedTexts()
+        if (::translateBar.isInitialized) translateBar.refreshLocalizedTexts()
+        if (::clipboardPanel.isInitialized) clipboardPanel.refreshLocalizedTexts()
+        if (::handwritingPad.isInitialized) handwritingPad.refreshLocalizedTexts()
+        if (::voiceEngineSwitchPanel.isInitialized) voiceEngineSwitchPanel.refreshLocalizedTexts()
+        if (::voicePromptPanel.isInitialized) voicePromptPanel.refreshLocalizedTexts()
+        if (::emojiPanel.isInitialized) emojiPanel.refreshLocalizedTexts()
+        if (::candidateBar.isInitialized) candidateBar.refreshLocalizedTexts()
+        if (::compactVoiceStrip.isInitialized) {
+            compactVoiceStrip.refreshLocalizedTexts()
+            val actionText = if (enterIsNewlineMode) AppI18n.t("kb.key.enter_newline", "換行 ↵") else actionDisplayName(appImeAction)
+            compactVoiceStrip.setEnterActionLabel(actionText, enterIsNewlineMode)
+        }
+        if (::handwritingPad.isInitialized) {
+            val actionText = if (enterIsNewlineMode) AppI18n.t("kb.key.enter_newline", "換行 ↵") else actionDisplayName(appImeAction)
+            handwritingPad.setEnterActionLabel(actionText, enterIsNewlineMode)
+        }
+        if (::perfHud.isInitialized) perfHud.refreshLocalizedTexts()
+        if (::resizeReadoutBar.isInitialized && resizeReadoutBar.visibility == View.VISIBLE) {
+            resizeReadoutPill.text = KeyboardResizeOverlayView.formatReadout(
+                prefs.heightPercent,
+                prefs.bottomOffsetDp,
+                prefs.sideMarginLeftDp,
+                prefs.sideMarginRightDp,
+            )
+        }
+        if (financialArmorCategory != null && !isPasswordField && ::topToolbar.isInitialized) {
+            topToolbar.showStatus(
+                AppI18n.tf(
+                    "armor.status.auto_enabled",
+                    "金融裝甲已自動啟用（{category}）",
+                    "category" to FinancialArmorRegistry.localizedCategory(financialArmorCategory.orEmpty()),
+                ),
+            )
+        }
+        if (::oneHandedRail.isInitialized) oneHandedRail.refreshLocalizedTexts()
+        if (::floatingHandleBar.isInitialized) floatingHandleBar.refreshLocalizedTexts()
+        if (::floatingResizeOverlay.isInitialized) floatingResizeOverlay.refreshLocalizedTexts()
+        if (::resizeOverlay.isInitialized) resizeOverlay.refreshLocalizedTexts()
+        if (::voicePunctPromptText.isInitialized) {
+            voicePunctPromptText.text = AppI18n.t("voice.punct_prompt.text", "開啟「口說標點」？唸逗號／句號／換行自動轉符號")
+            voicePunctEnableBtn.text = AppI18n.t("voice.punct_prompt.enable", "開啟")
+            voicePunctDismissBtn.text = AppI18n.t("voice.punct_prompt.dismiss", "暫不")
+            voicePunctCustomBtn.text = AppI18n.t("voice.punct_prompt.custom", "自訂")
+        }
+        if (::keyboardView.isInitialized) {
+            syncKeyboardLayout()
+            keyboardView.refreshLocalizedLabels()
+        }
+    }
+
     private fun actionDisplayName(action: Int): String = when (action) {
-        EditorInfo.IME_ACTION_SEND -> "傳送"
-        EditorInfo.IME_ACTION_SEARCH -> "搜尋"
-        EditorInfo.IME_ACTION_GO -> "前往"
-        EditorInfo.IME_ACTION_DONE -> "完成"
-        EditorInfo.IME_ACTION_NEXT -> "下一格"
-        else -> "換行 ↵"
+        EditorInfo.IME_ACTION_SEND -> AppI18n.t("kb.action.send", "傳送")
+        EditorInfo.IME_ACTION_SEARCH -> AppI18n.t("kb.action.search", "搜尋")
+        EditorInfo.IME_ACTION_GO -> AppI18n.t("kb.action.go", "前往")
+        EditorInfo.IME_ACTION_DONE -> AppI18n.t("kb.action.done", "完成")
+        EditorInfo.IME_ACTION_NEXT -> AppI18n.t("kb.action.next", "下一格")
+        else -> AppI18n.t("kb.key.enter_newline", "換行 ↵")
     }
 
     private fun syncKeyboardLayout() {
@@ -5940,7 +6025,7 @@ class KeyboardWanderImeService : InputMethodService() {
                 else -> EnterKeyVisual.NEWLINE
             }
         }
-        val label = if (showNewlineNow) "換行 ↵" else actionDisplayName(appImeAction)
+        val label = if (showNewlineNow) AppI18n.t("kb.key.enter_newline", "換行 ↵") else actionDisplayName(appImeAction)
         val sub = if (showNewlineNow) "" else "↵"
         val enabledExt = effectiveEnabledExtLangs()
         val hasExt = enabledExt.isNotEmpty()
@@ -6302,7 +6387,7 @@ class KeyboardWanderImeService : InputMethodService() {
                 isUrlOrEmailField = isEmailInput || isAsciiOnlyInput || isUriInput,
             )?.let { sug ->
                 pendingPunctSuggestion = sug.appendPunct
-                "補「${sug.appendPunct}」"
+                AppI18n.tf("cand.punct_suggest", "補「{punct}」", "punct" to sug.appendPunct)
             }
         } else {
             null
@@ -6391,18 +6476,18 @@ class KeyboardWanderImeService : InputMethodService() {
             KeyboardWanderPrefs.updateAtomic(this@KeyboardWanderImeService) { cur -> cur.copy(zhInputMode = nextZhPref) }
         }
         val modeName = when (nextZhPref) {
-            KeyboardWanderPrefs.ZH_MODE_ZHUYIN_ETEN26 -> "中文模式：倚天 26 鍵注音（大鍵帽諧音排列）"
-            KeyboardWanderPrefs.ZH_MODE_ZHUYIN_HSU26 -> "中文模式：許氏 26 鍵注音（自然輸入法大鍵帽）"
-            KeyboardWanderPrefs.ZH_MODE_ZHUYIN_3X4 -> "中文模式：注音 3×4 九宮格（左右滑選字或連點輪換）"
-            KeyboardWanderPrefs.ZH_MODE_STROKE -> "中文模式：五筆畫輸入法（一 丨 丿 丶 ┐ ＋ 通配）"
-            KeyboardWanderPrefs.ZH_MODE_PINYIN_FULL -> "中文模式：漢語全拼（26 鍵 · 支援聲母簡拼與中英混打）"
+            KeyboardWanderPrefs.ZH_MODE_ZHUYIN_ETEN26 -> AppI18n.t("kb.zh_mode.eten26", "中文模式：倚天 26 鍵注音（大鍵帽諧音排列）")
+            KeyboardWanderPrefs.ZH_MODE_ZHUYIN_HSU26 -> AppI18n.t("kb.zh_mode.hsu26", "中文模式：許氏 26 鍵注音（自然輸入法大鍵帽）")
+            KeyboardWanderPrefs.ZH_MODE_ZHUYIN_3X4 -> AppI18n.t("kb.zh_mode.zy3x4", "中文模式：注音 3×4 九宮格（左右滑選字或連點輪換）")
+            KeyboardWanderPrefs.ZH_MODE_STROKE -> AppI18n.t("kb.zh_mode.stroke", "中文模式：五筆畫輸入法（一 丨 丿 丶 ┐ ＋ 通配）")
+            KeyboardWanderPrefs.ZH_MODE_PINYIN_FULL -> AppI18n.t("kb.zh_mode.py_full", "中文模式：漢語全拼（26 鍵 · 支援聲母簡拼與中英混打）")
             KeyboardWanderPrefs.ZH_MODE_PINYIN_DOUBLE -> when (prefs.doublePinyinScheme) {
-                KeyboardWanderPrefs.DOUBLE_PINYIN_ZIRANMA -> "中文模式：自然碼雙拼"
-                KeyboardWanderPrefs.DOUBLE_PINYIN_MSPY -> "中文模式：微軟雙拼"
-                KeyboardWanderPrefs.DOUBLE_PINYIN_GUOBIAO -> "中文模式：國標／智能ABC 雙拼"
-                else -> "中文模式：小鶴雙拼"
+                KeyboardWanderPrefs.DOUBLE_PINYIN_ZIRANMA -> AppI18n.t("kb.zh_mode.dp_ziranma", "中文模式：自然碼雙拼")
+                KeyboardWanderPrefs.DOUBLE_PINYIN_MSPY -> AppI18n.t("kb.zh_mode.dp_mspy", "中文模式：微軟雙拼")
+                KeyboardWanderPrefs.DOUBLE_PINYIN_GUOBIAO -> AppI18n.t("kb.zh_mode.dp_guobiao", "中文模式：國標／智能ABC 雙拼")
+                else -> AppI18n.t("kb.zh_mode.dp_xiaohe", "中文模式：小鶴雙拼")
             }
-            else -> "中文模式：大千 41 鍵注音"
+            else -> AppI18n.t("kb.zh_mode.daqian41", "中文模式：大千 41 鍵注音")
         }
         topToolbar.showStatus(modeName, autoDismissMs = 2000L)
         syncKeyboardLayout()
@@ -6798,7 +6883,7 @@ class KeyboardWanderImeService : InputMethodService() {
                 before + after
             }
             if (fullText.isEmpty()) {
-                topToolbar.showStatus("目前輸入框已是空的", autoDismissMs = 2000L)
+                topToolbar.showStatus(AppI18n.t("kb.status.field_empty", "目前輸入框已是空的"), autoDismissMs = 2000L)
                 return
             }
             lastUndoDeletedText = fullText
@@ -6817,10 +6902,10 @@ class KeyboardWanderImeService : InputMethodService() {
         clearEmailSuggestionsAndBar()
         if (saveUndo) {
             topToolbar.showUndoChip(true)
-            topToolbar.showStatus("已清空全文（點 ↺ 復原可救回）", autoDismissMs = 3000L)
+            topToolbar.showStatus(AppI18n.t("kb.status.cleared_undo", "已清空全文（點 ↺ 復原可救回）"), autoDismissMs = 3000L)
         } else {
             topToolbar.showUndoChip(false)
-            topToolbar.showStatus("已清空密碼欄（裝甲模式不保留復原紀錄）", autoDismissMs = 3000L)
+            topToolbar.showStatus(AppI18n.t("kb.status.cleared_password", "已清空密碼欄（裝甲模式不保留復原紀錄）"), autoDismissMs = 3000L)
         }
     }
 
@@ -6967,7 +7052,7 @@ class KeyboardWanderImeService : InputMethodService() {
                     shiftState = ShiftState.OFF
                     recordCurrentAppLanguageState()
                     syncKeyboardLayout()
-                    topToolbar.showStatus("外語引擎異常，已自動切換回中文", autoDismissMs = 2_400L)
+                    topToolbar.showStatus(AppI18n.t("ext.status.fallback_zh", "外語引擎異常，已自動切換回中文"), autoDismissMs = 2_400L)
                 }
             },
             lookupExecutor = ioExecutor,
@@ -6999,8 +7084,8 @@ class KeyboardWanderImeService : InputMethodService() {
             ensureExtModeBridge().selectLanguage(extLangId)
             persistActiveExtLangIfAllowed(extLangId)
             if (showToast) {
-                val label = ExtLanguageCatalog.entryOf(extLangId)?.displayName ?: extLangId
-                topToolbar.showStatus("已切換：$label", autoDismissMs = 1_400L)
+                val label = ExtLanguageCatalog.entryOf(extLangId)?.let { ExtLanguageCatalog.localizedDisplayName(it) } ?: extLangId
+                topToolbar.showStatus(AppI18n.tf("ext.status.switched", "已切換：{lang}", "lang" to label), autoDismissMs = 1_400L)
             }
         } else {
             extModeBridge?.reset()
@@ -7035,7 +7120,14 @@ class KeyboardWanderImeService : InputMethodService() {
         }
         switchLanguageMode(preferredChineseMode(), "", showToast = false)
         if (showToast) {
-            topToolbar.showStatus(if (simplified) "已切換：簡中" else "已切換：繁中", autoDismissMs = 1_400L)
+            topToolbar.showStatus(
+                if (simplified) {
+                    AppI18n.t("ext.status.switched_zh_cn", "已切換：簡中")
+                } else {
+                    AppI18n.t("ext.status.switched_zh_tw", "已切換：繁中")
+                },
+                autoDismissMs = 1_400L,
+            )
         }
     }
 
@@ -7045,7 +7137,7 @@ class KeyboardWanderImeService : InputMethodService() {
             ExtLanguageCatalog.BUILTIN_ZH_CN -> switchChineseScriptMode(simplified = true, showToast = true)
             ExtLanguageCatalog.BUILTIN_EN -> {
                 switchLanguageMode(KeyboardMode.QWERTY_EN, "", showToast = false)
-                topToolbar.showStatus("已切換：English", autoDismissMs = 1_400L)
+                topToolbar.showStatus(AppI18n.t("ext.status.switched_en", "已切換：English"), autoDismissMs = 1_400L)
             }
             else -> if (langId in effectiveEnabledExtLangs()) {
                 switchLanguageMode(KeyboardMode.EXT_LANG, langId, showToast = true)
@@ -7084,7 +7176,16 @@ class KeyboardWanderImeService : InputMethodService() {
                 setPadding((10f * dp).toInt(), (5f * dp).toInt(), (10f * dp).toInt(), (5f * dp).toInt())
                 minimumHeight = (36f * dp).toInt()
                 isSelected = selected
-                contentDescription = "$label，${if (selected) "目前使用中" else "切換至此語系"}"
+                contentDescription = AppI18n.tf(
+                    "ext.picker.chip_cd",
+                    "{label}，{state}",
+                    "label" to label,
+                    "state" to if (selected) {
+                        AppI18n.t("ext.picker.state_active", "目前使用中")
+                    } else {
+                        AppI18n.t("ext.picker.state_switch", "切換至此語系")
+                    },
+                )
                 setTextColor(if (selected) p.accentText else p.keyMainText)
                 background = GradientDrawable().apply {
                     cornerRadius = 999f * dp
@@ -7103,10 +7204,10 @@ class KeyboardWanderImeService : InputMethodService() {
                 ).apply { marginEnd = (6f * dp).toInt() },
             )
         }
-        addChip("繁中", mode.traits.isChineseIme && !simplifiedMode) {
+        addChip(AppI18n.t("ext.cap.zh_tw", "繁中"), mode.traits.isChineseIme && !simplifiedMode) {
             switchChineseScriptMode(simplified = false)
         }
-        addChip("簡中", mode.traits.isChineseIme && simplifiedMode) {
+        addChip(AppI18n.t("ext.cap.zh_cn", "簡中"), mode.traits.isChineseIme && simplifiedMode) {
             switchChineseScriptMode(simplified = true)
         }
         addChip("English", mode == KeyboardMode.QWERTY_EN) {
@@ -7135,7 +7236,7 @@ class KeyboardWanderImeService : InputMethodService() {
 
     private fun toggleTradSimp() {
         if (mode == KeyboardMode.EXT_LANG) {
-            topToolbar.showStatus("繁簡轉換僅適用於中文輸入模式", autoDismissMs = 1_600L)
+            topToolbar.showStatus(AppI18n.t("ext.status.trad_simp_zh_only", "繁簡轉換僅適用於中文輸入模式"), autoDismissMs = 1_600L)
             return
         }
         simplifiedMode = !simplifiedMode
@@ -7154,9 +7255,9 @@ class KeyboardWanderImeService : InputMethodService() {
         engine?.setStyleProfile(currentStyleProfile)
         recordCurrentAppLanguageState()
         val label = when (currentStyleProfile) {
-            NativeCoreEngine.STYLE_CHAT -> "風格：聊天口語"
-            NativeCoreEngine.STYLE_FORMAL -> "風格：書面正式"
-            else -> "風格：均衡"
+            NativeCoreEngine.STYLE_CHAT -> AppI18n.t("kb.style.chat", "風格：聊天口語")
+            NativeCoreEngine.STYLE_FORMAL -> AppI18n.t("kb.style.formal", "風格：書面正式")
+            else -> AppI18n.t("kb.style.balanced", "風格：均衡")
         }
         topToolbar.showStatus(label, autoDismissMs = 1_400L)
     }
@@ -7225,16 +7326,16 @@ class KeyboardWanderImeService : InputMethodService() {
             return false
         }
         if (mode == KeyboardMode.EXT_LANG) {
-            showFloatingToast("外語模式暫不支援長按加詞", autoDismissMs = 2_000L)
+            showFloatingToast(AppI18n.t("learn.toast.ext_unsupported", "外語模式暫不支援長按加詞"), autoDismissMs = 2_000L)
             return true
         }
         if (phrase in activeShortcutMatches) {
-            showFloatingToast("此為捷徑詞，無法直接學習", autoDismissMs = 2_000L)
+            showFloatingToast(AppI18n.t("learn.toast.shortcut_unsupported", "此為捷徑詞，無法直接學習"), autoDismissMs = 2_000L)
             return true
         }
         if (showingNextPredictions) {
             // Consume long-press so releasing on "補「。」" or predictions never accidentally commits.
-            showFloatingToast("請在注音組字時長按候選詞", autoDismissMs = 2_000L)
+            showFloatingToast(AppI18n.t("learn.toast.only_composing", "請在注音組字時長按候選詞"), autoDismissMs = 2_000L)
             return true
         }
         // Snapshot composing reading & Simplified flag on main thread before jumping to dbExecutor.
@@ -7319,9 +7420,9 @@ class KeyboardWanderImeService : InputMethodService() {
                 mainHandler.post {
                     if (isLearningBlocked() || isPasswordField) return@post
                     val msg = if (removedBoosts > 0 || removedPhrases > 0) {
-                        "已忘記學習：$phrase"
+                        AppI18n.tf("learn.toast.forgot", "已忘記學習：{phrase}", "phrase" to phrase)
                     } else {
-                        "無此詞學習紀錄"
+                        AppI18n.t("learn.toast.no_record", "無此詞學習紀錄")
                     }
                     showFloatingToast(msg, autoDismissMs = 2_400L)
                 }
@@ -7335,7 +7436,7 @@ class KeyboardWanderImeService : InputMethodService() {
                 if (alreadyExternal) {
                     mainHandler.post {
                         if (isLearningBlocked() || isPasswordField) return@post
-                        showFloatingToast("此詞已在外部詞庫：$phrase", autoDismissMs = 2_400L)
+                        showFloatingToast(AppI18n.tf("learn.toast.in_external", "此詞已在外部詞庫：{phrase}", "phrase" to phrase), autoDismissMs = 2_400L)
                     }
                     return@execute
                 }
@@ -7349,13 +7450,17 @@ class KeyboardWanderImeService : InputMethodService() {
                 if (ok) reloadUserPhrasesOnDbThread()
                 mainHandler.post {
                     if (isLearningBlocked() || isPasswordField) return@post
-                    val msg = if (ok) "已立即學習：$phrase" else "學習寫入失敗：$phrase"
+                    val msg = if (ok) {
+                        AppI18n.tf("learn.toast.learned", "已立即學習：{phrase}", "phrase" to phrase)
+                    } else {
+                        AppI18n.tf("learn.toast.write_failed", "學習寫入失敗：{phrase}", "phrase" to phrase)
+                    }
                     showFloatingToast(msg, autoDismissMs = 2_400L)
                 }
             } else {
                 mainHandler.post {
                     if (isLearningBlocked() || isPasswordField) return@post
-                    showFloatingToast("無此詞學習紀錄（需完整 2–6 字注音詞）", autoDismissMs = 2_400L)
+                    showFloatingToast(AppI18n.t("learn.toast.no_record_hint", "無此詞學習紀錄（需完整 2–6 字注音詞）"), autoDismissMs = 2_400L)
                 }
             }
         }
@@ -7418,7 +7523,12 @@ class KeyboardWanderImeService : InputMethodService() {
                     }
                     if (::topToolbar.isInitialized) {
                         topToolbar.showStatus(
-                            "已學會語音糾錯：${voiceFix.wrongSpoken} → ${voiceFix.rightText}",
+                            AppI18n.tf(
+                                "learn.status.voice_correction",
+                                "已學會語音糾錯：{wrong} → {right}",
+                                "wrong" to voiceFix.wrongSpoken,
+                                "right" to voiceFix.rightText,
+                            ),
                             autoDismissMs = 2500L,
                         )
                     }
@@ -7445,7 +7555,11 @@ class KeyboardWanderImeService : InputMethodService() {
                     if (isLearningBlocked() || isPasswordField) return@post
                     if (::topToolbar.isInitialized) {
                         topToolbar.showStatus(
-                            "已自動收錄常用詞：${promo.phrase}",
+                            AppI18n.tf(
+                                "learn.status.auto_promoted",
+                                "已自動收錄常用詞：{phrase}",
+                                "phrase" to promo.phrase,
+                            ),
                             autoDismissMs = 1800L,
                         )
                     }

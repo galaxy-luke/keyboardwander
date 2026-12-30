@@ -1,5 +1,6 @@
 package com.keyboardwander.ime
 
+import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.KeyboardWanderPrefs
 
 /**
@@ -33,10 +34,10 @@ internal object KeyboardLayoutModeMath {
 
         fun limitHintLabel(): String? {
             val parts = ArrayList<String>(2)
-            if (widthAtMax) parts.add("寬度已達上限")
-            else if (widthAtMin) parts.add("寬度已達下限")
-            if (heightAtMax) parts.add("高度已達上限")
-            else if (heightAtMin) parts.add("高度已達下限")
+            if (widthAtMax) parts.add(AppI18n.t("mode.resize.width_max", "寬度已達上限"))
+            else if (widthAtMin) parts.add(AppI18n.t("mode.resize.width_min", "寬度已達下限"))
+            if (heightAtMax) parts.add(AppI18n.t("mode.resize.height_max", "高度已達上限"))
+            else if (heightAtMin) parts.add(AppI18n.t("mode.resize.height_min", "高度已達下限"))
             return if (parts.isEmpty()) null else parts.joinToString(" · ")
         }
     }

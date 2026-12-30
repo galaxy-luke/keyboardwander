@@ -13,6 +13,7 @@ import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.ImeThemePalette
 import com.keyboardwander.ipc.ThemeCatalog
 
@@ -182,7 +183,7 @@ class EmojiKaomojiPanelView(context: Context) : LinearLayout(context) {
         }
         staticCategories.forEachIndexed { idx, cat ->
             val tab = TextView(context).apply {
-                text = cat.label
+                text = localizedCategoryLabel(cat.id)
                 gravity = Gravity.CENTER
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                 typeface = Typeface.DEFAULT_BOLD
@@ -222,7 +223,7 @@ class EmojiKaomojiPanelView(context: Context) : LinearLayout(context) {
             setPadding(dp(2f), dp(4f), dp(2f), dp(2f))
         }
         backToKeyboardBtn = TextView(context).apply {
-            text = "返回鍵盤"
+            text = AppI18n.t("emoji.back_keyboard", "返回鍵盤")
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
@@ -231,7 +232,7 @@ class EmojiKaomojiPanelView(context: Context) : LinearLayout(context) {
             setOnClickListener { onClosePanel?.invoke() }
         }
         hintLabel = TextView(context).apply {
-            text = "100% 離線純 Unicode"
+            text = AppI18n.t("emoji.offline_hint", "100% 離線純 Unicode")
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
         }
@@ -304,6 +305,29 @@ class EmojiKaomojiPanelView(context: Context) : LinearLayout(context) {
         scrollView.scrollTo(0, 0)
     }
 
+    fun refreshLocalizedTexts() {
+        tabViews.forEachIndexed { idx, tv ->
+            val cat = staticCategories[idx]
+            tv.text = localizedCategoryLabel(cat.id)
+        }
+        backToKeyboardBtn.text = AppI18n.t("emoji.back_keyboard", "返回鍵盤")
+        hintLabel.text = AppI18n.t("emoji.offline_hint", "100% 離線純 Unicode")
+        if (staticCategories[activeCategoryIndex].id == "recent" && recentItems.isEmpty()) {
+            renderActiveCategory()
+        }
+    }
+
+    private fun localizedCategoryLabel(id: String): String = when (id) {
+        "recent" -> AppI18n.t("emoji.cat.recent", "常用")
+        "smileys" -> AppI18n.t("emoji.cat.smileys", "表情")
+        "gestures" -> AppI18n.t("emoji.cat.gestures", "手勢")
+        "nature" -> AppI18n.t("emoji.cat.nature", "自然")
+        "food" -> AppI18n.t("emoji.cat.food", "食物")
+        "objects" -> AppI18n.t("emoji.cat.objects", "物件")
+        "symbols" -> AppI18n.t("emoji.cat.symbols", "符號")
+        else -> AppI18n.t("emoji.cat.kaomoji", "顏文字")
+    }
+
     private fun styleTabs() {
         val p = palette
         tabViews.forEachIndexed { idx, tv ->
@@ -326,7 +350,7 @@ class EmojiKaomojiPanelView(context: Context) : LinearLayout(context) {
         if (items.isEmpty()) {
             gridContainer.columnCount = 1
             val emptyTv = TextView(context).apply {
-                text = "尚無最近使用的表情符號（點選其他分類即可自動記憶）"
+                text = AppI18n.t("emoji.empty_recent", "尚無最近使用的表情符號（點選其他分類即可自動記憶）")
                 gravity = Gravity.CENTER
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                 setTextColor(palette.keySubText)

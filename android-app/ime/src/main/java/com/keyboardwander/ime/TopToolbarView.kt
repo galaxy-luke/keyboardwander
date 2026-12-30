@@ -14,6 +14,7 @@ import android.view.View
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.ImeThemePalette
 import com.keyboardwander.ipc.ThemeCatalog
 
@@ -125,38 +126,38 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
         rightArrowIcon = VectorIconDrawable(ImeIcon.CHEVRON_RIGHT, dp(15f), palette.keyMainText, strokePx)
         settingsIcon = VectorIconDrawable(ImeIcon.SETTINGS, iconSz, palette.keyMainText, strokePx)
 
-        armorBadge = makeIconPill(armorIcon, "離線裝甲").apply {
+        armorBadge = makeIconPill(armorIcon, AppI18n.t("tb.armor_cd", "離線裝甲")).apply {
             visibility = View.GONE
         }
-        incognitoBadge = makeIconPill(incognitoIcon, "隱身模式（點擊關閉）").apply {
+        incognitoBadge = makeIconPill(incognitoIcon, AppI18n.t("tb.incognito_cd", "隱身模式（點擊關閉）")).apply {
             visibility = View.GONE
             setOnClickListener { listener?.onToggleIncognito() }
         }
         tradSimpBtn = makeTextPill("繁").apply {
             setOnClickListener { listener?.onToggleTradSimp() }
         }
-        voiceBtn = makeIconPill(voiceIcon, "離線語音").apply {
+        voiceBtn = makeIconPill(voiceIcon, AppI18n.t("tb.voice_cd", "離線語音")).apply {
             setOnClickListener { listener?.onVoiceButtonClick() }
         }
-        clipboardBtn = makeIconPill(clipboardIcon, "裝甲剪貼簿").apply {
+        clipboardBtn = makeIconPill(clipboardIcon, AppI18n.t("tb.clip_cd", "裝甲剪貼簿")).apply {
             visibility = View.GONE
             setOnClickListener { listener?.onClipboardToggleClick() }
         }
-        translateBtn = makeIconPill(translateIcon, "離線即時翻譯").apply {
+        translateBtn = makeIconPill(translateIcon, AppI18n.t("tb.tx_cd", "離線即時翻譯")).apply {
             setOnClickListener { listener?.onTranslateToggleClick() }
         }
-        oneHandedBtn = makeIconPill(oneHandedIcon, "單手模式").apply {
+        oneHandedBtn = makeIconPill(oneHandedIcon, AppI18n.t("tb.onehand_cd", "單手模式")).apply {
             visibility = View.GONE
             setOnClickListener { listener?.onOneHandedToggleClick() }
         }
-        floatingBtn = makeIconPill(floatingIcon, "漂浮模式").apply {
+        floatingBtn = makeIconPill(floatingIcon, AppI18n.t("tb.float_cd", "漂浮模式")).apply {
             visibility = View.GONE
             setOnClickListener { listener?.onFloatingToggleClick() }
         }
 
         // Full-width Quick-Paste chip with inverted [貼上] badge so users immediately recognize it's a paste button!
         quickPasteTag = TextView(context).apply {
-            text = "貼上"
+            text = AppI18n.t("tb.paste_tag", "貼上")
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             typeface = Typeface.DEFAULT_BOLD
@@ -184,7 +185,7 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
             setOnClickListener { listener?.onQuickPasteClick() }
         }
 
-        undoChip = makeTextPill("復原").apply {
+        undoChip = makeTextPill(AppI18n.t("tb.undo", "復原")).apply {
             setCompoundDrawables(undoIcon, null, null, null)
             compoundDrawablePadding = dp(4f)
             visibility = View.GONE
@@ -203,9 +204,9 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
 
         spacer = View(context)
 
-        cursorLeftBtn = makeArrowBtn(leftArrowIcon, "游標左移", -1)
-        cursorRightBtn = makeArrowBtn(rightArrowIcon, "游標右移", +1)
-        settingsBtn = makeIconPill(settingsIcon, "鍵盤漫遊 設定").apply {
+        cursorLeftBtn = makeArrowBtn(leftArrowIcon, AppI18n.t("tb.cursor_left_cd", "游標左移"), -1)
+        cursorRightBtn = makeArrowBtn(rightArrowIcon, AppI18n.t("tb.cursor_right_cd", "游標右移"), +1)
+        settingsBtn = makeIconPill(settingsIcon, AppI18n.t("tb.settings_cd", "鍵盤漫遊 設定")).apply {
             setOnClickListener { listener?.onOpenSettingsClick() }
         }
 
@@ -352,8 +353,33 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
         voiceButtonVisible = showVoiceIconPref && !armorActiveState
         voiceBtn.visibility = if (voiceButtonVisible) View.VISIBLE else View.GONE
         voiceBtn.alpha = if (voiceModelReady) 1.0f else 0.50f
-        voiceBtn.contentDescription = if (voiceModelReady) "離線語音" else "離線語音（尚未下載語音包）"
+        voiceBtn.contentDescription = if (voiceModelReady) {
+            AppI18n.t("tb.voice_cd", "離線語音")
+        } else {
+            AppI18n.t("tb.voice_missing_cd", "離線語音（尚未下載語音包）")
+        }
     }
+
+    fun refreshLocalizedTexts() {
+        armorBadge.contentDescription = AppI18n.t("tb.armor_cd", "離線裝甲")
+        incognitoBadge.contentDescription = AppI18n.t("tb.incognito_cd", "隱身模式（點擊關閉）")
+        clipboardBtn.contentDescription = AppI18n.t("tb.clip_cd", "裝甲剪貼簿")
+        translateBtn.contentDescription = AppI18n.t("tb.tx_cd", "離線即時翻譯")
+        oneHandedBtn.contentDescription = AppI18n.t("tb.onehand_cd", "單手模式")
+        floatingBtn.contentDescription = AppI18n.t("tb.float_cd", "漂浮模式")
+        undoChip.text = AppI18n.t("tb.undo", "復原")
+        cursorLeftBtn.contentDescription = AppI18n.t("tb.cursor_left_cd", "游標左移")
+        cursorRightBtn.contentDescription = AppI18n.t("tb.cursor_right_cd", "游標右移")
+        settingsBtn.contentDescription = AppI18n.t("tb.settings_cd", "鍵盤漫遊 設定")
+        syncVoiceButtonState()
+        quickPasteTag.text = if (quickPasteIsOtp) {
+            AppI18n.t("tb.otp_tag", "驗證碼")
+        } else {
+            AppI18n.t("tb.paste_tag", "貼上")
+        }
+    }
+
+    private var quickPasteIsOtp: Boolean = false
 
     fun configureToolbar(
         showArrows: Boolean,
@@ -447,13 +473,14 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
         } else {
             val rawClean = entry.text.replace('\n', ' ').replace('\r', ' ').trim()
             val clean = if (rawClean.length > 80) rawClean.take(80) else rawClean
+            quickPasteIsOtp = entry.isOtp
             if (entry.isOtp) {
                 quickPasteTag.setCompoundDrawables(quickPasteKeyIcon, null, null, null)
                 quickPasteTag.compoundDrawablePadding = dp(2f)
-                quickPasteTag.text = "驗證碼"
+                quickPasteTag.text = AppI18n.t("tb.otp_tag", "驗證碼")
             } else {
                 quickPasteTag.setCompoundDrawables(null, null, null, null)
-                quickPasteTag.text = "貼上"
+                quickPasteTag.text = AppI18n.t("tb.paste_tag", "貼上")
             }
             quickPasteText.text = clean
             quickPasteChip.visibility = View.VISIBLE

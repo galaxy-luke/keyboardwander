@@ -8,6 +8,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.view.View
 import android.view.animation.DecelerateInterpolator
+import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.ImeThemePalette
 import com.keyboardwander.ipc.ThemeCatalog
 
@@ -82,7 +83,11 @@ class KeyboardWanderToggleSwitch(context: Context) : View(context) {
     fun setChecked(value: Boolean, animate: Boolean = true, notify: Boolean = false) {
         if (checked == value && (!animate || animProgress == if (value) 1f else 0f)) return
         checked = value
-        contentDescription = if (value) "已開啟" else "已關閉"
+        contentDescription = if (value) {
+            AppI18n.t("common.state_on", "已開啟")
+        } else {
+            AppI18n.t("common.state_off", "已關閉")
+        }
         val target = if (value) 1f else 0f
         animator?.cancel()
         if (animate && isAttachedToWindow) {

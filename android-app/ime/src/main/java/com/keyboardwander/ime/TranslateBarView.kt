@@ -11,6 +11,7 @@ import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.ImeThemePalette
 import com.keyboardwander.ipc.ThemeCatalog
 import com.keyboardwander.ipc.TranslateLanguageCatalog
@@ -96,7 +97,7 @@ class TranslateBarView(context: Context) : LinearLayout(context) {
         swapBtn = ImageView(context).apply {
             setImageDrawable(swapIcon)
             scaleType = ImageView.ScaleType.CENTER
-            contentDescription = "互換語言"
+            contentDescription = AppI18n.t("txbar.swap_cd", "互換語言")
             background = GradientDrawable().apply { cornerRadius = dp(8f).toFloat() }
             setOnClickListener {
                 val oldSrc = sourceCode
@@ -153,12 +154,12 @@ class TranslateBarView(context: Context) : LinearLayout(context) {
         backBtn = ImageView(context).apply {
             setImageDrawable(backIcon)
             scaleType = ImageView.ScaleType.CENTER
-            contentDescription = "結束翻譯"
+            contentDescription = AppI18n.t("txbar.close_cd", "結束翻譯")
             background = GradientDrawable().apply { cornerRadius = dp(8f).toFloat() }
             setOnClickListener { listener?.onCloseTranslate() }
         }
         sourceTextView = TextView(context).apply {
-            hint = "在此輸入原文（注音／英文／手寫／語音皆可即時離線翻譯）"
+            hint = AppI18n.t("txbar.hint", "在此輸入原文（注音／英文／手寫／語音皆可即時離線翻譯）")
             setCompoundDrawables(penIcon, null, null, null)
             compoundDrawablePadding = dp(7f)
             gravity = Gravity.CENTER_VERTICAL
@@ -170,7 +171,7 @@ class TranslateBarView(context: Context) : LinearLayout(context) {
         clearBtn = ImageView(context).apply {
             setImageDrawable(clearIcon)
             scaleType = ImageView.ScaleType.CENTER
-            contentDescription = "清除原文"
+            contentDescription = AppI18n.t("txbar.clear_cd", "清除原文")
             visibility = View.GONE
             setOnClickListener { listener?.onClearSourceText() }
         }
@@ -194,7 +195,7 @@ class TranslateBarView(context: Context) : LinearLayout(context) {
             setLineSpacing(dp(1.5f).toFloat(), 1.0f)
         }
         missingActionBtn = TextView(context).apply {
-            text = "前往下載"
+            text = AppI18n.t("txbar.btn_download", "前往下載")
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.DEFAULT_BOLD
@@ -247,9 +248,25 @@ class TranslateBarView(context: Context) : LinearLayout(context) {
             missingBanner.visibility = View.GONE
             return
         }
-        val names = missingLangCodes.joinToString("、") { TranslateLanguageCatalog.shortName(it) }
-        missingMsgTv.text = "尚未下載「$names」離線語言包（約 30 MB/語種）。官方離線模型（已移除遙測），下載一次永久離線翻譯、對話絕不上傳。"
+        val names = missingLangCodes.joinToString("、") { TranslateLanguageCatalog.localizedShortName(it) }
+        missingMsgTv.text = AppI18n.tf(
+            "txbar.missing_msg",
+            "尚未下載「{names}」離線語言包（約 30 MB/語種）。官方離線模型（已移除遙測），下載一次永久離線翻譯、對話絕不上傳。",
+            "names" to names,
+        )
         missingBanner.visibility = View.VISIBLE
+    }
+
+    fun refreshLocalizedTexts() {
+        swapBtn.contentDescription = AppI18n.t("txbar.swap_cd", "互換語言")
+        backBtn.contentDescription = AppI18n.t("txbar.close_cd", "結束翻譯")
+        sourceTextView.hint = AppI18n.t("txbar.hint", "在此輸入原文（注音／英文／手寫／語音皆可即時離線翻譯）")
+        clearBtn.contentDescription = AppI18n.t("txbar.clear_cd", "清除原文")
+        missingActionBtn.text = AppI18n.t("txbar.btn_download", "前往下載")
+        refreshLangLabels()
+        if (pickingSide != PickingSide.NONE) {
+            rebuildLanguagePicker()
+        }
     }
 
     fun showStatusError(message: String?) {
@@ -281,7 +298,7 @@ class TranslateBarView(context: Context) : LinearLayout(context) {
         for (lang in TranslateLanguageCatalog.SUPPORTED) {
             val isSelected = (lang.code == currentSelected)
             val pill = TextView(context).apply {
-                text = lang.shortName
+                text = TranslateLanguageCatalog.localizedShortName(lang.code)
                 gravity = Gravity.CENTER
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                 typeface = if (isSelected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
@@ -316,8 +333,8 @@ class TranslateBarView(context: Context) : LinearLayout(context) {
     }
 
     private fun refreshLangLabels() {
-        sourceLangBtn.text = "${TranslateLanguageCatalog.shortName(sourceCode)} ▾"
-        targetLangBtn.text = "${TranslateLanguageCatalog.shortName(targetCode)} ▾"
+        sourceLangBtn.text = "${TranslateLanguageCatalog.localizedShortName(sourceCode)} ▾"
+        targetLangBtn.text = "${TranslateLanguageCatalog.localizedShortName(targetCode)} ▾"
     }
 
     fun applyTheme(newPalette: ImeThemePalette) {

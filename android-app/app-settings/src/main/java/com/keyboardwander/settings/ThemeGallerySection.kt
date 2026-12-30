@@ -11,6 +11,7 @@ import android.view.View
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.ImeThemePalette
 import com.keyboardwander.ipc.KeyboardWanderPrefs
 import com.keyboardwander.ipc.ThemeCatalog
@@ -51,10 +52,11 @@ class ThemeGallerySection(
         }
         val title = AdvancedSectionUi.makeSectionTitle(
             context = context,
-            title = "主題色系（26 款即時換膚）",
+            title = AppI18n.t("theme.gallery.title", "主題色系（26 款即時換膚）"),
             icon = SettingsIcon.PALETTE,
             themeAppliers = themeAppliers,
             initialPalette = activePalette,
+            anchorTag = "主題色系（26 款即時換膚）",
         )
         activeThemeBadge = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
@@ -77,10 +79,11 @@ class ThemeGallerySection(
         followSystemSwitch = AdvancedSectionUi.addHairlineSwitchRow(
             context = context,
             parent = parent,
-            title = "跟隨系統深淺模式自動切換",
-            subtitle = "淺色預設「海鹽薄荷」、深色預設「深海靜青」",
+            title = AppI18n.t("theme.gallery.follow_sys_title", "跟隨系統深淺模式自動切換"),
+            subtitle = AppI18n.t("theme.gallery.follow_sys_sub", "淺色預設「海鹽薄荷」、深色預設「深海靜青」"),
             initial = currentPrefs.themeId == ThemeCatalog.SYSTEM_AUTO_ID,
             themeAppliers = themeAppliers,
+            anchorTag = "跟隨系統深淺模式自動切換",
         ) { on ->
             val targetId = if (on) ThemeCatalog.SYSTEM_AUTO_ID else activePalette.id
             selectThemeId(targetId, updateSwitch = false)
@@ -147,9 +150,9 @@ class ThemeGallerySection(
     private fun updateBadgeText(p: ImeThemePalette) {
         if (!::activeThemeBadge.isInitialized) return
         activeThemeBadge.text = if (currentPrefs.themeId == ThemeCatalog.SYSTEM_AUTO_ID) {
-            "跟隨系統 · ${p.displayName}"
+            AppI18n.tf("theme.gallery.badge_follow", "跟隨系統 · {name}", "name" to ThemeCatalog.localizedName(p))
         } else {
-            p.displayName
+            ThemeCatalog.localizedName(p)
         }
     }
 
@@ -157,8 +160,8 @@ class ThemeGallerySection(
         categoryPillsRow.removeAllViews()
         val totalCount = ThemeCatalog.all.size
         val categories: List<Pair<ThemeCategory?, String>> = buildList {
-            add(null to "全部 ($totalCount)")
-            ThemeCategory.entries.forEach { add(it to it.displayName) }
+            add(null to AppI18n.tf("theme.gallery.all_count", "全部 ({count})", "count" to totalCount))
+            ThemeCategory.entries.forEach { add(it to ThemeCatalog.localizedCategoryName(it)) }
         }
         categories.forEach { (cat, label) ->
             val selected = (cat == selectedCategory)
@@ -274,14 +277,14 @@ class ThemeGallerySection(
             gravity = Gravity.CENTER_VERTICAL
         }
         val nameTv = TextView(context).apply {
-            text = theme.displayName
+            text = ThemeCatalog.localizedName(theme)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(activePalette.appTextPrimary)
             maxLines = 1
         }
         val modeTag = TextView(context).apply {
-            text = if (theme.isDark) "深" else "淺"
+            text = if (theme.isDark) AppI18n.t("theme.gallery.dark_tag", "深") else AppI18n.t("theme.gallery.light_tag", "淺")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(if (isSelected) activePalette.candPrimaryText else activePalette.appTextSecondary)

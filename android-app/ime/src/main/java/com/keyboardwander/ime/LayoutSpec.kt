@@ -1,5 +1,6 @@
 package com.keyboardwander.ime
 
+import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.ExtLanguageCatalog
 import com.keyboardwander.ipc.KeyboardWanderPrefs
 
@@ -616,7 +617,7 @@ object LayoutSpec {
                 add(commaKeyZh(0.88f, commaFlickDownVoice))
                 add(
                     KeySpec(
-                        label = "空白 / 一聲",
+                        label = AppI18n.t("kb.key.space_tone1", "空白 / 一聲"),
                         action = KeyAction.SPACE,
                         weight = if (showGlobeKey) 1.52f else 2.22f,
                         isFunctional = false,
@@ -685,7 +686,7 @@ object LayoutSpec {
             groupKey(listOf("ㄐ", "ㄑ", "ㄒ"), "rfv"),
             groupKey(listOf("ㄓ", "ㄔ", "ㄕ", "ㄖ"), "5tgb"),
             groupKey(listOf("ㄗ", "ㄘ", "ㄙ"), "yhn"),
-            fn("清空", KeyAction.CLEAR_COMPOSING, 1.18f),
+            fn(AppI18n.t("kb.key.clear", "清空"), KeyAction.CLEAR_COMPOSING, 1.18f),
         ),
         listOf(
             lit("…", "…", 0.88f),
@@ -699,7 +700,7 @@ object LayoutSpec {
             groupKey(listOf("ㄢ", "ㄣ", "ㄤ", "ㄥ"), "0p;/"),
             groupKey(listOf("ˇ", "ˋ", "ˊ", "˙"), "3467"),
             k("ㄦ", "-", '-', "-", w = 1.38f),
-            fn("中排", KeyAction.CYCLE_ZH_MODE, 1.18f),
+            fn(AppI18n.t("kb.key.zh_layout", "中排"), KeyAction.CYCLE_ZH_MODE, 1.18f),
         ),
         buildList {
             add(
@@ -715,7 +716,7 @@ object LayoutSpec {
             add(commaKeyZh(0.88f, commaFlickDownVoice))
             add(
                 KeySpec(
-                    label = "空白 / 一聲",
+                    label = AppI18n.t("kb.key.space_tone1", "空白 / 一聲"),
                     action = KeyAction.SPACE,
                     weight = if (showGlobeKey) 1.72f else 2.42f,
                 )
@@ -754,11 +755,11 @@ object LayoutSpec {
             strokeKey("丶", "4", "捺"),
             strokeKey("┐", "5", "折"),
             strokeKey("通配", "*", "萬用"),
-            fn("清空", KeyAction.CLEAR_COMPOSING, 1.18f),
+            fn(AppI18n.t("kb.key.clear", "清空"), KeyAction.CLEAR_COMPOSING, 1.18f),
         ),
         listOf(
             lit("…", "…", 0.90f),
-            fn("分詞", KeyAction.SPACE, 1.38f),
+            fn(AppI18n.t("kb.key.segment", "分詞"), KeyAction.SPACE, 1.38f),
             lit("，", "，", 1.38f),
             lit("；", "；", 1.38f),
             lit("@", "@", 1.18f),
@@ -777,13 +778,13 @@ object LayoutSpec {
             add(commaKeyZh(0.82f, commaFlickDownVoice, label = "："))
             add(
                 KeySpec(
-                    label = "筆畫 · 空白",
+                    label = AppI18n.t("kb.key.space_stroke", "筆畫 · 空白"),
                     action = KeyAction.SPACE,
                     weight = if (showGlobeKey) 1.50f else 2.15f,
                 )
             )
             add(lit("。", "。", 0.82f, longPressAction = KeyAction.TOGGLE_HANDWRITING))
-            add(fn("中排", KeyAction.CYCLE_ZH_MODE, 0.95f))
+            add(fn(AppI18n.t("kb.key.zh_layout", "中排"), KeyAction.CYCLE_ZH_MODE, 0.95f))
             if (showGlobeKey) {
                 add(fn("", KeyAction.MODE_IME_SWITCH, 0.65f))
             }
@@ -889,7 +890,7 @@ object LayoutSpec {
                 }
                 add(
                     KeySpec(
-                        label = if (isPasswordMode) "裝甲 Space" else "Space",
+                        label = if (isPasswordMode) AppI18n.t("kb.key.space_armor", "裝甲 Space") else "Space",
                         action = KeyAction.SPACE,
                         weight = if (showGlobeKey) 3.05f else 3.85f,
                     )
@@ -988,7 +989,7 @@ object LayoutSpec {
         rows.add("asdfghjkl".mapIndexed { i, ch -> z26Key(ch, row2Flicks[i].toString()) })
         rows.add(
             buildList {
-                add(fn("中排", KeyAction.CYCLE_ZH_MODE, 1.35f))
+                add(fn(AppI18n.t("kb.key.zh_layout", "中排"), KeyAction.CYCLE_ZH_MODE, 1.35f))
                 addAll("zxcvbnm".mapIndexed { i, ch -> z26Key(ch, row3Flicks[i].toString()) })
                 add(fn("⌫", KeyAction.BACKSPACE, 1.65f))
             }
@@ -1008,7 +1009,11 @@ object LayoutSpec {
                 add(commaKeyZh(0.85f, commaFlickDownVoice))
                 add(
                     KeySpec(
-                        label = if (isHsu) "許氏 · 一聲" else "倚天 · 一聲",
+                        label = if (isHsu) {
+                            AppI18n.t("kb.key.space_hsu", "許氏 · 一聲")
+                        } else {
+                            AppI18n.t("kb.key.space_eten", "倚天 · 一聲")
+                        },
                         action = KeyAction.SPACE,
                         weight = if (showGlobeKey) 2.50f else 3.25f,
                     )
@@ -1089,11 +1094,11 @@ object LayoutSpec {
         )
 
         val spaceLabel = when (doublePinyinScheme) {
-            1 -> "小鶴雙拼"
-            2 -> "自然碼雙拼"
-            3 -> "微軟雙拼"
-            4 -> "國標雙拼"
-            else -> "漢語全拼"
+            1 -> AppI18n.t("kb.key.py_xiaohe", "小鶴雙拼")
+            2 -> AppI18n.t("kb.key.py_ziranma", "自然碼雙拼")
+            3 -> AppI18n.t("kb.key.py_mspy", "微軟雙拼")
+            4 -> AppI18n.t("kb.key.py_guobiao", "國標雙拼")
+            else -> AppI18n.t("kb.key.py_full", "漢語全拼")
         }
 
         val rows = mutableListOf<List<KeySpec>>()
@@ -1112,7 +1117,7 @@ object LayoutSpec {
                 add(
                     KeySpec(
                         label = "'",
-                        subLabel = "分詞",
+                        subLabel = AppI18n.t("kb.key.segment", "分詞"),
                         flickLiteral = "'",
                         code = '\''.code,
                         action = KeyAction.CHAR,
@@ -1145,7 +1150,7 @@ object LayoutSpec {
                     )
                 )
                 add(lit("。", "。", 0.84f, longPressAction = KeyAction.TOGGLE_HANDWRITING))
-                add(fn("中排", KeyAction.CYCLE_ZH_MODE, 0.92f))
+                add(fn(AppI18n.t("kb.key.zh_layout", "中排"), KeyAction.CYCLE_ZH_MODE, 0.92f))
                 if (showGlobeKey) {
                     add(fn("", KeyAction.MODE_IME_SWITCH, 0.65f))
                 }
@@ -1172,17 +1177,17 @@ object LayoutSpec {
             lit("4", "4", 2.4f, numericHighlight = true),
             lit("5", "5", 2.4f, numericHighlight = true),
             lit("6", "6", 2.4f, numericHighlight = true),
-            KeySpec(label = "空白", action = KeyAction.SPACE, weight = 1.4f),
+            KeySpec(label = AppI18n.t("kb.key.space", "空白"), action = KeyAction.SPACE, weight = 1.4f),
         ),
         listOf(
-            fn("符號", KeyAction.MODE_SYMBOLS, 1.4f),
+            fn(AppI18n.t("kb.key.symbols", "符號"), KeyAction.MODE_SYMBOLS, 1.4f),
             lit("7", "7", 2.4f, numericHighlight = true),
             lit("8", "8", 2.4f, numericHighlight = true),
             lit("9", "9", 2.4f, numericHighlight = true),
             fn("⌫", KeyAction.BACKSPACE, 1.4f),
         ),
         listOf(
-            fn("返回", KeyAction.MODE_RETURN_ALPHA, 1.4f),
+            fn(AppI18n.t("kb.key.back", "返回"), KeyAction.MODE_RETURN_ALPHA, 1.4f),
             lit(",", ",", 2.4f, sub = "#", flick = "#"),
             lit("0", "0", 2.4f, numericHighlight = true),
             lit(".", ".", 2.4f),
@@ -1216,7 +1221,7 @@ object LayoutSpec {
             lit("!", "!", 1.25f, sub = "！", flick = "！"),
         ),
         listOf(
-            fn("更多", KeyAction.MODE_SYMBOLS_MORE, 1.35f),
+            fn(AppI18n.t("kb.key.more", "更多"), KeyAction.MODE_SYMBOLS_MORE, 1.35f),
             lit(":", ":", 0.7875f), lit(";", ";", 0.7875f), lit("%", "%", 0.7875f), lit("/", "/", 0.7875f),
             lit("7", "7", 1.35f, numericHighlight = true),
             lit("8", "8", 1.35f, numericHighlight = true),
@@ -1224,9 +1229,9 @@ object LayoutSpec {
             fn("⌫", KeyAction.BACKSPACE, 1.25f),
         ),
         listOf(
-            fn("返回", KeyAction.MODE_RETURN_ALPHA, 1.35f),
-            if (isPasswordMode) lit("#", "#", 0.90f) else fn("表情", KeyAction.TOGGLE_EMOJI, 0.90f),
-            KeySpec(label = "空白", action = KeyAction.SPACE, weight = 1.4625f),
+            fn(AppI18n.t("kb.key.back", "返回"), KeyAction.MODE_RETURN_ALPHA, 1.35f),
+            if (isPasswordMode) lit("#", "#", 0.90f) else fn(AppI18n.t("kb.key.emoji", "表情"), KeyAction.TOGGLE_EMOJI, 0.90f),
+            KeySpec(label = AppI18n.t("kb.key.space", "空白"), action = KeyAction.SPACE, weight = 1.4625f),
             lit("*", "*", 0.7875f),
             lit(",", ",", 1.35f, sub = "，", flick = "，"),
             lit("0", "0", 1.35f, numericHighlight = true),
@@ -1280,9 +1285,9 @@ object LayoutSpec {
             fn("⌫", KeyAction.BACKSPACE, 1.50f),
         ),
         listOf(
-            fn("返回", KeyAction.MODE_RETURN_ALPHA, 1.45f),
+            fn(AppI18n.t("kb.key.back", "返回"), KeyAction.MODE_RETURN_ALPHA, 1.45f),
             lit("€"), lit("¥"), lit("°"),
-            KeySpec(label = "空白", action = KeyAction.SPACE, weight = 2.60f),
+            KeySpec(label = AppI18n.t("kb.key.space", "空白"), action = KeyAction.SPACE, weight = 2.60f),
             lit("±"), lit("×"), lit("÷"),
             enterKey(enterLabel, enterSubLabel, 1.95f),
         ),

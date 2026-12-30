@@ -10,6 +10,7 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.ImeThemePalette
 import com.keyboardwander.ipc.OfflineModelRegistry
 
@@ -28,7 +29,11 @@ internal class VoiceSwitchConfirmStrip(
         fun showAlreadyActiveToast(context: Context, mode: Int) {
             SettingsFeedbackGuard.showToast(
                 context,
-                "目前已在「${OfflineModelRegistry.engineConfirmLabel(mode)}」使用中",
+                AppI18n.tf(
+                    "voice.strip.already_active",
+                    "目前已在「{label}」使用中",
+                    "label" to OfflineModelRegistry.engineConfirmLabel(mode),
+                ),
                 Toast.LENGTH_SHORT,
             )
         }
@@ -36,7 +41,11 @@ internal class VoiceSwitchConfirmStrip(
         fun showConfirmedToast(context: Context, mode: Int) {
             SettingsFeedbackGuard.showToast(
                 context,
-                "已確定啟用：${OfflineModelRegistry.engineConfirmLabel(mode)}",
+                AppI18n.tf(
+                    "voice.strip.confirmed",
+                    "已確定啟用：{label}",
+                    "label" to OfflineModelRegistry.engineConfirmLabel(mode),
+                ),
                 Toast.LENGTH_SHORT,
             )
         }
@@ -69,7 +78,7 @@ internal class VoiceSwitchConfirmStrip(
             visibility = View.GONE
         }
         cancelBtn = TextView(context).apply {
-            text = "取消"
+            text = AppI18n.t("common.cancel", "取消")
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             typeface = Typeface.DEFAULT_BOLD
@@ -102,14 +111,22 @@ internal class VoiceSwitchConfirmStrip(
         if (pending == null) {
             btnRow.visibility = View.GONE
             if (activeReady) {
-                statusTv.text = "✓ 目前已確定啟用：${OfflineModelRegistry.engineConfirmLabel(activeEngineMode)}"
+                statusTv.text = AppI18n.tf(
+                    "voice.strip.active_ok",
+                    "✓ 目前已確定啟用：{label}",
+                    "label" to OfflineModelRegistry.engineConfirmLabel(activeEngineMode),
+                )
                 statusTv.setTextColor(p.candPrimaryText)
                 (background as? GradientDrawable)?.apply {
                     setColor(p.candPrimaryBg)
                     setStroke(dp(1f), p.appBorder)
                 }
             } else {
-                statusTv.text = "⚠ 目前設定：${OfflineModelRegistry.engineConfirmLabel(activeEngineMode)}（尚未下載，請先下載或切換其他引擎）"
+                statusTv.text = AppI18n.tf(
+                    "voice.strip.active_missing",
+                    "⚠ 目前設定：{label}（尚未下載，請先下載或切換其他引擎）",
+                    "label" to OfflineModelRegistry.engineConfirmLabel(activeEngineMode),
+                )
                 statusTv.setTextColor(p.warnText)
                 (background as? GradientDrawable)?.apply {
                     setColor(p.warnBg)
@@ -118,10 +135,18 @@ internal class VoiceSwitchConfirmStrip(
             }
         } else {
             val targetName = OfflineModelRegistry.engineConfirmLabel(pending)
-            statusTv.text = "待切換為：$targetName（尚未套用，請按下方確定啟用）"
+            statusTv.text = AppI18n.tf(
+                "voice.strip.pending",
+                "待切換為：{target}（尚未套用，請按下方確定啟用）",
+                "target" to targetName,
+            )
             statusTv.setTextColor(p.appTextPrimary)
             btnRow.visibility = View.VISIBLE
-            confirmBtn.text = "確定啟用「${OfflineModelRegistry.engineShortLabel(pending)}」"
+            confirmBtn.text = AppI18n.tf(
+                "voice.strip.confirm_btn",
+                "確定啟用「{short}」",
+                "short" to OfflineModelRegistry.engineShortLabel(pending),
+            )
             (background as? GradientDrawable)?.apply {
                 setColor(p.candPrimaryBg)
                 setStroke(dp(1.6f), p.accentBg)

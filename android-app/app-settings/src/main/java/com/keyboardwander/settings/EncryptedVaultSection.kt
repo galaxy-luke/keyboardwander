@@ -15,6 +15,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import com.keyboardwander.coreffi.NativeCrypto
+import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.EncryptedUserDb
 import com.keyboardwander.ipc.KeyboardWanderBackupCodec
 import com.keyboardwander.ipc.KeyboardWanderPrefs
@@ -75,7 +76,7 @@ class EncryptedVaultSection(
         // Section Header
         val icon = SettingsIconDrawable(SettingsIcon.SHIELD_CHECK, dp(18f), paletteProvider().accentBg, strokePx)
         val titleTv = TextView(activity).apply {
-            text = "加密個人字典 ＆ 換機備份 (.keyboardwanderbak)"
+            text = AppI18n.t("vault.title", "加密個人字典 ＆ 換機備份 (.keyboardwanderbak)")
             setCompoundDrawables(icon, null, null, null)
             compoundDrawablePadding = dp(8f)
             gravity = Gravity.CENTER_VERTICAL
@@ -96,12 +97,15 @@ class EncryptedVaultSection(
             background = GradientDrawable().apply { cornerRadius = dp(13f).toFloat() }
         }
         statusBadgeTv = TextView(activity).apply {
-            text = "SQLCipher AES-256 金庫載入中…"
+            text = AppI18n.t("vault.loading", "SQLCipher AES-256 金庫載入中…")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             typeface = Typeface.DEFAULT_BOLD
         }
         val vaultDesc = TextView(activity).apply {
-            text = "個人學習詞頻與快捷字典全程以 SQLCipher AES-256 加密存放於裝置憑證加密區 (CE)，金鑰由硬體 KeyStore (StrongBox/TEE) 保護，絕不產生明文快照，密碼與無痕欄自動凍結。"
+            text = AppI18n.t(
+                "vault.desc",
+                "個人學習詞頻與快捷字典全程以 SQLCipher AES-256 加密存放於裝置憑證加密區 (CE)，金鑰由硬體 KeyStore (StrongBox/TEE) 保護，絕不產生明文快照，密碼與無痕欄自動凍結。",
+            )
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setLineSpacing(dp(2f).toFloat(), 1f)
             setPadding(0, dp(5f), 0, 0)
@@ -129,9 +133,9 @@ class EncryptedVaultSection(
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, dp(2f), 0, dp(8f))
         }
-        for ((code, label) in EncryptedUserDb.ALL_GROUPS) {
+        for ((code, _) in EncryptedUserDb.ALL_GROUPS) {
             val chip = TextView(activity).apply {
-                text = label
+                text = EncryptedUserDb.localizedGroupLabel(code)
                 gravity = Gravity.CENTER
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                 typeface = Typeface.DEFAULT_BOLD
@@ -161,21 +165,21 @@ class EncryptedVaultSection(
             background = GradientDrawable().apply { cornerRadius = dp(12f).toFloat() }
         }
         val triggerEt = EditText(activity).apply {
-            hint = "快捷碼（例：addr、myid、tel）"
+            hint = AppI18n.t("vault.sc.trigger_hint", "快捷碼（例：addr、myid、tel）")
             isSingleLine = true
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
             background = GradientDrawable().apply { cornerRadius = dp(9f).toFloat() }
         }
         val expansionEt = EditText(activity).apply {
-            hint = "展開完整片語（例：台北市信義區市府路1號）"
+            hint = AppI18n.t("vault.sc.expansion_hint", "展開完整片語（例：台北市信義區市府路1號）")
             isSingleLine = true
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
             background = GradientDrawable().apply { cornerRadius = dp(9f).toFloat() }
         }
         val addBtn = TextView(activity).apply {
-            text = "新增至加密個人字典"
+            text = AppI18n.t("vault.sc.btn_add", "新增至加密個人字典")
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             typeface = Typeface.DEFAULT_BOLD
@@ -185,7 +189,7 @@ class EncryptedVaultSection(
                 val trig = triggerEt.text.toString().trim()
                 val exp = expansionEt.text.toString().trim()
                 if (trig.isEmpty() || exp.isEmpty()) {
-                    Toast.makeText(activity, "請填寫快捷碼與展開片語", Toast.LENGTH_SHORT).show()
+                    SettingsFeedbackGuard.showToast(activity, AppI18n.t("vault.sc.toast_empty", "請填寫快捷碼與展開片語"), Toast.LENGTH_SHORT)
                     return@setOnClickListener
                 }
                 ioExecutor.execute {
@@ -195,10 +199,14 @@ class EncryptedVaultSection(
                             triggerEt.setText("")
                             expansionEt.setText("")
                             refresh()
-                            Toast.makeText(activity, "已加密寫入：$trig → $exp", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(activity, AppI18n.tf("vault.sc.toast_added", "已加密寫入：{trig} → {exp}", "trig" to trig, "exp" to exp), Toast.LENGTH_SHORT).show()
                         } else {
                             val err = EncryptedUserDb.lastError()
-                            val msg = if (err != null) "寫入失敗：$err" else "寫入失敗（請確認裝置已解鎖）"
+                            val msg = if (err != null) {
+                                AppI18n.tf("vault.err.write_detail", "寫入失敗：{err}", "err" to err)
+                            } else {
+                                AppI18n.t("vault.err.write_locked", "寫入失敗（請確認裝置已解鎖）")
+                            }
                             Toast.makeText(activity, msg, Toast.LENGTH_LONG).show()
                         }
                     }
@@ -262,7 +270,8 @@ class EncryptedVaultSection(
 
         // Personal User Phrases (participate directly in McBopomofo full-sentence decoding)
         val phraseTitleTv = TextView(activity).apply {
-            text = "個人自造詞庫（參與整句自動選字 · 上限 10,000 筆）"
+            text = AppI18n.t("vault.phrase.title", "個人自造詞庫（參與整句自動選字 · 上限 10,000 筆）")
+            tag = "個人自造詞庫"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(0, dp(10f), 0, dp(6f))
@@ -283,7 +292,7 @@ class EncryptedVaultSection(
             isFocusable = true
         }
         val autoLearnTitleTv = TextView(activity).apply {
-            text = "自動收錄常用詞與語音糾錯"
+            text = AppI18n.t("vault.autolearn.title", "自動收錄常用詞與語音糾錯")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             typeface = Typeface.DEFAULT_BOLD
         }
@@ -317,12 +326,15 @@ class EncryptedVaultSection(
             ).apply { marginStart = dp(10f) },
         )
         val autoLearnDescTv = TextView(activity).apply {
-            text = "打字重複輸入滿 3 次自動收錄至「自動」詞庫；語音上屏後 12 秒內退格改打並重複 2 次自動學會糾錯規則（可於「離線 AI 模型 → 口說標點與自訂替換」管理）。全程僅存於本機 SQLCipher 加密庫（密碼／裝甲／隱身態一律凍結）。"
+            text = AppI18n.t(
+                "vault.autolearn.desc",
+                "打字重複輸入滿 3 次自動收錄至「自動」詞庫；語音上屏後 12 秒內退格改打並重複 2 次自動學會糾錯規則（可於「離線 AI 模型 → 口說標點與自訂替換」管理）。全程僅存於本機 SQLCipher 加密庫（密碼／裝甲／隱身態一律凍結）。",
+            )
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setLineSpacing(dp(2f).toFloat(), 1f)
             setPadding(0, dp(4f), 0, dp(6f))
         }
-        val clearAutoBtn = makeActionButton("清除自動收錄詞", accent = false) {
+        val clearAutoBtn = makeActionButton(AppI18n.t("vault.autolearn.btn_clear", "清除自動收錄詞"), accent = false) {
             ioExecutor.execute {
                 val deleted = EncryptedUserDb.clearAutoUserPhrases(activity)
                 activity.runOnUiThread {
@@ -330,7 +342,11 @@ class EncryptedVaultSection(
                     refresh()
                     SettingsFeedbackGuard.showToast(
                         activity,
-                        if (deleted > 0) "已清除 $deleted 筆自動收錄詞" else "目前沒有自動收錄詞",
+                        if (deleted > 0) {
+                            AppI18n.tf("vault.autolearn.cleared", "已清除 {count} 筆自動收錄詞", "count" to deleted)
+                        } else {
+                            AppI18n.t("vault.autolearn.none", "目前沒有自動收錄詞")
+                        },
                     )
                 }
             }
@@ -368,24 +384,24 @@ class EncryptedVaultSection(
             background = GradientDrawable().apply { cornerRadius = dp(12f).toFloat() }
         }
         val phraseWordEt = EditText(activity).apply {
-            hint = "詞彙（例：鍵盤漫遊）"
+            hint = AppI18n.t("vault.phrase.word_hint", "詞彙（例：鍵盤漫遊）")
             isSingleLine = true
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setPadding(dp(10f), dp(7f), dp(10f), dp(7f))
             background = GradientDrawable().apply { cornerRadius = dp(9f).toFloat() }
         }
         val phraseReadingEt = EditText(activity).apply {
-            hint = "注音（空白或 - 分隔，可留空自動補音）"
+            hint = AppI18n.t("vault.phrase.reading_hint", "注音（空白或 - 分隔，可留空自動補音）")
             isSingleLine = true
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setPadding(dp(10f), dp(7f), dp(10f), dp(7f))
             background = GradientDrawable().apply { cornerRadius = dp(9f).toFloat() }
         }
-        val addPhraseBtn = makeActionButton("加入整句個人詞庫", accent = true) {
+        val addPhraseBtn = makeActionButton(AppI18n.t("vault.phrase.btn_add", "加入整句個人詞庫"), accent = true) {
             val rawWord = phraseWordEt.text.toString().trim()
             val rawRead = phraseReadingEt.text.toString().trim()
             if (rawWord.isEmpty()) {
-                SettingsFeedbackGuard.showToast(activity, "請填寫詞彙", Toast.LENGTH_SHORT)
+                SettingsFeedbackGuard.showToast(activity, AppI18n.t("vault.phrase.toast_empty", "請填寫詞彙"), Toast.LENGTH_SHORT)
                 return@makeActionButton
             }
             ioExecutor.execute {
@@ -398,7 +414,11 @@ class EncryptedVaultSection(
                 if (resolvedReading.isNullOrEmpty()) {
                     activity.runOnUiThread {
                         if (!activity.isFinishing && !activity.isDestroyed) {
-                            SettingsFeedbackGuard.showToast(activity, "注音格式無效或無法自動補音，請手動填寫正確台灣注音。", Toast.LENGTH_LONG)
+                            SettingsFeedbackGuard.showToast(
+                                activity,
+                                AppI18n.t("vault.phrase.toast_bad_reading", "注音格式無效或無法自動補音，請手動填寫正確台灣注音。"),
+                                Toast.LENGTH_LONG,
+                            )
                         }
                     }
                     return@execute
@@ -416,9 +436,12 @@ class EncryptedVaultSection(
                         phraseWordEt.setText("")
                         phraseReadingEt.setText("")
                         refresh()
-                        SettingsFeedbackGuard.showToast(activity, "已加入：$rawWord ($resolvedReading)")
+                        SettingsFeedbackGuard.showToast(
+                            activity,
+                            AppI18n.tf("vault.phrase.toast_added", "已加入：{word} ({reading})", "word" to rawWord, "reading" to resolvedReading),
+                        )
                     } else {
-                        SettingsFeedbackGuard.showToast(activity, "寫入失敗（請確認詞彙不含空白且裝置已解鎖）", Toast.LENGTH_LONG)
+                        SettingsFeedbackGuard.showToast(activity, AppI18n.t("vault.phrase.toast_write_fail", "寫入失敗（請確認詞彙不含空白且裝置已解鎖）"), Toast.LENGTH_LONG)
                     }
                 }
             }
@@ -463,7 +486,7 @@ class EncryptedVaultSection(
             setPadding(0, 0, 0, dp(6f))
         }
         userPhraseSearchEt = EditText(activity).apply {
-            hint = "搜尋個人自造詞或注音（留空顯示前 30 筆）"
+            hint = AppI18n.t("vault.phrase.search_hint", "搜尋個人自造詞或注音（留空顯示前 30 筆）")
             isSingleLine = true
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setPadding(dp(10f), dp(7f), dp(10f), dp(7f))
@@ -477,7 +500,7 @@ class EncryptedVaultSection(
                 setStroke(dp(1f), p.appBorder)
             }
         }
-        val phraseSearchBtn = makeActionButton("查詢", accent = false) {
+        val phraseSearchBtn = makeActionButton(AppI18n.t("common.search", "查詢"), accent = false) {
             refreshUserPhraseInspector()
         }
         phraseSearchRow.addView(
@@ -515,17 +538,21 @@ class EncryptedVaultSection(
             background = GradientDrawable().apply { cornerRadius = dp(12f).toFloat() }
         }
         val externalTitleTv = TextView(activity).apply {
-            text = "匯入外部個人詞庫（純文字自動偵測）"
+            text = AppI18n.t("vault.ext.title", "匯入外部個人詞庫（純文字自動偵測）")
+            tag = "匯入外部個人詞庫"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             typeface = Typeface.DEFAULT_BOLD
         }
         externalImportStatusTv = TextView(activity).apply {
-            text = "免密碼、與加密換機備份分流。僅在記憶體內解析公開純文字格式（kw-dict-v1 CSV/TSV/JSON、新酷音/自然 CSV、小麥/微軟 TXT、Rime YAML/userdb、Gboard ZIP、Apple plist），匯入後立即加密存入 SQLCipher，絕不讀取 SQLite 或閉源二進位檔。"
+            text = AppI18n.t(
+                "vault.ext.desc",
+                "免密碼、與加密換機備份分流。僅在記憶體內解析公開純文字格式（kw-dict-v1 CSV/TSV/JSON、新酷音/自然 CSV、小麥/微軟 TXT、Rime YAML/userdb、Gboard ZIP、Apple plist），匯入後立即加密存入 SQLCipher，絕不讀取 SQLite 或閉源二進位檔。",
+            )
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setLineSpacing(dp(2f).toFloat(), 1f)
             setPadding(0, dp(4f), 0, dp(8f))
         }
-        val externalImportBtn = makeActionButton("選擇外部詞庫檔匯入（自動偵測）", accent = true) {
+        val externalImportBtn = makeActionButton(AppI18n.t("vault.ext.btn_import", "選擇外部詞庫檔匯入（自動偵測）"), accent = true) {
             launchExternalDictSafPicker()
         }
         val externalActionsRow = LinearLayout(activity).apply {
@@ -533,10 +560,10 @@ class EncryptedVaultSection(
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, dp(6f), 0, 0)
         }
-        val specBtn = makeActionButton("檢視 CSV / JSON 規範", accent = false) {
+        val specBtn = makeActionButton(AppI18n.t("vault.ext.btn_spec", "檢視 CSV / JSON 規範"), accent = false) {
             showExternalFormatSpecDialog()
         }
-        val clearExtBtn = makeActionButton("清除外部匯入詞", accent = false) {
+        val clearExtBtn = makeActionButton(AppI18n.t("vault.ext.btn_clear", "清除外部匯入詞"), accent = false) {
             confirmClearExternalPhrases()
         }
         externalActionsRow.addView(
@@ -573,12 +600,13 @@ class EncryptedVaultSection(
             setPadding(0, dp(10f), 0, dp(6f))
         }
         val boostTitleTv = TextView(activity).apply {
-            text = "已學詞彙檢視（前 300 筆 · 單筆忘記）"
+            text = AppI18n.t("vault.boost.title", "已學詞彙檢視（前 300 筆 · 單筆忘記）")
+            tag = "已學詞彙檢視"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             typeface = Typeface.DEFAULT_BOLD
         }
         val viewAllBoostsBtn = TextView(activity).apply {
-            text = "檢視全部 ▸"
+            text = AppI18n.t("vault.boost.btn_view_all", "檢視全部 ▸")
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.DEFAULT_BOLD
@@ -609,7 +637,12 @@ class EncryptedVaultSection(
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, 0, 0, dp(6f))
         }
-        for ((code, label) in listOf("all" to "全部", "zh" to "注音", "ctx" to "習慣聯想", "py" to "拼音")) {
+        for ((code, label) in listOf(
+            "all" to AppI18n.t("vault.ns.all", "全部"),
+            "zh" to AppI18n.t("vault.ns.zh", "注音"),
+            "ctx" to AppI18n.t("vault.ns.ctx", "習慣聯想"),
+            "py" to AppI18n.t("vault.ns.py", "拼音"),
+        )) {
             val chip = TextView(activity).apply {
                 text = label
                 gravity = Gravity.CENTER
@@ -640,7 +673,7 @@ class EncryptedVaultSection(
             setPadding(0, 0, 0, dp(6f))
         }
         boostSearchEt = EditText(activity).apply {
-            hint = "搜尋已學字詞或讀音（可留空顯示前 300 筆）"
+            hint = AppI18n.t("vault.boost.search_hint", "搜尋已學字詞或讀音（可留空顯示前 300 筆）")
             isSingleLine = true
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setPadding(dp(10f), dp(7f), dp(10f), dp(7f))
@@ -654,7 +687,7 @@ class EncryptedVaultSection(
                 setStroke(dp(1f), p.appBorder)
             }
         }
-        val searchBtn = makeActionButton("查詢", accent = false) {
+        val searchBtn = makeActionButton(AppI18n.t("common.search", "查詢"), accent = false) {
             refreshBoostInspector()
         }
         boostSearchRow.addView(
@@ -668,7 +701,7 @@ class EncryptedVaultSection(
         parent.addView(boostSearchRow)
 
         boostCountSummaryTv = TextView(activity).apply {
-            text = "載入已學詞彙中…"
+            text = AppI18n.t("vault.boost.loading", "載入已學詞彙中…")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             setPadding(dp(2f), 0, dp(2f), dp(4f))
         }
@@ -717,26 +750,30 @@ class EncryptedVaultSection(
         )
 
         // Clear Learned Frequencies Button
-        parent.addView(makeActionButton("清除所有自動學習詞頻（保留個人字典）", accent = false) {
+        parent.addView(makeActionButton(AppI18n.t("vault.boost.btn_clear_all", "清除所有自動學習詞頻（保留個人字典）"), accent = false) {
             AlertDialog.Builder(activity)
-                .setTitle("清除自動學習詞頻？")
-                .setMessage("將清除所有已記憶的選字偏好（不會刪除上方手動新增的快捷字典）。")
-                .setPositiveButton("確定清除") { _, _ ->
+                .setTitle(AppI18n.t("vault.boost.clear_dlg_title", "清除自動學習詞頻？"))
+                .setMessage(AppI18n.t("vault.boost.clear_dlg_msg", "將清除所有已記憶的選字偏好（不會刪除上方手動新增的快捷字典）。"))
+                .setPositiveButton(AppI18n.t("vault.boost.clear_dlg_ok", "確定清除")) { _, _ ->
                     ioExecutor.execute {
                         EncryptedUserDb.clearBoosts(activity)
                         activity.runOnUiThread {
                             refresh()
-                            Toast.makeText(activity, "已清除自動學習詞頻", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(activity, AppI18n.t("vault.boost.toast_cleared", "已清除自動學習詞頻"), Toast.LENGTH_SHORT).show()
                         }
                     }
                 }
-                .setNegativeButton("取消", null)
+                .setNegativeButton(AppI18n.t("common.cancel", "取消"), null)
                 .show()
         })
 
         // Zero-Account .keyboardwanderbak Backup / Restore Card
         backupStatusTv = TextView(activity).apply {
-            text = "零帳號換機備份：採 libsodium Argon2id + XChaCha20-Poly1305 端對端加密，可匯出至檔案管理員或雲端硬碟自行保管，絕不索取 Google 帳號權限。"
+            text = AppI18n.t(
+                "vault.backup.desc",
+                "零帳號換機備份：採 libsodium Argon2id + XChaCha20-Poly1305 端對端加密，可匯出至檔案管理員或雲端硬碟自行保管，絕不索取 Google 帳號權限。",
+            )
+            tag = "零帳號換機備份"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setLineSpacing(dp(2f).toFloat(), 1f)
             setPadding(0, dp(8f), 0, dp(8f))
@@ -748,10 +785,10 @@ class EncryptedVaultSection(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val exportBtn = makeActionButton("匯出加密備份 (.keyboardwanderbak)", accent = true) {
+        val exportBtn = makeActionButton(AppI18n.t("vault.backup.btn_export", "匯出加密備份 (.keyboardwanderbak)"), accent = true) {
             promptExportPasswordAndLaunchSaf()
         }
-        val importBtn = makeActionButton("匯入還原備份", accent = false) {
+        val importBtn = makeActionButton(AppI18n.t("vault.backup.btn_import", "匯入還原備份"), accent = false) {
             launchImportSafPicker()
         }
         backupRow.addView(
@@ -835,11 +872,20 @@ class EncryptedVaultSection(
                 if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                 if (::boostCountSummaryTv.isInitialized) {
                     boostCountSummaryTv.text = when {
-                        totalCount == 0 -> "目前無符合條件的自動學習紀錄。"
+                        totalCount == 0 -> AppI18n.t("vault.boost.empty", "目前無符合條件的自動學習紀錄。")
                         totalCount > entries.size ->
-                            "顯示前 ${entries.size} 筆（共 $totalCount 筆；點右上「檢視全部 ▸」以每頁 20 筆左右滑動瀏覽全部）"
+                            AppI18n.tf(
+                                "vault.boost.summary_partial",
+                                "顯示前 {shown} 筆（共 {total} 筆；點右上「檢視全部 ▸」以每頁 20 筆左右滑動瀏覽全部）",
+                                "shown" to entries.size,
+                                "total" to totalCount,
+                            )
                         else ->
-                            "共 $totalCount 筆（點右上「檢視全部 ▸」可採每頁 20 筆左右滑動檢視）"
+                            AppI18n.tf(
+                                "vault.boost.summary_all",
+                                "共 {total} 筆（點右上「檢視全部 ▸」可採每頁 20 筆左右滑動檢視）",
+                                "total" to totalCount,
+                            )
                     }
                 }
                 renderBoostList(entries)
@@ -854,7 +900,7 @@ class EncryptedVaultSection(
         if (items.isEmpty()) {
             boostListContainer.addView(
                 TextView(activity).apply {
-                    text = "目前無符合條件的自動學習紀錄。"
+                    text = AppI18n.t("vault.boost.empty", "目前無符合條件的自動學習紀錄。")
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                     setTextColor(p.appTextSecondary)
                     setPadding(dp(2f), dp(6f), dp(2f), dp(6f))
@@ -863,12 +909,12 @@ class EncryptedVaultSection(
             return
         }
         val nsLabel = mapOf(
-            "zh" to "注音",
-            "zh_syl" to "單字",
-            "zh_ctx" to "連字",
-            "py" to "拼音",
-            "ctx1" to "聯想1",
-            "ctx2" to "聯想2",
+            "zh" to AppI18n.t("vault.ns.zh", "注音"),
+            "zh_syl" to AppI18n.t("vault.ns.zh_syl", "單字"),
+            "zh_ctx" to AppI18n.t("vault.ns.zh_ctx", "連字"),
+            "py" to AppI18n.t("vault.ns.py", "拼音"),
+            "ctx1" to AppI18n.t("vault.ns.ctx1", "聯想1"),
+            "ctx2" to AppI18n.t("vault.ns.ctx2", "聯想2"),
         )
         for (item in items) {
             val row = LinearLayout(activity).apply {
@@ -889,13 +935,13 @@ class EncryptedVaultSection(
             }
             val displayKey = item.key.replace('\u001f', '·')
             val tv = TextView(activity).apply {
-                text = "${item.phrase}（${item.count} 次）  ·  $displayKey"
+                text = AppI18n.tf("vault.boost.item_row", "{phrase}（{count} 次）  ·  {key}", "phrase" to item.phrase, "count" to item.count, "key" to displayKey)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                 setTextColor(p.appTextPrimary)
                 setPadding(dp(8f), 0, dp(8f), 0)
             }
             val forgetBtn = TextView(activity).apply {
-                text = "忘記"
+                text = AppI18n.t("vault.boost.btn_forget", "忘記")
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(p.appTextSecondary)
@@ -906,7 +952,10 @@ class EncryptedVaultSection(
                         activity.runOnUiThread {
                             if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                             if (removed) {
-                                SettingsFeedbackGuard.showToast(activity, "已忘記：${item.phrase}")
+                                SettingsFeedbackGuard.showToast(
+                                    activity,
+                                    AppI18n.tf("vault.boost.toast_forgot", "已忘記：{phrase}", "phrase" to item.phrase),
+                                )
                             }
                             refresh()
                         }
@@ -956,7 +1005,7 @@ class EncryptedVaultSection(
         if (items.isEmpty()) {
             userPhraseListContainer.addView(
                 TextView(activity).apply {
-                    text = "目前無符合條件的個人自造詞（新增或匯入後，將直接參與整句自動選字）。"
+                    text = AppI18n.t("vault.phrase.empty", "目前無符合條件的個人自造詞（新增或匯入後，將直接參與整句自動選字）。")
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                     setTextColor(p.appTextSecondary)
                     setPadding(dp(2f), dp(6f), dp(2f), dp(6f))
@@ -972,9 +1021,9 @@ class EncryptedVaultSection(
             }
             val pill = TextView(activity).apply {
                 text = when (item.source) {
-                    EncryptedUserDb.SOURCE_EXTERNAL -> "外部"
-                    EncryptedUserDb.SOURCE_AUTO -> "自動"
-                    else -> "手動"
+                    EncryptedUserDb.SOURCE_EXTERNAL -> AppI18n.t("vault.src.external", "外部")
+                    EncryptedUserDb.SOURCE_AUTO -> AppI18n.t("vault.src.auto", "自動")
+                    else -> AppI18n.t("vault.src.manual", "手動")
                 }
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                 typeface = Typeface.DEFAULT_BOLD
@@ -992,7 +1041,7 @@ class EncryptedVaultSection(
                 setPadding(dp(8f), 0, dp(8f), 0)
             }
             val delBtn = TextView(activity).apply {
-                text = "刪除"
+                text = AppI18n.t("common.delete", "刪除")
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(p.appTextSecondary)
@@ -1003,7 +1052,10 @@ class EncryptedVaultSection(
                         activity.runOnUiThread {
                             if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                             if (removed) {
-                                SettingsFeedbackGuard.showToast(activity, "已刪除：${item.phrase}")
+                                SettingsFeedbackGuard.showToast(
+                                    activity,
+                                    AppI18n.tf("vault.phrase.toast_deleted", "已刪除：{phrase}", "phrase" to item.phrase),
+                                )
                             }
                             refresh()
                         }
@@ -1037,11 +1089,18 @@ class EncryptedVaultSection(
                 }
                 statusBadgeTv.text = when {
                     status.mounted ->
-                        "SQLCipher AES-256 · ${status.hardwareTier} 已掛載 · 個人詞庫 ${status.userPhraseCount} 筆 · 學習詞頻 ${status.boostCount} 筆 · 快捷片語 ${status.shortcutCount} 筆"
+                        AppI18n.tf(
+                            "vault.status.mounted",
+                            "SQLCipher AES-256 · {tier} 已掛載 · 個人詞庫 {phrases} 筆 · 學習詞頻 {boosts} 筆 · 快捷片語 {shortcuts} 筆",
+                            "tier" to status.hardwareTier,
+                            "phrases" to status.userPhraseCount,
+                            "boosts" to status.boostCount,
+                            "shortcuts" to status.shortcutCount,
+                        )
                     status.errorDetail != null ->
-                        "金庫初始化異常：${status.errorDetail}"
+                        AppI18n.tf("vault.status.error", "金庫初始化異常：{err}", "err" to status.errorDetail.orEmpty())
                     else ->
-                        "裝置鎖定中（離線裝甲唯讀態）"
+                        AppI18n.t("vault.status.locked", "裝置鎖定中（離線裝甲唯讀態）")
                 }
                 renderShortcutList(list)
                 refreshUserPhraseInspector()
@@ -1057,7 +1116,7 @@ class EncryptedVaultSection(
         if (items.isEmpty()) {
             shortcutListContainer.addView(
                 TextView(activity).apply {
-                    text = "此分類尚無個人快捷片語（新增後，打字輸入快捷碼即自動出現在候選列首位）"
+                    text = AppI18n.t("vault.sc.empty", "此分類尚無個人快捷片語（新增後，打字輸入快捷碼即自動出現在候選列首位）")
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                     setTextColor(p.appTextSecondary)
                     setPadding(dp(2f), dp(6f), dp(2f), dp(6f))
@@ -1065,7 +1124,6 @@ class EncryptedVaultSection(
             )
             return
         }
-        val groupLabelMap = EncryptedUserDb.ALL_GROUPS.toMap()
         for (sc in items.take(25)) {
             val row = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -1073,7 +1131,7 @@ class EncryptedVaultSection(
                 setPadding(0, dp(6f), 0, dp(6f))
             }
             val groupPill = TextView(activity).apply {
-                text = groupLabelMap[sc.group] ?: "所有"
+                text = EncryptedUserDb.localizedGroupLabel(sc.group)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(p.candPrimaryText)
@@ -1090,7 +1148,7 @@ class EncryptedVaultSection(
                 setPadding(dp(8f), 0, dp(8f), 0)
             }
             val delBtn = TextView(activity).apply {
-                text = "刪除"
+                text = AppI18n.t("common.delete", "刪除")
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(p.appTextSecondary)
@@ -1115,12 +1173,12 @@ class EncryptedVaultSection(
             setPadding(dp(20f), dp(12f), dp(20f), dp(4f))
         }
         val pw1 = EditText(activity).apply {
-            hint = "設定備份加密密碼（至少 8 碼）"
+            hint = AppI18n.t("vault.backup.pw1_hint", "設定備份加密密碼（至少 8 碼）")
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             isSingleLine = true
         }
         val pw2 = EditText(activity).apply {
-            hint = "再次輸入確認密碼"
+            hint = AppI18n.t("vault.backup.pw2_hint", "再次輸入確認密碼")
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             isSingleLine = true
         }
@@ -1128,18 +1186,18 @@ class EncryptedVaultSection(
         box.addView(pw2)
 
         AlertDialog.Builder(activity)
-            .setTitle("匯出 .keyboardwanderbak 加密備份")
-            .setMessage("密碼不會儲存在任何伺服器；若忘記密碼將無法解密還原。")
+            .setTitle(AppI18n.t("vault.backup.export_title", "匯出 .keyboardwanderbak 加密備份"))
+            .setMessage(AppI18n.t("vault.backup.export_msg", "密碼不會儲存在任何伺服器；若忘記密碼將無法解密還原。"))
             .setView(box)
-            .setPositiveButton("選擇儲存位置") { _, _ ->
+            .setPositiveButton(AppI18n.t("vault.backup.btn_pick_dest", "選擇儲存位置")) { _, _ ->
                 val p1 = pw1.text.toString()
                 val p2 = pw2.text.toString()
                 if (p1.length < 8) {
-                    Toast.makeText(activity, "備份密碼至少需要 8 個字元", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(activity, AppI18n.t("vault.backup.toast_pw_short", "備份密碼至少需要 8 個字元"), Toast.LENGTH_SHORT).show()
                     return@setPositiveButton
                 }
                 if (p1 != p2) {
-                    Toast.makeText(activity, "兩次輸入的密碼不一致", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(activity, AppI18n.t("vault.backup.toast_pw_mismatch", "兩次輸入的密碼不一致"), Toast.LENGTH_SHORT).show()
                     return@setPositiveButton
                 }
                 pendingExportPassword = p1
@@ -1154,10 +1212,10 @@ class EncryptedVaultSection(
                     activity.startActivityForResult(intent, REQ_EXPORT_BACKUP)
                 }.onFailure {
                     pendingExportPassword = null
-                    Toast.makeText(activity, "無法開啟系統檔案選擇器", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(activity, AppI18n.t("vault.err.no_picker", "無法開啟系統檔案選擇器"), Toast.LENGTH_SHORT).show()
                 }
             }
-            .setNegativeButton("取消", null)
+            .setNegativeButton(AppI18n.t("common.cancel", "取消"), null)
             .show()
     }
 
@@ -1170,7 +1228,7 @@ class EncryptedVaultSection(
             @Suppress("DEPRECATION")
             activity.startActivityForResult(intent, REQ_IMPORT_BACKUP)
         }.onFailure {
-            Toast.makeText(activity, "無法開啟系統檔案選擇器", Toast.LENGTH_SHORT).show()
+            Toast.makeText(activity, AppI18n.t("vault.err.no_picker", "無法開啟系統檔案選擇器"), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -1183,7 +1241,7 @@ class EncryptedVaultSection(
             @Suppress("DEPRECATION")
             activity.startActivityForResult(intent, REQ_IMPORT_EXTERNAL_DICT)
         }.onFailure {
-            SettingsFeedbackGuard.showToast(activity, "無法開啟系統檔案選擇器", Toast.LENGTH_SHORT)
+            SettingsFeedbackGuard.showToast(activity, AppI18n.t("vault.err.no_picker", "無法開啟系統檔案選擇器"), Toast.LENGTH_SHORT)
         }
     }
 
@@ -1203,10 +1261,10 @@ class EncryptedVaultSection(
 
     private fun parseAndPreviewExternalDict(uri: Uri) {
         if (!externalImportBusy.compareAndSet(false, true)) {
-            SettingsFeedbackGuard.showToast(activity, "正在處理外部詞庫匯入中，請稍候…")
+            SettingsFeedbackGuard.showToast(activity, AppI18n.t("vault.ext.toast_busy", "正在處理外部詞庫匯入中，請稍候…"))
             return
         }
-        setExternalImportStatus("正在記憶體內偵測格式並驗證詞條…")
+        setExternalImportStatus(AppI18n.t("vault.ext.status_parsing", "正在記憶體內偵測格式並驗證詞條…"))
         ioExecutor.execute {
             val result = runCatching {
                 val fileName = resolveDisplayName(uri)
@@ -1219,12 +1277,12 @@ class EncryptedVaultSection(
                         if (n <= 0) break
                         total += n
                         if (total > ExternalDictImporter.MAX_FILE_BYTES) {
-                            throw IllegalStateException("檔案超過安全大小上限 (5 MB)")
+                            throw IllegalStateException(AppI18n.t("vault.ext.err_size", "檔案超過安全大小上限 (5 MB)"))
                         }
                         out.write(buf, 0, n)
                     }
                     out.toByteArray()
-                } ?: throw IllegalStateException("無法讀取選取檔案")
+                } ?: throw IllegalStateException(AppI18n.t("overlay.err.read_failed", "無法讀取選取檔案"))
                 val readingMap = loadDataTxtReadings()
                 ExternalDictImporter.parseBytes(
                     bytes = bytes,
@@ -1239,14 +1297,14 @@ class EncryptedVaultSection(
                 }
                 result.onFailure { e ->
                     externalImportBusy.set(false)
-                    val msg = "匯入失敗：${e.message ?: e.javaClass.simpleName}"
+                    val msg = AppI18n.tf("overlay.err.import_failed", "匯入失敗：{msg}", "msg" to (e.message ?: e.javaClass.simpleName))
                     setExternalImportStatus(msg)
                     SettingsFeedbackGuard.showToast(activity, msg, Toast.LENGTH_LONG)
                 }.onSuccess { parsed ->
                     when (parsed) {
                         is ExternalDictImporter.ParseResult.Failure -> {
                             externalImportBusy.set(false)
-                            setExternalImportStatus("已拒收：${parsed.reason}")
+                            setExternalImportStatus(AppI18n.tf("vault.ext.status_rejected", "已拒收：{reason}", "reason" to parsed.reason))
                             SettingsFeedbackGuard.showToast(activity, parsed.reason, Toast.LENGTH_LONG)
                         }
                         is ExternalDictImporter.ParseResult.Success -> {
@@ -1260,26 +1318,36 @@ class EncryptedVaultSection(
 
     private fun showExternalImportConfirmDialog(preview: ExternalDictImporter.ImportPreview) {
         val summary = buildString {
-            append("偵測格式：").append(preview.detectedFormat).append('\n')
-            append("有效自造詞：").append(preview.phrases.size).append(" 筆\n")
-            append("有效快捷片語：").append(preview.shortcuts.size).append(" 筆\n")
+            append(
+                AppI18n.tf(
+                    "vault.ext.prev_format",
+                    "偵測格式：{fmt}",
+                    "fmt" to ExternalDictImporter.localizedFormatName(preview.detectedFormat),
+                ),
+            ).append('\n')
+            append(AppI18n.tf("vault.ext.prev_phrases", "有效自造詞：{count} 筆", "count" to preview.phrases.size)).append('\n')
+            append(AppI18n.tf("vault.ext.prev_shortcuts", "有效快捷片語：{count} 筆", "count" to preview.shortcuts.size)).append('\n')
             if (preview.skippedCount > 0) {
-                append("已略過：").append(preview.skippedCount).append(" 筆\n")
+                append(AppI18n.tf("vault.ext.prev_skipped", "已略過：{count} 筆", "count" to preview.skippedCount)).append('\n')
             }
             for (w in preview.warnings) {
                 append("• ").append(w).append('\n')
             }
-            append("\n前 5 筆預覽：\n")
+            append('\n').append(AppI18n.t("vault.ext.prev_sample_hdr", "前 5 筆預覽：")).append('\n')
             var shown = 0
             for (p in preview.phrases) {
                 if (shown >= 5) break
-                append("  詞 ").append(p.phrase).append(" → ").append(p.reading)
+                append("  ")
+                    .append(AppI18n.tf("vault.ext.prev_word_tag", "詞 {word}", "word" to p.phrase))
+                    .append(" → ").append(p.reading)
                     .append(" (").append(p.weight).append(")\n")
                 shown++
             }
             for (s in preview.shortcuts) {
                 if (shown >= 5) break
-                append("  捷徑 ").append(s.trigger).append(" → ").append(s.expansion).append('\n')
+                append("  ")
+                    .append(AppI18n.tf("vault.ext.prev_sc_tag", "捷徑 {trig}", "trig" to s.trigger))
+                    .append(" → ").append(s.expansion).append('\n')
                 shown++
             }
         }.trimEnd()
@@ -1287,7 +1355,7 @@ class EncryptedVaultSection(
         var committed = false
         fun commit(replaceExternal: Boolean) {
             committed = true
-            setExternalImportStatus("正在加密寫入 SQLCipher 個人詞庫…")
+            setExternalImportStatus(AppI18n.t("vault.ext.status_saving", "正在加密寫入 SQLCipher 個人詞庫…"))
             ioExecutor.execute {
                 val counts = try {
                     EncryptedUserDb.importExternalBatch(
@@ -1302,12 +1370,22 @@ class EncryptedVaultSection(
                 activity.runOnUiThread {
                     if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                     if (counts == null) {
-                        val msg = "寫入失敗（請確認裝置已解鎖）"
+                        val msg = AppI18n.t("vault.err.write_locked", "寫入失敗（請確認裝置已解鎖）")
                         setExternalImportStatus(msg)
                         SettingsFeedbackGuard.showToast(activity, msg, Toast.LENGTH_LONG)
                     } else {
-                        val modeLabel = if (replaceExternal) "覆蓋舊外部詞" else "合併匯入"
-                        val msg = "$modeLabel 完成：自造詞 ${counts.first} 筆 · 快捷片語 ${counts.second} 筆（將於下次喚出鍵盤自動生效）"
+                        val modeLabel = if (replaceExternal) {
+                            AppI18n.t("vault.ext.mode_replace", "覆蓋舊外部詞")
+                        } else {
+                            AppI18n.t("vault.ext.mode_merge", "合併匯入")
+                        }
+                        val msg = AppI18n.tf(
+                            "vault.ext.status_done",
+                            "{mode} 完成：自造詞 {phrases} 筆 · 快捷片語 {shortcuts} 筆（將於下次喚出鍵盤自動生效）",
+                            "mode" to modeLabel,
+                            "phrases" to counts.first,
+                            "shortcuts" to counts.second,
+                        )
                         setExternalImportStatus(msg)
                         SettingsFeedbackGuard.showToast(activity, msg, Toast.LENGTH_LONG)
                         refresh()
@@ -1321,17 +1399,17 @@ class EncryptedVaultSection(
             onDismiss = {
                 if (!committed) {
                     externalImportBusy.set(false)
-                    setExternalImportStatus("已取消匯入（未修改現有詞庫）。")
+                    setExternalImportStatus(AppI18n.t("vault.ext.status_cancelled", "已取消匯入（未修改現有詞庫）。"))
                 }
             },
         ) {
             AlertDialog.Builder(activity)
-                .setTitle("確認匯入外部詞庫")
+                .setTitle(AppI18n.t("vault.ext.dlg_title", "確認匯入外部詞庫"))
                 .setMessage(summary)
-                .setPositiveButton("合併匯入") { _, _ -> commit(replaceExternal = false) }
-                .setNeutralButton("覆蓋舊外部詞") { _, _ -> commit(replaceExternal = true) }
-                .setNegativeButton("取消") { _, _ ->
-                    setExternalImportStatus("已取消匯入（未修改現有詞庫）。")
+                .setPositiveButton(AppI18n.t("vault.ext.mode_merge", "合併匯入")) { _, _ -> commit(replaceExternal = false) }
+                .setNeutralButton(AppI18n.t("vault.ext.mode_replace", "覆蓋舊外部詞")) { _, _ -> commit(replaceExternal = true) }
+                .setNegativeButton(AppI18n.t("common.cancel", "取消")) { _, _ ->
+                    setExternalImportStatus(AppI18n.t("vault.ext.status_cancelled", "已取消匯入（未修改現有詞庫）。"))
                 }
                 .create()
         }
@@ -1342,17 +1420,20 @@ class EncryptedVaultSection(
 
     private fun showExternalFormatSpecDialog() {
         val body = buildString {
-            append("建議使用 UTF-8 編碼之 kw-dict-v1 純文字格式（CSV / TSV 或 JSON）。\n")
-            append("本 App 自動接受：kw-dict-v1、新酷音 user_dict.csv、自然 CSV、小麥/微軟 TXT、Rime YAML/userdb、Gboard ZIP、Apple plist。\n")
-            append("基於合規與資安原則，不支援閉源二進位或外部 SQLite (.db / .czy / .scel / .upt)。\n\n")
-            append("【CSV 範本】\n").append(ExternalDictImporter.SAMPLE_CSV_SPEC).append("\n\n")
-            append("【JSON 範本】\n").append(ExternalDictImporter.SAMPLE_JSON_SPEC)
+            append(
+                AppI18n.t(
+                    "vault.ext.spec_body",
+                    "建議使用 UTF-8 編碼之 kw-dict-v1 純文字格式（CSV / TSV 或 JSON）。\n本 App 自動接受：kw-dict-v1、新酷音 user_dict.csv、自然 CSV、小麥/微軟 TXT、Rime YAML/userdb、Gboard ZIP、Apple plist。\n基於合規與資安原則，不支援閉源二進位或外部 SQLite (.db / .czy / .scel / .upt)。",
+                ),
+            ).append("\n\n")
+            append(AppI18n.t("vault.ext.spec_csv_hdr", "【CSV 範本】")).append('\n').append(ExternalDictImporter.SAMPLE_CSV_SPEC).append("\n\n")
+            append(AppI18n.t("vault.ext.spec_json_hdr", "【JSON 範本】")).append('\n').append(ExternalDictImporter.SAMPLE_JSON_SPEC)
         }
         SettingsFeedbackGuard.showDialog(activity) {
             AlertDialog.Builder(activity)
-                .setTitle("kw-dict-v1 外部詞庫格式規範")
+                .setTitle(AppI18n.t("vault.ext.spec_title", "kw-dict-v1 外部詞庫格式規範"))
                 .setMessage(body)
-                .setPositiveButton("了解", null)
+                .setPositiveButton(AppI18n.t("common.understand", "了解"), null)
                 .create()
         }
     }
@@ -1360,21 +1441,21 @@ class EncryptedVaultSection(
     private fun confirmClearExternalPhrases() {
         SettingsFeedbackGuard.showDialog(activity) {
             AlertDialog.Builder(activity)
-                .setTitle("清除外部匯入詞？")
-                .setMessage("將僅刪除來源標記為「外部」的自造詞（保留手動新增的詞彙、快捷片語與自動學習詞頻）。")
-                .setPositiveButton("確定清除") { _, _ ->
+                .setTitle(AppI18n.t("vault.ext.clear_title", "清除外部匯入詞？"))
+                .setMessage(AppI18n.t("vault.ext.clear_msg", "將僅刪除來源標記為「外部」的自造詞（保留手動新增的詞彙、快捷片語與自動學習詞頻）。"))
+                .setPositiveButton(AppI18n.t("vault.boost.clear_dlg_ok", "確定清除")) { _, _ ->
                     ioExecutor.execute {
                         val deleted = EncryptedUserDb.clearExternalUserPhrases(activity)
                         activity.runOnUiThread {
                             if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
-                            val msg = "已清除 $deleted 筆外部匯入自造詞"
+                            val msg = AppI18n.tf("vault.ext.cleared", "已清除 {count} 筆外部匯入自造詞", "count" to deleted)
                             setExternalImportStatus(msg)
                             SettingsFeedbackGuard.showToast(activity, msg)
                             refresh()
                         }
                     }
                 }
-                .setNegativeButton("取消", null)
+                .setNegativeButton(AppI18n.t("common.cancel", "取消"), null)
                 .create()
         }
     }
@@ -1403,7 +1484,7 @@ class EncryptedVaultSection(
     }
 
     private fun performEncryptedExport(uri: Uri, password: String) {
-        backupStatusTv.text = "正在以 Argon2id + XChaCha20-Poly1305 加密備份中…"
+        backupStatusTv.text = AppI18n.t("vault.backup.status_encrypting", "正在以 Argon2id + XChaCha20-Poly1305 加密備份中…")
         ioExecutor.execute {
             val resultMsg = runCatching {
                 val snap = KeyboardWanderBackupCodec.captureFromDevice(activity)
@@ -1412,13 +1493,22 @@ class EncryptedVaultSection(
                     NativeCrypto.encryptBackup(plain, password)
                 } finally {
                     plain.fill(0)
-                } ?: throw IllegalStateException("libsodium 加密失敗")
+                } ?: throw IllegalStateException(AppI18n.t("vault.backup.err_encrypt", "libsodium 加密失敗"))
                 activity.contentResolver.openOutputStream(uri)?.use { out ->
                     out.write(encrypted)
                     out.flush()
-                } ?: throw IllegalStateException("無法寫入選擇的檔案")
-                "備份成功 (${encrypted.size / 1024} KB · 自造詞 ${snap.userPhrases.size} 筆 · 詞頻 ${snap.boosts.size} 筆 · 快捷片語 ${snap.shortcuts.size} 筆)"
-            }.getOrElse { e -> "備份失敗：${e.message}" }
+                } ?: throw IllegalStateException(AppI18n.t("vault.backup.err_write_file", "無法寫入選擇的檔案"))
+                AppI18n.tf(
+                    "vault.backup.status_exported",
+                    "備份成功 ({kb} KB · 自造詞 {phrases} 筆 · 詞頻 {boosts} 筆 · 快捷片語 {shortcuts} 筆)",
+                    "kb" to (encrypted.size / 1024),
+                    "phrases" to snap.userPhrases.size,
+                    "boosts" to snap.boosts.size,
+                    "shortcuts" to snap.shortcuts.size,
+                )
+            }.getOrElse { e ->
+                AppI18n.tf("vault.backup.err_export", "備份失敗：{msg}", "msg" to (e.message ?: ""))
+            }
             activity.runOnUiThread {
                 backupStatusTv.text = resultMsg
                 Toast.makeText(activity, resultMsg, Toast.LENGTH_LONG).show()
@@ -1432,23 +1522,23 @@ class EncryptedVaultSection(
             setPadding(dp(20f), dp(12f), dp(20f), dp(4f))
         }
         val pwEt = EditText(activity).apply {
-            hint = "輸入備份解密密碼"
+            hint = AppI18n.t("vault.backup.pw_import_hint", "輸入備份解密密碼")
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             isSingleLine = true
         }
         box.addView(pwEt)
 
         AlertDialog.Builder(activity)
-            .setTitle("匯入還原 .keyboardwanderbak 備份")
-            .setMessage("將驗證加密簽章並合併還原設定、學習詞頻、個人字典、釘選剪貼與信箱歷史。")
+            .setTitle(AppI18n.t("vault.backup.import_title", "匯入還原 .keyboardwanderbak 備份"))
+            .setMessage(AppI18n.t("vault.backup.import_msg", "將驗證加密簽章並合併還原設定、學習詞頻、個人字典、釘選剪貼與信箱歷史。"))
             .setView(box)
-            .setPositiveButton("開始解密還原") { _, _ ->
+            .setPositiveButton(AppI18n.t("vault.backup.btn_decrypt", "開始解密還原")) { _, _ ->
                 val pw = pwEt.text.toString()
                 if (pw.isEmpty()) {
-                    Toast.makeText(activity, "請輸入備份密碼", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(activity, AppI18n.t("vault.backup.toast_enter_pw", "請輸入備份密碼"), Toast.LENGTH_SHORT).show()
                     return@setPositiveButton
                 }
-                backupStatusTv.text = "正在執行 Argon2id 解密與驗證完整性…"
+                backupStatusTv.text = AppI18n.t("vault.backup.status_decrypting", "正在執行 Argon2id 解密與驗證完整性…")
                 ioExecutor.execute {
                     val result = runCatching {
                         val maxBlobBytes = 33 * 1024 * 1024
@@ -1461,28 +1551,37 @@ class EncryptedVaultSection(
                                 if (n <= 0) break
                                 total += n
                                 if (total > maxBlobBytes) {
-                                    throw IllegalStateException("備份檔超過安全大小上限 (33 MB)")
+                                    throw IllegalStateException(AppI18n.t("vault.backup.err_size", "備份檔超過安全大小上限 (33 MB)"))
                                 }
                                 out.write(buf, 0, n)
                             }
                             out.toByteArray()
-                        } ?: throw IllegalStateException("無法讀取備份檔")
+                        } ?: throw IllegalStateException(AppI18n.t("vault.backup.err_read", "無法讀取備份檔"))
                         val plain = NativeCrypto.decryptBackup(blob, pw)
-                            ?: throw IllegalStateException("密碼錯誤或檔案已損毀／遭竄改")
+                            ?: throw IllegalStateException(AppI18n.t("vault.backup.err_wrong_pw", "密碼錯誤或檔案已損毀／遭竄改"))
                         val snap = try {
                             KeyboardWanderBackupCodec.decodeFromUtf8(plain)
                         } finally {
                             plain.fill(0)
-                        } ?: throw IllegalStateException("備份格式不相容")
+                        } ?: throw IllegalStateException(AppI18n.t("vault.backup.err_bad_format", "備份格式不相容"))
                         val restored = KeyboardWanderBackupCodec.restoreToDevice(activity, snap, replaceExisting = false)
                         if (!restored) {
-                            throw IllegalStateException("加密個人資料庫寫入失敗（請確認裝置已解鎖）")
+                            throw IllegalStateException(AppI18n.t("vault.backup.err_db_write", "加密個人資料庫寫入失敗（請確認裝置已解鎖）"))
                         }
-                        "還原成功（自造詞 ${snap.userPhrases.size} 筆 · 詞頻 ${snap.boosts.size} 筆 · 快捷片語 ${snap.shortcuts.size} 筆 · 釘選 ${snap.pinnedClips.size} 筆）"
+                        AppI18n.tf(
+                            "vault.backup.status_restored",
+                            "還原成功（自造詞 {phrases} 筆 · 詞頻 {boosts} 筆 · 快捷片語 {shortcuts} 筆 · 釘選 {pins} 筆）",
+                            "phrases" to snap.userPhrases.size,
+                            "boosts" to snap.boosts.size,
+                            "shortcuts" to snap.shortcuts.size,
+                            "pins" to snap.pinnedClips.size,
+                        )
                     }
                     activity.runOnUiThread {
                         if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
-                        val msg = result.getOrElse { e -> "還原失敗：${e.message}" }
+                        val msg = result.getOrElse { e ->
+                            AppI18n.tf("vault.backup.err_restore", "還原失敗：{msg}", "msg" to (e.message ?: ""))
+                        }
                         backupStatusTv.text = msg
                         Toast.makeText(activity, msg, Toast.LENGTH_LONG).show()
                         if (result.isSuccess) {
@@ -1492,7 +1591,7 @@ class EncryptedVaultSection(
                     }
                 }
             }
-            .setNegativeButton("取消", null)
+            .setNegativeButton(AppI18n.t("common.cancel", "取消"), null)
             .show()
     }
 }

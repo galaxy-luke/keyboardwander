@@ -1,5 +1,6 @@
 package com.keyboardwander.settings
 
+import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.FkDictKind
 import java.io.File
 import java.io.FileInputStream
@@ -68,6 +69,11 @@ object OverlayPackStore {
                 KIND_JA_KANJI -> "日文漢字詞庫 (JaKanjiDict)"
                 else -> "Unknown($kind)"
             }
+
+        fun localizedKindLabel(): String = when (kind) {
+            KIND_JA_KANJI -> AppI18n.t("overlay.kind.ja_kanji", "日文漢字詞庫 (JaKanjiDict)")
+            else -> kindLabel
+        }
     }
 
     sealed class InspectResult {
@@ -97,6 +103,11 @@ object OverlayPackStore {
                 KIND_JA_KANJI -> "日文漢字詞庫 (JaKanjiDict)"
                 else -> "Overlay($kind)"
             }
+
+        fun localizedKindLabel(): String = when (kind) {
+            KIND_JA_KANJI -> AppI18n.t("overlay.kind.ja_kanji", "日文漢字詞庫 (JaKanjiDict)")
+            else -> kindLabel
+        }
     }
 
     data class InstallOutcome(
@@ -122,10 +133,12 @@ object OverlayPackStore {
     fun isAllowedTargetName(name: String): Boolean = ALLOWED_TARGET_NAME_REGEX.matches(name)
 
     fun inspectFkDict(file: File): InspectResult {
-        if (!file.isFile) return InspectResult.Invalid("找不到檔案")
+        if (!file.isFile) return InspectResult.Invalid(AppI18n.t("overlay.store.file_missing", "找不到檔案"))
         val size = file.length()
         if (size < MIN_OVERLAY_BYTES || size > MAX_OVERLAY_BYTES) {
-            return InspectResult.Invalid("檔案大小超出安全範圍（64 B – 32 MB）：$size B")
+            return InspectResult.Invalid(
+                AppI18n.tf("overlay.store.size_oob", "檔案大小超出安全範圍（64 B – 32 MB）：{size} B", "size" to size),
+            )
         }
 
         val header = ByteArray(HEADER_BYTES)
@@ -134,7 +147,7 @@ object OverlayPackStore {
             var got = 0
             while (got < HEADER_BYTES) {
                 val n = input.read(header, got, HEADER_BYTES - got)
-                if (n <= 0) return InspectResult.Invalid("標頭讀取不完整")
+                if (n <= 0) return InspectResult.Invalid(AppI18n.t("overlay.store.header_short", "標頭讀取不完整"))
                 got += n
             }
             val buf = ByteArray(64 * 1024)
@@ -147,7 +160,7 @@ object OverlayPackStore {
 
         for (i in MAGIC.indices) {
             if (header[i] != MAGIC[i]) {
-                return InspectResult.Invalid("檔案魔術標記錯誤（非 FKDICT01）")
+                return InspectResult.Invalid(AppI18n.t("overlay.store.bad_magic", "檔案魔術標記錯誤（非 FKDICT01）"))
             }
         }
 
@@ -168,26 +181,37 @@ object OverlayPackStore {
         val expectedSha8 = header.copyOfRange(56, 64)
 
         if (formatVersion != FORMAT_VERSION) {
-            return InspectResult.Invalid("不支援的格式版本：$formatVersion")
+            return InspectResult.Invalid(
+                AppI18n.tf("overlay.store.bad_format", "不支援的格式版本：{ver}", "ver" to formatVersion),
+            )
         }
         if (minAbiVersion <= 0 || minAbiVersion > SUPPORTED_MAX_ABI_VERSION) {
-            return InspectResult.Invalid("需求 ABI 版本不相容（需要 v$minAbiVersion，本機支援 <= v$SUPPORTED_MAX_ABI_VERSION）")
+            return InspectResult.Invalid(
+                AppI18n.tf(
+                    "overlay.store.bad_abi",
+                    "需求 ABI 版本不相容（需要 v{need}，本機支援 <= v{max}）",
+                    "need" to minAbiVersion,
+                    "max" to SUPPORTED_MAX_ABI_VERSION,
+                ),
+            )
         }
         if (kind == KIND_JA_KANJI) {
             if (table0Count == 0L || table0Count > 2_000_000L || table1Count == 0L || table1Count > 2_000_000L) {
-                return InspectResult.Invalid("日文詞庫索引筆數異常：t0=$table0Count, t1=$table1Count")
+                return InspectResult.Invalid(
+                    AppI18n.tf("overlay.store.ja_count_bad", "日文詞庫索引筆數異常：t0={t0}, t1={t1}", "t0" to table0Count, "t1" to table1Count),
+                )
             }
             if (table2Count != 0L) {
-                return InspectResult.Invalid("日文詞庫不允許 table2 區段")
+                return InspectResult.Invalid(AppI18n.t("overlay.store.ja_t2", "日文詞庫不允許 table2 區段"))
             }
             if (table0Offset < HEADER_BYTES || table0Offset > size || (size - table0Offset) / 12L < table0Count) {
-                return InspectResult.Invalid("日文詞庫 table0 區段邊界越界")
+                return InspectResult.Invalid(AppI18n.t("overlay.store.ja_t0_oob", "日文詞庫 table0 區段邊界越界"))
             }
             if (table1Offset < HEADER_BYTES || table1Offset > size || (size - table1Offset) / 8L < table1Count) {
-                return InspectResult.Invalid("日文詞庫 table1 區段邊界越界")
+                return InspectResult.Invalid(AppI18n.t("overlay.store.ja_t1_oob", "日文詞庫 table1 區段邊界越界"))
             }
             if (strpoolSize == 0L || strpoolOffset < HEADER_BYTES || strpoolOffset > size || size - strpoolOffset < strpoolSize) {
-                return InspectResult.Invalid("日文詞庫 strpool 區段邊界越界")
+                return InspectResult.Invalid(AppI18n.t("overlay.store.ja_strpool_oob", "日文詞庫 strpool 區段邊界越界"))
             }
             RandomAccessFile(file, "r").use { raf ->
                 raf.channel.use { ch ->
@@ -201,7 +225,9 @@ object OverlayPackStore {
                         val rLen = mapped.getShort(off + 8).toInt() and 0xFFFF
                         val ec = mapped.getShort(off + 10).toInt() and 0xFFFF
                         if (rLen <= 0 || ec <= 0 || rOff + rLen > strpoolSize || es + ec > table1Count) {
-                            return InspectResult.Invalid("日文詞庫 table0 偏移或筆數越界（idx=$idx）")
+                            return InspectResult.Invalid(
+                                AppI18n.tf("overlay.store.ja_t0_entry_oob", "日文詞庫 table0 偏移或筆數越界（idx={idx}）", "idx" to idx),
+                            )
                         }
                         val absOff = strpoolOffset.toInt() + rOff.toInt()
                         if (idx > 0) {
@@ -218,7 +244,9 @@ object OverlayPackStore {
                             }
                             if (cmp == 0) cmp = prevReadingLen - rLen
                             if (cmp >= 0) {
-                                return InspectResult.Invalid("日文詞庫 table0 未依 UTF-8 嚴格遞增排序（idx=$idx）")
+                                return InspectResult.Invalid(
+                                    AppI18n.tf("overlay.store.ja_t0_unsorted", "日文詞庫 table0 未依 UTF-8 嚴格遞增排序（idx={idx}）", "idx" to idx),
+                                )
                             }
                         }
                         prevReadingOff = rOff.toInt()
@@ -229,11 +257,13 @@ object OverlayPackStore {
                         val sOff = mapped.getInt(off).toLong() and 0xFFFFFFFFL
                         val sLen = mapped.getShort(off + 4).toInt() and 0xFFFF
                         if (sLen <= 0 || sOff + sLen > strpoolSize) {
-                            return InspectResult.Invalid("日文詞庫 table1 字串偏移越界（idx=$idx）")
+                            return InspectResult.Invalid(
+                                AppI18n.tf("overlay.store.ja_t1_entry_oob", "日文詞庫 table1 字串偏移越界（idx={idx}）", "idx" to idx),
+                            )
                         }
                     }
                     if (!isValidUtf8Slice(mapped, strpoolOffset.toInt(), strpoolSize.toInt())) {
-                        return InspectResult.Invalid("日文詞庫 strpool 含無效 UTF-8 字節序列")
+                        return InspectResult.Invalid(AppI18n.t("overlay.store.ja_bad_utf8", "日文詞庫 strpool 含無效 UTF-8 字節序列"))
                     }
                 }
             }
@@ -241,22 +271,26 @@ object OverlayPackStore {
             val stride = when (kind) {
                 KIND_TOPIC_PACK, KIND_DICTPATCH -> 20L
                 KIND_NGRAM -> 24L
-                else -> return InspectResult.Invalid("不支援的擴充包種類：kind=$kind（僅允許 4/5/6/7）")
+                else -> return InspectResult.Invalid(
+                    AppI18n.tf("overlay.store.bad_kind", "不支援的擴充包種類：kind={kind}（僅允許 4/5/6/7）", "kind" to kind),
+                )
             }
             if (table0Count == 0L || table0Count > 2_000_000L) {
-                return InspectResult.Invalid("索引筆數異常：$table0Count")
+                return InspectResult.Invalid(
+                    AppI18n.tf("overlay.store.count_bad", "索引筆數異常：{count}", "count" to table0Count),
+                )
             }
             if (table0Offset < HEADER_BYTES || table0Offset > size || (size - table0Offset) / stride < table0Count) {
-                return InspectResult.Invalid("table0 區段邊界越界")
+                return InspectResult.Invalid(AppI18n.t("overlay.store.t0_oob", "table0 區段邊界越界"))
             }
             if (table1Count != 0L || table2Count != 0L) {
-                return InspectResult.Invalid("擴充包不允許額外區段（table1/table2 須為空）")
+                return InspectResult.Invalid(AppI18n.t("overlay.store.extra_sections", "擴充包不允許額外區段（table1/table2 須為空）"))
             }
             if (kind == KIND_NGRAM && (table0Offset % 8L) != 0L) {
-                return InspectResult.Invalid("NgramTable table0 偏移未達 8-byte 對齊")
+                return InspectResult.Invalid(AppI18n.t("overlay.store.ngram_align", "NgramTable table0 偏移未達 8-byte 對齊"))
             }
             if (strpoolSize > 0L && (strpoolOffset < HEADER_BYTES || strpoolOffset > size || size - strpoolOffset < strpoolSize)) {
-                return InspectResult.Invalid("strpool 區段邊界越界")
+                return InspectResult.Invalid(AppI18n.t("overlay.store.strpool_oob", "strpool 區段邊界越界"))
             }
 
             // Validate entry sort order, action enum, and string bounds matching C++ bind() invariants.
@@ -265,7 +299,7 @@ object OverlayPackStore {
                 while (skipRem > 0L) {
                     val skipped = input.skip(skipRem)
                     if (skipped <= 0L) {
-                        if (input.read() < 0) return InspectResult.Invalid("table0 讀取失敗")
+                        if (input.read() < 0) return InspectResult.Invalid(AppI18n.t("overlay.store.t0_read_fail", "table0 讀取失敗"))
                         skipRem -= 1L
                     } else {
                         skipRem -= skipped
@@ -279,7 +313,7 @@ object OverlayPackStore {
                     var got = 0
                     while (got < rowBuf.size) {
                         val n = input.read(rowBuf, got, rowBuf.size - got)
-                        if (n <= 0) return InspectResult.Invalid("table0 資料截斷")
+                        if (n <= 0) return InspectResult.Invalid(AppI18n.t("overlay.store.t0_truncated", "table0 資料截斷"))
                         got += n
                     }
                     rowBb.position(0)
@@ -287,7 +321,7 @@ object OverlayPackStore {
                         val ph = rowBb.long.toULong()
                         val ch = rowBb.long.toULong()
                         if (idx > 0L && (ph < prevHash || (ph == prevHash && ch <= prevCur))) {
-                            return InspectResult.Invalid("NgramTable 未嚴格遞增或含重複邊")
+                            return InspectResult.Invalid(AppI18n.t("overlay.store.ngram_unsorted", "NgramTable 未嚴格遞增或含重複邊"))
                         }
                         prevHash = ph
                         prevCur = ch
@@ -298,13 +332,15 @@ object OverlayPackStore {
                         rowBb.short // score_delta_x100
                         val action = rowBb.get().toInt() and 0xFF
                         if (idx > 0L && kh < prevHash) {
-                            return InspectResult.Invalid("擴充包索引未依 key_hash 排序")
+                            return InspectResult.Invalid(AppI18n.t("overlay.store.unsorted", "擴充包索引未依 key_hash 排序"))
                         }
                         if (textOff + textLen > strpoolSize) {
-                            return InspectResult.Invalid("擴充包文字偏移超出 strpool 邊界")
+                            return InspectResult.Invalid(AppI18n.t("overlay.store.text_oob", "擴充包文字偏移超出 strpool 邊界"))
                         }
                         if (action > 2) {
-                            return InspectResult.Invalid("擴充包包含未知 action=$action")
+                            return InspectResult.Invalid(
+                                AppI18n.tf("overlay.store.bad_action", "擴充包包含未知 action={action}", "action" to action),
+                            )
                         }
                         prevHash = kh
                     }
@@ -314,7 +350,7 @@ object OverlayPackStore {
 
         val actualSha8 = digest.digest().copyOfRange(0, 8)
         if (!actualSha8.contentEquals(expectedSha8)) {
-            return InspectResult.Invalid("payload_sha256[8] 完整性驗證失敗（檔案可能已損毀或遭竄改）")
+            return InspectResult.Invalid(AppI18n.t("overlay.store.sha256_mismatch", "payload_sha256[8] 完整性驗證失敗（檔案可能已損毀或遭竄改）"))
         }
 
         return InspectResult.Valid(
@@ -387,7 +423,7 @@ object OverlayPackStore {
         sourceFile: File,
         topicId: String = "",
         sourceUrl: String = "local-import",
-        licenseLabel: String = "本機匯入（請確認為寬鬆商用授權）",
+        licenseLabel: String = AppI18n.t("overlay.license.default", "本機匯入（請確認為寬鬆商用授權）"),
         blake3Hex512: String = "",
         sha512Hex: String = "",
         preInspected: FkDictInfo? = null,
@@ -397,9 +433,9 @@ object OverlayPackStore {
             is InspectResult.Valid -> inspected.info
         }
         val targetName = targetNameForPack(info.kind, topicId)
-            ?: return InstallOutcome(false, message = "不支援的擴充包種類")
+            ?: return InstallOutcome(false, message = AppI18n.t("overlay.store.unsupported_kind", "不支援的擴充包種類"))
         if (!isAllowedTargetName(targetName)) {
-            return InstallOutcome(false, message = "目標檔名不合法")
+            return InstallOutcome(false, message = AppI18n.t("overlay.store.bad_filename", "目標檔名不合法"))
         }
 
         return synchronized(storeLock) {
@@ -413,7 +449,10 @@ object OverlayPackStore {
                     f.isFile && f.name.startsWith(TOPIC_PREFIX) && f.name.endsWith(FKDICT_SUFFIX)
                 }
                 if (!targetExists && existingTopics >= MAX_TOPIC_PACKS) {
-                    return@synchronized InstallOutcome(false, message = "主題詞包已達上限（最多 $MAX_TOPIC_PACKS 個），請先移除舊詞包。")
+                    return@synchronized InstallOutcome(
+                        false,
+                        message = AppI18n.tf("overlay.store.topic_limit", "主題詞包已達上限（最多 {max} 個），請先移除舊詞包。", "max" to MAX_TOPIC_PACKS),
+                    )
                 }
             }
 
@@ -479,7 +518,16 @@ object OverlayPackStore {
                 writeAtomicText(metaFile, metaText)
                 runCatching { if (savedOldPrev.exists()) savedOldPrev.delete() }
                 runCatching { if (savedOldPrevMeta.exists()) savedOldPrevMeta.delete() }
-                InstallOutcome(true, targetName, "已驗證並掛載 ${info.kindLabel}（${info.entryCount} 筆）")
+                InstallOutcome(
+                    true,
+                    targetName,
+                    AppI18n.tf(
+                        "overlay.store.installed",
+                        "已驗證並掛載 {kind}（{count} 筆）",
+                        "kind" to info.localizedKindLabel(),
+                        "count" to info.entryCount,
+                    ),
+                )
             } catch (t: Throwable) {
                 runCatching { stagingFile.delete() }
                 if (movedTargetToPrev && prevFile.isFile) {
@@ -506,7 +554,10 @@ object OverlayPackStore {
                         }
                     }
                 }
-                InstallOutcome(false, message = "安裝失敗：${t.message ?: t.javaClass.simpleName}")
+                InstallOutcome(
+                    false,
+                    message = AppI18n.tf("overlay.store.install_failed", "安裝失敗：{msg}", "msg" to (t.message ?: t.javaClass.simpleName)),
+                )
             }
         }
     }
@@ -542,7 +593,7 @@ object OverlayPackStore {
                     blake3PrefixHex = meta?.get("blake3PrefixHex") as? String ?: "",
                     sha512PrefixHex = meta?.get("sha512PrefixHex") as? String ?: "",
                     sourceUrl = meta?.get("sourceUrl") as? String ?: "",
-                    licenseLabel = meta?.get("licenseLabel") as? String ?: "未標註",
+                    licenseLabel = meta?.get("licenseLabel") as? String ?: AppI18n.t("overlay.license.unknown", "未標註"),
                     installedAtMs = (meta?.get("installedAtMs") as? Long) ?: file.lastModified(),
                     hasPrevious = File(prevDir, "${file.name}.prev").isFile,
                 )

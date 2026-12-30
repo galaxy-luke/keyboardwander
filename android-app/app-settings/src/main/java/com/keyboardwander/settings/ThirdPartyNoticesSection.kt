@@ -11,6 +11,7 @@ import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.ImeThemePalette
 import java.util.concurrent.Executor
 
@@ -46,7 +47,7 @@ class ThirdPartyNoticesSection(
     fun buildInto(parent: LinearLayout) {
         container = parent
         val loadingTv = TextView(activity).apply {
-            text = "展開後自動載入內建授權全文…"
+            text = AppI18n.t("notices.loading", "展開後自動載入內建授權全文…")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setPadding(0, dp(4f), 0, dp(4f))
         }
@@ -62,7 +63,7 @@ class ThirdPartyNoticesSection(
         ioExecutor.execute {
             val raw = runCatching {
                 activity.assets.open(ASSET_PATH).bufferedReader(Charsets.UTF_8).use { it.readText() }
-            }.getOrDefault("無法載入內建授權聲明檔（$ASSET_PATH）。")
+            }.getOrDefault(AppI18n.tf("notices.load_fail", "無法載入內建授權聲明檔（{path}）。", "path" to ASSET_PATH))
             cachedRawText = raw
             val parsed = parseNotices(raw)
             mainHandler.post {
@@ -81,7 +82,7 @@ class ThirdPartyNoticesSection(
         }.getOrDefault("v1.0")
 
         val metaTv = TextView(activity).apply {
-            text = "鍵盤漫遊 Keyboard-Wander · ${activity.packageName} · $versionLabel"
+            text = AppI18n.tf("notices.meta", "鍵盤漫遊 Keyboard-Wander · {pkg} · {ver}", "pkg" to activity.packageName, "ver" to versionLabel)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(0, 0, 0, dp(6f))
@@ -91,7 +92,7 @@ class ThirdPartyNoticesSection(
         parent.addView(metaTv)
 
         val introTv = TextView(activity).apply {
-            text = "本軟體整合以下第三方開源專案與軟體開發套件（SDK），其版權歸屬與授權條款全文已隨本 App 離線內建。點擊各項目可檢視完整版權宣告與原始授權全文："
+            text = AppI18n.t("notices.intro", "本軟體整合以下第三方開源專案與軟體開發套件（SDK），其版權歸屬與授權條款全文已隨本 App 離線內建。點擊各項目可檢視完整版權宣告與原始授權全文：")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setLineSpacing(dp(2f).toFloat(), 1f)
             setPadding(0, 0, 0, dp(10f))
@@ -128,7 +129,7 @@ class ThirdPartyNoticesSection(
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
             val chevronTv = TextView(activity).apply {
-                text = "全文 ▸"
+                text = AppI18n.t("notices.full_text_btn", "全文 ▸")
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 typeface = Typeface.DEFAULT_BOLD
                 setPadding(dp(8f), 0, 0, 0)
@@ -161,7 +162,7 @@ class ThirdPartyNoticesSection(
         }
 
         val fullDocBtn = TextView(activity).apply {
-            text = "檢視完整合併授權檔（THIRD-PARTY-NOTICES.txt）"
+            text = AppI18n.t("notices.view_merged", "檢視完整合併授權檔（THIRD-PARTY-NOTICES.txt）")
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
@@ -195,11 +196,11 @@ class ThirdPartyNoticesSection(
     }
 
     private fun buildEntryFullText(e: NoticeEntry): String = buildString {
-        appendLine("元件名稱：${e.component}")
-        appendLine("授權條款：${e.license}")
-        appendLine("版權宣告：${e.copyright}")
+        appendLine(AppI18n.tf("notices.fld_component", "元件名稱：{val}", "val" to e.component))
+        appendLine(AppI18n.tf("notices.fld_license", "授權條款：{val}", "val" to e.license))
+        appendLine(AppI18n.tf("notices.fld_copyright", "版權宣告：{val}", "val" to e.copyright))
         if (e.homepage.isNotBlank()) {
-            appendLine("專案來源：${e.homepage}")
+            appendLine(AppI18n.tf("notices.fld_homepage", "專案來源：{val}", "val" to e.homepage))
         }
         appendLine()
         appendLine(BODY_SEP)
@@ -221,7 +222,7 @@ class ThirdPartyNoticesSection(
         AlertDialog.Builder(activity)
             .setTitle(title)
             .setView(scroll)
-            .setPositiveButton("關閉", null)
+            .setPositiveButton(AppI18n.t("common.close", "關閉"), null)
             .show()
     }
 

@@ -86,6 +86,7 @@ def extract_all_keys() -> tuple[dict[str, str], list[str]]:
     allowed_dynamic_prefixes = (
         "theme.name.", "theme.cat.", "ext.name.", "ext.desc.", "ext.cap.",
         "tx.name.", "tx.short.", "flick.", "basic.tier.", "voice.cap.",
+        "voice.punct.", "voice.pack.",
     )
     for kt in sorted(ANDROID_DIR.rglob("*.kt")):
         parts = kt.parts
@@ -179,7 +180,306 @@ def extract_all_keys() -> tuple[dict[str, str], list[str]]:
     else:
         conflicts.append("failed to parse VOICE_CAPSULE_COLOR_NAMES in KeyboardWanderPrefs.kt")
 
+    # 8. VoiceSpokenPunctuationEngine.BUILTIN_SPECS (voice.punct.<bit>)
+    punct_consts: dict[str, int] = {}
+    for m in re.finditer(r"const val (VOICE_PUNCT_[A-Z_]+)\s*=\s*1\s+shl\s+(\d+)", prefs_text):
+        punct_consts[m.group(1)] = 1 << int(m.group(2))
+    vp_kt = ANDROID_DIR / "ipc-contract" / "src" / "main" / "java" / "com" / "keyboardwander" / "ipc" / "VoiceSpokenPunctuationEngine.kt"
+    vp_text = vp_kt.read_text(encoding="utf-8")
+    vp_blk = re.search(r"val BUILTIN_SPECS\s*:\s*List<BuiltinSpec>\s*=\s*listOf\((.*?)\n\s*\)", vp_text, re.DOTALL)
+    if vp_blk:
+        for m in re.finditer(
+            r'BuiltinSpec\(\s*bit\s*=\s*KeyboardWanderPrefs\.(VOICE_PUNCT_[A-Z_]+)\s*,\s*label\s*=\s*"((?:\\.|[^"\\])*)"',
+            vp_blk.group(1),
+        ):
+            cname, lbl = m.group(1), unescape_kt(m.group(2))
+            if cname in punct_consts:
+                record(f"voice.punct.{punct_consts[cname]}", lbl, "VoiceSpokenPunctuationEngine.kt")
+            else:
+                conflicts.append(f"unknown VOICE_PUNCT constant '{cname}' in VoiceSpokenPunctuationEngine.kt")
+    else:
+        conflicts.append("failed to parse BUILTIN_SPECS in VoiceSpokenPunctuationEngine.kt")
+
+    # 9. VoiceModelDownloader.Pack (voice.pack.<id>.{name,tier,license,adv})
+    vmd_kt = ANDROID_DIR / "app-settings" / "src" / "main" / "java" / "com" / "keyboardwander" / "settings" / "VoiceModelDownloader.kt"
+    vmd_text = vmd_kt.read_text(encoding="utf-8")
+    vmd_blk = re.search(r"enum class Pack\([^)]*\)\s*\{(.*?)\n\s*;", vmd_text, re.DOTALL)
+    if vmd_blk:
+        pack_re = re.compile(
+            r'id\s*=\s*"([^"]+)".*?'
+            r'displayName\s*=\s*"((?:\\.|[^"\\])*)".*?'
+            r'tierLabel\s*=\s*"((?:\\.|[^"\\])*)".*?'
+            r'licenseLabel\s*=\s*"((?:\\.|[^"\\])*)".*?'
+            r'advantageText\s*=\s*"((?:\\.|[^"\\])*)"',
+            re.DOTALL,
+        )
+        pack_count = 0
+        for m in pack_re.finditer(vmd_blk.group(1)):
+            pid, dname, tlabel, llabel, adv = m.groups()
+            record(f"voice.pack.{pid}.name", unescape_kt(dname), "VoiceModelDownloader.kt")
+            record(f"voice.pack.{pid}.tier", unescape_kt(tlabel), "VoiceModelDownloader.kt")
+            record(f"voice.pack.{pid}.license", unescape_kt(llabel), "VoiceModelDownloader.kt")
+            record(f"voice.pack.{pid}.adv", unescape_kt(adv), "VoiceModelDownloader.kt")
+            pack_count += 1
+        if pack_count == 0:
+            conflicts.append("parsed 0 Pack entries in VoiceModelDownloader.kt")
+    else:
+        conflicts.append("failed to parse enum class Pack in VoiceModelDownloader.kt")
+
     return dict(sorted(keys.items())), conflicts
+
+
+DYNAMIC_KEY_FILES = {"QuickFlickCatalog.kt"}
+DYNAMIC_FALLBACK_FILES = {
+    "ExtLanguageCatalog.kt",
+    "KeyboardWanderPrefs.kt",
+    "QuickFlickCatalog.kt",
+    "ThemeCatalog.kt",
+    "TranslateLanguageCatalog.kt",
+    "VoiceSpokenPunctuationEngine.kt",
+    "VoiceModelDownloader.kt",
+    "BasicSettingsProjection.kt",
+}
+
+CATALOG_PROPERTY_ALLOW_FILES = {
+    "VoiceModelDownloader.kt",
+    "ThemeCatalog.kt",
+    "ImeThemePalette.kt",
+    "ExtLanguageCatalog.kt",
+    "TranslateLanguageCatalog.kt",
+}
+
+HARDCODED_CJK_ALLOW_FILES = {
+    # Dev-only hidden modules
+    "DevTouchLabContract.kt",
+    "DevTouchLabEngine.kt",
+    "DevTouchLabAnalyzer.kt",
+    "DevTouchLabActivity.kt",
+    "DevTouchLabOverlay.kt",
+    "PixelBoardManager.kt",
+    "PixelBoardOverlay.kt",
+    "PixelBoardView.kt",
+    "PixelPackParser.kt",
+    "PixelKeycapRenderer.kt",
+    # Non-UI linguistic data tables & layout keycaps
+    "AppLocaleResolver.kt",
+    "VoiceTranscriptGuard.kt",
+    "OfflinePunctuationSuggester.kt",
+    "AutoDictLearner.kt",
+    "BopomofoRubyLayout.kt",
+    "StrokeInputEngine.kt",
+    "KeySpec.kt",
+    "ZhuyinKeyMap.kt",
+    "ZhuyinSyllable.kt",
+    "PinyinTable.kt",
+    "VoiceSpokenPunctuationEngine.kt",
+    "ExtLanguageCatalog.kt",
+    "TranslateLanguageCatalog.kt",
+    "ThemeCatalog.kt",
+    "ImeThemePalette.kt",
+    "QuickFlickCatalog.kt",
+    "VoiceModelDownloader.kt",
+    "KeyboardWanderPrefs.kt",
+    "InputModeCarouselHelper.kt",
+    "EmojiKaomojiPanelView.kt",
+    "ExternalDictImporter.kt",
+    "SettingsSearchCatalog.kt",
+}
+
+
+def strip_kt_comments_keep_lines(text: str) -> list[str]:
+    """Removes // and /* */ comments outside string literals while preserving line count."""
+    out: list[str] = []
+    i = 0
+    n = len(text)
+    in_str = False
+    in_block = False
+    while i < n:
+        ch = text[i]
+        nxt = text[i + 1] if i + 1 < n else ""
+        if in_block:
+            if ch == "*" and nxt == "/":
+                in_block = False
+                i += 2
+            elif ch == "\n":
+                out.append("\n")
+                i += 1
+            else:
+                i += 1
+        elif in_str:
+            out.append(ch)
+            if ch == "\\" and i + 1 < n:
+                out.append(text[i + 1])
+                i += 2
+            elif ch == '"':
+                in_str = False
+                i += 1
+            else:
+                i += 1
+        else:
+            if ch == "/" and nxt == "/":
+                while i < n and text[i] != "\n":
+                    i += 1
+            elif ch == "/" and nxt == "*":
+                in_block = True
+                i += 2
+            elif ch == '"':
+                in_str = True
+                out.append(ch)
+                i += 1
+            else:
+                out.append(ch)
+                i += 1
+    return "".join(out).splitlines()
+
+
+def run_strict_source_audits() -> list[str]:
+    issues: list[str] = []
+    call_start_re = re.compile(r"AppI18n\.t(?:f)?\s*\(")
+    str_lit_re = re.compile(r'"((?:\\.|[^"\\])*)"')
+
+    # A. Non-literal / concatenation guard on all AppI18n.t / tf calls
+    for kt in sorted(ANDROID_DIR.rglob("*.kt")):
+        parts = kt.parts
+        if "build" in parts or "test" in parts or "androidTest" in parts:
+            continue
+        if "src" not in parts or "main" not in parts:
+            continue
+        text = kt.read_text(encoding="utf-8")
+        for m in call_start_re.finditer(text):
+            pos = m.end()
+            while pos < len(text) and text[pos].isspace():
+                pos += 1
+            km = str_lit_re.match(text, pos)
+            if not km:
+                if kt.name not in DYNAMIC_KEY_FILES:
+                    ln = text.count("\n", 0, m.start()) + 1
+                    issues.append(f"[concat-guard] {kt.name}:{ln}: non-literal i18n key")
+                continue
+            key = km.group(1)
+            pos = km.end()
+            while pos < len(text) and text[pos].isspace():
+                pos += 1
+            if pos >= len(text) or text[pos] != ",":
+                continue
+            pos += 1
+            while pos < len(text) and text[pos].isspace():
+                pos += 1
+            vm = str_lit_re.match(text, pos)
+            if not vm:
+                if kt.name not in DYNAMIC_FALLBACK_FILES:
+                    ln = text.count("\n", 0, m.start()) + 1
+                    issues.append(f"[concat-guard] {kt.name}:{ln}: non-literal fallback for '{key}'")
+                continue
+            pos2 = vm.end()
+            while pos2 < len(text) and text[pos2].isspace():
+                pos2 += 1
+            if pos2 < len(text) and text[pos2] == "+":
+                ln = text.count("\n", 0, m.start()) + 1
+                issues.append(f"[concat-guard] {kt.name}:{ln}: '+' concat on fallback for '{key}'")
+
+    # B. SettingsSearchCatalog.matchText anchor integrity
+    cat_kt = ANDROID_DIR / "app-settings" / "src" / "main" / "java" / "com" / "keyboardwander" / "settings" / "SettingsSearchCatalog.kt"
+    cat_txt = cat_kt.read_text(encoding="utf-8")
+    tag_re = re.compile(r'(?:anchorTag|tag)\s*=\s*"([^"]+)"')
+    found_tags: set[str] = set()
+    for p in (ANDROID_DIR / "app-settings" / "src" / "main").rglob("*.kt"):
+        if p.name == "SettingsSearchCatalog.kt":
+            continue
+        for m in tag_re.finditer(p.read_text(encoding="utf-8")):
+            found_tags.add(m.group(1))
+    anchor_count = 0
+    for m in re.finditer(r'matchText\s*=\s*"([^"]+)"([^\)]*)', cat_txt):
+        if "devOnly = true" in m.group(2):
+            continue
+        anchor_count += 1
+        a = m.group(1)
+        if a not in found_tags:
+            issues.append(f"[anchor] SettingsSearchCatalog matchText '{a}' missing explicit tag/anchorTag in :app-settings")
+    if anchor_count == 0:
+        issues.append("[anchor] parsed 0 non-devOnly matchText anchors in SettingsSearchCatalog.kt")
+
+    # C. Raw catalog property leak check (.displayName / .tierLabel / .advantageText)
+    raw_prop_re = re.compile(r"\.(?:displayName|tierLabel|advantageText)\b")
+    for mod in ("app-settings", "ime"):
+        for p in sorted((ANDROID_DIR / mod / "src" / "main").rglob("*.kt")):
+            if p.name in CATALOG_PROPERTY_ALLOW_FILES:
+                continue
+            for ln, line in enumerate(strip_kt_comments_keep_lines(p.read_text(encoding="utf-8")), start=1):
+                if raw_prop_re.search(line):
+                    issues.append(f"[raw-catalog] {p.name}:{ln}: {line.strip()[:120]}")
+
+    # D. Hardcoded CJK audit across public modules (:ipc-contract, :app-settings, :ime, :offline_ai)
+    # Tight allowlist for canonical internal identifiers, dev-only blocks, keycaps, and field heuristics.
+    allow_line_re = re.compile(
+        r"AppI18n\.t(?:f)?\(|"
+        r'\b(?:anchorTag|tag)\s*=\s*"|'
+        r'CalStep\(|'
+        r'GROUP_(?:ALL|EN|ZH_TW|ZH_CN)\s*(?:=|to\s)|'
+        r'when\s*\((?:raw|groupKey|tag)\)|'
+        r'^\s*"(?:金融銀行|行動支付|加密錢包|密碼管家|安全驗證|金融安全)"\s*->|'
+        r'^\s*"(?:載入中|聆聽中|轉寫中|已暫停|待機)"\s*->|'
+        r'^\s*VoiceContract\.STATE_[A-Z_]+\s*->\s*"(?:載入中|聆聽中|轉寫中|已暫停)"|'
+        r'voiceStateTag\s*[=]|'
+        r'setVoiceStateTag\(|'
+        r'meta\.contains\(|'
+        r'convertText\(modeId,\s*"好"\)|'
+        r'pixel(?:Duration|State)Label|formatPixel|PIXEL_BOARD_DURATION_PERSISTENT|'
+        r'^\s*(?:ms|durationMs)\s*<=\s*0\s*->\s*"(?:播完停 1 秒|停1s關)"|'
+        r'^\s*ms\s*%\s*1000\s*==\s*0\s*->\s*"\$\{ms / 1000\} 秒"|'
+        r'^\s*else\s*->\s*String\.format\(Locale\.US,\s*"%\.1f 秒"|'
+        r'^\s*"(?:persistent|playing)"\s*->|^\s*else\s*->\s*"待機"|'
+        r'^\s*(?:val customTag|sb\.append\("(?:圖包：|繪製效能：))|'
+        r'^\s*return ":px |'
+        r'^\s*(?:LOW|STANDARD|HIGH|LARGE|EXTRA_LARGE|OFF|LIGHT|CRISP|FIRM|TACTILE|MUTE|SYSTEM|SOFT|RED|BROWN|BLUE)\(|'
+        r'^\s*KIND_JA_KANJI\s*->\s*"日文漢字詞庫|'
+        r'^\s*KeyboardWanderPrefs\.DOUBLE_PINYIN_|'
+        r'^\s*TipTier\(|'
+        r'^\s*private var (?:colLabels|leftSideLabel|rightSideLabel)\s*=|'
+        r'KeyCell\("(?:En/中|中/En)"|'
+        r'canvas\.drawText\("(?:中/En|簡)"|"中/En"|'
+        r'makeTextPill\("繁"\)|tradSimpBtn\.text\s*=|langPill\.text\s*=|^\s*text\s*=\s*"ZH 繁"|'
+        r'PrefixRule\(|^\s*return\s+"金融安全"|^\s*"(?:com|io|org|tw|app|keepass2android)\.[^"]+"\s+to\s+"|'
+        r'Casio LCD|點陣|盲打|本機測驗暫存 Log|進階 / 開發者診斷|實體 0 網路庫|adb 推入指令|已複製：\$cmd|'
+        r'像素白板|手感測驗室|開發者模式|'
+        r'^\s*"(?:繁中|簡中)"\s*$'
+    )
+    for mod in ("ipc-contract", "app-settings", "ime", "offline_ai"):
+        for p in sorted((ANDROID_DIR / mod / "src" / "main").rglob("*.kt")):
+            if p.name in HARDCODED_CJK_ALLOW_FILES:
+                continue
+            if p.name.startswith(("DevTouchLab", "PixelBoard")):
+                continue
+            lines = strip_kt_comments_keep_lines(p.read_text(encoding="utf-8"))
+            joined_window_allow = False
+            for ln, line in enumerate(lines, start=1):
+                stripped = line.strip()
+                if stripped.startswith("AppI18n.t(") or stripped.startswith("AppI18n.tf("):
+                    joined_window_allow = True
+                if '"' not in line or not CJK_RE.search(line):
+                    if stripped.endswith(")") or not stripped:
+                        joined_window_allow = False
+                    continue
+                if joined_window_allow or allow_line_re.search(line):
+                    if stripped.endswith(")"):
+                        joined_window_allow = False
+                    continue
+                # Skip multiline AppI18n.t/tf 2nd arg (line immediately after AppI18n.t/tf()
+                prev = lines[ln - 2].strip() if ln >= 2 else ""
+                prev2 = lines[ln - 3].strip() if ln >= 3 else ""
+                if (
+                    "AppI18n.t(" in prev or "AppI18n.tf(" in prev
+                    or ("AppI18n.t(" in prev2 or "AppI18n.tf(" in prev2)
+                ):
+                    continue
+                # Skip LayoutSpec Bopomofo/stroke keycap tables & punctuation sets
+                if p.name == "LayoutSpec.kt" and not re.search(r'label\s*=\s*"[^"]*(?:空白|清除|分段|裝甲|符號|返回|更多|表情|注音|雙拼|全拼|許氏|倚天)', line):
+                    continue
+                if p.name in ("CompactVoiceStripView.kt", "HandwritingPadView.kt") and re.search(r'^\s*(?:listOf|addRightBtn|makeBtn|makeTile|onQuickPunctuation|onQuickLiteralClick)\(', stripped) and len(CJK_RE.findall(line)) <= 1:
+                    continue
+                issues.append(f"[hardcoded-cjk] {mod}/{p.name}:{ln}: {stripped[:130]}")
+
+    return issues
 
 
 def main() -> int:
@@ -190,6 +490,7 @@ def main() -> int:
 
     extracted, conflicts = extract_all_keys()
     errors: list[str] = list(conflicts)
+    errors.extend(run_strict_source_audits())
 
     # Ensure zero dev leaks in extracted public zh-tw source keys
     for k, v in extracted.items():

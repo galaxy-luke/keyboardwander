@@ -51,6 +51,14 @@ object EncryptedUserDb {
         GROUP_ZH_CN to "簡體中文",
     )
 
+    fun localizedGroupLabel(groupKey: String): String = when (groupKey) {
+        GROUP_ALL -> AppI18n.t("vault.lang.all", "所有語言")
+        GROUP_EN -> AppI18n.t("vault.lang.en", "英文")
+        GROUP_ZH_TW -> AppI18n.t("vault.lang.zh_tw", "繁體中文")
+        GROUP_ZH_CN -> AppI18n.t("vault.lang.zh_cn", "簡體中文")
+        else -> groupKey
+    }
+
     const val NS_ZHUYIN = "zh"
     const val NS_PINYIN = "py"
     const val NS_CTX1 = "ctx1"

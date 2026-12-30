@@ -11,6 +11,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.ImeThemePalette
 import com.keyboardwander.ipc.ThemeCatalog
 
@@ -41,6 +42,7 @@ class CompactVoiceStripView(context: Context) : LinearLayout(context) {
     private val nlOrPauseBtn: TextView
     private val bsBtn: TextView
     private val kbBtn: TextView
+    private val spaceBtn: TextView
     private val enterBtn: TextView
     private var enterIsNewlineMode = false
 
@@ -80,7 +82,7 @@ class CompactVoiceStripView(context: Context) : LinearLayout(context) {
         val exBtn = makeBtn("！", 17f) { listener?.onQuickLiteralClick("！") }
         normalKeys.addAll(listOf(commaBtn, periodBtn, qBtn, exBtn))
 
-        nlOrPauseBtn = makeBtn("換行", 14.5f) {
+        nlOrPauseBtn = makeBtn(AppI18n.t("voice.compact.newline", "換行"), 14.5f) {
             if (enterIsNewlineMode) {
                 listener?.onQuickLiteralClick("、")
             } else {
@@ -125,15 +127,15 @@ class CompactVoiceStripView(context: Context) : LinearLayout(context) {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        kbBtn = makeBtn("鍵盤", 14.5f) { listener?.onExpandKeyboardClick() }.apply {
+        kbBtn = makeBtn(AppI18n.t("voice.compact.keyboard", "鍵盤"), 14.5f) { listener?.onExpandKeyboardClick() }.apply {
             setCompoundDrawables(kbIcon, null, null, null)
             compoundDrawablePadding = dp(5f)
             setPadding(dp(8f), 0, dp(8f), 0)
         }
         fnKeys.add(kbBtn)
-        val spaceBtn = makeBtn("空白鍵", 14.5f) { listener?.onQuickSpaceClick() }
+        spaceBtn = makeBtn(AppI18n.t("voice.compact.space", "空白鍵"), 14.5f) { listener?.onQuickSpaceClick() }
         normalKeys.add(spaceBtn)
-        enterBtn = makeBtn("搜尋", 16f) { listener?.onQuickEnterActionClick() }
+        enterBtn = makeBtn(AppI18n.t("voice.compact.enter_search", "搜尋"), 16f) { listener?.onQuickEnterActionClick() }
 
         row2.addView(kbBtn, LayoutParams(0, row2H, 1.75f).apply { marginEnd = gap })
         row2.addView(spaceBtn, LayoutParams(0, row2H, 3.65f).apply { marginEnd = gap })
@@ -193,7 +195,7 @@ class CompactVoiceStripView(context: Context) : LinearLayout(context) {
             }
         } else {
             nlOrPauseBtn.setCompoundDrawables(nlIcon, null, null, null)
-            nlOrPauseBtn.text = "換行"
+            nlOrPauseBtn.text = AppI18n.t("voice.compact.newline", "換行")
             nlOrPauseBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
             nlOrPauseBtn.setTextColor(palette.candPrimaryText)
             nlBg?.apply {
@@ -201,6 +203,12 @@ class CompactVoiceStripView(context: Context) : LinearLayout(context) {
                 cornerRadius = radius
             }
         }
+    }
+
+    fun refreshLocalizedTexts() {
+        kbBtn.text = AppI18n.t("voice.compact.keyboard", "鍵盤")
+        spaceBtn.text = AppI18n.t("voice.compact.space", "空白鍵")
+        refreshNewlineButtonAppearance()
     }
 
     private fun makeBtn(label: String, sp: Float, onClick: () -> Unit): TextView {

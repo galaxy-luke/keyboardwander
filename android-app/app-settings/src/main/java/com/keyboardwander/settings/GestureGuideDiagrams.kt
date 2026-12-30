@@ -9,6 +9,7 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.view.View
+import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.KeyboardWanderPrefs
 import com.keyboardwander.ipc.ImeThemePalette
 import com.keyboardwander.ipc.QuickFlickCatalog
@@ -80,7 +81,7 @@ class FlickCrossPreviewCanvas(context: Context) : View(context) {
                 canvas.drawRoundRect(rect, r, r, centerBgPaint)
                 labelPaint.color = palette.candPrimaryText
                 val ty = rect.centerY() - (labelPaint.descent() + labelPaint.ascent()) * 0.5f
-                canvas.drawText("✕ 取消（預設）", rect.centerX(), ty, labelPaint)
+                canvas.drawText(AppI18n.t("guide.diag.cancel_default", "✕ 取消（預設）"), rect.centerX(), ty, labelPaint)
             } else {
                 chipBgPaint.alpha = if (disabled) 110 else 255
                 canvas.drawRoundRect(rect, r, r, chipBgPaint)
@@ -90,7 +91,11 @@ class FlickCrossPreviewCanvas(context: Context) : View(context) {
                     disabled -> palette.keySubText
                     else -> palette.keyMainText
                 }
-                val txt = if (warnHint && disabled) "$arrow 不建議" else "$arrow ${QuickFlickCatalog.shortLabelFor(actionId)}"
+                val txt = if (warnHint && disabled) {
+                    AppI18n.tf("guide.diag.not_recommended", "{arrow} 不建議", "arrow" to arrow)
+                } else {
+                    "$arrow ${QuickFlickCatalog.shortLabelFor(actionId)}"
+                }
                 val ty = rect.centerY() - (labelPaint.descent() + labelPaint.ascent()) * 0.5f
                 canvas.drawText(txt, rect.centerX(), ty, labelPaint)
             }
@@ -123,7 +128,7 @@ class FlickCrossPreviewCanvas(context: Context) : View(context) {
         canvas.drawText("123 +", rect.centerX(), kyText, labelPaint)
 
         subPaint.color = palette.keySubText
-        canvas.drawText("8 方向皆可自訂（↙ 左下不建議但仍可設定）· 中央固定取消", cx, h - 7f * density, subPaint)
+        canvas.drawText(AppI18n.t("guide.diag.cross_note", "8 方向皆可自訂（↙ 左下不建議但仍可設定）· 中央固定取消"), cx, h - 7f * density, subPaint)
     }
 }
 
@@ -206,7 +211,7 @@ class GestureMiniDiagramView(
                 rect.set(cx - 16f * density, 8f * density, cx + 16f * density, 24f * density)
                 canvas.drawRoundRect(rect, 8f * density, 8f * density, accentPaint)
                 textPaint.color = palette.accentText
-                canvas.drawText("↑ 語音", cx, rect.centerY() + 3.5f * density, textPaint)
+                canvas.drawText(AppI18n.t("guide.diag.up_voice", "↑ 語音"), cx, rect.centerY() + 3.5f * density, textPaint)
 
                 // Side muted chips
                 rect.set(8f * density, 28f * density, 34f * density, 42f * density)
@@ -231,7 +236,7 @@ class GestureMiniDiagramView(
                 canvas.drawRoundRect(rect, 5f * density, 5f * density, accentPaint)
                 textPaint.color = palette.accentText
                 textPaint.textSize = 9.5f * density
-                canvas.drawText("←  空白鍵  →", cx, rect.centerY() + 3.5f * density, textPaint)
+                canvas.drawText(AppI18n.t("guide.diag.space_arrows", "←  空白鍵  →"), cx, rect.centerY() + 3.5f * density, textPaint)
             }
 
             GestureGuideKind.BACKSPACE_SWIPE -> {
@@ -240,7 +245,7 @@ class GestureMiniDiagramView(
                 canvas.drawRoundRect(rect, 5f * density, 5f * density, softAccentPaint)
                 textPaint.color = palette.candPrimaryText
                 textPaint.textSize = 10f * density
-                canvas.drawText("整詞選取", rect.centerX(), rect.centerY() + 3.5f * density, textPaint)
+                canvas.drawText(AppI18n.t("guide.diag.word_select", "整詞選取"), rect.centerX(), rect.centerY() + 3.5f * density, textPaint)
 
                 rect.set(w - 34f * density, 44f * density, w - 8f * density, 64f * density)
                 canvas.drawRoundRect(rect, 5f * density, 5f * density, accentPaint)
@@ -315,11 +320,11 @@ class GestureMiniDiagramView(
                 canvas.drawRoundRect(rect, 6f * density, 6f * density, accentPaint)
                 textPaint.color = palette.accentText
                 textPaint.textSize = 9f * density
-                canvas.drawText("≡ 調高", cx, rect.centerY() + 3f * density, textPaint)
+                canvas.drawText(AppI18n.t("guide.diag.resize_handle", "≡ 調高"), cx, rect.centerY() + 3f * density, textPaint)
 
                 textPaint.color = palette.keyMainText
                 textPaint.textSize = 10.5f * density
-                canvas.drawText("隱身 · 零學習", cx, 44f * density, textPaint)
+                canvas.drawText(AppI18n.t("guide.diag.incognito_note", "隱身 · 零學習"), cx, 44f * density, textPaint)
             }
         }
     }

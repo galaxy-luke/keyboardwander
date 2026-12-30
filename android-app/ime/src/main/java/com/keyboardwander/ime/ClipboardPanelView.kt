@@ -12,6 +12,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.ImeThemePalette
 import com.keyboardwander.ipc.ThemeCatalog
 
@@ -81,12 +82,12 @@ class ClipboardPanelView(context: Context) : LinearLayout(context) {
         backBtn = ImageView(context).apply {
             setImageDrawable(backIcon)
             scaleType = ImageView.ScaleType.CENTER
-            contentDescription = "返回鍵盤"
+            contentDescription = AppI18n.t("clip.back_cd", "返回鍵盤")
             background = GradientDrawable().apply { cornerRadius = dp(8f).toFloat() }
             setOnClickListener { listener?.onClosePanel() }
         }
         headerTitle = TextView(context).apply {
-            text = "裝甲剪貼簿"
+            text = AppI18n.t("clip.title", "裝甲剪貼簿")
             setCompoundDrawables(clipIcon, null, null, null)
             compoundDrawablePadding = dp(5f)
             gravity = Gravity.CENTER_VERTICAL
@@ -97,7 +98,7 @@ class ClipboardPanelView(context: Context) : LinearLayout(context) {
             setPadding(dp(8f), 0, dp(4f), 0)
         }
         clearBtn = TextView(context).apply {
-            text = "清空暫存"
+            text = AppI18n.t("clip.btn_clear", "清空暫存")
             setCompoundDrawables(trashIcon, null, null, null)
             compoundDrawablePadding = dp(4f)
             gravity = Gravity.CENTER
@@ -110,7 +111,7 @@ class ClipboardPanelView(context: Context) : LinearLayout(context) {
         settingsBtn = ImageView(context).apply {
             setImageDrawable(settingsIcon)
             scaleType = ImageView.ScaleType.CENTER
-            contentDescription = "管理釘選與剪貼簿設定"
+            contentDescription = AppI18n.t("clip.settings_cd", "管理釘選與剪貼簿設定")
             background = GradientDrawable().apply { cornerRadius = dp(8f).toFloat() }
             setOnClickListener { listener?.onManagePinnedInSettings() }
         }
@@ -131,9 +132,9 @@ class ClipboardPanelView(context: Context) : LinearLayout(context) {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        tabAllBtn = makeFilterPill("全部") { setTab(FilterTab.ALL) }
-        tabPinnedBtn = makeFilterPill("已釘選") { setTab(FilterTab.PINNED) }
-        tabRecentBtn = makeFilterPill("最近複製") { setTab(FilterTab.RECENT) }
+        tabAllBtn = makeFilterPill(AppI18n.t("vault.ns.all", "全部")) { setTab(FilterTab.ALL) }
+        tabPinnedBtn = makeFilterPill(AppI18n.t("clip.tab_pinned", "已釘選")) { setTab(FilterTab.PINNED) }
+        tabRecentBtn = makeFilterPill(AppI18n.t("clip.tab_recent", "最近複製")) { setTab(FilterTab.RECENT) }
         filterRow.addView(tabAllBtn, LayoutParams(LayoutParams.WRAP_CONTENT, dp(26f)).apply { marginEnd = dp(6f) })
         filterRow.addView(tabPinnedBtn, LayoutParams(LayoutParams.WRAP_CONTENT, dp(26f)).apply { marginEnd = dp(6f) })
         filterRow.addView(tabRecentBtn, LayoutParams(LayoutParams.WRAP_CONTENT, dp(26f)))
@@ -176,9 +177,9 @@ class ClipboardPanelView(context: Context) : LinearLayout(context) {
     private fun styleFilterTabs() {
         val pinnedCount = lastEntries.count { it.isPinned }
         val recentCount = lastEntries.count { !it.isPinned }
-        tabAllBtn.text = "全部 (${lastEntries.size})"
-        tabPinnedBtn.text = "已釘選 ($pinnedCount)"
-        tabRecentBtn.text = "暫存 ($recentCount)"
+        tabAllBtn.text = AppI18n.tf("clip.tab_all_count", "全部 ({count})", "count" to lastEntries.size)
+        tabPinnedBtn.text = AppI18n.tf("clip.tab_pinned_count", "已釘選 ({count})", "count" to pinnedCount)
+        tabRecentBtn.text = AppI18n.tf("clip.tab_recent_count", "暫存 ({count})", "count" to recentCount)
 
         fun style(btn: TextView, selected: Boolean) {
             btn.setTextColor(if (selected) palette.accentText else palette.keySubText)
@@ -216,7 +217,16 @@ class ClipboardPanelView(context: Context) : LinearLayout(context) {
     fun renderEntries(entries: List<ArmoredClipboardManager.ClipEntry>, ttlMinutes: Int) {
         lastEntries = entries
         lastTtlMinutes = ttlMinutes
-        headerTitle.text = "裝甲剪貼簿（暫存 ${ttlMinutes}m 焚毀）"
+        headerTitle.text = AppI18n.tf("clip.title_ttl", "裝甲剪貼簿（暫存 {min}m 焚毀）", "min" to ttlMinutes)
+        styleFilterTabs()
+        renderGrid()
+    }
+
+    fun refreshLocalizedTexts() {
+        backBtn.contentDescription = AppI18n.t("clip.back_cd", "返回鍵盤")
+        clearBtn.text = AppI18n.t("clip.btn_clear", "清空暫存")
+        settingsBtn.contentDescription = AppI18n.t("clip.settings_cd", "管理釘選與剪貼簿設定")
+        headerTitle.text = AppI18n.tf("clip.title_ttl", "裝甲剪貼簿（暫存 {min}m 焚毀）", "min" to lastTtlMinutes)
         styleFilterTabs()
         renderGrid()
     }
@@ -311,11 +321,11 @@ class ClipboardPanelView(context: Context) : LinearLayout(context) {
         }
         val metaTv = TextView(context).apply {
             if (item.isPinned) {
-                text = "已釘選 · AES加密"
+                text = AppI18n.t("clip.badge_pinned", "已釘選 · AES加密")
                 setTextColor(palette.candPrimaryText)
             } else {
                 val remMin = (((item.expiresAtMs - nowMs).coerceAtLeast(0L) + 59_999L) / 60_000L).toInt()
-                text = "暫存 ${remMin}m"
+                text = AppI18n.tf("clip.badge_temp", "暫存 {min}m", "min" to remMin)
                 setTextColor(palette.keySubText)
             }
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
@@ -333,7 +343,11 @@ class ClipboardPanelView(context: Context) : LinearLayout(context) {
         val pinBtn = ImageView(context).apply {
             setImageDrawable(pinIcon)
             scaleType = ImageView.ScaleType.CENTER
-            contentDescription = if (item.isPinned) "取消釘選" else "釘選常駐"
+            contentDescription = if (item.isPinned) {
+                AppI18n.t("clip.unpin_cd", "取消釘選")
+            } else {
+                AppI18n.t("clip.pin_cd", "釘選常駐")
+            }
             setPadding(dp(4f), dp(2f), dp(4f), dp(2f))
             setOnClickListener { listener?.onTogglePin(item.text, item.isPinned) }
         }
@@ -342,7 +356,7 @@ class ClipboardPanelView(context: Context) : LinearLayout(context) {
         val delBtn = ImageView(context).apply {
             setImageDrawable(delIcon)
             scaleType = ImageView.ScaleType.CENTER
-            contentDescription = "刪除此則"
+            contentDescription = AppI18n.t("clip.delete_cd", "刪除此則")
             setPadding(dp(4f), dp(2f), dp(2f), dp(2f))
             setOnClickListener { listener?.onDeleteItem(item) }
         }
@@ -372,7 +386,7 @@ class ClipboardPanelView(context: Context) : LinearLayout(context) {
     private fun renderEmptyTipCards() {
         val gap = dp(6f)
         val banner = TextView(context).apply {
-            text = "教學卡片（目前無剪貼簿內容，非實際紀錄）"
+            text = AppI18n.t("clip.tip_banner", "教學卡片（目前無剪貼簿內容，非實際紀錄）")
             setTextColor(palette.keyMainText)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             typeface = Typeface.DEFAULT_BOLD
@@ -390,7 +404,7 @@ class ClipboardPanelView(context: Context) : LinearLayout(context) {
             }
             addView(
                 TextView(context).apply {
-                    text = "教學卡片 · $tag"
+                    text = AppI18n.tf("clip.tip_prefix", "教學卡片 · {tag}", "tag" to tag)
                     setTextColor(palette.accentBg)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                     typeface = Typeface.DEFAULT_BOLD
@@ -409,11 +423,17 @@ class ClipboardPanelView(context: Context) : LinearLayout(context) {
         val row = LinearLayout(context).apply {
             orientation = HORIZONTAL
             addView(
-                makeTipCard("純記憶體防洩漏", "複製文字自動顯示於此，自動過濾密碼／卡號，${lastTtlMinutes} 分鐘後自動焚毀。"),
+                makeTipCard(
+                    AppI18n.t("clip.tip1_tag", "純記憶體防洩漏"),
+                    AppI18n.tf("clip.tip1_body", "複製文字自動顯示於此，自動過濾密碼／卡號，{min} 分鐘後自動焚毀。", "min" to lastTtlMinutes),
+                ),
                 LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply { marginEnd = gap / 2 },
             )
             addView(
-                makeTipCard("硬體加密釘選", "點擊卡片釘選圖示（或按右上角齒輪新增）可透過 KeyStore AES-256-GCM 永久保存。"),
+                makeTipCard(
+                    AppI18n.t("clip.tip2_tag", "硬體加密釘選"),
+                    AppI18n.t("clip.tip2_body", "點擊卡片釘選圖示（或按右上角齒輪新增）可透過 KeyStore AES-256-GCM 永久保存。"),
+                ),
                 LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply { marginStart = gap / 2 },
             )
         }

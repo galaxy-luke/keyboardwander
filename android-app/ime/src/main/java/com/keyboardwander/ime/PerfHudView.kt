@@ -16,6 +16,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.widget.TextView
+import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.KeyboardWanderPrefs
 import org.json.JSONObject
 import java.io.File
@@ -74,10 +75,19 @@ class PerfHudView(context: Context) : TextView(context) {
         internal const val DIRTY_HIGH_MB = 120.0
 
         internal fun voiceEngineShortLabel(mode: Int): String = when (mode) {
-            KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC -> "中階"
-            KeyboardWanderPrefs.VOICE_FIRERED_CTC -> "旗艦"
+            KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC -> AppI18n.t("hud.voice.eng_mid", "中階")
+            KeyboardWanderPrefs.VOICE_FIRERED_CTC -> AppI18n.t("hud.voice.eng_flagship", "旗艦")
             KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM -> "Google"
-            else -> "語音"
+            else -> AppI18n.t("hud.voice.eng_default", "語音")
+        }
+
+        internal fun localizedVoiceState(tag: String): String = when (tag) {
+            "載入中" -> AppI18n.t("hud.voice.loading", "載入中")
+            "聆聽中" -> AppI18n.t("hud.voice.listening", "聆聽中")
+            "轉寫中" -> AppI18n.t("hud.voice.transcribing", "轉寫中")
+            "已暫停" -> AppI18n.t("hud.voice.paused", "已暫停")
+            "待機" -> AppI18n.t("hud.voice.idle", "待機")
+            else -> tag
         }
 
         internal fun formatPixelDurationShort(durationMs: Int): String = when {
@@ -129,14 +139,14 @@ class PerfHudView(context: Context) : TextView(context) {
                 cpuPct,
             )
             val line2 = if (!hasVoiceDiag) {
-                ":ai 語音:$voiceStateTag │ 尚無離線語音數據"
+                ":ai ${AppI18n.t("hud.voice.eng_default", "語音")}:${localizedVoiceState(voiceStateTag)} │ ${AppI18n.t("hud.voice.no_data", "尚無離線語音數據")}"
             } else {
                 val eng = voiceEngineShortLabel(voiceEngineMode)
                 val idleUnloaded = voiceUnloaded && voiceStateTag == "待機"
                 val displayState = when {
-                    idleUnloaded && !voiceProcessAlive -> "已釋放"
-                    idleUnloaded -> "已卸載"
-                    else -> voiceStateTag
+                    idleUnloaded && !voiceProcessAlive -> AppI18n.t("hud.voice.released", "已釋放")
+                    idleUnloaded -> AppI18n.t("hud.voice.unloaded", "已卸載")
+                    else -> localizedVoiceState(voiceStateTag)
                 }
                 val sb = StringBuilder(64)
                 sb.append(":ai ").append(eng).append('·').append(displayState)
@@ -148,7 +158,7 @@ class PerfHudView(context: Context) : TextView(context) {
                     sb.append(String.format(Locale.US, " │ PSS %.0fM(D %.0fM)", vPssM, vDirtyM))
                 }
                 if (voiceErrorCode.isNotBlank() && !voiceErrorCode.equals("NONE", ignoreCase = true)) {
-                    sb.append(" │ 異常[").append(voiceErrorCode).append(']')
+                    sb.append(" │ ").append(AppI18n.t("hud.voice.error_prefix", "異常")).append('[').append(voiceErrorCode).append(']')
                 } else if (voiceTtftMs > 0L) {
                     sb.append(String.format(Locale.US, " │ %dms %.2f×", voiceTtftMs, voiceRtfX100 / 100.0))
                 }
@@ -233,6 +243,11 @@ class PerfHudView(context: Context) : TextView(context) {
     fun refreshIfMonitoring() {
         if (!monitoring) return
         bgHandler?.post { sampleOnBackgroundThread(forcePersist = false) }
+    }
+
+    fun refreshLocalizedTexts() {
+        lastFormatted = ""
+        refreshIfMonitoring()
     }
 
     fun buildImeRuntimeDiagJson(): String = JSONObject().apply {

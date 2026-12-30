@@ -12,6 +12,7 @@ import android.view.View
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.KeyboardWanderPrefs
 import com.keyboardwander.ipc.ImeThemePalette
 
@@ -23,6 +24,7 @@ object InputModeCarouselHelper {
 
     data class ModeCardSpec(
         val modeId: Int,
+        val key: String,
         val title: String,
         val tag: String,
         val desc: String,
@@ -31,47 +33,84 @@ object InputModeCarouselHelper {
     private val CARDS = listOf(
         ModeCardSpec(
             modeId = KeyboardWanderPrefs.ZH_MODE_DAQIAN_41,
+            key = "daqian41",
             title = "標準大千 41 鍵注音",
             tag = "台灣標準",
             desc = "4×10 完整注音對齊格線，支援整句選字與首碼聲母簡拼。",
         ),
         ModeCardSpec(
             modeId = KeyboardWanderPrefs.ZH_MODE_ZHUYIN_ETEN26,
+            key = "eten26",
             title = "倚天 26 鍵注音",
             tag = "諧音大鍵",
             desc = "僅用 26 顆大鍵帽（B=ㄅ、P=ㄆ），手機單手極速防誤觸。",
         ),
         ModeCardSpec(
             modeId = KeyboardWanderPrefs.ZH_MODE_ZHUYIN_HSU26,
+            key = "hsu26",
             title = "許氏 26 鍵注音",
             tag = "自然鍵位",
             desc = "自然輸入法經典 26 鍵，依指頻最佳化，雙手交替更流暢。",
         ),
         ModeCardSpec(
             modeId = KeyboardWanderPrefs.ZH_MODE_ZHUYIN_3X4,
+            key = "zy3x4",
             title = "注音 3×4 九宮格",
             tag = "單手大鍵",
             desc = "超大防誤觸鍵帽，左右滑動直選聲韻或連點快速輪換。",
         ),
         ModeCardSpec(
             modeId = KeyboardWanderPrefs.ZH_MODE_STROKE,
+            key = "stroke",
             title = "五筆畫輸入法",
             tag = "免背讀音",
             desc = "一 丨 丿 丶 ┐ ＋ 通配鍵，不會注音或拼音也能輕鬆輸入。",
         ),
         ModeCardSpec(
             modeId = KeyboardWanderPrefs.ZH_MODE_PINYIN_FULL,
+            key = "py_full",
             title = "漢語全拼 26 鍵",
             tag = "純 MIT 詞庫",
             desc = "整句智能切分、聲母簡拼（tw→台灣）、中英混打與模糊音。",
         ),
         ModeCardSpec(
             modeId = KeyboardWanderPrefs.ZH_MODE_PINYIN_DOUBLE,
+            key = "py_double",
             title = "雙拼 26 鍵",
             tag = "兩鍵極速",
             desc = "支援小鶴／自然碼／微軟／國標，鍵帽右下自動提示韻母。",
         ),
     )
+
+    private fun cardTitle(spec: ModeCardSpec): String = when (spec.key) {
+        "daqian41" -> AppI18n.t("modecard.daqian41.title", "標準大千 41 鍵注音")
+        "eten26" -> AppI18n.t("modecard.eten26.title", "倚天 26 鍵注音")
+        "hsu26" -> AppI18n.t("modecard.hsu26.title", "許氏 26 鍵注音")
+        "zy3x4" -> AppI18n.t("modecard.zy3x4.title", "注音 3×4 九宮格")
+        "stroke" -> AppI18n.t("modecard.stroke.title", "五筆畫輸入法")
+        "py_full" -> AppI18n.t("modecard.py_full.title", "漢語全拼 26 鍵")
+        else -> AppI18n.t("modecard.py_double.title", "雙拼 26 鍵")
+    }
+
+    private fun cardTag(spec: ModeCardSpec): String = when (spec.key) {
+        "daqian41" -> AppI18n.t("modecard.daqian41.tag", "台灣標準")
+        "eten26" -> AppI18n.t("modecard.eten26.tag", "諧音大鍵")
+        "hsu26" -> AppI18n.t("modecard.hsu26.tag", "自然鍵位")
+        "zy3x4" -> AppI18n.t("modecard.zy3x4.tag", "單手大鍵")
+        "stroke" -> AppI18n.t("modecard.stroke.tag", "免背讀音")
+        "py_full" -> AppI18n.t("modecard.py_full.tag", "純 MIT 詞庫")
+        else -> AppI18n.t("modecard.py_double.tag", "兩鍵極速")
+    }
+
+    private fun cardDesc(spec: ModeCardSpec): String = when (spec.key) {
+        "daqian41" -> AppI18n.t("modecard.daqian41.desc", "4×10 完整注音對齊格線，支援整句選字與首碼聲母簡拼。")
+        "eten26" -> AppI18n.t("modecard.eten26.desc", "僅用 26 顆大鍵帽（B=ㄅ、P=ㄆ），手機單手極速防誤觸。")
+        "hsu26" -> AppI18n.t("modecard.hsu26.desc", "自然輸入法經典 26 鍵，依指頻最佳化，雙手交替更流暢。")
+        "zy3x4" -> AppI18n.t("modecard.zy3x4.desc", "超大防誤觸鍵帽，左右滑動直選聲韻或連點快速輪換。")
+        "stroke" -> AppI18n.t("modecard.stroke.desc", "一 丨 丿 丶 ┐ ＋ 通配鍵，不會注音或拼音也能輕鬆輸入。")
+        "py_full" -> AppI18n.t("modecard.py_full.desc", "整句智能切分、聲母簡拼（tw→台灣）、中英混打與模糊音。")
+        else -> AppI18n.t("modecard.py_double.desc", "支援小鶴／自然碼／微軟／國標，鍵帽右下自動提示韻母。")
+    }
 
     fun buildInto(
         context: Context,
@@ -85,7 +124,7 @@ object InputModeCarouselHelper {
             TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, context.resources.displayMetrics).toInt()
 
         val hintTv = TextView(context).apply {
-            text = "左右滑動瀏覽各輸入法配置，點選卡片下方 [啟用] 立即切換"
+            text = AppI18n.t("modecard.hint", "左右滑動瀏覽各輸入法配置，點選卡片下方 [啟用] 立即切換")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setPadding(0, dp(2f), 0, dp(8f))
         }
@@ -113,7 +152,11 @@ object InputModeCarouselHelper {
                     setColor(if (active) p.candPrimaryBg else p.appBg)
                     setStroke(if (active) dp(2f) else dp(1f), if (active) p.accentBg else p.appBorder)
                 }
-                btn.text = if (active) "已啟用" else "啟用"
+                btn.text = if (active) {
+                    AppI18n.t("common.enabled", "已啟用")
+                } else {
+                    AppI18n.t("common.enable", "啟用")
+                }
                 btn.setTextColor(if (active) p.candPrimaryText else p.accentText)
                 (btn.background as? GradientDrawable)?.apply {
                     setColor(if (active) p.appSurface else p.accentBg)
@@ -144,13 +187,13 @@ object InputModeCarouselHelper {
                 gravity = Gravity.CENTER_VERTICAL
             }
             val titleTv = TextView(context).apply {
-                text = spec.title
+                text = cardTitle(spec)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                 typeface = Typeface.DEFAULT_BOLD
                 maxLines = 1
             }
             val tagTv = TextView(context).apply {
-                text = spec.tag
+                text = cardTag(spec)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
                 typeface = Typeface.DEFAULT_BOLD
                 setPadding(dp(6f), dp(2f), dp(6f), dp(2f))
@@ -167,7 +210,7 @@ object InputModeCarouselHelper {
             previewViews.add(diagram)
 
             val descTv = TextView(context).apply {
-                text = spec.desc
+                text = cardDesc(spec)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 setLineSpacing(dp(1.5f).toFloat(), 1f)
                 minLines = 2
@@ -177,7 +220,7 @@ object InputModeCarouselHelper {
             descViews.add(descTv)
 
             val actionBtn = TextView(context).apply {
-                text = "啟用"
+                text = AppI18n.t("common.enable", "啟用")
                 gravity = Gravity.CENTER
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                 typeface = Typeface.DEFAULT_BOLD

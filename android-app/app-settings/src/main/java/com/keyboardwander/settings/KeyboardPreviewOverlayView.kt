@@ -11,6 +11,7 @@ import android.graphics.Typeface
 import android.util.TypedValue
 import android.view.MotionEvent
 import android.view.View
+import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.KeyboardWanderPrefs
 import com.keyboardwander.ipc.ImeThemePalette
 import com.keyboardwander.ipc.ThemeCatalog
@@ -156,7 +157,14 @@ class KeyboardPreviewOverlayView(context: Context) : View(context) {
             textPaint.color = palette.keySubText
             val tbTextY = y + headerH * 0.5f - (textPaint.descent() + textPaint.ascent()) * 0.5f
             canvas.drawText(
-                "${palette.displayName}  ·  高度 ${prefs.heightPercent}%  ·  字體 ${prefs.fontScalePercent}%  ·  抬高 ${prefs.bottomOffsetDp}dp",
+                AppI18n.tf(
+                    "preview.toolbar_summary",
+                    "{name}  ·  高度 {h}%  ·  字體 {f}%  ·  抬高 {b}dp",
+                    "name" to ThemeCatalog.localizedName(palette),
+                    "h" to prefs.heightPercent,
+                    "f" to prefs.fontScalePercent,
+                    "b" to prefs.bottomOffsetDp,
+                ),
                 w * 0.5f,
                 tbTextY,
                 textPaint,
@@ -170,7 +178,13 @@ class KeyboardPreviewOverlayView(context: Context) : View(context) {
         canvas.drawRect(0f, y, w, y + candH, candBarPaint)
         val edgeDp = prefs.sideEdgePaddingDp.coerceIn(0, 20)
         val barSidePx = maxOf(dp(6f), dp(2.5f + edgeDp))
-        val candSamples = listOf("繁體", "好", "用", "漫遊", "謝謝")
+        val candSamples = listOf(
+            AppI18n.t("preview.cand.1", "繁體"),
+            AppI18n.t("preview.cand.2", "好"),
+            AppI18n.t("preview.cand.3", "用"),
+            AppI18n.t("preview.cand.4", "漫遊"),
+            AppI18n.t("preview.cand.5", "謝謝"),
+        )
         val hPad = dp((prefs.candidateFontSp * 0.65f).coerceIn(10f, 22f))
         val minCardW = dp((prefs.candidateFontSp * 2.55f).coerceIn(46f, 88f))
         val gap = dp(6f)
@@ -195,6 +209,8 @@ class KeyboardPreviewOverlayView(context: Context) : View(context) {
 
         // 3. Keyboard Body (exact 5 or 6 rows)
         canvas.drawRect(0f, y, w, y + kbH, bgPaint)
+        val spaceSample = AppI18n.t("preview.key.space", "空白 / 一聲")
+        val enterSample = AppI18n.t("preview.key.search", "搜尋")
         val rows = buildList {
             if (prefs.numberRowZhuyin) {
                 add(listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0"))
@@ -203,7 +219,7 @@ class KeyboardPreviewOverlayView(context: Context) : View(context) {
             add(listOf("ㄆ", "ㄊ", "ㄍ", "ㄐ", "ㄔ", "ㄗ", "ㄧ", "ㄛ", "ㄟ", "ㄣ"))
             add(listOf("ㄇ", "ㄋ", "ㄎ", "ㄑ", "ㄕ", "ㄘ", "ㄨ", "ㄜ", "ㄠ", "ㄤ"))
             add(listOf("ㄈ", "ㄌ", "ㄏ", "ㄒ", "ㄖ", "ㄙ", "ㄩ", "ㄝ", "ㄡ", "ㄥ", "⌫"))
-            add(listOf("中/En", "123", "，", "空白 / 一聲", "。", "搜尋"))
+            add(listOf("中/En", "123", "，", spaceSample, "。", enterSample))
         }
         val padLeft = dp(2.5f + edgeDp + prefs.sideMarginLeftDp.coerceIn(0, 90))
         val padRight = dp(2.5f + edgeDp + prefs.sideMarginRightDp.coerceIn(0, 90))
@@ -235,7 +251,7 @@ class KeyboardPreviewOverlayView(context: Context) : View(context) {
                 val kw = unitW * weights[cIdx]
                 rect.set(kx, top, kx + kw, bottom)
                 val isBs = lbl == "⌫"
-                val isEnter = lbl == "搜尋"
+                val isEnter = (rIdx == rows.lastIndex && cIdx == row.lastIndex)
                 val isFn = lbl == "123" || lbl == "中/En"
                 if (!isEnter) {
                     shadowRect.set(rect.left, rect.top + shadowOffsetPx, rect.right, rect.bottom + shadowOffsetPx)
@@ -280,7 +296,12 @@ class KeyboardPreviewOverlayView(context: Context) : View(context) {
             rect.set(dp(4f), y + dp(2f), w - dp(4f), y + spacerH - dp(2f))
             canvas.drawRect(rect, spacerBorderPaint)
             val ty = y + spacerH * 0.5f - (spacerTextPaint.descent() + spacerTextPaint.ascent()) * 0.5f
-            canvas.drawText("底部抬高 ${prefs.bottomOffsetDp} dp（避開系統導覽列）", w * 0.5f, ty, spacerTextPaint)
+            canvas.drawText(
+                AppI18n.tf("preview.bottom_lift", "底部抬高 {dp} dp（避開系統導覽列）", "dp" to prefs.bottomOffsetDp),
+                w * 0.5f,
+                ty,
+                spacerTextPaint,
+            )
         }
     }
 }

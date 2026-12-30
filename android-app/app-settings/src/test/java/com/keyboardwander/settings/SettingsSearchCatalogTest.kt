@@ -326,4 +326,24 @@ class SettingsSearchCatalogTest {
             }
         }
     }
+
+    @Test
+    fun homeGuideLabels_localizeViaAppI18nWithoutDroppingFallback() {
+        try {
+            com.keyboardwander.ipc.AppI18n.installForTest(
+                slug = "en",
+                entries = mapOf(
+                    "search.fab_label" to "Take me",
+                    "search.home_question" to "What do you want to adjust?",
+                    "search.home_hint" to "Tap to jump step by step",
+                ),
+            )
+            assertEquals("Take me", SettingsSearchCatalog.fabLabel())
+            assertEquals("What do you want to adjust?", SettingsSearchCatalog.homeQuestion())
+            assertEquals("Tap to jump step by step", SettingsSearchCatalog.homeHint())
+        } finally {
+            com.keyboardwander.ipc.AppI18n.resetForTest()
+        }
+        assertEquals("帶我去", SettingsSearchCatalog.fabLabel())
+    }
 }

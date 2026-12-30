@@ -182,4 +182,32 @@ class VoiceSpokenPunctuationEngineTest {
         assertEquals("第一行\n\t第二行\\結尾", unescaped)
         assertEquals("第一行↵⇥第二行\\結尾", VoiceSpokenPunctuationEngine.formatOutputForDisplay(unescaped))
     }
+
+    @Test
+    fun localizedLabels_switchUnderEnglishAndResetCleanly() {
+        try {
+            AppI18n.installForTest(
+                slug = "en",
+                entries = mapOf(
+                    "voice.punct.${KeyboardWanderPrefs.VOICE_PUNCT_COMMA}" to "Comma ,",
+                    "voice.punct.${KeyboardWanderPrefs.VOICE_PUNCT_NEWLINE}" to "Newline ↵",
+                    "vault.lang.all" to "All languages",
+                    "vault.lang.zh_tw" to "Traditional Chinese",
+                ),
+            )
+            val commaSpec = VoiceSpokenPunctuationEngine.BUILTIN_SPECS.first {
+                it.bit == KeyboardWanderPrefs.VOICE_PUNCT_COMMA
+            }
+            val newlineSpec = VoiceSpokenPunctuationEngine.BUILTIN_SPECS.first {
+                it.bit == KeyboardWanderPrefs.VOICE_PUNCT_NEWLINE
+            }
+            assertEquals("Comma ,", commaSpec.localizedLabel())
+            assertEquals("Newline ↵", newlineSpec.localizedLabel())
+            assertEquals("All languages", EncryptedUserDb.localizedGroupLabel(EncryptedUserDb.GROUP_ALL))
+            assertEquals("Traditional Chinese", EncryptedUserDb.localizedGroupLabel(EncryptedUserDb.GROUP_ZH_TW))
+        } finally {
+            AppI18n.resetForTest()
+        }
+        assertEquals("所有語言", EncryptedUserDb.localizedGroupLabel(EncryptedUserDb.GROUP_ALL))
+    }
 }

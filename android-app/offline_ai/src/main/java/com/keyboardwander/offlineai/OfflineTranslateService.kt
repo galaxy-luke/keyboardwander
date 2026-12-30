@@ -8,8 +8,10 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.Process
 import android.util.Log
+import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.ITranslateCallback
 import com.keyboardwander.ipc.ITranslateService
+import com.keyboardwander.ipc.KeyboardWanderPrefs
 import com.keyboardwander.ipc.TranslateLanguageCatalog
 import com.google.android.gms.tasks.Task
 import com.google.mlkit.common.model.DownloadConditions
@@ -76,7 +78,19 @@ class OfflineTranslateService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        submitTx { ensureMlKitInit() }
+        submitTx {
+            ensureAppI18n()
+            ensureMlKitInit()
+        }
+    }
+
+    private fun ensureAppI18n() {
+        runCatching {
+            val appLang = KeyboardWanderPrefs.load(this).appUiLang
+            if (!AppI18n.isReadyFor(this, appLang)) {
+                AppI18n.init(applicationContext, appLang)
+            }
+        }
     }
 
     private fun submitTx(onRejected: (() -> Unit)? = null, task: () -> Unit) {
@@ -89,6 +103,7 @@ class OfflineTranslateService : Service() {
                 onRejected?.invoke()
                 return@execute
             }
+            ensureAppI18n()
             task()
         }
     }
@@ -125,7 +140,7 @@ class OfflineTranslateService : Service() {
             .addOnCanceledListener(txExecutor) {
                 mainHandler.removeCallbacks(timeoutRunnable)
                 if (settled.compareAndSet(false, true)) {
-                    onError("作業已取消")
+                    onError(AppI18n.t("ai.common.cancelled", "作業已取消"))
                 }
             }
     }
@@ -179,7 +194,7 @@ class OfflineTranslateService : Service() {
 
     private fun queryDownloadedCodes(onResult: (Set<String>) -> Unit, onFail: (String) -> Unit) {
         if (!ensureMlKitInit()) {
-            onFail(mlKitInitErrorMessage("ML Kit 初始化失敗"))
+            onFail(mlKitInitErrorMessage(AppI18n.t("ai.mlkit.init_failed", "ML Kit 初始化失敗")))
             return
         }
         try {
@@ -188,7 +203,7 @@ class OfflineTranslateService : Service() {
             attachTask(
                 task = task,
                 timeoutMs = QUERY_TIMEOUT_MS,
-                timeoutMessage = "查詢已下載語言逾時，請稍後再試",
+                timeoutMessage = AppI18n.t("ai.tx.query_timeout", "查詢已下載語言逾時，請稍後再試"),
                 onSuccess = { models ->
                     val codes = models.mapNotNull { it.language }.toSet()
                     onResult(codes)
@@ -197,7 +212,7 @@ class OfflineTranslateService : Service() {
             )
         } catch (t: Throwable) {
             Log.e(TAG, "queryDownloadedCodes threw synchronously", t)
-            onFail("查詢已下載語言失敗 (${OfflineAiMlKitBootstrap.formatErrorSummary(t)})")
+            onFail(AppI18n.tf("ai.tx.query_failed", "查詢已下載語言失敗 ({err})", "err" to OfflineAiMlKitBootstrap.formatErrorSummary(t)))
         }
     }
 
@@ -213,7 +228,7 @@ class OfflineTranslateService : Service() {
             if (callback == null) return
             rescheduleIdle()
             submitTx(
-                onRejected = { runCatching { callback.onError(0L, ERR_TRANSLATE_FAILED, "翻譯服務已停止") } },
+                onRejected = { runCatching { callback.onError(0L, ERR_TRANSLATE_FAILED, AppI18n.t("ai.tx.service_stopped", "翻譯服務已停止")) } },
             ) {
                 queryDownloadedCodes(
                     onResult = { codes ->
@@ -233,12 +248,12 @@ class OfflineTranslateService : Service() {
             val src = sourceLang.orEmpty()
             val dst = targetLang.orEmpty()
             if (mapToMlKitLang(src) == null || mapToMlKitLang(dst) == null) {
-                runCatching { callback.onError(0L, ERR_INVALID_LANG, "不支援的語言代碼") }
+                runCatching { callback.onError(0L, ERR_INVALID_LANG, AppI18n.t("ai.tx.unsupported_code", "不支援的語言代碼")) }
                 return
             }
             rescheduleIdle()
             submitTx(
-                onRejected = { runCatching { callback.onError(0L, ERR_TRANSLATE_FAILED, "翻譯服務已停止") } },
+                onRejected = { runCatching { callback.onError(0L, ERR_TRANSLATE_FAILED, AppI18n.t("ai.tx.service_stopped", "翻譯服務已停止")) } },
             ) {
                 queryDownloadedCodes(
                     onResult = { downloaded ->
@@ -260,11 +275,11 @@ class OfflineTranslateService : Service() {
             val code = langCode.orEmpty()
             val mlLang = mapToMlKitLang(code)
             if (mlLang == null) {
-                runCatching { callback?.onError(0L, ERR_INVALID_LANG, "不支援的語言：$code") }
+                runCatching { callback?.onError(0L, ERR_INVALID_LANG, AppI18n.tf("ai.tx.unsupported_lang", "不支援的語言：{code}", "code" to code)) }
                 return
             }
             if (!activeDownloadLangs.add(code)) {
-                runCatching { callback?.onError(0L, ERR_DOWNLOAD_FAILED, "語言包正在下載中，請稍候") }
+                runCatching { callback?.onError(0L, ERR_DOWNLOAD_FAILED, AppI18n.t("ai.tx.download_in_progress", "語言包正在下載中，請稍候")) }
                 return
             }
             activeDownloadCount.incrementAndGet()
@@ -280,13 +295,13 @@ class OfflineTranslateService : Service() {
             submitTx(
                 onRejected = {
                     releaseDownloadSlot()
-                    runCatching { callback?.onError(0L, ERR_DOWNLOAD_FAILED, "翻譯服務已停止") }
+                    runCatching { callback?.onError(0L, ERR_DOWNLOAD_FAILED, AppI18n.t("ai.tx.service_stopped", "翻譯服務已停止")) }
                 },
             ) {
                 if (!ensureMlKitInit()) {
                     releaseDownloadSlot()
                     runCatching {
-                        callback?.onError(0L, ERR_DOWNLOAD_FAILED, mlKitInitErrorMessage("翻譯模組初始化失敗"))
+                        callback?.onError(0L, ERR_DOWNLOAD_FAILED, mlKitInitErrorMessage(AppI18n.t("ai.tx.module_init_failed", "翻譯模組初始化失敗")))
                     }
                     return@submitTx
                 }
@@ -297,11 +312,11 @@ class OfflineTranslateService : Service() {
                     attachTask(
                         task = task,
                         timeoutMs = DOWNLOAD_TIMEOUT_MS,
-                        timeoutMessage = "翻譯包下載逾時，請確認網路後重試",
+                        timeoutMessage = AppI18n.t("ai.tx.download_timeout", "翻譯包下載逾時，請確認網路後重試"),
                         onSuccess = {
                             Log.i(TAG, "Offline translate model downloaded: $code")
                             releaseDownloadSlot()
-                            runCatching { callback?.onDownloadStatus(code, true, "已下載就緒") }
+                            runCatching { callback?.onDownloadStatus(code, true, AppI18n.t("ai.common.downloaded_ready", "已下載就緒")) }
                         },
                         onError = { msg ->
                             Log.e(TAG, "Download failed ($code): $msg")
@@ -328,24 +343,24 @@ class OfflineTranslateService : Service() {
             val code = langCode.orEmpty()
             val mlLang = mapToMlKitLang(code)
             if (mlLang == null) {
-                runCatching { callback?.onError(0L, ERR_INVALID_LANG, "不支援的語言：$code") }
+                runCatching { callback?.onError(0L, ERR_INVALID_LANG, AppI18n.tf("ai.tx.unsupported_lang", "不支援的語言：{code}", "code" to code)) }
                 return
             }
             if (activeDownloadLangs.contains(code)) {
-                runCatching { callback?.onError(0L, ERR_TRANSLATE_FAILED, "語言包下載中，請稍後再刪除") }
+                runCatching { callback?.onError(0L, ERR_TRANSLATE_FAILED, AppI18n.t("ai.tx.delete_while_downloading", "語言包下載中，請稍後再刪除")) }
                 return
             }
             mainHandler.removeCallbacks(idleShutdown)
             submitTx(
                 onRejected = {
                     rescheduleIdle()
-                    runCatching { callback?.onError(0L, ERR_TRANSLATE_FAILED, "翻譯服務已停止") }
+                    runCatching { callback?.onError(0L, ERR_TRANSLATE_FAILED, AppI18n.t("ai.tx.service_stopped", "翻譯服務已停止")) }
                 },
             ) {
                 if (!ensureMlKitInit()) {
                     rescheduleIdle()
                     runCatching {
-                        callback?.onError(0L, ERR_TRANSLATE_FAILED, mlKitInitErrorMessage("翻譯模組初始化失敗"))
+                        callback?.onError(0L, ERR_TRANSLATE_FAILED, mlKitInitErrorMessage(AppI18n.t("ai.tx.module_init_failed", "翻譯模組初始化失敗")))
                     }
                     return@submitTx
                 }
@@ -356,10 +371,10 @@ class OfflineTranslateService : Service() {
                     attachTask(
                         task = task,
                         timeoutMs = DELETE_TIMEOUT_MS,
-                        timeoutMessage = "移除翻譯包逾時，請稍後再試",
+                        timeoutMessage = AppI18n.t("ai.tx.delete_timeout", "移除翻譯包逾時，請稍後再試"),
                         onSuccess = {
                             rescheduleIdle()
-                            runCatching { callback?.onDownloadStatus(code, false, "已移除") }
+                            runCatching { callback?.onDownloadStatus(code, false, AppI18n.t("ai.tx.removed", "已移除")) }
                         },
                         onError = { msg ->
                             rescheduleIdle()
@@ -395,7 +410,7 @@ class OfflineTranslateService : Service() {
             val mlSrc = mapToMlKitLang(src)
             val mlDst = mapToMlKitLang(dst)
             if (mlSrc == null || mlDst == null) {
-                runCatching { callback.onError(requestId, ERR_INVALID_LANG, "不支援的語言配對") }
+                runCatching { callback.onError(requestId, ERR_INVALID_LANG, AppI18n.t("ai.tx.unsupported_pair", "不支援的語言配對")) }
                 return
             }
             if (src == dst) {
@@ -404,7 +419,7 @@ class OfflineTranslateService : Service() {
             }
             rescheduleIdle()
             submitTx(
-                onRejected = { runCatching { callback.onError(requestId, ERR_TRANSLATE_FAILED, "翻譯服務已停止") } },
+                onRejected = { runCatching { callback.onError(requestId, ERR_TRANSLATE_FAILED, AppI18n.t("ai.tx.service_stopped", "翻譯服務已停止")) } },
             ) {
                 queryDownloadedCodes(
                     onResult = { downloaded ->
@@ -446,7 +461,7 @@ class OfflineTranslateService : Service() {
                         attachTask(
                             task = task,
                             timeoutMs = TRANSLATE_TIMEOUT_MS,
-                            timeoutMessage = "離線翻譯逾時，請重試",
+                            timeoutMessage = AppI18n.t("ai.tx.translate_timeout", "離線翻譯逾時，請重試"),
                             onSuccess = { out ->
                                 if (releaseGen.get() == genAtDispatch) {
                                     runCatching { callback.onTranslated(requestId, src, dst, out.orEmpty()) }

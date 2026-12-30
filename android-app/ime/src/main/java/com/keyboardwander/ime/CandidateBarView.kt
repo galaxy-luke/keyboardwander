@@ -26,6 +26,7 @@ import android.view.animation.DecelerateInterpolator
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.ImeThemePalette
 import com.keyboardwander.ipc.ThemeCatalog
 
@@ -352,7 +353,7 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
         trashIcon = VectorIconDrawable(ImeIcon.TRASH, dp(14f), Color.WHITE, strokePx)
 
         trackpadBanner = TextView(context).apply {
-            text = "拖曳手指可移動游標（支援上下左右）"
+            text = AppI18n.t("cand.trackpad_banner", "拖曳手指可移動游標（支援上下左右）")
             gravity = Gravity.CENTER
             setCompoundDrawables(moveIcon, null, null, null)
             compoundDrawablePadding = dp(6f)
@@ -362,7 +363,7 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
         }
 
         clearAllMsg = TextView(context).apply {
-            text = "確定要清空整篇文字？"
+            text = AppI18n.t("cand.clear_all_msg", "確定要清空整篇文字？")
             setCompoundDrawables(warnIcon, null, null, null)
             compoundDrawablePadding = dp(6f)
             gravity = Gravity.CENTER_VERTICAL
@@ -371,7 +372,7 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
             setPadding(dp(4f), 0, dp(8f), 0)
         }
         clearAllConfirmBtn = TextView(context).apply {
-            text = "確定刪除"
+            text = AppI18n.t("cand.clear_all_confirm", "確定刪除")
             setCompoundDrawables(trashIcon, null, null, null)
             compoundDrawablePadding = dp(4f)
             gravity = Gravity.CENTER
@@ -398,7 +399,7 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
         clearAllCancelRipple = wrapRipple(clearAllCancelBg, palette.fnKeyBg, palette.keyMainText)
         lastCancelRippleColor = computeRippleColor(palette.fnKeyBg, palette.keyMainText)
         clearAllCancelBtn = TextView(context).apply {
-            text = "取消"
+            text = AppI18n.t("common.cancel", "取消")
             gravity = Gravity.CENTER
             isSoundEffectsEnabled = false
             isHapticFeedbackEnabled = false
@@ -460,6 +461,13 @@ class CandidateBarView(context: Context) : LinearLayout(context) {
         }
 
         applyTheme(palette)
+    }
+
+    fun refreshLocalizedTexts() {
+        trackpadBanner.text = AppI18n.t("cand.trackpad_banner", "拖曳手指可移動游標（支援上下左右）")
+        clearAllMsg.text = AppI18n.t("cand.clear_all_msg", "確定要清空整篇文字？")
+        clearAllConfirmBtn.text = AppI18n.t("cand.clear_all_confirm", "確定刪除")
+        clearAllCancelBtn.text = AppI18n.t("common.cancel", "取消")
     }
 
     fun applyTheme(newPalette: ImeThemePalette) {

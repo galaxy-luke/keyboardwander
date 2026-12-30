@@ -810,12 +810,13 @@ internal class OnboardingCardWizardOverlay(
             val installed = voiceState.isPackInstalled(pack)
             val downloadingThis = voiceState.isBusy && voiceState.activePack == pack
             val actionHint = when {
-                installed -> "已安裝 · 直接選用並繼續 →"
-                downloadingThis -> "背景下載中 · 繼續下一題 →"
-                else -> "點選開始背景下載（~${pack.approxMb} MB）→"
+                installed -> AppI18n.t("onb.s3.act_installed", "已安裝 · 直接選用並繼續 →")
+                downloadingThis -> AppI18n.t("onb.s3.act_downloading", "背景下載中 · 繼續下一題 →")
+                else -> AppI18n.tf("onb.s3.act_start_dl", "點選開始背景下載（~{mb} MB）→", "mb" to pack.approxMb)
             }
+            val packName = pack.localizedDisplayName()
             val card = makeChoiceCard(
-                title = "${pack.tierLabel} · ${pack.displayName}",
+                title = "${pack.localizedTierLabel()} · $packName",
                 subtitle = "$ramBadge\n$actionHint",
                 accent = highlight,
             ) {
@@ -823,17 +824,22 @@ internal class OnboardingCardWizardOverlay(
                 val label = when {
                     installed -> {
                         onSelectAlreadyInstalledVoice(pack)
-                        "${pack.displayName}（已選用）"
+                        AppI18n.tf("onb.s3.lbl_selected", "{name}（已選用）", "name" to packName)
                     }
-                    downloadingThis -> "${pack.displayName}（背景下載中）"
+                    downloadingThis -> AppI18n.tf("onb.s3.lbl_downloading", "{name}（背景下載中）", "name" to packName)
                     else -> {
                         when (onStartVoiceBackgroundDownload(pack)) {
                             OnboardingVoiceStartResult.STARTED_BACKGROUND ->
-                                "${pack.displayName}（背景下載中）"
+                                AppI18n.tf("onb.s3.lbl_downloading", "{name}（背景下載中）", "name" to packName)
                             OnboardingVoiceStartResult.PENDING_NOTIFICATION_PERMISSION ->
-                                "${pack.displayName}（已排程下載）"
+                                AppI18n.tf("onb.s3.lbl_queued", "{name}（已排程下載）", "name" to packName)
                             OnboardingVoiceStartResult.ALREADY_BUSY_OTHER ->
-                                "${voiceState.activePack?.displayName ?: "語音模型"}（背景下載中）"
+                                AppI18n.tf(
+                                    "onb.s3.lbl_downloading",
+                                    "{name}（背景下載中）",
+                                    "name" to (voiceState.activePack?.localizedDisplayName()
+                                        ?: AppI18n.t("onb.s3.fallback_model", "語音模型")),
+                                )
                         }
                     }
                 }

@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import com.keyboardwander.coreffi.NativeCrypto
+import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.KeyboardWanderPrefs
 import com.keyboardwander.ipc.OfflineModelRegistry
 import com.keyboardwander.ipc.SettingsIntentExtras
@@ -135,6 +136,16 @@ object VoiceModelDownloader {
                 ),
             ),
         ),
+        ;
+
+        fun localizedDisplayName(): String = AppI18n.t("voice.pack.$id.name", displayName)
+        fun localizedTierLabel(): String = AppI18n.t("voice.pack.$id.tier", tierLabel)
+        fun localizedLicenseLabel(): String = AppI18n.t("voice.pack.$id.license", licenseLabel)
+        fun localizedAdvantage(): String = AppI18n.t("voice.pack.$id.adv", advantageText)
+        fun localizedShortTag(): String = when (this) {
+            ZIPFORMER_CTC_ZH -> "X-ASR"
+            FIRERED_ASR2_CTC -> "Qwen3-ASR"
+        }
     }
 
     data class VerifiedFile(
@@ -240,10 +251,10 @@ object VoiceModelDownloader {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm.getNotificationChannel(NOTIF_CHANNEL_ID) == null) {
             val ch = NotificationChannel(
                 NOTIF_CHANNEL_ID,
-                "離線模型下載進度",
+                AppI18n.t("voice.notif.channel_name", "離線模型下載進度"),
                 NotificationManager.IMPORTANCE_LOW,
             ).apply {
-                description = "於背景下載離線語音模型包時顯示即時進度"
+                description = AppI18n.t("voice.notif.channel_desc", "於背景下載離線語音模型包時顯示即時進度")
                 setShowBadge(false)
             }
             nm.createNotificationChannel(ch)
@@ -291,7 +302,14 @@ object VoiceModelDownloader {
             }
             val notif = builder
                 .setSmallIcon(android.R.drawable.stat_sys_download)
-                .setContentTitle("正在下載 ${pack.displayName} (${pct / 10}%)")
+                .setContentTitle(
+                    AppI18n.tf(
+                        "voice.notif.downloading",
+                        "正在下載 {name} ({pct}%)",
+                        "name" to pack.localizedDisplayName(),
+                        "pct" to (pct / 10),
+                    ),
+                )
                 .setContentText("%s · %.1f / %.1f MB".format(statusLine, doneMb, totMb))
                 .setProgress(1000, pct, false)
                 .setOngoing(true)
@@ -392,7 +410,12 @@ object VoiceModelDownloader {
             notifyProgressInShade = notifyBackgroundProgress
             lastNotifUpdateMs = 0L
             activeCallback = callback
-            latestProgress = ProgressSnapshot(pack, 0L, pack.totalBytes, "正在建立 HTTPS 加密連線…")
+            latestProgress = ProgressSnapshot(
+                pack,
+                0L,
+                pack.totalBytes,
+                AppI18n.t("voice.dl.status_connecting", "正在建立 HTTPS 加密連線…"),
+            )
         }
         val appCtx = context.applicationContext
 
@@ -410,10 +433,16 @@ object VoiceModelDownloader {
                 val neededBytes = pack.totalBytes + 64L * 1024L * 1024L
                 if (appCtx.filesDir.usableSpace < neededBytes) {
                     val needMb = (neededBytes + 1024L * 1024L - 1L) / (1024L * 1024L)
-                    throw IllegalStateException("儲存空間不足（此語音包至少需要約 $needMb MB 可用空間）")
+                    throw IllegalStateException(
+                        AppI18n.tf(
+                            "voice.dl.err_space",
+                            "儲存空間不足（此語音包至少需要約 {mb} MB 可用空間）",
+                            "mb" to needMb,
+                        ),
+                    )
                 }
                 if (!stagingDir.mkdirs()) {
-                    throw IllegalStateException("無法建立暫存目錄")
+                    throw IllegalStateException(AppI18n.t("voice.dl.err_staging_dir", "無法建立暫存目錄"))
                 }
                 var cumulativeBytes = 0L
                 val totalBytes = pack.totalBytes
@@ -426,7 +455,13 @@ object VoiceModelDownloader {
                         pack,
                         cumulativeBytes,
                         totalBytes,
-                        "HTTPS 下載中 (${idx + 1}/${pack.files.size})：${spec.name}",
+                        AppI18n.tf(
+                            "voice.dl.status_file",
+                            "HTTPS 下載中 ({idx}/{total})：{file}",
+                            "idx" to (idx + 1),
+                            "total" to pack.files.size,
+                            "file" to spec.name,
+                        ),
                     )
                     val target = File(stagingDir, spec.name)
                     target.parentFile?.mkdirs()
@@ -453,7 +488,13 @@ object VoiceModelDownloader {
                                 pack,
                                 (cumulativeBytes + fileRead).coerceAtMost(totalBytes),
                                 totalBytes,
-                                "HTTPS 下載中 (${idx + 1}/${pack.files.size})：${spec.name}",
+                                AppI18n.tf(
+                                    "voice.dl.status_file",
+                                    "HTTPS 下載中 ({idx}/{total})：{file}",
+                                    "idx" to (idx + 1),
+                                    "total" to pack.files.size,
+                                    "file" to spec.name,
+                                ),
                             )
                         }
                     }
@@ -462,9 +503,15 @@ object VoiceModelDownloader {
 
                 if (myCancel.get()) throw CancelledException()
                 if (!isValidPackDir(pack, stagingDir)) {
-                    throw IllegalStateException("模型暫存檔案完整性檢查未通過")
+                    throw IllegalStateException(AppI18n.t("voice.dl.err_integrity", "模型暫存檔案完整性檢查未通過"))
                 }
-                emitProgress(appCtx, pack, totalBytes, totalBytes, "SHA-512 全檔通過，正在安全寫入本機…")
+                emitProgress(
+                    appCtx,
+                    pack,
+                    totalBytes,
+                    totalBytes,
+                    AppI18n.t("voice.dl.status_promoting", "SHA-512 全檔通過，正在安全寫入本機…"),
+                )
 
                 val finalDir = File(appCtx.filesDir, pack.destRelDir)
                 val backupDir = File(appCtx.filesDir, "${pack.destRelDir}.old_${System.nanoTime()}")
@@ -480,13 +527,13 @@ object VoiceModelDownloader {
                         finalDir.mkdirs()
                         if (!stagingDir.copyRecursively(finalDir, overwrite = true)) {
                             finalDir.deleteRecursively()
-                            throw IllegalStateException("無法搬移模型檔案至本機安全目錄")
+                            throw IllegalStateException(AppI18n.t("voice.dl.err_move", "無法搬移模型檔案至本機安全目錄"))
                         }
                         stagingDir.deleteRecursively()
                     }
                     if (!isValidPackDir(pack, finalDir)) {
                         finalDir.deleteRecursively()
-                        throw IllegalStateException("模型檔案完整性檢查未通過")
+                        throw IllegalStateException(AppI18n.t("voice.dl.err_final_integrity", "模型檔案完整性檢查未通過"))
                     }
                     if (backupDir.exists()) backupDir.deleteRecursively()
                     OfflineModelRegistry.invalidateCache()
@@ -499,8 +546,8 @@ object VoiceModelDownloader {
                 }
                 postTerminalNotification(
                     appCtx,
-                    "${pack.displayName} 下載完成",
-                    "已通過 SHA-512 雜湊驗證，可隨時離線語音輸入。",
+                    AppI18n.tf("voice.notif.done_title", "{name} 下載完成", "name" to pack.localizedDisplayName()),
+                    AppI18n.t("voice.notif.done_body", "已通過 SHA-512 雜湊驗證，可隨時離線語音輸入。"),
                 )
                 val cb = finishDownload(myId)
                 cb?.onSuccess(pack)
@@ -511,8 +558,12 @@ object VoiceModelDownloader {
                 cb?.onCancelled(pack)
             } catch (e: Exception) {
                 stagingDir.deleteRecursively()
-                val msg = e.message ?: "下載失敗，請確認網路連線"
-                postTerminalNotification(appCtx, "${pack.displayName} 下載中止", msg)
+                val msg = e.message ?: AppI18n.t("voice.dl.err_network", "下載失敗，請確認網路連線")
+                postTerminalNotification(
+                    appCtx,
+                    AppI18n.tf("voice.notif.abort_title", "{name} 下載中止", "name" to pack.localizedDisplayName()),
+                    msg,
+                )
                 val cb = finishDownload(myId)
                 cb?.onError(pack, msg)
             } finally {
@@ -536,14 +587,16 @@ object VoiceModelDownloader {
     ): Long {
         val candidates = resolveCandidateUrls(spec)
         if (candidates.isEmpty()) {
-            throw IllegalStateException("缺少可用的模型下載來源")
+            throw IllegalStateException(AppI18n.t("voice.dl.err_no_source", "缺少可用的模型下載來源"))
         }
         val maxAttemptsPerSource = if (candidates.size == 1) 3 else 2
         var lastErr: Exception? = null
         var previousUrl: String? = null
         for ((srcIdx, candidateUrl) in candidates.withIndex()) {
             if (!isStrictHttpsUrl(candidateUrl)) {
-                lastErr = SecurityException("拒絕非 HTTPS 不安全連線：$candidateUrl")
+                lastErr = SecurityException(
+                    AppI18n.tf("voice.dl.err_https_only", "拒絕非 HTTPS 不安全連線：{url}", "url" to candidateUrl),
+                )
                 continue
             }
             if (previousUrl != null && previousUrl != candidateUrl && destFile.exists()) {
@@ -555,15 +608,27 @@ object VoiceModelDownloader {
                 if (cancelFlag.get()) throw CancelledException()
                 try {
                     if (srcIdx > 0 && attempt == 1) {
-                        onStatus("主來源暫時無法連線，切換鏡像備援：${spec.name}", 0L)
+                        onStatus(
+                            AppI18n.tf("voice.dl.status_mirror", "主來源暫時無法連線，切換鏡像備援：{file}", "file" to spec.name),
+                            0L,
+                        )
                     } else if (attempt > 1) {
                         val existing = if (destFile.isFile) destFile.length() else 0L
-                        onStatus("網路波動，自動續傳重試 ($attempt/$maxAttemptsPerSource)：${spec.name}", existing)
+                        onStatus(
+                            AppI18n.tf(
+                                "voice.dl.status_retry",
+                                "網路波動，自動續傳重試 ({attempt}/{max})：{file}",
+                                "attempt" to attempt,
+                                "max" to maxAttemptsPerSource,
+                                "file" to spec.name,
+                            ),
+                            existing,
+                        )
                         try {
                             Thread.sleep(900L * attempt)
                         } catch (_: InterruptedException) {
                             if (cancelFlag.get()) throw CancelledException()
-                            throw IOException("下載重試中斷")
+                            throw IOException(AppI18n.t("voice.dl.err_retry_abort", "下載重試中斷"))
                         }
                     }
                     val totalBytes = downloadSingleAttemptResumable(
@@ -574,11 +639,17 @@ object VoiceModelDownloader {
                         cancelFlag = cancelFlag,
                         onBytesRead = onBytesRead,
                     )
-                    onStatus("正在校驗 512-bit SHA-512：${spec.name}", totalBytes)
+                    onStatus(
+                        AppI18n.tf("voice.dl.status_sha512", "正在校驗 512-bit SHA-512：{file}", "file" to spec.name),
+                        totalBytes,
+                    )
                     verifyFileSha512(destFile, spec.sha512Hex)
                     val expectedBlake3 = spec.blake3Hex512
                     if (!expectedBlake3.isNullOrBlank()) {
-                        onStatus("正在校驗 512-bit BLAKE3：${spec.name}", totalBytes)
+                        onStatus(
+                            AppI18n.tf("voice.dl.status_blake3", "正在校驗 512-bit BLAKE3：{file}", "file" to spec.name),
+                            totalBytes,
+                        )
                         verifyFileBlake3(destFile, expectedBlake3)
                     }
                     return totalBytes
@@ -594,7 +665,7 @@ object VoiceModelDownloader {
             }
         }
         destFile.delete()
-        throw lastErr ?: IllegalStateException("下載失敗，請確認網路連線")
+        throw lastErr ?: IllegalStateException(AppI18n.t("voice.dl.err_network", "下載失敗，請確認網路連線"))
     }
 
     private fun downloadSingleAttemptResumable(
@@ -623,10 +694,12 @@ object VoiceModelDownloader {
                 if (cancelFlag.get()) throw CancelledException()
                 val u = URL(currentUrl)
                 if (!u.protocol.equals("https", ignoreCase = true)) {
-                    throw SecurityException("拒絕非 HTTPS 不安全連線：$currentUrl")
+                    throw SecurityException(
+                        AppI18n.tf("voice.dl.err_https_only", "拒絕非 HTTPS 不安全連線：{url}", "url" to currentUrl),
+                    )
                 }
                 val c = (u.openConnection() as? HttpsURLConnection)
-                    ?: throw SecurityException("無法建立 HTTPS 加密連線")
+                    ?: throw SecurityException(AppI18n.t("voice.dl.err_https_conn", "無法建立 HTTPS 加密連線"))
                 c.instanceFollowRedirects = false
                 c.connectTimeout = 25_000
                 c.readTimeout = 45_000
@@ -641,12 +714,12 @@ object VoiceModelDownloader {
                 val code = c.responseCode
                 if (code in 300..399) {
                     val loc = c.getHeaderField("Location")
-                        ?: throw IllegalStateException("伺服器重導向缺少目標位址")
+                        ?: throw IllegalStateException(AppI18n.t("voice.dl.err_redirect_missing", "伺服器重導向缺少目標位址"))
                     c.disconnect()
-                    if (++redirects > 6) throw IllegalStateException("重導向次數過多")
+                    if (++redirects > 6) throw IllegalStateException(AppI18n.t("voice.dl.err_redirect_limit", "重導向次數過多"))
                     val resolved = URL(u, loc).toString()
                     if (!resolved.startsWith("https://", ignoreCase = true)) {
-                        throw SecurityException("拒絕降級為非 HTTPS 連線")
+                        throw SecurityException(AppI18n.t("voice.dl.err_redirect_downgrade", "拒絕降級為非 HTTPS 連線"))
                     }
                     currentUrl = resolved
                     continue
@@ -656,7 +729,9 @@ object VoiceModelDownloader {
                     if (!contentRange.startsWith("bytes $existingBytes-")) {
                         c.disconnect()
                         destFile.delete()
-                        throw IOException("伺服器續傳範圍異常 ($contentRange)，將重新下載")
+                        throw IOException(
+                            AppI18n.tf("voice.dl.err_range_bad", "伺服器續傳範圍異常 ({range})，將重新下載", "range" to contentRange),
+                        )
                     }
                     appendMode = true
                     conn = c
@@ -671,10 +746,12 @@ object VoiceModelDownloader {
                 if (code == 416 && existingBytes > 0L) {
                     c.disconnect()
                     destFile.delete()
-                    throw IOException("伺服器續傳位置超出範圍 (HTTP 416)，將重新下載")
+                    throw IOException(AppI18n.t("voice.dl.err_range_416", "伺服器續傳位置超出範圍 (HTTP 416)，將重新下載"))
                 }
                 c.disconnect()
-                throw IllegalStateException("伺服器回應異常 (HTTP $code)")
+                throw IllegalStateException(
+                    AppI18n.tf("voice.dl.err_http", "伺服器回應異常 (HTTP {code})", "code" to code),
+                )
             }
 
             val buf = ByteArray(64 * 1024)
@@ -687,7 +764,7 @@ object VoiceModelDownloader {
                         if (n <= 0) break
                         totalRead += n
                         if (spec.expectedBytes > 0L && totalRead > spec.expectedBytes) {
-                            throw SecurityException("下載檔案大小超出預期，已中止並刪除！")
+                            throw SecurityException(AppI18n.t("voice.dl.err_oversize", "下載檔案大小超出預期，已中止並刪除！"))
                         }
                         out.write(buf, 0, n)
                         onBytesRead(totalRead)
@@ -697,7 +774,14 @@ object VoiceModelDownloader {
                 }
             }
             if (spec.expectedBytes > 0L && totalRead < spec.expectedBytes) {
-                throw IOException("連線提前中斷（$totalRead/${spec.expectedBytes} bytes），自動續傳中…")
+                throw IOException(
+                    AppI18n.tf(
+                        "voice.dl.err_truncated",
+                        "連線提前中斷（{got}/{expected} bytes），自動續傳中…",
+                        "got" to totalRead,
+                        "expected" to spec.expectedBytes,
+                    ),
+                )
             }
             return totalRead
         } finally {
@@ -723,7 +807,7 @@ object VoiceModelDownloader {
         val actualHex = digest.digest().joinToString("") { "%02x".format(it) }
         if (!actualHex.equals(expectedSha512Hex, ignoreCase = true)) {
             file.delete()
-            throw SecurityException("SHA-512 雜湊校驗失敗（檔案可能已損毀或遭竄改），已中止並刪除！")
+            throw SecurityException(AppI18n.t("voice.dl.err_sha512", "SHA-512 雜湊校驗失敗（檔案可能已損毀或遭竄改），已中止並刪除！"))
         }
     }
 
@@ -731,11 +815,11 @@ object VoiceModelDownloader {
         val actualHex = NativeCrypto.blake3File512(file.absolutePath)
             ?: run {
                 file.delete()
-                throw SecurityException("BLAKE3 雜湊計算失敗，已中止並刪除！")
+                throw SecurityException(AppI18n.t("voice.dl.err_blake3_calc", "BLAKE3 雜湊計算失敗，已中止並刪除！"))
             }
         if (!actualHex.equals(expectedBlake3Hex512, ignoreCase = true)) {
             file.delete()
-            throw SecurityException("BLAKE3 雜湊校驗失敗（檔案可能已損毀或遭竄改），已中止並刪除！")
+            throw SecurityException(AppI18n.t("voice.dl.err_blake3", "BLAKE3 雜湊校驗失敗（檔案可能已損毀或遭竄改），已中止並刪除！"))
         }
     }
 }

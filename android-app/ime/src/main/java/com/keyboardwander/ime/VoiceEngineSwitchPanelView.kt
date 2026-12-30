@@ -11,6 +11,7 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.ImeThemePalette
 import com.keyboardwander.ipc.KeyboardWanderPrefs
 import com.keyboardwander.ipc.OfflineModelRegistry
@@ -35,8 +36,6 @@ class VoiceEngineSwitchPanelView(context: Context) : LinearLayout(context) {
 
     private data class EngineChoice(
         val mode: Int,
-        val title: String,
-        val subtitle: String,
     )
 
     private data class OptionRowUi(
@@ -49,21 +48,9 @@ class VoiceEngineSwitchPanelView(context: Context) : LinearLayout(context) {
     )
 
     private val choices = listOf(
-        EngineChoice(
-            KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC,
-            "中階 · X-ASR 中英主力 (~168 MB)",
-            "100% 離線 · 中英混說極準、自動標點、零幻覺極速省電（推薦）",
-        ),
-        EngineChoice(
-            KeyboardWanderPrefs.VOICE_FIRERED_CTC,
-            "旗艦 · Qwen3-ASR 多語台語 (~941 MB)",
-            "100% 離線 · 中英混說、台語／粵語與多國口音（建議 12 GB RAM 以上）",
-        ),
-        EngineChoice(
-            KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM,
-            "Google 線上系統語音",
-            "需連網 · 僅語音串流交由 Google 系統服務處理",
-        ),
+        EngineChoice(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC),
+        EngineChoice(KeyboardWanderPrefs.VOICE_FIRERED_CTC),
+        EngineChoice(KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM),
     )
 
     private var palette: ImeThemePalette = ThemeCatalog.resolve(ThemeCatalog.SYSTEM_AUTO_ID, isSystemDark = false)
@@ -95,7 +82,7 @@ class VoiceEngineSwitchPanelView(context: Context) : LinearLayout(context) {
             gravity = Gravity.CENTER_VERTICAL
         }
         headerTitleTv = TextView(context).apply {
-            text = "切換語音識別引擎"
+            text = AppI18n.t("voice.switch.title", "切換語音識別引擎")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             typeface = Typeface.DEFAULT_BOLD
             maxLines = 1
@@ -136,14 +123,14 @@ class VoiceEngineSwitchPanelView(context: Context) : LinearLayout(context) {
                 orientation = VERTICAL
             }
             val titleTv = TextView(context).apply {
-                text = choice.title
+                text = choiceTitle(choice.mode)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 typeface = Typeface.DEFAULT_BOLD
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
             }
             val subTv = TextView(context).apply {
-                text = choice.subtitle
+                text = choiceSubtitle(choice.mode)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
@@ -189,7 +176,7 @@ class VoiceEngineSwitchPanelView(context: Context) : LinearLayout(context) {
             background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat() }
         }
         punctLabelTv = TextView(context).apply {
-            text = "語音口說標點（逗號／句號／換行／自訂）"
+            text = AppI18n.t("voice.switch.punct_label", "語音口說標點（逗號／句號／換行／自訂）")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.DEFAULT_BOLD
             maxLines = 1
@@ -210,7 +197,7 @@ class VoiceEngineSwitchPanelView(context: Context) : LinearLayout(context) {
             }
         }
         punctSettingsBtn = TextView(context).apply {
-            text = "設定"
+            text = AppI18n.t("voice.switch.btn_settings", "設定")
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             typeface = Typeface.DEFAULT_BOLD
@@ -234,7 +221,7 @@ class VoiceEngineSwitchPanelView(context: Context) : LinearLayout(context) {
             gravity = Gravity.CENTER_VERTICAL
         }
         cancelBtn = TextView(context).apply {
-            text = "取消"
+            text = AppI18n.t("common.cancel", "取消")
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             typeface = Typeface.DEFAULT_BOLD
@@ -297,12 +284,19 @@ class VoiceEngineSwitchPanelView(context: Context) : LinearLayout(context) {
     }
 
     private fun refreshSelectionUi() {
+        headerTitleTv.text = AppI18n.t("voice.switch.title", "切換語音識別引擎")
         headerTitleTv.setTextColor(palette.keyMainText)
-        currentBadgeTv.text = "目前：${OfflineModelRegistry.engineShortLabel(activeMode)}"
+        currentBadgeTv.text = AppI18n.tf(
+            "voice.switch.current_badge",
+            "目前：{engine}",
+            "engine" to OfflineModelRegistry.engineShortLabel(activeMode),
+        )
         currentBadgeTv.setTextColor(palette.candPrimaryText)
         (currentBadgeTv.background as? GradientDrawable)?.setColor(palette.candPrimaryBg)
 
         for (item in optionUis) {
+            item.titleTv.text = choiceTitle(item.choice.mode)
+            item.subTv.text = choiceSubtitle(item.choice.mode)
             val isSelected = (item.choice.mode == selectedMode)
             val isCurrent = (item.choice.mode == activeMode)
             (item.row.background as? GradientDrawable)?.apply {
@@ -315,11 +309,12 @@ class VoiceEngineSwitchPanelView(context: Context) : LinearLayout(context) {
             item.titleTv.setTextColor(palette.keyMainText)
             item.subTv.setTextColor(palette.keySubText)
             item.badgeTv.text = when {
-                !item.ready && item.choice.mode == KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM -> "未偵測"
-                !item.ready -> "未下載"
-                isCurrent -> "使用中 ✓"
-                isSelected -> "待啟用"
-                else -> "已就緒"
+                !item.ready && item.choice.mode == KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM ->
+                    AppI18n.t("voice.switch.badge_not_detected", "未偵測")
+                !item.ready -> AppI18n.t("voice.switch.badge_not_downloaded", "未下載")
+                isCurrent -> AppI18n.t("voice.switch.badge_active", "使用中 ✓")
+                isSelected -> AppI18n.t("voice.switch.badge_pending", "待啟用")
+                else -> AppI18n.t("voice.switch.badge_ready", "已就緒")
             }
             when {
                 isSelected && item.ready -> {
@@ -342,6 +337,7 @@ class VoiceEngineSwitchPanelView(context: Context) : LinearLayout(context) {
         val isGoogle = selectedMode == KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM
         val isSame = selectedMode == activeMode
 
+        cancelBtn.text = AppI18n.t("common.cancel", "取消")
         cancelBtn.setTextColor(palette.keyMainText)
         (cancelBtn.background as? GradientDrawable)?.setColor(palette.fnKeyBg)
 
@@ -349,18 +345,24 @@ class VoiceEngineSwitchPanelView(context: Context) : LinearLayout(context) {
             setColor(palette.keyBg)
             setStroke(dp(1f), palette.appBorder)
         }
+        punctLabelTv.text = AppI18n.t("voice.switch.punct_label", "語音口說標點（逗號／句號／換行／自訂）")
         punctLabelTv.setTextColor(palette.keyMainText)
-        punctToggleBtn.text = if (spokenPunctEnabled) "已開啟" else "已關閉"
+        punctToggleBtn.text = if (spokenPunctEnabled) {
+            AppI18n.t("voice.switch.state_on", "已開啟")
+        } else {
+            AppI18n.t("voice.switch.state_off", "已關閉")
+        }
         punctToggleBtn.setTextColor(if (spokenPunctEnabled) palette.accentText else palette.keySubText)
         (punctToggleBtn.background as? GradientDrawable)?.apply {
             setColor(if (spokenPunctEnabled) palette.accentBg else palette.fnKeyBg)
         }
+        punctSettingsBtn.text = AppI18n.t("voice.switch.btn_settings", "設定")
         punctSettingsBtn.setTextColor(palette.candPrimaryText)
         (punctSettingsBtn.background as? GradientDrawable)?.setColor(palette.candPrimaryBg)
 
         when {
             !isReady && isGoogle -> {
-                confirmBtn.text = "本機未偵測到 Google 系統語音"
+                confirmBtn.text = AppI18n.t("voice.switch.confirm_google_missing", "本機未偵測到 Google 系統語音")
                 confirmBtn.isEnabled = false
                 confirmBtn.alpha = 0.55f
                 confirmBtn.setTextColor(palette.keySubText)
@@ -370,7 +372,7 @@ class VoiceEngineSwitchPanelView(context: Context) : LinearLayout(context) {
                 }
             }
             !isReady -> {
-                confirmBtn.text = "前往設定安全下載語音包"
+                confirmBtn.text = AppI18n.t("voice.switch.confirm_download", "前往設定安全下載語音包")
                 confirmBtn.isEnabled = true
                 confirmBtn.alpha = 1f
                 confirmBtn.setTextColor(palette.warnText)
@@ -380,7 +382,11 @@ class VoiceEngineSwitchPanelView(context: Context) : LinearLayout(context) {
                 }
             }
             isSame -> {
-                confirmBtn.text = "已啟用「${OfflineModelRegistry.engineShortLabel(selectedMode)}」（點擊返回）"
+                confirmBtn.text = AppI18n.tf(
+                    "voice.switch.confirm_same",
+                    "已啟用「{engine}」（點擊返回）",
+                    "engine" to OfflineModelRegistry.engineShortLabel(selectedMode),
+                )
                 confirmBtn.isEnabled = true
                 confirmBtn.alpha = 1f
                 confirmBtn.setTextColor(palette.candPrimaryText)
@@ -390,7 +396,11 @@ class VoiceEngineSwitchPanelView(context: Context) : LinearLayout(context) {
                 }
             }
             else -> {
-                confirmBtn.text = "確定啟用：${OfflineModelRegistry.engineShortLabel(selectedMode)}"
+                confirmBtn.text = AppI18n.tf(
+                    "voice.switch.confirm_enable",
+                    "確定啟用：{engine}",
+                    "engine" to OfflineModelRegistry.engineShortLabel(selectedMode),
+                )
                 confirmBtn.isEnabled = true
                 confirmBtn.alpha = 1f
                 confirmBtn.setTextColor(palette.accentText)
@@ -400,6 +410,28 @@ class VoiceEngineSwitchPanelView(context: Context) : LinearLayout(context) {
                 }
             }
         }
+    }
+
+    private fun choiceTitle(mode: Int): String = when (mode) {
+        KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC ->
+            AppI18n.t("voice.switch.xasr_title", "中階 · X-ASR 中英主力 (~168 MB)")
+        KeyboardWanderPrefs.VOICE_FIRERED_CTC ->
+            AppI18n.t("voice.switch.qwen_title", "旗艦 · Qwen3-ASR 多語台語 (~941 MB)")
+        else ->
+            AppI18n.t("voice.switch.google_title", "Google 線上系統語音")
+    }
+
+    private fun choiceSubtitle(mode: Int): String = when (mode) {
+        KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC ->
+            AppI18n.t("voice.switch.xasr_sub", "100% 離線 · 中英混說極準、自動標點、零幻覺極速省電（推薦）")
+        KeyboardWanderPrefs.VOICE_FIRERED_CTC ->
+            AppI18n.t("voice.switch.qwen_sub", "100% 離線 · 中英混說、台語／粵語與多國口音（建議 12 GB RAM 以上）")
+        else ->
+            AppI18n.t("voice.switch.google_sub", "需連網 · 僅語音串流交由 Google 系統服務處理")
+    }
+
+    fun refreshLocalizedTexts() {
+        refreshSelectionUi()
     }
 
     fun applyTheme(newPalette: ImeThemePalette) {

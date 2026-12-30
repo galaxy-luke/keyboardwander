@@ -9,6 +9,7 @@ import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.ImeThemePalette
 import com.keyboardwander.ipc.KeyboardWanderPrefs
 import com.keyboardwander.ipc.QuickFlickCatalog
@@ -37,15 +38,16 @@ class FlickCustomizerSection(
         parent.addView(
             AdvancedSectionUi.makeSectionTitle(
                 context = activity,
-                title = "八方向十字快捷鍵自訂（[123] 鍵）",
+                title = AppI18n.t("flick.custom.title", "八方向十字快捷鍵自訂（[123] 鍵）"),
                 icon = SettingsIcon.SLIDERS,
                 themeAppliers = themeAppliers,
                 initialPalette = activePalette,
+                anchorTag = "八方向十字快捷鍵自訂（[123] 鍵）",
             ),
         )
 
         val intro = TextView(activity).apply {
-            text = "中央永遠固定為「取消」防誤觸；四周共 8 個方向（← ↖ ↑ ↗ → ↘ ↓ ↙）皆可自由指定功能（含隱身無痕模式、即時拖拉調尺寸、中排切換等）。短按 [123] 依然秒開數字符號頁。"
+            text = AppI18n.t("flick.custom.intro", "中央永遠固定為「取消」防誤觸；四周共 8 個方向（← ↖ ↑ ↗ → ↘ ↓ ↙）皆可自由指定功能（含隱身無痕模式、即時拖拉調尺寸、中排切換等）。短按 [123] 依然秒開數字符號頁。")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setPadding(0, 0, 0, dp(10f))
         }
@@ -63,14 +65,14 @@ class FlickCustomizerSection(
 
         data class SlotDef(val key: String, val arrow: String, val name: String, val warnNote: String = "")
         val slots = listOf(
-            SlotDef("left", "←", "左撥（預設：設定）"),
-            SlotDef("up_left", "↖", "左上撥（預設：離線翻譯）"),
-            SlotDef("up", "↑", "上撥（預設：離線語音）"),
-            SlotDef("up_right", "↗", "右上撥（預設：離線手寫）"),
-            SlotDef("right", "→", "右撥（預設：裝甲剪貼簿）"),
-            SlotDef("down_right", "↘", "右下撥（預設：調整鍵盤尺寸）"),
-            SlotDef("down", "↓", "下撥（預設：隱身無痕模式）"),
-            SlotDef("down_left", "↙", "左下撥（預設：停用）", "不建議設定：靠螢幕左下邊緣易被手掌遮擋，但仍可自由指定"),
+            SlotDef("left", "←", AppI18n.t("flick.slot.left", "左撥（預設：設定）")),
+            SlotDef("up_left", "↖", AppI18n.t("flick.slot.up_left", "左上撥（預設：離線翻譯）")),
+            SlotDef("up", "↑", AppI18n.t("flick.slot.up", "上撥（預設：離線語音）")),
+            SlotDef("up_right", "↗", AppI18n.t("flick.slot.up_right", "右上撥（預設：離線手寫）")),
+            SlotDef("right", "→", AppI18n.t("flick.slot.right", "右撥（預設：裝甲剪貼簿）")),
+            SlotDef("down_right", "↘", AppI18n.t("flick.slot.down_right", "右下撥（預設：調整鍵盤尺寸）")),
+            SlotDef("down", "↓", AppI18n.t("flick.slot.down", "下撥（預設：隱身無痕模式）")),
+            SlotDef("down_left", "↙", AppI18n.t("flick.slot.down_left", "左下撥（預設：停用）"), AppI18n.t("flick.slot.down_left_warn", "不建議設定：靠螢幕左下邊緣易被手掌遮擋，但仍可自由指定")),
         )
 
         flickSlotValueViews.clear()
@@ -145,7 +147,7 @@ class FlickCustomizerSection(
         parent.addView(
             AdvancedSectionUi.makeSecondaryButton(
                 context = activity,
-                label = "恢復八方向快捷鍵預設配置",
+                label = AppI18n.t("flick.custom.reset", "恢復八方向快捷鍵預設配置"),
                 icon = null,
                 themeAppliers = themeAppliers,
                 initialPalette = activePalette,
@@ -162,7 +164,7 @@ class FlickCustomizerSection(
                         flickDownLeft = QuickFlickCatalog.DEFAULT_DOWN_LEFT,
                     )
                 }
-                Toast.makeText(activity, "已恢復八方向預設配置（左下預設停用）", Toast.LENGTH_SHORT).show()
+                SettingsFeedbackGuard.showToast(activity, AppI18n.t("flick.custom.reset_toast", "已恢復八方向預設配置（左下預設停用）"), Toast.LENGTH_SHORT)
             },
         )
 
@@ -200,7 +202,7 @@ class FlickCustomizerSection(
 
     private fun openFlickSlotPicker(slotKey: String, slotTitle: String) {
         val options = QuickFlickCatalog.ALL
-        val labels = options.map { "${it.title} — ${it.description}" }.toTypedArray()
+        val labels = options.map { "${QuickFlickCatalog.titleFor(it.id)} — ${QuickFlickCatalog.descriptionFor(it.id)}" }.toTypedArray()
         val latest = prefsProvider()
         val currentId = when (slotKey) {
             "left" -> latest.flickLeft
@@ -215,7 +217,7 @@ class FlickCustomizerSection(
         }
         val checkedIdx = options.indexOfFirst { it.id == currentId }.coerceAtLeast(0)
         AlertDialog.Builder(activity)
-            .setTitle("選擇「$slotTitle」功能")
+            .setTitle(AppI18n.tf("flick.custom.pick_title", "選擇「{slot}」功能", "slot" to slotTitle))
             .setSingleChoiceItems(labels, checkedIdx) { dialog, which ->
                 val picked = options[which].id
                 onMutatePrefs { cur ->
@@ -233,7 +235,7 @@ class FlickCustomizerSection(
                 }
                 dialog.dismiss()
             }
-            .setNegativeButton("取消", null)
+            .setNegativeButton(AppI18n.t("common.cancel", "取消"), null)
             .show()
     }
 }

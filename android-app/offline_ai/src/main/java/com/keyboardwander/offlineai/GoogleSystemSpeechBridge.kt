@@ -9,6 +9,7 @@ import android.os.SystemClock
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.IVoiceCallback
 import com.keyboardwander.ipc.KeyboardWanderPrefs
 import com.keyboardwander.ipc.SystemVoiceImeHelper
@@ -154,7 +155,7 @@ internal class GoogleSystemSpeechBridge(
                     sessionNonce,
                     callback,
                     VoiceContract.ERR_ENGINE_ERR,
-                    "未偵測到系統語音服務",
+                    AppI18n.t("ai.google.not_detected", "未偵測到系統語音服務"),
                     diagCode = "G_UNAVAIL",
                     diagSummary = "no_recognition_service",
                 )
@@ -315,7 +316,7 @@ internal class GoogleSystemSpeechBridge(
                             sessionNonce,
                             callback,
                             VoiceContract.ERR_ENGINE_ERR,
-                            "Google 無回應，請重試",
+                            AppI18n.t("ai.google.no_response", "Google 無回應，請重試"),
                             diagCode = "G_NO_READY",
                             diagSummary = "retries=$recoveryRetries last=$lastErrTag prov=$currentProviderTag",
                         )
@@ -505,7 +506,7 @@ internal class GoogleSystemSpeechBridge(
                                             sessionNonce,
                                             callback,
                                             VoiceContract.ERR_ENGINE_ERR,
-                                            "Google 異常，可改離線",
+                                            AppI18n.t("ai.google.anomaly_offline", "Google 異常，可改離線"),
                                             diagCode = "G_FAST_$error",
                                             diagSummary = "retries=$consecutiveFastErrors prov=$currentProviderTag",
                                         )
@@ -531,7 +532,7 @@ internal class GoogleSystemSpeechBridge(
                                         sessionNonce,
                                         callback,
                                         VoiceContract.ERR_ENGINE_ERR,
-                                        "Google 忙碌，請稍後",
+                                        AppI18n.t("ai.google.busy", "Google 忙碌，請稍後"),
                                         diagCode = "G_BUSY_$error",
                                         diagSummary = "retries=$consecutiveFastErrors prov=$currentProviderTag",
                                     )
@@ -560,25 +561,25 @@ internal class GoogleSystemSpeechBridge(
                             onDemoteForeground()
                             val (errCode, errMsg) = when (error) {
                                 SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
-                                    VoiceContract.ERR_NO_MIC_PERM to "請先授予麥克風權限"
+                                    VoiceContract.ERR_NO_MIC_PERM to AppI18n.t("ai.google.no_mic_perm", "請先授予麥克風權限")
                                 SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
-                                    VoiceContract.ERR_ENGINE_ERR to "Google 逾時或無網路"
+                                    VoiceContract.ERR_ENGINE_ERR to AppI18n.t("ai.google.timeout_offline", "Google 逾時或無網路")
                                 SpeechRecognizer.ERROR_SERVER ->
-                                    VoiceContract.ERR_ENGINE_ERR to "Google 無回應，請重試"
+                                    VoiceContract.ERR_ENGINE_ERR to AppI18n.t("ai.google.no_response", "Google 無回應，請重試")
                                 SpeechRecognizer.ERROR_AUDIO ->
-                                    VoiceContract.ERR_AUDIO_ZERO_BLOCKED to "麥克風擷取失敗"
+                                    VoiceContract.ERR_AUDIO_ZERO_BLOCKED to AppI18n.t("ai.google.mic_capture_fail", "麥克風擷取失敗")
                                 SpeechRecognizer.ERROR_TOO_MANY_REQUESTS ->
-                                    VoiceContract.ERR_ENGINE_ERR to "Google 請求過於頻繁"
+                                    VoiceContract.ERR_ENGINE_ERR to AppI18n.t("ai.google.rate_limit", "Google 請求過於頻繁")
                                 SpeechRecognizer.ERROR_SERVER_DISCONNECTED ->
-                                    VoiceContract.ERR_ENGINE_ERR to "Google 斷線，請重試"
+                                    VoiceContract.ERR_ENGINE_ERR to AppI18n.t("ai.google.disconnected", "Google 斷線，請重試")
                                 SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ->
-                                    VoiceContract.ERR_ENGINE_ERR to "語言不支援，可改離線"
+                                    VoiceContract.ERR_ENGINE_ERR to AppI18n.t("ai.google.lang_unsupported", "語言不支援，可改離線")
                                 SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
-                                    VoiceContract.ERR_ENGINE_ERR to "語言包暫不可用"
+                                    VoiceContract.ERR_ENGINE_ERR to AppI18n.t("ai.google.lang_unavailable", "語言包暫不可用")
                                 SpeechRecognizer.ERROR_CANNOT_CHECK_SUPPORT ->
-                                    VoiceContract.ERR_ENGINE_ERR to "服務不支援檢查"
+                                    VoiceContract.ERR_ENGINE_ERR to AppI18n.t("ai.google.cannot_check", "服務不支援檢查")
                                 else ->
-                                    VoiceContract.ERR_ENGINE_ERR to "Google 錯誤 ($error)"
+                                    VoiceContract.ERR_ENGINE_ERR to AppI18n.tf("ai.google.error_code", "Google 錯誤 ({code})", "code" to error)
                             }
                             onErrorIncrement()
                             onDiagnostic("G_ERR_$error", "prov=$currentProviderTag ready=${if (readyReceived) 1 else 0}")
@@ -651,7 +652,7 @@ internal class GoogleSystemSpeechBridge(
                     sessionNonce,
                     callback,
                     VoiceContract.ERR_ENGINE_ERR,
-                    "無法初始化 Google 語音",
+                    AppI18n.t("ai.google.init_failed", "無法初始化 Google 語音"),
                     diagCode = "G_INIT",
                     diagSummary = "create_null prov=$currentProviderTag",
                 )

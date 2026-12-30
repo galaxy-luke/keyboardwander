@@ -9,6 +9,7 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.ImeThemePalette
 import com.keyboardwander.ipc.OfflineModelRegistry
 import com.keyboardwander.ipc.ThemeCatalog
@@ -47,6 +48,8 @@ class VoiceModelPromptPanelView(context: Context) : LinearLayout(context) {
     private val downloadBtn: TextView
     private val altOfflineBtn: TextView
     private var altOfflineMode: Int? = null
+    private var lastSelectedEngineName: String? = null
+    private var lastAlternateReadyName: String? = null
     private val googleVoiceBtn: TextView
     private var googleVoiceReady: Boolean = true
 
@@ -65,7 +68,7 @@ class VoiceModelPromptPanelView(context: Context) : LinearLayout(context) {
             gravity = Gravity.CENTER_VERTICAL
         }
         titleTv = TextView(context).apply {
-            text = "尚未下載離線語音包，已禁止啟動錄音"
+            text = AppI18n.t("voice.prompt.title", "尚未下載離線語音包，已禁止啟動錄音")
             setCompoundDrawables(shieldIcon, null, null, null)
             compoundDrawablePadding = dp(7f)
             gravity = Gravity.CENTER_VERTICAL
@@ -82,7 +85,7 @@ class VoiceModelPromptPanelView(context: Context) : LinearLayout(context) {
         )
 
         missingBadgeTv = TextView(context).apply {
-            text = "缺少模型：X-ASR 中英主力包 (~168 MB)"
+            text = AppI18n.t("voice.prompt.default_missing", "缺少模型：X-ASR 中英主力包 (~168 MB)")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(9f), dp(4f), dp(9f), dp(4f))
@@ -96,13 +99,10 @@ class VoiceModelPromptPanelView(context: Context) : LinearLayout(context) {
         )
 
         trustBodyTv = TextView(context).apply {
-            text = buildString {
-                append("資料安全第一性原則（App 預設完全離線）：\n")
-                append("• 提供兩款 100% 離線語音包：中階「X-ASR 中英主力 (~168 MB)」（Apache-2.0，中英混說極準、自動標點大小寫、零幻覺極速省電，全機型優先推薦）與旗艦「Qwen3-ASR 多語台語 (~941 MB)」（Apache-2.0，支援中英混說、台語／粵語與多國口音，建議 12 GB RAM 以上安裝）。\n")
-                append("• 來源為 HuggingFace k2-fsa / sherpa-onnx 官方開源庫，強制 HTTPS ＋ 512-bit SHA-512 驗證，下載後鍵盤進程實體 0 網路權限。\n")
-                append("• 即時抹除＋硬體加密：音訊辨識完立即原生 C++ 歸零抹除不落盤，密碼欄自動停用語音。\n")
-                append("• 連線服務邊界：若您沒有下載離線包，或有特殊需求，亦可自主點擊下方改用系統內建「Google 線上語音辨識」（僅此項目由 Google 系統語音服務處理）。")
-            }
+            text = AppI18n.t(
+                "voice.prompt.trust_body",
+                "資料安全第一性原則（App 預設完全離線）：\n• 提供兩款 100% 離線語音包：中階「X-ASR 中英主力 (~168 MB)」（Apache-2.0，中英混說極準、自動標點大小寫、零幻覺極速省電，全機型優先推薦）與旗艦「Qwen3-ASR 多語台語 (~941 MB)」（Apache-2.0，支援中英混說、台語／粵語與多國口音，建議 12 GB RAM 以上安裝）。\n• 來源為 HuggingFace k2-fsa / sherpa-onnx 官方開源庫，強制 HTTPS ＋ 512-bit SHA-512 驗證，下載後鍵盤進程實體 0 網路權限。\n• 即時抹除＋硬體加密：音訊辨識完立即原生 C++ 歸零抹除不落盤，密碼欄自動停用語音。\n• 連線服務邊界：若您沒有下載離線包，或有特殊需求，亦可自主點擊下方改用系統內建「Google 線上語音辨識」（僅此項目由 Google 系統語音服務處理）。",
+            )
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setLineSpacing(dp(2f).toFloat(), 1.0f)
         }
@@ -131,7 +131,7 @@ class VoiceModelPromptPanelView(context: Context) : LinearLayout(context) {
             gravity = Gravity.CENTER_VERTICAL
         }
         dismissBtn = TextView(context).apply {
-            text = "暫時不用（返回鍵盤）"
+            text = AppI18n.t("voice.prompt.btn_dismiss", "暫時不用（返回鍵盤）")
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             typeface = Typeface.DEFAULT_BOLD
@@ -141,7 +141,7 @@ class VoiceModelPromptPanelView(context: Context) : LinearLayout(context) {
             setOnClickListener { listener?.onDismissClick() }
         }
         downloadBtn = TextView(context).apply {
-            text = "前往安全下載語音包"
+            text = AppI18n.t("voice.prompt.btn_download", "前往安全下載語音包")
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             typeface = Typeface.DEFAULT_BOLD
@@ -186,7 +186,7 @@ class VoiceModelPromptPanelView(context: Context) : LinearLayout(context) {
         )
 
         googleVoiceBtn = TextView(context).apply {
-            text = "確定啟用：系統／Google 線上語音服務"
+            text = AppI18n.t("voice.prompt.btn_google_enable", "確定啟用：系統／Google 線上語音服務")
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             typeface = Typeface.DEFAULT_BOLD
@@ -207,14 +207,29 @@ class VoiceModelPromptPanelView(context: Context) : LinearLayout(context) {
         googleSpeechReady: Boolean,
     ) {
         altOfflineMode = alternateReadyMode
+        lastSelectedEngineName = selectedEngineName
+        lastAlternateReadyName = alternateReadyName
         googleVoiceReady = googleSpeechReady
         missingBadgeTv.text = if (alternateReadyName != null) {
-            "目前選擇的「$selectedEngineName」未安裝（可前往下載，或改用已就緒的 $alternateReadyName）"
+            AppI18n.tf(
+                "voice.prompt.missing_with_alt",
+                "目前選擇的「{selected}」未安裝（可前往下載，或改用已就緒的 {alt}）",
+                "selected" to selectedEngineName,
+                "alt" to alternateReadyName,
+            )
         } else {
-            "尚未安裝：$selectedEngineName（僅需下載一次，永久離線）"
+            AppI18n.tf(
+                "voice.prompt.missing_single",
+                "尚未安裝：{selected}（僅需下載一次，永久離線）",
+                "selected" to selectedEngineName,
+            )
         }
         if (alternateReadyMode != null && alternateReadyName != null) {
-            altOfflineBtn.text = "改用已就緒：${OfflineModelRegistry.engineShortLabel(alternateReadyMode)}"
+            altOfflineBtn.text = AppI18n.tf(
+                "voice.prompt.btn_use_alt",
+                "改用已就緒：{engine}",
+                "engine" to OfflineModelRegistry.engineShortLabel(alternateReadyMode),
+            )
             altOfflineBtn.visibility = View.VISIBLE
         } else {
             altOfflineBtn.visibility = View.GONE
@@ -222,9 +237,26 @@ class VoiceModelPromptPanelView(context: Context) : LinearLayout(context) {
         refreshGoogleButtonState(palette)
     }
 
+    fun refreshLocalizedTexts() {
+        titleTv.text = AppI18n.t("voice.prompt.title", "尚未下載離線語音包，已禁止啟動錄音")
+        trustBodyTv.text = AppI18n.t(
+            "voice.prompt.trust_body",
+            "資料安全第一性原則（App 預設完全離線）：\n• 提供兩款 100% 離線語音包：中階「X-ASR 中英主力 (~168 MB)」（Apache-2.0，中英混說極準、自動標點大小寫、零幻覺極速省電，全機型優先推薦）與旗艦「Qwen3-ASR 多語台語 (~941 MB)」（Apache-2.0，支援中英混說、台語／粵語與多國口音，建議 12 GB RAM 以上安裝）。\n• 來源為 HuggingFace k2-fsa / sherpa-onnx 官方開源庫，強制 HTTPS ＋ 512-bit SHA-512 驗證，下載後鍵盤進程實體 0 網路權限。\n• 即時抹除＋硬體加密：音訊辨識完立即原生 C++ 歸零抹除不落盤，密碼欄自動停用語音。\n• 連線服務邊界：若您沒有下載離線包，或有特殊需求，亦可自主點擊下方改用系統內建「Google 線上語音辨識」（僅此項目由 Google 系統語音服務處理）。",
+        )
+        dismissBtn.text = AppI18n.t("voice.prompt.btn_dismiss", "暫時不用（返回鍵盤）")
+        downloadBtn.text = AppI18n.t("voice.prompt.btn_download", "前往安全下載語音包")
+        val sel = lastSelectedEngineName
+        if (sel != null) {
+            setMissingModelInfo(sel, altOfflineMode, lastAlternateReadyName, googleVoiceReady)
+        } else {
+            missingBadgeTv.text = AppI18n.t("voice.prompt.default_missing", "缺少模型：X-ASR 中英主力包 (~168 MB)")
+            refreshGoogleButtonState(palette)
+        }
+    }
+
     private fun refreshGoogleButtonState(p: ImeThemePalette) {
         if (googleVoiceReady) {
-            googleVoiceBtn.text = "確定啟用：系統／Google 線上語音服務"
+            googleVoiceBtn.text = AppI18n.t("voice.prompt.btn_google_enable", "確定啟用：系統／Google 線上語音服務")
             googleVoiceBtn.isEnabled = true
             googleVoiceBtn.alpha = 1f
             googleVoiceBtn.setTextColor(p.keyMainText)
@@ -233,7 +265,7 @@ class VoiceModelPromptPanelView(context: Context) : LinearLayout(context) {
                 setStroke(dp(1f), p.appBorder)
             }
         } else {
-            googleVoiceBtn.text = "本機未偵測到系統／Google 語音服務"
+            googleVoiceBtn.text = AppI18n.t("voice.prompt.btn_google_missing", "本機未偵測到系統／Google 語音服務")
             googleVoiceBtn.isEnabled = false
             googleVoiceBtn.alpha = 0.55f
             googleVoiceBtn.setTextColor(p.keySubText)

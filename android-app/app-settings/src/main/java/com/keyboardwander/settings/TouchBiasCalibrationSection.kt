@@ -28,6 +28,7 @@ import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.ImeThemePalette
 import com.keyboardwander.ipc.KeyboardWanderPrefs
 import com.keyboardwander.ipc.ThemeCatalog
@@ -166,29 +167,61 @@ internal object TouchBiasMath {
         else -> 2
     }
 
+    fun localizedZoneLabel(raw: String): String = when (raw) {
+        "最上·最左區" -> AppI18n.t("touch.zone.0_0", "最上·最左區")
+        "最上·左中區" -> AppI18n.t("touch.zone.0_1", "最上·左中區")
+        "最上·右中區" -> AppI18n.t("touch.zone.0_2", "最上·右中區")
+        "最上·最右區" -> AppI18n.t("touch.zone.0_3", "最上·最右區")
+        "中排·最左區" -> AppI18n.t("touch.zone.1_0", "中排·最左區")
+        "中排·左中區" -> AppI18n.t("touch.zone.1_1", "中排·左中區")
+        "中排·右中區" -> AppI18n.t("touch.zone.1_2", "中排·右中區")
+        "中排·最右區" -> AppI18n.t("touch.zone.1_3", "中排·最右區")
+        "最下·最左區" -> AppI18n.t("touch.zone.2_0", "最下·最左區")
+        "最下·左中區" -> AppI18n.t("touch.zone.2_1", "最下·左中區")
+        "最下·右中區" -> AppI18n.t("touch.zone.2_2", "最下·右中區")
+        "最下·最右區" -> AppI18n.t("touch.zone.2_3", "最下·最右區")
+        else -> raw
+    }
+
     fun formatAxisX(halfDp: Int): String = when {
-        halfDp == 0 -> "正中 (0 dp)"
-        halfDp < 0 -> String.format(Locale.US, "← 往左補 %.1f dp", abs(halfDp) * 0.5)
-        else -> String.format(Locale.US, "往右補 %.1f dp →", halfDp * 0.5)
+        halfDp == 0 -> AppI18n.t("touch.axis.center", "正中 (0 dp)")
+        halfDp < 0 -> AppI18n.tf(
+            "touch.axis.left",
+            "← 往左補 {dp} dp",
+            "dp" to String.format(Locale.US, "%.1f", abs(halfDp) * 0.5),
+        )
+        else -> AppI18n.tf(
+            "touch.axis.right",
+            "往右補 {dp} dp →",
+            "dp" to String.format(Locale.US, "%.1f", halfDp * 0.5),
+        )
     }
 
     fun formatAxisY(halfDp: Int): String = when {
-        halfDp == 0 -> "正中 (0 dp)"
-        halfDp < 0 -> String.format(Locale.US, "↑ 往上補 %.1f dp", abs(halfDp) * 0.5)
-        else -> String.format(Locale.US, "↓ 往下補 %.1f dp", halfDp * 0.5)
+        halfDp == 0 -> AppI18n.t("touch.axis.center", "正中 (0 dp)")
+        halfDp < 0 -> AppI18n.tf(
+            "touch.axis.up",
+            "↑ 往上補 {dp} dp",
+            "dp" to String.format(Locale.US, "%.1f", abs(halfDp) * 0.5),
+        )
+        else -> AppI18n.tf(
+            "touch.axis.down",
+            "↓ 往下補 {dp} dp",
+            "dp" to String.format(Locale.US, "%.1f", halfDp * 0.5),
+        )
     }
 
     fun formatCompactPair(xHalfDp: Int, yHalfDp: Int): String {
-        if (xHalfDp == 0 && yHalfDp == 0) return "正中 0 dp"
+        if (xHalfDp == 0 && yHalfDp == 0) return AppI18n.t("touch.pair.center", "正中 0 dp")
         val xStr = when {
-            xHalfDp < 0 -> String.format(Locale.US, "左%.1f", abs(xHalfDp) * 0.5)
-            xHalfDp > 0 -> String.format(Locale.US, "右%.1f", xHalfDp * 0.5)
-            else -> "橫0"
+            xHalfDp < 0 -> AppI18n.tf("touch.pair.left", "左{dp}", "dp" to String.format(Locale.US, "%.1f", abs(xHalfDp) * 0.5))
+            xHalfDp > 0 -> AppI18n.tf("touch.pair.right", "右{dp}", "dp" to String.format(Locale.US, "%.1f", xHalfDp * 0.5))
+            else -> AppI18n.t("touch.pair.h0", "橫0")
         }
         val yStr = when {
-            yHalfDp < 0 -> String.format(Locale.US, "上%.1f", abs(yHalfDp) * 0.5)
-            yHalfDp > 0 -> String.format(Locale.US, "下%.1f", yHalfDp * 0.5)
-            else -> "縱0"
+            yHalfDp < 0 -> AppI18n.tf("touch.pair.up", "上{dp}", "dp" to String.format(Locale.US, "%.1f", abs(yHalfDp) * 0.5))
+            yHalfDp > 0 -> AppI18n.tf("touch.pair.down", "下{dp}", "dp" to String.format(Locale.US, "%.1f", yHalfDp * 0.5))
+            else -> AppI18n.t("touch.pair.v0", "縱0")
         }
         return "$xStr · $yStr dp"
     }
@@ -211,15 +244,23 @@ internal object TouchBiasMath {
     }
 
     fun formatDualModeTabLabel(isEnglish: Boolean, done: Boolean): String {
-        val base = if (isEnglish) "② 英文 QWERTY" else "① 注音 4×10"
-        return if (done) "$base  ✓已測" else "$base（待測）"
+        val base = if (isEnglish) {
+            AppI18n.t("touch.tab.en", "② 英文 QWERTY")
+        } else {
+            AppI18n.t("touch.tab.zh", "① 注音 4×10")
+        }
+        return if (done) {
+            AppI18n.tf("touch.tab.done", "{base}  ✓已測", "base" to base)
+        } else {
+            AppI18n.tf("touch.tab.pending", "{base}（待測）", "base" to base)
+        }
     }
 
     fun formatDualProgressBadge(zhDone: Boolean, enDone: Boolean): String = when {
-        zhDone && enDone -> "✓ 進度 2/2：注音＋英文皆已完成！請點「套用」"
-        zhDone -> "★ 進度 1/2：注音已完成！請點「② 英文 QWERTY」繼續測試第 2 種鍵盤"
-        enDone -> "★ 進度 1/2：英文已完成！請點「① 注音 4×10」補測第 2 種鍵盤"
-        else -> "★ 需測試 2 種鍵盤（0/2）：請依序完成 ① 注音 4×10 ＋ ② 英文 QWERTY"
+        zhDone && enDone -> AppI18n.t("touch.progress.both", "✓ 進度 2/2：注音＋英文皆已完成！請點「套用」")
+        zhDone -> AppI18n.t("touch.progress.zh_only", "★ 進度 1/2：注音已完成！請點「② 英文 QWERTY」繼續測試第 2 種鍵盤")
+        enDone -> AppI18n.t("touch.progress.en_only", "★ 進度 1/2：英文已完成！請點「① 注音 4×10」補測第 2 種鍵盤")
+        else -> AppI18n.t("touch.progress.none", "★ 需測試 2 種鍵盤（0/2）：請依序完成 ① 注音 4×10 ＋ ② 英文 QWERTY")
     }
 
     /**
@@ -305,9 +346,13 @@ internal object TouchBiasMath {
 
     /** Formats the bright top tutorial headline & step-by-step key prompt for the 1:1 wizard. */
     fun formatGuideHeadline(stepIdx: Int, totalSteps: Int, badTap: Boolean, done: Boolean): String = when {
-        done -> "✓ 此鍵盤 $totalSteps 點隨機智慧檢測完成！請依上方提示完成第 2 種或套用"
-        badTap -> "⚠ 偏離發光按鍵太遠，這下未計入，請重按閃亮按鍵！"
-        else -> "★ 智慧檢測：不限左右手，請依平常習慣自然點擊發光鍵！"
+        done -> AppI18n.tf(
+            "touch.guide.done",
+            "✓ 此鍵盤 {total} 點隨機智慧檢測完成！請依上方提示完成第 2 種或套用",
+            "total" to totalSteps,
+        )
+        badTap -> AppI18n.t("touch.guide.bad_tap", "⚠ 偏離發光按鍵太遠，這下未計入，請重按閃亮按鍵！")
+        else -> AppI18n.t("touch.guide.prompt", "★ 智慧檢測：不限左右手，請依平常習慣自然點擊發光鍵！")
     }
 
     fun formatStepPrompt(
@@ -318,11 +363,34 @@ internal object TouchBiasMath {
         badTap: Boolean,
         done: Boolean,
     ): String {
-        val displayKey = if (targetLabel.isNotBlank()) "「$targetLabel」" else "閃亮按鍵"
+        val displayKey = if (targetLabel.isNotBlank()) {
+            AppI18n.tf("touch.step.quoted_key", "「{key}」", "key" to targetLabel)
+        } else {
+            AppI18n.t("touch.step.glow_key", "閃亮按鍵")
+        }
+        val locZone = localizedZoneLabel(zoneLabel)
         return when {
-            done -> "已完成全鍵盤 $totalSteps 下隨機檢測，確認無誤後即可套用"
-            badTap -> "請自然點擊 $displayKey 鍵（$zoneLabel · 第 ${stepIdx + 1}/$totalSteps 下）"
-            else -> "第 ${stepIdx + 1}/$totalSteps 下 → 請自然點擊 $displayKey 鍵（$zoneLabel）"
+            done -> AppI18n.tf(
+                "touch.step.done",
+                "已完成全鍵盤 {total} 下隨機檢測，確認無誤後即可套用",
+                "total" to totalSteps,
+            )
+            badTap -> AppI18n.tf(
+                "touch.step.bad_tap",
+                "請自然點擊 {key} 鍵（{zone} · 第 {step}/{total} 下）",
+                "key" to displayKey,
+                "zone" to locZone,
+                "step" to (stepIdx + 1),
+                "total" to totalSteps,
+            )
+            else -> AppI18n.tf(
+                "touch.step.normal",
+                "第 {step}/{total} 下 → 請自然點擊 {key} 鍵（{zone}）",
+                "step" to (stepIdx + 1),
+                "total" to totalSteps,
+                "key" to displayKey,
+                "zone" to locZone,
+            )
         }
     }
 }
@@ -371,12 +439,16 @@ internal class TouchBiasCalibrationSection(
         }
 
         val titleTv = TextView(context).apply {
-            text = "鍵盤感應區智慧檢測與觸控補償（0.5 dp 細調）"
+            text = AppI18n.t("touch.card.title", "鍵盤感應區智慧檢測與觸控補償（0.5 dp 細調）")
+            tag = "鍵盤感應區智慧檢測"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             typeface = Typeface.DEFAULT_BOLD
         }
         val subTv = TextView(context).apply {
-            text = "涵蓋「最左／左中／右中／最右 × 最上／中排／最下」共 12 個區域平滑雙線性補償；智慧檢測採全鍵盤隨機出題、不限左右手，自動依您的慣用手與打字習慣分類落點視差。"
+            text = AppI18n.t(
+                "touch.card.sub",
+                "涵蓋「最左／左中／右中／最右 × 最上／中排／最下」共 12 個區域平滑雙線性補償；智慧檢測採全鍵盤隨機出題、不限左右手，自動依您的慣用手與打字習慣分類落點視差。",
+            )
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             setLineSpacing(dp(2f).toFloat(), 1f)
             setPadding(0, dp(3f), 0, dp(6f))
@@ -387,7 +459,7 @@ internal class TouchBiasCalibrationSection(
             setPadding(0, 0, 0, dp(4f))
         }
         val presetGuideTv = TextView(context).apply {
-            text = "選擇補償模式（點擊即時切換，或點右側「智慧檢測」開始全盤實測）："
+            text = AppI18n.t("touch.card.preset_guide", "選擇補償模式（點擊即時切換，或點右側「智慧檢測」開始全盤實測）：")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             setPadding(0, dp(2f), 0, dp(5f))
         }
@@ -405,9 +477,9 @@ internal class TouchBiasCalibrationSection(
             clipToPadding = false
         }
         val presetSpecs = listOf(
-            "標準正中" to "歸零 0 dp\n關閉補償",
-            "雙拇指人因" to "分排漸進\n↑ 往上補 2.0 dp",
-            "智慧檢測 ▸" to "12 區實測\n自動分類落點",
+            AppI18n.t("touch.preset.center", "標準正中") to AppI18n.t("touch.preset.center_desc", "歸零 0 dp\n關閉補償"),
+            AppI18n.t("touch.preset.thumb", "雙拇指人因") to AppI18n.t("touch.preset.thumb_desc", "分排漸進\n↑ 往上補 2.0 dp"),
+            AppI18n.t("touch.preset.detect", "智慧檢測 ▸") to AppI18n.t("touch.preset.detect_desc", "12 區實測\n自動分類落點"),
         )
         presetSpecs.forEachIndexed { idx, (label, desc) ->
             val btnTitle = TextView(context).apply {
@@ -478,7 +550,7 @@ internal class TouchBiasCalibrationSection(
 
         // 1:1 Bottom-Anchored Full-Keyboard 12-Zone Smart Detection Button
         val calibrateBtn = TextView(context).apply {
-            text = "開始 1:1 全鍵盤智慧檢測（隨機出題 · 注音 ＋ 英文）"
+            text = AppI18n.t("touch.btn.start_detect", "開始 1:1 全鍵盤智慧檢測（隨機出題 · 注音 ＋ 英文）")
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             typeface = Typeface.DEFAULT_BOLD
@@ -497,9 +569,10 @@ internal class TouchBiasCalibrationSection(
         // 4 Quick Manual Fine-Tune Sliders (-4.0 .. +4.0 dp, step 0.5 dp => SeekBar 0..16)
         val (lxSeek, lxVal) = addBiasSlider(
             parent = card,
-            label = "左半區 · 水平補償（指腹偏右時往左補）",
+            label = AppI18n.t("touch.slider.left_x", "左半區 · 水平補償（指腹偏右時往左補）"),
             isHorizontal = true,
             initialHalfDp = initial.touchBiasLeftXHalfDp,
+            anchorTag = "左半區 · 水平補償",
         ) { v ->
             val cur = prefsProvider()
             applySimpleBiasValues(v, cur.touchBiasLeftYHalfDp, cur.touchBiasRightXHalfDp, cur.touchBiasRightYHalfDp)
@@ -509,9 +582,10 @@ internal class TouchBiasCalibrationSection(
 
         val (lySeek, lyVal) = addBiasSlider(
             parent = card,
-            label = "左半區 · 垂直補償（常按到下方鍵請往左調 ↑）",
+            label = AppI18n.t("touch.slider.left_y", "左半區 · 垂直補償（常按到下方鍵請往左調 ↑）"),
             isHorizontal = false,
             initialHalfDp = initial.touchBiasLeftYHalfDp,
+            anchorTag = "左半區 · 垂直補償",
         ) { v ->
             val cur = prefsProvider()
             applySimpleBiasValues(cur.touchBiasLeftXHalfDp, v, cur.touchBiasRightXHalfDp, cur.touchBiasRightYHalfDp)
@@ -521,9 +595,10 @@ internal class TouchBiasCalibrationSection(
 
         val (rxSeek, rxVal) = addBiasSlider(
             parent = card,
-            label = "右半區 · 水平補償（指腹偏左時往右補）",
+            label = AppI18n.t("touch.slider.right_x", "右半區 · 水平補償（指腹偏左時往右補）"),
             isHorizontal = true,
             initialHalfDp = initial.touchBiasRightXHalfDp,
+            anchorTag = "右半區 · 水平補償",
         ) { v ->
             val cur = prefsProvider()
             applySimpleBiasValues(cur.touchBiasLeftXHalfDp, cur.touchBiasLeftYHalfDp, v, cur.touchBiasRightYHalfDp)
@@ -533,9 +608,10 @@ internal class TouchBiasCalibrationSection(
 
         val (rySeek, ryVal) = addBiasSlider(
             parent = card,
-            label = "右半區 · 垂直補償（常按到下方鍵請往左調 ↑）",
+            label = AppI18n.t("touch.slider.right_y", "右半區 · 垂直補償（常按到下方鍵請往左調 ↑）"),
             isHorizontal = false,
             initialHalfDp = initial.touchBiasRightYHalfDp,
+            anchorTag = "右半區 · 垂直補償",
         ) { v ->
             val cur = prefsProvider()
             applySimpleBiasValues(cur.touchBiasLeftXHalfDp, cur.touchBiasLeftYHalfDp, cur.touchBiasRightXHalfDp, v)
@@ -577,6 +653,7 @@ internal class TouchBiasCalibrationSection(
         label: String,
         isHorizontal: Boolean,
         initialHalfDp: Int,
+        anchorTag: String = label,
         onCommit: (Int) -> Unit,
     ): Pair<SeekBar, TextView> {
         val header = LinearLayout(context).apply {
@@ -586,6 +663,7 @@ internal class TouchBiasCalibrationSection(
         }
         val lblTv = TextView(context).apply {
             text = label
+            tag = anchorTag
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
         }
         val valTv = TextView(context).apply {
@@ -673,13 +751,21 @@ internal class TouchBiasCalibrationSection(
 
             val parsedGrid = KeyboardWanderPrefs.parseTouchBiasGridHalfDp(prefs.touchBiasGridHalfDp)
             if (parsedGrid != null) {
-                modeBadgeTv?.text = "目前啟用：智慧檢測 12 區雙線性補償（最左/左中/右中/最右 × 上/中/下）· 拖動下方滑桿可改回簡易 4 軸"
+                modeBadgeTv?.text = AppI18n.t(
+                    "touch.mode.spatial",
+                    "目前啟用：智慧檢測 12 區雙線性補償（最左/左中/右中/最右 × 上/中/下）· 拖動下方滑桿可改回簡易 4 軸",
+                )
                 visualizer?.updateSpatialGrid(parsedGrid)
             } else {
                 modeBadgeTv?.text = when (TouchBiasMath.presetModeOf(prefs)) {
-                    0 -> "目前狀態：標準正中（未套用視差補償）"
-                    1 -> "目前啟用：雙拇指人因分排漸進補償（預設往上 2.0 dp · 下排自動加深 · 空白排歸零保護）"
-                    else -> "目前啟用：手動 4 軸補償（左半盤 ${TouchBiasMath.formatCompactPair(prefs.touchBiasLeftXHalfDp, prefs.touchBiasLeftYHalfDp)} ／ 右半盤 ${TouchBiasMath.formatCompactPair(prefs.touchBiasRightXHalfDp, prefs.touchBiasRightYHalfDp)}）"
+                    0 -> AppI18n.t("touch.mode.center", "目前狀態：標準正中（未套用視差補償）")
+                    1 -> AppI18n.t("touch.mode.thumb", "目前啟用：雙拇指人因分排漸進補償（預設往上 2.0 dp · 下排自動加深 · 空白排歸零保護）")
+                    else -> AppI18n.tf(
+                        "touch.mode.manual",
+                        "目前啟用：手動 4 軸補償（左半盤 {left} ／ 右半盤 {right}）",
+                        "left" to TouchBiasMath.formatCompactPair(prefs.touchBiasLeftXHalfDp, prefs.touchBiasLeftYHalfDp),
+                        "right" to TouchBiasMath.formatCompactPair(prefs.touchBiasRightXHalfDp, prefs.touchBiasRightYHalfDp),
+                    )
                 }
                 visualizer?.updateSimpleBias(
                     prefs.touchBiasLeftXHalfDp,
@@ -709,19 +795,19 @@ internal class TouchBiasCalibrationSection(
             val isDetectBtn = (idx == 2)
             when (idx) {
                 0 -> {
-                    holder.titleTv.text = if (selected) "✓ 標準正中" else "標準正中"
-                    holder.descTv.text = if (selected) "已歸零 0 dp\n不做偏移補償" else "歸零 0 dp\n關閉補償"
+                    holder.titleTv.text = if (selected) AppI18n.t("touch.preset.center_on", "✓ 標準正中") else AppI18n.t("touch.preset.center", "標準正中")
+                    holder.descTv.text = if (selected) AppI18n.t("touch.preset.center_desc_on", "已歸零 0 dp\n不做偏移補償") else AppI18n.t("touch.preset.center_desc", "歸零 0 dp\n關閉補償")
                 }
                 1 -> {
-                    holder.titleTv.text = if (selected) "✓ 雙拇指人因" else "雙拇指人因"
-                    holder.descTv.text = if (selected) "已套用漸進\n↑ 往上補 2.0 dp" else "分排漸進\n↑ 往上補 2.0 dp"
+                    holder.titleTv.text = if (selected) AppI18n.t("touch.preset.thumb_on", "✓ 雙拇指人因") else AppI18n.t("touch.preset.thumb", "雙拇指人因")
+                    holder.descTv.text = if (selected) AppI18n.t("touch.preset.thumb_desc_on", "已套用漸進\n↑ 往上補 2.0 dp") else AppI18n.t("touch.preset.thumb_desc", "分排漸進\n↑ 往上補 2.0 dp")
                 }
                 else -> {
-                    holder.titleTv.text = if (selected) "✓ 智慧檢測" else "智慧檢測 ▸"
+                    holder.titleTv.text = if (selected) AppI18n.t("touch.preset.detect_on", "✓ 智慧檢測") else AppI18n.t("touch.preset.detect", "智慧檢測 ▸")
                     holder.descTv.text = when {
-                        selected && hasSpatialGrid -> "12 區生效中\n點擊重新檢測"
-                        selected -> "手動 4 軸中\n點擊實盤檢測"
-                        else -> "12 區實測\n自動分類落點"
+                        selected && hasSpatialGrid -> AppI18n.t("touch.preset.detect_desc_grid", "12 區生效中\n點擊重新檢測")
+                        selected -> AppI18n.t("touch.preset.detect_desc_manual", "手動 4 軸中\n點擊實盤檢測")
+                        else -> AppI18n.t("touch.preset.detect_desc", "12 區實測\n自動分類落點")
                     }
                 }
             }
@@ -955,7 +1041,11 @@ internal class TouchBiasCalibrationSection(
                 gravity = Gravity.CENTER_VERTICAL
             }
             val titleTv = TextView(context).apply {
-                text = "1:1 全鍵盤智慧檢測（隨機 ${TouchBiasMath.TOTAL_CALIBRATION_STEPS} 點 · 需測 2 種）"
+                text = AppI18n.tf(
+                    "touch.dlg.title",
+                    "1:1 全鍵盤智慧檢測（隨機 {total} 點 · 需測 2 種）",
+                    "total" to TouchBiasMath.TOTAL_CALIBRATION_STEPS,
+                )
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(p.appTextPrimary)
@@ -1011,7 +1101,11 @@ internal class TouchBiasCalibrationSection(
                 setTextColor(guideHeadlineColor)
             }
             val statusTv = TextView(context).apply {
-                text = "第 1/${TouchBiasMath.TOTAL_CALIBRATION_STEPS} 下 → 請自然點擊發光按鍵"
+                text = AppI18n.tf(
+                    "touch.dlg.first_step",
+                    "第 1/{total} 下 → 請自然點擊發光按鍵",
+                    "total" to TouchBiasMath.TOTAL_CALIBRATION_STEPS,
+                )
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(guideStepTextColor)
@@ -1029,7 +1123,12 @@ internal class TouchBiasCalibrationSection(
             )
 
             val hintTv = TextView(context).apply {
-                text = "已 1:1 套用您目前的鍵盤高度（${prefs.heightPercent}%）、底距（${prefs.bottomOffsetDp}dp）與間隙，純本機幾何計算零個資。"
+                text = AppI18n.tf(
+                    "touch.dlg.geometry_hint",
+                    "已 1:1 套用您目前的鍵盤高度（{height}%）、底距（{bottom}dp）與間隙，純本機幾何計算零個資。",
+                    "height" to prefs.heightPercent,
+                    "bottom" to prefs.bottomOffsetDp,
+                )
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                 setTextColor(p.appTextSecondary)
                 setPadding(0, dp(5f), 0, 0)
@@ -1104,7 +1203,7 @@ internal class TouchBiasCalibrationSection(
             }
 
             fun styleApplyButton(btn: TextView, doneCount: Int) {
-                btn.text = "套用"
+                btn.text = AppI18n.t("touch.btn.apply", "套用")
                 val bg: Int
                 val stroke: Int
                 val strokeDp: Float
@@ -1144,7 +1243,7 @@ internal class TouchBiasCalibrationSection(
             }
 
             val nextLayoutBtn = makeActionButton(
-                label = "下一步：測 ② 英文 →",
+                label = AppI18n.t("touch.btn.next_en", "下一步：測 ② 英文 →"),
                 bgColor = Color.parseColor("#FF2E78"),
                 strokeColor = Color.WHITE,
                 strokeDp = 1.5f,
@@ -1163,7 +1262,7 @@ internal class TouchBiasCalibrationSection(
                 clipToPadding = false
             }
             val cancelBtn = makeActionButton(
-                label = "取消",
+                label = AppI18n.t("common.cancel", "取消"),
                 bgColor = if (p.isDark) Color.parseColor("#233230") else Color.parseColor("#F1F5F9"),
                 strokeColor = if (p.isDark) Color.parseColor("#64748B") else Color.parseColor("#94A3B8"),
                 strokeDp = 1.4f,
@@ -1171,7 +1270,7 @@ internal class TouchBiasCalibrationSection(
                 textSp = 13f,
             )
             val resetBtn = makeActionButton(
-                label = "重新隨機檢測",
+                label = AppI18n.t("touch.btn.reset", "重新隨機檢測"),
                 bgColor = if (p.isDark) Color.parseColor("#3A2B18") else Color.parseColor("#FFFBEB"),
                 strokeColor = if (p.isDark) Color.parseColor("#F59E0B") else Color.parseColor("#D97706"),
                 strokeDp = 1.5f,
@@ -1179,7 +1278,7 @@ internal class TouchBiasCalibrationSection(
                 textSp = 12.5f,
             )
             val applyBtn = makeActionButton(
-                label = "套用",
+                label = AppI18n.t("touch.btn.apply", "套用"),
                 bgColor = if (p.isDark) Color.parseColor("#2A3937") else Color.parseColor("#E2E8F0"),
                 strokeColor = if (p.isDark) Color.parseColor("#4B5F5C") else Color.parseColor("#94A3B8"),
                 strokeDp = 1.2f,
@@ -1316,7 +1415,11 @@ internal class TouchBiasCalibrationSection(
                     }
                     1 -> {
                         val goEn = !enDone
-                        nextLayoutBtn.text = if (goEn) "下一步：測 ② 英文 →" else "下一步：測 ① 注音 →"
+                        nextLayoutBtn.text = if (goEn) {
+                            AppI18n.t("touch.btn.next_en", "下一步：測 ② 英文 →")
+                        } else {
+                            AppI18n.t("touch.btn.next_zh", "下一步：測 ① 注音 →")
+                        }
                         val baseBg = if (goEn) Color.parseColor("#FF6B1A") else Color.parseColor("#FF2E78")
                         val peakBg = if (goEn) Color.parseColor("#FB923C") else Color.parseColor("#FF5C93")
                         (nextLayoutBtn.background as? GradientDrawable)?.setColor(baseBg)
@@ -1377,20 +1480,35 @@ internal class TouchBiasCalibrationSection(
                     val bothDone = zhDone && enDone
                     val merged = pendingResult ?: doneRes
                     guideHeadlineTv.text = if (bothDone) {
-                        "✓ 注音＋英文（2/2）都已測完！請點「套用」生效"
+                        AppI18n.t("touch.dlg.done_both", "✓ 注音＋英文（2/2）都已測完！請點「套用」生效")
                     } else if (activeIsEn) {
-                        "✓ 英文已測完（1/2）！請點「下一步：測 ① 注音 →」完成第 2 種"
+                        AppI18n.t("touch.dlg.done_en", "✓ 英文已測完（1/2）！請點「下一步：測 ① 注音 →」完成第 2 種")
                     } else {
-                        "✓ 注音已測完（1/2）！請點「下一步：測 ② 英文 →」完成第 2 種"
+                        AppI18n.t("touch.dlg.done_zh", "✓ 注音已測完（1/2）！請點「下一步：測 ② 英文 →」完成第 2 種")
                     }
                     guideHeadlineTv.setTextColor(guideDoneColor)
                     statusTv.text = if (bothDone) {
-                        "已合併雙盤 ${TouchBiasMath.TOTAL_CALIBRATION_STEPS * 2} 下樣本 · 左半盤 ${TouchBiasMath.formatCompactPair(merged.avgLeftXHalfDp, merged.avgLeftYHalfDp)} ／ 右半盤 ${TouchBiasMath.formatCompactPair(merged.avgRightXHalfDp, merged.avgRightYHalfDp)}"
+                        AppI18n.tf(
+                            "touch.dlg.merged_status",
+                            "已合併雙盤 {total} 下樣本 · 左半盤 {left} ／ 右半盤 {right}",
+                            "total" to (TouchBiasMath.TOTAL_CALIBRATION_STEPS * 2),
+                            "left" to TouchBiasMath.formatCompactPair(merged.avgLeftXHalfDp, merged.avgLeftYHalfDp),
+                            "right" to TouchBiasMath.formatCompactPair(merged.avgRightXHalfDp, merged.avgRightYHalfDp),
+                        )
                     } else {
-                        "已完成 ${if (activeIsEn) "② 英文 QWERTY" else "① 注音 4×10"} · 建議接著測完另一種鍵盤更準確！"
+                        AppI18n.tf(
+                            "touch.dlg.single_status",
+                            "已完成 {layout} · 建議接著測完另一種鍵盤更準確！",
+                            "layout" to if (activeIsEn) AppI18n.t("touch.tab.en", "② 英文 QWERTY") else AppI18n.t("touch.tab.zh", "① 注音 4×10"),
+                        )
                     }
                     updateBannerAccent(guideDoneColor, if (p.isDark) Color.argb(46, 16, 185, 129) else Color.parseColor("#ECFDF5"))
-                    hintTv.text = "自動分類平均補償：左半盤 ${TouchBiasMath.formatCompactPair(merged.avgLeftXHalfDp, merged.avgLeftYHalfDp)} ／ 右半盤 ${TouchBiasMath.formatCompactPair(merged.avgRightXHalfDp, merged.avgRightYHalfDp)}（12 區各有獨立微調值）"
+                    hintTv.text = AppI18n.tf(
+                        "touch.dlg.auto_avg_hint",
+                        "自動分類平均補償：左半盤 {left} ／ 右半盤 {right}（12 區各有獨立微調值）",
+                        "left" to TouchBiasMath.formatCompactPair(merged.avgLeftXHalfDp, merged.avgLeftYHalfDp),
+                        "right" to TouchBiasMath.formatCompactPair(merged.avgRightXHalfDp, merged.avgRightYHalfDp),
+                    )
                 } else {
                     guideHeadlineTv.text = TouchBiasMath.formatGuideHeadline(stepIdx, totalSteps, badTap = false, done = false)
                     guideHeadlineTv.setTextColor(guideHeadlineColor)
@@ -1446,7 +1564,17 @@ internal class TouchBiasCalibrationSection(
                 val firstKey = calView.currentTargetLabel()
                 val firstZone = calView.currentTargetZoneLabel()
                 statusTv.text = TouchBiasMath.formatStepPrompt(0, total, firstKey, firstZone, badTap = false, done = false)
-                hintTv.text = "目前模式：${if (isEn) "② 英文 QWERTY 全盤隨機（含同鍵複測）" else "① 大千 4×10 注音全盤隨機（含同鍵複測）"} · 高度 ${prefs.heightPercent}% · 底距 ${prefs.bottomOffsetDp}dp"
+                hintTv.text = AppI18n.tf(
+                    "touch.dlg.mode_hint",
+                    "目前模式：{mode} · 高度 {height}% · 底距 {bottom}dp",
+                    "mode" to if (isEn) {
+                        AppI18n.t("touch.dlg.mode_en", "② 英文 QWERTY 全盤隨機（含同鍵複測）")
+                    } else {
+                        AppI18n.t("touch.dlg.mode_zh", "① 大千 4×10 注音全盤隨機（含同鍵複測）")
+                    },
+                    "height" to prefs.heightPercent,
+                    "bottom" to prefs.bottomOffsetDp,
+                )
                 refreshDualHeaderUi()
             }
 
@@ -1476,14 +1604,24 @@ internal class TouchBiasCalibrationSection(
             var appliedInSession = false
             applyBtn.setOnClickListener {
                 val res = pendingResult ?: return@setOnClickListener
-                val scopeLabel = if (zhDone && enDone) "雙盤 2/2" else if (zhDone) "僅注音 1/2" else "僅英文 1/2"
+                val scopeLabel = when {
+                    zhDone && enDone -> AppI18n.t("touch.scope.both", "雙盤 2/2")
+                    zhDone -> AppI18n.t("touch.scope.zh", "僅注音 1/2")
+                    else -> AppI18n.t("touch.scope.en", "僅英文 1/2")
+                }
                 appliedInSession = true
                 onApplied(res)
                 dialog.dismiss()
                 if (act != null) {
                     SettingsFeedbackGuard.showToast(
                         act,
-                        "已套用智慧檢測 12 區補償（$scopeLabel · 左半盤 ${TouchBiasMath.formatCompactPair(res.avgLeftXHalfDp, res.avgLeftYHalfDp)} ／ 右半盤 ${TouchBiasMath.formatCompactPair(res.avgRightXHalfDp, res.avgRightYHalfDp)}）",
+                        AppI18n.tf(
+                            "touch.toast.applied",
+                            "已套用智慧檢測 12 區補償（{scope} · 左半盤 {left} ／ 右半盤 {right}）",
+                            "scope" to scopeLabel,
+                            "left" to TouchBiasMath.formatCompactPair(res.avgLeftXHalfDp, res.avgLeftYHalfDp),
+                            "right" to TouchBiasMath.formatCompactPair(res.avgRightXHalfDp, res.avgRightYHalfDp),
+                        ),
                         Toast.LENGTH_LONG,
                     )
                 }
@@ -1546,17 +1684,27 @@ internal class TouchBiasCalibrationSection(
                 if (activeDone && merged != null) {
                     val bothDone = zhDone && enDone
                     guideHeadlineTv.text = if (bothDone) {
-                        "✓ 注音＋英文（2/2）都已測完！請點「套用」生效"
+                        AppI18n.t("touch.dlg.done_both", "✓ 注音＋英文（2/2）都已測完！請點「套用」生效")
                     } else if (activeIsEn) {
-                        "✓ 英文已測完（1/2）！請點「下一步：測 ① 注音 →」完成第 2 種"
+                        AppI18n.t("touch.dlg.done_en", "✓ 英文已測完（1/2）！請點「下一步：測 ① 注音 →」完成第 2 種")
                     } else {
-                        "✓ 注音已測完（1/2）！請點「下一步：測 ② 英文 →」完成第 2 種"
+                        AppI18n.t("touch.dlg.done_zh", "✓ 注音已測完（1/2）！請點「下一步：測 ② 英文 →」完成第 2 種")
                     }
                     guideHeadlineTv.setTextColor(guideDoneColor)
                     statusTv.text = if (bothDone) {
-                        "已合併雙盤 ${TouchBiasMath.TOTAL_CALIBRATION_STEPS * 2} 下樣本 · 左半盤 ${TouchBiasMath.formatCompactPair(merged.avgLeftXHalfDp, merged.avgLeftYHalfDp)} ／ 右半盤 ${TouchBiasMath.formatCompactPair(merged.avgRightXHalfDp, merged.avgRightYHalfDp)}"
+                        AppI18n.tf(
+                            "touch.dlg.merged_status",
+                            "已合併雙盤 {total} 下樣本 · 左半盤 {left} ／ 右半盤 {right}",
+                            "total" to (TouchBiasMath.TOTAL_CALIBRATION_STEPS * 2),
+                            "left" to TouchBiasMath.formatCompactPair(merged.avgLeftXHalfDp, merged.avgLeftYHalfDp),
+                            "right" to TouchBiasMath.formatCompactPair(merged.avgRightXHalfDp, merged.avgRightYHalfDp),
+                        )
                     } else {
-                        "已完成 ${if (activeIsEn) "② 英文 QWERTY" else "① 注音 4×10"} · 建議接著測完另一種鍵盤更準確！"
+                        AppI18n.tf(
+                            "touch.dlg.single_status",
+                            "已完成 {layout} · 建議接著測完另一種鍵盤更準確！",
+                            "layout" to if (activeIsEn) AppI18n.t("touch.tab.en", "② 英文 QWERTY") else AppI18n.t("touch.tab.zh", "① 注音 4×10"),
+                        )
                     }
                     updateBannerAccent(guideDoneColor, if (p.isDark) Color.argb(46, 16, 185, 129) else Color.parseColor("#ECFDF5"))
                 } else {
@@ -1658,7 +1806,16 @@ private class DualTouchBiasVisualizerView(context: Context) : View(context) {
         textSize = 9.5f * density
     }
 
-    private val colLabels = arrayOf("最左", "左中", "右中", "最右")
+    private var colLabels = arrayOf(
+        AppI18n.t("touch.viz.col0", "最左"),
+        AppI18n.t("touch.viz.col1", "左中"),
+        AppI18n.t("touch.viz.col2", "右中"),
+        AppI18n.t("touch.viz.col3", "最右"),
+    )
+    private var leftSideLabel = AppI18n.t("touch.viz.left_side", "左半盤補償")
+    private var rightSideLabel = AppI18n.t("touch.viz.right_side", "右半盤補償")
+    private var leftCompactText = ""
+    private var rightCompactText = ""
     private var spatialGrid24: IntArray? = null
     private var leftX = 0
     private var leftY = 0
@@ -1666,6 +1823,16 @@ private class DualTouchBiasVisualizerView(context: Context) : View(context) {
     private var rightY = 0
 
     fun applyTheme(p: ImeThemePalette) {
+        colLabels = arrayOf(
+            AppI18n.t("touch.viz.col0", "最左"),
+            AppI18n.t("touch.viz.col1", "左中"),
+            AppI18n.t("touch.viz.col2", "右中"),
+            AppI18n.t("touch.viz.col3", "最右"),
+        )
+        leftSideLabel = AppI18n.t("touch.viz.left_side", "左半盤補償")
+        rightSideLabel = AppI18n.t("touch.viz.right_side", "右半盤補償")
+        leftCompactText = TouchBiasMath.formatCompactPair(leftX, leftY)
+        rightCompactText = TouchBiasMath.formatCompactPair(rightX, rightY)
         bgPaint.color = p.appBg
         keyPaint.color = p.keyBg
         borderPaint.color = p.appBorder
@@ -1682,6 +1849,8 @@ private class DualTouchBiasVisualizerView(context: Context) : View(context) {
         leftY = ly
         rightX = rx
         rightY = ry
+        leftCompactText = TouchBiasMath.formatCompactPair(lx, ly)
+        rightCompactText = TouchBiasMath.formatCompactPair(rx, ry)
         invalidate()
     }
 
@@ -1701,8 +1870,8 @@ private class DualTouchBiasVisualizerView(context: Context) : View(context) {
         } else {
             val gap = 8f * density
             val halfW = (w - gap) * 0.5f
-            drawSide(canvas, 0f, halfW, h, "左半盤補償", leftX, leftY)
-            drawSide(canvas, halfW + gap, halfW, h, "右半盤補償", rightX, rightY)
+            drawSide(canvas, 0f, halfW, h, leftSideLabel, leftX, leftY, leftCompactText)
+            drawSide(canvas, halfW + gap, halfW, h, rightSideLabel, rightX, rightY, rightCompactText)
         }
     }
 
@@ -1758,6 +1927,7 @@ private class DualTouchBiasVisualizerView(context: Context) : View(context) {
         title: String,
         biasXHalfDp: Int,
         biasYHalfDp: Int,
+        compactLabel: String,
     ) {
         boxRect.set(startX, 0f, startX + panelW, panelH)
         canvas.drawRoundRect(boxRect, 9f * density, 9f * density, bgPaint)
@@ -1789,7 +1959,7 @@ private class DualTouchBiasVisualizerView(context: Context) : View(context) {
         canvas.drawCircle(fingerX, fingerY, 3.8f * density, fingerDotPaint)
         canvas.drawCircle(kcx, kcy, 3.2f * density, targetPaint)
 
-        canvas.drawText(TouchBiasMath.formatCompactPair(biasXHalfDp, biasYHalfDp), cx, panelH - 10f * density, subPaint)
+        canvas.drawText(compactLabel, cx, panelH - 10f * density, subPaint)
     }
 }
 
@@ -2112,7 +2282,7 @@ private class FullKeyboardCalibrationView(
                     KeyCell("中/En", 1.35f, isFunc = true),
                     KeyCell("123", 1.05f, isFunc = true),
                     KeyCell("，", 0.9f, isFunc = true),
-                    KeyCell("空白 / 一聲", 2.4f),
+                    KeyCell(AppI18n.t("touch.cal.space_zh", "空白 / 一聲"), 2.4f),
                     KeyCell("。", 0.9f, isFunc = true),
                     KeyCell("ㄦ", 0.9f),
                     KeyCell("⌫", 1.15f, isFunc = true),

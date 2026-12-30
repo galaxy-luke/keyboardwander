@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.StatFs
+import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.IHandwritingCallback
 import com.keyboardwander.ipc.IHandwritingService
 import com.keyboardwander.ipc.ITranslateCallback
@@ -131,7 +132,7 @@ data class HandwritingDownloadState(
     val modelDownloaded: Boolean = false,
     val inFlight: Boolean = false,
     val statusChecked: Boolean = false,
-    val statusLine: String = "正在檢查離線手寫模型狀態…",
+    val statusLine: String = AppI18n.t("hw.status.checking", "正在檢查離線手寫模型狀態…"),
     val lastError: String? = null,
 )
 
@@ -246,7 +247,11 @@ class DownloadStateMachine(
                         activePack = null,
                         downloadedBytes = 0L,
                         totalBytes = 0L,
-                        statusLine = "${pack.displayName} 下載並通過 SHA-512 驗證完成",
+                        statusLine = AppI18n.tf(
+                            "voice.dl.status_done",
+                            "{name} 下載並通過 SHA-512 驗證完成",
+                            "name" to pack.localizedDisplayName(),
+                        ),
                         lastError = null,
                         lastSuccessPack = pack,
                     ),
@@ -274,7 +279,7 @@ class DownloadStateMachine(
                         activePack = null,
                         downloadedBytes = 0L,
                         totalBytes = 0L,
-                        statusLine = "已取消下載並清除所有暫存檔案。",
+                        statusLine = AppI18n.t("voice.dl.status_cancelled", "已取消下載並清除所有暫存檔案。"),
                         lastError = null,
                     ),
                 )
@@ -317,7 +322,11 @@ class DownloadStateMachine(
                         modelDownloaded = downloaded,
                         inFlight = false,
                         statusChecked = true,
-                        statusLine = detail ?: if (downloaded) "已下載就緒" else "未下載",
+                        statusLine = detail ?: if (downloaded) {
+                            AppI18n.t("hw.status.ready_short", "已下載就緒")
+                        } else {
+                            AppI18n.t("common.not_downloaded", "未下載")
+                        },
                         lastError = null,
                     ),
                 )
@@ -339,11 +348,11 @@ class DownloadStateMachine(
         }
 
         override fun onServiceDisconnected() {
-            handleHwConnectionLoss("離線手寫服務連線中斷，請重試")
+            handleHwConnectionLoss(AppI18n.t("hw.err.disconnected", "離線手寫服務連線中斷，請重試"))
         }
 
         override fun onBindingDied() {
-            handleHwConnectionLoss("離線手寫服務繫結已終止，請重試")
+            handleHwConnectionLoss(AppI18n.t("hw.err.binding_died", "離線手寫服務繫結已終止，請重試"))
         }
     }
 
@@ -408,7 +417,7 @@ class DownloadStateMachine(
                     if (stillActive) {
                         failActiveTranslateQueue(
                             langCode = toStart,
-                            rawMessage = "無法啟動語言包下載",
+                            rawMessage = AppI18n.t("tx.err.start_failed", "無法啟動語言包下載"),
                         )
                     }
                 }
@@ -425,7 +434,7 @@ class DownloadStateMachine(
                 state.translate.activeLangCode to state.translate.modelsLoaded
             }
             if (failedLang != null || !loaded) {
-                failActiveTranslateQueue(failedLang, "離線翻譯服務連線中斷，請重試")
+                failActiveTranslateQueue(failedLang, AppI18n.t("tx.err.disconnected", "離線翻譯服務連線中斷，請重試"))
             }
         }
 
@@ -434,7 +443,7 @@ class DownloadStateMachine(
                 state.translate.activeLangCode to state.translate.modelsLoaded
             }
             if (failedLang != null || !loaded) {
-                failActiveTranslateQueue(failedLang, "離線翻譯服務繫結已終止，請重試")
+                failActiveTranslateQueue(failedLang, AppI18n.t("tx.err.binding_died", "離線翻譯服務繫結已終止，請重試"))
             }
         }
     }
@@ -495,7 +504,7 @@ class DownloadStateMachine(
                     downloadedBytes = snap?.downloadedBytes ?: cur.voice.downloadedBytes,
                     totalBytes = snap?.totalBytes ?: pack?.totalBytes ?: cur.voice.totalBytes,
                     statusLine = if (isCancelling) {
-                        "正在取消下載並清理暫存檔…"
+                        AppI18n.t("voice.dl.status_cancelling", "正在取消下載並清理暫存檔…")
                     } else {
                         snap?.statusLine ?: cur.voice.statusLine
                     },
@@ -532,7 +541,7 @@ class DownloadStateMachine(
                     activePack = pack,
                     downloadedBytes = 0L,
                     totalBytes = pack.totalBytes,
-                    statusLine = "正在建立 HTTPS 加密連線…",
+                    statusLine = AppI18n.t("voice.dl.status_connecting", "正在建立 HTTPS 加密連線…"),
                     lastError = null,
                     lastSuccessPack = null,
                 ),
@@ -572,7 +581,7 @@ class DownloadStateMachine(
                 cur.copy(
                     voice = cur.voice.copy(
                         status = VoiceDownloadStatus.CANCELLING,
-                        statusLine = "正在取消下載並清理暫存檔…",
+                        statusLine = AppI18n.t("voice.dl.status_cancelling", "正在取消下載並清理暫存檔…"),
                     ),
                 )
             }
@@ -629,7 +638,7 @@ class DownloadStateMachine(
                     handwriting = cur.handwriting.copy(
                         inFlight = false,
                         statusLine = "",
-                        lastError = cur.handwriting.lastError ?: "無法連線離線手寫服務",
+                        lastError = cur.handwriting.lastError ?: AppI18n.t("hw.err.connect_failed", "無法連線離線手寫服務"),
                     ),
                 )
             }
@@ -646,7 +655,7 @@ class DownloadStateMachine(
             cur.copy(
                 handwriting = cur.handwriting.copy(
                     inFlight = true,
-                    statusLine = "正在下載離線繁體手寫模型 (~18 MB)…",
+                    statusLine = AppI18n.t("hw.status.downloading", "正在下載離線繁體手寫模型 (~18 MB)…"),
                     lastError = null,
                 ),
             )
@@ -659,7 +668,7 @@ class DownloadStateMachine(
                     handwriting = cur.handwriting.copy(
                         inFlight = false,
                         statusLine = "",
-                        lastError = cur.handwriting.lastError ?: "無法連線離線手寫服務",
+                        lastError = cur.handwriting.lastError ?: AppI18n.t("hw.err.connect_failed", "無法連線離線手寫服務"),
                     ),
                 )
             }
@@ -679,7 +688,7 @@ class DownloadStateMachine(
                 cur.copy(
                     handwriting = cur.handwriting.copy(
                         inFlight = false,
-                        lastError = cur.handwriting.lastError ?: "無法連線離線手寫服務",
+                        lastError = cur.handwriting.lastError ?: AppI18n.t("hw.err.connect_failed", "無法連線離線手寫服務"),
                     ),
                 )
             }
@@ -701,7 +710,7 @@ class DownloadStateMachine(
                 Triple(state.translate.activeLangCode, state.translate.modelsLoaded, state.translate.lastError)
             }
             if ((active != null || !loaded) && existingErr == null) {
-                failActiveTranslateQueue(active, "無法連線離線翻譯服務")
+                failActiveTranslateQueue(active, AppI18n.t("tx.err.connect_failed", "無法連線離線翻譯服務"))
             }
         }
         return ok
@@ -757,7 +766,12 @@ class DownloadStateMachine(
             updateState { cur ->
                 cur.copy(
                     translate = cur.translate.copy(
-                        lastError = "儲存空間不足：需要約 $requiredMb MB（目前可用 $availableMb MB）",
+                        lastError = AppI18n.tf(
+                            "tx.err.space",
+                            "儲存空間不足：需要約 {need} MB（目前可用 {avail} MB）",
+                            "need" to requiredMb,
+                            "avail" to availableMb,
+                        ),
                     ),
                 )
             }
@@ -783,7 +797,7 @@ class DownloadStateMachine(
         if (!started) {
             val stillActive = synchronized(lock) { state.translate.activeLangCode == first }
             if (stillActive) {
-                failActiveTranslateQueue(first, "無法啟動離線翻譯服務")
+                failActiveTranslateQueue(first, AppI18n.t("tx.err.start_service_failed", "無法啟動離線翻譯服務"))
             }
             return false
         }
@@ -799,7 +813,7 @@ class DownloadStateMachine(
             val existingErr = synchronized(lock) { state.translate.lastError }
             if (existingErr == null) {
                 updateState { cur ->
-                    cur.copy(translate = cur.translate.copy(lastError = "無法連線離線翻譯服務"))
+                    cur.copy(translate = cur.translate.copy(lastError = AppI18n.t("tx.err.connect_failed", "無法連線離線翻譯服務")))
                 }
             }
         }
@@ -840,7 +854,12 @@ class DownloadStateMachine(
                 tx.failedBatchRemaining
             }
             val msg = if (attributedLang != null) {
-                "${TranslateLanguageCatalog.displayName(attributedLang)} 下載失敗：$rawMessage"
+                AppI18n.tf(
+                    "tx.err.lang_failed",
+                    "{lang} 下載失敗：{msg}",
+                    "lang" to TranslateLanguageCatalog.localizedDisplayName(attributedLang),
+                    "msg" to rawMessage,
+                )
             } else {
                 rawMessage
             }
@@ -994,7 +1013,7 @@ class SettingsDownloadCoordinator(
         private val bindTimeoutRunnable = Runnable {
             if (hwService == null && hwBound) {
                 unbind()
-                listener?.onError("連線離線手寫服務逾時，請重試")
+                listener?.onError(AppI18n.t("hw.err.bind_timeout", "連線離線手寫服務逾時，請重試"))
             }
         }
 
@@ -1006,7 +1025,7 @@ class SettingsDownloadCoordinator(
             }
 
             override fun onError(requestId: Long, errorCode: Int, detail: String?) {
-                runOnMain { listener?.onError(detail ?: "離線手寫服務發生錯誤") }
+                runOnMain { listener?.onError(detail ?: AppI18n.t("hw.err.generic", "離線手寫服務發生錯誤")) }
             }
         }
 
@@ -1016,7 +1035,7 @@ class SettingsDownloadCoordinator(
                 val svc = IHandwritingService.Stub.asInterface(service)
                 if (svc == null) {
                     unbind()
-                    listener?.onError("離線手寫服務回傳無效連線")
+                    listener?.onError(AppI18n.t("hw.err.invalid_binder", "離線手寫服務回傳無效連線"))
                     return
                 }
                 hwService = svc
@@ -1026,7 +1045,7 @@ class SettingsDownloadCoordinator(
                         pendingCheck = false
                         runCatching { svc.downloadModel(aidlCallback) }.onFailure { e ->
                             unbind()
-                            listener?.onError(e.message ?: "手寫模型下載呼叫失敗")
+                            listener?.onError(e.message ?: AppI18n.t("hw.err.dl_call_failed", "手寫模型下載呼叫失敗"))
                         }
                     }
                     pendingDelete -> {
@@ -1034,14 +1053,14 @@ class SettingsDownloadCoordinator(
                         pendingCheck = false
                         runCatching { svc.deleteModel(aidlCallback) }.onFailure { e ->
                             unbind()
-                            listener?.onError(e.message ?: "手寫模型刪除呼叫失敗")
+                            listener?.onError(e.message ?: AppI18n.t("hw.err.del_call_failed", "手寫模型刪除呼叫失敗"))
                         }
                     }
                     pendingCheck -> {
                         pendingCheck = false
                         runCatching { svc.checkModelReady(aidlCallback) }.onFailure { e ->
                             unbind()
-                            listener?.onError(e.message ?: "檢查手寫模型狀態失敗")
+                            listener?.onError(e.message ?: AppI18n.t("hw.err.check_failed", "檢查手寫模型狀態失敗"))
                         }
                     }
                 }
@@ -1064,7 +1083,7 @@ class SettingsDownloadCoordinator(
             override fun onNullBinding(name: ComponentName?) {
                 runOnMain {
                     unbind()
-                    listener?.onError("離線手寫服務回傳空繫結，請重試")
+                    listener?.onError(AppI18n.t("hw.err.null_binding", "離線手寫服務回傳空繫結，請重試"))
                 }
             }
         }
@@ -1096,7 +1115,7 @@ class SettingsDownloadCoordinator(
             if (svc != null) {
                 return runCatching { svc.checkModelReady(aidlCallback); true }.getOrElse { e ->
                     unbind()
-                    listener?.onError(e.message ?: "檢查手寫模型狀態失敗")
+                    listener?.onError(e.message ?: AppI18n.t("hw.err.check_failed", "檢查手寫模型狀態失敗"))
                     false
                 }
             }
@@ -1104,7 +1123,7 @@ class SettingsDownloadCoordinator(
             val ok = ensureBind()
             if (!ok) {
                 pendingCheck = false
-                listener?.onError("無法啟動離線手寫服務")
+                listener?.onError(AppI18n.t("hw.err.start_service_failed", "無法啟動離線手寫服務"))
             }
             return ok
         }
@@ -1114,7 +1133,7 @@ class SettingsDownloadCoordinator(
             if (svc != null) {
                 return runCatching { svc.downloadModel(aidlCallback); true }.getOrElse { e ->
                     unbind()
-                    listener?.onError(e.message ?: "手寫模型下載呼叫失敗")
+                    listener?.onError(e.message ?: AppI18n.t("hw.err.dl_call_failed", "手寫模型下載呼叫失敗"))
                     false
                 }
             }
@@ -1122,7 +1141,7 @@ class SettingsDownloadCoordinator(
             val ok = ensureBind()
             if (!ok) {
                 pendingDownload = false
-                listener?.onError("無法啟動離線手寫服務")
+                listener?.onError(AppI18n.t("hw.err.start_service_failed", "無法啟動離線手寫服務"))
             }
             return ok
         }
@@ -1132,7 +1151,7 @@ class SettingsDownloadCoordinator(
             if (svc != null) {
                 return runCatching { svc.deleteModel(aidlCallback); true }.getOrElse { e ->
                     unbind()
-                    listener?.onError(e.message ?: "手寫模型刪除呼叫失敗")
+                    listener?.onError(e.message ?: AppI18n.t("hw.err.del_call_failed", "手寫模型刪除呼叫失敗"))
                     false
                 }
             }
@@ -1140,7 +1159,7 @@ class SettingsDownloadCoordinator(
             val ok = ensureBind()
             if (!ok) {
                 pendingDelete = false
-                listener?.onError("無法啟動離線手寫服務")
+                listener?.onError(AppI18n.t("hw.err.start_service_failed", "無法啟動離線手寫服務"))
             }
             return ok
         }
@@ -1169,7 +1188,7 @@ class SettingsDownloadCoordinator(
         private val bindTimeoutRunnable = Runnable {
             if (txService == null && txBound) {
                 unbind()
-                listener?.onError("連線離線翻譯服務逾時，請重試")
+                listener?.onError(AppI18n.t("tx.err.bind_timeout", "連線離線翻譯服務逾時，請重試"))
             }
         }
 
@@ -1199,7 +1218,7 @@ class SettingsDownloadCoordinator(
             }
 
             override fun onError(requestId: Long, errorCode: Int, detail: String?) {
-                runOnMain { listener?.onError(detail ?: "請確認網路連線後重試") }
+                runOnMain { listener?.onError(detail ?: AppI18n.t("tx.err.retry_network", "請確認網路連線後重試")) }
             }
         }
 
@@ -1209,7 +1228,7 @@ class SettingsDownloadCoordinator(
                 val svc = ITranslateService.Stub.asInterface(service)
                 if (svc == null) {
                     unbind()
-                    listener?.onError("離線翻譯服務回傳無效連線")
+                    listener?.onError(AppI18n.t("tx.err.invalid_binder", "離線翻譯服務回傳無效連線"))
                     return
                 }
                 txService = svc
@@ -1217,7 +1236,7 @@ class SettingsDownloadCoordinator(
                     pendingListModels = false
                     runCatching { svc.listDownloadedModels(aidlCallback) }.onFailure { e ->
                         unbind()
-                        listener?.onError(e.message ?: "查詢翻譯語言包失敗")
+                        listener?.onError(e.message ?: AppI18n.t("tx.err.query_failed", "查詢翻譯語言包失敗"))
                         return
                     }
                 }
@@ -1226,7 +1245,7 @@ class SettingsDownloadCoordinator(
                     pendingDownloadLang = null
                     runCatching { svc.downloadLanguage(dlLang, aidlCallback) }.onFailure { e ->
                         unbind()
-                        listener?.onError(e.message ?: "呼叫翻譯下載失敗")
+                        listener?.onError(e.message ?: AppI18n.t("tx.err.dl_call_failed", "呼叫翻譯下載失敗"))
                         return
                     }
                 }
@@ -1235,7 +1254,7 @@ class SettingsDownloadCoordinator(
                     pendingDeleteLang = null
                     runCatching { svc.deleteLanguage(delLang, aidlCallback) }.onFailure { e ->
                         unbind()
-                        listener?.onError(e.message ?: "刪除翻譯語言包失敗")
+                        listener?.onError(e.message ?: AppI18n.t("tx.err.del_call_failed", "刪除翻譯語言包失敗"))
                         return
                     }
                 }
@@ -1258,7 +1277,7 @@ class SettingsDownloadCoordinator(
             override fun onNullBinding(name: ComponentName?) {
                 runOnMain {
                     unbind()
-                    listener?.onError("離線翻譯服務回傳空繫結，請重試")
+                    listener?.onError(AppI18n.t("tx.err.null_binding", "離線翻譯服務回傳空繫結，請重試"))
                 }
             }
         }
@@ -1291,7 +1310,7 @@ class SettingsDownloadCoordinator(
                 return runCatching { svc.listDownloadedModels(aidlCallback); true }.getOrElse { e ->
                     // Service binder died or threw; reset binding cleanly for next attempt
                     unbind()
-                    listener?.onError(e.message ?: "查詢翻譯語言包失敗")
+                    listener?.onError(e.message ?: AppI18n.t("tx.err.query_failed", "查詢翻譯語言包失敗"))
                     false
                 }
             }
@@ -1301,7 +1320,7 @@ class SettingsDownloadCoordinator(
             val ok = ensureBind()
             if (!ok) {
                 pendingListModels = false
-                listener?.onError("無法啟動離線翻譯服務")
+                listener?.onError(AppI18n.t("tx.err.start_service_failed", "無法啟動離線翻譯服務"))
             }
             return ok
         }
@@ -1311,7 +1330,7 @@ class SettingsDownloadCoordinator(
             if (svc != null) {
                 return runCatching { svc.downloadLanguage(langCode, aidlCallback); true }.getOrElse { e ->
                     unbind()
-                    listener?.onError(e.message ?: "呼叫翻譯下載失敗")
+                    listener?.onError(e.message ?: AppI18n.t("tx.err.dl_call_failed", "呼叫翻譯下載失敗"))
                     false
                 }
             }
@@ -1319,7 +1338,7 @@ class SettingsDownloadCoordinator(
             val ok = ensureBind()
             if (!ok) {
                 pendingDownloadLang = null
-                listener?.onError("無法啟動離線翻譯服務")
+                listener?.onError(AppI18n.t("tx.err.start_service_failed", "無法啟動離線翻譯服務"))
             }
             return ok
         }
@@ -1329,7 +1348,7 @@ class SettingsDownloadCoordinator(
             if (svc != null) {
                 return runCatching { svc.deleteLanguage(langCode, aidlCallback); true }.getOrElse { e ->
                     unbind()
-                    listener?.onError(e.message ?: "刪除翻譯語言包失敗")
+                    listener?.onError(e.message ?: AppI18n.t("tx.err.del_call_failed", "刪除翻譯語言包失敗"))
                     false
                 }
             }
@@ -1337,7 +1356,7 @@ class SettingsDownloadCoordinator(
             val ok = ensureBind()
             if (!ok) {
                 pendingDeleteLang = null
-                listener?.onError("無法啟動離線翻譯服務")
+                listener?.onError(AppI18n.t("tx.err.start_service_failed", "無法啟動離線翻譯服務"))
             }
             return ok
         }

@@ -15,6 +15,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.EncryptedUserDb
 import com.keyboardwander.ipc.KeyboardWanderPrefs
 import com.keyboardwander.ipc.ImeThemePalette
@@ -62,12 +63,12 @@ class ZeroPiiDebugSection(
             background = GradientDrawable().apply { cornerRadius = dp(12f).toFloat() }
         }
         val titleTv = TextView(activity).apply {
-            text = "抗量子雙簽章核驗 ＆ 透明零個資診斷"
+            text = AppI18n.t("debug.title", "抗量子雙簽章核驗 ＆ 透明零個資診斷")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             typeface = Typeface.DEFAULT_BOLD
         }
         statusTv = TextView(activity).apply {
-            text = "核驗核心已就緒：BLAKE3-512 (NEON) ＋ SHA-512 ＋ Ed25519 ＋ NIST ML-DSA-65 (FIPS 204)。僅在您手動點擊時檢查更新或產生診斷報告。"
+            text = AppI18n.t("debug.status_idle", "核驗核心已就緒：BLAKE3-512 (NEON) ＋ SHA-512 ＋ Ed25519 ＋ NIST ML-DSA-65 (FIPS 204)。僅在您手動點擊時檢查更新或產生診斷報告。")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setLineSpacing(dp(2f).toFloat(), 1f)
             setPadding(0, dp(4f), 0, 0)
@@ -103,8 +104,8 @@ class ZeroPiiDebugSection(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val checkBtn = makePillBtn("檢查公告與熱修清單", accent = true) { runManifestCheck() }
-        val auditBtn = makePillBtn("實測本機 512-bit 雜湊", accent = false) { runLocalModelAudit() }
+        val checkBtn = makePillBtn(AppI18n.t("debug.btn_check", "檢查公告與熱修清單"), accent = true) { runManifestCheck() }
+        val auditBtn = makePillBtn(AppI18n.t("debug.btn_audit", "實測本機 512-bit 雜湊"), accent = false) { runLocalModelAudit() }
         btnRow.addView(checkBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8f) })
         btnRow.addView(auditBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         parent.addView(
@@ -114,7 +115,7 @@ class ZeroPiiDebugSection(
             },
         )
 
-        val reportBtn = makePillBtn("檢視並回報零個資診斷 JSON（送出前先由您親眼過目）", accent = false) {
+        val reportBtn = makePillBtn(AppI18n.t("debug.btn_report", "檢視並回報零個資診斷 JSON（送出前先由您親眼過目）"), accent = false) {
             showInspectableDebugReportDialog()
         }
         parent.addView(
@@ -127,8 +128,8 @@ class ZeroPiiDebugSection(
         perfMonitorSwitch = AdvancedSectionUi.addHairlineSwitchRow(
             context = activity,
             parent = parent,
-            title = "效能偵測開關（即時數值檢視）",
-            subtitle = "開啟後於鍵盤最上方顯示即時 RAM / CPU / 語音監測列，並於下方展開核心延遲與語音推論數值（純數字、零個資）",
+            title = AppI18n.t("debug.perf.switch_title", "效能偵測開關（即時數值檢視）"),
+            subtitle = AppI18n.t("debug.perf.switch_sub", "開啟後於鍵盤最上方顯示即時 RAM / CPU / 語音監測列，並於下方展開核心延遲與語音推論數值（純數字、零個資）"),
             initial = perfMonitorEnabled,
             themeAppliers = themeAppliers,
         ) { on ->
@@ -152,12 +153,12 @@ class ZeroPiiDebugSection(
             gravity = Gravity.CENTER_VERTICAL
         }
         val pTitleTv = TextView(activity).apply {
-            text = "即時效能數值（純數字・零打字紀錄）"
+            text = AppI18n.t("debug.perf.panel_title", "即時效能數值（純數字・零打字紀錄）")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
         }
         val pCopyJsonBtn = TextView(activity).apply {
-            text = "複製 JSON"
+            text = AppI18n.t("debug.perf.btn_copy_json", "複製 JSON")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(10f), dp(4f), dp(10f), dp(4f))
@@ -176,9 +177,9 @@ class ZeroPiiDebugSection(
                         activity.runOnUiThread {
                             if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                             if (jsonText.isNotEmpty() && copyText("Keyboard-Wander Zero-PII Debug", jsonText)) {
-                                SettingsFeedbackGuard.showToast(activity, "已複製完整零個資診斷 JSON", Toast.LENGTH_SHORT)
+                                SettingsFeedbackGuard.showToast(activity, AppI18n.t("debug.perf.toast_copied", "已複製完整零個資診斷 JSON"), Toast.LENGTH_SHORT)
                             } else {
-                                SettingsFeedbackGuard.showToast(activity, "複製失敗，請點上方檢視按鈕長按手動複製", Toast.LENGTH_LONG)
+                                SettingsFeedbackGuard.showToast(activity, AppI18n.t("debug.perf.toast_copy_fail", "複製失敗，請點上方檢視按鈕長按手動複製"), Toast.LENGTH_LONG)
                             }
                         }
                     }
@@ -186,7 +187,7 @@ class ZeroPiiDebugSection(
             }
         }
         val pRefreshBtn = TextView(activity).apply {
-            text = "重新整理"
+            text = AppI18n.t("debug.perf.btn_refresh", "重新整理")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(10f), dp(4f), dp(10f), dp(4f))
@@ -205,7 +206,7 @@ class ZeroPiiDebugSection(
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT),
         )
         val pMetricsTv = TextView(activity).apply {
-            text = "載入最新效能數值中…"
+            text = AppI18n.t("debug.perf.loading", "載入最新效能數值中…")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             typeface = Typeface.MONOSPACE
             setLineSpacing(dp(2f).toFloat(), 1f)
@@ -213,7 +214,10 @@ class ZeroPiiDebugSection(
             setTextIsSelectable(true)
         }
         val pHintTv = TextView(activity).apply {
-            text = "指標說明：Dirty = 行程獨佔不可回收 RAM（最關鍵，越低越省電）；Gfx = 鍵盤畫面 GPU 顯存；PSS = 含系統共享庫總記憶體；CPU% = 過去 3 秒平均負載；:ai 的 ms / × = 首字延遲與即時倍速（<1.0× 代表比人說話還快）；:px = 空白鍵像素白板即時狀態、圖包大小與每格繪製微秒（1000 µs = 1 ms）。"
+            text = AppI18n.t(
+                "debug.perf.hint",
+                "指標說明：Dirty = 行程獨佔不可回收 RAM（最關鍵，越低越省電）；Gfx = 鍵盤畫面 GPU 顯存；PSS = 含系統共享庫總記憶體；CPU% = 過去 3 秒平均負載；:ai 的 ms / × = 首字延遲與即時倍速（<1.0× 代表比人說話還快）。",
+            )
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             setLineSpacing(dp(1.5f).toFloat(), 1f)
             setPadding(0, dp(2f), 0, 0)
@@ -408,7 +412,7 @@ class ZeroPiiDebugSection(
 
     private fun runManifestCheck() {
         if (!busy.compareAndSet(false, true)) return
-        statusTv.text = "正在透過 HTTPS 檢查官方簽章清單與聲明式熱修…"
+        statusTv.text = AppI18n.t("debug.status_checking", "正在透過 HTTPS 檢查官方簽章清單與聲明式熱修…")
         runCatching {
             auditExecutor.execute {
                 try {
@@ -417,13 +421,13 @@ class ZeroPiiDebugSection(
                         if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                         val sb = StringBuilder(res.message)
                         if (res.signatureVerified && res.hotfix != null) {
-                            sb.append("\n聲明式熱修 ID：${res.hotfix.hotfixId}")
+                            sb.append('\n').append(AppI18n.tf("debug.hotfix_id", "聲明式熱修 ID：{id}", "id" to res.hotfix.hotfixId))
                             if (res.hotfix.androidLatestVersion.isNotEmpty()) {
-                                sb.append(" · 最新版本：${res.hotfix.androidLatestVersion}")
+                                sb.append(" · ").append(AppI18n.tf("debug.latest_ver", "最新版本：{ver}", "ver" to res.hotfix.androidLatestVersion))
                             }
                         }
                         if (res.signatureVerified && res.announcements.isNotEmpty()) {
-                            sb.append("\n最新公告：${res.announcements.first().title}")
+                            sb.append('\n').append(AppI18n.tf("debug.latest_ann", "最新公告：{title}", "title" to res.announcements.first().title))
                         }
                         statusTv.text = sb.toString()
                     }
@@ -436,7 +440,7 @@ class ZeroPiiDebugSection(
 
     private fun runLocalModelAudit() {
         if (!busy.compareAndSet(false, true)) return
-        statusTv.text = "正在使用原生 BLAKE3-512 (ARM64 NEON) 與 SHA-512 掃描本機已下載離線模型…"
+        statusTv.text = AppI18n.t("debug.status_auditing", "正在使用原生 BLAKE3-512 (ARM64 NEON) 與 SHA-512 掃描本機已下載離線模型…")
         runCatching {
             auditExecutor.execute {
                 try {
@@ -459,7 +463,7 @@ class ZeroPiiDebugSection(
                     if (targets.isEmpty()) {
                         activity.runOnUiThread {
                             if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
-                            statusTv.text = "尚未下載離線語音模型包（X-ASR 中英主力包 / Qwen3-ASR 旗艦多語包），可於「本機離線 AI 模型（語音 ＆ 手寫 ＆ 翻譯）」下載後執行 512-bit 完整性核驗。"
+                            statusTv.text = AppI18n.t("debug.audit_no_models", "尚未下載離線語音模型包（X-ASR 中英主力包 / Qwen3-ASR 旗艦多語包），可於「本機離線 AI 模型（語音 ＆ 手寫 ＆ 翻譯）」下載後執行 512-bit 完整性核驗。")
                             hashOutputTv.visibility = android.view.View.GONE
                         }
                         return@execute
@@ -471,16 +475,26 @@ class ZeroPiiDebugSection(
                     activity.runOnUiThread {
                         if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                         if (audits.isEmpty()) {
-                            statusTv.text = "本機雜湊運算失敗。"
+                            statusTv.text = AppI18n.t("debug.audit_fail", "本機雜湊運算失敗。")
                             return@runOnUiThread
                         }
                         val summary = audits.joinToString("\n\n") { (relLabel, a) ->
                             val mb = String.format(Locale.US, "%.1f MB", a.sizeBytes / (1024.0 * 1024.0))
-                            "檔案：$relLabel ($mb · 雙核驗耗時 ${a.elapsedMs} ms)\n" +
-                                "BLAKE3-512: ${a.blake3Hex512}\n" +
-                                "SHA-512:    ${a.sha512Hex}"
+                            AppI18n.tf(
+                                "debug.audit_item",
+                                "檔案：{file} ({mb} · 雙核驗耗時 {ms} ms)\nBLAKE3-512: {b3}\nSHA-512:    {s512}",
+                                "file" to relLabel,
+                                "mb" to mb,
+                                "ms" to a.elapsedMs,
+                                "b3" to a.blake3Hex512,
+                                "s512" to a.sha512Hex,
+                            )
                         }
-                        statusTv.text = "已完成 ${audits.size} 個本機模型檔的完整 512-bit 雙雜湊實測（零全檔載入記憶體）："
+                        statusTv.text = AppI18n.tf(
+                            "debug.audit_done",
+                            "已完成 {count} 個本機模型檔的完整 512-bit 雙雜湊實測（零全檔載入記憶體）：",
+                            "count" to audits.size,
+                        )
                         hashOutputTv.text = summary
                         hashOutputTv.setTextIsSelectable(true)
                         hashOutputTv.visibility = android.view.View.VISIBLE
@@ -599,7 +613,7 @@ class ZeroPiiDebugSection(
                             }
                             sv.addView(tv)
                             val githubLink = TextView(activity).apply {
-                                text = "進階：複製並改用 GitHub Issues 回報 ↗"
+                                text = AppI18n.t("debug.dlg.github_link", "進階：複製並改用 GitHub Issues 回報 ↗")
                                 gravity = Gravity.CENTER_HORIZONTAL
                                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                                 typeface = Typeface.DEFAULT_BOLD
@@ -625,39 +639,46 @@ class ZeroPiiDebugSection(
                                 copyText("Keyboard-Wander Zero-PII Debug", jsonText)
                                 SettingsFeedbackGuard.showToast(
                                     activity,
-                                    "已複製零個資診斷 JSON，可直接貼入 GitHub Issue",
+                                    AppI18n.t("debug.dlg.toast_gh_copied", "已複製零個資診斷 JSON，可直接貼入 GitHub Issue"),
                                     Toast.LENGTH_LONG,
                                 )
                                 createdDialog?.dismiss()
                                 val issueUrl = "https://github.com/galaxy-luke/keyboardwander/issues/new?title=" +
                                     Uri.encode("[Bug Report] Keyboard-Wander Diagnostic") +
-                                    "&body=" + Uri.encode("```json\n$jsonText\n```\n\n請補充重現步驟：")
+                                    "&body=" + Uri.encode("```json\n$jsonText\n```\n\nSteps to reproduce:")
                                 openExternalBrowserUrl(activity, issueUrl, fallbackLabel = "GitHub Issues")
                             }
                             createdDialog = SettingsFeedbackGuard.showDialog(activity) {
                                 AlertDialog.Builder(activity)
-                                    .setTitle("零個資診斷報告（請先親眼確認）")
-                                    .setMessage("以下即為完整技術資料，絕無任何打字內容、個人字典、剪貼簿或帳號資訊：")
+                                    .setTitle(AppI18n.t("debug.dlg.title", "零個資診斷報告（請先親眼確認）"))
+                                    .setMessage(AppI18n.t("debug.dlg.msg", "以下即為完整技術資料，絕無任何打字內容、個人字典、剪貼簿或帳號資訊："))
                                     .setView(container)
-                                    .setPositiveButton("複製並開官網回報") { _, _ ->
+                                    .setPositiveButton(AppI18n.t("debug.dlg.btn_web", "複製並開官網回報")) { _, _ ->
                                         val ok = copyText("Keyboard-Wander Zero-PII Debug", jsonText)
                                         SettingsFeedbackGuard.showToast(
                                             activity,
-                                            if (ok) "已複製零個資診斷 JSON，可直接貼入官網「聯絡我們」表單"
-                                            else "自動複製失敗，請長按 JSON 文字手動複製",
+                                            if (ok) {
+                                                AppI18n.t("debug.dlg.toast_web_copied", "已複製零個資診斷 JSON，可直接貼入官網「聯絡我們」表單")
+                                            } else {
+                                                AppI18n.t("debug.dlg.toast_manual_copy", "自動複製失敗，請長按 JSON 文字手動複製")
+                                            },
                                             Toast.LENGTH_LONG,
                                         )
-                                        openExternalBrowserUrl(activity, OfficialLinks.CONTACT_URL)
+                                        openExternalBrowserUrl(activity, OfficialLinks.localizedContactUrl())
                                     }
-                                    .setNeutralButton("僅複製 JSON") { _, _ ->
+                                    .setNeutralButton(AppI18n.t("debug.dlg.btn_copy_only", "僅複製 JSON")) { _, _ ->
                                         val ok = copyText("Keyboard-Wander Zero-PII Debug", jsonText)
                                         SettingsFeedbackGuard.showToast(
                                             activity,
-                                            if (ok) "已複製診斷 JSON" else "自動複製失敗，請長按 JSON 文字手動複製",
+                                            if (ok) {
+                                                AppI18n.t("debug.dlg.toast_copied_short", "已複製診斷 JSON")
+                                            } else {
+                                                AppI18n.t("debug.dlg.toast_manual_copy", "自動複製失敗，請長按 JSON 文字手動複製")
+                                            },
                                             if (ok) Toast.LENGTH_SHORT else Toast.LENGTH_LONG,
                                         )
                                     }
-                                    .setNegativeButton("關閉", null)
+                                    .setNegativeButton(AppI18n.t("common.close", "關閉"), null)
                                     .create()
                             }
                         } finally {

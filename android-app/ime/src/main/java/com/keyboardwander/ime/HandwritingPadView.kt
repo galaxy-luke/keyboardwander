@@ -18,6 +18,7 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.ImeThemePalette
 import com.keyboardwander.ipc.KeyboardWanderPrefs
 import com.keyboardwander.ipc.ThemeCatalog
@@ -97,6 +98,9 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
     private val periodBtn: TextView
     private val enterBtn: TextView
     private var fullScreenMode: Boolean = false
+    private var simplifiedMode: Boolean = false
+    private var modelDownloaded: Boolean = true
+    private var hasCustomHint: Boolean = false
 
     private val handler = Handler(Looper.getMainLooper())
     private var bsHeld = false
@@ -204,7 +208,7 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
         }
 
         missingModelBanner = TextView(context).apply {
-            text = "尚未下載離線繁體中文手寫模型 (~18 MB)\n點此立即前往設定頁下載（下載後永久離線）"
+            text = AppI18n.t("hw.pad.missing_model", "尚未下載離線繁體中文手寫模型 (~18 MB)\n點此立即前往設定頁下載（下載後永久離線）")
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             typeface = Typeface.DEFAULT_BOLD
@@ -285,7 +289,7 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
         val bGap = dp(4f)
         val bH = dp(40f)
 
-        kbBtn = makeTile("鍵盤", 13f).apply {
+        kbBtn = makeTile(AppI18n.t("hw.pad.keyboard", "鍵盤"), 13f).apply {
             setCompoundDrawables(kbIcon, null, null, null)
             compoundDrawablePadding = dp(3f)
             setPadding(dp(5f), 0, dp(5f), 0)
@@ -304,7 +308,7 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
                 true
             }
         }
-        spaceBtn = makeTile("繁體台灣 · 空白", 13f).apply {
+        spaceBtn = makeTile(AppI18n.t("hw.pad.space_zh_tw", "繁體台灣 · 空白"), 13f).apply {
             setOnClickListener {
                 val had = inkCanvas.hasStrokes()
                 listener?.onSpaceClick(hasStrokes = had)
@@ -313,7 +317,7 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
         expandBtn = android.widget.ImageView(context).apply {
             setImageDrawable(expandIcon)
             scaleType = android.widget.ImageView.ScaleType.CENTER
-            contentDescription = "全螢幕書寫切換"
+            contentDescription = AppI18n.t("hw.pad.fullscreen_toggle_cd", "全螢幕書寫切換")
             background = GradientDrawable().apply { cornerRadius = dp(6f).toFloat() }
             setOnClickListener {
                 listener?.onToggleFullScreenClick(!fullScreenMode)
@@ -329,7 +333,7 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
                 true
             }
         }
-        enterBtn = makeTile("搜尋", 15f).apply {
+        enterBtn = makeTile(AppI18n.t("hw.pad.enter_search", "搜尋"), 15f).apply {
             setOnClickListener {
                 listener?.onEnterActionClick(hasStrokes = inkCanvas.hasStrokes())
             }
@@ -410,7 +414,7 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
         if (hasInk) {
             topRightBtn.setCompoundDrawables(closeIcon, null, null, null)
             topRightBtn.compoundDrawablePadding = dp(2f)
-            topRightBtn.text = "重寫"
+            topRightBtn.text = AppI18n.t("hw.pad.rewrite", "重寫")
             topRightBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             topRightBtn.setTextColor(palette.warnText)
             bg?.apply {
@@ -470,14 +474,38 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
     }
 
     fun setSimplifiedMode(simplified: Boolean) {
-        spaceBtn.text = if (simplified) "简体中文 · 空白" else "繁體台灣 · 空白"
+        simplifiedMode = simplified
+        spaceBtn.text = if (simplified) {
+            AppI18n.t("hw.pad.space_zh_cn", "简体中文 · 空白")
+        } else {
+            AppI18n.t("hw.pad.space_zh_tw", "繁體台灣 · 空白")
+        }
     }
 
     fun setHintMessage(msg: String) {
+        hasCustomHint = true
         inkCanvas.setHintMessage(msg)
     }
 
+    fun refreshLocalizedTexts() {
+        missingModelBanner.text = AppI18n.t("hw.pad.missing_model", "尚未下載離線繁體中文手寫模型 (~18 MB)\n點此立即前往設定頁下載（下載後永久離線）")
+        kbBtn.text = AppI18n.t("hw.pad.keyboard", "鍵盤")
+        expandBtn.contentDescription = AppI18n.t("hw.pad.fullscreen_toggle_cd", "全螢幕書寫切換")
+        setSimplifiedMode(simplifiedMode)
+        updateRewriteButtonState(hasInk = inkCanvas.hasStrokes())
+        if (!modelDownloaded) {
+            inkCanvas.setHintMessage(AppI18n.t("hw.hint.not_downloaded", "尚未下載離線手寫模型 (~18 MB)"))
+            inkCanvas.refreshLocalizedOverlayLabel()
+        } else if (!hasCustomHint) {
+            inkCanvas.refreshDefaultHint()
+        } else {
+            inkCanvas.setHintMessage(AppI18n.t("hw.pad.canvas_hint", "在此手寫繁體中文／英文／數字（停筆自動上字清畫布）"))
+            inkCanvas.refreshLocalizedOverlayLabel()
+        }
+    }
+
     fun setModelDownloaded(downloaded: Boolean) {
+        modelDownloaded = downloaded
         missingModelBanner.visibility = if (downloaded) View.GONE else View.VISIBLE
     }
 
@@ -538,7 +566,8 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
         private var lastX = 0f
         private var lastY = 0f
         private var lastStrokeUpMs = 0L
-        private var hintText = "在此手寫繁體中文／英文／數字（停筆自動上字清畫布）"
+        private var hintText = AppI18n.t("hw.pad.canvas_hint", "在此手寫繁體中文／英文／數字（停筆自動上字清畫布）")
+        private var overlayBadgeLabel = AppI18n.t("hw.pad.fullscreen_badge", "全螢幕手寫中 · 直接在螢幕任意處書寫（點右下縮放鈕恢復）")
 
         // Pre-allocated flat segment buffer (x0,y0,x1,y1) rendered via a SINGLE canvas.drawLines() call:
         // Completely eliminates Skia GPU Path-Mask Atlas bloat (drops :ime GPU Dirty RAM by ~180MB!)
@@ -634,6 +663,17 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
             invalidate()
         }
 
+        fun refreshDefaultHint() {
+            hintText = AppI18n.t("hw.pad.canvas_hint", "在此手寫繁體中文／英文／數字（停筆自動上字清畫布）")
+            overlayBadgeLabel = AppI18n.t("hw.pad.fullscreen_badge", "全螢幕手寫中 · 直接在螢幕任意處書寫（點右下縮放鈕恢復）")
+            invalidate()
+        }
+
+        fun refreshLocalizedOverlayLabel() {
+            overlayBadgeLabel = AppI18n.t("hw.pad.fullscreen_badge", "全螢幕手寫中 · 直接在螢幕任意處書寫（點右下縮放鈕恢復）")
+            invalidate()
+        }
+
         fun hasStrokes(): Boolean = strokes.isNotEmpty()
 
         fun clearStrokes() {
@@ -666,7 +706,7 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
                 val inset = 1.5f * density
                 canvas.drawRect(inset, inset, w - inset, stripTop - inset, overlayBorderPaint)
                 if (strokes.isEmpty()) {
-                    val label = "全螢幕手寫中 · 直接在螢幕任意處書寫（點右下縮放鈕恢復）"
+                    val label = overlayBadgeLabel
                     val tw = overlayBadgeTextPaint.measureText(label) + 22f * density
                     val th = 26f * density
                     val top = (stripTop - th - 10f * density).coerceAtLeast(10f * density)

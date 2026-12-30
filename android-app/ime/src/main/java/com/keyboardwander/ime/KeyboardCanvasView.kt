@@ -114,7 +114,8 @@ class KeyboardCanvasView(context: Context) : View(context) {
     private var langCapsuleCellW = 0f
     private var langCapsulePad = 0f
     private var incognitoActive: Boolean = false
-    private var enterLabel: String = "換行 ↵"
+    private var enterLabel: String = AppI18n.t("kb.key.enter_newline", "換行 ↵")
+    private var flickVoicePillLabel: String = AppI18n.t("kb.flick.voice_pill", "↓ 語音")
     private var enterSubLabel: String = ""
     private var enterVisual: EnterKeyVisual = EnterKeyVisual.NEWLINE
     private var enterIsNewlineVisual: Boolean = true
@@ -576,6 +577,14 @@ class KeyboardCanvasView(context: Context) : View(context) {
             borderColor = (newPalette.accentBg and 0x00FFFFFF) or 0x88000000.toInt(),
             beamColor = if (newPalette.isDark) 0xFFE6FFF6.toInt() else newPalette.accentBg,
         )
+        flickVoicePillLabel = AppI18n.t("kb.flick.voice_pill", "↓ 語音")
+        invalidate()
+    }
+
+    fun refreshLocalizedLabels() {
+        flickVoicePillLabel = AppI18n.t("kb.flick.voice_pill", "↓ 語音")
+        rows = rebuildRows()
+        rebuildKeyBoxes()
         invalidate()
     }
 
@@ -927,8 +936,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
             box.spec.action == KeyAction.QUICK_FLICK_123 ||
                 (
                     box.spec.action == KeyAction.SPACE &&
-                        rect.width() >= 70f * density &&
-                        (box.spec.label.startsWith("空白") || box.spec.label.equals("Space", ignoreCase = true))
+                        rect.width() >= 70f * density
                     ) ||
                 box.spec.longPressAction == KeyAction.OPEN_SETTINGS ||
                 box.spec.longPressGridCols > 0 ||
@@ -1168,8 +1176,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 when {
                     box.spec.action == KeyAction.QUICK_FLICK_123 -> stampFlickCross
                     box.spec.action == KeyAction.SPACE &&
-                        box.rect.width() >= 70f * density &&
-                        (box.spec.label.startsWith("空白") || box.spec.label.equals("Space", ignoreCase = true)) -> stampMove
+                        box.rect.width() >= 70f * density -> stampMove
                     box.spec.longPressAction == KeyAction.OPEN_SETTINGS -> stampSettings
                     box.spec.longPressGridCols > 0 -> stampPunctGrid
                     box.spec.longPressAction == KeyAction.START_VOICE -> stampMic
@@ -1340,7 +1347,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
                     bottom,
                     pillR,
                     stampMic,
-                    "↓ 語音",
+                    flickVoicePillLabel,
                     selected = true,
                     isSinglePill = true,
                 )

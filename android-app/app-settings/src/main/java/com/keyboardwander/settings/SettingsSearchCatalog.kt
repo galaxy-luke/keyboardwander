@@ -162,9 +162,9 @@ internal object SettingsSearchCatalog {
     const val ACTION_APP_LANGUAGE = "action_app_language"
     const val TAB_GUIDE_INDEX = 2
 
-    fun fabLabel(): String = AppI18n.t("search.fab_label", FAB_LABEL)
-    fun homeQuestion(): String = AppI18n.t("search.home_question", HOME_QUESTION)
-    fun homeHint(): String = AppI18n.t("search.home_hint", HOME_HINT)
+    fun fabLabel(): String = AppI18n.t("search.fab_label", "帶我去")
+    fun homeQuestion(): String = AppI18n.t("search.home_question", "你想調什麼？")
+    fun homeHint(): String = AppI18n.t("search.home_hint", "點一下，我一步一步帶你去")
 
     fun appUiLangBadge(prefs: KeyboardWanderPrefs): String =
         if (AppLocaleResolver.sanitizePrefLang(prefs.appUiLang) == AppLocaleResolver.LANG_SYSTEM) {

@@ -14,6 +14,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.RemoteException
 import android.os.SystemClock
+import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.IVoiceCallback
 import com.keyboardwander.ipc.IVoiceService
 import com.keyboardwander.ipc.KeyboardWanderPrefs
@@ -190,7 +191,7 @@ internal class VoiceSessionController(
             if (voiceService == null && voiceBound) {
                 releaseBinding()
                 if (state == VoiceContract.STATE_LOADING) {
-                    transitionToPaused("連線語音服務逾時，請重試")
+                    transitionToPaused(AppI18n.t("voice.err.connect_timeout", "連線語音服務逾時，請重試"))
                 }
             }
         }
@@ -209,7 +210,7 @@ internal class VoiceSessionController(
                         transport.runIpc { runCatching { oldSvc.killAudioSession(stalledNonce, "start_timeout_give_up") } }
                     }
                     releaseBinding()
-                    transitionToPaused("語音啟動逾時，請再點一次重試", resetDebounce = true)
+                    transitionToPaused(AppI18n.t("voice.err.start_timeout", "語音啟動逾時，請再點一次重試"), resetDebounce = true)
                 }
             }
         }
@@ -319,7 +320,7 @@ internal class VoiceSessionController(
         lastToggleMs = 0L
         host.onUpdateVoiceBarState(VoiceContract.STATE_IDLE)
         if (notifyRestartToast) {
-            host.onServiceRestartedToast("語音服務已重啟，請再按一次")
+            host.onServiceRestartedToast(AppI18n.t("voice.err.restarted", "語音服務已重啟，請再按一次"))
         }
     }
 
@@ -351,7 +352,10 @@ internal class VoiceSessionController(
                 releaseBinding()
                 state = VoiceContract.STATE_PAUSED_MANUAL
                 activeNonce = 0L
-                host.onUpdateVoiceBarState(VoiceContract.STATE_PAUSED_MANUAL, "語音服務協定版本不相容 (0)")
+                host.onUpdateVoiceBarState(
+                    VoiceContract.STATE_PAUSED_MANUAL,
+                    AppI18n.tf("voice.err.proto_mismatch", "語音服務協定版本不相容 ({ver})", "ver" to 0),
+                )
                 return
             }
             val connectedBinder = service
@@ -363,7 +367,7 @@ internal class VoiceSessionController(
                     val protoErr = protoRes.exceptionOrNull()
                     if (protoErr != null) {
                         releaseBinding()
-                        transitionToPaused("語音服務暫時無法連線，請重試", resetDebounce = true)
+                        transitionToPaused(AppI18n.t("voice.err.temp_unavailable", "語音服務暫時無法連線，請重試"), resetDebounce = true)
                         return@runOnUiThreadSafe
                     }
                     val proto = protoRes.getOrDefault(0)
@@ -371,7 +375,10 @@ internal class VoiceSessionController(
                         releaseBinding()
                         state = VoiceContract.STATE_PAUSED_MANUAL
                         activeNonce = 0L
-                        host.onUpdateVoiceBarState(VoiceContract.STATE_PAUSED_MANUAL, "語音服務協定版本不相容 ($proto)")
+                        host.onUpdateVoiceBarState(
+                            VoiceContract.STATE_PAUSED_MANUAL,
+                            AppI18n.tf("voice.err.proto_mismatch", "語音服務協定版本不相容 ({ver})", "ver" to proto),
+                        )
                         return@runOnUiThreadSafe
                     }
                     voiceService = svc
@@ -414,7 +421,7 @@ internal class VoiceSessionController(
             host.runOnUiThreadSafe {
                 if (gen != bindGeneration) return@runOnUiThreadSafe
                 releaseBinding()
-                transitionToPaused("語音服務繫結異常，請重試", resetDebounce = true)
+                transitionToPaused(AppI18n.t("voice.err.bind_anomaly", "語音服務繫結異常，請重試"), resetDebounce = true)
             }
         }
     }
@@ -571,11 +578,11 @@ internal class VoiceSessionController(
                 state = VoiceContract.STATE_PAUSED_MANUAL
                 activeNonce = 0L
                 val msg = when (errorCode) {
-                    VoiceContract.ERR_NO_MIC_PERM -> "請點 ⚙ 授予麥克風權限"
-                    VoiceContract.ERR_AUDIO_ZERO_BLOCKED -> "靜音幀（系統麥克風受限）"
-                    VoiceContract.ERR_FGS_DENIED -> "系統拒絕背景錄音，請重試"
-                    VoiceContract.ERR_ENGINE_ERR -> detail ?: "系統／Google 語音無法使用"
-                    else -> "語音引擎錯誤 ($errorCode)"
+                    VoiceContract.ERR_NO_MIC_PERM -> AppI18n.t("voice.err.no_mic_perm", "請點 ⚙ 授予麥克風權限")
+                    VoiceContract.ERR_AUDIO_ZERO_BLOCKED -> AppI18n.t("voice.err.audio_zero_blocked", "靜音幀（系統麥克風受限）")
+                    VoiceContract.ERR_FGS_DENIED -> AppI18n.t("voice.err.fgs_denied", "系統拒絕背景錄音，請重試")
+                    VoiceContract.ERR_ENGINE_ERR -> detail ?: AppI18n.t("voice.err.system_google_unavailable", "系統／Google 語音無法使用")
+                    else -> AppI18n.tf("voice.err.engine_code", "語音引擎錯誤 ({code})", "code" to errorCode)
                 }
                 host.onUpdateVoiceBarState(VoiceContract.STATE_PAUSED_MANUAL, msg)
             }
@@ -591,11 +598,11 @@ internal class VoiceSessionController(
             lastToggleMs = now
         }
         if (!host.isUserUnlockedSafe() || host.isDeviceLockedSafe()) {
-            host.onUpdateVoiceBarState(VoiceContract.STATE_PAUSED_MANUAL, "鎖屏狀態停用語音")
+            host.onUpdateVoiceBarState(VoiceContract.STATE_PAUSED_MANUAL, AppI18n.t("voice.err.lockscreen_disabled", "鎖屏狀態停用語音"))
             return
         }
         if (host.isArmorOrPasswordLocked()) {
-            host.onUpdateVoiceBarState(VoiceContract.STATE_PAUSED_MANUAL, "密碼框已鎖定停用語音")
+            host.onUpdateVoiceBarState(VoiceContract.STATE_PAUSED_MANUAL, AppI18n.t("voice.err.password_disabled", "密碼框已鎖定停用語音"))
             return
         }
         if (overrideEngineMode == null && state == VoiceContract.STATE_LISTENING) {
@@ -631,7 +638,7 @@ internal class VoiceSessionController(
             activeNonce = 0L
             failedStartNonce = 0L
             host.onPrepareStartUi(targetMode)
-            host.onUpdateVoiceBarState(VoiceContract.STATE_PAUSED_MANUAL, "請點 ⚙ 授予麥克風權限")
+            host.onUpdateVoiceBarState(VoiceContract.STATE_PAUSED_MANUAL, AppI18n.t("voice.err.no_mic_perm", "請點 ⚙ 授予麥克風權限"))
             return
         }
 
@@ -805,7 +812,7 @@ internal class VoiceSessionController(
         if (bindGeneration == gen && !voiceBound && important) {
             state = VoiceContract.STATE_PAUSED_MANUAL
             activeNonce = 0L
-            host.onUpdateVoiceBarState(VoiceContract.STATE_PAUSED_MANUAL, "無法連接語音服務進程")
+            host.onUpdateVoiceBarState(VoiceContract.STATE_PAUSED_MANUAL, AppI18n.t("voice.err.bind_failed", "無法連接語音服務進程"))
         }
     }
 
@@ -819,7 +826,7 @@ internal class VoiceSessionController(
             }
             state = VoiceContract.STATE_PAUSED_MANUAL
             activeNonce = 0L
-            host.onUpdateVoiceBarState(VoiceContract.STATE_PAUSED_MANUAL, "語音服務未連線，請重試")
+            host.onUpdateVoiceBarState(VoiceContract.STATE_PAUSED_MANUAL, AppI18n.t("voice.err.not_connected", "語音服務未連線，請重試"))
             return
         }
         val gen = bindGeneration
@@ -862,7 +869,7 @@ internal class VoiceSessionController(
                     activeNonce = 0L
                     host.onUpdateVoiceBarState(
                         VoiceContract.STATE_PAUSED_MANUAL,
-                        "語音連線失敗(${err.javaClass.simpleName})",
+                        AppI18n.tf("voice.err.conn_exception", "語音連線失敗({err})", "err" to err.javaClass.simpleName),
                     )
                     return@runOnUiThreadSafe
                 }
@@ -873,7 +880,7 @@ internal class VoiceSessionController(
                     failedStartNonce = nonce
                     state = VoiceContract.STATE_PAUSED_MANUAL
                     activeNonce = 0L
-                    host.onUpdateVoiceBarState(VoiceContract.STATE_PAUSED_MANUAL, "語音啟動失敗，請點 ⚙ 檢查")
+                    host.onUpdateVoiceBarState(VoiceContract.STATE_PAUSED_MANUAL, AppI18n.t("voice.err.start_failed", "語音啟動失敗，請點 ⚙ 檢查"))
                 }
             }
         }

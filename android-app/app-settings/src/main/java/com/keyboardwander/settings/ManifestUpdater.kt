@@ -5,6 +5,7 @@ import android.os.Build
 import android.os.Process
 import android.util.Base64
 import com.keyboardwander.coreffi.NativeCrypto
+import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.FkDictKind
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -216,7 +217,7 @@ object ManifestUpdater {
                 manifestVersion = 0L,
                 announcements = emptyList(),
                 hotfix = null,
-                message = "抗量子雙簽核驗引擎（Ed25519 + NIST ML-DSA-65）已啟用並處於 Fail-Closed 鎖定態；尚未釘選正式發行根公鑰前，本機拒絕採信任何遠端清單或熱修，所有功能 100% 離線運作。",
+                message = AppI18n.t("manifest.unpinned", "抗量子雙簽核驗引擎（Ed25519 + NIST ML-DSA-65）已啟用並處於 Fail-Closed 鎖定態；尚未釘選正式發行根公鑰前，本機拒絕採信任何遠端清單或熱修，所有功能 100% 離線運作。"),
             )
         }
 
@@ -227,7 +228,7 @@ object ManifestUpdater {
         return try {
             val url = URL(manifestUrl)
             if (!url.protocol.equals("https", ignoreCase = true)) {
-                return ManifestCheckResult(false, false, 0L, emptyList(), null, "拒絕非 HTTPS 來源")
+                return ManifestCheckResult(false, false, 0L, emptyList(), null, AppI18n.t("manifest.err_https", "拒絕非 HTTPS 來源"))
             }
             conn = (url.openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = false
@@ -244,11 +245,11 @@ object ManifestUpdater {
                     manifestVersion = 0L,
                     announcements = emptyList(),
                     hotfix = null,
-                    message = "目前尚無已發佈的遠端清單（HTTP $code），本機功能 100% 離線正常運作。",
+                    message = AppI18n.tf("manifest.err_http", "目前尚無已發佈的遠端清單（HTTP {code}），本機功能 100% 離線正常運作。", "code" to code),
                 )
             }
             val body = readBoundedBody(conn)
-                ?: return ManifestCheckResult(false, false, 0L, emptyList(), null, "清單超過安全上限 (512 KB)")
+                ?: return ManifestCheckResult(false, false, 0L, emptyList(), null, AppI18n.t("manifest.err_size", "清單超過安全上限 (512 KB)"))
 
             // Strict fail-closed hybrid Ed25519 + ML-DSA-65 verification BEFORE parsing untrusted JSON!
             val verifiedBytes = verifySignedEnvelope(body, pinnedEdPk, pinnedPqPk)
@@ -258,7 +259,7 @@ object ManifestUpdater {
                     manifestVersion = 0L,
                     announcements = emptyList(),
                     hotfix = null,
-                    message = "安全警告：遠端清單未通過 Ed25519 + NIST ML-DSA-65 抗量子雙簽章核驗，已全面拒收！",
+                    message = AppI18n.t("manifest.err_sig", "安全警告：遠端清單未通過 Ed25519 + NIST ML-DSA-65 抗量子雙簽章核驗，已全面拒收！"),
                 )
 
             val json = JSONObject(String(verifiedBytes, Charsets.UTF_8))
@@ -271,7 +272,7 @@ object ManifestUpdater {
                     manifestVersion = version,
                     announcements = emptyList(),
                     hotfix = null,
-                    message = "安全警告：偵測到清單版本回滾（v$version < 本地 v$lastTrusted），已拒收！",
+                    message = AppI18n.tf("manifest.err_rollback", "安全警告：偵測到清單版本回滾（v{got} < 本地 v{local}），已拒收！", "got" to version, "local" to lastTrusted),
                 )
             }
 
@@ -382,7 +383,7 @@ object ManifestUpdater {
                 manifestVersion = version,
                 announcements = anns,
                 hotfix = hotfix,
-                message = "已通過 Ed25519 + NIST ML-DSA-65 抗量子雙簽章核驗（官方清單 v$version）",
+                message = AppI18n.tf("manifest.ok", "已通過 Ed25519 + NIST ML-DSA-65 抗量子雙簽章核驗（官方清單 v{ver}）", "ver" to version),
                 pixelPacks = pixelPacks,
                 langPacks = langPacks,
             )
@@ -393,7 +394,7 @@ object ManifestUpdater {
                 manifestVersion = 0L,
                 announcements = emptyList(),
                 hotfix = null,
-                message = "離線模式或無法連線（${t.javaClass.simpleName}）；Keyboard-Wander 所有輸入與語音皆 100% 離線可用。",
+                message = AppI18n.tf("manifest.err_offline", "離線模式或無法連線（{err}）；Keyboard-Wander 所有輸入與語音皆 100% 離線可用。", "err" to t.javaClass.simpleName),
             )
         } finally {
             runCatching { conn?.disconnect() }

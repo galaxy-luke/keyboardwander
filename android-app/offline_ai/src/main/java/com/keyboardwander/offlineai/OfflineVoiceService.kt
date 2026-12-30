@@ -402,17 +402,24 @@ class OfflineVoiceService : Service() {
                 return false
             }
 
-            // Initialize AppI18n on Binder worker thread so error/model labels match user's UI language.
-            val appLang = KeyboardWanderPrefs.load(this@OfflineVoiceService).appUiLang
-            if (!AppI18n.isReadyFor(this@OfflineVoiceService, appLang)) {
-                AppI18n.init(applicationContext, appLang)
+            // Initialize AppI18n safely (BFU/DE) on Binder worker thread and refresh channel name.
+            runCatching {
+                val appLang = KeyboardWanderPrefs.load(this@OfflineVoiceService).appUiLang
+                if (!AppI18n.isReadyFor(this@OfflineVoiceService, appLang)) {
+                    AppI18n.init(applicationContext, appLang)
+                }
+                createNotificationChannel()
             }
 
             val useGoogleSystem = (engineMode == KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM)
             val modelDir = if (!useGoogleSystem) OfflineModelRegistry.resolveDirForEngine(this@OfflineVoiceService, engineMode) else null
             if (!useGoogleSystem && modelDir == null) {
                 errorCount++
-                val missingMsg = "${OfflineModelRegistry.engineDisplayName(engineMode)} 未安裝"
+                val missingMsg = AppI18n.tf(
+                    "ai.voice.engine_not_installed",
+                    "{engine} 未安裝",
+                    "engine" to OfflineModelRegistry.engineDisplayName(engineMode),
+                )
                 runCatching { callback.onError(sessionNonce, VoiceContract.ERR_MODEL_MISSING, missingMsg) }
                 return false
             }
@@ -606,6 +613,7 @@ class OfflineVoiceService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        // Channel name is refreshed after AppI18n.init() inside startSession() as well.
         createNotificationChannel()
         modelStore = VoiceModelStore(assets, ortConfigDir = noBackupFilesDir)
         audioCapturer = PcmAudioCapturer(sessionLock, recording)
@@ -788,7 +796,7 @@ class OfflineVoiceService : Service() {
                             persistVoiceDiagSnapshot(engineMode, "", "")
                         } else if (!cancelled()) {
                             modelFailCode.set(VoiceContract.ERR_MODEL_MISSING)
-                            modelFailDetail.set("離線語音模型檔案缺失")
+                            modelFailDetail.set(AppI18n.t("ai.voice.model_files_missing", "離線語音模型檔案缺失"))
                             modelFailed.set(true)
                         }
                     } catch (t: Throwable) {
@@ -853,7 +861,7 @@ class OfflineVoiceService : Service() {
                                     if (modelErrorEmitted.compareAndSet(false, true)) {
                                         val code = modelFailCode.get()
                                         if (code == VoiceContract.ERR_MODEL_MISSING) errorCount++
-                                        val detail = modelFailDetail.get() ?: "模型載入失敗"
+                                        val detail = modelFailDetail.get() ?: AppI18n.t("ai.voice.model_load_failed", "模型載入失敗")
                                         runCatching { callback.onError(sessionNonce, code, detail) }
                                     }
                                     return@CancellableDecodeTask
@@ -868,7 +876,7 @@ class OfflineVoiceService : Service() {
                                         commitFailed = true
                                         decodeErrorEmitted.set(true)
                                         errorCount++
-                                        runCatching { callback.onError(sessionNonce, VoiceContract.ERR_MODEL_MISSING, "離線語音模型檔案缺失") }
+                                        runCatching { callback.onError(sessionNonce, VoiceContract.ERR_MODEL_MISSING, AppI18n.t("ai.voice.model_files_missing", "離線語音模型檔案缺失")) }
                                     }
                                     return@CancellableDecodeTask
                                 }
@@ -950,7 +958,7 @@ class OfflineVoiceService : Service() {
                     if (!isSessionKilled(sessionNonce) && modelErrorEmitted.compareAndSet(false, true)) {
                         val code = modelFailCode.get()
                         if (code == VoiceContract.ERR_MODEL_MISSING) errorCount++
-                        val detail = modelFailDetail.get() ?: "模型載入失敗"
+                        val detail = modelFailDetail.get() ?: AppI18n.t("ai.voice.model_load_failed", "模型載入失敗")
                         runCatching { callback.onError(sessionNonce, code, detail) }
                     }
                     return
@@ -974,7 +982,7 @@ class OfflineVoiceService : Service() {
                     ) {
                         errorCount++
                         runCatching {
-                            callback.onError(sessionNonce, VoiceContract.ERR_ENGINE_ERR, "麥克風讀取異常 ($read)")
+                            callback.onError(sessionNonce, VoiceContract.ERR_ENGINE_ERR, AppI18n.tf("ai.voice.mic_read_error", "麥克風讀取異常 ({code})", "code" to read))
                         }
                     }
                     break
@@ -1271,7 +1279,7 @@ class OfflineVoiceService : Service() {
                                     if (modelErrorEmitted.compareAndSet(false, true)) {
                                         val code = modelFailCode.get()
                                         if (code == VoiceContract.ERR_MODEL_MISSING) errorCount++
-                                        val detail = modelFailDetail.get() ?: "模型載入失敗"
+                                        val detail = modelFailDetail.get() ?: AppI18n.t("ai.voice.model_load_failed", "模型載入失敗")
                                         runCatching { callback.onError(sessionNonce, code, detail) }
                                     }
                                     return@CancellableDecodeTask
@@ -1286,7 +1294,7 @@ class OfflineVoiceService : Service() {
                                         tailFailed = true
                                         decodeErrorEmitted.set(true)
                                         errorCount++
-                                        runCatching { callback.onError(sessionNonce, VoiceContract.ERR_MODEL_MISSING, "離線語音模型檔案缺失") }
+                                        runCatching { callback.onError(sessionNonce, VoiceContract.ERR_MODEL_MISSING, AppI18n.t("ai.voice.model_files_missing", "離線語音模型檔案缺失")) }
                                     }
                                     return@CancellableDecodeTask
                                 }
@@ -1426,9 +1434,19 @@ class OfflineVoiceService : Service() {
     private fun tryPromoteMicrophoneFgs(): Boolean {
         val isGoogleSys = activeSessionIsGoogleSystem
         val notif = Notification.Builder(this, CHANNEL_ID)
-            .setContentTitle(if (isGoogleSys) "鍵盤漫遊 Google 系統語音中" else "鍵盤漫遊 離線語音聆聽中")
+            .setContentTitle(
+                if (isGoogleSys) {
+                    AppI18n.t("ai.voice.notif_google_title", "鍵盤漫遊 Google 系統語音中")
+                } else {
+                    AppI18n.t("ai.voice.notif_offline_title", "鍵盤漫遊 離線語音聆聽中")
+                },
+            )
             .setContentText(
-                if (isGoogleSys) "已由您自主開啟，僅語音交由 Google 系統語音服務" else "全程離線降噪＋即時轉譯，零資料上傳",
+                if (isGoogleSys) {
+                    AppI18n.t("ai.voice.notif_google_body", "已由您自主開啟，僅語音交由 Google 系統語音服務")
+                } else {
+                    AppI18n.t("ai.voice.notif_offline_body", "全程離線降噪＋即時轉譯，零資料上傳")
+                },
             )
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setOngoing(true)
@@ -1460,7 +1478,7 @@ class OfflineVoiceService : Service() {
             val nm = getSystemService(NotificationManager::class.java)
             val ch = NotificationChannel(
                 CHANNEL_ID,
-                "鍵盤漫遊 離線語音",
+                AppI18n.t("ai.voice.notif_channel", "鍵盤漫遊 離線語音"),
                 NotificationManager.IMPORTANCE_LOW,
             )
             nm?.createNotificationChannel(ch)

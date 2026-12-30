@@ -61,4 +61,27 @@ class VoiceModelDownloaderTest {
             VoiceModelDownloader.Pack.FIRERED_ASR2_CTC.files.any { it.name.startsWith("tokenizer/") },
         )
     }
+
+    @Test
+    fun packLocalizedHelpers_useAppI18nKeysAndFallbackToZhTw() {
+        try {
+            com.keyboardwander.ipc.AppI18n.installForTest(
+                slug = "en",
+                entries = mapOf(
+                    "voice.pack.x_asr_zh_en.name" to "X-ASR ZH/EN Core",
+                    "voice.pack.x_asr_zh_en.tier" to "Mid · Fast ZH/EN",
+                    "voice.pack.x_asr_zh_en.license" to "Apache-2.0 · Zero hallucination",
+                    "voice.pack.x_asr_zh_en.adv" to "Fast offline bilingual ASR",
+                ),
+            )
+            val pack = VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH
+            assertEquals("X-ASR ZH/EN Core", pack.localizedDisplayName())
+            assertEquals("Mid · Fast ZH/EN", pack.localizedTierLabel())
+            assertEquals("Apache-2.0 · Zero hallucination", pack.localizedLicenseLabel())
+            assertEquals("Fast offline bilingual ASR", pack.localizedAdvantage())
+        } finally {
+            com.keyboardwander.ipc.AppI18n.resetForTest()
+        }
+        assertEquals("X-ASR 中英主力", VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH.localizedDisplayName())
+    }
 }

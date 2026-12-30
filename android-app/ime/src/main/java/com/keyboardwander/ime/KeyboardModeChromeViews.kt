@@ -12,6 +12,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.ImeThemePalette
 import com.keyboardwander.ipc.ThemeCatalog
 
@@ -36,6 +37,7 @@ class OneHandedSideRailView(context: Context) : LinearLayout(context) {
     private val strokePx = 1.85f * density
     private var palette: ImeThemePalette = ThemeCatalog.resolve(ThemeCatalog.SYSTEM_AUTO_ID, false)
     private var resizeActive: Boolean = false
+    private var dockedLeft: Boolean = true
 
     private val expandIcon = VectorIconDrawable(ImeIcon.EXPAND_FULL, dp(19f), palette.keyMainText, strokePx)
     private val flipLeftIcon = VectorIconDrawable(ImeIcon.CHEVRON_LEFT, dp(20f), palette.keyMainText, strokePx)
@@ -54,9 +56,9 @@ class OneHandedSideRailView(context: Context) : LinearLayout(context) {
         gravity = Gravity.CENTER
         setPadding(dp(2f), dp(12f), dp(2f), dp(12f))
 
-        expandBtn = makeCircleBtn(expandIcon, "展開為全寬鍵盤") { listener?.onExpandFullWidth() }
-        flipBtn = makeCircleBtn(flipRightIcon, "切換單手左右側") { listener?.onFlipSide() }
-        resizeBtn = makeCircleBtn(resizeIcon, "調整單手鍵盤寬度與高度") { listener?.onOpenResize() }
+        expandBtn = makeCircleBtn(expandIcon, AppI18n.t("mode.onehand.expand_cd", "展開為全寬鍵盤")) { listener?.onExpandFullWidth() }
+        flipBtn = makeCircleBtn(flipRightIcon, AppI18n.t("mode.onehand.flip_cd", "切換單手左右側")) { listener?.onFlipSide() }
+        resizeBtn = makeCircleBtn(resizeIcon, AppI18n.t("mode.onehand.resize_cd", "調整單手鍵盤寬度與高度")) { listener?.onOpenResize() }
 
         val btnSz = dp(40f)
         addView(expandBtn, LayoutParams(btnSz, btnSz).apply { bottomMargin = dp(18f) })
@@ -80,8 +82,19 @@ class OneHandedSideRailView(context: Context) : LinearLayout(context) {
     }
 
     fun setDockedLeft(isLeft: Boolean) {
+        dockedLeft = isLeft
         flipBtn.setImageDrawable(if (isLeft) flipRightIcon else flipLeftIcon)
-        flipBtn.contentDescription = if (isLeft) "移至右側（右手單手）" else "移至左側（左手單手）"
+        flipBtn.contentDescription = if (isLeft) {
+            AppI18n.t("mode.onehand.move_right_cd", "移至右側（右手單手）")
+        } else {
+            AppI18n.t("mode.onehand.move_left_cd", "移至左側（左手單手）")
+        }
+    }
+
+    fun refreshLocalizedTexts() {
+        expandBtn.contentDescription = AppI18n.t("mode.onehand.expand_cd", "展開為全寬鍵盤")
+        resizeBtn.contentDescription = AppI18n.t("mode.onehand.resize_cd", "調整單手鍵盤寬度與高度")
+        setDockedLeft(dockedLeft)
     }
 
     fun setResizeModeActive(active: Boolean) {
@@ -180,7 +193,7 @@ class FloatingDragHandleBarView(context: Context) : LinearLayout(context) {
         hideBtn = ImageView(context).apply {
             setImageDrawable(downIcon)
             scaleType = ImageView.ScaleType.CENTER
-            contentDescription = "收起鍵盤"
+            contentDescription = AppI18n.t("mode.float.hide_cd", "收起鍵盤")
             setOnClickListener { listener?.onHideKeyboard() }
         }
 
@@ -190,7 +203,7 @@ class FloatingDragHandleBarView(context: Context) : LinearLayout(context) {
             }
         }
         handleTouchZone = FrameLayout(context).apply {
-            contentDescription = "拖曳移動漂浮鍵盤位置，長按切換放大縮小"
+            contentDescription = AppI18n.t("mode.float.drag_cd", "拖曳移動漂浮鍵盤位置，長按切換放大縮小")
             addView(
                 handlePill,
                 FrameLayout.LayoutParams(dp(68f), dp(5f), Gravity.CENTER),
@@ -242,7 +255,7 @@ class FloatingDragHandleBarView(context: Context) : LinearLayout(context) {
         resizeBtn = ImageView(context).apply {
             setImageDrawable(resizeIcon)
             scaleType = ImageView.ScaleType.CENTER
-            contentDescription = "放大縮小漂浮鍵盤"
+            contentDescription = AppI18n.t("mode.float.resize_cd", "放大縮小漂浮鍵盤")
             background = GradientDrawable().apply { cornerRadius = dp(8f).toFloat() }
             setOnClickListener { listener?.onToggleResize() }
         }
@@ -250,7 +263,7 @@ class FloatingDragHandleBarView(context: Context) : LinearLayout(context) {
         dockBtn = ImageView(context).apply {
             setImageDrawable(dockIcon)
             scaleType = ImageView.ScaleType.CENTER
-            contentDescription = "結束漂浮模式並貼齊底部"
+            contentDescription = AppI18n.t("mode.float.dock_cd", "結束漂浮模式並貼齊底部")
             setOnClickListener { listener?.onDockBottom() }
         }
 
@@ -264,6 +277,13 @@ class FloatingDragHandleBarView(context: Context) : LinearLayout(context) {
     fun setResizeModeActive(active: Boolean) {
         resizeActive = active
         applyTheme(palette)
+    }
+
+    fun refreshLocalizedTexts() {
+        hideBtn.contentDescription = AppI18n.t("mode.float.hide_cd", "收起鍵盤")
+        handleTouchZone.contentDescription = AppI18n.t("mode.float.drag_cd", "拖曳移動漂浮鍵盤位置，長按切換放大縮小")
+        resizeBtn.contentDescription = AppI18n.t("mode.float.resize_cd", "放大縮小漂浮鍵盤")
+        dockBtn.contentDescription = AppI18n.t("mode.float.dock_cd", "結束漂浮模式並貼齊底部")
     }
 
     override fun onDetachedFromWindow() {
@@ -375,7 +395,13 @@ class FloatingResizeOverlayView(context: Context) : FrameLayout(context) {
         }
         panelView = panel
         readoutTv = TextView(context).apply {
-            text = "漂浮模式 · 寬 78% · 高 100%"
+            text = AppI18n.tf(
+                "mode.resize.readout",
+                "{mode} · 寬 {w}% · 高 {h}%",
+                "mode" to AppI18n.t("mode.float.title", "漂浮模式"),
+                "w" to 78,
+                "h" to 100,
+            )
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f)
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
@@ -393,7 +419,7 @@ class FloatingResizeOverlayView(context: Context) : FrameLayout(context) {
         )
 
         hintTv = TextView(context).apply {
-            text = "拖曳邊緣把手調整寬度與高度"
+            text = AppI18n.t("mode.resize.hint_edges", "拖曳邊緣把手調整寬度與高度")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             setTextColor(Color.parseColor("#E2E8F0"))
             gravity = Gravity.CENTER
@@ -421,7 +447,7 @@ class FloatingResizeOverlayView(context: Context) : FrameLayout(context) {
             gravity = Gravity.CENTER
         }
         resetBtn = TextView(context).apply {
-            text = "重設"
+            text = AppI18n.t("common.reset", "重設")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
@@ -439,7 +465,7 @@ class FloatingResizeOverlayView(context: Context) : FrameLayout(context) {
             setOnClickListener { listener?.onReset() }
         }
         doneBtn = TextView(context).apply {
-            text = "完成調整"
+            text = AppI18n.t("mode.resize.done", "完成調整")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f)
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#1E1B4B"))
@@ -524,8 +550,8 @@ class FloatingResizeOverlayView(context: Context) : FrameLayout(context) {
         }
         addView(grip, gripLp)
         contentDescription = when (edge) {
-            Edge.LEFT, Edge.RIGHT -> "拖曳調整鍵盤寬度"
-            Edge.TOP, Edge.BOTTOM -> "拖曳調整鍵盤高度"
+            Edge.LEFT, Edge.RIGHT -> AppI18n.t("mode.resize.width_handle_cd", "拖曳調整鍵盤寬度")
+            Edge.TOP, Edge.BOTTOM -> AppI18n.t("mode.resize.height_handle_cd", "拖曳調整鍵盤高度")
         }
         var lastRawX = 0f
         var lastRawY = 0f
@@ -577,6 +603,16 @@ class FloatingResizeOverlayView(context: Context) : FrameLayout(context) {
         applyVisualState(widthPercent, heightPercent, triggerHapticOnNewLimit = triggerHapticOnNewLimit)
     }
 
+    fun refreshLocalizedTexts() {
+        resetBtn.text = AppI18n.t("common.reset", "重設")
+        doneBtn.text = AppI18n.t("mode.resize.done", "完成調整")
+        leftHandle.contentDescription = AppI18n.t("mode.resize.width_handle_cd", "拖曳調整鍵盤寬度")
+        rightHandle.contentDescription = AppI18n.t("mode.resize.width_handle_cd", "拖曳調整鍵盤寬度")
+        topHandle.contentDescription = AppI18n.t("mode.resize.height_handle_cd", "拖曳調整鍵盤高度")
+        bottomHandle.contentDescription = AppI18n.t("mode.resize.height_handle_cd", "拖曳調整鍵盤高度")
+        applyVisualState(lastWidthPct, lastHeightPct, triggerHapticOnNewLimit = false)
+    }
+
     private fun applyVisualState(widthPercent: Int, heightPercent: Int, triggerHapticOnNewLimit: Boolean) {
         val limit = KeyboardLayoutModeMath.computeResizeLimitState(
             isOneHanded = oneHandedStyle,
@@ -615,8 +651,18 @@ class FloatingResizeOverlayView(context: Context) : FrameLayout(context) {
             (g.background as? GradientDrawable)?.setColor(heightGripCol)
         }
 
-        val modeTitle = if (oneHandedStyle) "單手模式" else "漂浮模式"
-        readoutTv.text = "$modeTitle · 寬 $widthPercent% · 高 $heightPercent%"
+        val modeTitle = if (oneHandedStyle) {
+            AppI18n.t("mode.onehand.title", "單手模式")
+        } else {
+            AppI18n.t("mode.float.title", "漂浮模式")
+        }
+        readoutTv.text = AppI18n.tf(
+            "mode.resize.readout",
+            "{mode} · 寬 {w}% · 高 {h}%",
+            "mode" to modeTitle,
+            "w" to widthPercent,
+            "h" to heightPercent,
+        )
 
         val limitMsg = limit.limitHintLabel()
         if (limitMsg != null) {
@@ -625,7 +671,11 @@ class FloatingResizeOverlayView(context: Context) : FrameLayout(context) {
             hintTv.typeface = Typeface.DEFAULT_BOLD
             (hintTv.background as? GradientDrawable)?.setColor(limitRed)
         } else {
-            hintTv.text = if (oneHandedStyle) "拖曳內側或上緣把手調整寬高" else "拖曳四邊把手調整寬高"
+            hintTv.text = if (oneHandedStyle) {
+                AppI18n.t("mode.resize.hint_onehand", "拖曳內側或上緣把手調整寬高")
+            } else {
+                AppI18n.t("mode.resize.hint_float", "拖曳四邊把手調整寬高")
+            }
             hintTv.setTextColor(Color.parseColor("#E2E8F0"))
             hintTv.typeface = Typeface.DEFAULT
             (hintTv.background as? GradientDrawable)?.setColor(Color.TRANSPARENT)

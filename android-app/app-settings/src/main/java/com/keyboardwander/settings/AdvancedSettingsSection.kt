@@ -44,10 +44,11 @@ internal object AdvancedSectionUi {
         icon: SettingsIcon,
         themeAppliers: MutableList<(ImeThemePalette) -> Unit>,
         initialPalette: ImeThemePalette,
+        anchorTag: String = title,
     ): TextView {
         val drawable = SettingsIconDrawable(icon, dp(context, 16f), initialPalette.accentBg, strokePx(context))
         return TextView(context).apply {
-            tag = title
+            tag = anchorTag
             text = title
             setCompoundDrawables(drawable, null, null, null)
             compoundDrawablePadding = dp(context, 7f)
@@ -77,6 +78,7 @@ internal object AdvancedSectionUi {
         subtitle: String,
         initial: Boolean,
         themeAppliers: MutableList<(ImeThemePalette) -> Unit>,
+        anchorTag: String = title,
         onChange: (Boolean) -> Unit,
     ): KeyboardWanderToggleSwitch {
         val row = LinearLayout(context).apply {
@@ -89,7 +91,7 @@ internal object AdvancedSectionUi {
             setPadding(0, 0, dp(context, 12f), 0)
         }
         val tView = TextView(context).apply {
-            tag = title
+            tag = anchorTag
             text = title
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
             typeface = Typeface.DEFAULT_BOLD
@@ -134,6 +136,7 @@ internal object AdvancedSectionUi {
         unit: String,
         themeAppliers: MutableList<(ImeThemePalette) -> Unit>,
         subtitle: String? = null,
+        anchorTag: String = label,
         onLiveChange: (Int) -> Unit,
         onCommitChange: (Int) -> Unit,
     ): (Int) -> Unit {
@@ -146,7 +149,7 @@ internal object AdvancedSectionUi {
             gravity = Gravity.CENTER_VERTICAL
         }
         val labelTv = TextView(context).apply {
-            tag = label
+            tag = anchorTag
             text = label
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
             typeface = Typeface.DEFAULT_BOLD
@@ -421,9 +424,10 @@ internal object AdvancedSectionUi {
         context: Context,
         label: String,
         themeAppliers: MutableList<(ImeThemePalette) -> Unit>,
+        anchorTag: String = label,
         onClick: () -> Unit,
     ): TextView = TextView(context).apply {
-        tag = label
+        tag = anchorTag
         text = label
         gravity = Gravity.CENTER
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
@@ -451,13 +455,14 @@ internal object AdvancedSectionUi {
         icon: SettingsIcon?,
         themeAppliers: MutableList<(ImeThemePalette) -> Unit>,
         initialPalette: ImeThemePalette,
+        anchorTag: String = label,
         onClick: () -> Unit,
     ): TextView {
         val drawable = icon?.let {
             SettingsIconDrawable(it, dp(context, 15f), initialPalette.appTextPrimary, strokePx(context))
         }
         return TextView(context).apply {
-            tag = label
+            tag = anchorTag
             text = label
             if (drawable != null) {
                 setCompoundDrawables(drawable, null, null, null)
@@ -993,7 +998,11 @@ class AdvancedSettingsSection(
         pixelBoardSection?.refreshSummaryAsync()
         metricsView?.let { mv ->
             val m = KeyboardWanderPrefs.readImeMetricsSnapshot(activity)
-            mv.text = if (m == "{}") "尚未收起鍵盤，請於上方試打區輸入並收起鍵盤後更新效能指標。" else m
+            mv.text = if (m == "{}") {
+                AppI18n.t("adv.dev.metrics_empty", "尚未收起鍵盤，請於上方試打區輸入並收起鍵盤後更新效能指標。")
+            } else {
+                m
+            }
         }
         zeroPiiSection?.refreshPerfMetricsIfEnabled()
     }
@@ -1171,15 +1180,16 @@ class AdvancedSettingsSection(
         parent.addView(
             AdvancedSectionUi.makeSectionTitle(
                 context = activity,
-                title = "即時試打與密碼框裝甲測試",
+                title = AppI18n.t("adv.sandbox.title", "即時試打與密碼框裝甲測試"),
                 icon = SettingsIcon.KEYBOARD,
                 themeAppliers = themeAppliers,
                 initialPalette = activePalette,
+                anchorTag = "即時試打與密碼框裝甲測試",
             ),
         )
 
         val normalInput = EditText(activity).apply {
-            hint = "試打：首碼簡拼 (ㄋㄕㄅㄕ)、按反容錯 (ㄜㄓˋ→這)、長句分段改詞、中英混打 (meetign)、長按空白鍵移游標"
+            hint = AppI18n.t("adv.sandbox.normal_hint", "試打：首碼簡拼 (ㄋㄕㄅㄕ)、按反容錯 (ㄜㄓˋ→這)、長句分段改詞、中英混打 (meetign)、長按空白鍵移游標")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
             setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
             minLines = 3
@@ -1187,7 +1197,7 @@ class AdvancedSettingsSection(
             background = GradientDrawable().apply { cornerRadius = dp(12f).toFloat() }
         }
         val passwordInput = EditText(activity).apply {
-            hint = "密碼框測試（自動顯示 1–0 數字列、裝甲徽章、停學詞與禁語音）"
+            hint = AppI18n.t("adv.sandbox.pw_hint", "密碼框測試（自動顯示 1–0 數字列、裝甲徽章、停學詞與禁語音）")
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
             setPadding(dp(14f), dp(12f), dp(14f), dp(12f))

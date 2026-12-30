@@ -1,5 +1,6 @@
 package com.keyboardwander.settings
 
+import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.KeyboardWanderPrefs
 
 /**
@@ -45,19 +46,19 @@ data class OnboardingWizardState(
     /** Builds concise recap bullets shown on the final heart celebration card. */
     fun buildCompletionHighlights(): List<String> = buildList {
         if (calibrationApplied) {
-            add("12 區按鍵感應智慧檢測已完成套用")
+            add(AppI18n.t("onb.done.cal", "12 區按鍵感應智慧檢測已完成套用"))
         }
         if (!selectedThemeName.isNullOrBlank()) {
-            add("已套用主題色系：$selectedThemeName")
+            add(AppI18n.tf("onb.done.theme", "已套用主題色系：{name}", "name" to selectedThemeName))
         }
         if (!voiceChoiceLabel.isNullOrBlank()) {
-            add("離線語音：$voiceChoiceLabel")
+            add(AppI18n.tf("onb.done.voice", "離線語音：{label}", "label" to voiceChoiceLabel))
         }
         if (heightAdjustedPercent != null) {
-            add("已調整鍵盤高度：$heightAdjustedPercent%")
+            add(AppI18n.tf("onb.done.height", "已調整鍵盤高度：{pct}%", "pct" to heightAdjustedPercent))
         }
         if (isEmpty()) {
-            add("已採用最佳化預設值，隨時可在設定頁自由微調")
+            add(AppI18n.t("onb.done.default", "已採用最佳化預設值，隨時可在設定頁自由微調"))
         }
     }
 }

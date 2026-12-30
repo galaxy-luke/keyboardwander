@@ -137,9 +137,20 @@ object SystemVoiceImeHelper {
     fun describeAvailability(context: Context): String {
         val match = findPreferredRecognitionService(context)
         if (match != null) {
-            val tag = if (match.isGoogle) "Google 系統語音服務" else match.label
-            return "已偵測到內建「$tag」（將於鍵盤內直接收音轉譯，僅語音時由系統處理；可隨時切回完全離線語音）"
+            val tag = if (match.isGoogle) {
+                AppI18n.t("voice.sys_service_name", "Google 系統語音服務")
+            } else {
+                match.label
+            }
+            return AppI18n.tf(
+                "voice.sys_detected",
+                "已偵測到內建「{tag}」（將於鍵盤內直接收音轉譯，僅語音時由系統處理；可隨時切回完全離線語音）",
+                "tag" to tag,
+            )
         }
-        return "本機未偵測到 Google／系統語音辨識服務；建議使用下方 100% 離線語音包"
+        return AppI18n.t(
+            "voice.sys_missing",
+            "本機未偵測到 Google／系統語音辨識服務；建議使用下方 100% 離線語音包",
+        )
     }
 }

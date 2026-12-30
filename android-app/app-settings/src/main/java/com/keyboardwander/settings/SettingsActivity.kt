@@ -896,7 +896,7 @@ class SettingsActivity : Activity() {
             )
             SettingsFeedbackGuard.showToast(
                 this,
-                AppI18n.tf("voice.dl_started_bg", "已於背景開始下載 {name}（~{mb} MB）", "name" to pack.displayName, "mb" to pack.approxMb),
+                AppI18n.tf("voice.dl_started_bg", "已於背景開始下載 {name}（~{mb} MB）", "name" to pack.localizedDisplayName(), "mb" to pack.approxMb),
                 Toast.LENGTH_SHORT,
             )
             return OnboardingVoiceStartResult.STARTED_BACKGROUND
@@ -1593,10 +1593,10 @@ class SettingsActivity : Activity() {
                     AppI18n.tf(
                         "voice.bg_dlg_msg",
                         "即將下載離線語音包：{name}（{tier} · {size}）\n{adv}\n\n全程透過 HTTPS 下載並於本機執行 SHA-512 完整性驗證，下載完成即可 100% 離線語音輸入。\n\n• 允許背景下載：切回聊天或其他 App 時仍繼續背景下載，並於通知欄顯示即時進度。\n• 僅在前景下載：不跳通知權限請求，留在目前設定頁面完成下載。",
-                        "name" to pack.displayName,
-                        "tier" to pack.tierLabel,
+                        "name" to pack.localizedDisplayName(),
+                        "tier" to pack.localizedTierLabel(),
                         "size" to sizeHint,
-                        "adv" to pack.advantageText,
+                        "adv" to pack.localizedAdvantage(),
                     ),
                 )
                 .setPositiveButton(AppI18n.t("voice.bg_dlg_allow", "允許背景下載並開始")) { _, _ ->
@@ -1819,7 +1819,7 @@ class SettingsActivity : Activity() {
         val logoDrawable = KeyboardWanderLogoDrawable(dp(34f), activePalette.accentBg, activePalette.accentText)
         val logoView = ImageView(this).apply {
             setImageDrawable(logoDrawable)
-            contentDescription = "鍵盤漫遊 Keyboard-Wander"
+            contentDescription = AppI18n.t("app.logo_cd", "鍵盤漫遊 Keyboard-Wander")
         }
 
         val wordmark = TextView(this).apply {

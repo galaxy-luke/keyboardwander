@@ -22,6 +22,7 @@ import com.android.billingclient.api.Purchase
 import com.android.billingclient.api.PurchasesUpdatedListener
 import com.android.billingclient.api.QueryProductDetailsParams
 import com.android.billingclient.api.QueryPurchasesParams
+import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.ImeThemePalette
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
@@ -116,6 +117,18 @@ class SupportAndSponsorSection(
         TipTier("keyboardwander_tip_armor", "頂級護航", "TWD 300", "贊助雙平台長期維護"),
     )
 
+    private fun tierTitle(tier: TipTier): String = when (tier.sku) {
+        "keyboardwander_tip_coffee" -> AppI18n.t("sponsor.tier.coffee.title", "小杯美式")
+        "keyboardwander_tip_boba" -> AppI18n.t("sponsor.tier.boba.title", "台灣珍奶")
+        else -> AppI18n.t("sponsor.tier.armor.title", "頂級護航")
+    }
+
+    private fun tierSubtitle(tier: TipTier): String = when (tier.sku) {
+        "keyboardwander_tip_coffee" -> AppI18n.t("sponsor.tier.coffee.sub", "請開發者喝杯咖啡")
+        "keyboardwander_tip_boba" -> AppI18n.t("sponsor.tier.boba.sub", "支持詞庫與語音維護")
+        else -> AppI18n.t("sponsor.tier.armor.sub", "贊助雙平台長期維護")
+    }
+
     private val mainHandler = Handler(Looper.getMainLooper())
     private val priceViews = LinkedHashMap<String, TextView>()
     private val productDetailsMap = ConcurrentHashMap<String, ProductDetails>()
@@ -137,15 +150,21 @@ class SupportAndSponsorSection(
                     }
                 }
                 BillingClient.BillingResponseCode.USER_CANCELED -> {
-                    Toast.makeText(activity, "已取消本次贊助結帳", Toast.LENGTH_SHORT).show()
+                    SettingsFeedbackGuard.showToast(activity, AppI18n.t("sponsor.billing_canceled", "已取消本次贊助結帳"), Toast.LENGTH_SHORT)
                 }
                 BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED -> {
                     // Consume any lingering owned consumable purchase right away
                     queryAndConsumeExistingPurchases(notifyOnConsumed = true)
                 }
                 else -> {
-                    val detail = billingResult.debugMessage.ifBlank { "錯誤碼 ${billingResult.responseCode}" }
-                    Toast.makeText(activity, "Google Play 結帳未完成：$detail", Toast.LENGTH_LONG).show()
+                    val detail = billingResult.debugMessage.ifBlank {
+                        AppI18n.tf("sponsor.err_code", "錯誤碼 {code}", "code" to billingResult.responseCode)
+                    }
+                    Toast.makeText(
+                        activity,
+                        AppI18n.tf("sponsor.billing_incomplete", "Google Play 結帳未完成：{detail}", "detail" to detail),
+                        Toast.LENGTH_LONG,
+                    ).show()
                 }
             }
         }
@@ -158,7 +177,7 @@ class SupportAndSponsorSection(
         priceViews.clear()
 
         val descTv = TextView(activity).apply {
-            text = "Keyboard-Wander 承諾所有輸入法核心功能永久免費、零帳號、零訂閱陷阱、鍵盤本體永遠 0 聯網與 0 廣告。"
+            text = AppI18n.t("sponsor.desc", "Keyboard-Wander 承諾所有輸入法核心功能永久免費、零帳號、零訂閱陷阱、鍵盤本體永遠 0 聯網與 0 廣告。")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setLineSpacing(dp(2f).toFloat(), 1f)
             setPadding(0, dp(2f), 0, dp(10f))
@@ -180,7 +199,7 @@ class SupportAndSponsorSection(
                 setOnClickListener { onTierClicked(tier) }
             }
             val titleTv = TextView(activity).apply {
-                text = tier.title
+                text = tierTitle(tier)
                 gravity = Gravity.CENTER
                 maxLines = 1
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
@@ -196,7 +215,7 @@ class SupportAndSponsorSection(
             }
             priceViews[tier.sku] = priceTv
             val subTv = TextView(activity).apply {
-                text = tier.subtitle
+                text = tierSubtitle(tier)
                 gravity = Gravity.CENTER
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
                 minLines = 2
@@ -239,13 +258,13 @@ class SupportAndSponsorSection(
             background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat() }
         }
         val pledgeTitle = TextView(activity).apply {
-            text = "資料安全第一性原則 · 預設完全離線 · 絕不竊取個資"
+            text = AppI18n.t("sponsor.pledge_title", "資料安全第一性原則 · 預設完全離線 · 絕不竊取個資")
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f)
             typeface = Typeface.DEFAULT_BOLD
         }
         val pledgeSub = TextView(activity).apply {
-            text = "App 預設秉持資料安全第一性原則，所有離線模型與字典均來自官方指定來源並通過雜湊與雙簽章完整性驗證，可全程完全離線使用、絕不竊取任何個資；任何語音連線服務僅限於您依個人需求主動開啟「Google 系統語音辨識」時才會使用。"
+            text = AppI18n.t("sponsor.pledge_body", "App 預設秉持資料安全第一性原則，所有離線模型與字典均來自官方指定來源並通過雜湊與雙簽章完整性驗證，可全程完全離線使用、絕不竊取任何個資；任何語音連線服務僅限於您依個人需求主動開啟「Google 系統語音辨識」時才會使用。")
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.2f)
             setLineSpacing(dp(2f).toFloat(), 1f)
@@ -418,11 +437,15 @@ class SupportAndSponsorSection(
         if (res.responseCode != BillingClient.BillingResponseCode.OK &&
             res.responseCode != BillingClient.BillingResponseCode.USER_CANCELED
         ) {
-            Toast.makeText(
+            SettingsFeedbackGuard.showToast(
                 activity,
-                "無法開啟 Google Play 結帳：${res.debugMessage.ifBlank { res.responseCode }}",
+                AppI18n.tf(
+                    "sponsor.launch_fail",
+                    "無法開啟 Google Play 結帳：{detail}",
+                    "detail" to res.debugMessage.ifBlank { res.responseCode.toString() },
+                ),
                 Toast.LENGTH_LONG,
-            ).show()
+            )
         }
     }
 
@@ -461,7 +484,7 @@ class SupportAndSponsorSection(
                             if (!destroyed && !activity.isFinishing && !activity.isDestroyed) {
                                 Toast.makeText(
                                     activity,
-                                    "贊助交易等待付款確認中（完成後將自動生效，不會重複扣款）",
+                                    AppI18n.t("sponsor.pending", "贊助交易等待付款確認中（完成後將自動生效，不會重複扣款）"),
                                     Toast.LENGTH_LONG,
                                 ).show()
                             }
@@ -493,12 +516,11 @@ class SupportAndSponsorSection(
                     activity.runOnUiThread {
                         if (destroyed || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                         AlertDialog.Builder(activity)
-                            .setTitle("感謝您支持 Keyboard-Wander！")
+                            .setTitle(AppI18n.t("sponsor.thanks_title", "感謝您支持 Keyboard-Wander！"))
                             .setMessage(
-                                "您的一次性小額贊助已透過 Google Play 安全完成，絕無任何自動續訂或額外扣款。\n\n" +
-                                    "您的鼓勵是我們持續維護台灣注音、離線語音與抗量子隱私鍵盤的最大動力！",
+                                AppI18n.t("sponsor.thanks_body", "您的一次性小額贊助已透過 Google Play 安全完成，絕無任何自動續訂或額外扣款。\n\n您的鼓勵是我們持續維護台灣注音、離線語音與抗量子隱私鍵盤的最大動力！"),
                             )
-                            .setPositiveButton("不客氣", null)
+                            .setPositiveButton(AppI18n.t("sponsor.thanks_ok", "不客氣"), null)
                             .show()
                     }
                 }
@@ -532,7 +554,7 @@ class SupportAndSponsorSection(
             if (!destroyed && !activity.isFinishing && !activity.isDestroyed) {
                 Toast.makeText(
                     activity,
-                    "贊助已收到，Google Play 正在同步收據，下次開啟設定將自動完成確認",
+                    AppI18n.t("sponsor.sync_delayed", "贊助已收到，Google Play 正在同步收據，下次開啟設定將自動完成確認"),
                     Toast.LENGTH_LONG,
                 ).show()
             }
@@ -540,17 +562,24 @@ class SupportAndSponsorSection(
     }
 
     private fun showPlayUnavailableDialog(tier: TipTier, debugMsg: String) {
-        val extraHint = if (debugMsg.isNotBlank()) "\n（Play 商店狀態：$debugMsg）" else ""
+        val extraHint = if (debugMsg.isNotBlank()) {
+            "\n" + AppI18n.tf("sponsor.play_status_hint", "（Play 商店狀態：{msg}）", "msg" to debugMsg)
+        } else {
+            ""
+        }
+        val tTitle = tierTitle(tier)
         AlertDialog.Builder(activity)
-            .setTitle("感謝支持 Keyboard-Wander（${tier.title}）")
+            .setTitle(AppI18n.tf("sponsor.unavail_title", "感謝支持 Keyboard-Wander（{tier}）", "tier" to tTitle))
             .setMessage(
-                "贊助方案：${tier.title}（${tier.priceLabel} · 一次性小額贊助，絕無自動續訂）\n\n" +
-                    "目前無法取得此 Google Play 商店內購商品：\n" +
-                    "• 若您使用的是剛送審中的測試版，需先於 Google Play Console 啟用該一次性商品並從 Play 測試連結安裝。\n" +
-                    "• 若目前裝置處於離線或未安裝 Google Play 商店，請於連線後再試。\n\n" +
-                    "本鍵盤所有輸入法核心功能永久免費，且鍵盤本體永遠保持 100% 離線零網路。$extraHint",
+                AppI18n.tf(
+                    "sponsor.unavail_body",
+                    "贊助方案：{tier}（{price} · 一次性小額贊助，絕無自動續訂）\n\n目前無法取得此 Google Play 商店內購商品：\n• 若您使用的是剛送審中的測試版，需先於 Google Play Console 啟用該一次性商品並從 Play 測試連結安裝。\n• 若目前裝置處於離線或未安裝 Google Play 商店，請於連線後再試。\n\n本鍵盤所有輸入法核心功能永久免費，且鍵盤本體永遠保持 100% 離線零網路。{extra}",
+                    "tier" to tTitle,
+                    "price" to tier.priceLabel,
+                    "extra" to extraHint,
+                ),
             )
-            .setPositiveButton("了解", null)
+            .setPositiveButton(AppI18n.t("common.understood", "了解"), null)
             .show()
     }
 }

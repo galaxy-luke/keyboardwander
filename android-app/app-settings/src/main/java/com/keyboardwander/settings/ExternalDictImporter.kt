@@ -1,5 +1,6 @@
 package com.keyboardwander.settings
 
+import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.EncryptedUserDb
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -41,6 +42,15 @@ object ExternalDictImporter {
     const val FORMAT_RIME_USERDB = "Rime 使用者詞庫 (userdb.txt)"
     const val FORMAT_RIME_YAML = "Rime 詞典 (dict.yaml)"
     const val FORMAT_PLAIN_TEXT = "通用純文字詞庫 (CSV/TSV/TXT)"
+
+    fun localizedFormatName(raw: String): String = when (raw) {
+        FORMAT_APPLE_PLIST -> AppI18n.t("extdict.format.apple_plist", "Apple 替代文字 (plist)")
+        FORMAT_GBOARD -> AppI18n.t("extdict.format.gboard", "Gboard 個人字典")
+        FORMAT_RIME_USERDB -> AppI18n.t("extdict.format.rime_userdb", "Rime 使用者詞庫 (userdb.txt)")
+        FORMAT_RIME_YAML -> AppI18n.t("extdict.format.rime_yaml", "Rime 詞典 (dict.yaml)")
+        FORMAT_PLAIN_TEXT -> AppI18n.t("extdict.format.plain_text", "通用純文字詞庫 (CSV/TSV/TXT)")
+        else -> raw
+    }
 
     val SAMPLE_CSV_SPEC: String = """
         # kw-dict-v1
@@ -158,19 +168,26 @@ object ExternalDictImporter {
 
         fun buildPreview(format: String): ParseResult {
             if (pinyinSkippedCount > 0) {
-                warnings.add("已略過 $pinyinSkippedCount 筆非注音（拼音／拉丁）讀音詞條。")
+                warnings.add(AppI18n.tf("extdict.warn_pinyin", "已略過 {count} 筆非注音（拼音／拉丁）讀音詞條。", "count" to pinyinSkippedCount))
             }
             if (autoReadingCount > 0) {
-                warnings.add("其中 $autoReadingCount 筆未附注音，已自動補上預設讀音（破音字請於預覽確認）。")
+                warnings.add(AppI18n.tf("extdict.warn_auto_reading", "其中 {count} 筆未附注音，已自動補上預設讀音（破音字請於預覽確認）。", "count" to autoReadingCount))
             }
             if (truncated) {
-                warnings.add("已達安全上限（詞庫 $MAX_IMPORT_PHRASES 筆／快捷 $MAX_IMPORT_SHORTCUTS 筆），其餘項目已截斷。")
+                warnings.add(
+                    AppI18n.tf(
+                        "extdict.warn_truncated",
+                        "已達安全上限（詞庫 {phrases} 筆／快捷 {shortcuts} 筆），其餘項目已截斷。",
+                        "phrases" to MAX_IMPORT_PHRASES,
+                        "shortcuts" to MAX_IMPORT_SHORTCUTS,
+                    ),
+                )
             }
             if (phraseMap.isEmpty() && shortcutMap.isEmpty()) {
                 val hint = if (pinyinSkippedCount > 0) {
-                    "偵測到 $pinyinSkippedCount 筆非注音讀音，目前個人整句詞庫僅支援台灣注音。"
+                    AppI18n.tf("extdict.err_only_pinyin", "偵測到 {count} 筆非注音讀音，目前個人整句詞庫僅支援台灣注音。", "count" to pinyinSkippedCount)
                 } else {
-                    "未解析到任何有效詞條或快捷片語（略過 $skippedCount 筆）。"
+                    AppI18n.tf("extdict.err_none_valid", "未解析到任何有效詞條或快捷片語（略過 {count} 筆）。", "count" to skippedCount)
                 }
                 return ParseResult.Failure(hint)
             }
@@ -383,21 +400,21 @@ object ExternalDictImporter {
         readingLookup: ((String) -> String)? = null,
     ): ParseResult {
         if (bytes.isEmpty()) {
-            return ParseResult.Failure("檔案是空的，沒有可匯入的資料。")
+            return ParseResult.Failure(AppI18n.t("extdict.err_empty", "檔案是空的，沒有可匯入的資料。"))
         }
         if (bytes.size > MAX_FILE_BYTES) {
-            return ParseResult.Failure("檔案超過安全大小上限（5 MB）。")
+            return ParseResult.Failure(AppI18n.t("extdict.err_size", "檔案超過安全大小上限（5 MB）。"))
         }
 
         // 1. Magic-byte firewall against closed/binary/SQLite/internal formats
         if (startsWithAscii(bytes, "SQLite format 3\u0000")) {
-            return ParseResult.Failure("不支援直接匯入 SQLite 資料庫檔（例如超注音或舊版新酷音 .db）。基於資安與合規原則，請先匯出為純文字 CSV / JSON 後再匯入。")
+            return ParseResult.Failure(AppI18n.t("extdict.err_sqlite", "不支援直接匯入 SQLite 資料庫檔（例如超注音或舊版新酷音 .db）。基於資安與合規原則，請先匯出為純文字 CSV / JSON 後再匯入。"))
         }
         if (startsWithAscii(bytes, "FKBAK01")) {
-            return ParseResult.Failure("這是 Keyboard-Wander 加密備份檔 (.keyboardwanderbak)，請改用上方「匯入還原備份」按鈕並輸入密碼還原。")
+            return ParseResult.Failure(AppI18n.t("extdict.err_fkbak", "這是 Keyboard-Wander 加密備份檔 (.keyboardwanderbak)，請改用上方「匯入還原備份」按鈕並輸入密碼還原。"))
         }
         if (startsWithAscii(bytes, "FKDICT01")) {
-            return ParseResult.Failure("這是宣告式擴充詞包 (.fkdict)，請改至「宣告式擴充詞包與錯詞熱修」區塊匯入。")
+            return ParseResult.Failure(AppI18n.t("extdict.err_fkdict", "這是宣告式擴充詞包 (.fkdict)，請改至「宣告式擴充詞包與錯詞熱修」區塊匯入。"))
         }
 
         // 2. Gboard PersonalDictionary.zip handling (in-memory only, Zip-Bomb & traversal guarded)
@@ -408,19 +425,19 @@ object ExternalDictImporter {
                 (bytes[2] == 0x07.toByte() && bytes[3] == 0x08.toByte()))
         if (isZipMagic) {
             val extracted = extractGboardDictFromZip(bytes)
-                ?: return ParseResult.Failure("ZIP 內找不到安全的 Gboard 個人字典純文字檔（dictionary.txt），或解壓大小超過 5 MB 上限。")
+                ?: return ParseResult.Failure(AppI18n.t("extdict.err_zip_missing", "ZIP 內找不到安全的 Gboard 個人字典純文字檔（dictionary.txt），或解壓大小超過 5 MB 上限。"))
             val text = decodeStrictText(extracted)
-                ?: return ParseResult.Failure("ZIP 內的文字檔編碼無法辨識（請使用 UTF-8 編碼）。")
+                ?: return ParseResult.Failure(AppI18n.t("extdict.err_zip_encoding", "ZIP 內的文字檔編碼無法辨識（請使用 UTF-8 編碼）。"))
             val firstNonEmpty = text.replace("\r\n", "\n").replace('\r', '\n')
                 .lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
             if (!firstNonEmpty.startsWith("# Gboard Dictionary version:")) {
-                return ParseResult.Failure("ZIP 內的文字檔不是有效的 Gboard 個人字典（缺少 # Gboard Dictionary version: 標頭）。")
+                return ParseResult.Failure(AppI18n.t("extdict.err_zip_header", "ZIP 內的文字檔不是有效的 Gboard 個人字典（缺少 # Gboard Dictionary version: 標頭）。"))
             }
             return parseText(text, fileName = "dictionary.txt", fromGboardZip = true, readingLookup = readingLookup)
         }
 
         val text = decodeStrictText(bytes)
-            ?: return ParseResult.Failure("檔案包含無法辨識的二進位內容或非 UTF-8 編碼（例如 Big5）。請將檔案轉存為 UTF-8 純文字後再匯入。")
+            ?: return ParseResult.Failure(AppI18n.t("extdict.err_encoding", "檔案包含無法辨識的二進位內容或非 UTF-8 編碼（例如 Big5）。請將檔案轉存為 UTF-8 純文字後再匯入。"))
         return parseText(text, fileName = fileName, fromGboardZip = false, readingLookup = readingLookup)
     }
 
@@ -531,7 +548,7 @@ object ExternalDictImporter {
         val normalized = rawText.replace("\r\n", "\n").replace('\r', '\n')
         val trimmedStart = normalized.trimStart()
         if (trimmedStart.isEmpty()) {
-            return ParseResult.Failure("檔案內容為空白。")
+            return ParseResult.Failure(AppI18n.t("extdict.err_blank", "檔案內容為空白。"))
         }
         val lowerName = fileName.lowercase()
 
@@ -580,31 +597,31 @@ object ExternalDictImporter {
 
     private fun parseKwJson(text: String, readingLookup: ((String) -> String)?): ParseResult {
         val rootObj = JsonReader(text).parseRootObject()
-            ?: return ParseResult.Failure("JSON 格式無效或巢狀過深，請確認符合 kw-dict-v1 規範。")
+            ?: return ParseResult.Failure(AppI18n.t("extdict.err_json_bad", "JSON 格式無效或巢狀過深，請確認符合 kw-dict-v1 規範。"))
         if (rootObj.containsKey("format")) {
             val fmt = rootObj["format"] as? String
             if (fmt != "keyboard-wander-dict") {
-                return ParseResult.Failure("不支援的 JSON format（僅接受字串 \"keyboard-wander-dict\"）。")
+                return ParseResult.Failure(AppI18n.t("extdict.err_json_format", "不支援的 JSON format（僅接受字串 \"keyboard-wander-dict\"）。"))
             }
         }
         if (rootObj.containsKey("version")) {
             val rawVer = rootObj["version"]
             if (rawVer !is Long || rawVer != 1L) {
-                return ParseResult.Failure("不支援的 JSON version（目前僅支援整數 1）。")
+                return ParseResult.Failure(AppI18n.t("extdict.err_json_ver", "不支援的 JSON version（目前僅支援整數 1）。"))
             }
         }
         if (!rootObj.containsKey("phrases") && !rootObj.containsKey("shortcuts")) {
-            return ParseResult.Failure("JSON 缺少 phrases 或 shortcuts 陣列。")
+            return ParseResult.Failure(AppI18n.t("extdict.err_json_missing", "JSON 缺少 phrases 或 shortcuts 陣列。"))
         }
 
         val collector = Collector(readingLookup)
         val rawPhrases = rootObj["phrases"]
         if (rawPhrases != null && rawPhrases !is List<*>) {
-            return ParseResult.Failure("JSON 欄位 phrases 必須為陣列。")
+            return ParseResult.Failure(AppI18n.t("extdict.err_json_phrases_arr", "JSON 欄位 phrases 必須為陣列。"))
         }
         val rawShortcuts = rootObj["shortcuts"]
         if (rawShortcuts != null && rawShortcuts !is List<*>) {
-            return ParseResult.Failure("JSON 欄位 shortcuts 必須為陣列。")
+            return ParseResult.Failure(AppI18n.t("extdict.err_json_shortcuts_arr", "JSON 欄位 shortcuts 必須為陣列。"))
         }
         val phrasesArr = rawPhrases as? List<*>
         if (phrasesArr != null) {
@@ -631,7 +648,7 @@ object ExternalDictImporter {
 
     private fun parseApplePlist(text: String): ParseResult {
         if (text.contains("<!ENTITY", ignoreCase = true)) {
-            return ParseResult.Failure("偵測到不安全的 XML ENTITY 宣告，已基於資安原則拒收。")
+            return ParseResult.Failure(AppI18n.t("extdict.err_xxe", "偵測到不安全的 XML ENTITY 宣告，已基於資安原則拒收。"))
         }
         val collector = Collector(null)
         var pos = 0

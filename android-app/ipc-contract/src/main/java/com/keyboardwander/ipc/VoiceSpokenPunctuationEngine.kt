@@ -22,7 +22,9 @@ object VoiceSpokenPunctuationEngine {
         val output: String,
         val triggers: List<String>,
         val isNewline: Boolean = false,
-    )
+    ) {
+        fun localizedLabel(): String = AppI18n.t("voice.punct.$bit", label)
+    }
 
     val BUILTIN_SPECS: List<BuiltinSpec> = listOf(
         BuiltinSpec(

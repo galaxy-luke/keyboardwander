@@ -789,4 +789,42 @@ class BasicSettingsProjectionTest {
         override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {}
         override fun unregisterOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {}
     }
+
+    @Test
+    fun englishLocale_projectionBadgesAndTiersLocalizeWithoutChineseLeak() {
+        try {
+            com.keyboardwander.ipc.AppI18n.installForTest(
+                slug = "en",
+                entries = mapOf(
+                    "basic.badge.smart_zh_only" to "Custom (ZH only)",
+                    "basic.badge.smart_en_only" to "Custom (EN only)",
+                    "basic.badge.bar_hidden" to "Hidden in Advanced",
+                    "basic.badge.toolbar_hidden" to "Toolbar hidden",
+                    "basic.tier.height.standard" to "Standard",
+                    "basic.tier.font.large" to "Large",
+                    "basic.tier.haptic.crisp" to "Crisp",
+                    "basic.tier.sound.mute" to "Mute",
+                ),
+            )
+            val zhOnly = BasicSettingsProjection.project(
+                KeyboardWanderPrefs(
+                    zhNextWordPredictions = true,
+                    englishSuggestionsEnabled = false,
+                    showCandidateBar = false,
+                    showTopToolbar = false,
+                ),
+                1,
+                allReadyVoice,
+            )
+            assertEquals("Custom (ZH only)", zhOnly.smartAssistPartialBadge)
+            assertEquals("Hidden in Advanced", zhOnly.candidateBarHiddenBadge)
+            assertEquals("Toolbar hidden", zhOnly.toolbarHiddenBadge)
+            assertEquals("Standard", HeightTier.STANDARD.localizedLabel())
+            assertEquals("Large", FontTier.LARGE.localizedLabel())
+            assertEquals("Crisp", HapticTier.CRISP.localizedLabel())
+            assertEquals("Mute", SoundTier.MUTE.localizedLabel())
+        } finally {
+            com.keyboardwander.ipc.AppI18n.resetForTest()
+        }
+    }
 }

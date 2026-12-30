@@ -8,6 +8,7 @@ import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.keyboardwander.coreffi.NativeCoreEngine
+import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.KeyboardWanderPrefs
 import com.keyboardwander.ipc.ImeThemePalette
 
@@ -37,6 +38,14 @@ object PinyinSettingsHelper {
         NativeCoreEngine.FUZZY_UAN_UANG to "uan ↔ uang",
     )
 
+    private fun schemeLabel(id: Int, fallback: String): String = when (id) {
+        KeyboardWanderPrefs.DOUBLE_PINYIN_XIAOHE -> AppI18n.t("pinyin.scheme.xiaohe", "小鶴雙拼")
+        KeyboardWanderPrefs.DOUBLE_PINYIN_ZIRANMA -> AppI18n.t("pinyin.scheme.ziranma", "自然碼")
+        KeyboardWanderPrefs.DOUBLE_PINYIN_MSPY -> AppI18n.t("pinyin.scheme.mspy", "微軟雙拼")
+        KeyboardWanderPrefs.DOUBLE_PINYIN_GUOBIAO -> AppI18n.t("pinyin.scheme.guobiao", "國標/ABC")
+        else -> fallback
+    }
+
     fun buildInto(
         context: Context,
         parent: LinearLayout,
@@ -58,7 +67,7 @@ object PinyinSettingsHelper {
             orientation = LinearLayout.VERTICAL
         }
         val schemeLabel = TextView(context).apply {
-            text = "雙拼方案（鍵帽右下自動顯示韻母提示）"
+            text = AppI18n.t("pinyin.scheme_title", "雙拼方案（鍵帽右下自動顯示韻母提示）")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(0, 0, 0, dp(6f))
@@ -84,7 +93,7 @@ object PinyinSettingsHelper {
         }
         for ((id, title) in SCHEMES) {
             val tv = TextView(context).apply {
-                text = title
+                text = schemeLabel(id, title)
                 gravity = Gravity.CENTER
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                 typeface = Typeface.DEFAULT_BOLD
@@ -110,7 +119,7 @@ object PinyinSettingsHelper {
         card.addView(schemeContainer)
 
         val fuzzyLabel = TextView(context).apply {
-            text = "拼音模糊音開關（全拼／雙拼通用，點擊獨立啟用）"
+            text = AppI18n.t("pinyin.fuzzy_title", "拼音模糊音開關（全拼／雙拼通用，點擊獨立啟用）")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(0, 0, 0, dp(6f))

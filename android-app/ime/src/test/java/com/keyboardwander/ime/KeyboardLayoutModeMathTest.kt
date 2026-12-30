@@ -196,4 +196,30 @@ class KeyboardLayoutModeMathTest {
         assertEquals(120, isolated.copy(oneHandedMode = KeyboardWanderPrefs.ONE_HANDED_RIGHT).activeHeightPercent())
         assertEquals(85, isolated.copy(oneHandedMode = KeyboardWanderPrefs.ONE_HANDED_RIGHT, floatingModeEnabled = true).activeHeightPercent())
     }
+
+    @Test
+    fun localizedLimitHintAndFinancialArmorCategory_switchUnderEnglish() {
+        try {
+            com.keyboardwander.ipc.AppI18n.installForTest(
+                slug = "en",
+                entries = mapOf(
+                    "mode.resize.width_max" to "Max width reached",
+                    "mode.resize.height_min" to "Min height reached",
+                    "armor.cat.bank" to "Banking",
+                    "armor.cat.password" to "Password Manager",
+                ),
+            )
+            val lim = KeyboardLayoutModeMath.computeResizeLimitState(
+                isOneHanded = true,
+                widthPercent = 88,
+                heightPercent = 75,
+            )
+            assertEquals("Max width reached · Min height reached", lim.limitHintLabel())
+            assertEquals("Banking", FinancialArmorRegistry.localizedCategory("金融銀行"))
+            assertEquals("Password Manager", FinancialArmorRegistry.localizedCategory("密碼管家"))
+        } finally {
+            com.keyboardwander.ipc.AppI18n.resetForTest()
+        }
+        assertEquals("金融銀行", FinancialArmorRegistry.localizedCategory("金融銀行"))
+    }
 }

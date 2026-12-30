@@ -24,6 +24,7 @@ import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.EncryptedUserDb
 import com.keyboardwander.ipc.ImeThemePalette
 import com.keyboardwander.ipc.KeyboardWanderPrefs
@@ -85,12 +86,20 @@ internal object VocabPagination {
     }
 
     fun formatPageSummary(info: PageInfo): String {
-        if (info.totalItems == 0) return "共 0 筆已學詞彙"
-        val range = "第 ${info.pageIndex + 1} / ${info.totalPages} 頁 · 第 ${info.startRank}–${info.endRank} 筆（共 ${info.totalItems} 筆）"
+        if (info.totalItems == 0) return AppI18n.t("vocab.summary_empty", "共 0 筆已學詞彙")
+        val range = AppI18n.tf(
+            "vocab.summary_range",
+            "第 {page} / {pages} 頁 · 第 {start}–{end} 筆（共 {total} 筆）",
+            "page" to (info.pageIndex + 1),
+            "pages" to info.totalPages,
+            "start" to info.startRank,
+            "end" to info.endRank,
+            "total" to info.totalItems,
+        )
         return when {
-            info.totalItems <= DEFAULT_WINDOW_ITEMS -> "$range · 左右滑動換頁"
-            !info.isBeyondDefault200 -> "$range · 前 200 筆（20×10 頁），第 11 頁起向右滑動"
-            else -> "$range · 剩餘延伸頁（每頁 20 筆）"
+            info.totalItems <= DEFAULT_WINDOW_ITEMS -> AppI18n.tf("vocab.summary_swipe", "{range} · 左右滑動換頁", "range" to range)
+            !info.isBeyondDefault200 -> AppI18n.tf("vocab.summary_first200", "{range} · 前 200 筆（20×10 頁），第 11 頁起向右滑動", "range" to range)
+            else -> AppI18n.tf("vocab.summary_ext", "{range} · 剩餘延伸頁（每頁 20 筆）", "range" to range)
         }
     }
 }
@@ -166,6 +175,8 @@ class LearnedVocabActivity : Activity() {
         }
 
         val prefs = KeyboardWanderPrefs.load(this)
+        AppI18n.init(this, prefs.appUiLang)
+        title = AppI18n.t("vocab.title", "已學詞彙全部檢視")
         palette = ThemeCatalog.resolve(prefs.themeId, isSystemDarkMode())
         selectedNs = intent?.getStringExtra(EXTRA_NS_FILTER)?.takeIf {
             it in listOf("all", "zh", "ctx", "py")
@@ -209,7 +220,7 @@ class LearnedVocabActivity : Activity() {
             setPadding(dp(14f), dp(12f), dp(14f), dp(8f))
         }
         val backBtn = TextView(this).apply {
-            text = "← 返回"
+            text = AppI18n.t("vocab.back", "← 返回")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(p.accentBg)
@@ -226,13 +237,13 @@ class LearnedVocabActivity : Activity() {
             setPadding(dp(10f), 0, 0, 0)
         }
         val titleTv = TextView(this).apply {
-            text = "已學詞彙全部檢視"
+            text = AppI18n.t("vocab.title", "已學詞彙全部檢視")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(p.appTextPrimary)
         }
         subtitleTv = TextView(this).apply {
-            text = "每頁 20 筆 · 預設前 200 筆（20×10 頁），其餘向右滑動"
+            text = AppI18n.t("vocab.subtitle", "每頁 20 筆 · 預設前 200 筆（20×10 頁），其餘向右滑動")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             setTextColor(p.appTextSecondary)
         }
@@ -248,7 +259,12 @@ class LearnedVocabActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(14f), dp(2f), dp(14f), dp(6f))
         }
-        for ((code, label) in listOf("all" to "全部", "zh" to "注音", "ctx" to "習慣聯想", "py" to "拼音")) {
+        for ((code, label) in listOf(
+            "all" to AppI18n.t("vault.ns.all", "全部"),
+            "zh" to AppI18n.t("vault.ns.zh", "注音"),
+            "ctx" to AppI18n.t("vault.ns.ctx", "習慣聯想"),
+            "py" to AppI18n.t("vault.ns.py", "拼音"),
+        )) {
             val chip = TextView(this).apply {
                 text = label
                 gravity = Gravity.CENTER
@@ -282,7 +298,7 @@ class LearnedVocabActivity : Activity() {
             setPadding(dp(14f), 0, dp(14f), dp(6f))
         }
         searchEt = EditText(this).apply {
-            hint = "篩選字詞或讀音（留空檢視全部）"
+            hint = AppI18n.t("vocab.search_hint", "篩選字詞或讀音（留空檢視全部）")
             setText(currentQuery)
             isSingleLine = true
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
@@ -296,7 +312,7 @@ class LearnedVocabActivity : Activity() {
             }
         }
         val queryBtn = TextView(this).apply {
-            text = "查詢"
+            text = AppI18n.t("common.search", "查詢")
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
@@ -322,7 +338,7 @@ class LearnedVocabActivity : Activity() {
 
         // Page Summary Pill
         pageSummaryTv = TextView(this).apply {
-            text = "載入加密詞庫中…"
+            text = AppI18n.t("vocab.loading_vault", "載入加密詞庫中…")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(p.candPrimaryText)
@@ -440,7 +456,7 @@ class LearnedVocabActivity : Activity() {
         val desiredPage = if (preservePage) currentPage else 0
         pageCache.clear()
         loadingPages.clear()
-        pageSummaryTv.text = "載入中…"
+        pageSummaryTv.text = AppI18n.t("common.loading", "載入中…")
 
         dbExecutor.execute {
             val count = EncryptedUserDb.countBoosts(this, nsFilter = nsFilter, searchQuery = query)
@@ -619,7 +635,7 @@ class LearnedVocabActivity : Activity() {
     private fun populateLoadingSlot(slot: FrameLayout, pageIndex: Int) {
         slot.removeAllViews()
         val tv = TextView(this).apply {
-            text = "載入第 ${pageIndex + 1} 頁…"
+            text = AppI18n.tf("vocab.loading_page", "載入第 {page} 頁…", "page" to (pageIndex + 1))
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setTextColor(palette.appTextSecondary)
@@ -644,7 +660,7 @@ class LearnedVocabActivity : Activity() {
         if (items.isEmpty()) {
             listCol.addView(
                 TextView(this).apply {
-                    text = "此篩選條件目前沒有已學詞彙。"
+                    text = AppI18n.t("vocab.empty_page", "此篩選條件目前沒有已學詞彙。")
                     gravity = Gravity.CENTER
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                     setTextColor(p.appTextSecondary)
@@ -653,12 +669,12 @@ class LearnedVocabActivity : Activity() {
             )
         } else {
             val nsLabel = mapOf(
-                "zh" to "注音",
-                "zh_syl" to "單字",
-                "zh_ctx" to "連字",
-                "py" to "拼音",
-                "ctx1" to "聯想1",
-                "ctx2" to "聯想2",
+                "zh" to AppI18n.t("vault.ns.zh", "注音"),
+                "zh_syl" to AppI18n.t("vault.ns.zh_syl", "單字"),
+                "zh_ctx" to AppI18n.t("vault.ns.zh_ctx", "連字"),
+                "py" to AppI18n.t("vault.ns.py", "拼音"),
+                "ctx1" to AppI18n.t("vault.ns.ctx1", "聯想1"),
+                "ctx2" to AppI18n.t("vault.ns.ctx2", "聯想2"),
             )
             val baseRank = pageIndex * VocabPagination.PAGE_SIZE + 1
             for (idx in items.indices) {
@@ -693,7 +709,7 @@ class LearnedVocabActivity : Activity() {
                 }
                 val displayKey = item.key.replace('\u001f', '·')
                 val bodyTv = TextView(this).apply {
-                    text = "${item.phrase}（${item.count} 次）  ·  $displayKey"
+                    text = AppI18n.tf("vault.boost.item_row", "{phrase}（{count} 次）  ·  {key}", "phrase" to item.phrase, "count" to item.count, "key" to displayKey)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                     setTextColor(p.appTextPrimary)
                     maxLines = 2
@@ -701,7 +717,7 @@ class LearnedVocabActivity : Activity() {
                     setPadding(dp(8f), 0, dp(8f), 0)
                 }
                 val forgetBtn = TextView(this).apply {
-                    text = "忘記"
+                    text = AppI18n.t("vault.boost.btn_forget", "忘記")
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                     typeface = Typeface.DEFAULT_BOLD
                     setTextColor(p.appTextSecondary)
@@ -712,7 +728,10 @@ class LearnedVocabActivity : Activity() {
                             runOnUiThread {
                                 if (isFinishing || isDestroyed) return@runOnUiThread
                                 if (removed) {
-                                    SettingsFeedbackGuard.showToast(this@LearnedVocabActivity, "已忘記：${item.phrase}")
+                                    SettingsFeedbackGuard.showToast(
+                                        this@LearnedVocabActivity,
+                                        AppI18n.tf("vault.boost.toast_forgot", "已忘記：{phrase}", "phrase" to item.phrase),
+                                    )
                                 }
                                 reloadAllFromDb(preservePage = true)
                             }

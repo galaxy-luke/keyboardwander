@@ -15,6 +15,7 @@ import android.view.View
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.ImeThemePalette
 import com.keyboardwander.ipc.KeyboardWanderPrefs
 import com.keyboardwander.ipc.OfflineModelRegistry
@@ -74,7 +75,7 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
         backBtn = ImageView(context).apply {
             setImageDrawable(backIcon)
             scaleType = ImageView.ScaleType.CENTER
-            contentDescription = "結束語音"
+            contentDescription = AppI18n.t("vbar.close_cd", "結束語音")
             isSoundEffectsEnabled = false
             setPadding(dp(4f), 0, dp(6f), 0)
             setOnClickListener { listener?.onCloseVoiceBar() }
@@ -101,7 +102,7 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
             typeface = Typeface.DEFAULT_BOLD
             isSoundEffectsEnabled = false
             setPadding(dp(7f), dp(3f), dp(7f), dp(3f))
-            contentDescription = "切換語音引擎"
+            contentDescription = AppI18n.t("vbar.switch_cd", "切換語音引擎")
             background = GradientDrawable().apply {
                 cornerRadius = dp(14f).toFloat()
             }
@@ -109,7 +110,7 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
         }
 
         statusText = TextView(context).apply {
-            text = "即時轉譯中"
+            text = AppI18n.t("vbar.status_live", "即時轉譯中")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -119,7 +120,7 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
         settingsBtn = ImageView(context).apply {
             setImageDrawable(settingsIcon)
             scaleType = ImageView.ScaleType.CENTER
-            contentDescription = "鍵盤漫遊 語音設定"
+            contentDescription = AppI18n.t("vbar.settings_cd", "鍵盤漫遊 語音設定")
             isSoundEffectsEnabled = false
             background = GradientDrawable().apply {
                 cornerRadius = dp(8f).toFloat()
@@ -205,10 +206,22 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
 
     fun flashConfirmedEngine(engineMode: Int) {
         setEngineMode(engineMode)
-        confirmFlashText = "已啟用 ${OfflineModelRegistry.engineShortLabel(engineMode)}"
+        confirmFlashText = AppI18n.tf("vbar.confirmed_engine", "已啟用 {engine}", "engine" to OfflineModelRegistry.engineShortLabel(engineMode))
         confirmFlashUntilMs = SystemClock.uptimeMillis() + 1_600L
         statusText.text = confirmFlashText
         refreshStatusColor()
+    }
+
+    fun refreshLocalizedTexts() {
+        backBtn.contentDescription = AppI18n.t("vbar.close_cd", "結束語音")
+        enginePill.contentDescription = AppI18n.t("vbar.switch_cd", "切換語音引擎")
+        settingsBtn.contentDescription = AppI18n.t("vbar.settings_cd", "鍵盤漫遊 語音設定")
+        refreshEnginePillStyle()
+        if (currentState != VoiceContract.STATE_IDLE || !lastCustomMessage.isNullOrEmpty()) {
+            updateState(currentState, lastCustomMessage)
+        } else {
+            statusText.text = AppI18n.t("vbar.status_live", "即時轉譯中")
+        }
     }
 
     private fun activeFlashTextOrNull(): String? {
@@ -241,11 +254,15 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
         statusText.text = when {
             !customMessage.isNullOrEmpty() -> customMessage
             flash != null -> flash
-            state == VoiceContract.STATE_LOADING -> if (googleSystemMode) "連接 Google…" else "載入引擎…"
-            state == VoiceContract.STATE_LISTENING -> "即時轉譯中"
-            state == VoiceContract.STATE_TRANSCRIBING -> "辨識轉寫中…"
-            state == VoiceContract.STATE_PAUSED_MANUAL -> "點麥克風聽寫"
-            else -> "點麥克風聽寫"
+            state == VoiceContract.STATE_LOADING -> if (googleSystemMode) {
+                AppI18n.t("vbar.status_connecting_google", "連接 Google…")
+            } else {
+                AppI18n.t("vbar.status_loading", "載入引擎…")
+            }
+            state == VoiceContract.STATE_LISTENING -> AppI18n.t("vbar.status_live", "即時轉譯中")
+            state == VoiceContract.STATE_TRANSCRIBING -> AppI18n.t("vbar.status_transcribing", "辨識轉寫中…")
+            state == VoiceContract.STATE_PAUSED_MANUAL -> AppI18n.t("vbar.status_tap_mic", "點麥克風聽寫")
+            else -> AppI18n.t("vbar.status_tap_mic", "點麥克風聽寫")
         }
         refreshStatusColor()
         waveButton.setVisualState(state)
@@ -254,8 +271,8 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
     companion object {
         internal fun resolveListeningStatusText(flashText: String?, silenceRemainingSec: Int): String = when {
             flashText != null -> flashText
-            silenceRemainingSec in 1..3 -> "${silenceRemainingSec} 秒後關閉"
-            else -> "即時轉譯中"
+            silenceRemainingSec in 1..3 -> AppI18n.tf("vbar.status_closing_in", "{sec} 秒後關閉", "sec" to silenceRemainingSec)
+            else -> AppI18n.t("vbar.status_live", "即時轉譯中")
         }
 
         internal fun computeTargetLevel(level0To100: Int, speechDetected: Boolean): Float {

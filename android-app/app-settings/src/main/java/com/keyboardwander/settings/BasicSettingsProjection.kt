@@ -272,28 +272,49 @@ object BasicSettingsProjection {
             it.fontScalePercent == prefs.fontScalePercent && it.candidateFontSp == prefs.candidateFontSp
         }
         val fontCustomBadge = if (selectedFontTier == null) {
-            "進階自訂（${prefs.fontScalePercent}% · ${prefs.candidateFontSp}sp）"
+            AppI18n.tf(
+                "basic.badge.font_custom",
+                "進階自訂（{scale}% · {sp}sp）",
+                "scale" to prefs.fontScalePercent,
+                "sp" to prefs.candidateFontSp,
+            )
         } else {
             null
         }
         val hasOneHandedMargin = prefs.sideMarginLeftDp > 0 || prefs.sideMarginRightDp > 0
-        val liveResizeSubtitle = if (hasOneHandedMargin) "已啟用單手邊距" else null
+        val liveResizeSubtitle = if (hasOneHandedMargin) {
+            AppI18n.t("basic.sub.one_handed_active", "已啟用單手邊距")
+        } else {
+            null
+        }
 
         // Card 4
         val candidateAutoCollapseChecked = prefs.showCandidateBar && prefs.candidateAutoCollapse
-        val candidateBarHiddenBadge = if (!prefs.showCandidateBar) "進階已完全隱藏" else null
+        val candidateBarHiddenBadge = if (!prefs.showCandidateBar) {
+            AppI18n.t("basic.badge.bar_hidden", "進階已完全隱藏")
+        } else {
+            null
+        }
 
         val smartAssistChecked =
             prefs.showCandidateBar && (prefs.zhNextWordPredictions || prefs.englishSuggestionsEnabled)
         val smartAssistPartialBadge = when {
-            prefs.zhNextWordPredictions && !prefs.englishSuggestionsEnabled -> "進階自訂（僅開中文）"
-            !prefs.zhNextWordPredictions && prefs.englishSuggestionsEnabled -> "進階自訂（僅開英文）"
+            prefs.zhNextWordPredictions && !prefs.englishSuggestionsEnabled -> AppI18n.t("basic.badge.smart_zh_only", "進階自訂（僅開中文）")
+            !prefs.zhNextWordPredictions && prefs.englishSuggestionsEnabled -> AppI18n.t("basic.badge.smart_en_only", "進階自訂（僅開英文）")
             else -> null
         }
-        val smartAssistHiddenBadge = if (!prefs.showCandidateBar) "進階已完全隱藏" else null
+        val smartAssistHiddenBadge = if (!prefs.showCandidateBar) {
+            AppI18n.t("basic.badge.bar_hidden", "進階已完全隱藏")
+        } else {
+            null
+        }
 
         val toolbarAutoCollapseChecked = prefs.showTopToolbar && prefs.toolbarAutoCollapse
-        val toolbarHiddenBadge = if (!prefs.showTopToolbar) "進階已隱藏工具列" else null
+        val toolbarHiddenBadge = if (!prefs.showTopToolbar) {
+            AppI18n.t("basic.badge.toolbar_hidden", "進階已隱藏工具列")
+        } else {
+            null
+        }
 
         val selectedHapticTier = when {
             !prefs.hapticEnabled -> HapticTier.OFF
@@ -305,7 +326,12 @@ object BasicSettingsProjection {
             }
         }
         val hapticCustomBadge = if (prefs.hapticEnabled && selectedHapticTier == null) {
-            "進階自訂（${prefs.hapticDurationMs}ms · ${prefs.hapticAmplitudePercent}%）"
+            AppI18n.tf(
+                "basic.badge.haptic_custom",
+                "進階自訂（{ms}ms · {amp}%）",
+                "ms" to prefs.hapticDurationMs,
+                "amp" to prefs.hapticAmplitudePercent,
+            )
         } else {
             null
         }
@@ -315,7 +341,7 @@ object BasicSettingsProjection {
             SoundTier.entries.firstOrNull { it.enabled && it.profile == prefs.keySoundProfile }
         }
         val soundCustomBadge = if (prefs.keySoundEnabled && prefs.keySoundVolume > 0 && prefs.keySoundPitchPercent != 100) {
-            "音調 ${prefs.keySoundPitchPercent}%"
+            AppI18n.tf("basic.badge.sound_pitch", "音調 {pct}%", "pct" to prefs.keySoundPitchPercent)
         } else {
             null
         }
@@ -390,7 +416,7 @@ object BasicSettingsProjection {
             is BasicAction.SelectZhInputMode -> {
                 val targetMode = action.mode
                 if (targetMode !in 0..KeyboardWanderPrefs.ZH_MODE_ZHUYIN_HSU26) {
-                    return noOp(safePreferredOffline, blockedMessage = "不支援的中文輸入模式")
+                    return noOp(safePreferredOffline, blockedMessage = AppI18n.t("basic.err.unsupported_zh", "不支援的中文輸入模式"))
                 }
                 val prevMode = prefs.zhInputMode
                 val wasAdvanced = prevMode in ADVANCED_ZH_MODES
@@ -401,7 +427,12 @@ object BasicSettingsProjection {
                         null
                     }
                 val undoLabel = if (revert != null) {
-                    "已切換為${zhModeDisplayName(targetMode)}（原：${zhModeDisplayName(prevMode)}）"
+                    AppI18n.tf(
+                        "basic.undo.zh_mode",
+                        "已切換為{next}（原：{prev}）",
+                        "next" to zhModeDisplayName(targetMode),
+                        "prev" to zhModeDisplayName(prevMode),
+                    )
                 } else {
                     null
                 }
@@ -422,7 +453,7 @@ object BasicSettingsProjection {
 
             is BasicAction.SelectTheme -> {
                 if (!ThemeCatalog.isValidThemeSelection(action.themeId)) {
-                    return noOp(safePreferredOffline, blockedMessage = "無效的主題設定")
+                    return noOp(safePreferredOffline, blockedMessage = AppI18n.t("basic.err.invalid_theme", "無效的主題設定"))
                 }
                 val prevThemeId = prefs.themeId
                 val wasNonFeatured =
@@ -434,8 +465,12 @@ object BasicSettingsProjection {
                     } else {
                         null
                     }
-                val prevName = ThemeCatalog.findById(prevThemeId)?.displayName ?: prevThemeId
-                val undoLabel = if (revert != null) "已更換色系（原：$prevName）" else null
+                val prevName = ThemeCatalog.findById(prevThemeId)?.let { ThemeCatalog.localizedName(it) } ?: prevThemeId
+                val undoLabel = if (revert != null) {
+                    AppI18n.tf("basic.undo.theme", "已更換色系（原：{prev}）", "prev" to prevName)
+                } else {
+                    null
+                }
                 ProjectionMutation(
                     applyToPrefs = { cur -> cur.copy(themeId = action.themeId) },
                     revertPrefs = revert,
@@ -455,7 +490,12 @@ object BasicSettingsProjection {
                         null
                     }
                 val undoLabel = if (revert != null) {
-                    "已設為高度${action.tier.label}（原：${prevHeight}%）"
+                    AppI18n.tf(
+                        "basic.undo.height",
+                        "已設為高度{tier}（原：{prev}%）",
+                        "tier" to action.tier.localizedLabel(),
+                        "prev" to prevHeight,
+                    )
                 } else {
                     null
                 }
@@ -482,7 +522,13 @@ object BasicSettingsProjection {
                         null
                     }
                 val undoLabel = if (revert != null) {
-                    "已設為${action.tier.label}字體（原：${prevFontScale}% · ${prevCandidateSp}sp）"
+                    AppI18n.tf(
+                        "basic.undo.font",
+                        "已設為{tier}字體（原：{scale}% · {sp}sp）",
+                        "tier" to action.tier.localizedLabel(),
+                        "scale" to prevFontScale,
+                        "sp" to prevCandidateSp,
+                    )
                 } else {
                     null
                 }
@@ -513,7 +559,11 @@ object BasicSettingsProjection {
                         } else {
                             null
                         }
-                    val undoLabel = if (revert != null) "已恢復顯示候選列並開啟自動收合" else null
+                    val undoLabel = if (revert != null) {
+                        AppI18n.t("basic.undo.cand_restore", "已恢復顯示候選列並開啟自動收合")
+                    } else {
+                        null
+                    }
                     ProjectionMutation(
                         applyToPrefs = { cur -> cur.copy(showCandidateBar = true, candidateAutoCollapse = true) },
                         revertPrefs = revert,
@@ -550,8 +600,8 @@ object BasicSettingsProjection {
                             null
                         }
                     val undoLabel = when {
-                        !prevShow -> "已恢復顯示候選列並開啟智慧聯想"
-                        wasHalfOn -> "已開啟中英智慧聯想（原為進階自訂）"
+                        !prevShow -> AppI18n.t("basic.undo.smart_restore", "已恢復顯示候選列並開啟智慧聯想")
+                        wasHalfOn -> AppI18n.t("basic.undo.smart_on", "已開啟中英智慧聯想（原為進階自訂）")
                         else -> null
                     }
                     ProjectionMutation(
@@ -578,7 +628,11 @@ object BasicSettingsProjection {
                         } else {
                             null
                         }
-                    val undoLabel = if (wasHalfOn) "已關閉智慧聯想（原為進階自訂）" else null
+                    val undoLabel = if (wasHalfOn) {
+                        AppI18n.t("basic.undo.smart_off", "已關閉智慧聯想（原為進階自訂）")
+                    } else {
+                        null
+                    }
                     ProjectionMutation(
                         applyToPrefs = { cur ->
                             cur.copy(
@@ -603,7 +657,11 @@ object BasicSettingsProjection {
                         } else {
                             null
                         }
-                    val undoLabel = if (revert != null) "已恢復顯示頂部工具列並開啟自動收合" else null
+                    val undoLabel = if (revert != null) {
+                        AppI18n.t("basic.undo.toolbar_restore", "已恢復顯示頂部工具列並開啟自動收合")
+                    } else {
+                        null
+                    }
                     ProjectionMutation(
                         applyToPrefs = { cur -> cur.copy(showTopToolbar = true, toolbarAutoCollapse = true) },
                         revertPrefs = revert,
@@ -650,7 +708,13 @@ object BasicSettingsProjection {
                         null
                     }
                 val undoLabel = if (revert != null) {
-                    "已套用震動「${tier.label}」（原：${prevMs}ms · ${prevAmp}%）"
+                    AppI18n.tf(
+                        "basic.undo.haptic",
+                        "已套用震動「{tier}」（原：{ms}ms · {amp}%）",
+                        "tier" to tier.localizedLabel(),
+                        "ms" to prevMs,
+                        "amp" to prevAmp,
+                    )
                 } else {
                     null
                 }
@@ -774,7 +838,7 @@ object BasicSettingsProjection {
                 if (!voiceAvailability.speechServiceReady) {
                     return noOp(
                         preferredOffline = currentOfflinePref,
-                        blockedMessage = "此裝置未偵測到可用的系統／Google 語音辨識服務，請點選下方任一離線語音包下載使用。",
+                        blockedMessage = AppI18n.t("basic.err.no_sys_voice", "此裝置未偵測到可用的系統／Google 語音辨識服務，請點選下方任一離線語音包下載使用。"),
                     )
                 }
                 ProjectionMutation(
@@ -791,7 +855,7 @@ object BasicSettingsProjection {
                 if (!voiceAvailability.anyOfflineReady) {
                     return noOp(
                         preferredOffline = currentOfflinePref,
-                        blockedMessage = "尚未安裝任何離線語音模型，請點選下方任一語音包進行下載。",
+                        blockedMessage = AppI18n.t("basic.err.no_offline_voice", "尚未安裝任何離線語音模型，請點選下方任一語音包進行下載。"),
                     )
                 }
                 val resolvedOfflineMode = when {
@@ -818,10 +882,10 @@ object BasicSettingsProjection {
     ): ProjectionMutation {
         val isTargetPack = KeyboardWanderPrefs.isOfflineVoiceMode(targetMode)
         if (!isTargetPack) {
-            return noOp(safePreferredOffline, blockedMessage = "不支援的離線語音包")
+            return noOp(safePreferredOffline, blockedMessage = AppI18n.t("basic.err.unsupported_pack", "不支援的離線語音包"))
         }
         if (!voiceAvailability.isModeReady(targetMode)) {
-            return noOp(safePreferredOffline, blockedMessage = "該離線語音包尚未下載安裝")
+            return noOp(safePreferredOffline, blockedMessage = AppI18n.t("basic.err.pack_not_installed", "該離線語音包尚未下載安裝"))
         }
         return ProjectionMutation(
             applyToPrefs = { cur -> cur.copy(voiceEngineMode = targetMode) },

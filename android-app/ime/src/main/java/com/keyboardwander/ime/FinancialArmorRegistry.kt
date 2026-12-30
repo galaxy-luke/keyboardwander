@@ -1,5 +1,7 @@
 package com.keyboardwander.ime
 
+import com.keyboardwander.ipc.AppI18n
+
 /**
  * 100% offline curated Financial / Banking / Payment / Crypto Wallet / Password Manager
  * package registry for automatic Offline Armor Mode activation (MASTER-BLUEPRINT §4.2 / Stage 1B).
@@ -122,5 +124,15 @@ object FinancialArmorRegistry {
             return "金融安全"
         }
         return null
+    }
+
+    fun localizedCategory(raw: String): String = when (raw) {
+        "金融銀行" -> AppI18n.t("armor.cat.bank", "金融銀行")
+        "行動支付" -> AppI18n.t("armor.cat.payment", "行動支付")
+        "加密錢包" -> AppI18n.t("armor.cat.crypto", "加密錢包")
+        "密碼管家" -> AppI18n.t("armor.cat.password", "密碼管家")
+        "安全驗證" -> AppI18n.t("armor.cat.auth", "安全驗證")
+        "金融安全" -> AppI18n.t("armor.cat.security", "金融安全")
+        else -> raw
     }
 }

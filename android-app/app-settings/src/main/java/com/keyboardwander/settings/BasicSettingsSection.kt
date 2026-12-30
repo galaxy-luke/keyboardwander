@@ -1422,7 +1422,7 @@ class BasicSettingsSection(
             if (dl?.isBusy == true) {
                 SettingsFeedbackGuard.showToast(
                     context = activity,
-                    message = "目前已有語音包下載中，請稍候或先取消",
+                    message = AppI18n.t("voice.dl_busy_wait", "目前已有語音包正在下載中，請稍候或先取消"),
                     duration = Toast.LENGTH_SHORT,
                     lockView = zCtcRowRef,
                 )
@@ -1450,7 +1450,7 @@ class BasicSettingsSection(
             if (dl?.isBusy == true) {
                 SettingsFeedbackGuard.showToast(
                     context = activity,
-                    message = "目前已有語音包下載中，請稍候或先取消",
+                    message = AppI18n.t("voice.dl_busy_wait", "目前已有語音包正在下載中，請稍候或先取消"),
                     duration = Toast.LENGTH_SHORT,
                     lockView = fCtcRowRef,
                 )
@@ -1485,7 +1485,7 @@ class BasicSettingsSection(
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
         }
         voiceCancelBtn = TextView(activity).apply {
-            text = "取消下載"
+            text = AppI18n.t("basic.dl.cancel", "取消下載")
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             typeface = Typeface.DEFAULT_BOLD
@@ -1524,8 +1524,8 @@ class BasicSettingsSection(
             val hw = lastDownloadState?.handwriting
             when {
                 hw == null -> onStartHandwritingDownload()
-                hw.inFlight -> SettingsFeedbackGuard.showToast(activity, "離線手寫模型下載中，請稍候…", Toast.LENGTH_SHORT)
-                hw.modelDownloaded -> SettingsFeedbackGuard.showToast(activity, "繁體草書離線手寫包已就緒，長壓句號 . 即可開啟", Toast.LENGTH_SHORT)
+                hw.inFlight -> SettingsFeedbackGuard.showToast(activity, AppI18n.t("basic.hw.toast_dl", "離線手寫模型下載中，請稍候…"), Toast.LENGTH_SHORT)
+                hw.modelDownloaded -> SettingsFeedbackGuard.showToast(activity, AppI18n.t("basic.hw.toast_ready", "繁體草書離線手寫包已就緒，長壓句號 . 即可開啟"), Toast.LENGTH_SHORT)
                 else -> onStartHandwritingDownload()
             }
         }
@@ -1741,7 +1741,7 @@ class BasicSettingsSection(
             voiceDlStatusTv.text = String.format(
                 Locale.US,
                 "%s (%.1f / %.1f MB · %d%%)",
-                voiceDl.statusLine.ifEmpty { "正在下載…" },
+                voiceDl.statusLine.ifEmpty { AppI18n.t("basic.dl.downloading", "正在下載…") },
                 doneMb,
                 totMb,
                 pct / 10,
@@ -1750,12 +1750,20 @@ class BasicSettingsSection(
             voiceCancelBtn.visibility = View.VISIBLE
             voiceCancelBtn.isEnabled = !voiceDl.isCancelling
             voiceCancelBtn.alpha = if (voiceDl.isCancelling) 0.55f else 1f
-            voiceCancelBtn.text = if (voiceDl.isCancelling) "取消中…" else "取消下載"
+            voiceCancelBtn.text = if (voiceDl.isCancelling) {
+                AppI18n.t("basic.dl.cancelling", "取消中…")
+            } else {
+                AppI18n.t("basic.dl.cancel", "取消下載")
+            }
         } else if (voiceDl != null && !voiceDl.lastError.isNullOrEmpty()) {
             voiceDlContainer.visibility = View.VISIBLE
             voiceProgressBar.visibility = View.GONE
             voiceCancelBtn.visibility = View.GONE
-            voiceDlStatusTv.text = "下載中止：${voiceDl.lastError}（點擊上方語音包即可重試）"
+            voiceDlStatusTv.text = AppI18n.tf(
+                "basic.dl.aborted",
+                "下載中止：{err}（點擊上方語音包即可重試）",
+                "err" to voiceDl.lastError.orEmpty(),
+            )
             voiceDlStatusTv.setTextColor(p.warnText)
         } else {
             voiceDlContainer.visibility = View.GONE

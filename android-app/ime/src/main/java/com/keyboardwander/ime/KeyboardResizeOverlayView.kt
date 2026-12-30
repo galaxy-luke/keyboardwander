@@ -15,6 +15,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.ImeThemePalette
 import com.keyboardwander.ipc.KeyboardWanderPrefs
 import com.keyboardwander.ipc.ThemeCatalog
@@ -76,7 +77,12 @@ class KeyboardResizeOverlayView(context: Context) : FrameLayout(context) {
             sideMarginRightDp: Int,
         ): String {
             val sideTxt = if (sideMarginLeftDp > 0 || sideMarginRightDp > 0) {
-                " · 內縮 ${sideMarginLeftDp}/${sideMarginRightDp}dp"
+                AppI18n.tf(
+                    "resize.overlay.side_inset",
+                    " · 內縮 {l}/{r}dp",
+                    "l" to sideMarginLeftDp,
+                    "r" to sideMarginRightDp,
+                )
             } else {
                 ""
             }
@@ -84,8 +90,15 @@ class KeyboardResizeOverlayView(context: Context) : FrameLayout(context) {
                 heightPercent >= KeyboardWanderPrefs.HEIGHT_MAX_PERCENT ||
                 bottomOffsetDp >= 160 ||
                 (sideMarginLeftDp + sideMarginRightDp) >= 90
-            val limitTag = if (atLimit) " · 已達極限" else ""
-            return "正常模式 · 高度 ${heightPercent}% · 抬高 ${bottomOffsetDp}dp$sideTxt$limitTag"
+            val limitTag = if (atLimit) AppI18n.t("resize.overlay.at_limit", " · 已達極限") else ""
+            return AppI18n.tf(
+                "resize.overlay.readout",
+                "正常模式 · 高度 {h}% · 抬高 {b}dp{side}{limit}",
+                "h" to heightPercent,
+                "b" to bottomOffsetDp,
+                "side" to sideTxt,
+                "limit" to limitTag,
+            )
         }
     }
 
@@ -223,7 +236,7 @@ class KeyboardResizeOverlayView(context: Context) : FrameLayout(context) {
         centerMoveBtn = ImageView(context).apply {
             setImageDrawable(moveIcon)
             scaleType = ImageView.ScaleType.CENTER
-            contentDescription = "拖拉移動整塊鍵盤"
+            contentDescription = AppI18n.t("resize.overlay.move_cd", "拖拉移動整塊鍵盤")
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL }
             setOnTouchListener { _, ev ->
                 when (ev.actionMasked) {
@@ -269,7 +282,7 @@ class KeyboardResizeOverlayView(context: Context) : FrameLayout(context) {
             gravity = Gravity.CENTER
         }
         resetBtn = TextView(context).apply {
-            text = "重設"
+            text = AppI18n.t("common.reset", "重設")
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             typeface = Typeface.DEFAULT_BOLD
@@ -284,7 +297,7 @@ class KeyboardResizeOverlayView(context: Context) : FrameLayout(context) {
             }
         }
         confirmBtn = TextView(context).apply {
-            text = "確定"
+            text = AppI18n.t("common.confirm", "確定")
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             typeface = Typeface.DEFAULT_BOLD
@@ -341,6 +354,12 @@ class KeyboardResizeOverlayView(context: Context) : FrameLayout(context) {
         )
 
         applyTheme(palette)
+    }
+
+    fun refreshLocalizedTexts() {
+        centerMoveBtn.contentDescription = AppI18n.t("resize.overlay.move_cd", "拖拉移動整塊鍵盤")
+        resetBtn.text = AppI18n.t("common.reset", "重設")
+        confirmBtn.text = AppI18n.t("common.confirm", "確定")
     }
 
     fun startSession(heightPct: Int, bottomOffsetDp: Int, leftDp: Int, rightDp: Int) {

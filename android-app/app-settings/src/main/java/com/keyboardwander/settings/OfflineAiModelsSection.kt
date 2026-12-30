@@ -16,6 +16,7 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
+import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.EncryptedUserDb
 import com.keyboardwander.ipc.ImeThemePalette
 import com.keyboardwander.ipc.KeyboardWanderPrefs
@@ -97,7 +98,7 @@ class OfflineAiModelsSection(
         // ==================== Voice Sub-Section ====================
         voiceSectionView = AdvancedSectionUi.makeSectionTitle(
             context = activity,
-            title = "本機離線 AI 模型（零上傳）",
+            title = AppI18n.t("ai.voice.section_title", "本機離線 AI 模型（零上傳）"),
             icon = SettingsIcon.MIC,
             themeAppliers = themeAppliers,
             initialPalette = activePalette,
@@ -106,7 +107,7 @@ class OfflineAiModelsSection(
 
         val trustShield = SettingsIconDrawable(SettingsIcon.SHIELD_CHECK, dp(16f), activePalette.candPrimaryText, strokePx)
         val trustHeader = TextView(activity).apply {
-            text = "資料安全第一性原則 · 預設完全離線與連線邊界"
+            text = AppI18n.t("ai.voice.trust_title", "資料安全第一性原則 · 預設完全離線與連線邊界")
             setCompoundDrawables(trustShield, null, null, null)
             compoundDrawablePadding = dp(7f)
             gravity = Gravity.CENTER_VERTICAL
@@ -114,12 +115,10 @@ class OfflineAiModelsSection(
             typeface = Typeface.DEFAULT_BOLD
         }
         val trustDetails = TextView(activity).apply {
-            text = buildString {
-                append("• 資料安全第一性原則（預設完全離線）：App 預設不進行任何線上語音傳輸，您可以選擇下方 100% 完全離線語音，飛航模式也能隨時語音輸入。\n")
-                append("• 連線服務僅限 Google 系統語音：除您手動點擊下載離線模型包外，語音辨識連線服務僅限於您依個人需求「自主開啟系統／Google 線上語音辨識」時由 Google 系統服務處理，未開啟前絕不觸發連線。\n")
-                append("• 官方開源來源＋512-bit 驗證：提供兩款 Apache-2.0 官方開源離線語音包（HuggingFace k2-fsa / sherpa-onnx：中階 X-ASR-zh-en ~168 MB ／ 旗艦 Qwen3-ASR-0.6B ~941 MB），強制 HTTPS ＋ SHA-512 雜湊驗證，竄改 1 bit 即拒收。\n")
-                append("• 鍵盤實體斷網＋記憶體即時歸零：鍵盤進程 (:ime) 實體 0 網路權限，離線音訊辨識完立即原生 C++ 歸零抹除不落盤；密碼欄與金融裝甲自動停用所有語音。")
-            }
+            text = AppI18n.t(
+                "ai.voice.trust_body",
+                "• 資料安全第一性原則（預設完全離線）：App 預設不進行任何線上語音傳輸，您可以選擇下方 100% 完全離線語音，飛航模式也能隨時語音輸入。\n• 連線服務僅限 Google 系統語音：除您手動點擊下載離線模型包外，語音辨識連線服務僅限於您依個人需求「自主開啟系統／Google 線上語音辨識」時由 Google 系統服務處理，未開啟前絕不觸發連線。\n• 官方開源來源＋512-bit 驗證：提供兩款 Apache-2.0 官方開源離線語音包（HuggingFace k2-fsa / sherpa-onnx：中階 X-ASR-zh-en ~168 MB ／ 旗艦 Qwen3-ASR-0.6B ~941 MB），強制 HTTPS ＋ SHA-512 雜湊驗證，竄改 1 bit 即拒收。\n• 鍵盤實體斷網＋記憶體即時歸零：鍵盤進程 (:ime) 實體 0 網路權限，離線音訊辨識完立即原生 C++ 歸零抹除不落盤；密碼欄與金融裝甲自動停用所有語音。",
+            )
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setLineSpacing(dp(2.5f).toFloat(), 1.0f)
             setPadding(0, dp(6f), 0, 0)
@@ -149,24 +148,24 @@ class OfflineAiModelsSection(
 
         zipformerCtcStatusPill = addModelStatusRow(
             parent = parent,
-            title = "中階 · X-ASR 中英主力 (~168 MB)",
-            subtitle = "Apache-2.0 · 優勢：中英混說極準、自動標點大小寫、零幻覺極速省電（全機型預設推薦）",
+            title = AppI18n.t("ai.voice.row_xasr_title", "中階 · X-ASR 中英主力 (~168 MB)"),
+            subtitle = AppI18n.t("ai.voice.row_xasr_sub", "Apache-2.0 · 優勢：中英混說極準、自動標點大小寫、零幻覺極速省電（全機型預設推薦）"),
         ) { handleVoicePackAction(VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH) }
 
         fireRedCtcStatusPill = addModelStatusRow(
             parent = parent,
-            title = "旗艦 · Qwen3-ASR 多語台語 (~941 MB)",
-            subtitle = "Apache-2.0 · 優勢：中英混說、台語／粵語與多國口音、精準英文格式（建議 12 GB RAM 以上）",
+            title = AppI18n.t("ai.voice.row_qwen_title", "旗艦 · Qwen3-ASR 多語台語 (~941 MB)"),
+            subtitle = AppI18n.t("ai.voice.row_qwen_sub", "Apache-2.0 · 優勢：中英混說、台語／粵語與多國口音、精準英文格式（建議 12 GB RAM 以上）"),
         ) { handleVoicePackAction(VoiceModelDownloader.Pack.FIRERED_ASR2_CTC) }
 
         hwStatusPill = addModelStatusRow(
             parent = parent,
-            title = "繁體草書離線手寫模型 (~18 MB)",
-            subtitle = "zh-Hant-TW · 長壓句號啟用（點擊下載／管理）",
+            title = AppI18n.t("ai.hw.row_title", "繁體草書離線手寫模型 (~18 MB)"),
+            subtitle = AppI18n.t("ai.hw.row_sub", "zh-Hant-TW · 長壓句號啟用（點擊下載／管理）"),
         ) { handleHandwritingPackAction() }
 
         voiceDownloadStatusTv = TextView(activity).apply {
-            text = "預設採用完全離線語音；未下載離線語音包前將禁止本機錄音，亦可自主依需求開啟系統／Google 語音服務。"
+            text = AppI18n.t("ai.voice.default_offline_hint", "預設採用完全離線語音；未下載離線語音包前將禁止本機錄音，亦可自主依需求開啟系統／Google 語音服務。")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setPadding(0, dp(6f), 0, dp(4f))
         }
@@ -176,7 +175,7 @@ class OfflineAiModelsSection(
             visibility = View.GONE
         }
         voiceCancelBtn = TextView(activity).apply {
-            text = "取消下載"
+            text = AppI18n.t("ai.voice.cancel_dl", "取消下載")
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             typeface = Typeface.DEFAULT_BOLD
@@ -210,14 +209,14 @@ class OfflineAiModelsSection(
 
         zipformerCtcActionBtn = AdvancedSectionUi.makePrimaryButton(
             context = activity,
-            label = "安全下載 X-ASR 中英主力包 (~168 MB)",
+            label = AppI18n.t("ai.voice.btn_dl_xasr", "安全下載 X-ASR 中英主力包 (~168 MB)"),
             themeAppliers = themeAppliers,
         ) {
             handleVoicePackAction(VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH)
         }
         fireRedCtcActionBtn = AdvancedSectionUi.makeSecondaryButton(
             context = activity,
-            label = "安全下載 Qwen3-ASR 旗艦多語包 (~941 MB)",
+            label = AppI18n.t("ai.voice.btn_dl_qwen", "安全下載 Qwen3-ASR 旗艦多語包 (~941 MB)"),
             icon = null,
             themeAppliers = themeAppliers,
             initialPalette = activePalette,
@@ -233,9 +232,9 @@ class OfflineAiModelsSection(
             context = activity,
             parent = parent,
             options = listOf(
-                KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC to "中階 · X-ASR 中英主力（~168 MB｜優勢：中英混說極準、自動標點、零幻覺極速省電）",
-                KeyboardWanderPrefs.VOICE_FIRERED_CTC to "旗艦 · Qwen3-ASR 多語台語（~941 MB｜優勢：中英混說、台語／多國口音，建議 12 GB RAM 以上）",
-                KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM to "系統／Google 線上語音（須自主開啟，僅語音串流交由 Google 系統服務處理）",
+                KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC to AppI18n.t("ai.voice.opt_xasr", "中階 · X-ASR 中英主力（~168 MB｜優勢：中英混說極準、自動標點、零幻覺極速省電）"),
+                KeyboardWanderPrefs.VOICE_FIRERED_CTC to AppI18n.t("ai.voice.opt_qwen", "旗艦 · Qwen3-ASR 多語台語（~941 MB｜優勢：中英混說、台語／多國口音，建議 12 GB RAM 以上）"),
+                KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM to AppI18n.t("ai.voice.opt_sys", "系統／Google 線上語音（須自主開啟，僅語音串流交由 Google 系統服務處理）"),
             ),
             selectedId = currentPrefs.voiceEngineMode,
             allowReselect = true,
@@ -248,12 +247,14 @@ class OfflineAiModelsSection(
                     refreshVoiceConfirmUi()
                     SettingsFeedbackGuard.showDialog(activity) {
                         AlertDialog.Builder(activity)
-                            .setTitle("此裝置缺少系統／Google 語音辨識服務")
+                            .setTitle(AppI18n.t("ai.voice.missing_sys_title", "此裝置缺少系統／Google 語音辨識服務"))
                             .setMessage(
-                                "本機目前未偵測到可用的 Android RecognitionService（例如未安裝 Google App 或系統未內建語音辨識服務）。\n\n" +
-                                    "建議使用本 App 內建的 2 款 100% 離線語音包（X-ASR-zh-en / Qwen3-ASR-0.6B），飛航模式也能隨時語音轉文字；或先於系統安裝 Google App 並開啟語音服務。",
+                                AppI18n.t(
+                                    "ai.voice.missing_sys_msg",
+                                    "本機目前未偵測到可用的 Android RecognitionService（例如未安裝 Google App 或系統未內建語音辨識服務）。\n\n建議使用本 App 內建的 2 款 100% 離線語音包（X-ASR-zh-en / Qwen3-ASR-0.6B），飛航模式也能隨時語音轉文字；或先於系統安裝 Google App 並開啟語音服務。",
+                                ),
                             )
-                            .setPositiveButton("知道了", null)
+                            .setPositiveButton(AppI18n.t("common.got_it", "知道了"), null)
                             .create()
                     }
                     return@addVerticalChoiceRows
@@ -269,7 +270,7 @@ class OfflineAiModelsSection(
                     }
                     handleVoicePackAction(pack)
                 } else {
-                    SettingsFeedbackGuard.showToast(activity, "目前已有語音包正在下載中，請稍候或先取消", Toast.LENGTH_SHORT)
+                    SettingsFeedbackGuard.showToast(activity, AppI18n.t("voice.dl_busy_wait", "目前已有語音包正在下載中，請稍候或先取消"), Toast.LENGTH_SHORT)
                 }
                 return@addVerticalChoiceRows
             }
@@ -294,7 +295,7 @@ class OfflineAiModelsSection(
                 if (!isVoiceModeReadyNow(targetMode)) {
                     stagedVoiceEngineMode = null
                     refreshVoiceConfirmUi()
-                    SettingsFeedbackGuard.showToast(activity, "該語音引擎尚未安裝或已刪除，無法啟用", Toast.LENGTH_LONG)
+                    SettingsFeedbackGuard.showToast(activity, AppI18n.t("ai.voice.engine_not_ready", "該語音引擎尚未安裝或已刪除，無法啟用"), Toast.LENGTH_LONG)
                     return@VoiceSwitchConfirmStrip
                 }
                 stagedVoiceEngineMode = null
@@ -324,8 +325,8 @@ class OfflineAiModelsSection(
             context = activity,
             parent = parent,
             options = listOf(
-                1 to "精簡純語音模式（隱藏鍵盤＋雙排大量字卡，最大可視空間）",
-                0 to "鍵盤常駐語音列（保留完整注音／英文鍵盤，邊講邊打）",
+                1 to AppI18n.t("ai.voice.compact_on", "精簡純語音模式（隱藏鍵盤＋雙排大量字卡，最大可視空間）"),
+                0 to AppI18n.t("ai.voice.compact_off", "鍵盤常駐語音列（保留完整注音／英文鍵盤，邊講邊打）"),
             ),
             selectedId = if (currentPrefs.voiceCompactMode) 1 else 0,
             allowReselect = false,
@@ -342,12 +343,13 @@ class OfflineAiModelsSection(
         val updateSilenceSlider = AdvancedSectionUi.addHairlineSliderRow(
             context = activity,
             parent = parent,
-            label = "連續無人聲自動中斷秒數",
+            label = AppI18n.t("ai.voice.silence_timeout", "連續無人聲自動中斷秒數"),
             minVal = 5,
             maxVal = 15,
             initial = currentPrefs.voiceSilenceTimeoutSec,
-            unit = " 秒",
+            unit = AppI18n.t("ai.voice.unit_sec_suffix", " 秒"),
             themeAppliers = themeAppliers,
+            anchorTag = "連續無人聲自動中斷秒數",
             onLiveChange = {},
             onCommitChange = { v -> onMutatePrefs { it.copy(voiceSilenceTimeoutSec = v) } },
         )
@@ -356,7 +358,11 @@ class OfflineAiModelsSection(
         val updateNoiseFilter = AdvancedSectionUi.addHorizontalPillGroup(
             context = activity,
             parent = parent,
-            options = listOf(1 to "寬鬆收音", 2 to "標準抗噪", 3 to "強效濾雜音"),
+            options = listOf(
+                1 to AppI18n.t("ai.voice.noise_1", "寬鬆收音"),
+                2 to AppI18n.t("ai.voice.noise_2", "標準抗噪"),
+                3 to AppI18n.t("ai.voice.noise_3", "強效濾雜音"),
+            ),
             selectedId = currentPrefs.voiceNoiseFilterLevel,
             themeAppliers = themeAppliers,
             paletteProvider = { activePalette },
@@ -371,7 +377,7 @@ class OfflineAiModelsSection(
         // ==================== Handwriting Sub-Section ====================
         hwSectionView = AdvancedSectionUi.makeSectionTitle(
             context = activity,
-            title = "離線草書手寫設定",
+            title = AppI18n.t("ai.hw.section_title", "離線草書手寫設定"),
             icon = SettingsIcon.PEN,
             themeAppliers = themeAppliers,
             initialPalette = activePalette,
@@ -379,7 +385,7 @@ class OfflineAiModelsSection(
         parent.addView(hwSectionView)
 
         hwStatusDetail = TextView(activity).apply {
-            text = "正在檢查離線手寫模型狀態…"
+            text = AppI18n.t("hw.status.checking", "正在檢查離線手寫模型狀態…")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setPadding(0, dp(2f), 0, dp(6f))
         }
@@ -401,7 +407,7 @@ class OfflineAiModelsSection(
 
         hwActionBtn = AdvancedSectionUi.makePrimaryButton(
             context = activity,
-            label = "下載離線繁體手寫模型 (~18 MB)",
+            label = AppI18n.t("ai.hw.btn_dl", "下載離線繁體手寫模型 (~18 MB)"),
             themeAppliers = themeAppliers,
         ) {
             handleHandwritingPackAction()
@@ -411,18 +417,19 @@ class OfflineAiModelsSection(
         val hwBopomofoSw = AdvancedSectionUi.addHairlineSwitchRow(
             context = activity,
             parent = parent,
-            title = "手寫候選字自動標註注音讀音",
-            subtitle = "遇到不會念的生僻字，一寫即顯示注音讀音",
+            title = AppI18n.t("ai.hw.bopomofo_title", "手寫候選字自動標註注音讀音"),
+            subtitle = AppI18n.t("ai.hw.bopomofo_sub", "遇到不會念的生僻字，一寫即顯示注音讀音"),
             initial = currentPrefs.handwritingShowBopomofo,
             themeAppliers = themeAppliers,
+            anchorTag = "手寫候選字自動標註注音讀音",
         ) { on -> onMutatePrefs { it.copy(handwritingShowBopomofo = on) } }
         prefRenderers.add { p -> hwBopomofoSw.isChecked = p.handwritingShowBopomofo }
 
         val hwAdaptiveSw = AdvancedSectionUi.addHairlineSwitchRow(
             context = activity,
             parent = parent,
-            title = "自動適應個人寫字停筆速度",
-            subtitle = "依實際筆劃間隔平滑微調自動上字節奏",
+            title = AppI18n.t("ai.hw.adaptive_title", "自動適應個人寫字停筆速度"),
+            subtitle = AppI18n.t("ai.hw.adaptive_sub", "依實際筆劃間隔平滑微調自動上字節奏"),
             initial = currentPrefs.handwritingAdaptiveSpeed,
             themeAppliers = themeAppliers,
         ) { on -> onMutatePrefs { it.copy(handwritingAdaptiveSpeed = on) } }
@@ -431,12 +438,13 @@ class OfflineAiModelsSection(
         val updateHwAutoCommitSlider = AdvancedSectionUi.addHairlineSliderRow(
             context = activity,
             parent = parent,
-            label = "停筆自動上字並清畫布間隔",
+            label = AppI18n.t("ai.hw.autocommit_label", "停筆自動上字並清畫布間隔"),
             minVal = 400,
             maxVal = 1600,
             initial = currentPrefs.handwritingAutoCommitMs,
             unit = " ms",
             themeAppliers = themeAppliers,
+            anchorTag = "停筆自動上字並清畫布間隔",
             onLiveChange = {},
             onCommitChange = { v -> onMutatePrefs { it.copy(handwritingAutoCommitMs = v) } },
         )
@@ -447,7 +455,7 @@ class OfflineAiModelsSection(
         // ==================== Translation Sub-Section (All 10 Languages) ====================
         translateSectionView = AdvancedSectionUi.makeSectionTitle(
             context = activity,
-            title = "100% 離線即時翻譯語言包（a文）",
+            title = AppI18n.t("ai.tx.section_title", "100% 離線即時翻譯語言包（a文）"),
             icon = SettingsIcon.SHIELD_CHECK,
             themeAppliers = themeAppliers,
             initialPalette = activePalette,
@@ -460,12 +468,10 @@ class OfflineAiModelsSection(
             background = GradientDrawable().apply { cornerRadius = dp(12f).toFloat() }
         }
         val txTrustText = TextView(activity).apply {
-            text = buildString {
-                append("離線翻譯隱私與安全說明：\n")
-                append("• 官方 Google ML Kit On-Device Translation 離線神經翻譯模型（本 App 已於編譯期移除全部 Clearcut 遙測元件）。\n")
-                append("• 每個語言包約 30 MB，下載一次後飛航模式也能即時邊打邊譯，對話文字絕不上傳雲端。\n")
-                append("• 外語翻中文時自動經內建 OpenCC 轉為道地台灣繁體用詞，密碼欄自動停用翻譯。")
-            }
+            text = AppI18n.t(
+                "ai.tx.trust_body",
+                "離線翻譯隱私與安全說明：\n• 官方 Google ML Kit On-Device Translation 離線神經翻譯模型（本 App 已於編譯期移除全部 Clearcut 遙測元件）。\n• 每個語言包約 30 MB，下載一次後飛航模式也能即時邊打邊譯，對話文字絕不上傳雲端。\n• 外語翻中文時自動經內建 OpenCC 轉為道地台灣繁體用詞，密碼欄自動停用翻譯。",
+            )
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setLineSpacing(dp(2f).toFloat(), 1.0f)
         }
@@ -485,7 +491,7 @@ class OfflineAiModelsSection(
         )
 
         translateStatusDetail = TextView(activity).apply {
-            text = "正在檢查已下載的離線翻譯語言包…"
+            text = AppI18n.t("ai.tx.checking", "正在檢查已下載的離線翻譯語言包…")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setPadding(0, dp(2f), 0, dp(6f))
         }
@@ -507,7 +513,7 @@ class OfflineAiModelsSection(
 
         translateQuickBtn = AdvancedSectionUi.makePrimaryButton(
             context = activity,
-            label = "一鍵下載 繁中 ＋ 英文 基礎離線翻譯包 (~60 MB)",
+            label = AppI18n.t("ai.tx.btn_quick_base", "一鍵下載 繁中 ＋ 英文 基礎離線翻譯包 (~60 MB)"),
             themeAppliers = themeAppliers,
         ) {
             val tx = downloadCoordinator.currentState.translate
@@ -549,12 +555,12 @@ class OfflineAiModelsSection(
         }
         voiceCapsuleColorView = block
         val titleTv = TextView(activity).apply {
-            text = "收音膠囊／波紋底色（10 種色系，預設海鹽薄荷）"
+            text = AppI18n.t("ai.voice.capsule_color_title", "收音膠囊／波紋底色（10 種色系，預設海鹽薄荷）")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             typeface = Typeface.DEFAULT_BOLD
         }
         val subTv = TextView(activity).apply {
-            text = "收音期間恆亮並顯示 11 條高對比動態聲波，點選膠囊即可結束收音"
+            text = AppI18n.t("ai.voice.capsule_color_sub", "收音期間恆亮並顯示 11 條高對比動態聲波，點選膠囊即可結束收音")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setPadding(0, dp(2f), 0, dp(8f))
         }
@@ -624,7 +630,7 @@ class OfflineAiModelsSection(
                     background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat() }
                     isClickable = true
                     isFocusable = true
-                    contentDescription = if (isDefault) "$colorName（預設）" else colorName
+                    contentDescription = if (isDefault) AppI18n.tf("common.default_paren", "{name}（預設）", "name" to colorName) else colorName
                     setOnClickListener {
                         currentPrefs = currentPrefs.copy(voiceCapsuleColor = colorIdx)
                         styleSwatches(activePalette, colorIdx)
@@ -695,7 +701,7 @@ class OfflineAiModelsSection(
             gravity = Gravity.CENTER_VERTICAL
         }
         val titleTv = TextView(activity).apply {
-            text = "手寫筆畫顏色（10 色可選）"
+            text = AppI18n.t("ai.hw.ink_title", "手寫筆畫顏色（10 色可選）")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             typeface = Typeface.DEFAULT_BOLD
         }
@@ -712,7 +718,7 @@ class OfflineAiModelsSection(
         headerRow.addView(activeBadge)
 
         val subTv = TextView(activity).apply {
-            text = "預設跟隨「主題亮色」，點選下方色塊立即套用；自動適配深／淺色主題確保筆跡清晰"
+            text = AppI18n.t("ai.hw.ink_sub", "預設跟隨「主題亮色」，點選下方色塊立即套用；自動適配深／淺色主題確保筆跡清晰")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             setPadding(0, dp(3f), 0, dp(9f))
         }
@@ -728,7 +734,7 @@ class OfflineAiModelsSection(
             background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat() }
         }
         val previewLabelTv = TextView(activity).apply {
-            text = "筆跡預覽"
+            text = AppI18n.t("ai.hw.ink_preview", "筆跡預覽")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(0, 0, dp(10f), 0)
@@ -792,9 +798,9 @@ class OfflineAiModelsSection(
             )
             val activeName = KeyboardWanderPrefs.handwritingInkColorName(clamped)
             activeBadge.text = if (clamped == KeyboardWanderPrefs.DEFAULT_HANDWRITING_INK_COLOR) {
-                "目前：$activeName（預設）"
+                AppI18n.tf("ai.hw.ink_current_default", "目前：{name}（預設）", "name" to activeName)
             } else {
-                "目前：$activeName"
+                AppI18n.tf("ai.hw.ink_current", "目前：{name}", "name" to activeName)
             }
             activeBadge.setTextColor(inkContrastText(activeInk))
             (activeBadge.background as? GradientDrawable)?.setColor(activeInk)
@@ -858,7 +864,7 @@ class OfflineAiModelsSection(
                     background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat() }
                     isClickable = true
                     isFocusable = true
-                    contentDescription = if (isDefault) "$name（預設）" else name
+                    contentDescription = if (isDefault) AppI18n.tf("common.default_paren", "{name}（預設）", "name" to name) else name
                     setOnClickListener {
                         currentPrefs = currentPrefs.copy(handwritingInkColor = mode)
                         styleInkSwatches(activePalette, mode)
@@ -965,7 +971,7 @@ class OfflineAiModelsSection(
     private fun buildVoiceSpokenPunctuationSection(parent: LinearLayout) {
         voicePunctSectionView = AdvancedSectionUi.makeSectionTitle(
             context = activity,
-            title = "語音口說標點與自訂關聯",
+            title = AppI18n.t("ai.vp.section_title", "語音口說標點與自訂關聯"),
             icon = SettingsIcon.MIC,
             themeAppliers = themeAppliers,
             initialPalette = activePalette,
@@ -975,8 +981,8 @@ class OfflineAiModelsSection(
         val masterSw = AdvancedSectionUi.addHairlineSwitchRow(
             context = activity,
             parent = parent,
-            title = "開啟語音口說符號判斷（預設關閉）",
-            subtitle = "唸出「逗號、句號、換行」或自訂語詞時額外轉成符號（X-ASR 與 Qwen3-ASR 皆已內建自動標點，若希望口說精準控制換行或自訂符號可開啟本項）",
+            title = AppI18n.t("ai.vp.master_title", "開啟語音口說符號判斷（預設關閉）"),
+            subtitle = AppI18n.t("ai.vp.master_sub", "唸出「逗號、句號、換行」或自訂語詞時額外轉成符號（X-ASR 與 Qwen3-ASR 皆已內建自動標點，若希望口說精準控制換行或自訂符號可開啟本項）"),
             initial = currentPrefs.voiceSpokenPunctuationEnabled,
             themeAppliers = themeAppliers,
         ) { on ->
@@ -990,7 +996,7 @@ class OfflineAiModelsSection(
         prefRenderers.add { p -> masterSw.isChecked = p.voiceSpokenPunctuationEnabled }
 
         val builtinLabel = TextView(activity).apply {
-            text = "內建口說標點（可個別開關）"
+            text = AppI18n.t("ai.vp.builtin_label", "內建口說標點（可個別開關）")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(0, dp(10f), 0, dp(6f))
@@ -1017,7 +1023,7 @@ class OfflineAiModelsSection(
             }
             chunk.forEachIndexed { colIdx, spec ->
                 val chip = TextView(activity).apply {
-                    text = spec.label
+                    text = spec.localizedLabel()
                     gravity = Gravity.CENTER
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
@@ -1049,18 +1055,22 @@ class OfflineAiModelsSection(
         prefRenderers.add { p -> styleBuiltinChips(p.voiceBuiltinPunctMask, activePalette) }
 
         val customLabel = TextView(activity).apply {
-            text = "自訂特定字語 → 符號／文字關聯（加密保存）"
+            text = AppI18n.t("ai.vp.custom_label", "自訂特定字語 → 符號／文字關聯（加密保存）")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(0, dp(14f), 0, dp(3f))
         }
         val customSub = TextView(activity).apply {
-            text = "使用 SQLCipher AES-256 加密存放（最多 ${EncryptedUserDb.MAX_VOICE_PUNCT_RULES} 條，含 .keyboardwanderbak 備份）；密碼框與金融裝甲自動停用。"
+            text = AppI18n.tf(
+                "ai.vp.custom_sub",
+                "使用 SQLCipher AES-256 加密存放（最多 {max} 條，含 .keyboardwanderbak 備份）；密碼框與金融裝甲自動停用。",
+                "max" to EncryptedUserDb.MAX_VOICE_PUNCT_RULES,
+            )
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.8f)
             setPadding(0, 0, 0, dp(8f))
         }
         val spokenInput = EditText(activity).apply {
-            hint = "口說觸發詞（例：左括號、斜線、艾特、我的信箱）"
+            hint = AppI18n.t("ai.vp.trigger_hint", "口說觸發詞（例：左括號、斜線、艾特、我的信箱）")
             inputType = InputType.TYPE_CLASS_TEXT
             setSingleLine(true)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
@@ -1068,7 +1078,7 @@ class OfflineAiModelsSection(
             background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat() }
         }
         val outputInput = EditText(activity).apply {
-            hint = "轉換符號或文字（例：（、/、@，輸入 \\n 代表換行）"
+            hint = AppI18n.t("ai.vp.output_hint", "轉換符號或文字（例：（、/、@，輸入 \\n 代表換行）")
             inputType = InputType.TYPE_CLASS_TEXT
             setSingleLine(true)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
@@ -1077,14 +1087,14 @@ class OfflineAiModelsSection(
         }
         val addBtn = AdvancedSectionUi.makePrimaryButton(
             context = activity,
-            label = "新增／更新自訂語音關聯",
+            label = AppI18n.t("ai.vp.btn_add", "新增／更新自訂語音關聯"),
             themeAppliers = themeAppliers,
         ) {
             val trigger = spokenInput.text.toString().trim()
             val rawOut = outputInput.text.toString()
             val unescaped = VoiceSpokenPunctuationEngine.unescapeUserOutput(rawOut)
             if (trigger.isEmpty() || unescaped.isEmpty()) {
-                SettingsFeedbackGuard.showToast(activity, "請同時輸入觸發詞與轉換內容", Toast.LENGTH_SHORT)
+                SettingsFeedbackGuard.showToast(activity, AppI18n.t("ai.vp.toast_empty", "請同時輸入觸發詞與轉換內容"), Toast.LENGTH_SHORT)
                 return@makePrimaryButton
             }
             ioExecutor.execute {
@@ -1093,10 +1103,19 @@ class OfflineAiModelsSection(
                     if (ok) {
                         spokenInput.setText("")
                         outputInput.setText("")
-                        SettingsFeedbackGuard.showToast(activity, "已加密儲存：$trigger → ${VoiceSpokenPunctuationEngine.formatOutputForDisplay(unescaped)}", Toast.LENGTH_SHORT)
+                        SettingsFeedbackGuard.showToast(
+                            activity,
+                            AppI18n.tf(
+                                "ai.vp.toast_saved",
+                                "已加密儲存：{trig} → {out}",
+                                "trig" to trigger,
+                                "out" to VoiceSpokenPunctuationEngine.formatOutputForDisplay(unescaped),
+                            ),
+                            Toast.LENGTH_SHORT,
+                        )
                         refreshVoicePunctRules()
                     } else {
-                        SettingsFeedbackGuard.showToast(activity, "裝置鎖定或儲存失敗，請解鎖後再試", Toast.LENGTH_SHORT)
+                        SettingsFeedbackGuard.showToast(activity, AppI18n.t("ai.vp.toast_locked", "裝置鎖定或儲存失敗，請解鎖後再試"), Toast.LENGTH_SHORT)
                     }
                 }
             }
@@ -1106,7 +1125,7 @@ class OfflineAiModelsSection(
             setPadding(0, dp(6f), 0, dp(4f))
         }
         voicePunctEmptyHint = TextView(activity).apply {
-            text = "尚未新增自訂語音關聯規則（上方 8 種常用標點開啟總開關即生效）"
+            text = AppI18n.t("ai.vp.empty_hint", "尚未新增自訂語音關聯規則（上方 8 種常用標點開啟總開關即生效）")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setPadding(dp(2f), dp(4f), dp(2f), dp(4f))
         }
@@ -1175,14 +1194,14 @@ class OfflineAiModelsSection(
             }
             val textTv = TextView(activity).apply {
                 val formatted = VoiceSpokenPunctuationEngine.formatOutputForDisplay(rule.expansion)
-                text = "「${rule.trigger}」 → $formatted"
+                text = AppI18n.tf("ai.vp.rule_row", "「{trig}」 → {out}", "trig" to rule.trigger, "out" to formatted)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 setTextColor(p.appTextPrimary)
                 maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
             }
             val delBtn = TextView(activity).apply {
-                text = "刪除"
+                text = AppI18n.t("common.delete", "刪除")
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(p.warnText)
@@ -1198,7 +1217,7 @@ class OfflineAiModelsSection(
                             if (deleted) {
                                 refreshVoicePunctRules()
                             } else {
-                                SettingsFeedbackGuard.showToast(activity, "刪除失敗，請稍後再試", Toast.LENGTH_SHORT)
+                                SettingsFeedbackGuard.showToast(activity, AppI18n.t("ai.vp.toast_del_failed", "刪除失敗，請稍後再試"), Toast.LENGTH_SHORT)
                             }
                         }
                     }
@@ -1236,8 +1255,18 @@ class OfflineAiModelsSection(
         val p = activePalette
         val zCtcReady = voice.zipformerCtcInstalled
         val fCtcReady = voice.fireRedCtcInstalled
-        styleStatusPill(zipformerCtcStatusPill, zCtcReady, "已驗證就緒", "未下載")
-        styleStatusPill(fireRedCtcStatusPill, fCtcReady, "已驗證就緒", "未下載")
+        styleStatusPill(
+            zipformerCtcStatusPill,
+            zCtcReady,
+            AppI18n.t("ai.status.verified_ready", "已驗證就緒"),
+            AppI18n.t("common.not_downloaded", "未下載"),
+        )
+        styleStatusPill(
+            fireRedCtcStatusPill,
+            fCtcReady,
+            AppI18n.t("ai.status.verified_ready", "已驗證就緒"),
+            AppI18n.t("common.not_downloaded", "未下載"),
+        )
 
         val busy = voice.isBusy
         val cancelling = voice.isCancelling
@@ -1246,9 +1275,9 @@ class OfflineAiModelsSection(
         zipformerCtcActionBtn.isEnabled = !busy
         zipformerCtcActionBtn.alpha = if (busy) 0.55f else 1.0f
         zipformerCtcActionBtn.text = when {
-            activePack == VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH -> "正在 HTTPS 下載並校驗 X-ASR…"
-            zCtcReady -> "刪除 X-ASR 已下載檔案 (~168 MB)"
-            else -> "安全下載 X-ASR 中英主力包 (~168 MB)"
+            activePack == VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH -> AppI18n.t("ai.voice.btn_dlin_xasr", "正在 HTTPS 下載並校驗 X-ASR…")
+            zCtcReady -> AppI18n.t("ai.voice.btn_del_xasr", "刪除 X-ASR 已下載檔案 (~168 MB)")
+            else -> AppI18n.t("ai.voice.btn_dl_xasr", "安全下載 X-ASR 中英主力包 (~168 MB)")
         }
         val zCtcWarn = zCtcReady && activePack != VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH
         zipformerCtcActionBtn.setTextColor(if (zCtcWarn) p.warnText else p.accentText)
@@ -1260,9 +1289,9 @@ class OfflineAiModelsSection(
         fireRedCtcActionBtn.isEnabled = !busy
         fireRedCtcActionBtn.alpha = if (busy) 0.55f else 1.0f
         fireRedCtcActionBtn.text = when {
-            activePack == VoiceModelDownloader.Pack.FIRERED_ASR2_CTC -> "正在 HTTPS 下載並校驗 Qwen3-ASR…"
-            fCtcReady -> "刪除 Qwen3-ASR 已下載檔案 (~941 MB)"
-            else -> "安全下載 Qwen3-ASR 旗艦多語包 (~941 MB)"
+            activePack == VoiceModelDownloader.Pack.FIRERED_ASR2_CTC -> AppI18n.t("ai.voice.btn_dlin_qwen", "正在 HTTPS 下載並校驗 Qwen3-ASR…")
+            fCtcReady -> AppI18n.t("ai.voice.btn_del_qwen", "刪除 Qwen3-ASR 已下載檔案 (~941 MB)")
+            else -> AppI18n.t("ai.voice.btn_dl_qwen", "安全下載 Qwen3-ASR 旗艦多語包 (~941 MB)")
         }
         val fCtcWarn = fCtcReady && activePack != VoiceModelDownloader.Pack.FIRERED_ASR2_CTC
         fireRedCtcActionBtn.setTextColor(if (fCtcWarn) p.warnText else p.appTextPrimary)
@@ -1274,7 +1303,7 @@ class OfflineAiModelsSection(
         voiceCancelBtn.visibility = if (busy) View.VISIBLE else View.GONE
         voiceCancelBtn.isEnabled = !cancelling
         voiceCancelBtn.alpha = if (cancelling) 0.6f else 1.0f
-        voiceCancelBtn.text = if (cancelling) "正在取消中…" else "取消下載"
+        voiceCancelBtn.text = if (cancelling) AppI18n.t("ai.voice.cancelling", "正在取消中…") else AppI18n.t("ai.voice.cancel_dl", "取消下載")
 
         voiceProgressBar.visibility = if (busy) View.VISIBLE else View.GONE
         if (busy) {
@@ -1299,7 +1328,7 @@ class OfflineAiModelsSection(
             } else {
                 0
             }
-            val label = voice.statusLine.ifEmpty { "正在建立 HTTPS 加密連線…" }
+            val label = voice.statusLine.ifEmpty { AppI18n.t("voice.dl.status_connecting", "正在建立 HTTPS 加密連線…") }
             voiceDownloadStatusTv.text = String.format(Locale.US, "%s (%.1f / %.1f MB · %d%%)", label, doneMb, totMb, pct)
             voiceDownloadStatusTv.setTextColor(p.accentBg)
             return
@@ -1307,7 +1336,7 @@ class OfflineAiModelsSection(
 
         val err = voice.lastError
         if (!err.isNullOrEmpty()) {
-            voiceDownloadStatusTv.text = "下載中止：$err（點擊按鈕即可重新下載）"
+            voiceDownloadStatusTv.text = AppI18n.tf("ai.voice.dl_aborted", "下載中止：{err}（點擊按鈕即可重新下載）", "err" to err)
             voiceDownloadStatusTv.setTextColor(p.warnText)
             return
         }
@@ -1322,9 +1351,13 @@ class OfflineAiModelsSection(
             voice.statusLine.isNotEmpty() && voice.lastSuccessPack != null ->
                 voice.statusLine
             voice.installedCount > 0 ->
-                "已就緒 ${voice.installedCount}/2 款離線語音包（均已通過 SHA-512 驗證），飛航模式也能隨時離線語音輸入。"
+                AppI18n.tf(
+                    "ai.voice.ready_count",
+                    "已就緒 {count}/2 款離線語音包（均已通過 SHA-512 驗證），飛航模式也能隨時離線語音輸入。",
+                    "count" to voice.installedCount,
+                )
             else ->
-                "預設採用完全離線語音；未下載離線語音包前將禁止本機錄音，亦可自主依需求開啟系統／Google 語音服務。"
+                AppI18n.t("ai.voice.default_offline_hint", "預設採用完全離線語音；未下載離線語音包前將禁止本機錄音，亦可自主依需求開啟系統／Google 語音服務。")
         }
         voiceDownloadStatusTv.setTextColor(
             if (showSuccessTint) p.candPrimaryText else p.appTextSecondary,
@@ -1338,15 +1371,20 @@ class OfflineAiModelsSection(
         val inFlight = hw.inFlight
         val errorMsg = hw.lastError
 
-        styleStatusPill(hwStatusPill, downloaded, "已下載", if (errorMsg != null) "失敗" else "未下載")
+        styleStatusPill(
+            hwStatusPill,
+            downloaded,
+            AppI18n.t("common.downloaded", "已下載"),
+            if (errorMsg != null) AppI18n.t("common.failed", "失敗") else AppI18n.t("common.not_downloaded", "未下載"),
+        )
         hwProgressBar.visibility = if (inFlight) View.VISIBLE else View.GONE
 
         hwActionBtn.isEnabled = !inFlight
         hwActionBtn.alpha = if (inFlight) 0.55f else 1.0f
         hwActionBtn.text = when {
-            inFlight -> "正在下載離線繁體手寫模型 (~18 MB)…"
-            downloaded -> "刪除離線手寫模型檔案 (~18 MB)"
-            else -> "下載離線繁體手寫模型 (~18 MB)"
+            inFlight -> AppI18n.t("hw.status.downloading", "正在下載離線繁體手寫模型 (~18 MB)…")
+            downloaded -> AppI18n.t("ai.hw.btn_del", "刪除離線手寫模型檔案 (~18 MB)")
+            else -> AppI18n.t("ai.hw.btn_dl", "下載離線繁體手寫模型 (~18 MB)")
         }
         hwActionBtn.setTextColor(if (downloaded && !inFlight) p.warnText else p.accentText)
         (hwActionBtn.background as? GradientDrawable)?.apply {
@@ -1355,11 +1393,11 @@ class OfflineAiModelsSection(
         }
 
         hwStatusDetail.text = when {
-            errorMsg != null -> "下載失敗：$errorMsg（再點一次重試）"
-            inFlight -> hw.statusLine.ifEmpty { "正在下載繁體中文離線手寫模型 (~18 MB)…" }
-            downloaded -> "繁體中文草書手寫模型 (zh-Hant-TW) 已就緒，飛航模式也能 100% 離線手寫。"
-            !hw.statusChecked -> "正在檢查離線手寫模型狀態…"
-            else -> "尚未下載繁體中文手寫模型（約 18 MB，僅需於設定頁下載一次即可永久離線）。"
+            errorMsg != null -> AppI18n.tf("ai.hw.dl_failed", "下載失敗：{err}（再點一次重試）", "err" to errorMsg)
+            inFlight -> hw.statusLine.ifEmpty { AppI18n.t("hw.status.downloading_zh", "正在下載繁體中文離線手寫模型 (~18 MB)…") }
+            downloaded -> AppI18n.t("ai.hw.ready_desc", "繁體中文草書手寫模型 (zh-Hant-TW) 已就緒，飛航模式也能 100% 離線手寫。")
+            !hw.statusChecked -> AppI18n.t("hw.status.checking", "正在檢查離線手寫模型狀態…")
+            else -> AppI18n.t("ai.hw.missing_desc", "尚未下載繁體中文手寫模型（約 18 MB，僅需於設定頁下載一次即可永久離線）。")
         }
         hwStatusDetail.setTextColor(
             when {
@@ -1380,9 +1418,9 @@ class OfflineAiModelsSection(
         val canRetryInit = !tx.modelsLoaded && !tx.lastError.isNullOrEmpty()
         translateQuickBtn.visibility = if (baseReady) View.GONE else View.VISIBLE
         translateQuickBtn.text = if (canRetryInit) {
-            "重新初始化離線翻譯模組"
+            AppI18n.t("ai.tx.btn_retry_init", "重新初始化離線翻譯模組")
         } else {
-            "一鍵下載 繁中 ＋ 英文 基礎離線翻譯包 (~60 MB)"
+            AppI18n.t("ai.tx.btn_quick_base", "一鍵下載 繁中 ＋ 英文 基礎離線翻譯包 (~60 MB)")
         }
         val quickEnabled = (tx.modelsLoaded || canRetryInit) && !tx.isDownloading
         translateQuickBtn.isEnabled = quickEnabled
@@ -1390,25 +1428,33 @@ class OfflineAiModelsSection(
 
         when {
             tx.activeLangCode != null -> {
-                translateStatusDetail.text =
-                    "正在下載離線翻譯語言包：${TranslateLanguageCatalog.displayName(tx.activeLangCode)} (~30 MB)…"
+                translateStatusDetail.text = AppI18n.tf(
+                    "ai.tx.downloading_lang",
+                    "正在下載離線翻譯語言包：{lang} (~30 MB)…",
+                    "lang" to TranslateLanguageCatalog.localizedDisplayName(tx.activeLangCode),
+                )
                 translateStatusDetail.setTextColor(p.accentBg)
             }
             !tx.lastError.isNullOrEmpty() -> {
-                translateStatusDetail.text = "操作失敗：${tx.lastError}"
+                translateStatusDetail.text = AppI18n.tf("ai.tx.op_failed", "操作失敗：{err}", "err" to tx.lastError)
                 translateStatusDetail.setTextColor(p.warnText)
             }
             !tx.modelsLoaded -> {
-                translateStatusDetail.text = "正在檢查已下載的離線翻譯語言包…"
+                translateStatusDetail.text = AppI18n.t("ai.tx.checking", "正在檢查已下載的離線翻譯語言包…")
                 translateStatusDetail.setTextColor(p.appTextSecondary)
             }
             tx.downloadedLangs.isEmpty() -> {
-                translateStatusDetail.text = "尚未下載任何離線翻譯語言包（點上方一鍵下載「繁中＋英文」即可開始體驗）。"
+                translateStatusDetail.text = AppI18n.t("ai.tx.empty", "尚未下載任何離線翻譯語言包（點上方一鍵下載「繁中＋英文」即可開始體驗）。")
                 translateStatusDetail.setTextColor(p.appTextSecondary)
             }
             else -> {
-                val names = tx.downloadedLangs.joinToString("、") { TranslateLanguageCatalog.shortName(it) }
-                translateStatusDetail.text = "已就緒離線語言（${tx.downloadedLangs.size} 種）：$names"
+                val names = tx.downloadedLangs.joinToString("、") { TranslateLanguageCatalog.localizedShortName(it) }
+                translateStatusDetail.text = AppI18n.tf(
+                    "ai.tx.ready_langs",
+                    "已就緒離線語言（{count} 種）：{names}",
+                    "count" to tx.downloadedLangs.size,
+                    "names" to names,
+                )
                 translateStatusDetail.setTextColor(p.candPrimaryText)
             }
         }
@@ -1423,13 +1469,18 @@ class OfflineAiModelsSection(
         for (lang in TranslateLanguageCatalog.SUPPORTED) {
             val isReady = lang.code in tx.downloadedLangs
             val isBusy = tx.activeLangCode == lang.code
+            val locLangName = TranslateLanguageCatalog.localizedDisplayName(lang.code)
             val row = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(2f), dp(7f), dp(2f), dp(7f))
             }
             val titleTv = TextView(activity).apply {
-                text = "${lang.displayName}  (~${lang.approxMb} MB)" + if (isReady) "  · 已下載" else ""
+                text = if (isReady) {
+                    AppI18n.tf("ai.tx.lang_row_ready", "{lang}  (~{mb} MB)  · 已下載", "lang" to locLangName, "mb" to lang.approxMb)
+                } else {
+                    AppI18n.tf("ai.tx.lang_row", "{lang}  (~{mb} MB)", "lang" to locLangName, "mb" to lang.approxMb)
+                }
                 setTextColor(p.appTextPrimary)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                 typeface = if (isReady) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
@@ -1437,9 +1488,9 @@ class OfflineAiModelsSection(
             val canTap = tx.modelsLoaded && !tx.isDownloading
             val btn = TextView(activity).apply {
                 text = when {
-                    isBusy -> "下載中…"
-                    isReady -> "刪除檔案"
-                    else -> "下載"
+                    isBusy -> AppI18n.t("common.downloading", "下載中…")
+                    isReady -> AppI18n.t("ai.tx.btn_del", "刪除檔案")
+                    else -> AppI18n.t("common.download", "下載")
                 }
                 gravity = Gravity.CENTER
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
@@ -1468,15 +1519,19 @@ class OfflineAiModelsSection(
                     if (isReady) {
                         SettingsFeedbackGuard.showDialog(activity) {
                             AlertDialog.Builder(activity)
-                                .setTitle("刪除離線翻譯語言包？")
+                                .setTitle(AppI18n.t("ai.tx.del_title", "刪除離線翻譯語言包？"))
                                 .setMessage(
-                                    "即將刪除「${lang.displayName}」（約 ${lang.approxMb} MB）。\n\n" +
-                                        "刪除後將釋放約 ${lang.approxMb} MB 儲存空間，但該語言將暫時無法進行離線翻譯，日後需要時可隨時重新下載。\n\n確定要刪除嗎？",
+                                    AppI18n.tf(
+                                        "ai.tx.del_msg",
+                                        "即將刪除「{lang}」（約 {mb} MB）。\n\n刪除後將釋放約 {mb} MB 儲存空間，但該語言將暫時無法進行離線翻譯，日後需要時可隨時重新下載。\n\n確定要刪除嗎？",
+                                        "lang" to locLangName,
+                                        "mb" to lang.approxMb,
+                                    ),
                                 )
-                                .setPositiveButton("確定刪除") { _, _ ->
+                                .setPositiveButton(AppI18n.t("common.confirm_delete", "確定刪除")) { _, _ ->
                                     downloadCoordinator.deleteTranslateLanguage(lang.code)
                                 }
-                                .setNegativeButton("取消", null)
+                                .setNegativeButton(AppI18n.t("common.cancel", "取消"), null)
                                 .create()
                         }
                     } else {
@@ -1494,28 +1549,33 @@ class OfflineAiModelsSection(
     private fun handleVoicePackAction(pack: VoiceModelDownloader.Pack) {
         val voiceState = downloadCoordinator.currentState.voice
         if (voiceState.isBusy) {
-            SettingsFeedbackGuard.showToast(activity, "目前已有語音包正在下載中，請稍候或先取消", Toast.LENGTH_SHORT)
+            SettingsFeedbackGuard.showToast(activity, AppI18n.t("voice.dl_busy_wait", "目前已有語音包正在下載中，請稍候或先取消"), Toast.LENGTH_SHORT)
             return
         }
+        val locPackName = pack.localizedDisplayName()
         if (voiceState.isPackInstalled(pack)) {
             val sizeMb = (pack.totalBytes / (1024.0 * 1024.0)).toInt()
             SettingsFeedbackGuard.showDialog(activity) {
                 AlertDialog.Builder(activity)
-                    .setTitle("刪除離線語音包檔案？")
+                    .setTitle(AppI18n.t("ai.voice.del_title", "刪除離線語音包檔案？"))
                     .setMessage(
-                        "即將刪除「${pack.displayName}」（約 $sizeMb MB）。\n\n" +
-                            "刪除後將釋放約 $sizeMb MB 儲存空間；若本機已無其他離線語音包，鍵盤將鎖定本機錄音直到重新下載（或自主切換至系統／Google 語音服務）。\n\n確定要刪除嗎？",
+                        AppI18n.tf(
+                            "ai.voice.del_msg",
+                            "即將刪除「{name}」（約 {mb} MB）。\n\n刪除後將釋放約 {mb} MB 儲存空間；若本機已無其他離線語音包，鍵盤將鎖定本機錄音直到重新下載（或自主切換至系統／Google 語音服務）。\n\n確定要刪除嗎？",
+                            "name" to locPackName,
+                            "mb" to sizeMb,
+                        ),
                     )
-                    .setPositiveButton("確定刪除") { _, _ ->
+                    .setPositiveButton(AppI18n.t("common.confirm_delete", "確定刪除")) { _, _ ->
                         val ok = downloadCoordinator.deleteVoicePack(pack)
                         val msg = if (ok) {
-                            "已刪除 ${pack.displayName} 檔案"
+                            AppI18n.tf("ai.voice.del_ok", "已刪除 {name} 檔案", "name" to locPackName)
                         } else {
-                            "刪除 ${pack.displayName} 失敗，請稍後重試"
+                            AppI18n.tf("ai.voice.del_fail", "刪除 {name} 失敗，請稍後重試", "name" to locPackName)
                         }
                         SettingsFeedbackGuard.showToast(activity, msg, Toast.LENGTH_SHORT)
                     }
-                    .setNegativeButton("取消", null)
+                    .setNegativeButton(AppI18n.t("common.cancel", "取消"), null)
                     .create()
             }
             return
@@ -1523,31 +1583,29 @@ class OfflineAiModelsSection(
         if (onRequestVoiceDownload != null) {
             onRequestVoiceDownload.invoke(pack)
         } else {
-            val sizeMb = pack.totalBytes / (1024.0 * 1024.0)
+            val sizeMb = String.format(Locale.US, "%.0f", pack.totalBytes / (1024.0 * 1024.0))
             SettingsFeedbackGuard.showDialog(activity) {
                 AlertDialog.Builder(activity)
-                    .setTitle("下載離線語音模型包？")
+                    .setTitle(AppI18n.t("ai.voice.dl_dlg_title", "下載離線語音模型包？"))
                     .setMessage(
-                        String.format(
-                            Locale.US,
-                            "即將下載：%s（%s · 約 %.0f MB，%s）\n%s\n\n",
-                            pack.displayName,
-                            pack.tierLabel,
-                            sizeMb,
-                            pack.licenseLabel,
-                            pack.advantageText,
-                        ) +
-                            "• 來源：HuggingFace k2-fsa / sherpa-onnx 官方開源庫\n" +
-                            "• 驗證：HTTPS ＋ 強制 512-bit SHA-512 完整性雜湊校驗（建議於 Wi-Fi 環境）",
+                        AppI18n.tf(
+                            "ai.voice.dl_dlg_msg",
+                            "即將下載：{name}（{tier} · 約 {mb} MB，{lic}）\n{adv}\n\n• 來源：HuggingFace k2-fsa / sherpa-onnx 官方開源庫\n• 驗證：HTTPS ＋ 強制 512-bit SHA-512 完整性雜湊校驗（建議於 Wi-Fi 環境）",
+                            "name" to locPackName,
+                            "tier" to pack.localizedTierLabel(),
+                            "mb" to sizeMb,
+                            "lic" to pack.localizedLicenseLabel(),
+                            "adv" to pack.localizedAdvantage(),
+                        ),
                     )
-                    .setPositiveButton("開始下載") { _, _ ->
+                    .setPositiveButton(AppI18n.t("ai.voice.dl_dlg_start", "開始下載")) { _, _ ->
                         downloadCoordinator.startVoiceDownload(
                             pack = pack,
                             selectOnComplete = true,
                             notifyBackgroundProgress = true,
                         )
                     }
-                    .setNegativeButton("取消", null)
+                    .setNegativeButton(AppI18n.t("common.cancel", "取消"), null)
                     .create()
             }
         }
@@ -1556,26 +1614,28 @@ class OfflineAiModelsSection(
     private fun handleHandwritingPackAction() {
         val hw = downloadCoordinator.currentState.handwriting
         if (hw.inFlight) {
-            SettingsFeedbackGuard.showToast(activity, "正在下載中，請稍候…", Toast.LENGTH_SHORT)
+            SettingsFeedbackGuard.showToast(activity, AppI18n.t("ai.hw.toast_busy", "正在下載中，請稍候…"), Toast.LENGTH_SHORT)
             return
         }
         if (hw.modelDownloaded) {
             SettingsFeedbackGuard.showDialog(activity) {
                 AlertDialog.Builder(activity)
-                    .setTitle("刪除離線手寫模型檔案？")
+                    .setTitle(AppI18n.t("ai.hw.del_title", "刪除離線手寫模型檔案？"))
                     .setMessage(
-                        "即將刪除繁體中文離線草書手寫模型（zh-Hant-TW，約 18 MB）。\n\n" +
-                            "刪除後將釋放約 18 MB 儲存空間，但鍵盤將暫時無法使用離線手寫與全螢幕手寫，日後需重新下載。\n\n確定要刪除嗎？",
+                        AppI18n.t(
+                            "ai.hw.del_msg",
+                            "即將刪除繁體中文離線草書手寫模型（zh-Hant-TW，約 18 MB）。\n\n刪除後將釋放約 18 MB 儲存空間，但鍵盤將暫時無法使用離線手寫與全螢幕手寫，日後需重新下載。\n\n確定要刪除嗎？",
+                        ),
                     )
-                    .setPositiveButton("確定刪除") { _, _ ->
+                    .setPositiveButton(AppI18n.t("common.confirm_delete", "確定刪除")) { _, _ ->
                         downloadCoordinator.deleteHandwritingModel()
                     }
-                    .setNegativeButton("取消", null)
+                    .setNegativeButton(AppI18n.t("common.cancel", "取消"), null)
                     .create()
             }
         } else {
             // Direct foreground start — no redundant POST_NOTIFICATIONS prompt
-            SettingsFeedbackGuard.showToast(activity, "開始下載繁體中文離線手寫模型 (~18 MB)…", Toast.LENGTH_SHORT)
+            SettingsFeedbackGuard.showToast(activity, AppI18n.t("ai.hw.toast_start", "開始下載繁體中文離線手寫模型 (~18 MB)…"), Toast.LENGTH_SHORT)
             downloadCoordinator.startHandwritingDownload()
         }
     }
@@ -1610,7 +1670,7 @@ class OfflineAiModelsSection(
             setPadding(0, dp(2f), 0, 0)
         }
         val pill = TextView(activity).apply {
-            text = "檢查中"
+            text = AppI18n.t("common.checking", "檢查中")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(10f), dp(4f), dp(10f), dp(4f))

@@ -2,6 +2,7 @@ package com.keyboardwander.offlineai
 
 import android.content.Context
 import android.util.Log
+import com.keyboardwander.ipc.AppI18n
 import androidx.work.Configuration
 import androidx.work.WorkManager
 import com.google.mlkit.common.sdkinternal.MlKitContext
@@ -95,7 +96,10 @@ internal object OfflineAiMlKitBootstrap {
         return ensureWorkManager(context)
     }
 
-    fun initErrorMessage(prefix: String = "ML Kit 初始化失敗", includeWorkManager: Boolean = false): String {
+    fun initErrorMessage(
+        prefix: String = AppI18n.t("ai.mlkit.init_failed", "ML Kit 初始化失敗"),
+        includeWorkManager: Boolean = false,
+    ): String {
         val reason = if (includeWorkManager) (lastMlKitError ?: lastWorkManagerError) else lastMlKitError
         return if (reason.isNullOrBlank()) prefix else "$prefix ($reason)"
     }
