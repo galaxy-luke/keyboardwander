@@ -57,10 +57,10 @@
   > • **金融／密碼框自動裝甲**：進入密碼框、銀行、行動支付、加密錢包與密碼管家 App 自動凍結學詞、隱藏個人自造詞與剪貼紀錄。
   > • **AES-256 本地加密 ＆ 零帳號換機備份**：使用 SQLCipher + 硬體 KeyStore（StrongBox / TEE）加密；匯出 `.keyboardwanderbak` 採 Argon2id + XChaCha20-Poly1305 端對端加密。
   > • **抗量子雙簽章核驗**：離線套件皆經 512-bit BLAKE3 / SHA-512 雜湊與 Ed25519 ＋ NIST FIPS 204 ML-DSA-65 抗量子雙簽章驗證。
-- **What's New（`v1.5.80`，500 字內）**：
-  > • 15 國亞歐離線鍵盤（18 種版面，預設全關零干擾）：日文 12 鍵五十音 Flick＋長句漢字轉換、韓文 2-Set 上滑緊音＋天地人 10 鍵、越南文 Telex 英文還原＋VNI、泰／印馬／菲／緬／高棉／寮智慧音節重排，並新增歐洲 6 國原生版面（西／法 AZERTY／德 QWERTZ／葡／義／俄）。
-  > • 全新動態多語切換鍵與長按 5 語快選膠囊，並獨立分離「繁中／簡中」；純中英用戶維持原本 [中/En] 體驗。
-  > • App 介面擴充至 19 國語言（跟隨系統自動偵測），並修復多項對比度與組字細節。
+- **What's New（`v1.5.81`，500 字內）**：
+  > • 新增 19 國 App 介面語言（跟隨系統自動偵測，亦可於設定或「帶我去」一鍵直達切換）。
+  > • 修復日文 12 鍵五十音鍵盤 `[123]` 跨鍵滑動位置，與全 24 種版面一致。
+  > • 升級語言選擇器高對比配色、非阻塞多語載入與儲存防競態穩定性，並延續 15 國亞歐離線鍵盤（18 種版面）與 5 語快選膠囊。
 
 ---
 
@@ -86,10 +86,10 @@
   > • **SQLCipher AES-256 个人词典**：支持上限 10,000 条自造词与纯文本外部词库导入（`kw-dict-v1` CSV/TSV/JSON、Rime、Gboard ZIP、Apple plist），硬件 StrongBox / TEE 密钥保护。
   > • **零账号加密备份**：导出 `.keyboardwanderbak` 采用 Argon2id + XChaCha20-Poly1305 端到端加密。
   > • **密码／银行自动装甲与抗量子校验**：输入密码与支付应用自动冻结学习；离线包经 BLAKE3-512 / SHA-512 与 Ed25519 + NIST FIPS 204 ML-DSA-65 双重验签。
-- **What's New（`v1.5.80`，500 字内）**：
-  > • 新增 15 国亚欧离线键盘（18 种布局，默认全关）：日语 12 键滑选与汉字转换、韩语两套式／天地人 10 键、越南语 Telex/VNI、泰／印马／菲／缅／高棉／老挝及西／法／德／葡／意／俄原生键盘。
-  > • 启用第 3 语系后切换键动态显示「当前/下一个」，支持长按滑选最多 5 语快捷胶囊，繁简独立分离。
-  > • 应用界面支持 19 种语言并随系统自动切换。
+- **What's New（`v1.5.81`，500 字内）**：
+  > • 新增 19 国应用界面语言（跟随系统自动检测，也可通过设置或快速指引一键直达切换）。
+  > • 修复日语 12 键五十音键盘 `[123]` 跨键滑动位置，与全部 24 种布局保持一致。
+  > • 优化语言选择器高对比度配色、异步加载与保存稳定性，延续 15 国亚欧离线键盘（18 种布局）与 5 语快捷胶囊。
 
 ---
 
@@ -115,10 +115,10 @@
   > • **Air-Gapped `:ime` Process**: Verified at build time with Direct Boot (`BFU`) read-only safety before first unlock.
   > • **SQLCipher AES-256 Dictionary**: Up to 10,000 custom words plus plaintext `kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, and Apple plist import. Backups export as `.keyboardwanderbak` (Argon2id + XChaCha20-Poly1305).
   > • **Auto-Armor & Post-Quantum Signatures**: Freezes learning on password, banking, wallet, and password-manager apps. Downloadable packs verify BLAKE3-512 / SHA-512 plus hybrid **Ed25519 + NIST FIPS 204 ML-DSA-65** signatures.
-- **What's New (`v1.5.80`, <= 500 chars)**:
-  > • 15 Asian & European offline keyboards (18 layouts, all opt-in): Japanese 12-key Flick & Kanji DP, Korean 2-Set swipe-up & Cheonjiin 10-key, Vietnamese Telex auto-restore & VNI, Myanmar/Khmer/Lao reordering, plus ES/FR/DE/PT/IT/RU layouts.
-  > • Dynamic language toggle with hold-and-slide 5-language quick capsule and separate Trad/Simp entries.
-  > • App UI localized into 19 languages with automatic system detection and contrast/composer fixes.
+- **What's New (`v1.5.81`, <= 500 chars)**:
+  > • 19-language App UI with automatic system locale detection and a top-level quick-guide shortcut.
+  > • Fixed Japanese 12-key `[123]` cross-flick key placement to match all 24 layouts.
+  > • Atomic non-blocking i18n loading, WCAG AA high-contrast language picker, and race-free preference saves before recreating settings, alongside 15 Asian & European offline keyboards.
 
 ---
 
@@ -142,10 +142,10 @@
   > **【金融級暗号化と耐量子デュアル署名】**
   > • **SQLCipher AES-256 個人辞書**：最大10,000語登録、`kw-dict-v1` CSV/TSV/JSON・Rime・Gboard ZIP・Apple plist からの平文インポート対応。バックアップは Argon2id + XChaCha20-Poly1305 で暗号化。
   > • **自動保護＆耐量子検証**：パスワード・銀行・決済アプリでは学習を自動停止。追加パックは BLAKE3-512 / SHA-512 と **Ed25519 + NIST FIPS 204 ML-DSA-65** で二重検証します。
-- **What's New（`v1.5.80`、500 文字以内）**：
-  > • アジア・欧州15言語（18配列・初期OFF）を追加：日本語12キーフリック＆多文節漢字変換、韓国語天地人10キー＆上フリック濃音、ベトナム語Telex/VNI、東南アジア音節正規化、欧州6言語（西/仏AZERTY/独QWERTZ/葡/伊/露）。
-  > • 3言語以上で動的切替キーと長押し5言語スライドバーに対応。繁體／簡体を独立分離。
-  > • アプリUIを19言語に対応し、表示コントラストと組字動作を改善。
+- **What's New（`v1.5.81`、500 文字以内）**：
+  > • アプリUIを19言語に対応（端末設定の自動判定＆クイックガイドから即アクセス可能）。
+  > • 日本語12キーフリック盤の `[123]` クロスフリック配置を修正し、全24配列と統一。
+  > • 言語選択ダイアログの高コントラスト化・非同期i18n読み込み・設定保存競合防止を強化（アジア・欧州15言語／18配列対応）。
 
 ---
 
@@ -169,10 +169,10 @@
   > **【금고급 암호화 & 양자내성 이중 서명】**
   > • **SQLCipher AES-256 개인 사전**: 최대 10,000단어 등록, `kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist 가져오기 지원. 백업 파일(`.keyboardwanderbak`)은 Argon2id + XChaCha20-Poly1305로 암호화됩니다.
   > • **자동 보안 모드 & 양자내성 검증**: 비밀번호·은행·결제 앱에서 학습 자동 중단. 모든 다운로드 팩은 BLAKE3-512 / SHA-512 및 **Ed25519 + NIST FIPS 204 ML-DSA-65** 이중 서명을 검증합니다.
-- **What's New (`v1.5.80`, 500자 이내)**:
-  > • 아시아·유럽 15개국 오프라인 키보드(18개 배열, 기본 꺼짐) 추가: 일본어 12키 플릭, 한국어 두벌식 상향 쌍자음·천지인 10키, 베트남어 Telex/VNI, 동남아 음절 정렬 및 유럽 6개국(ES/FR/DE/PT/IT/RU).
-  > • 3개 언어 이상 시 동적 전환 키와 길게 눌러 슬라이드하는 5언어 캡슐 지원, 번체/간체 분리.
-  > • 앱 UI 19개 언어 지원 및 대비·조합기 품질 개선.
+- **What's New (`v1.5.81`, 500자 이내)**:
+  > • 시스템 언어를 자동 감지하는 19개 언어 앱 UI 및 빠른 안내 바로가기 추가.
+  > • 일본어 12키 플릭 배열의 `[123]` 위치를 전체 24개 배열 규칙에 맞게 수정.
+  > • 언어 선택 창 WCAG 고대비 개선, 비동기 i18n 로딩 및 설정 저장 안정성 강화(아시아·유럽 15개국 오프라인 키보드 포함).
 
 ---
 
@@ -196,10 +196,10 @@
   > **【Mã hóa cấp ngân hàng & Chữ ký kép hậu lượng tử】**
   > • **Từ điển SQLCipher AES-256**: Tối đa 10.000 từ tùy chỉnh, nhập văn bản thuần `kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist. Sao lưu `.keyboardwanderbak` mã hóa Argon2id + XChaCha20-Poly1305.
   > • **Giáp tự động & Xác minh hậu lượng tử**: Tự tạm dừng học từ trong ô mật khẩu/ngân hàng/ví điện tử. Mọi gói tải về đều kiểm tra BLAKE3-512 / SHA-512 và chữ ký lai **Ed25519 + NIST FIPS 204 ML-DSA-65**.
-- **What's New (`v1.5.80`, ≤ 500 ký tự)**:
-  > • Thêm 15 bàn phím Á - Âu ngoại tuyến (18 bố cục, mặc định tắt): Tiếng Việt Telex tự khôi phục & VNI, tiếng Nhật 12 phím Flick, Hàn Cheonjiin 10 phím, chuẩn hóa Myanmar/Khmer/Lào và 6 bố cục châu Âu (ES/FR/DE/PT/IT/RU).
-  > • Phím chuyển ngôn ngữ động với thanh trượt nhanh 5 ngôn ngữ và tách riêng Phồn/Giản.
-  > • Giao diện ứng dụng hỗ trợ 19 ngôn ngữ tự động theo hệ thống.
+- **What's New (`v1.5.81`, ≤ 500 ký tự)**:
+  > • Giao diện ứng dụng 19 ngôn ngữ tự động nhận diện theo hệ thống và lối tắt trong hướng dẫn nhanh.
+  > • Sửa vị trí phím `[123]` trên bàn phím Nhật 12 phím Flick cho đồng nhất với 24 bố cục.
+  > • Nâng cao độ tương phản hộp chọn ngôn ngữ, tải i18n bất đồng bộ ổn định và lưu cấu hình an toàn bên cạnh 15 bàn phím Á - Âu ngoại tuyến.
 
 ---
 
@@ -223,10 +223,10 @@
   > **【การเข้ารหัสระดับธนาคาร & ลายเซ็นคู่ต้านทานควอนตัม】**
   > • **พจนานุกรม SQLCipher AES-256**: บันทึกคำเองได้สูงสุด 10,000 คำ นำเข้าไฟล์ข้อความธรรมดา `kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP และ Apple plist ได้ สำรองข้อมูล `.keyboardwanderbak` เข้ารหัส Argon2id + XChaCha20-Poly1305
   > • **เกราะอัตโนมัติ & ตรวจลายเซ็นควอนตัม**: หยุดเรียนรู้คำอัตโนมัติในช่องรหัสผ่าน ธนาคาร และวอลเล็ต แพ็กเสริมทุกชุดตรวจสอบ BLAKE3-512 / SHA-512 และลายเซ็นผสม **Ed25519 + NIST FIPS 204 ML-DSA-65**
-- **What's New (`v1.5.80`, ไม่เกิน 500 ตัวอักษร)**:
-  > • เพิ่มคีย์บอร์ดออฟไลน์ 15 ภาษาเอเชียและยุโรป (18 เลย์เอาต์ ปิดเป็นค่าเริ่มต้น): ไทยเกษมณี ญี่ปุ่น 12 ปุ่ม Flick เกาหลี Cheonjiin เวียดนาม Telex/VNI จัดเรียงอักษรเมียนมา/เขมร/ลาว และ 6 ภาษายุโรป (ES/FR/DE/PT/IT/RU)
-  > • ปุ่มสลับภาษาแบบไดนามิกพร้อมแถบเลื่อนเลือกเร็ว 5 ภาษา และแยกจีนตัวเต็ม/ตัวย่อ
-  > • รองรับ UI 19 ภาษาอัตโนมัติตามระบบ พร้อมปรับปรุงคอนทราสต์และความแม่นยำ
+- **What's New (`v1.5.81`, ไม่เกิน 500 ตัวอักษร)**:
+  > • UI แอป 19 ภาษาตรวจจับภาษาตามระบบอัตโนมัติ พร้อมทางลัดในคู่มือด่วน
+  > • แก้ตำแหน่งปุ่ม `[123]` บนแป้นญี่ปุ่น 12 ปุ่ม Flick ให้ตรงกับทั้ง 24 เลย์เอาต์
+  > • เพิ่มคอนทราสต์ตัวเลือกภาษา โหลด i18n แบบไม่บล็อกหน้าจอ และบันทึกค่าอย่างเสถียร พร้อมคีย์บอร์ดออฟไลน์ 15 ภาษาเอเชียและยุโรป
 
 ---
 
@@ -250,10 +250,10 @@
   > **【Chiffrement bancaire & double signature post-quantique】**
   > • **Dictionnaire SQLCipher AES-256** : Jusqu’à 10 000 mots personnalisés et import texte brut `kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP et Apple plist. Sauvegarde `.keyboardwanderbak` chiffrée en Argon2id + XChaCha20-Poly1305.
   > • **Bouclier auto & signatures post-quantiques** : Apprentissage figé dans les champs mot de passe, banques et portefeuilles. Paquets vérifiés par BLAKE3-512 / SHA-512 et signature hybride **Ed25519 + NIST FIPS 204 ML-DSA-65**.
-- **What's New (`v1.5.80`, ≤ 500 caractères)** :
-  > • Ajout de 15 claviers hors ligne Asie & Europe (18 dispositions, désactivés par défaut) : AZERTY français, ES/DE/PT/IT/RU, Japonais 12 touches Flick, Coréen Cheonjiin, Vietnamien Telex/VNI et réorganisation birmane/khmère/lao.
-  > • Touche de langue dynamique avec glissement rapide 5 langues et séparation Trad/Simp.
-  > • Interface traduite en 19 langues avec détection système automatique et améliorations de contraste.
+- **What's New (`v1.5.81`, ≤ 500 caractères)** :
+  > • Interface en 19 langues avec détection automatique du système et raccourci dans le guide rapide.
+  > • Correction du placement de la touche `[123]` sur le clavier japonais 12 touches Flick (aligné sur les 24 dispositions).
+  > • Contraste WCAG AA du sélecteur de langue, chargement i18n non bloquant et sauvegarde sécurisée, en plus des 15 claviers hors ligne Asie & Europe.
 
 ---
 

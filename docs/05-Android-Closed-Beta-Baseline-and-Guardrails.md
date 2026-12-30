@@ -1,7 +1,7 @@
 # Android 封測期工程基線、版本矩陣、架構內購與防回歸百科
 
 > **文件定位**：本文件為 **鍵盤漫遊（Keyboard-Wander）** 在 **Android Google Play 封閉測試（Closed Testing）** 階段的單一完整參考手冊，涵蓋版本號與依賴矩陣、三行程架構、跨行程契約與 Play Billing 內購（加購／自願贊助）規格、資料資產清冊、已實作功能、工程與資安紅線、專案進度漂移，以及歷史已修 Bug、系統衝突與防復發守則。
-> **使用原則**：凡未來提交任何新功能、修改建置／依賴／IPC／UI，或進行除錯時，必先參照本文件與 [AGENTS.md](../AGENTS.md)，嚴防重複踩雷或破壞物理隔離紅線。（現行基線：`v1.5.80 / versionCode 159 / Prefs schema 34`，已開啟 `kw.multilingual=true` 整合 M0–M4 **15 國亞歐語系 · 18 種版面**離線鍵盤＋Google `Mozc` `FKDICT01 kind=7` 詞庫＋5 語長按滑選快選膠囊，含 `ABI v7` / `EncryptedUserDb v3` / 9 層統一權重 `CompositeLanguageModel` / 純文字外部個人字典匯入 [07-External-Dictionary-Format-Spec.md](./07-External-Dictionary-Format-Spec.md) / 新手引導卡片精靈 [09-Post-Install-Onboarding-Card-Wizard.md](./09-Post-Install-Onboarding-Card-Wizard.md) / 光學字心與分排觸控補償 [10-Dev-Touch-Lab-and-Ergonomic-Touch-Bias.md](./10-Dev-Touch-Lab-and-Ergonomic-Touch-Bias.md)，Phase 1–3D 強化詳見 [06-System-Hardening-Architecture-and-Progress.md](./06-System-Hardening-Architecture-and-Progress.md)）
+> **使用原則**：凡未來提交任何新功能、修改建置／依賴／IPC／UI，或進行除錯時，必先參照本文件與 [AGENTS.md](../AGENTS.md)，嚴防重複踩雷或破壞物理隔離紅線。（現行基線：`v1.5.81 / versionCode 160 / Prefs schema 35`，已開啟 `kw.multilingual=true` 整合 M0–M4 **15 國亞歐語系 · 18 種版面**離線鍵盤＋**19 國 App 介面**自動跟隨系統語言＋Google `Mozc` `FKDICT01 kind=7` 詞庫＋5 語長按滑選快選膠囊＋**8 語系商店頁與宣傳圖包**，含 `ABI v7` / `EncryptedUserDb v3` / 9 層統一權重 `CompositeLanguageModel` / 純文字外部個人字典匯入 [07-External-Dictionary-Format-Spec.md](./07-External-Dictionary-Format-Spec.md) / 新手引導卡片精靈 [09-Post-Install-Onboarding-Card-Wizard.md](./09-Post-Install-Onboarding-Card-Wizard.md) / 光學字心與分排觸控補償 [10-Dev-Touch-Lab-and-Ergonomic-Touch-Bias.md](./10-Dev-Touch-Lab-and-Ergonomic-Touch-Bias.md)，Phase 1–3D 強化詳見 [06-System-Hardening-Architecture-and-Progress.md](./06-System-Hardening-Architecture-and-Progress.md)）
 
 ---
 
@@ -10,11 +10,11 @@
 | 項目 | 現行封測基線值 |
 | :--- | :--- |
 | **適用階段** | Android Google Play 封閉測試（Closed Testing Baseline） |
-| **快照日期** | `2026-12-30` |
-| **Git 基準版本** | `v1.5.80 / 159`（`v1.4.21 / 78` 以後之 Phase 1–3D 系統強化與審查修復見 [06-System-Hardening-Architecture-and-Progress.md](./06-System-Hardening-Architecture-and-Progress.md)） |
+| **快照日期** | `2026-12-31` |
+| **Git 基準版本** | `v1.5.81 / 160`（`v1.4.21 / 78` 以後之 Phase 1–3D 系統強化與審查修復見 [06-System-Hardening-Architecture-and-Progress.md](./06-System-Hardening-Architecture-and-Progress.md)） |
 | **套件識別碼（永久鎖定）** | `com.keyboardwander.ime` |
-| **現行版號** | `versionName = "1.5.80"` ／ `versionCode = 159` |
-| **Store Listing 應用程式名稱** | 繁中 `鍵盤漫遊 Keyboard-Wander 隱私輸入法`｜英文 `Keyboard-Wander` |
+| **現行版號** | `versionName = "1.5.81"` ／ `versionCode = 160` |
+| **Store Listing 應用程式名稱** | 繁中 `鍵盤漫遊 Keyboard-Wander 注音輸入法`｜英文 `Keyboard-Wander Keyboard`（共 8 語系商店頁與圖包） |
 | **Store 類別與分級** | 工具（Tools）｜普遍級（Everyone / IARC 3+） |
 | **官網與更新總機** | `https://keyboardwander.kiliancraft.com`（隱私 `/privacy`、條款 `/terms`、聯絡 `/#contact`、更新清單 `/manifest.json`） |
 | **單人維運後台（Zero Trust）** | `https://keyboardwander-admin.kiliancraft.com`（`ACCESS_TEAM_DOMAIN = otter-labs.cloudflareaccess.com`、`ACCESS_AUD = 7e1f6d90660cf9555972533613a344818e32d16e42dd44b792dbd16d59279b95`） |
@@ -27,7 +27,7 @@
 | :--- | :--- | :--- | :--- |
 | **早期開發期** | `FongKey` | `com.fongkey.ime` / `.fongkeybak` | `v0.6.0`（`5380a21`）～ `v1.3.0-android-release-ready`（`c704de7`） |
 | **過渡更名期** | `FengKey`（風之鍵盤） | `com.fengkey.ime` / `feng543-workshop.com` | `v1.3.0-fengkey-launch`（`2b89f09`） |
-| **現行永久鎖定** | **`Keyboard-Wander`（鍵盤漫遊）** | **`com.keyboardwander.ime`** / **`.keyboardwanderbak`** / **`keyboardwander.kiliancraft.com`** | `43373b0` 起至今 **`v1.5.80 (159)`** |
+| **現行永久鎖定** | **`Keyboard-Wander`（鍵盤漫遊）** | **`com.keyboardwander.ime`** / **`.keyboardwanderbak`** / **`keyboardwander.kiliancraft.com`** | `43373b0` 起至今 **`v1.5.81 (160)`** |
 
 ---
 
@@ -79,7 +79,7 @@
 | :--- | :--- | :---: | :--- |
 | **C Engine ABI** | [keyboard_wander_core.h](../core-engine/include/keyboard_wander_core.h) | **`FK_ABI_VERSION = 7`** | 結構體大小與版本雙重校驗；`v2` V1.1 分段改詞、`v3` `TopicPack`/`DictPatch`/`get_nbest`、`v4` `NgramTable` (`kind=6`) 雙風格 Bigram DP、`v5`（Phase 3）新增 `fk_engine_remove_user_boost` 單筆忘記學習權重、`v6`（Phase 3C）新增 `fk_metrics_t.ngram_hit_rate_permille`、`v7`（`v1.5.3`）新增 `fk_engine_set_user_phrases` / `fk_engine_clear_user_phrases` 加密來源記憶體個人詞庫。 |
 | **零拷貝二進位詞庫** | [fkdict_reader.hpp](../core-engine/src/fkdict_reader.hpp) | **`format_version = 1`** | Magic `FKDICT01`、固定 `64 bytes` 標頭、`kind = 1`（Shorthand）/ `2`（SymSpellEn）/ `3`（Pinyin）/ `4`（TopicPack）/ `5`（DictPatch）/ `6`（NgramTable）/ `7`（JaKanjiDict）。 |
-| **跨行程偏好設定** | [KeyboardWanderPrefs.kt](../android-app/ipc-contract/src/main/java/com/keyboardwander/ipc/KeyboardWanderPrefs.kt) | **`CURRENT_SCHEMA_VERSION = 33`** | 遷移實碼：`schema < 15` 涵蓋防殼留白、口語標點、每 App 記憶與縫隙感測；`schema 16..33` 依序演進：移除 `keyHitInsetPercent` 改以物理 `keyGapDp`/`rowGapDp` 與縫隙感測取代、離線語音整併為中階（`X-ASR`）／旗艦（`Qwen3-ASR`）雙檔、新增語音退格糾錯自動學習、26 套 WCAG 深淺主題、單手／浮動三模式獨立調整、長按 4 區膠囊與雙向滑動、36 點空間觸控偏置校正（`±6.0 dp`）、預設 `bottomOffsetDp = 0 dp`、光學字心與分排垂直偏移補償＋大千 41 合法下一鍵邊界重力、手寫筆畫預設主題亮色 10 色色塊、`v30` 英文鍵盤預設統一 WYSIWYG「右上大小寫上滑／右下符號下滑」、`v31` 像素動畫預設由常駐 `-1` 遷移為播完停 1 秒自動關閉（`0`）、`v32` 一般使用者預設開啟內建 40 款安全點陣動畫（獨立 25% 機率）並與 `pixelBoardPushEnabled`（預設關閉）分離、`v33`（`v1.5.78` 合併 `main` 並開啟 `kw.multilingual=true`，預設 0 勾選零干擾）新增預設空字串 `enabledExtLangsCsv`／`activeExtLang`。 |
+| **跨行程偏好設定** | [KeyboardWanderPrefs.kt](../android-app/ipc-contract/src/main/java/com/keyboardwander/ipc/KeyboardWanderPrefs.kt) | **`CURRENT_SCHEMA_VERSION = 35`** | 遷移實碼：`schema < 15` 涵蓋防殼留白、口語標點、每 App 記憶與縫隙感測；`schema 16..35` 依序演進：移除 `keyHitInsetPercent` 改以物理 `keyGapDp`/`rowGapDp` 與縫隙感測取代、離線語音整併為中階（`X-ASR`）／旗艦（`Qwen3-ASR`）雙檔、新增語音退格糾錯自動學習、26 套 WCAG 深淺主題、單手／浮動三模式獨立調整、長按 4 區膠囊與雙向滑動、36 點空間觸控偏置校正（`±6.0 dp`）、預設 `bottomOffsetDp = 0 dp`、光學字心與分排垂直偏移補償＋大千 41 合法下一鍵邊界重力、手寫筆畫預設主題亮色 10 色色塊、`v30` 英文鍵盤預設統一 WYSIWYG「右上大小寫上滑／右下符號下滑」、`v31` 像素動畫預設由常駐 `-1` 遷移為播完停 1 秒自動關閉（`0`）、`v32` 一般使用者預設開啟內建安全點陣動畫（獨立 25% 機率）並與 `pixelBoardPushEnabled`（預設關閉）分離、`v33`（`v1.5.78` 開啟 `kw.multilingual=true`，預設 0 勾選零干擾）新增 `enabledExtLangsCsv`／`activeExtLang`、`v34`（`v1.5.80`）新增 `quickLangCapsuleCsv`（預設 `zh_tw,zh_cn,en`，上限 5 語）、`v35`（`v1.5.81`）新增 `appUiLanguage`（19 國 App 介面，自動跟隨系統語言）。 |
 | **語音 IPC 協定** | [VoiceContract.kt](../android-app/ipc-contract/src/main/java/com/keyboardwander/ipc/VoiceContract.kt) | **`PROTOCOL_VERSION = 4`** | 狀態 `0..5`（含手動 `4` 與靜默超時 `5`）、Phase `0/1`、錯誤碼 `1..5`、計量間隔 `45ms`/`40ms`、倒數窗 `3,500ms`。 |
 | **加密換機備份** | [KeyboardWanderBackupCodec.kt](../android-app/ipc-contract/src/main/java/com/keyboardwander/ipc/KeyboardWanderBackupCodec.kt) | **`SCHEMA_VERSION = 1`** | `.keyboardwanderbak`：56B `FKBAK01` AAD + Argon2id + XChaCha20-Poly1305 + 16B MAC，固定額外開銷 `FK_BACKUP_OVERHEAD_BYTES = 72`。 |
 | **個人加密資料庫** | [EncryptedUserDb.kt](../android-app/ipc-contract/src/main/java/com/keyboardwander/ipc/EncryptedUserDb.kt) | **`SCHEMA_VERSION = 3`** | `fk_user.db`（AES-256）；核心 `InMemoryUserDb.kMaxEntries = 8,192`（Phase 3 提升並支援單筆忘記）、`500` 筆快捷（trigger ≤ 32、expansion ≤ 512）；`v3`（`v1.5.3`）新增 `user_phrase` 資料表（上限 `MAX_USER_PHRASES = 10,000`、`MAX_USER_PHRASES_UTF8_BYTES = 1,900,000`）與外部純文字字典匯入轉接器（詳見 [07-External-Dictionary-Format-Spec.md](./07-External-Dictionary-Format-Spec.md)）。 |
@@ -139,6 +139,7 @@
 | **9 國亞洲語系離線鍵盤＋Mozc 日文詞庫＋安全點陣 9 語關鍵字** | `157` | `1.5.78` | 合併 `feat/asian-multilingual-stage1`（M0–M3）並開啟 `kw.multilingual=true`（預設 0 勾選零干擾）：新增零依賴純 Kotlin `:multilingual` 模組（日文羅馬字／韓文 2-Set／越南文 Telex／泰文 Kedmanee／印尼馬來／菲律賓／緬甸 Unicode／高棉 NiDA／寮文）、R2 雙簽 BSD-3-Clause Google `Mozc` `FKDICT01 kind=7`（`ja_mozc_v1.fkdict` `v2026123001`，依 `cost` 排序前綴補全）、M2+M3 雙軸 Code Review 修補（`26cc91f`：背景 `close()`、`markClosing()` 防洩漏、懶掛載、UTF-8 嚴格校驗、`storeLock`、L1 隔離、`AlertDialog` 移除確認），以及 `safe-v1 v1.4.0`（+360 組 9 語原生關鍵字）。 |
 | **雙軸審查修補：日文 `mmap` 熱卸載、去重重構與授權同步** | `158` | `1.5.79` | 完整落地 `v1.5.77..v1.5.78` 雙軸 Code Review 修補（`0ce12df`，`373 / 373 PASS`）：修復 `ExtModeBridge` 於非日文模式移除日文詞庫後未立即卸載舊 `mmap` 的熱重載缺陷、抽出 `ExtModeBridge.clearComposing()` 統一走 `CommitSink`、以 `ExtLayoutRequest` ＋ `ExtLayoutHelpers.fourRowDirect()` 重構 9 國版面、合併 `ManifestUpdater` 限額串流雙雜湊下載器；同步補齊 `web-site/terms.html` Google Mozc 完整授權聲明、`admin-console` `lang_pack (kind=7)` 清單格式與權威文件。 |
 | **M4 亞歐 15 國離線鍵盤＋5 語快選膠囊＋雙軸審查修復** | `159` | `1.5.80` | 落地 M4 亞洲 9 國在地手感升級（12 版面：日文有界 DP 長句漢字轉換＋12 鍵五十音四向滑動、韓文 2-Set 上滑緊音＋Samsung 天地人 10 鍵、越南文 Telex 自動還原＋VNI、緬／高棉／寮智慧重排）與歐洲 6 國零組字原生版面（西／法 AZERTY／德 QWERTZ／葡／義／俄 33 字母 ЙЦУКЕН，合計 **15 國 · 18 版面**，預設全關）；重構左下切換鍵動態顯示 `目前/下一個`、獨立分離 **繁中／簡中** 與長按滑選最多 5 語快選膠囊（`Prefs schema 34`），「帶我去」新增多國語言直達；整合 Thread `702af0cd` P1–P3 修復（`ExtModeBridge` FIFO 競態、`admin-console` `safety_tier` 白名單、`onFuseTripped` 記錄狀態）與 `v1.5.80` 雙軸 Code Review 全數修復（反轉 HUD 文字 WCAG 對比、快選膠囊窄幅縮放與命中帶防重疊、`KoreanCheonjiinComposer` Case 5、`MyanmarUnicodeComposer` 連續前置韻母、`LaoStandardComposer` Nikhahit 順序、`applyCurrentTheme` / 過期 `activeExtLangId`、TalkBack 與 `KwFeatureFlags` 對齊、後台 `lang_pack` `size_bytes` 驗證）。 |
+| **19 國 App 介面＋日文 12 鍵 `[123]` 修正＋8 語系商店頁** | `160` | `1.5.81` | 整合 `00e405b`、`4bef1ec` 與 `58b73da`：App 介面擴充至 **19 國語言**（`Prefs schema 35`，自動跟隨系統語言並內建 18 份 `app_*.json`，各 724 keys）、原子 `@Volatile State` `AppI18n`（非阻塞背景初始化、`onTrimMemory` 釋放快取、失敗重試）、語言選擇器 WCAG AA 高對比與 `flushPendingPrefsSave` 防競態重建；修復日文 12 鍵 `[123]` 跨鍵滑動配置（Row 4 Col 1）並補齊全 24 版面回歸測試；同步官網 19 語系與右下浮動地球 FAB、64 張 8 語系商店宣傳圖（`zh-tw / zh-cn / en / ja / ko / vi / th / fr`）與 `docs/04` 8 語系商店文案（台灣保留「注音輸入法」、他國僅「輸入法 / Keyboard」）。 |
 | **VAD 前滾動與CTC修正** | `72` | `1.4.15` | 恢復 `300 ms` pre-roll、移除 CTC 重複裁切並加速 Silero VAD 起音偵測（`5fed1c2`）。 |
 | **快取解耦與效能優化** | `73` | `1.4.16` | 快取已解鎖 DB／KeyStore／IPC 控制碼、解耦執行緒池、修復 `KeyFeedbackPlayer` 與 CTC 標點同音字（`cd4f0b1`）。 |
 | **VAD/ORT 執行緒調優** | `74` | `1.4.17` | 移除永久預覽黑名單、收緊 VAD 切塊、動態縮放 ORT 執行緒並將 `VoiceBarView` 限幀至 `30 FPS`（`df6d297`）。 |
