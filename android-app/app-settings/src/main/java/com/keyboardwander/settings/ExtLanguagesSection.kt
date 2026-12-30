@@ -1,6 +1,7 @@
 package com.keyboardwander.settings
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -41,9 +42,10 @@ internal class ExtLanguagesSection(
     private var currentPrefs: KeyboardWanderPrefs = initialPrefs
     private var jaPackStatusTv: TextView? = null
     private var jaCloudBtn: TextView? = null
+    private var jaImportBtn: TextView? = null
     private var jaRollbackBtn: TextView? = null
     private var jaRemoveBtn: TextView? = null
-    private var isCheckingCloud: Boolean = false
+    private var packOpBusy: Boolean = false
 
     private fun dp(v: Float): Int = AdvancedSectionUi.dp(activity, v)
 
@@ -162,36 +164,17 @@ internal class ExtLanguagesSection(
         jaCloudBtn = cloudBtn
 
         val importBtn = makeActionBtn("本機匯入 .fkdict", false) {
-            launchLocalImportPicker()
+            if (!packOpBusy) launchLocalImportPicker()
         }
+        jaImportBtn = importBtn
 
         val rollbackBtn = makeActionBtn("還原上一版", false) {
-            ioExecutor.execute {
-                val ok = OverlayPackStore.rollbackPack(activity.filesDir, OverlayPackStore.LANG_JA_KANJI_NAME)
-                postUi {
-                    SettingsFeedbackGuard.showToast(
-                        activity,
-                        if (ok) "已還原上一版日文漢字詞庫" else "尚無可還原的舊版詞庫",
-                        Toast.LENGTH_SHORT,
-                    )
-                    refreshPackStatus()
-                }
-            }
+            rollbackJaPack()
         }.apply { visibility = android.view.View.GONE }
         jaRollbackBtn = rollbackBtn
 
         val removeBtn = makeActionBtn("移除詞庫", false) {
-            ioExecutor.execute {
-                val ok = OverlayPackStore.removePack(activity.filesDir, OverlayPackStore.LANG_JA_KANJI_NAME)
-                postUi {
-                    SettingsFeedbackGuard.showToast(
-                        activity,
-                        if (ok) "已移除日文漢字詞庫（自動退回純假名模式）" else "移除失敗",
-                        Toast.LENGTH_SHORT,
-                    )
-                    refreshPackStatus()
-                }
-            }
+            confirmRemoveJaPack()
         }.apply { visibility = android.view.View.GONE }
         jaRemoveBtn = removeBtn
 
@@ -225,10 +208,75 @@ internal class ExtLanguagesSection(
         parent.addView(card)
     }
 
+    private fun setPackActionsEnabled(enabled: Boolean) {
+        jaCloudBtn?.isEnabled = enabled
+        jaImportBtn?.isEnabled = enabled
+        jaRollbackBtn?.isEnabled = enabled
+        jaRemoveBtn?.isEnabled = enabled
+    }
+
+    private fun rollbackJaPack() {
+        if (packOpBusy) return
+        packOpBusy = true
+        setPackActionsEnabled(false)
+        ioExecutor.execute {
+            try {
+                val ok = OverlayPackStore.rollbackPack(activity.filesDir, OverlayPackStore.LANG_JA_KANJI_NAME)
+                postUi {
+                    SettingsFeedbackGuard.showToast(
+                        activity,
+                        if (ok) "已還原上一版日文漢字詞庫" else "尚無可還原的舊版詞庫",
+                        Toast.LENGTH_SHORT,
+                    )
+                    refreshPackStatus()
+                }
+            } finally {
+                postUi {
+                    packOpBusy = false
+                    setPackActionsEnabled(true)
+                }
+            }
+        }
+    }
+
+    private fun confirmRemoveJaPack() {
+        if (packOpBusy || !isAlive()) return
+        SettingsFeedbackGuard.showDialog(activity) {
+            AlertDialog.Builder(activity)
+                .setTitle("移除日文漢字詞庫")
+                .setMessage("確定要移除已下載的 Google Mozc 日文漢字詞庫嗎？移除後將自動退回純平／片假名模式（可隨時重新下載）。")
+                .setPositiveButton("移除") { _, _ ->
+                    if (packOpBusy) return@setPositiveButton
+                    packOpBusy = true
+                    setPackActionsEnabled(false)
+                    ioExecutor.execute {
+                        try {
+                            val ok = OverlayPackStore.removePack(activity.filesDir, OverlayPackStore.LANG_JA_KANJI_NAME)
+                            postUi {
+                                SettingsFeedbackGuard.showToast(
+                                    activity,
+                                    if (ok) "已移除日文漢字詞庫（自動退回純假名模式）" else "移除失敗",
+                                    Toast.LENGTH_SHORT,
+                                )
+                                refreshPackStatus()
+                            }
+                        } finally {
+                            postUi {
+                                packOpBusy = false
+                                setPackActionsEnabled(true)
+                            }
+                        }
+                    }
+                }
+                .setNegativeButton("取消", null)
+                .create()
+        }
+    }
+
     private fun checkAndDownloadJaPack() {
-        if (isCheckingCloud) return
-        isCheckingCloud = true
-        jaCloudBtn?.isEnabled = false
+        if (packOpBusy) return
+        packOpBusy = true
+        setPackActionsEnabled(false)
         jaPackStatusTv?.text = "正在核驗 Ed25519 + ML-DSA-65 官方清單…"
         networkExecutor.execute {
             try {
@@ -284,8 +332,8 @@ internal class ExtLanguagesSection(
                 }
             } finally {
                 postUi {
-                    isCheckingCloud = false
-                    jaCloudBtn?.isEnabled = true
+                    packOpBusy = false
+                    setPackActionsEnabled(true)
                 }
             }
         }
@@ -309,6 +357,9 @@ internal class ExtLanguagesSection(
     }
 
     private fun importFromUri(uri: Uri) {
+        if (packOpBusy) return
+        packOpBusy = true
+        setPackActionsEnabled(false)
         ioExecutor.execute {
             val tmpFile = File(activity.cacheDir, "import_lang_${System.nanoTime()}.fkdict")
             try {
@@ -359,6 +410,7 @@ internal class ExtLanguagesSection(
                     licenseLabel = "Google Mozc / BSD-3-Clause（本機匯入）",
                     blake3Hex512 = blake3,
                     sha512Hex = sha512,
+                    preInspected = info,
                 )
                 postUi {
                     SettingsFeedbackGuard.showToast(activity, outcome.message, Toast.LENGTH_LONG)
@@ -374,6 +426,10 @@ internal class ExtLanguagesSection(
                 }
             } finally {
                 runCatching { tmpFile.delete() }
+                postUi {
+                    packOpBusy = false
+                    setPackActionsEnabled(true)
+                }
             }
         }
     }

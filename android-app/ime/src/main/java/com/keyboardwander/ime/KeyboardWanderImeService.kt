@@ -178,7 +178,7 @@ class KeyboardWanderImeService : InputMethodService() {
 
     private var mode: KeyboardMode = KeyboardMode.DAQIAN_41
     private var lastAlphaMode: KeyboardMode = KeyboardMode.DAQIAN_41
-    private var extModeBridge: ExtModeBridge? = null
+    @Volatile private var extModeBridge: ExtModeBridge? = null
     private var activeExtLangId: String = ""
     private var extLangFuseDisabledSession: Boolean = false
     private var extLangPickerScroll: HorizontalScrollView? = null
@@ -937,7 +937,10 @@ class KeyboardWanderImeService : InputMethodService() {
         }
         mountedTopicPackIds = nextIds
         mountedLangDicts = plan.langDicts
-        extModeBridge?.mountLangDicts(plan.langDicts)
+        extModeBridge?.let { b ->
+            val snap = plan.langDicts
+            ioExecutor.execute { b.mountLangDicts(snap) }
+        }
         if (allOk) {
             lastLoadedPacksStamp = stamp
         }
@@ -1292,6 +1295,10 @@ class KeyboardWanderImeService : InputMethodService() {
                     if (literal == "@") typedAtInCurrentField = true
                     val ic = currentInputConnection
                     if (ic != null && tryHandleSecretUnlockKey(literal, ic)) {
+                        return
+                    }
+                    if (mode == KeyboardMode.EXT_LANG) {
+                        ensureExtModeBridge().onLiteral(literal)
                         return
                     }
                     ic?.commitText(literal, 1)
@@ -3226,7 +3233,12 @@ class KeyboardWanderImeService : InputMethodService() {
             keyboardView.releaseResources()
         }
         mainHandler.removeCallbacksAndMessages(null)
-        extModeBridge?.close()
+        val bridgeToClose = extModeBridge
+        extModeBridge = null
+        bridgeToClose?.markClosing()
+        if (bridgeToClose != null) {
+            ioExecutor.execute { bridgeToClose.close() }
+        }
         engine?.close()
         engine = null
         dbExecutor.execute {

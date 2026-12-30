@@ -1,6 +1,8 @@
 package com.keyboardwander.ime
 
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.attribute.BasicFileAttributes
 
 /**
  * Pure, zero-network resolver for locally verified declarative overlay packs promoted into
@@ -81,19 +83,24 @@ internal object OverlayPackMountRegistry {
         return MountPlan(patch, ngram, topics, langDicts)
     }
 
+    private fun fileStamp(f: File): String = runCatching {
+        val attrs = Files.readAttributes(f.toPath(), BasicFileAttributes::class.java)
+        "${attrs.size()}:${attrs.lastModifiedTime().toMillis()}:${attrs.fileKey() ?: ""}"
+    }.getOrElse { "${f.length()}:${f.lastModified()}" }
+
     /** Lightweight stat-only fingerprint so :ime hot-reloads packs only when files change. */
     fun computeStamp(filesDir: File): String {
         val packsDir = File(filesDir, PACKS_DIR_REL)
         if (!packsDir.isDirectory) return ""
         val plan = resolveMountPlan(filesDir)
         val sb = StringBuilder()
-        plan.dictPatch?.let { sb.append("d:").append(it.name).append(':').append(it.length()).append(':').append(it.lastModified()).append(';') }
-        plan.ngramTable?.let { sb.append("n:").append(it.name).append(':').append(it.length()).append(':').append(it.lastModified()).append(';') }
+        plan.dictPatch?.let { sb.append("d:").append(it.name).append(':').append(fileStamp(it)).append(';') }
+        plan.ngramTable?.let { sb.append("n:").append(it.name).append(':').append(fileStamp(it)).append(';') }
         for ((id, f) in plan.topicPacks) {
-            sb.append("t:").append(id).append(':').append(f.length()).append(':').append(f.lastModified()).append(';')
+            sb.append("t:").append(id).append(':').append(fileStamp(f)).append(';')
         }
         for ((slot, f) in plan.langDicts) {
-            sb.append("l:").append(slot).append(':').append(f.length()).append(':').append(f.lastModified()).append(';')
+            sb.append("l:").append(slot).append(':').append(fileStamp(f)).append(';')
         }
         return sb.toString()
     }

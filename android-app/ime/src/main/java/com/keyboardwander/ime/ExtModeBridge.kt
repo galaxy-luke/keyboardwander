@@ -11,6 +11,8 @@ import com.keyboardwander.multilingual.JaKanjiMmapReader
 import com.keyboardwander.multilingual.LanguageRegistry
 import com.keyboardwander.multilingual.SpacePolicy
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.attribute.BasicFileAttributes
 import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicLong
 
@@ -50,6 +52,8 @@ class ExtModeBridge(
     private var activeCandidates: List<String> = emptyList()
     private val composeGeneration = AtomicLong(0L)
     @Volatile private var jaKanjiLookup: JaKanjiLookup? = null
+    @Volatile private var pendingLangDicts: Map<String, File> = emptyMap()
+    @Volatile private var closed: Boolean = false
     private var mountedJaPathStamp: String = ""
     private val dictLock = Any()
     private var fuseTripCount: Int = 0
@@ -57,20 +61,41 @@ class ExtModeBridge(
     val isSessionFuseDisabled: Boolean
         get() = fuseTripCount >= MAX_SESSION_FUSE_TRIPS
 
+    private fun readFileStamp(file: File): String = runCatching {
+        val attrs = Files.readAttributes(file.toPath(), BasicFileAttributes::class.java)
+        "${file.absolutePath}:${attrs.size()}:${attrs.lastModifiedTime().toMillis()}:${attrs.fileKey() ?: ""}"
+    }.getOrElse { "${file.absolutePath}:${file.length()}:${file.lastModified()}" }
+
+    fun markClosing() {
+        closed = true
+        composeGeneration.incrementAndGet()
+    }
+
     fun mountLangDicts(langDicts: Map<String, File>) {
+        if (closed) return
+        pendingLangDicts = langDicts
+        if (activeLangId != ExtLanguageId.JA_ROMAJI) {
+            // Lazy mount: keep non-Japanese external modes free of the JA Kanji mmap.
+            return
+        }
         val file = langDicts["ja_kanji"]
         val nextStamp = if (file != null && file.isFile) {
-            "${file.absolutePath}:${file.length()}:${file.lastModified()}"
+            readFileStamp(file)
         } else {
             ""
         }
         synchronized(dictLock) {
+            if (closed || activeLangId != ExtLanguageId.JA_ROMAJI) return
             if (nextStamp == mountedJaPathStamp) return
             val old = jaKanjiLookup
             val opened = if (file != null && nextStamp.isNotEmpty()) {
                 JaKanjiMmapReader.open(file)
             } else {
                 null
+            }
+            if (closed) {
+                opened?.close()
+                return
             }
             jaKanjiLookup = opened
             mountedJaPathStamp = if (file == null || opened != null) nextStamp else ""
@@ -88,11 +113,13 @@ class ExtModeBridge(
     }
 
     fun close() {
+        closed = true
+        composeGeneration.incrementAndGet()
         synchronized(dictLock) {
-            composeGeneration.incrementAndGet()
             val old = jaKanjiLookup
             jaKanjiLookup = null
             mountedJaPathStamp = ""
+            pendingLangDicts = emptyMap()
             old?.close()
         }
     }
@@ -109,6 +136,15 @@ class ExtModeBridge(
             syncComposingSnapshot("")
             activeCandidates = emptyList()
             sink.setCandidates(emptyList())
+            if (activeLangId == ExtLanguageId.JA_ROMAJI && !closed && pendingLangDicts.isNotEmpty()) {
+                val snap = pendingLangDicts
+                val exec = lookupExecutor
+                if (exec != null) {
+                    exec.execute { mountLangDicts(snap) }
+                } else {
+                    mountLangDicts(snap)
+                }
+            }
             profile != null
         }
     }

@@ -632,8 +632,8 @@ class AdvancedSettingsSection(
             addCollapsibleCategory(
                 id = "ext_languages",
                 icon = SettingsIcon.KEYBOARD,
-                title = "多國語言鍵盤（日／韓／越／泰）",
-                subtitle = "零聯網內建演算法 · 勾選後短按 [中/En] 輪換、長按直選",
+                title = "多國語言鍵盤（9 國亞洲語系）",
+                subtitle = "日／韓／越／泰／印馬／菲／緬／高棉／寮 · 勾選後短按 [中/En] 輪換、長按直選",
                 defaultExpanded = false,
             ) { body ->
                 extLanguagesSection = ExtLanguagesSection(

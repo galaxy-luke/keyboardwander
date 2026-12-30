@@ -128,6 +128,10 @@ class OverlayPacksSection(
         if (!::packListContainer.isInitialized) return
         ioExecutor.execute {
             val packs = OverlayPackStore.listInstalledPacks(activity.filesDir)
+                .filterNot {
+                    it.kind == OverlayPackStore.KIND_JA_KANJI ||
+                        it.targetName.startsWith("lang_")
+                }
             activity.runOnUiThread {
                 if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                 renderPacks(packs)
@@ -323,6 +327,19 @@ class OverlayPacksSection(
                     return@execute
                 }
                 val info = (inspected as OverlayPackStore.InspectResult.Valid).info
+                if (info.kind == OverlayPackStore.KIND_JA_KANJI) {
+                    tmpFile.delete()
+                    activity.runOnUiThread {
+                        if (!activity.isFinishing && !activity.isDestroyed) {
+                            SettingsFeedbackGuard.showToast(
+                                activity,
+                                "日文漢字詞庫請至「多國語言鍵盤」分類管理",
+                                Toast.LENGTH_LONG,
+                            )
+                        }
+                    }
+                    return@execute
+                }
                 val blake3Hex = runCatching { NativeCrypto.blake3File512(tmpFile.absolutePath).orEmpty() }.getOrDefault("")
                 val sha512Hex = runCatching { NativeCrypto.sha512File(tmpFile.absolutePath).orEmpty() }.getOrDefault("")
                 activity.runOnUiThread {

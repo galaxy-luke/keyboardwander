@@ -30,6 +30,7 @@ object FilipinoLayout {
                 base.copy(
                     subLabel = enye,
                     flickUpLiteral = enye,
+                    flickDownLiteral = enye,
                     longPressFallback = enye,
                     longPressOptions = listOf(enye, defaultSym),
                 )

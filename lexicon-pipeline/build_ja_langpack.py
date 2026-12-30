@@ -167,6 +167,14 @@ def build_ja_fkdict_bytes(entries: list[tuple[str, str, int]], min_abi_version: 
     payload.extend(b"\x00" * (sp_off - (t1_off + len(table1_buf))))
     payload.extend(strpool)
 
+    if len(sorted_readings) > 2_000_000:
+        raise ValueError(f"Reading count exceeds 2,000,000 limit: {len(sorted_readings)}")
+    if entry_cursor > 2_000_000:
+        raise ValueError(f"Surface entry count exceeds 2,000,000 limit: {entry_cursor}")
+    total_bytes = 64 + len(payload)
+    if total_bytes > 32 * 1024 * 1024:
+        raise ValueError(f"Compiled ja_kanji FKDICT exceeds 32 MiB limit: {total_bytes} bytes")
+
     digest8 = hashlib.sha256(payload).digest()[:8]
     header = struct.pack(
         HEADER_FMT,

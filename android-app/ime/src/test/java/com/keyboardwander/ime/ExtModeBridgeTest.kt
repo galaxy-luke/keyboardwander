@@ -381,6 +381,33 @@ class ExtModeBridgeTest {
     }
 
     @Test
+    fun mountLangDicts_lazyOpensOnlyForJapaneseAndBlocksAfterMarkClosing() {
+        val dir = java.nio.file.Files.createTempDirectory("kw_bridge_lazy").toFile()
+        try {
+            val bad = java.io.File(dir, "lang_ja_kanji.fkdict").apply { writeBytes(ByteArray(128) { 0x42 }) }
+            val sink = FakeSink()
+            val bridge = ExtModeBridge(
+                sink = sink,
+                lookupExecutor = java.util.concurrent.Executor { it.run() },
+                postToMain = { it.run() },
+            )
+            // Selecting Korean should not eagerly trigger Japanese kanji lookup
+            bridge.selectLanguage(ExtLanguageId.KO_2SET)
+            bridge.mountLangDicts(mapOf("ja_kanji" to bad))
+            bridge.onChar('ㅎ'.code, false)
+            assertEquals(emptyList<String>(), sink.lastCandidates)
+
+            // Mark closing prevents future mountLangDicts from opening files
+            bridge.markClosing()
+            bridge.selectLanguage(ExtLanguageId.JA_ROMAJI)
+            bridge.mountLangDicts(mapOf("ja_kanji" to bad))
+            bridge.close()
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun mountLangDicts_corruptFileDegradesGracefullyToKanaOnly() {
         val dir = java.nio.file.Files.createTempDirectory("kw_bridge_corrupt").toFile()
         try {

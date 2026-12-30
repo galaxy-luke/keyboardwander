@@ -135,6 +135,20 @@ class JaKanjiMmapReaderTest {
     }
 
     @Test
+    fun open_rejectsCorruptUtf8InStrpool() {
+        val dir = Files.createTempDirectory("kw_ja_bad_utf8").toFile()
+        try {
+            val bytes = buildDictBytes(sampleEntries).copyOf()
+            val spOff = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).getInt(48)
+            bytes[spOff] = 0xFF.toByte()
+            val badFile = File(dir, "bad_utf8.fkdict").apply { writeBytes(bytes) }
+            assertNull(JaKanjiMmapReader.open(badFile))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun open_rejectsBadMagicKindAbiAndBounds() {
         val dir = Files.createTempDirectory("kw_ja_bad").toFile()
         try {

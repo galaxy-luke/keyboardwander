@@ -575,6 +575,7 @@ object ManifestUpdater {
         val expectedB3 = normalizedHex128(entry.blake3Hex512) ?: return null
         val tmp = File(context.cacheDir, "kw_lang_dl_${Process.myPid()}_${System.nanoTime()}.fkdict")
         var conn: HttpURLConnection? = null
+        var keepTmp = false
         return try {
             conn = (URL(entry.downloadUrl).openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = false
@@ -583,11 +584,11 @@ object ManifestUpdater {
                 requestMethod = "GET"
             }
             if (conn.responseCode !in 200..299) {
-                tmp.delete()
                 return null
             }
             var total = 0L
             val buf = ByteArray(64 * 1024)
+            var overflowed = false
             FileOutputStream(tmp).use { fos ->
                 conn.inputStream.use { ins ->
                     while (true) {
@@ -595,30 +596,29 @@ object ManifestUpdater {
                         if (n <= 0) break
                         total += n
                         if (total > MAX_LANG_PACK_BYTES || total > entry.sizeBytes) {
-                            tmp.delete()
-                            return null
+                            overflowed = true
+                            break
                         }
                         fos.write(buf, 0, n)
                     }
                 }
-                fos.flush()
+                if (!overflowed) fos.flush()
             }
-            if (total != entry.sizeBytes) {
-                tmp.delete()
+            if (overflowed || total != entry.sizeBytes) {
                 return null
             }
             val actualSha = NativeCrypto.sha512File(tmp.absolutePath)?.lowercase()
             val actualB3 = NativeCrypto.blake3File512(tmp.absolutePath)?.lowercase()
             if (actualSha != expectedSha || actualB3 != expectedB3) {
-                tmp.delete()
                 return null
             }
+            keepTmp = true
             tmp
         } catch (_: Throwable) {
-            runCatching { tmp.delete() }
             null
         } finally {
             runCatching { conn?.disconnect() }
+            if (!keepTmp) runCatching { tmp.delete() }
         }
     }
 }

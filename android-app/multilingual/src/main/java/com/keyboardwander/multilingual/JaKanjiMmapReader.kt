@@ -246,6 +246,10 @@ class JaKanjiMmapReader private constructor(
                         return null
                     }
                 }
+                if (!isValidUtf8Slice(mapped, spOff.toInt(), spSize.toInt())) {
+                    closeQuietly(channel, raf)
+                    return null
+                }
 
                 JaKanjiMmapReader(
                     raf = raf,
@@ -262,6 +266,44 @@ class JaKanjiMmapReader private constructor(
                 closeQuietly(channel, raf)
                 null
             }
+        }
+
+        private fun isValidUtf8Slice(buf: ByteBuffer, offset: Int, length: Int): Boolean {
+            var i = offset
+            val end = offset + length
+            while (i < end) {
+                val b0 = buf.get(i).toInt() and 0xFF
+                when {
+                    b0 <= 0x7F -> i += 1
+                    b0 in 0xC2..0xDF -> {
+                        if (i + 1 >= end) return false
+                        val b1 = buf.get(i + 1).toInt() and 0xFF
+                        if ((b1 and 0xC0) != 0x80) return false
+                        i += 2
+                    }
+                    b0 in 0xE0..0xEF -> {
+                        if (i + 2 >= end) return false
+                        val b1 = buf.get(i + 1).toInt() and 0xFF
+                        val b2 = buf.get(i + 2).toInt() and 0xFF
+                        if ((b1 and 0xC0) != 0x80 || (b2 and 0xC0) != 0x80) return false
+                        if (b0 == 0xE0 && b1 < 0xA0) return false // overlong
+                        if (b0 == 0xED && b1 >= 0xA0) return false // UTF-16 surrogate
+                        i += 3
+                    }
+                    b0 in 0xF0..0xF4 -> {
+                        if (i + 3 >= end) return false
+                        val b1 = buf.get(i + 1).toInt() and 0xFF
+                        val b2 = buf.get(i + 2).toInt() and 0xFF
+                        val b3 = buf.get(i + 3).toInt() and 0xFF
+                        if ((b1 and 0xC0) != 0x80 || (b2 and 0xC0) != 0x80 || (b3 and 0xC0) != 0x80) return false
+                        if (b0 == 0xF0 && b1 < 0x90) return false // overlong
+                        if (b0 == 0xF4 && b1 >= 0x90) return false // > U+10FFFF
+                        i += 4
+                    }
+                    else -> return false
+                }
+            }
+            return true
         }
 
         private fun closeQuietly(channel: FileChannel?, raf: RandomAccessFile?) {
