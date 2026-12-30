@@ -101,19 +101,15 @@ internal object ExtLayoutHelpers {
     }
 
     fun qwertyRows(
-        shiftState: ExtShiftState,
-        withNumberRow: Boolean,
+        req: ExtLayoutRequest,
         keyBadge: String,
         spaceLabel: String,
         commaLabel: String,
         periodLabel: String,
-        showGlobeKey: Boolean,
-        enterLabel: String,
-        enterSubLabel: String,
         keyCustomizer: ((ch: Char, defaultSym: String, base: ExtKeyCell) -> ExtKeyCell)? = null,
     ): List<List<ExtKeyCell>> {
-        val uppercase = shiftState != ExtShiftState.OFF
-        val row1Flicks = if (withNumberRow) "%^~|[]<>{}" else "1234567890"
+        val uppercase = req.shiftState != ExtShiftState.OFF
+        val row1Flicks = if (req.withNumberRow) "%^~|[]<>{}" else "1234567890"
         val row2Flicks = "@#&*-+=()"
         val row3Flicks = "_\$\"':;/"
 
@@ -133,15 +129,15 @@ internal object ExtLayoutHelpers {
         }
 
         val rows = ArrayList<List<ExtKeyCell>>(5)
-        if (withNumberRow) rows.add(numberRow())
+        if (req.withNumberRow) rows.add(numberRow())
         rows.add("qwertyuiop".mapIndexed { i, ch -> qCell(ch, row1Flicks[i].toString()) })
         rows.add("asdfghjkl".mapIndexed { i, ch -> qCell(ch, row2Flicks[i].toString()) })
         rows.add(
             buildList {
                 add(
                     ExtKeyCell(
-                        label = shiftLabel(shiftState),
-                        subLabel = shiftSubLabel(shiftState),
+                        label = shiftLabel(req.shiftState),
+                        subLabel = shiftSubLabel(req.shiftState),
                         kind = ExtKeyKind.SHIFT,
                         weight = 1.50f,
                         isFunctional = true,
@@ -164,11 +160,87 @@ internal object ExtLayoutHelpers {
                 spaceLabel = spaceLabel,
                 commaLabel = commaLabel,
                 periodLabel = periodLabel,
-                showGlobeKey = showGlobeKey,
-                enterLabel = enterLabel,
-                enterSubLabel = enterSubLabel,
+                showGlobeKey = req.showGlobeKey,
+                enterLabel = req.enterLabel,
+                enterSubLabel = req.enterSubLabel,
             ),
         )
         return rows
+    }
+
+    fun fourRowDirect(
+        req: ExtLayoutRequest,
+        row1Unshifted: List<String>,
+        row1Shifted: List<String>,
+        row2Unshifted: List<String>,
+        row2Shifted: List<String>,
+        row3Unshifted: List<String>,
+        row3Shifted: List<String>,
+        row4Unshifted: List<String>,
+        row4Shifted: List<String>,
+        keyBadge: String,
+        spaceLabel: String,
+        commaLabel: String,
+        periodLabel: String,
+        row1LongPressOptions: ((String) -> List<String>)? = null,
+    ): List<List<ExtKeyCell>> {
+        val shifted = req.shiftState != ExtShiftState.OFF
+        val r1 = if (shifted) row1Shifted else row1Unshifted
+        val r1Sub = if (shifted) row1Unshifted else row1Shifted
+        val r2 = if (shifted) row2Shifted else row2Unshifted
+        val r2Sub = if (shifted) row2Unshifted else row2Shifted
+        val r3 = if (shifted) row3Shifted else row3Unshifted
+        val r3Sub = if (shifted) row3Unshifted else row3Shifted
+        val r4 = if (shifted) row4Shifted else row4Unshifted
+        val r4Sub = if (shifted) row4Unshifted else row4Shifted
+
+        fun directKey(primary: String, secondary: String, lpOptions: List<String> = emptyList()): ExtKeyCell =
+            ExtKeyCell(
+                label = primary,
+                kind = ExtKeyKind.CHAR,
+                code = primary.codePointAt(0),
+                literal = primary,
+                subLabel = secondary,
+                flickUpLiteral = secondary,
+                flickDownLiteral = secondary,
+                longPressFallback = secondary,
+                longPressOptions = lpOptions,
+                weight = 1f,
+            )
+
+        return listOf(
+            r1.mapIndexed { i, ch -> directKey(ch, r1Sub[i], row1LongPressOptions?.invoke(ch).orEmpty()) },
+            r2.mapIndexed { i, ch -> directKey(ch, r2Sub[i]) },
+            r3.mapIndexed { i, ch -> directKey(ch, r3Sub[i]) },
+            buildList {
+                add(
+                    ExtKeyCell(
+                        label = shiftLabel(req.shiftState),
+                        subLabel = shiftSubLabel(req.shiftState),
+                        kind = ExtKeyKind.SHIFT,
+                        weight = 1.25f,
+                        isFunctional = true,
+                    ),
+                )
+                addAll(r4.mapIndexed { i, ch -> directKey(ch, r4Sub[i]) })
+                add(
+                    ExtKeyCell(
+                        label = "⌫",
+                        kind = ExtKeyKind.BACKSPACE,
+                        weight = 1.25f,
+                        isFunctional = true,
+                    ),
+                )
+            },
+            bottomRow(
+                keyBadge = keyBadge,
+                spaceLabel = spaceLabel,
+                commaLabel = commaLabel,
+                periodLabel = periodLabel,
+                showGlobeKey = req.showGlobeKey,
+                enterLabel = req.enterLabel,
+                enterSubLabel = req.enterSubLabel,
+            ),
+        )
     }
 }

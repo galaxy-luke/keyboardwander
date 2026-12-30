@@ -4,23 +4,13 @@ object JapaneseRomajiLayout {
     private val PERIOD_LONG_PRESS = listOf("ー", "。", "、", "？", "！", "「", "」")
     private val P_LONG_PRESS = listOf("ー", "-", "0")
 
-    fun buildRows(
-        shiftState: ExtShiftState,
-        withNumberRow: Boolean,
-        showGlobeKey: Boolean,
-        enterLabel: String,
-        enterSubLabel: String,
-    ): List<List<ExtKeyCell>> {
+    fun buildRows(req: ExtLayoutRequest): List<List<ExtKeyCell>> {
         val baseRows = ExtLayoutHelpers.qwertyRows(
-            shiftState = shiftState,
-            withNumberRow = withNumberRow,
+            req = req,
             keyBadge = "日",
             spaceLabel = "日本語",
             commaLabel = "、",
             periodLabel = "。",
-            showGlobeKey = showGlobeKey,
-            enterLabel = enterLabel,
-            enterSubLabel = enterSubLabel,
             keyCustomizer = { ch, _, base ->
                 if (ch == 'p') {
                     // Preserve `)` on `l` (paired with `(` on `k`); expose `ー` via `p` long-press and `。` flick/long-press.

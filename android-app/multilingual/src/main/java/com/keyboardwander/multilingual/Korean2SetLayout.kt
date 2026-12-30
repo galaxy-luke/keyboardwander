@@ -6,16 +6,10 @@ object Korean2SetLayout {
     private val ROW2 = charArrayOf('ㅁ', 'ㄴ', 'ㅇ', 'ㄹ', 'ㅎ', 'ㅗ', 'ㅓ', 'ㅏ', 'ㅣ')
     private val ROW3 = charArrayOf('ㅋ', 'ㅌ', 'ㅊ', 'ㅍ', 'ㅠ', 'ㅜ', 'ㅡ')
 
-    fun buildRows(
-        shiftState: ExtShiftState,
-        withNumberRow: Boolean,
-        showGlobeKey: Boolean,
-        enterLabel: String,
-        enterSubLabel: String,
-    ): List<List<ExtKeyCell>> {
-        val shifted = shiftState != ExtShiftState.OFF
+    fun buildRows(req: ExtLayoutRequest): List<List<ExtKeyCell>> {
+        val shifted = req.shiftState != ExtShiftState.OFF
         val row1Chars = if (shifted) ROW1_UPPER else ROW1_LOWER
-        val row1Flicks = if (withNumberRow) "%^~|[]<>{}" else "1234567890"
+        val row1Flicks = if (req.withNumberRow) "%^~|[]<>{}" else "1234567890"
         val row2Flicks = "@#&*-+=()"
         val row3Flicks = "_\$\"':;/"
 
@@ -31,15 +25,15 @@ object Korean2SetLayout {
         )
 
         val rows = ArrayList<List<ExtKeyCell>>(5)
-        if (withNumberRow) rows.add(ExtLayoutHelpers.numberRow())
+        if (req.withNumberRow) rows.add(ExtLayoutHelpers.numberRow())
         rows.add(row1Chars.mapIndexed { i, ch -> jamoCell(ch, row1Flicks[i].toString()) })
         rows.add(ROW2.mapIndexed { i, ch -> jamoCell(ch, row2Flicks[i].toString()) })
         rows.add(
             buildList {
                 add(
                     ExtKeyCell(
-                        label = ExtLayoutHelpers.shiftLabel(shiftState),
-                        subLabel = ExtLayoutHelpers.shiftSubLabel(shiftState),
+                        label = ExtLayoutHelpers.shiftLabel(req.shiftState),
+                        subLabel = ExtLayoutHelpers.shiftSubLabel(req.shiftState),
                         kind = ExtKeyKind.SHIFT,
                         weight = 1.50f,
                         isFunctional = true,
@@ -62,9 +56,9 @@ object Korean2SetLayout {
                 spaceLabel = "한국어",
                 commaLabel = ",",
                 periodLabel = ".",
-                showGlobeKey = showGlobeKey,
-                enterLabel = enterLabel,
-                enterSubLabel = enterSubLabel,
+                showGlobeKey = req.showGlobeKey,
+                enterLabel = req.enterLabel,
+                enterSubLabel = req.enterSubLabel,
             ),
         )
         return rows

@@ -883,7 +883,7 @@
             </div>
             <div class="mf-field">
               <label for="annBody">公告內容</label>
-              <textarea id="annBody" style="min-height:110px;">新增選配 9 國亞洲語系離線鍵盤（預設 0 勾選零干擾）、BSD-3-Clause 日文 Mozc 漢字詞庫雙簽下載、安全點陣 9 語關鍵字擴充與多語安全硬化。</textarea>
+              <textarea id="annBody" style="min-height:110px;">新增選配 9 國亞洲語系離線鍵盤（預設 0 勾選零干擾）、BSD-3-Clause 日文 Mozc 漢字詞庫雙簽下載與多語安全硬化。</textarea>
             </div>
             <div class="grid-2">
               <div class="mf-field">
@@ -910,7 +910,7 @@
                   <option value="dictpatch">dictpatch (kind=5)</option>
                   <option value="topic_pack">topic_pack (kind=4)</option>
                   <option value="ngram_pack">ngram_pack (kind=6)</option>
-                  <option value="language_pack">language_pack</option>
+                  <option value="lang_pack">lang_pack (kind=7 · ja_romaji)</option>
                   <option value="voice_model">voice_model</option>
                   <option value="pixel_pack">pixel_pack（僅開發者模式接收）</option>
                 </select>
@@ -924,16 +924,26 @@
                 <input id="pkgLicense" value="MIT" />
               </div>
             </div>
+            <div class="grid-2">
+              <div class="mf-field">
+                <label for="pkgLangId">語言代碼 <code>lang_id</code>（<code>lang_pack</code> 必填）</label>
+                <input id="pkgLangId" class="mono" placeholder="例：ja_romaji" />
+              </div>
+              <div class="mf-field">
+                <label for="pkgSizeBytes">檔案大小 <code>size_bytes</code>（<code>lang_pack</code> 必填）</label>
+                <input id="pkgSizeBytes" class="mono" inputmode="numeric" placeholder="例：3638003" />
+              </div>
+            </div>
             <div class="mf-field">
               <label for="pkgUrl">HTTPS 主下載網址</label>
               <input id="pkgUrl" class="mono" placeholder="https://keyboardwander.kiliancraft.com/packs/..." />
             </div>
             <div class="mf-field">
-              <label for="pkgSha512">SHA-512（128 hex，<code>pixel_pack</code> 必填）</label>
+              <label for="pkgSha512">SHA-512（128 hex，<code>pixel_pack / lang_pack</code> 必填）</label>
               <input id="pkgSha512" class="mono" placeholder="完整 128 位十六進位 SHA-512" />
             </div>
             <div class="mf-field">
-              <label for="pkgBlake3">BLAKE3-512（128 hex，<code>pixel_pack</code> 必填）</label>
+              <label for="pkgBlake3">BLAKE3-512（128 hex，<code>pixel_pack / lang_pack</code> 必填）</label>
               <input id="pkgBlake3" class="mono" placeholder="完整 128 位十六進位 BLAKE3-512" />
             </div>
           </div>
@@ -1803,8 +1813,8 @@
         const sha512Val = $("pkgSha512").value.trim().toLowerCase();
         const blake3Val = $("pkgBlake3").value.trim().toLowerCase();
         const hex128 = /^[0-9a-f]{128}$/;
-        if (cat === "pixel_pack" && (!hex128.test(sha512Val) || !hex128.test(blake3Val))) {
-          const msg = "⚠️ pixel_pack 必須同時具備完整 128 位十六進位 SHA-512 與 BLAKE3-512 雜湊（App 端強制雙雜湊驗簽，缺一不可），請先補齊或重新由像素工坊上傳。";
+        if ((cat === "pixel_pack" || cat === "lang_pack") && (!hex128.test(sha512Val) || !hex128.test(blake3Val))) {
+          const msg = `⚠️ ${cat} 必須同時具備完整 128 位十六進位 SHA-512 與 BLAKE3-512 雜湊（App 端強制雙雜湊驗簽，缺一不可），請先補齊後再產生草稿。`;
           if (warnEl) {
             warnEl.textContent = msg;
             warnEl.hidden = false;
@@ -1812,17 +1822,22 @@
           $("manifestOut").textContent = msg;
           return;
         }
+        const manualSize = Number($("pkgSizeBytes").value.trim()) || 0;
         const entry = {
           pack_id: pkgId,
           category: cat,
           version: $("pkgVersion").value.trim() || "1.0.0",
-          license: $("pkgLicense").value.trim() || "MIT",
-          size_bytes: matchedPixelMeta?.size_bytes ? Number(matchedPixelMeta.size_bytes) : 0,
+          license: $("pkgLicense").value.trim() || (cat === "lang_pack" ? "BSD-3-Clause" : "MIT"),
+          size_bytes: matchedPixelMeta?.size_bytes ? Number(matchedPixelMeta.size_bytes) : manualSize,
           download_url: pkgUrl,
         };
         if (cat === "pixel_pack") {
           if (matchedPixelMeta?.title) entry.title = matchedPixelMeta.title;
           entry.target_flag = matchedPixelMeta?.target_flag || "pixel_board_dev";
+        }
+        if (cat === "lang_pack") {
+          entry.lang_id = $("pkgLangId").value.trim() || "ja_romaji";
+          entry.dict_kind = 7;
         }
         if (sha512Val) entry.sha512 = sha512Val;
         if (blake3Val) entry.blake3_512 = blake3Val;

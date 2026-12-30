@@ -5350,15 +5350,8 @@ class KeyboardWanderImeService : InputMethodService() {
 
             KeyAction.CLEAR_COMPOSING -> {
                 clearStrokeComposing(commitTop = false)
-                if (extModeBridge?.hasActiveComposing == true) {
-                    extModeBridge?.reset()
-                    if (translateModeActive) {
-                        currentComposingPreview = ""
-                        translateBar.setSourceDisplay(translateSourceBuf.toString(), "", translating = translateSourceBuf.isNotEmpty())
-                    } else {
-                        currentInputConnection?.setComposingText("", 1)
-                    }
-                    if (!enterIsNewlineMode) syncKeyboardLayout()
+                if (extModeBridge?.clearComposing() == true && !enterIsNewlineMode) {
+                    syncKeyboardLayout()
                 }
                 if (hasActiveComposing) {
                     resetComposition()
@@ -6659,14 +6652,7 @@ class KeyboardWanderImeService : InputMethodService() {
             clearStrokeComposing(commitTop = false)
             return
         }
-        if (extModeBridge?.hasActiveComposing == true) {
-            extModeBridge?.reset()
-            if (translateModeActive) {
-                currentComposingPreview = ""
-                translateBar.setSourceDisplay(translateSourceBuf.toString(), "", translating = translateSourceBuf.isNotEmpty())
-            } else {
-                currentInputConnection?.setComposingText("", 1)
-            }
+        if (extModeBridge?.clearComposing() == true) {
             if (!enterIsNewlineMode) syncKeyboardLayout()
             return
         }

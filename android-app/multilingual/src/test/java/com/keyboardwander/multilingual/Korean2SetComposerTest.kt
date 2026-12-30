@@ -217,11 +217,13 @@ class Korean2SetComposerTest {
 
     @Test
     fun layout_followEnNumberRow_andShiftLayer() {
-        val off = Korean2SetLayout.buildRows(ExtShiftState.OFF, false, false, "↵", "")
+        val off = Korean2SetLayout.buildRows(ExtLayoutRequest(ExtShiftState.OFF))
         assertEquals(4, off.size)
         assertEquals("ㅂ", off[0][0].label)
 
-        val shiftedWithNum = Korean2SetLayout.buildRows(ExtShiftState.SINGLE, true, true, "↵", "")
+        val shiftedWithNum = Korean2SetLayout.buildRows(
+            ExtLayoutRequest(ExtShiftState.SINGLE, withNumberRow = true, showGlobeKey = true),
+        )
         assertEquals(5, shiftedWithNum.size)
         assertEquals("1", shiftedWithNum[0][0].label)
         assertEquals("ㅃ", shiftedWithNum[1][0].label)

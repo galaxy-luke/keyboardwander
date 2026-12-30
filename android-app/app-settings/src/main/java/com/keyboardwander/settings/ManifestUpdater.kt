@@ -445,7 +445,7 @@ object ManifestUpdater {
         )
     }
 
-    internal fun isAllowedPixelPackUrl(rawUrl: String): Boolean {
+    private fun isAllowedPackUrl(rawUrl: String, pathPrefix: String, pathSuffix: String): Boolean {
         return runCatching {
             val u = URL(rawUrl)
             u.protocol.equals("https", ignoreCase = true) &&
@@ -453,11 +453,79 @@ object ManifestUpdater {
                 (u.port == -1 || u.port == 443) &&
                 u.query == null &&
                 u.ref == null &&
-                u.path.startsWith("/packs/pixel/") &&
-                u.path.endsWith(".kwpixel.json") &&
+                u.path.startsWith(pathPrefix) &&
+                u.path.endsWith(pathSuffix) &&
                 !u.path.contains("..")
         }.getOrDefault(false)
     }
+
+    private fun downloadAndVerifyBoundedFile(
+        context: Context,
+        url: String,
+        minBytes: Long,
+        maxBytes: Long,
+        expectedSizeBytes: Long,
+        expectedSha512: String,
+        expectedBlake3_512: String,
+        tempPrefix: String,
+        tempSuffix: String,
+        readTimeoutMs: Int,
+        bufSize: Int,
+    ): File? {
+        if (expectedSizeBytes !in minBytes..maxBytes) return null
+        val normSha = normalizedHex128(expectedSha512) ?: return null
+        val normB3 = normalizedHex128(expectedBlake3_512) ?: return null
+        val tmp = File(context.cacheDir, "${tempPrefix}${Process.myPid()}_${System.nanoTime()}$tempSuffix")
+        var conn: HttpURLConnection? = null
+        var keepTmp = false
+        return try {
+            conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = false
+                connectTimeout = 10_000
+                readTimeout = readTimeoutMs
+                requestMethod = "GET"
+            }
+            if (conn.responseCode !in 200..299) {
+                return null
+            }
+            var total = 0L
+            val buf = ByteArray(bufSize)
+            var overflowed = false
+            FileOutputStream(tmp).use { fos ->
+                conn.inputStream.use { ins ->
+                    while (true) {
+                        val n = ins.read(buf)
+                        if (n <= 0) break
+                        total += n
+                        if (total > maxBytes || total > expectedSizeBytes) {
+                            overflowed = true
+                            break
+                        }
+                        fos.write(buf, 0, n)
+                    }
+                }
+                if (!overflowed) fos.flush()
+            }
+            if (overflowed || total != expectedSizeBytes) {
+                return null
+            }
+            val actualSha = NativeCrypto.sha512File(tmp.absolutePath)?.lowercase()
+            val actualB3 = NativeCrypto.blake3File512(tmp.absolutePath)?.lowercase()
+            if (actualSha != normSha || actualB3 != normB3) {
+                return null
+            }
+            keepTmp = true
+            tmp
+        } catch (_: Throwable) {
+            null
+        } finally {
+            runCatching { conn?.disconnect() }
+            if (!keepTmp) runCatching { tmp.delete() }
+        }
+    }
+
+    internal fun isAllowedPixelPackUrl(rawUrl: String): Boolean =
+        isAllowedPackUrl(rawUrl, pathPrefix = "/packs/pixel/", pathSuffix = ".kwpixel.json")
 
     /**
      * Downloads a verified manifest `pixel_pack` entry into a bounded temp file,
@@ -468,60 +536,30 @@ object ManifestUpdater {
         entry: PixelPackManifestEntry,
     ): String? {
         if (!isAllowedPixelPackUrl(entry.downloadUrl)) return null
-        if (entry.sizeBytes !in 1L..MAX_PIXEL_PACK_BYTES) return null
-        val expectedSha = normalizedHex128(entry.sha512) ?: return null
-        val expectedB3 = normalizedHex128(entry.blake3Hex512) ?: return null
-        val tmp = File(context.cacheDir, "kw_pixel_dl_${Process.myPid()}_${System.nanoTime()}.tmp")
-        var conn: HttpURLConnection? = null
+        val tmp = downloadAndVerifyBoundedFile(
+            context = context,
+            url = entry.downloadUrl,
+            minBytes = 1L,
+            maxBytes = MAX_PIXEL_PACK_BYTES,
+            expectedSizeBytes = entry.sizeBytes,
+            expectedSha512 = entry.sha512,
+            expectedBlake3_512 = entry.blake3Hex512,
+            tempPrefix = "kw_pixel_dl_",
+            tempSuffix = ".tmp",
+            readTimeoutMs = 12_000,
+            bufSize = 8192,
+        ) ?: return null
         return try {
-            conn = (URL(entry.downloadUrl).openConnection() as HttpURLConnection).apply {
-                instanceFollowRedirects = false
-                connectTimeout = 10_000
-                readTimeout = 12_000
-                requestMethod = "GET"
-            }
-            if (conn.responseCode !in 200..299) return null
-            var total = 0L
-            val buf = ByteArray(8192)
-            FileOutputStream(tmp).use { fos ->
-                conn.inputStream.use { ins ->
-                    while (true) {
-                        val n = ins.read(buf)
-                        if (n <= 0) break
-                        total += n
-                        if (total > MAX_PIXEL_PACK_BYTES || total > entry.sizeBytes) return null
-                        fos.write(buf, 0, n)
-                    }
-                }
-                fos.flush()
-            }
-            if (total != entry.sizeBytes) return null
-            val actualSha = NativeCrypto.sha512File(tmp.absolutePath)?.lowercase() ?: return null
-            if (actualSha != expectedSha) return null
-            val actualB3 = NativeCrypto.blake3File512(tmp.absolutePath)?.lowercase() ?: return null
-            if (actualB3 != expectedB3) return null
             tmp.readText(Charsets.UTF_8)
         } catch (_: Throwable) {
             null
         } finally {
-            runCatching { conn?.disconnect() }
             runCatching { tmp.delete() }
         }
     }
 
-    internal fun isAllowedLangPackUrl(rawUrl: String): Boolean {
-        return runCatching {
-            val u = URL(rawUrl)
-            u.protocol.equals("https", ignoreCase = true) &&
-                u.host.equals("keyboardwander.kiliancraft.com", ignoreCase = true) &&
-                (u.port == -1 || u.port == 443) &&
-                u.query == null &&
-                u.ref == null &&
-                u.path.startsWith("/packs/lang/") &&
-                u.path.endsWith(".fkdict") &&
-                !u.path.contains("..")
-        }.getOrDefault(false)
-    }
+    internal fun isAllowedLangPackUrl(rawUrl: String): Boolean =
+        isAllowedPackUrl(rawUrl, pathPrefix = "/packs/lang/", pathSuffix = ".fkdict")
 
     internal fun parseLangPackEntry(
         category: String,
@@ -570,55 +608,18 @@ object ManifestUpdater {
         entry: LangPackManifestEntry,
     ): File? {
         if (!isAllowedLangPackUrl(entry.downloadUrl)) return null
-        if (entry.sizeBytes !in 64L..MAX_LANG_PACK_BYTES) return null
-        val expectedSha = normalizedHex128(entry.sha512) ?: return null
-        val expectedB3 = normalizedHex128(entry.blake3Hex512) ?: return null
-        val tmp = File(context.cacheDir, "kw_lang_dl_${Process.myPid()}_${System.nanoTime()}.fkdict")
-        var conn: HttpURLConnection? = null
-        var keepTmp = false
-        return try {
-            conn = (URL(entry.downloadUrl).openConnection() as HttpURLConnection).apply {
-                instanceFollowRedirects = false
-                connectTimeout = 10_000
-                readTimeout = 25_000
-                requestMethod = "GET"
-            }
-            if (conn.responseCode !in 200..299) {
-                return null
-            }
-            var total = 0L
-            val buf = ByteArray(64 * 1024)
-            var overflowed = false
-            FileOutputStream(tmp).use { fos ->
-                conn.inputStream.use { ins ->
-                    while (true) {
-                        val n = ins.read(buf)
-                        if (n <= 0) break
-                        total += n
-                        if (total > MAX_LANG_PACK_BYTES || total > entry.sizeBytes) {
-                            overflowed = true
-                            break
-                        }
-                        fos.write(buf, 0, n)
-                    }
-                }
-                if (!overflowed) fos.flush()
-            }
-            if (overflowed || total != entry.sizeBytes) {
-                return null
-            }
-            val actualSha = NativeCrypto.sha512File(tmp.absolutePath)?.lowercase()
-            val actualB3 = NativeCrypto.blake3File512(tmp.absolutePath)?.lowercase()
-            if (actualSha != expectedSha || actualB3 != expectedB3) {
-                return null
-            }
-            keepTmp = true
-            tmp
-        } catch (_: Throwable) {
-            null
-        } finally {
-            runCatching { conn?.disconnect() }
-            if (!keepTmp) runCatching { tmp.delete() }
-        }
+        return downloadAndVerifyBoundedFile(
+            context = context,
+            url = entry.downloadUrl,
+            minBytes = 64L,
+            maxBytes = MAX_LANG_PACK_BYTES,
+            expectedSizeBytes = entry.sizeBytes,
+            expectedSha512 = entry.sha512,
+            expectedBlake3_512 = entry.blake3Hex512,
+            tempPrefix = "kw_lang_dl_",
+            tempSuffix = ".fkdict",
+            readTimeoutMs = 25_000,
+            bufSize = 64 * 1024,
+        )
     }
 }

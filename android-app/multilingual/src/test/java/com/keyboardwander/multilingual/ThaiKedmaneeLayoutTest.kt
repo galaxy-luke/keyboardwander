@@ -10,11 +10,13 @@ class ThaiKedmaneeLayoutTest {
     @Test
     fun unshiftedLayout_hasFiveRowsAndForcesNumberRowOff() {
         val rows = ThaiKedmaneeLayout.buildRows(
-            shiftState = ExtShiftState.OFF,
-            withNumberRow = true, // MUST be ignored
-            showGlobeKey = false,
-            enterLabel = "↵",
-            enterSubLabel = "",
+            ExtLayoutRequest(
+                shiftState = ExtShiftState.OFF,
+                withNumberRow = true, // MUST be ignored
+                showGlobeKey = false,
+                enterLabel = "↵",
+                enterSubLabel = "",
+            ),
         )
         assertEquals(5, rows.size)
         assertEquals(ThaiKedmaneeLayout.ROW1_UNSHIFTED, rows[0].map { it.label })
@@ -27,11 +29,13 @@ class ThaiKedmaneeLayoutTest {
     @Test
     fun shiftedLayout_matchesKedmaneeShiftedLayerAndThaiDigits() {
         val rows = ThaiKedmaneeLayout.buildRows(
-            shiftState = ExtShiftState.SINGLE,
-            withNumberRow = false,
-            showGlobeKey = true,
-            enterLabel = "↵",
-            enterSubLabel = "",
+            ExtLayoutRequest(
+                shiftState = ExtShiftState.SINGLE,
+                withNumberRow = false,
+                showGlobeKey = true,
+                enterLabel = "↵",
+                enterSubLabel = "",
+            ),
         )
         assertEquals(5, rows.size)
         assertEquals(ThaiKedmaneeLayout.ROW1_SHIFTED, rows[0].map { it.label })
@@ -47,7 +51,7 @@ class ThaiKedmaneeLayoutTest {
     @Test
     fun noEmptyLabels_onNonGlobeKeys() {
         for (shift in listOf(ExtShiftState.OFF, ExtShiftState.SINGLE)) {
-            val rows = ThaiKedmaneeLayout.buildRows(shift, false, false, "↵", "")
+            val rows = ThaiKedmaneeLayout.buildRows(ExtLayoutRequest(shift))
             for (cell in rows.flatten()) {
                 assertTrue("Empty label in $cell", cell.label.isNotEmpty())
             }
@@ -56,7 +60,7 @@ class ThaiKedmaneeLayoutTest {
 
     @Test
     fun rareConsonants_khoKhuatAndKhoKhon_presentInLongPress() {
-        val rows = ThaiKedmaneeLayout.buildRows(ExtShiftState.OFF, false, false, "↵", "")
+        val rows = ThaiKedmaneeLayout.buildRows(ExtLayoutRequest(ExtShiftState.OFF))
         val khoKhai = rows[0].first { it.label == "ข" }
         val khoKhwai = rows[0].first { it.label == "ค" }
         assertTrue("ฃ" in khoKhai.longPressOptions)
@@ -65,8 +69,8 @@ class ThaiKedmaneeLayoutTest {
 
     @Test
     fun allFourThaiToneMarks_areReachable() {
-        val unshifted = ThaiKedmaneeLayout.buildRows(ExtShiftState.OFF, false, false, "↵", "").flatten().map { it.label }
-        val shifted = ThaiKedmaneeLayout.buildRows(ExtShiftState.SINGLE, false, false, "↵", "").flatten().map { it.label }
+        val unshifted = ThaiKedmaneeLayout.buildRows(ExtLayoutRequest(ExtShiftState.OFF)).flatten().map { it.label }
+        val shifted = ThaiKedmaneeLayout.buildRows(ExtLayoutRequest(ExtShiftState.SINGLE)).flatten().map { it.label }
         val combined = (unshifted + shifted).toSet()
         for (tone in listOf("่", "้", "๊", "๋")) {
             assertTrue("Missing Thai tone mark $tone", tone in combined)
@@ -94,15 +98,15 @@ class ThaiKedmaneeLayoutTest {
 
     @Test
     fun subLabelsMirrorOppositeShiftLayer() {
-        val unshifted = ThaiKedmaneeLayout.buildRows(ExtShiftState.OFF, false, false, "↵", "")
+        val unshifted = ThaiKedmaneeLayout.buildRows(ExtLayoutRequest(ExtShiftState.OFF))
         assertEquals(ThaiKedmaneeLayout.ROW1_SHIFTED, unshifted[0].map { it.subLabel })
-        val shifted = ThaiKedmaneeLayout.buildRows(ExtShiftState.SINGLE, false, false, "↵", "")
+        val shifted = ThaiKedmaneeLayout.buildRows(ExtLayoutRequest(ExtShiftState.SINGLE))
         assertEquals(ThaiKedmaneeLayout.ROW1_UNSHIFTED, shifted[0].map { it.subLabel })
     }
 
     @Test
     fun thaiKeysUseCharKind_andResetSingleShift() {
-        val rows = ThaiKedmaneeLayout.buildRows(ExtShiftState.SINGLE, false, false, "↵", "")
+        val rows = ThaiKedmaneeLayout.buildRows(ExtLayoutRequest(ExtShiftState.SINGLE))
         assertEquals(ExtKeyKind.CHAR, rows[0][0].kind)
         val coord = ExtInputCoordinator()
         coord.selectLanguage(ExtLanguageId.TH_KEDMANEE)

@@ -172,7 +172,7 @@ class JapaneseRomajiComposerTest {
 
     @Test
     fun layout_exposesFastLongVowelOnPeriodAndP_andPreservesParenOnL() {
-        val rows = JapaneseRomajiLayout.buildRows(ExtShiftState.OFF, false, false, "↵", "")
+        val rows = JapaneseRomajiLayout.buildRows(ExtLayoutRequest(ExtShiftState.OFF))
         val lKey = rows.flatten().first { it.label == "l" }
         assertEquals(")", lKey.subLabel)
         val pKey = rows.flatten().first { it.label == "p" }

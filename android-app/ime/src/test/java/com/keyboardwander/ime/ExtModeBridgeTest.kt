@@ -5,6 +5,7 @@ import com.keyboardwander.multilingual.ExtComposeOutcome
 import com.keyboardwander.multilingual.ExtComposer
 import com.keyboardwander.multilingual.ExtInputCoordinator
 import com.keyboardwander.multilingual.ExtLanguageId
+import com.keyboardwander.multilingual.ExtLayoutRequest
 import com.keyboardwander.multilingual.LanguageProfile
 import com.keyboardwander.multilingual.LanguageRegistry
 import com.keyboardwander.multilingual.NumberRowPolicy
@@ -197,7 +198,7 @@ class ExtModeBridgeTest {
             spaceLabel = "T",
             numberRowPolicy = NumberRowPolicy.FOLLOW_EN,
             spacePolicy = SpacePolicy.COMMIT_AND_SPACE,
-            layoutFactory = { _, _, _, _, _ -> emptyList() },
+            layoutFactory = { _: ExtLayoutRequest -> emptyList() },
             composerFactory = { fakeComposer },
         )
         val sink = FakeSink()
@@ -302,7 +303,7 @@ class ExtModeBridgeTest {
             spaceLabel = "B",
             numberRowPolicy = NumberRowPolicy.FOLLOW_EN,
             spacePolicy = SpacePolicy.COMMIT_AND_SPACE,
-            layoutFactory = { _, _, _, _, _ -> error("layout boom") },
+            layoutFactory = { _: ExtLayoutRequest -> error("layout boom") },
             composerFactory = null,
         )
         val sink = FakeSink()
@@ -425,5 +426,59 @@ class ExtModeBridgeTest {
         } finally {
             dir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun mountLangDicts_emptyMapWhileOtherLanguageActive_unloadsStaleJaLookup() {
+        var closedCalls = 0
+        val sink = FakeSink()
+        val bridge = ExtModeBridge(
+            sink = sink,
+            lookupExecutor = java.util.concurrent.Executor { it.run() },
+            postToMain = { it.run() },
+        )
+        bridge.selectLanguage(ExtLanguageId.JA_ROMAJI)
+        bridge.setJaKanjiLookupForTest(
+            object : com.keyboardwander.multilingual.JaKanjiLookup {
+                override fun lookup(hiragana: String, exactLimit: Int, prefixLimit: Int): List<String> =
+                    if (hiragana == "ねこ") listOf("猫") else emptyList()
+
+                override fun close() {
+                    closedCalls++
+                }
+            },
+        )
+        for (ch in "neko") bridge.onChar(ch.code, false)
+        assertEquals(listOf("猫", "ねこ", "ネコ", "neko"), sink.lastCandidates)
+
+        // Switch to Korean and remove the Japanese dictionary while inactive.
+        bridge.selectLanguage(ExtLanguageId.KO_2SET)
+        bridge.mountLangDicts(emptyMap())
+        assertEquals(1, closedCalls)
+
+        // Switching back to Japanese must degrade cleanly to kana/romaji fallback.
+        bridge.selectLanguage(ExtLanguageId.JA_ROMAJI)
+        for (ch in "neko") bridge.onChar(ch.code, false)
+        assertEquals(listOf("ねこ", "ネコ", "neko"), sink.lastCandidates)
+    }
+
+    @Test
+    fun clearComposing_routesThroughCommitSinkAndReturnsFalseWhenIdle() {
+        val sink = FakeSink()
+        val bridge = ExtModeBridge(sink)
+        assertFalse(bridge.clearComposing())
+        assertEquals(0, sink.finishComposingCalls)
+
+        bridge.selectLanguage(ExtLanguageId.JA_ROMAJI)
+        bridge.onChar('k'.code, false)
+        bridge.onChar('a'.code, false)
+        assertTrue(bridge.hasActiveComposing)
+
+        assertTrue(bridge.clearComposing())
+        assertFalse(bridge.hasActiveComposing)
+        assertEquals("", sink.composingHistory.last())
+        assertEquals(1, sink.finishComposingCalls)
+        assertTrue(sink.lastCandidates.isEmpty())
+        assertFalse(bridge.clearComposing())
     }
 }

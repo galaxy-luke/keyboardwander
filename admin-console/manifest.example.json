@@ -61,6 +61,20 @@
       "blake3_512": "",
       "download_url": "https://keyboardwander.kiliancraft.com/packs/v1.0.0/active_ngram.fkdict",
       "mirror_url": ""
+    },
+    {
+      "pack_id": "ja-mozc-v1",
+      "category": "lang_pack",
+      "lang_id": "ja_romaji",
+      "dict_kind": 7,
+      "version": "1.0.0",
+      "title": "日文漢字詞庫（Google Mozc）",
+      "license": "BSD-3-Clause",
+      "size_bytes": 3638003,
+      "sha512": "",
+      "blake3_512": "",
+      "download_url": "https://keyboardwander.kiliancraft.com/packs/lang/ja_mozc_v1.fkdict",
+      "mirror_url": ""
     }
   ],
   "signature_ed25519": "",

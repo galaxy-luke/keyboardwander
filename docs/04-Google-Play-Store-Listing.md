@@ -40,13 +40,11 @@
 **繁體中文（`zh-TW`，500 字內）**：
 > • 新增「多國語言鍵盤（9 國亞洲語系）」選配：支援日文羅馬字、韓文 2-Set、越南文 Telex、泰文 Kedmanee、印尼／馬來、菲律賓、緬甸 Unicode（非 Zawgyi）、高棉 NiDA 與寮文（預設 0 勾選，對中英打字零影響；勾選後短按 [中/En] 輪換、長按快速直選）。
 > • 日文支援選配下載 Google Mozc 離線漢字詞庫（BSD-3-Clause，約 3.5 MB），通過 Ed25519 + NIST ML-DSA-65 抗量子雙簽與 SHA-512 + BLAKE3-512 雙雜湊核驗，零聯網唯讀掛載。
-> • 內建安全點陣小彩蛋新增 9 國亞洲語言關鍵字（維持獨立 25% 機率與播完停 1 秒收合）。
 > • 完成併發安全、UTF-8 邊界校驗與多語生命週期硬化。
 
 **English (`en-US`, 500 chars max)**:
 > • New opt-in 9-language Asian keyboard module (Japanese Romaji, Korean 2-Set, Vietnamese Telex, Thai Kedmanee, Indonesian/Malay, Filipino, Myanmar Unicode, Khmer NiDA, Lao). Off by default with zero impact on Chinese/English typing; short-press [中/En] cycles and long-press opens the quick picker.
 > • Optional BSD-3-Clause Google Mozc offline Japanese Kanji pack (~3.5 MB) with Ed25519 + ML-DSA-65 and SHA-512 + BLAKE3-512 verification.
-> • Built-in safe pixel animations now support 9-language keywords.
 > • Hardened concurrency, mmap UTF-8 validation, and lifecycle safety.
 
 ### English (`en-US`)

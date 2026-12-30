@@ -8,11 +8,11 @@ import org.junit.Test
 class SoutheastAsianLayoutsTest {
 
     private fun collectCharLabels(
-        factory: (ExtShiftState, Boolean, Boolean, String, String) -> List<List<ExtKeyCell>>,
+        factory: (ExtLayoutRequest) -> List<List<ExtKeyCell>>,
     ): Set<String> {
         val out = LinkedHashSet<String>()
         for (state in listOf(ExtShiftState.OFF, ExtShiftState.SINGLE)) {
-            val rows = factory(state, true, false, "↵", "")
+            val rows = factory(ExtLayoutRequest(state, withNumberRow = true))
             assertEquals(5, rows.size)
             for (row in rows) {
                 for (cell in row) {
@@ -32,12 +32,12 @@ class SoutheastAsianLayoutsTest {
 
     @Test
     fun indonesianMalayLayout_supportsAccentsAndNumberRow() {
-        val offNoNum = IndonesianMalayLayout.buildRows(ExtShiftState.OFF, false, false, "↵", "")
+        val offNoNum = IndonesianMalayLayout.buildRows(ExtLayoutRequest(ExtShiftState.OFF, withNumberRow = false))
         assertEquals(4, offNoNum.size)
         val eLower = offNoNum.flatten().first { it.label == "e" }
         assertTrue("é" in eLower.longPressOptions && "è" in eLower.longPressOptions)
 
-        val upperWithNum = IndonesianMalayLayout.buildRows(ExtShiftState.SINGLE, true, false, "↵", "")
+        val upperWithNum = IndonesianMalayLayout.buildRows(ExtLayoutRequest(ExtShiftState.SINGLE, withNumberRow = true))
         assertEquals(5, upperWithNum.size)
         val eUpper = upperWithNum.flatten().first { it.label == "E" }
         assertTrue("É" in eUpper.longPressOptions && "È" in eUpper.longPressOptions)
@@ -45,7 +45,7 @@ class SoutheastAsianLayoutsTest {
 
     @Test
     fun filipinoLayout_exposesEnyeAndVowelAccents() {
-        val lower = FilipinoLayout.buildRows(ExtShiftState.OFF, true, false, "↵", "")
+        val lower = FilipinoLayout.buildRows(ExtLayoutRequest(ExtShiftState.OFF, withNumberRow = true))
         assertEquals(5, lower.size)
         val nKey = lower.flatten().first { it.label == "n" }
         assertEquals("ñ", nKey.subLabel)
@@ -57,7 +57,7 @@ class SoutheastAsianLayoutsTest {
             assertTrue("Expected accent longPressOptions for $v", k.longPressOptions.size >= 4)
         }
 
-        val upper = FilipinoLayout.buildRows(ExtShiftState.SINGLE, false, false, "↵", "")
+        val upper = FilipinoLayout.buildRows(ExtLayoutRequest(ExtShiftState.SINGLE, withNumberRow = false))
         assertEquals(4, upper.size)
         val nUpper = upper.flatten().first { it.label == "N" }
         assertEquals("Ñ", nUpper.subLabel)
@@ -90,7 +90,7 @@ class SoutheastAsianLayoutsTest {
             assertFalse("Forbidden PUA/Zawgyi code point U+${cp.toString(16)}", cp in 0xE000..0xF8FF)
             assertFalse("Forbidden Zawgyi-repurposed code point U+${cp.toString(16)}", cp in 0x105A..0x109F)
         }
-        val bottom = MyanmarUnicodeLayout.buildRows(ExtShiftState.OFF, true, false, "↵", "").last()
+        val bottom = MyanmarUnicodeLayout.buildRows(ExtLayoutRequest(ExtShiftState.OFF, withNumberRow = true)).last()
         assertTrue(bottom.any { it.literal == "\u104A" })
         assertTrue(bottom.any { it.literal == "\u104B" })
     }
@@ -112,7 +112,7 @@ class SoutheastAsianLayoutsTest {
         for (cp in 0x17E0..0x17E9) {
             assertTrue("Missing Khmer digit U+${cp.toString(16)}", String(Character.toChars(cp)) in chars)
         }
-        val bottom = KhmerNidaLayout.buildRows(ExtShiftState.OFF, true, false, "↵", "").last()
+        val bottom = KhmerNidaLayout.buildRows(ExtLayoutRequest(ExtShiftState.OFF, withNumberRow = true)).last()
         assertTrue(bottom.any { it.literal == "។" })
         assertTrue(bottom.any { it.literal == "៕" })
     }

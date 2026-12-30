@@ -4,6 +4,10 @@ Keyboard-Wander Offline Japanese Kanji Langpack Compiler (BSD-3-Clause Google Mo
 
 Compiles `data/dictionary_oss/dictionary00.txt` .. `dictionary09.txt` into a zero-copy
 FKDICT01 binary (`kind = 7`, `JA_KANJI`) for read-only mmap lookup in `:multilingual`.
+Filters out `スペル訂正` spell-correction comments (and excludes `name_entries` /
+`dictionary_imported_*`), deduplicates `(reading, surface)` by lowest Mozc cost, and keeps
+the top `max_entries` (default 100,000) ranked by ascending cost without external `id.def`
+POS filtering (retaining high-frequency forms for single-lookup prefix completion).
 
 Binary contract (64-byte header, little-endian, 64-byte aligned sections):
   Header  (<8s12I8s, 64B): magic="FKDICT01", format_version=1, min_abi_version=7, kind=7,

@@ -43,10 +43,20 @@ class ExtInputCoordinator(
         showGlobeKey: Boolean,
         enterLabel: String,
         enterSubLabel: String,
-    ): List<List<ExtKeyCell>> {
+    ): List<List<ExtKeyCell>> = buildLayout(
+        ExtLayoutRequest(
+            shiftState = shiftState,
+            withNumberRow = numberRowEnglish,
+            showGlobeKey = showGlobeKey,
+            enterLabel = enterLabel,
+            enterSubLabel = enterSubLabel,
+        ),
+    )
+
+    fun buildLayout(request: ExtLayoutRequest): List<List<ExtKeyCell>> {
         val profile = activeProfile ?: return emptyList()
-        val withNum = effectiveHasNumberRow(numberRowEnglish)
-        return profile.layoutFactory(shiftState, withNum, showGlobeKey, enterLabel, enterSubLabel)
+        val withNum = effectiveHasNumberRow(request.withNumberRow)
+        return profile.layoutFactory(request.copy(withNumberRow = withNum))
     }
 
     fun onChar(codePoint: Int, shifted: Boolean = false): ExtComposeOutcome {

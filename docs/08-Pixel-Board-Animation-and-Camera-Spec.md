@@ -4,7 +4,7 @@
 > **單一真理來源**：[kw-pixel-v1.schema.json](../shared/pixel-board/kw-pixel-v1.schema.json)、[PixelColor256.kt](../android-app/pixel-board/src/main/java/com/keyboardwander/pixelboard/PixelColor256.kt)、[PixelPackModels.kt](../android-app/pixel-board/src/main/java/com/keyboardwander/pixelboard/PixelPackModels.kt)、[PixelPackParser.kt](../android-app/pixel-board/src/main/java/com/keyboardwander/pixelboard/PixelPackParser.kt)、[PixelKeycapRenderer.kt](../android-app/pixel-board/src/main/java/com/keyboardwander/pixelboard/PixelKeycapRenderer.kt)、[worker.js](../admin-console/src/worker.js)、[pixel-studio.js](../admin-console/public/pixel-studio.js)。
 
 > [!IMPORTANT]
-> 像素白板屬於隱藏開發者實驗功能（預設關閉，不寫入公開官網或商店文案）；本規格嚴格遵守 **零程式碼、零聯網、零 Bitmap、零 `onDraw` 記憶體配置** 與 **密碼框／裝甲態／隱身模式自動停用** 等專案安全憲法。
+> 內建安全動畫包（`safe-v1`）自 `v1.5.64 / schema 32` 起預設於本機離線啟用（獨立 25% 機率觸發）；開發者解鎖模式、自訂 JSON 匯入與雲端推播接收仍維持隱藏且預設關閉，且**兩者一律不寫入公開官網或商店文案**。本規格嚴格遵守 **零程式碼、零聯網、零 Bitmap、零 `onDraw` 記憶體配置** 與 **密碼框／裝甲態／隱身模式自動停用** 等專案安全憲法。
 
 ---
 

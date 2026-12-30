@@ -6,24 +6,14 @@ package com.keyboardwander.multilingual
  * Long-press `e`/`E` provides `é`/`è` for common loanwords and disambiguation.
  */
 object IndonesianMalayLayout {
-    fun buildRows(
-        shiftState: ExtShiftState,
-        withNumberRow: Boolean,
-        showGlobeKey: Boolean,
-        enterLabel: String,
-        enterSubLabel: String,
-    ): List<List<ExtKeyCell>> = ExtLayoutHelpers.qwertyRows(
-        shiftState = shiftState,
-        withNumberRow = withNumberRow,
+    fun buildRows(req: ExtLayoutRequest): List<List<ExtKeyCell>> = ExtLayoutHelpers.qwertyRows(
+        req = req,
         keyBadge = "印",
         spaceLabel = "Bahasa Indonesia",
         commaLabel = ",",
         periodLabel = ".",
-        showGlobeKey = showGlobeKey,
-        enterLabel = enterLabel,
-        enterSubLabel = enterSubLabel,
     ) { ch, defaultSym, base ->
-        val upper = shiftState != ExtShiftState.OFF
+        val upper = req.shiftState != ExtShiftState.OFF
         when (ch) {
             'e' -> base.copy(
                 longPressOptions = if (upper) {

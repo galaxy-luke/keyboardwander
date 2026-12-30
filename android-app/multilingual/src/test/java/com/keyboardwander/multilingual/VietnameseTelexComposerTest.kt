@@ -166,8 +166,8 @@ class VietnameseTelexComposerTest {
 
     @Test
     fun layout_followsEnglishNumberRow() {
-        val rowsNoNum = VietnameseTelexLayout.buildRows(ExtShiftState.OFF, false, false, "↵", "")
-        val rowsNum = VietnameseTelexLayout.buildRows(ExtShiftState.OFF, true, false, "↵", "")
+        val rowsNoNum = VietnameseTelexLayout.buildRows(ExtLayoutRequest(ExtShiftState.OFF, withNumberRow = false))
+        val rowsNum = VietnameseTelexLayout.buildRows(ExtLayoutRequest(ExtShiftState.OFF, withNumberRow = true))
         assertEquals(4, rowsNoNum.size)
         assertEquals(5, rowsNum.size)
         assertEquals("越/中", rowsNoNum.last().first().label)

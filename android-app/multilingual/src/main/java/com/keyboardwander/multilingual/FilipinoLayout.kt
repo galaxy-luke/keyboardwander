@@ -6,24 +6,14 @@ package com.keyboardwander.multilingual
  * vowel accents via long-press options.
  */
 object FilipinoLayout {
-    fun buildRows(
-        shiftState: ExtShiftState,
-        withNumberRow: Boolean,
-        showGlobeKey: Boolean,
-        enterLabel: String,
-        enterSubLabel: String,
-    ): List<List<ExtKeyCell>> = ExtLayoutHelpers.qwertyRows(
-        shiftState = shiftState,
-        withNumberRow = withNumberRow,
+    fun buildRows(req: ExtLayoutRequest): List<List<ExtKeyCell>> = ExtLayoutHelpers.qwertyRows(
+        req = req,
         keyBadge = "菲",
         spaceLabel = "Filipino",
         commaLabel = ",",
         periodLabel = ".",
-        showGlobeKey = showGlobeKey,
-        enterLabel = enterLabel,
-        enterSubLabel = enterSubLabel,
     ) { ch, defaultSym, base ->
-        val upper = shiftState != ExtShiftState.OFF
+        val upper = req.shiftState != ExtShiftState.OFF
         when (ch) {
             'n' -> {
                 val enye = if (upper) "Ñ" else "ñ"

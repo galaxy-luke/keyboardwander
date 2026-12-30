@@ -10,6 +10,14 @@ enum class SpacePolicy {
     COMMIT_TOP_NO_SPACE_ELSE_SPACE,
 }
 
+data class ExtLayoutRequest(
+    val shiftState: ExtShiftState,
+    val withNumberRow: Boolean = false,
+    val showGlobeKey: Boolean = false,
+    val enterLabel: String = "↵",
+    val enterSubLabel: String = "",
+)
+
 data class LanguageProfile(
     val id: String,
     val ordinalIndex: Int,
@@ -21,12 +29,6 @@ data class LanguageProfile(
     val spacePolicy: SpacePolicy,
     val isRtl: Boolean = false,
     val dictKind: Int? = null,
-    val layoutFactory: (
-        shiftState: ExtShiftState,
-        withNumberRow: Boolean,
-        showGlobeKey: Boolean,
-        enterLabel: String,
-        enterSubLabel: String,
-    ) -> List<List<ExtKeyCell>>,
+    val layoutFactory: (ExtLayoutRequest) -> List<List<ExtKeyCell>>,
     val composerFactory: (() -> ExtComposer)?,
 )

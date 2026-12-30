@@ -74,15 +74,24 @@ class ExtModeBridge(
     fun mountLangDicts(langDicts: Map<String, File>) {
         if (closed) return
         pendingLangDicts = langDicts
-        if (activeLangId != ExtLanguageId.JA_ROMAJI) {
-            // Lazy mount: keep non-Japanese external modes free of the JA Kanji mmap.
-            return
-        }
         val file = langDicts["ja_kanji"]
         val nextStamp = if (file != null && file.isFile) {
             readFileStamp(file)
         } else {
             ""
+        }
+        if (activeLangId != ExtLanguageId.JA_ROMAJI) {
+            // Lazy mount: keep non-Japanese external modes free of the JA Kanji mmap,
+            // and immediately release any previously mounted mmap if the pack was removed or replaced.
+            synchronized(dictLock) {
+                if (!closed && jaKanjiLookup != null && nextStamp != mountedJaPathStamp) {
+                    val old = jaKanjiLookup
+                    jaKanjiLookup = null
+                    mountedJaPathStamp = ""
+                    old?.close()
+                }
+            }
+            return
         }
         synchronized(dictLock) {
             if (closed || activeLangId != ExtLanguageId.JA_ROMAJI) return
@@ -136,7 +145,7 @@ class ExtModeBridge(
             syncComposingSnapshot("")
             activeCandidates = emptyList()
             sink.setCandidates(emptyList())
-            if (activeLangId == ExtLanguageId.JA_ROMAJI && !closed && pendingLangDicts.isNotEmpty()) {
+            if (activeLangId == ExtLanguageId.JA_ROMAJI && !closed) {
                 val snap = pendingLangDicts
                 val exec = lookupExecutor
                 if (exec != null) {
@@ -287,6 +296,18 @@ class ExtModeBridge(
         syncComposingSnapshot("")
         sink.finishComposing()
         sink.setCandidates(emptyList())
+    }
+
+    fun clearComposing(): Boolean {
+        if (!hasActiveComposing && lastKnownComposing.isEmpty()) return false
+        composeGeneration.incrementAndGet()
+        coordinator.reset()
+        activeCandidates = emptyList()
+        syncComposingSnapshot("")
+        sink.setComposing("")
+        sink.finishComposing()
+        sink.setCandidates(emptyList())
+        return true
     }
 
     fun reset() {
