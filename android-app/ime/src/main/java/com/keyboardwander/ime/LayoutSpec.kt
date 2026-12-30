@@ -23,6 +23,7 @@ enum class KeyboardMode {
     NUMPAD,
     SYMBOLS_123,
     SYMBOLS_MORE,
+    EXT_LANG,
 }
 
 /**
@@ -128,6 +129,16 @@ val KeyboardMode.traits: KeyboardModeTraits
             allowsAutoLearn = true,
             hasCharAndSpaceRows = false,
         )
+        KeyboardMode.EXT_LANG -> KeyboardModeTraits(
+            remembersAsAlpha = true,
+            isChineseIme = false,
+            isZhuyinTyping = false,
+            supportsZhuyinGlide = false,
+            togglesToEnglish = false,
+            nonChineseForPrediction = true,
+            allowsAutoLearn = false,
+            hasCharAndSpaceRows = true,
+        )
     }
 
 enum class ShiftState {
@@ -175,6 +186,7 @@ enum class KeyAction {
     CYCLE_STYLE_PROFILE,
     TOGGLE_ONE_HANDED,
     TOGGLE_FLOATING_MODE,
+    OPEN_LANG_PICKER,
 }
 
 data class KeySpec(
@@ -217,6 +229,7 @@ object LayoutSpec {
         commaFlickDownVoice: Boolean = true,
         zhuyinFlickMode: Int = KeyboardWanderPrefs.FLICK_MODE_OFF,
         englishFlickMode: Int = KeyboardWanderPrefs.DEFAULT_ENGLISH_FLICK_MODE,
+        hasExtLangs: Boolean = false,
     ): List<List<KeySpec>> {
         return when (mode) {
             KeyboardMode.DAQIAN_41 -> buildDaqianRows(
@@ -228,6 +241,7 @@ object LayoutSpec {
                 simplifiedMode,
                 commaFlickDownVoice,
                 zhuyinFlickMode,
+                hasExtLangs,
             )
             KeyboardMode.ZHUYIN_ETEN26 -> buildZhuyin26Rows(
                 isHsu = false,
@@ -239,6 +253,7 @@ object LayoutSpec {
                 showMixedEnHints = showMixedEnHints,
                 commaFlickDownVoice = commaFlickDownVoice,
                 zhuyinFlickMode = zhuyinFlickMode,
+                hasExtLangs = hasExtLangs,
             )
             KeyboardMode.ZHUYIN_HSU26 -> buildZhuyin26Rows(
                 isHsu = true,
@@ -250,6 +265,7 @@ object LayoutSpec {
                 showMixedEnHints = showMixedEnHints,
                 commaFlickDownVoice = commaFlickDownVoice,
                 zhuyinFlickMode = zhuyinFlickMode,
+                hasExtLangs = hasExtLangs,
             )
             KeyboardMode.ZHUYIN_3X4 -> buildZhuyin3x4Rows(
                 enterLabel,
@@ -257,6 +273,7 @@ object LayoutSpec {
                 showGlobeKey,
                 simplifiedMode,
                 commaFlickDownVoice,
+                hasExtLangs,
             )
             KeyboardMode.STROKE_5 -> buildStrokeRows(
                 enterLabel,
@@ -264,6 +281,7 @@ object LayoutSpec {
                 showGlobeKey,
                 simplifiedMode,
                 commaFlickDownVoice,
+                hasExtLangs,
             )
             KeyboardMode.PINYIN_26 -> buildPinyin26Rows(
                 enterLabel = enterLabel,
@@ -273,8 +291,11 @@ object LayoutSpec {
                 simplifiedMode = simplifiedMode,
                 doublePinyinScheme = doublePinyinScheme,
                 commaFlickDownVoice = commaFlickDownVoice,
+                hasExtLangs = hasExtLangs,
             )
-            KeyboardMode.QWERTY_EN -> buildQwertyRows(
+            KeyboardMode.QWERTY_EN,
+            KeyboardMode.EXT_LANG,
+            -> buildQwertyRows(
                 shiftState,
                 enterLabel,
                 enterSubLabel,
@@ -284,6 +305,7 @@ object LayoutSpec {
                 simplifiedMode = simplifiedMode,
                 commaFlickDownVoice = commaFlickDownVoice,
                 englishFlickMode = englishFlickMode,
+                hasExtLangs = hasExtLangs,
             )
             KeyboardMode.QWERTY_PASSWORD -> buildQwertyRows(
                 shiftState,
@@ -295,6 +317,7 @@ object LayoutSpec {
                 simplifiedMode = simplifiedMode,
                 commaFlickDownVoice = false,
                 englishFlickMode = englishFlickMode,
+                hasExtLangs = false,
             )
             KeyboardMode.NUMPAD -> buildNumpadRows(enterLabel, enterSubLabel)
             KeyboardMode.SYMBOLS_123 -> buildSymbolsNumpadRows(enterLabel, enterSubLabel, isPasswordMode)
@@ -444,6 +467,7 @@ object LayoutSpec {
         simplifiedMode: Boolean,
         commaFlickDownVoice: Boolean,
         zhuyinFlickMode: Int,
+        hasExtLangs: Boolean = false,
     ): List<List<KeySpec>> {
         fun dk(
             label: String,
@@ -532,7 +556,7 @@ object LayoutSpec {
                         action = KeyAction.MODE_TOGGLE_ZH_EN,
                         w = 1.18f,
                         sub = if (simplifiedMode) "簡" else "繁",
-                        longPressAction = KeyAction.TOGGLE_TRAD_SIMP,
+                        longPressAction = if (hasExtLangs) KeyAction.OPEN_LANG_PICKER else KeyAction.TOGGLE_TRAD_SIMP,
                     )
                 )
                 add(fn("123", KeyAction.QUICK_FLICK_123, 1.12f))
@@ -592,6 +616,7 @@ object LayoutSpec {
         showGlobeKey: Boolean,
         simplifiedMode: Boolean,
         commaFlickDownVoice: Boolean,
+        hasExtLangs: Boolean = false,
     ): List<List<KeySpec>> = listOf(
         listOf(
             lit("？", "？", 0.88f),
@@ -628,7 +653,7 @@ object LayoutSpec {
                     action = KeyAction.MODE_TOGGLE_ZH_EN,
                     w = 1.18f,
                     sub = if (simplifiedMode) "簡" else "繁",
-                    longPressAction = KeyAction.TOGGLE_TRAD_SIMP,
+                    longPressAction = if (hasExtLangs) KeyAction.OPEN_LANG_PICKER else KeyAction.TOGGLE_TRAD_SIMP,
                 )
             )
             add(fn("123", KeyAction.QUICK_FLICK_123, 1.12f))
@@ -658,6 +683,7 @@ object LayoutSpec {
         showGlobeKey: Boolean,
         simplifiedMode: Boolean,
         commaFlickDownVoice: Boolean,
+        hasExtLangs: Boolean = false,
     ): List<List<KeySpec>> = listOf(
         listOf(
             lit("？", "？", 0.90f),
@@ -687,7 +713,7 @@ object LayoutSpec {
                     action = KeyAction.MODE_TOGGLE_ZH_EN,
                     w = 1.16f,
                     sub = if (simplifiedMode) "簡" else "繁",
-                    longPressAction = KeyAction.TOGGLE_TRAD_SIMP,
+                    longPressAction = if (hasExtLangs) KeyAction.OPEN_LANG_PICKER else KeyAction.TOGGLE_TRAD_SIMP,
                 )
             )
             add(fn("123", KeyAction.QUICK_FLICK_123, 1.10f))
@@ -718,6 +744,7 @@ object LayoutSpec {
         simplifiedMode: Boolean = false,
         commaFlickDownVoice: Boolean = true,
         englishFlickMode: Int = KeyboardWanderPrefs.DEFAULT_ENGLISH_FLICK_MODE,
+        hasExtLangs: Boolean = false,
     ): List<List<KeySpec>> {
         val uppercase = (shiftState != ShiftState.OFF)
         val row1Flicks = if (withNumberRow) "%^~|[]<>{}" else "1234567890"
@@ -795,7 +822,7 @@ object LayoutSpec {
                             action = KeyAction.MODE_TOGGLE_ZH_EN,
                             w = 1.28f,
                             sub = if (simplifiedMode) "簡" else "繁",
-                            longPressAction = KeyAction.TOGGLE_TRAD_SIMP,
+                            longPressAction = if (hasExtLangs) KeyAction.OPEN_LANG_PICKER else KeyAction.TOGGLE_TRAD_SIMP,
                         )
                     )
                     add(fn("123", KeyAction.QUICK_FLICK_123, 1.22f))
@@ -832,6 +859,7 @@ object LayoutSpec {
         showMixedEnHints: Boolean,
         commaFlickDownVoice: Boolean,
         zhuyinFlickMode: Int = KeyboardWanderPrefs.FLICK_MODE_OFF,
+        hasExtLangs: Boolean = false,
     ): List<List<KeySpec>> {
         // 100% WYSIWYG mappings matching third_party/McBopomofo/Source/Engine/Mandarin/Mandarin.cpp
         fun legendOf(ch: Char): Pair<String, String> = if (!isHsu) {
@@ -912,7 +940,7 @@ object LayoutSpec {
                         action = KeyAction.MODE_TOGGLE_ZH_EN,
                         w = 1.18f,
                         sub = if (simplifiedMode) "簡" else "繁",
-                        longPressAction = KeyAction.TOGGLE_TRAD_SIMP,
+                        longPressAction = if (hasExtLangs) KeyAction.OPEN_LANG_PICKER else KeyAction.TOGGLE_TRAD_SIMP,
                     )
                 )
                 add(fn("123", KeyAction.QUICK_FLICK_123, 1.12f))
@@ -978,6 +1006,7 @@ object LayoutSpec {
         simplifiedMode: Boolean,
         doublePinyinScheme: Int,
         commaFlickDownVoice: Boolean,
+        hasExtLangs: Boolean = false,
     ): List<List<KeySpec>> {
         val row1Flicks = if (withNumberRow) "%^~|[]<>{}" else "1234567890"
         val row2Flicks = "@#&*-+=()"
@@ -1040,7 +1069,7 @@ object LayoutSpec {
                         action = KeyAction.MODE_TOGGLE_ZH_EN,
                         w = 1.18f,
                         sub = if (simplifiedMode) "簡" else "繁",
-                        longPressAction = KeyAction.TOGGLE_TRAD_SIMP,
+                        longPressAction = if (hasExtLangs) KeyAction.OPEN_LANG_PICKER else KeyAction.TOGGLE_TRAD_SIMP,
                     )
                 )
                 add(fn("123", KeyAction.QUICK_FLICK_123, 1.10f))

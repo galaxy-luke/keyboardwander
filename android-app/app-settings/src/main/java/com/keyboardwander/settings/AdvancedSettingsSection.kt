@@ -22,6 +22,7 @@ import android.widget.TextView
 import android.widget.Toast
 import com.keyboardwander.ipc.ImeThemePalette
 import com.keyboardwander.ipc.KeyboardWanderPrefs
+import com.keyboardwander.ipc.KwFeatureFlags
 import java.util.concurrent.ExecutorService
 
 /**
@@ -521,6 +522,7 @@ class AdvancedSettingsSection(
     private val flickCustomizerSection: FlickCustomizerSection
     private val themeGallerySection: ThemeGallerySection
     private val offlineAiModelsSection: OfflineAiModelsSection
+    private var extLanguagesSection: ExtLanguagesSection? = null
     private lateinit var vaultSection: EncryptedVaultSection
     private lateinit var overlayPacksSection: OverlayPacksSection
     private var pixelBoardSection: PixelBoardSettingsSection? = null
@@ -624,6 +626,23 @@ class AdvancedSettingsSection(
             defaultExpanded = false,
         ) { body ->
             quickInputSettingsSection.buildInto(body)
+        }
+
+        if (KwFeatureFlags.MULTILINGUAL) {
+            addCollapsibleCategory(
+                id = "ext_languages",
+                icon = SettingsIcon.KEYBOARD,
+                title = "多國語言鍵盤（日／韓／越／泰）",
+                subtitle = "零聯網內建演算法 · 勾選後短按 [中/En] 輪換、長按直選",
+                defaultExpanded = false,
+            ) { body ->
+                extLanguagesSection = ExtLanguagesSection(
+                    context = activity,
+                    initialPrefs = currentPrefs,
+                    themeAppliers = themeAppliers,
+                    onMutatePrefs = onMutatePrefs,
+                ).also { it.buildInto(body) }
+            }
         }
 
         addCollapsibleCategory(
@@ -890,6 +909,7 @@ class AdvancedSettingsSection(
         currentPrefs = prefs
         ergonomicsAndGesturesSection.renderPrefs(prefs)
         quickInputSettingsSection.renderPrefs(prefs)
+        extLanguagesSection?.renderPrefs(prefs)
         flickCustomizerSection.renderPrefs(prefs)
         themeGallerySection.renderPrefs(prefs)
         offlineAiModelsSection.renderPrefs(prefs)

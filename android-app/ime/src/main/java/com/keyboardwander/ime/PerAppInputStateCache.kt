@@ -17,6 +17,7 @@ internal class PerAppInputStateCache(
         val englishMode: Boolean,
         val simplifiedMode: Boolean,
         val styleProfile: Int = STYLE_BALANCED,
+        val extLangId: String? = null,
     )
 
     private val lru = object : LinkedHashMap<String, AppLanguageState>(
@@ -37,6 +38,7 @@ internal class PerAppInputStateCache(
         enabled: Boolean,
         eligibleField: Boolean,
         styleProfile: Int = STYLE_BALANCED,
+        extLangId: String? = null,
     ) {
         if (!enabled || !eligibleField || packageName.isNullOrBlank()) return
         val normalizedStyle = if (styleProfile in STYLE_BALANCED..STYLE_FORMAL) styleProfile else STYLE_BALANCED
@@ -44,6 +46,7 @@ internal class PerAppInputStateCache(
             englishMode = englishMode,
             simplifiedMode = simplifiedMode,
             styleProfile = normalizedStyle,
+            extLangId = extLangId?.takeIf { it.isNotBlank() },
         )
     }
 

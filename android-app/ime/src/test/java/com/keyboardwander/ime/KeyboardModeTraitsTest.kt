@@ -120,6 +120,16 @@ class KeyboardModeTraitsTest {
                 allowsAutoLearn = true,
                 hasCharAndSpaceRows = false,
             ),
+            KeyboardMode.EXT_LANG to KeyboardModeTraits(
+                remembersAsAlpha = true,
+                isChineseIme = false,
+                isZhuyinTyping = false,
+                supportsZhuyinGlide = false,
+                togglesToEnglish = false,
+                nonChineseForPrediction = true,
+                allowsAutoLearn = false,
+                hasCharAndSpaceRows = true,
+            ),
         )
 
         for ((mode, traits) in expected) {

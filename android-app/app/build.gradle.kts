@@ -233,6 +233,11 @@ fun runGate4Audit(variant: String) {
             project(":pixel-board").file("build/intermediates/built_in_kotlinc/$variant"),
             project(":pixel-board").file("build/intermediates/javac/$variant"),
         ),
+        ":multilingual" to listOf(
+            project(":multilingual").file("build/tmp/kotlin-classes/$variant"),
+            project(":multilingual").file("build/intermediates/built_in_kotlinc/$variant"),
+            project(":multilingual").file("build/intermediates/javac/$variant"),
+        ),
     )
     var totalScanned = 0
     val moduleCounts = ArrayList<String>()

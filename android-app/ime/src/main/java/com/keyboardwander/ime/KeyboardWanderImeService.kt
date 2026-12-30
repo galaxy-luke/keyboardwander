@@ -50,6 +50,7 @@ import com.keyboardwander.pixelboard.PixelBoardController
 import com.keyboardwander.pixelboard.PixelBoardLimits
 import com.keyboardwander.ipc.AutoDictLearner
 import com.keyboardwander.ipc.DevTouchLabContract
+import com.keyboardwander.ipc.ExtLanguageCatalog
 import com.keyboardwander.ipc.EmailHistoryStore
 import com.keyboardwander.ipc.EncryptedUserDb
 import com.keyboardwander.ipc.KeyboardWanderPrefs
@@ -177,6 +178,11 @@ class KeyboardWanderImeService : InputMethodService() {
 
     private var mode: KeyboardMode = KeyboardMode.DAQIAN_41
     private var lastAlphaMode: KeyboardMode = KeyboardMode.DAQIAN_41
+    private var extModeBridge: ExtModeBridge? = null
+    private var activeExtLangId: String = ""
+    private var extLangFuseDisabledSession: Boolean = false
+    private var extLangPickerScroll: HorizontalScrollView? = null
+    private var extLangPickerRow: LinearLayout? = null
     @Volatile private var prefs: KeyboardWanderPrefs = KeyboardWanderPrefs()
     private var shiftState: ShiftState = ShiftState.OFF
     private var lastShiftTapMs: Long = 0L
@@ -1041,6 +1047,7 @@ class KeyboardWanderImeService : InputMethodService() {
         val key3 = firstCandidate.trim().lowercase()
         if (key1.isEmpty() && key2.isEmpty() && key3.isEmpty()) return emptyList()
         val activeLangGroup = when {
+            mode == KeyboardMode.EXT_LANG -> -1
             mode == KeyboardMode.QWERTY_EN -> EncryptedUserDb.GROUP_EN
             simplifiedMode -> EncryptedUserDb.GROUP_ZH_CN
             else -> EncryptedUserDb.GROUP_ZH_TW
@@ -1246,10 +1253,15 @@ class KeyboardWanderImeService : InputMethodService() {
                     handleGroupZhuyinPick(key, symbolIndex, wasDragged)
 
                 override fun onSecondarySymbol(literal: String) {
-                    if ((mode == KeyboardMode.QWERTY_EN || mode == KeyboardMode.QWERTY_PASSWORD) &&
-                        literal.length == 1 &&
-                        (literal[0] in 'A'..'Z' || literal[0] in 'a'..'z')
-                    ) {
+                    val isAlphaOrExtChar =
+                        ((mode == KeyboardMode.QWERTY_EN || mode == KeyboardMode.QWERTY_PASSWORD) &&
+                            literal.length == 1 &&
+                            (literal[0] in 'A'..'Z' || literal[0] in 'a'..'z')) ||
+                        (mode == KeyboardMode.EXT_LANG &&
+                            literal.length == 1 &&
+                            (literal[0] in 'A'..'Z' || literal[0] in 'a'..'z' ||
+                                literal[0] == '-' || literal[0] == '\'' || literal[0] == 'ー'))
+                    if (isAlphaOrExtChar) {
                         handleKeyTap(
                             KeySpec(
                                 label = literal,
@@ -1301,6 +1313,7 @@ class KeyboardWanderImeService : InputMethodService() {
                         KeyAction.CYCLE_STYLE_PROFILE -> cycleStyleProfile()
                         KeyAction.TOGGLE_ONE_HANDED -> toggleOneHandedModeFromKeyboard()
                         KeyAction.TOGGLE_FLOATING_MODE -> toggleFloatingModeFromKeyboard()
+                        KeyAction.OPEN_LANG_PICKER -> toggleExtLangPicker()
                         KeyAction.CAPS_LOCK_TOGGLE -> {
                             shiftState = if (shiftState == ShiftState.CAPS_LOCK) {
                                 ShiftState.OFF
@@ -2139,6 +2152,32 @@ class KeyboardWanderImeService : InputMethodService() {
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             ),
         )
+        extLangPickerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            val dp = resources.displayMetrics.density
+            setPadding((8f * dp).toInt(), (5f * dp).toInt(), (8f * dp).toInt(), (5f * dp).toInt())
+        }.also { picker ->
+            val scroll = HorizontalScrollView(this).apply {
+                isHorizontalScrollBarEnabled = false
+                visibility = View.GONE
+                addView(
+                    picker,
+                    FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.WRAP_CONTENT,
+                        FrameLayout.LayoutParams.WRAP_CONTENT,
+                    ),
+                )
+            }
+            extLangPickerScroll = scroll
+            rootContainer.addView(
+                scroll,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ),
+            )
+        }
         rootContainer.addView(
             translateBar,
             LinearLayout.LayoutParams(
@@ -2563,6 +2602,8 @@ class KeyboardWanderImeService : InputMethodService() {
             voicePunctCustomBtn.setTextColor(palette.keyMainText)
             (voicePunctCustomBtn.background as? GradientDrawable)?.setColor(palette.keyBg)
         }
+        extLangPickerScroll?.setBackgroundColor(palette.candPrimaryBg)
+        extLangPickerRow?.setBackgroundColor(palette.candPrimaryBg)
         resizeOverlay.applyTheme(palette)
         if (::bopomofoPillScroll.isInitialized) {
             restoreBopomofoPillNormalBorder()
@@ -2672,6 +2713,7 @@ class KeyboardWanderImeService : InputMethodService() {
         closeHandwritingPad()
         closeClipboardPanel()
         closeEmojiPanel()
+        closeExtLangPicker()
         clearGlideAlternatives()
         candidateBar.showClearAllConfirm(false)
         candidateBar.setTrackpadMode(false)
@@ -2717,13 +2759,25 @@ class KeyboardWanderImeService : InputMethodService() {
         if (::voiceBar.isInitialized) voiceBar.setSimplifiedMode(simplifiedMode)
         engine?.setOpenCcMode(activeOpenCcModeId())
 
+        val enabledExt = effectiveEnabledExtLangs()
+        val rememberedExtId = rememberedAppLang?.extLangId?.takeIf { it in enabledExt }
         mode = when {
             isNumericField -> KeyboardMode.NUMPAD
             isPasswordField -> KeyboardMode.QWERTY_PASSWORD
             isAsciiOnly -> KeyboardMode.QWERTY_EN
+            rememberedExtId != null -> {
+                activeExtLangId = rememberedExtId
+                ensureExtModeBridge().selectLanguage(rememberedExtId)
+                KeyboardMode.EXT_LANG
+            }
             rememberedAppLang != null ->
                 if (rememberedAppLang.englishMode) KeyboardMode.QWERTY_EN else preferredChineseMode()
             else -> preferredChineseMode()
+        }
+        if (mode == KeyboardMode.EXT_LANG && activeExtLangId !in enabledExt) {
+            extModeBridge?.reset()
+            activeExtLangId = ""
+            mode = preferredChineseMode()
         }
         if (isPasswordField) {
             lastAlphaMode = KeyboardMode.QWERTY_PASSWORD
@@ -3027,6 +3081,7 @@ class KeyboardWanderImeService : InputMethodService() {
         closeVoiceModelPromptPanel()
         closeVoiceEngineSwitchPanel()
         closeHandwritingPad()
+        closeExtLangPicker()
         maybeRecordEmailBeforeCursor()
         super.onFinishInputView(finishingInput)
         resetComposition()
@@ -3064,6 +3119,9 @@ class KeyboardWanderImeService : InputMethodService() {
         if (hasActiveComposing && (newSelStart != candidatesEnd || newSelEnd != candidatesEnd)) {
             currentInputConnection?.finishComposingText()
             resetComposition()
+        }
+        if (extModeBridge?.hasActiveComposing == true && (newSelStart != candidatesEnd || newSelEnd != candidatesEnd)) {
+            extModeBridge?.onCursorMovedAway()
         }
         val moved = (oldSelStart != newSelStart || oldSelEnd != newSelEnd)
         if (moved) {
@@ -5184,6 +5242,33 @@ class KeyboardWanderImeService : InputMethodService() {
         // Instant manual intervention during active voice listening:
         // finalize any live underlined voice draft and reset voice chunk cleanly without stopping mic!
         interruptVoicePartialIfNeeded()
+        if (extLangPickerScroll?.visibility == View.VISIBLE && key.action != KeyAction.MODE_TOGGLE_ZH_EN) {
+            closeExtLangPicker()
+        }
+        if (mode == KeyboardMode.EXT_LANG &&
+            (key.action == KeyAction.CHAR || key.action == KeyAction.BACKSPACE ||
+                key.action == KeyAction.SPACE || key.action == KeyAction.ENTER)
+        ) {
+            if (key.action != KeyAction.ENTER) {
+                markTypedInSession()
+            }
+            val bridge = ensureExtModeBridge()
+            if (bridge.activeLangId != activeExtLangId && activeExtLangId.isNotEmpty()) {
+                bridge.selectLanguage(activeExtLangId)
+            }
+            val prevComp = bridge.hasActiveComposing
+            when (key.action) {
+                KeyAction.CHAR -> bridge.onChar(key.code, shiftState != ShiftState.OFF)
+                KeyAction.BACKSPACE -> bridge.onBackspace()
+                KeyAction.SPACE -> bridge.onSpace()
+                KeyAction.ENTER -> bridge.onEnter()
+                else -> {}
+            }
+            if (prevComp != bridge.hasActiveComposing && !enterIsNewlineMode) {
+                syncKeyboardLayout()
+            }
+            return
+        }
         val ic = currentInputConnection ?: return
 
         when (key.action) {
@@ -5192,12 +5277,42 @@ class KeyboardWanderImeService : InputMethodService() {
                 commitActiveComposingIfAny()
                 clearStrokeComposing(commitTop = true)
                 clearGlideAlternatives()
-                mode = if (mode.traits.togglesToEnglish) KeyboardMode.QWERTY_EN else preferredChineseMode()
+                closeExtLangPicker()
+                val enabledExt = effectiveEnabledExtLangs()
+                if (enabledExt.isEmpty()) {
+                    mode = if (mode.traits.togglesToEnglish) KeyboardMode.QWERTY_EN else preferredChineseMode()
+                } else {
+                    val cycle = ArrayList<Pair<KeyboardMode, String>>(2 + enabledExt.size)
+                    cycle.add(preferredChineseMode() to "")
+                    cycle.add(KeyboardMode.QWERTY_EN to "")
+                    for (id in enabledExt) cycle.add(KeyboardMode.EXT_LANG to id)
+                    val curIdx = when {
+                        mode == KeyboardMode.EXT_LANG -> cycle.indexOfFirst { it.first == KeyboardMode.EXT_LANG && it.second == activeExtLangId }
+                        mode == KeyboardMode.QWERTY_EN -> 1
+                        else -> 0
+                    }.let { if (it < 0) 0 else it }
+                    val next = cycle[(curIdx + 1) % cycle.size]
+                    mode = next.first
+                    if (next.first == KeyboardMode.EXT_LANG) {
+                        activeExtLangId = next.second
+                        ensureExtModeBridge().selectLanguage(next.second)
+                        val pickedId = next.second
+                        ioExecutor.execute {
+                            KeyboardWanderPrefs.updateAtomic(this@KeyboardWanderImeService) { cur ->
+                                cur.copy(activeExtLang = pickedId)
+                            }
+                        }
+                        val label = ExtLanguageCatalog.entryOf(next.second)?.displayName ?: next.second
+                        topToolbar.showStatus("已切換：$label", autoDismissMs = 1_400L)
+                    } else {
+                        extModeBridge?.reset()
+                    }
+                }
                 lastAlphaMode = mode
                 shiftState = ShiftState.OFF
                 lastShiftTapMs = 0L
                 recordCurrentAppLanguageState()
-                if (mode == KeyboardMode.QWERTY_EN && showingNextPredictions) {
+                if ((mode == KeyboardMode.QWERTY_EN || mode == KeyboardMode.EXT_LANG) && showingNextPredictions) {
                     showingNextPredictions = false
                     currentNextPredictions = emptyList()
                     if (!showingEmailSuggestions) {
@@ -5210,6 +5325,11 @@ class KeyboardWanderImeService : InputMethodService() {
 
             KeyAction.CYCLE_ZH_MODE -> {
                 cycleChineseInputMode()
+                return
+            }
+
+            KeyAction.OPEN_LANG_PICKER -> {
+                toggleExtLangPicker()
                 return
             }
 
@@ -5621,6 +5741,9 @@ class KeyboardWanderImeService : InputMethodService() {
     }
 
     private fun handleCandidateSelected(index: Int): Boolean {
+        if (mode == KeyboardMode.EXT_LANG && extModeBridge?.hasActiveComposing == true) {
+            return extModeBridge?.onSelectCandidate(index) == true
+        }
         if (showingGlideAlternatives) {
             val picked = lastGlideAlternatives.getOrNull(index) ?: return false
             val ic = currentInputConnection ?: return false
@@ -5746,7 +5869,9 @@ class KeyboardWanderImeService : InputMethodService() {
         if (mode == KeyboardMode.STROKE_5) {
             strokeEngine.preloadAsync(ioExecutor)
         }
-        val showNewlineNow = enterIsNewlineMode || hasActiveComposing || strokeBuf.isNotEmpty() || (translateModeActive && translateSourceBuf.isNotEmpty())
+        val showNewlineNow = enterIsNewlineMode || hasActiveComposing ||
+            (extModeBridge?.hasActiveComposing == true) || strokeBuf.isNotEmpty() ||
+            (translateModeActive && translateSourceBuf.isNotEmpty())
         val visual: EnterKeyVisual = if (showNewlineNow) {
             EnterKeyVisual.NEWLINE
         } else {
@@ -5761,6 +5886,28 @@ class KeyboardWanderImeService : InputMethodService() {
         }
         val label = if (showNewlineNow) "換行 ↵" else actionDisplayName(appImeAction)
         val sub = if (showNewlineNow) "" else "↵"
+        val enabledExt = effectiveEnabledExtLangs()
+        val hasExt = enabledExt.isNotEmpty()
+        val commaVoice = prefs.commaFlickDownVoice && !isPasswordField && !isArmorOrPasswordLocked()
+        var extRowsArg: List<List<KeySpec>>? = null
+        var extLangKeyArg = ""
+        var extHasNumArg = false
+        if (mode == KeyboardMode.EXT_LANG && activeExtLangId.isNotEmpty()) {
+            val bridge = ensureExtModeBridge()
+            if (bridge.activeLangId != activeExtLangId) {
+                bridge.selectLanguage(activeExtLangId)
+            }
+            extHasNumArg = bridge.effectiveHasNumberRow(prefs.numberRowEnglish)
+            extRowsArg = bridge.buildKeyRows(
+                shiftState = shiftState,
+                numberRowEnglish = prefs.numberRowEnglish,
+                showGlobeKey = prefs.showGlobeKey,
+                enterLabel = label,
+                enterSubLabel = sub,
+                commaFlickDownVoice = commaVoice,
+            )
+            extLangKeyArg = "$activeExtLangId:${shiftState.name}:$extHasNumArg:${prefs.showGlobeKey}:$commaVoice"
+        }
         keyboardView.setLayoutState(
             newMode = mode,
             newShiftState = shiftState,
@@ -5771,6 +5918,10 @@ class KeyboardWanderImeService : InputMethodService() {
             newEnterVisual = visual,
             isPasswordField = isPasswordField,
             voiceBlocked = isArmorOrPasswordLocked(),
+            newExtRows = extRowsArg,
+            newExtLangKey = extLangKeyArg,
+            newHasExtLangs = hasExt,
+            newExtHasNumberRow = extHasNumArg,
         )
     }
 
@@ -6030,6 +6181,14 @@ class KeyboardWanderImeService : InputMethodService() {
 
     private fun refreshNextWordPredictions(justCommitted: String? = null) {
         pendingPunctSuggestion = null
+        if (mode == KeyboardMode.EXT_LANG) {
+            showingNextPredictions = false
+            currentNextPredictions = emptyList()
+            if (!showingEmailSuggestions && !showingGlideAlternatives && extModeBridge?.hasActiveComposing != true) {
+                candidateBar.setCandidates(emptyList())
+            }
+            return
+        }
         if (isLearningBlocked() || isPasswordField || isDeviceLockedSafe() || hasActiveComposing) return
         val isNonChineseKeyboard = mode.traits.nonChineseForPrediction
         val committedHasCjk = justCommitted?.any { it.code >= 0x3400 } == true
@@ -6091,6 +6250,9 @@ class KeyboardWanderImeService : InputMethodService() {
     }
 
     private fun commitActiveComposingIfAny() {
+        if (extModeBridge?.hasActiveComposing == true) {
+            extModeBridge?.commitAndReset()
+        }
         if (!hasActiveComposing) return
         val resp = engine?.processKey(NativeCoreEngine.KEY_ENTER, 0)
         if (resp != null) {
@@ -6125,7 +6287,7 @@ class KeyboardWanderImeService : InputMethodService() {
     }
 
     private fun cycleChineseInputMode() {
-        if (isPasswordField || mode == KeyboardMode.QWERTY_PASSWORD) return
+        if (isPasswordField || mode == KeyboardMode.QWERTY_PASSWORD || mode == KeyboardMode.EXT_LANG) return
         commitActiveComposingIfAny()
         flushTypingAutoLearn()
         clearStrokeComposing(commitTop = true)
@@ -6401,6 +6563,7 @@ class KeyboardWanderImeService : InputMethodService() {
 
     private fun resetComposition() {
         val wasComposing = hasActiveComposing
+        extModeBridge?.reset()
         engine?.reset()
         hasActiveComposing = false
         pendingPunctSuggestion = null
@@ -6596,6 +6759,204 @@ class KeyboardWanderImeService : InputMethodService() {
             ((mode == KeyboardMode.SYMBOLS_123 || mode == KeyboardMode.SYMBOLS_MORE) &&
                 lastAlphaMode == KeyboardMode.QWERTY_EN)
 
+    private fun effectiveEnabledExtLangs(): List<String> =
+        if (extLangFuseDisabledSession) emptyList() else prefs.effectiveEnabledExtLangs()
+
+    private fun currentAlphaExtLangId(): String? = when {
+        mode == KeyboardMode.EXT_LANG -> activeExtLangId.takeIf { it.isNotBlank() }
+        (mode == KeyboardMode.SYMBOLS_123 || mode == KeyboardMode.SYMBOLS_MORE) &&
+            lastAlphaMode == KeyboardMode.EXT_LANG -> activeExtLangId.takeIf { it.isNotBlank() }
+        else -> null
+    }
+
+    private fun ensureExtModeBridge(): ExtModeBridge {
+        extModeBridge?.let { return it }
+        return ExtModeBridge(
+            sink = object : ExtModeBridge.CommitSink {
+                override fun emitCommit(text: String) {
+                    if (translateModeActive) {
+                        appendToTranslateSource(text, immediate = true)
+                    } else {
+                        currentInputConnection?.commitText(text, 1)
+                        recordLocalCommittedTail(text)
+                    }
+                }
+
+                override fun setComposing(text: String) {
+                    if (translateModeActive) {
+                        currentComposingPreview = text
+                        translateBar.setSourceDisplay(translateSourceBuf.toString(), text, translating = false)
+                    } else {
+                        currentInputConnection?.setComposingText(text, 1)
+                    }
+                }
+
+                override fun finishComposing() {
+                    if (translateModeActive) {
+                        currentComposingPreview = ""
+                        translateBar.setSourceDisplay(translateSourceBuf.toString(), "", translating = false)
+                    } else {
+                        currentInputConnection?.finishComposingText()
+                    }
+                }
+
+                override fun setCandidates(candidates: List<String>) {
+                    candidateBar.setCandidates(candidates, highlightFirstAsDefault = candidates.isNotEmpty())
+                }
+
+                override fun clearShiftIfSingle() {
+                    if (shiftState == ShiftState.SINGLE) {
+                        shiftState = ShiftState.OFF
+                        syncKeyboardLayout()
+                    }
+                }
+
+                override fun deleteBackwardCodePoint() {
+                    if (translateModeActive && translateSourceBuf.isNotEmpty()) {
+                        val newLen = Character.offsetByCodePoints(translateSourceBuf, translateSourceBuf.length, -1)
+                        translateSourceBuf.setLength(newLen)
+                        translateBar.setSourceDisplay(translateSourceBuf.toString(), currentComposingPreview, translating = translateSourceBuf.isNotEmpty())
+                        scheduleLiveTranslate(immediate = false)
+                    } else {
+                        val ic = currentInputConnection ?: return
+                        val hasSelection = if (lastSelStart >= 0 && lastSelEnd >= 0) {
+                            lastSelStart != lastSelEnd
+                        } else {
+                            !ic.getSelectedText(0).isNullOrEmpty()
+                        }
+                        if (hasSelection) {
+                            ic.commitText("", 1)
+                        } else {
+                            ic.deleteSurroundingTextInCodePoints(1, 0)
+                        }
+                    }
+                }
+
+                override fun performDefaultEnter() {
+                    val ic = currentInputConnection ?: return
+                    if (enterIsNewlineMode) {
+                        ic.commitText("\n", 1)
+                    } else if (appImeAction != EditorInfo.IME_ACTION_NONE &&
+                        appImeAction != EditorInfo.IME_ACTION_UNSPECIFIED
+                    ) {
+                        ic.performEditorAction(appImeAction)
+                    } else {
+                        ic.commitText("\n", 1)
+                    }
+                }
+
+                override fun onFuseTripped(langOrdinal: Int, permanentlyDisabled: Boolean) {
+                    diag.record(
+                        DiagnosticsRingBuffer.EVT_EXT_LANG_FUSE,
+                        arg0 = langOrdinal,
+                        arg1 = if (permanentlyDisabled) 1 else 0,
+                    )
+                    if (permanentlyDisabled) {
+                        extLangFuseDisabledSession = true
+                    }
+                    activeExtLangId = ""
+                    mode = preferredChineseMode()
+                    lastAlphaMode = mode
+                    shiftState = ShiftState.OFF
+                    syncKeyboardLayout()
+                    topToolbar.showStatus("外語引擎異常，已自動切換回中文", autoDismissMs = 2_400L)
+                }
+            },
+        ).also { extModeBridge = it }
+    }
+
+    private fun closeExtLangPicker() {
+        extLangPickerScroll?.visibility = View.GONE
+    }
+
+    private fun toggleExtLangPicker() {
+        val scroll = extLangPickerScroll ?: return
+        val row = extLangPickerRow ?: return
+        if (scroll.visibility == View.VISIBLE) {
+            closeExtLangPicker()
+            return
+        }
+        val enabledExt = effectiveEnabledExtLangs()
+        if (enabledExt.isEmpty() || isPasswordField) {
+            toggleTradSimp()
+            return
+        }
+        row.removeAllViews()
+        val p = activePaletteCache
+        val dp = resources.displayMetrics.density
+        scroll.setBackgroundColor(p.candPrimaryBg)
+        row.setBackgroundColor(p.candPrimaryBg)
+        fun addChip(label: String, selected: Boolean, onClick: () -> Unit) {
+            val chip = TextView(this).apply {
+                text = label
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding((10f * dp).toInt(), (5f * dp).toInt(), (10f * dp).toInt(), (5f * dp).toInt())
+                setTextColor(if (selected) p.accentText else p.keyMainText)
+                background = GradientDrawable().apply {
+                    cornerRadius = 999f * dp
+                    setColor(if (selected) p.accentBg else p.keyBg)
+                }
+                setOnClickListener {
+                    closeExtLangPicker()
+                    onClick()
+                }
+            }
+            row.addView(
+                chip,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { marginEnd = (6f * dp).toInt() },
+            )
+        }
+        addChip("中文", mode.traits.isChineseIme) {
+            commitActiveComposingIfAny()
+            extModeBridge?.reset()
+            mode = preferredChineseMode()
+            lastAlphaMode = mode
+            shiftState = ShiftState.OFF
+            recordCurrentAppLanguageState()
+            syncKeyboardLayout()
+        }
+        addChip("English", mode == KeyboardMode.QWERTY_EN) {
+            commitActiveComposingIfAny()
+            extModeBridge?.reset()
+            mode = KeyboardMode.QWERTY_EN
+            lastAlphaMode = mode
+            shiftState = ShiftState.OFF
+            recordCurrentAppLanguageState()
+            syncKeyboardLayout()
+        }
+        for (id in enabledExt) {
+            val entry = ExtLanguageCatalog.entryOf(id) ?: continue
+            addChip(entry.shortLabel, mode == KeyboardMode.EXT_LANG && activeExtLangId == id) {
+                commitActiveComposingIfAny()
+                activeExtLangId = id
+                ensureExtModeBridge().selectLanguage(id)
+                mode = KeyboardMode.EXT_LANG
+                lastAlphaMode = mode
+                shiftState = ShiftState.OFF
+                recordCurrentAppLanguageState()
+                ioExecutor.execute {
+                    KeyboardWanderPrefs.updateAtomic(this@KeyboardWanderImeService) { cur ->
+                        cur.copy(activeExtLang = id)
+                    }
+                }
+                syncKeyboardLayout()
+            }
+        }
+        addChip(if (simplifiedMode) "簡→繁" else "繁→簡", false) {
+            if (mode == KeyboardMode.EXT_LANG) {
+                topToolbar.showStatus("繁簡轉換僅適用於中文輸入模式", autoDismissMs = 1_600L)
+            } else {
+                toggleTradSimp()
+            }
+        }
+        scroll.visibility = View.VISIBLE
+    }
+
     private fun recordCurrentAppLanguageState() {
         perAppLangCache.record(
             packageName = currentAppPackageName,
@@ -6604,10 +6965,15 @@ class KeyboardWanderImeService : InputMethodService() {
             enabled = prefs.perAppLanguageMemory,
             eligibleField = currentFieldAllowsLanguageMemory && !armorActive && !manualIncognito && !isPasswordField,
             styleProfile = currentStyleProfile,
+            extLangId = currentAlphaExtLangId(),
         )
     }
 
     private fun toggleTradSimp() {
+        if (mode == KeyboardMode.EXT_LANG) {
+            topToolbar.showStatus("繁簡轉換僅適用於中文輸入模式", autoDismissMs = 1_600L)
+            return
+        }
         simplifiedMode = !simplifiedMode
         val modeId = activeOpenCcModeId()
         engine?.setOpenCcMode(modeId)
@@ -6693,6 +7059,10 @@ class KeyboardWanderImeService : InputMethodService() {
             showingEmailSuggestions || showingHandwritingCandidates
         ) {
             return false
+        }
+        if (mode == KeyboardMode.EXT_LANG) {
+            showFloatingToast("外語模式暫不支援長按加詞", autoDismissMs = 2_000L)
+            return true
         }
         if (phrase in activeShortcutMatches) {
             showFloatingToast("此為捷徑詞，無法直接學習", autoDismissMs = 2_000L)

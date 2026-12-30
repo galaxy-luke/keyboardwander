@@ -34,6 +34,7 @@ dependencies {
     implementation(project(":core-ffi"))
     implementation(project(":ipc-contract"))
     implementation(project(":pixel-board"))
+    implementation(project(":multilingual"))
     testImplementation("junit:junit:4.13.2")
 }
 

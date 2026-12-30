@@ -365,7 +365,7 @@ flowchart TD
 | :--- | :--- | :--- |
 | **Gate 4A** | `:app:verifyStage0Isolation` / `verifyReleaseIsolation` | 檢查合併 `AndroidManifest.xml` DOM：`allowBackup="false"`、`usesCleartextTraffic="false"`、Release 非 debuggable、`:ime` 必開 `directBootAware="true"`、0 個 `datatransport`、全部 `androidx.work.*` / `com.google.mlkit.*` / `com.keyboardwander.offlineai.*` 必釘 `:offline_ai`。 |
 | **Gate 4B** | `:ime:verifyImeClasspathDebug` / `Release` | `:ime` 執行期 Classpath 禁止出現：`okhttp`、`retrofit`、`ktor`、`gms`、`play-services`、`mlkit`、`datatransport`、`billing`、`firebase`、`compose`、`app-settings`、`offline_ai`、`sherpa-onnx`。 |
-| **Gate 4C1** | `:app:verifyStage0Isolation` / `verifyReleaseIsolation` | 逐模組掃描 `:ime`、`:core-ffi`、`:ipc-contract`、`:pixel-board` 全部 `.class` 位元組碼（每模組強制 `> 0` 檔），禁止出現 `java/net/*`、`javax/net/ssl`、`okhttp3/`、`android/webkit/WebView`、`com/google/android/gms/ads`、`com/android/billingclient/`、`com/google/mlkit/`、`com/google/android/datatransport/`、`android/speech/SpeechRecognizer`、`android/speech/RecognitionListener`。 |
+| **Gate 4C1** | `:app:verifyStage0Isolation` / `verifyReleaseIsolation` | 逐模組掃描 `:ime`、`:core-ffi`、`:ipc-contract`、`:pixel-board`、`:multilingual` 全部 `.class` 位元組碼（每模組強制 `> 0` 檔），禁止出現 `java/net/*`、`javax/net/ssl`、`okhttp3/`、`android/webkit/WebView`、`com/google/android/gms/ads`、`com/android/billingclient/`、`com/google/mlkit/`、`com/google/android/datatransport/`、`android/speech/SpeechRecognizer`、`android/speech/RecognitionListener`。 |
 | **Gate 4C2** | `llvm-nm -D -u` / `nm -u` | `.so` 與 `.a` 原生函式庫不得出現 `socket`、`connect`、`getaddrinfo`、`sendto`、`recvfrom`、`SSL_`、`curl_`。 |
 | **Gate 4C3** | `llvm-readelf -l`（`arm64-v8a` & `x86_64`） | 所有 `.so` 的 ELF `LOAD` 區段對齊必須 `>= 0x4000`（16 KB 頁面對齊）。 |
 | **Gate 4D** | `scripts/verify_device_gates.ps1` | 實機 `dumpsys netstats detail uid=<uid>` 正常使用期間必須為 **0 bytes TX / 0 bytes RX**。 |
@@ -610,9 +610,9 @@ flowchart TD
 
 ### 9.2 必跑自動化指令集
 
-1. **Android JVM 全部 6 支單元測試**（於 `android-app/` 執行）：
+1. **Android JVM 全部 5 模組單元測試**（於 `android-app/` 執行）：
    ```powershell
-   .\gradlew.bat :ipc-contract:testDebugUnitTest :app-settings:testDebugUnitTest :ime:testDebugUnitTest
+   .\gradlew.bat :ipc-contract:testDebugUnitTest :multilingual:testDebugUnitTest :pixel-board:testDebugUnitTest :app-settings:testDebugUnitTest :ime:testDebugUnitTest
    ```
 2. **Debug 建置 ＋ Gate 4 隔離門禁**：
    ```powershell

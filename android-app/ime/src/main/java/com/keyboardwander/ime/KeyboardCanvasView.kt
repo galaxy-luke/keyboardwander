@@ -89,6 +89,10 @@ class KeyboardCanvasView(context: Context) : View(context) {
     private var simplifiedMode: Boolean = false
     private var isPasswordLayout: Boolean = false
     private var isVoiceBlocked: Boolean = false
+    private var extRows: List<List<KeySpec>>? = null
+    private var extLangKey: String = ""
+    private var hasExtLangs: Boolean = false
+    private var extHasNumberRow: Boolean = false
     private var incognitoActive: Boolean = false
     private var enterLabel: String = "換行 ↵"
     private var enterSubLabel: String = ""
@@ -547,26 +551,32 @@ class KeyboardCanvasView(context: Context) : View(context) {
         return Color.rgb(r, g, bl)
     }
 
-    private fun rebuildRows(): List<List<KeySpec>> = LayoutSpec.buildRows(
-        mode = mode,
-        shiftState = shiftState,
-        enterLabel = enterLabel,
-        enterSubLabel = enterSubLabel,
-        showGlobeKey = prefs.showGlobeKey,
-        numberRowZhuyin = prefs.numberRowZhuyin,
-        numberRowEnglish = prefs.numberRowEnglish,
-        showMixedEnHints = prefs.zhuyinMixedEnglish,
-        simplifiedMode = simplifiedMode,
-        doublePinyinScheme = if (prefs.zhInputMode == KeyboardWanderPrefs.ZH_MODE_PINYIN_DOUBLE) {
-            prefs.doublePinyinScheme
-        } else {
-            0
-        },
-        isPasswordMode = isPasswordLayout,
-        commaFlickDownVoice = prefs.commaFlickDownVoice && !isPasswordLayout && !isVoiceBlocked,
-        zhuyinFlickMode = prefs.zhuyinFlickMode,
-        englishFlickMode = prefs.englishFlickMode,
-    )
+    private fun rebuildRows(): List<List<KeySpec>> {
+        if (mode == KeyboardMode.EXT_LANG && !extRows.isNullOrEmpty()) {
+            return extRows!!
+        }
+        return LayoutSpec.buildRows(
+            mode = mode,
+            shiftState = shiftState,
+            enterLabel = enterLabel,
+            enterSubLabel = enterSubLabel,
+            showGlobeKey = prefs.showGlobeKey,
+            numberRowZhuyin = prefs.numberRowZhuyin,
+            numberRowEnglish = prefs.numberRowEnglish,
+            showMixedEnHints = prefs.zhuyinMixedEnglish,
+            simplifiedMode = simplifiedMode,
+            doublePinyinScheme = if (prefs.zhInputMode == KeyboardWanderPrefs.ZH_MODE_PINYIN_DOUBLE) {
+                prefs.doublePinyinScheme
+            } else {
+                0
+            },
+            isPasswordMode = isPasswordLayout,
+            commaFlickDownVoice = prefs.commaFlickDownVoice && !isPasswordLayout && !isVoiceBlocked,
+            zhuyinFlickMode = prefs.zhuyinFlickMode,
+            englishFlickMode = prefs.englishFlickMode,
+            hasExtLangs = hasExtLangs,
+        )
+    }
 
     fun setIncognitoActive(active: Boolean) {
         if (incognitoActive == active) return
@@ -669,13 +679,20 @@ class KeyboardCanvasView(context: Context) : View(context) {
         newEnterVisual: EnterKeyVisual = if (isNewlineMode) EnterKeyVisual.NEWLINE else EnterKeyVisual.GO,
         isPasswordField: Boolean = false,
         voiceBlocked: Boolean = isPasswordField,
+        newExtRows: List<List<KeySpec>>? = null,
+        newExtLangKey: String = "",
+        newHasExtLangs: Boolean = false,
+        newExtHasNumberRow: Boolean = false,
     ) {
         val structureUnchanged = rows.isNotEmpty() &&
             mode == newMode &&
             shiftState == newShiftState &&
             simplifiedMode == isSimplified &&
             isPasswordLayout == isPasswordField &&
-            isVoiceBlocked == voiceBlocked
+            isVoiceBlocked == voiceBlocked &&
+            extLangKey == newExtLangKey &&
+            hasExtLangs == newHasExtLangs &&
+            extHasNumberRow == newExtHasNumberRow
         val modeChanged = mode != newMode
         mode = newMode
         if (modeChanged) {
@@ -685,6 +702,10 @@ class KeyboardCanvasView(context: Context) : View(context) {
         simplifiedMode = isSimplified
         isPasswordLayout = isPasswordField
         isVoiceBlocked = voiceBlocked
+        extRows = newExtRows
+        extLangKey = newExtLangKey
+        hasExtLangs = newHasExtLangs
+        extHasNumberRow = newExtHasNumberRow
         enterLabel = newEnterLabel
         enterSubLabel = newEnterSubLabel
         enterVisual = newEnterVisual
@@ -907,6 +928,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
             KeyboardMode.QWERTY_PASSWORD -> true
             KeyboardMode.DAQIAN_41, KeyboardMode.ZHUYIN_ETEN26, KeyboardMode.ZHUYIN_HSU26, KeyboardMode.PINYIN_26 ->
                 prefs.numberRowZhuyin
+            KeyboardMode.EXT_LANG -> extHasNumberRow
             else -> false
         }
         val keys = ArrayList<DevTouchLabContract.LayoutKeyGeom>(keyBoxes.size)
