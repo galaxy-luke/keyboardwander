@@ -288,4 +288,83 @@ class ExtModeBridgeTest {
         assertEquals("ー", dashKey.subLabel)
         assertTrue("ー" in dashKey.longPressOptions)
     }
+
+    @Test
+    fun asyncJaKanjiMerge_prependsKanjiAndCommitsSelectedOrTopOnSpace() {
+        val pendingExec = ArrayList<Runnable>()
+        val pendingMain = ArrayList<Runnable>()
+        val sink = FakeSink()
+        val bridge = ExtModeBridge(
+            sink = sink,
+            lookupExecutor = java.util.concurrent.Executor { pendingExec.add(it) },
+            postToMain = { pendingMain.add(it) },
+        )
+        bridge.setJaKanjiLookupForTest(
+            object : com.keyboardwander.multilingual.JaKanjiLookup {
+                override fun lookup(hiragana: String, exactLimit: Int, prefixLimit: Int): List<String> =
+                    if (hiragana == "にほんご") listOf("日本語") else emptyList()
+            },
+        )
+        bridge.selectLanguage(ExtLanguageId.JA_ROMAJI)
+        for (ch in "nihongo") bridge.onChar(ch.code, false)
+        assertEquals(listOf("にほんご", "ニホンゴ", "nihongo"), sink.lastCandidates)
+
+        // Drain only the latest async lookup
+        pendingExec.last().run()
+        pendingMain.last().run()
+        assertEquals(listOf("日本語", "にほんご", "ニホンゴ", "nihongo"), sink.lastCandidates)
+
+        // Space commits top merged Kanji candidate with NO trailing space
+        bridge.onSpace()
+        assertEquals(listOf("日本語"), sink.commits)
+        assertFalse(bridge.hasActiveComposing)
+    }
+
+    @Test
+    fun staleAsyncJaKanjiResult_isDiscardedByComposeGeneration() {
+        val pendingExec = ArrayList<Runnable>()
+        val pendingMain = ArrayList<Runnable>()
+        val sink = FakeSink()
+        val bridge = ExtModeBridge(
+            sink = sink,
+            lookupExecutor = java.util.concurrent.Executor { pendingExec.add(it) },
+            postToMain = { pendingMain.add(it) },
+        )
+        bridge.setJaKanjiLookupForTest(
+            object : com.keyboardwander.multilingual.JaKanjiLookup {
+                override fun lookup(hiragana: String, exactLimit: Int, prefixLimit: Int): List<String> =
+                    if (hiragana == "に") listOf("煮", "二") else listOf("日本語")
+            },
+        )
+        bridge.selectLanguage(ExtLanguageId.JA_ROMAJI)
+        bridge.onChar('n'.code, false)
+        bridge.onChar('i'.code, false) // gen 1
+        val staleExec = pendingExec.last()
+        for (ch in "hongo") bridge.onChar(ch.code, false) // advances gen
+        staleExec.run()
+        val staleMain = pendingMain.removeAt(0)
+        val before = sink.lastCandidates
+        staleMain.run()
+        assertEquals(before, sink.lastCandidates) // stale result ignored!
+    }
+
+    @Test
+    fun mountLangDicts_corruptFileDegradesGracefullyToKanaOnly() {
+        val dir = java.nio.file.Files.createTempDirectory("kw_bridge_corrupt").toFile()
+        try {
+            val bad = java.io.File(dir, "lang_ja_kanji.fkdict").apply { writeBytes(ByteArray(128) { 0x42 }) }
+            val sink = FakeSink()
+            val bridge = ExtModeBridge(
+                sink = sink,
+                lookupExecutor = java.util.concurrent.Executor { it.run() },
+                postToMain = { it.run() },
+            )
+            bridge.mountLangDicts(mapOf("ja_kanji" to bad))
+            bridge.selectLanguage(ExtLanguageId.JA_ROMAJI)
+            for (ch in "neko") bridge.onChar(ch.code, false)
+            assertEquals(listOf("ねこ", "ネコ", "neko"), sink.lastCandidates)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

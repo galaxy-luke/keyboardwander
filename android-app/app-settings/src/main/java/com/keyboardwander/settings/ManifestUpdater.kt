@@ -5,6 +5,7 @@ import android.os.Build
 import android.os.Process
 import android.util.Base64
 import com.keyboardwander.coreffi.NativeCrypto
+import com.keyboardwander.ipc.FkDictKind
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -35,6 +36,7 @@ object ManifestUpdater {
     private const val HOTFIX_PREFS_FILE = "fk_declarative_hotfix.json"
     private const val MAX_MANIFEST_BYTES = 512 * 1024
     internal const val MAX_PIXEL_PACK_BYTES = 1_048_576L // 1 MiB, matches PixelBoardLimits.MAX_PACK_BYTES
+    internal const val MAX_LANG_PACK_BYTES = 32L * 1024L * 1024L // 32 MiB, matches OverlayPackStore.MAX_OVERLAY_BYTES
 
     /**
      * Pinned offline maintainer root public keys (generated offline via `fk_signer keygen` on 2026-12-29).
@@ -68,6 +70,19 @@ object ManifestUpdater {
         val targetFlag: String,
     )
 
+    data class LangPackManifestEntry(
+        val packId: String,
+        val langId: String,
+        val dictKind: Int,
+        val version: String,
+        val title: String,
+        val licenseLabel: String,
+        val sizeBytes: Long,
+        val sha512: String,
+        val blake3Hex512: String,
+        val downloadUrl: String,
+    )
+
     data class ManifestCheckResult(
         val ok: Boolean,
         val signatureVerified: Boolean,
@@ -76,6 +91,7 @@ object ManifestUpdater {
         val hotfix: DeclarativeHotfix?,
         val message: String,
         val pixelPacks: List<PixelPackManifestEntry> = emptyList(),
+        val langPacks: List<LangPackManifestEntry> = emptyList(),
     )
 
     data class LocalFileAudit(
@@ -191,6 +207,7 @@ object ManifestUpdater {
         context: Context,
         manifestUrl: String = DEFAULT_MANIFEST_URL,
         includePixelPacks: Boolean = false,
+        includeLangPacks: Boolean = false,
     ): ManifestCheckResult {
         if (!hasPinnedProductionKeys()) {
             return ManifestCheckResult(
@@ -321,23 +338,40 @@ object ManifestUpdater {
             writeAtomicHotfix(context, out)
 
             val pixelPacks = ArrayList<PixelPackManifestEntry>()
-            if (includePixelPacks) {
+            val langPacks = ArrayList<LangPackManifestEntry>()
+            if (includePixelPacks || includeLangPacks) {
                 val pkgs = json.optJSONArray("packages")
                 if (pkgs != null) {
                     for (i in 0 until minOf(pkgs.length(), 40)) {
                         val pObj = pkgs.optJSONObject(i) ?: continue
-                        val parsedEntry = parsePixelPackEntry(
-                            category = pObj.optString("category"),
-                            targetFlag = pObj.optString("target_flag", ""),
-                            downloadUrl = pObj.optString("download_url", ""),
-                            sizeBytes = pObj.optLong("size_bytes", -1L),
-                            sha512 = pObj.optString("sha512", ""),
-                            blake3Hex512 = pObj.optString("blake3_512", ""),
-                            packId = pObj.optString("pack_id", ""),
-                            version = pObj.optString("version", "1.0.0"),
-                            title = pObj.optString("title", ""),
-                        ) ?: continue
-                        pixelPacks.add(parsedEntry)
+                        if (includePixelPacks) {
+                            parsePixelPackEntry(
+                                category = pObj.optString("category"),
+                                targetFlag = pObj.optString("target_flag", ""),
+                                downloadUrl = pObj.optString("download_url", ""),
+                                sizeBytes = pObj.optLong("size_bytes", -1L),
+                                sha512 = pObj.optString("sha512", ""),
+                                blake3Hex512 = pObj.optString("blake3_512", ""),
+                                packId = pObj.optString("pack_id", ""),
+                                version = pObj.optString("version", "1.0.0"),
+                                title = pObj.optString("title", ""),
+                            )?.let { pixelPacks.add(it) }
+                        }
+                        if (includeLangPacks) {
+                            parseLangPackEntry(
+                                category = pObj.optString("category"),
+                                langId = pObj.optString("lang_id", ""),
+                                dictKind = pObj.optInt("dict_kind", 0),
+                                downloadUrl = pObj.optString("download_url", ""),
+                                sizeBytes = pObj.optLong("size_bytes", -1L),
+                                sha512 = pObj.optString("sha512", ""),
+                                blake3Hex512 = pObj.optString("blake3_512", ""),
+                                packId = pObj.optString("pack_id", ""),
+                                version = pObj.optString("version", "1.0.0"),
+                                title = pObj.optString("title", ""),
+                                licenseLabel = pObj.optString("license", "BSD-3-Clause"),
+                            )?.let { langPacks.add(it) }
+                        }
                     }
                 }
             }
@@ -350,6 +384,7 @@ object ManifestUpdater {
                 hotfix = hotfix,
                 message = "已通過 Ed25519 + NIST ML-DSA-65 抗量子雙簽章核驗（官方清單 v$version）",
                 pixelPacks = pixelPacks,
+                langPacks = langPacks,
             )
         } catch (t: Throwable) {
             ManifestCheckResult(
@@ -471,6 +506,119 @@ object ManifestUpdater {
         } finally {
             runCatching { conn?.disconnect() }
             runCatching { tmp.delete() }
+        }
+    }
+
+    internal fun isAllowedLangPackUrl(rawUrl: String): Boolean {
+        return runCatching {
+            val u = URL(rawUrl)
+            u.protocol.equals("https", ignoreCase = true) &&
+                u.host.equals("keyboardwander.kiliancraft.com", ignoreCase = true) &&
+                (u.port == -1 || u.port == 443) &&
+                u.query == null &&
+                u.ref == null &&
+                u.path.startsWith("/packs/lang/") &&
+                u.path.endsWith(".fkdict") &&
+                !u.path.contains("..")
+        }.getOrDefault(false)
+    }
+
+    internal fun parseLangPackEntry(
+        category: String,
+        langId: String,
+        dictKind: Int,
+        downloadUrl: String,
+        sizeBytes: Long,
+        sha512: String,
+        blake3Hex512: String,
+        packId: String,
+        version: String = "1.0.0",
+        title: String = "",
+        licenseLabel: String = "BSD-3-Clause",
+    ): LangPackManifestEntry? {
+        if (category != "lang_pack") return null
+        if (dictKind != FkDictKind.JA_KANJI) return null
+        val normLang = langId.trim()
+        if (normLang != "ja_romaji") return null
+        val normUrl = downloadUrl.trim()
+        if (!isAllowedLangPackUrl(normUrl)) return null
+        if (sizeBytes !in 64L..MAX_LANG_PACK_BYTES) return null
+        val normSha = normalizedHex128(sha512) ?: return null
+        val normB3 = normalizedHex128(blake3Hex512) ?: return null
+        val normPackId = packId.trim().take(48)
+        if (normPackId.isEmpty()) return null
+        return LangPackManifestEntry(
+            packId = normPackId,
+            langId = normLang,
+            dictKind = dictKind,
+            version = version.trim().ifEmpty { "1.0.0" }.take(16),
+            title = title.trim().ifEmpty { normPackId }.take(64),
+            licenseLabel = licenseLabel.trim().ifEmpty { "BSD-3-Clause" }.take(64),
+            sizeBytes = sizeBytes,
+            sha512 = normSha,
+            blake3Hex512 = normB3,
+            downloadUrl = normUrl,
+        )
+    }
+
+    /**
+     * Downloads a verified manifest `lang_pack` entry into a temp file, enforcing exact `size_bytes`,
+     * `SHA-512`, and mandatory `BLAKE3-512`. Caller owns deleting the returned temp file after install.
+     */
+    fun downloadAndVerifyLangPack(
+        context: Context,
+        entry: LangPackManifestEntry,
+    ): File? {
+        if (!isAllowedLangPackUrl(entry.downloadUrl)) return null
+        if (entry.sizeBytes !in 64L..MAX_LANG_PACK_BYTES) return null
+        val expectedSha = normalizedHex128(entry.sha512) ?: return null
+        val expectedB3 = normalizedHex128(entry.blake3Hex512) ?: return null
+        val tmp = File(context.cacheDir, "kw_lang_dl_${Process.myPid()}_${System.nanoTime()}.fkdict")
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(entry.downloadUrl).openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = false
+                connectTimeout = 10_000
+                readTimeout = 25_000
+                requestMethod = "GET"
+            }
+            if (conn.responseCode !in 200..299) {
+                tmp.delete()
+                return null
+            }
+            var total = 0L
+            val buf = ByteArray(64 * 1024)
+            FileOutputStream(tmp).use { fos ->
+                conn.inputStream.use { ins ->
+                    while (true) {
+                        val n = ins.read(buf)
+                        if (n <= 0) break
+                        total += n
+                        if (total > MAX_LANG_PACK_BYTES || total > entry.sizeBytes) {
+                            tmp.delete()
+                            return null
+                        }
+                        fos.write(buf, 0, n)
+                    }
+                }
+                fos.flush()
+            }
+            if (total != entry.sizeBytes) {
+                tmp.delete()
+                return null
+            }
+            val actualSha = NativeCrypto.sha512File(tmp.absolutePath)?.lowercase()
+            val actualB3 = NativeCrypto.blake3File512(tmp.absolutePath)?.lowercase()
+            if (actualSha != expectedSha || actualB3 != expectedB3) {
+                tmp.delete()
+                return null
+            }
+            tmp
+        } catch (_: Throwable) {
+            runCatching { tmp.delete() }
+            null
+        } finally {
+            runCatching { conn?.disconnect() }
         }
     }
 }

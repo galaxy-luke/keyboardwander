@@ -224,6 +224,7 @@ class KeyboardWanderImeService : InputMethodService() {
     @Volatile private var lastLoadedShortcutsDbMtime: Long = Long.MIN_VALUE
     @Volatile private var lastLoadedPacksStamp: String? = null
     @Volatile private var mountedTopicPackIds: Set<String> = emptySet()
+    @Volatile private var mountedLangDicts: Map<String, java.io.File> = emptyMap()
     @Volatile private var inputSessionSeq: Long = 0L
     private val pendingBoostLock = Any()
     private val pendingBoosts = ArrayList<Triple<String, String, String>>(16)
@@ -935,6 +936,8 @@ class KeyboardWanderImeService : InputMethodService() {
             }
         }
         mountedTopicPackIds = nextIds
+        mountedLangDicts = plan.langDicts
+        extModeBridge?.mountLangDicts(plan.langDicts)
         if (allOk) {
             lastLoadedPacksStamp = stamp
         }
@@ -3223,6 +3226,7 @@ class KeyboardWanderImeService : InputMethodService() {
             keyboardView.releaseResources()
         }
         mainHandler.removeCallbacksAndMessages(null)
+        extModeBridge?.close()
         engine?.close()
         engine = null
         dbExecutor.execute {
@@ -6916,7 +6920,15 @@ class KeyboardWanderImeService : InputMethodService() {
                     topToolbar.showStatus("外語引擎異常，已自動切換回中文", autoDismissMs = 2_400L)
                 }
             },
-        ).also { extModeBridge = it }
+            lookupExecutor = ioExecutor,
+            postToMain = { r -> mainHandler.post(r) },
+        ).also { bridge ->
+            extModeBridge = bridge
+            if (isUserUnlockedSafe() && mountedLangDicts.isNotEmpty()) {
+                val snap = mountedLangDicts
+                ioExecutor.execute { bridge.mountLangDicts(snap) }
+            }
+        }
     }
 
     private fun persistActiveExtLangIfAllowed(langId: String) {

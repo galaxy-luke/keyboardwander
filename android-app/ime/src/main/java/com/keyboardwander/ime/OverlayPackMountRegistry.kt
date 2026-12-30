@@ -17,8 +17,10 @@ internal object OverlayPackMountRegistry {
     const val ACTIVE_DICTPATCH_NAME = "active_dictpatch.fkdict"
     const val ACTIVE_NGRAM_NAME = "active_ngram.fkdict"
     const val TOPIC_PREFIX = "topic_"
+    const val LANG_PREFIX = "lang_"
     const val FKDICT_SUFFIX = ".fkdict"
     const val MAX_TOPIC_PACKS = 8
+    const val MAX_LANG_DICTS = 8
     const val MIN_OVERLAY_BYTES = 64L
     const val MAX_OVERLAY_BYTES = 32L * 1024L * 1024L
 
@@ -26,12 +28,13 @@ internal object OverlayPackMountRegistry {
         val dictPatch: File?,
         val ngramTable: File?,
         val topicPacks: List<Pair<String, File>>,
+        val langDicts: Map<String, File> = emptyMap(),
     )
 
     fun resolveMountPlan(filesDir: File): MountPlan {
         val packsDir = File(filesDir, PACKS_DIR_REL)
         if (!packsDir.isDirectory) {
-            return MountPlan(null, null, emptyList())
+            return MountPlan(null, null, emptyList(), emptyMap())
         }
 
         fun validOrNull(f: File): File? {
@@ -42,8 +45,8 @@ internal object OverlayPackMountRegistry {
 
         val patch = validOrNull(File(packsDir, ACTIVE_DICTPATCH_NAME))
         val ngram = validOrNull(File(packsDir, ACTIVE_NGRAM_NAME))
-        val topics = packsDir.listFiles()
-            .orEmpty()
+        val allFiles = packsDir.listFiles().orEmpty()
+        val topics = allFiles
             .filter { f ->
                 val name = f.name
                 name.startsWith(TOPIC_PREFIX) &&
@@ -58,7 +61,24 @@ internal object OverlayPackMountRegistry {
             }
             .filter { it.first.isNotEmpty() }
 
-        return MountPlan(patch, ngram, topics)
+        val langDicts = LinkedHashMap<String, File>()
+        allFiles
+            .filter { f ->
+                val name = f.name
+                name.startsWith(LANG_PREFIX) &&
+                    name.endsWith(FKDICT_SUFFIX) &&
+                    validOrNull(f) != null
+            }
+            .sortedBy { it.name }
+            .take(MAX_LANG_DICTS)
+            .forEach { f ->
+                val slot = f.name.removePrefix(LANG_PREFIX).removeSuffix(FKDICT_SUFFIX).take(32)
+                if (slot.isNotEmpty()) {
+                    langDicts[slot] = f
+                }
+            }
+
+        return MountPlan(patch, ngram, topics, langDicts)
     }
 
     /** Lightweight stat-only fingerprint so :ime hot-reloads packs only when files change. */
@@ -71,6 +91,9 @@ internal object OverlayPackMountRegistry {
         plan.ngramTable?.let { sb.append("n:").append(it.name).append(':').append(it.length()).append(':').append(it.lastModified()).append(';') }
         for ((id, f) in plan.topicPacks) {
             sb.append("t:").append(id).append(':').append(f.length()).append(':').append(f.lastModified()).append(';')
+        }
+        for ((slot, f) in plan.langDicts) {
+            sb.append("l:").append(slot).append(':').append(f.length()).append(':').append(f.lastModified()).append(';')
         }
         return sb.toString()
     }

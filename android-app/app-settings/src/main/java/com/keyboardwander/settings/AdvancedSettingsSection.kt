@@ -637,8 +637,10 @@ class AdvancedSettingsSection(
                 defaultExpanded = false,
             ) { body ->
                 extLanguagesSection = ExtLanguagesSection(
-                    context = activity,
+                    activity = activity,
                     initialPrefs = currentPrefs,
+                    ioExecutor = ioExecutor,
+                    networkExecutor = networkExecutor,
                     themeAppliers = themeAppliers,
                     onMutatePrefs = onMutatePrefs,
                 ).also { it.buildInto(body) }
@@ -962,6 +964,7 @@ class AdvancedSettingsSection(
         if (::overlayPacksSection.isInitialized) {
             overlayPacksSection.handleActivityResult(requestCode, resultCode, data)
         }
+        extLanguagesSection?.handleActivityResult(requestCode, resultCode, data)
         pixelBoardSection?.handleActivityResult(requestCode, resultCode, data)
     }
 
@@ -974,6 +977,7 @@ class AdvancedSettingsSection(
         if (::overlayPacksSection.isInitialized) {
             overlayPacksSection.refresh()
         }
+        extLanguagesSection?.refreshPackStatus()
         pixelBoardSection?.refreshSummaryAsync()
         metricsView?.let { mv ->
             val m = KeyboardWanderPrefs.readImeMetricsSnapshot(activity)

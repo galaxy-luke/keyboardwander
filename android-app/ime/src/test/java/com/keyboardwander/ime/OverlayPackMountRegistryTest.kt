@@ -49,6 +49,18 @@ class OverlayPackMountRegistryTest {
             File(packsDir, OverlayPackMountRegistry.ACTIVE_DICTPATCH_NAME).delete()
             val stamp3 = OverlayPackMountRegistry.computeStamp(root)
             assertTrue(stamp3 != stamp1)
+
+            // External language packs (lang_*.fkdict) mount cleanly and contribute to computeStamp.
+            File(packsDir, "lang_too_small.fkdict").writeBytes(ByteArray(12))
+            val langFile = File(packsDir, "lang_ja_kanji.fkdict").apply { writeBytes(validPayload) }
+            val planWithLang = OverlayPackMountRegistry.resolveMountPlan(root)
+            assertEquals(setOf("ja_kanji"), planWithLang.langDicts.keys)
+            val stamp4 = OverlayPackMountRegistry.computeStamp(root)
+            assertTrue(stamp4 != stamp3)
+            assertTrue(stamp4.contains("l:ja_kanji:"))
+            langFile.delete()
+            assertTrue(OverlayPackMountRegistry.resolveMountPlan(root).langDicts.isEmpty())
+            assertEquals(stamp3, OverlayPackMountRegistry.computeStamp(root))
         } finally {
             root.deleteRecursively()
         }

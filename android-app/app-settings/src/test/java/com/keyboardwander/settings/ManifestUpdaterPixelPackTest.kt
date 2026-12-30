@@ -128,4 +128,33 @@ class ManifestUpdaterPixelPackTest {
             ),
         )
     }
+
+    @Test
+    fun parseLangPackEntry_enforcesUrlKindSizeAndDualHashes() {
+        val validLangUrl = "https://keyboardwander.kiliancraft.com/packs/lang/ja_mozc_v1.fkdict"
+        val ok = ManifestUpdater.parseLangPackEntry(
+            category = "lang_pack",
+            langId = "ja_romaji",
+            dictKind = 7,
+            downloadUrl = validLangUrl,
+            sizeBytes = 4_000_000L,
+            sha512 = validSha512,
+            blake3Hex512 = validBlake3,
+            packId = "ja-mozc-v1",
+            version = "1.0.0",
+            title = "Mozc Kanji",
+            licenseLabel = "BSD-3-Clause",
+        )
+        assertNotNull(ok)
+        assertEquals(7, ok!!.dictKind)
+        assertEquals("ja_romaji", ok.langId)
+
+        // Wrong host, path traversal, query string, wrong kind, missing hash, oversized
+        assertNull(ManifestUpdater.parseLangPackEntry("lang_pack", "ja_romaji", 7, "https://evil.example/packs/lang/a.fkdict", 1024L, validSha512, validBlake3, "id"))
+        assertNull(ManifestUpdater.parseLangPackEntry("lang_pack", "ja_romaji", 7, "https://keyboardwander.kiliancraft.com/packs/lang/../a.fkdict", 1024L, validSha512, validBlake3, "id"))
+        assertNull(ManifestUpdater.parseLangPackEntry("lang_pack", "ja_romaji", 7, "$validLangUrl?foo=1", 1024L, validSha512, validBlake3, "id"))
+        assertNull(ManifestUpdater.parseLangPackEntry("lang_pack", "ja_romaji", 5, validLangUrl, 1024L, validSha512, validBlake3, "id"))
+        assertNull(ManifestUpdater.parseLangPackEntry("lang_pack", "ja_romaji", 7, validLangUrl, 1024L, validSha512, "", "id"))
+        assertNull(ManifestUpdater.parseLangPackEntry("lang_pack", "ja_romaji", 7, validLangUrl, 33L * 1024L * 1024L, validSha512, validBlake3, "id"))
+    }
 }

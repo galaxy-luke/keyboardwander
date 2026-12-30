@@ -4,8 +4,15 @@ import com.keyboardwander.multilingual.ExtComposeOutcome
 import com.keyboardwander.multilingual.ExtInputCoordinator
 import com.keyboardwander.multilingual.ExtKeyCell
 import com.keyboardwander.multilingual.ExtKeyKind
+import com.keyboardwander.multilingual.ExtLanguageId
 import com.keyboardwander.multilingual.ExtShiftState
+import com.keyboardwander.multilingual.JaKanjiLookup
+import com.keyboardwander.multilingual.JaKanjiMmapReader
 import com.keyboardwander.multilingual.LanguageRegistry
+import com.keyboardwander.multilingual.SpacePolicy
+import java.io.File
+import java.util.concurrent.Executor
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Thin `:ime` adapter isolating all external-language composition, layout conversion,
@@ -19,6 +26,8 @@ import com.keyboardwander.multilingual.LanguageRegistry
 class ExtModeBridge(
     private val sink: CommitSink,
     private val coordinator: ExtInputCoordinator = ExtInputCoordinator(),
+    private val lookupExecutor: Executor? = null,
+    private val postToMain: (Runnable) -> Unit = { it.run() },
 ) {
     interface CommitSink {
         fun emitCommit(text: String)
@@ -38,13 +47,59 @@ class ExtModeBridge(
         private set
 
     private var lastKnownComposing: String = ""
+    private var activeCandidates: List<String> = emptyList()
+    private val composeGeneration = AtomicLong(0L)
+    @Volatile private var jaKanjiLookup: JaKanjiLookup? = null
+    private var mountedJaPathStamp: String = ""
+    private val dictLock = Any()
     private var fuseTripCount: Int = 0
 
     val isSessionFuseDisabled: Boolean
         get() = fuseTripCount >= MAX_SESSION_FUSE_TRIPS
 
+    fun mountLangDicts(langDicts: Map<String, File>) {
+        val file = langDicts["ja_kanji"]
+        val nextStamp = if (file != null && file.isFile) {
+            "${file.absolutePath}:${file.length()}:${file.lastModified()}"
+        } else {
+            ""
+        }
+        synchronized(dictLock) {
+            if (nextStamp == mountedJaPathStamp) return
+            val old = jaKanjiLookup
+            val opened = if (file != null && nextStamp.isNotEmpty()) {
+                JaKanjiMmapReader.open(file)
+            } else {
+                null
+            }
+            jaKanjiLookup = opened
+            mountedJaPathStamp = if (file == null || opened != null) nextStamp else ""
+            old?.close()
+        }
+    }
+
+    internal fun setJaKanjiLookupForTest(lookup: JaKanjiLookup?) {
+        synchronized(dictLock) {
+            val old = jaKanjiLookup
+            jaKanjiLookup = lookup
+            mountedJaPathStamp = if (lookup != null) "test" else ""
+            old?.close()
+        }
+    }
+
+    fun close() {
+        synchronized(dictLock) {
+            composeGeneration.incrementAndGet()
+            val old = jaKanjiLookup
+            jaKanjiLookup = null
+            mountedJaPathStamp = ""
+            old?.close()
+        }
+    }
+
     fun selectLanguage(langId: String): Boolean {
         return runGuarded {
+            composeGeneration.incrementAndGet()
             val flushed = coordinator.selectLanguage(langId)
             if (flushed.isNotEmpty()) {
                 sink.emitCommit(flushed)
@@ -52,6 +107,7 @@ class ExtModeBridge(
             val profile = coordinator.activeProfile
             activeLangId = profile?.id.orEmpty()
             syncComposingSnapshot("")
+            activeCandidates = emptyList()
             sink.setCandidates(emptyList())
             profile != null
         }
@@ -95,12 +151,14 @@ class ExtModeBridge(
     }
 
     fun onLiteral(literal: String): Boolean = runGuarded {
+        composeGeneration.incrementAndGet()
         val flushed = coordinator.flushAndReset()
         val combined = flushed + literal
         if (combined.isNotEmpty()) {
             sink.emitCommit(combined)
         }
         syncComposingSnapshot("")
+        activeCandidates = emptyList()
         sink.setCandidates(emptyList())
         sink.clearShiftIfSingle()
         true
@@ -118,6 +176,21 @@ class ExtModeBridge(
     }
 
     fun onSpace(): Boolean = runGuarded {
+        val profile = coordinator.activeProfile
+        if (profile?.spacePolicy == SpacePolicy.COMMIT_TOP_NO_SPACE_ELSE_SPACE && hasActiveComposing) {
+            composeGeneration.incrementAndGet()
+            val top = activeCandidates.firstOrNull()?.takeIf { it.isNotEmpty() } ?: coordinator.flushAndReset()
+            coordinator.reset()
+            activeCandidates = emptyList()
+            syncComposingSnapshot("")
+            if (top.isNotEmpty()) {
+                sink.emitCommit(top)
+            } else {
+                sink.finishComposing()
+            }
+            sink.setCandidates(emptyList())
+            return@runGuarded true
+        }
         val outcome = coordinator.onSpace()
         applyOutcome(outcome)
         true
@@ -135,6 +208,16 @@ class ExtModeBridge(
     }
 
     fun onSelectCandidate(index: Int): Boolean = runGuarded {
+        val picked = activeCandidates.getOrNull(index)
+        if (picked != null && picked.isNotEmpty()) {
+            composeGeneration.incrementAndGet()
+            coordinator.reset()
+            activeCandidates = emptyList()
+            syncComposingSnapshot("")
+            sink.emitCommit(picked)
+            sink.setCandidates(emptyList())
+            return@runGuarded true
+        }
         val outcome = coordinator.onSelectCandidate(index)
         if (outcome.handled) {
             applyOutcome(outcome)
@@ -144,6 +227,7 @@ class ExtModeBridge(
 
     fun commitAndReset() {
         runGuarded {
+            composeGeneration.incrementAndGet()
             val flushed = coordinator.flushAndReset()
             if (flushed.isNotEmpty()) {
                 // In Android InputConnection (and translate mode), emitCommit atomically replaces
@@ -152,6 +236,7 @@ class ExtModeBridge(
             } else if (hasActiveComposing) {
                 sink.finishComposing()
             }
+            activeCandidates = emptyList()
             syncComposingSnapshot("")
             sink.setCandidates(emptyList())
             true
@@ -160,19 +245,24 @@ class ExtModeBridge(
 
     fun onCursorMovedAway() {
         if (!hasActiveComposing && lastKnownComposing.isEmpty()) return
+        composeGeneration.incrementAndGet()
         coordinator.reset()
+        activeCandidates = emptyList()
         syncComposingSnapshot("")
         sink.finishComposing()
         sink.setCandidates(emptyList())
     }
 
     fun reset() {
+        composeGeneration.incrementAndGet()
         coordinator.reset()
+        activeCandidates = emptyList()
         syncComposingSnapshot("")
         sink.setCandidates(emptyList())
     }
 
     private fun applyOutcome(outcome: ExtComposeOutcome) {
+        val gen = composeGeneration.incrementAndGet()
         val nextComposing = outcome.composingText
         if (outcome.commitText.isNotEmpty()) {
             sink.emitCommit(outcome.commitText)
@@ -184,9 +274,35 @@ class ExtModeBridge(
             sink.finishComposing()
         }
         syncComposingSnapshot(nextComposing)
-        sink.setCandidates(outcome.candidates)
+        activeCandidates = outcome.candidates
+        sink.setCandidates(activeCandidates)
         if (outcome.resetShift) {
             sink.clearShiftIfSingle()
+        }
+        if (activeLangId == ExtLanguageId.JA_ROMAJI && hasActiveComposing && outcome.candidates.isNotEmpty()) {
+            val hira = outcome.candidates[0]
+            val reader = jaKanjiLookup
+            val exec = lookupExecutor
+            if (reader != null && exec != null && hira.isNotEmpty()) {
+                val langSnapshot = activeLangId
+                val fallbackSnapshot = activeCandidates
+                exec.execute {
+                    val kanji = runCatching { reader.lookup(hira, exactLimit = 12, prefixLimit = 4) }
+                        .getOrDefault(emptyList())
+                    if (kanji.isEmpty()) return@execute
+                    postToMain {
+                        if (composeGeneration.get() != gen || !hasActiveComposing || activeLangId != langSnapshot) {
+                            return@postToMain
+                        }
+                        val merged = LinkedHashSet<String>(kanji.size + fallbackSnapshot.size).apply {
+                            addAll(kanji)
+                            addAll(fallbackSnapshot)
+                        }.toList()
+                        activeCandidates = merged
+                        sink.setCandidates(merged)
+                    }
+                }
+            }
         }
     }
 
@@ -201,7 +317,9 @@ class ExtModeBridge(
         } catch (_: Throwable) {
             val ordinal = LanguageRegistry.profileOf(activeLangId)?.ordinalIndex ?: 0
             val partial = lastKnownComposing
+            composeGeneration.incrementAndGet()
             runCatching { coordinator.reset() }
+            activeCandidates = emptyList()
             lastKnownComposing = ""
             hasActiveComposing = false
             if (partial.isNotEmpty()) {
