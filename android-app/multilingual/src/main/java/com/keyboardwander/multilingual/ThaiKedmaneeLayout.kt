@@ -21,7 +21,7 @@ object ThaiKedmaneeLayout {
     private fun thaiKey(primary: String, secondary: String, lpOptions: List<String> = emptyList()): ExtKeyCell =
         ExtKeyCell(
             label = primary,
-            kind = ExtKeyKind.LITERAL,
+            kind = ExtKeyKind.CHAR,
             code = primary.codePointAt(0),
             literal = primary,
             subLabel = secondary,

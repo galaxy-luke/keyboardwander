@@ -86,11 +86,19 @@ class KeyboardCanvasView(context: Context) : View(context) {
 
     private var mode: KeyboardMode = KeyboardMode.DAQIAN_41
     private var shiftState: ShiftState = ShiftState.OFF
+    data class ExtLayoutKey(
+        val langId: String,
+        val shiftState: ShiftState,
+        val hasNumberRow: Boolean,
+        val showGlobe: Boolean,
+        val commaVoice: Boolean,
+    )
+
     private var simplifiedMode: Boolean = false
     private var isPasswordLayout: Boolean = false
     private var isVoiceBlocked: Boolean = false
     private var extRows: List<List<KeySpec>>? = null
-    private var extLangKey: String = ""
+    private var extLayoutKey: ExtLayoutKey? = null
     private var hasExtLangs: Boolean = false
     private var extHasNumberRow: Boolean = false
     private var incognitoActive: Boolean = false
@@ -680,7 +688,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
         isPasswordField: Boolean = false,
         voiceBlocked: Boolean = isPasswordField,
         newExtRows: List<List<KeySpec>>? = null,
-        newExtLangKey: String = "",
+        newExtLayoutKey: ExtLayoutKey? = null,
         newHasExtLangs: Boolean = false,
         newExtHasNumberRow: Boolean = false,
     ) {
@@ -690,7 +698,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
             simplifiedMode == isSimplified &&
             isPasswordLayout == isPasswordField &&
             isVoiceBlocked == voiceBlocked &&
-            extLangKey == newExtLangKey &&
+            extLayoutKey == newExtLayoutKey &&
             hasExtLangs == newHasExtLangs &&
             extHasNumberRow == newExtHasNumberRow
         val modeChanged = mode != newMode
@@ -703,7 +711,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
         isPasswordLayout = isPasswordField
         isVoiceBlocked = voiceBlocked
         extRows = newExtRows
-        extLangKey = newExtLangKey
+        extLayoutKey = newExtLayoutKey
         hasExtLangs = newHasExtLangs
         extHasNumberRow = newExtHasNumberRow
         enterLabel = newEnterLabel

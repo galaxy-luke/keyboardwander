@@ -70,6 +70,16 @@ class JapaneseRomajiComposer : ExtComposer {
     }
 
     override fun onChar(codePoint: Int, shifted: Boolean): ExtComposeOutcome {
+        if (!Character.isBmpCodePoint(codePoint)) {
+            val committed = flush() + String(Character.toChars(codePoint))
+            return ExtComposeOutcome(
+                commitText = committed,
+                composingText = "",
+                candidates = emptyList(),
+                handled = true,
+                resetShift = shifted,
+            )
+        }
         val ch = codePoint.toChar()
         if (ch == '-' || ch == 'ー') {
             flushPendingTrailingN()
@@ -127,14 +137,9 @@ class JapaneseRomajiComposer : ExtComposer {
                 return
             }
 
-            // 2. Hatsuo: 'n' followed by non-vowel, non-'y', non-'n'.
+            // 2. Hatsuo: 'n' followed by non-vowel, non-'y' (note "nn" is already matched in ROMAJI_MAP).
             if (s.length >= 2 && s[0] == 'n') {
                 val c2 = s[1]
-                if (c2 == 'n') {
-                    segments.add(Segment("ん", "nn"))
-                    pending.delete(0, 2)
-                    continue
-                }
                 if (c2 !in VOWELS && c2 != 'y') {
                     segments.add(Segment("ん", "n"))
                     pending.deleteCharAt(0)

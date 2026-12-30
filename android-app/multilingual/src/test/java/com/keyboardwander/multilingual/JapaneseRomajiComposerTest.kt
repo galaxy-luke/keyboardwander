@@ -171,13 +171,12 @@ class JapaneseRomajiComposerTest {
     }
 
     @Test
-    fun layout_exposesFastLongVowelOnPeriodAndL() {
+    fun layout_exposesFastLongVowelOnPeriodAndP_andPreservesParenOnL() {
         val rows = JapaneseRomajiLayout.buildRows(ExtShiftState.OFF, false, false, "↵", "")
         val lKey = rows.flatten().first { it.label == "l" }
-        assertEquals("ー", lKey.subLabel)
-        assertEquals("ー", lKey.flickUpLiteral)
-        assertEquals("-", lKey.flickDownLiteral)
-        assertTrue("ー" in lKey.longPressOptions)
+        assertEquals(")", lKey.subLabel)
+        val pKey = rows.flatten().first { it.label == "p" }
+        assertTrue("ー" in pKey.longPressOptions)
 
         val periodKey = rows.last().first { it.literal == "。" }
         assertEquals("ー", periodKey.subLabel)

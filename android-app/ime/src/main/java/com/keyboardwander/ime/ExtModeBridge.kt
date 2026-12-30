@@ -44,7 +44,7 @@ class ExtModeBridge(
         get() = fuseTripCount >= MAX_SESSION_FUSE_TRIPS
 
     fun selectLanguage(langId: String): Boolean {
-        return runGuarded("selectLanguage") {
+        return runGuarded {
             val flushed = coordinator.selectLanguage(langId)
             if (flushed.isNotEmpty()) {
                 sink.emitCommit(flushed)
@@ -68,28 +68,45 @@ class ExtModeBridge(
         enterSubLabel: String,
         commaFlickDownVoice: Boolean,
     ): List<List<KeySpec>> {
-        val extShift = when (shiftState) {
-            ShiftState.OFF -> ExtShiftState.OFF
-            ShiftState.SINGLE -> ExtShiftState.SINGLE
-            ShiftState.CAPS_LOCK -> ExtShiftState.CAPS_LOCK
+        var result: List<List<KeySpec>> = emptyList()
+        runGuarded {
+            val extShift = when (shiftState) {
+                ShiftState.OFF -> ExtShiftState.OFF
+                ShiftState.SINGLE -> ExtShiftState.SINGLE
+                ShiftState.CAPS_LOCK -> ExtShiftState.CAPS_LOCK
+            }
+            val cells = coordinator.buildLayout(
+                shiftState = extShift,
+                numberRowEnglish = numberRowEnglish,
+                showGlobeKey = showGlobeKey,
+                enterLabel = enterLabel,
+                enterSubLabel = enterSubLabel,
+            )
+            result = mapCellsToKeySpecs(cells, commaFlickDownVoice)
+            true
         }
-        val cells = coordinator.buildLayout(
-            shiftState = extShift,
-            numberRowEnglish = numberRowEnglish,
-            showGlobeKey = showGlobeKey,
-            enterLabel = enterLabel,
-            enterSubLabel = enterSubLabel,
-        )
-        return mapCellsToKeySpecs(cells, commaFlickDownVoice)
+        return result
     }
 
-    fun onChar(codePoint: Int, shifted: Boolean): Boolean = runGuarded("onChar") {
+    fun onChar(codePoint: Int, shifted: Boolean): Boolean = runGuarded {
         val outcome = coordinator.onChar(codePoint, shifted)
         applyOutcome(outcome)
         outcome.handled
     }
 
-    fun onBackspace(): Boolean = runGuarded("onBackspace") {
+    fun onLiteral(literal: String): Boolean = runGuarded {
+        val flushed = coordinator.flushAndReset()
+        val combined = flushed + literal
+        if (combined.isNotEmpty()) {
+            sink.emitCommit(combined)
+        }
+        syncComposingSnapshot("")
+        sink.setCandidates(emptyList())
+        sink.clearShiftIfSingle()
+        true
+    }
+
+    fun onBackspace(): Boolean = runGuarded {
         val outcome = coordinator.onBackspace()
         if (!outcome.handled) {
             sink.deleteBackwardCodePoint()
@@ -100,13 +117,13 @@ class ExtModeBridge(
         }
     }
 
-    fun onSpace(): Boolean = runGuarded("onSpace") {
+    fun onSpace(): Boolean = runGuarded {
         val outcome = coordinator.onSpace()
         applyOutcome(outcome)
         true
     }
 
-    fun onEnter(): Boolean = runGuarded("onEnter") {
+    fun onEnter(): Boolean = runGuarded {
         val outcome = coordinator.onEnter()
         if (!outcome.handled) {
             sink.performDefaultEnter()
@@ -117,7 +134,7 @@ class ExtModeBridge(
         }
     }
 
-    fun onSelectCandidate(index: Int): Boolean = runGuarded("onSelectCandidate") {
+    fun onSelectCandidate(index: Int): Boolean = runGuarded {
         val outcome = coordinator.onSelectCandidate(index)
         if (outcome.handled) {
             applyOutcome(outcome)
@@ -126,9 +143,11 @@ class ExtModeBridge(
     }
 
     fun commitAndReset() {
-        runGuarded("commitAndReset") {
+        runGuarded {
             val flushed = coordinator.flushAndReset()
             if (flushed.isNotEmpty()) {
+                // In Android InputConnection (and translate mode), emitCommit atomically replaces
+                // any active composing span; calling finishComposing() before it would duplicate text.
                 sink.emitCommit(flushed)
             } else if (hasActiveComposing) {
                 sink.finishComposing()
@@ -154,13 +173,13 @@ class ExtModeBridge(
     }
 
     private fun applyOutcome(outcome: ExtComposeOutcome) {
+        val nextComposing = outcome.composingText
         if (outcome.commitText.isNotEmpty()) {
             sink.emitCommit(outcome.commitText)
         }
-        val nextComposing = outcome.composingText
         if (nextComposing.isNotEmpty()) {
             sink.setComposing(nextComposing)
-        } else if (hasActiveComposing) {
+        } else if (hasActiveComposing && outcome.commitText.isEmpty()) {
             sink.setComposing("")
             sink.finishComposing()
         }
@@ -176,7 +195,7 @@ class ExtModeBridge(
         hasActiveComposing = coordinator.hasComposing || text.isNotEmpty()
     }
 
-    private fun runGuarded(@Suppress("UNUSED_PARAMETER") op: String, block: () -> Boolean): Boolean {
+    private fun runGuarded(block: () -> Boolean): Boolean {
         return try {
             block()
         } catch (_: Throwable) {

@@ -325,6 +325,9 @@ object LayoutSpec {
         }
     }
 
+    private fun langToggleLongPress(hasExtLangs: Boolean): KeyAction =
+        if (hasExtLangs) KeyAction.OPEN_LANG_PICKER else KeyAction.TOGGLE_TRAD_SIMP
+
     private fun k(
         label: String,
         sub: String,
@@ -556,7 +559,7 @@ object LayoutSpec {
                         action = KeyAction.MODE_TOGGLE_ZH_EN,
                         w = 1.18f,
                         sub = if (simplifiedMode) "簡" else "繁",
-                        longPressAction = if (hasExtLangs) KeyAction.OPEN_LANG_PICKER else KeyAction.TOGGLE_TRAD_SIMP,
+                        longPressAction = langToggleLongPress(hasExtLangs),
                     )
                 )
                 add(fn("123", KeyAction.QUICK_FLICK_123, 1.12f))
@@ -653,7 +656,7 @@ object LayoutSpec {
                     action = KeyAction.MODE_TOGGLE_ZH_EN,
                     w = 1.18f,
                     sub = if (simplifiedMode) "簡" else "繁",
-                    longPressAction = if (hasExtLangs) KeyAction.OPEN_LANG_PICKER else KeyAction.TOGGLE_TRAD_SIMP,
+                    longPressAction = langToggleLongPress(hasExtLangs),
                 )
             )
             add(fn("123", KeyAction.QUICK_FLICK_123, 1.12f))
@@ -713,7 +716,7 @@ object LayoutSpec {
                     action = KeyAction.MODE_TOGGLE_ZH_EN,
                     w = 1.16f,
                     sub = if (simplifiedMode) "簡" else "繁",
-                    longPressAction = if (hasExtLangs) KeyAction.OPEN_LANG_PICKER else KeyAction.TOGGLE_TRAD_SIMP,
+                    longPressAction = langToggleLongPress(hasExtLangs),
                 )
             )
             add(fn("123", KeyAction.QUICK_FLICK_123, 1.10f))
@@ -822,7 +825,7 @@ object LayoutSpec {
                             action = KeyAction.MODE_TOGGLE_ZH_EN,
                             w = 1.28f,
                             sub = if (simplifiedMode) "簡" else "繁",
-                            longPressAction = if (hasExtLangs) KeyAction.OPEN_LANG_PICKER else KeyAction.TOGGLE_TRAD_SIMP,
+                            longPressAction = langToggleLongPress(hasExtLangs),
                         )
                     )
                     add(fn("123", KeyAction.QUICK_FLICK_123, 1.22f))
@@ -940,7 +943,7 @@ object LayoutSpec {
                         action = KeyAction.MODE_TOGGLE_ZH_EN,
                         w = 1.18f,
                         sub = if (simplifiedMode) "簡" else "繁",
-                        longPressAction = if (hasExtLangs) KeyAction.OPEN_LANG_PICKER else KeyAction.TOGGLE_TRAD_SIMP,
+                        longPressAction = langToggleLongPress(hasExtLangs),
                     )
                 )
                 add(fn("123", KeyAction.QUICK_FLICK_123, 1.12f))
@@ -1069,7 +1072,7 @@ object LayoutSpec {
                         action = KeyAction.MODE_TOGGLE_ZH_EN,
                         w = 1.18f,
                         sub = if (simplifiedMode) "簡" else "繁",
-                        longPressAction = if (hasExtLangs) KeyAction.OPEN_LANG_PICKER else KeyAction.TOGGLE_TRAD_SIMP,
+                        longPressAction = langToggleLongPress(hasExtLangs),
                     )
                 )
                 add(fn("123", KeyAction.QUICK_FLICK_123, 1.10f))
@@ -1189,7 +1192,13 @@ object LayoutSpec {
                 flick = "……",
                 longPressOptions = if (isPasswordMode) emptyList() else listOf("……", "…"),
             ),
-            lit("—"),
+            lit(
+                "—",
+                "—",
+                sub = if (isPasswordMode) "" else "ー",
+                flick = if (isPasswordMode) "" else "ー",
+                longPressOptions = if (isPasswordMode) emptyList() else listOf("ー", "—", "-"),
+            ),
         ),
         listOf(
             fn("123", KeyAction.MODE_SYMBOLS, 1.35f),

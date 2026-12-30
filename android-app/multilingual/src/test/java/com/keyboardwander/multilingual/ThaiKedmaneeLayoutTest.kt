@@ -99,4 +99,15 @@ class ThaiKedmaneeLayoutTest {
         val shifted = ThaiKedmaneeLayout.buildRows(ExtShiftState.SINGLE, false, false, "↵", "")
         assertEquals(ThaiKedmaneeLayout.ROW1_UNSHIFTED, shifted[0].map { it.subLabel })
     }
+
+    @Test
+    fun thaiKeysUseCharKind_andResetSingleShift() {
+        val rows = ThaiKedmaneeLayout.buildRows(ExtShiftState.SINGLE, false, false, "↵", "")
+        assertEquals(ExtKeyKind.CHAR, rows[0][0].kind)
+        val coord = ExtInputCoordinator()
+        coord.selectLanguage(ExtLanguageId.TH_KEDMANEE)
+        val out = coord.onChar("ฆ".codePointAt(0), shifted = true)
+        assertEquals("ฆ", out.commitText)
+        assertTrue(out.resetShift)
+    }
 }

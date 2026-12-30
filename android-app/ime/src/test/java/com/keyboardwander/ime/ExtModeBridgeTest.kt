@@ -223,4 +223,69 @@ class ExtModeBridgeTest {
         assertNull(cache.lookup("com.bank.app", enabled = true, eligibleField = true))
         assertNull(cache.lookup("com.chat.app", enabled = true, eligibleField = false))
     }
+
+    @Test
+    fun onLiteral_flushesComposingEmitsLiteralAndResetsShift() {
+        val sink = FakeSink()
+        val bridge = ExtModeBridge(sink)
+        bridge.selectLanguage(ExtLanguageId.JA_ROMAJI)
+        bridge.onChar('n'.code, false)
+        bridge.onChar('e'.code, false)
+        assertTrue(bridge.hasActiveComposing)
+
+        assertTrue(bridge.onLiteral("。"))
+        assertEquals(listOf("ね。"), sink.commits)
+        assertFalse(bridge.hasActiveComposing)
+        assertEquals(1, sink.clearShiftCalls)
+        assertTrue(sink.lastCandidates.isEmpty())
+    }
+
+    @Test
+    fun thaiSpaceAndCommit_doNotCallFinishComposingAfterCommit() {
+        val sink = FakeSink()
+        val bridge = ExtModeBridge(sink)
+        bridge.selectLanguage(ExtLanguageId.TH_KEDMANEE)
+        val rows = bridge.buildKeyRows(ShiftState.SINGLE, false, false, "↵", "", false)
+        assertEquals(KeyAction.CHAR, rows[0][0].action)
+        bridge.onChar("ฆ".codePointAt(0), shifted = true)
+        assertEquals(listOf("ฆ"), sink.commits)
+        assertEquals(1, sink.clearShiftCalls)
+        assertEquals(0, sink.finishComposingCalls)
+
+        bridge.selectLanguage(ExtLanguageId.JA_ROMAJI)
+        for (ch in "neko") bridge.onChar(ch.code, false)
+        bridge.onSpace()
+        assertEquals(listOf("ฆ", "ねこ"), sink.commits)
+        assertEquals(0, sink.finishComposingCalls)
+    }
+
+    @Test
+    fun buildKeyRowsException_tripsFuseSafelyWithoutThrowing() {
+        val boomProfile = LanguageProfile(
+            id = ExtLanguageId.JA_ROMAJI,
+            ordinalIndex = 1,
+            displayName = "Boom",
+            shortLabel = "B",
+            keyBadge = "B",
+            spaceLabel = "B",
+            numberRowPolicy = NumberRowPolicy.FOLLOW_EN,
+            spacePolicy = SpacePolicy.COMMIT_AND_SPACE,
+            layoutFactory = { _, _, _, _, _ -> error("layout boom") },
+            composerFactory = null,
+        )
+        val sink = FakeSink()
+        val bridge = ExtModeBridge(sink, ExtInputCoordinator { boomProfile })
+        bridge.selectLanguage(ExtLanguageId.JA_ROMAJI)
+        val rows = bridge.buildKeyRows(ShiftState.OFF, false, false, "↵", "", false)
+        assertTrue(rows.isEmpty())
+        assertEquals(listOf(1 to false), sink.fuseTrips)
+    }
+
+    @Test
+    fun symbolsMore_exposesJapaneseLongVowelMark() {
+        val rows = LayoutSpec.buildRows(KeyboardMode.SYMBOLS_MORE, ShiftState.OFF, "↵")
+        val dashKey = rows.flatten().first { it.label == "—" }
+        assertEquals("ー", dashKey.subLabel)
+        assertTrue("ー" in dashKey.longPressOptions)
+    }
 }

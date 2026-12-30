@@ -185,4 +185,27 @@ class VietnameseTelexComposerTest {
         assertEquals("à", compose("asf"))
         assertEquals("ạ", compose("afrxj"))
     }
+
+    @Test
+    fun codeReviewRegressions_quow_ruouw_huouw_tenw_ww() {
+        assertEquals("quơ", compose("quow"))
+        assertEquals("quở", compose("quowr"))
+        assertEquals("rươu", compose("ruouw"))
+        assertEquals("rượu", compose("ruouwj"))
+        assertEquals("hươu", compose("huouw"))
+        assertEquals("tenw", compose("tenw"))
+        assertEquals("tiw", compose("tiw"))
+        assertEquals("w", compose("ww"))
+        assertEquals("ww", compose("www"))
+    }
+
+    @Test
+    fun nonBmpCodePoint_flushesWithoutTruncation() {
+        val c = VietnameseTelexComposer()
+        c.onChar('a'.code)
+        c.onChar('s'.code)
+        val out = c.onChar("😀".codePointAt(0))
+        assertEquals("á😀", out.commitText)
+        assertFalse(c.hasComposing)
+    }
 }

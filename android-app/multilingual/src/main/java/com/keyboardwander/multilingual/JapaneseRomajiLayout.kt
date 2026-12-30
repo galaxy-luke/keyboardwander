@@ -2,7 +2,7 @@ package com.keyboardwander.multilingual
 
 object JapaneseRomajiLayout {
     private val PERIOD_LONG_PRESS = listOf("ー", "。", "、", "？", "！", "「", "」")
-    private val L_LONG_PRESS = listOf("ー", "-")
+    private val P_LONG_PRESS = listOf("ー", "-", "0")
 
     fun buildRows(
         shiftState: ExtShiftState,
@@ -22,14 +22,9 @@ object JapaneseRomajiLayout {
             enterLabel = enterLabel,
             enterSubLabel = enterSubLabel,
             keyCustomizer = { ch, _, base ->
-                if (ch == 'l') {
-                    base.copy(
-                        subLabel = "ー",
-                        flickUpLiteral = "ー",
-                        flickDownLiteral = "-",
-                        longPressFallback = "ー",
-                        longPressOptions = L_LONG_PRESS,
-                    )
+                if (ch == 'p') {
+                    // Preserve `)` on `l` (paired with `(` on `k`); expose `ー` via `p` long-press and `。` flick/long-press.
+                    base.copy(longPressOptions = P_LONG_PRESS)
                 } else {
                     base
                 }

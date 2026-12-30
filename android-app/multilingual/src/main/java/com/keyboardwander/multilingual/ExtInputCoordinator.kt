@@ -50,6 +50,9 @@ class ExtInputCoordinator(
     }
 
     fun onChar(codePoint: Int, shifted: Boolean = false): ExtComposeOutcome {
+        if (!Character.isValidCodePoint(codePoint)) {
+            return ExtComposeOutcome(handled = false)
+        }
         val composer = activeComposer ?: return ExtComposeOutcome(
             commitText = String(Character.toChars(codePoint)),
             handled = true,

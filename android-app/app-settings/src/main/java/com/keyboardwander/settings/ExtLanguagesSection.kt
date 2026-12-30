@@ -73,7 +73,7 @@ internal class ExtLanguagesSection(
         }
 
         val hintFooter = TextView(context).apply {
-            text = "說明：日文首版支援平假名／片假名／羅馬字即時切換（`ra-men` → `らーめん / ラーメン`）；長音 `ー` 可由 `。` 或 `L` 鍵上滑／長按直打。泰文版面固定 4 排不疊加數字列。"
+            text = "說明：日文首版支援平假名／片假名／羅馬字即時切換（ra-men → らーめん / ラーメン）；長音 ー 可由 。 鍵上滑／長按、P 鍵長按或符號頁長按 — 直打。泰文版面固定 4 排不疊加數字列。"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             typeface = Typeface.DEFAULT
             gravity = Gravity.START

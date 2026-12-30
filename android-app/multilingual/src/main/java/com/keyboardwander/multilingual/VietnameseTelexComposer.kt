@@ -19,6 +19,16 @@ class VietnameseTelexComposer : ExtComposer {
         get() = rawKeys.isNotEmpty()
 
     override fun onChar(codePoint: Int, shifted: Boolean): ExtComposeOutcome {
+        if (!Character.isBmpCodePoint(codePoint)) {
+            val committed = render(rawKeys.toString()) + String(Character.toChars(codePoint))
+            rawKeys.setLength(0)
+            return ExtComposeOutcome(
+                commitText = committed,
+                composingText = "",
+                handled = true,
+                resetShift = shifted,
+            )
+        }
         val rawCh = codePoint.toChar()
         val ch = if (shifted && rawCh in 'a'..'z') rawCh.uppercaseChar() else rawCh
         if (!isAsciiLetter(ch)) {
@@ -138,7 +148,6 @@ class VietnameseTelexComposer : ExtComposer {
                 is LastTransform.StandaloneW -> if (lower == 'w') {
                     cells[prev.idx].base = 'w'
                     cells[prev.idx].mod = MOD_NONE
-                    cells.add(LetterCell(base = lower, upper = isUpper))
                     escaped = true
                     lastTx = null
                     continue
@@ -215,79 +224,54 @@ class VietnameseTelexComposer : ExtComposer {
     }
 
     private fun applyWModifier(cells: MutableList<LetterCell>, isUpper: Boolean): LastTransform? {
-        if (cells.isNotEmpty()) {
-            // Check uo -> ươ when ending with o preceded by u (e.g. nguowif -> người, duocw -> được).
-            val lastIdx = cells.lastIndex
-            for (i in lastIdx downTo 0) {
-                if (!isVowelBase(cells[i].base)) continue
-                if (i >= 1 && cells[i].base == 'o' && cells[i].mod == MOD_NONE &&
-                    cells[i - 1].base == 'u' && cells[i - 1].mod == MOD_NONE
-                ) {
+        // Find the last contiguous vowel run.
+        var runEnd = cells.lastIndex
+        while (runEnd >= 0 && !isVowelBase(cells[runEnd].base)) runEnd--
+        if (runEnd < 0) {
+            // Standalone or post-onset 'w' -> 'ư'.
+            cells.add(LetterCell(base = 'u', mod = MOD_HORN, upper = isUpper))
+            return LastTransform.StandaloneW(cells.lastIndex)
+        }
+        var runStart = runEnd
+        while (runStart > 0 && isVowelBase(cells[runStart - 1].base)) runStart--
+
+        // Skip leading "qu" onset when followed by another vowel (quow -> quơ, quowr -> quở).
+        val nucStart = if (runStart < runEnd && runStart > 0 &&
+            cells[runStart - 1].base == 'q' && cells[runStart].base == 'u'
+        ) {
+            runStart + 1
+        } else {
+            runStart
+        }
+
+        // Priority 1: uo / ưo pair -> ươ BEFORE single-vowel modification
+        // (fixes ruouw -> rươu, huouw -> hươu, nguowif -> người, nguwoiwf -> người, nuocw -> nươc).
+        for (i in runEnd downTo nucStart + 1) {
+            if (cells[i].base == 'o' && cells[i].mod == MOD_NONE && cells[i - 1].base == 'u') {
+                return if (cells[i - 1].mod == MOD_NONE) {
                     cells[i - 1].mod = MOD_HORN
                     cells[i].mod = MOD_HORN
-                    return LastTransform.HornPair(i - 1, i, 'w')
-                }
-                if (i >= 1 && cells[i].base == 'o' && cells[i].mod == MOD_NONE &&
-                    cells[i - 1].base == 'u' && cells[i - 1].mod == MOD_HORN
-                ) {
+                    LastTransform.HornPair(i - 1, i, 'w')
+                } else if (cells[i - 1].mod == MOD_HORN) {
                     cells[i].mod = MOD_HORN
-                    return LastTransform.VowelMod(i, 'w', MOD_NONE)
+                    LastTransform.VowelMod(i, 'w', MOD_NONE)
+                } else {
+                    continue
                 }
-                if (cells[i].base == 'a' && cells[i].mod == MOD_NONE) {
-                    cells[i].mod = MOD_BREVE
-                    return LastTransform.VowelMod(i, 'w', MOD_NONE)
-                }
-                if (cells[i].base == 'o' && cells[i].mod == MOD_NONE) {
-                    cells[i].mod = MOD_HORN
-                    return LastTransform.VowelMod(i, 'w', MOD_NONE)
-                }
-                if (cells[i].base == 'u' && cells[i].mod == MOD_NONE) {
-                    cells[i].mod = MOD_HORN
-                    return LastTransform.VowelMod(i, 'w', MOD_NONE)
-                }
-                break
-            }
-            // If trailing vowel was already modified with no un-modified candidate, fall back to u+horn? No, check earlier o/u only within trailing vowel run.
-            if (isVowelBase(cells.last().base)) {
-                val uoIdx = cells.lastIndex
-                if (uoIdx >= 2 && cells[uoIdx].base == 'i' &&
-                    cells[uoIdx - 1].base == 'o' && cells[uoIdx - 1].mod == MOD_NONE &&
-                    cells[uoIdx - 2].base == 'u'
-                ) {
-                    if (cells[uoIdx - 2].mod == MOD_NONE) {
-                        cells[uoIdx - 2].mod = MOD_HORN
-                        cells[uoIdx - 1].mod = MOD_HORN
-                        return LastTransform.HornPair(uoIdx - 2, uoIdx - 1, 'w')
-                    }
-                    cells[uoIdx - 1].mod = MOD_HORN
-                    return LastTransform.VowelMod(uoIdx - 1, 'w', MOD_NONE)
-                }
-                return null
             }
         }
-        // Check uo/ưo separated by a consonant? Standard Telex checks trailing vowel before consonant (e.g. nuocw -> nước).
-        val lastVowelIdx = (cells.lastIndex downTo 0).firstOrNull { isVowelBase(cells[it].base) } ?: -1
-        if (lastVowelIdx >= 0) {
-            if (lastVowelIdx >= 1 && cells[lastVowelIdx].base == 'o' && cells[lastVowelIdx].mod == MOD_NONE &&
-                cells[lastVowelIdx - 1].base == 'u'
-            ) {
-                if (cells[lastVowelIdx - 1].mod == MOD_NONE) {
-                    cells[lastVowelIdx - 1].mod = MOD_HORN
-                    cells[lastVowelIdx].mod = MOD_HORN
-                    return LastTransform.HornPair(lastVowelIdx - 1, lastVowelIdx, 'w')
-                }
-                cells[lastVowelIdx].mod = MOD_HORN
-                return LastTransform.VowelMod(lastVowelIdx, 'w', MOD_NONE)
-            }
-            val c = cells[lastVowelIdx]
+
+        // Priority 2: single modifiable vowel (a -> ă, o -> ơ, u -> ư) within nucleus.
+        for (i in runEnd downTo nucStart) {
+            val c = cells[i]
             if (c.mod == MOD_NONE && (c.base == 'a' || c.base == 'o' || c.base == 'u')) {
                 c.mod = if (c.base == 'a') MOD_BREVE else MOD_HORN
-                return LastTransform.VowelMod(lastVowelIdx, 'w', MOD_NONE)
+                return LastTransform.VowelMod(i, 'w', MOD_NONE)
             }
         }
-        // Standalone or post-consonant 'w' -> 'ư'.
-        cells.add(LetterCell(base = 'u', mod = MOD_HORN, upper = isUpper))
-        return LastTransform.StandaloneW(cells.lastIndex)
+
+        // No modifiable vowel in nucleus (e.g. tiw, tenw) -> pass literal 'w' through.
+        return null
     }
 
     private fun findLastModifiableVowel(cells: List<LetterCell>, target: Char): Int {

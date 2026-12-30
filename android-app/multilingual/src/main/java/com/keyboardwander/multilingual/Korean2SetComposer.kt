@@ -53,6 +53,11 @@ class Korean2SetComposer : ExtComposer {
         )
 
     override fun onChar(codePoint: Int, shifted: Boolean): ExtComposeOutcome {
+        if (!Character.isBmpCodePoint(codePoint)) {
+            val committed = composingText() + String(Character.toChars(codePoint))
+            clearState()
+            return ExtComposeOutcome(commitText = committed, composingText = "", handled = true, resetShift = shifted)
+        }
         val ch = codePoint.toChar()
         val mappedLead = mapToLeadIndex(ch, shifted)
         if (mappedLead >= 0) {
