@@ -64,6 +64,143 @@ const WEB_LOCALE_BCP47 = Object.freeze({
   ru: "ru",
 });
 
+const WEB_LOCALE_OG = Object.freeze({
+  "zh-tw": "zh_TW",
+  "zh-cn": "zh_CN",
+  en: "en_US",
+  ja: "ja_JP",
+  ko: "ko_KR",
+  vi: "vi_VN",
+  th: "th_TH",
+  id: "id_ID",
+  ms: "ms_MY",
+  fil: "tl_PH",
+  my: "my_MM",
+  km: "km_KH",
+  lo: "lo_LA",
+  es: "es_ES",
+  fr: "fr_FR",
+  de: "de_DE",
+  pt: "pt_PT",
+  it: "it_IT",
+  ru: "ru_RU",
+});
+
+const WEB_SHOT_LOCALES = new Set(["zh-tw", "zh-cn", "en", "ja", "ko", "vi", "th", "fr"]);
+const webSeoDictCache = new Map();
+
+function escapeHtmlText(str) {
+  return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function escapeHtmlAttr(str) {
+  return escapeHtmlText(str).replace(/"/g, "&quot;");
+}
+
+async function loadWebSeoMeta(env, origin, slug, pageKey) {
+  let dict = webSeoDictCache.get(slug);
+  if (!dict) {
+    try {
+      const res = await env.ASSETS.fetch(new Request(new URL(`/i18n/${slug}.json`, origin)));
+      if (!res.ok) return null;
+      const ct = (res.headers.get("content-type") || "").toLowerCase();
+      if (!ct.includes("json")) return null;
+      const parsed = await res.json();
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+      dict = {
+        "index.meta.title": parsed["index.meta.title"],
+        "index.meta.description": parsed["index.meta.description"],
+        "privacy.meta.title": parsed["privacy.meta.title"],
+        "privacy.meta.description": parsed["privacy.meta.description"],
+        "terms.meta.title": parsed["terms.meta.title"],
+        "terms.meta.description": parsed["terms.meta.description"],
+      };
+      webSeoDictCache.set(slug, dict);
+    } catch {
+      return null;
+    }
+  }
+  const title = dict[`${pageKey}.meta.title`];
+  const description = dict[`${pageKey}.meta.description`];
+  if (typeof title !== "string" && typeof description !== "string") return null;
+  return { title, description };
+}
+
+async function withLocalizedSeoResponse(assetRes, env, origin, slug, bcp47, pageKey, canonicalUrl) {
+  const baseRes = withLocaleHeaders(assetRes, bcp47);
+  const ct = (baseRes.headers.get("content-type") || "").toLowerCase();
+  if (baseRes.status !== 200 || !ct.includes("text/html")) {
+    return baseRes;
+  }
+  const meta = await loadWebSeoMeta(env, origin, slug, pageKey);
+  let html = await baseRes.text();
+  html = html.replace(/<html\s+lang="[^"]*"/i, `<html lang="${escapeHtmlAttr(bcp47)}"`);
+  html = html.replace(
+    /<link\s+rel="canonical"\s+href="[^"]*"\s*\/?>/i,
+    `<link rel="canonical" href="${escapeHtmlAttr(canonicalUrl)}" />`,
+  );
+  const ogLocale = WEB_LOCALE_OG[slug] || bcp47.replace("-", "_");
+  html = html.replace(
+    /<meta\s+property="og:locale"\s+content="[^"]*"\s*\/?>/i,
+    `<meta property="og:locale" content="${escapeHtmlAttr(ogLocale)}" />`,
+  );
+  html = html.replace(
+    /<meta\s+property="og:url"\s+content="[^"]*"\s*\/?>/i,
+    `<meta property="og:url" content="${escapeHtmlAttr(canonicalUrl)}" />`,
+  );
+  const shotSlug = WEB_SHOT_LOCALES.has(slug) ? slug : "en";
+  const ogImageUrl = shotSlug === "zh-tw"
+    ? `${origin}/screenshots/01-zhuyin-shorthand.png`
+    : `${origin}/screenshots/${shotSlug}/01-zhuyin-shorthand.png`;
+  html = html.replace(
+    /<meta\s+property="og:image"\s+content="[^"]*"\s*\/?>/i,
+    `<meta property="og:image" content="${escapeHtmlAttr(ogImageUrl)}" />`,
+  );
+  html = html.replace(
+    /<meta\s+name="twitter:image"\s+content="[^"]*"\s*\/?>/i,
+    `<meta name="twitter:image" content="${escapeHtmlAttr(ogImageUrl)}" />`,
+  );
+  if (meta && typeof meta.title === "string") {
+    const safeTitleText = escapeHtmlText(meta.title);
+    const safeTitleAttr = escapeHtmlAttr(meta.title);
+    html = html.replace(
+      /(<title\b[^>]*>)[\s\S]*?(<\/title>)/i,
+      () => `<title data-i18n="${pageKey}.meta.title">${safeTitleText}</title>`,
+    );
+    html = html.replace(
+      /<meta\s+property="og:title"\s+content="[^"]*"\s*\/?>/i,
+      () => `<meta property="og:title" content="${safeTitleAttr}" />`,
+    );
+    html = html.replace(
+      /<meta\s+name="twitter:title"\s+content="[^"]*"\s*\/?>/i,
+      () => `<meta name="twitter:title" content="${safeTitleAttr}" />`,
+    );
+  }
+  if (meta && typeof meta.description === "string") {
+    const safeDescAttr = escapeHtmlAttr(meta.description);
+    html = html.replace(
+      /<meta\s+name="description"[^>]*\/?>/i,
+      () => `<meta name="description" data-i18n-attr="content:${pageKey}.meta.description" content="${safeDescAttr}" />`,
+    );
+    html = html.replace(
+      /<meta\s+property="og:description"\s+content="[^"]*"\s*\/?>/i,
+      () => `<meta property="og:description" content="${safeDescAttr}" />`,
+    );
+    html = html.replace(
+      /<meta\s+name="twitter:description"\s+content="[^"]*"\s*\/?>/i,
+      () => `<meta name="twitter:description" content="${safeDescAttr}" />`,
+    );
+  }
+  const headers = new Headers(baseRes.headers);
+  headers.delete("content-length");
+  headers.delete("content-encoding");
+  return new Response(html, {
+    status: baseRes.status,
+    statusText: baseRes.statusText,
+    headers,
+  });
+}
+
 function withLocaleHeaders(assetRes, bcp47) {
   const res = withSiteSecurityHeaders(assetRes);
   if (bcp47) {
@@ -2128,9 +2265,15 @@ export default {
         const slug = localeHomeMatch[1].toLowerCase();
         if (Object.prototype.hasOwnProperty.call(WEB_LOCALE_BCP47, slug)) {
           // Fetch canonical "/" (not "/index.html") so Cloudflare Static Assets auto-trailing-slash never emits 307 -> "/".
-          return withLocaleHeaders(
+          const publicOrigin = env.PUBLIC_DOMAIN ? `https://${env.PUBLIC_DOMAIN}` : url.origin;
+          return withLocalizedSeoResponse(
             await env.ASSETS.fetch(new Request(new URL("/", url.origin), request)),
+            env,
+            url.origin,
+            slug,
             WEB_LOCALE_BCP47[slug],
+            "index",
+            `${publicOrigin}/${slug}/`,
           );
         }
       }
@@ -2140,9 +2283,15 @@ export default {
         const page = localePageMatch[2].toLowerCase();
         if (Object.prototype.hasOwnProperty.call(WEB_LOCALE_BCP47, slug)) {
           // Fetch canonical "/privacy" or "/terms" (not "*.html") so Static Assets serves 200 directly instead of 307.
-          return withLocaleHeaders(
+          const publicOrigin = env.PUBLIC_DOMAIN ? `https://${env.PUBLIC_DOMAIN}` : url.origin;
+          return withLocalizedSeoResponse(
             await env.ASSETS.fetch(new Request(new URL(`/${page}`, url.origin), request)),
+            env,
+            url.origin,
+            slug,
             WEB_LOCALE_BCP47[slug],
+            page,
+            `${publicOrigin}/${slug}/${page}`,
           );
         }
       }

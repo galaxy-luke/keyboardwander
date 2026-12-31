@@ -160,6 +160,15 @@ class DocI18nParser(HTMLParser):
                 return True
         return False
 
+    def _check_untagged_cjk_attrs(self, attr_map: dict[str, str]) -> None:
+        if self._in_skip_zone() or attr_map.get("data-i18n-keep") == "true":
+            return
+        i18n_attrs = {a.lower() for a, _ in parse_attr_spec(attr_map.get("data-i18n-attr", ""))}
+        for attr_name in ("data-label", "aria-label", "title", "placeholder", "alt"):
+            val = attr_map.get(attr_name, "")
+            if val and CJK_RE.search(val) and attr_name not in i18n_attrs:
+                self.untagged_cjk.append((self.getpos()[0], f"attr {attr_name}={val[:60]!r}"))
+
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         attr_map = {k.lower(): (v if v is not None else "") for k, v in attrs}
         if self.capture_html is not None:
@@ -177,6 +186,7 @@ class DocI18nParser(HTMLParser):
             for attr_name, key in parse_attr_spec(attr_map["data-i18n-attr"]):
                 val = html.unescape(attr_map.get(attr_name.lower(), ""))
                 self._record(key, val, is_html=False)
+        self._check_untagged_cjk_attrs(attr_map)
 
         keep = attr_map.get("data-i18n-keep") == "true"
         i18n_key = attr_map.get("data-i18n")
@@ -203,6 +213,7 @@ class DocI18nParser(HTMLParser):
             for attr_name, key in parse_attr_spec(attr_map["data-i18n-attr"]):
                 val = html.unescape(attr_map.get(attr_name.lower(), ""))
                 self._record(key, val, is_html=False)
+        self._check_untagged_cjk_attrs(attr_map)
 
     def handle_endtag(self, tag: str) -> None:
         if self.capture_html is not None:
@@ -304,13 +315,24 @@ def extract_js_keys() -> dict[str, str]:
         fallback = bytes(m.group(2), "utf-8").decode("unicode_escape") if "\\" in m.group(2) else m.group(2)
         defaults[key] = fallback
 
-    # Group labels from i18n.js
+    # Group labels and direct t() calls from i18n.js
     i18n_js = (WEB_DIR / "i18n.js").read_text(encoding="utf-8")
     grp_re = re.compile(r'key:\s*"(ui\.lang_group_[a-z]+)"\s*,\s*fallback:\s*"([^"]+)"')
     for m in grp_re.finditer(i18n_js):
         defaults[m.group(1)] = m.group(2)
+    direct_t_re = re.compile(r'\bt\(\s*"(ui\.[a-z0-9_]+)"\s*,\s*(?:\{[^{}]*\}|null)\s*,\s*"((?:\\.|[^"\\])*)"\s*\)')
+    for m in direct_t_re.finditer(i18n_js):
+        key = m.group(1)
+        fallback = bytes(m.group(2), "utf-8").decode("unicode_escape") if "\\" in m.group(2) else m.group(2)
+        defaults[key] = fallback
 
     return defaults
+
+
+def extract_app_version() -> str | None:
+    i18n_js = (WEB_DIR / "i18n.js").read_text(encoding="utf-8")
+    m = re.search(r'const\s+APP_VERSION\s*=\s*"(v\d+\.\d+\.\d+)"', i18n_js)
+    return m.group(1) if m else None
 
 
 def parse_all_html() -> tuple[dict[str, str], set[str], set[str], list[str], list[str]]:
@@ -401,6 +423,9 @@ def main() -> int:
     for k in unused_in_zh:
         errors.append(f"[zh-unused] key '{k}' in zh-tw.json but unused in HTML/JS")
 
+    en_path = I18N_DIR / "en.json"
+    en_dict: dict[str, str] = json.loads(en_path.read_text(encoding="utf-8")) if en_path.is_file() else {}
+    app_version = extract_app_version()
     target_langs = [s.strip() for s in args.langs.split(",") if s.strip()] if args.langs else ALL_LANGS
 
     for slug in target_langs:
@@ -447,6 +472,30 @@ def main() -> int:
             matches = len(pat.findall(combined))
             if matches < 100:
                 errors.append(f"[{slug}] too few {label} characters ({matches} < 100) — check translation completeness")
+
+        # Hardcoded current version check (use {version} placeholder instead)
+        if app_version:
+            hardcoded_ver_keys = [k for k, v in data.items() if isinstance(v, str) and app_version in v]
+            if hardcoded_ver_keys:
+                errors.append(
+                    f"[{slug}] hardcoded version '{app_version}' in {len(hardcoded_ver_keys)} key(s) "
+                    f"(use {{version}}): {hardcoded_ver_keys[:10]}"
+                )
+
+        # Untranslated verbatim English residue threshold for non-English locales
+        if slug != "en" and en_dict:
+            same_en_keys = [
+                k for k, v in data.items()
+                if k in en_dict
+                and not k.startswith("terms.lic_")
+                and isinstance(v, str)
+                and v == en_dict[k]
+                and len(re.findall(r"[A-Za-z]", v)) >= 4
+            ]
+            if len(same_en_keys) > 22:
+                errors.append(
+                    f"[{slug}] too many verbatim-English keys ({len(same_en_keys)} > 22): {same_en_keys[:10]}"
+                )
 
         # Bulk untranslated Chinese check for non-Chinese locales
         if slug not in {"zh-tw", "zh-cn", "ja"}:

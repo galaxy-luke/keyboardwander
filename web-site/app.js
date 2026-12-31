@@ -10,6 +10,73 @@
     );
   };
 
+  const prefersReducedMotion = () =>
+    Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  const smoothBehavior = () => (prefersReducedMotion() ? "auto" : "smooth");
+
+  const setBackgroundInert = (activeOverlay, inert) => {
+    const bgSelectors = ".beta-banner, .site-header, main, .site-footer, #kofiFloatBtn, #langFloatDock, #langMenu";
+    document.querySelectorAll(bgSelectors).forEach((el) => {
+      if (el === activeOverlay || el.contains(activeOverlay)) return;
+      if (inert) {
+        if (!el.hasAttribute("inert")) {
+          el.setAttribute("inert", "");
+          el.dataset.kwInertOwner = activeOverlay.id || "overlay";
+        }
+      } else if (el.dataset.kwInertOwner === (activeOverlay.id || "overlay")) {
+        el.removeAttribute("inert");
+        delete el.dataset.kwInertOwner;
+      }
+    });
+  };
+
+  const getFocusableIn = (container) =>
+    Array.from(
+      container.querySelectorAll(
+        'button:not([disabled]), [href], input:not([disabled]):not([tabindex="-1"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      ),
+    ).filter((el) => el.offsetParent !== null && !el.closest("[hidden]"));
+
+  const trapFocusKeydown = (container, e) => {
+    if (e.key !== "Tab") return;
+    const focusable = getFocusableIn(container);
+    if (focusable.length === 0) {
+      e.preventDefault();
+      return;
+    }
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    const active = document.activeElement;
+    if (e.shiftKey) {
+      if (active === first || !container.contains(active)) {
+        e.preventDefault();
+        last.focus();
+      }
+    } else if (active === last || !container.contains(active)) {
+      e.preventDefault();
+      first.focus();
+    }
+  };
+
+  // 0. Dismissible Closed-Beta Announcement Banner
+  const betaBanner = document.getElementById("betaBanner");
+  const betaBannerClose = document.getElementById("betaBannerClose");
+  if (betaBanner) {
+    const bannerVer = betaBanner.getAttribute("data-banner-version") || "1";
+    const bannerKey = "keyboardwander_beta_banner_dismissed";
+    try {
+      if (localStorage.getItem(bannerKey) === bannerVer) {
+        betaBanner.hidden = true;
+      }
+    } catch {}
+    if (betaBannerClose) {
+      betaBannerClose.addEventListener("click", () => {
+        betaBanner.hidden = true;
+        try { localStorage.setItem(bannerKey, bannerVer); } catch {}
+      });
+    }
+  }
+
   // 1. Theme Toggle: default to "light" (Breeze Mint), optional "dark" (Deep Sea Teal)
   const root = document.documentElement;
   const saved = (() => {
@@ -62,6 +129,7 @@
       mobileMenuBtn.setAttribute("aria-expanded", "false");
       mobileMenuBtn.setAttribute("aria-label", i18nT("ui.menu_open", null, "開啟快速導覽選單"));
       document.body.style.overflow = "";
+      setBackgroundInert(mobileNavDrawer, false);
       if (restoreFocus) mobileMenuBtn.focus();
     };
     const openMobileNav = () => {
@@ -70,6 +138,7 @@
       mobileMenuBtn.setAttribute("aria-expanded", "true");
       mobileMenuBtn.setAttribute("aria-label", i18nT("ui.menu_close", null, "關閉快速導覽選單"));
       document.body.style.overflow = "hidden";
+      setBackgroundInert(mobileNavDrawer, true);
       if (mobileMenuClose) mobileMenuClose.focus();
     };
     mobileMenuBtn.addEventListener("click", () => {
@@ -86,7 +155,9 @@
       link.addEventListener("click", () => closeMobileNav(false));
     });
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && !mobileNavDrawer.hidden) closeMobileNav(true);
+      if (mobileNavDrawer.hidden) return;
+      if (e.key === "Escape") closeMobileNav(true);
+      else trapFocusKeydown(mobileNavDrawer, e);
     });
     window.addEventListener("resize", () => {
       if (window.innerWidth > 860 && !mobileNavDrawer.hidden) closeMobileNav(false);
@@ -99,17 +170,25 @@
   const lightboxCaption = document.getElementById("lightboxCaption");
   const lightboxClose = document.getElementById("lightboxClose");
   if (lightbox && lightboxImg && lightboxCaption && lightboxClose) {
+    let lightboxTrigger = null;
     const closeLightbox = () => {
       lightbox.hidden = true;
       lightboxImg.src = "";
       lightboxImg.alt = "";
       lightboxCaption.textContent = "";
+      setBackgroundInert(lightbox, false);
+      if (lightboxTrigger && typeof lightboxTrigger.focus === "function") {
+        lightboxTrigger.focus();
+      }
+      lightboxTrigger = null;
     };
-    const openLightbox = (img, captionText) => {
+    const openLightbox = (img, captionText, trigger) => {
+      lightboxTrigger = trigger || document.activeElement;
       lightboxImg.src = img.getAttribute("src") || img.currentSrc || img.src;
       lightboxImg.alt = img.alt || captionText;
       lightboxCaption.textContent = captionText;
       lightbox.hidden = false;
+      setBackgroundInert(lightbox, true);
       lightboxClose.focus();
     };
     document.querySelectorAll(".shot-card").forEach((card) => {
@@ -117,11 +196,11 @@
       const cap = card.querySelector("figcaption");
       if (!img) return;
       const getLabel = () => (cap ? cap.textContent.trim() : "") || img.alt || "";
-      card.addEventListener("click", () => openLightbox(img, getLabel()));
+      card.addEventListener("click", () => openLightbox(img, getLabel(), card));
       card.addEventListener("keydown", (e) => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          openLightbox(img, getLabel());
+          openLightbox(img, getLabel(), card);
         }
       });
     });
@@ -130,25 +209,42 @@
       if (e.target === lightbox) closeLightbox();
     });
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && !lightbox.hidden) closeLightbox();
+      if (lightbox.hidden) return;
+      if (e.key === "Escape") closeLightbox();
+      else trapFocusKeydown(lightbox, e);
     });
   }
 
   // 1c. Crypto Network Tabs (EVM / TRON / Solana)
-  const cryptoTabs = document.querySelectorAll("[data-crypto-tab]");
+  const cryptoTabs = Array.from(document.querySelectorAll("[data-crypto-tab]"));
   const cryptoPanels = document.querySelectorAll("[data-crypto-panel]");
   if (cryptoTabs.length && cryptoPanels.length) {
-    cryptoTabs.forEach((tab) => {
-      tab.addEventListener("click", () => {
-        const key = tab.getAttribute("data-crypto-tab");
-        cryptoTabs.forEach((t) => {
-          const active = t === tab;
-          t.classList.toggle("is-active", active);
-          t.setAttribute("aria-selected", active ? "true" : "false");
-        });
-        cryptoPanels.forEach((panel) => {
-          panel.hidden = panel.getAttribute("data-crypto-panel") !== key;
-        });
+    const activateCryptoTab = (tab, moveFocus = false) => {
+      const key = tab.getAttribute("data-crypto-tab");
+      cryptoTabs.forEach((t) => {
+        const active = t === tab;
+        t.classList.toggle("is-active", active);
+        t.setAttribute("aria-selected", active ? "true" : "false");
+        t.setAttribute("tabindex", active ? "0" : "-1");
+      });
+      cryptoPanels.forEach((panel) => {
+        panel.hidden = panel.getAttribute("data-crypto-panel") !== key;
+      });
+      if (moveFocus) tab.focus();
+    };
+    cryptoTabs.forEach((tab, idx) => {
+      tab.setAttribute("tabindex", tab.classList.contains("is-active") ? "0" : "-1");
+      tab.addEventListener("click", () => activateCryptoTab(tab, false));
+      tab.addEventListener("keydown", (e) => {
+        let nextIdx = -1;
+        if (e.key === "ArrowRight") nextIdx = (idx + 1) % cryptoTabs.length;
+        else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + cryptoTabs.length) % cryptoTabs.length;
+        else if (e.key === "Home") nextIdx = 0;
+        else if (e.key === "End") nextIdx = cryptoTabs.length - 1;
+        if (nextIdx >= 0) {
+          e.preventDefault();
+          activateCryptoTab(cryptoTabs[nextIdx], true);
+        }
       });
     });
   }
@@ -281,7 +377,7 @@
       const clamped = Math.max(0, Math.min(total - 1, idx));
       const target = cards[clamped];
       if (!target) return;
-      tbody.scrollTo({ left: target.offsetLeft - tbody.offsetLeft, behavior: "smooth" });
+      tbody.scrollTo({ left: target.offsetLeft - tbody.offsetLeft, behavior: smoothBehavior() });
       syncUi(clamped);
     };
 
@@ -843,6 +939,7 @@
 
     const closeWishModal = () => {
       wishModal.hidden = true;
+      wishModal.setAttribute("aria-labelledby", "iosWishModalTitle");
       document.body.style.overflow = "";
       if (wishLastTrigger && typeof wishLastTrigger.focus === "function") {
         wishLastTrigger.focus();
@@ -855,6 +952,7 @@
       wishError.textContent = "";
       wishFormView.hidden = false;
       wishDoneView.hidden = true;
+      wishModal.setAttribute("aria-labelledby", "iosWishModalTitle");
       wishHeartAnim.classList.remove("is-animating");
       wishModal.hidden = false;
       document.body.style.overflow = "hidden";
@@ -959,6 +1057,7 @@
         wishForm.reset();
         wishFormView.hidden = true;
         wishDoneView.hidden = false;
+        wishModal.setAttribute("aria-labelledby", "iosWishDoneTitle");
         wishHeartAnim.classList.remove("is-animating");
         void wishHeartAnim.offsetWidth;
         wishHeartAnim.classList.add("is-animating");
@@ -1001,10 +1100,10 @@
       shotCounter.textContent = `${idx} / ${total}`;
     };
     shotPrevBtn.addEventListener("click", () => {
-      shotCarousel.scrollBy({ left: -stepSize(), behavior: "smooth" });
+      shotCarousel.scrollBy({ left: -stepSize(), behavior: smoothBehavior() });
     });
     shotNextBtn.addEventListener("click", () => {
-      shotCarousel.scrollBy({ left: stepSize(), behavior: "smooth" });
+      shotCarousel.scrollBy({ left: stepSize(), behavior: smoothBehavior() });
     });
     shotCarousel.addEventListener("scroll", updateShotControls, { passive: true });
     window.addEventListener("resize", updateShotControls);

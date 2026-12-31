@@ -871,7 +871,7 @@ test("Website localized routes serve clean URLs with Content-Language and strict
   const enHome = await worker.fetch(new Request("https://keyboardwander.kiliancraft.com/en/"), env, {});
   assert.equal(enHome.status, 200);
   assert.equal(enHome.headers.get("content-language"), "en");
-  assert.equal(fetchedPaths.at(-1), "/");
+  assert.equal(fetchedPaths.filter((p) => !p.startsWith("/i18n/")).at(-1), "/");
   assert.ok((enHome.headers.get("content-security-policy") || "").includes("default-src 'self'"));
 
   // /ja redirects 301 to /ja/ preserving query string
@@ -884,13 +884,14 @@ test("Website localized routes serve clean URLs with Content-Language and strict
   const dePrivacy = await worker.fetch(new Request("https://keyboardwander.kiliancraft.com/de/privacy"), env, {});
   assert.equal(dePrivacy.status, 200);
   assert.equal(dePrivacy.headers.get("content-language"), "de");
-  assert.equal(fetchedPaths.at(-1), "/privacy");
+  assert.ok(fetchedPaths.includes("/privacy"));
+  assert.equal(fetchedPaths.filter((p) => !p.startsWith("/i18n/")).at(-1), "/privacy");
 
   // /ru/terms rewrites to canonical /terms with Content-Language: ru
   const ruTerms = await worker.fetch(new Request("https://keyboardwander.kiliancraft.com/ru/terms"), env, {});
   assert.equal(ruTerms.status, 200);
   assert.equal(ruTerms.headers.get("content-language"), "ru");
-  assert.equal(fetchedPaths.at(-1), "/terms");
+  assert.equal(fetchedPaths.filter((p) => !p.startsWith("/i18n/")).at(-1), "/terms");
 
   // Unknown /xx/ must NOT rewrite to /index.html
   const unknown = await worker.fetch(new Request("https://keyboardwander.kiliancraft.com/xx/"), env, {});
@@ -902,4 +903,51 @@ test("Website localized routes serve clean URLs with Content-Language and strict
   const jsonReq = await worker.fetch(new Request("https://keyboardwander.kiliancraft.com/i18n/ja.json"), env, {});
   assert.equal(jsonReq.status, 200);
   assert.equal(fetchedPaths.at(-1), "/i18n/ja.json");
+});
+
+test("Website localized routes inject lang, canonical, title, description, and og tags", async () => {
+  const sampleHtml = [
+    '<!doctype html><html lang="zh-Hant"><head>',
+    '<title data-i18n="index.meta.title">中文標題</title>',
+    '<meta name="description" data-i18n-attr="content:index.meta.description" content="中文描述" />',
+    '<link rel="canonical" href="https://keyboardwander.kiliancraft.com/" />',
+    '<meta property="og:locale" content="zh_TW" />',
+    '<meta property="og:url" content="https://keyboardwander.kiliancraft.com/" />',
+    '<meta property="og:title" content="中文標題" />',
+    '<meta property="og:description" content="中文描述" />',
+    '<meta property="og:image" content="https://keyboardwander.kiliancraft.com/screenshots/01-zhuyin-shorthand.png" />',
+    '<meta name="twitter:title" content="中文標題" />',
+    '<meta name="twitter:description" content="中文描述" />',
+    '<meta name="twitter:image" content="https://keyboardwander.kiliancraft.com/screenshots/01-zhuyin-shorthand.png" />',
+    '</head><body></body></html>',
+  ].join("");
+  const env = {
+    PUBLIC_DOMAIN: "keyboardwander.kiliancraft.com",
+    ASSETS: {
+      fetch: async (req) => {
+        const u = new URL(req.url);
+        if (u.pathname === "/i18n/ja.json") {
+          return new Response(JSON.stringify({
+            "index.meta.title": "キーボード漫遊 — テストタイトル",
+            "index.meta.description": "完全オフラインの \"プライバシー\" キーボード",
+          }), { status: 200, headers: { "content-type": "application/json; charset=utf-8" } });
+        }
+        return new Response(sampleHtml, {
+          status: 200,
+          headers: { "content-type": "text/html; charset=utf-8" },
+        });
+      },
+    },
+  };
+  const res = await worker.fetch(new Request("https://keyboardwander.kiliancraft.com/ja/"), env, {});
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("content-language"), "ja");
+  const body = await res.text();
+  assert.ok(body.includes('<html lang="ja">'));
+  assert.ok(body.includes('<link rel="canonical" href="https://keyboardwander.kiliancraft.com/ja/" />'));
+  assert.ok(body.includes('<meta property="og:locale" content="ja_JP" />'));
+  assert.ok(body.includes('<meta property="og:url" content="https://keyboardwander.kiliancraft.com/ja/" />'));
+  assert.ok(body.includes('https://keyboardwander.kiliancraft.com/screenshots/ja/01-zhuyin-shorthand.png'));
+  assert.ok(body.includes("キーボード漫遊 — テストタイトル"));
+  assert.ok(body.includes("完全オフラインの &quot;プライバシー&quot; キーボード"));
 });

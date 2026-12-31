@@ -1,7 +1,8 @@
 (() => {
   "use strict";
 
-  const VERSION_TAG = "20261231-v1582";
+  const VERSION_TAG = "20261231-v1582b";
+  const APP_VERSION = "v1.5.82";
   const STORAGE_KEY = "keyboardwander_web_lang";
   const DEFAULT_SLUG = "zh-tw";
   const SHOT_LOCALES = new Set(["zh-tw", "zh-cn", "en", "ja", "ko", "vi", "th", "fr"]);
@@ -71,8 +72,8 @@
 
   const GROUP_META = [
     { id: "core", key: "ui.lang_group_core", fallback: "主要語言" },
-    { id: "asia", key: "ui.lang_group_asia", fallback: "亞洲語系（9 國）" },
-    { id: "europe", key: "ui.lang_group_europe", fallback: "歐洲語系（6 國）" },
+    { id: "asia", key: "ui.lang_group_asia", fallback: "亞洲語系（10 語）" },
+    { id: "europe", key: "ui.lang_group_europe", fallback: "歐洲語系（6 語）" },
   ];
 
   const dictCache = new Map();
@@ -238,6 +239,10 @@
     );
   }
 
+  function formatDictValue(val) {
+    return interpolate(String(val), { version: APP_VERSION });
+  }
+
   function t(key, vars, fallback) {
     let raw = null;
     if (currentDict && Object.prototype.hasOwnProperty.call(currentDict, key)) {
@@ -249,7 +254,8 @@
     if (raw === null || raw === undefined) {
       raw = fallback !== undefined ? fallback : key;
     }
-    return interpolate(String(raw), vars);
+    const mergedVars = vars && typeof vars === "object" ? { version: APP_VERSION, ...vars } : { version: APP_VERSION };
+    return interpolate(String(raw), mergedVars);
   }
 
   function detectInitialSlug() {
@@ -321,20 +327,20 @@
     } else if (dict) {
       for (const item of snap.textNodes) {
         if (Object.prototype.hasOwnProperty.call(dict, item.key)) {
-          const val = String(dict[item.key]);
+          const val = formatDictValue(dict[item.key]);
           item.el.textContent = val;
           if (item.el.tagName === "TITLE") document.title = val;
         }
       }
       for (const item of snap.htmlNodes) {
         if (Object.prototype.hasOwnProperty.call(dict, item.key)) {
-          renderSafeHtml(item.el, String(dict[item.key]));
+          renderSafeHtml(item.el, formatDictValue(dict[item.key]));
         }
       }
       for (const item of snap.attrNodes) {
         for (const p of item.pairs) {
           if (Object.prototype.hasOwnProperty.call(dict, p.key)) {
-            item.el.setAttribute(p.attr, String(dict[p.key]));
+            item.el.setAttribute(p.attr, formatDictValue(dict[p.key]));
           }
         }
       }
@@ -346,11 +352,15 @@
 
     const shotSlug = SHOT_LOCALES.has(loc.slug) ? loc.slug : "en";
     for (const item of snap.shotNodes) {
-      const nextSrc = shotSlug === DEFAULT_SLUG
-        ? `/screenshots/${item.file}?v=${VERSION_TAG}`
-        : `/screenshots/${shotSlug}/${item.file}?v=${VERSION_TAG}`;
+      const webpFile = item.file.replace(/\.png$/i, "-540w.webp");
+      const baseDir = shotSlug === DEFAULT_SLUG ? "/screenshots" : `/screenshots/${shotSlug}`;
+      const nextSrc = `${baseDir}/${item.file}?v=${VERSION_TAG}`;
+      const nextSrcset = `${baseDir}/${webpFile}?v=${VERSION_TAG} 540w, ${nextSrc} 1080w`;
       if (item.el.getAttribute("src") !== nextSrc) {
         item.el.setAttribute("src", nextSrc);
+      }
+      if (item.el.getAttribute("srcset") !== nextSrcset) {
+        item.el.setAttribute("srcset", nextSrcset);
       }
     }
 
@@ -406,7 +416,8 @@
     const closeBtn = document.createElement("button");
     closeBtn.type = "button";
     closeBtn.className = "lang-menu-close";
-    closeBtn.setAttribute("aria-label", t("ui.menu_close", null, "關閉快速導覽選單"));
+    closeBtn.id = "langMenuCloseBtn";
+    closeBtn.setAttribute("aria-label", t("ui.lang_close", null, "關閉語言選單"));
     closeBtn.textContent = "✕";
     closeBtn.addEventListener("click", () => closeLangMenu(true));
     head.appendChild(headTitle);
@@ -450,6 +461,10 @@
   function updateLangMenuActiveState(activeSlug) {
     const menu = document.getElementById("langMenu");
     if (!menu) return;
+    const closeBtn = menu.querySelector("#langMenuCloseBtn");
+    if (closeBtn) {
+      closeBtn.setAttribute("aria-label", t("ui.lang_close", null, "關閉語言選單"));
+    }
     menu.querySelectorAll("[data-lang-group-key]").forEach((el) => {
       const key = el.getAttribute("data-lang-group-key");
       const meta = GROUP_META.find((g) => g.key === key);
