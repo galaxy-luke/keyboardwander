@@ -86,7 +86,7 @@ const WEB_LOCALE_OG = Object.freeze({
   ru: "ru_RU",
 });
 
-const WEB_SHOT_LOCALES = new Set(["zh-tw", "zh-cn", "en", "ja", "ko", "vi", "th", "fr"]);
+const WEB_SHOT_LOCALES = new Set(["zh-tw", "zh-cn", "en", "ja", "ko", "vi", "th", "de", "fr"]);
 const webSeoDictCache = new Map();
 
 function escapeHtmlText(str) {

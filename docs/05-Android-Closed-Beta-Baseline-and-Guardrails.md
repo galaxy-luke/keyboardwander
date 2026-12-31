@@ -1,7 +1,7 @@
 # Android 封測期工程基線、版本矩陣、架構內購與防回歸百科
 
 > **文件定位**：本文件為 **鍵盤漫遊（Keyboard-Wander）** 在 **Android Google Play 封閉測試（Closed Testing）** 階段的單一完整參考手冊，涵蓋版本號與依賴矩陣、三行程架構、跨行程契約與 Play Billing 內購（加購／自願贊助）規格、資料資產清冊、已實作功能、工程與資安紅線、專案進度漂移，以及歷史已修 Bug、系統衝突與防復發守則。
-> **使用原則**：凡未來提交任何新功能、修改建置／依賴／IPC／UI，或進行除錯時，必先參照本文件與 [AGENTS.md](../AGENTS.md)，嚴防重複踩雷或破壞物理隔離紅線。（現行基線：`v1.5.83 / versionCode 162 / Prefs schema 35`，已開啟 `kw.multilingual=true` 整合 M0–M4 **15 國亞歐語系 · 18 種版面**離線鍵盤＋**19 國 App 介面**自動跟隨系統語言＋Google `Mozc` `FKDICT01 kind=7` 詞庫＋5 語長按滑選快選膠囊＋**8 語系商店頁與宣傳圖包**，含 `ABI v7` / `EncryptedUserDb v3` / 9 層統一權重 `CompositeLanguageModel` / 純文字外部個人字典匯入 [07-External-Dictionary-Format-Spec.md](./07-External-Dictionary-Format-Spec.md) / 新手引導卡片精靈 [09-Post-Install-Onboarding-Card-Wizard.md](./09-Post-Install-Onboarding-Card-Wizard.md) / 光學字心與分排觸控補償 [10-Dev-Touch-Lab-and-Ergonomic-Touch-Bias.md](./10-Dev-Touch-Lab-and-Ergonomic-Touch-Bias.md)，Phase 1–3D 強化詳見 [06-System-Hardening-Architecture-and-Progress.md](./06-System-Hardening-Architecture-and-Progress.md)）
+> **使用原則**：凡未來提交任何新功能、修改建置／依賴／IPC／UI，或進行除錯時，必先參照本文件與 [AGENTS.md](../AGENTS.md)，嚴防重複踩雷或破壞物理隔離紅線。（現行基線：`v1.5.83 / versionCode 162 / Prefs schema 35`，已開啟 `kw.multilingual=true` 整合 M0–M4 **15 國亞歐語系 · 18 種版面**離線鍵盤＋**19 國 App 介面**自動跟隨系統語言＋Google `Mozc` `FKDICT01 kind=7` 詞庫＋5 語長按滑選快選膠囊＋**9 語系商店頁與宣傳圖包（另附東南亞／港澳 2 組自訂商店頁圖包）**，含 `ABI v7` / `EncryptedUserDb v3` / 9 層統一權重 `CompositeLanguageModel` / 純文字外部個人字典匯入 [07-External-Dictionary-Format-Spec.md](./07-External-Dictionary-Format-Spec.md) / 新手引導卡片精靈 [09-Post-Install-Onboarding-Card-Wizard.md](./09-Post-Install-Onboarding-Card-Wizard.md) / 光學字心與分排觸控補償 [10-Dev-Touch-Lab-and-Ergonomic-Touch-Bias.md](./10-Dev-Touch-Lab-and-Ergonomic-Touch-Bias.md)，Phase 1–3D 強化詳見 [06-System-Hardening-Architecture-and-Progress.md](./06-System-Hardening-Architecture-and-Progress.md)）
 
 ---
 
@@ -14,7 +14,7 @@
 | **Git 基準版本** | `v1.5.83 / 162`（`v1.4.21 / 78` 以後之 Phase 1–3D 系統強化與審查修復見 [06-System-Hardening-Architecture-and-Progress.md](./06-System-Hardening-Architecture-and-Progress.md)） |
 | **套件識別碼（永久鎖定）** | `com.keyboardwander.ime` |
 | **現行版號** | `versionName = "1.5.83"` ／ `versionCode = 162` |
-| **Store Listing 應用程式名稱** | 繁中 `鍵盤漫遊 Keyboard-Wander 注音輸入法`｜英文 `Keyboard-Wander Keyboard`（共 8 語系商店頁與圖包） |
+| **Store Listing 應用程式名稱** | 繁中 `鍵盤漫遊 Keyboard-Wander 注音輸入法`｜英文 `Keyboard-Wander Keyboard`（共 9 語系商店頁與圖包，另附東南亞／港澳 2 組自訂商店頁圖包） |
 | **Store 類別與分級** | 工具（Tools）｜普遍級（Everyone / IARC 3+） |
 | **官網與更新總機** | `https://keyboardwander.kiliancraft.com`（隱私 `/privacy`、條款 `/terms`、聯絡 `/#contact`、更新清單 `/manifest.json`） |
 | **單人維運後台（Zero Trust）** | `https://keyboardwander-admin.kiliancraft.com`（`ACCESS_TEAM_DOMAIN = otter-labs.cloudflareaccess.com`、`ACCESS_AUD = 7e1f6d90660cf9555972533613a344818e32d16e42dd44b792dbd16d59279b95`） |

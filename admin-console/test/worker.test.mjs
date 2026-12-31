@@ -950,4 +950,12 @@ test("Website localized routes inject lang, canonical, title, description, and o
   assert.ok(body.includes('https://keyboardwander.kiliancraft.com/screenshots/ja/01-zhuyin-shorthand.png'));
   assert.ok(body.includes("キーボード漫遊 — テストタイトル"));
   assert.ok(body.includes("完全オフラインの &quot;プライバシー&quot; キーボード"));
+
+  // /de/ must serve localized German screenshot og:image / twitter:image
+  const deRes = await worker.fetch(new Request("https://keyboardwander.kiliancraft.com/de/"), env, {});
+  assert.equal(deRes.status, 200);
+  assert.equal(deRes.headers.get("content-language"), "de");
+  const deBody = await deRes.text();
+  assert.ok(deBody.includes('<meta property="og:locale" content="de_DE" />'));
+  assert.ok(deBody.includes('https://keyboardwander.kiliancraft.com/screenshots/de/01-zhuyin-shorthand.png'));
 });

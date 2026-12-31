@@ -2,13 +2,13 @@
 
 > **套件識別碼（上架後永久鎖定）**：`com.keyboardwander.ime`
 > **目標平台**：Android 9+（`minSdk = 28`, `targetSdk = 37`, 100% 16 KB ELF 頁面對齊）
-> **命名原則**：台灣（`zh-TW`）標題保留「**注音輸入法**」，其餘 7 國語系標題僅使用當地「**輸入法 / Keyboard**」名稱；注音／拼音／多國鍵盤等關鍵字統一置入簡短說明、完整說明與 Google Play 商店標籤。
+> **命名原則**：台灣（`zh-TW`）標題保留「**注音輸入法**」，其餘 8 國語系與自訂商店頁標題僅使用當地「**輸入法 / Keyboard**」名稱；注音／拼音／五筆畫／多國鍵盤等關鍵字統一置入簡短說明、完整說明與 Google Play 商店標籤。
 
 ---
 
-## 1. 多國商店基本資訊（8 語系 Store Listings）
+## 1. 多國商店基本資訊（9 語系 Store Listings ＋ 2 組國家自訂商店頁）
 
-### 1.0 8 語系總覽與素材對應表
+### 1.0 9 語系總覽與素材對應表
 
 | Google Play 語系 | 應用程式名稱（≤ 30 字元） | 字數 | 商店圖包路徑 |
 | :--- | :--- | :---: | :--- |
@@ -19,13 +19,14 @@
 | **`ko-KR`（한국어）** | `Keyboard-Wander 키보드` | 19 | `store-assets/i18n/ko/` |
 | **`vi`（Tiếng Việt）** | `Keyboard-Wander Bàn phím` | 24 | `store-assets/i18n/vi/` |
 | **`th`（ไทย）** | `Keyboard-Wander คีย์บอร์ด` | 25 | `store-assets/i18n/th/` |
+| **`de-DE`（Deutsch）** | `Keyboard-Wander Tastatur` | 24 | `store-assets/i18n/de/` |
 | **`fr-FR`（Français）** | `Keyboard-Wander Clavier` | 23 | `store-assets/i18n/fr/` |
 
 **建議 Google Play 商店標籤（Play Console 最多勾選 5 個預設標籤）**：
 - `工具（Tools）`、`生產力（Productivity）`、`個人化（Personalization）`、`語言（Languages）`、`安全性（Security）`（實際選項名稱依 Play Console 當下預設清單為準）。
-- **ASO 關鍵字佈局**：於簡短說明／完整說明自然涵蓋「注音輸入法、拼音、雙拼、五筆畫、離線輸入法、隱私鍵盤、日文 12 鍵 Flick、韓文天地人／兩套式、越南文 Telex／VNI、泰文 Kedmanee、法文 AZERTY、手寫反查、離線語音、AES-256」。
+- **ASO 關鍵字佈局**：於簡短說明／完整說明自然涵蓋「注音輸入法、拼音、雙拼、五筆畫、離線輸入法、隱私鍵盤、日文 12 鍵 Flick、韓文天地人／兩套式、越南文 Telex／VNI、泰文 Kedmanee、德文 QWERTZ、法文 AZERTY、手寫反查、離線語音、AES-256」。
 
-> 每個 `store-assets/i18n/<slug>/` 皆包含 `play-feature-graphic-1024x500.png`（`1024×500`）與 `01`–`07` 共 7 張 `1080×1920` 手機截圖；`zh-tw` 同步鏡像至 `store-assets/` 根目錄與 `web-site/screenshots/`。
+> 每個 `store-assets/i18n/<slug>/`（共 9 組）與 `store-assets/custom/<slug>/`（共 2 組自訂商店頁）皆包含 `play-feature-graphic-1024x500.png`（`1024×500`）與 `01`–`07` 共 7 張 `1080×1920` 手機截圖；`zh-tw` 同步鏡像至 `store-assets/` 根目錄與 `web-site/screenshots/`，其餘 8 國核心語系截圖同步鏡像至 `web-site/screenshots/<slug>/`（`custom/` 僅供 Play Console 自訂商店頁上傳，不鏡像至官網）。
 
 ---
 
@@ -230,7 +231,34 @@
 
 ---
 
-### 1.8 Français（`fr-FR`）
+### 1.8 Deutsch（`de-DE`）
+- **App-Name (≤ 30 Zeichen)**: `Keyboard-Wander Tastatur`
+- **Kurzbeschreibung (≤ 80 Zeichen)**:
+  > Offline-Tastatur: QWERTZ, 15 Sprachen, Sprache, Handschrift & AES-256.
+- **Vollständige Beschreibung (≤ 4.000 Zeichen)**:
+  > **Keyboard-Wander** ist eine rein native Android-Tastatur für **kompromisslose Privatsphäre und Offline-Nutzung als Standard**. Der Eingabeprozess (`:ime`) ist **physisch vom Netzwerk isoliert: 0 Verbindungen, 0 Werbung, 0 Konto und 0 Abo**. Jeder Tastenanschlag und jedes persönliche Wort bleibt lokal verschlüsselt auf Ihrem Gerät.
+  >
+  > **【15 asiatische & europäische Offline-Tastaturen (18 Layouts)】**
+  > • **Natives deutsches QWERTZ**: Flüssiges QWERTZ-Layout mit direktem Zugriff auf die Umlaute `ä`, `ö`, `ü`, `ß` sowie `€` und sofortigem Wechsel zwischen Ihren Favoriten.
+  > • **15 Sprachen zum optionalen Aktivieren**: Japanisch (12-Tasten-Flick + Mozc-Kanji-Konvertierung), Koreanisch (2-Set + Cheonjiin 10 Tasten), Vietnamesisch (Telex mit Englisch-Rückstellung + VNI), Thailändisch (Kedmanee), Indonesisch, Malaiisch, Filipino, Birmanisch, Khmer, Laotisch, Spanisch, Französisch (AZERTY), Deutsch (QWERTZ), Portugiesisch, Italienisch, Russisch (ЙЦУКЕН) sowie vollständiges Chinesisch (Zhuyin, Pinyin, Stricheingabe, OpenCC-Konvertierung).
+  > • **Schnellauswahl & 19 App-Sprachen**: Ab 3 aktiven Sprachen zeigt die Umschalttaste die reale Reihenfolge und öffnet per langem Druck eine 5-Sprachen-Schnellkapsel.
+  > • **26 WCAG-Themes & Gesten**: Live-Größenanpassung per Ziehen, unterer Fehleingabe-Rand, Cursor auf der Leertaste, 8-Wege-Schnellkreuz `[123]` und 26 kontrastreiche helle/dunkle Themes.
+  >
+  > **【Zwei lokale Offline-Sprachmodelle & Vollbild-Handschrift】**
+  > • **Offline-Sprache (Apache-2.0)**: Laden Sie bei Bedarf **X-ASR** (~168 MB) oder **Qwen3-ASR** (~941 MB) mit Silero VAD und 11-Balken-Welle herunter – funktioniert auch im Flugmodus (Google-Systemsprache bleibt optional).
+  > • **Handschrift & Offline-Übersetzung**: Vollbild-Schreibfläche mit Aussprache seltener Schriftzeichen und zweisprachiger Übersetzung ohne WLAN.
+  >
+  > **【Bank-Standard-Verschlüsselung & Post-Quanten-Signaturen】**
+  > • **SQLCipher AES-256 Wörterbuch**: Bis zu 10.000 eigene Wörter sowie Klartext-Import (`kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist). Backup `.keyboardwanderbak` verschlüsselt per Argon2id + XChaCha20-Poly1305.
+  > • **Auto-Schutz & hybride Signatur**: Pausiert das Lernen in Passwort-, Banking- und Wallet-Apps. Herunterladbare Pakete prüfen BLAKE3-512 / SHA-512 sowie hybride Signaturen **Ed25519 + NIST FIPS 204 ML-DSA-65**.
+- **What's New (`v1.5.83`, ≤ 500 Zeichen)**:
+  > • Lokalisierung der 5-Sprachen-Schnellkapsel (langer Druck) für alle 19 App-UI-Sprachen mit sofortiger Aktualisierung beim Sprachwechsel.
+  > • Automatische alphanumerische Wiederherstellung für Vietnamesisch VNI (`covid19`, `room101`), Korrektur isolierter Khmer-/Birmanisch-Zeichen sowie Romaji-Rücktaste für mehrere Kana.
+  > • Stabilerer i18n-Fallback-Cache und automatische Speicherfreigabe des Kanji-Wörterbuchs bei geringem RAM.
+
+---
+
+### 1.9 Français（`fr-FR`）
 - **Nom de l’application (≤ 30 caractères)** : `Keyboard-Wander Clavier`
 - **Brève description (≤ 80 caractères)** :
   > Clavier privé hors ligne : AZERTY, 15 langues, voix, écriture & AES-256.
@@ -254,6 +282,72 @@
   > • Localisation de la capsule rapide 5 langues (appui long) dans les 19 langues d'interface de l'application.
   > • Ajout de la restauration automatique alphanumérique pour le vietnamien VNI (`covid19`, `room101`), correction des marques khmères/birmanes isolées et du retour arrière Romaji multi-kana.
   > • Stabilisation du cache i18n et libération automatique de la mémoire du dictionnaire Kanji sous pression mémoire.
+
+---
+
+### 1.10 自訂商店資訊（Custom Store Listings — 依國家／地區分流）
+
+Play Console → **商店發布 → 自訂商店資訊** 可依「國家／地區」覆寫主要商店頁。以下列出建議建立的 2 組國家分流規則與對應圖包（`store-assets/custom/<slug>/` 不鏡像至官網）：
+
+| 規則類型 | Play Console 目標國家／語系 | 預設圖包路徑 | 主打賣點 |
+| :--- | :--- | :--- | :--- |
+| **主要商店資訊** | 全球未匹配國家（9 語系：`zh-TW`, `zh-CN`, `en-US`, `ja-JP`, `ko-KR`, `vi`, `th`, `de-DE`, `fr-FR`） | `store-assets/i18n/<slug>/` | 各語系原生主鍵盤＋離線隱私＋AES-256 |
+| **自訂商店頁 #1（`sea-en`）** | 新加坡（SG）、馬來西亞（MY）、菲律賓（PH） | `store-assets/custom/sea-en/` | 英文／中文（拼音・五筆畫）／馬來／印尼／菲律賓多語離線秒切 |
+| **自訂商店頁 #2（`hk-mo`）** | 香港（HK）、澳門（MO）（亦可直接上傳為主要商店資訊之 `zh-HK`） | `store-assets/custom/hk-mo/` | 2.9 萬字五筆畫＋全螢幕草書手寫＋離線粵語語音（Qwen3-ASR）＋繁簡互轉 |
+
+#### 1.10.1 東南亞英語多語市場（`sea-en` — SG / MY / PH）
+- **App Name (≤ 30 chars)**: `Keyboard-Wander Keyboard`（24 chars）
+- **Short Description (≤ 80 chars)**:
+  > Offline keyboard: EN, 中文, BM, ID, FIL, voice & AES-256 privacy.
+- **Full Description (≤ 4,000 chars)**:
+  > **Keyboard-Wander** is a pure native Android keyboard designed for **multilingual typing across Singapore, Malaysia, and the Philippines** — with **offline-first privacy and zero telemetry**. The typing process (`:ime`) is **physically air-gapped: zero network libraries, zero ads, zero accounts, and zero subscriptions**.
+  >
+  > **【Instant EN · 中文 · Malay · Indonesian · Filipino Switching】**
+  > • **Made for Multilingual Chats**: Switch effortlessly between English (QWERTY with glide typing), Chinese (Full Pinyin, 4 Double Pinyin, 29,000-character 5-Stroke, Zhuyin & OpenCC Trad/Simp), Malay, Indonesian, and Filipino — plus 10 more Asian & European offline keyboards (18 layouts total, opt-in).
+  > • **Dynamic 5-Language Quick Capsule**: Once a 3rd language is enabled, the switch key displays your actual cycle order and opens a hold-and-slide capsule for up to 5 languages in one motion.
+  > • **26 Accessible Themes & Gestures**: Live drag resizing, bottom anti-mistouch lift, spacebar cursor swipe, backspace word delete, 8-way `[123]` quick flick cross, and 26 WCAG high-contrast themes.
+  >
+  > **【On-Device Dual Voice & Handwriting (Optional System Voice)】**
+  > • **Offline Voice Engines (Apache-2.0)**: Download **X-ASR** (~168 MB, fast ZH/EN with punctuation) or **Qwen3-ASR** (~941 MB, multilingual/Cantonese/dialects) with Silero VAD and an 11-bar waveform. Works in airplane mode; Google system voice stays off unless you enable it.
+  > • **Fullscreen Handwriting & Offline Translate**: Floating ink canvas with rare-character readings and on-device bilingual translation with no Wi-Fi needed.
+  >
+  > **【Vault-Grade Encryption & Post-Quantum Verification】**
+  > • **Air-Gapped `:ime` Process**: Build-verified zero-network isolation with Direct Boot read-only safe typing before unlock.
+  > • **SQLCipher AES-256 Dictionary**: Up to 10,000 custom words plus plaintext `kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, and Apple plist import. Backups export as `.keyboardwanderbak` (Argon2id + XChaCha20-Poly1305).
+  > • **Auto-Armor & Post-Quantum Signatures**: Freezes learning on password, banking, wallet, and password-manager apps. Packs verify BLAKE3-512 / SHA-512 plus hybrid **Ed25519 + NIST FIPS 204 ML-DSA-65** signatures.
+- **What's New (`v1.5.83`, ≤ 500 chars)**:
+  > • Localized the keyboard's long-press 5-language quick-pick capsule across all 19 App UI languages.
+  > • Added phonology auto-restore for Vietnamese VNI (keeping tokens like `covid19` / `room101` intact), fixed Khmer/Myanmar dangling joiner marks, and fixed Japanese Romaji multi-kana backspace candidates.
+  > • Hardened i18n asset fallback caching and added automatic Japanese Kanji dictionary memory trimming with lazy remounting.
+- **Play Console 多語防回退提醒**：建立 `sea-en` 自訂商店頁時，**務必同步在該自訂頁內新增 `zh-CN`（沿用 §1.2 ＋ `store-assets/i18n/zh-cn/`）與 `zh-TW`（沿用 §1.1 ＋ `store-assets/i18n/zh-tw/`）翻譯**，避免新加坡／馬來西亞的中文介面用戶回退看到英文預設頁。
+
+#### 1.10.2 香港／澳門繁體市場（`hk-mo` — HK / MO 或主要商店資訊 `zh-HK`）
+- **應用程式名稱（≤ 30 字元）**：`鍵盤漫遊 Keyboard-Wander 輸入法`（24 chars；不含「注音輸入法」）
+- **簡短說明（≤ 80 字元）**：
+  > 預設離線私隱輸入法：零聯網零廣告、五筆畫、手寫、離線粵語語音與 AES-256。
+- **完整說明（≤ 4,000 字元）**：
+  > **鍵盤漫遊（Keyboard-Wander）** 是一款為私隱與順暢手感而生的純原生 Android 輸入法（**預設離線優先 Offline-First**）。鍵盤打字進程本體（`:ime`）**物理零網路連線、零廣告、零帳號、零訂閱陷阱**——你的每一次按鍵打字與個人字典，全部加密留在手機本地。
+  >
+  > **【五筆畫・手寫・離線粵語語音・15 國鍵盤】**
+  > • **2.9 萬字五筆畫輸入（`一丨丿丶┐`）**：單手輕鬆點按並支援萬用「通配」鍵查字，忘記筆順或生僻字亦可一鍵切換全螢幕手寫。
+  > • **全螢幕草書手寫與讀音反查**：透明書寫畫布不擋手，生僻字即時顯示讀音與候選字；飛航模式照常可用。
+  > • **兩岸三地繁簡互轉與多元輸入**：工具列一鍵 `[繁 / 簡]` 切換（OpenCC），另內建拼音、雙拼（小鶴／自然碼／微軟／國標）、注音與英文離線滑行輸入。
+  > • **15 國亞歐離線鍵盤（18 種版面，預設全關）**：日文 12 鍵五十音 Flick＋Mozc 漢字轉換、韓文 2-Set／天地人 10 鍵、越南文 Telex／VNI、泰文 Kedmanee、印／馬／菲／緬／高棉／寮及西／法／德／葡／意／俄；啟用第 3 語系後支援長按滑選最多 5 語快選膠囊，App 介面支援 19 種語言。
+  > • **高效手勢與 26 套主題**：空白鍵滑移游標、退格鍵整詞刪除、8 向十字 `[123]` 快捷盤、現場拖拉調高度與 26 套 WCAG 高對比深淺主題。
+  >
+  > **【離線雙款語音引擎 · 支援粵語與中英混說】**
+  > • **完全離線語音包（Apache-2.0）**：可選下載 **Qwen3-ASR 旗艦多語**（~941 MB，支援**粵語／中英混說**與多國語言，建議 12 GB+ RAM）與 **X-ASR 中英主力**（~168 MB，極速中英混說＋自動標點），配 Silero VAD 降噪與 11 條動態波紋；辨識後記憶體立即歸零，亦可自主切換 Google 系統語音。
+  > • **離線雙語即時翻譯**：邊打字邊本機翻譯成多國語言，旅行與跨語溝通免連網。
+  >
+  > **【銀行金庫級加密 ＆ 抗量子雙簽章】**
+  > • **物理零聯網 `:ime` 進程**：編譯期強制檢查零網路庫、零廣告與零追蹤碼，支援開機鎖屏 Direct Boot 唯讀安全輸入。
+  > • **SQLCipher AES-256 個人字典與換機備份**：上限 10,000 筆自造詞，支援純文字 `kw-dict-v1` CSV/TSV/JSON、Rime、Gboard ZIP 與 Apple plist 匯入；`.keyboardwanderbak` 備份採 Argon2id + XChaCha20-Poly1305 端對端加密，零雲端帳號。
+  > • **密碼／銀行自動裝甲與抗量子驗證**：進入密碼框、銀行、支付與錢包 App 自動凍結學習；離線套件皆經 BLAKE3-512 / SHA-512 與 **Ed25519 + NIST FIPS 204 ML-DSA-65** 雙簽章核驗。
+- **What's New（`v1.5.83`，500 字內）**：
+  > • 修復鍵盤長按 5 語快選膠囊標籤未隨 19 國 App 介面在地化的問題，切換語系後即時同步。
+  > • 越南文 VNI 補齊音系自動還原（避免 `covid19`、`room101` 等英數混打誤轉），並修復高棉／緬甸語懸空接合符與日文羅馬字多假名退格候選。
+  > • 強化多語資源負向快取穩定性與低記憶體時自動釋放日文漢字詞庫記憶體（再次輸入自動重掛載）。
+- **誠實揭露與多語防回退提醒**：本版 **未內建倉頡、速成與粵拼**（文案與截圖皆據實主打「五筆畫＋全螢幕草書手寫＋離線粵語語音 Qwen3-ASR」）；在 Play Console 建立 `hk-mo` 自訂商店頁時，**務必同步在該自訂頁內新增 `en-US`（沿用 §1.3 ＋ `store-assets/i18n/en/`）翻譯**，避免香港英文介面用戶回退看到中文預設頁。
 
 ---
 

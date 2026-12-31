@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { LOCALES } from "./store_assets_i18n.mjs";
+import { LOCALES, CUSTOM_LOCALES } from "./store_assets_i18n.mjs";
 
 const execFileAsync = promisify(execFile);
 
@@ -13,6 +13,7 @@ const ROOT = path.resolve(__dirname, "..");
 const STORE_DIR = path.join(ROOT, "store-assets");
 const SHOTS_DIR = path.join(STORE_DIR, "screenshots");
 const I18N_STORE_DIR = path.join(STORE_DIR, "i18n");
+const CUSTOM_STORE_DIR = path.join(STORE_DIR, "custom");
 const WEB_SHOTS_DIR = path.join(ROOT, "web-site", "screenshots");
 
 const CHROME_CANDIDATES = [
@@ -47,12 +48,17 @@ for (let i = 2; i < process.argv.length; i++) {
   }
 }
 
+const ALL_TARGETS = [
+  ...LOCALES.map((loc) => ({ ...loc, isCustom: false })),
+  ...CUSTOM_LOCALES.map((loc) => ({ ...loc, isCustom: true })),
+];
+
 const TARGET_LOCALES = selectedSlugs
-  ? LOCALES.filter((loc) => selectedSlugs.has(loc.slug))
-  : LOCALES;
+  ? ALL_TARGETS.filter((loc) => selectedSlugs.has(loc.slug))
+  : ALL_TARGETS;
 
 if (TARGET_LOCALES.length === 0) {
-  throw new Error("No matching locales selected. Valid slugs: " + LOCALES.map((l) => l.slug).join(", "));
+  throw new Error("No matching locales selected. Valid slugs: " + ALL_TARGETS.map((l) => l.slug).join(", "));
 }
 
 // Exact DESIGN.md `breeze_mint` (海鹽薄荷) tokens
@@ -585,6 +591,58 @@ function renderKeyboard(kind, { highlight123 = false, toggleLabel = "中/En", to
       renderKeyRows(rows) +
       bottomRow({ toggleLabel, spaceLabel, highlight123 })
     );
+  }
+
+  if (kind === "de_qwertz") {
+    const rows = [
+      [["q","1"],["w","2"],["e","€"],["r","4"],["t","5"],["z","6"],["u","ü"],["i","8"],["o","ö"],["p","0"]],
+      [["a","ä"],["s","ß"],["d",""],["f",""],["g",""],["h",""],["j",""],["k",""],["l",""]],
+      [["⇧",""],["y",""],["x",""],["c",""],["v",""],["b",""],["n",""],["m",""],["⌫",""]],
+    ];
+    return (
+      renderKeyRows(rows, { padMid: true }) +
+      bottomRow({ toggleLabel, spaceLabel, highlight123 })
+    );
+  }
+
+  if (kind === "stroke_5") {
+    const hi123 = highlight123
+      ? `background:${T.candPriBg};border:2.5px solid ${T.accentBg};color:${T.candPriText};`
+      : "";
+    const badgeHtml = toggleBadge
+      ? `<span class="sub-k" style="color:${T.accentBg};font-weight:800;">${esc(toggleBadge)}</span>`
+      : "";
+    return `
+      <div class="kb-row">
+        <div class="k" style="flex:0.90;">？</div>
+        <div class="k" style="flex:1.38;">一<span class="sub-k">橫</span></div>
+        <div class="k" style="flex:1.38;">丨<span class="sub-k">豎</span></div>
+        <div class="k" style="flex:1.38;">丿<span class="sub-k">撇</span></div>
+        <div class="k fn" style="flex:1.18;">⌫</div>
+      </div>
+      <div class="kb-row">
+        <div class="k" style="flex:0.90;">！</div>
+        <div class="k" style="flex:1.38;">丶<span class="sub-k">捺</span></div>
+        <div class="k" style="flex:1.38;">┐<span class="sub-k">折</span></div>
+        <div class="k" style="flex:1.38;font-size:27px;">通配<span class="sub-k">萬用</span></div>
+        <div class="k fn" style="flex:1.18;">清空</div>
+      </div>
+      <div class="kb-row">
+        <div class="k" style="flex:0.90;">…</div>
+        <div class="k fn" style="flex:1.38;">分詞</div>
+        <div class="k" style="flex:1.38;">，</div>
+        <div class="k" style="flex:1.38;">；</div>
+        <div class="k" style="flex:1.18;">@</div>
+      </div>
+      <div class="kb-row">
+        <div class="k fn" style="flex:1.16;">${esc(toggleLabel)}${badgeHtml}</div>
+        <div class="k fn" style="flex:1.10;${hi123}">123</div>
+        <div class="k" style="flex:0.82;">：</div>
+        <div class="k space" style="flex:2.15;">${esc(spaceLabel)}</div>
+        <div class="k" style="flex:0.82;">。</div>
+        <div class="k fn" style="flex:0.95;">中排</div>
+        <div class="k accent" style="flex:1.45;">↵</div>
+      </div>`;
   }
 
   if (kind === "ko_2set") {
@@ -1350,23 +1408,25 @@ function renderShot07(loc) {
 }
 
 function buildJobsForLocale(loc) {
-  const outDir = path.join(I18N_STORE_DIR, loc.slug);
+  const isCustom = Boolean(loc.isCustom);
+  const outDir = path.join(isCustom ? CUSTOM_STORE_DIR : I18N_STORE_DIR, loc.slug);
   fs.mkdirSync(outDir, { recursive: true });
   return [
-    { slug: loc.slug, name: "play-feature-graphic-1024x500.png", out: path.join(outDir, "play-feature-graphic-1024x500.png"), w: 1024, h: 500, html: renderFeatureGraphic(loc), isFeature: true },
-    { slug: loc.slug, name: "01-zhuyin-shorthand.png", out: path.join(outDir, "01-zhuyin-shorthand.png"), w: 1080, h: 1920, html: renderShot01(loc) },
-    { slug: loc.slug, name: "02-eight-way-flick.png", out: path.join(outDir, "02-eight-way-flick.png"), w: 1080, h: 1920, html: renderShot02(loc) },
-    { slug: loc.slug, name: "03-offline-voice.png", out: path.join(outDir, "03-offline-voice.png"), w: 1080, h: 1920, html: renderShot03(loc) },
-    { slug: loc.slug, name: "04-fullscreen-handwriting.png", out: path.join(outDir, "04-fullscreen-handwriting.png"), w: 1080, h: 1920, html: renderShot04(loc) },
-    { slug: loc.slug, name: "05-themes-and-resize.png", out: path.join(outDir, "05-themes-and-resize.png"), w: 1080, h: 1920, html: renderShot05(loc) },
-    { slug: loc.slug, name: "06-privacy-armor.png", out: path.join(outDir, "06-privacy-armor.png"), w: 1080, h: 1920, html: renderShot06(loc) },
-    { slug: loc.slug, name: "07-offline-translate-glide.png", out: path.join(outDir, "07-offline-translate-glide.png"), w: 1080, h: 1920, html: renderShot07(loc) },
+    { slug: loc.slug, isCustom, name: "play-feature-graphic-1024x500.png", out: path.join(outDir, "play-feature-graphic-1024x500.png"), w: 1024, h: 500, html: renderFeatureGraphic(loc), isFeature: true },
+    { slug: loc.slug, isCustom, name: "01-zhuyin-shorthand.png", out: path.join(outDir, "01-zhuyin-shorthand.png"), w: 1080, h: 1920, html: renderShot01(loc) },
+    { slug: loc.slug, isCustom, name: "02-eight-way-flick.png", out: path.join(outDir, "02-eight-way-flick.png"), w: 1080, h: 1920, html: renderShot02(loc) },
+    { slug: loc.slug, isCustom, name: "03-offline-voice.png", out: path.join(outDir, "03-offline-voice.png"), w: 1080, h: 1920, html: renderShot03(loc) },
+    { slug: loc.slug, isCustom, name: "04-fullscreen-handwriting.png", out: path.join(outDir, "04-fullscreen-handwriting.png"), w: 1080, h: 1920, html: renderShot04(loc) },
+    { slug: loc.slug, isCustom, name: "05-themes-and-resize.png", out: path.join(outDir, "05-themes-and-resize.png"), w: 1080, h: 1920, html: renderShot05(loc) },
+    { slug: loc.slug, isCustom, name: "06-privacy-armor.png", out: path.join(outDir, "06-privacy-armor.png"), w: 1080, h: 1920, html: renderShot06(loc) },
+    { slug: loc.slug, isCustom, name: "07-offline-translate-glide.png", out: path.join(outDir, "07-offline-translate-glide.png"), w: 1080, h: 1920, html: renderShot07(loc) },
   ];
 }
 
 async function run() {
   fs.mkdirSync(SHOTS_DIR, { recursive: true });
   fs.mkdirSync(I18N_STORE_DIR, { recursive: true });
+  fs.mkdirSync(CUSTOM_STORE_DIR, { recursive: true });
   fs.mkdirSync(WEB_SHOTS_DIR, { recursive: true });
 
   const jobs = TARGET_LOCALES.flatMap(buildJobsForLocale);
@@ -1392,7 +1452,9 @@ async function run() {
         fileUrl,
       ]);
 
-      if (job.slug === "zh-tw") {
+      if (job.isCustom) {
+        // Custom store listings stay strictly under store-assets/custom/<slug>/
+      } else if (job.slug === "zh-tw") {
         if (job.isFeature) {
           fs.copyFileSync(job.out, path.join(STORE_DIR, job.name));
         } else {
