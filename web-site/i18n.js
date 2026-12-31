@@ -1,11 +1,11 @@
 (() => {
   "use strict";
 
-  const VERSION_TAG = "20261231-v1583b";
+  const VERSION_TAG = "20261231-v1583c";
   const APP_VERSION = "v1.5.83";
   const STORAGE_KEY = "keyboardwander_web_lang";
   const DEFAULT_SLUG = "zh-tw";
-  const SHOT_LOCALES = new Set(["zh-tw", "zh-cn", "en", "ja", "ko", "vi", "th", "de", "fr"]);
+  const SHOT_LOCALES = new Set(["zh-tw", "zh-cn", "en", "ja", "ko", "vi", "th", "id", "ms", "fil", "my", "km", "lo", "es", "fr", "de", "pt", "it", "ru"]);
 
   const LOCALES = [
     { slug: "zh-tw", bcp47: "zh-Hant", label: "繁體中文", shortLabel: "繁體中文", group: "core" },

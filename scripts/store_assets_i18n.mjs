@@ -1,18 +1,21 @@
 /**
- * 9-Locale Store Asset Definitions + 2 Custom Store Listing Packs for Keyboard-Wander (鍵盤漫遊)
+ * 19-Locale Store Asset Definitions + 2 Custom Store Listing Packs for Keyboard-Wander (鍵盤漫遊)
  *
- * Core locales: zh-tw, zh-cn, en, ja, ko, vi, th, de, fr
+ * Core locales: zh-tw, zh-cn, en, ja, ko, vi, th, de, fr, es, pt, it, ru, id, ms, fil, my, km, lo
  * Custom store listings (country-targeted): sea-en (SG/MY/PH), hk-mo (HK/MO)
  * Naming rule:
  *   - zh-TW: 鍵盤漫遊 Keyboard-Wander 注音輸入法
- *   - Other 8 locales & custom listings: clean 輸入法 / Keyboard only (no Zhuyin in title)
+ *   - Other 18 locales & custom listings: clean 輸入法 / Keyboard only (no Zhuyin in title)
  * Guardrails:
  *   - 26 WCAG high-contrast themes (NOT legacy 22)
  *   - Offline voice: X-ASR (~168 MB) / Qwen3-ASR (~941 MB) (NOT Whisper / Zipformer)
  *   - ZERO hidden dev features (no pixel board, touch lab, or debug codes)
  */
 
-export const LOCALES = [
+import { EU_EXTRA_LOCALES } from "./store_assets_i18n_eu.mjs";
+import { SEA_EXTRA_LOCALES } from "./store_assets_i18n_sea.mjs";
+
+const CORE_LOCALES = [
   {
     slug: "zh-tw",
     htmlLang: "zh-Hant",
@@ -1525,6 +1528,12 @@ export const LOCALES = [
       glideSpace: "Espace",
     },
   },
+];
+
+export const LOCALES = [
+  ...CORE_LOCALES,
+  ...EU_EXTRA_LOCALES,
+  ...SEA_EXTRA_LOCALES,
 ];
 
 export const CUSTOM_LOCALES = [

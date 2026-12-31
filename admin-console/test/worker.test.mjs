@@ -958,4 +958,19 @@ test("Website localized routes inject lang, canonical, title, description, and o
   const deBody = await deRes.text();
   assert.ok(deBody.includes('<meta property="og:locale" content="de_DE" />'));
   assert.ok(deBody.includes('https://keyboardwander.kiliancraft.com/screenshots/de/01-zhuyin-shorthand.png'));
+
+  // /ru/ and /my/ must serve localized screenshots across all 19 locales
+  const ruRes = await worker.fetch(new Request("https://keyboardwander.kiliancraft.com/ru/"), env, {});
+  assert.equal(ruRes.status, 200);
+  assert.equal(ruRes.headers.get("content-language"), "ru");
+  const ruBody = await ruRes.text();
+  assert.ok(ruBody.includes('<meta property="og:locale" content="ru_RU" />'));
+  assert.ok(ruBody.includes('https://keyboardwander.kiliancraft.com/screenshots/ru/01-zhuyin-shorthand.png'));
+
+  const myRes = await worker.fetch(new Request("https://keyboardwander.kiliancraft.com/my/"), env, {});
+  assert.equal(myRes.status, 200);
+  assert.equal(myRes.headers.get("content-language"), "my");
+  const myBody = await myRes.text();
+  assert.ok(myBody.includes('<meta property="og:locale" content="my_MM" />'));
+  assert.ok(myBody.includes('https://keyboardwander.kiliancraft.com/screenshots/my/01-zhuyin-shorthand.png'));
 });

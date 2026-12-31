@@ -187,13 +187,18 @@ function screenPage(loc, { pill, title, sub, bodyHtml, extraCss = "" }) {
     line-height: 1.38;
     max-width: 910px;
   }
-  /* Responsive tuning for longer Latin / Thai scripts */
+  /* Responsive tuning for longer Latin / Thai / SEA / Cyrillic scripts */
   html.locale-latin .pill { font-size: 23px; padding: 10px 24px; }
   html.locale-latin h1 { font-size: 50px; letter-spacing: -0.025em; }
   html.locale-latin .sub { font-size: 25px; line-height: 1.36; }
   html.locale-th .pill { font-size: 24px; padding: 10px 24px; }
   html.locale-th h1 { font-size: 51px; line-height: 1.24; }
   html.locale-th .sub { font-size: 25px; line-height: 1.44; }
+  html.locale-ru h1 { font-size: 46px; }
+  html.locale-ru .sub { font-size: 24px; }
+  html.locale-sea .pill { font-size: 21px; padding: 9px 22px; }
+  html.locale-sea h1 { font-size: 44px; line-height: 1.32; }
+  html.locale-sea .sub { font-size: 22px; line-height: 1.48; }
   .phone-frame {
     margin-top: 40px;
     width: 870px;
@@ -255,6 +260,7 @@ function screenPage(loc, { pill, title, sub, bodyHtml, extraCss = "" }) {
   }
   html.locale-latin .bubble { font-size: 25px; line-height: 1.4; }
   html.locale-th .bubble { font-size: 25px; line-height: 1.5; }
+  html.locale-sea .bubble { font-size: 23px; line-height: 1.54; }
   .bubble.in {
     align-self: flex-start;
     background: #FFFFFF;
@@ -298,6 +304,7 @@ function screenPage(loc, { pill, title, sub, bodyHtml, extraCss = "" }) {
   }
   html.locale-latin .input-text { font-size: 25px; }
   html.locale-th .input-text { font-size: 25px; }
+  html.locale-sea .input-text { font-size: 23px; }
   .composing-u {
     border-bottom: 4px solid ${T.accentBg};
     padding-bottom: 2px;
@@ -387,6 +394,7 @@ function screenPage(loc, { pill, title, sub, bodyHtml, extraCss = "" }) {
   }
   html.locale-latin .cand { font-size: 22px; padding: 9px 15px; }
   html.locale-th .cand { font-size: 23px; padding: 8px 16px; }
+  html.locale-sea .cand { font-size: 21px; padding: 8px 14px; }
   .cand.pri {
     background: ${T.candPriBg};
     border-color: #8FD1C5;
@@ -478,6 +486,22 @@ function screenPage(loc, { pill, title, sub, bodyHtml, extraCss = "" }) {
   .k.th-key .sub-k {
     font-size: 14px;
     right: 4px; top: 3px;
+  }
+  .k.ru-key {
+    font-size: 27px;
+    height: 82px;
+  }
+  .k.ru-key .sub-k {
+    font-size: 14px;
+    right: 4px; top: 3px;
+  }
+  .k.sea4-key {
+    font-size: 24px;
+    height: 68px;
+  }
+  .k.sea4-key .sub-k {
+    font-size: 13px;
+    right: 3px; top: 2px;
   }
   ${extraCss}
   </style></head><body>
@@ -645,6 +669,117 @@ function renderKeyboard(kind, { highlight123 = false, toggleLabel = "中/En", to
       </div>`;
   }
 
+  if (kind === "es_qwerty") {
+    const rows = [
+      [["q","1"],["w","2"],["e","é"],["r","4"],["t","5"],["y","6"],["u","ú"],["i","í"],["o","ó"],["p","0"]],
+      [["a","á"],["s",""],["d",""],["f",""],["g",""],["h",""],["j",""],["k",""],["l",""],["ñ",""]],
+      [["⇧",""],["z",""],["x",""],["c",""],["v",""],["b",""],["n","ñ"],["m",""],["⌫",""]],
+    ];
+    return (
+      renderKeyRows(rows) +
+      bottomRow({ toggleLabel, spaceLabel, highlight123 })
+    );
+  }
+
+  if (kind === "pt_qwerty") {
+    const rows = [
+      [["q","1"],["w","2"],["e","é"],["r","4"],["t","5"],["y","6"],["u","ú"],["i","í"],["o","ó"],["p","0"]],
+      [["a","á"],["s",""],["d",""],["f",""],["g",""],["h",""],["j",""],["k",""],["l",""]],
+      [["⇧",""],["z",""],["x",""],["c","ç"],["v",""],["b",""],["n",""],["m",""],["⌫",""]],
+    ];
+    return (
+      renderKeyRows(rows, { padMid: true }) +
+      bottomRow({ toggleLabel, spaceLabel, highlight123 })
+    );
+  }
+
+  if (kind === "it_qwerty") {
+    const rows = [
+      [["q","1"],["w","2"],["e","è"],["r","4"],["t","5"],["y","6"],["u","ù"],["i","ì"],["o","ò"],["p","0"]],
+      [["a","à"],["s",""],["d",""],["f",""],["g",""],["h",""],["j",""],["k",""],["l",""]],
+      [["⇧",""],["z",""],["x",""],["c",""],["v",""],["b",""],["n",""],["m",""],["⌫",""]],
+    ];
+    return (
+      renderKeyRows(rows, { padMid: true }) +
+      bottomRow({ toggleLabel, spaceLabel, highlight123 })
+    );
+  }
+
+  if (kind === "ru_jcuken") {
+    const rows = [
+      [["й","1"],["ц","2"],["у","3"],["к","4"],["е","ё"],["н","6"],["г","7"],["ш","8"],["щ","9"],["з","0"],["х",""]],
+      [["ф",""],["ы",""],["в",""],["а",""],["п",""],["р",""],["о",""],["л",""],["д",""],["ж",""],["э",""]],
+      [["⇧","","1.25"],["я",""],["ч",""],["с",""],["м",""],["и",""],["т",""],["ь","ъ"],["б",""],["ю",""],["⌫","","1.25"]],
+    ];
+    return (
+      renderKeyRows(rows, { keyClass: "ru-key" }) +
+      bottomRow({ toggleLabel, spaceLabel, highlight123 })
+    );
+  }
+
+  if (kind === "id_ms_qwerty") {
+    const rows = [
+      [["q","1"],["w","2"],["e","é"],["r","4"],["t","5"],["y","6"],["u","7"],["i","8"],["o","9"],["p","0"]],
+      [["a",""],["s",""],["d",""],["f",""],["g",""],["h",""],["j",""],["k",""],["l",""]],
+      [["⇧",""],["z",""],["x",""],["c",""],["v",""],["b",""],["n",""],["m",""],["⌫",""]],
+    ];
+    return (
+      renderKeyRows(rows, { padMid: true }) +
+      bottomRow({ toggleLabel, spaceLabel, highlight123 })
+    );
+  }
+
+  if (kind === "fil_qwerty") {
+    const rows = [
+      [["q","1"],["w","2"],["e","é"],["r","4"],["t","5"],["y","6"],["u","ú"],["i","í"],["o","ó"],["p","0"]],
+      [["a","á"],["s",""],["d",""],["f",""],["g",""],["h",""],["j",""],["k",""],["l",""]],
+      [["⇧",""],["z",""],["x",""],["c",""],["v",""],["b",""],["n","ñ"],["m",""],["⌫",""]],
+    ];
+    return (
+      renderKeyRows(rows, { padMid: true }) +
+      bottomRow({ toggleLabel, spaceLabel, highlight123 })
+    );
+  }
+
+  if (kind === "my_unicode") {
+    const rows = [
+      [["၁","ဍ"],["၂","ဎ"],["၃","ဋ"],["၄","ဌ"],["၅","၌"],["၆","၍"],["၇","၎"],["၈","၏"],["၉","ဃ"],["၀","ဠ"],["ဟ","ဿ"]],
+      [["ဆ","ဈ"],["တ","ဉ"],["န","ဣ"],["မ","ဤ"],["အ","ဥ"],["ပ","ဦ"],["က","ဧ"],["င","ဩ"],["သ","ဪ"],["စ","ဏ"]],
+      [["ေ","ဗ"],["ျ","ှ"],["ိ","ီ"],["်","္"],["ာ","ါ"],["့","ံ"],["ြ","ဲ"],["ု","ွ"],["ူ","ဂ"],["း","ဇ"],["ဒ","ဓ"]],
+      [["⇧","","1.25"],["ဖ","("],["ထ",")"],["ခ","?"],["လ","\""],["ဘ","'"],["ည","-"],["ရ","/"],["ယ",":"],["ဝ","!"],["⌫","","1.25"]],
+    ];
+    return (
+      renderKeyRows(rows, { keyClass: "sea4-key" }) +
+      bottomRow({ toggleLabel, spaceLabel, highlight123, comma: "၊", period: "။" })
+    );
+  }
+
+  if (kind === "km_nida") {
+    const rows = [
+      [["១","ឦ"],["២","ៗ"],["៣","ឧ"],["៤","៛"],["៥","ឪ"],["៦","៍"],["៧","័"],["៨","៏"],["៩","ឯ"],["០","ឱ"],["ឥ","ឫ"]],
+      [["ឆ","ឈ"],["ឹ","ឺ"],["េ","ែ"],["រ","ឬ"],["ត","ទ"],["យ","ួ"],["ុ","ូ"],["ិ","ី"],["ោ","ៅ"],["ផ","ភ"],["ៀ","ឿ"]],
+      [["ា","ៃ"],["ស","ឌ"],["ដ","ឭ"],["ថ","ធ"],["ង","អ"],["ហ","ះ"],["្","ញ"],["ក","គ"],["ល","ឡ"],["ើ","៉"],["់","៊"]],
+      [["⇧","","1.25"],["ឋ","ឍ"],["ខ","ឃ"],["ច","ជ"],["វ","ព"],["ប","ណ"],["ន","៌"],["ម","?"],["ំ","("],["ៈ",")"],["⌫","","1.25"]],
+    ];
+    return (
+      renderKeyRows(rows, { keyClass: "sea4-key" }) +
+      bottomRow({ toggleLabel, spaceLabel, highlight123, comma: "។", period: "៕" })
+    );
+  }
+
+  if (kind === "lo_standard") {
+    const rows = [
+      [["ຢ","໑"],["ຟ","໒"],["ໂ","໓"],["ຖ","໔"],["ຸ","໌"],["ູ","ຼ"],["ຄ","໕"],["ຕ","໖"],["ຈ","໗"],["ຂ","໘"],["ຊ","໙"],["ໍ","໐"]],
+      [["ໆ","ໜ"],["ໄ","ໝ"],["ຳ","\""],["ພ","₭"],["ະ","%"],["ິ","ຶ"],["ີ","ື"],["ຮ","ຣ"],["ນ","("],["ຍ",")"],["ບ","ຯ"]],
+      [["ຫ","໊"],["ກ","໋"],["ດ","ົ"],["ເ","ຽ"],["້","!"],["່","?"],["າ","-"],["ສ","/"],["ວ",":"],["ງ",";"],["ລ","'"]],
+      [["⇧","","1.25"],["ຜ","+"],["ປ","="],["ແ","*"],["ອ","@"],["ັ","#"],["ທ","$"],["ມ","_"],["ໃ","["],["ຝ","]"],["⌫","","1.25"]],
+    ];
+    return (
+      renderKeyRows(rows, { keyClass: "sea4-key" }) +
+      bottomRow({ toggleLabel, spaceLabel, highlight123, comma: ",", period: "." })
+    );
+  }
+
   if (kind === "ko_2set") {
     const rows = [
       [["ㅂ","ㅃ"],["ㅈ","ㅉ"],["ㄷ","ㄸ"],["ㄱ","ㄲ"],["ㅅ","ㅆ"],["ㅛ",""],["ㅕ",""],["ㅑ",""],["ㅐ","ㅒ"],["ㅔ","ㅖ"]],
@@ -778,12 +913,18 @@ body {
 .t-main { margin-top: 14px; font-size: 58px; font-weight: 900; color: #12201E; line-height: 1.08; letter-spacing: -0.02em; white-space: nowrap; }
 html.locale-latin .t-main { font-size: 52px; }
 html.locale-th .t-main { font-size: 52px; }
+html.locale-ru .t-main { font-size: 48px; }
+html.locale-sea .t-main { font-size: 48px; }
 .t-en { margin-top: 8px; font-size: 26px; font-weight: 800; color: #0F766E; letter-spacing: 0.005em; }
 html.locale-latin .t-en { font-size: 23px; }
 html.locale-th .t-en { font-size: 24px; }
+html.locale-ru .t-en { font-size: 21px; }
+html.locale-sea .t-en { font-size: 22px; line-height: 1.32; }
 .desc { margin-top: 13px; font-size: 18px; font-weight: 500; color: #455D59; line-height: 1.48; }
 html.locale-latin .desc { font-size: 17px; }
 html.locale-th .desc { font-size: 17px; line-height: 1.54; }
+html.locale-ru .desc { font-size: 16px; }
+html.locale-sea .desc { font-size: 16px; line-height: 1.56; }
 .tags { margin-top: 18px; display: flex; gap: 9px; flex-wrap: wrap; }
 .tag {
   padding: 6px 14px; border-radius: 999px;
@@ -791,6 +932,7 @@ html.locale-th .desc { font-size: 17px; line-height: 1.54; }
   font-size: 15px; font-weight: 700; color: #12201E;
   white-space: nowrap;
 }
+html.locale-sea .tag { font-size: 14px; }
 .tag.hi {
   background: #DDF3EF; border-color: #9DD3C8; color: #0F5E57;
 }
@@ -873,6 +1015,8 @@ function renderShot02(loc) {
       }
       html.locale-latin .fcell { font-size: 21px; }
       html.locale-th .fcell { font-size: 21px; }
+      html.locale-ru .fcell { font-size: 19px; }
+      html.locale-sea .fcell { font-size: 19px; }
       .fcell.center {
         background: #F6FAF9;
         color: #455D59;
@@ -892,6 +1036,7 @@ function renderShot02(loc) {
         font-size: 22px;
       }
       html.locale-latin .fcell.dim, html.locale-th .fcell.dim { font-size: 20px; }
+      html.locale-ru .fcell.dim, html.locale-sea .fcell.dim { font-size: 18px; }
       .kb-dim { opacity: 0.42; }
     `,
     bodyHtml: phoneShell(`
@@ -974,6 +1119,8 @@ function renderShot03(loc) {
         overflow: hidden;
       }
       html.locale-latin .v-status { font-size: 19px; }
+      html.locale-ru .v-status { font-size: 17px; }
+      html.locale-sea .v-status { font-size: 18px; }
       .v-gear {
         width: 50px; height: 48px; border-radius: 14px;
         background: ${T.fnBg}; display: flex; align-items: center; justify-content: center;
@@ -1003,6 +1150,7 @@ function renderShot03(loc) {
         text-align: center; font-size: 19px; color: ${T.appText2};
         padding: 0 14px 18px; font-weight: 600;
       }
+      html.locale-sea .v-foot { font-size: 17px; }
     `,
     bodyHtml: phoneShell(`
       <div class="chat-area">
@@ -1160,6 +1308,10 @@ function renderShot05(loc) {
       }
       html.locale-latin .tchip { font-size: 17px; }
       html.locale-th .tchip { font-size: 17px; }
+      html.locale-ru .tchip { font-size: 16px; }
+      html.locale-sea .tchip { font-size: 16px; }
+      html.locale-sea .resize-box .k.sea4-key { height: 58px; font-size: 22px; }
+      html.locale-sea .resize-box .kb-body { gap: 7px; }
       .resize-pill {
         position: absolute; top: -50px; left: 50%; transform: translateX(-50%);
         background: #FFFFFF; border: 2.5px solid #E11D48; color: #9F1239;
@@ -1279,10 +1431,12 @@ function renderShot06(loc) {
       }
       html.locale-latin .sec-ct { font-size: 23px; }
       html.locale-th .sec-ct { font-size: 23px; }
+      html.locale-sea .sec-ct { font-size: 21px; line-height: 1.38; }
       .sec-card.hi .sec-ct { color: ${T.candPriText}; }
       .sec-p { font-size: 23px; color: ${T.appText2}; line-height: 1.54; font-weight: 500; }
       html.locale-latin .sec-p { font-size: 20px; line-height: 1.48; }
       html.locale-th .sec-p { font-size: 20px; line-height: 1.54; }
+      html.locale-sea .sec-p { font-size: 19px; line-height: 1.58; }
       .sec-card.hi .sec-p { color: #0F4D47; }
       .sec-stats {
         margin-top: auto;
@@ -1299,6 +1453,8 @@ function renderShot06(loc) {
       .stat-v { font-size: 35px; font-weight: 900; color: ${T.accentBg}; }
       .stat-l { font-size: 19px; font-weight: 700; color: ${T.appText2}; margin-top: 6px; }
       html.locale-latin .stat-l { font-size: 17px; }
+      html.locale-ru .stat-l { font-size: 16px; }
+      html.locale-sea .stat-l { font-size: 16px; }
     `,
     bodyHtml: phoneShell(`
       <div class="sec-wrap">
