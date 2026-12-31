@@ -1,7 +1,7 @@
 # Android 封測期工程基線、版本矩陣、架構內購與防回歸百科
 
 > **文件定位**：本文件為 **鍵盤漫遊（Keyboard-Wander）** 在 **Android Google Play 封閉測試（Closed Testing）** 階段的單一完整參考手冊，涵蓋版本號與依賴矩陣、三行程架構、跨行程契約與 Play Billing 內購（加購／自願贊助）規格、資料資產清冊、已實作功能、工程與資安紅線、專案進度漂移，以及歷史已修 Bug、系統衝突與防復發守則。
-> **使用原則**：凡未來提交任何新功能、修改建置／依賴／IPC／UI，或進行除錯時，必先參照本文件與 [AGENTS.md](../AGENTS.md)，嚴防重複踩雷或破壞物理隔離紅線。（現行基線：`v1.5.82 / versionCode 161 / Prefs schema 35`，已開啟 `kw.multilingual=true` 整合 M0–M4 **15 國亞歐語系 · 18 種版面**離線鍵盤＋**19 國 App 介面**自動跟隨系統語言＋Google `Mozc` `FKDICT01 kind=7` 詞庫＋5 語長按滑選快選膠囊＋**8 語系商店頁與宣傳圖包**，含 `ABI v7` / `EncryptedUserDb v3` / 9 層統一權重 `CompositeLanguageModel` / 純文字外部個人字典匯入 [07-External-Dictionary-Format-Spec.md](./07-External-Dictionary-Format-Spec.md) / 新手引導卡片精靈 [09-Post-Install-Onboarding-Card-Wizard.md](./09-Post-Install-Onboarding-Card-Wizard.md) / 光學字心與分排觸控補償 [10-Dev-Touch-Lab-and-Ergonomic-Touch-Bias.md](./10-Dev-Touch-Lab-and-Ergonomic-Touch-Bias.md)，Phase 1–3D 強化詳見 [06-System-Hardening-Architecture-and-Progress.md](./06-System-Hardening-Architecture-and-Progress.md)）
+> **使用原則**：凡未來提交任何新功能、修改建置／依賴／IPC／UI，或進行除錯時，必先參照本文件與 [AGENTS.md](../AGENTS.md)，嚴防重複踩雷或破壞物理隔離紅線。（現行基線：`v1.5.83 / versionCode 162 / Prefs schema 35`，已開啟 `kw.multilingual=true` 整合 M0–M4 **15 國亞歐語系 · 18 種版面**離線鍵盤＋**19 國 App 介面**自動跟隨系統語言＋Google `Mozc` `FKDICT01 kind=7` 詞庫＋5 語長按滑選快選膠囊＋**8 語系商店頁與宣傳圖包**，含 `ABI v7` / `EncryptedUserDb v3` / 9 層統一權重 `CompositeLanguageModel` / 純文字外部個人字典匯入 [07-External-Dictionary-Format-Spec.md](./07-External-Dictionary-Format-Spec.md) / 新手引導卡片精靈 [09-Post-Install-Onboarding-Card-Wizard.md](./09-Post-Install-Onboarding-Card-Wizard.md) / 光學字心與分排觸控補償 [10-Dev-Touch-Lab-and-Ergonomic-Touch-Bias.md](./10-Dev-Touch-Lab-and-Ergonomic-Touch-Bias.md)，Phase 1–3D 強化詳見 [06-System-Hardening-Architecture-and-Progress.md](./06-System-Hardening-Architecture-and-Progress.md)）
 
 ---
 
@@ -11,9 +11,9 @@
 | :--- | :--- |
 | **適用階段** | Android Google Play 封閉測試（Closed Testing Baseline） |
 | **快照日期** | `2026-12-31` |
-| **Git 基準版本** | `v1.5.82 / 161`（`v1.4.21 / 78` 以後之 Phase 1–3D 系統強化與審查修復見 [06-System-Hardening-Architecture-and-Progress.md](./06-System-Hardening-Architecture-and-Progress.md)） |
+| **Git 基準版本** | `v1.5.83 / 162`（`v1.4.21 / 78` 以後之 Phase 1–3D 系統強化與審查修復見 [06-System-Hardening-Architecture-and-Progress.md](./06-System-Hardening-Architecture-and-Progress.md)） |
 | **套件識別碼（永久鎖定）** | `com.keyboardwander.ime` |
-| **現行版號** | `versionName = "1.5.82"` ／ `versionCode = 161` |
+| **現行版號** | `versionName = "1.5.83"` ／ `versionCode = 162` |
 | **Store Listing 應用程式名稱** | 繁中 `鍵盤漫遊 Keyboard-Wander 注音輸入法`｜英文 `Keyboard-Wander Keyboard`（共 8 語系商店頁與圖包） |
 | **Store 類別與分級** | 工具（Tools）｜普遍級（Everyone / IARC 3+） |
 | **官網與更新總機** | `https://keyboardwander.kiliancraft.com`（隱私 `/privacy`、條款 `/terms`、聯絡 `/#contact`、更新清單 `/manifest.json`） |
@@ -27,7 +27,7 @@
 | :--- | :--- | :--- | :--- |
 | **早期開發期** | `FongKey` | `com.fongkey.ime` / `.fongkeybak` | `v0.6.0`（`5380a21`）～ `v1.3.0-android-release-ready`（`c704de7`） |
 | **過渡更名期** | `FengKey`（風之鍵盤） | `com.fengkey.ime` / `feng543-workshop.com` | `v1.3.0-fengkey-launch`（`2b89f09`） |
-| **現行永久鎖定** | **`Keyboard-Wander`（鍵盤漫遊）** | **`com.keyboardwander.ime`** / **`.keyboardwanderbak`** / **`keyboardwander.kiliancraft.com`** | `43373b0` 起至今 **`v1.5.82 (161)`** |
+| **現行永久鎖定** | **`Keyboard-Wander`（鍵盤漫遊）** | **`com.keyboardwander.ime`** / **`.keyboardwanderbak`** / **`keyboardwander.kiliancraft.com`** | `43373b0` 起至今 **`v1.5.83 (162)`** |
 
 ---
 
@@ -141,6 +141,7 @@
 | **M4 亞歐 15 國離線鍵盤＋5 語快選膠囊＋雙軸審查修復** | `159` | `1.5.80` | 落地 M4 亞洲 9 國在地手感升級（12 版面：日文有界 DP 長句漢字轉換＋12 鍵五十音四向滑動、韓文 2-Set 上滑緊音＋Samsung 天地人 10 鍵、越南文 Telex 自動還原＋VNI、緬／高棉／寮智慧重排）與歐洲 6 國零組字原生版面（西／法 AZERTY／德 QWERTZ／葡／義／俄 33 字母 ЙЦУКЕН，合計 **15 國 · 18 版面**，預設全關）；重構左下切換鍵動態顯示 `目前/下一個`、獨立分離 **繁中／簡中** 與長按滑選最多 5 語快選膠囊（`Prefs schema 34`），「帶我去」新增多國語言直達；整合 Thread `702af0cd` P1–P3 修復（`ExtModeBridge` FIFO 競態、`admin-console` `safety_tier` 白名單、`onFuseTripped` 記錄狀態）與 `v1.5.80` 雙軸 Code Review 全數修復（反轉 HUD 文字 WCAG 對比、快選膠囊窄幅縮放與命中帶防重疊、`KoreanCheonjiinComposer` Case 5、`MyanmarUnicodeComposer` 連續前置韻母、`LaoStandardComposer` Nikhahit 順序、`applyCurrentTheme` / 過期 `activeExtLangId`、TalkBack 與 `KwFeatureFlags` 對齊、後台 `lang_pack` `size_bytes` 驗證）。 |
 | **19 國 App 介面＋日文 12 鍵 `[123]` 修正＋8 語系商店頁** | `160` | `1.5.81` | 整合 `00e405b`、`4bef1ec` 與 `58b73da`：App 介面擴充至 **19 國語言**（`Prefs schema 35`，自動跟隨系統語言並內建 18 份 `app_*.json`，各 724 keys）、原子 `@Volatile State` `AppI18n`（非阻塞背景初始化、`onTrimMemory` 釋放快取、失敗重試）、語言選擇器 WCAG AA 高對比與 `flushPendingPrefsSave` 防競態重建；修復日文 12 鍵 `[123]` 跨鍵滑動配置（Row 4 Col 1）並補齊全 24 版面回歸測試；同步官網 19 語系與右下浮動地球 FAB、64 張 8 語系商店宣傳圖（`zh-tw / zh-cn / en / ja / ko / vi / th / fr`）與 `docs/04` 8 語系商店文案（台灣保留「注音輸入法」、他國僅「輸入法 / Keyboard」）。 |
 | **全 App 19 語系深度補翻（1,983 鍵）＋雙軸審查修補** | `161` | `1.5.82` | 整合 `8aed4a2`：完成 `:ipc-contract`、`:app-settings`、`:ime`、`:offline_ai` 公開介面全面多語接線（18 份 `app_*.json` 由 `724` → **`1,983` 鍵**，`+1,259` 鍵），含口說標點、`VoiceModelDownloader.Pack`、`OverlayPackStore`、`EncryptedUserDb`、金融裝甲類別、外部詞庫格式名、手寫／翻譯／語音服務通知與錯誤訊息；新增 `refreshImeLocalizedUiIfNeeded()` 即時同步 15 個 IME 面板與 `PerfHudView`，修復 `KeyboardCanvasView` 空白鍵圖示判斷（改用 `KeyAction.SPACE`）與 `OfflineVoiceService` 通知頻道冷啟動語系順序；升級 `verify_app_i18n.py`（字串串接防護、48/48 `matchText` 錨點、未本地化目錄屬性與零硬編碼漢字稽核）；通過 `SettingsFeedbackGuard` Toast 導流、`413 / 413` 單測與雙版本 Gate 4。 |
+| **深度審查確認項修補（多語膠囊・VNI 還原・記憶體釋放・穩定性硬化）** | `162` | `1.5.83` | 整合 `3c0bd44`：修復 IME 長按 5 語快選膠囊改用在地化 `ext.cap.*` 標籤並於 `verify_app_i18n.py` 補攔 `quickCapsuleLabelOf`；`AppI18n` 補齊 `requestedEffectiveSlug` 與 `failedSlugs` 負向快取消除 `SettingsActivity` 異常重建迴圈；`VietnameseVniComposer` 補齊音系自動還原（`covid19`／`room101`，並保留 `moóc`／`boòng`）；高棉／緬甸語收到母音或記號時自動清除懸空 `្`／`္` 防 `◌`；`JapaneseRomajiComposer` 修正多假名退格後羅馬字候選；`ManifestUpdater` 缺授權不再偽造 `BSD-3-Clause`；`ExtModeBridge` 於 `onTrimMemory` 卸載日文漢字 `mmap` 並支援懶重掛載；通過 `417 / 417` JVM 單測。 |
 | **VAD 前滾動與CTC修正** | `72` | `1.4.15` | 恢復 `300 ms` pre-roll、移除 CTC 重複裁切並加速 Silero VAD 起音偵測（`5fed1c2`）。 |
 | **快取解耦與效能優化** | `73` | `1.4.16` | 快取已解鎖 DB／KeyStore／IPC 控制碼、解耦執行緒池、修復 `KeyFeedbackPlayer` 與 CTC 標點同音字（`cd4f0b1`）。 |
 | **VAD/ORT 執行緒調優** | `74` | `1.4.17` | 移除永久預覽黑名單、收緊 VAD 切塊、動態縮放 ORT 執行緒並將 `VoiceBarView` 限幀至 `30 FPS`（`df6d297`）。 |

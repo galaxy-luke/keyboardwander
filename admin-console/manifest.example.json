@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2026123102,
-  "published_at": "2026-12-31T00:45:00Z",
+  "manifest_version": 2026123103,
+  "published_at": "2026-12-31T04:15:00Z",
   "app_release": {
-    "android_latest": "1.5.82",
+    "android_latest": "1.5.83",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -11,11 +11,11 @@
   },
   "announcements": [
     {
-      "id": "ann-2026-12-31-v1582",
+      "id": "ann-2026-12-31-v1583",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.82：全介面 19 語系深度補翻",
-      "body_zh_hant": "完整補齊設定頁、鍵盤工具列、手寫／翻譯／語音面板與離線錯誤提示之 19 國語系翻譯（1,983 鍵 × 18 份離線語言包），切換語言即時同步所有面板與通知，並維持 48 個「帶我去」錨點精準跳轉與零聯網隱私防護。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.83：多語快選膠囊在地化與深度審查修補",
+      "body_zh_hant": "修復鍵盤長按 5 語快選膠囊 19 語在地化、越南文 VNI 英數自動還原、高棉／緬甸語懸空接合符與日文羅馬字多假名退格，並強化 AppI18n 負向快取與低記憶體自動釋放日文漢字詞庫 mmap。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }
