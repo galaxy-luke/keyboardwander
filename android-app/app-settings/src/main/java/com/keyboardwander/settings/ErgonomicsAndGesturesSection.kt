@@ -52,6 +52,8 @@ class ErgonomicsAndGesturesSection(
     private var currentPrefs: KeyboardWanderPrefs = initialPrefs
     private var previewOverlayEnabled: Boolean = initialPreviewEnabled
     private var previewOverlayAlpha: Float = initialPreviewAlpha
+    private var previewSwitchView: KeyboardWanderToggleSwitch? = null
+    private var previewAlphaContainer: LinearLayout? = null
 
     private var refreshInputModeCarousel: (() -> Unit)? = null
     private var refreshPinyinSettings: (() -> Unit)? = null
@@ -76,6 +78,12 @@ class ErgonomicsAndGesturesSection(
 
     fun expandLayoutMode(sectionHint: String?) {
         modeLayoutSection?.expandMode(sectionHint)
+    }
+
+    fun setPreviewOverlayEnabled(enabled: Boolean) {
+        previewOverlayEnabled = enabled
+        previewSwitchView?.isChecked = enabled
+        previewAlphaContainer?.visibility = if (enabled) View.VISIBLE else View.GONE
     }
 
     private fun dp(v: Float): Int = AdvancedSectionUi.dp(context, v)
@@ -134,6 +142,12 @@ class ErgonomicsAndGesturesSection(
         layoutModesAnchor = section.anchorView
         prefRenderers.add { p -> section.renderPrefs(p) }
 
+        val alphaContainer = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = if (previewOverlayEnabled) View.VISIBLE else View.GONE
+        }
+        previewAlphaContainer = alphaContainer
+
         val previewSwitch = AdvancedSectionUi.addHairlineSwitchRow(
             context = context,
             parent = parent,
@@ -144,13 +158,15 @@ class ErgonomicsAndGesturesSection(
             anchorTag = "底部即時鍵盤預覽疊層",
         ) { on ->
             previewOverlayEnabled = on
+            alphaContainer.visibility = if (on) View.VISIBLE else View.GONE
             onPreviewOverlayChanged(previewOverlayEnabled, previewOverlayAlpha)
         }
+        previewSwitchView = previewSwitch
 
         val initialAlphaPct = (previewOverlayAlpha * 100f).toInt().coerceIn(15, 95)
         AdvancedSectionUi.addHairlineSliderRow(
             context = context,
-            parent = parent,
+            parent = alphaContainer,
             label = AppI18n.t("ergo.preview_alpha.title", "預覽疊層透明度"),
             minVal = 15,
             maxVal = 95,
@@ -159,20 +175,23 @@ class ErgonomicsAndGesturesSection(
             themeAppliers = themeAppliers,
             onLiveChange = { pct ->
                 previewOverlayAlpha = pct / 100f
-                if (!previewOverlayEnabled) {
-                    previewOverlayEnabled = true
-                    previewSwitch.isChecked = true
+                if (previewOverlayEnabled) {
+                    onPreviewOverlayChanged(true, previewOverlayAlpha)
                 }
-                onPreviewOverlayChanged(previewOverlayEnabled, previewOverlayAlpha)
             },
             onCommitChange = { pct ->
                 previewOverlayAlpha = pct / 100f
-                if (!previewOverlayEnabled) {
-                    previewOverlayEnabled = true
-                    previewSwitch.isChecked = true
+                if (previewOverlayEnabled) {
+                    onPreviewOverlayChanged(true, previewOverlayAlpha)
                 }
-                onPreviewOverlayChanged(previewOverlayEnabled, previewOverlayAlpha)
             },
+        )
+        parent.addView(
+            alphaContainer,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ),
         )
 
         // Direct numeric sliders + live keyboard drag button (no redundant resizeModeBtns bar)

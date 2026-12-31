@@ -176,6 +176,7 @@ internal object AdvancedSectionUi {
         }
 
         var isTrackingTouch = false
+        var hasUserProgressDelta = false
         val sb = SeekBar(context).apply {
             max = maxVal - minVal
             progress = (clampedInit - minVal).coerceIn(0, max)
@@ -185,6 +186,7 @@ internal object AdvancedSectionUi {
                     val v = minVal + p
                     valueTv.text = "$v$unit"
                     if (fromUser) {
+                        hasUserProgressDelta = true
                         onLiveChange(v)
                         if (!isTrackingTouch) {
                             onCommitChange(v)
@@ -194,12 +196,17 @@ internal object AdvancedSectionUi {
 
                 override fun onStartTrackingTouch(s: SeekBar?) {
                     isTrackingTouch = true
+                    hasUserProgressDelta = false
                 }
 
                 override fun onStopTrackingTouch(s: SeekBar?) {
+                    val shouldCommit = hasUserProgressDelta
                     isTrackingTouch = false
-                    val v = minVal + (s?.progress ?: 0)
-                    onCommitChange(v)
+                    hasUserProgressDelta = false
+                    if (shouldCommit) {
+                        val v = minVal + (s?.progress ?: 0)
+                        onCommitChange(v)
+                    }
                 }
             })
         }
@@ -963,6 +970,10 @@ class AdvancedSettingsSection(
     }
 
     fun getCategoryCardView(categoryId: String): View? = categoryCards[categoryId]
+
+    fun setPreviewOverlayEnabled(enabled: Boolean) {
+        ergonomicsAndGesturesSection.setPreviewOverlayEnabled(enabled)
+    }
 
     fun getExpandedCategoryIds(): ArrayList<String> =
         ArrayList(expandedStates.filterValues { it }.keys)

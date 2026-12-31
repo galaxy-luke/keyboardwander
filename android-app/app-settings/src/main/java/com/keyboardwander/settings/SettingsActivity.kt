@@ -356,6 +356,7 @@ class SettingsActivity : Activity() {
         previewOverlay = KeyboardPreviewOverlayView(this).apply {
             visibility = View.GONE
             alpha = previewOverlayAlpha
+            onDismissRequested = { disablePreviewOverlay() }
             updatePreview(prefs, activePalette)
             addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
                 if ((bottom - top) != (oldBottom - oldTop)) {
@@ -413,10 +414,12 @@ class SettingsActivity : Activity() {
                     View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
                 }
                 if (isOpen) {
+                    disablePreviewOverlay()
                     registerSearchBackCallback()
                 } else {
                     unregisterSearchBackCallback()
                 }
+                refreshPreviewOverlayVisibility()
             },
             onOpenAppLanguagePicker = { showAppLanguagePickerDialog() },
         ).also { it.attachTo(mainFrame) }
@@ -1353,6 +1356,11 @@ class SettingsActivity : Activity() {
         if (::mainScrollView.isInitialized) {
             mainScrollView.scrollTo(0, 0)
         }
+        if (target != TAB_ADVANCED) {
+            disablePreviewOverlay()
+        } else {
+            refreshPreviewOverlayVisibility()
+        }
         searchOverlay?.notifyTabChanged()
     }
 
@@ -1799,10 +1807,20 @@ class SettingsActivity : Activity() {
         }
     }
 
+    private fun disablePreviewOverlay() {
+        if (!previewOverlayEnabled) return
+        previewOverlayEnabled = false
+        advancedSection?.setPreviewOverlayEnabled(false)
+        refreshPreviewOverlayVisibility()
+        updateUndoBannerInsets()
+    }
+
     private fun refreshPreviewOverlayVisibility() {
         if (!::previewOverlay.isInitialized) return
         val wizardOpen = onboardingWizardOverlay?.isWizardActive() == true
-        val showPreview = !imeVisibleNow && !wizardOpen && previewOverlayEnabled
+        val searchModalOpen = searchOverlay?.isModalOpen() == true
+        val onAdvancedTab = selectedTabIndex == TAB_ADVANCED
+        val showPreview = !imeVisibleNow && !wizardOpen && !searchModalOpen && onAdvancedTab && previewOverlayEnabled
         previewOverlay.visibility = if (showPreview) View.VISIBLE else View.GONE
         searchOverlay?.updateObstructions(imeVisibleNow || wizardOpen || showPreview)
     }

@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2026123104,
-  "published_at": "2026-12-31T09:20:00Z",
+  "manifest_version": 2026123105,
+  "published_at": "2026-12-31T10:35:00Z",
   "app_release": {
-    "android_latest": "1.5.84",
+    "android_latest": "1.5.85",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -11,11 +11,11 @@
   },
   "announcements": [
     {
-      "id": "ann-2026-12-31-v1584",
+      "id": "ann-2026-12-31-v1585",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.84：全面安全加固、IPC 非同步化與無障礙體驗升級",
-      "body_zh_hant": "鍵盤主視窗與備份對話框全面啟用防覆蓋與動態 FLAG_SECURE、鎖屏徹底清除記憶體明文快取、強化下載重導向白名單與 Gate 4 隔離稽核；手寫／翻譯／語音 IPC 全面非同步化防卡頓；新增鍵盤與開關 TalkBack 無障礙支援、修復英文滑打與上下滑衝突、打通手寫即時離線翻譯並提升 WCAG 視覺對比。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.85：修復設定頁「帶我去」誤彈半透明預覽鍵盤與滑桿防誤觸",
+      "body_zh_hant": "修復於設定頁使用「帶我去」或捲動進階選項時，滑桿捲動取消誤觸開啟半透明預覽鍵盤之問題；關閉預覽時自動隱藏透明度滑桿、切換分頁或開啟「帶我去」自動收合預覽，並於預覽右上角新增一鍵關閉按鈕。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }

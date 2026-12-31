@@ -1,8 +1,8 @@
 (() => {
   "use strict";
 
-  const VERSION_TAG = "20261231-v1584";
-  const APP_VERSION = "v1.5.84";
+  const VERSION_TAG = "20261231-v1585";
+  const APP_VERSION = "v1.5.85";
   const STORAGE_KEY = "keyboardwander_web_lang";
   const DEFAULT_SLUG = "zh-tw";
   const SHOT_LOCALES = new Set(["zh-tw", "zh-cn", "en", "ja", "ko", "vi", "th", "id", "ms", "fil", "my", "km", "lo", "es", "fr", "de", "pt", "it", "ru"]);

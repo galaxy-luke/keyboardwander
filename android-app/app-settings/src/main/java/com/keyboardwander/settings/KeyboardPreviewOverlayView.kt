@@ -68,8 +68,19 @@ class KeyboardPreviewOverlayView(context: Context) : View(context) {
         textSize = 12f * density
         typeface = Typeface.DEFAULT_BOLD
     }
+    var onDismissRequested: (() -> Unit)? = null
+
     private val rect = RectF()
     private val shadowRect = RectF()
+    private val closeBtnRect = RectF()
+    private val closeHitRect = RectF()
+    private val closeBgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val closeStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeWidth = 2.0f * density
+    }
+    private var trackingCloseTap: Boolean = false
 
     init {
         isClickable = false
@@ -97,9 +108,35 @@ class KeyboardPreviewOverlayView(context: Context) : View(context) {
         spacerBorderPaint.color = p.warnText
         topEdgePaint.color = p.accentBg
         spacerTextPaint.color = p.warnText
+        closeBgPaint.color = p.accentBg
+        closeStrokePaint.color = p.accentText
     }
 
-    override fun onTouchEvent(event: MotionEvent?): Boolean = false
+    override fun onTouchEvent(event: MotionEvent?): Boolean {
+        val ev = event ?: return false
+        if (onDismissRequested == null || closeHitRect.isEmpty) return false
+        return when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                trackingCloseTap = closeHitRect.contains(ev.x, ev.y)
+                trackingCloseTap
+            }
+            MotionEvent.ACTION_MOVE -> trackingCloseTap
+            MotionEvent.ACTION_UP -> {
+                val hit = trackingCloseTap && closeHitRect.contains(ev.x, ev.y)
+                trackingCloseTap = false
+                if (hit) {
+                    onDismissRequested?.invoke()
+                }
+                hit
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                val wasTracking = trackingCloseTap
+                trackingCloseTap = false
+                wasTracking
+            }
+            else -> false
+        }
+    }
 
     fun updatePreview(newPrefs: KeyboardWanderPrefs, resolvedPalette: ImeThemePalette? = null) {
         prefs = newPrefs
@@ -165,7 +202,7 @@ class KeyboardPreviewOverlayView(context: Context) : View(context) {
                     "f" to prefs.fontScalePercent,
                     "b" to prefs.bottomOffsetDp,
                 ),
-                w * 0.5f,
+                (w - dp(36f)) * 0.5f,
                 tbTextY,
                 textPaint,
             )
@@ -303,5 +340,24 @@ class KeyboardPreviewOverlayView(context: Context) : View(context) {
                 spacerTextPaint,
             )
         }
+
+        // 5. Top-right one-tap close button (drawn last so it always sits above toolbar/candidates)
+        val btnSize = dp(28f)
+        val btnRight = w - dp(8f)
+        val btnTop = if (headerH > 0f) (headerH - btnSize) * 0.5f else dp(6f)
+        closeBtnRect.set(btnRight - btnSize, btnTop, btnRight, btnTop + btnSize)
+        val hitPad = dp(10f)
+        closeHitRect.set(
+            (closeBtnRect.left - hitPad).coerceAtLeast(0f),
+            (closeBtnRect.top - hitPad).coerceAtLeast(0f),
+            (closeBtnRect.right + hitPad).coerceAtMost(w),
+            closeBtnRect.bottom + hitPad,
+        )
+        canvas.drawOval(closeBtnRect, closeBgPaint)
+        val closeCx = closeBtnRect.centerX()
+        val closeCy = closeBtnRect.centerY()
+        val closeHalf = dp(5f)
+        canvas.drawLine(closeCx - closeHalf, closeCy - closeHalf, closeCx + closeHalf, closeCy + closeHalf, closeStrokePaint)
+        canvas.drawLine(closeCx + closeHalf, closeCy - closeHalf, closeCx - closeHalf, closeCy + closeHalf, closeStrokePaint)
     }
 }
