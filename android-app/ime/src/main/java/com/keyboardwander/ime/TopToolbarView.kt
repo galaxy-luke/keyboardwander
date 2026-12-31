@@ -329,7 +329,8 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
 
     private fun makeArrowBtn(icon: VectorIconDrawable, desc: String, delta: Int): ImageView {
         return makeIconPill(icon, desc).apply {
-            setOnTouchListener { _, ev ->
+            setOnClickListener { listener?.onCursorArrowStep(delta) }
+            setOnTouchListener { v, ev ->
                 when (ev.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         activeArrowDelta = delta
@@ -338,7 +339,13 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
                         handler.postDelayed(arrowRepeater, 320L)
                         true
                     }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    MotionEvent.ACTION_UP -> {
+                        activeArrowDelta = 0
+                        handler.removeCallbacks(arrowRepeater)
+                        v.playSoundEffect(android.view.SoundEffectConstants.CLICK)
+                        true
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
                         activeArrowDelta = 0
                         handler.removeCallbacks(arrowRepeater)
                         true
@@ -430,7 +437,7 @@ class TopToolbarView(context: Context) : LinearLayout(context) {
         val gd = (btn.background as? GradientDrawable) ?: GradientDrawable().also { btn.background = it }
         gd.cornerRadius = dp(7f).toFloat()
         if (active) {
-            val fill = if (isFloating) Color.parseColor("#7C3AED") else Color.parseColor("#14B8A6")
+            val fill = if (isFloating) Color.parseColor("#7C3AED") else Color.parseColor("#0F766E")
             val rim = if (isFloating) Color.parseColor("#DDD6FE") else Color.parseColor("#99F6E4")
             gd.setColor(fill)
             gd.setStroke(dp(1.4f).coerceAtLeast(2), rim)

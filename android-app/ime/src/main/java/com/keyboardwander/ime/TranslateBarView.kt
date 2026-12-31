@@ -243,12 +243,16 @@ class TranslateBarView(context: Context) : LinearLayout(context) {
         }
     }
 
+    private var lastMissingLangCodes: List<String> = emptyList()
+
     fun showMissingModels(missingLangCodes: List<String>) {
+        lastMissingLangCodes = missingLangCodes
         if (missingLangCodes.isEmpty()) {
             missingBanner.visibility = View.GONE
             return
         }
-        val names = missingLangCodes.joinToString("、") { TranslateLanguageCatalog.localizedShortName(it) }
+        val sep = if (AppI18n.activeSlug == "zh-tw" || AppI18n.activeSlug == "zh-cn" || AppI18n.activeSlug == "ja") "、" else ", "
+        val names = missingLangCodes.joinToString(sep) { TranslateLanguageCatalog.localizedShortName(it) }
         missingMsgTv.text = AppI18n.tf(
             "txbar.missing_msg",
             "尚未下載「{names}」離線語言包（約 30 MB/語種）。官方離線模型（已移除遙測），下載一次永久離線翻譯、對話絕不上傳。",
@@ -264,6 +268,9 @@ class TranslateBarView(context: Context) : LinearLayout(context) {
         clearBtn.contentDescription = AppI18n.t("txbar.clear_cd", "清除原文")
         missingActionBtn.text = AppI18n.t("txbar.btn_download", "前往下載")
         refreshLangLabels()
+        if (lastMissingLangCodes.isNotEmpty() && missingBanner.visibility == View.VISIBLE) {
+            showMissingModels(lastMissingLangCodes)
+        }
         if (pickingSide != PickingSide.NONE) {
             rebuildLanguagePicker()
         }

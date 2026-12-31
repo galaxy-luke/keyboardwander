@@ -1,7 +1,9 @@
 package com.keyboardwander.ipc
 
 import android.content.Context
+import org.json.JSONException
 import org.json.JSONObject
+import java.io.FileNotFoundException
 import java.util.Locale
 
 /**
@@ -73,15 +75,25 @@ object AppI18n {
                 return
             }
             val appCtx = context.applicationContext ?: context
-            val enMap = lockedCur.fallbackEnMap.ifEmpty {
-                loadAssetPackLocked(appCtx, AppLocaleResolver.DEFAULT_EN)
+            // Clear any prior failure mark when user explicitly switches to this language.
+            if (sanitizedPref != AppLocaleResolver.LANG_SYSTEM) {
+                failedSlugs.remove(effective)
             }
             val targetMap = if (effective == AppLocaleResolver.DEFAULT_EN) {
-                enMap
+                lockedCur.fallbackEnMap.ifEmpty { loadAssetPackLocked(appCtx, AppLocaleResolver.DEFAULT_EN) }
             } else {
                 loadAssetPackLocked(appCtx, effective)
             }
             val failed = targetMap.isEmpty()
+            // Lazy English fallback: avoid eagerly parsing 1,983 extra EN keys in every process when
+            // the target pack loaded cleanly (verify_app_i18n.py guarantees 100% key coverage).
+            val enMap = if (effective == AppLocaleResolver.DEFAULT_EN) {
+                targetMap
+            } else if (failed) {
+                lockedCur.fallbackEnMap.ifEmpty { loadAssetPackLocked(appCtx, AppLocaleResolver.DEFAULT_EN) }
+            } else {
+                lockedCur.fallbackEnMap
+            }
             state = State(
                 activeSlug = if (failed && enMap.isNotEmpty()) AppLocaleResolver.DEFAULT_EN else if (failed) AppLocaleResolver.DEFAULT_ZH_TW else effective,
                 requestedEffectiveSlug = effective,
@@ -110,7 +122,8 @@ object AppI18n {
     private fun loadAssetPackLocked(context: Context, slug: String): Map<String, String> {
         cache[slug]?.let { return it }
         if (slug in failedSlugs) return emptyMap()
-        val parsed = runCatching {
+        var deterministicError = false
+        val parsed = try {
             val raw = context.assets.open("i18n/app_$slug.json").bufferedReader(Charsets.UTF_8).use {
                 it.readText()
             }
@@ -125,10 +138,19 @@ object AppI18n {
                 }
             }
             map
-        }.getOrElse { emptyMap() }
+        } catch (_: FileNotFoundException) {
+            deterministicError = true
+            emptyMap()
+        } catch (_: JSONException) {
+            deterministicError = true
+            emptyMap()
+        } catch (_: Throwable) {
+            // Do not permanently poison failedSlugs on transient errors (e.g. OOM / I/O hiccup).
+            emptyMap()
+        }
         if (parsed.isNotEmpty()) {
             cache[slug] = parsed
-        } else {
+        } else if (deterministicError) {
             failedSlugs.add(slug)
         }
         return parsed

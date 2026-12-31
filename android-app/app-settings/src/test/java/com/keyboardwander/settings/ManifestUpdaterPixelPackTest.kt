@@ -183,6 +183,23 @@ class ManifestUpdaterPixelPackTest {
         assertNull(ManifestUpdater.parseLangPackEntry("lang_pack", "ja_romaji", 7, "$validLangUrl?foo=1", 1024L, validSha512, validBlake3, "id"))
         assertNull(ManifestUpdater.parseLangPackEntry("lang_pack", "ja_romaji", 5, validLangUrl, 1024L, validSha512, validBlake3, "id"))
         assertNull(ManifestUpdater.parseLangPackEntry("lang_pack", "ja_romaji", 7, validLangUrl, 1024L, validSha512, "", "id"))
-        assertNull(ManifestUpdater.parseLangPackEntry("lang_pack", "ja_romaji", 7, validLangUrl, 33L * 1024L * 1024L, validSha512, validBlake3, "id"))
+        // Percent-encoded traversal & non-allowlisted manifest/action/voice redirect URLs rejected
+        assertNull(ManifestUpdater.parseLangPackEntry("lang_pack", "ja_romaji", 7, "https://keyboardwander.kiliancraft.com/packs/lang/%2e%2e/a.fkdict", 1024L, validSha512, validBlake3, "id"))
+        // ja_flick also shares FkDictKind.JA_KANJI via ExtLanguageCatalog
+        assertNotNull(ManifestUpdater.parseLangPackEntry("lang_pack", "ja_flick", 7, validLangUrl, 4_000_000L, validSha512, validBlake3, "ja-mozc-v1"))
+        assertNull(ManifestUpdater.parseLangPackEntry("lang_pack", "ko_2set", 7, validLangUrl, 4_000_000L, validSha512, validBlake3, "ja-mozc-v1"))
+
+        assertTrue(ManifestUpdater.isAllowedManifestUrl("https://keyboardwander.kiliancraft.com/manifest.json"))
+        assertFalse(ManifestUpdater.isAllowedManifestUrl("https://evil.example/manifest.json"))
+        assertFalse(ManifestUpdater.isAllowedManifestUrl("https://user@keyboardwander.kiliancraft.com/manifest.json"))
+        assertTrue(ManifestUpdater.isAllowedActionUrl("https://github.com/galaxy-luke/keyboardwander/releases"))
+        assertFalse(ManifestUpdater.isAllowedActionUrl("https://evil.example/phish"))
+
+        assertTrue(VoiceModelDownloader.isAllowedVoiceDownloadUrl(java.net.URL("https://huggingface.co/csukuangfj2/model.onnx")))
+        assertTrue(VoiceModelDownloader.isAllowedVoiceDownloadUrl(java.net.URL("https://cas-bridge.xethub.hf.co/obj/123")))
+        assertFalse(VoiceModelDownloader.isAllowedVoiceDownloadUrl(java.net.URL("https://evil.example/model.onnx")))
+        assertFalse(VoiceModelDownloader.isAllowedVoiceDownloadUrl(java.net.URL("http://huggingface.co/model.onnx")))
+        assertFalse(VoiceModelDownloader.isAllowedVoiceDownloadUrl(java.net.URL("https://192.168.1.1/model.onnx")))
+        assertFalse(VoiceModelDownloader.isAllowedVoiceDownloadUrl(java.net.URL("https://huggingface.co:8443/model.onnx")))
     }
 }

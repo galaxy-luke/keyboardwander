@@ -1182,24 +1182,29 @@ internal class TouchBiasCalibrationSection(
                 peakScale: Float,
                 baseElevDp: Float,
                 peakElevDp: Float,
-            ): ValueAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 720L
-                repeatMode = ValueAnimator.REVERSE
-                repeatCount = ValueAnimator.INFINITE
-                addUpdateListener { va ->
-                    val f = va.animatedValue as Float
-                    val s = 1f + (peakScale - 1f) * f
-                    view.scaleX = s
-                    view.scaleY = s
-                    view.elevation = dp(baseElevDp + (peakElevDp - baseElevDp) * f).toFloat()
-                    val bg = argbEval.evaluate(f, baseBg, peakBg) as Int
-                    val st = argbEval.evaluate(f, baseStroke, peakStroke) as Int
-                    (view.background as? GradientDrawable)?.apply {
-                        setColor(bg)
-                        setStroke(dp(baseStrokeDp + (peakStrokeDp - baseStrokeDp) * f), st)
-                    }
+            ): ValueAnimator {
+                if (!ValueAnimator.areAnimatorsEnabled()) {
+                    return ValueAnimator.ofFloat(0f, 0f)
                 }
-                start()
+                return ValueAnimator.ofFloat(0f, 1f).apply {
+                    duration = 720L
+                    repeatMode = ValueAnimator.REVERSE
+                    repeatCount = ValueAnimator.INFINITE
+                    addUpdateListener { va ->
+                        val f = va.animatedValue as Float
+                        val s = 1f + (peakScale - 1f) * f
+                        view.scaleX = s
+                        view.scaleY = s
+                        view.elevation = dp(baseElevDp + (peakElevDp - baseElevDp) * f).toFloat()
+                        val bg = argbEval.evaluate(f, baseBg, peakBg) as Int
+                        val st = argbEval.evaluate(f, baseStroke, peakStroke) as Int
+                        (view.background as? GradientDrawable)?.apply {
+                            setColor(bg)
+                            setStroke(dp(baseStrokeDp + (peakStrokeDp - baseStrokeDp) * f), st)
+                        }
+                    }
+                    start()
+                }
             }
 
             fun styleApplyButton(btn: TextView, doneCount: Int) {
@@ -1758,7 +1763,8 @@ internal class TouchBiasCalibrationSection(
                     calView.stopPulse()
                     onClosed(appliedInSession)
                 }
-                dialog.show()
+                val shown = runCatching { dialog.show(); true }.getOrDefault(false)
+                if (!shown) return false
                 applyFullWidthBottomWindow()
                 applyRestoredState()
                 calView.startPulse()

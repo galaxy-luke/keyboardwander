@@ -101,7 +101,7 @@ class SupportAndSponsorSection(
                 tabIdleBg = 0xFFFEF3C7.toInt(),
                 tabIdleBorder = 0xFFD97706.toInt(),
                 tabIdleText = 0xFF92400E.toInt(),
-                tabActiveBg = 0xFFD97706.toInt(),
+                tabActiveBg = 0xFFB45309.toInt(),
                 tabActiveText = 0xFFFFFFFF.toInt(),
                 badgeBg = 0xFFFEF3C7.toInt(),
                 badgeBorder = 0xFFD97706.toInt(),
@@ -209,6 +209,7 @@ class SupportAndSponsorSection(
                 text = productDetailsMap[tier.sku]?.oneTimePurchaseOfferDetails?.formattedPrice ?: tier.priceLabel
                 gravity = Gravity.CENTER
                 maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
                 typeface = Typeface.DEFAULT_BOLD
                 setPadding(0, dp(4f), 0, dp(3f))
@@ -220,6 +221,7 @@ class SupportAndSponsorSection(
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
                 minLines = 2
                 maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
             }
             card.addView(titleTv)
             card.addView(priceTv)
@@ -325,6 +327,10 @@ class SupportAndSponsorSection(
             return
         }
         pendingTapRequest = tier
+        SettingsFeedbackGuard.showToast(
+            activity,
+            AppI18n.t("sponsor.connecting_play", "正在連線 Google Play 商店…"),
+        )
         ensureBillingConnected()
     }
 
@@ -353,26 +359,26 @@ class SupportAndSponsorSection(
         billingConnecting = true
         client.startConnection(object : BillingClientStateListener {
             override fun onBillingSetupFinished(billingResult: BillingResult) {
-                billingConnecting = false
-                if (destroyed) return
-                if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
-                    queryAndConsumeExistingPurchases(notifyOnConsumed = false)
-                    queryTipProducts()
-                } else {
-                    val requested = pendingTapRequest
-                    pendingTapRequest = null
-                    if (requested != null) {
-                        activity.runOnUiThread {
-                            if (!destroyed && !activity.isFinishing && !activity.isDestroyed) {
-                                showPlayUnavailableDialog(requested, billingResult.debugMessage)
-                            }
+                activity.runOnUiThread {
+                    billingConnecting = false
+                    if (destroyed || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                    if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
+                        queryAndConsumeExistingPurchases(notifyOnConsumed = false)
+                        queryTipProducts()
+                    } else {
+                        val requested = pendingTapRequest
+                        pendingTapRequest = null
+                        if (requested != null) {
+                            showPlayUnavailableDialog(requested, billingResult.debugMessage)
                         }
                     }
                 }
             }
 
             override fun onBillingServiceDisconnected() {
-                billingConnecting = false
+                activity.runOnUiThread {
+                    billingConnecting = false
+                }
             }
         })
     }
@@ -515,13 +521,15 @@ class SupportAndSponsorSection(
                 if (notifyFlag.get()) {
                     activity.runOnUiThread {
                         if (destroyed || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
-                        AlertDialog.Builder(activity)
-                            .setTitle(AppI18n.t("sponsor.thanks_title", "感謝您支持 Keyboard-Wander！"))
-                            .setMessage(
-                                AppI18n.t("sponsor.thanks_body", "您的一次性小額贊助已透過 Google Play 安全完成，絕無任何自動續訂或額外扣款。\n\n您的鼓勵是我們持續維護台灣注音、離線語音與抗量子隱私鍵盤的最大動力！"),
-                            )
-                            .setPositiveButton(AppI18n.t("sponsor.thanks_ok", "不客氣"), null)
-                            .show()
+                        SettingsFeedbackGuard.showDialog(activity) {
+                            AlertDialog.Builder(activity)
+                                .setTitle(AppI18n.t("sponsor.thanks_title", "感謝您支持 Keyboard-Wander！"))
+                                .setMessage(
+                                    AppI18n.t("sponsor.thanks_body", "您的一次性小額贊助已透過 Google Play 安全完成，絕無任何自動續訂或額外扣款。\n\n您的鼓勵是我們持續維護台灣注音、離線語音與抗量子隱私鍵盤的最大動力！"),
+                                )
+                                .setPositiveButton(AppI18n.t("sponsor.thanks_ok", "不客氣"), null)
+                                .create()
+                        }
                     }
                 }
             } else if (retryRemaining > 0) {
@@ -552,11 +560,11 @@ class SupportAndSponsorSection(
         if (!notifyFlag.get()) return
         activity.runOnUiThread {
             if (!destroyed && !activity.isFinishing && !activity.isDestroyed) {
-                Toast.makeText(
+                SettingsFeedbackGuard.showToast(
                     activity,
                     AppI18n.t("sponsor.sync_delayed", "贊助已收到，Google Play 正在同步收據，下次開啟設定將自動完成確認"),
                     Toast.LENGTH_LONG,
-                ).show()
+                )
             }
         }
     }
@@ -568,18 +576,20 @@ class SupportAndSponsorSection(
             ""
         }
         val tTitle = tierTitle(tier)
-        AlertDialog.Builder(activity)
-            .setTitle(AppI18n.tf("sponsor.unavail_title", "感謝支持 Keyboard-Wander（{tier}）", "tier" to tTitle))
-            .setMessage(
-                AppI18n.tf(
-                    "sponsor.unavail_body",
-                    "贊助方案：{tier}（{price} · 一次性小額贊助，絕無自動續訂）\n\n目前無法取得此 Google Play 商店內購商品：\n• 若您使用的是剛送審中的測試版，需先於 Google Play Console 啟用該一次性商品並從 Play 測試連結安裝。\n• 若目前裝置處於離線或未安裝 Google Play 商店，請於連線後再試。\n\n本鍵盤所有輸入法核心功能永久免費，且鍵盤本體永遠保持 100% 離線零網路。{extra}",
-                    "tier" to tTitle,
-                    "price" to tier.priceLabel,
-                    "extra" to extraHint,
-                ),
-            )
-            .setPositiveButton(AppI18n.t("common.understood", "了解"), null)
-            .show()
+        SettingsFeedbackGuard.showDialog(activity) {
+            AlertDialog.Builder(activity)
+                .setTitle(AppI18n.tf("sponsor.unavail_title", "感謝支持 Keyboard-Wander（{tier}）", "tier" to tTitle))
+                .setMessage(
+                    AppI18n.tf(
+                        "sponsor.unavail_body",
+                        "贊助方案：{tier}（{price} · 一次性小額贊助，絕無自動續訂）\n\n目前無法取得此 Google Play 商店內購商品：\n• 若您使用的是剛送審中的測試版，需先於 Google Play Console 啟用該一次性商品並從 Play 測試連結安裝。\n• 若目前裝置處於離線或未安裝 Google Play 商店，請於連線後再試。\n\n本鍵盤所有輸入法核心功能永久免費，且鍵盤本體永遠保持 100% 離線零網路。{extra}",
+                        "tier" to tTitle,
+                        "price" to tier.priceLabel,
+                        "extra" to extraHint,
+                    ),
+                )
+                .setPositiveButton(AppI18n.t("common.understood", "了解"), null)
+                .create()
+        }
     }
 }

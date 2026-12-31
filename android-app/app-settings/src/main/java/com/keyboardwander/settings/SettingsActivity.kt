@@ -1017,6 +1017,7 @@ class SettingsActivity : Activity() {
     // Atomic Delta Mutation & Single-Step Undo Banner
     // -------------------------------------------------------------------------
     private fun mutatePrefsDelta(transform: (KeyboardWanderPrefs) -> KeyboardWanderPrefs) {
+        if (isDestroyed) return
         val seq = ++mutationSeq
         val next = transform(prefs)
         prefs = next
@@ -2082,6 +2083,7 @@ class SettingsActivity : Activity() {
                 text = title
                 gravity = Gravity.CENTER
                 maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                 typeface = Typeface.DEFAULT_BOLD
                 setPadding(dp(4f), dp(8f), dp(4f), dp(8f))

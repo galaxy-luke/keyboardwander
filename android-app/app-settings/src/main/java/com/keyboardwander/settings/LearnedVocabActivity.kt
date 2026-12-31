@@ -188,6 +188,18 @@ class LearnedVocabActivity : Activity() {
         reloadAllFromDb(preservePage = false)
     }
 
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val curPrefs = KeyboardWanderPrefs.load(this)
+        val nextPalette = ThemeCatalog.resolve(curPrefs.themeId, isSystemDarkMode())
+        if (nextPalette != palette) {
+            palette = nextPalette
+            buildUi()
+            setContentView(rootLayout)
+            reloadAllFromDb(preservePage = true)
+        }
+    }
+
     override fun onDestroy() {
         SettingsFeedbackGuard.clearForActivity(this)
         dbExecutor.shutdown()
@@ -195,6 +207,7 @@ class LearnedVocabActivity : Activity() {
     }
 
     private fun buildUi() {
+        nsChipViews.clear()
         val p = palette
         rootLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL

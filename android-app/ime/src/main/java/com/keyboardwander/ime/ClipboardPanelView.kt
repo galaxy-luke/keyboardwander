@@ -362,8 +362,8 @@ class ClipboardPanelView(context: Context) : LinearLayout(context) {
         }
 
         topMeta.addView(metaTv, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-        topMeta.addView(pinBtn, LayoutParams(dp(24f), dp(22f)))
-        topMeta.addView(delBtn, LayoutParams(dp(22f), dp(22f)))
+        topMeta.addView(pinBtn, LayoutParams(dp(32f), dp(32f)).apply { marginEnd = dp(4f) })
+        topMeta.addView(delBtn, LayoutParams(dp(32f), dp(32f)))
         card.addView(
             topMeta,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
@@ -405,7 +405,7 @@ class ClipboardPanelView(context: Context) : LinearLayout(context) {
             addView(
                 TextView(context).apply {
                     text = AppI18n.tf("clip.tip_prefix", "教學卡片 · {tag}", "tag" to tag)
-                    setTextColor(palette.accentBg)
+                    setTextColor(palette.candPrimaryText)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                     typeface = Typeface.DEFAULT_BOLD
                 }

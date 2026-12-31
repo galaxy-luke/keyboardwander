@@ -66,6 +66,18 @@ class KeyboardWanderToggleSwitch(context: Context) : View(context) {
     init {
         isClickable = true
         isFocusable = true
+        contentDescription = AppI18n.t("common.state_off", "已關閉")
+        accessibilityDelegate = object : AccessibilityDelegate() {
+            override fun onInitializeAccessibilityNodeInfo(
+                host: View,
+                info: android.view.accessibility.AccessibilityNodeInfo,
+            ) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                info.className = "android.widget.Switch"
+                info.isCheckable = true
+                info.isChecked = checked
+            }
+        }
         applyTheme(ThemeCatalog.resolve(ThemeCatalog.SYSTEM_AUTO_ID, true))
         setOnClickListener {
             toggle()

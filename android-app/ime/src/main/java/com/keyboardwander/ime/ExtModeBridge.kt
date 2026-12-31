@@ -116,14 +116,20 @@ class ExtModeBridge(
         }
         if (!isJapaneseKanjiMode(activeLangId)) {
             // Lazy mount: keep non-Japanese external modes free of the JA Kanji mmap,
-            // and immediately release any previously mounted mmap if the pack was removed or replaced.
+            // release any previously mounted mmap if the pack changed, and clear stale failure
+            // stamps whenever a newer/repaired pack arrives outside Japanese mode.
             synchronized(dictLock) {
-                if (!closed && jaKanjiLookup != null && nextStamp != mountedJaPathStamp) {
-                    val old = jaKanjiLookup
-                    jaKanjiLookup = null
-                    mountedJaPathStamp = ""
-                    failedJaPathStamp = ""
-                    old?.close()
+                if (!closed) {
+                    if (failedJaPathStamp.isNotEmpty() && nextStamp != failedJaPathStamp) {
+                        failedJaPathStamp = ""
+                    }
+                    if (jaKanjiLookup != null && nextStamp != mountedJaPathStamp) {
+                        val old = jaKanjiLookup
+                        jaKanjiLookup = null
+                        mountedJaPathStamp = ""
+                        failedJaPathStamp = ""
+                        old?.close()
+                    }
                 }
             }
             return
@@ -411,9 +417,12 @@ class ExtModeBridge(
                     if (jaKanjiLookup == null && !closed) {
                         mountLangDicts(pendingLangDicts)
                     }
-                    val activeReader = jaKanjiLookup ?: return@execute
-                    val kanji = runCatching { activeReader.lookup(hira, exactLimit = 12, prefixLimit = 4) }
-                        .getOrDefault(emptyList())
+                    val kanji = synchronized(dictLock) {
+                        if (closed) return@synchronized emptyList()
+                        val activeReader = jaKanjiLookup ?: return@synchronized emptyList()
+                        runCatching { activeReader.lookup(hira, exactLimit = 12, prefixLimit = 4) }
+                            .getOrDefault(emptyList())
+                    }
                     if (kanji.isEmpty()) return@execute
                     postToMain {
                         if (composeGeneration.get() != gen || !hasActiveComposing || activeLangId != langSnapshot) {

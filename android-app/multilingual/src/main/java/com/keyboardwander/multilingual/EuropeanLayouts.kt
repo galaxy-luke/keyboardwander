@@ -15,7 +15,7 @@ object EuropeanLayouts {
         primaryAccent != null -> base.copy(
             subLabel = primaryAccent,
             flickUpLiteral = primaryAccent,
-            flickDownLiteral = sym,
+            flickDownLiteral = primaryAccent,
             longPressFallback = primaryAccent,
             longPressOptions = options,
         )
@@ -35,6 +35,7 @@ object EuropeanLayouts {
             spaceLabel = "Español",
             periodSubLabel = "¿",
             periodFlickUp = "¿",
+            periodFlickDown = "¿",
             periodLongPressOptions = listOf("?", "¿", "!", "¡", "…"),
         ) { ch, sym, base ->
             when (ch) {

@@ -3,7 +3,9 @@ package com.keyboardwander.offlineai
 import android.app.Service
 import android.content.ComponentCallbacks2
 import android.content.Intent
+import android.os.Binder
 import android.os.IBinder
+import android.os.Process
 import android.os.UserManager
 import com.keyboardwander.ipc.IRerankCallback
 import com.keyboardwander.ipc.IRerankService
@@ -38,10 +40,23 @@ class OfflineRerankService : Service() {
         return model.isFile && model.length() > 1024L
     }
 
-    private val binder = object : IRerankService.Stub() {
-        override fun getProtocolVersion(): Int = RerankContract.PROTOCOL_VERSION
+    private fun assertSameUid() {
+        val callerUid = Binder.getCallingUid()
+        if (callerUid != Process.myUid()) {
+            throw SecurityException("Cross-UID IPC rejected for OfflineRerankService: $callerUid")
+        }
+    }
 
-        override fun isModelReady(): Boolean = hasVerifiedModelFiles()
+    private val binder = object : IRerankService.Stub() {
+        override fun getProtocolVersion(): Int {
+            assertSameUid()
+            return RerankContract.PROTOCOL_VERSION
+        }
+
+        override fun isModelReady(): Boolean {
+            assertSameUid()
+            return hasVerifiedModelFiles()
+        }
 
         override fun rerank(
             nonce: Long,
@@ -49,6 +64,7 @@ class OfflineRerankService : Service() {
             candidates: Array<String>?,
             cb: IRerankCallback?,
         ) {
+            assertSameUid()
             if (cb == null) return
             if (nonce <= cancelledUpToNonce.get()) {
                 runCatching { cb.onSkipped(nonce, "cancelled") }
@@ -74,10 +90,12 @@ class OfflineRerankService : Service() {
         }
 
         override fun cancelPending(maxNonce: Long) {
+            assertSameUid()
             cancelledUpToNonce.accumulateAndGet(maxNonce) { cur, incoming -> maxOf(cur, incoming) }
         }
 
         override fun releaseModel() {
+            assertSameUid()
             modelLoaded = false
         }
     }

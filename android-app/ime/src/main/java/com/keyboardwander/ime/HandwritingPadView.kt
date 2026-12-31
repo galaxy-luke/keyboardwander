@@ -182,7 +182,18 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
         exMarkBtn = addRightBtn("！", 20f) { listener?.onQuickPunctuation("！") }
         bsBtn = addRightBtn("⌫", 22f, isLast = true) {}
         bsBtn.setOnClickListener(null)
-        bsBtn.setOnTouchListener { _, ev ->
+        bsBtn.contentDescription = AppI18n.t("hw.pad.backspace_cd", "退格")
+        bsBtn.setOnClickListener {
+            val had = inkCanvas.hasStrokes()
+            if (had) {
+                inkCanvas.clearStrokes()
+                listener?.onCanvasCleared()
+                listener?.onBackspaceClick(hadStrokes = true)
+            } else {
+                listener?.onBackspaceClick(hadStrokes = false)
+            }
+        }
+        bsBtn.setOnTouchListener { v, ev ->
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     val had = inkCanvas.hasStrokes()
@@ -198,7 +209,13 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
                     }
                     true
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                MotionEvent.ACTION_UP -> {
+                    bsHeld = false
+                    handler.removeCallbacks(bsRepeater)
+                    v.playSoundEffect(android.view.SoundEffectConstants.CLICK)
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
                     bsHeld = false
                     handler.removeCallbacks(bsRepeater)
                     true
@@ -260,7 +277,9 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
             compactPunctRow.addView(tv, LayoutParams(0, dp(38f), 1f).apply { marginEnd = dp(4f) })
         }
         val compactBs = makeTile("⌫", 20f).apply {
-            setOnTouchListener { _, ev ->
+            contentDescription = AppI18n.t("hw.pad.backspace_cd", "退格")
+            setOnClickListener { listener?.onBackspaceClick(hadStrokes = false) }
+            setOnTouchListener { v, ev ->
                 when (ev.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         bsHeld = true
@@ -269,7 +288,13 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
                         handler.postDelayed(bsRepeater, 340L)
                         true
                     }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    MotionEvent.ACTION_UP -> {
+                        bsHeld = false
+                        handler.removeCallbacks(bsRepeater)
+                        v.playSoundEffect(android.view.SoundEffectConstants.CLICK)
+                        true
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
                         bsHeld = false
                         handler.removeCallbacks(bsRepeater)
                         true
@@ -409,7 +434,7 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
     }
 
     private fun updateRewriteButtonState(hasInk: Boolean) {
-        val radius = palette.keyCornerRadiusDp * density
+        val radius = keyCornerRadiusDp * density
         val bg = topRightBtn.background as? GradientDrawable
         if (hasInk) {
             topRightBtn.setCompoundDrawables(closeIcon, null, null, null)
@@ -490,6 +515,7 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
     fun refreshLocalizedTexts() {
         missingModelBanner.text = AppI18n.t("hw.pad.missing_model", "尚未下載離線繁體中文手寫模型 (~18 MB)\n點此立即前往設定頁下載（下載後永久離線）")
         kbBtn.text = AppI18n.t("hw.pad.keyboard", "鍵盤")
+        bsBtn.contentDescription = AppI18n.t("hw.pad.backspace_cd", "退格")
         expandBtn.contentDescription = AppI18n.t("hw.pad.fullscreen_toggle_cd", "全螢幕書寫切換")
         setSimplifiedMode(simplifiedMode)
         updateRewriteButtonState(hasInk = inkCanvas.hasStrokes())

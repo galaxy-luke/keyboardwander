@@ -33,6 +33,7 @@ internal interface VoiceServiceTransport {
     fun scheduleTimeout(delayMs: Long, runnable: Runnable) {}
     fun cancelTimeout(runnable: Runnable) {}
     fun runIpc(action: () -> Unit) = action()
+    fun runControlIpc(action: () -> Unit) = runIpc(action)
     fun uptimeMs(): Long = SystemClock.elapsedRealtime()
     fun hasEnoughRamForPrewarm(): Boolean = true
     fun shutdown() {}
@@ -47,6 +48,17 @@ internal class AndroidVoiceServiceTransport(private val context: Context) : Voic
         TimeUnit.MILLISECONDS,
         LinkedBlockingQueue(),
         { r -> Thread(r, "fk-ime-voice-ipc").apply { isDaemon = true } },
+        ThreadPoolExecutor.DiscardPolicy(),
+    )
+    // Dedicated control/kill-switch lane so oneway kill/finish/interrupt NEVER head-of-line block
+    // behind a slow synchronous startSession() call (<50ms mic kill-switch invariant).
+    private val controlExecutor = ThreadPoolExecutor(
+        1,
+        1,
+        0L,
+        TimeUnit.MILLISECONDS,
+        LinkedBlockingQueue(),
+        { r -> Thread(r, "fk-ime-voice-ctrl").apply { isDaemon = true } },
         ThreadPoolExecutor.DiscardPolicy(),
     )
 
@@ -87,6 +99,12 @@ internal class AndroidVoiceServiceTransport(private val context: Context) : Voic
         }
     }
 
+    override fun runControlIpc(action: () -> Unit) {
+        if (!controlExecutor.isShutdown) {
+            controlExecutor.execute { action() }
+        }
+    }
+
     override fun uptimeMs(): Long = SystemClock.elapsedRealtime()
 
     override fun hasEnoughRamForPrewarm(): Boolean = runCatching {
@@ -98,6 +116,7 @@ internal class AndroidVoiceServiceTransport(private val context: Context) : Voic
 
     override fun shutdown() {
         ipcExecutor.shutdown()
+        controlExecutor.shutdown()
     }
 }
 
@@ -207,7 +226,7 @@ internal class VoiceSessionController(
                 } else {
                     val oldSvc = voiceService
                     if (oldSvc != null) {
-                        transport.runIpc { runCatching { oldSvc.killAudioSession(stalledNonce, "start_timeout_give_up") } }
+                        transport.runControlIpc { runCatching { oldSvc.killAudioSession(stalledNonce, "start_timeout_give_up") } }
                     }
                     releaseBinding()
                     transitionToPaused(AppI18n.t("voice.err.start_timeout", "語音啟動逾時，請再點一次重試"), resetDebounce = true)
@@ -611,7 +630,7 @@ internal class VoiceSessionController(
             state = VoiceContract.STATE_TRANSCRIBING
             host.onUpdateVoiceBarState(VoiceContract.STATE_TRANSCRIBING)
             if (svc != null && nonceToFinish > 0L) {
-                transport.runIpc { runCatching { svc.finishSession(nonceToFinish) } }
+                transport.runControlIpc { runCatching { svc.finishSession(nonceToFinish) } }
             }
             return
         }
@@ -722,7 +741,7 @@ internal class VoiceSessionController(
             val svc = voiceService
             val nonceToInterrupt = activeNonce
             if (svc != null && nonceToInterrupt > 0L) {
-                transport.runIpc { runCatching { svc.interruptCurrentUtterance(nonceToInterrupt) } }
+                transport.runControlIpc { runCatching { svc.interruptCurrentUtterance(nonceToInterrupt) } }
             }
         }
     }
@@ -738,7 +757,7 @@ internal class VoiceSessionController(
         resetUtteranceTracking()
         lastToggleMs = 0L
         if (svc != null && nonce > 0L) {
-            transport.runIpc { runCatching { svc.killAudioSession(nonce, reason) } }
+            transport.runControlIpc { runCatching { svc.killAudioSession(nonce, reason) } }
         }
         host.onTrimMemoryAfterVoiceStop()
         if (notifyIdleUi) {
@@ -772,7 +791,7 @@ internal class VoiceSessionController(
     private fun rebindForRetry(oldNonce: Long, killOldReason: String? = null) {
         val oldSvc = voiceService
         if (killOldReason != null && oldSvc != null && oldNonce > 0L) {
-            transport.runIpc { runCatching { oldSvc.killAudioSession(oldNonce, killOldReason) } }
+            transport.runControlIpc { runCatching { oldSvc.killAudioSession(oldNonce, killOldReason) } }
         }
         val retryNonce = sessionNonceGen.incrementAndGet()
         rebindAttemptedNonce = retryNonce
@@ -854,8 +873,10 @@ internal class VoiceSessionController(
             }
             host.runOnUiThreadSafe {
                 if (activeNonce != nonce || bindGeneration != gen || voiceService !== svc || state == VoiceContract.STATE_IDLE) {
-                    if (result.getOrDefault(false) && (activeNonce == 0L || activeNonce < nonce)) {
-                        transport.runIpc { runCatching { svc.killAudioSession(nonce, "stale_start_cancelled") } }
+                    if (result.getOrDefault(false) &&
+                        (activeNonce == 0L || activeNonce < nonce || voiceService !== svc || bindGeneration != gen)
+                    ) {
+                        transport.runControlIpc { runCatching { svc.killAudioSession(nonce, "stale_start_cancelled") } }
                     }
                     return@runOnUiThreadSafe
                 }

@@ -751,20 +751,26 @@ class EncryptedVaultSection(
 
         // Clear Learned Frequencies Button
         parent.addView(makeActionButton(AppI18n.t("vault.boost.btn_clear_all", "清除所有自動學習詞頻（保留個人字典）"), accent = false) {
-            AlertDialog.Builder(activity)
-                .setTitle(AppI18n.t("vault.boost.clear_dlg_title", "清除自動學習詞頻？"))
-                .setMessage(AppI18n.t("vault.boost.clear_dlg_msg", "將清除所有已記憶的選字偏好（不會刪除上方手動新增的快捷字典）。"))
-                .setPositiveButton(AppI18n.t("vault.boost.clear_dlg_ok", "確定清除")) { _, _ ->
-                    ioExecutor.execute {
-                        EncryptedUserDb.clearBoosts(activity)
-                        activity.runOnUiThread {
-                            refresh()
-                            Toast.makeText(activity, AppI18n.t("vault.boost.toast_cleared", "已清除自動學習詞頻"), Toast.LENGTH_SHORT).show()
+            SettingsFeedbackGuard.showDialog(activity) {
+                AlertDialog.Builder(activity)
+                    .setTitle(AppI18n.t("vault.boost.clear_dlg_title", "清除自動學習詞頻？"))
+                    .setMessage(AppI18n.t("vault.boost.clear_dlg_msg", "將清除所有已記憶的選字偏好（不會刪除上方手動新增的快捷字典）。"))
+                    .setPositiveButton(AppI18n.t("vault.boost.clear_dlg_ok", "確定清除")) { _, _ ->
+                        ioExecutor.execute {
+                            EncryptedUserDb.clearBoosts(activity)
+                            activity.runOnUiThread {
+                                if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                                refresh()
+                                SettingsFeedbackGuard.showToast(
+                                    activity,
+                                    AppI18n.t("vault.boost.toast_cleared", "已清除自動學習詞頻"),
+                                )
+                            }
                         }
                     }
-                }
-                .setNegativeButton(AppI18n.t("common.cancel", "取消"), null)
-                .show()
+                    .setNegativeButton(AppI18n.t("common.cancel", "取消"), null)
+                    .create()
+            }
         })
 
         // Zero-Account .keyboardwanderbak Backup / Restore Card
@@ -1185,38 +1191,45 @@ class EncryptedVaultSection(
         box.addView(pw1)
         box.addView(pw2)
 
-        AlertDialog.Builder(activity)
-            .setTitle(AppI18n.t("vault.backup.export_title", "匯出 .keyboardwanderbak 加密備份"))
-            .setMessage(AppI18n.t("vault.backup.export_msg", "密碼不會儲存在任何伺服器；若忘記密碼將無法解密還原。"))
-            .setView(box)
-            .setPositiveButton(AppI18n.t("vault.backup.btn_pick_dest", "選擇儲存位置")) { _, _ ->
-                val p1 = pw1.text.toString()
-                val p2 = pw2.text.toString()
-                if (p1.length < 8) {
-                    Toast.makeText(activity, AppI18n.t("vault.backup.toast_pw_short", "備份密碼至少需要 8 個字元"), Toast.LENGTH_SHORT).show()
-                    return@setPositiveButton
+        SettingsFeedbackGuard.showDialog(activity, onDismiss = {
+            pw1.text?.clear()
+            pw2.text?.clear()
+        }) {
+            AlertDialog.Builder(activity)
+                .setTitle(AppI18n.t("vault.backup.export_title", "匯出 .keyboardwanderbak 加密備份"))
+                .setMessage(AppI18n.t("vault.backup.export_msg", "密碼不會儲存在任何伺服器；若忘記密碼將無法解密還原。"))
+                .setView(box)
+                .setPositiveButton(AppI18n.t("vault.backup.btn_pick_dest", "選擇儲存位置")) { _, _ ->
+                    val p1 = pw1.text.toString()
+                    val p2 = pw2.text.toString()
+                    pw1.text?.clear()
+                    pw2.text?.clear()
+                    if (p1.length < 8) {
+                        SettingsFeedbackGuard.showToast(activity, AppI18n.t("vault.backup.toast_pw_short", "備份密碼至少需要 8 個字元"))
+                        return@setPositiveButton
+                    }
+                    if (p1 != p2) {
+                        SettingsFeedbackGuard.showToast(activity, AppI18n.t("vault.backup.toast_pw_mismatch", "兩次輸入的密碼不一致"))
+                        return@setPositiveButton
+                    }
+                    pendingExportPassword = p1
+                    val stamp = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
+                    val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "application/octet-stream"
+                        putExtra(Intent.EXTRA_TITLE, "Keyboard-Wander_Backup_$stamp.keyboardwanderbak")
+                    }
+                    runCatching {
+                        @Suppress("DEPRECATION")
+                        activity.startActivityForResult(intent, REQ_EXPORT_BACKUP)
+                    }.onFailure {
+                        pendingExportPassword = null
+                        SettingsFeedbackGuard.showToast(activity, AppI18n.t("vault.err.no_picker", "無法開啟系統檔案選擇器"))
+                    }
                 }
-                if (p1 != p2) {
-                    Toast.makeText(activity, AppI18n.t("vault.backup.toast_pw_mismatch", "兩次輸入的密碼不一致"), Toast.LENGTH_SHORT).show()
-                    return@setPositiveButton
-                }
-                pendingExportPassword = p1
-                val stamp = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
-                val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "application/octet-stream"
-                    putExtra(Intent.EXTRA_TITLE, "Keyboard-Wander_Backup_$stamp.keyboardwanderbak")
-                }
-                runCatching {
-                    @Suppress("DEPRECATION")
-                    activity.startActivityForResult(intent, REQ_EXPORT_BACKUP)
-                }.onFailure {
-                    pendingExportPassword = null
-                    Toast.makeText(activity, AppI18n.t("vault.err.no_picker", "無法開啟系統檔案選擇器"), Toast.LENGTH_SHORT).show()
-                }
-            }
-            .setNegativeButton(AppI18n.t("common.cancel", "取消"), null)
-            .show()
+                .setNegativeButton(AppI18n.t("common.cancel", "取消"), null)
+                .create()
+        }
     }
 
     private fun launchImportSafPicker() {
@@ -1528,70 +1541,75 @@ class EncryptedVaultSection(
         }
         box.addView(pwEt)
 
-        AlertDialog.Builder(activity)
-            .setTitle(AppI18n.t("vault.backup.import_title", "匯入還原 .keyboardwanderbak 備份"))
-            .setMessage(AppI18n.t("vault.backup.import_msg", "將驗證加密簽章並合併還原設定、學習詞頻、個人字典、釘選剪貼與信箱歷史。"))
-            .setView(box)
-            .setPositiveButton(AppI18n.t("vault.backup.btn_decrypt", "開始解密還原")) { _, _ ->
-                val pw = pwEt.text.toString()
-                if (pw.isEmpty()) {
-                    Toast.makeText(activity, AppI18n.t("vault.backup.toast_enter_pw", "請輸入備份密碼"), Toast.LENGTH_SHORT).show()
-                    return@setPositiveButton
-                }
-                backupStatusTv.text = AppI18n.t("vault.backup.status_decrypting", "正在執行 Argon2id 解密與驗證完整性…")
-                ioExecutor.execute {
-                    val result = runCatching {
-                        val maxBlobBytes = 33 * 1024 * 1024
-                        val blob = activity.contentResolver.openInputStream(uri)?.use { input ->
-                            val out = java.io.ByteArrayOutputStream()
-                            val buf = ByteArray(16 * 1024)
-                            var total = 0
-                            while (true) {
-                                val n = input.read(buf)
-                                if (n <= 0) break
-                                total += n
-                                if (total > maxBlobBytes) {
-                                    throw IllegalStateException(AppI18n.t("vault.backup.err_size", "備份檔超過安全大小上限 (33 MB)"))
+        SettingsFeedbackGuard.showDialog(activity, onDismiss = {
+            pwEt.text?.clear()
+        }) {
+            AlertDialog.Builder(activity)
+                .setTitle(AppI18n.t("vault.backup.import_title", "匯入還原 .keyboardwanderbak 備份"))
+                .setMessage(AppI18n.t("vault.backup.import_msg", "將驗證加密簽章並合併還原設定、學習詞頻、個人字典、釘選剪貼與信箱歷史。"))
+                .setView(box)
+                .setPositiveButton(AppI18n.t("vault.backup.btn_decrypt", "開始解密還原")) { _, _ ->
+                    val pw = pwEt.text.toString()
+                    pwEt.text?.clear()
+                    if (pw.isEmpty()) {
+                        SettingsFeedbackGuard.showToast(activity, AppI18n.t("vault.backup.toast_enter_pw", "請輸入備份密碼"))
+                        return@setPositiveButton
+                    }
+                    backupStatusTv.text = AppI18n.t("vault.backup.status_decrypting", "正在執行 Argon2id 解密與驗證完整性…")
+                    ioExecutor.execute {
+                        val result = runCatching {
+                            val maxBlobBytes = 33 * 1024 * 1024
+                            val blob = activity.contentResolver.openInputStream(uri)?.use { input ->
+                                val out = java.io.ByteArrayOutputStream()
+                                val buf = ByteArray(16 * 1024)
+                                var total = 0
+                                while (true) {
+                                    val n = input.read(buf)
+                                    if (n <= 0) break
+                                    total += n
+                                    if (total > maxBlobBytes) {
+                                        throw IllegalStateException(AppI18n.t("vault.backup.err_size", "備份檔超過安全大小上限 (33 MB)"))
+                                    }
+                                    out.write(buf, 0, n)
                                 }
-                                out.write(buf, 0, n)
+                                out.toByteArray()
+                            } ?: throw IllegalStateException(AppI18n.t("vault.backup.err_read", "無法讀取備份檔"))
+                            val plain = NativeCrypto.decryptBackup(blob, pw)
+                                ?: throw IllegalStateException(AppI18n.t("vault.backup.err_wrong_pw", "密碼錯誤或檔案已損毀／遭竄改"))
+                            val snap = try {
+                                KeyboardWanderBackupCodec.decodeFromUtf8(plain)
+                            } finally {
+                                plain.fill(0)
+                            } ?: throw IllegalStateException(AppI18n.t("vault.backup.err_bad_format", "備份格式不相容"))
+                            val restored = KeyboardWanderBackupCodec.restoreToDevice(activity, snap, replaceExisting = false)
+                            if (!restored) {
+                                throw IllegalStateException(AppI18n.t("vault.backup.err_db_write", "加密個人資料庫寫入失敗（請確認裝置已解鎖）"))
                             }
-                            out.toByteArray()
-                        } ?: throw IllegalStateException(AppI18n.t("vault.backup.err_read", "無法讀取備份檔"))
-                        val plain = NativeCrypto.decryptBackup(blob, pw)
-                            ?: throw IllegalStateException(AppI18n.t("vault.backup.err_wrong_pw", "密碼錯誤或檔案已損毀／遭竄改"))
-                        val snap = try {
-                            KeyboardWanderBackupCodec.decodeFromUtf8(plain)
-                        } finally {
-                            plain.fill(0)
-                        } ?: throw IllegalStateException(AppI18n.t("vault.backup.err_bad_format", "備份格式不相容"))
-                        val restored = KeyboardWanderBackupCodec.restoreToDevice(activity, snap, replaceExisting = false)
-                        if (!restored) {
-                            throw IllegalStateException(AppI18n.t("vault.backup.err_db_write", "加密個人資料庫寫入失敗（請確認裝置已解鎖）"))
+                            AppI18n.tf(
+                                "vault.backup.status_restored",
+                                "還原成功（自造詞 {phrases} 筆 · 詞頻 {boosts} 筆 · 快捷片語 {shortcuts} 筆 · 釘選 {pins} 筆）",
+                                "phrases" to snap.userPhrases.size,
+                                "boosts" to snap.boosts.size,
+                                "shortcuts" to snap.shortcuts.size,
+                                "pins" to snap.pinnedClips.size,
+                            )
                         }
-                        AppI18n.tf(
-                            "vault.backup.status_restored",
-                            "還原成功（自造詞 {phrases} 筆 · 詞頻 {boosts} 筆 · 快捷片語 {shortcuts} 筆 · 釘選 {pins} 筆）",
-                            "phrases" to snap.userPhrases.size,
-                            "boosts" to snap.boosts.size,
-                            "shortcuts" to snap.shortcuts.size,
-                            "pins" to snap.pinnedClips.size,
-                        )
-                    }
-                    activity.runOnUiThread {
-                        if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
-                        val msg = result.getOrElse { e ->
-                            AppI18n.tf("vault.backup.err_restore", "還原失敗：{msg}", "msg" to (e.message ?: ""))
-                        }
-                        backupStatusTv.text = msg
-                        Toast.makeText(activity, msg, Toast.LENGTH_LONG).show()
-                        if (result.isSuccess) {
-                            refresh()
-                            onRestoredCallback()
+                        activity.runOnUiThread {
+                            if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                            val msg = result.getOrElse { e ->
+                                AppI18n.tf("vault.backup.err_restore", "還原失敗：{msg}", "msg" to (e.message ?: ""))
+                            }
+                            backupStatusTv.text = msg
+                            SettingsFeedbackGuard.showToast(activity, msg, Toast.LENGTH_LONG)
+                            if (result.isSuccess) {
+                                refresh()
+                                onRestoredCallback()
+                            }
                         }
                     }
                 }
-            }
-            .setNegativeButton(AppI18n.t("common.cancel", "取消"), null)
-            .show()
+                .setNegativeButton(AppI18n.t("common.cancel", "取消"), null)
+                .create()
+        }
     }
 }

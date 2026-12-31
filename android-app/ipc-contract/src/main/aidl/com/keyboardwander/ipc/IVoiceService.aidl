@@ -25,14 +25,14 @@ interface IVoiceService {
 
     // User manually intervened (typed a key / tapped candidate) while listening:
     // cleanly resets current utterance buffer without stopping continuous listening.
-    void interruptCurrentUtterance(long sessionNonce);
+    oneway void interruptCurrentUtterance(long sessionNonce);
 
     // Gracefully finishes current utterance and pauses mic.
-    void finishSession(long sessionNonce);
+    oneway void finishSession(long sessionNonce);
 
     // Hard kill-switch (password box entered / user closed voice bar):
     // immediately stops AudioRecord + AudioEffects, wipes native PCM, drops foreground notification (<50ms).
-    void killAudioSession(long sessionNonce, String reason);
+    oneway void killAudioSession(long sessionNonce, String reason);
 
     // Returns zero-PII diagnostic counters JSON.
     String getStatusJson();

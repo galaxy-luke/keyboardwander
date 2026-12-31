@@ -130,6 +130,7 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
 
         waveButton = VoiceWaveCapsuleView(context).apply {
             isSoundEffectsEnabled = false
+            contentDescription = AppI18n.t("tb.voice_cd", "離線語音")
             setOnClickListener { listener?.onMicCircleClick() }
         }
 
@@ -216,6 +217,11 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
         backBtn.contentDescription = AppI18n.t("vbar.close_cd", "結束語音")
         enginePill.contentDescription = AppI18n.t("vbar.switch_cd", "切換語音引擎")
         settingsBtn.contentDescription = AppI18n.t("vbar.settings_cd", "鍵盤漫遊 語音設定")
+        waveButton.contentDescription = if (currentState == VoiceContract.STATE_LISTENING || currentState == VoiceContract.STATE_LOADING) {
+            AppI18n.t("vbar.close_cd", "結束語音")
+        } else {
+            AppI18n.t("tb.voice_cd", "離線語音")
+        }
         refreshEnginePillStyle()
         if (currentState != VoiceContract.STATE_IDLE || !lastCustomMessage.isNullOrEmpty()) {
             updateState(currentState, lastCustomMessage)
@@ -242,6 +248,11 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
     fun updateState(state: Int, customMessage: String? = null) {
         currentState = state
         lastCustomMessage = customMessage
+        waveButton.contentDescription = if (state == VoiceContract.STATE_LISTENING || state == VoiceContract.STATE_LOADING) {
+            AppI18n.t("vbar.close_cd", "結束語音")
+        } else {
+            AppI18n.t("tb.voice_cd", "離線語音")
+        }
         if (state == VoiceContract.STATE_IDLE && customMessage.isNullOrEmpty()) {
             confirmFlashText = null
             confirmFlashUntilMs = 0L

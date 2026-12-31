@@ -53,13 +53,13 @@ class SymSpellMmapEngine {
     if (!validateFkDictHeader(mapped.bytes(), mapped.length(), kFkDictKindSymSpellEn, &hdr)) {
       return false;
     }
-    uint64_t t0_end = static_cast<uint64_t>(hdr->table0_offset) +
-                      static_cast<uint64_t>(hdr->table0_count) * sizeof(WordEntry);
-    uint64_t t1_end = static_cast<uint64_t>(hdr->table1_offset) +
-                      static_cast<uint64_t>(hdr->table1_count) * sizeof(HashEntry);
-    uint64_t t2_end = static_cast<uint64_t>(hdr->table2_offset) +
-                      static_cast<uint64_t>(hdr->table2_count) * sizeof(uint32_t);
-    if (t0_end > mapped.length() || t1_end > mapped.length() || t2_end > mapped.length()) {
+    if (hdr->table0_offset > mapped.length() || hdr->table1_offset > mapped.length() ||
+        hdr->table2_offset > mapped.length()) {
+      return false;
+    }
+    if (hdr->table0_count > (mapped.length() - hdr->table0_offset) / sizeof(WordEntry) ||
+        hdr->table1_count > (mapped.length() - hdr->table1_offset) / sizeof(HashEntry) ||
+        hdr->table2_count > (mapped.length() - hdr->table2_offset) / sizeof(uint32_t)) {
       return false;
     }
     mapped_ = std::move(mapped);

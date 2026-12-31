@@ -99,6 +99,12 @@ std::string jStringToUtf8(JNIEnv* env, jstring jstr) {
   return out;
 }
 
+bool jStringToUtf8NoNul(JNIEnv* env, jstring jstr, std::string& out) {
+  if (!jstr) return false;
+  out = jStringToUtf8(env, jstr);
+  return out.find('\0') == std::string::npos;
+}
+
 bool setStringElement(JNIEnv* env, jobjectArray arr, jsize idx, const char* s, size_t len) {
   jstring js = utf8ToJString(env, s, len);
   if (!js || env->ExceptionCheck()) {
@@ -200,7 +206,10 @@ Java_com_keyboardwander_coreffi_NativeCoreEngine_nativeCreateFromFds(
   if (enFd < 0 || enOff < 0 || enLen <= 0) return 0L;
   const bool hasAssoc = (assocFd >= 0 && assocOff >= 0 && assocLen > 0);
 
-  std::string opencc_dir_str = jOpenccDir ? jStringToUtf8(env, jOpenccDir) : std::string();
+  std::string opencc_dir_str;
+  if (jOpenccDir && !jStringToUtf8NoNul(env, jOpenccDir, opencc_dir_str)) {
+    return 0L;
+  }
 
   fk_config_t cfg{};
   cfg.struct_size = sizeof(fk_config_t);
@@ -525,14 +534,32 @@ Java_com_keyboardwander_coreffi_NativeCoreEngine_nativeImportUserBoostBatch(
   for (jsize i = 0; i < n; ++i) {
     if (counts[i] <= 0) continue;
     auto jNs = static_cast<jstring>(env->GetObjectArrayElement(jNsArr, i));
+    if (env->ExceptionCheck()) {
+      env->ExceptionClear();
+      break;
+    }
     auto jKey = static_cast<jstring>(env->GetObjectArrayElement(jKeyArr, i));
+    if (env->ExceptionCheck()) {
+      if (jNs) env->DeleteLocalRef(jNs);
+      env->ExceptionClear();
+      break;
+    }
     auto jPhrase = static_cast<jstring>(env->GetObjectArrayElement(jPhraseArr, i));
+    if (env->ExceptionCheck()) {
+      if (jNs) env->DeleteLocalRef(jNs);
+      if (jKey) env->DeleteLocalRef(jKey);
+      env->ExceptionClear();
+      break;
+    }
     if (jNs && jKey && jPhrase) {
       std::string ns = jStringToUtf8(env, jNs);
       std::string key = jStringToUtf8(env, jKey);
       std::string phrase = jStringToUtf8(env, jPhrase);
-      fk_engine_import_user_boost(eng, ns.c_str(), key.c_str(), phrase.c_str(),
-                                  static_cast<uint32_t>(counts[i]));
+      if (ns.find('\0') == std::string::npos && key.find('\0') == std::string::npos &&
+          phrase.find('\0') == std::string::npos) {
+        fk_engine_import_user_boost(eng, ns.c_str(), key.c_str(), phrase.c_str(),
+                                    static_cast<uint32_t>(counts[i]));
+      }
     }
     if (jNs) env->DeleteLocalRef(jNs);
     if (jKey) env->DeleteLocalRef(jKey);
@@ -637,8 +664,11 @@ Java_com_keyboardwander_coreffi_NativeCoreEngine_nativeMountPackPath(
     JNIEnv* env, jclass /*clazz*/, jlong handle, jstring jPackId, jstring jPath,
     jint priority, jint weightX100) {
   if (handle == 0L || !jPackId || !jPath) return FK_ERR_INVALID_ARG;
-  std::string packId = jStringToUtf8(env, jPackId);
-  std::string path = jStringToUtf8(env, jPath);
+  std::string packId;
+  std::string path;
+  if (!jStringToUtf8NoNul(env, jPackId, packId) || !jStringToUtf8NoNul(env, jPath, path)) {
+    return FK_ERR_INVALID_ARG;
+  }
   fk_asset_ref_t ref{path.c_str(), -1, 0, 0};
   return static_cast<jint>(fk_engine_mount_pack(
       reinterpret_cast<fk_engine_t*>(handle), packId.c_str(), &ref, priority, weightX100));
@@ -648,7 +678,8 @@ JNIEXPORT jint JNICALL
 Java_com_keyboardwander_coreffi_NativeCoreEngine_nativeUnmountPack(
     JNIEnv* env, jclass /*clazz*/, jlong handle, jstring jPackId) {
   if (handle == 0L || !jPackId) return FK_ERR_INVALID_ARG;
-  std::string packId = jStringToUtf8(env, jPackId);
+  std::string packId;
+  if (!jStringToUtf8NoNul(env, jPackId, packId)) return FK_ERR_INVALID_ARG;
   return static_cast<jint>(fk_engine_unmount_pack(
       reinterpret_cast<fk_engine_t*>(handle), packId.c_str()));
 }
@@ -657,7 +688,8 @@ JNIEXPORT jint JNICALL
 Java_com_keyboardwander_coreffi_NativeCoreEngine_nativeApplyDictPatchPath(
     JNIEnv* env, jclass /*clazz*/, jlong handle, jstring jPath) {
   if (handle == 0L || !jPath) return FK_ERR_INVALID_ARG;
-  std::string path = jStringToUtf8(env, jPath);
+  std::string path;
+  if (!jStringToUtf8NoNul(env, jPath, path)) return FK_ERR_INVALID_ARG;
   fk_asset_ref_t ref{path.c_str(), -1, 0, 0};
   return static_cast<jint>(fk_engine_apply_dictpatch(
       reinterpret_cast<fk_engine_t*>(handle), &ref));
@@ -682,7 +714,8 @@ JNIEXPORT jint JNICALL
 Java_com_keyboardwander_coreffi_NativeCoreEngine_nativeLoadNgramTablePath(
     JNIEnv* env, jclass /*clazz*/, jlong handle, jstring jPath) {
   if (handle == 0L || !jPath) return FK_ERR_INVALID_ARG;
-  std::string path = jStringToUtf8(env, jPath);
+  std::string path;
+  if (!jStringToUtf8NoNul(env, jPath, path)) return FK_ERR_INVALID_ARG;
   fk_asset_ref_t ref{path.c_str(), -1, 0, 0};
   return static_cast<jint>(fk_engine_load_ngram_table(
       reinterpret_cast<fk_engine_t*>(handle), &ref));
@@ -707,8 +740,9 @@ Java_com_keyboardwander_coreffi_NativeCrypto_nativeEncryptBackup(JNIEnv* env, jc
     return nullptr;
   }
 
+  std::vector<uint8_t> plain;
   try {
-    std::vector<uint8_t> plain(static_cast<size_t>(plainLen));
+    plain.resize(static_cast<size_t>(plainLen));
     if (plainLen > 0) {
       env->GetByteArrayRegion(jPlain, 0, plainLen, reinterpret_cast<jbyte*>(plain.data()));
       if (env->ExceptionCheck()) {
@@ -730,6 +764,7 @@ Java_com_keyboardwander_coreffi_NativeCrypto_nativeEncryptBackup(JNIEnv* env, jc
     env->SetByteArrayRegion(res, 0, static_cast<jsize>(outLen), reinterpret_cast<const jbyte*>(out.data()));
     return res;
   } catch (...) {
+    if (!plain.empty()) fk_secure_zero(plain.data(), plain.size());
     fk_secure_zero(pass.data(), pass.size());
     return nullptr;
   }
@@ -837,8 +872,8 @@ JNIEXPORT jstring JNICALL
 Java_com_keyboardwander_coreffi_NativeCrypto_nativeBlake3File512(JNIEnv* env, jclass /*clazz*/,
                                                           jstring jPath) {
   if (!jPath) return nullptr;
-  std::string path = jStringToUtf8(env, jPath);
-  if (path.empty()) return nullptr;
+  std::string path;
+  if (!jStringToUtf8NoNul(env, jPath, path) || path.empty()) return nullptr;
   uint8_t digest[64];
   if (fk_blake3_512_file(path.c_str(), digest) != FK_OK) return nullptr;
   return bytes64ToHexJString(env, digest);
@@ -848,8 +883,8 @@ JNIEXPORT jstring JNICALL
 Java_com_keyboardwander_coreffi_NativeCrypto_nativeSha512File(JNIEnv* env, jclass /*clazz*/,
                                                        jstring jPath) {
   if (!jPath) return nullptr;
-  std::string path = jStringToUtf8(env, jPath);
-  if (path.empty()) return nullptr;
+  std::string path;
+  if (!jStringToUtf8NoNul(env, jPath, path) || path.empty()) return nullptr;
   uint8_t digest[64];
   if (fk_sha512_file(path.c_str(), digest) != FK_OK) return nullptr;
   return bytes64ToHexJString(env, digest);

@@ -18,6 +18,11 @@ class EuropeanLayoutsTest {
         val period = off.last().first { it.literal == "." }
         assertTrue("¿" in period.longPressOptions && "¡" in period.longPressOptions)
         assertEquals("¿", period.subLabel)
+        assertEquals("¿", period.flickDownLiteral)
+        val aKey = off.flatten().first { it.label == "a" }
+        assertEquals("á", aKey.subLabel)
+        assertEquals("á", aKey.flickUpLiteral)
+        assertEquals("á", aKey.flickDownLiteral)
         val upper = EuropeanLayouts.buildSpanishRows(ExtLayoutRequest(ExtShiftState.SINGLE, withNumberRow = true))
         assertEquals(5, upper.size)
         assertTrue("Ñ" in labelsOf(upper))

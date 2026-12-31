@@ -9,6 +9,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.View
+import android.view.WindowManager
 import android.widget.Toast
 import java.lang.ref.WeakReference
 
@@ -221,6 +222,13 @@ internal object SettingsFeedbackGuard {
         if (showing) return null
         if (!bypassCooldown && !throttle.shouldShowDialog(false, now)) return null
         val dialog = builder()
+        dialog.window?.let { w ->
+            w.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                runCatching { w.setHideOverlayWindows(true) }
+            }
+            w.decorView.filterTouchesWhenObscured = true
+        }
         val ownerId = System.identityHashCode(activity)
         dialog.setOnDismissListener {
             throttle.recordDialogDismissed(SystemClock.uptimeMillis())

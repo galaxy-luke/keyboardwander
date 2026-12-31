@@ -13,8 +13,14 @@ object NativePcmWipe {
     }.getOrDefault(false)
 
     fun scrub(directBuffer: ByteBuffer, bytesUsed: Int) {
-        if (loaded && directBuffer.isDirect && bytesUsed > 0) {
-            nativeScrubDirectBuffer(directBuffer, bytesUsed)
+        if (bytesUsed <= 0) return
+        val n = bytesUsed.coerceAtMost(directBuffer.capacity())
+        if (loaded && directBuffer.isDirect) {
+            nativeScrubDirectBuffer(directBuffer, n)
+        } else if (!directBuffer.isReadOnly) {
+            for (i in 0 until n) {
+                directBuffer.put(i, 0)
+            }
         }
     }
 

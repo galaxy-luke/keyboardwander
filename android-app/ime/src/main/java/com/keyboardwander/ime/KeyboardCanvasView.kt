@@ -8,12 +8,17 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityManager
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityNodeProvider
 import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.DevTouchLabContract
 import com.keyboardwander.ipc.KeyboardWanderPrefs
@@ -305,7 +310,6 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 if (prefs.hapticEnabled) {
                     performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                 }
-                listener?.onLangPickerLongPressOpen()
                 invalidate()
             } else if (lpAction != null) {
                 longPressFired = true
@@ -547,14 +551,14 @@ class KeyboardCanvasView(context: Context) : View(context) {
             flickHudBorderPaint.color = if (warmSurface) 0xFFD6CEC2.toInt() else 0xFFCBD5E1.toInt()
             flickHudShadowPaint.color = Color.argb(175, 0, 0, 0)
             colFlickHudFg = 0xFF141820.toInt()
-            flickHudSelectedPaint.color = if (isBlueAccent) 0xFF16A34A.toInt() else 0xFF2563EB.toInt()
+            flickHudSelectedPaint.color = if (isBlueAccent) 0xFF15803D.toInt() else 0xFF2563EB.toInt()
             colFlickHudSelectedFg = Color.WHITE
         } else {
             flickHudBgPaint.color = if (warmSurface) 0xFF262320.toInt() else 0xFF1E242E.toInt()
             flickHudBorderPaint.color = if (warmSurface) 0xFF443F39.toInt() else 0xFF334155.toInt()
             flickHudShadowPaint.color = Color.argb(95, 0, 0, 0)
             colFlickHudFg = Color.WHITE
-            flickHudSelectedPaint.color = if (isBlueAccent) 0xFF16A34A.toInt() else 0xFF2563EB.toInt()
+            flickHudSelectedPaint.color = if (isBlueAccent) 0xFF15803D.toInt() else 0xFF2563EB.toInt()
             colFlickHudSelectedFg = Color.WHITE
         }
         bottomRightHintPaint.color = newPalette.keyEnHintText
@@ -910,6 +914,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
             glideLetterRight = w.coerceAtLeast(1f)
             glideLetterBottom = h.coerceAtLeast(1f)
         }
+        notifyAccessibilityTreeChanged()
     }
 
     fun setDevTouchLabActive(active: Boolean, forceSnapshot: Boolean = false) {
@@ -1878,15 +1883,15 @@ class KeyboardCanvasView(context: Context) : View(context) {
 
         when (action) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
-                // Ignore accidental second finger while in active swipe-delete, space-slide, trackpad, quick-flick, or long-press popup mode
+                // Ignore accidental second finger while in active swipe-delete, space-slide, trackpad, quick-flick, glide, or long-press popup mode
                 if (action == MotionEvent.ACTION_POINTER_DOWN &&
-                    (backspaceSwipeActive || trackpadModeActive || spaceSlideActive || quickFlickActive || groupPickActive || longPressPopupActive || langCapsuleActive)
+                    (backspaceSwipeActive || trackpadModeActive || spaceSlideActive || quickFlickActive || groupPickActive || longPressPopupActive || langCapsuleActive || glideActive)
                 ) {
                     return true
                 }
                 if (activePointerId != MotionEvent.INVALID_POINTER_ID && pressedBox != null &&
                     !spaceSlideActive && !trackpadModeActive && !backspaceSwipeActive &&
-                    !quickFlickActive && !groupPickActive && !longPressPopupActive && !langCapsuleActive && !repeatFired && !longPressFired
+                    !quickFlickActive && !groupPickActive && !longPressPopupActive && !langCapsuleActive && !glideActive && !repeatFired && !longPressFired
                 ) {
                     val prev = pressedBox!!
                     if (flickLeftActive && prev.spec.flickLeftLiteral.isNotEmpty()) {
@@ -2156,7 +2161,8 @@ class KeyboardCanvasView(context: Context) : View(context) {
 
                 // Finger-held 5-language quick capsule above bottom-left toggle key.
                 if (langCapsuleActive && quickLangCapsuleEntries.isNotEmpty()) {
-                    val inBandY = curY in (langCapsuleRect.top - 28f * density)..(langCapsuleRect.bottom + 4f * density)
+                    val bandBottom = maxOf(langCapsuleRect.bottom + 4f * density, box.rect.top + 4f * density)
+                    val inBandY = curY in (langCapsuleRect.top - 28f * density)..bandBottom
                     val inBandX = curX in (langCapsuleRect.left - 12f * density)..(langCapsuleRect.right + 12f * density)
                     val nextIdx = if (inBandY && inBandX && langCapsuleCellW > 0f) {
                         ((curX - (langCapsuleRect.left + langCapsulePad)) / langCapsuleCellW)
@@ -2226,6 +2232,34 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 val canFlickDownLiteral = prefs.flickDownSymbols &&
                     (box.spec.action == KeyAction.CHAR || box.spec.action == KeyAction.LITERAL_TEXT) &&
                     box.spec.flickLiteral.isNotEmpty()
+
+                // Escape vertical flick lock into Glide Typing when user clearly continues gliding
+                // across the keyboard horizontally (e.g. vertical-start English words: "just", "in", "my", "on", "this").
+                if (glideEligibleDown && !longPressFired && (flickUpActive || flickDownActive)) {
+                    val dxAbs = abs(curX - downX)
+                    val keyW = box.rect.width().coerceAtLeast(24f * density)
+                    val hoveredNow = findKeyAt(curX, curY)
+                    val escapedHorizontally = dxAbs >= keyW * 0.85f ||
+                        (hoveredNow != null && hoveredNow !== box && dxAbs >= keyW * 0.55f && hypot(curX - downX, curY - downY) >= keyW * 1.15f)
+                    if (escapedHorizontally) {
+                        flickUpActive = false
+                        flickDownActive = false
+                        handler.removeCallbacks(longPressRunnable)
+                        glideActive = true
+                        if (glideCount <= 0) {
+                            glidePtsX[0] = downX
+                            glidePtsY[0] = downY
+                            glideCount = 1
+                        }
+                        if (glideCount < maxGlidePoints) {
+                            glidePtsX[glideCount] = curX
+                            glidePtsY[glideCount] = curY
+                            glideCount++
+                        }
+                        postInvalidateOnAnimation()
+                        return true
+                    }
+                }
 
                 // Offline QWERTY / Zhuyin Glide typing detection (3 sensitivity levels; ignores pure vertical flicks)
                 if (glideEligibleDown && !longPressFired && !flickDownActive && !flickUpActive) {
@@ -2374,6 +2408,8 @@ class KeyboardCanvasView(context: Context) : View(context) {
                     cancelActiveGestures(notifyCancel = false)
                     if (chosenId != null) {
                         listener?.onQuickLangCapsulePick(chosenId)
+                    } else {
+                        listener?.onLangPickerLongPressOpen()
                     }
                     invalidate()
                     return true
@@ -2442,12 +2478,14 @@ class KeyboardCanvasView(context: Context) : View(context) {
         if (visibility != View.VISIBLE) {
             cancelActiveGestures(notifyCancel = true)
             dismissSpacePixel()
+            clearAccessibilityVirtualState()
         }
     }
 
     override fun onDetachedFromWindow() {
         cancelActiveGestures(notifyCancel = true)
         dismissSpacePixel()
+        clearAccessibilityVirtualState()
         super.onDetachedFromWindow()
     }
 
@@ -2527,5 +2565,212 @@ class KeyboardCanvasView(context: Context) : View(context) {
     fun releaseResources() {
         cancelActiveGestures(notifyCancel = false)
         feedbackHelper.shutdown()
+    }
+
+    // -------------------------------------------------------------------------
+    // TalkBack / Switch Access virtual key tree (pure Android SDK, 0 deps, lazy)
+    // Only invoked when an AccessibilityService (e.g. TalkBack) is actively running.
+    // -------------------------------------------------------------------------
+    private var hoveredVirtualKeyId: Int = View.NO_ID
+    private var focusedVirtualKeyId: Int = View.NO_ID
+    private var a11yProvider: AccessibilityNodeProvider? = null
+
+    private fun keyContentDescription(spec: KeySpec): String = when (spec.action) {
+        KeyAction.BACKSPACE -> AppI18n.t("hw.pad.backspace_cd", "退格")
+        KeyAction.SPACE -> spec.label.ifBlank { "Space" }
+        KeyAction.ENTER -> enterLabel.ifBlank { spec.label.ifBlank { "Enter" } }
+        KeyAction.MODE_IME_SWITCH -> AppI18n.t("kb.key.globe_cd", "切換輸入法")
+        KeyAction.SHIFT -> when (shiftState) {
+            ShiftState.CAPS_LOCK -> "Caps Lock"
+            ShiftState.SINGLE -> "Shift"
+            ShiftState.OFF -> "Shift"
+        }
+        else -> spec.label.ifBlank { spec.subLabel.ifBlank { spec.action.name } }
+    }
+
+    private fun clearAccessibilityVirtualState() {
+        val prevFocused = focusedVirtualKeyId
+        focusedVirtualKeyId = View.NO_ID
+        hoveredVirtualKeyId = View.NO_ID
+        if (prevFocused != View.NO_ID) {
+            sendVirtualKeyEvent(prevFocused, AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED)
+        }
+    }
+
+    private fun notifyAccessibilityTreeChanged() {
+        clearAccessibilityVirtualState()
+        val am = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager ?: return
+        if (!am.isEnabled) return
+        val parentView = parent ?: return
+        @Suppress("DEPRECATION")
+        val ev = AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
+        ev.packageName = context.packageName
+        ev.className = "android.inputmethodservice.KeyboardView"
+        ev.contentChangeTypes = AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE
+        ev.setSource(this)
+        parentView.requestSendAccessibilityEvent(this, ev)
+    }
+
+    override fun getAccessibilityNodeProvider(): AccessibilityNodeProvider {
+        return a11yProvider ?: object : AccessibilityNodeProvider() {
+            override fun createAccessibilityNodeInfo(virtualViewId: Int): AccessibilityNodeInfo? {
+                if (virtualViewId == HOST_VIEW_ID) {
+                    @Suppress("DEPRECATION")
+                    val info = AccessibilityNodeInfo.obtain(this@KeyboardCanvasView)
+                    onInitializeAccessibilityNodeInfo(info)
+                    info.className = "android.inputmethodservice.KeyboardView"
+                    for (i in keyBoxes.indices) {
+                        info.addChild(this@KeyboardCanvasView, i)
+                    }
+                    return info
+                }
+                val box = keyBoxes.getOrNull(virtualViewId) ?: return null
+                @Suppress("DEPRECATION")
+                val info = AccessibilityNodeInfo.obtain(this@KeyboardCanvasView, virtualViewId)
+                info.packageName = context.packageName
+                info.className = "android.widget.Button"
+                info.setParent(this@KeyboardCanvasView)
+                val desc = keyContentDescription(box.spec)
+                info.text = desc
+                info.contentDescription = desc
+                info.isEnabled = true
+                info.isClickable = true
+                info.isLongClickable = box.spec.longPressAction != null ||
+                    box.spec.longPressOptions.isNotEmpty() ||
+                    box.spec.longPressFallback.isNotEmpty() ||
+                    box.spec.flickLiteral.isNotEmpty()
+                info.isFocusable = true
+                info.isVisibleToUser = isShown
+                val localRect = Rect(
+                    box.rect.left.toInt(),
+                    box.rect.top.toInt(),
+                    box.rect.right.toInt(),
+                    box.rect.bottom.toInt(),
+                )
+                @Suppress("DEPRECATION")
+                info.setBoundsInParent(localRect)
+                val loc = IntArray(2)
+                getLocationOnScreen(loc)
+                val screenRect = Rect(localRect).apply { offset(loc[0], loc[1]) }
+                info.setBoundsInScreen(screenRect)
+                info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK)
+                if (info.isLongClickable) {
+                    info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_LONG_CLICK)
+                }
+                if (focusedVirtualKeyId == virtualViewId) {
+                    info.isAccessibilityFocused = true
+                    info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLEAR_ACCESSIBILITY_FOCUS)
+                } else {
+                    info.isAccessibilityFocused = false
+                    info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_ACCESSIBILITY_FOCUS)
+                }
+                return info
+            }
+
+            override fun performAction(virtualViewId: Int, action: Int, arguments: Bundle?): Boolean {
+                if (virtualViewId == HOST_VIEW_ID) {
+                    return performAccessibilityAction(action, arguments)
+                }
+                val box = keyBoxes.getOrNull(virtualViewId) ?: return false
+                return when (action) {
+                    AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS -> {
+                        val prevFocused = focusedVirtualKeyId
+                        if (prevFocused != View.NO_ID && prevFocused != virtualViewId) {
+                            sendVirtualKeyEvent(prevFocused, AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED)
+                        }
+                        focusedVirtualKeyId = virtualViewId
+                        sendVirtualKeyEvent(virtualViewId, AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED)
+                        true
+                    }
+                    AccessibilityNodeInfo.ACTION_CLEAR_ACCESSIBILITY_FOCUS -> {
+                        if (focusedVirtualKeyId == virtualViewId) focusedVirtualKeyId = View.NO_ID
+                        sendVirtualKeyEvent(virtualViewId, AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED)
+                        true
+                    }
+                    AccessibilityNodeInfo.ACTION_CLICK -> {
+                        val cx = box.rect.centerX()
+                        val cy = box.rect.centerY()
+                        val nx = if (width > 0) (cx / width).coerceIn(0f, 1f) else 0.5f
+                        val ny = if (height > 0) (cy / height).coerceIn(0f, 1f) else 0.5f
+                        feedbackHelper.triggerKeyFeedback(
+                            this@KeyboardCanvasView,
+                            prefs,
+                            box.spec.action,
+                            suppressSound = suppressKeySound,
+                        )
+                        listener?.onKeyTap(box.spec, nx, ny, SystemClock.uptimeMillis())
+                        sendVirtualKeyEvent(virtualViewId, AccessibilityEvent.TYPE_VIEW_CLICKED)
+                        true
+                    }
+                    AccessibilityNodeInfo.ACTION_LONG_CLICK -> {
+                        val lpAction = box.spec.longPressAction
+                        val lpOpts = box.spec.longPressOptions
+                        val lpFallback = box.spec.longPressFallback.ifEmpty { box.spec.flickLiteral }
+                        when {
+                            lpAction != null -> listener?.onLongPressAction(lpAction)
+                            lpOpts.isNotEmpty() -> {
+                                val defIdx = box.spec.longPressDefaultIndex.coerceIn(0, lpOpts.lastIndex)
+                                listener?.onSecondarySymbol(lpOpts[defIdx])
+                            }
+                            lpFallback.isNotEmpty() -> listener?.onSecondarySymbol(lpFallback)
+                            else -> return false
+                        }
+                        sendVirtualKeyEvent(virtualViewId, AccessibilityEvent.TYPE_VIEW_LONG_CLICKED)
+                        true
+                    }
+                    else -> false
+                }
+            }
+        }.also { a11yProvider = it }
+    }
+
+    private fun sendVirtualKeyEvent(virtualViewId: Int, eventType: Int) {
+        val am = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager ?: return
+        if (!am.isEnabled) return
+        val parentView = parent ?: return
+        @Suppress("DEPRECATION")
+        val ev = AccessibilityEvent.obtain(eventType)
+        ev.packageName = context.packageName
+        ev.className = "android.widget.Button"
+        ev.setSource(this, virtualViewId)
+        keyBoxes.getOrNull(virtualViewId)?.let {
+            val desc = keyContentDescription(it.spec)
+            ev.text.add(desc)
+            ev.contentDescription = desc
+        }
+        parentView.requestSendAccessibilityEvent(this, ev)
+    }
+
+    override fun dispatchHoverEvent(event: MotionEvent): Boolean {
+        val am = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
+        if (am != null && am.isTouchExplorationEnabled) {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> {
+                    val found = findKeyAt(event.x, event.y)
+                    val idx = if (found != null) keyBoxes.indexOf(found) else -1
+                    val nextId = if (idx >= 0) idx else View.NO_ID
+                    if (nextId != hoveredVirtualKeyId) {
+                        val prevId = hoveredVirtualKeyId
+                        hoveredVirtualKeyId = nextId
+                        if (prevId != View.NO_ID) {
+                            sendVirtualKeyEvent(prevId, AccessibilityEvent.TYPE_VIEW_HOVER_EXIT)
+                        }
+                        if (nextId != View.NO_ID) {
+                            sendVirtualKeyEvent(nextId, AccessibilityEvent.TYPE_VIEW_HOVER_ENTER)
+                        }
+                    }
+                    return true
+                }
+                MotionEvent.ACTION_HOVER_EXIT -> {
+                    val prevId = hoveredVirtualKeyId
+                    hoveredVirtualKeyId = View.NO_ID
+                    if (prevId != View.NO_ID) {
+                        sendVirtualKeyEvent(prevId, AccessibilityEvent.TYPE_VIEW_HOVER_EXIT)
+                    }
+                    return true
+                }
+            }
+        }
+        return super.dispatchHoverEvent(event)
     }
 }

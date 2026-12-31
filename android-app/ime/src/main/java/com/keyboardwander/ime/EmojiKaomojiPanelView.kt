@@ -238,12 +238,14 @@ class EmojiKaomojiPanelView(context: Context) : LinearLayout(context) {
         }
         deleteBtn = TextView(context).apply {
             text = "⌫"
+            contentDescription = AppI18n.t("hw.pad.backspace_cd", "退格")
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(18f), dp(5f), dp(18f), dp(5f))
             background = GradientDrawable().apply { cornerRadius = dp(8f).toFloat() }
-            setOnTouchListener { _, ev ->
+            setOnClickListener { onBackspace?.invoke() }
+            setOnTouchListener { v, ev ->
                 when (ev.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         onBackspace?.invoke()
@@ -251,7 +253,12 @@ class EmojiKaomojiPanelView(context: Context) : LinearLayout(context) {
                         postDelayed(repeatDeleteRunnable, 360L)
                         true
                     }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    MotionEvent.ACTION_UP -> {
+                        removeCallbacks(repeatDeleteRunnable)
+                        v.playSoundEffect(android.view.SoundEffectConstants.CLICK)
+                        true
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
                         removeCallbacks(repeatDeleteRunnable)
                         true
                     }

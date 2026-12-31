@@ -693,7 +693,7 @@ object VoiceModelDownloader {
             while (true) {
                 if (cancelFlag.get()) throw CancelledException()
                 val u = URL(currentUrl)
-                if (!u.protocol.equals("https", ignoreCase = true)) {
+                if (!isAllowedVoiceDownloadUrl(u)) {
                     throw SecurityException(
                         AppI18n.tf("voice.dl.err_https_only", "拒絕非 HTTPS 不安全連線：{url}", "url" to currentUrl),
                     )
@@ -717,11 +717,11 @@ object VoiceModelDownloader {
                         ?: throw IllegalStateException(AppI18n.t("voice.dl.err_redirect_missing", "伺服器重導向缺少目標位址"))
                     c.disconnect()
                     if (++redirects > 6) throw IllegalStateException(AppI18n.t("voice.dl.err_redirect_limit", "重導向次數過多"))
-                    val resolved = URL(u, loc).toString()
-                    if (!resolved.startsWith("https://", ignoreCase = true)) {
+                    val resolvedUrl = URL(u, loc)
+                    if (!isAllowedVoiceDownloadUrl(resolvedUrl)) {
                         throw SecurityException(AppI18n.t("voice.dl.err_redirect_downgrade", "拒絕降級為非 HTTPS 連線"))
                     }
-                    currentUrl = resolved
+                    currentUrl = resolvedUrl.toString()
                     continue
                 }
                 if (code == HttpURLConnection.HTTP_PARTIAL && existingBytes > 0L) {
@@ -792,6 +792,25 @@ object VoiceModelDownloader {
             }
             conn?.disconnect()
         }
+    }
+
+    /**
+     * Strict HTTPS + host allowlist enforced on both the initial URL and every HTTP redirect target
+     * so a compromised redirect can never pivot the downloader to arbitrary hosts or RFC1918 targets.
+     */
+    internal fun isAllowedVoiceDownloadUrl(u: URL): Boolean {
+        if (!u.protocol.equals("https", ignoreCase = true)) return false
+        if (u.userInfo != null) return false
+        if (u.port != -1 && u.port != 443) return false
+        val host = u.host.trim().lowercase()
+        if (host.isEmpty()) return false
+        return host == "huggingface.co" ||
+            host.endsWith(".huggingface.co") ||
+            host == "hf.co" ||
+            host.endsWith(".hf.co") ||
+            host == "keyboardwander.kiliancraft.com" ||
+            host == "github.com" ||
+            host.endsWith(".githubusercontent.com")
     }
 
     private fun verifyFileSha512(file: File, expectedSha512Hex: String) {

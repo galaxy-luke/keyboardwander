@@ -133,7 +133,9 @@ object OverlayPackStore {
     fun isAllowedTargetName(name: String): Boolean = ALLOWED_TARGET_NAME_REGEX.matches(name)
 
     fun inspectFkDict(file: File): InspectResult {
-        if (!file.isFile) return InspectResult.Invalid(AppI18n.t("overlay.store.file_missing", "找不到檔案"))
+        if (!file.isFile || java.nio.file.Files.isSymbolicLink(file.toPath())) {
+            return InspectResult.Invalid(AppI18n.t("overlay.store.file_missing", "找不到檔案"))
+        }
         val size = file.length()
         if (size < MIN_OVERLAY_BYTES || size > MAX_OVERLAY_BYTES) {
             return InspectResult.Invalid(
@@ -213,59 +215,58 @@ object OverlayPackStore {
             if (strpoolSize == 0L || strpoolOffset < HEADER_BYTES || strpoolOffset > size || size - strpoolOffset < strpoolSize) {
                 return InspectResult.Invalid(AppI18n.t("overlay.store.ja_strpool_oob", "日文詞庫 strpool 區段邊界越界"))
             }
-            RandomAccessFile(file, "r").use { raf ->
-                raf.channel.use { ch ->
-                    val mapped = ch.map(FileChannel.MapMode.READ_ONLY, 0L, size).order(ByteOrder.LITTLE_ENDIAN)
-                    var prevReadingOff = -1
-                    var prevReadingLen = 0
-                    for (idx in 0 until table0Count.toInt()) {
-                        val off = table0Offset.toInt() + idx * 12
-                        val rOff = mapped.getInt(off).toLong() and 0xFFFFFFFFL
-                        val es = mapped.getInt(off + 4).toLong() and 0xFFFFFFFFL
-                        val rLen = mapped.getShort(off + 8).toInt() and 0xFFFF
-                        val ec = mapped.getShort(off + 10).toInt() and 0xFFFF
-                        if (rLen <= 0 || ec <= 0 || rOff + rLen > strpoolSize || es + ec > table1Count) {
-                            return InspectResult.Invalid(
-                                AppI18n.tf("overlay.store.ja_t0_entry_oob", "日文詞庫 table0 偏移或筆數越界（idx={idx}）", "idx" to idx),
-                            )
-                        }
-                        val absOff = strpoolOffset.toInt() + rOff.toInt()
-                        if (idx > 0) {
-                            val prevAbs = strpoolOffset.toInt() + prevReadingOff
-                            val minLen = minOf(prevReadingLen, rLen)
-                            var cmp = 0
-                            for (k in 0 until minLen) {
-                                val a = mapped.get(prevAbs + k).toInt() and 0xFF
-                                val b = mapped.get(absOff + k).toInt() and 0xFF
-                                if (a != b) {
-                                    cmp = a - b
-                                    break
-                                }
-                            }
-                            if (cmp == 0) cmp = prevReadingLen - rLen
-                            if (cmp >= 0) {
-                                return InspectResult.Invalid(
-                                    AppI18n.tf("overlay.store.ja_t0_unsorted", "日文詞庫 table0 未依 UTF-8 嚴格遞增排序（idx={idx}）", "idx" to idx),
-                                )
-                            }
-                        }
-                        prevReadingOff = rOff.toInt()
-                        prevReadingLen = rLen
-                    }
-                    for (idx in 0 until table1Count.toInt()) {
-                        val off = table1Offset.toInt() + idx * 8
-                        val sOff = mapped.getInt(off).toLong() and 0xFFFFFFFFL
-                        val sLen = mapped.getShort(off + 4).toInt() and 0xFFFF
-                        if (sLen <= 0 || sOff + sLen > strpoolSize) {
-                            return InspectResult.Invalid(
-                                AppI18n.tf("overlay.store.ja_t1_entry_oob", "日文詞庫 table1 字串偏移越界（idx={idx}）", "idx" to idx),
-                            )
+            // Read into a bounded heap ByteBuffer (<= 32 MB) instead of FileChannel.map so inspection
+            // never leaves a pinned MappedByteBuffer address range alive until GC.
+            val bytes = file.readBytes()
+            val mapped = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+            var prevReadingOff = -1
+            var prevReadingLen = 0
+            for (idx in 0 until table0Count.toInt()) {
+                val off = table0Offset.toInt() + idx * 12
+                val rOff = mapped.getInt(off).toLong() and 0xFFFFFFFFL
+                val es = mapped.getInt(off + 4).toLong() and 0xFFFFFFFFL
+                val rLen = mapped.getShort(off + 8).toInt() and 0xFFFF
+                val ec = mapped.getShort(off + 10).toInt() and 0xFFFF
+                if (rLen <= 0 || ec <= 0 || rOff + rLen > strpoolSize || es + ec > table1Count) {
+                    return InspectResult.Invalid(
+                        AppI18n.tf("overlay.store.ja_t0_entry_oob", "日文詞庫 table0 偏移或筆數越界（idx={idx}）", "idx" to idx),
+                    )
+                }
+                val absOff = strpoolOffset.toInt() + rOff.toInt()
+                if (idx > 0) {
+                    val prevAbs = strpoolOffset.toInt() + prevReadingOff
+                    val minLen = minOf(prevReadingLen, rLen)
+                    var cmp = 0
+                    for (k in 0 until minLen) {
+                        val a = mapped.get(prevAbs + k).toInt() and 0xFF
+                        val b = mapped.get(absOff + k).toInt() and 0xFF
+                        if (a != b) {
+                            cmp = a - b
+                            break
                         }
                     }
-                    if (!isValidUtf8Slice(mapped, strpoolOffset.toInt(), strpoolSize.toInt())) {
-                        return InspectResult.Invalid(AppI18n.t("overlay.store.ja_bad_utf8", "日文詞庫 strpool 含無效 UTF-8 字節序列"))
+                    if (cmp == 0) cmp = prevReadingLen - rLen
+                    if (cmp >= 0) {
+                        return InspectResult.Invalid(
+                            AppI18n.tf("overlay.store.ja_t0_unsorted", "日文詞庫 table0 未依 UTF-8 嚴格遞增排序（idx={idx}）", "idx" to idx),
+                        )
                     }
                 }
+                prevReadingOff = rOff.toInt()
+                prevReadingLen = rLen
+            }
+            for (idx in 0 until table1Count.toInt()) {
+                val off = table1Offset.toInt() + idx * 8
+                val sOff = mapped.getInt(off).toLong() and 0xFFFFFFFFL
+                val sLen = mapped.getShort(off + 4).toInt() and 0xFFFF
+                if (sLen <= 0 || sOff + sLen > strpoolSize) {
+                    return InspectResult.Invalid(
+                        AppI18n.tf("overlay.store.ja_t1_entry_oob", "日文詞庫 table1 字串偏移越界（idx={idx}）", "idx" to idx),
+                    )
+                }
+            }
+            if (!isValidUtf8Slice(mapped, strpoolOffset.toInt(), strpoolSize.toInt())) {
+                return InspectResult.Invalid(AppI18n.t("overlay.store.ja_bad_utf8", "日文詞庫 strpool 含無效 UTF-8 字節序列"))
             }
         } else {
             val stride = when (kind) {
@@ -428,6 +429,9 @@ object OverlayPackStore {
         sha512Hex: String = "",
         preInspected: FkDictInfo? = null,
     ): InstallOutcome {
+        if (!sourceFile.isFile || java.nio.file.Files.isSymbolicLink(sourceFile.toPath())) {
+            return InstallOutcome(false, message = AppI18n.t("overlay.store.file_missing", "找不到檔案"))
+        }
         val info = preInspected ?: when (val inspected = inspectFkDict(sourceFile)) {
             is InspectResult.Invalid -> return InstallOutcome(false, message = inspected.reason)
             is InspectResult.Valid -> inspected.info

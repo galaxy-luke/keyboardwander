@@ -190,6 +190,7 @@ class OfflineVoiceService : Service() {
     @Volatile private var fgsPromoteNonce: Long = 0L
     @Volatile private var lastDiagEngineMode: Int = 0
     @Volatile private var fgsPromoteLatch: CountDownLatch? = null
+    @Volatile private var fgsPromoteResult: AtomicBoolean? = null
 
     private fun persistVoiceDiagSnapshot(
         engineMode: Int,
@@ -247,9 +248,25 @@ class OfflineVoiceService : Service() {
                     }
                 }
             }
-            stopSelf()
+            var canStop = false
+            var stopId = -1
+            synchronized(sessionLock) {
+                if (!recording.get() && activeNonce.get() == 0L) {
+                    canStop = true
+                    stopId = lastStartId
+                }
+            }
+            if (canStop) {
+                if (stopId > 0) {
+                    stopSelf(stopId)
+                } else {
+                    stopSelf()
+                }
+            }
         }
     }
+
+    @Volatile private var lastStartId: Int = -1
 
     private fun isSessionKilled(sessionNonce: Long): Boolean =
         serviceDestroyed.get() || killedUpToNonce.get() >= sessionNonce
@@ -263,6 +280,7 @@ class OfflineVoiceService : Service() {
     private fun releaseFgsPromoteLatchLocked() {
         fgsPromoteLatch?.countDown()
         fgsPromoteLatch = null
+        fgsPromoteResult = null
         fgsPromoteNonce = 0L
     }
 
@@ -462,12 +480,14 @@ class OfflineVoiceService : Service() {
             googleSpeechBridge.requestStopAsync(exceptNonce = sessionNonce)
 
             var waitForTrampolineLatch: CountDownLatch? = null
+            var waitForTrampolineResult: AtomicBoolean? = null
             if (useGoogleSystem) {
                 // Best-effort microphone FGS promotion so Android 14-16 / HyperOS keeps proxied mic alive
                 // when SettingsActivity transitions into background right before voice dictation.
                 tryPromoteMicrophoneFgs()
             } else if (!tryPromoteMicrophoneFgs()) {
                 val latch = CountDownLatch(1)
+                val resultFlag = AtomicBoolean(false)
                 synchronized(sessionLock) {
                     releaseFgsPromoteLatchLocked()
                     if (activeNonce.get() != sessionNonce || isSessionKilled(sessionNonce)) {
@@ -475,7 +495,9 @@ class OfflineVoiceService : Service() {
                     } else {
                         fgsPromoteNonce = sessionNonce
                         fgsPromoteLatch = latch
+                        fgsPromoteResult = resultFlag
                         waitForTrampolineLatch = latch
+                        waitForTrampolineResult = resultFlag
                     }
                 }
                 if (waitForTrampolineLatch != null) {
@@ -513,11 +535,24 @@ class OfflineVoiceService : Service() {
 
             captureWorker.execute {
                 if (waitForTrampolineLatch != null) {
-                    val promoted = runCatching { waitForTrampolineLatch.await(350L, TimeUnit.MILLISECONDS) }.getOrDefault(false)
+                    val signaled = runCatching { waitForTrampolineLatch.await(350L, TimeUnit.MILLISECONDS) }.getOrDefault(false)
                     if (isSessionKilled(sessionNonce) || activeNonce.get() != sessionNonce) return@execute
+                    val promoted = signaled && (waitForTrampolineResult?.get() == true)
                     if (!promoted) {
                         // Retry direct FGS promotion in case BAL dropped the translucent trampoline.
-                        tryPromoteMicrophoneFgs()
+                        val fallbackOk = tryPromoteMicrophoneFgs()
+                        if (!fallbackOk && Build.VERSION.SDK_INT >= 34) {
+                            errorCount++
+                            synchronized(sessionLock) {
+                                if (fgsPromoteNonce == sessionNonce) releaseFgsPromoteLatchLocked()
+                                if (activeNonce.get() == sessionNonce) {
+                                    activeNonce.set(0L)
+                                    activeEngineModeHint = 0
+                                }
+                            }
+                            runCatching { callback.onError(sessionNonce, VoiceContract.ERR_FGS_DENIED, "FGS microphone start blocked") }
+                            return@execute
+                        }
                     }
                 }
                 when {
@@ -641,13 +676,17 @@ class OfflineVoiceService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        lastStartId = startId
         if (intent?.action == ACTION_START_FGS_FROM_TRAMPOLINE) {
             val nonce = intent.getLongExtra(EXTRA_NONCE, 0L)
-            if (nonce > 0L && nonce == activeNonce.get() && !isSessionKilled(nonce)) {
+            val promotedOk = if (nonce > 0L && nonce == activeNonce.get() && !isSessionKilled(nonce)) {
                 tryPromoteMicrophoneFgs()
+            } else {
+                false
             }
             synchronized(sessionLock) {
                 if (nonce == fgsPromoteNonce) {
+                    fgsPromoteResult?.set(promotedOk)
                     releaseFgsPromoteLatchLocked()
                 }
             }
@@ -761,7 +800,7 @@ class OfflineVoiceService : Service() {
         val lastPreviewDurationMs = AtomicLong(0L)
         val utterancePreviewPaused = AtomicBoolean(false)
         val previewEmittedEpoch = AtomicInteger(-1)
-        var previewDisabledForSession = false
+        val previewDisabledForSession = AtomicBoolean(false)
         var enqueuedCommit = false
 
         val alreadyLoaded = modelStore.isOfflineLoadedFor(engineMode) &&
@@ -1061,7 +1100,7 @@ class OfflineVoiceService : Service() {
                 } else {
                     Long.MAX_VALUE
                 }
-                val enginePreviewTooSlow = previewDisabledForSession ||
+                val enginePreviewTooSlow = previewDisabledForSession.get() ||
                     utterancePreviewPaused.get() ||
                     lastPreviewDurationMs.get() > enginePreviewCutoffMs
                 val hasQueuedCommit = activeCommitRunning.get() ||
@@ -1117,7 +1156,7 @@ class OfflineVoiceService : Service() {
                                                 }
                                             }
                                         } catch (t: Throwable) {
-                                            previewDisabledForSession = true
+                                            previewDisabledForSession.set(true)
                                             lastPreviewDurationMs.set(SystemClock.elapsedRealtime() - runStartMs)
                                             Log.e(TAG, "Preview decode failed: ${t.javaClass.simpleName}: ${t.message}", t)
                                             recordVoiceFailure(t, engineMode, stage = "preview", allowRelease = false)

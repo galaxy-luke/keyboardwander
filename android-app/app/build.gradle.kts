@@ -37,8 +37,8 @@ android {
         applicationId = "com.keyboardwander.ime"
         minSdk = 28
         targetSdk = 37
-        versionCode = 162
-        versionName = "1.5.83"
+        versionCode = 163
+        versionName = "1.5.84"
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }
@@ -109,6 +109,7 @@ kotlin {
 
 dependencies {
     // Thin packaging shell aggregating strictly isolated sibling modules
+    implementation(project(":ipc-contract"))
     implementation(project(":ime"))
     implementation(project(":app-settings"))
     implementation(project(":offline_ai"))
@@ -172,7 +173,7 @@ fun runGate4Audit(variant: String) {
         }
     }
 
-    val allComponents = listOf("service", "receiver", "provider").flatMap { tag ->
+    val allComponents = listOf("activity", "service", "receiver", "provider").flatMap { tag ->
         val nodes = doc.getElementsByTagName(tag)
         (0 until nodes.length).map { nodes.item(it) as Element }
     }
@@ -195,22 +196,36 @@ fun runGate4Audit(variant: String) {
             "GATE 4A ($variant) FAIL: Third-party Google Clearcut telemetry component '$name' must be removed!"
         }
         if (name.startsWith("androidx.work.") || name.startsWith("com.google.mlkit.") ||
-            name.startsWith("com.keyboardwander.offlineai.")
+            name.startsWith("com.keyboardwander.offlineai.") ||
+            name.startsWith("androidx.room.") ||
+            name.startsWith("androidx.startup.")
         ) {
             require(proc == ":offline_ai") {
                 "GATE 4A ($variant) FAIL: Component '$name' must be pinned to android:process=\":offline_ai\" (found '$proc')!"
             }
         }
+        if (name.startsWith("com.keyboardwander.offlineai.")) {
+            require(comp.getAttributeNS(androidNs, "exported") == "false") {
+                "GATE 4A ($variant) FAIL: :offline_ai component '$name' must declare android:exported=\"false\"!"
+            }
+            require(comp.getAttributeNS(androidNs, "directBootAware") != "true") {
+                "GATE 4A ($variant) FAIL: :offline_ai component '$name' MUST NOT be directBootAware!"
+            }
+        }
     }
-    println("[Gate 4A:$variant] PASS: XML DOM verified allowBackup=false, usesCleartextTraffic=false, :ime (directBootAware), 0 Clearcut telemetry, all MLKit/WorkManager pinned to :offline_ai")
+    println("[Gate 4A:$variant] PASS: XML DOM verified allowBackup=false, usesCleartextTraffic=false, :ime (directBootAware), 0 Clearcut telemetry, all MLKit/WorkManager/Room/Startup/offline_ai pinned & non-exported")
 
     // Layer C1: Bytecode scan across ALL compiled classes in air-gapped modules (per-module > 0 enforcement)
     val bannedBytecodeTokens = listOf(
         "java/net/Socket", "java/net/ServerSocket", "java/net/DatagramSocket", "java/net/URL",
         "java/net/InetAddress", "java/net/HttpURLConnection", "java/net/URLConnection",
-        "javax/net/ssl", "okhttp3/", "android/webkit/WebView", "com/google/android/gms/ads",
-        "com/android/billingclient/", "com/google/mlkit/", "com/google/android/datatransport/",
-        "android/speech/SpeechRecognizer", "android/speech/RecognitionListener"
+        "java/nio/channels/SocketChannel", "java/nio/channels/ServerSocketChannel",
+        "java/nio/channels/DatagramChannel", "javax/net/SocketFactory", "javax/net/ssl",
+        "okhttp3/", "android/webkit/WebView", "android/net/ConnectivityManager",
+        "android/app/DownloadManager", "java/lang/ProcessBuilder", "dalvik/system/DexClassLoader",
+        "com/google/android/gms/ads", "com/android/billingclient/", "com/google/mlkit/",
+        "com/google/android/datatransport/", "android/speech/SpeechRecognizer",
+        "android/speech/RecognitionListener"
     )
     val moduleScanRoots = linkedMapOf(
         ":ime" to listOf(
@@ -273,7 +288,7 @@ fun runGate4Audit(variant: String) {
     require(llvmNm.exists()) { "GATE 4C2 FAIL: llvm-nm not found at $llvmNm" }
     require(llvmReadelf.exists()) { "GATE 4C3 FAIL: llvm-readelf not found at $llvmReadelf" }
 
-    val bannedNativeRegex = Regex("""\b(socket|connect|getaddrinfo|sendto|recvfrom|SSL_|curl_)\b""")
+    val bannedNativeRegex = Regex("""\b(socket|connect|getaddrinfo|getnameinfo|sendto|recvfrom|sendmsg|recvmsg|SSL_|curl_)\b""")
     val alignRegex = Regex("""^\s*LOAD\s+.*\s0x([0-9a-fA-F]+)\s*$""")
 
     for (abi in listOf("arm64-v8a", "x86_64")) {

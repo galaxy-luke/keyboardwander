@@ -158,15 +158,37 @@ object ManifestUpdater {
         )
     }
 
-    private fun readLastTrustedVersion(context: Context): Long {
-        return runCatching {
+    private val hotfixLock = Any()
+
+    internal fun isAllowedManifestUrl(rawUrl: String): Boolean = runCatching {
+        val u = URL(rawUrl)
+        u.protocol.equals("https", ignoreCase = true) &&
+            u.userInfo == null &&
+            (u.port == -1 || u.port == 443) &&
+            u.host.equals("keyboardwander.kiliancraft.com", ignoreCase = true) &&
+            !u.path.contains("..") &&
+            !u.path.contains("%")
+    }.getOrDefault(false)
+
+    internal fun isAllowedActionUrl(rawUrl: String): Boolean = runCatching {
+        val u = URL(rawUrl)
+        if (!u.protocol.equals("https", ignoreCase = true) || u.userInfo != null) return@runCatching false
+        if (u.port != -1 && u.port != 443) return@runCatching false
+        val host = u.host.trim().lowercase()
+        host == "keyboardwander.kiliancraft.com" ||
+            host == "github.com" ||
+            host == "play.google.com"
+    }.getOrDefault(false)
+
+    private fun readLastTrustedVersion(context: Context): Long = synchronized(hotfixLock) {
+        runCatching {
             val f = File(context.filesDir, HOTFIX_PREFS_FILE)
-            if (!f.isFile) return 0L
+            if (!f.isFile) return@runCatching 0L
             JSONObject(f.readText(Charsets.UTF_8)).optLong("manifest_version", 0L)
         }.getOrDefault(0L)
     }
 
-    private fun writeAtomicHotfix(context: Context, payload: JSONObject) {
+    private fun writeAtomicHotfix(context: Context, payload: JSONObject) = synchronized(hotfixLock) {
         val target = File(context.filesDir, HOTFIX_PREFS_FILE)
         val tmp = File(context.filesDir, "$HOTFIX_PREFS_FILE.${Process.myPid()}.${System.nanoTime()}.tmp")
         try {
@@ -226,10 +248,10 @@ object ManifestUpdater {
 
         var conn: HttpURLConnection? = null
         return try {
-            val url = URL(manifestUrl)
-            if (!url.protocol.equals("https", ignoreCase = true)) {
+            if (!isAllowedManifestUrl(manifestUrl)) {
                 return ManifestCheckResult(false, false, 0L, emptyList(), null, AppI18n.t("manifest.err_https", "拒絕非 HTTPS 來源"))
             }
+            val url = URL(manifestUrl)
             conn = (url.openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = false
                 connectTimeout = 10_000
@@ -282,7 +304,7 @@ object ManifestUpdater {
                 for (i in 0 until minOf(arr.length(), 10)) {
                     val o = arr.optJSONObject(i) ?: continue
                     val rawActionUrl = o.optString("action_url", GITHUB_RELEASES_URL).trim()
-                    val safeActionUrl = if (rawActionUrl.startsWith("https://", ignoreCase = true)) {
+                    val safeActionUrl = if (isAllowedActionUrl(rawActionUrl)) {
                         rawActionUrl
                     } else {
                         GITHUB_RELEASES_URL
@@ -446,14 +468,18 @@ object ManifestUpdater {
         )
     }
 
+    private val SAFE_PACK_PATH_REGEX = Regex("^/packs/(pixel|lang)/[A-Za-z0-9._-]+$")
+
     private fun isAllowedPackUrl(rawUrl: String, pathPrefix: String, pathSuffix: String): Boolean {
         return runCatching {
             val u = URL(rawUrl)
             u.protocol.equals("https", ignoreCase = true) &&
+                u.userInfo == null &&
                 u.host.equals("keyboardwander.kiliancraft.com", ignoreCase = true) &&
                 (u.port == -1 || u.port == 443) &&
                 u.query == null &&
                 u.ref == null &&
+                SAFE_PACK_PATH_REGEX.matches(u.path) &&
                 u.path.startsWith(pathPrefix) &&
                 u.path.endsWith(pathSuffix) &&
                 !u.path.contains("..")
@@ -576,9 +602,9 @@ object ManifestUpdater {
         licenseLabel: String = "",
     ): LangPackManifestEntry? {
         if (category != "lang_pack") return null
-        if (dictKind != FkDictKind.JA_KANJI) return null
         val normLang = langId.trim()
-        if (normLang != "ja_romaji") return null
+        val catalogEntry = com.keyboardwander.ipc.ExtLanguageCatalog.entryOf(normLang) ?: return null
+        if (catalogEntry.dictKind == null || catalogEntry.dictKind != dictKind) return null
         val normUrl = downloadUrl.trim()
         if (!isAllowedLangPackUrl(normUrl)) return null
         if (sizeBytes !in 64L..MAX_LANG_PACK_BYTES) return null

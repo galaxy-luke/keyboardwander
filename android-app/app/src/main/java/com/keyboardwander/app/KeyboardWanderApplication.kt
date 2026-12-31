@@ -1,10 +1,12 @@
 package com.keyboardwander.app
 
 import android.app.Application
+import android.content.ComponentCallbacks2
 import android.content.pm.ApplicationInfo
 import android.os.StrictMode
 import android.util.Log
 import androidx.work.Configuration
+import com.keyboardwander.ipc.AppI18n
 
 /**
  * Multi-process Application shell.
@@ -43,6 +45,13 @@ class KeyboardWanderApplication : Application(), Configuration.Provider {
                     .penaltyLog()
                     .build()
             )
+        }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            AppI18n.trimCacheExceptActive()
         }
     }
 }

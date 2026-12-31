@@ -909,12 +909,16 @@ class SettingsDownloadCoordinator(
 ) {
     private val appContext: Context = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
+    @Volatile private var detached: Boolean = false
 
     private fun runOnMain(block: () -> Unit) {
+        if (detached) return
         if (Looper.myLooper() == mainHandler.looper) {
-            block()
+            if (!detached) block()
         } else {
-            mainHandler.post(block)
+            mainHandler.post {
+                if (!detached) block()
+            }
         }
     }
 
@@ -1005,7 +1009,10 @@ class SettingsDownloadCoordinator(
     private val handwritingGateway = object : HandwritingGateway {
         private var listener: HandwritingGateway.Listener? = null
         private var hwService: IHandwritingService? = null
+        private var hwBinder: IBinder? = null
+        private var hwDeathRecipient: IBinder.DeathRecipient? = null
         private var hwBound: Boolean = false
+        private var hwBindGen: Long = 0L
         private var pendingCheck: Boolean = false
         private var pendingDownload: Boolean = false
         private var pendingDelete: Boolean = false
@@ -1029,16 +1036,30 @@ class SettingsDownloadCoordinator(
             }
         }
 
-        private val conn = object : ServiceConnection {
+        private var activeConn: ServiceConnection? = null
+
+        private fun makeConn(gen: Long): ServiceConnection = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+                if (detached || !hwBound || gen != hwBindGen) return
                 mainHandler.removeCallbacks(bindTimeoutRunnable)
                 val svc = IHandwritingService.Stub.asInterface(service)
-                if (svc == null) {
+                if (svc == null || service == null) {
                     unbind()
                     listener?.onError(AppI18n.t("hw.err.invalid_binder", "離線手寫服務回傳無效連線"))
                     return
                 }
                 hwService = svc
+                hwBinder = service
+                val dr = IBinder.DeathRecipient {
+                    runOnMain {
+                        if (gen == hwBindGen) {
+                            unbind()
+                            listener?.onBindingDied()
+                        }
+                    }
+                }
+                hwDeathRecipient = dr
+                runCatching { service.linkToDeath(dr, 0) }
                 when {
                     pendingDownload -> {
                         pendingDownload = false
@@ -1068,6 +1089,7 @@ class SettingsDownloadCoordinator(
 
             override fun onServiceDisconnected(name: ComponentName?) {
                 runOnMain {
+                    if (gen != hwBindGen) return@runOnMain
                     unbind()
                     listener?.onServiceDisconnected()
                 }
@@ -1075,6 +1097,7 @@ class SettingsDownloadCoordinator(
 
             override fun onBindingDied(name: ComponentName?) {
                 runOnMain {
+                    if (gen != hwBindGen) return@runOnMain
                     unbind()
                     listener?.onBindingDied()
                 }
@@ -1082,6 +1105,7 @@ class SettingsDownloadCoordinator(
 
             override fun onNullBinding(name: ComponentName?) {
                 runOnMain {
+                    if (gen != hwBindGen) return@runOnMain
                     unbind()
                     listener?.onError(AppI18n.t("hw.err.null_binding", "離線手寫服務回傳空繫結，請重試"))
                 }
@@ -1091,6 +1115,9 @@ class SettingsDownloadCoordinator(
         private fun ensureBind(): Boolean {
             if (hwService != null) return true
             if (hwBound) return true
+            val gen = ++hwBindGen
+            val conn = makeConn(gen)
+            activeConn = conn
             val intent = Intent().setClassName(
                 appContext.packageName,
                 "com.keyboardwander.offlineai.OfflineHandwritingService",
@@ -1102,6 +1129,8 @@ class SettingsDownloadCoordinator(
             if (bound) {
                 mainHandler.removeCallbacks(bindTimeoutRunnable)
                 mainHandler.postDelayed(bindTimeoutRunnable, BIND_TIMEOUT_MS)
+            } else {
+                activeConn = null
             }
             return bound
         }
@@ -1165,11 +1194,21 @@ class SettingsDownloadCoordinator(
         }
 
         override fun unbind() {
+            hwBindGen++
             mainHandler.removeCallbacks(bindTimeoutRunnable)
-            if (hwBound) {
-                runCatching { appContext.unbindService(conn) }
-                hwBound = false
+            val dr = hwDeathRecipient
+            val b = hwBinder
+            if (dr != null && b != null) {
+                runCatching { b.unlinkToDeath(dr, 0) }
             }
+            hwDeathRecipient = null
+            hwBinder = null
+            val conn = activeConn
+            activeConn = null
+            if (hwBound && conn != null) {
+                runCatching { appContext.unbindService(conn) }
+            }
+            hwBound = false
             hwService = null
             pendingCheck = false
             pendingDownload = false
@@ -1180,7 +1219,11 @@ class SettingsDownloadCoordinator(
     private val translateGateway = object : TranslateGateway {
         private var listener: TranslateGateway.Listener? = null
         private var txService: ITranslateService? = null
+        private var txBinder: IBinder? = null
+        private var txDeathRecipient: IBinder.DeathRecipient? = null
         private var txBound: Boolean = false
+        private var txBindGen: Long = 0L
+        private var activeConn: ServiceConnection? = null
         private var pendingListModels: Boolean = false
         private var pendingDownloadLang: String? = null
         private var pendingDeleteLang: String? = null
@@ -1222,16 +1265,28 @@ class SettingsDownloadCoordinator(
             }
         }
 
-        private val conn = object : ServiceConnection {
+        private fun makeConn(gen: Long): ServiceConnection = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+                if (detached || !txBound || gen != txBindGen) return
                 mainHandler.removeCallbacks(bindTimeoutRunnable)
                 val svc = ITranslateService.Stub.asInterface(service)
-                if (svc == null) {
+                if (svc == null || service == null) {
                     unbind()
                     listener?.onError(AppI18n.t("tx.err.invalid_binder", "離線翻譯服務回傳無效連線"))
                     return
                 }
                 txService = svc
+                txBinder = service
+                val dr = IBinder.DeathRecipient {
+                    runOnMain {
+                        if (gen == txBindGen) {
+                            unbind()
+                            listener?.onBindingDied()
+                        }
+                    }
+                }
+                txDeathRecipient = dr
+                runCatching { service.linkToDeath(dr, 0) }
                 if (pendingListModels) {
                     pendingListModels = false
                     runCatching { svc.listDownloadedModels(aidlCallback) }.onFailure { e ->
@@ -1262,6 +1317,7 @@ class SettingsDownloadCoordinator(
 
             override fun onServiceDisconnected(name: ComponentName?) {
                 runOnMain {
+                    if (gen != txBindGen) return@runOnMain
                     unbind()
                     listener?.onServiceDisconnected()
                 }
@@ -1269,6 +1325,7 @@ class SettingsDownloadCoordinator(
 
             override fun onBindingDied(name: ComponentName?) {
                 runOnMain {
+                    if (gen != txBindGen) return@runOnMain
                     unbind()
                     listener?.onBindingDied()
                 }
@@ -1276,6 +1333,7 @@ class SettingsDownloadCoordinator(
 
             override fun onNullBinding(name: ComponentName?) {
                 runOnMain {
+                    if (gen != txBindGen) return@runOnMain
                     unbind()
                     listener?.onError(AppI18n.t("tx.err.null_binding", "離線翻譯服務回傳空繫結，請重試"))
                 }
@@ -1285,6 +1343,9 @@ class SettingsDownloadCoordinator(
         private fun ensureBind(): Boolean {
             if (txService != null) return true
             if (txBound) return true
+            val gen = ++txBindGen
+            val conn = makeConn(gen)
+            activeConn = conn
             val intent = Intent().setClassName(
                 appContext.packageName,
                 "com.keyboardwander.offlineai.OfflineTranslateService",
@@ -1296,6 +1357,8 @@ class SettingsDownloadCoordinator(
             if (bound) {
                 mainHandler.removeCallbacks(bindTimeoutRunnable)
                 mainHandler.postDelayed(bindTimeoutRunnable, BIND_TIMEOUT_MS)
+            } else {
+                activeConn = null
             }
             return bound
         }
@@ -1362,11 +1425,21 @@ class SettingsDownloadCoordinator(
         }
 
         override fun unbind() {
+            txBindGen++
             mainHandler.removeCallbacks(bindTimeoutRunnable)
-            if (txBound) {
-                runCatching { appContext.unbindService(conn) }
-                txBound = false
+            val dr = txDeathRecipient
+            val b = txBinder
+            if (dr != null && b != null) {
+                runCatching { b.unlinkToDeath(dr, 0) }
             }
+            txDeathRecipient = null
+            txBinder = null
+            val conn = activeConn
+            activeConn = null
+            if (txBound && conn != null) {
+                runCatching { appContext.unbindService(conn) }
+            }
+            txBound = false
             txService = null
             pendingListModels = false
             pendingDownloadLang = null
@@ -1410,12 +1483,15 @@ class SettingsDownloadCoordinator(
     }
 
     fun attachAndRefresh() {
+        detached = false
         machine.attach()
         machine.refreshHandwritingStatus()
         machine.refreshTranslateModels()
     }
 
     fun detach() {
+        detached = true
+        mainHandler.removeCallbacksAndMessages(null)
         machine.detach()
     }
 

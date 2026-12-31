@@ -2,25 +2,15 @@
 #include <malloc.h>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 
 namespace {
 
 inline void volatileZeroBytes(void* p, size_t n) {
-  auto* b = static_cast<volatile uint8_t*>(p);
-  while (n > 0 && (reinterpret_cast<uintptr_t>(b) & (sizeof(uint64_t) - 1)) != 0) {
-    *b++ = 0u;
-    --n;
-  }
-  auto* w = reinterpret_cast<volatile uint64_t*>(b);
-  while (n >= sizeof(uint64_t)) {
-    *w++ = 0ull;
-    n -= sizeof(uint64_t);
-  }
-  b = reinterpret_cast<volatile uint8_t*>(w);
-  while (n > 0) {
-    *b++ = 0u;
-    --n;
-  }
+  if (!p || n == 0) return;
+  std::memset(p, 0, n);
+  // Compiler memory barrier prevents dead-store elimination without strict-aliasing UB.
+  __asm__ volatile("" : : "r"(p) : "memory");
 }
 
 }  // namespace

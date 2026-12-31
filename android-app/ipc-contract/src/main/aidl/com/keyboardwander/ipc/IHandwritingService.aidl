@@ -12,7 +12,7 @@ import com.keyboardwander.ipc.IHandwritingCallback;
  *  - strokeLens: number of points in each stroke (sum == xs.length)
  */
 interface IHandwritingService {
-    void recognize(
+    oneway void recognize(
         long requestId,
         in float[] xs,
         in float[] ys,
@@ -23,8 +23,8 @@ interface IHandwritingService {
         int writingHeightPx,
         IHandwritingCallback callback
     );
-    void checkModelReady(IHandwritingCallback callback);
-    void downloadModel(IHandwritingCallback callback);
-    void deleteModel(IHandwritingCallback callback);
+    oneway void checkModelReady(IHandwritingCallback callback);
+    oneway void downloadModel(IHandwritingCallback callback);
+    oneway void deleteModel(IHandwritingCallback callback);
     oneway void releaseModel();
 }
