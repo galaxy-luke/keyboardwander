@@ -121,8 +121,15 @@ class KhmerNidaComposer : ExtComposer {
             val committed = flush() + ch.toString()
             return ExtComposeOutcome(commitText = committed, composingText = "", handled = true)
         }
-        val next = transform(state) ?: return ExtComposeOutcome(composingText = state.render(), handled = true)
-        pushAndSet(next)
+        val next = transform(state)
+        if (next == null) {
+            if (state.pendingCoeng) {
+                pushAndSet(state.copy(pendingCoeng = false))
+            }
+            return ExtComposeOutcome(composingText = state.render(), handled = true)
+        }
+        val cleaned = if (next.pendingCoeng) next.copy(pendingCoeng = false) else next
+        pushAndSet(cleaned)
         return ExtComposeOutcome(composingText = state.render(), handled = true)
     }
 

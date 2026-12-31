@@ -16,6 +16,7 @@ object AppI18n {
 
     private data class State(
         val activeSlug: String = AppLocaleResolver.DEFAULT_ZH_TW,
+        val requestedEffectiveSlug: String = AppLocaleResolver.DEFAULT_ZH_TW,
         val activePrefLang: String = AppLocaleResolver.LANG_SYSTEM,
         val activeMap: Map<String, String> = emptyMap(),
         val fallbackEnMap: Map<String, String> = emptyMap(),
@@ -26,10 +27,12 @@ object AppI18n {
     private var state: State = State()
 
     val activeSlug: String get() = state.activeSlug
+    val requestedEffectiveSlug: String get() = state.requestedEffectiveSlug
     val activePrefLang: String get() = state.activePrefLang
 
     private val lock = Any()
     private val cache = HashMap<String, Map<String, String>>(4)
+    private val failedSlugs = HashSet<String>(4)
     private val placeholderRegex = Regex("\\{([a-zA-Z0-9_]+)\\}")
 
     /** Pure in-memory readiness check safe to call on `:ime`'s main thread without disk I/O. */
@@ -40,7 +43,7 @@ object AppI18n {
             AppLocaleResolver.detectSystemLocales(context),
         )
         val cur = state
-        return !cur.loadFailed && cur.activeSlug == effective && cur.activePrefLang == sanitizedPref
+        return cur.requestedEffectiveSlug == effective && cur.activePrefLang == sanitizedPref
     }
 
     fun init(context: Context, prefLang: String) {
@@ -50,17 +53,18 @@ object AppI18n {
             AppLocaleResolver.detectSystemLocales(context),
         )
         val cur = state
-        if (!cur.loadFailed && effective == cur.activeSlug && sanitizedPref == cur.activePrefLang) {
+        if (effective == cur.requestedEffectiveSlug && sanitizedPref == cur.activePrefLang) {
             return
         }
         synchronized(lock) {
             val lockedCur = state
-            if (!lockedCur.loadFailed && effective == lockedCur.activeSlug && sanitizedPref == lockedCur.activePrefLang) {
+            if (effective == lockedCur.requestedEffectiveSlug && sanitizedPref == lockedCur.activePrefLang) {
                 return
             }
             if (effective == AppLocaleResolver.DEFAULT_ZH_TW) {
                 state = State(
                     activeSlug = AppLocaleResolver.DEFAULT_ZH_TW,
+                    requestedEffectiveSlug = AppLocaleResolver.DEFAULT_ZH_TW,
                     activePrefLang = sanitizedPref,
                     activeMap = emptyMap(),
                     fallbackEnMap = lockedCur.fallbackEnMap,
@@ -80,6 +84,7 @@ object AppI18n {
             val failed = targetMap.isEmpty()
             state = State(
                 activeSlug = if (failed && enMap.isNotEmpty()) AppLocaleResolver.DEFAULT_EN else if (failed) AppLocaleResolver.DEFAULT_ZH_TW else effective,
+                requestedEffectiveSlug = effective,
                 activePrefLang = sanitizedPref,
                 activeMap = if (failed) enMap else targetMap,
                 fallbackEnMap = enMap,
@@ -104,6 +109,7 @@ object AppI18n {
 
     private fun loadAssetPackLocked(context: Context, slug: String): Map<String, String> {
         cache[slug]?.let { return it }
+        if (slug in failedSlugs) return emptyMap()
         val parsed = runCatching {
             val raw = context.assets.open("i18n/app_$slug.json").bufferedReader(Charsets.UTF_8).use {
                 it.readText()
@@ -122,6 +128,8 @@ object AppI18n {
         }.getOrElse { emptyMap() }
         if (parsed.isNotEmpty()) {
             cache[slug] = parsed
+        } else {
+            failedSlugs.add(slug)
         }
         return parsed
     }
@@ -163,11 +171,14 @@ object AppI18n {
         enFallback: Map<String, String> = emptyMap(),
         prefLang: String = slug,
         loadFailed: Boolean = false,
+        requestedEffectiveSlug: String = slug,
     ) {
         synchronized(lock) {
             val normalizedSlug = AppLocaleResolver.metaOf(slug).slug.lowercase(Locale.ROOT)
+            val normalizedReq = AppLocaleResolver.metaOf(requestedEffectiveSlug).slug.lowercase(Locale.ROOT)
             state = State(
                 activeSlug = normalizedSlug,
+                requestedEffectiveSlug = normalizedReq,
                 activePrefLang = AppLocaleResolver.sanitizePrefLang(prefLang),
                 activeMap = entries,
                 fallbackEnMap = enFallback,
@@ -175,6 +186,7 @@ object AppI18n {
             )
             if (entries.isNotEmpty()) {
                 cache[normalizedSlug] = entries
+                failedSlugs.remove(normalizedSlug)
             }
         }
     }
@@ -187,6 +199,7 @@ object AppI18n {
         synchronized(lock) {
             state = State()
             cache.clear()
+            failedSlugs.clear()
         }
     }
 }

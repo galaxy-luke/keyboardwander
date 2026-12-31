@@ -92,6 +92,46 @@ class VietnameseVniAndAutoRestoreTest {
     }
 
     @Test
+    fun vniAutoRestore_restoresAlphanumericTokensAndPreservesValidVietnamese() {
+        val c = VietnameseVniComposer()
+        var out = ExtComposeOutcome()
+        for (ch in "covid19") out = c.onChar(ch.code)
+        assertEquals("covid19", out.composingText)
+        assertEquals(listOf("covid19", "covíđ"), out.candidates)
+        assertEquals("covid19 ", c.onSpace().commitText)
+        assertFalse(c.hasComposing)
+
+        val cPick = VietnameseVniComposer()
+        for (ch in "covid19") cPick.onChar(ch.code)
+        assertEquals("covíđ", cPick.onSelectCandidate(1).commitText)
+        assertFalse(cPick.hasComposing)
+
+        for (token in listOf("iphone15", "test1", "room101", "bee1")) {
+            val ct = VietnameseVniComposer()
+            var last = ExtComposeOutcome()
+            for (ch in token) last = ct.onChar(ch.code)
+            assertEquals("Expected VNI auto-restore for '$token'", token, last.composingText)
+            assertEquals(2, last.candidates.size)
+            assertEquals(token, last.candidates[0])
+            assertTrue(last.candidates[1] != token)
+        }
+
+        // Valid Vietnamese VNI words (including double-o words) & explicit double-digit escapes remain intact.
+        assertEquals("tiếng", compose(VietnameseVniComposer(), "tieng61"))
+        assertEquals("được", compose(VietnameseVniComposer(), "duoc975"))
+        assertEquals("moóc", compose(VietnameseVniComposer(), "mooc1"))
+        assertEquals("boòng", compose(VietnameseVniComposer(), "boong2"))
+        assertEquals("a", compose(VietnameseVniComposer(), "a10"))
+        for (escaped in listOf("a66" to "a6", "a11" to "a1")) {
+            val ce = VietnameseVniComposer()
+            var last = ExtComposeOutcome()
+            for (ch in escaped.first) last = ce.onChar(ch.code)
+            assertEquals(escaped.second, last.composingText)
+            assertTrue(last.candidates.isEmpty())
+        }
+    }
+
+    @Test
     fun vniLayout_alwaysShowsCharDigitRow() {
         val rows = VietnameseVniLayout.buildRows(ExtLayoutRequest(ExtShiftState.OFF, withNumberRow = true))
         assertEquals(5, rows.size)

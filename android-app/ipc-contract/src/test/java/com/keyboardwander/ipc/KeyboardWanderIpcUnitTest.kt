@@ -1669,15 +1669,41 @@ class KeyboardWanderIpcUnitTest {
             // voiceCapsuleColorName resolves via voice.cap.* key
             AppI18n.installForTest(
                 slug = "en",
-                entries = mapOf("voice.cap.5" to "Breeze Mint"),
+                entries = mapOf(
+                    "voice.cap.5" to "Breeze Mint",
+                    "ext.cap.ja_flick" to "JA12",
+                    "ext.cap.ko_cheonjiin" to "KO10",
+                ),
             )
             assertEquals("Breeze Mint", KeyboardWanderPrefs.voiceCapsuleColorName(5))
+            // resolveQuickCapsuleEntries uses localized ext.cap.* labels (P2-1)
+            val enCapsules = ExtLanguageCatalog.resolveQuickCapsuleEntries(
+                "zh_tw,ja_flick,ko_cheonjiin",
+                listOf("ja_flick", "ko_cheonjiin"),
+            )
+            assertEquals(listOf("繁中", "JA12", "KO10"), enCapsules.map { it.label })
+            // Failed asset load retains requestedEffectiveSlug to prevent SettingsActivity recreate loops (P3 R2-1)
+            AppI18n.installForTest(
+                slug = "en",
+                entries = mapOf("k" to "EN"),
+                prefLang = "de",
+                loadFailed = true,
+                requestedEffectiveSlug = "de",
+            )
+            assertEquals("en", AppI18n.activeSlug)
+            assertEquals("de", AppI18n.requestedEffectiveSlug)
         } finally {
             AppI18n.resetForTest()
         }
         assertEquals("zh-tw", AppI18n.activeSlug)
+        assertEquals("zh-tw", AppI18n.requestedEffectiveSlug)
         assertEquals("繁中預設", AppI18n.t("greet", "繁中預設"))
         assertEquals("海鹽薄荷", KeyboardWanderPrefs.voiceCapsuleColorName(5))
+        val zhCapsules = ExtLanguageCatalog.resolveQuickCapsuleEntries(
+            "zh_tw,ja_flick,ko_cheonjiin",
+            listOf("ja_flick", "ko_cheonjiin"),
+        )
+        assertEquals(listOf("繁中", "日12", "天地人"), zhCapsules.map { it.label })
     }
 
     private fun contrastRatio(fg: Int, bg: Int): Double {

@@ -185,7 +185,7 @@ class JapaneseRomajiComposer : ExtComposer {
             val last = segments.removeAt(segments.lastIndex)
             if (last.kana.length > 1) {
                 val newKana = last.kana.substring(0, last.kana.length - 1)
-                val newRaw = if (last.raw.length > 1) last.raw.substring(0, last.raw.length - 1) else newKana
+                val newRaw = SINGLE_KANA_TO_ROMAJI[newKana] ?: newKana
                 segments.add(Segment(newKana, newRaw))
             }
         }
@@ -313,6 +313,19 @@ class JapaneseRomajiComposer : ExtComposer {
             // Q-shortcuts
             "qa" to "くぁ", "qi" to "くぃ", "qu" to "く", "qe" to "くぇ", "qo" to "くぉ",
         )
+
+        private val SINGLE_KANA_TO_ROMAJI: Map<String, String> = buildMap {
+            for ((romaji, kana) in ROMAJI_MAP) {
+                if (kana.length == 1 && kana !in this) {
+                    put(kana, romaji)
+                }
+            }
+            put("し", "shi")
+            put("じ", "ji")
+            put("ち", "chi")
+            put("つ", "tsu")
+            put("ふ", "fu")
+        }
 
         private val ROMAJI_PREFIXES: Set<String> = buildSet {
             for (key in ROMAJI_MAP.keys) {

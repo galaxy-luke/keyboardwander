@@ -212,8 +212,15 @@ class MyanmarUnicodeComposer : ExtComposer {
             val committed = flush() + ch.toString()
             return ExtComposeOutcome(commitText = committed, composingText = "", handled = true)
         }
-        val next = transform(state) ?: return ExtComposeOutcome(composingText = state.render(), handled = true)
-        pushAndSet(next)
+        val next = transform(state)
+        if (next == null) {
+            if (state.pendingVirama) {
+                pushAndSet(state.copy(pendingVirama = false))
+            }
+            return ExtComposeOutcome(composingText = state.render(), handled = true)
+        }
+        val cleaned = if (next.pendingVirama) next.copy(pendingVirama = false) else next
+        pushAndSet(cleaned)
         return ExtComposeOutcome(composingText = state.render(), handled = true)
     }
 

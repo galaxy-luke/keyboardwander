@@ -149,6 +149,34 @@ class ManifestUpdaterPixelPackTest {
         assertEquals(7, ok!!.dictKind)
         assertEquals("ja_romaji", ok.langId)
 
+        assertEquals("BSD-3-Clause", ok.licenseLabel)
+
+        val omittedLicense = ManifestUpdater.parseLangPackEntry(
+            category = "lang_pack",
+            langId = "ja_romaji",
+            dictKind = 7,
+            downloadUrl = validLangUrl,
+            sizeBytes = 4_000_000L,
+            sha512 = validSha512,
+            blake3Hex512 = validBlake3,
+            packId = "ja-mozc-v1",
+        )
+        assertNotNull(omittedLicense)
+        assertEquals("未標註", omittedLicense!!.licenseLabel)
+        val blankLicense = ManifestUpdater.parseLangPackEntry(
+            category = "lang_pack",
+            langId = "ja_romaji",
+            dictKind = 7,
+            downloadUrl = validLangUrl,
+            sizeBytes = 4_000_000L,
+            sha512 = validSha512,
+            blake3Hex512 = validBlake3,
+            packId = "ja-mozc-v1",
+            licenseLabel = "   ",
+        )
+        assertNotNull(blankLicense)
+        assertEquals("未標註", blankLicense!!.licenseLabel)
+
         // Wrong host, path traversal, query string, wrong kind, missing hash, oversized
         assertNull(ManifestUpdater.parseLangPackEntry("lang_pack", "ja_romaji", 7, "https://evil.example/packs/lang/a.fkdict", 1024L, validSha512, validBlake3, "id"))
         assertNull(ManifestUpdater.parseLangPackEntry("lang_pack", "ja_romaji", 7, "https://keyboardwander.kiliancraft.com/packs/lang/../a.fkdict", 1024L, validSha512, validBlake3, "id"))

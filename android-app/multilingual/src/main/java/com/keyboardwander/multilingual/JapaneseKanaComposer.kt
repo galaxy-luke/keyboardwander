@@ -6,7 +6,7 @@ package com.keyboardwander.multilingual
  * Pure-flick semantics: tapping the same key twice emits repeated kana (`あ` + `あ` → `ああ`),
  * while `゛゜小` (U+309B) cycles dakuten / handakuten / small-kana on the trailing character.
  * Outputs `[hiragana, katakana]` candidates so `ExtModeBridge` can prepend exact, DP sentence,
- * and prefix Kanji results from the optional `ja_mozc_v1.fkdict` pack.
+ * and prefix Kanji results from the optional `lang_ja_kanji.fkdict` pack (mounted via `"ja_kanji"` slot).
  */
 class JapaneseKanaComposer : ExtComposer {
 

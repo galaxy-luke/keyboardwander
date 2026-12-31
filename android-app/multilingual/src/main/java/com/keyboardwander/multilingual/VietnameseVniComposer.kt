@@ -17,6 +17,8 @@ import com.keyboardwander.multilingual.VietnameseOrthography.isAsciiLetter
  *  - `1..5`: tones (sắc, huyền, hỏi, ngã, nặng); `0`: clear tone (or literal `0` if untoned).
  *  - `6`: circumflex (`â`, `ê`, `ô`), `7`: horn (`ư`, `ơ`, `uo→ươ`), `8`: breve (`ă`), `9`: stroke (`đ`).
  *  - Double modifier digit escapes back to literal digit (e.g. `a66 → a6`, `a11 → a1`).
+ *  - Phonology auto-restore: invalid Vietnamese syllables (e.g. `covid19`, `iphone15`, `test1`)
+ *    auto-restore raw ASCII as primary while offering the VNI form as candidate #2.
  *  - Digits typed on an empty buffer pass through immediately (`2026 → 2026`).
  *  - Zero Regex, zero `java.text.Normalizer`, deterministic replay from `rawKeys`.
  */
@@ -29,11 +31,10 @@ class VietnameseVniComposer : ExtComposer {
 
     private fun outcomeForCurrent(commit: String = "", resetShift: Boolean = false): ExtComposeOutcome {
         val raw = rawKeys.toString()
-        val rendered = render(raw)
-        val cands = if (raw.isNotEmpty() && rendered != raw) listOf(rendered, raw) else emptyList()
+        val (primary, cands) = evaluate(raw)
         return ExtComposeOutcome(
             commitText = commit,
-            composingText = rendered,
+            composingText = primary,
             candidates = cands,
             handled = true,
             resetShift = resetShift,
@@ -81,16 +82,13 @@ class VietnameseVniComposer : ExtComposer {
 
     override fun onSelectCandidate(index: Int): ExtComposeOutcome {
         if (rawKeys.isEmpty()) return ExtComposeOutcome(handled = false)
-        val raw = rawKeys.toString()
-        val rendered = render(raw)
-        val cands = if (rendered != raw) listOf(rendered, raw) else listOf(rendered)
-        val picked = cands.getOrNull(index) ?: return ExtComposeOutcome(handled = false)
+        val picked = evaluate(rawKeys.toString()).second.getOrNull(index) ?: return ExtComposeOutcome(handled = false)
         rawKeys.setLength(0)
         return ExtComposeOutcome(commitText = picked, composingText = "", candidates = emptyList(), handled = true)
     }
 
     override fun flush(): String {
-        val out = render(rawKeys.toString())
+        val out = evaluate(rawKeys.toString()).first
         rawKeys.setLength(0)
         return out
     }
@@ -106,8 +104,8 @@ class VietnameseVniComposer : ExtComposer {
         data class StrokeD(val idx: Int) : LastTx()
     }
 
-    private fun render(input: String): String {
-        if (input.isEmpty()) return ""
+    private fun evaluate(input: String): Pair<String, List<String>> {
+        if (input.isEmpty()) return "" to emptyList()
         val cells = ArrayList<LetterCell>(input.length)
         var tone = 0
         var escaped = false
@@ -229,7 +227,20 @@ class VietnameseVniComposer : ExtComposer {
             lastTx = null
         }
 
-        return VietnameseOrthography.renderCells(cells, tone)
+        val rendered = VietnameseOrthography.renderCells(cells, tone)
+        if (rendered == input) {
+            return rendered to emptyList()
+        }
+        if (VietnameseOrthography.isValidVietnameseSyllable(cells, tone)) {
+            return rendered to listOf(rendered, input)
+        }
+        if (escaped && !VietnameseOrthography.hasAnyModification(cells, tone)) {
+            // Pure ASCII explicit double-digit escape (e.g. a66 -> a6, a11 -> a1).
+            return rendered to emptyList()
+        }
+        // Invalid Vietnamese syllable (e.g. covid19, iphone15, test1):
+        // auto-restore raw alphanumeric token as primary while keeping VNI form as candidate #2.
+        return input to listOf(input, rendered)
     }
 
     private fun findLastCircumflexCandidate(cells: List<LetterCell>): Int {

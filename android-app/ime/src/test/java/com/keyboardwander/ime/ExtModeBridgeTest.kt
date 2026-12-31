@@ -655,6 +655,66 @@ class ExtModeBridgeTest {
     }
 
     @Test
+    fun trimMemory_unmountsKanjiMmapAndLazilyRemountsOnNextJaInput() {
+        val dir = java.nio.file.Files.createTempDirectory("kw_bridge_trim").toFile()
+        try {
+            val rBytes = "にほんご".toByteArray(Charsets.UTF_8)
+            val sBytes = "日本語".toByteArray(Charsets.UTF_8)
+            val sp = rBytes + sBytes
+            val t0 = java.nio.ByteBuffer.allocate(12).order(java.nio.ByteOrder.LITTLE_ENDIAN).apply {
+                putInt(0); putInt(0); putShort(rBytes.size.toShort()); putShort(1)
+            }.array()
+            val t1 = java.nio.ByteBuffer.allocate(8).order(java.nio.ByteOrder.LITTLE_ENDIAN).apply {
+                putInt(rBytes.size); putShort(sBytes.size.toShort()); putShort(2000)
+            }.array()
+            val payload = t0 + ByteArray(64 - 12) + t1 + ByteArray(64 - 8) + sp
+            val sha8 = java.security.MessageDigest.getInstance("SHA-256").digest(payload).copyOfRange(0, 8)
+            val hdr = java.nio.ByteBuffer.allocate(64).order(java.nio.ByteOrder.LITTLE_ENDIAN).apply {
+                put("FKDICT01".toByteArray(Charsets.US_ASCII))
+                putInt(1); putInt(7); putInt(7); putInt(0)
+                putInt(64); putInt(1); putInt(128); putInt(1); putInt(0); putInt(0)
+                putInt(192); putInt(sp.size); put(sha8)
+            }.array()
+            val dictFile = java.io.File(dir, "lang_ja_kanji.fkdict").apply { writeBytes(hdr + payload) }
+
+            val fifoQueue = ArrayDeque<Runnable>()
+            val mainQueue = ArrayDeque<Runnable>()
+            val sink = FakeSink()
+            val bridge = ExtModeBridge(
+                sink = sink,
+                lookupExecutor = java.util.concurrent.Executor { fifoQueue.addLast(it) },
+                postToMain = { mainQueue.addLast(it) },
+            )
+            bridge.setPendingLangDicts(mapOf("ja_kanji" to dictFile))
+            bridge.selectLanguage(ExtLanguageId.JA_ROMAJI)
+            while (fifoQueue.isNotEmpty()) fifoQueue.removeFirst().run()
+
+            for (ch in "nihongo") bridge.onChar(ch.code, false)
+            while (fifoQueue.isNotEmpty()) fifoQueue.removeFirst().run()
+            while (mainQueue.isNotEmpty()) mainQueue.removeFirst().run()
+            assertEquals("日本語", sink.lastCandidates.first())
+
+            // No-op when releaseKanjiMmap == false
+            bridge.reset()
+            bridge.trimMemory(releaseKanjiMmap = false)
+            assertTrue(fifoQueue.isEmpty())
+
+            // Release mmap, then type JA again without calling selectLanguage()
+            bridge.trimMemory(releaseKanjiMmap = true)
+            while (fifoQueue.isNotEmpty()) fifoQueue.removeFirst().run()
+
+            sink.lastCandidates = emptyList()
+            for (ch in "nihongo") bridge.onChar(ch.code, false)
+            while (fifoQueue.isNotEmpty()) fifoQueue.removeFirst().run()
+            while (mainQueue.isNotEmpty()) mainQueue.removeFirst().run()
+            assertEquals("日本語", sink.lastCandidates.first())
+            bridge.close()
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun resolveLangToggleLabel_tracksCurrentSlashNextInCycleOrder() {
         // 0 external languages: preserve exact CN/EN labels + Trad/Simp sub-badge
         assertEquals("中/En" to "繁", LayoutSpec.resolveLangToggleLabel(KeyboardMode.DAQIAN_41, false, "", emptyList()))

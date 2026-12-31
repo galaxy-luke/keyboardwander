@@ -56,7 +56,7 @@ class ExtModeBridge(
     @Volatile private var pendingLangDicts: Map<String, File> = emptyMap()
     @Volatile private var closed: Boolean = false
     private var mountedJaPathStamp: String = ""
-    private var failedJaPathStamp: String = ""
+    @Volatile private var failedJaPathStamp: String = ""
     private val dictLock = Any()
     private var fuseTripCount: Int = 0
 
@@ -160,6 +160,25 @@ class ExtModeBridge(
             mountedJaPathStamp = if (lookup != null) "test" else ""
             failedJaPathStamp = ""
             old?.close()
+        }
+    }
+
+    fun trimMemory(releaseKanjiMmap: Boolean) {
+        if (!releaseKanjiMmap || closed) return
+        val release = Runnable {
+            synchronized(dictLock) {
+                if (closed) return@synchronized
+                val old = jaKanjiLookup
+                jaKanjiLookup = null
+                mountedJaPathStamp = ""
+                old?.close()
+            }
+        }
+        val exec = lookupExecutor
+        if (exec != null) {
+            exec.execute(release)
+        } else {
+            release.run()
         }
     }
 
@@ -384,11 +403,16 @@ class ExtModeBridge(
             val hira = outcome.candidates[0]
             val reader = jaKanjiLookup
             val exec = lookupExecutor
-            if (reader != null && exec != null && hira.isNotEmpty()) {
+            val needsLazyMount = (reader == null && pendingLangDicts["ja_kanji"] != null && failedJaPathStamp.isEmpty() && !closed)
+            if ((reader != null || needsLazyMount) && exec != null && hira.isNotEmpty()) {
                 val langSnapshot = activeLangId
                 val fallbackSnapshot = activeCandidates
                 exec.execute {
-                    val kanji = runCatching { reader.lookup(hira, exactLimit = 12, prefixLimit = 4) }
+                    if (jaKanjiLookup == null && !closed) {
+                        mountLangDicts(pendingLangDicts)
+                    }
+                    val activeReader = jaKanjiLookup ?: return@execute
+                    val kanji = runCatching { activeReader.lookup(hira, exactLimit = 12, prefixLimit = 4) }
                         .getOrDefault(emptyList())
                     if (kanji.isEmpty()) return@execute
                     postToMain {

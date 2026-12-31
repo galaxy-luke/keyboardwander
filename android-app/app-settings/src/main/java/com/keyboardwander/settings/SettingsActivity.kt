@@ -294,7 +294,7 @@ class SettingsActivity : Activity() {
         }
         prefs = KeyboardWanderPrefs.load(this)
         AppI18n.init(this, prefs.appUiLang)
-        inflatedUiSlug = AppI18n.activeSlug
+        inflatedUiSlug = AppI18n.requestedEffectiveSlug
         if (KeyboardWanderPrefs.isOfflineVoiceMode(prefs.voiceEngineMode)) {
             uiStore.writePreferredOfflineVoiceMode(prefs.voiceEngineMode)
         }

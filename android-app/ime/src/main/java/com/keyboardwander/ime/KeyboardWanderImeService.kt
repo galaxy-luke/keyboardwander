@@ -68,6 +68,7 @@ import com.keyboardwander.ipc.ThemeCatalog
 import com.keyboardwander.ipc.UserUnlockCache
 import com.keyboardwander.ipc.VoiceContract
 import com.keyboardwander.ipc.VoiceSpokenPunctuationEngine
+import com.keyboardwander.multilingual.ExtLanguageId
 import java.io.File
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.LinkedBlockingQueue
@@ -3256,6 +3257,10 @@ class KeyboardWanderImeService : InputMethodService() {
             if (::strokeEngine.isInitialized && mode != KeyboardMode.STROKE_5) {
                 strokeEngine.trimMemory()
             }
+            val releaseJaKanji = (level >= TRIM_MEMORY_COMPLETE) ||
+                mode != KeyboardMode.EXT_LANG ||
+                (activeExtLangId != ExtLanguageId.JA_ROMAJI && activeExtLangId != ExtLanguageId.JA_FLICK)
+            extModeBridge?.trimMemory(releaseKanjiMmap = releaseJaKanji)
             dbExecutor.execute {
                 EncryptedUserDb.closeSessionCache()
                 EmailHistoryStore.clearKeyCache()

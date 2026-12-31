@@ -2,7 +2,7 @@ package com.keyboardwander.multilingual
 
 /**
  * Authentic iOS / Gboard / Simeji 4-row x 5-column Japanese 12-key 50-on Flick layout.
- * Forces the optional number row OFF and shares `FKDICT_KIND_JA_KANJI` (`ja_mozc_v1.fkdict`).
+ * Forces the optional number row OFF and shares `FKDICT_KIND_JA_KANJI` (`lang_ja_kanji.fkdict`, mounted via `"ja_kanji"` slot).
  */
 object Japanese12KeyLayout {
     private fun flickKana(

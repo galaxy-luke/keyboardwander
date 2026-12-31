@@ -370,7 +370,7 @@ object ManifestUpdater {
                                 packId = pObj.optString("pack_id", ""),
                                 version = pObj.optString("version", "1.0.0"),
                                 title = pObj.optString("title", ""),
-                                licenseLabel = pObj.optString("license", "BSD-3-Clause"),
+                                licenseLabel = pObj.optString("license", ""),
                             )?.let { langPacks.add(it) }
                         }
                     }
@@ -573,7 +573,7 @@ object ManifestUpdater {
         packId: String,
         version: String = "1.0.0",
         title: String = "",
-        licenseLabel: String = "BSD-3-Clause",
+        licenseLabel: String = "",
     ): LangPackManifestEntry? {
         if (category != "lang_pack") return null
         if (dictKind != FkDictKind.JA_KANJI) return null
@@ -592,7 +592,7 @@ object ManifestUpdater {
             dictKind = dictKind,
             version = version.trim().ifEmpty { "1.0.0" }.take(16),
             title = title.trim().ifEmpty { normPackId }.take(64),
-            licenseLabel = licenseLabel.trim().ifEmpty { "BSD-3-Clause" }.take(64),
+            licenseLabel = licenseLabel.trim().ifEmpty { AppI18n.t("overlay.license.unknown", "未標註") }.take(64),
             sizeBytes = sizeBytes,
             sha512 = normSha,
             blake3Hex512 = normB3,

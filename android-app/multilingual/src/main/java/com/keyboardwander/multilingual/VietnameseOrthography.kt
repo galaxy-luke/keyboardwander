@@ -291,6 +291,16 @@ internal object VietnameseOrthography {
             return false
         }
 
+        // Reject identical consecutive unmodified vowels (aa, ee, ii, uu, yy, and oo outside -c/-ng codas like xoong/moóc).
+        for (i in runStart until runEnd) {
+            val a = cells[i]
+            val b = cells[i + 1]
+            if (a.base == b.base && a.mod == MOD_NONE && b.mod == MOD_NONE) {
+                val validDoubleO = a.base == 'o' && (coda == "ng" || coda == "c" || coda == "n" || coda.isEmpty())
+                if (!validDoubleO) return false
+            }
+        }
+
         // Stop codas (-c, -ch, -p, -t) only allow tone 0 (composing), 1 (sắc), or 5 (nặng).
         if ((coda == "c" || coda == "ch" || coda == "p" || coda == "t") &&
             (tone == 2 || tone == 3 || tone == 4)

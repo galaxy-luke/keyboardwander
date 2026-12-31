@@ -161,6 +161,24 @@ class JapaneseRomajiComposerTest {
     }
 
     @Test
+    fun backspaceOnMultiKanaSegment_mapsRemainingKanaToValidRomaji() {
+        val cases = listOf(
+            "kya" to listOf("き", "キ", "ki"),
+            "sha" to listOf("し", "シ", "shi"),
+            "thi" to listOf("て", "テ", "te"),
+            "fa" to listOf("ふ", "フ", "fu"),
+            "va" to listOf("ヴ", "vu"),
+        )
+        for ((input, expectedCandidates) in cases) {
+            val c = JapaneseRomajiComposer()
+            typeAll(c, input)
+            val afterBs = c.onBackspace()
+            assertEquals("Unexpected composing after BS on $input", expectedCandidates[0], afterBs.composingText)
+            assertEquals("Unexpected candidates after BS on $input", expectedCandidates, afterBs.candidates)
+        }
+    }
+
+    @Test
     fun enterCommitsComposing_elseNotHandled() {
         val c = JapaneseRomajiComposer()
         assertFalse(c.onEnter().handled)

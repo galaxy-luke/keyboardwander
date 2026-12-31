@@ -252,7 +252,7 @@ object ExtLanguageCatalog {
 
     fun resolveQuickCapsuleEntries(csv: String?, enabledExtIds: List<String>): List<QuickCapsuleEntry> =
         parseQuickCapsuleIds(csv, enabledExtIds).mapNotNull { id ->
-            quickCapsuleLabelOf(id)?.let { QuickCapsuleEntry(id, it) }
+            localizedQuickCapsuleLabel(id)?.let { QuickCapsuleEntry(id, it) }
         }
 
     fun parseEnabledIds(csv: String?): List<String> {

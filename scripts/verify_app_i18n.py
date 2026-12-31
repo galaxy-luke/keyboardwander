@@ -399,8 +399,8 @@ def run_strict_source_audits() -> list[str]:
     if anchor_count == 0:
         issues.append("[anchor] parsed 0 non-devOnly matchText anchors in SettingsSearchCatalog.kt")
 
-    # C. Raw catalog property leak check (.displayName / .tierLabel / .advantageText)
-    raw_prop_re = re.compile(r"\.(?:displayName|tierLabel|advantageText)\b")
+    # C. Raw catalog property leak check (.displayName / .tierLabel / .advantageText / quickCapsuleLabelOf)
+    raw_prop_re = re.compile(r"\.(?:displayName|tierLabel|advantageText)\b|\bquickCapsuleLabelOf\s*\(")
     for mod in ("app-settings", "ime"):
         for p in sorted((ANDROID_DIR / mod / "src" / "main").rglob("*.kt")):
             if p.name in CATALOG_PROPERTY_ALLOW_FILES:

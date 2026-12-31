@@ -105,4 +105,21 @@ class MyanmarKhmerLaoComposersTest {
         assertEquals("", c.onBackspace().composingText)
         assertTrue(c.onSpace().commitText == " ")
     }
+
+    @Test
+    fun khmerAndMyanmar_clearDanglingCoengOrViramaWhenMarkArrives() {
+        val km = KhmerNidaComposer()
+        km.onChar('ក'.code)
+        km.onChar('\u17D2'.code)
+        assertEquals("ក\u17B6", km.onChar('\u17B6'.code).composingText)
+        assertEquals("ក\u17D2", km.onBackspace().composingText)
+        assertEquals("ក\u17B6", runSeq(KhmerNidaComposer(), "ក\u17B6\u17D2\u17B6"))
+
+        val my = MyanmarUnicodeComposer()
+        my.onChar('က'.code)
+        my.onChar('\u1039'.code)
+        assertEquals("က\u102C", my.onChar('\u102C'.code).composingText)
+        assertEquals("က\u1039", my.onBackspace().composingText)
+        assertEquals("က\u1031", runSeq(MyanmarUnicodeComposer(), "က\u1039\u1031"))
+    }
 }
