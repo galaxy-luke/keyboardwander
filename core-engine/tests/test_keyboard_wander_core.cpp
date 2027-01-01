@@ -340,6 +340,22 @@ int main(int argc, char** argv) {
     fk_status_t st_tamper = fk_backup_decrypt(enc.data(), enc_len, pw, std::strlen(pw),
                                               dec.data(), dec.size(), &dec_len);
     check(st_tamper != FK_OK, "fk_backup_decrypt rejects 1-bit tampered blob");
+
+    // Multi-byte UTF-8 password (ASCII + CJK + 4-byte emoji) byte-exact parity
+    const char* utf8_pw = "Pw\xe5\xaf\x86\xe7\xa2\xbc\xf0\x9f\x94\x90!";
+    const size_t utf8_pw_len = std::strlen(utf8_pw);
+    std::vector<uint8_t> enc_u(msg_len + FK_BACKUP_OVERHEAD_BYTES);
+    size_t enc_u_len = 0;
+    fk_status_t st_eu = fk_backup_encrypt(reinterpret_cast<const uint8_t*>(msg), msg_len,
+                                          utf8_pw, utf8_pw_len, enc_u.data(), enc_u.size(), &enc_u_len);
+    check(st_eu == FK_OK && enc_u_len == msg_len + FK_BACKUP_OVERHEAD_BYTES,
+          "fk_backup_encrypt supports multi-byte UTF-8 password");
+    std::vector<uint8_t> dec_u(msg_len + 1, 0);
+    size_t dec_u_len = 0;
+    fk_status_t st_du = fk_backup_decrypt(enc_u.data(), enc_u_len, utf8_pw, utf8_pw_len,
+                                          dec_u.data(), dec_u.size(), &dec_u_len);
+    check(st_du == FK_OK && dec_u_len == msg_len && std::memcmp(dec_u.data(), msg, msg_len) == 0,
+          "fk_backup_decrypt round-trips multi-byte UTF-8 password");
   }
 
   // 10. Stage 1B: ETen26 & Hsu 26-key Zhuyin layouts + Offline English Glide typing
@@ -2261,6 +2277,73 @@ int main(int argc, char** argv) {
       std::remove(kLongOv);
       std::remove(kBigramTest);
     }
+  }
+
+  // 17. Batch 1 fail-closed checks: oversized learned event drops instead of blocking queue,
+  //     and replayBuffer() resets cleanly on subsequent keystrokes.
+  {
+    fk_engine_reset(eng);
+    fk_engine_set_armor_mode(eng, 0);
+    // Drain any pre-existing queued learned events first
+    {
+      char drain[2048];
+      while (fk_engine_pop_learned_event(eng, drain, sizeof(drain)) > 0) {}
+    }
+    // Select short word first, then long phrase -> LIFO queue top is oversized, next is short.
+    // Wait: queue is LIFO (popLastRecorded), so record long phrase FIRST if FIFO or LAST if LIFO;
+    // push a normal event, then push an oversized user phrase event so tiny buffer hits the oversized one first!
+    auto selectIdx0 = [&](const char* keys) {
+      fk_engine_reset(eng);
+      auto r = typeKeys(eng, keys);
+      if (r.candidate_count > 0) {
+        fk_key_event_t ev{};
+        ev.struct_size = sizeof(ev);
+        ev.event_type = FK_KEY_SELECT_CANDIDATE;
+        ev.keycode = 0;
+        fk_response_t resp{};
+        fk_engine_process_key(eng, &ev, &resp);
+      }
+    };
+    const std::string kShortLine = "短詞 ㄐㄧㄢˋ-ㄇㄢˋ\n";
+    check(fk_engine_set_user_phrases(eng, kShortLine.data(), kShortLine.size()) == FK_OK,
+          "F4: load short test phrase");
+    selectIdx0("ji3");      // normal short event pushed first
+    const std::string kLongWord(100, 'Z');
+    const std::string kLongLine = kLongWord + " ㄐㄧㄢˋ-ㄇㄢˋ-ㄘㄜˋ-ㄘˊ\n";
+    check(fk_engine_set_user_phrases(eng, kLongLine.data(), kLongLine.size()) == FK_OK,
+          "F4: load oversized test phrase");
+    // ㄐㄧㄢˋ(ru04) ㄇㄢˋ(a04) ㄘㄜˋ(hk4) ㄘˊ(h6)
+    selectIdx0("ru04a04hk4h6");
+
+    // Verify tiny buffer (64 B) drops the oversized event with FK_ERR_OOM, AND never stalls forever
+    char tiny[64];
+    int oomCount = 0;
+    int okCount = 0;
+    for (int i = 0; i < 8; ++i) {
+      int32_t rc = fk_engine_pop_learned_event(eng, tiny, sizeof(tiny));
+      if (rc == FK_ERR_OOM) {
+        oomCount++;
+      } else if (rc > 0) {
+        okCount++;
+      } else if (rc == 0) {
+        break;
+      } else {
+        check(false, "F4: unexpected error code from popLearnedEvent");
+        break;
+      }
+    }
+    check(oomCount >= 1, "F4: tiny buffer observed FK_ERR_OOM on oversized learned event");
+    check(okCount >= 1, "F4: shorter queued event popped cleanly after oversized drop");
+
+    // Drain remaining and verify F5 replayBuffer() leaves engine healthy after clearUserPhrases
+    {
+      char drain[2048];
+      while (fk_engine_pop_learned_event(eng, drain, sizeof(drain)) > 0) {}
+    }
+    fk_engine_clear_user_phrases(eng);
+    fk_engine_reset(eng);
+    auto rReplay = typeKeys(eng, "ji3");
+    check(rReplay.candidate_count > 0, "F5: engine accepts input cleanly after clearUserPhrases replay");
   }
 
   fk_engine_destroy(eng);

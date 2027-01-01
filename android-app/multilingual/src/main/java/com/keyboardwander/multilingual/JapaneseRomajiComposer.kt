@@ -84,7 +84,8 @@ class JapaneseRomajiComposer : ExtComposer {
         if (ch == '-' || ch == 'ー') {
             flushPendingTrailingN()
             segments.add(Segment("ー", ch.toString()))
-            return currentOutcome(resetShift = shifted)
+            val prefixCommit = trimExcessToCommit()
+            return currentOutcome(commit = prefixCommit, resetShift = shifted)
         }
         if (ch == ',' || ch == '、') {
             val committed = flush() + "、"
@@ -98,7 +99,8 @@ class JapaneseRomajiComposer : ExtComposer {
             if (pending.length == 1 && pending[0] == 'n') {
                 segments.add(Segment("ん", "n'"))
                 pending.setLength(0)
-                return currentOutcome(resetShift = shifted)
+                val prefixCommit = trimExcessToCommit()
+                return currentOutcome(commit = prefixCommit, resetShift = shifted)
             }
             val committed = flush() + "'"
             return ExtComposeOutcome(commitText = committed, composingText = "", candidates = emptyList(), handled = true, resetShift = shifted)
@@ -111,7 +113,26 @@ class JapaneseRomajiComposer : ExtComposer {
 
         pending.append(lower)
         drainPending()
-        return currentOutcome(resetShift = shifted)
+        val prefixCommit = trimExcessToCommit()
+        return currentOutcome(commit = prefixCommit, resetShift = shifted)
+    }
+
+    private fun trimExcessToCommit(): String {
+        var totalLen = pending.length
+        for (seg in segments) totalLen += seg.kana.length
+        if (totalLen <= MAX_COMPOSING_LEN) return ""
+        val out = StringBuilder()
+        while (totalLen > MAX_COMPOSING_LEN && segments.isNotEmpty()) {
+            val head = segments.removeAt(0)
+            out.append(head.kana)
+            totalLen -= head.kana.length
+        }
+        if (totalLen > MAX_COMPOSING_LEN && pending.isNotEmpty()) {
+            val overflow = (totalLen - MAX_COMPOSING_LEN).coerceAtMost(pending.length)
+            out.append(pending.substring(0, overflow))
+            pending.delete(0, overflow)
+        }
+        return out.toString()
     }
 
     private fun flushPendingTrailingN() {
@@ -326,6 +347,8 @@ class JapaneseRomajiComposer : ExtComposer {
             put("つ", "tsu")
             put("ふ", "fu")
         }
+
+        private const val MAX_COMPOSING_LEN = 64
 
         private val ROMAJI_PREFIXES: Set<String> = buildSet {
             for (key in ROMAJI_MAP.keys) {

@@ -160,11 +160,11 @@ class SupportAndSponsorSection(
                     val detail = billingResult.debugMessage.ifBlank {
                         AppI18n.tf("sponsor.err_code", "錯誤碼 {code}", "code" to billingResult.responseCode)
                     }
-                    Toast.makeText(
+                    SettingsFeedbackGuard.showToast(
                         activity,
                         AppI18n.tf("sponsor.billing_incomplete", "Google Play 結帳未完成：{detail}", "detail" to detail),
                         Toast.LENGTH_LONG,
-                    ).show()
+                    )
                 }
             }
         }
@@ -202,6 +202,7 @@ class SupportAndSponsorSection(
                 text = tierTitle(tier)
                 gravity = Gravity.CENTER
                 maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 typeface = Typeface.DEFAULT_BOLD
             }
@@ -488,11 +489,11 @@ class SupportAndSponsorSection(
                     if (notifyOnConsumed) {
                         activity.runOnUiThread {
                             if (!destroyed && !activity.isFinishing && !activity.isDestroyed) {
-                                Toast.makeText(
+                                SettingsFeedbackGuard.showToast(
                                     activity,
                                     AppI18n.t("sponsor.pending", "贊助交易等待付款確認中（完成後將自動生效，不會重複扣款）"),
                                     Toast.LENGTH_LONG,
-                                ).show()
+                                )
                             }
                         }
                     }

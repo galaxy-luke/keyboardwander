@@ -135,6 +135,7 @@ internal class VoiceSessionController(
         fun runOnUiThreadSafe(action: () -> Unit)
         fun currentPrefs(): KeyboardWanderPrefs
         fun isSimplifiedMode(): Boolean
+        fun resolveSpeechLocale(): String = if (isSimplifiedMode()) "zh-CN" else "zh-TW"
         fun isUserUnlockedSafe(): Boolean
         fun isDeviceLockedSafe(): Boolean
         fun isArmorOrPasswordLocked(): Boolean
@@ -156,6 +157,8 @@ internal class VoiceSessionController(
     var activeNonce: Long = 0L
         private set
     var activeEngineMode: Int = KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC
+        private set
+    var activeSpeechLocale: String = "zh-TW"
         private set
     private var sessionOverrideMode: Int? = null
 
@@ -851,6 +854,8 @@ internal class VoiceSessionController(
         val gen = bindGeneration
         val engineMode = activeEngineMode
         val convertToTrad = !host.isSimplifiedMode()
+        val speechLocale = host.resolveSpeechLocale()
+        activeSpeechLocale = speechLocale
         val silenceSec = prefs.voiceSilenceTimeoutSec
         val vadX100 = prefs.vadThresholdX100()
         val cb = voiceCallback
@@ -868,6 +873,7 @@ internal class VoiceSessionController(
                     convertToTrad,
                     silenceSec,
                     vadX100,
+                    speechLocale,
                     cb,
                 )
             }

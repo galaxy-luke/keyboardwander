@@ -666,4 +666,25 @@ class PixelBoardCoreTest {
         assertNotNull(holdLate)
         assertEquals(5, holdLate!!.frameIndex)
     }
+
+    @Test
+    fun controllerRecoversAfterRejectedExecutionException() {
+        val builtinJson = """{"schema":"kw-pixel-v1","pack_id":"safe-test","version":"1.0.0","title":"Safe",
+            "items":[{"id":"ok_item","name":"OK","triggers":["測試"],"cols":3,"rows":3,"frames":[["...",".#.","..."]]}]}"""
+        val ctrl = PixelBoardController(
+            builtinJsonProvider = { builtinJson },
+            customFileProvider = { null },
+            triggerRoll = { true },
+        )
+        val rejectingExec = java.util.concurrent.Executor {
+            throw java.util.concurrent.RejectedExecutionException("pool saturated")
+        }
+        ctrl.preloadAsync(rejectingExec, allowCustomPack = false)
+        assertNull(ctrl.matchCommitted("測試", enabled = true, blocked = false, allowCustomPack = false))
+
+        // Subsequent preload must not stay permanently stuck with loadInFlight=true.
+        val directExec = java.util.concurrent.Executor { it.run() }
+        ctrl.preloadAsync(directExec, allowCustomPack = false)
+        assertEquals("ok_item", ctrl.matchCommitted("測試", enabled = true, blocked = false, allowCustomPack = false)?.id)
+    }
 }

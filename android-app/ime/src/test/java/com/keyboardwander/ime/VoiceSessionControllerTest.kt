@@ -148,6 +148,7 @@ class VoiceSessionControllerTest {
         var finishCalls = 0
         var killCalls = 0
         var prewarmCalls = 0
+        var lastSpeechLocale: String? = null
         val killReasons = mutableListOf<String?>()
         override fun getProtocolVersion(): Int = VoiceContract.PROTOCOL_VERSION
         override fun prewarm(engineMode: Int, vadThresholdX100: Int) {
@@ -159,9 +160,11 @@ class VoiceSessionControllerTest {
             convertToTaiwanTrad: Boolean,
             silenceTimeoutSec: Int,
             vadThresholdX100: Int,
+            speechLocale: String?,
             callback: IVoiceCallback?,
         ): Boolean {
             startCalls++
+            lastSpeechLocale = speechLocale
             return onStart(sessionNonce, engineMode, callback)
         }
         override fun finishSession(sessionNonce: Long) {
@@ -844,6 +847,25 @@ class VoiceSessionControllerTest {
             assertEquals(0L, ctrl.activeNonce)
             assertEquals(VoiceContract.STATE_IDLE, host.lastState)
             assertEquals(null, host.lastMsg)
+        } finally {
+            tempRoot.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun startSessionForwardsResolvedSpeechLocaleFromHost() {
+        val tempRoot = createTempDir("fk_voice_locale_")
+        try {
+            val svc = FakeVoiceService { _, _, _ -> true }
+            val transport = FakeTransport(micGranted = true) { svc }
+            val baseHost = FakeHost(prefs = KeyboardWanderPrefs(voiceEngineMode = KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM))
+            val jaHost = object : VoiceSessionController.Host by baseHost {
+                override fun resolveSpeechLocale(): String = "ja-JP"
+            }
+            val ctrl = VoiceSessionController(FakeOfflineContext(tempRoot), AtomicLong(0L), DiagnosticsRingBuffer(), jaHost, transport)
+            ctrl.toggleVoice(KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM)
+            assertEquals("ja-JP", svc.lastSpeechLocale)
+            assertEquals("ja-JP", ctrl.activeSpeechLocale)
         } finally {
             tempRoot.deleteRecursively()
         }

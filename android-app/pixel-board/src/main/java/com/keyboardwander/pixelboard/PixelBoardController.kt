@@ -91,19 +91,23 @@ class PixelBoardController internal constructor(
 
     private fun drainPreloadLoop(executor: Executor) {
         if (!loadInFlight.compareAndSet(false, true)) return
-        executor.execute {
-            try {
-                while (true) {
-                    val req = pendingReloadState.getAndSet(PENDING_NONE)
-                    if (req == PENDING_NONE) break
-                    reloadBlocking(allowCustomPack = (req == PENDING_ALLOW_CUSTOM))
-                }
-            } finally {
-                loadInFlight.set(false)
-                if (pendingReloadState.get() != PENDING_NONE) {
-                    drainPreloadLoop(executor)
+        try {
+            executor.execute {
+                try {
+                    while (true) {
+                        val req = pendingReloadState.getAndSet(PENDING_NONE)
+                        if (req == PENDING_NONE) break
+                        reloadBlocking(allowCustomPack = (req == PENDING_ALLOW_CUSTOM))
+                    }
+                } finally {
+                    loadInFlight.set(false)
+                    if (pendingReloadState.get() != PENDING_NONE) {
+                        drainPreloadLoop(executor)
+                    }
                 }
             }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            loadInFlight.set(false)
         }
     }
 

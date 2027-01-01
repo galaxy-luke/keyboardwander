@@ -361,6 +361,45 @@ class KeyHitResolverTest {
     }
 
     @Test
+    fun spaceRow_preservesExplicitUserHorizontalBiasWhileDecayingVisualAnchorAndVerticalBias() {
+        val kbW = 1000f
+        val kbH = 500f
+        // 4-axis mode: leftDx = -12, rightDx = -10, plus vertical & optical offsets
+        val simpleBias = KeyHitResolver.TouchBiasConfig(
+            leftDxPx = -12f,
+            leftDyPx = -10f,
+            rightDxPx = -10f,
+            rightDyPx = -8f,
+            visualAnchorDxPx = 6f,
+            visualAnchorDyPx = -4f,
+            spaceRowFadeStartV = 0.78f,
+            verticalRowGradient = true,
+        )
+        // Spacebar row (v = 0.92 >= 0.90): visualAnchorDxPx & all vertical dy decay to 0, userDx stays active!
+        assertEquals(200f - 12f, KeyHitResolver.effectiveX(200f, 460f, kbW, kbH, simpleBias), 0.01f)
+        assertEquals(800f - 10f, KeyHitResolver.effectiveX(800f, 460f, kbW, kbH, simpleBias), 0.01f)
+        assertEquals(500f - 11f, KeyHitResolver.effectiveX(500f, 460f, kbW, kbH, simpleBias), 0.01f)
+        assertEquals(460f, KeyHitResolver.effectiveY(200f, 460f, kbW, kbH, simpleBias), 0.01f)
+        assertEquals(460f, KeyHitResolver.effectiveY(800f, 460f, kbW, kbH, simpleBias), 0.01f)
+
+        // 12-zone grid mode: row 2 gridDx remains active on Spacebar row while gridDy decays to 0
+        val gDx = FloatArray(12)
+        val gDy = FloatArray(12)
+        gDx[8] = -9f; gDx[9] = -7f; gDx[10] = -5f; gDx[11] = -3f
+        gDy[8] = -10f; gDy[9] = -10f; gDy[10] = -10f; gDy[11] = -10f
+        val gridBias = KeyHitResolver.TouchBiasConfig(
+            gridDxPx = gDx,
+            gridDyPx = gDy,
+            visualAnchorDxPx = 6f,
+            visualAnchorDyPx = -4f,
+            spaceRowFadeStartV = 0.78f,
+        )
+        assertEquals(120f - 9f, KeyHitResolver.effectiveX(120f, 460f, kbW, kbH, gridBias), 0.01f)
+        assertEquals(880f - 3f, KeyHitResolver.effectiveX(880f, 460f, kbW, kbH, gridBias), 0.01f)
+        assertEquals(460f, KeyHitResolver.effectiveY(120f, 460f, kbW, kbH, gridBias), 0.01f)
+    }
+
+    @Test
     fun zhuyinLegalKeyEdgeGravity_rescuesOuterFringeSlipWithoutHijackingCenterTap() {
         // Simulated Daqian keys: idx 0 = 'ㄧ' [100..200, 0..100], idx 1 = 'ㄨ' [100..200, 108..208]
         // After typing 'ㄐ', 'ㄧ' is phonologically legal while 'ㄨ' is impossible!

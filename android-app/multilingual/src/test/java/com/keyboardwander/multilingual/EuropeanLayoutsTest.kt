@@ -41,6 +41,11 @@ class EuropeanLayoutsTest {
         val eKey = off.flatten().first { it.label == "e" }
         assertEquals("é", eKey.subLabel)
         assertTrue("è" in eKey.longPressOptions && "ê" in eKey.longPressOptions)
+        assertTrue("3" in eKey.longPressOptions)
+
+        val withNum = EuropeanLayouts.buildFrenchRows(ExtLayoutRequest(ExtShiftState.OFF, withNumberRow = true))
+        val eKeyNum = withNum.flatten().first { it.label == "e" }
+        assertTrue("~" in eKeyNum.longPressOptions)
     }
 
     @Test

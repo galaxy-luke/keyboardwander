@@ -620,10 +620,21 @@ JNIEXPORT jstring JNICALL
 Java_com_keyboardwander_coreffi_NativeCoreEngine_nativePopLearnedEvent(JNIEnv* env, jclass /*clazz*/,
                                                                 jlong handle) {
   if (handle == 0L) return nullptr;
-  char buf[512];
-  int32_t written = fk_engine_pop_learned_event(reinterpret_cast<fk_engine_t*>(handle), buf, sizeof(buf));
-  if (written <= 0) return nullptr;
-  return utf8ToJString(env, buf, static_cast<size_t>(written));
+  char buf[2048];
+  jstring res = nullptr;
+  for (int attempt = 0; attempt < 16; ++attempt) {
+    int32_t written = fk_engine_pop_learned_event(reinterpret_cast<fk_engine_t*>(handle), buf, sizeof(buf));
+    if (written == FK_ERR_OOM) {
+      // Oversized entry was dropped by the engine; continue draining shorter queued events.
+      continue;
+    }
+    if (written > 0) {
+      res = utf8ToJString(env, buf, static_cast<size_t>(written));
+    }
+    break;
+  }
+  fk_secure_zero(buf, sizeof(buf));
+  return res;
 }
 
 JNIEXPORT jstring JNICALL
@@ -730,18 +741,22 @@ Java_com_keyboardwander_coreffi_NativeCoreEngine_nativeClearNgramTable(
 
 JNIEXPORT jbyteArray JNICALL
 Java_com_keyboardwander_coreffi_NativeCrypto_nativeEncryptBackup(JNIEnv* env, jclass /*clazz*/,
-                                                          jbyteArray jPlain, jstring jPassword) {
+                                                          jbyteArray jPlain, jbyteArray jPassword) {
   if (!jPlain || !jPassword) return nullptr;
-  std::string pass = jStringToUtf8(env, jPassword);
-  if (pass.empty()) return nullptr;
+  jsize passLen = env->GetArrayLength(jPassword);
+  if (passLen <= 0 || passLen > 4096) return nullptr;
   jsize plainLen = env->GetArrayLength(jPlain);
-  if (plainLen < 0 || static_cast<size_t>(plainLen) > 32u * 1024u * 1024u) {
-    fk_secure_zero(pass.data(), pass.size());
-    return nullptr;
-  }
+  if (plainLen < 0 || static_cast<size_t>(plainLen) > 32u * 1024u * 1024u) return nullptr;
 
+  std::vector<uint8_t> pass;
   std::vector<uint8_t> plain;
   try {
+    pass.resize(static_cast<size_t>(passLen));
+    env->GetByteArrayRegion(jPassword, 0, passLen, reinterpret_cast<jbyte*>(pass.data()));
+    if (env->ExceptionCheck()) {
+      fk_secure_zero(pass.data(), pass.size());
+      return nullptr;
+    }
     plain.resize(static_cast<size_t>(plainLen));
     if (plainLen > 0) {
       env->GetByteArrayRegion(jPlain, 0, plainLen, reinterpret_cast<jbyte*>(plain.data()));
@@ -753,9 +768,10 @@ Java_com_keyboardwander_coreffi_NativeCrypto_nativeEncryptBackup(JNIEnv* env, jc
     }
     std::vector<uint8_t> out(plain.size() + FK_BACKUP_OVERHEAD_BYTES);
     size_t outLen = 0;
-    fk_status_t st = fk_backup_encrypt(plain.data(), plain.size(), pass.data(), pass.size(),
+    fk_status_t st = fk_backup_encrypt(plain.data(), plain.size(),
+                                       reinterpret_cast<const char*>(pass.data()), pass.size(),
                                        out.data(), out.size(), &outLen);
-    fk_secure_zero(plain.data(), plain.size());
+    if (!plain.empty()) fk_secure_zero(plain.data(), plain.size());
     fk_secure_zero(pass.data(), pass.size());
     if (st != FK_OK || outLen == 0) return nullptr;
 
@@ -765,25 +781,31 @@ Java_com_keyboardwander_coreffi_NativeCrypto_nativeEncryptBackup(JNIEnv* env, jc
     return res;
   } catch (...) {
     if (!plain.empty()) fk_secure_zero(plain.data(), plain.size());
-    fk_secure_zero(pass.data(), pass.size());
+    if (!pass.empty()) fk_secure_zero(pass.data(), pass.size());
     return nullptr;
   }
 }
 
 JNIEXPORT jbyteArray JNICALL
 Java_com_keyboardwander_coreffi_NativeCrypto_nativeDecryptBackup(JNIEnv* env, jclass /*clazz*/,
-                                                          jbyteArray jBlob, jstring jPassword) {
+                                                          jbyteArray jBlob, jbyteArray jPassword) {
   if (!jBlob || !jPassword) return nullptr;
-  std::string pass = jStringToUtf8(env, jPassword);
-  if (pass.empty()) return nullptr;
+  jsize passLen = env->GetArrayLength(jPassword);
+  if (passLen <= 0 || passLen > 4096) return nullptr;
   jsize blobLen = env->GetArrayLength(jBlob);
   if (blobLen < static_cast<jsize>(FK_BACKUP_OVERHEAD_BYTES) ||
       static_cast<size_t>(blobLen) > 33u * 1024u * 1024u) {
-    fk_secure_zero(pass.data(), pass.size());
     return nullptr;
   }
 
+  std::vector<uint8_t> pass;
   try {
+    pass.resize(static_cast<size_t>(passLen));
+    env->GetByteArrayRegion(jPassword, 0, passLen, reinterpret_cast<jbyte*>(pass.data()));
+    if (env->ExceptionCheck()) {
+      fk_secure_zero(pass.data(), pass.size());
+      return nullptr;
+    }
     std::vector<uint8_t> blob(static_cast<size_t>(blobLen));
     env->GetByteArrayRegion(jBlob, 0, blobLen, reinterpret_cast<jbyte*>(blob.data()));
     if (env->ExceptionCheck()) {
@@ -793,7 +815,8 @@ Java_com_keyboardwander_coreffi_NativeCrypto_nativeDecryptBackup(JNIEnv* env, jc
     size_t cap = static_cast<size_t>(blobLen) - FK_BACKUP_OVERHEAD_BYTES;
     std::vector<uint8_t> out(cap > 0 ? cap : 1u);
     size_t outLen = 0;
-    fk_status_t st = fk_backup_decrypt(blob.data(), blob.size(), pass.data(), pass.size(),
+    fk_status_t st = fk_backup_decrypt(blob.data(), blob.size(),
+                                       reinterpret_cast<const char*>(pass.data()), pass.size(),
                                        out.data(), out.size(), &outLen);
     fk_secure_zero(pass.data(), pass.size());
     if (st != FK_OK) {
@@ -808,7 +831,7 @@ Java_com_keyboardwander_coreffi_NativeCrypto_nativeDecryptBackup(JNIEnv* env, jc
     fk_secure_zero(out.data(), out.size());
     return res;
   } catch (...) {
-    fk_secure_zero(pass.data(), pass.size());
+    if (!pass.empty()) fk_secure_zero(pass.data(), pass.size());
     return nullptr;
   }
 }

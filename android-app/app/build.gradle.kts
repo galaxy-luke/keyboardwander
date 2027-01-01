@@ -37,8 +37,8 @@ android {
         applicationId = "com.keyboardwander.ime"
         minSdk = 28
         targetSdk = 37
-        versionCode = 165
-        versionName = "1.5.86"
+        versionCode = 166
+        versionName = "1.5.87"
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }
@@ -141,8 +141,28 @@ val stageLexiconAssets = tasks.register<Copy>("stageLexiconAssets") {
     }
 }
 
+val verifyLexiconAssets = tasks.register("verifyLexiconAssets") {
+    mustRunAfter(stageLexiconAssets)
+    val assets = layout.projectDirectory.dir("src/main/assets")
+    doLast {
+        listOf(
+            "dicts/fk_pinyin.fkdict",
+            "dicts/fk_stroke.txt",
+            "dicts/fk_shorthand.fkdict",
+            "dicts/fk_symspell_en.fkdict",
+            "dicts/data.txt",
+            "dicts/associated-phrases-v2.txt",
+            "vad/silero_vad.onnx",
+        ).forEach { rel ->
+            require(assets.file(rel).asFile.let { it.isFile && it.length() > 0L }) {
+                "Missing required lexicon asset $rel: run lexicon-pipeline to generate dictionaries (see docs/05 §3.1)"
+            }
+        }
+    }
+}
+
 tasks.named("preBuild") {
-    dependsOn(stageLexiconAssets)
+    dependsOn(stageLexiconAssets, verifyLexiconAssets)
 }
 
 // =========================================================================
@@ -289,28 +309,57 @@ fun runGate4Audit(variant: String) {
     require(llvmReadelf.exists()) { "GATE 4C3 FAIL: llvm-readelf not found at $llvmReadelf" }
 
     val bannedNativeRegex = Regex("""\b(socket|connect|getaddrinfo|getnameinfo|sendto|recvfrom|sendmsg|recvmsg|SSL_|curl_)\b""")
+    val dynamicLoadRegex = Regex("""\b(dlopen|dlsym)\b""")
+    val netCleanTargets = listOf(
+        "libkeyboard_wander_jni.so",
+        "libsqlcipher.so",
+        "libkeyboard_wander_pcm_wipe.so",
+    )
+    // Documented minimal allowlist for dlopen/dlsym (verified via arm64-v8a Release llvm-nm -D -u on d9ec7b8).
+    val allowedDynamicLoad = mapOf(
+        "libkeyboard_wander_jni.so" to "OpenCC PluginSegmentation / liboqs / libc++ runtime",
+        "libsqlcipher.so" to "SQLite loadable-extension entrypoints",
+    )
     val alignRegex = Regex("""^\s*LOAD\s+.*\s0x([0-9a-fA-F]+)\s*$""")
 
     for (abi in listOf("arm64-v8a", "x86_64")) {
-        val jniSo = if (isRelease) {
-            file("build/intermediates/stripped_native_libs/release/stripReleaseDebugSymbols/out/lib/$abi/libkeyboard_wander_jni.so")
-        } else {
-            rootProject.file("core-ffi/build/intermediates/merged_native_libs/debug/mergeDebugNativeLibs/out/lib/$abi/libkeyboard_wander_jni.so")
+        val abiDir = file("build/intermediates/merged_native_libs/$variant/merge${cap}NativeLibs/out/lib/$abi")
+        require(abiDir.isDirectory) { "GATE 4C2/4C3 ($variant) FAIL: merged native libs dir missing: $abiDir" }
+
+        for (targetName in netCleanTargets) {
+            val targetSo = File(abiDir, targetName)
+            require(targetSo.exists()) { "GATE 4C2 ($variant) FAIL: $targetName missing for $abi: $targetSo" }
+            val proc = ProcessBuilder(llvmNm.absolutePath, "-D", "-u", targetSo.absolutePath).redirectErrorStream(true).start()
+            val symOut = proc.inputStream.bufferedReader().readText()
+            require(proc.waitFor() == 0) { "llvm-nm failed for $abi/$targetName: $symOut" }
+            if (targetName != "libkeyboard_wander_pcm_wipe.so") {
+                require(symOut.lines().any { it.contains(" U ") }) {
+                    "GATE 4C2 ($variant) FAIL: llvm-nm -D -u returned no dynamic undefined symbols for $abi/$targetName!"
+                }
+            }
+            val badMatch = bannedNativeRegex.find(symOut)
+            require(badMatch == null) {
+                "GATE 4C2 ($variant) FAIL: Banned native network symbol '${badMatch?.value}' in $abi/$targetName!"
+            }
+            val dlMatch = dynamicLoadRegex.find(symOut)
+            if (dlMatch != null && targetName !in allowedDynamicLoad) {
+                error("GATE 4C2 ($variant) FAIL: Disallowed dynamic-load symbol '${dlMatch.value}' in $abi/$targetName!")
+            }
         }
-        require(jniSo.exists()) { "GATE 4C2 ($variant) FAIL: libkeyboard_wander_jni.so missing for $abi: $jniSo" }
-        val proc = ProcessBuilder(llvmNm.absolutePath, "-D", "-u", jniSo.absolutePath).redirectErrorStream(true).start()
-        val symOut = proc.inputStream.bufferedReader().readText()
-        require(proc.waitFor() == 0) { "llvm-nm failed for $abi: $symOut" }
-        require(symOut.lines().any { it.contains(" U ") }) {
-            "GATE 4C2 ($variant) FAIL: llvm-nm -D -u returned no dynamic undefined symbols for $abi!"
+        if (isRelease) {
+            val strippedJni = file("build/intermediates/stripped_native_libs/release/stripReleaseDebugSymbols/out/lib/$abi/libkeyboard_wander_jni.so")
+            require(strippedJni.exists()) { "GATE 4C2 (release) FAIL: stripped libkeyboard_wander_jni.so missing for $abi: $strippedJni" }
+            val proc = ProcessBuilder(llvmNm.absolutePath, "-D", "-u", strippedJni.absolutePath).redirectErrorStream(true).start()
+            val symOut = proc.inputStream.bufferedReader().readText()
+            require(proc.waitFor() == 0) { "llvm-nm failed for stripped $abi/libkeyboard_wander_jni.so: $symOut" }
+            val badMatch = bannedNativeRegex.find(symOut)
+            require(badMatch == null) {
+                "GATE 4C2 (release) FAIL: Banned native network symbol '${badMatch?.value}' in stripped $abi/libkeyboard_wander_jni.so!"
+            }
         }
-        val badMatch = bannedNativeRegex.find(symOut)
-        require(badMatch == null) { "GATE 4C2 ($variant) FAIL: Banned native network symbol '${badMatch?.value}' in $abi/libkeyboard_wander_jni.so!" }
-        println("[Gate 4C2:$variant] PASS: llvm-nm -D -u verified 0 POSIX network/TLS symbols in $abi/libkeyboard_wander_jni.so")
+        println("[Gate 4C2:$variant] PASS: llvm-nm -D -u verified 0 POSIX network/TLS symbols across ${netCleanTargets.joinToString(", ")} ($abi) + dlopen/dlsym allowlist clean")
 
         // Layer C3: Android 15+ Google Play 16 KB ELF page-size alignment check across ALL merged .so files!
-        val abiDir = file("build/intermediates/merged_native_libs/$variant/merge${cap}NativeLibs/out/lib/$abi")
-        require(abiDir.isDirectory) { "GATE 4C3 ($variant) FAIL: merged native libs dir missing: $abiDir" }
         val soFiles = abiDir.listFiles { f -> f.isFile && f.extension == "so" }.orEmpty().sortedBy { it.name }
         require(soFiles.isNotEmpty()) { "GATE 4C3 ($variant) FAIL: zero .so files found in $abiDir" }
         for (so in soFiles) {
@@ -338,11 +387,37 @@ tasks.register("verifyStage0Isolation") {
     doLast { runGate4Audit("debug") }
 }
 
+val verifyReleaseArtifactsIsolation = tasks.register("verifyReleaseArtifactsIsolation") {
+    group = "verification"
+    description = "Enforces AGENTS.md Gate 4 + Google Play 16KB ELF alignment on shared Release artifacts (no duplicate APK build)."
+    outputs.upToDateWhen { false }
+    dependsOn(
+        "processReleaseMainManifest",
+        "mergeReleaseNativeLibs",
+        "stripReleaseDebugSymbols",
+        ":ime:verifyImeClasspathRelease",
+        ":ime:compileReleaseKotlin",
+        ":ime:compileReleaseJavaWithJavac",
+        ":core-ffi:compileReleaseKotlin",
+        ":core-ffi:compileReleaseJavaWithJavac",
+        ":ipc-contract:compileReleaseKotlin",
+        ":ipc-contract:compileReleaseJavaWithJavac",
+        ":pixel-board:compileReleaseKotlin",
+        ":pixel-board:compileReleaseJavaWithJavac",
+        ":multilingual:compileReleaseKotlin",
+        ":multilingual:compileReleaseJavaWithJavac",
+    )
+    doLast { runGate4Audit("release") }
+}
+
 tasks.register("verifyReleaseIsolation") {
     group = "verification"
     description = "Enforces AGENTS.md Gate 4 + Google Play 16KB ELF alignment on minified Release build."
-    dependsOn("assembleRelease", ":ime:verifyImeClasspathRelease")
-    doLast { runGate4Audit("release") }
+    dependsOn("assembleRelease", verifyReleaseArtifactsIsolation)
+}
+
+tasks.matching { it.name == "bundleRelease" }.configureEach {
+    finalizedBy(verifyReleaseArtifactsIsolation)
 }
 
 // =========================================================================
@@ -372,6 +447,6 @@ if (playCredsFile != null) {
         defaultToAppBundles.set(true)
     }
     tasks.matching { it.name == "publishReleaseBundle" }.configureEach {
-        dependsOn("verifyReleaseIsolation")
+        dependsOn(verifyReleaseArtifactsIsolation)
     }
 }

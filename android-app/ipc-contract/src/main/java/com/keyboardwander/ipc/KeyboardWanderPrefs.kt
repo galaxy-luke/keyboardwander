@@ -66,6 +66,7 @@ data class KeyboardWanderPrefs(
     val doubleSpacePeriod: Boolean = true,
     val flickDownSymbols: Boolean = true,
     val commaFlickDownVoice: Boolean = true,  // Flick-down on [，]/[,] launches voice (disabled in Password/Armor)
+    val hideZhuyinPeriodKey: Boolean = true,  // Hide bottom-row [。] on Zhuyin layouts to widen & center Spacebar; swaps [，] bottom-right flick-down from Mic -> [。]
     val zhuyinFlickMode: Int = FLICK_MODE_OFF, // 0=Single corner (up/down sym), 1=Up EN / Down Sym, 2=Up Sym / Down EN
     val englishFlickMode: Int = DEFAULT_ENGLISH_FLICK_MODE, // 0=Single corner, 1=Up Opposite Case / Down Sym (default), 2=Up Sym / Down Opposite Case
     val showGlobeKey: Boolean = false,        // Off by default (system bar already shows globe)
@@ -120,7 +121,7 @@ data class KeyboardWanderPrefs(
     val activeExtLang: String = "",           // Last active external language ID (must be in enabledExtLangsCsv)
     val quickLangCapsuleCsv: String = ExtLanguageCatalog.DEFAULT_QUICK_CAPSULE_CSV, // Up to 5 finger-held quick capsule IDs
     val appUiLang: String = AppLocaleResolver.LANG_SYSTEM, // "system" (auto-detect) or one of 19 AppLocaleResolver slugs
-    val themeId: String = ThemeCatalog.SYSTEM_AUTO_ID, // "system_auto" or one of 22 ThemeCatalog IDs
+    val themeId: String = ThemeCatalog.SYSTEM_AUTO_ID, // "system_auto" or one of 26 ThemeCatalog IDs
     val flickLeft: String = QuickFlickCatalog.DEFAULT_LEFT,
     val flickUpLeft: String = QuickFlickCatalog.DEFAULT_UP_LEFT,
     val flickUp: String = QuickFlickCatalog.DEFAULT_UP,
@@ -158,7 +159,7 @@ data class KeyboardWanderPrefs(
         ExtLanguageCatalog.parseQuickCapsuleIds(quickLangCapsuleCsv, effectiveEnabledExtLangs(featureEnabled))
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 35
+        const val CURRENT_SCHEMA_VERSION = 36
         const val DEFAULT_BOTTOM_OFFSET_DP = 0
         private const val LEGACY_DEFAULT_BOTTOM_OFFSET_DP = 46
         const val HEIGHT_MIN_PERCENT = 75
@@ -221,7 +222,7 @@ data class KeyboardWanderPrefs(
 
         /**
          * Parses a 24-integer CSV string representing 12 spatial zones (3 rows x 4 cols) of `(dx, dy)`
-         * in 0.5 dp units (`-8..+8`). Returns null if empty or malformed.
+         * in 0.5 dp units (`-12..+12`). Returns null if empty or malformed.
          */
         fun parseTouchBiasGridHalfDp(raw: String): IntArray? {
             if (raw.isBlank()) return null
@@ -673,6 +674,7 @@ data class KeyboardWanderPrefs(
                 doubleSpacePeriod = p.getProperty("doubleSpacePeriod")?.toBooleanStrictOrNull() ?: true,
                 flickDownSymbols = p.getProperty("flickDownSymbols")?.toBooleanStrictOrNull() ?: true,
                 commaFlickDownVoice = p.getProperty("commaFlickDownVoice")?.toBooleanStrictOrNull() ?: true,
+                hideZhuyinPeriodKey = p.getProperty("hideZhuyinPeriodKey")?.toBooleanStrictOrNull() ?: true,
                 zhuyinFlickMode = p.getProperty("zhuyinFlickMode")?.toIntOrNull()?.coerceIn(0, 2) ?: FLICK_MODE_OFF,
                 englishFlickMode = p.getProperty("englishFlickMode")?.toIntOrNull()?.let { raw ->
                     val clamped = raw.coerceIn(0, 2)
@@ -818,6 +820,7 @@ data class KeyboardWanderPrefs(
             setProperty("doubleSpacePeriod", prefs.doubleSpacePeriod.toString())
             setProperty("flickDownSymbols", prefs.flickDownSymbols.toString())
             setProperty("commaFlickDownVoice", prefs.commaFlickDownVoice.toString())
+            setProperty("hideZhuyinPeriodKey", prefs.hideZhuyinPeriodKey.toString())
             setProperty("zhuyinFlickMode", prefs.zhuyinFlickMode.coerceIn(0, 2).toString())
             setProperty("englishFlickMode", prefs.englishFlickMode.coerceIn(0, 2).toString())
             setProperty("showGlobeKey", prefs.showGlobeKey.toString())
@@ -917,20 +920,42 @@ data class KeyboardWanderPrefs(
             return sw.toString()
         }
 
+        fun validateAndParseBackupProps(rawProps: String): Properties? {
+            if (rawProps.isBlank()) return null
+            val p = Properties()
+            val parsedOk = runCatching { java.io.StringReader(rawProps).use { p.load(it) } }.isSuccess
+            if (!parsedOk) return null
+            val schema = p.getProperty("schemaVersion")?.trim()?.toIntOrNull() ?: return null
+            return if (schema >= 1) p else null
+        }
+
+        fun importValidatedProperties(context: Context, validatedProps: Properties): Boolean {
+            val dir = deFilesDir(context)
+            val target = File(dir, FILE_NAME)
+            val parsed = fromProperties(validatedProps)
+            return runCatching {
+                withCrossProcessLock(prefsLock, dir, LOCK_NAME) {
+                    val current = loadFromFile(target)
+                    // Monotonic latch: restoring an older pre-v22 backup never re-triggers one-time prompts.
+                    val merged = if (current.touchBiasPromptDismissed && !parsed.touchBiasPromptDismissed) {
+                        parsed.copy(touchBiasPromptDismissed = true)
+                    } else {
+                        parsed
+                    }
+                    val p = toProperties(merged)
+                    val ok = writeAtomicLocked(target) { fos -> p.store(fos, "Keyboard-Wander DE Prefs") }
+                    val newStamp = if (ok) fileStamp(target) else null
+                    prefsCache = if (newStamp != null) PrefsCache(target.absolutePath, newStamp, merged) else null
+                    ok
+                }
+            }.getOrDefault(false)
+        }
+
         fun importPropertiesString(context: Context, rawProps: String): KeyboardWanderPrefs {
             // Parse strictly in RAM via StringReader (ZERO plaintext temp file in DE storage, full UTF-8 support!)
-            val current = load(context)
-            val p = Properties()
-            runCatching { java.io.StringReader(rawProps).use { p.load(it) } }
-            val parsed = fromProperties(p)
-            // Monotonic latch: restoring an older pre-v22 backup never re-triggers one-time prompts.
-            val merged = if (current.touchBiasPromptDismissed && !parsed.touchBiasPromptDismissed) {
-                parsed.copy(touchBiasPromptDismissed = true)
-            } else {
-                parsed
-            }
-            save(context, merged)
-            return merged
+            val p = validateAndParseBackupProps(rawProps) ?: return load(context)
+            importValidatedProperties(context, p)
+            return load(context)
         }
 
         /** Atomic cross-process read-modify-write so :ime adaptive learning never clobbers Settings changes. */

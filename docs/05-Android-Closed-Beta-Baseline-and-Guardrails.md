@@ -1,7 +1,7 @@
 # Android 封測期工程基線、版本矩陣、架構內購與防回歸百科
 
 > **文件定位**：本文件為 **鍵盤漫遊（Keyboard-Wander）** 在 **Android Google Play 封閉測試（Closed Testing）** 階段的單一完整參考手冊，涵蓋版本號與依賴矩陣、三行程架構、跨行程契約與 Play Billing 內購（加購／自願贊助）規格、資料資產清冊、已實作功能、工程與資安紅線、專案進度漂移，以及歷史已修 Bug、系統衝突與防復發守則。
-> **使用原則**：凡未來提交任何新功能、修改建置／依賴／IPC／UI，或進行除錯時，必先參照本文件與 [AGENTS.md](../AGENTS.md)，嚴防重複踩雷或破壞物理隔離紅線。（現行基線：`v1.5.86 / versionCode 165 / Prefs schema 35`，已開啟 `kw.multilingual=true` 整合 M0–M4 **15 國亞歐語系 · 18 種版面**離線鍵盤＋**19 國 App 介面**自動跟隨系統語言＋Google `Mozc` `FKDICT01 kind=7` 詞庫＋5 語長按滑選快選膠囊＋**19 語系商店頁與宣傳圖包（另附東南亞／港澳 2 組自訂商店頁圖包）**，含 `ABI v7` / `EncryptedUserDb v3` / 9 層統一權重 `CompositeLanguageModel` / 純文字外部個人字典匯入 [07-External-Dictionary-Format-Spec.md](./07-External-Dictionary-Format-Spec.md) / 新手引導卡片精靈 [09-Post-Install-Onboarding-Card-Wizard.md](./09-Post-Install-Onboarding-Card-Wizard.md) / 光學字心與分排觸控補償 [10-Dev-Touch-Lab-and-Ergonomic-Touch-Bias.md](./10-Dev-Touch-Lab-and-Ergonomic-Touch-Bias.md)，Phase 1–3D 強化詳見 [06-System-Hardening-Architecture-and-Progress.md](./06-System-Hardening-Architecture-and-Progress.md)）
+> **使用原則**：凡未來提交任何新功能、修改建置／依賴／IPC／UI，或進行除錯時，必先參照本文件與 [AGENTS.md](../AGENTS.md)，嚴防重複踩雷或破壞物理隔離紅線。（現行基線：`v1.5.87 / versionCode 166 / Prefs schema 36`，已開啟 `kw.multilingual=true` 整合 M0–M4 **15 國亞歐語系 · 18 種版面**離線鍵盤＋**19 國 App 介面**自動跟隨系統語言＋Google `Mozc` `FKDICT01 kind=7` 詞庫＋5 語長按滑選快選膠囊＋**19 語系商店頁與宣傳圖包（另附東南亞／港澳 2 組自訂商店頁圖包）**，含 `ABI v7` / `EncryptedUserDb v3` / 9 層統一權重 `CompositeLanguageModel` / 純文字外部個人字典匯入 [07-External-Dictionary-Format-Spec.md](./07-External-Dictionary-Format-Spec.md) / 新手引導卡片精靈 [09-Post-Install-Onboarding-Card-Wizard.md](./09-Post-Install-Onboarding-Card-Wizard.md) / 光學字心與分排觸控補償 [10-Dev-Touch-Lab-and-Ergonomic-Touch-Bias.md](./10-Dev-Touch-Lab-and-Ergonomic-Touch-Bias.md)，Phase 1–3D 強化詳見 [06-System-Hardening-Architecture-and-Progress.md](./06-System-Hardening-Architecture-and-Progress.md)）
 
 ---
 
@@ -11,9 +11,9 @@
 | :--- | :--- |
 | **適用階段** | Android Google Play 封閉測試（Closed Testing Baseline） |
 | **快照日期** | `2027-01-01` |
-| **Git 基準版本** | `v1.5.86 / 165`（`v1.4.21 / 78` 以後之 Phase 1–3D 系統強化與審查修復見 [06-System-Hardening-Architecture-and-Progress.md](./06-System-Hardening-Architecture-and-Progress.md)） |
+| **Git 基準版本** | `v1.5.87 / 166`（`v1.4.21 / 78` 以後之 Phase 1–3D 系統強化與審查修復見 [06-System-Hardening-Architecture-and-Progress.md](./06-System-Hardening-Architecture-and-Progress.md)） |
 | **套件識別碼（永久鎖定）** | `com.keyboardwander.ime` |
-| **現行版號** | `versionName = "1.5.86"` ／ `versionCode = 165` |
+| **現行版號** | `versionName = "1.5.87"` ／ `versionCode = 166` |
 | **Store Listing 應用程式名稱** | 繁中 `鍵盤漫遊 Keyboard-Wander 注音輸入法`｜英文 `Keyboard-Wander Keyboard`（共 19 語系商店頁與圖包，另附東南亞／港澳 2 組自訂商店頁圖包） |
 | **Store 類別與分級** | 工具（Tools）｜普遍級（Everyone / IARC 3+） |
 | **官網與更新總機** | `https://keyboardwander.kiliancraft.com`（隱私 `/privacy`、條款 `/terms`、聯絡 `/#contact`、更新清單 `/manifest.json`） |
@@ -27,7 +27,7 @@
 | :--- | :--- | :--- | :--- |
 | **早期開發期** | `FongKey` | `com.fongkey.ime` / `.fongkeybak` | `v0.6.0`（`5380a21`）～ `v1.3.0-android-release-ready`（`c704de7`） |
 | **過渡更名期** | `FengKey`（風之鍵盤） | `com.fengkey.ime` / `feng543-workshop.com` | `v1.3.0-fengkey-launch`（`2b89f09`） |
-| **現行永久鎖定** | **`Keyboard-Wander`（鍵盤漫遊）** | **`com.keyboardwander.ime`** / **`.keyboardwanderbak`** / **`keyboardwander.kiliancraft.com`** | `43373b0` 起至今 **`v1.5.86 (165)`** |
+| **現行永久鎖定** | **`Keyboard-Wander`（鍵盤漫遊）** | **`com.keyboardwander.ime`** / **`.keyboardwanderbak`** / **`keyboardwander.kiliancraft.com`** | `43373b0` 起至今 **`v1.5.87 (166)`** |
 
 ---
 
@@ -38,7 +38,7 @@
 | 工具／設定 | 精確版本與配置值 |
 | :--- | :--- |
 | **JDK** | `Temurin-17`（`17.0.21.1+2`，經 `JAVA_HOME` 設定） |
-| **Gradle** | `9.9.4`（經 `GRADLE_HOME` / PATH 設定） |
+| **Gradle** | `9.9.4`（已附官方 SHA-256 校驗之 `./gradlew` / `.\gradlew.bat` Wrapper） |
 | **`gradle.properties`** | `org.gradle.jvmargs=-Xmx3072m -Dfile.encoding=UTF-8`、`org.gradle.parallel=true`、`org.gradle.caching=true`、`android.useAndroidX=true`、`android.nonTransitiveRClass=true`、`kotlin.code.style=official` |
 | **Android Gradle Plugin (AGP)** | `9.5.3`（採用 AGP 內建 Kotlin、`JvmTarget.JVM_17`，**不再宣告 `org.jetbrains.kotlin.android` 外掛**） |
 | **Android SDK Level** | `minSdk = 28`（Android 9+）、`compileSdk = 37`、`targetSdk = 37`（Android 17） |
@@ -79,8 +79,8 @@
 | :--- | :--- | :---: | :--- |
 | **C Engine ABI** | [keyboard_wander_core.h](../core-engine/include/keyboard_wander_core.h) | **`FK_ABI_VERSION = 7`** | 結構體大小與版本雙重校驗；`v2` V1.1 分段改詞、`v3` `TopicPack`/`DictPatch`/`get_nbest`、`v4` `NgramTable` (`kind=6`) 雙風格 Bigram DP、`v5`（Phase 3）新增 `fk_engine_remove_user_boost` 單筆忘記學習權重、`v6`（Phase 3C）新增 `fk_metrics_t.ngram_hit_rate_permille`、`v7`（`v1.5.3`）新增 `fk_engine_set_user_phrases` / `fk_engine_clear_user_phrases` 加密來源記憶體個人詞庫。 |
 | **零拷貝二進位詞庫** | [fkdict_reader.hpp](../core-engine/src/fkdict_reader.hpp) | **`format_version = 1`** | Magic `FKDICT01`、固定 `64 bytes` 標頭、`kind = 1`（Shorthand）/ `2`（SymSpellEn）/ `3`（Pinyin）/ `4`（TopicPack）/ `5`（DictPatch）/ `6`（NgramTable）/ `7`（JaKanjiDict）。 |
-| **跨行程偏好設定** | [KeyboardWanderPrefs.kt](../android-app/ipc-contract/src/main/java/com/keyboardwander/ipc/KeyboardWanderPrefs.kt) | **`CURRENT_SCHEMA_VERSION = 35`** | 遷移實碼：`schema < 15` 涵蓋防殼留白、口語標點、每 App 記憶與縫隙感測；`schema 16..35` 依序演進：移除 `keyHitInsetPercent` 改以物理 `keyGapDp`/`rowGapDp` 與縫隙感測取代、離線語音整併為中階（`X-ASR`）／旗艦（`Qwen3-ASR`）雙檔、新增語音退格糾錯自動學習、26 套 WCAG 深淺主題、單手／浮動三模式獨立調整、長按 4 區膠囊與雙向滑動、36 點空間觸控偏置校正（`±6.0 dp`）、預設 `bottomOffsetDp = 0 dp`、光學字心與分排垂直偏移補償＋大千 41 合法下一鍵邊界重力、手寫筆畫預設主題亮色 10 色色塊、`v30` 英文鍵盤預設統一 WYSIWYG「右上大小寫上滑／右下符號下滑」、`v31` 像素動畫預設由常駐 `-1` 遷移為播完停 1 秒自動關閉（`0`）、`v32` 一般使用者預設開啟內建安全點陣動畫（獨立 25% 機率）並與 `pixelBoardPushEnabled`（預設關閉）分離、`v33`（`v1.5.78` 開啟 `kw.multilingual=true`，預設 0 勾選零干擾）新增 `enabledExtLangsCsv`／`activeExtLang`、`v34`（`v1.5.80`）新增 `quickLangCapsuleCsv`（預設 `zh_tw,zh_cn,en`，上限 5 語）、`v35`（`v1.5.81`）新增 `appUiLanguage`（19 國 App 介面，自動跟隨系統語言）。 |
-| **語音 IPC 協定** | [VoiceContract.kt](../android-app/ipc-contract/src/main/java/com/keyboardwander/ipc/VoiceContract.kt) | **`PROTOCOL_VERSION = 4`** | 狀態 `0..5`（含手動 `4` 與靜默超時 `5`）、Phase `0/1`、錯誤碼 `1..5`、計量間隔 `45ms`/`40ms`、倒數窗 `3,500ms`。 |
+| **跨行程偏好設定** | [KeyboardWanderPrefs.kt](../android-app/ipc-contract/src/main/java/com/keyboardwander/ipc/KeyboardWanderPrefs.kt) | **`CURRENT_SCHEMA_VERSION = 36`** | 遷移實碼：`schema < 15` 涵蓋防殼留白、口語標點、每 App 記憶與縫隙感測；`schema 16..36` 依序演進：移除 `keyHitInsetPercent` 改以物理 `keyGapDp`/`rowGapDp` 與縫隙感測取代、離線語音整併為中階（`X-ASR`）／旗艦（`Qwen3-ASR`）雙檔、新增語音退格糾錯自動學習、26 套 WCAG 深淺主題、單手／浮動三模式獨立調整、長按 4 區膠囊與雙向滑動、36 點空間觸控偏置校正（`±6.0 dp`）、預設 `bottomOffsetDp = 0 dp`、光學字心與分排垂直偏移補償＋大千 41 合法下一鍵邊界重力、手寫筆畫預設主題亮色 10 色色塊、`v30` 英文鍵盤預設統一 WYSIWYG「右上大小寫上滑／右下符號下滑」、`v31` 像素動畫預設由常駐 `-1` 遷移為播完停 1 秒自動關閉（`0`）、`v32` 一般使用者預設開啟內建安全點陣動畫（獨立 25% 機率）並與 `pixelBoardPushEnabled`（預設關閉）分離、`v33`（`v1.5.78` 開啟 `kw.multilingual=true`，預設 0 勾選零干擾）新增 `enabledExtLangsCsv`／`activeExtLang`、`v34`（`v1.5.80`）新增 `quickLangCapsuleCsv`（預設 `zh_tw,zh_cn,en`，上限 5 語）、`v35`（`v1.5.81`）新增 `appUiLanguage`（19 國 App 介面，自動跟隨系統語言）、`v36`（`v1.5.87`）新增 `hideZhuyinPeriodKey`（預設 `true`，隱藏 4 套注音底排 `[。]` 並加寬置中空白鍵、`[，]` 右下與下滑改為快速 `。`，關閉即恢復 `[。]` 與麥克風下滑）。 |
+| **語音 IPC 協定** | [VoiceContract.kt](../android-app/ipc-contract/src/main/java/com/keyboardwander/ipc/VoiceContract.kt) | **`PROTOCOL_VERSION = 5`** | 狀態 `0..5`（含手動 `4` 與靜默超時 `5`）、Phase `0/1`、錯誤碼 `1..5`、計量間隔 `60ms`/`40ms`、倒數窗 `3,500ms`；`v5` 新增 `startSession(..., speechLocale, ...)` 依當前鍵盤語系切換 Google 系統語音。 |
 | **加密換機備份** | [KeyboardWanderBackupCodec.kt](../android-app/ipc-contract/src/main/java/com/keyboardwander/ipc/KeyboardWanderBackupCodec.kt) | **`SCHEMA_VERSION = 1`** | `.keyboardwanderbak`：56B `FKBAK01` AAD + Argon2id + XChaCha20-Poly1305 + 16B MAC，固定額外開銷 `FK_BACKUP_OVERHEAD_BYTES = 72`。 |
 | **個人加密資料庫** | [EncryptedUserDb.kt](../android-app/ipc-contract/src/main/java/com/keyboardwander/ipc/EncryptedUserDb.kt) | **`SCHEMA_VERSION = 3`** | `fk_user.db`（AES-256）；核心 `InMemoryUserDb.kMaxEntries = 8,192`（Phase 3 提升並支援單筆忘記）、`500` 筆快捷（trigger ≤ 32、expansion ≤ 512）；`v3`（`v1.5.3`）新增 `user_phrase` 資料表（上限 `MAX_USER_PHRASES = 10,000`、`MAX_USER_PHRASES_UTF8_BYTES = 1,900,000`）與外部純文字字典匯入轉接器（詳見 [07-External-Dictionary-Format-Spec.md](./07-External-Dictionary-Format-Spec.md)）。 |
 | **Zero-PII Debug 報表** | [worker.js](../admin-console/src/worker.js) | **`keyboardwander-zero-pii-v1`** | 上限 `16 KB` JSON；Worker 僅白名單保留 `17` 個純數值指標欄位（原 12 個＋`active_packs`、`dictpatch_loaded`、`ngram_loaded`、`style_profile`、`ngram_hit_rate_permille`）。 |
@@ -145,6 +145,7 @@
 | **全 App 四維深度審查總修復（IME 視窗安全・IPC 非同步化・無障礙・滑打/手寫體驗硬化）** | `163` | `1.5.84` | 完成全 App（架構／程序／安全／體驗）兩輪深度審查與零殘留覆核：① **安全**：`:ime` 主視窗全面實裝 `filterTouchesWhenObscured`、`setHideOverlayWindows(true)`、`ACCESSIBILITY_DATA_SENSITIVE_YES` 與敏感／裝甲／隱身／剪貼簿動態 `FLAG_SECURE`；`SettingsFeedbackGuard.showManagedDialog()` 與備份密碼／清詞頻對話框全面加上 `FLAG_SECURE` 並即清輸入緩衝；`ACTION_SCREEN_OFF` 徹底清除 `PinnedClipboardStore`/`EmailHistoryStore` 解密快取與 `:ime` 記憶體明文／`pendingBoosts`／`engine` boosts；`PinnedClipboardStore`/`EmailHistoryStore` 改採奈秒 `Files.readAttributes` 印記、StrongBox/API 35 金鑰與 fail-closed 防清庫；`VoiceModelDownloader`/`ManifestUpdater` 強化重導向主機與路徑白名單；`OfflineRerankService` 補 `assertSameUid()`、`pcm_wipe.cpp` 消除 strict-aliasing UB、`keyboard_wander_jni.cpp` 補 NUL 拒收與 `ExceptionCheck`、C++ `fkdict` 強化整數溢位邊界、Gate 4A/4C1/4C2 擴大稽核覆蓋；② **程序**：`IHandwritingService`/`ITranslateService`/`IVoiceService` 無回傳 IPC 改 `oneway`，補齊 `bindGeneration`+`linkToDeath`、語音急停獨立 `controlExecutor` 消除隊頭阻塞、`OfflineVoiceService` 修正備援 FGS 與跳板 `AtomicBoolean` 驗證／`stopSelf(lastStartId)`、`SettingsDownloadCoordinator.detach()` 清佇列、`KeyboardWanderApplication.onTrimMemory` 跨 3 行程釋放 `AppI18n` 快取（延遲載入 `fallbackEnMap`）；③ **體驗與無障礙**：`KeyboardCanvasView` 實裝零依賴 TalkBack `AccessibilityNodeProvider`（含佈局重建同步與 `kb.key.globe_cd`）、`KeyboardWanderToggleSwitch` 補齊 Switch 語意與 OFF 態描述、修正英文滑打撞上下滑手勢衝突、無縫打通手寫＋即時離線翻譯與退出全螢幕手寫還原單手／浮動模式、5 語快選膠囊延遲頂部列免畫面跳動、歐語版面 WYSIWYG 角標一致、4 處元件補齊 WCAG AA 對比與非 CJK 文字 `ellipsize`、剪貼簿操作鈕加大至 `32×32dp`；通過全 5 模組單測、`verify_app_i18n.py`（1,986 鍵）、`verify_repo_hygiene.py` 與雙版本 Gate 4。 |
 | **修復設定頁「帶我去」跳轉後誤彈半透明預覽鍵盤** | `164` | `1.5.85` | 根治設定頁使用「帶我去」跳進進階頁捲動時 `AbsSeekBar` `ACTION_CANCEL` 觸發 `onStopTrackingTouch()` 進而由 `預覽疊層透明度` 滑桿靜默開啟 72% 半透明 `KeyboardPreviewOverlayView` 之缺陷：`addHairlineSliderRow` 補 `hasUserProgressDelta` 保護杜絕捲動取消誤提交；預覽開關關閉時隱藏透明度滑桿且移除自動反推開啟；開啟「帶我去」或切換離開「進階」分頁時自動關閉預覽疊層；`KeyboardPreviewOverlayView` 右上角新增一鍵 `[✕]` 關閉鈕（其餘區域維持 100% 穿透）。 |
 | **全 App 19 語系語義稽核總修補（轉義・誤譯・過期文案・術語統一）** | `165` | `1.5.86` | 完成全 App 19 語系 × 1,986 鍵（37,734 條字串）深度語義稽核與修復：① **腳本護欄**：修正 `verify_app_i18n.py` `unescape_kt()` 單遍解轉義（根治 `ai.vp.output_hint` 9 語包 `\\\n` 雙重轉義斷行）並新增 `\\\n`／`零隐私`／過期文案檢查；② **P0/P1 修復**：更新過期 `adv.cat.offline_ai.sub`（2 款語音）、`voice.err.oom_flagship`（`X-ASR`）、`guide.c6.desc`（`10 色膠囊`）、`sponsor.thanks_ok`（「關閉」）、`basic.c6.title`（10 國互譯）、`lang.group_asia`（9 組 · 10 語）、10 語 `theme.name.espresso_leather`（深焙胡桃/Walnut）；修復 `zh-cn` 11 處 `零隐私` → `零个人数据`、`es`/`ja`/`ko` `touch.slider.*` 語義反轉、`vi` `ai.voice.trust_body` 隱私邊界反轉與 `tắt Zhuyin`、`th` `เข้มงวด` → `เชิงรุก`、`my` `basic.wiz.s3_todo`、`ms` `Renyah` → `Tajam`、`fil` `pahalang` → `pahilis` 與未翻英文 UI／語系名、`lo` `ຍົກເລີກ`/`ບໍ່ໄດ້ຕິດຕັ້ງ`/`Deep Teal`/`ຈຸດ` 撞名、`ru` `Отмена` → `Вернуть` 與 `touch.pair.up` 撞名、`fr` `Relancer`/`initialiser`/`Clips`；③ **P2/P3 統一**：統一預設海鹽薄荷／深海靜青命名、`de` → `Sie`、`pt` → `PT-BR`、`km` Coeng `្ដ`、`zh-tw` 宣告式／長按／筆畫／拖柄／免版稅與 `zh-cn`/`ja`/`ko`/`es`/`fr`/`de`/`ms`/`id`/`my`/`km`/`lo`/`en` 細節潤飾。 |
+| **隱藏注音底排句號鍵（預設開）＋空白列偏置修正＋安全／下載硬化** | **`166`** | **`1.5.87`** | 整合客服 #18 回饋與雙批系統硬化及審查修補：① **注音底排精簡（`Prefs schema 36`）**：新增 `hideZhuyinPeriodKey`（預設 `true`，含設定頁開關與即時預覽），隱藏 4 套注音版面底排 `[。]` 並加寬置中空白鍵（大千 `3.26f` / 含地球 `2.56f`），同步將 `[，]` 右下與下滑改為快速 `。`（`KeySpec.alwaysAllowFastFlickDown` 獨立於 `flickDownSymbols`），關閉即恢復 `[。]`（長按手寫）與麥克風下滑；② **觸控命中修正**：`KeyHitResolver.effectiveX` 於空白列保留使用者顯式水平補償 `userDx`，僅衰減 `visualAnchorDxPx` 與垂直 `dy`；③ **安全、下載與可靠性硬化**：`VoiceModelDownloadService`（`FOREGROUND_SERVICE_DATA_SYNC`，嚴格限於 `:app-settings` 主進程）新增前台退回／逾時提示（`voice.dl.status_fg_only`，18 包 **`1,995` 鍵**）、`EncryptedVaultSection` 關閉密碼對話框自動清理 0-byte SAF 備份檔、`KeyboardWanderImeService` 於 `appendToTranslateSource` 保留超長貼上前綴並於鎖屏競態顯式清除 `userBoosts`/`userPhrases`、`HandwritingPadView` 快取全螢幕徽章省略與提示文字大小；同步官網 19 語系與 `docs/04` 21 組更新日誌。 |
 | **VAD 前滾動與CTC修正** | `72` | `1.4.15` | 恢復 `300 ms` pre-roll、移除 CTC 重複裁切並加速 Silero VAD 起音偵測（`5fed1c2`）。 |
 | **快取解耦與效能優化** | `73` | `1.4.16` | 快取已解鎖 DB／KeyStore／IPC 控制碼、解耦執行緒池、修復 `KeyFeedbackPlayer` 與 CTC 標點同音字（`cd4f0b1`）。 |
 | **VAD/ORT 執行緒調優** | `74` | `1.4.17` | 移除永久預覽黑名單、收緊 VAD 切塊、動態縮放 ORT 執行緒並將 `VoiceBarView` 限幀至 `30 FPS`（`df6d297`）。 |
@@ -289,16 +290,17 @@ flowchart TD
 
 ### 3.1 APK 內建唯讀資產（未壓縮 `mmap`）
 
-由 `:app` 的 `stageLexiconAssets` 複製自 `lexicon-pipeline/out` 至 `android-app/app/src/main/assets/`，並由 `androidResources.noCompress` 鎖定 `fkdict`, `txt`, `ocd2`, `json`, `onnx` 不壓縮：
+由 `:app` 的 `stageLexiconAssets` 複製自 `lexicon-pipeline/out`（重建來源）至 `android-app/app/src/main/assets/`；全部 7 份核心二進位／詞庫／VAD 資產已透過 `.gitignore` 白名單納入 Git 追蹤並由 `verifyLexiconAssets`（`mustRunAfter(stageLexiconAssets)`）強制檢查，由 `androidResources.noCompress` 鎖定 `fkdict`, `txt`, `ocd2`, `json`, `onnx` 不壓縮：
 
 | APK `assets/` 相對路徑 | 檔案大小 | 來源與用途 |
 | :--- | :---: | :--- |
-| `dicts/data.txt` | `7.27 MB` | MIT `McBopomofo` 台灣原生主詞庫 |
+| `dicts/data.txt` | `7.34 MB` (`7,692,398 B`) | MIT `McBopomofo` 台灣原生主詞庫 |
 | `dicts/associated-phrases-v2.txt` | `3.97 MB` | MIT `McBopomofo` 關聯詞庫（95,579 筆帶逐字注音讀音） |
 | `dicts/fk_pinyin.fkdict` | `5.00 MB` | 自 MIT `data.txt` 編譯之零拷貝全拼／雙拼詞庫 |
 | `dicts/fk_shorthand.fkdict` | `1.98 MB` | 首碼聲母簡拼與無聲調匹配專用零拷貝詞庫 |
 | `dicts/fk_symspell_en.fkdict` | `6.29 MB` | MIT `SymSpell` 82,765 英文詞頻（CC BY 3.0 + SCOWL） |
 | `dicts/fk_stroke.txt` | `0.48 MB` | CC0 `han-ideographs-stroke-order` + 台灣字頻排序之 2.9 萬字五筆畫庫 |
+| `i18n/app_*.json` | 18 份語系包 | App 19 國介面在地化翻譯資源（含 `zh-tw` 基準共 19 語，由 `verify_app_i18n.py` 稽核） |
 | `opencc/*.json` & `*.ocd2` | 約 `1.1 MB`（17 檔） | Apache-2.0 OpenCC（`tw2s`/`tw2sp`/`s2tw`/`s2twp` 與 `.ocd2` 表），延遲載入 |
 | `vad/silero_vad.onnx` | `0.61 MB` | MIT Silero VAD 神經人聲降噪過濾模型 |
 | `notices/THIRD-PARTY-NOTICES.txt` | — | App 內離線閱覽用之完整開源授權全文 |
@@ -307,10 +309,9 @@ flowchart TD
 
 | 模型套件 | 授權與下載來源 | 確切檔案與位元組大小 | 驗證機制 |
 | :--- | :--- | :--- | :--- |
-| **Streaming Zipformer-zh-14M** | Apache-2.0（HuggingFace `csukuangfj/sherpa-onnx-streaming-zipformer-zh-14M-2023-02-23`） | 約 `25 MB`：`encoder-epoch-99-avg-1.int8.onnx` (`21,621,684 B`)、`decoder-epoch-99-avg-1.int8.onnx` (`1,888,682 B`)、`joiner-epoch-99-avg-1.int8.onnx` (`1,795,562 B`)、`tokens.txt` (`48,697 B`) | 同下，強制 HTTPS-only ＋ 逐檔 512-bit SHA-512 校驗通過後原子搬移至 `filesDir/models/streaming-zipformer-zh-14m`（逐字即時串流超省電）。 |
-| **Zipformer-CTC 2025 zh** | Apache-2.0（HuggingFace `csukuangfj/sherpa-onnx-zipformer-ctc-zh-int8-2025-07-03`） | 約 `350 MB`：`model.int8.onnx` (`367,074,356 B`)、`tokens.txt` (`13,366 B`) | [VoiceModelDownloader.kt](../android-app/app-settings/src/main/java/com/keyboardwander/settings/VoiceModelDownloader.kt) 強制 HTTPS-only ＋ 逐檔 512-bit SHA-512 校驗，通過後原子搬移至 `filesDir/models/zipformer-ctc-zh-2025`。 |
-| **Whisper-small int8（已除役）** | MIT（舊版留存紀錄） | — | 已移除下載路徑，僅保留舊目錄自動清理邏輯。 |
-| **FireRedASR2-CTC zh_en** | Apache-2.0（HuggingFace `csukuangfj2/sherpa-onnx-fire-red-asr2-ctc-zh_en-int8-2026-02-25`） | 約 `740 MB`：`model.int8.onnx` (`775,861,420 B`)、`tokens.txt` (`79,172 B`) | 同上，強制 HTTPS-only ＋ 逐檔 512-bit SHA-512 校驗通過後原子搬移至 `filesDir/models/firered-asr2-ctc-zh-en`（旗艦中英夾雜＋抗口音）。 |
+| **X-ASR 中英主力（預設中階）** | Apache-2.0（HuggingFace `csukuangfj2/sherpa-onnx-x-asr-zipformer-transducer-zh-en-punct-int8-2026-06-03`） | 約 `168 MB`（`175,693,762 B`）：<br>• `encoder-epoch-99-avg-1.int8.onnx` (`161,744,450 B`)<br>• `decoder-epoch-99-avg-1.onnx` (`11,309,084 B`)<br>• `joiner-epoch-99-avg-1.int8.onnx` (`2,581,422 B`)<br>• `tokens.txt` (`58,806 B`) | [VoiceModelDownloader.kt](../android-app/app-settings/src/main/java/com/keyboardwander/settings/VoiceModelDownloader.kt)＋主行程 `VoiceModelDownloadService`（`dataSync` FGS，`.staging_<packId>/resume.json` 側車續傳）強制 HTTPS-only（Host 白名單）＋ 逐檔 **512-bit SHA-512 ＋ 512-bit BLAKE3 雙雜湊**（`fk_signer hash` 驗證釘死）後原子搬移至 `filesDir/models/x-asr-zh-en-punct-int8`：<br>• `encoder`: `BLAKE3=1bf908f8…6acee54`｜`SHA-512=96c4f42f…7f147b6`<br>• `decoder`: `BLAKE3=b6eabffb…e1b3472`｜`SHA-512=cf64d7b3…3f9fb1d`<br>• `joiner`: `BLAKE3=752eb858…24c249e`｜`SHA-512=35899061…c2c24`<br>• `tokens`: `BLAKE3=b9b29cc3…f9bac87`｜`SHA-512=34477f7f…5d270e` |
+| **Qwen3-ASR 旗艦多語** | Apache-2.0（HuggingFace `csukuangfj2/sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25`） | 約 `941 MB`（`987,015,347 B`）：<br>• `conv_frontend.onnx` (`44,148,281 B`)<br>• `encoder.int8.onnx` (`182,491,662 B`)<br>• `decoder.int8.onnx` (`755,914,231 B`)<br>• `tokenizer/merges.txt` (`1,671,853 B`)<br>• `tokenizer/vocab.json` (`2,776,833 B`)<br>• `tokenizer/tokenizer_config.json` (`12,487 B`) | 同上，強制 HTTPS-only ＋ 逐檔 **512-bit SHA-512 ＋ 512-bit BLAKE3 雙雜湊** 通過後原子搬移至 `filesDir/models/qwen3-asr-0.6b-int8`：<br>• `conv_frontend`: `BLAKE3=25d51361…592df7b`｜`SHA-512=8f3149e2…0df65c6`<br>• `encoder`: `BLAKE3=ac4e9a41…84b7ad2`｜`SHA-512=7c3e56d4…10107f`<br>• `decoder`: `BLAKE3=6539d11f…3a0123`｜`SHA-512=7d153766…61a9f0`<br>• `merges`: `BLAKE3=d001c4a6…ccea77`｜`SHA-512=fbbe1cec…6f73`<br>• `vocab`: `BLAKE3=88375329…e2410`｜`SHA-512=6bde91e1…ae3ad1e`<br>• `tokenizer_config`: `BLAKE3=ba9ba411…86fd1`｜`SHA-512=05b01f45…5822` |
+| **舊版已除役模型** | Streaming Zipformer-zh-14M / Zipformer-CTC 2025 zh / Whisper-small int8 / FireRedASR2-CTC zh_en | — | 已自下載清單移除，啟動下載器時由 `OfflineModelRegistry.purgeLegacyVoiceModels()` 自動回收舊目錄。 |
 | **ML Kit Digital Ink（繁中草書）** | Google ML Kit ToS | 約 `18 MB`（語系 `zh-Hant-TW`） | 由 `:offline_ai` `OfflineHandwritingService` 透過 WorkManager 觸發下載。 |
 | **ML Kit Translation（10 語）** | Google ML Kit ToS | `zh / en / ja / ko / th / vi / fr / de / es / id`（每語約 `30 MB`） | 由 `:offline_ai` `OfflineTranslateService` 透過系統 `DownloadManager` 下載；基本頁「一鍵四語」預檢每語 `45 MB` 可用空間。 |
 
@@ -346,7 +347,7 @@ flowchart TD
 
 * **雙語離線滑打**：英文 QWERTY 與注音（大千 41／倚天 26／許氏 26）離線滑行輸入，提供軌跡線開關與三段靈敏度。
 * **效率手勢**：空白鍵左右滑移游標、退格鍵（`⌫`）左滑整詞快速刪除、雙擊空白鍵句號、按鍵下拉直接輸入符號、長按毫秒調節（`150–650 ms`）、候選列兩側 `[◄]` / `[►]` 微調。
-* **`[123]` 八方向十字快捷盲撥**：8 方向可自由綁定 11 種動作（設定、翻譯、語音、手寫、剪貼、繁簡、隱身、調尺寸、切中排、表情、停用）。
+* **`[123]` 八方向十字快捷盲撥**：8 方向可自由綁定 14 種動作（設定、翻譯、語音、手寫、剪貼、繁簡、隱身、調尺寸、切中排、表情、風格、單手、漂浮、停用）。
 * **防誤觸保護與四邊現場拖拉**：以物理鍵帽間距（`keyGapDp` / `rowGapDp`）、8 方向縫隙邊界偵測（`keyGapBoundarySensing`）、光學字心置中（`CornerLegendLayoutMath`）、36 點空間觸控偏置校正（`±6.0 dp`）＋分排垂直偏移補償＋大千 41 合法下一鍵邊界重力（`ZhuyinLegalNextKeys`）取代早期 `keyHitInsetPercent`；左右防手機殼對稱保護留白（`sideEdgePaddingDp` `0..20 dp`，預設 `4 dp`，與鍵盤主體、工具列、候選列、語音條、翻譯條、緊湊條及浮動注音膠囊對齊且維持滿版底色無缺口，並同步納入 `displayCutout` 與邊緣手勢排除區）；SwiftKey 風格真鍵盤四邊拖拉高度、底部抬高（`0..160 dp`，預設 `0 dp`）與單手／浮動三模式獨立調整，即時數值膠囊置於紅框上方免手指遮擋。
 
 ### 4.3 主題、繁簡轉換與純離線配件
@@ -354,10 +355,10 @@ flowchart TD
 * **26 套 WCAG AA 內建主題**：含 `system_auto` 與 6 款精選推薦，皆通過 `>= 4.5:1` 對比測試；搭配無段高度（`75–140%`）、字體（`80–140%`）、候選字（`14–32 sp`）、圓角（`0–14 dp`）、震動（`5–40 ms`）與按鍵音量（`0–100%`）。
 * **OpenCC 繁簡與離線配件**：工具列一鍵 `[繁 / 簡]`（含 `openccRegionalIdioms` 兩岸慣用詞開關）；純離線 Unicode Emoji 與顏文字面板（**無線上 GIF 搜尋**）；雙欄裝甲剪貼簿（RAM 暫存自動焚毀 + `AES-GCM` 加密釘選，略過 `EXTRA_IS_SENSITIVE`）。
 
-### 4.4 四模語音、離線手寫與即時翻譯（全隔離 `:offline_ai`）
+### 4.4 雙離線語音（＋Google 系統語音）、離線手寫與即時翻譯（全隔離 `:offline_ai`）
 
-* **四模語音與高對比膠囊**：① Whisper-base 精準標點、② Zipformer-small 即時跳字、③ 兩段式雙擎混合、④ 用戶自主開啟之 Google／系統語音（透過 `GoogleSystemSpeechBridge` 保留於鍵盤 `VoiceBarView` 內不跳離 IME）；工具列 `[a文]` 右側常駐語音鈕（未載包半透明引導，密碼／裝甲自動隱藏）；4 色自選高對比收音膠囊（`>= 3.0:1` 含 11 條細密純白動態聲波）、靜默自動停錄（`5–15 秒`，預設 `8 秒`）、緊湊雙列候選模式與顯式引擎確認 UI。
-* **離線手寫與翻譯**：全螢幕及鍵盤半透明疊寫、3 色筆跡、自動上屏毫秒（`400–1600 ms`）與自適應節奏、單字候選標註台灣注音讀音；10 國離線雙向即時翻譯（譯為 `zh` 時自動執行 OpenCC 轉台灣正體）。
+* **雙離線模型＋Google 系統語音與高對比膠囊**：① 中階 **X-ASR**（中英主力、零幻覺、`~168 MB`）、② 旗艦 **Qwen3-ASR**（多語／台語／粵語、`~941 MB`）、③ 用戶自主開啟之 Google／系統語音（透過 `GoogleSystemSpeechBridge` 保留於鍵盤 `VoiceBarView` 內不跳離 IME，依當前鍵盤語系自動傳遞 `speechLocale`）；工具列 `[a文]` 右側常駐語音鈕（未載包半透明引導，密碼／裝甲自動隱藏）；10 色自選高對比收音膠囊（`>= 3.0:1` 含 11 條細密純白動態聲波）、靜默自動停錄（`5–15 秒`，預設 `8 秒`）、緊湊雙列候選模式與顯式引擎確認 UI。
+* **離線手寫與翻譯**：全螢幕及鍵盤半透明疊寫、10 色筆跡、自動上屏毫秒（`400–1600 ms`）與自適應節奏、單字候選標註台灣注音讀音；10 國離線雙向即時翻譯（譯為 `zh` 時自動執行 OpenCC 轉台灣正體）。
 
 ### 4.5 四分頁設定中心與安全裝甲
 
@@ -373,9 +374,9 @@ flowchart TD
 | 門禁代號 | 執行機制 | 強制檢查內容 |
 | :--- | :--- | :--- |
 | **Gate 4A** | `:app:verifyStage0Isolation` / `verifyReleaseIsolation` | 檢查合併 `AndroidManifest.xml` DOM：`allowBackup="false"`、`usesCleartextTraffic="false"`、Release 非 debuggable、`:ime` 必開 `directBootAware="true"`、0 個 `datatransport`、全部 `androidx.work.*` / `com.google.mlkit.*` / `com.keyboardwander.offlineai.*` 必釘 `:offline_ai`。 |
-| **Gate 4B** | `:ime:verifyImeClasspathDebug` / `Release` | `:ime` 執行期 Classpath 禁止出現：`okhttp`、`retrofit`、`ktor`、`gms`、`play-services`、`mlkit`、`datatransport`、`billing`、`firebase`、`compose`、`app-settings`、`offline_ai`、`sherpa-onnx`。 |
+| **Gate 4B** | `:ime:verifyImeClasspathDebug` / `Release` | `:ime` 執行期 Classpath 改採**嚴格白名單（allowlist）**鎖定：僅允許專案內部 5 模組（`:ime`、`:core-ffi`、`:ipc-contract`、`:pixel-board`、`:multilingual`）、`net.zetetic:sqlcipher-android`、`androidx.sqlite:sqlite(-android)`、`androidx.annotation:annotation(-jvm)`、`org.jetbrains.kotlin:kotlin-stdlib` 與 `org.jetbrains:annotations`；任何其他依賴（含網路、GMS、ML Kit、Billing、Firebase、Compose、`:app-settings`、`:offline_ai`）一律建置失敗。 |
 | **Gate 4C1** | `:app:verifyStage0Isolation` / `verifyReleaseIsolation` | 逐模組掃描 `:ime`、`:core-ffi`、`:ipc-contract`、`:pixel-board`、`:multilingual` 全部 `.class` 位元組碼（每模組強制 `> 0` 檔），禁止出現 `java/net/*`、`javax/net/ssl`、`okhttp3/`、`android/webkit/WebView`、`com/google/android/gms/ads`、`com/android/billingclient/`、`com/google/mlkit/`、`com/google/android/datatransport/`、`android/speech/SpeechRecognizer`、`android/speech/RecognitionListener`。 |
-| **Gate 4C2** | `llvm-nm -D -u` / `nm -u` | `.so` 與 `.a` 原生函式庫不得出現 `socket`、`connect`、`getaddrinfo`、`sendto`、`recvfrom`、`SSL_`、`curl_`。 |
+| **Gate 4C2** | `llvm-nm -D -u`（`arm64-v8a` & `x86_64`） | 掃描 `libkeyboard_wander_jni.so`、`libsqlcipher.so`、`libkeyboard_wander_pcm_wipe.so`（含 Release stripped `libkeyboard_wander_jni.so`）不得出現 `socket`、`connect`、`getaddrinfo`、`getnameinfo`、`sendto`、`recvfrom`、`sendmsg`、`recvmsg`、`SSL_`、`curl_`；`dlopen`/`dlsym` 改採最小白名單，僅允許 `libkeyboard_wander_jni.so`（OpenCC／`liboqs`／`libc++`）與 `libsqlcipher.so`（SQLite 擴充入口）。 |
 | **Gate 4C3** | `llvm-readelf -l`（`arm64-v8a` & `x86_64`） | 所有 `.so` 的 ELF `LOAD` 區段對齊必須 `>= 0x4000`（16 KB 頁面對齊）。 |
 | **Gate 4D** | `scripts/verify_device_gates.ps1` | 實機 `dumpsys netstats detail uid=<uid>` 正常使用期間必須為 **0 bytes TX / 0 bytes RX**。 |
 
@@ -627,9 +628,9 @@ flowchart TD
    ```powershell
    .\gradlew.bat :app:verifyStage0Isolation
    ```
-3. **正式 Minified Release AAB ＋ R8 混淆 ＋ Gate 4 全套驗證**（封測送出前必跑）：
+3. **正式 Minified Release AAB ＋ R8 混淆 ＋ Gate 4 全套驗證**（`bundleRelease` 已自動串接 `verifyReleaseArtifactsIsolation`，不重複建置 APK）：
    ```powershell
-   .\gradlew.bat :app:bundleRelease :app:verifyReleaseIsolation
+   .\gradlew.bat :app:bundleRelease
    ```
 4. **C++ 核心引擎 4 大門禁（WSL / Linux 環境於專案根目錄執行）**：
    ```bash
@@ -645,7 +646,7 @@ flowchart TD
 1. **核心打字**：大千 41 鍵整句與首碼簡拼（`ㄋㄕㄅㄕ`）、聲韻母按反容錯（`ㄜㄓˋ→這`、`ㄠㄏˇ→好`）、長句分段改詞（`[◄]/[►]` 與浮動注音條點選音節切換段落且不清空整句）、首碼注音上下文關聯（前打 `台北` 再按 `ㄏ` 出 `火車站`，並驗證密碼框／離線裝甲嚴格不讀寫前文）、全拼／雙拼、中英滑打與 OpenCC 一鍵繁簡，確認候選膠囊寬度正常縮放且無掉幀。
 2. **手勢與防誤觸**：空白鍵滑游標、退格左滑整詞刪、`[123]` 八方向十字盲撥、高速連續注音與英文打字確認光學字心／分排補償／大千鄰鍵重力與左下角 `[中/En]` 無誤觸。
 3. **密碼框與金融裝甲**：切換密碼框（確認頂部數字列彈出、語音按鈕隱藏、PIN 框禁開 Emoji）與金融 App（確認不學新詞）。
-4. **離線語音生命週期**：驗證翻譯鍵旁語音入口、4 色高對比膠囊、靜默超時自動關閉（不因切回打字重設）與手動停錄（不誤報無語音提示）。
+4. **離線語音生命週期**：驗證翻譯鍵旁語音入口、10 色高對比膠囊、靜默超時自動關閉（不因切回打字重設）與手動停錄（不誤報無語音提示）。
 5. **下載與螢幕旋轉**：下載語音／翻譯模型途中旋轉螢幕，驗證進度與按鈕狀態保留且不堆疊彈窗。
 6. **Release 版 ML Kit 實測**：於 **Minified Release** 安裝檔測試手寫（含注音標註）與 10 國翻譯，確認無 R8 缺建構子或 WorkManager 行程錯誤。
 7. **Google Play Billing 9.2.1 內購**：點開第 4 分頁 `贊助`，驗證三檔 SKU 價格顯示、結帳喚起及退出無資源洩漏。

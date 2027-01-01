@@ -319,8 +319,20 @@ class EmojiKaomojiPanelView(context: Context) : LinearLayout(context) {
         }
         backToKeyboardBtn.text = AppI18n.t("emoji.back_keyboard", "返回鍵盤")
         hintLabel.text = AppI18n.t("emoji.offline_hint", "100% 離線純 Unicode")
+        deleteBtn.contentDescription = AppI18n.t("hw.pad.backspace_cd", "退格")
         if (staticCategories[activeCategoryIndex].id == "recent" && recentItems.isEmpty()) {
             renderActiveCategory()
+        }
+    }
+
+    fun cancelBackspaceRepeat() {
+        deleteBtn.removeCallbacks(repeatDeleteRunnable)
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (visibility != View.VISIBLE) {
+            cancelBackspaceRepeat()
         }
     }
 
@@ -412,6 +424,7 @@ class EmojiKaomojiPanelView(context: Context) : LinearLayout(context) {
     }
 
     override fun onDetachedFromWindow() {
+        cancelBackspaceRepeat()
         removeCallbacks(repeatDeleteRunnable)
         super.onDetachedFromWindow()
     }

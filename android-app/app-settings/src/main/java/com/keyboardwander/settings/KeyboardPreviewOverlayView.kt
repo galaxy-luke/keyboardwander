@@ -9,7 +9,6 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.util.TypedValue
-import android.view.MotionEvent
 import android.view.View
 import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.KeyboardWanderPrefs
@@ -68,23 +67,13 @@ class KeyboardPreviewOverlayView(context: Context) : View(context) {
         textSize = 12f * density
         typeface = Typeface.DEFAULT_BOLD
     }
-    var onDismissRequested: (() -> Unit)? = null
-
     private val rect = RectF()
     private val shadowRect = RectF()
-    private val closeBtnRect = RectF()
-    private val closeHitRect = RectF()
-    private val closeBgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val closeStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-        strokeWidth = 2.0f * density
-    }
-    private var trackingCloseTap: Boolean = false
 
     init {
         isClickable = false
         isFocusable = false
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         alpha = 0.72f
         applyPalette(palette)
     }
@@ -108,35 +97,9 @@ class KeyboardPreviewOverlayView(context: Context) : View(context) {
         spacerBorderPaint.color = p.warnText
         topEdgePaint.color = p.accentBg
         spacerTextPaint.color = p.warnText
-        closeBgPaint.color = p.accentBg
-        closeStrokePaint.color = p.accentText
     }
 
-    override fun onTouchEvent(event: MotionEvent?): Boolean {
-        val ev = event ?: return false
-        if (onDismissRequested == null || closeHitRect.isEmpty) return false
-        return when (ev.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                trackingCloseTap = closeHitRect.contains(ev.x, ev.y)
-                trackingCloseTap
-            }
-            MotionEvent.ACTION_MOVE -> trackingCloseTap
-            MotionEvent.ACTION_UP -> {
-                val hit = trackingCloseTap && closeHitRect.contains(ev.x, ev.y)
-                trackingCloseTap = false
-                if (hit) {
-                    onDismissRequested?.invoke()
-                }
-                hit
-            }
-            MotionEvent.ACTION_CANCEL -> {
-                val wasTracking = trackingCloseTap
-                trackingCloseTap = false
-                wasTracking
-            }
-            else -> false
-        }
-    }
+    fun headerHeightPx(): Int = computeSectionsPx()[0]
 
     fun updatePreview(newPrefs: KeyboardWanderPrefs, resolvedPalette: ImeThemePalette? = null) {
         prefs = newPrefs
@@ -256,7 +219,13 @@ class KeyboardPreviewOverlayView(context: Context) : View(context) {
             add(listOf("ㄆ", "ㄊ", "ㄍ", "ㄐ", "ㄔ", "ㄗ", "ㄧ", "ㄛ", "ㄟ", "ㄣ"))
             add(listOf("ㄇ", "ㄋ", "ㄎ", "ㄑ", "ㄕ", "ㄘ", "ㄨ", "ㄜ", "ㄠ", "ㄤ"))
             add(listOf("ㄈ", "ㄌ", "ㄏ", "ㄒ", "ㄖ", "ㄙ", "ㄩ", "ㄝ", "ㄡ", "ㄥ", "⌫"))
-            add(listOf("中/En", "123", "，", spaceSample, "。", enterSample))
+            add(
+                if (prefs.hideZhuyinPeriodKey) {
+                    listOf("中/En", "123", "，", spaceSample, enterSample)
+                } else {
+                    listOf("中/En", "123", "，", spaceSample, "。", enterSample)
+                },
+            )
         }
         val padLeft = dp(2.5f + edgeDp + prefs.sideMarginLeftDp.coerceIn(0, 90))
         val padRight = dp(2.5f + edgeDp + prefs.sideMarginRightDp.coerceIn(0, 90))
@@ -272,7 +241,11 @@ class KeyboardPreviewOverlayView(context: Context) : View(context) {
 
         rows.forEachIndexed { rIdx, row ->
             val weights = if (rIdx == rows.lastIndex) {
-                floatArrayOf(1.32f, 1.42f, 1.12f, 3.75f, 1.12f, 2.15f)
+                if (prefs.hideZhuyinPeriodKey) {
+                    floatArrayOf(1.32f, 1.42f, 1.12f, 4.87f, 2.15f)
+                } else {
+                    floatArrayOf(1.32f, 1.42f, 1.12f, 3.75f, 1.12f, 2.15f)
+                }
             } else if (rIdx == rows.lastIndex - 1) {
                 FloatArray(row.size) { i -> if (i == row.lastIndex) 1.75f else 1f }
             } else {
@@ -321,6 +294,16 @@ class KeyboardPreviewOverlayView(context: Context) : View(context) {
                         rect.top + subTextPaint.textSize + 1.2f * density,
                         subTextPaint,
                     )
+                } else if (prefs.hideZhuyinPeriodKey && rIdx == rows.lastIndex && lbl == "，") {
+                    val baseSubDp = (8.0f + (fontScale - 1f) * 1.5f).coerceIn(7.8f, 9.2f)
+                    val maxSubPx = (rect.height() * 0.36f).coerceAtLeast(9f * density)
+                    subTextPaint.textSize = (baseSubDp * subScale * density).coerceIn(6.5f * density, minOf(14.0f * density, maxSubPx))
+                    canvas.drawText(
+                        "。",
+                        rect.right - 2.2f * density,
+                        rect.bottom - 2.0f * density,
+                        subTextPaint,
+                    )
                 }
                 kx += kw + kGap
             }
@@ -340,24 +323,5 @@ class KeyboardPreviewOverlayView(context: Context) : View(context) {
                 spacerTextPaint,
             )
         }
-
-        // 5. Top-right one-tap close button (drawn last so it always sits above toolbar/candidates)
-        val btnSize = dp(28f)
-        val btnRight = w - dp(8f)
-        val btnTop = if (headerH > 0f) (headerH - btnSize) * 0.5f else dp(6f)
-        closeBtnRect.set(btnRight - btnSize, btnTop, btnRight, btnTop + btnSize)
-        val hitPad = dp(10f)
-        closeHitRect.set(
-            (closeBtnRect.left - hitPad).coerceAtLeast(0f),
-            (closeBtnRect.top - hitPad).coerceAtLeast(0f),
-            (closeBtnRect.right + hitPad).coerceAtMost(w),
-            closeBtnRect.bottom + hitPad,
-        )
-        canvas.drawOval(closeBtnRect, closeBgPaint)
-        val closeCx = closeBtnRect.centerX()
-        val closeCy = closeBtnRect.centerY()
-        val closeHalf = dp(5f)
-        canvas.drawLine(closeCx - closeHalf, closeCy - closeHalf, closeCx + closeHalf, closeCy + closeHalf, closeStrokePaint)
-        canvas.drawLine(closeCx + closeHalf, closeCy - closeHalf, closeCx - closeHalf, closeCy + closeHalf, closeStrokePaint)
     }
 }

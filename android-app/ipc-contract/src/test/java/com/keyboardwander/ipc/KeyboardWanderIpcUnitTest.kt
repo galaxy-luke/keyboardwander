@@ -644,7 +644,7 @@ class KeyboardWanderIpcUnitTest {
         assertEquals(-1, VoiceAudioMeter.computeGoogleCountdownSec(speechSeen = true, silentMs = 7_100L, silenceTimeoutMs = 8_000L))
 
         // Canonical protocol & state constants stay consistent
-        assertEquals(4, VoiceContract.PROTOCOL_VERSION)
+        assertEquals(5, VoiceContract.PROTOCOL_VERSION)
         assertEquals("com.keyboardwander.offlineai.OfflineVoiceService", VoiceContract.SERVICE_CLASS_NAME)
         assertEquals(5, VoiceContract.STATE_CLOSED_SILENCE_TIMEOUT)
 
@@ -840,7 +840,21 @@ class KeyboardWanderIpcUnitTest {
                 KeyboardWanderPrefs.toProperties(KeyboardWanderPrefs(autoLearnDictEnabled = false)),
             ).autoLearnDictEnabled,
         )
-        assertEquals(35, KeyboardWanderPrefs.CURRENT_SCHEMA_VERSION)
+        assertEquals(36, KeyboardWanderPrefs.CURRENT_SCHEMA_VERSION)
+        assertTrue(KeyboardWanderPrefs().hideZhuyinPeriodKey)
+        // Schema 35 missing hideZhuyinPeriodKey migrates to default ON (true)
+        assertTrue(
+            KeyboardWanderPrefs.fromProperties(
+                Properties().apply {
+                    setProperty("schemaVersion", "35")
+                },
+            ).hideZhuyinPeriodKey,
+        )
+        assertFalse(
+            KeyboardWanderPrefs.fromProperties(
+                KeyboardWanderPrefs.toProperties(KeyboardWanderPrefs(hideZhuyinPeriodKey = false)),
+            ).hideZhuyinPeriodKey,
+        )
         // Handwriting ink color defaults to Theme Accent (2), expands to 10 swatches, and migrates legacy default 1 -> 2 on schema < 29
         assertEquals(KeyboardWanderPrefs.HANDWRITING_INK_THEME_ACCENT, KeyboardWanderPrefs().handwritingInkColor)
         assertEquals(10, KeyboardWanderPrefs.HANDWRITING_INK_DISPLAY_ORDER.size)
@@ -1704,6 +1718,146 @@ class KeyboardWanderIpcUnitTest {
             listOf("ja_flick", "ko_cheonjiin"),
         )
         assertEquals(listOf("繁中", "日12", "天地人"), zhCapsules.map { it.label })
+    }
+
+    @Test
+    fun extLanguageCatalogResolvesAll18SpeechLocalesIncludingIdMsDisambiguation() {
+        assertEquals(18, ExtLanguageCatalog.SUPPORTED.size)
+        val bcp47 = Regex("^[a-z]{2,3}-[A-Z]{2}$")
+        for (entry in ExtLanguageCatalog.SUPPORTED) {
+            assertTrue("Bad speechLocale on ${entry.id}: ${entry.speechLocale}", bcp47.matches(entry.speechLocale))
+            assertEquals(entry.speechLocale, ExtLanguageCatalog.resolveSpeechLocale(entry.id, appUiLang = "zh-tw"))
+        }
+        assertEquals("ja-JP", ExtLanguageCatalog.resolveSpeechLocale("ja_romaji"))
+        assertEquals("ja-JP", ExtLanguageCatalog.resolveSpeechLocale("ja_flick"))
+        assertEquals("ko-KR", ExtLanguageCatalog.resolveSpeechLocale("ko_2set"))
+        assertEquals("ko-KR", ExtLanguageCatalog.resolveSpeechLocale("ko_cheonjiin"))
+        assertEquals("id-ID", ExtLanguageCatalog.resolveSpeechLocale("id_ms", appUiLang = "id"))
+        assertEquals("ms-MY", ExtLanguageCatalog.resolveSpeechLocale("id_ms", appUiLang = "ms"))
+        assertEquals(null, ExtLanguageCatalog.resolveSpeechLocale("", appUiLang = "zh-tw"))
+        assertEquals(null, ExtLanguageCatalog.resolveSpeechLocale("bogus_id", appUiLang = "zh-tw"))
+    }
+
+    @Test
+    fun backupPropsValidationAndRestoreRejectCorruptPropertiesFailClosed() {
+        assertEquals(null, KeyboardWanderPrefs.validateAndParseBackupProps(""))
+        assertEquals(null, KeyboardWanderPrefs.validateAndParseBackupProps("notAValidSchema=123"))
+        assertEquals(null, KeyboardWanderPrefs.validateAndParseBackupProps("schemaVersion=abc"))
+        assertEquals(null, KeyboardWanderPrefs.validateAndParseBackupProps("schemaVersion=0"))
+        assertEquals(null, KeyboardWanderPrefs.validateAndParseBackupProps("heightPercent=110\nbad=\\uZZZZ"))
+        val valid = KeyboardWanderPrefs.validateAndParseBackupProps("schemaVersion=35\nheightPercent=112")
+        assertTrue(valid != null)
+        assertEquals("112", valid!!.getProperty("heightPercent"))
+
+        // F3: corrupt prefsProperties fails before touching EncryptedUserDb / Context.
+        val dummySnap = KeyboardWanderBackupCodec.BackupSnapshot(
+            schemaVersion = KeyboardWanderBackupCodec.SCHEMA_VERSION,
+            prefsProperties = "corrupt_without_schema=true",
+        )
+        assertEquals(
+            false,
+            KeyboardWanderBackupCodec.restoreToDevice(
+                context = android.content.ContextWrapper(null),
+                snapshot = dummySnap,
+                replaceExisting = true,
+            ),
+        )
+    }
+
+    @Test
+    fun purgeOrphanedStagingDirsIn_preservesFreshResumeSidecarAndExplicitPackIds() {
+        val root = createTempDir(prefix = "kw_staging_purge_")
+        try {
+            val modelsRoot = File(root, "models").apply { mkdirs() }
+            val nowMs = 1_750_000_000_000L
+
+            val freshResumeDir = File(modelsRoot, ".staging_qwen3_asr_06b").apply { mkdirs() }
+            File(freshResumeDir, OfflineModelRegistry.RESUME_SIDECAR_NAME).writeText(
+                """{"schemaVersion":1,"packId":"qwen3_asr_06b","updatedAtMs":${nowMs - 10_000L},"files":[{"name":"a.onnx"}]}""",
+                Charsets.UTF_8,
+            )
+
+            val expiredResumeDir = File(modelsRoot, ".staging_expired").apply { mkdirs() }
+            File(expiredResumeDir, OfflineModelRegistry.RESUME_SIDECAR_NAME).writeText(
+                """{"schemaVersion":1,"packId":"expired","updatedAtMs":${nowMs - OfflineModelRegistry.RESUME_SIDECAR_MAX_AGE_MS - 1L},"files":[{"name":"a.onnx"}]}""",
+                Charsets.UTF_8,
+            )
+
+            val badJsonDir = File(modelsRoot, ".staging_badjson").apply { mkdirs() }
+            File(badJsonDir, OfflineModelRegistry.RESUME_SIDECAR_NAME).writeText("{not-json", Charsets.UTF_8)
+
+            val legacyTsDir = File(modelsRoot, ".staging_x_asr_zh_en_12345").apply { mkdirs() }
+            val explicitPreserveDir = File(modelsRoot, ".staging_x_asr_zh_en").apply { mkdirs() }
+            val oldBackupDir = File(modelsRoot, "qwen3-asr.old_999").apply { mkdirs() }
+
+            OfflineModelRegistry.purgeOrphanedStagingDirsIn(
+                modelsRoot = modelsRoot,
+                preservePackIds = setOf("x_asr_zh_en"),
+                nowMs = nowMs,
+            )
+            assertTrue(freshResumeDir.exists())
+            assertTrue(explicitPreserveDir.exists())
+            assertFalse(expiredResumeDir.exists())
+            assertFalse(badJsonDir.exists())
+            assertFalse(legacyTsDir.exists())
+            assertFalse(oldBackupDir.exists())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun encryptedUserDbFileStamp_detectsSameSecondMtimeSizeAndJournalChanges() {
+        val dir = createTempDir(prefix = "kw_dbstamp_")
+        try {
+            val dbFile = File(dir, "fk_user.db")
+            dbFile.writeBytes(ByteArray(128) { 1 })
+            val baseTimeMs = 1_750_000_000_000L
+            java.nio.file.Files.setLastModifiedTime(
+                dbFile.toPath(),
+                java.nio.file.attribute.FileTime.from(java.time.Instant.ofEpochMilli(baseTimeMs).plusNanos(111_000L)),
+            )
+            val s1 = EncryptedUserDb.dbStampForDir(dir)
+
+            // Same second, different nanoseconds
+            java.nio.file.Files.setLastModifiedTime(
+                dbFile.toPath(),
+                java.nio.file.attribute.FileTime.from(java.time.Instant.ofEpochMilli(baseTimeMs).plusNanos(222_000L)),
+            )
+            val s2 = EncryptedUserDb.dbStampForDir(dir)
+            assertTrue(s1 != s2)
+            assertTrue(s1.toCompactHash() != s2.toCompactHash())
+
+            // Size change
+            dbFile.writeBytes(ByteArray(192) { 2 })
+            val s3 = EncryptedUserDb.dbStampForDir(dir)
+            assertTrue(s2 != s3)
+
+            // -journal creation/change
+            val journalFile = File(dir, "fk_user.db-journal")
+            journalFile.writeBytes(ByteArray(32) { 9 })
+            val s4 = EncryptedUserDb.dbStampForDir(dir)
+            assertTrue(s3 != s4)
+            assertTrue(s3.toCompactHash() != s4.toCompactHash())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun backupPasswordCharArrayToUtf8Bytes_matchesStringUtf8AndZerosBuffer() {
+        val sample = "Pw密碼🔐!"
+        val chars = sample.toCharArray()
+        val byteBuf = Charsets.UTF_8.encode(java.nio.CharBuffer.wrap(chars))
+        chars.fill('\u0000')
+        val out = ByteArray(byteBuf.remaining())
+        byteBuf.get(out)
+        if (byteBuf.hasArray()) byteBuf.array().fill(0)
+
+        assertTrue(sample.toByteArray(Charsets.UTF_8).contentEquals(out))
+        assertTrue(chars.all { it == '\u0000' })
+        out.fill(0)
+        assertTrue(out.all { it == 0.toByte() })
     }
 
     private fun contrastRatio(fg: Int, bg: Int): Double {

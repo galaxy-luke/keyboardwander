@@ -58,8 +58,10 @@ object KeyboardWanderBackupCodec {
 
     fun restoreToDevice(context: Context, snapshot: BackupSnapshot, replaceExisting: Boolean = false): Boolean {
         if (snapshot.schemaVersion < 1 || snapshot.schemaVersion > SCHEMA_VERSION) return false
-        if (snapshot.prefsProperties.isNotBlank()) {
-            KeyboardWanderPrefs.importPropertiesString(context, snapshot.prefsProperties)
+        val validatedProps = if (snapshot.prefsProperties.isNotBlank()) {
+            KeyboardWanderPrefs.validateAndParseBackupProps(snapshot.prefsProperties) ?: return false
+        } else {
+            null
         }
         val dbOk = EncryptedUserDb.importPayload(
             context = context,
@@ -87,6 +89,9 @@ object KeyboardWanderBackupCodec {
         }
         for (email in snapshot.emailHistory.asReversed()) {
             EmailHistoryStore.recordEntry(context, email)
+        }
+        if (validatedProps != null && !KeyboardWanderPrefs.importValidatedProperties(context, validatedProps)) {
+            return false
         }
         return true
     }

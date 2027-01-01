@@ -81,29 +81,54 @@ internal object AdvancedSectionUi {
         anchorTag: String = title,
         onChange: (Boolean) -> Unit,
     ): KeyboardWanderToggleSwitch {
+        val rowLabel = if (subtitle.isNotBlank()) "$title, $subtitle" else title
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            isFocusable = true
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+            contentDescription = rowLabel
             setPadding(0, dp(context, 12f), 0, dp(context, 12f))
         }
         val textCol = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             setPadding(0, 0, dp(context, 12f), 0)
         }
         val tView = TextView(context).apply {
             tag = anchorTag
             text = title
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
             typeface = Typeface.DEFAULT_BOLD
         }
         val sView = TextView(context).apply {
             text = subtitle
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setPadding(0, dp(context, 2f), 0, 0)
         }
         val sw = KeyboardWanderToggleSwitch(context).apply {
             isChecked = initial
-            setOnCheckedChangeListener { _, isChecked -> onChange(isChecked) }
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            setOnCheckedChangeListener { _, isChecked ->
+                onChange(isChecked)
+                if (row.isAttachedToWindow) {
+                    row.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
+                }
+            }
+        }
+        row.accessibilityDelegate = object : View.AccessibilityDelegate() {
+            override fun onInitializeAccessibilityNodeInfo(
+                host: View,
+                info: android.view.accessibility.AccessibilityNodeInfo,
+            ) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                info.className = "android.widget.Switch"
+                info.isCheckable = true
+                info.isChecked = sw.isChecked
+                info.contentDescription = rowLabel
+            }
         }
         row.setOnClickListener { sw.toggle() }
 

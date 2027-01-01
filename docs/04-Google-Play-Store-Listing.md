@@ -68,10 +68,10 @@
   > • **金融／密碼框自動裝甲**：進入密碼框、銀行、行動支付、加密錢包與密碼管家 App 自動凍結學詞、隱藏個人自造詞與剪貼紀錄。
   > • **AES-256 本地加密 ＆ 零帳號換機備份**：使用 SQLCipher + 硬體 KeyStore（StrongBox / TEE）加密；匯出 `.keyboardwanderbak` 採 Argon2id + XChaCha20-Poly1305 端對端加密。
   > • **抗量子雙簽章核驗**：離線套件皆經 512-bit BLAKE3 / SHA-512 雜湊與 Ed25519 ＋ NIST FIPS 204 ML-DSA-65 抗量子雙簽章驗證。
-- **What's New（`v1.5.83`，500 字內）**：
-  > • 修復鍵盤長按 5 語快選膠囊標籤未隨 19 國 App 介面在地化的問題，切換語系後即時同步。
-  > • 越南文 VNI 補齊音系自動還原（避免 `covid19`、`room101` 等英數混打誤轉），並修復高棉／緬甸語懸空接合符與日文羅馬字多假名退格候選。
-  > • 強化多語資源負向快取穩定性與低記憶體時自動釋放日文漢字詞庫記憶體（再次輸入自動重掛載）。
+- **What's New（`v1.5.87`，500 字內）**：
+  > • 注音版面預設隱藏底排「。」以加寬置中空白鍵，「，」右下與下滑改為快速輸入「。」（設定頁可隨時切換恢復「。」鍵與下滑語音）。
+  > • 修正空白列水平觸控補償計算，維持自訂觸控偏移精準度。
+  > • 強化離線語音前景下載提示、加密備份對話框取消自動清理、超長翻譯貼上防截斷、鎖屏記憶體清除與手寫提示效能。
 
 ---
 
@@ -97,10 +97,10 @@
   > • **SQLCipher AES-256 个人词典**：支持上限 10,000 条自造词与纯文本外部词库导入（`kw-dict-v1` CSV/TSV/JSON、Rime、Gboard ZIP、Apple plist），硬件 StrongBox / TEE 密钥保护。
   > • **零账号加密备份**：导出 `.keyboardwanderbak` 采用 Argon2id + XChaCha20-Poly1305 端到端加密。
   > • **密码／银行自动装甲与抗量子校验**：输入密码与支付应用自动冻结学习；离线包经 BLAKE3-512 / SHA-512 与 Ed25519 + NIST FIPS 204 ML-DSA-65 双重验签。
-- **What's New（`v1.5.83`，500 字内）**：
-  > • 修复键盘长按 5 语快捷胶囊标签未随 19 种应用界面语言本地化的问题，切换语言后实时同步。
-  > • 越南语 VNI 补齐音系自动还原（避免 `covid19`、`room101` 等英数混输误转），并修复高棉／缅甸语悬空接合符与日语罗马字多假名退格候选。
-  > • 强化多语资源负向缓存稳定性与低内存时自动释放日语汉字词库内存（再次输入自动重新挂载）。
+- **What's New（`v1.5.87`，500 字内）**：
+  > • 注音版面默认隐藏底排“。”以加宽居中空格键，“，”右下与下滑改为快速输入“。”（设置页可随时切换恢复“。”键与下滑语音）。
+  > • 修正空格行水平触控补偿计算，保持自定义触控偏移精准度。
+  > • 强化离线语音前台下载提示、加密备份对话框取消自动清理、超长翻译粘贴防截断、锁屏内存清理与手写提示性能。
 
 ---
 
@@ -126,10 +126,10 @@
   > • **Air-Gapped `:ime` Process**: Verified at build time with Direct Boot (`BFU`) read-only safety before first unlock.
   > • **SQLCipher AES-256 Dictionary**: Up to 10,000 custom words plus plaintext `kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, and Apple plist import. Backups export as `.keyboardwanderbak` (Argon2id + XChaCha20-Poly1305).
   > • **Auto-Armor & Post-Quantum Signatures**: Freezes learning on password, banking, wallet, and password-manager apps. Downloadable packs verify BLAKE3-512 / SHA-512 plus hybrid **Ed25519 + NIST FIPS 204 ML-DSA-65** signatures.
-- **What's New (`v1.5.83`, <= 500 chars)**:
-  > • Localized the keyboard's long-press 5-language quick-pick capsule across all 19 App UI languages.
-  > • Added phonology auto-restore for Vietnamese VNI (keeping tokens like `covid19` / `room101` intact), fixed Khmer/Myanmar dangling joiner marks, and fixed Japanese Romaji multi-kana backspace candidates.
-  > • Hardened i18n asset fallback caching and added automatic Japanese Kanji dictionary memory trimming with lazy remounting.
+- **What's New (`v1.5.87`, <= 500 chars)**:
+  > • Zhuyin layouts now hide the bottom-row '。' by default for a wider, centered Spacebar, and swipe-down on '，' inserts '。' (toggle in Settings to restore '。' and voice swipe).
+  > • Fixed horizontal touch-bias attenuation on the Spacebar row so custom offsets remain accurate.
+  > • Hardened offline voice download fallback notice, empty backup cleanup on cancel, long translation paste handling, lock-screen memory wipe, and handwriting rendering cache.
 
 ---
 
@@ -153,10 +153,10 @@
   > **【金融級暗号化と耐量子デュアル署名】**
   > • **SQLCipher AES-256 個人辞書**：最大10,000語登録、`kw-dict-v1` CSV/TSV/JSON・Rime・Gboard ZIP・Apple plist からの平文インポート対応。バックアップは Argon2id + XChaCha20-Poly1305 で暗号化。
   > • **自動保護＆耐量子検証**：パスワード・銀行・決済アプリでは学習を自動停止。追加パックは BLAKE3-512 / SHA-512 と **Ed25519 + NIST FIPS 204 ML-DSA-65** で二重検証します。
-- **What's New（`v1.5.83`、500 文字以内）**：
-  > • 長押し5言語クイック切替カプセルの表示を全19言語のアプリUIに対応させ、切替時に即時反映されるよう修正。
-  > • ベトナム語VNIの英数字自動復元を追加し、クメール語・ミャンマー語の結合記号残りや日本語ローマ字の複数仮名バックスペース候補を修正。
-  > • 多言語パック読み込み失敗時の安定性と、省メモリ時の日本語漢字辞書メモリ解放（再入力時の自動再マウント）を強化。
+- **What's New（`v1.5.87`、500 文字以内）**：
+  > • 注音配列では下段「。」を既定で非表示にしスペースキーを拡張。「，」右下・下スワイプで「。」を入力できます（設定で句点キーと音声スワイプを復元可能）。
+  > • スペース行の水平タッチ補正計算を修正し、カスタム補正の精度を維持。
+  > • オフライン音声のフォアグラウンド通知、キャンセル時の空バックアップ削除、長文翻訳貼り付け、ロック時メモリ消去と手書き描画を強化。
 
 ---
 
@@ -180,10 +180,10 @@
   > **【금고급 암호화 & 양자내성 이중 서명】**
   > • **SQLCipher AES-256 개인 사전**: 최대 10,000단어 등록, `kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist 가져오기 지원. 백업 파일(`.keyboardwanderbak`)은 Argon2id + XChaCha20-Poly1305로 암호화됩니다.
   > • **자동 보안 모드 & 양자내성 검증**: 비밀번호·은행·결제 앱에서 학습 자동 중단. 모든 다운로드 팩은 BLAKE3-512 / SHA-512 및 **Ed25519 + NIST FIPS 204 ML-DSA-65** 이중 서명을 검증합니다.
-- **What's New (`v1.5.83`, 500자 이내)**:
-  > • 길게 누르는 5개 언어 빠른 선택 캡슐 라벨을 19개 앱 UI 언어에 맞춰 현지화하고 언어 전환 시 즉시 동기화했습니다.
-  > • 베트남어 VNI 영숫자 자동 복원을 추가하고, 크메르어·미얀마어 결합 기호 잔류 및 일본어 로마자 복수 가나 백스페이스 후보를 수정했습니다.
-  > • 다국어 리소스 폴백 캐시 안정성과 메모리 부족 시 일본어 한자 사전 자동 해제(재입력 시 지연 재마운트)를 강화했습니다.
+- **What's New (`v1.5.87`, 500자 이내)**:
+  > • 주음 배열에서 하단 '。' 키를 기본 숨김 처리해 스페이스바를 넓히고 '，' 아래로 밀기로 '。'를 입력합니다(설정에서 언제든 '。' 키와 음성 스와이프 복원 가능).
+  > • 스페이스바 행의 수평 터치 보정 계산을 수정해 사용자 지정 오프셋 정확도를 유지합니다.
+  > • 오프라인 음성 포그라운드 안내, 취소 시 빈 백업 정리, 긴 번역 붙여넣기, 잠금 시 메모리 소거 및 손글씨 캐시를 강화했습니다.
 
 ---
 
@@ -207,10 +207,10 @@
   > **【Mã hóa cấp ngân hàng & Chữ ký kép hậu lượng tử】**
   > • **Từ điển SQLCipher AES-256**: Tối đa 10.000 từ tùy chỉnh, nhập văn bản thuần `kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist. Sao lưu `.keyboardwanderbak` mã hóa Argon2id + XChaCha20-Poly1305.
   > • **Giáp tự động & Xác minh hậu lượng tử**: Tự tạm dừng học từ trong ô mật khẩu/ngân hàng/ví điện tử. Mọi gói tải về đều kiểm tra BLAKE3-512 / SHA-512 và chữ ký lai **Ed25519 + NIST FIPS 204 ML-DSA-65**.
-- **What's New (`v1.5.83`, ≤ 500 ký tự)**:
-  > • Bản địa hóa nhãn thanh chọn nhanh 5 ngôn ngữ khi nhấn giữ theo đầy đủ 19 ngôn ngữ giao diện ứng dụng.
-  > • Bổ sung tự động khôi phục từ tiếng Anh/số cho kiểu gõ VNI (`covid19`, `room101`), sửa ký tự nối thừa tiếng Khmer/Myanmar và gợi ý khi xóa ngược Romaji nhiều kana.
-  > • Tăng cường ổn định bộ đệm gói ngôn ngữ và tự giải phóng bộ nhớ từ điển Kanji khi thiết bị thiếu RAM.
+- **What's New (`v1.5.87`, ≤ 500 ký tự)**:
+  > • Bố cục Zhuyin mặc định ẩn phím '。' hàng dưới để mở rộng phím Space, vuốt xuống '，' nhập nhanh '。' (tắt trong Cài đặt để khôi phục '。' và giọng nói).
+  > • Sửa bù chạm ngang trên hàng Space để giữ chính xác độ lệch tùy chỉnh.
+  > • Cải thiện thông báo tải giọng nói nền trước, dọn tệp sao lưu rỗng khi hủy, xử lý dán dịch dài, xóa bộ nhớ khi khóa màn hình và cache viết tay.
 
 ---
 
@@ -234,10 +234,10 @@
   > **【การเข้ารหัสระดับธนาคาร & ลายเซ็นคู่ต้านทานควอนตัม】**
   > • **พจนานุกรม SQLCipher AES-256**: บันทึกคำเองได้สูงสุด 10,000 คำ นำเข้าไฟล์ข้อความธรรมดา `kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP และ Apple plist ได้ สำรองข้อมูล `.keyboardwanderbak` เข้ารหัส Argon2id + XChaCha20-Poly1305
   > • **เกราะอัตโนมัติ & ตรวจลายเซ็นควอนตัม**: หยุดเรียนรู้คำอัตโนมัติในช่องรหัสผ่าน ธนาคาร และวอลเล็ต แพ็กเสริมทุกชุดตรวจสอบ BLAKE3-512 / SHA-512 และลายเซ็นผสม **Ed25519 + NIST FIPS 204 ML-DSA-65**
-- **What's New (`v1.5.83`, ไม่เกิน 500 ตัวอักษร)**:
-  > • แปลป้ายแคปซูลสลับด่วน 5 ภาษาเมื่อกดค้างให้ตรงกับภาษา UI ทั้ง 19 ภาษาและอัปเดตทันทีเมื่อเปลี่ยนภาษา
-  > • เพิ่มการคืนค่าคำอังกฤษ/ตัวเลขอัตโนมัติสำหรับเวียดนาม VNI พร้อมแก้เครื่องหมายเชื่อมค้างของภาษาเขมร/เมียนมา และคำแนะนำเมื่อลบย้อนกลับ Romaji หลายคานะ
-  > • เสริมความเสถียรของแคชภาษาและคืนหน่วยความจำพจนานุกรมคันจิอัตโนมัติเมื่อเครื่องหน่วยความจำต่ำ
+- **What's New (`v1.5.87`, ไม่เกิน 500 ตัวอักษร)**:
+  > • เลย์เอาต์จู้อินซ่อนปุ่ม '。' แถวล่างเป็นค่าเริ่มต้นเพื่อขยายปุ่ม Space และปัดลงบน '，' เพื่อพิมพ์ '。' (สลับคืนค่าปุ่ม '。' และเสียงได้ในการตั้งค่า)
+  > • แก้ไขการคำนวณชดเชยสัมผัสแนวนอนบนแถว Space ให้แม่นยำยิ่งขึ้น
+  > • เพิ่มการแจ้งเตือนดาวน์โหลดเสียงเบื้องหน้า ลบไฟล์สำรองว่างเมื่อยกเลิก ป้องกันข้อความแปลยาวถูกตัด ล้างหน่วยความจำเมื่อล็อกจอ และแคชลายมือ
 
 ---
 
@@ -261,10 +261,10 @@
   > **【Bank-Standard-Verschlüsselung & Post-Quanten-Signaturen】**
   > • **SQLCipher AES-256 Wörterbuch**: Bis zu 10.000 eigene Wörter sowie Klartext-Import (`kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist). Backup `.keyboardwanderbak` verschlüsselt per Argon2id + XChaCha20-Poly1305.
   > • **Auto-Schutz & hybride Signatur**: Pausiert das Lernen in Passwort-, Banking- und Wallet-Apps. Herunterladbare Pakete prüfen BLAKE3-512 / SHA-512 sowie hybride Signaturen **Ed25519 + NIST FIPS 204 ML-DSA-65**.
-- **What's New (`v1.5.83`, ≤ 500 Zeichen)**:
-  > • Lokalisierung der 5-Sprachen-Schnellkapsel (langer Druck) für alle 19 App-UI-Sprachen mit sofortiger Aktualisierung beim Sprachwechsel.
-  > • Automatische alphanumerische Wiederherstellung für Vietnamesisch VNI (`covid19`, `room101`), Korrektur isolierter Khmer-/Birmanisch-Zeichen sowie Romaji-Rücktaste für mehrere Kana.
-  > • Stabilerer i18n-Fallback-Cache und automatische Speicherfreigabe des Kanji-Wörterbuchs bei geringem RAM.
+- **What's New (`v1.5.87`, ≤ 500 Zeichen)**:
+  > • Zhuyin-Layouts blenden das untere „。“ standardmäßig für eine breitere Leertaste aus; Wischen nach unten auf „，“ fügt „。“ ein (in Einstellungen umkehrbar).
+  > • Horizontale Touch-Offset-Berechnung in der Leertastenreihe korrigiert.
+  > • Verbesserter Hinweis für Vordergrund-Sprachdownloads, Aufräumen leerer Backups beim Abbruch, Schutz langer Übersetzungstexte, Speicherbereinigung bei Sperre und Handschrift-Cache.
 
 ---
 
@@ -288,10 +288,10 @@
   > **【Chiffrement bancaire & double signature post-quantique】**
   > • **Dictionnaire SQLCipher AES-256** : Jusqu’à 10 000 mots personnalisés et import texte brut `kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP et Apple plist. Sauvegarde `.keyboardwanderbak` chiffrée en Argon2id + XChaCha20-Poly1305.
   > • **Bouclier auto & signatures post-quantiques** : Apprentissage figé dans les champs mot de passe, banques et portefeuilles. Paquets vérifiés par BLAKE3-512 / SHA-512 et signature hybride **Ed25519 + NIST FIPS 204 ML-DSA-65**.
-- **What's New (`v1.5.83`, ≤ 500 caractères)** :
-  > • Localisation de la capsule rapide 5 langues (appui long) dans les 19 langues d'interface de l'application.
-  > • Ajout de la restauration automatique alphanumérique pour le vietnamien VNI (`covid19`, `room101`), correction des marques khmères/birmanes isolées et du retour arrière Romaji multi-kana.
-  > • Stabilisation du cache i18n et libération automatique de la mémoire du dictionnaire Kanji sous pression mémoire.
+- **What's New (`v1.5.87`, ≤ 500 caractères)** :
+  > • Les claviers Zhuyin masquent « 。 » par défaut pour élargir la barre d’espace ; glisser « ， » vers le bas saisit « 。 » (réversible dans les réglages).
+  > • Correction du calcul de compensation tactile horizontale sur la rangée espace.
+  > • Renforcement du téléchargement vocal au premier plan, nettoyage des sauvegardes vides annulées, collage de traductions longues, effacement mémoire au verrouillage et cache manuscrit.
 
 ---
 
@@ -315,10 +315,10 @@
   > **【Cifrado bancario y doble firma poscuántica】**
   > • **Diccionario SQLCipher AES-256**: Hasta 10.000 palabras propias e importación de texto plano (`kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist). Copia `.keyboardwanderbak` cifrada con Argon2id + XChaCha20-Poly1305.
   > • **Escudo automático y firmas poscuánticas**: Congela el aprendizaje en contraseñas, bancos y billeteras. Los paquetes se verifican con BLAKE3-512 / SHA-512 y firma híbrida **Ed25519 + NIST FIPS 204 ML-DSA-65**.
-- **What's New (`v1.5.83`, ≤ 500 caracteres)**:
-  > • Localización de la cápsula rápida de 5 idiomas (pulsación larga) en los 19 idiomas de la app.
-  > • Restauración automática alfanumérica para vietnamita VNI (`covid19`, `room101`), corrección de marcas jemeres/birmanas sueltas y borrado Romaji multi-kana.
-  > • Caché i18n más estable y liberación automática de memoria del diccionario Kanji con poca RAM.
+- **What's New (`v1.5.87`, ≤ 500 caracteres)**:
+  > • Los teclados Zhuyin ocultan «。» abajo por defecto para ampliar la barra espaciadora; deslizar «，» abajo inserta «。» (configurable en Ajustes).
+  > • Corregido el cálculo de compensación táctil horizontal en la fila espaciadora.
+  > • Mejorado el aviso de descarga de voz en primer plano, limpieza de copias vacías al cancelar, pegado de traducciones largas, borrado en bloqueo y caché de escritura.
 
 ---
 
@@ -342,10 +342,10 @@
   > **【Criptografia bancária e assinatura pós-quântica】**
   > • **Dicionário SQLCipher AES-256**: Até 10.000 palavras próprias e importação em texto puro (`kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist). Backup `.keyboardwanderbak` com Argon2id + XChaCha20-Poly1305.
   > • **Escudo automático e verificação pós-quântica**: Pausa o aprendizado em senhas, bancos e carteiras. Pacotes verificados por BLAKE3-512 / SHA-512 e **Ed25519 + NIST FIPS 204 ML-DSA-65**.
-- **What's New (`v1.5.83`, ≤ 500 caracteres)**:
-  > • Cápsula rápida de 5 idiomas (toque longo) traduzida para todos os 19 idiomas do app.
-  > • Restauração automática alfanumérica no vietnamita VNI (`covid19`, `room101`), correção de marcas soltas em khmer/birmanês e retrocesso Romaji multi-kana.
-  > • Cache i18n reforçado e liberação automática do dicionário Kanji com pouca RAM.
+- **What's New (`v1.5.87`, ≤ 500 caracteres)**:
+  > • Layouts Zhuyin ocultam “。” por padrão para ampliar a barra de espaço; deslizar “，” para baixo insere “。” (reversível nos ajustes).
+  > • Corrigido o cálculo de compensação de toque horizontal na linha da barra de espaço.
+  > • Reforçado aviso de download de voz em primeiro plano, limpeza de backup vazio cancelado, colagem longa na tradução, limpeza no bloqueio e cache de escrita.
 
 ---
 
@@ -369,10 +369,10 @@
   > **【Crittografia bancaria e doppia firma post-quantistica】**
   > • **Dizionario SQLCipher AES-256**: Fino a 10.000 parole personalizzate e importazione testo puro (`kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist). Backup `.keyboardwanderbak` Argon2id + XChaCha20-Poly1305.
   > • **Scudo automatico e firma post-quantistica**: Apprendimento sospeso su password, banche e wallet. Pacchetti verificati con BLAKE3-512 / SHA-512 e **Ed25519 + NIST FIPS 204 ML-DSA-65**.
-- **What's New (`v1.5.83`, ≤ 500 caratteri)**:
-  > • Capsula rapida a 5 lingue (pressione prolungata) localizzata in tutte le 19 lingue dell'app.
-  > • Ripristino alfanumerico automatico per il vietnamita VNI (`covid19`, `room101`), correzione di segni khmer/birmani isolati e backspace Romaji multi-kana.
-  > • Cache i18n più stabile e rilascio automatico del dizionario Kanji con poca RAM.
+- **What's New (`v1.5.87`, ≤ 500 caratteri)**:
+  > • I layout Zhuyin nascondono «。» in basso per allargare la barra spaziatrice; scorrere «，» giù inserisce «。» (disattivabile nelle impostazioni).
+  > • Corretto il calcolo della compensazione tocco orizzontale sulla riga spazio.
+  > • Rafforzati avviso download voce in primo piano, pulizia backup vuoti annullati, incolla traduzioni lunghe, pulizia memoria a schermo bloccato e cache scrittura.
 
 ---
 
@@ -396,10 +396,10 @@
   > **【Банковское шифрование и постквантовая подпись】**
   > • **Словарь SQLCipher AES-256**: До 10 000 своих слов и импорт текста (`kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist). Резервная копия `.keyboardwanderbak` шифруется Argon2id + XChaCha20-Poly1305.
   > • **Автозащита и двойная подпись**: Обучение отключается в паролях, банках и кошельках. Пакеты проверяются BLAKE3-512 / SHA-512 и гибридной подписью **Ed25519 + NIST FIPS 204 ML-DSA-65**.
-- **What's New (`v1.5.83`, ≤ 500 символов)**:
-  > • Локализована капсула быстрого выбора 5 языков (удержание) на все 19 языков интерфейса.
-  > • Добавлено автовосстановление латиницы/цифр для вьетнамского VNI (`covid19`, `room101`), исправлены зависшие знаки кхмерского/бирманского и удаление Romaji.
-  > • Улучшена стабильность кэша i18n и автоочистка памяти словаря Кандзи при нехватке ОЗУ.
+- **What's New (`v1.5.87`, ≤ 500 символов)**:
+  > • В раскладках Чжуинь нижняя «。» скрыта по умолчанию ради широкого пробела; свайп вниз по «，» вводит «。» (возвращается в настройках).
+  > • Исправлен расчёт горизонтальной коррекции касаний в ряду пробела.
+  > • Улучшено уведомление загрузки голоса, очистка пустых копий при отмене, вставка длинных переводов, очистка памяти при блокировке и кэш рукописи.
 
 ---
 
@@ -423,10 +423,10 @@
   > **【Enkripsi tingkat bank & tanda tangan pasca-kuantum】**
   > • **Kamus SQLCipher AES-256**: Hingga 10.000 kata pribadi serta impor teks biasa (`kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist). Cadangan `.keyboardwanderbak` memakai Argon2id + XChaCha20-Poly1305.
   > • **Pelindung otomatis & pasca-kuantum**: Menghentikan pembelajaran di sandi, bank, dan dompet. Paket diverifikasi BLAKE3-512 / SHA-512 dan **Ed25519 + NIST FIPS 204 ML-DSA-65**.
-- **What's New (`v1.5.83`, ≤ 500 karakter)**:
-  > • Melokalkan label kapsul cepat 5 bahasa (tekan lama) ke seluruh 19 bahasa antarmuka aplikasi.
-  > • Menambah pemulihan otomatis alfanumerik untuk Vietnam VNI (`covid19`, `room101`), memperbaiki tanda gantung Khmer/Myanmar dan backspace Romaji multi-kana.
-  > • Memperkuat cache i18n dan pembersihan otomatis RAM kamus Kanji saat memori rendah.
+- **What's New (`v1.5.87`, ≤ 500 karakter)**:
+  > • Tata letak Zhuyin menyembunyikan '。' di baris bawah agar Space lebih lebar; usap bawah '，' memasukkan '。' (dapat dipulihkan di Pengaturan).
+  > • Memperbaiki kompensasi sentuhan horizontal di baris Space agar offset tetap akurat.
+  > • Memperkuat info unduhan suara latar depan, pembersihan cadangan kosong saat batal, tempel terjemahan panjang, pembersihan memori terkunci, dan cache tulisan tangan.
 
 ---
 
@@ -450,10 +450,10 @@
   > **【Penyulitan tahap bank & dwi-tandatangan pasca-kuantum】**
   > • **Kamus SQLCipher AES-256**: Sehingga 10,000 perkataan tersuai dan import teks biasa (`kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist). Sandaran `.keyboardwanderbak` disulitkan Argon2id + XChaCha20-Poly1305.
   > • **Perisai automatik & pasca-kuantum**: Menghentikan pembelajaran dalam kata laluan, bank dan dompet. Pakej disahkan oleh BLAKE3-512 / SHA-512 dan **Ed25519 + NIST FIPS 204 ML-DSA-65**.
-- **What's New (`v1.5.83`, ≤ 500 aksara)**:
-  > • Melokalkan label kapsul pantas 5 bahasa (tekan lama) untuk semua 19 bahasa antara muka apl.
-  > • Menambah pemulihan automatik alfanumerik bagi Vietnam VNI (`covid19`, `room101`), membaiki tanda tergantung Khmer/Myanmar dan backspace Romaji berbilang kana.
-  > • Mengukuhkan kestabilan cache i18n dan pelepasan automatik memori kamus Kanji ketika RAM rendah.
+- **What's New (`v1.5.87`, ≤ 500 aksara)**:
+  > • Susun atur Zhuyin menyembunyikan '。' di baris bawah untuk Space lebih luas; leret bawah '，' memasukkan '。' (boleh dipulihkan dalam Tetapan).
+  > • Membaiki pengiraan pampasan sentuhan mendatar pada baris Space.
+  > • Memperkukuh notis muat turun suara latar depan, pembersihan sandaran kosong apabila batal, tampalan terjemahan panjang, pembersihan memori kunci, dan cache tulisan tangan.
 
 ---
 
@@ -477,10 +477,10 @@
   > **【Encryption na antas-bangko at post-quantum】**
   > • **SQLCipher AES-256 diksyunaryo**: Hanggang 10,000 sariling salita at plain text import (`kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist). Backup `.keyboardwanderbak` gamit ang Argon2id + XChaCha20-Poly1305.
   > • **Auto-armor at post-quantum na lagda**: Humihinto ang pagkatuto sa password, bangko, at wallet apps. Lahat ng pakete ay sinusuri ng BLAKE3-512 / SHA-512 at **Ed25519 + NIST FIPS 204 ML-DSA-65**.
-- **What's New (`v1.5.83`, ≤ 500 character)**:
-  > • Isinalin ang label ng long-press 5-language quick capsule sa lahat ng 19 na wikang UI ng app.
-  > • Idinagdag ang awtomatikong alphanum restore para sa Vietnamese VNI (`covid19`, `room101`), inayos ang nakabiting marka ng Khmer/Myanmar at Romaji multi-kana backspace.
-  > • Pinatatag ang i18n fallback cache at awtomatikong pagbabawas ng RAM ng Kanji dictionary.
+- **What's New (`v1.5.87`, ≤ 500 character)**:
+  > • Nakatago bilang default ang '。' sa ibaba ng Zhuyin para mas malapad ang Space; swipe pababa sa '，' para sa '。' (maibabalik sa Settings).
+  > • Inayos ang pahalang na touch offset sa hanay ng Space.
+  > • Pinahusay ang abiso ng foreground voice download, pagbura ng bakanteng backup kapag kinansela, mahabang paste sa salin, lock-screen memory wipe, at handwriting cache.
 
 ---
 
@@ -504,10 +504,10 @@
   > **【ဘဏ်အဆင့် ကုဒ်ဝှက်မှုနှင့် ကွမ်တမ်လွန် လက်မှတ်】**
   > • **SQLCipher AES-256 အဘိဓာန်**: ကိုယ်ပိုင်စကားလုံး 10,000 အထိ၊ `kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist တင်သွင်းနိုင်ပြီး `.keyboardwanderbak` ကို Argon2id + XChaCha20-Poly1305 ဖြင့် ကုဒ်ဝှက်ပါသည်။
   > • **အလိုအလျောက် ကာကွယ်မှုနှင့် လက်မှတ်**: စကားဝှက်၊ ဘဏ်နှင့် ပိုက်ဆံအိတ် အက်ပ်များတွင် သင်ယူမှု ရပ်ဆိုင်းပေးပြီး ပက်ကေ့ချ်များကို BLAKE3-512 / SHA-512 နှင့် **Ed25519 + NIST FIPS 204 ML-DSA-65** ဖြင့် စစ်ဆေးပါသည်။
-- **What's New (`v1.5.83`, ≤ 500 စာလုံး)**:
-  > • ဘာသာ 5 ခု အမြန်ရွေးခလုတ် အညွှန်းကို အက်ပ် 19 ဘာသာ UI နှင့် အပြည့်အဝ ကိုက်ညီအောင် ပြင်ဆင်ပြီး။
-  > • ဗီယက်နမ် VNI အင်္ဂလိပ်/ဂဏန်း ပြန်ပြောင်းမှု (`covid19`, `room101`)၊ ခမာ/မြန်မာ ချိတ်ဆက်သင်္ကေတ အကျန်နှင့် Romaji ပြန်ဖျက်မှုတို့ကို ပြင်ဆင်ပြီး။
-  > • i18n cache တည်ငြိမ်မှုနှင့် RAM နည်းချိန် Kanji အဘိဓာန် မမ်မိုရီ လွှတ်ပေးမှုကို မြှင့်တင်ပြီး။
+- **What's New (`v1.5.87`, ≤ 500 စာလုံး)**:
+  > • Zhuyin တွင် အောက်ဆုံး '。' ကို မူလဝှက်ပြီး Space ကျယ်စေကာ '，' အောက်ပွတ်လျှင် '。' ရိုက်နိုင်ပါသည် (ဆက်တင်တွင် ပြန်ဖွင့်နိုင်)။
+  > • Space တန်း အလျားလိုက် ထိတွေ့ချိန်ညှိမှုကို ပြင်ဆင်ပြီး တိကျမှုကို ထိန်းသိမ်းထားပါသည်။
+  > • အသံဒေါင်းလုဒ်အသိပေးချက်၊ ပယ်ဖျက်ချိန် အလွတ်ဘက်ကပ်ဖျက်မှု၊ ဘာသာပြန်ရှည် ကူးထည့်မှုနှင့် လက်ရေး Cache တို့ကို အားဖြည့်ထားပါသည်။
 
 ---
 
@@ -531,10 +531,10 @@
   > **【អ៊ិនគ្រីបកម្រិតធនាគារ និងហត្ថលេខាក្រោយក្វាន់តុំ】**
   > • **វចនានុក្រម SQLCipher AES-256**: រហូតដល់ 10,000 ពាក្យផ្ទាល់ខ្លួន និងនាំចូល `kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist។ បម្រុងទុក `.keyboardwanderbak` អ៊ិនគ្រីប Argon2id + XChaCha20-Poly1305។
   > • **ការពារស្វ័យប្រវត្តិ និងហត្ថលេខា**: ឈប់រៀនក្នុងពាក្យសម្ងាត់ ធនាគារ និងកាបូប។ កញ្ចប់ផ្ទៀងផ្ទាត់ BLAKE3-512 / SHA-512 និង **Ed25519 + NIST FIPS 204 ML-DSA-65**។
-- **What's New (`v1.5.83`, ≤ 500 តួអក្សរ)**:
-  > • បកប្រែស្លាកកាបស៊ុលជ្រើសរហ័ស 5 ភាសាឱ្យស្របតាម 19 ភាសា UI របស់កម្មវិធី។
-  > • បន្ថែមការស្តារពាក្យអង់គ្លេស/លេខស្វ័យប្រវត្តិសម្រាប់ VNI (`covid19`, `room101`) កែសញ្ញាភ្ជាប់ខ្មែរ/មីយ៉ាន់ម៉ា និង backspace Romaji។
-  > • ពង្រឹងស្ថិរភាពឃ្លាំងសម្ងាត់ i18n និងដោះលែង RAM វចនានុក្រម Kanji ស្វ័យប្រវត្តិ។
+- **What's New (`v1.5.87`, ≤ 500 តួអក្សរ)**:
+  > • ប្លង់ Zhuyin លាក់ '。' ជួរក្រោមជាលំនាំដើមដើម្បីពង្រីក Space ហើយអូសចុះ '，' វាយ '。' (បើកវិញបានក្នុងការកំណត់)។
+  > • កែការគណនាលំអៀងប៉ះផ្ដេកលើជួរ Space ឱ្យកាន់តែត្រឹមត្រូវ។
+  > • ពង្រឹងដំណឹងទាញយកសំឡេង លុបឯកសារបម្រុងទទេពេលបោះបង់ ការពារអត្ថបទបកប្រែវែង សម្អាតអង្គចងចាំពេលចាក់សោ និង Cache សរសេរដៃ។
 
 ---
 
@@ -558,10 +558,10 @@
   > **【ເຂົ້າລະຫັດລະດັບທະນາຄານ ແລະ ລາຍເຊັນຫຼັງຄວັນຕັມ】**
   > • **ວັດຈະນານຸກົມ SQLCipher AES-256**: ບັນທຶກຄຳເອງ 10,000 ຄຳ ແລະ ນຳເຂົ້າ `kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist. ສຳຮອງ `.keyboardwanderbak` ດ້ວຍ Argon2id + XChaCha20-Poly1305.
   > • **ປ້ອງກັນອັດຕະໂນມັດ ແລະ ລາຍເຊັນ**: ຢຸດຮຽນໃນລະຫັດຜ່ານ, ທະນາຄານ ແລະ ກະເປົາເງິນ. ແພັກເກດກວດສອບ BLAKE3-512 / SHA-512 ແລະ **Ed25519 + NIST FIPS 204 ML-DSA-65**.
-- **What's New (`v1.5.83`, ≤ 500 ຕົວອັກສອນ)**:
-  > • ແປປ້າຍແຄບຊູນສະຫຼັບໄວ 5 ພາສາໃຫ້ຕົງກັບ 19 ພາສາ UI ຂອງແອັບ.
-  > • ເພີ່ມການກູ້ຄືນຄຳອັງກິດ/ຕົວເລກສຳລັບ VNI (`covid19`, `room101`), ແກ້ເຄື່ອງໝາຍຂະແມ/ມຽນມາ ແລະ backspace Romaji.
-  > • ເສີມຄວາມໝັ້ນຄົງແຄຊ i18n ແລະ ປ່ອຍ RAM ວັດຈະນານຸກົມ Kanji ອັດຕະໂນມັດ.
+- **What's New (`v1.5.87`, ≤ 500 ຕົວອັກສອນ)**:
+  > • ແຜນຜັງ Zhuyin ເຊື່ອງ '。' ແຖວລຸ່ມເລີ່ມຕົ້ນເພື່ອຂະຫຍາຍ Space ແລະ ປັດລົງ '，' ພິມ '。' (ຄືນຄ່າໄດ້ໃນການຕັ້ງຄ່າ).
+  > • ແກ້ໄຂການຄຳນວນຊົດເຊີຍການສຳຜັດແນວນອນເທິງແຖວ Space.
+  > • ເພີ່ມການແຈ້ງເຕືອນດາວໂຫຼດສຽງ ລົບໄຟລ໌ສຳຮອງວ່າງເມື່ອຍົກເລີກ ປ້ອງກັນຂໍ້ຄວາມແປຍາວຂາດ ລ້າງຄວາມຈຳຕອນລັອກ ແລະ Cache ລາຍມື.
 
 ---
 
@@ -595,10 +595,10 @@ Play Console → **商店發布 → 自訂商店資訊** 可依「國家／地�
   > • **Air-Gapped `:ime` Process**: Build-verified zero-network isolation with Direct Boot read-only safe typing before unlock.
   > • **SQLCipher AES-256 Dictionary**: Up to 10,000 custom words plus plaintext `kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, and Apple plist import. Backups export as `.keyboardwanderbak` (Argon2id + XChaCha20-Poly1305).
   > • **Auto-Armor & Post-Quantum Signatures**: Freezes learning on password, banking, wallet, and password-manager apps. Packs verify BLAKE3-512 / SHA-512 plus hybrid **Ed25519 + NIST FIPS 204 ML-DSA-65** signatures.
-- **What's New (`v1.5.83`, ≤ 500 chars)**:
-  > • Localized the keyboard's long-press 5-language quick-pick capsule across all 19 App UI languages.
-  > • Added phonology auto-restore for Vietnamese VNI (keeping tokens like `covid19` / `room101` intact), fixed Khmer/Myanmar dangling joiner marks, and fixed Japanese Romaji multi-kana backspace candidates.
-  > • Hardened i18n asset fallback caching and added automatic Japanese Kanji dictionary memory trimming with lazy remounting.
+- **What's New (`v1.5.87`, ≤ 500 chars)**:
+  > • Zhuyin layouts now hide the bottom-row '。' by default for a wider, centered Spacebar, and swipe-down on '，' inserts '。' (toggle in Settings to restore '。' and voice swipe).
+  > • Fixed horizontal touch-bias attenuation on the Spacebar row so custom offsets remain accurate.
+  > • Hardened offline voice download fallback notice, empty backup cleanup on cancel, long translation paste handling, lock-screen memory wipe, and handwriting rendering cache.
 - **Play Console 多語防回退提醒**：建立 `sea-en` 自訂商店頁時，**務必同步在該自訂頁內新增 `zh-CN`（沿用 §1.2 ＋ `store-assets/i18n/zh-cn/`）、`zh-TW`（沿用 §1.1 ＋ `store-assets/i18n/zh-tw/`）、`ms`（沿用 §1.15 ＋ `store-assets/i18n/ms/`）與 `fil`（沿用 §1.16 ＋ `store-assets/i18n/fil/`）翻譯**，避免新加坡／馬來西亞／菲律賓的中文、馬來文或菲律賓文介面用戶回退看到英文預設頁。
 
 #### 1.20.2 香港／澳門繁體市場（`hk-mo` — HK / MO 或主要商店資訊 `zh-HK`）
@@ -623,10 +623,10 @@ Play Console → **商店發布 → 自訂商店資訊** 可依「國家／地�
   > • **物理零聯網 `:ime` 進程**：編譯期強制檢查零網路庫、零廣告與零追蹤碼，支援開機鎖屏 Direct Boot 唯讀安全輸入。
   > • **SQLCipher AES-256 個人字典與換機備份**：上限 10,000 筆自造詞，支援純文字 `kw-dict-v1` CSV/TSV/JSON、Rime、Gboard ZIP 與 Apple plist 匯入；`.keyboardwanderbak` 備份採 Argon2id + XChaCha20-Poly1305 端對端加密，零雲端帳號。
   > • **密碼／銀行自動裝甲與抗量子驗證**：進入密碼框、銀行、支付與錢包 App 自動凍結學習；離線套件皆經 BLAKE3-512 / SHA-512 與 **Ed25519 + NIST FIPS 204 ML-DSA-65** 雙簽章核驗。
-- **What's New（`v1.5.83`，500 字內）**：
-  > • 修復鍵盤長按 5 語快選膠囊標籤未隨 19 國 App 介面在地化的問題，切換語系後即時同步。
-  > • 越南文 VNI 補齊音系自動還原（避免 `covid19`、`room101` 等英數混打誤轉），並修復高棉／緬甸語懸空接合符與日文羅馬字多假名退格候選。
-  > • 強化多語資源負向快取穩定性與低記憶體時自動釋放日文漢字詞庫記憶體（再次輸入自動重掛載）。
+- **What's New（`v1.5.87`，500 字內）**：
+  > • 注音版面預設隱藏底排「。」以加寬置中空白鍵，「，」右下與下滑改為快速輸入「。」（設定頁可隨時切換恢復「。」鍵與下滑語音）。
+  > • 修正空白列水平觸控補償計算，維持自訂觸控偏移精準度。
+  > • 強化離線語音前景下載提示、加密備份對話框取消自動清理、超長翻譯貼上防截斷、鎖屏記憶體清除與手寫提示效能。
 - **誠實揭露與多語防回退提醒**：本版 **未內建倉頡、速成與粵拼**（文案與截圖皆據實主打「五筆畫＋全螢幕草書手寫＋離線粵語語音 Qwen3-ASR」）；在 Play Console 建立 `hk-mo` 自訂商店頁時，**務必同步在該自訂頁內新增 `en-US`（沿用 §1.3 ＋ `store-assets/i18n/en/`）翻譯**，避免香港英文介面用戶回退看到中文預設頁。
 
 ---
@@ -655,6 +655,9 @@ Play Console → **商店發布 → 自訂商店資訊** 可依「國家／地�
      - 個人字典、學習詞頻、釘選剪貼簿全部以 AES-256 加密儲存於裝置本機，絕不上傳任何伺服器。
      - 離線語音與手寫模型僅於使用者手動點擊時透過 HTTPS 從認證來源下載；系統／Google 線上語音辨識預設關閉。
 2. **是否支援帳號刪除？** → 本 App **無帳號系統**（不需建立或登入帳號）。
+3. **前景服務宣告（`FOREGROUND_SERVICE_DATA_SYNC`，自 `v1.5.87` 起）**：
+   - `VoiceModelDownloadService` 僅存在於主程式設定頁（`:app-settings`），物理隔離於 `:ime` 與 `:offline_ai` 之外；僅在使用者主動點擊下載選用離線語音模型包（`X-ASR` / `Qwen3-ASR`）時啟動，顯示即時進度通知並於完成、失敗或逾時（`onTimeout`）立即停止。
+   - 若 Play Console **應用程式內容 → 前景服務權限** 要求補填宣告，用途請選「使用者主動發起的資料同步／下載」，並說明可離線中斷重試、不影響鍵盤零聯網運作（實際表單欄位以 Play Console 顯示為準）。
 
 ---
 
@@ -690,5 +693,5 @@ keytool -genkeypair -v `
 $env:JAVA_HOME = "C:\Users\Luke\AppData\Local\Programs\Temurin-17\jdk-17.0.21.1+2"
 $env:ANDROID_SDK_ROOT = "C:\Users\Luke\AppData\Local\Android\Sdk"
 Set-Location "d:\My_Projects\FongKey\android-app"
-& "C:\Users\Luke\AppData\Local\Programs\gradle-9.9.4\bin\gradle.bat" :app:bundleRelease :app:verifyReleaseIsolation
+.\gradlew.bat :app:bundleRelease
 ```

@@ -233,9 +233,12 @@ object EmailHistoryStore {
                 parseValidLines(legacyFile.readText())
             }.getOrDefault(emptyList())
             if (legacyEntries.isNotEmpty() && !encFile.isFile) {
-                writeEncryptedLocked(context, dir, encFile, legacyEntries)
+                if (writeEncryptedLocked(context, dir, encFile, legacyEntries)) {
+                    secureDelete(legacyFile)
+                }
+            } else {
+                secureDelete(legacyFile)
             }
-            secureDelete(legacyFile)
         }
 
         if (!encFile.isFile) return emptyList()

@@ -406,6 +406,7 @@ class OfflineVoiceService : Service() {
             convertToTaiwanTrad: Boolean,
             silenceTimeoutSec: Int,
             vadThresholdX100: Int,
+            speechLocale: String?,
             callback: IVoiceCallback?,
         ): Boolean {
             assertSameUid()
@@ -516,6 +517,7 @@ class OfflineVoiceService : Service() {
                             }
                         }
                         runCatching { callback.onError(sessionNonce, VoiceContract.ERR_FGS_DENIED, "FGS microphone start blocked") }
+                        scheduleIdleShutdown()
                         return false
                     }
                 }
@@ -530,6 +532,7 @@ class OfflineVoiceService : Service() {
                     if (activeNonce.get() == sessionNonce) activeNonce.set(0L)
                 }
                 runCatching { callback.onError(sessionNonce, VoiceContract.ERR_ENGINE_ERR, VoiceContract.DETAIL_SERVICE_RESTARTING) }
+                scheduleIdleShutdown()
                 return false
             }
 
@@ -551,6 +554,7 @@ class OfflineVoiceService : Service() {
                                 }
                             }
                             runCatching { callback.onError(sessionNonce, VoiceContract.ERR_FGS_DENIED, "FGS microphone start blocked") }
+                            scheduleIdleShutdown()
                             return@execute
                         }
                     }
@@ -561,7 +565,7 @@ class OfflineVoiceService : Service() {
                         // binding Google RecognitionService to avoid HyperOS / low-RAM binder starvation.
                         modelStore.releaseOfflineOnly()
                         if (isSessionKilled(sessionNonce) || activeNonce.get() != sessionNonce) return@execute
-                        googleSpeechBridge.startSession(sessionNonce, convertToTaiwanTrad, timeoutMs, callback)
+                        googleSpeechBridge.startSession(sessionNonce, convertToTaiwanTrad, speechLocale, timeoutMs, callback)
                     }
                     modelDir != null ->
                         runOfflineContinuousSession(sessionNonce, engineMode, modelDir, timeoutMs, vadThresh, callback)

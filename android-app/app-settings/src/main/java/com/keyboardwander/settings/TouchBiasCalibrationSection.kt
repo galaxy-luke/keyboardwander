@@ -25,6 +25,7 @@ import android.view.Window
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
@@ -1028,9 +1029,13 @@ internal class TouchBiasCalibrationSection(
                 clipToPadding = false
             }
 
+            val headerBaseLeftPx = dp(12f)
+            val headerBaseTopPx = dp(10f)
+            val headerBaseRightPx = dp(12f)
+            val headerBaseBottomPx = dp(8f)
             val header = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(dp(12f), dp(10f), dp(12f), dp(8f))
+                setPadding(headerBaseLeftPx, headerBaseTopPx, headerBaseRightPx, headerBaseBottomPx)
                 setBackgroundColor(p.candPrimaryBg)
                 clipChildren = false
                 clipToPadding = false
@@ -1531,23 +1536,6 @@ internal class TouchBiasCalibrationSection(
                 orientation = LinearLayout.VERTICAL
                 setPadding(leftPadPx, 0, rightPadPx, userBottomLiftPx)
                 setBackgroundColor(p.imeBg)
-                setOnApplyWindowInsetsListener { v, insets ->
-                    val sysBottom = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                        insets.getInsets(
-                            WindowInsets.Type.navigationBars() or
-                                WindowInsets.Type.displayCutout() or
-                                WindowInsets.Type.mandatorySystemGestures(),
-                        ).bottom
-                    } else {
-                        @Suppress("DEPRECATION")
-                        insets.systemWindowInsetBottom
-                    }
-                    val finalBottom = maxOf(sysBottom, userBottomLiftPx)
-                    if (v.paddingBottom != finalBottom) {
-                        v.setPadding(leftPadPx, 0, rightPadPx, finalBottom)
-                    }
-                    insets
-                }
                 addView(
                     calView,
                     LinearLayout.LayoutParams(
@@ -1557,6 +1545,61 @@ internal class TouchBiasCalibrationSection(
                 )
             }
             root.addView(kbHost)
+
+            val dialogScroll = ScrollView(context).apply {
+                isFillViewport = false
+                overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+                setBackgroundColor(p.imeBg)
+                setOnApplyWindowInsetsListener { _, insets ->
+                    val sysLeft: Int
+                    val sysTop: Int
+                    val sysRight: Int
+                    val sysBottom: Int
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        val ins = insets.getInsets(
+                            WindowInsets.Type.systemBars() or
+                                WindowInsets.Type.displayCutout() or
+                                WindowInsets.Type.mandatorySystemGestures(),
+                        )
+                        sysLeft = ins.left
+                        sysTop = ins.top
+                        sysRight = ins.right
+                        sysBottom = ins.bottom
+                    } else {
+                        @Suppress("DEPRECATION")
+                        sysLeft = insets.systemWindowInsetLeft
+                        @Suppress("DEPRECATION")
+                        sysTop = insets.systemWindowInsetTop
+                        @Suppress("DEPRECATION")
+                        sysRight = insets.systemWindowInsetRight
+                        @Suppress("DEPRECATION")
+                        sysBottom = insets.systemWindowInsetBottom
+                    }
+                    header.setPadding(
+                        maxOf(headerBaseLeftPx, sysLeft),
+                        maxOf(headerBaseTopPx, sysTop),
+                        maxOf(headerBaseRightPx, sysRight),
+                        headerBaseBottomPx,
+                    )
+                    val finalLeft = maxOf(leftPadPx, sysLeft)
+                    val finalRight = maxOf(rightPadPx, sysRight)
+                    val finalBottom = maxOf(sysBottom, userBottomLiftPx)
+                    if (kbHost.paddingLeft != finalLeft ||
+                        kbHost.paddingRight != finalRight ||
+                        kbHost.paddingBottom != finalBottom
+                    ) {
+                        kbHost.setPadding(finalLeft, 0, finalRight, finalBottom)
+                    }
+                    insets
+                }
+                addView(
+                    root,
+                    ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ),
+                )
+            }
 
             fun styleToggle(isEn: Boolean) {
                 activeIsEn = isEn
@@ -1632,7 +1675,7 @@ internal class TouchBiasCalibrationSection(
                 }
             }
 
-            dialog.setContentView(root)
+            dialog.setContentView(dialogScroll)
             fun applyFullWidthBottomWindow() {
                 dialog.window?.apply {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -1652,6 +1695,7 @@ internal class TouchBiasCalibrationSection(
                     setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
                     setGravity(Gravity.BOTTOM)
                     setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
                     setDimAmount(0.55f)
                     addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

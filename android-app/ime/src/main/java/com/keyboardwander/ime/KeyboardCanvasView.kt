@@ -21,6 +21,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeProvider
 import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.DevTouchLabContract
+import com.keyboardwander.ipc.ExtLanguageCatalog
 import com.keyboardwander.ipc.KeyboardWanderPrefs
 import com.keyboardwander.ipc.ImeThemePalette
 import com.keyboardwander.ipc.QuickFlickCatalog
@@ -78,6 +79,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
         val rowIdx: Int,
         val colIdx: Int,
         val boxIdx: Int,
+        val stableId: String,
     )
 
     private enum class FlickDir {
@@ -621,6 +623,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
             },
             isPasswordMode = isPasswordLayout,
             commaFlickDownVoice = prefs.commaFlickDownVoice && !isPasswordLayout && !isVoiceBlocked,
+            hideZhuyinPeriodKey = prefs.hideZhuyinPeriodKey,
             zhuyinFlickMode = prefs.zhuyinFlickMode,
             englishFlickMode = prefs.englishFlickMode,
             hasExtLangs = hasExtLangs,
@@ -645,6 +648,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
             prefs.zhInputMode != newPrefs.zhInputMode ||
             prefs.doublePinyinScheme != newPrefs.doublePinyinScheme ||
             prefs.commaFlickDownVoice != newPrefs.commaFlickDownVoice ||
+            prefs.hideZhuyinPeriodKey != newPrefs.hideZhuyinPeriodKey ||
             prefs.zhuyinFlickMode != newPrefs.zhuyinFlickMode ||
             prefs.englishFlickMode != newPrefs.englishFlickMode
         val gapChanged = prefs.keyGapDp != newPrefs.keyGapDp || prefs.rowGapDp != newPrefs.rowGapDp
@@ -818,6 +822,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
         keyBoxes.clear()
         keyHitEntries.clear()
         keySpecsFlat.clear()
+        stableIdToIndex.clear()
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f || rows.isEmpty()) return
@@ -844,7 +849,10 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 val k = row[cIdx]
                 val kw = unitW * k.weight
                 val rect = RectF(cursorX, top, cursorX + kw, bottom)
-                keyBoxes.add(KeyBox(k, rect, rowIdx = rIdx, colIdx = cIdx, boxIdx = keyBoxes.size))
+                val idx = keyBoxes.size
+                val stableId = VirtualKeyFocusMapper.stableId(rIdx, cIdx, k.action.name)
+                keyBoxes.add(KeyBox(k, rect, rowIdx = rIdx, colIdx = cIdx, boxIdx = idx, stableId = stableId))
+                stableIdToIndex[stableId] = idx
                 keySpecsFlat.add(k)
                 keyHitEntries.add(
                     KeyHitResolver.KeyHitEntry(
@@ -1244,13 +1252,25 @@ class KeyboardCanvasView(context: Context) : View(context) {
 
             if (hasCornerSub) {
                 if (isSimplifiedBadge) {
-                    val badgeW = cornerLayoutOut.topBadgeW
+                    val maxBadgeW = (contentRect.width() - padRight * 2f).coerceAtLeast(cornerLayoutOut.topBadgeW)
+                    var badgeW = cornerLayoutOut.topBadgeW
                     val badgeH = cornerLayoutOut.topBadgeH
+                    var badgeTextPx = (badgeH * 0.78f).coerceAtLeast(6.0f * density)
+                    subBadgeTextPaint.textSize = badgeTextPx
+                    val neededW = subBadgeTextPaint.measureText(box.spec.subLabel) + 4f * density
+                    if (neededW > badgeW) {
+                        badgeW = neededW.coerceAtMost(maxBadgeW)
+                        val availW = (badgeW - 3f * density).coerceAtLeast(1f)
+                        val tw = subBadgeTextPaint.measureText(box.spec.subLabel)
+                        if (tw > availW) {
+                            badgeTextPx = (badgeTextPx * (availW / tw)).coerceAtLeast(5.5f * density)
+                            subBadgeTextPaint.textSize = badgeTextPx
+                        }
+                    }
                     val bRight = contentRect.right - padRight
                     val bTop = contentRect.top + padTop
                     subBadgeRect.set(bRight - badgeW, bTop, bRight, bTop + badgeH)
                     canvas.drawRoundRect(subBadgeRect, 3.5f * density, 3.5f * density, subBadgePaint)
-                    subBadgeTextPaint.textSize = (badgeH * 0.78f).coerceAtLeast(6.0f * density)
                     val by = subBadgeRect.centerY() - (subBadgeTextPaint.descent() + subBadgeTextPaint.ascent()) * 0.5f
                     canvas.drawText(box.spec.subLabel, subBadgeRect.centerX(), by, subBadgeTextPaint)
                 } else {
@@ -1260,6 +1280,11 @@ class KeyboardCanvasView(context: Context) : View(context) {
                         else -> colSubKeyFg
                     }
                     subLabelPaint.textSize = cornerLayoutOut.topTextSizePx
+                    val maxSubW = (contentRect.width() - padRight * 2f).coerceAtLeast(1f)
+                    val subW = subLabelPaint.measureText(box.spec.subLabel)
+                    if (subW > maxSubW) {
+                        subLabelPaint.textSize = (subLabelPaint.textSize * (maxSubW / subW)).coerceAtLeast(5.5f * density)
+                    }
                     val topBaselineY = contentRect.top + padTop - subLabelPaint.ascent()
                     canvas.drawText(
                         box.spec.subLabel,
@@ -2228,8 +2253,10 @@ class KeyboardCanvasView(context: Context) : View(context) {
                 val canFlickUp = prefs.flickDownSymbols &&
                     (box.spec.action == KeyAction.CHAR || box.spec.action == KeyAction.LITERAL_TEXT) &&
                     box.spec.flickUpLiteral.isNotEmpty()
+                val isFastLiteralFlickDown =
+                    box.spec.alwaysAllowFastFlickDown && box.spec.flickLiteral.isNotEmpty()
                 val canFlickDownAction = box.spec.flickDownAction != null
-                val canFlickDownLiteral = prefs.flickDownSymbols &&
+                val canFlickDownLiteral = (prefs.flickDownSymbols || isFastLiteralFlickDown) &&
                     (box.spec.action == KeyAction.CHAR || box.spec.action == KeyAction.LITERAL_TEXT) &&
                     box.spec.flickLiteral.isNotEmpty()
 
@@ -2309,16 +2336,17 @@ class KeyboardCanvasView(context: Context) : View(context) {
                     }
                 }
 
-                // Downward flick: [，]/[,] action (e.g. START_VOICE at 18dp) OR secondary symbol/letter at 24dp
+                // Downward flick: [，]/[,] action (e.g. START_VOICE or fast [。] at 18dp) OR secondary symbol/letter at 24dp
                 if (!longPressFired && !glideActive && !flickUpActive && (canFlickDownAction || canFlickDownLiteral)) {
                     val dy = curY - downY
                     val dx = abs(curX - downX)
-                    val threshold = if (canFlickDownAction) flickDownActionPx else flickDownPx
-                    val slopeRatio = if (canFlickDownAction) 1.15f else 1.2f
+                    val isFastBottomFlick = canFlickDownAction || isFastLiteralFlickDown
+                    val threshold = if (isFastBottomFlick) flickDownActionPx else flickDownPx
+                    val slopeRatio = if (isFastBottomFlick) 1.15f else 1.2f
                     if (!flickDownActive && dy >= threshold && dy > dx * slopeRatio) {
                         handler.removeCallbacks(longPressRunnable)
                         flickDownActive = true
-                        if (canFlickDownAction && prefs.hapticEnabled) {
+                        if (isFastBottomFlick && prefs.hapticEnabled) {
                             performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                         }
                         invalidate()
@@ -2573,17 +2601,31 @@ class KeyboardCanvasView(context: Context) : View(context) {
     // -------------------------------------------------------------------------
     private var hoveredVirtualKeyId: Int = View.NO_ID
     private var focusedVirtualKeyId: Int = View.NO_ID
+    private var focusedVirtualKeyStableId: String? = null
+    private val stableIdToIndex = HashMap<String, Int>()
     private var a11yProvider: AccessibilityNodeProvider? = null
 
     private fun keyContentDescription(spec: KeySpec): String = when (spec.action) {
         KeyAction.BACKSPACE -> AppI18n.t("hw.pad.backspace_cd", "退格")
-        KeyAction.SPACE -> spec.label.ifBlank { "Space" }
+        KeyAction.SPACE -> if (isPasswordLayout) {
+            AppI18n.t("kb.key.space_armor", "裝甲 Space")
+        } else {
+            AppI18n.t("kb.key.space", "空白")
+        }
         KeyAction.ENTER -> enterLabel.ifBlank { spec.label.ifBlank { "Enter" } }
         KeyAction.MODE_IME_SWITCH -> AppI18n.t("kb.key.globe_cd", "切換輸入法")
         KeyAction.SHIFT -> when (shiftState) {
-            ShiftState.CAPS_LOCK -> "Caps Lock"
-            ShiftState.SINGLE -> "Shift"
-            ShiftState.OFF -> "Shift"
+            ShiftState.CAPS_LOCK -> AppI18n.t("kb.key.caps_lock_cd", "大寫鎖定")
+            ShiftState.SINGLE, ShiftState.OFF -> AppI18n.t("kb.key.shift_cd", "Shift 大小寫切換")
+        }
+        KeyAction.MODE_TOGGLE_ZH_EN -> {
+            val activeId = when {
+                mode == KeyboardMode.EXT_LANG && extLayoutKey != null -> extLayoutKey!!.langId
+                mode == KeyboardMode.QWERTY_EN -> ExtLanguageCatalog.BUILTIN_EN
+                simplifiedMode -> ExtLanguageCatalog.BUILTIN_ZH_CN
+                else -> ExtLanguageCatalog.BUILTIN_ZH_TW
+            }
+            ExtLanguageCatalog.localizedQuickCapsuleLabel(activeId) ?: spec.label.ifBlank { spec.action.name }
         }
         else -> spec.label.ifBlank { spec.subLabel.ifBlank { spec.action.name } }
     }
@@ -2591,6 +2633,7 @@ class KeyboardCanvasView(context: Context) : View(context) {
     private fun clearAccessibilityVirtualState() {
         val prevFocused = focusedVirtualKeyId
         focusedVirtualKeyId = View.NO_ID
+        focusedVirtualKeyStableId = null
         hoveredVirtualKeyId = View.NO_ID
         if (prevFocused != View.NO_ID) {
             sendVirtualKeyEvent(prevFocused, AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED)
@@ -2598,7 +2641,18 @@ class KeyboardCanvasView(context: Context) : View(context) {
     }
 
     private fun notifyAccessibilityTreeChanged() {
-        clearAccessibilityVirtualState()
+        val prevFocused = focusedVirtualKeyId
+        val mapped = VirtualKeyFocusMapper.remapFocusIndex(focusedVirtualKeyStableId, stableIdToIndex)
+        hoveredVirtualKeyId = View.NO_ID
+        if (mapped >= 0) {
+            focusedVirtualKeyId = mapped
+        } else {
+            focusedVirtualKeyId = View.NO_ID
+            focusedVirtualKeyStableId = null
+            if (prevFocused != View.NO_ID) {
+                sendVirtualKeyEvent(prevFocused, AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED)
+            }
+        }
         val am = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager ?: return
         if (!am.isEnabled) return
         val parentView = parent ?: return
@@ -2679,11 +2733,15 @@ class KeyboardCanvasView(context: Context) : View(context) {
                             sendVirtualKeyEvent(prevFocused, AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED)
                         }
                         focusedVirtualKeyId = virtualViewId
+                        focusedVirtualKeyStableId = box.stableId
                         sendVirtualKeyEvent(virtualViewId, AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED)
                         true
                     }
                     AccessibilityNodeInfo.ACTION_CLEAR_ACCESSIBILITY_FOCUS -> {
-                        if (focusedVirtualKeyId == virtualViewId) focusedVirtualKeyId = View.NO_ID
+                        if (focusedVirtualKeyId == virtualViewId) {
+                            focusedVirtualKeyId = View.NO_ID
+                            focusedVirtualKeyStableId = null
+                        }
                         sendVirtualKeyEvent(virtualViewId, AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED)
                         true
                     }
@@ -2733,10 +2791,18 @@ class KeyboardCanvasView(context: Context) : View(context) {
         ev.packageName = context.packageName
         ev.className = "android.widget.Button"
         ev.setSource(this, virtualViewId)
-        keyBoxes.getOrNull(virtualViewId)?.let {
-            val desc = keyContentDescription(it.spec)
-            ev.text.add(desc)
-            ev.contentDescription = desc
+        val hideKeyText = eventType == AccessibilityEvent.TYPE_VIEW_CLICKED &&
+            (isPasswordLayout || incognitoActive)
+        if (hideKeyText) {
+            val masked = AppI18n.t("kb.a11y.key_tapped", "已輸入")
+            ev.text.add(masked)
+            ev.contentDescription = masked
+        } else {
+            keyBoxes.getOrNull(virtualViewId)?.let {
+                val desc = keyContentDescription(it.spec)
+                ev.text.add(desc)
+                ev.contentDescription = desc
+            }
         }
         parentView.requestSendAccessibilityEvent(this, ev)
     }
@@ -2773,4 +2839,12 @@ class KeyboardCanvasView(context: Context) : View(context) {
         }
         return super.dispatchHoverEvent(event)
     }
+}
+
+internal object VirtualKeyFocusMapper {
+    fun stableId(rowIdx: Int, colIdx: Int, actionName: String): String =
+        "$rowIdx:$colIdx:$actionName"
+
+    fun remapFocusIndex(focusedStableId: String?, stableIdToIndex: Map<String, Int>): Int =
+        if (focusedStableId == null) View.NO_ID else (stableIdToIndex[focusedStableId] ?: View.NO_ID)
 }

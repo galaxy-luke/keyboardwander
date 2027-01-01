@@ -30,4 +30,5 @@ dependencies {
     implementation(project(":pixel-board"))
     implementation("com.android.billingclient:billing:9.2.1")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20261213")
 }

@@ -17,6 +17,7 @@ class QuickInputLayoutTest {
             shiftState = ShiftState.OFF,
             enterLabel = "↵",
             commaFlickDownVoice = true,
+            hideZhuyinPeriodKey = false,
         )
         val commaOn = rowsOn.last().first { it.label == "，" }
         assertEquals(KeyAction.START_VOICE, commaOn.flickDownAction)
@@ -33,10 +34,105 @@ class QuickInputLayoutTest {
             shiftState = ShiftState.OFF,
             enterLabel = "↵",
             commaFlickDownVoice = false,
+            hideZhuyinPeriodKey = false,
         )
         val commaOff = rowsOff.last().first { it.label == "，" }
         assertNull(commaOff.flickDownAction)
         assertEquals(28, commaOff.longPressOptions.size)
+    }
+
+    @Test
+    fun zhuyinHidePeriodKey_defaultHidesPeriodWidensAndCentersSpaceAndSwapsCommaFlick() {
+        // Daqian 41 default (hideZhuyinPeriodKey = true, showGlobeKey = false)
+        val dqDefault = LayoutSpec.buildRows(
+            mode = KeyboardMode.DAQIAN_41,
+            shiftState = ShiftState.OFF,
+            enterLabel = "↵",
+            commaFlickDownVoice = true,
+        ).last()
+        assertFalse("Default Daqian bottom row must hide [。]", dqDefault.any { it.label == "。" })
+        val dqComma = dqDefault.first { it.label == "，" }
+        assertEquals("。", dqComma.bottomRightLabel)
+        assertTrue(dqComma.bottomRightPrimary)
+        assertEquals("。", dqComma.flickLiteral)
+        assertTrue(dqComma.alwaysAllowFastFlickDown)
+        assertEquals("", dqComma.flickUpLiteral)
+        assertNull(dqComma.flickDownAction)
+        assertEquals(KeyLongPressCatalog.COMMA_GRID_COLS, dqComma.longPressGridCols)
+        assertEquals(28, dqComma.longPressOptions.size)
+        val dqTotal = dqDefault.sumOf { it.weight.toDouble() }.toFloat()
+        assertEquals(10.00f, dqTotal, 0.001f)
+        val dqSpace = dqDefault.first { it.action == KeyAction.SPACE }
+        assertEquals(3.26f, dqSpace.weight, 0.001f)
+        val leftWeight = dqDefault.takeWhile { it.action != KeyAction.SPACE }.sumOf { it.weight.toDouble() }.toFloat()
+        val spaceCenterRatio = (leftWeight + dqSpace.weight * 0.5f) / dqTotal
+        assertEquals(0.481f, spaceCenterRatio, 0.001f)
+
+        // Daqian 41 with Globe key keeps total weight 10.00f and widened Space 2.56f
+        val dqGlobe = LayoutSpec.buildRows(
+            mode = KeyboardMode.DAQIAN_41,
+            shiftState = ShiftState.OFF,
+            enterLabel = "↵",
+            showGlobeKey = true,
+            commaFlickDownVoice = true,
+            hideZhuyinPeriodKey = true,
+        ).last()
+        assertEquals(10.00f, dqGlobe.sumOf { it.weight.toDouble() }.toFloat(), 0.001f)
+        assertEquals(2.56f, dqGlobe.first { it.action == KeyAction.SPACE }.weight, 0.001f)
+
+        // Daqian 41 with hideZhuyinPeriodKey = false restores [。] (handwriting) and comma mic flick
+        val dqRestored = LayoutSpec.buildRows(
+            mode = KeyboardMode.DAQIAN_41,
+            shiftState = ShiftState.OFF,
+            enterLabel = "↵",
+            commaFlickDownVoice = true,
+            hideZhuyinPeriodKey = false,
+        ).last()
+        val dqPeriod = dqRestored.first { it.label == "。" }
+        assertEquals(0.88f, dqPeriod.weight, 0.001f)
+        assertEquals(KeyAction.TOGGLE_HANDWRITING, dqPeriod.longPressAction)
+        assertEquals(2.22f, dqRestored.first { it.action == KeyAction.SPACE }.weight, 0.001f)
+        assertEquals(10.00f, dqRestored.sumOf { it.weight.toDouble() }.toFloat(), 0.001f)
+        val dqCommaRestored = dqRestored.first { it.label == "，" }
+        assertEquals("", dqCommaRestored.bottomRightLabel)
+        assertEquals("", dqCommaRestored.flickLiteral)
+        assertFalse(dqCommaRestored.alwaysAllowFastFlickDown)
+        assertEquals(KeyAction.START_VOICE, dqCommaRestored.flickDownAction)
+
+        // ETen26, Hsu26, and Zhuyin 3x4 follow hideZhuyinPeriodKey toggle cleanly
+        val zhCases = listOf(
+            Triple(KeyboardMode.ZHUYIN_ETEN26, 4.10f, 3.25f),
+            Triple(KeyboardMode.ZHUYIN_HSU26, 4.10f, 3.25f),
+            Triple(KeyboardMode.ZHUYIN_3X4, 3.30f, 2.42f),
+        )
+        for ((mode, hiddenSpaceW, shownSpaceW) in zhCases) {
+            val hiddenRow = LayoutSpec.buildRows(mode, ShiftState.OFF, "↵", commaFlickDownVoice = true, hideZhuyinPeriodKey = true).last()
+            val shownRow = LayoutSpec.buildRows(mode, ShiftState.OFF, "↵", commaFlickDownVoice = true, hideZhuyinPeriodKey = false).last()
+            assertFalse("$mode hidden must drop [。]", hiddenRow.any { it.label == "。" })
+            assertEquals("$mode hidden space weight", hiddenSpaceW, hiddenRow.first { it.action == KeyAction.SPACE }.weight, 0.001f)
+            assertEquals("$mode hidden comma flick", "。", hiddenRow.first { it.label == "，" }.flickLiteral)
+            assertNull("$mode hidden comma mic must be null", hiddenRow.first { it.label == "，" }.flickDownAction)
+            assertTrue("$mode shown must keep [。]", shownRow.any { it.label == "。" })
+            assertEquals("$mode shown space weight", shownSpaceW, shownRow.first { it.action == KeyAction.SPACE }.weight, 0.001f)
+            assertEquals("$mode shown comma mic", KeyAction.START_VOICE, shownRow.first { it.label == "，" }.flickDownAction)
+            assertEquals(
+                "$mode total row weight preserved",
+                shownRow.sumOf { it.weight.toDouble() }.toFloat(),
+                hiddenRow.sumOf { it.weight.toDouble() }.toFloat(),
+                0.001f,
+            )
+        }
+
+        // Non-Zhuyin layouts (QWERTY_EN, PINYIN_26, STROKE_5) remain untouched even when hideZhuyinPeriodKey = true
+        val enRow = LayoutSpec.buildRows(KeyboardMode.QWERTY_EN, ShiftState.OFF, "↵", commaFlickDownVoice = true, hideZhuyinPeriodKey = true).last()
+        assertTrue(enRow.any { it.label == "." })
+        assertEquals(KeyAction.START_VOICE, enRow.first { it.label == "," }.flickDownAction)
+        val pyRow = LayoutSpec.buildRows(KeyboardMode.PINYIN_26, ShiftState.OFF, "↵", commaFlickDownVoice = true, hideZhuyinPeriodKey = true).last()
+        assertTrue(pyRow.any { it.label == "。" })
+        assertEquals(KeyAction.START_VOICE, pyRow.first { it.label == "，" }.flickDownAction)
+        val stRow = LayoutSpec.buildRows(KeyboardMode.STROKE_5, ShiftState.OFF, "↵", commaFlickDownVoice = true, hideZhuyinPeriodKey = true).last()
+        assertTrue(stRow.any { it.label == "。" })
+        assertEquals(KeyAction.START_VOICE, stRow.first { it.label == "：" }.flickDownAction)
     }
 
     @Test

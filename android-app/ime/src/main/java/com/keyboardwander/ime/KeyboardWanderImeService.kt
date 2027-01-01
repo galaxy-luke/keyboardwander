@@ -235,6 +235,8 @@ class KeyboardWanderImeService : InputMethodService() {
     private val boostFlushRunnable = Runnable { flushPendingBoostsAsync() }
     private val idleUnbindRunnable = Runnable { unbindIdleOfflineServices() }
     @Volatile private var userDbMounted: Boolean = false
+    private val screenOffGeneration = java.util.concurrent.atomic.AtomicInteger(0)
+    private var translateSwipeDeleteChars: Int = 0
     private var userUnlockedReceiverRegistered: Boolean = false
     private val userUnlockedReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -255,6 +257,27 @@ class KeyboardWanderImeService : InputMethodService() {
                     lastCommittedTail = ""
                     lastCommittedTailValid = false
                     pixelTailBuf = ""
+                    mainHandler.removeCallbacks(txDebounceRunnable)
+                    txLastAppliedReqId = txReqIdGen.incrementAndGet()
+                    if (hasTranslateComposing) {
+                        currentInputConnection?.finishComposingText()
+                        hasTranslateComposing = false
+                    }
+                    translateSourceBuf.setLength(0)
+                    translateSwipeDeleteChars = 0
+                    if (::translateBar.isInitialized) {
+                        translateBar.setSourceDisplay("", "", translating = false)
+                    }
+                    currentComposingPreview = ""
+                    clearVoiceDraftCache()
+                    hwCurrentCharPreContext = ""
+                    lastGlideAlternatives = emptyList()
+                    currentHandwritingCandidates = emptyList()
+                    currentHandwritingReadings = emptyList()
+                    currentNextPredictions = emptyList()
+                    currentEmailSuggestions = emptyList()
+                    strokeBuf.setLength(0)
+                    screenOffGeneration.incrementAndGet()
                     if (::clipboardMgr.isInitialized) {
                         clipboardMgr.clearAll(clearSystemAndSuppress = false)
                     }
@@ -297,7 +320,7 @@ class KeyboardWanderImeService : InputMethodService() {
     private var voicePromptOpen: Boolean = false
     private var voiceEngineSwitchOpen: Boolean = false
     private var resizeOverlayOpen: Boolean = false
-    private var financialArmorCategory: String? = null
+    @Volatile private var financialArmorCategory: String? = null
     private var showingGlideAlternatives: Boolean = false
     private var lastGlideCommittedLen: Int = 0
     private var lastGlideAlternatives: List<String> = emptyList()
@@ -323,7 +346,7 @@ class KeyboardWanderImeService : InputMethodService() {
     private val voicePartialFlushRunnable = Runnable {
         val pending = pendingVoicePartial ?: return@Runnable
         pendingVoicePartial = null
-        applyVoicePartialNow(pending.text)
+        applyVoicePartialNow(pending.text, pending.engineMode)
     }
     private val txReqIdGen = AtomicLong(1L)
     @Volatile private var txLastAppliedReqId: Long = 0L
@@ -768,6 +791,14 @@ class KeyboardWanderImeService : InputMethodService() {
                 override fun runOnUiThreadSafe(action: () -> Unit) = this@KeyboardWanderImeService.runOnUiThreadSafe(action)
                 override fun currentPrefs(): KeyboardWanderPrefs = prefs
                 override fun isSimplifiedMode(): Boolean = simplifiedMode
+                override fun resolveSpeechLocale(): String = when {
+                    mode == KeyboardMode.EXT_LANG && activeExtLangId.isNotEmpty() ->
+                        ExtLanguageCatalog.resolveSpeechLocale(activeExtLangId, prefs.appUiLang)
+                            ?: if (simplifiedMode) "zh-CN" else "zh-TW"
+                    mode == KeyboardMode.QWERTY_EN -> "en-US"
+                    simplifiedMode -> "zh-CN"
+                    else -> "zh-TW"
+                }
                 override fun isUserUnlockedSafe(): Boolean = this@KeyboardWanderImeService.isUserUnlockedSafe()
                 override fun isDeviceLockedSafe(): Boolean = this@KeyboardWanderImeService.isDeviceLockedSafe()
                 override fun isArmorOrPasswordLocked(): Boolean = this@KeyboardWanderImeService.isArmorOrPasswordLocked()
@@ -1034,8 +1065,21 @@ class KeyboardWanderImeService : InputMethodService() {
         if (!isUserUnlockedSafe()) return
         dbExecutor.execute {
             if (!isUserUnlockedSafe()) return@execute
+            val genBeforeLoad = screenOffGeneration.get()
             val eng = engine ?: return@execute
             val boosts = EncryptedUserDb.loadTopBoosts(this, EncryptedUserDb.MAX_BOOST_ROWS)
+            val dbStamp = EncryptedUserDb.dbLastModified(this)
+            val phraseFp = EncryptedUserDb.getUserPhraseFingerprint(this).orEmpty()
+            val userPhrases = EncryptedUserDb.loadUserPhrases(this, EncryptedUserDb.MAX_USER_PHRASES)
+            if (screenOffGeneration.get() != genBeforeLoad || isDeviceLockedSafe()) {
+                eng.clearUserBoosts()
+                eng.clearUserPhrases()
+                lastLoadedBoostsDbStamp = Long.MIN_VALUE
+                lastLoadedShortcutsDbMtime = Long.MIN_VALUE
+                lastLoadedUserPhrasesDbStamp = Long.MIN_VALUE
+                lastLoadedUserPhrasesFingerprint = ""
+                return@execute
+            }
             if (boosts.isNotEmpty()) {
                 val n = boosts.size
                 val nsArr = Array(n) { boosts[it].ns }
@@ -1044,9 +1088,6 @@ class KeyboardWanderImeService : InputMethodService() {
                 val countArr = IntArray(n) { boosts[it].count }
                 eng.importUserBoostBatch(nsArr, keyArr, phraseArr, countArr)
             }
-            val dbStamp = EncryptedUserDb.dbLastModified(this)
-            val phraseFp = EncryptedUserDb.getUserPhraseFingerprint(this).orEmpty()
-            val userPhrases = EncryptedUserDb.loadUserPhrases(this, EncryptedUserDb.MAX_USER_PHRASES)
             val phrasesOk = eng.setUserPhrases(EncryptedUserDb.formatForMcBopomofo(userPhrases))
             eng.setUserDbMode(NativeCoreEngine.USER_DB_ENCRYPTED_RW)
             // Phase 2B/3B: Safely mmap-mount locally verified CE overlay packs (never touched in BFU/DE mode).
@@ -1057,6 +1098,15 @@ class KeyboardWanderImeService : InputMethodService() {
                 .filter { it.group == EncryptedUserDb.GROUP_VOICE_PUNCT }
                 .take(EncryptedUserDb.MAX_VOICE_PUNCT_RULES)
                 .map { VoiceSpokenPunctuationEngine.CustomRule(it.trigger, it.expansion) }
+            if (screenOffGeneration.get() != genBeforeLoad || isDeviceLockedSafe()) {
+                eng.clearUserBoosts()
+                eng.clearUserPhrases()
+                lastLoadedBoostsDbStamp = Long.MIN_VALUE
+                lastLoadedShortcutsDbMtime = Long.MIN_VALUE
+                lastLoadedUserPhrasesDbStamp = Long.MIN_VALUE
+                lastLoadedUserPhrasesFingerprint = ""
+                return@execute
+            }
             lastLoadedShortcutsDbMtime = dbStamp
             lastLoadedBoostsDbStamp = dbStamp
             if (phrasesOk) {
@@ -1066,6 +1116,13 @@ class KeyboardWanderImeService : InputMethodService() {
             userDbMounted = true
             flushPendingBoostsAsync()
             mainHandler.post {
+                if (screenOffGeneration.get() != genBeforeLoad || isDeviceLockedSafe()) {
+                    lastLoadedShortcutsDbMtime = Long.MIN_VALUE
+                    lastLoadedBoostsDbStamp = Long.MIN_VALUE
+                    lastLoadedUserPhrasesDbStamp = Long.MIN_VALUE
+                    lastLoadedUserPhrasesFingerprint = ""
+                    return@post
+                }
                 cachedPersonalShortcuts = typingShortcuts
                 cachedVoicePunctRules = voicePunctRules
                 if (!isLearningBlocked() && !isPasswordField && !isDeviceLockedSafe()) {
@@ -1209,8 +1266,11 @@ class KeyboardWanderImeService : InputMethodService() {
                     hwLastAutoCommittedLen = 0
                     showingHandwritingCandidates = false
                 }
-                hwCurrentCharPreContext =
+                hwCurrentCharPreContext = if (isLearningBlocked()) {
+                    ""
+                } else {
                     currentInputConnection?.getTextBeforeCursor(16, 0)?.toString().orEmpty()
+                }
             }
             onTriggerRecognize = { xs, ys, ts, lens, w, h ->
                 dispatchHandwritingRecognition(xs, ys, ts, lens, w, h)
@@ -1587,8 +1647,11 @@ class KeyboardWanderImeService : InputMethodService() {
                     }
                     // Capture clean committed pre-context ONCE per character so live per-stroke
                     // composing guesses (e.g. 丨 -> 冂 -> 日) never pollute ML Kit's preContext!
-                    hwCurrentCharPreContext =
+                    hwCurrentCharPreContext = if (isLearningBlocked()) {
+                        ""
+                    } else {
                         currentInputConnection?.getTextBeforeCursor(16, 0)?.toString().orEmpty()
+                    }
                 }
 
                 override fun onRecognizeStrokes(
@@ -1691,16 +1754,7 @@ class KeyboardWanderImeService : InputMethodService() {
                     commitHandwritingPreviewIfAny()
                     val ic = currentInputConnection ?: return
                     if (translateModeActive && translateSourceBuf.isNotEmpty()) {
-                        mainHandler.removeCallbacks(txDebounceRunnable)
-                        if (hasTranslateComposing) {
-                            ic.finishComposingText()
-                            hasTranslateComposing = false
-                        }
-                        translateSourceBuf.setLength(0)
-                        currentComposingPreview = ""
-                        if (::translateBar.isInitialized) {
-                            translateBar.setSourceDisplay("", "", translating = false)
-                        }
+                        commitTranslateBufferOnEnter(ic)
                         if (enterIsNewlineMode) {
                             ic.commitText("\n", 1)
                         }
@@ -2905,6 +2959,7 @@ class KeyboardWanderImeService : InputMethodService() {
         }
         if (sensitive) {
             lastUndoDeletedText = null
+            hwCurrentCharPreContext = ""
             if (handwritingOpen) closeHandwritingPad()
             if (clipboardPanelOpen) closeClipboardPanel()
         }
@@ -3136,6 +3191,7 @@ class KeyboardWanderImeService : InputMethodService() {
                 hotMountEncryptedUserDbAsync()
             } else {
                 dbExecutor.execute {
+                    val genBeforeLoad = screenOffGeneration.get()
                     val dbStamp = EncryptedUserDb.dbLastModified(this)
                     if (dbStamp != lastLoadedShortcutsDbMtime) {
                         val allFresh = EncryptedUserDb.loadShortcuts(this)
@@ -3144,10 +3200,18 @@ class KeyboardWanderImeService : InputMethodService() {
                             .filter { it.group == EncryptedUserDb.GROUP_VOICE_PUNCT }
                             .take(EncryptedUserDb.MAX_VOICE_PUNCT_RULES)
                             .map { VoiceSpokenPunctuationEngine.CustomRule(it.trigger, it.expansion) }
-                        lastLoadedShortcutsDbMtime = dbStamp
-                        mainHandler.post {
-                            cachedPersonalShortcuts = typingFresh
-                            cachedVoicePunctRules = punctFresh
+                        if (screenOffGeneration.get() != genBeforeLoad || isDeviceLockedSafe()) {
+                            lastLoadedShortcutsDbMtime = Long.MIN_VALUE
+                        } else {
+                            lastLoadedShortcutsDbMtime = dbStamp
+                            mainHandler.post {
+                                if (screenOffGeneration.get() != genBeforeLoad || isDeviceLockedSafe()) {
+                                    lastLoadedShortcutsDbMtime = Long.MIN_VALUE
+                                    return@post
+                                }
+                                cachedPersonalShortcuts = typingFresh
+                                cachedVoicePunctRules = punctFresh
+                            }
                         }
                     }
                     // Phase 3 (Review H2): Track boosts stamp independently and never discard unflushed
@@ -3175,18 +3239,22 @@ class KeyboardWanderImeService : InputMethodService() {
                                 } else {
                                     freshBoosts
                                 }
-                                val n = targetBoosts.size
-                                val nsArr = Array(n) { targetBoosts[it].ns }
-                                val keyArr = Array(n) { targetBoosts[it].key }
-                                val phraseArr = Array(n) { targetBoosts[it].phrase }
-                                val countArr = IntArray(n) { targetBoosts[it].count }
-                                val midWindowLearned = engRef.replaceUserBoostsAtomic(nsArr, keyArr, phraseArr, countArr)
-                                if (midWindowLearned.isNotEmpty()) {
-                                    synchronized(pendingBoostLock) {
-                                        pendingBoosts.addAll(midWindowLearned)
+                                if (screenOffGeneration.get() != genBeforeLoad || isDeviceLockedSafe()) {
+                                    lastLoadedBoostsDbStamp = Long.MIN_VALUE
+                                } else {
+                                    val n = targetBoosts.size
+                                    val nsArr = Array(n) { targetBoosts[it].ns }
+                                    val keyArr = Array(n) { targetBoosts[it].key }
+                                    val phraseArr = Array(n) { targetBoosts[it].phrase }
+                                    val countArr = IntArray(n) { targetBoosts[it].count }
+                                    val midWindowLearned = engRef.replaceUserBoostsAtomic(nsArr, keyArr, phraseArr, countArr)
+                                    if (midWindowLearned.isNotEmpty()) {
+                                        synchronized(pendingBoostLock) {
+                                            pendingBoosts.addAll(midWindowLearned)
+                                        }
                                     }
+                                    lastLoadedBoostsDbStamp = EncryptedUserDb.dbLastModified(this)
                                 }
-                                lastLoadedBoostsDbStamp = EncryptedUserDb.dbLastModified(this)
                             }
                         }
                     }
@@ -3199,10 +3267,15 @@ class KeyboardWanderImeService : InputMethodService() {
                             val freshPhrases = EncryptedUserDb.loadUserPhrases(this, EncryptedUserDb.MAX_USER_PHRASES)
                             val engRef = engine
                             if (engRef != null) {
-                                val ok = engRef.setUserPhrases(EncryptedUserDb.formatForMcBopomofo(freshPhrases))
-                                if (ok) {
-                                    lastLoadedUserPhrasesFingerprint = fp.orEmpty()
-                                    lastLoadedUserPhrasesDbStamp = phraseDbStamp
+                                if (screenOffGeneration.get() != genBeforeLoad || isDeviceLockedSafe()) {
+                                    lastLoadedUserPhrasesDbStamp = Long.MIN_VALUE
+                                    lastLoadedUserPhrasesFingerprint = ""
+                                } else {
+                                    val ok = engRef.setUserPhrases(EncryptedUserDb.formatForMcBopomofo(freshPhrases))
+                                    if (ok) {
+                                        lastLoadedUserPhrasesFingerprint = fp.orEmpty()
+                                        lastLoadedUserPhrasesDbStamp = phraseDbStamp
+                                    }
                                 }
                             }
                         }
@@ -4681,12 +4754,12 @@ class KeyboardWanderImeService : InputMethodService() {
         val pending = pendingVoicePartial ?: return
         pendingVoicePartial = null
         mainHandler.removeCallbacks(voicePartialFlushRunnable)
-        applyVoicePartialNow(pending.text)
+        applyVoicePartialNow(pending.text, pending.engineMode)
     }
 
-    private fun applyVoicePartialNow(text: String) {
+    private fun applyVoicePartialNow(text: String, engineMode: Int) {
         val ic = currentInputConnection ?: return
-        val converted = convertVoiceOutput(text)
+        val converted = convertVoiceOutput(text, engineMode)
         val customRules = if (isLearningBlocked() || isPasswordField) emptyList() else cachedVoicePunctRules
         val processed = VoiceSpokenPunctuationEngine.apply(
             text = converted,
@@ -4727,7 +4800,7 @@ class KeyboardWanderImeService : InputMethodService() {
             if (lastVoicePartialApplyMs == 0L || elapsed >= VOICE_PARTIAL_THROTTLE_MS) {
                 pendingVoicePartial = null
                 mainHandler.removeCallbacks(voicePartialFlushRunnable)
-                applyVoicePartialNow(text)
+                applyVoicePartialNow(text, engineMode)
             } else {
                 pendingVoicePartial = PendingVoicePartial(utteranceId, engineMode, text)
                 mainHandler.removeCallbacks(voicePartialFlushRunnable)
@@ -4737,7 +4810,7 @@ class KeyboardWanderImeService : InputMethodService() {
         }
         val ic = currentInputConnection ?: return
         clearVoiceDraftCache()
-        val converted = convertVoiceOutput(text)
+        val converted = convertVoiceOutput(text, engineMode)
         val customRules = if (isLearningBlocked() || isPasswordField) emptyList() else cachedVoicePunctRules
         val processed = VoiceSpokenPunctuationEngine.apply(
             text = converted,
@@ -4967,9 +5040,29 @@ class KeyboardWanderImeService : InputMethodService() {
         }
     }
 
+    private fun commitTranslateBufferOnEnter(ic: android.view.inputmethod.InputConnection?) {
+        if (hasTranslateComposing) {
+            ic?.finishComposingText()
+            hasTranslateComposing = false
+        } else if (translateSourceBuf.isNotEmpty()) {
+            // Translation response not yet returned: commit raw source synchronously so text is never lost.
+            ic?.commitText(translateSourceBuf.toString(), 1)
+        }
+        mainHandler.removeCallbacks(txDebounceRunnable)
+        txLastAppliedReqId = txReqIdGen.incrementAndGet()
+        translateSourceBuf.setLength(0)
+        translateSwipeDeleteChars = 0
+        currentComposingPreview = ""
+        if (::translateBar.isInitialized) {
+            translateBar.setSourceDisplay("", "", translating = false)
+        }
+    }
+
     private fun clearTranslateSourceBuffer() {
         mainHandler.removeCallbacks(txDebounceRunnable)
+        txLastAppliedReqId = txReqIdGen.incrementAndGet()
         translateSourceBuf.setLength(0)
+        translateSwipeDeleteChars = 0
         currentComposingPreview = ""
         clearVoiceDraftCache()
         resetComposition()
@@ -4984,7 +5077,23 @@ class KeyboardWanderImeService : InputMethodService() {
 
     private fun appendToTranslateSource(text: String, immediate: Boolean) {
         if (text.isEmpty()) return
-        translateSourceBuf.append(text)
+        if (translateSourceBuf.isNotEmpty() && translateSourceBuf.length + text.length > MAX_TRANSLATE_SOURCE_CHARS) {
+            // Commit accumulated translated output cleanly before exceeding Binder IPC safety bounds.
+            commitTranslateBufferOnEnter(currentInputConnection)
+        }
+        val toAppend = if (text.length > MAX_TRANSLATE_SOURCE_CHARS) {
+            var start = text.length - MAX_TRANSLATE_SOURCE_CHARS
+            if (start < text.length && Character.isLowSurrogate(text[start])) start++
+            val overflowPrefix = text.substring(0, start)
+            if (overflowPrefix.isNotEmpty()) {
+                currentInputConnection?.commitText(overflowPrefix, 1)
+            }
+            text.substring(start)
+        } else {
+            text
+        }
+        if (toAppend.isEmpty()) return
+        translateSourceBuf.append(toAppend)
         if (::translateBar.isInitialized) {
             translateBar.setSourceDisplay(translateSourceBuf.toString(), currentComposingPreview, translating = true)
         }
@@ -5374,6 +5483,7 @@ class KeyboardWanderImeService : InputMethodService() {
         fullScreenHandwriting = false
         showingHandwritingCandidates = false
         currentHandwritingCandidates = emptyList()
+        hwCurrentCharPreContext = ""
         if (::candidateBar.isInitialized) {
             candidateBar.setCandidates(emptyList())
         }
@@ -5462,6 +5572,7 @@ class KeyboardWanderImeService : InputMethodService() {
         hasHandwritingComposing = false
         showingHandwritingCandidates = false
         currentHandwritingCandidates = emptyList()
+        hwCurrentCharPreContext = ""
         currentHandwritingReadings = emptyList()
         clearAllHandwritingStrokes()
         if (translateModeActive) {
@@ -5487,6 +5598,7 @@ class KeyboardWanderImeService : InputMethodService() {
         hwLastAutoCommittedLen = 0
         showingHandwritingCandidates = false
         currentHandwritingCandidates = emptyList()
+        hwCurrentCharPreContext = ""
         currentHandwritingReadings = emptyList()
         pendingHwRecognize = null
         clearAllHandwritingStrokes()
@@ -5928,14 +6040,7 @@ class KeyboardWanderImeService : InputMethodService() {
                     if (resp != null) applyEngineResponse(resp)
                     maybeRecordEmailBeforeCursor()
                 } else if (translateModeActive && translateSourceBuf.isNotEmpty()) {
-                    mainHandler.removeCallbacks(txDebounceRunnable)
-                    if (hasTranslateComposing) {
-                        ic.finishComposingText()
-                        hasTranslateComposing = false
-                    }
-                    translateSourceBuf.setLength(0)
-                    currentComposingPreview = ""
-                    translateBar.setSourceDisplay("", "", translating = false)
+                    commitTranslateBufferOnEnter(ic)
                     if (enterIsNewlineMode) {
                         ic.commitText("\n", 1)
                     }
@@ -5988,7 +6093,7 @@ class KeyboardWanderImeService : InputMethodService() {
                 } else {
                     val now = SystemClock.elapsedRealtime()
                     flushTypingAutoLearn()
-                    if (prefs.doubleSpacePeriod && now - lastEmptySpaceMs in 1..320L) {
+                    if (!isPasswordField && prefs.doubleSpacePeriod && now - lastEmptySpaceMs in 1..320L) {
                         val before = ic.getTextBeforeCursor(2, 0)?.toString().orEmpty()
                         if (before.endsWith(" ") && before.length >= 2 && !before[0].isWhitespace()) {
                             ic.deleteSurroundingText(1, 0)
@@ -6417,7 +6522,7 @@ class KeyboardWanderImeService : InputMethodService() {
             maybeAutoLearnCommittedPhrase(resp.committedText, readingBeforeCommit)
         }
         if (resp.composingText.isNotEmpty()) {
-            val preBefore = if (!hasActiveComposing && (isEmailInput || typedAtInCurrentField)) {
+            val preBefore = if (!hasActiveComposing && !isLearningBlocked() && (isEmailInput || typedAtInCurrentField)) {
                 ic.getTextBeforeCursor(48, 0)?.toString()
             } else {
                 null
@@ -7052,6 +7157,20 @@ class KeyboardWanderImeService : InputMethodService() {
             currentInputConnection?.setComposingText("", 1)
             return
         }
+        if (translateModeActive && translateSourceBuf.isNotEmpty()) {
+            translateSwipeDeleteChars = TranslateSwipeHelper.computeDeleteLen(translateSourceBuf, wordSteps)
+            if (::translateBar.isInitialized) {
+                translateBar.setSourceDisplay(
+                    translateSourceBuf.toString(),
+                    currentComposingPreview,
+                    translating = false,
+                    deletePreviewChars = translateSwipeDeleteChars,
+                )
+            }
+            return
+        }
+        // Intentionally kept active under financial armor / incognito for local editing ergonomics;
+        // handleBackspaceSwipeCommit() already suppresses lastUndoDeletedText when blocked.
         val ic = currentInputConnection ?: return
         val et = ic.getExtractedText(ExtractedTextRequest(), 0) ?: return
         val text = et.text ?: return
@@ -7086,6 +7205,20 @@ class KeyboardWanderImeService : InputMethodService() {
     }
 
     private fun handleBackspaceSwipeCommit() {
+        if (translateModeActive && translateSwipeDeleteChars > 0) {
+            val delLen = translateSwipeDeleteChars.coerceAtMost(translateSourceBuf.length)
+            translateSourceBuf.delete(translateSourceBuf.length - delLen, translateSourceBuf.length)
+            translateSwipeDeleteChars = 0
+            if (::translateBar.isInitialized) {
+                translateBar.setSourceDisplay(
+                    translateSourceBuf.toString(),
+                    currentComposingPreview,
+                    translating = translateSourceBuf.isNotEmpty(),
+                )
+            }
+            scheduleLiveTranslate(immediate = false)
+            return
+        }
         val ic = currentInputConnection ?: return
         if (swipeSelectedLen > 0) {
             val selected = ic.getSelectedText(0)?.toString()
@@ -7102,6 +7235,13 @@ class KeyboardWanderImeService : InputMethodService() {
     }
 
     private fun handleBackspaceSwipeCancel() {
+        if (translateModeActive) {
+            translateSwipeDeleteChars = 0
+            if (::translateBar.isInitialized) {
+                translateBar.setSourceDisplay(translateSourceBuf.toString(), currentComposingPreview, translating = false)
+            }
+            return
+        }
         val ic = currentInputConnection ?: return
         val et = ic.getExtractedText(ExtractedTextRequest(), 0)
         if (et != null && et.selectionEnd >= 0) {
@@ -7150,6 +7290,8 @@ class KeyboardWanderImeService : InputMethodService() {
         if (selected) {
             ic.commitText("", 1)
         } else {
+            // Length-only read fallback so password fields remain clearable when selectAll fails;
+            // saveUndo (above) already suppresses retaining any text under armor/password/incognito.
             val beforeLen = ic.getTextBeforeCursor(50_000, 0)?.length ?: 0
             val afterLen = ic.getTextAfterCursor(50_000, 0)?.length ?: 0
             ic.deleteSurroundingText(beforeLen, afterLen)
@@ -7164,8 +7306,14 @@ class KeyboardWanderImeService : InputMethodService() {
         }
     }
 
-    private fun convertVoiceOutput(text: String): String {
+    private fun convertVoiceOutput(text: String, engineMode: Int = KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC): String {
         if (text.isEmpty()) return text
+        val sessionLocale = if (::voiceController.isInitialized) voiceController.activeSpeechLocale else "zh-TW"
+        if (!sessionLocale.startsWith("zh", ignoreCase = true) &&
+            (engineMode == KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM || !sessionLocale.equals("en-US", ignoreCase = true))
+        ) {
+            return text
+        }
         val eng = engine ?: return text
         return if (simplifiedMode) {
             val modeId = if (prefs.openccRegionalIdioms) NativeCoreEngine.OPENCC_TW_TO_SP else NativeCoreEngine.OPENCC_TW_TO_S
@@ -7266,14 +7414,7 @@ class KeyboardWanderImeService : InputMethodService() {
                 override fun performDefaultEnter() {
                     val ic = currentInputConnection
                     if (translateModeActive && translateSourceBuf.isNotEmpty()) {
-                        mainHandler.removeCallbacks(txDebounceRunnable)
-                        if (hasTranslateComposing) {
-                            ic?.finishComposingText()
-                            hasTranslateComposing = false
-                        }
-                        translateSourceBuf.setLength(0)
-                        currentComposingPreview = ""
-                        translateBar.setSourceDisplay("", "", translating = false)
+                        commitTranslateBufferOnEnter(ic)
                         if (enterIsNewlineMode) {
                             ic?.commitText("\n", 1)
                         }
@@ -7465,7 +7606,7 @@ class KeyboardWanderImeService : InputMethodService() {
         addChip(AppI18n.t("ext.cap.zh_cn", "簡中"), mode.traits.isChineseIme && simplifiedMode) {
             switchChineseScriptMode(simplified = true)
         }
-        addChip("English", mode == KeyboardMode.QWERTY_EN) {
+        addChip(AppI18n.t("ext.cap.en", "En"), mode == KeyboardMode.QWERTY_EN) {
             switchLanguageMode(KeyboardMode.QWERTY_EN, "")
         }
         for (id in enabledExt) {
@@ -8017,6 +8158,7 @@ class KeyboardWanderImeService : InputMethodService() {
     companion object {
         private const val VOICE_PARTIAL_THROTTLE_MS = 120L
         private const val TYPING_STITCH_IDLE_FLUSH_MS = 3_500L
+        private const val MAX_TRANSLATE_SOURCE_CHARS = 2_000
 
         internal data class HorizontalEdgePaddingPx(
             val bodyLeftPx: Int,

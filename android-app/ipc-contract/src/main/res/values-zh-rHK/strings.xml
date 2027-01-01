@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">鍵盤漫遊</string>
+    <string name="dev_touch_lab_title">開發者鍵盤手感測驗室</string>
 </resources>

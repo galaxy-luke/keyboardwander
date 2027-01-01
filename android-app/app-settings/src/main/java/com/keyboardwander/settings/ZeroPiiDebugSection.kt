@@ -538,6 +538,7 @@ class ZeroPiiDebugSection(
             put("prefs_schema_version", KeyboardWanderPrefs.CURRENT_SCHEMA_VERSION)
             put("zhuyin_shorthand_enabled", prefs.zhuyinShorthandEnabled)
             put("zhuyin_mixed_english", prefs.zhuyinMixedEnglish)
+            put("hide_zhuyin_period_key", prefs.hideZhuyinPeriodKey)
             put("candidate_auto_collapse", prefs.candidateAutoCollapse)
             put("show_top_toolbar", prefs.showTopToolbar)
             put("toolbar_auto_collapse", prefs.toolbarAutoCollapse)

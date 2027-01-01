@@ -134,6 +134,7 @@ internal class GoogleSystemSpeechBridge(
     fun startSession(
         sessionNonce: Long,
         convertToTaiwanTrad: Boolean,
+        speechLocale: String?,
         silenceTimeoutMs: Long,
         callback: IVoiceCallback,
     ) {
@@ -173,9 +174,11 @@ internal class GoogleSystemSpeechBridge(
             var lastRecoverReason = ""
             var lastErrTag = "none"
 
+            val resolvedLocale = speechLocale?.trim()?.takeIf { it.isNotEmpty() }
+                ?: if (convertToTaiwanTrad) "zh-TW" else "zh-CN"
             val listenIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (convertToTaiwanTrad) "zh-TW" else "zh-CN")
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, resolvedLocale)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
                 putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)

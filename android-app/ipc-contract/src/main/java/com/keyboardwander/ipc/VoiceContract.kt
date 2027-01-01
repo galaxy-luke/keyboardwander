@@ -5,7 +5,7 @@ package com.keyboardwander.ipc
  * :ime (air-gapped), :offline_ai (isolated voice process), and :app-settings.
  */
 object VoiceContract {
-    const val PROTOCOL_VERSION = 4
+    const val PROTOCOL_VERSION = 5
     const val SERVICE_CLASS_NAME = "com.keyboardwander.offlineai.OfflineVoiceService"
 
     // Session lifecycle states reported via IVoiceCallback.onStateChanged()

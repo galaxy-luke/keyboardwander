@@ -124,10 +124,34 @@ object EncryptedUserDb {
     private var cachedDbFileKey: Any? = null
     private var cachedDbTier: String = ""
     @Volatile private var cachedStatusKey: String? = null
-    @Volatile private var cachedStatusStamp: Long = Long.MIN_VALUE
+    internal data class FileStamp(
+        val dbExists: Boolean,
+        val dbMtimeNs: Long,
+        val dbSize: Long,
+        val dbFileKey: Any?,
+        val journalExists: Boolean,
+        val journalMtimeNs: Long,
+        val journalSize: Long,
+        val journalFileKey: Any?,
+    ) {
+        fun toCompactHash(): Long {
+            if (!dbExists && !journalExists) return 0L
+            val dbFkey = dbFileKey?.hashCode()?.toLong() ?: 0L
+            val jFkey = journalFileKey?.hashCode()?.toLong() ?: 0L
+            val dbPart = dbMtimeNs xor (dbSize shl 20) xor (dbFkey shl 32)
+            val jPart = if (journalExists) {
+                (journalMtimeNs * 31L) xor (journalSize shl 18) xor (jFkey shl 30) xor 0x5A5A5A5AL
+            } else {
+                0L
+            }
+            return dbPart xor jPart
+        }
+    }
+
+    @Volatile private var cachedStatusStamp: FileStamp? = null
     @Volatile private var cachedStatusValue: DbStatus? = null
     @Volatile private var cachedShortcutsKey: String? = null
-    @Volatile private var cachedShortcutsStamp: Long = Long.MIN_VALUE
+    @Volatile private var cachedShortcutsStamp: FileStamp? = null
     @Volatile private var cachedAllShortcuts: List<ShortcutEntry>? = null
 
     data class BoostEntry(
@@ -184,10 +208,10 @@ object EncryptedUserDb {
 
     private fun invalidateReadCachesLocked() {
         cachedStatusKey = null
-        cachedStatusStamp = Long.MIN_VALUE
+        cachedStatusStamp = null
         cachedStatusValue = null
         cachedShortcutsKey = null
-        cachedShortcutsStamp = Long.MIN_VALUE
+        cachedShortcutsStamp = null
         cachedAllShortcuts = null
     }
 
@@ -196,10 +220,35 @@ object EncryptedUserDb {
             Files.readAttributes(f.toPath(), BasicFileAttributes::class.java).fileKey()
         }.getOrNull()
 
-    private fun dbStampForDir(dir: File): Long {
+    private fun readFileAttrs(f: File): Triple<Long, Long, Any?> {
+        if (!f.isFile) return Triple(0L, 0L, null)
+        return runCatching {
+            val attrs = Files.readAttributes(f.toPath(), BasicFileAttributes::class.java)
+            val mtimeNs = attrs.lastModifiedTime().to(java.util.concurrent.TimeUnit.NANOSECONDS)
+            Triple(mtimeNs, attrs.size(), attrs.fileKey())
+        }.getOrElse {
+            Triple(f.lastModified() * 1_000_000L, f.length(), null)
+        }
+    }
+
+    internal fun dbStampForDir(dir: File): FileStamp {
+        // EncryptedUserDb uses PRAGMA journal_mode = TRUNCATE (no -wal file); track db + -journal.
         val dbFile = File(dir, DB_FILE_NAME)
-        if (!dbFile.isFile) return 0L
-        return dbFile.lastModified() xor (dbFile.length() shl 20)
+        val journalFile = File(dir, "$DB_FILE_NAME-journal")
+        val dbExists = dbFile.isFile
+        val journalExists = journalFile.isFile
+        val (dbMtimeNs, dbSize, dbKey) = if (dbExists) readFileAttrs(dbFile) else Triple(0L, 0L, null)
+        val (jMtimeNs, jSize, jKey) = if (journalExists) readFileAttrs(journalFile) else Triple(0L, 0L, null)
+        return FileStamp(
+            dbExists = dbExists,
+            dbMtimeNs = dbMtimeNs,
+            dbSize = dbSize,
+            dbFileKey = dbKey,
+            journalExists = journalExists,
+            journalMtimeNs = jMtimeNs,
+            journalSize = jSize,
+            journalFileKey = jKey,
+        )
     }
 
     private fun ceFilesDir(context: Context): File? {
@@ -764,19 +813,7 @@ object EncryptedUserDb {
 
     fun dbLastModified(context: Context): Long {
         val dir = ceFilesDir(context) ?: return 0L
-        val dbFile = File(dir, DB_FILE_NAME)
-        if (!dbFile.isFile) return 0L
-        return runCatching {
-            val attrs = java.nio.file.Files.readAttributes(
-                dbFile.toPath(),
-                java.nio.file.attribute.BasicFileAttributes::class.java,
-            )
-            val mtimeNs = attrs.lastModifiedTime().to(java.util.concurrent.TimeUnit.NANOSECONDS)
-            val fkey = attrs.fileKey()?.hashCode()?.toLong() ?: 0L
-            mtimeNs xor (attrs.size() shl 20) xor (fkey shl 32)
-        }.getOrElse {
-            dbFile.lastModified() xor (dbFile.length() shl 20)
-        }
+        return dbStampForDir(dir).toCompactHash()
     }
 
     fun recordBoost(context: Context, ns: String, key: String, phrase: String): Boolean =

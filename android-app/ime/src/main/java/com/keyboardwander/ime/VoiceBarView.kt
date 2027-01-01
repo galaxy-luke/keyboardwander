@@ -55,6 +55,7 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
 
     private var currentState = VoiceContract.STATE_IDLE
     private var lastCustomMessage: String? = null
+    private var simplifiedMode: Boolean = false
     private var currentEngineMode = KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC
     private var googleSystemMode = false
     private var confirmFlashText: String? = null
@@ -82,7 +83,6 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
         }
 
         langPill = TextView(context).apply {
-            text = "ZH 繁"
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             typeface = Typeface.DEFAULT_BOLD
@@ -93,6 +93,7 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
             }
             setOnClickListener { listener?.onToggleLanguageClick() }
         }
+        refreshLangPill()
 
         enginePill = TextView(context).apply {
             text = "${OfflineModelRegistry.engineBarPillLabel(currentEngineMode)} ▾"
@@ -195,8 +196,19 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
         )
     }
 
+    private fun refreshLangPill() {
+        val label = if (simplifiedMode) {
+            AppI18n.t("ext.cap.zh_cn", "簡中")
+        } else {
+            AppI18n.t("ext.cap.zh_tw", "繁中")
+        }
+        langPill.text = label
+        langPill.contentDescription = "${AppI18n.t("flick.title.trad_simp", "繁／簡體切換")}: $label"
+    }
+
     fun setSimplifiedMode(simplified: Boolean) {
-        langPill.text = if (simplified) "ZH 簡" else "ZH 繁"
+        simplifiedMode = simplified
+        refreshLangPill()
     }
 
     fun setEngineMode(engineMode: Int) {
@@ -214,6 +226,7 @@ class VoiceBarView(context: Context) : LinearLayout(context) {
     }
 
     fun refreshLocalizedTexts() {
+        refreshLangPill()
         backBtn.contentDescription = AppI18n.t("vbar.close_cd", "結束語音")
         enginePill.contentDescription = AppI18n.t("vbar.switch_cd", "切換語音引擎")
         settingsBtn.contentDescription = AppI18n.t("vbar.settings_cd", "鍵盤漫遊 語音設定")

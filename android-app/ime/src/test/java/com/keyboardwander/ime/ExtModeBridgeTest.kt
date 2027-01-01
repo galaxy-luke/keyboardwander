@@ -716,25 +716,70 @@ class ExtModeBridgeTest {
 
     @Test
     fun resolveLangToggleLabel_tracksCurrentSlashNextInCycleOrder() {
-        // 0 external languages: preserve exact CN/EN labels + Trad/Simp sub-badge
-        assertEquals("中/En" to "繁", LayoutSpec.resolveLangToggleLabel(KeyboardMode.DAQIAN_41, false, "", emptyList()))
-        assertEquals("中/En" to "簡", LayoutSpec.resolveLangToggleLabel(KeyboardMode.DAQIAN_41, true, "", emptyList()))
-        assertEquals("En/中" to "繁", LayoutSpec.resolveLangToggleLabel(KeyboardMode.QWERTY_EN, false, "", emptyList()))
-        assertEquals("En/中" to "簡", LayoutSpec.resolveLangToggleLabel(KeyboardMode.QWERTY_EN, true, "", emptyList()))
+        // 0 external languages: localized zh/en short badges + Trad/Simp sub-badge
+        assertEquals("繁中/En" to "繁中", LayoutSpec.resolveLangToggleLabel(KeyboardMode.DAQIAN_41, false, "", emptyList()))
+        assertEquals("簡中/En" to "簡中", LayoutSpec.resolveLangToggleLabel(KeyboardMode.DAQIAN_41, true, "", emptyList()))
+        assertEquals("En/繁中" to "繁中", LayoutSpec.resolveLangToggleLabel(KeyboardMode.QWERTY_EN, false, "", emptyList()))
+        assertEquals("En/簡中" to "簡中", LayoutSpec.resolveLangToggleLabel(KeyboardMode.QWERTY_EN, true, "", emptyList()))
 
         // 1 external language (ja_romaji)
         val oneExt = listOf(ExtLanguageId.JA_ROMAJI)
-        assertEquals("繁/En" to "", LayoutSpec.resolveLangToggleLabel(KeyboardMode.DAQIAN_41, false, "", oneExt))
-        assertEquals("簡/En" to "", LayoutSpec.resolveLangToggleLabel(KeyboardMode.DAQIAN_41, true, "", oneExt))
-        assertEquals("En/日" to "", LayoutSpec.resolveLangToggleLabel(KeyboardMode.QWERTY_EN, false, "", oneExt))
-        assertEquals("日/繁" to "", LayoutSpec.resolveLangToggleLabel(KeyboardMode.EXT_LANG, false, ExtLanguageId.JA_ROMAJI, oneExt))
-        assertEquals("日/簡" to "", LayoutSpec.resolveLangToggleLabel(KeyboardMode.EXT_LANG, true, ExtLanguageId.JA_ROMAJI, oneExt))
+        assertEquals("繁中/En" to "", LayoutSpec.resolveLangToggleLabel(KeyboardMode.DAQIAN_41, false, "", oneExt))
+        assertEquals("簡中/En" to "", LayoutSpec.resolveLangToggleLabel(KeyboardMode.DAQIAN_41, true, "", oneExt))
+        assertEquals("En/日文" to "", LayoutSpec.resolveLangToggleLabel(KeyboardMode.QWERTY_EN, false, "", oneExt))
+        assertEquals("日文/繁中" to "", LayoutSpec.resolveLangToggleLabel(KeyboardMode.EXT_LANG, false, ExtLanguageId.JA_ROMAJI, oneExt))
+        assertEquals("日文/簡中" to "", LayoutSpec.resolveLangToggleLabel(KeyboardMode.EXT_LANG, true, ExtLanguageId.JA_ROMAJI, oneExt))
 
         // 3 external languages
         val threeExt = listOf(ExtLanguageId.JA_ROMAJI, ExtLanguageId.KO_2SET, ExtLanguageId.DE_DE)
-        assertEquals("En/日" to "", LayoutSpec.resolveLangToggleLabel(KeyboardMode.QWERTY_EN, false, "", threeExt))
-        assertEquals("日/韓" to "", LayoutSpec.resolveLangToggleLabel(KeyboardMode.EXT_LANG, false, ExtLanguageId.JA_ROMAJI, threeExt))
-        assertEquals("韓/DE" to "", LayoutSpec.resolveLangToggleLabel(KeyboardMode.EXT_LANG, false, ExtLanguageId.KO_2SET, threeExt))
-        assertEquals("DE/繁" to "", LayoutSpec.resolveLangToggleLabel(KeyboardMode.EXT_LANG, false, ExtLanguageId.DE_DE, threeExt))
+        assertEquals("En/日文" to "", LayoutSpec.resolveLangToggleLabel(KeyboardMode.QWERTY_EN, false, "", threeExt))
+        assertEquals("日文/韓文" to "", LayoutSpec.resolveLangToggleLabel(KeyboardMode.EXT_LANG, false, ExtLanguageId.JA_ROMAJI, threeExt))
+        assertEquals("韓文/德語" to "", LayoutSpec.resolveLangToggleLabel(KeyboardMode.EXT_LANG, false, ExtLanguageId.KO_2SET, threeExt))
+        assertEquals("德語/繁中" to "", LayoutSpec.resolveLangToggleLabel(KeyboardMode.EXT_LANG, false, ExtLanguageId.DE_DE, threeExt))
+
+        // Non-CJK locale override check
+        try {
+            com.keyboardwander.ipc.AppI18n.installForTest(
+                slug = "de",
+                entries = mapOf(
+                    "ext.cap.zh_tw" to "ZH-T",
+                    "ext.cap.zh_cn" to "ZH-S",
+                    "ext.cap.en" to "En",
+                    "ext.cap.ja_romaji" to "JA",
+                ),
+            )
+            assertEquals("ZH-T/En" to "ZH-T", LayoutSpec.resolveLangToggleLabel(KeyboardMode.DAQIAN_41, false, "", emptyList()))
+            assertEquals("JA/ZH-S" to "", LayoutSpec.resolveLangToggleLabel(KeyboardMode.EXT_LANG, true, ExtLanguageId.JA_ROMAJI, oneExt))
+        } finally {
+            com.keyboardwander.ipc.AppI18n.resetForTest()
+        }
+    }
+
+    @Test
+    fun virtualKeyFocusMapper_preservesFocusAcrossShiftRebuildAndClearsMissingKey() {
+        val mapBefore = mapOf(
+            VirtualKeyFocusMapper.stableId(0, 0, KeyAction.CHAR.name) to 0,
+            VirtualKeyFocusMapper.stableId(3, 0, KeyAction.SHIFT.name) to 28,
+            VirtualKeyFocusMapper.stableId(4, 2, KeyAction.SPACE.name) to 38,
+        )
+        val mapAfterShift = mapOf(
+            VirtualKeyFocusMapper.stableId(0, 0, KeyAction.CHAR.name) to 0,
+            VirtualKeyFocusMapper.stableId(3, 0, KeyAction.SHIFT.name) to 29,
+        )
+        assertEquals(
+            29,
+            VirtualKeyFocusMapper.remapFocusIndex(
+                VirtualKeyFocusMapper.stableId(3, 0, KeyAction.SHIFT.name),
+                mapAfterShift,
+            ),
+        )
+        assertEquals(
+            android.view.View.NO_ID,
+            VirtualKeyFocusMapper.remapFocusIndex(
+                VirtualKeyFocusMapper.stableId(4, 2, KeyAction.SPACE.name),
+                mapAfterShift,
+            ),
+        )
+        assertEquals(android.view.View.NO_ID, VirtualKeyFocusMapper.remapFocusIndex(null, mapBefore))
     }
 }

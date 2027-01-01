@@ -36,6 +36,7 @@ import android.view.inputmethod.InputMethodManager
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import android.widget.FrameLayout
+import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -203,6 +204,7 @@ class SettingsActivity : Activity() {
     private var pendingRestoredAdvExpandedIds: ArrayList<String>? = null
 
     private lateinit var previewOverlay: KeyboardPreviewOverlayView
+    private lateinit var previewCloseBtn: ImageButton
     private var onboardingWizardOverlay: OnboardingCardWizardOverlay? = null
     private var onboardingBackCallback: Any? = null
     private var searchOverlay: SettingsChipSearchOverlay? = null
@@ -356,13 +358,26 @@ class SettingsActivity : Activity() {
         previewOverlay = KeyboardPreviewOverlayView(this).apply {
             visibility = View.GONE
             alpha = previewOverlayAlpha
-            onDismissRequested = { disablePreviewOverlay() }
             updatePreview(prefs, activePalette)
             addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
                 if ((bottom - top) != (oldBottom - oldTop)) {
+                    updatePreviewCloseButtonPosition()
                     updateUndoBannerInsets()
                 }
             }
+        }
+
+        previewCloseBtn = ImageButton(this).apply {
+            visibility = View.GONE
+            setImageDrawable(SettingsIconDrawable(SettingsIcon.CLOSE, dp(16f), activePalette.accentText, strokePx))
+            scaleType = ImageView.ScaleType.CENTER
+            contentDescription = AppI18n.t("common.close", "關閉")
+            setPadding(dp(10f), dp(10f), dp(10f), dp(10f))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(activePalette.accentBg)
+            }
+            setOnClickListener { disablePreviewOverlay() }
         }
 
         undoBanner = buildUndoBanner()
@@ -382,6 +397,12 @@ class SettingsActivity : Activity() {
                     FrameLayout.LayoutParams.WRAP_CONTENT,
                     Gravity.BOTTOM,
                 ),
+            )
+            addView(
+                previewCloseBtn,
+                FrameLayout.LayoutParams(dp(48f), dp(48f), Gravity.BOTTOM or Gravity.END).apply {
+                    marginEnd = dp(2f)
+                },
             )
             addView(
                 undoBanner,
@@ -1764,6 +1785,10 @@ class SettingsActivity : Activity() {
         if (::previewOverlay.isInitialized) {
             previewOverlay.updatePreview(prefs, palette)
         }
+        if (::previewCloseBtn.isInitialized) {
+            (previewCloseBtn.drawable as? SettingsIconDrawable)?.setIconColor(palette.accentText)
+            (previewCloseBtn.background as? GradientDrawable)?.setColor(palette.accentBg)
+        }
         onboardingWizardOverlay?.applyPalette(palette)
         refreshTabBarStyles()
         syncVisibleTabPalette(palette)
@@ -1815,6 +1840,21 @@ class SettingsActivity : Activity() {
         updateUndoBannerInsets()
     }
 
+    private fun updatePreviewCloseButtonPosition() {
+        if (!::previewCloseBtn.isInitialized || !::previewOverlay.isInitialized) return
+        val lp = previewCloseBtn.layoutParams as? FrameLayout.LayoutParams ?: return
+        val headerH = previewOverlay.headerHeightPx()
+        val targetBottom = if (headerH > 0) {
+            (previewOverlay.height - headerH + (headerH - dp(48f)) / 2).coerceAtLeast(0)
+        } else {
+            (previewOverlay.height - dp(48f)).coerceAtLeast(0)
+        }
+        if (lp.bottomMargin != targetBottom) {
+            lp.bottomMargin = targetBottom
+            previewCloseBtn.layoutParams = lp
+        }
+    }
+
     private fun refreshPreviewOverlayVisibility() {
         if (!::previewOverlay.isInitialized) return
         val wizardOpen = onboardingWizardOverlay?.isWizardActive() == true
@@ -1822,6 +1862,13 @@ class SettingsActivity : Activity() {
         val onAdvancedTab = selectedTabIndex == TAB_ADVANCED
         val showPreview = !imeVisibleNow && !wizardOpen && !searchModalOpen && onAdvancedTab && previewOverlayEnabled
         previewOverlay.visibility = if (showPreview) View.VISIBLE else View.GONE
+        if (::previewCloseBtn.isInitialized) {
+            previewCloseBtn.visibility = if (showPreview) View.VISIBLE else View.GONE
+            if (showPreview) {
+                previewCloseBtn.contentDescription = AppI18n.t("common.close", "關閉")
+                updatePreviewCloseButtonPosition()
+            }
+        }
         searchOverlay?.updateObstructions(imeVisibleNow || wizardOpen || showPreview)
     }
 
@@ -2030,7 +2077,7 @@ class SettingsActivity : Activity() {
 
         val groups = listOf(
             AppLocaleResolver.LocaleGroup.CORE to AppI18n.t("lang.group_core", "主要語言"),
-            AppLocaleResolver.LocaleGroup.ASIA to AppI18n.t("lang.group_asia", "亞洲語系（9 國 · 10 語）"),
+            AppLocaleResolver.LocaleGroup.ASIA to AppI18n.t("lang.group_asia", "亞洲語系（9 組 · 10 語）"),
             AppLocaleResolver.LocaleGroup.EUROPE to AppI18n.t("lang.group_europe", "歐洲語系（6 國）"),
         )
         for ((grp, label) in groups) {

@@ -152,7 +152,7 @@ internal object KeyHitResolver {
             val t = blendRatio(x, keyboardWidthPx)
             bias.leftDxPx + (bias.rightDxPx - bias.leftDxPx) * t
         }
-        val dx = (userDx + bias.visualAnchorDxPx) * spaceAtten
+        val dx = userDx + bias.visualAnchorDxPx * spaceAtten
         return (x + dx).coerceIn(0f, keyboardWidthPx)
     }
 

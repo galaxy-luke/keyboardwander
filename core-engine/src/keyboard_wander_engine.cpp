@@ -578,7 +578,15 @@ int32_t KeyboardWanderEngine::popLearnedEvent(char* utf8_out, size_t out_capacit
   utf8_out[0] = '\0';
   if (!user_db_) return 0;
   const size_t next_size = user_db_->peekLastRecordedSerializedSize();
-  if (next_size > 0u && next_size + 1u > out_capacity) return FK_ERR_OOM;
+  if (next_size > 0u && next_size + 1u > out_capacity) {
+    // Drop oversized event so it cannot permanently head-of-line block the queue.
+    std::string ns, key, phrase;
+    user_db_->popLastRecorded(&ns, &key, &phrase);
+    if (!ns.empty()) fk_secure_zero(ns.data(), ns.size());
+    if (!key.empty()) fk_secure_zero(key.data(), key.size());
+    if (!phrase.empty()) fk_secure_zero(phrase.data(), phrase.size());
+    return FK_ERR_OOM;
+  }
   std::string ns, key, phrase;
   if (!user_db_->popLastRecorded(&ns, &key, &phrase)) return 0;
   size_t total = ns.size() + 1u + key.size() + 1u + phrase.size();
@@ -1427,6 +1435,10 @@ void KeyboardWanderEngine::evaluateHalfTonedRescue(
 
 void KeyboardWanderEngine::replayBuffer() {
   replaying_buffer_ = true;
+  struct ReplayingGuard {
+    bool& flag;
+    ~ReplayingGuard() { flag = false; }
+  } replayingGuard{replaying_buffer_};
   std::vector<KeyRecord> saved = std::move(key_history_);
   clearComposingState();
   for (const auto& rec : saved) {

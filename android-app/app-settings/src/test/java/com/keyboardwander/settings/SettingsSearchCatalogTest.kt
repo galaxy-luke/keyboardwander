@@ -183,6 +183,14 @@ class SettingsSearchCatalogTest {
         assertEquals("開", gapLeaf.liveBadge?.invoke(defaultPrefs.copy(keyGapBoundarySensing = true)))
         assertEquals("關", gapLeaf.liveBadge?.invoke(defaultPrefs.copy(keyGapBoundarySensing = false)))
 
+        // Regression guard: hideZhuyinPeriodKey leaves reflect default ON and toggle OFF
+        val hideZhPerLeaf = findLeaf("size_layout", "br_bars_numbers", "leaf_hide_zh_period")
+        assertEquals("開", hideZhPerLeaf.liveBadge?.invoke(defaultPrefs))
+        assertEquals("關", hideZhPerLeaf.liveBadge?.invoke(defaultPrefs.copy(hideZhuyinPeriodKey = false)))
+        val flickZhPerLeaf = findLeaf("gesture_sound", "br_vertical_flick", "leaf_flick_zh_period")
+        assertEquals("開", flickZhPerLeaf.liveBadge?.invoke(defaultPrefs))
+        assertEquals("關", flickZhPerLeaf.liveBadge?.invoke(defaultPrefs.copy(hideZhuyinPeriodKey = false)))
+
         // Regression guard: leaf_perf_pqc uses plain-language label instead of "HUD" jargon
         val perfLeaf = findLeaf("vault_other", "br_help_more", "leaf_perf_pqc")
         assertEquals("效能顯示開", perfLeaf.liveBadge?.invoke(defaultPrefs.copy(debugPerfHudEnabled = true)))

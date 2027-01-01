@@ -11,15 +11,31 @@ object NativeCrypto {
         System.loadLibrary("keyboard_wander_jni")
     }
 
-    fun encryptBackup(plaintext: ByteArray, password: String): ByteArray? {
-        if (password.isEmpty()) return null
-        return nativeEncryptBackup(plaintext, password)
+    fun encryptBackup(plaintext: ByteArray, password: ByteArray): ByteArray? {
+        if (password.isEmpty() || password.size > MAX_BACKUP_PASSWORD_BYTES) {
+            password.fill(0)
+            return null
+        }
+        return try {
+            nativeEncryptBackup(plaintext, password)
+        } finally {
+            password.fill(0)
+        }
     }
 
-    fun decryptBackup(blob: ByteArray, password: String): ByteArray? {
-        if (password.isEmpty() || blob.size < 72) return null
-        return nativeDecryptBackup(blob, password)
+    fun decryptBackup(blob: ByteArray, password: ByteArray): ByteArray? {
+        if (password.isEmpty() || password.size > MAX_BACKUP_PASSWORD_BYTES || blob.size < 72) {
+            password.fill(0)
+            return null
+        }
+        return try {
+            nativeDecryptBackup(blob, password)
+        } finally {
+            password.fill(0)
+        }
     }
+
+    private const val MAX_BACKUP_PASSWORD_BYTES = 4096
 
     fun verifyEd25519(message: ByteArray, signature64: ByteArray, publicKey32: ByteArray): Boolean {
         if (signature64.size != 64 || publicKey32.size != 32) return false
@@ -50,8 +66,8 @@ object NativeCrypto {
         return nativeVerifyHybrid(message, edSignature64, edPublicKey32, pqSignature3309, pqPublicKey1952)
     }
 
-    @JvmStatic private external fun nativeEncryptBackup(plaintext: ByteArray, password: String): ByteArray?
-    @JvmStatic private external fun nativeDecryptBackup(blob: ByteArray, password: String): ByteArray?
+    @JvmStatic private external fun nativeEncryptBackup(plaintext: ByteArray, password: ByteArray): ByteArray?
+    @JvmStatic private external fun nativeDecryptBackup(blob: ByteArray, password: ByteArray): ByteArray?
     @JvmStatic private external fun nativeVerifyEd25519(
         message: ByteArray,
         signature64: ByteArray,

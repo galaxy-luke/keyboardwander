@@ -18,6 +18,7 @@ object ExtLanguageCatalog {
         val scriptSummary: String,
         val dictKind: Int? = null,
         val region: Region = Region.ASIA,
+        val speechLocale: String = "zh-TW",
     )
 
     val SUPPORTED: List<LangEntry> = listOf(
@@ -28,6 +29,7 @@ object ExtLanguageCatalog {
             keyBadge = "日",
             scriptSummary = "Romaji → 平／片假名＋長句漢字轉換 · 空白確認候選",
             dictKind = FkDictKind.JA_KANJI,
+            speechLocale = "ja-JP",
         ),
         LangEntry(
             id = "ja_flick",
@@ -36,6 +38,7 @@ object ExtLanguageCatalog {
             keyBadge = "あ",
             scriptSummary = "iOS / Gboard 五十音四向滑動（←い ↑う →え ↓お）＋濁音小字＋長句轉換",
             dictKind = FkDictKind.JA_KANJI,
+            speechLocale = "ja-JP",
         ),
         LangEntry(
             id = "ko_2set",
@@ -44,6 +47,7 @@ object ExtLanguageCatalog {
             keyBadge = "韓",
             scriptSummary = "KS X 5002 組字 · 上滑直打 ㅃㅉㄸㄲㅆㅒㅖ 免按 Shift",
             dictKind = null,
+            speechLocale = "ko-KR",
         ),
         LangEntry(
             id = "ko_cheonjiin",
@@ -52,6 +56,7 @@ object ExtLanguageCatalog {
             keyBadge = "천",
             scriptSummary = "Samsung 天地人（ㅣㆍㅡ）大按鍵單手輸入 · 全 21 母音＋連按循環子音",
             dictKind = null,
+            speechLocale = "ko-KR",
         ),
         LangEntry(
             id = "vi_telex",
@@ -60,6 +65,7 @@ object ExtLanguageCatalog {
             keyBadge = "越",
             scriptSummary = "QWERTY 聲調／母音修飾 · 英文單字自動防誤轉還原",
             dictKind = null,
+            speechLocale = "vi-VN",
         ),
         LangEntry(
             id = "vi_vni",
@@ -68,6 +74,7 @@ object ExtLanguageCatalog {
             keyBadge = "VN",
             scriptSummary = "常駐 1–0 數字鍵聲調／母音修飾（1–5 聲調、6–9 變音、0 清調）",
             dictKind = null,
+            speechLocale = "vi-VN",
         ),
         LangEntry(
             id = "th_kedmanee",
@@ -76,6 +83,7 @@ object ExtLanguageCatalog {
             keyBadge = "泰",
             scriptSummary = "TIS 820-2538 四排鍵盤直出（含 Shift 層）",
             dictKind = null,
+            speechLocale = "th-TH",
         ),
         LangEntry(
             id = "id_ms",
@@ -84,6 +92,7 @@ object ExtLanguageCatalog {
             keyBadge = "印",
             scriptSummary = "標準拉丁 QWERTY（長按 e 支援重音）",
             dictKind = null,
+            speechLocale = "id-ID",
         ),
         LangEntry(
             id = "tl_ph",
@@ -92,6 +101,7 @@ object ExtLanguageCatalog {
             keyBadge = "菲",
             scriptSummary = "拉丁 QWERTY（N 鍵支援 Ñ/ñ 與母音重音）",
             dictKind = null,
+            speechLocale = "fil-PH",
         ),
         LangEntry(
             id = "my_mm",
@@ -100,6 +110,7 @@ object ExtLanguageCatalog {
             keyBadge = "緬",
             scriptSummary = "Unicode 4 排＋智慧音節重排（ေ／ြ 前置自動轉標準序，防 ◌ 亂碼）",
             dictKind = null,
+            speechLocale = "my-MM",
         ),
         LangEntry(
             id = "km_kh",
@@ -108,6 +119,7 @@ object ExtLanguageCatalog {
             keyBadge = "高",
             scriptSummary = "NiDA 4 排＋智慧叢集重排（Coeng ្／聲域符／母音自動歸位，防 ◌）",
             dictKind = null,
+            speechLocale = "km-KH",
         ),
         LangEntry(
             id = "lo_la",
@@ -116,6 +128,7 @@ object ExtLanguageCatalog {
             keyBadge = "寮",
             scriptSummary = "標準寮文 4 排＋智慧聲調重排（上下母音與 4 聲調自動歸位，防 ◌）",
             dictKind = null,
+            speechLocale = "lo-LA",
         ),
         LangEntry(
             id = "es_es",
@@ -125,6 +138,7 @@ object ExtLanguageCatalog {
             scriptSummary = "西班牙文 QWERTY（獨立 Ñ 鍵＋áéíóúü 與 ¿¡ 長按）",
             dictKind = null,
             region = Region.EUROPE,
+            speechLocale = "es-ES",
         ),
         LangEntry(
             id = "fr_fr",
@@ -134,6 +148,7 @@ object ExtLanguageCatalog {
             scriptSummary = "法國標準 AZERTY（上滑 ç＋éèêë／àâæ／ôœ／ùûü 長按）",
             dictKind = null,
             region = Region.EUROPE,
+            speechLocale = "fr-FR",
         ),
         LangEntry(
             id = "de_de",
@@ -143,6 +158,7 @@ object ExtLanguageCatalog {
             scriptSummary = "德語標準 QWERTZ（a/o/u/s 上滑直打 ä ö ü ß）",
             dictKind = null,
             region = Region.EUROPE,
+            speechLocale = "de-DE",
         ),
         LangEntry(
             id = "pt_br",
@@ -152,6 +168,7 @@ object ExtLanguageCatalog {
             scriptSummary = "葡語 QWERTY（c 上滑直打 ç＋ã õ á à â é ê ó ô 長按）",
             dictKind = null,
             region = Region.EUROPE,
+            speechLocale = "pt-BR",
         ),
         LangEntry(
             id = "it_it",
@@ -161,6 +178,7 @@ object ExtLanguageCatalog {
             scriptSummary = "義語 QWERTY（母音上滑／長按直打 à è é ì ò ù）",
             dictKind = null,
             region = Region.EUROPE,
+            speechLocale = "it-IT",
         ),
         LangEntry(
             id = "ru_ru",
@@ -170,6 +188,7 @@ object ExtLanguageCatalog {
             scriptSummary = "俄語標準 33 字母 ЙЦУКЕН（е 上滑 ё、ь 上滑 ъ）",
             dictKind = null,
             region = Region.EUROPE,
+            speechLocale = "ru-RU",
         ),
     )
 
@@ -191,6 +210,14 @@ object ExtLanguageCatalog {
     fun isValidId(id: String?): Boolean = id != null && byId.containsKey(id)
 
     fun entryOf(id: String?): LangEntry? = if (id == null) null else byId[id]
+
+    fun resolveSpeechLocale(extLangId: String?, appUiLang: String = ""): String? {
+        val id = extLangId?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        if (id == "id_ms") {
+            return if (appUiLang.equals("ms", ignoreCase = true)) "ms-MY" else "id-ID"
+        }
+        return entryOf(id)?.speechLocale
+    }
 
     fun quickCapsuleLabelOf(id: String): String? = when (id) {
         BUILTIN_ZH_TW -> "繁中"

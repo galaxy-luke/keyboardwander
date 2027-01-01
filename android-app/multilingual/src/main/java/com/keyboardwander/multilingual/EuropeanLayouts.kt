@@ -68,7 +68,7 @@ object EuropeanLayouts {
                     base,
                     sym,
                     c("é", "É"),
-                    listOf(c("é", "É"), c("è", "È"), c("ê", "Ê"), c("ë", "Ë"), "€"),
+                    listOf(c("é", "É"), c("è", "È"), c("ê", "Ê"), c("ë", "Ë"), "€", sym),
                 )
                 'a' -> accentedCell(
                     base,

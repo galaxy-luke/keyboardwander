@@ -2,6 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Explicitly declared for opt-in HTTPS model downloads & verified manifest checks (strictly Main App :app-settings; :ime remains air-gapped) -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Main-process foreground service (dataSync) keeps user-initiated offline voice model downloads alive in background -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <!-- Required for Window.setHideOverlayWindows(true) on Android 12+ Release builds (anti-tapjacking) -->
     <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
 
@@ -27,7 +30,12 @@
             android:name=".DevTouchLabActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode"
             android:exported="false"
-            android:label="開發者鍵盤手感測驗室"
+            android:label="@string/dev_touch_lab_title"
             android:windowSoftInputMode="adjustResize|stateVisible" />
+        <service
+            android:name=".VoiceModelDownloadService"
+            android:directBootAware="false"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
     </application>
 </manifest>

@@ -14,6 +14,7 @@ class VoiceModelDownloaderTest {
             url = "https://huggingface.co/example/model.int8.onnx",
             expectedBytes = 1234L,
             sha512Hex = "ab",
+            blake3Hex512 = "cd",
             mirrorUrls = listOf(
                 "https://huggingface.co/example/model.int8.onnx",
                 "  https://keyboardwander.kiliancraft.com/packs/v1/model.int8.onnx  ",
@@ -52,6 +53,7 @@ class VoiceModelDownloaderTest {
             for (f in pack.files) {
                 assertTrue("URL must be HTTPS: ${f.url}", VoiceModelDownloader.isStrictHttpsUrl(f.url))
                 assertTrue("SHA-512 must be 128 lowercase hex: ${f.name}", hex128.matches(f.sha512Hex))
+                assertTrue("BLAKE3-512 must be 128 lowercase hex: ${f.name}", hex128.matches(f.blake3Hex512))
                 assertTrue("expectedBytes must be positive: ${f.name}", f.expectedBytes > 0L)
             }
         }
@@ -83,5 +85,59 @@ class VoiceModelDownloaderTest {
             com.keyboardwander.ipc.AppI18n.resetForTest()
         }
         assertEquals("X-ASR 中英主力", VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH.localizedDisplayName())
+    }
+
+    @Test
+    fun prepareStagingDirForDownload_resumesMatchingSidecarAndWipesOnMismatch() {
+        val root = createTempDir(prefix = "kw_resume_test_")
+        try {
+            val pack = VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH
+            val staging = VoiceModelDownloader.stagingDirForPack(root, pack)
+            val nowMs = 1_750_000_000_000L
+
+            // Initial setup writes fresh resume.json
+            assertFalse(VoiceModelDownloader.prepareStagingDirForDownload(staging, pack, nowMs))
+            val partialFile = java.io.File(staging, pack.files.first().name)
+            partialFile.writeBytes(ByteArray(1024) { 7 })
+            assertEquals(1024L, VoiceModelDownloader.stagedBytesIn(staging, pack))
+
+            // Matching sidecar preserves partial bytes for HTTP Range continuation
+            assertTrue(VoiceModelDownloader.prepareStagingDirForDownload(staging, pack, nowMs + 60_000L))
+            assertTrue(partialFile.isFile)
+            assertEquals(1024L, partialFile.length())
+
+            // Hash mismatch wipes staging immediately
+            val sidecar = java.io.File(staging, com.keyboardwander.ipc.OfflineModelRegistry.RESUME_SIDECAR_NAME)
+            val tampered = sidecar.readText(Charsets.UTF_8).replace(pack.files.first().blake3Hex512, "0".repeat(128))
+            sidecar.writeText(tampered, Charsets.UTF_8)
+            assertFalse(VoiceModelDownloader.prepareStagingDirForDownload(staging, pack, nowMs + 120_000L))
+            assertFalse(partialFile.exists())
+
+            // Expired sidecar (> 7 days) wipes staging
+            partialFile.writeBytes(ByteArray(512) { 3 })
+            assertFalse(
+                VoiceModelDownloader.prepareStagingDirForDownload(
+                    staging,
+                    pack,
+                    nowMs + 120_000L + com.keyboardwander.ipc.OfflineModelRegistry.RESUME_SIDECAR_MAX_AGE_MS + 1L,
+                ),
+            )
+            assertFalse(partialFile.exists())
+
+            // URL mismatch wipes staging
+            partialFile.writeBytes(ByteArray(256) { 5 })
+            val badUrl = sidecar.readText(Charsets.UTF_8).replace(pack.files.first().url, "https://example.com/evil.onnx")
+            sidecar.writeText(badUrl, Charsets.UTF_8)
+            assertFalse(VoiceModelDownloader.prepareStagingDirForDownload(staging, pack, nowMs + 120_000L))
+            assertFalse(partialFile.exists())
+
+            // Oversized partial file wipes staging
+            val smallSpecFile = java.io.File(staging, pack.files.last().name)
+            smallSpecFile.writeBytes(ByteArray(pack.files.last().expectedBytes.toInt() + 10) { 1 })
+            assertFalse(VoiceModelDownloader.prepareStagingDirForDownload(staging, pack, nowMs + 120_000L))
+            assertFalse(smallSpecFile.exists())
+        } finally {
+            root.deleteRecursively()
+        }
     }
 }

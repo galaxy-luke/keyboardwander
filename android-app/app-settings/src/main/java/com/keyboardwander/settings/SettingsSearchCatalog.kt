@@ -435,6 +435,13 @@ internal object SettingsSearchCatalog {
                             liveBadge = { onOffBadge(it.numberRowZhuyin) },
                         ),
                         SearchLeaf(
+                            id = "leaf_hide_zh_period",
+                            label = AppI18n.t("search.leaf.hide_zh_per.label", "注音隱藏句號鍵（加大空白鍵）"),
+                            hint = AppI18n.t("search.leaf.hide_zh_per.hint", "空白鍵加寬置中，逗號往下滑就能打句號"),
+                            target = SettingsSearchTarget.AdvancedItem("ergonomics", matchText = "隱藏注音底排句號鍵"),
+                            liveBadge = { onOffBadge(it.hideZhuyinPeriodKey) },
+                        ),
+                        SearchLeaf(
                             id = "leaf_num_row_en",
                             label = AppI18n.t("search.leaf.num_en.label", "英文鍵盤多一排數字"),
                             hint = AppI18n.t("search.leaf.num_en.hint", "打英文時也能直接按數字"),
@@ -695,6 +702,13 @@ internal object SettingsSearchCatalog {
                             hint = AppI18n.t("search.leaf.flk_cv.hint", "逗號鍵往下拉一下就能講話"),
                             target = SettingsSearchTarget.AdvancedItem("quick_input", matchText = "逗號鍵（，/ ,）下滑開啟麥克風"),
                             liveBadge = { onOffBadge(it.commaFlickDownVoice) },
+                        ),
+                        SearchLeaf(
+                            id = "leaf_flick_zh_period",
+                            label = AppI18n.t("search.leaf.flk_zh_per.label", "注音逗號下滑打句號（隱藏句號鍵）"),
+                            hint = AppI18n.t("search.leaf.flk_zh_per.hint", "開啟時注音逗號右下角改句號，關閉即恢復麥克風"),
+                            target = SettingsSearchTarget.AdvancedItem("ergonomics", matchText = "隱藏注音底排句號鍵"),
+                            liveBadge = { onOffBadge(it.hideZhuyinPeriodKey) },
                         ),
                         SearchLeaf(
                             id = "leaf_eight_way",

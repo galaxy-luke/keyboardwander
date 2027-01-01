@@ -206,6 +206,7 @@ data class KeySpec(
     val action: KeyAction = KeyAction.CHAR,
     val longPressAction: KeyAction? = null,
     val flickDownAction: KeyAction? = null,
+    val alwaysAllowFastFlickDown: Boolean = false,
     val longPressOptions: List<String> = emptyList(),
     val longPressGridCols: Int = 0,
     val longPressDefaultIndex: Int = 0,
@@ -218,22 +219,36 @@ data class KeySpec(
 )
 
 object LayoutSpec {
+    private fun zhScriptBadge(simplifiedMode: Boolean): String {
+        val id = if (simplifiedMode) ExtLanguageCatalog.BUILTIN_ZH_CN else ExtLanguageCatalog.BUILTIN_ZH_TW
+        val fallback = if (simplifiedMode) "簡中" else "繁中"
+        return ExtLanguageCatalog.localizedQuickCapsuleLabel(id) ?: fallback
+    }
+
+    private fun enShortBadge(): String =
+        ExtLanguageCatalog.localizedQuickCapsuleLabel(ExtLanguageCatalog.BUILTIN_EN) ?: "En"
+
     fun resolveLangToggleLabel(
         mode: KeyboardMode,
         simplifiedMode: Boolean,
         activeExtLangId: String,
         enabledExtLangIds: List<String>,
     ): Pair<String, String> {
-        val scriptBadge = if (simplifiedMode) "簡" else "繁"
+        val scriptBadge = zhScriptBadge(simplifiedMode)
+        val enBadge = enShortBadge()
         if (enabledExtLangIds.isEmpty()) {
-            val baseLabel = if (mode == KeyboardMode.QWERTY_EN) "En/中" else "中/En"
+            val baseLabel = if (mode == KeyboardMode.QWERTY_EN) "$enBadge/$scriptBadge" else "$scriptBadge/$enBadge"
             return baseLabel to scriptBadge
         }
         val badges = ArrayList<String>(2 + enabledExtLangIds.size)
         badges.add(scriptBadge)
-        badges.add("En")
+        badges.add(enBadge)
         for (id in enabledExtLangIds) {
-            badges.add(ExtLanguageCatalog.entryOf(id)?.keyBadge ?: id.take(2))
+            badges.add(
+                ExtLanguageCatalog.localizedQuickCapsuleLabel(id)
+                    ?: ExtLanguageCatalog.entryOf(id)?.keyBadge
+                    ?: id.take(2),
+            )
         }
         val curIdx = when {
             mode == KeyboardMode.EXT_LANG -> {
@@ -260,6 +275,7 @@ object LayoutSpec {
         doublePinyinScheme: Int = 0, // 0 = Full Pinyin, 1..4 = Xiaohe/Ziranma/MSPY/Guobiao
         isPasswordMode: Boolean = false,
         commaFlickDownVoice: Boolean = true,
+        hideZhuyinPeriodKey: Boolean = true,
         zhuyinFlickMode: Int = KeyboardWanderPrefs.FLICK_MODE_OFF,
         englishFlickMode: Int = KeyboardWanderPrefs.DEFAULT_ENGLISH_FLICK_MODE,
         hasExtLangs: Boolean = false,
@@ -275,6 +291,7 @@ object LayoutSpec {
                 showMixedEnHints,
                 simplifiedMode,
                 commaFlickDownVoice,
+                hideZhuyinPeriodKey,
                 zhuyinFlickMode,
                 hasExtLangs,
                 langToggleLabelOverride,
@@ -289,6 +306,7 @@ object LayoutSpec {
                 simplifiedMode = simplifiedMode,
                 showMixedEnHints = showMixedEnHints,
                 commaFlickDownVoice = commaFlickDownVoice,
+                hideZhuyinPeriodKey = hideZhuyinPeriodKey,
                 zhuyinFlickMode = zhuyinFlickMode,
                 hasExtLangs = hasExtLangs,
                 langToggleLabelOverride = langToggleLabelOverride,
@@ -303,6 +321,7 @@ object LayoutSpec {
                 simplifiedMode = simplifiedMode,
                 showMixedEnHints = showMixedEnHints,
                 commaFlickDownVoice = commaFlickDownVoice,
+                hideZhuyinPeriodKey = hideZhuyinPeriodKey,
                 zhuyinFlickMode = zhuyinFlickMode,
                 hasExtLangs = hasExtLangs,
                 langToggleLabelOverride = langToggleLabelOverride,
@@ -314,6 +333,7 @@ object LayoutSpec {
                 showGlobeKey,
                 simplifiedMode,
                 commaFlickDownVoice,
+                hideZhuyinPeriodKey,
                 hasExtLangs,
                 langToggleLabelOverride,
                 langToggleSubOverride,
@@ -408,11 +428,16 @@ object LayoutSpec {
         w: Float,
         commaFlickDownVoice: Boolean,
         label: String = "，",
+        flickDownPeriod: Boolean = false,
     ): KeySpec = KeySpec(
         label = label,
+        bottomRightLabel = if (flickDownPeriod) "。" else "",
+        bottomRightPrimary = flickDownPeriod,
+        flickLiteral = if (flickDownPeriod) "。" else "",
+        alwaysAllowFastFlickDown = flickDownPeriod,
         literal = label,
         action = KeyAction.LITERAL_TEXT,
-        flickDownAction = if (commaFlickDownVoice) KeyAction.START_VOICE else null,
+        flickDownAction = if (!flickDownPeriod && commaFlickDownVoice) KeyAction.START_VOICE else null,
         longPressOptions = KeyLongPressCatalog.COMMA_PUNCT_ZH,
         longPressGridCols = KeyLongPressCatalog.COMMA_GRID_COLS,
         longPressDefaultIndex = KeyLongPressCatalog.COMMA_PUNCT_ZH_DEFAULT_INDEX,
@@ -518,6 +543,7 @@ object LayoutSpec {
         showMixedEnHints: Boolean,
         simplifiedMode: Boolean,
         commaFlickDownVoice: Boolean,
+        hideZhuyinPeriodKey: Boolean,
         zhuyinFlickMode: Int,
         hasExtLangs: Boolean = false,
         langToggleLabelOverride: String? = null,
@@ -606,30 +632,36 @@ object LayoutSpec {
             buildList {
                 add(
                     fn(
-                        label = langToggleLabelOverride ?: "中/En",
+                        label = langToggleLabelOverride ?: "${zhScriptBadge(simplifiedMode)}/${enShortBadge()}",
                         action = KeyAction.MODE_TOGGLE_ZH_EN,
                         w = 1.18f,
-                        sub = langToggleSubOverride ?: if (simplifiedMode) "簡" else "繁",
+                        sub = langToggleSubOverride ?: zhScriptBadge(simplifiedMode),
                         longPressAction = langToggleLongPress(hasExtLangs),
                     )
                 )
                 add(fn("123", KeyAction.QUICK_FLICK_123, 1.12f))
-                add(commaKeyZh(0.88f, commaFlickDownVoice))
+                add(commaKeyZh(0.88f, commaFlickDownVoice, flickDownPeriod = hideZhuyinPeriodKey))
                 add(
                     KeySpec(
                         label = AppI18n.t("kb.key.space_tone1", "空白 / 一聲"),
                         action = KeyAction.SPACE,
-                        weight = if (showGlobeKey) 1.52f else 2.22f,
+                        weight = if (hideZhuyinPeriodKey) {
+                            if (showGlobeKey) 2.56f else 3.26f
+                        } else {
+                            if (showGlobeKey) 1.52f else 2.22f
+                        },
                         isFunctional = false,
                     )
                 )
-                add(lit("。", "。", 0.88f, longPressAction = KeyAction.TOGGLE_HANDWRITING))
-                add(dk("ㄦ", "-", '-', w = 0.96f))
-                add(fn("⌫", KeyAction.BACKSPACE, 1.30f))
+                if (!hideZhuyinPeriodKey) {
+                    add(lit("。", "。", 0.88f, longPressAction = KeyAction.TOGGLE_HANDWRITING))
+                }
+                add(dk("ㄦ", "-", '-', w = if (hideZhuyinPeriodKey) 0.92f else 0.96f))
+                add(fn("⌫", KeyAction.BACKSPACE, if (hideZhuyinPeriodKey) 1.24f else 1.30f))
                 if (showGlobeKey) {
                     add(fn("", KeyAction.MODE_IME_SWITCH, 0.70f))
                 }
-                add(enterKey(enterLabel, enterSubLabel, 1.46f))
+                add(enterKey(enterLabel, enterSubLabel, if (hideZhuyinPeriodKey) 1.40f else 1.46f))
             }
         )
         return rows
@@ -670,6 +702,7 @@ object LayoutSpec {
         showGlobeKey: Boolean,
         simplifiedMode: Boolean,
         commaFlickDownVoice: Boolean,
+        hideZhuyinPeriodKey: Boolean,
         hasExtLangs: Boolean = false,
         langToggleLabelOverride: String? = null,
         langToggleSubOverride: String? = null,
@@ -705,23 +738,29 @@ object LayoutSpec {
         buildList {
             add(
                 fn(
-                    label = langToggleLabelOverride ?: "中/En",
+                    label = langToggleLabelOverride ?: "${zhScriptBadge(simplifiedMode)}/${enShortBadge()}",
                     action = KeyAction.MODE_TOGGLE_ZH_EN,
                     w = 1.18f,
-                    sub = langToggleSubOverride ?: if (simplifiedMode) "簡" else "繁",
+                    sub = langToggleSubOverride ?: zhScriptBadge(simplifiedMode),
                     longPressAction = langToggleLongPress(hasExtLangs),
                 )
             )
             add(fn("123", KeyAction.QUICK_FLICK_123, 1.12f))
-            add(commaKeyZh(0.88f, commaFlickDownVoice))
+            add(commaKeyZh(0.88f, commaFlickDownVoice, flickDownPeriod = hideZhuyinPeriodKey))
             add(
                 KeySpec(
                     label = AppI18n.t("kb.key.space_tone1", "空白 / 一聲"),
                     action = KeyAction.SPACE,
-                    weight = if (showGlobeKey) 1.72f else 2.42f,
+                    weight = if (hideZhuyinPeriodKey) {
+                        if (showGlobeKey) 2.60f else 3.30f
+                    } else {
+                        if (showGlobeKey) 1.72f else 2.42f
+                    },
                 )
             )
-            add(lit("。", "。", 0.88f, longPressAction = KeyAction.TOGGLE_HANDWRITING))
+            if (!hideZhuyinPeriodKey) {
+                add(lit("。", "。", 0.88f, longPressAction = KeyAction.TOGGLE_HANDWRITING))
+            }
             if (showGlobeKey) {
                 add(fn("", KeyAction.MODE_IME_SWITCH, 0.70f))
             }
@@ -767,10 +806,10 @@ object LayoutSpec {
         buildList {
             add(
                 fn(
-                    label = langToggleLabelOverride ?: "中/En",
+                    label = langToggleLabelOverride ?: "${zhScriptBadge(simplifiedMode)}/${enShortBadge()}",
                     action = KeyAction.MODE_TOGGLE_ZH_EN,
                     w = 1.16f,
-                    sub = langToggleSubOverride ?: if (simplifiedMode) "簡" else "繁",
+                    sub = langToggleSubOverride ?: zhScriptBadge(simplifiedMode),
                     longPressAction = langToggleLongPress(hasExtLangs),
                 )
             )
@@ -878,10 +917,10 @@ object LayoutSpec {
                 } else {
                     add(
                         fn(
-                            label = langToggleLabelOverride ?: "En/中",
+                            label = langToggleLabelOverride ?: "${enShortBadge()}/${zhScriptBadge(simplifiedMode)}",
                             action = KeyAction.MODE_TOGGLE_ZH_EN,
                             w = 1.28f,
-                            sub = langToggleSubOverride ?: if (simplifiedMode) "簡" else "繁",
+                            sub = langToggleSubOverride ?: zhScriptBadge(simplifiedMode),
                             longPressAction = langToggleLongPress(hasExtLangs),
                         )
                     )
@@ -890,7 +929,7 @@ object LayoutSpec {
                 }
                 add(
                     KeySpec(
-                        label = if (isPasswordMode) AppI18n.t("kb.key.space_armor", "裝甲 Space") else "Space",
+                        label = if (isPasswordMode) AppI18n.t("kb.key.space_armor", "裝甲 Space") else AppI18n.t("kb.key.space", "空白"),
                         action = KeyAction.SPACE,
                         weight = if (showGlobeKey) 3.05f else 3.85f,
                     )
@@ -918,6 +957,7 @@ object LayoutSpec {
         simplifiedMode: Boolean,
         showMixedEnHints: Boolean,
         commaFlickDownVoice: Boolean,
+        hideZhuyinPeriodKey: Boolean,
         zhuyinFlickMode: Int = KeyboardWanderPrefs.FLICK_MODE_OFF,
         hasExtLangs: Boolean = false,
         langToggleLabelOverride: String? = null,
@@ -998,15 +1038,15 @@ object LayoutSpec {
             buildList {
                 add(
                     fn(
-                        label = langToggleLabelOverride ?: "中/En",
+                        label = langToggleLabelOverride ?: "${zhScriptBadge(simplifiedMode)}/${enShortBadge()}",
                         action = KeyAction.MODE_TOGGLE_ZH_EN,
                         w = 1.18f,
-                        sub = langToggleSubOverride ?: if (simplifiedMode) "簡" else "繁",
+                        sub = langToggleSubOverride ?: zhScriptBadge(simplifiedMode),
                         longPressAction = langToggleLongPress(hasExtLangs),
                     )
                 )
                 add(fn("123", KeyAction.QUICK_FLICK_123, 1.12f))
-                add(commaKeyZh(0.85f, commaFlickDownVoice))
+                add(commaKeyZh(0.85f, commaFlickDownVoice, flickDownPeriod = hideZhuyinPeriodKey))
                 add(
                     KeySpec(
                         label = if (isHsu) {
@@ -1015,10 +1055,16 @@ object LayoutSpec {
                             AppI18n.t("kb.key.space_eten", "倚天 · 一聲")
                         },
                         action = KeyAction.SPACE,
-                        weight = if (showGlobeKey) 2.50f else 3.25f,
+                        weight = if (hideZhuyinPeriodKey) {
+                            if (showGlobeKey) 3.35f else 4.10f
+                        } else {
+                            if (showGlobeKey) 2.50f else 3.25f
+                        },
                     )
                 )
-                add(lit("。", "。", 0.85f, longPressAction = KeyAction.TOGGLE_HANDWRITING))
+                if (!hideZhuyinPeriodKey) {
+                    add(lit("。", "。", 0.85f, longPressAction = KeyAction.TOGGLE_HANDWRITING))
+                }
                 if (showGlobeKey) {
                     add(fn("", KeyAction.MODE_IME_SWITCH, 0.75f))
                 }
@@ -1133,10 +1179,10 @@ object LayoutSpec {
             buildList {
                 add(
                     fn(
-                        label = langToggleLabelOverride ?: "中/En",
+                        label = langToggleLabelOverride ?: "${zhScriptBadge(simplifiedMode)}/${enShortBadge()}",
                         action = KeyAction.MODE_TOGGLE_ZH_EN,
                         w = 1.18f,
-                        sub = langToggleSubOverride ?: if (simplifiedMode) "簡" else "繁",
+                        sub = langToggleSubOverride ?: zhScriptBadge(simplifiedMode),
                         longPressAction = langToggleLongPress(hasExtLangs),
                     )
                 )

@@ -481,6 +481,18 @@ class ErgonomicsAndGesturesSection(
 
         addBoundSwitch(
             parent = parent,
+            title = AppI18n.t("ergo.hide_zh_period.title", "隱藏注音底排「。」鍵（置中空白鍵 · 下滑「，」出「。」）"),
+            subtitle = AppI18n.t(
+                "ergo.hide_zh_period.sub",
+                "預設開啟：隱藏注音鍵盤底列「。」鍵，將寬度併給空白鍵使其加寬置中，並將「，」右下角改為「。」（輕往下滑直出句號，長按仍開標點盤）；關閉即恢復「。」鍵與「，」下滑麥克風（手寫可由 123 八方向快捷鍵或工具列開啟）",
+            ),
+            anchorTag = "隱藏注音底排句號鍵",
+            selector = { it.hideZhuyinPeriodKey },
+            mutator = { cur, on -> cur.copy(hideZhuyinPeriodKey = on) },
+        )
+
+        addBoundSwitch(
+            parent = parent,
             title = AppI18n.t("ergo.numrow_en.title", "英文鍵盤常駐頂部數字列（1–0）"),
             subtitle = AppI18n.t("ergo.numrow_en.sub", "於 QWERTY 鍵盤最上方額外保留獨立數字排"),
             anchorTag = "英文鍵盤常駐頂部數字列",

@@ -13,6 +13,10 @@ object OfflineModelRegistry {
 
     const val ZIPFORMER_CTC_DIR_REL = "models/x-asr-zh-en-punct-int8"
     const val FIRERED_CTC_DIR_REL = "models/qwen3-asr-0.6b-int8"
+    const val RESUME_SIDECAR_NAME = "resume.json"
+    const val RESUME_SIDECAR_MAX_AGE_MS = 7L * 24L * 60L * 60L * 1000L
+    private const val RESUME_MAX_FUTURE_SKEW_MS = 24L * 60L * 60L * 1000L
+    private const val RESUME_SIDECAR_MAX_BYTES = 64 * 1024
 
     internal val LEGACY_MODEL_DIR_RELS = listOf(
         "models/whisper-base-int8",
@@ -138,23 +142,62 @@ object OfflineModelRegistry {
     }
 
     /**
-     * Sweeps orphaned `.staging_*` and `*.old_*` directories under `filesDir/models`.
-     * Call ONLY when no voice model download is in flight (e.g., right after acquiring download lock).
+     * Checks whether a fixed `.staging_<packId>` directory holds a fresh, structurally valid
+     * `resume.json` sidecar so resumable partial downloads survive process death without being swept.
      */
-    fun purgeOrphanedStagingDirs(context: Context) {
+    internal fun hasValidFreshResumeSidecar(
+        stagingDir: File,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Boolean {
+        val sidecar = File(stagingDir, RESUME_SIDECAR_NAME)
+        if (!sidecar.isFile) return false
+        val size = sidecar.length()
+        if (size < 2L || size > RESUME_SIDECAR_MAX_BYTES.toLong()) return false
+        return runCatching {
+            val json = org.json.JSONObject(sidecar.readText(Charsets.UTF_8))
+            val schemaVersion = json.optInt("schemaVersion", 0)
+            val packId = json.optString("packId", "").trim()
+            val updatedAtMs = json.optLong("updatedAtMs", 0L)
+            val files = json.optJSONArray("files")
+            schemaVersion == 1 &&
+                packId.isNotEmpty() &&
+                updatedAtMs > 0L &&
+                updatedAtMs <= nowMs + RESUME_MAX_FUTURE_SKEW_MS &&
+                (nowMs - updatedAtMs) <= RESUME_SIDECAR_MAX_AGE_MS &&
+                files != null &&
+                files.length() > 0
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Sweeps orphaned `.staging_*` and `*.old_*` directories under `filesDir/models`.
+     * Preserves fixed `.staging_<packId>` directories listed in [preservePackIds] or carrying a
+     * fresh valid `resume.json` sidecar for HTTP Range continuation after process death.
+     */
+    fun purgeOrphanedStagingDirs(context: Context, preservePackIds: Set<String> = emptySet()) {
         if (!isUserUnlockedSafe(context)) return
         runCatching {
             val modelsRoot = File(context.filesDir, "models")
-            purgeOrphanedStagingDirsIn(modelsRoot)
+            purgeOrphanedStagingDirsIn(modelsRoot, preservePackIds = preservePackIds)
         }
     }
 
-    internal fun purgeOrphanedStagingDirsIn(modelsRoot: File) {
+    internal fun purgeOrphanedStagingDirsIn(
+        modelsRoot: File,
+        preservePackIds: Set<String> = emptySet(),
+        nowMs: Long = System.currentTimeMillis(),
+    ) {
         if (!modelsRoot.isDirectory) return
         modelsRoot.listFiles().orEmpty().forEach { entry ->
             val name = entry.name
-            if (name.startsWith(".staging_") || name.contains(".old_")) {
+            if (name.contains(".old_")) {
                 entry.deleteRecursively()
+            } else if (name.startsWith(".staging_")) {
+                val suffix = name.removePrefix(".staging_")
+                val keep = suffix in preservePackIds || hasValidFreshResumeSidecar(entry, nowMs)
+                if (!keep) {
+                    entry.deleteRecursively()
+                }
             }
         }
     }

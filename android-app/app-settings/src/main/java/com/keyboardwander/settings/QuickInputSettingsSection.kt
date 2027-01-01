@@ -58,7 +58,7 @@ class QuickInputSettingsSection(
         addBoundSwitch(
             parent = parent,
             title = AppI18n.t("qi.comma_voice.title", "逗號鍵（，/ ,）下滑開啟麥克風"),
-            subtitle = AppI18n.t("qi.comma_voice.sub", "預設開啟：在底列逗號鍵輕往下滑即啟動語音輸入，長按逗號鍵則開常用標點盤；關閉後僅停用下滑麥克風（密碼框與離線裝甲一律自動停用）"),
+            subtitle = AppI18n.t("qi.comma_voice.sub", "預設開啟：在底列逗號鍵輕往下滑即啟動語音輸入，長按逗號鍵則開常用標點盤；若開啟「隱藏注音底排『。』鍵」，注音盤逗號下滑將優先輸入「。」（密碼框與離線裝甲一律停用麥克風）"),
             anchorTag = "逗號鍵（，/ ,）下滑開啟麥克風",
             selector = { it.commaFlickDownVoice },
             mutator = { cur, on -> cur.copy(commaFlickDownVoice = on) },

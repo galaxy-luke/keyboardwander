@@ -365,8 +365,16 @@ class KoreanCheonjiinComposer : ExtComposer {
                 I_CHAR -> 3       // ㅒ
                 else -> V_NONE
             }
-            4 -> if (key == I_CHAR) 5 else V_NONE      // ㅓ + ㅣ → ㅔ
-            6 -> if (key == I_CHAR) 7 else V_NONE      // ㅕ + ㅣ → ㅖ
+            4 -> when (key) {                          // ㅓ
+                I_CHAR -> 5       // ㅔ
+                DOT1_CHAR -> 0    // ㅏ
+                else -> V_NONE
+            }
+            6 -> when (key) {                          // ㅕ
+                I_CHAR -> 7       // ㅖ
+                DOT1_CHAR -> 2    // ㅑ
+                else -> V_NONE
+            }
             8 -> if (key == I_CHAR) 11 else V_NONE     // ㅗ + ㅣ → ㅚ
             11 -> if (key == DOT1_CHAR) 9 else V_NONE  // ㅚ + ㆍ → ㅘ
             9 -> if (key == I_CHAR) 10 else V_NONE     // ㅘ + ㅣ → ㅙ

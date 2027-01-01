@@ -129,5 +129,25 @@ class KoreanCheonjiinComposerTest {
             assertTrue("Missing Cheonjiin key $ch", ch in codes)
         }
         assertEquals("천/中", rows.last().first().label)
+        val consonantKeys = rows.flatten().filter {
+            it.code.toChar() in listOf('ㄱ', 'ㄷ', 'ㅂ', 'ㅅ', 'ㅈ')
+        }
+        assertEquals(5, consonantKeys.size)
+        for (k in consonantKeys) {
+            assertEquals("Inert tense subLabel must stay empty on ${k.label}", "", k.subLabel)
+        }
+    }
+
+    @Test
+    fun vowelTransitions_eoPlusDotToA_and_yeoPlusDotToYa() {
+        val c1 = KoreanCheonjiinComposer()
+        var out1 = ExtComposeOutcome()
+        for (ch in "ㅇㆍㅣㆍ") out1 = c1.onChar(ch.code) // ㅇ + ㅓ + ㆍ -> 아
+        assertEquals("아", out1.composingText)
+
+        val c2 = KoreanCheonjiinComposer()
+        var out2 = ExtComposeOutcome()
+        for (ch in "ㅇㆍㆍㅣㆍ") out2 = c2.onChar(ch.code) // ㅇ + ㅕ + ㆍ -> 야
+        assertEquals("야", out2.composingText)
     }
 }

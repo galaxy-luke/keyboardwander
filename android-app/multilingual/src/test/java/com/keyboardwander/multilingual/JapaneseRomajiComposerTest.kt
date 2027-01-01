@@ -202,4 +202,22 @@ class JapaneseRomajiComposerTest {
         assertEquals("-", periodKey.flickDownLiteral)
         assertTrue("ー" in periodKey.longPressOptions)
     }
+
+    @Test
+    fun composingLength_cappedAt64AndFlushesOldestPrefixWithoutLoss() {
+        val c = JapaneseRomajiComposer()
+        val committed = StringBuilder()
+        repeat(80) {
+            for (ch in "ka") {
+                val out = c.onChar(ch.code)
+                assertTrue(
+                    "composingText exceeded 64 chars: ${out.composingText.length}",
+                    out.composingText.length <= 64,
+                )
+                committed.append(out.commitText)
+            }
+        }
+        committed.append(c.flush())
+        assertEquals("か".repeat(80), committed.toString())
+    }
 }

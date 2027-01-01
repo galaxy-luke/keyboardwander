@@ -188,7 +188,7 @@ object ManifestUpdater {
         }.getOrDefault(0L)
     }
 
-    private fun writeAtomicHotfix(context: Context, payload: JSONObject) = synchronized(hotfixLock) {
+    private fun writeAtomicHotfixLocked(context: Context, payload: JSONObject) {
         val target = File(context.filesDir, HOTFIX_PREFS_FILE)
         val tmp = File(context.filesDir, "$HOTFIX_PREFS_FILE.${Process.myPid()}.${System.nanoTime()}.tmp")
         try {
@@ -203,6 +203,10 @@ object ManifestUpdater {
         } catch (_: Throwable) {
             runCatching { tmp.delete() }
         }
+    }
+
+    private fun writeAtomicHotfix(context: Context, payload: JSONObject) = synchronized(hotfixLock) {
+        writeAtomicHotfixLocked(context, payload)
     }
 
     private fun readBoundedBody(conn: HttpURLConnection): String? {
@@ -346,19 +350,21 @@ object ManifestUpdater {
 
             // Always persist monotonic manifest_version on every signature-verified manifest (including
             // announcements-only / pixel-packs-only manifests) so anti-rollback cannot be bypassed.
-            val prevState = runCatching {
-                val f = File(context.filesDir, HOTFIX_PREFS_FILE)
-                if (f.isFile) JSONObject(f.readText(Charsets.UTF_8)) else null
-            }.getOrNull()
-            val out = JSONObject().apply {
-                put("manifest_version", version)
-                put("hotfix_id", hotfix?.hotfixId ?: prevState?.optString("hotfix_id", "none") ?: "none")
-                put(
-                    "disable_vulkan",
-                    hotfix?.disableVulkanOnCurrentSoc ?: prevState?.optBoolean("disable_vulkan", false) ?: false,
-                )
+            synchronized(hotfixLock) {
+                val prevState = runCatching {
+                    val f = File(context.filesDir, HOTFIX_PREFS_FILE)
+                    if (f.isFile) JSONObject(f.readText(Charsets.UTF_8)) else null
+                }.getOrNull()
+                val out = JSONObject().apply {
+                    put("manifest_version", version)
+                    put("hotfix_id", hotfix?.hotfixId ?: prevState?.optString("hotfix_id", "none") ?: "none")
+                    put(
+                        "disable_vulkan",
+                        hotfix?.disableVulkanOnCurrentSoc ?: prevState?.optBoolean("disable_vulkan", false) ?: false,
+                    )
+                }
+                writeAtomicHotfixLocked(context, out)
             }
-            writeAtomicHotfix(context, out)
 
             val pixelPacks = ArrayList<PixelPackManifestEntry>()
             val langPacks = ArrayList<LangPackManifestEntry>()

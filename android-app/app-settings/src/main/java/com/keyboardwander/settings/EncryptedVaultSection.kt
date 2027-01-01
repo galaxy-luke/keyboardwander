@@ -64,7 +64,25 @@ class EncryptedVaultSection(
     private val boostNsChipViews = ArrayList<Pair<String, TextView>>()
     private var selectedGroup: String = EncryptedUserDb.GROUP_ALL
     private var selectedBoostNs: String = "all"
-    private var pendingExportPassword: String? = null
+
+    private fun extractPasswordUtf8Bytes(et: EditText): Pair<Int, ByteArray> {
+        val editable = et.text ?: return 0 to ByteArray(0)
+        val charLen = editable.length
+        if (charLen == 0) return 0 to ByteArray(0)
+        val chars = CharArray(charLen) { i -> editable[i] }
+        editable.clear()
+        val byteBuf = Charsets.UTF_8.encode(java.nio.CharBuffer.wrap(chars))
+        return try {
+            chars.fill('\u0000')
+            val out = ByteArray(byteBuf.remaining())
+            byteBuf.get(out)
+            charLen to out
+        } finally {
+            if (byteBuf.hasArray()) {
+                byteBuf.array().fill(0)
+            }
+        }
+    }
 
     private fun dp(v: Float): Int =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, activity.resources.displayMetrics).toInt()
@@ -195,11 +213,12 @@ class EncryptedVaultSection(
                 ioExecutor.execute {
                     val ok = EncryptedUserDb.upsertShortcut(activity, selectedGroup, trig, exp)
                     activity.runOnUiThread {
+                        if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                         if (ok) {
                             triggerEt.setText("")
                             expansionEt.setText("")
                             refresh()
-                            Toast.makeText(activity, AppI18n.tf("vault.sc.toast_added", "已加密寫入：{trig} → {exp}", "trig" to trig, "exp" to exp), Toast.LENGTH_SHORT).show()
+                            SettingsFeedbackGuard.showToast(activity, AppI18n.tf("vault.sc.toast_added", "已加密寫入：{trig} → {exp}", "trig" to trig, "exp" to exp), Toast.LENGTH_SHORT)
                         } else {
                             val err = EncryptedUserDb.lastError()
                             val msg = if (err != null) {
@@ -207,7 +226,7 @@ class EncryptedVaultSection(
                             } else {
                                 AppI18n.t("vault.err.write_locked", "寫入失敗（請確認裝置已解鎖）")
                             }
-                            Toast.makeText(activity, msg, Toast.LENGTH_LONG).show()
+                            SettingsFeedbackGuard.showToast(activity, msg, Toast.LENGTH_LONG)
                         }
                     }
                 }
@@ -792,7 +811,7 @@ class EncryptedVaultSection(
             gravity = Gravity.CENTER_VERTICAL
         }
         val exportBtn = makeActionButton(AppI18n.t("vault.backup.btn_export", "匯出加密備份 (.keyboardwanderbak)"), accent = true) {
-            promptExportPasswordAndLaunchSaf()
+            launchExportSafPicker()
         }
         val importBtn = makeActionButton(AppI18n.t("vault.backup.btn_import", "匯入還原備份"), accent = false) {
             launchImportSafPicker()
@@ -1162,7 +1181,10 @@ class EncryptedVaultSection(
                 setOnClickListener {
                     ioExecutor.execute {
                         EncryptedUserDb.deleteShortcut(activity, sc.group, sc.trigger)
-                        activity.runOnUiThread { refresh() }
+                        activity.runOnUiThread {
+                            if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                            refresh()
+                        }
                     }
                 }
             }
@@ -1173,7 +1195,22 @@ class EncryptedVaultSection(
         }
     }
 
-    private fun promptExportPasswordAndLaunchSaf() {
+    private fun launchExportSafPicker() {
+        val stamp = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/octet-stream"
+            putExtra(Intent.EXTRA_TITLE, "Keyboard-Wander_Backup_$stamp.keyboardwanderbak")
+        }
+        runCatching {
+            @Suppress("DEPRECATION")
+            activity.startActivityForResult(intent, REQ_EXPORT_BACKUP)
+        }.onFailure {
+            SettingsFeedbackGuard.showToast(activity, AppI18n.t("vault.err.no_picker", "無法開啟系統檔案選擇器"))
+        }
+    }
+
+    private fun promptExportPasswordAndWrite(uri: Uri) {
         val box = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20f), dp(12f), dp(20f), dp(4f))
@@ -1191,41 +1228,39 @@ class EncryptedVaultSection(
         box.addView(pw1)
         box.addView(pw2)
 
+        var exportStarted = false
         SettingsFeedbackGuard.showDialog(activity, onDismiss = {
             pw1.text?.clear()
             pw2.text?.clear()
+            if (!exportStarted) {
+                ioExecutor.execute {
+                    runCatching {
+                        android.provider.DocumentsContract.deleteDocument(activity.contentResolver, uri)
+                    }
+                }
+            }
         }) {
             AlertDialog.Builder(activity)
                 .setTitle(AppI18n.t("vault.backup.export_title", "匯出 .keyboardwanderbak 加密備份"))
                 .setMessage(AppI18n.t("vault.backup.export_msg", "密碼不會儲存在任何伺服器；若忘記密碼將無法解密還原。"))
                 .setView(box)
-                .setPositiveButton(AppI18n.t("vault.backup.btn_pick_dest", "選擇儲存位置")) { _, _ ->
-                    val p1 = pw1.text.toString()
-                    val p2 = pw2.text.toString()
-                    pw1.text?.clear()
-                    pw2.text?.clear()
-                    if (p1.length < 8) {
+                .setPositiveButton(AppI18n.t("vault.backup.btn_export", "匯出加密備份 (.keyboardwanderbak)")) { _, _ ->
+                    val (len1, p1Bytes) = extractPasswordUtf8Bytes(pw1)
+                    val (_, p2Bytes) = extractPasswordUtf8Bytes(pw2)
+                    val matches = p1Bytes.contentEquals(p2Bytes)
+                    p2Bytes.fill(0)
+                    if (len1 < 8) {
+                        p1Bytes.fill(0)
                         SettingsFeedbackGuard.showToast(activity, AppI18n.t("vault.backup.toast_pw_short", "備份密碼至少需要 8 個字元"))
                         return@setPositiveButton
                     }
-                    if (p1 != p2) {
+                    if (!matches) {
+                        p1Bytes.fill(0)
                         SettingsFeedbackGuard.showToast(activity, AppI18n.t("vault.backup.toast_pw_mismatch", "兩次輸入的密碼不一致"))
                         return@setPositiveButton
                     }
-                    pendingExportPassword = p1
-                    val stamp = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
-                    val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                        addCategory(Intent.CATEGORY_OPENABLE)
-                        type = "application/octet-stream"
-                        putExtra(Intent.EXTRA_TITLE, "Keyboard-Wander_Backup_$stamp.keyboardwanderbak")
-                    }
-                    runCatching {
-                        @Suppress("DEPRECATION")
-                        activity.startActivityForResult(intent, REQ_EXPORT_BACKUP)
-                    }.onFailure {
-                        pendingExportPassword = null
-                        SettingsFeedbackGuard.showToast(activity, AppI18n.t("vault.err.no_picker", "無法開啟系統檔案選擇器"))
-                    }
+                    exportStarted = true
+                    performEncryptedExport(uri, p1Bytes)
                 }
                 .setNegativeButton(AppI18n.t("common.cancel", "取消"), null)
                 .create()
@@ -1241,7 +1276,7 @@ class EncryptedVaultSection(
             @Suppress("DEPRECATION")
             activity.startActivityForResult(intent, REQ_IMPORT_BACKUP)
         }.onFailure {
-            Toast.makeText(activity, AppI18n.t("vault.err.no_picker", "無法開啟系統檔案選擇器"), Toast.LENGTH_SHORT).show()
+            SettingsFeedbackGuard.showToast(activity, AppI18n.t("vault.err.no_picker", "無法開啟系統檔案選擇器"), Toast.LENGTH_SHORT)
         }
     }
 
@@ -1480,52 +1515,58 @@ class EncryptedVaultSection(
         ) return false
         val uri = data?.data
         if (resultCode != Activity.RESULT_OK || uri == null) {
-            pendingExportPassword = null
             return true
         }
         when (requestCode) {
-            REQ_EXPORT_BACKUP -> {
-                val pw = pendingExportPassword
-                pendingExportPassword = null
-                if (pw.isNullOrEmpty()) return true
-                performEncryptedExport(uri, pw)
-            }
+            REQ_EXPORT_BACKUP -> promptExportPasswordAndWrite(uri)
             REQ_IMPORT_BACKUP -> promptImportPasswordAndRestore(uri)
             REQ_IMPORT_EXTERNAL_DICT -> parseAndPreviewExternalDict(uri)
         }
         return true
     }
 
-    private fun performEncryptedExport(uri: Uri, password: String) {
+    private fun performEncryptedExport(uri: Uri, passwordBytes: ByteArray) {
         backupStatusTv.text = AppI18n.t("vault.backup.status_encrypting", "正在以 Argon2id + XChaCha20-Poly1305 加密備份中…")
-        ioExecutor.execute {
-            val resultMsg = runCatching {
-                val snap = KeyboardWanderBackupCodec.captureFromDevice(activity)
-                val plain = KeyboardWanderBackupCodec.encodeToUtf8(snap)
-                val encrypted = try {
-                    NativeCrypto.encryptBackup(plain, password)
+        try {
+            ioExecutor.execute {
+                val resultMsg = try {
+                    runCatching {
+                        val snap = KeyboardWanderBackupCodec.captureFromDevice(activity)
+                        val plain = KeyboardWanderBackupCodec.encodeToUtf8(snap)
+                        val encrypted = try {
+                            NativeCrypto.encryptBackup(plain, passwordBytes)
+                        } finally {
+                            plain.fill(0)
+                        } ?: throw IllegalStateException(AppI18n.t("vault.backup.err_encrypt", "libsodium 加密失敗"))
+                        activity.contentResolver.openOutputStream(uri)?.use { out ->
+                            out.write(encrypted)
+                            out.flush()
+                        } ?: throw IllegalStateException(AppI18n.t("vault.backup.err_write_file", "無法寫入選擇的檔案"))
+                        AppI18n.tf(
+                            "vault.backup.status_exported",
+                            "備份成功 ({kb} KB · 自造詞 {phrases} 筆 · 詞頻 {boosts} 筆 · 快捷片語 {shortcuts} 筆)",
+                            "kb" to (encrypted.size / 1024),
+                            "phrases" to snap.userPhrases.size,
+                            "boosts" to snap.boosts.size,
+                            "shortcuts" to snap.shortcuts.size,
+                        )
+                    }.getOrElse { e ->
+                        AppI18n.tf("vault.backup.err_export", "備份失敗：{msg}", "msg" to (e.message ?: ""))
+                    }
                 } finally {
-                    plain.fill(0)
-                } ?: throw IllegalStateException(AppI18n.t("vault.backup.err_encrypt", "libsodium 加密失敗"))
-                activity.contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(encrypted)
-                    out.flush()
-                } ?: throw IllegalStateException(AppI18n.t("vault.backup.err_write_file", "無法寫入選擇的檔案"))
-                AppI18n.tf(
-                    "vault.backup.status_exported",
-                    "備份成功 ({kb} KB · 自造詞 {phrases} 筆 · 詞頻 {boosts} 筆 · 快捷片語 {shortcuts} 筆)",
-                    "kb" to (encrypted.size / 1024),
-                    "phrases" to snap.userPhrases.size,
-                    "boosts" to snap.boosts.size,
-                    "shortcuts" to snap.shortcuts.size,
-                )
-            }.getOrElse { e ->
-                AppI18n.tf("vault.backup.err_export", "備份失敗：{msg}", "msg" to (e.message ?: ""))
+                    passwordBytes.fill(0)
+                }
+                activity.runOnUiThread {
+                    if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                    backupStatusTv.text = resultMsg
+                    SettingsFeedbackGuard.showToast(activity, resultMsg, Toast.LENGTH_LONG)
+                }
             }
-            activity.runOnUiThread {
-                backupStatusTv.text = resultMsg
-                Toast.makeText(activity, resultMsg, Toast.LENGTH_LONG).show()
-            }
+        } catch (e: java.util.concurrent.RejectedExecutionException) {
+            passwordBytes.fill(0)
+            val msg = AppI18n.tf("vault.backup.err_export", "備份失敗：{msg}", "msg" to (e.message ?: ""))
+            backupStatusTv.text = msg
+            SettingsFeedbackGuard.showToast(activity, msg, Toast.LENGTH_LONG)
         }
     }
 
@@ -1549,63 +1590,74 @@ class EncryptedVaultSection(
                 .setMessage(AppI18n.t("vault.backup.import_msg", "將驗證加密簽章並合併還原設定、學習詞頻、個人字典、釘選剪貼與信箱歷史。"))
                 .setView(box)
                 .setPositiveButton(AppI18n.t("vault.backup.btn_decrypt", "開始解密還原")) { _, _ ->
-                    val pw = pwEt.text.toString()
-                    pwEt.text?.clear()
-                    if (pw.isEmpty()) {
+                    val (pwLen, pwBytes) = extractPasswordUtf8Bytes(pwEt)
+                    if (pwLen == 0) {
+                        pwBytes.fill(0)
                         SettingsFeedbackGuard.showToast(activity, AppI18n.t("vault.backup.toast_enter_pw", "請輸入備份密碼"))
                         return@setPositiveButton
                     }
                     backupStatusTv.text = AppI18n.t("vault.backup.status_decrypting", "正在執行 Argon2id 解密與驗證完整性…")
-                    ioExecutor.execute {
-                        val result = runCatching {
-                            val maxBlobBytes = 33 * 1024 * 1024
-                            val blob = activity.contentResolver.openInputStream(uri)?.use { input ->
-                                val out = java.io.ByteArrayOutputStream()
-                                val buf = ByteArray(16 * 1024)
-                                var total = 0
-                                while (true) {
-                                    val n = input.read(buf)
-                                    if (n <= 0) break
-                                    total += n
-                                    if (total > maxBlobBytes) {
-                                        throw IllegalStateException(AppI18n.t("vault.backup.err_size", "備份檔超過安全大小上限 (33 MB)"))
+                    try {
+                        ioExecutor.execute {
+                            val result = try {
+                                runCatching {
+                                    val maxBlobBytes = 33 * 1024 * 1024
+                                    val blob = activity.contentResolver.openInputStream(uri)?.use { input ->
+                                        val out = java.io.ByteArrayOutputStream()
+                                        val buf = ByteArray(16 * 1024)
+                                        var total = 0
+                                        while (true) {
+                                            val n = input.read(buf)
+                                            if (n <= 0) break
+                                            total += n
+                                            if (total > maxBlobBytes) {
+                                                throw IllegalStateException(AppI18n.t("vault.backup.err_size", "備份檔超過安全大小上限 (33 MB)"))
+                                            }
+                                            out.write(buf, 0, n)
+                                        }
+                                        out.toByteArray()
+                                    } ?: throw IllegalStateException(AppI18n.t("vault.backup.err_read", "無法讀取備份檔"))
+                                    val plain = NativeCrypto.decryptBackup(blob, pwBytes)
+                                        ?: throw IllegalStateException(AppI18n.t("vault.backup.err_wrong_pw", "密碼錯誤或檔案已損毀／遭竄改"))
+                                    val snap = try {
+                                        KeyboardWanderBackupCodec.decodeFromUtf8(plain)
+                                    } finally {
+                                        plain.fill(0)
+                                    } ?: throw IllegalStateException(AppI18n.t("vault.backup.err_bad_format", "備份格式不相容"))
+                                    val restored = KeyboardWanderBackupCodec.restoreToDevice(activity, snap, replaceExisting = false)
+                                    if (!restored) {
+                                        throw IllegalStateException(AppI18n.t("vault.backup.err_db_write", "加密個人資料庫寫入失敗（請確認裝置已解鎖）"))
                                     }
-                                    out.write(buf, 0, n)
+                                    AppI18n.tf(
+                                        "vault.backup.status_restored",
+                                        "還原成功（自造詞 {phrases} 筆 · 詞頻 {boosts} 筆 · 快捷片語 {shortcuts} 筆 · 釘選 {pins} 筆）",
+                                        "phrases" to snap.userPhrases.size,
+                                        "boosts" to snap.boosts.size,
+                                        "shortcuts" to snap.shortcuts.size,
+                                        "pins" to snap.pinnedClips.size,
+                                    )
                                 }
-                                out.toByteArray()
-                            } ?: throw IllegalStateException(AppI18n.t("vault.backup.err_read", "無法讀取備份檔"))
-                            val plain = NativeCrypto.decryptBackup(blob, pw)
-                                ?: throw IllegalStateException(AppI18n.t("vault.backup.err_wrong_pw", "密碼錯誤或檔案已損毀／遭竄改"))
-                            val snap = try {
-                                KeyboardWanderBackupCodec.decodeFromUtf8(plain)
                             } finally {
-                                plain.fill(0)
-                            } ?: throw IllegalStateException(AppI18n.t("vault.backup.err_bad_format", "備份格式不相容"))
-                            val restored = KeyboardWanderBackupCodec.restoreToDevice(activity, snap, replaceExisting = false)
-                            if (!restored) {
-                                throw IllegalStateException(AppI18n.t("vault.backup.err_db_write", "加密個人資料庫寫入失敗（請確認裝置已解鎖）"))
+                                pwBytes.fill(0)
                             }
-                            AppI18n.tf(
-                                "vault.backup.status_restored",
-                                "還原成功（自造詞 {phrases} 筆 · 詞頻 {boosts} 筆 · 快捷片語 {shortcuts} 筆 · 釘選 {pins} 筆）",
-                                "phrases" to snap.userPhrases.size,
-                                "boosts" to snap.boosts.size,
-                                "shortcuts" to snap.shortcuts.size,
-                                "pins" to snap.pinnedClips.size,
-                            )
-                        }
-                        activity.runOnUiThread {
-                            if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
-                            val msg = result.getOrElse { e ->
-                                AppI18n.tf("vault.backup.err_restore", "還原失敗：{msg}", "msg" to (e.message ?: ""))
-                            }
-                            backupStatusTv.text = msg
-                            SettingsFeedbackGuard.showToast(activity, msg, Toast.LENGTH_LONG)
-                            if (result.isSuccess) {
-                                refresh()
-                                onRestoredCallback()
+                            activity.runOnUiThread {
+                                if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                                val msg = result.getOrElse { e ->
+                                    AppI18n.tf("vault.backup.err_restore", "還原失敗：{msg}", "msg" to (e.message ?: ""))
+                                }
+                                backupStatusTv.text = msg
+                                SettingsFeedbackGuard.showToast(activity, msg, Toast.LENGTH_LONG)
+                                if (result.isSuccess) {
+                                    refresh()
+                                    onRestoredCallback()
+                                }
                             }
                         }
+                    } catch (e: java.util.concurrent.RejectedExecutionException) {
+                        pwBytes.fill(0)
+                        val msg = AppI18n.tf("vault.backup.err_restore", "還原失敗：{msg}", "msg" to (e.message ?: ""))
+                        backupStatusTv.text = msg
+                        SettingsFeedbackGuard.showToast(activity, msg, Toast.LENGTH_LONG)
                     }
                 }
                 .setNegativeButton(AppI18n.t("common.cancel", "取消"), null)

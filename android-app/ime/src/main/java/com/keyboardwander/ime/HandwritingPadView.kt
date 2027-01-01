@@ -11,6 +11,10 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -84,6 +88,7 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
     private val rightCol: LinearLayout
     private val compactPunctRow: LinearLayout
     private val compactPunctBtns = ArrayList<TextView>(7)
+    private val compactBsBtn: TextView
     private val bottomBar: LinearLayout
     private val missingModelBanner: TextView
     private val topRightBtn: TextView
@@ -276,7 +281,7 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
             compactPunctBtns.add(tv)
             compactPunctRow.addView(tv, LayoutParams(0, dp(38f), 1f).apply { marginEnd = dp(4f) })
         }
-        val compactBs = makeTile("⌫", 20f).apply {
+        compactBsBtn = makeTile("⌫", 20f).apply {
             contentDescription = AppI18n.t("hw.pad.backspace_cd", "退格")
             setOnClickListener { listener?.onBackspaceClick(hadStrokes = false) }
             setOnTouchListener { v, ev ->
@@ -303,8 +308,8 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
                 }
             }
         }
-        compactPunctBtns.add(compactBs)
-        compactPunctRow.addView(compactBs, LayoutParams(0, dp(38f), 1.35f))
+        compactPunctBtns.add(compactBsBtn)
+        compactPunctRow.addView(compactBsBtn, LayoutParams(0, dp(38f), 1.35f))
 
         bottomBar = LinearLayout(context).apply {
             orientation = HORIZONTAL
@@ -516,6 +521,7 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
         missingModelBanner.text = AppI18n.t("hw.pad.missing_model", "尚未下載離線繁體中文手寫模型 (~18 MB)\n點此立即前往設定頁下載（下載後永久離線）")
         kbBtn.text = AppI18n.t("hw.pad.keyboard", "鍵盤")
         bsBtn.contentDescription = AppI18n.t("hw.pad.backspace_cd", "退格")
+        compactBsBtn.contentDescription = AppI18n.t("hw.pad.backspace_cd", "退格")
         expandBtn.contentDescription = AppI18n.t("hw.pad.fullscreen_toggle_cd", "全螢幕書寫切換")
         setSimplifiedMode(simplifiedMode)
         updateRewriteButtonState(hasInk = inkCanvas.hasStrokes())
@@ -633,7 +639,7 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
             strokeWidth = 2f * density
         }
         private val overlayBadgePaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val overlayBadgeTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        private val overlayBadgeTextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             textAlign = Paint.Align.CENTER
             textSize = 11.5f * density
             typeface = Typeface.DEFAULT_BOLD
@@ -645,11 +651,24 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
             style = Paint.Style.STROKE
             pathEffect = DashPathEffect(floatArrayOf(6f * density, 6f * density), 0f)
         }
-        private val hintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        private val hintPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFF455D59.toInt()
             textAlign = Paint.Align.CENTER
             textSize = 13.5f * density
         }
+        private val hintLayoutPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFF455D59.toInt()
+            textSize = 12f * resources.displayMetrics.scaledDensity
+        }
+        private var cachedHintLayout: StaticLayout? = null
+        private var cachedHintText: String = ""
+        private var cachedHintWidth: Int = 0
+        private var cachedHintColor: Int = 0
+        private var cachedHintTextSize: Float = 0f
+        private var cachedOverlayBadgeRaw: String = ""
+        private var cachedOverlayBadgeWidth: Int = 0
+        private var cachedOverlayBadgeTextSize: Float = 0f
+        private var cachedOverlayBadgeDisplay: String = ""
         private val inkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFF0F766E.toInt()
             style = Paint.Style.STROKE
@@ -732,14 +751,48 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
                 val inset = 1.5f * density
                 canvas.drawRect(inset, inset, w - inset, stripTop - inset, overlayBorderPaint)
                 if (strokes.isEmpty()) {
-                    val label = overlayBadgeLabel
-                    val tw = overlayBadgeTextPaint.measureText(label) + 22f * density
+                    val baseSize = 11.5f * density
+                    val minSize = 10f * density
+                    val maxBadgeW = (w - 16f * density).coerceAtLeast(32f * density)
+                    val hPad = 22f * density
+                    overlayBadgeTextPaint.textSize = baseSize
+                    val rawTextW = overlayBadgeTextPaint.measureText(overlayBadgeLabel)
+                    var displayBadge = overlayBadgeLabel
+                    if (rawTextW + hPad > maxBadgeW) {
+                        val availTextW = (maxBadgeW - hPad).coerceAtLeast(12f * density)
+                        val scaledSize = (baseSize * (availTextW / rawTextW)).coerceAtLeast(minSize)
+                        overlayBadgeTextPaint.textSize = scaledSize
+                        if (overlayBadgeTextPaint.measureText(overlayBadgeLabel) > availTextW) {
+                            val availTextWInt = availTextW.toInt().coerceAtLeast(1)
+                            displayBadge = if (
+                                cachedOverlayBadgeRaw == overlayBadgeLabel &&
+                                cachedOverlayBadgeWidth == availTextWInt &&
+                                cachedOverlayBadgeTextSize == scaledSize
+                            ) {
+                                cachedOverlayBadgeDisplay
+                            } else {
+                                TextUtils.ellipsize(
+                                    overlayBadgeLabel,
+                                    overlayBadgeTextPaint,
+                                    availTextW,
+                                    TextUtils.TruncateAt.END,
+                                ).toString().also {
+                                    cachedOverlayBadgeRaw = overlayBadgeLabel
+                                    cachedOverlayBadgeWidth = availTextWInt
+                                    cachedOverlayBadgeTextSize = scaledSize
+                                    cachedOverlayBadgeDisplay = it
+                                }
+                            }
+                        }
+                    }
+                    val tw = (overlayBadgeTextPaint.measureText(displayBadge) + hPad).coerceAtMost(maxBadgeW)
                     val th = 26f * density
                     val top = (stripTop - th - 10f * density).coerceAtLeast(10f * density)
                     overlayBadgeRect.set((w - tw) * 0.5f, top, (w + tw) * 0.5f, top + th)
                     canvas.drawRoundRect(overlayBadgeRect, 13f * density, 13f * density, overlayBadgePaint)
                     val ty = overlayBadgeRect.centerY() - (overlayBadgeTextPaint.descent() + overlayBadgeTextPaint.ascent()) * 0.5f
-                    canvas.drawText(label, overlayBadgeRect.centerX(), ty, overlayBadgeTextPaint)
+                    canvas.drawText(displayBadge, overlayBadgeRect.centerX(), ty, overlayBadgeTextPaint)
+                    overlayBadgeTextPaint.textSize = baseSize
                     return
                 }
             } else {
@@ -748,8 +801,51 @@ class HandwritingPadView(context: Context) : LinearLayout(context) {
                 canvas.drawLine(w * 0.5f, 12f * density, w * 0.5f, h - 12f * density, guidePaint)
 
                 if (strokes.isEmpty()) {
-                    val ty = h * 0.5f - (hintPaint.descent() + hintPaint.ascent()) * 0.5f
-                    canvas.drawText(hintText, w * 0.5f, ty, hintPaint)
+                    val baseSize = 13.5f * density
+                    val minSize = 12f * resources.displayMetrics.scaledDensity
+                    val maxW = (w - 24f * density).coerceAtLeast(40f * density)
+                    hintPaint.textSize = baseSize
+                    val rawW = hintPaint.measureText(hintText)
+                    if (rawW <= maxW) {
+                        val ty = h * 0.5f - (hintPaint.descent() + hintPaint.ascent()) * 0.5f
+                        canvas.drawText(hintText, w * 0.5f, ty, hintPaint)
+                    } else {
+                        val scaled = (baseSize * (maxW / rawW)).coerceAtLeast(minSize)
+                        hintPaint.textSize = scaled
+                        if (hintPaint.measureText(hintText) <= maxW) {
+                            val ty = h * 0.5f - (hintPaint.descent() + hintPaint.ascent()) * 0.5f
+                            canvas.drawText(hintText, w * 0.5f, ty, hintPaint)
+                        } else {
+                            val maxWInt = maxW.toInt().coerceAtLeast(1)
+                            val layout = cachedHintLayout?.takeIf {
+                                cachedHintText == hintText &&
+                                    cachedHintWidth == maxWInt &&
+                                    cachedHintColor == hintPaint.color &&
+                                    cachedHintTextSize == minSize
+                            } ?: run {
+                                hintLayoutPaint.color = hintPaint.color
+                                hintLayoutPaint.textSize = minSize
+                                StaticLayout.Builder.obtain(hintText, 0, hintText.length, hintLayoutPaint, maxWInt)
+                                    .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                                    .setMaxLines(3)
+                                    .setEllipsize(TextUtils.TruncateAt.END)
+                                    .setIncludePad(false)
+                                    .build()
+                                    .also {
+                                        cachedHintLayout = it
+                                        cachedHintText = hintText
+                                        cachedHintWidth = maxWInt
+                                        cachedHintColor = hintPaint.color
+                                        cachedHintTextSize = minSize
+                                    }
+                            }
+                            canvas.save()
+                            canvas.translate(12f * density, (h - layout.height) * 0.5f)
+                            layout.draw(canvas)
+                            canvas.restore()
+                        }
+                    }
+                    hintPaint.textSize = baseSize
                     return
                 }
             }

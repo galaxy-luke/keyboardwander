@@ -277,6 +277,8 @@ fk_status_t fk_ed25519_sign(const uint8_t* msg, size_t msg_len, const uint8_t sk
 #endif
 }
 
+// FROZEN domain-separation context string for ML-DSA-65 signing/verification.
+// NEVER rename or modify this value: changing it invalidates every historical manifest signature!
 static constexpr uint8_t kMlDsaContext[] = {'F', 'o', 'n', 'g', 'K', 'e', 'y', '-', 'v', '1'};
 
 fk_status_t fk_mldsa65_keypair(uint8_t pk[FK_MLDSA65_PK_BYTES], uint8_t sk[FK_MLDSA65_SK_BYTES]) {

@@ -2,7 +2,7 @@ package com.keyboardwander.ipc;
 
 import com.keyboardwander.ipc.IVoiceCallback;
 
-// Protocol v4 IPC contract between :ime (air-gapped) and :offline_ai (isolated process).
+// Protocol v5 IPC contract between :ime (air-gapped) and :offline_ai (isolated process).
 // See VoiceContract.kt for canonical state, error, phase, and protocol constants.
 interface IVoiceService {
     int getProtocolVersion();
@@ -11,15 +11,16 @@ interface IVoiceService {
     oneway void prewarm(int engineMode, int vadThresholdX100);
 
     // Starts a continuous voice session (offline PCM + Silero VAD, or opt-in Google System SpeechRecognizer).
-    // engineMode: 1 = ZIPFORMER_CTC (Apache-2.0, Mid/default), 3 = FIRERED_CTC (Apache-2.0, High), 4 = GOOGLE_SYSTEM (opt-in)
+    // engineMode: 1 = X-ASR (Apache-2.0, Mid/default), 3 = Qwen3-ASR (Apache-2.0, Flagship), 4 = GOOGLE_SYSTEM (opt-in)
     // silenceTimeoutSec: auto-close after N continuous seconds with zero human speech (default 8)
-    // vadThresholdX100: 40 (relaxed) / 55 (standard) / 70 (strong noise filter)
+    // vadThresholdX100: 35 (relaxed) / 45 (standard) / 62 (strong noise filter)
     boolean startSession(
         long sessionNonce,
         int engineMode,
         boolean convertToTaiwanTrad,
         int silenceTimeoutSec,
         int vadThresholdX100,
+        String speechLocale,
         IVoiceCallback callback
     );
 

@@ -3,7 +3,11 @@ package com.keyboardwander.ime
 import android.content.Context
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.text.SpannableString
+import android.text.Spanned
 import android.text.TextUtils
+import android.text.style.BackgroundColorSpan
+import android.text.style.StrikethroughSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -232,11 +236,26 @@ class TranslateBarView(context: Context) : LinearLayout(context) {
         }
     }
 
-    fun setSourceDisplay(committed: String, composing: String, translating: Boolean = false) {
+    fun setSourceDisplay(
+        committed: String,
+        composing: String,
+        translating: Boolean = false,
+        deletePreviewChars: Int = 0,
+    ) {
         val full = committed + composing
         if (full.isEmpty()) {
             sourceTextView.text = ""
             clearBtn.visibility = View.GONE
+        } else if (deletePreviewChars > 0 && committed.isNotEmpty()) {
+            val delLen = deletePreviewChars.coerceAtMost(committed.length)
+            val start = committed.length - delLen
+            val end = committed.length
+            val display = if (translating) "$full …" else full
+            sourceTextView.text = SpannableString(display).apply {
+                setSpan(StrikethroughSpan(), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(BackgroundColorSpan(0x44EF4444), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            clearBtn.visibility = View.VISIBLE
         } else {
             sourceTextView.text = if (translating) "$full …" else full
             clearBtn.visibility = View.VISIBLE
