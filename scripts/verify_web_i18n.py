@@ -69,6 +69,7 @@ ALLOWED_NON_CJK_DEMO_KEYS = {
     "index.features.dict_desc",
     "index.guide.q_half_tone_desc",
     "index.guide.q_ml_desc",
+    "index.guide.q_lang_bar_path",
     "index.guide.q_auto_learn_desc",
     "index.guide.q_punct_desc",
     "index.guide.q_lang_bar_desc",
