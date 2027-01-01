@@ -279,7 +279,7 @@ class ErgonomicsAndGesturesSection(
             },
         )
         val liveResizeTip = TextView(context).apply {
-            text = AppI18n.t("ergo.live_resize_tip", "點擊立即叫出真實鍵盤，直接拖拉上下左右拉桿與中央移動鍵即時調整高度與位置。")
+            text = AppI18n.t("ergo.live_resize_tip", "點擊立即叫出真實鍵盤，直接拖拉上下左右拖柄與中央移動鍵即時調整高度與位置。")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setPadding(dp(2f), 0, dp(2f), dp(8f))
         }
@@ -447,7 +447,7 @@ class ErgonomicsAndGesturesSection(
         addBoundSwitch(
             parent = parent,
             title = AppI18n.t("ergo.tb_force.title", "強制顯示頂部工具列（左右游標鍵與快速設定）"),
-            subtitle = AppI18n.t("ergo.tb_force.sub", "關閉可隱藏上方橫條省空間（長壓 中/En 切繁簡、長壓 123 撥快選、下滑逗號開語音、長壓逗號開標點盤、長壓句號開手寫）；開啟時若無語音按鈕將自動加寬左右游標鍵"),
+            subtitle = AppI18n.t("ergo.tb_force.sub", "關閉可隱藏上方橫條省空間（長按 中/En 切繁簡、長按 123 撥快選、下滑逗號開語音、長按逗號開標點盤、長按句號開手寫）；開啟時若無語音按鈕將自動加寬左右游標鍵"),
             anchorTag = "強制顯示頂部工具列",
             selector = { it.showTopToolbar },
             mutator = { cur, on -> cur.copy(showTopToolbar = on) },
@@ -937,7 +937,7 @@ class ErgonomicsAndGesturesSection(
         addBoundSwitch(
             parent = parent,
             title = AppI18n.t("gest.sound.title", "按鍵音效"),
-            subtitle = AppI18n.t("gest.sound.sub", "支援系統原生音與零版權機械軸合成音，遵循手機靜音模式且語音收音時自動靜音"),
+            subtitle = AppI18n.t("gest.sound.sub", "支援系統原生音與免版稅機械軸合成音，遵循手機靜音模式且語音收音時自動靜音"),
             anchorTag = "按鍵音效",
             selector = { it.keySoundEnabled },
             mutator = { cur, on -> cur.copy(keySoundEnabled = on) },

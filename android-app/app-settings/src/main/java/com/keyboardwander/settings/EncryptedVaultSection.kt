@@ -328,7 +328,7 @@ class EncryptedVaultSection(
         val autoLearnDescTv = TextView(activity).apply {
             text = AppI18n.t(
                 "vault.autolearn.desc",
-                "打字重複輸入滿 3 次自動收錄至「自動」詞庫；語音上屏後 12 秒內退格改打並重複 2 次自動學會糾錯規則（可於「離線 AI 模型 → 口說標點與自訂替換」管理）。全程僅存於本機 SQLCipher 加密庫（密碼／裝甲／隱身態一律凍結）。",
+                "打字重複輸入滿 3 次自動收錄至「自動」詞庫；語音上屏後 12 秒內退格改打並重複 2 次自動學會糾錯規則（可於「離線 AI 模型 → 語音口說標點與自訂關聯」管理）。全程僅存於本機 SQLCipher 加密庫（密碼／裝甲／隱身態一律凍結）。",
             )
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setLineSpacing(dp(2f).toFloat(), 1f)

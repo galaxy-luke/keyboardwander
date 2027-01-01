@@ -632,7 +632,7 @@ class AdvancedSettingsSection(
             id = "ergonomics",
             icon = SettingsIcon.SLIDERS,
             title = AppI18n.t("adv.cat.ergonomics.title", "中文輸入法、鍵盤尺寸與手感"),
-            subtitle = AppI18n.t("adv.cat.ergonomics.sub", "大千注音 / 九宮格 / 筆畫 / 全拼 / 雙拼 · 高度、邊距與長輩大字"),
+            subtitle = AppI18n.t("adv.cat.ergonomics.sub", "大千 / 倚天26 / 許氏26 / 九宮格 / 筆畫 / 全拼 / 雙拼 · 高度、邊距與長輩大字"),
             defaultExpanded = true,
         ) { body ->
             ergonomicsAndGesturesSection.buildErgonomicsInto(body)
@@ -703,7 +703,7 @@ class AdvancedSettingsSection(
             id = "offline_ai",
             icon = SettingsIcon.MIC,
             title = AppI18n.t("adv.cat.offline_ai.title", "本機離線 AI 模型（語音 ＆ 手寫 ＆ 翻譯）"),
-            subtitle = AppI18n.t("adv.cat.offline_ai.sub", "離線語音（串流 / 極速 / 標點 / 旗艦）· 10 色波紋 · 手寫 · 10 國翻譯"),
+            subtitle = AppI18n.t("adv.cat.offline_ai.sub", "離線語音（X-ASR 中英 / Qwen3-ASR 旗艦）· 10 色波紋 · 手寫 · 10 國翻譯"),
             defaultExpanded = false,
         ) { body ->
             offlineAiModelsSection.buildInto(body)

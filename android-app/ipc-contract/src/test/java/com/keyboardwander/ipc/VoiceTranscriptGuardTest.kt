@@ -153,7 +153,7 @@ class VoiceTranscriptGuardTest {
             stage = "commit",
         )
         assertEquals("OOM", oomFireRed.code)
-        assertEquals("旗艦記憶體不足，請切極速", oomFireRed.userMessage)
+        assertEquals("旗艦記憶體不足，請切中階 X-ASR", oomFireRed.userMessage)
         assertTrue(oomFireRed.shouldReleaseRecognizer)
         assertFalse(oomFireRed.diagSummary.contains("/data/user"))
         assertFalse(oomFireRed.diagSummary.contains("測試"))

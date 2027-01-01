@@ -161,7 +161,7 @@ class OfflineAiModelsSection(
         hwStatusPill = addModelStatusRow(
             parent = parent,
             title = AppI18n.t("ai.hw.row_title", "繁體草書離線手寫模型 (~18 MB)"),
-            subtitle = AppI18n.t("ai.hw.row_sub", "zh-Hant-TW · 長壓句號啟用（點擊下載／管理）"),
+            subtitle = AppI18n.t("ai.hw.row_sub", "zh-Hant-TW · 長按句號啟用（點擊下載／管理）"),
         ) { handleHandwritingPackAction() }
 
         voiceDownloadStatusTv = TextView(activity).apply {
@@ -429,7 +429,7 @@ class OfflineAiModelsSection(
             context = activity,
             parent = parent,
             title = AppI18n.t("ai.hw.adaptive_title", "自動適應個人寫字停筆速度"),
-            subtitle = AppI18n.t("ai.hw.adaptive_sub", "依實際筆劃間隔平滑微調自動上字節奏"),
+            subtitle = AppI18n.t("ai.hw.adaptive_sub", "依實際筆畫間隔平滑微調自動上字節奏"),
             initial = currentPrefs.handwritingAdaptiveSpeed,
             themeAppliers = themeAppliers,
         ) { on -> onMutatePrefs { it.copy(handwritingAdaptiveSpeed = on) } }

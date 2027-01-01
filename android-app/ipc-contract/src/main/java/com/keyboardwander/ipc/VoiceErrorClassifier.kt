@@ -87,7 +87,7 @@ object VoiceErrorClassifier {
             isOom -> {
                 code = "OOM"
                 userMsg = if (engineMode == KeyboardWanderPrefs.VOICE_FIRERED_CTC) {
-                    AppI18n.t("voice.err.oom_flagship", "旗艦記憶體不足，請切極速")
+                    AppI18n.t("voice.err.oom_flagship", "旗艦記憶體不足，請切中階 X-ASR")
                 } else {
                     AppI18n.t("voice.err.oom", "記憶體不足，請重試 [OOM]")
                 }

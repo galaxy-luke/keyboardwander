@@ -57,18 +57,22 @@ ALLOWED_NON_CJK_DEMO_KEYS = {
     "ext.cap.zh_tw",
     "ext.cap.zh_cn",
     "tx.name.zh",
+    "tx.name.ja",
     "tx.short.zh",
     "app.wordmark",
     "official.desc",
+    "gest.opencc.sub",
+    "guide.c4.desc",
+    "ergo.repair.desc_bal",
+    "modecard.py_full.desc",
 }
 
 
 def unescape_kt(raw: str) -> str:
-    return (
-        raw.replace("\\n", "\n")
-        .replace("\\t", "\t")
-        .replace('\\"', '"')
-        .replace("\\\\", "\\")
+    return re.sub(
+        r'\\([nt"\\])',
+        lambda m: {"n": "\n", "t": "\t", '"': '"', "\\": "\\"}[m.group(1)],
+        raw,
     )
 
 
@@ -492,10 +496,15 @@ def main() -> int:
     errors: list[str] = list(conflicts)
     errors.extend(run_strict_source_audits())
 
-    # Ensure zero dev leaks in extracted public zh-tw source keys
+    # Ensure zero dev leaks or stale 4-model voice copy in extracted public zh-tw source keys
+    stale_zh_re = re.compile(r"串流 / 極速|請切極速|请切极速|4\s*色膠囊|4\s*色胶囊")
     for k, v in extracted.items():
         if FORBIDDEN_LEAK_RE.search(k) or FORBIDDEN_LEAK_RE.search(v):
             errors.append(f"[zh-tw] [dev-leak] key={k!r} val={v[:40]!r}")
+        if stale_zh_re.search(v):
+            errors.append(f"[zh-tw] [stale-copy] key={k!r} val={v[:40]!r}")
+        if "\\\n" in v:
+            errors.append(f"[zh-tw] [escape-guard] double-escaped backslash+newline in '{k}'")
 
     if args.extract_ref:
         out_path = pathlib.Path(args.extract_ref)
@@ -519,6 +528,8 @@ def main() -> int:
         raw = lp.read_text(encoding="utf-8")
         for m in FORBIDDEN_LEAK_RE.finditer(raw):
             errors.append(f"[{slug}] [dev-leak] matched {m.group(0)!r}")
+        if slug == "zh-cn" and "零隐私" in raw:
+            errors.append("[zh-cn] [semantic-guard] contains inverted term '零隐私' (use '零个人数据'/'零个人信息')")
         try:
             data = json.loads(raw)
         except Exception as exc:
@@ -539,6 +550,8 @@ def main() -> int:
             if not isinstance(val, str) or not val.strip():
                 errors.append(f"[{slug}] empty or non-string value for '{k}'")
                 continue
+            if "\\\n" in val:
+                errors.append(f"[{slug}] [escape-guard] double-escaped backslash+newline in '{k}'")
             zh_ph = sorted(PLACEHOLDER_RE.findall(extracted[k]))
             val_ph = sorted(PLACEHOLDER_RE.findall(val))
             if zh_ph != val_ph:

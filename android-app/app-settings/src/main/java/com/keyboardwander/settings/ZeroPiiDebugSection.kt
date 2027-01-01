@@ -412,7 +412,7 @@ class ZeroPiiDebugSection(
 
     private fun runManifestCheck() {
         if (!busy.compareAndSet(false, true)) return
-        statusTv.text = AppI18n.t("debug.status_checking", "正在透過 HTTPS 檢查官方簽章清單與聲明式熱修…")
+        statusTv.text = AppI18n.t("debug.status_checking", "正在透過 HTTPS 檢查官方簽章清單與宣告式熱修…")
         runCatching {
             auditExecutor.execute {
                 try {
@@ -421,7 +421,7 @@ class ZeroPiiDebugSection(
                         if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                         val sb = StringBuilder(res.message)
                         if (res.signatureVerified && res.hotfix != null) {
-                            sb.append('\n').append(AppI18n.tf("debug.hotfix_id", "聲明式熱修 ID：{id}", "id" to res.hotfix.hotfixId))
+                            sb.append('\n').append(AppI18n.tf("debug.hotfix_id", "宣告式熱修 ID：{id}", "id" to res.hotfix.hotfixId))
                             if (res.hotfix.androidLatestVersion.isNotEmpty()) {
                                 sb.append(" · ").append(AppI18n.tf("debug.latest_ver", "最新版本：{ver}", "ver" to res.hotfix.androidLatestVersion))
                             }

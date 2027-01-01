@@ -527,7 +527,7 @@ class SupportAndSponsorSection(
                                 .setMessage(
                                     AppI18n.t("sponsor.thanks_body", "您的一次性小額贊助已透過 Google Play 安全完成，絕無任何自動續訂或額外扣款。\n\n您的鼓勵是我們持續維護台灣注音、離線語音與抗量子隱私鍵盤的最大動力！"),
                                 )
-                                .setPositiveButton(AppI18n.t("sponsor.thanks_ok", "不客氣"), null)
+                                .setPositiveButton(AppI18n.t("sponsor.thanks_ok", "關閉"), null)
                                 .create()
                         }
                     }

@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2026123105,
-  "published_at": "2026-12-31T10:35:00Z",
+  "manifest_version": 2027010101,
+  "published_at": "2027-01-01T06:35:00Z",
   "app_release": {
-    "android_latest": "1.5.85",
+    "android_latest": "1.5.86",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -11,11 +11,11 @@
   },
   "announcements": [
     {
-      "id": "ann-2026-12-31-v1585",
+      "id": "ann-2027-01-01-v1586",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.85：修復設定頁「帶我去」誤彈半透明預覽鍵盤與滑桿防誤觸",
-      "body_zh_hant": "修復於設定頁使用「帶我去」或捲動進階選項時，滑桿捲動取消誤觸開啟半透明預覽鍵盤之問題；關閉預覽時自動隱藏透明度滑桿、切換分頁或開啟「帶我去」自動收合預覽，並於預覽右上角新增一鍵關閉按鈕。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.86：全 App 19 語系語義稽核與翻譯修正",
+      "body_zh_hant": "完成 19 國介面 1,986 鍵語義稽核與修補：修正口說標點提示換行錯誤、簡中「零个人数据」用詞、多國觸控補償與隱私邊界誤譯、過期語音模型說明、主題與按鈕命名一致性，並強化 i18n 防回歸驗證。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }

@@ -172,7 +172,7 @@ class BasicSettingsSection(
     private lateinit var hwRowLabel: TextView
     private lateinit var hwPill: TextView
     private lateinit var hwProgressBar: ProgressBar
-    private var hwSubText: String = AppI18n.t("basic.hw.sub_default", "長壓句號 . 開啟 · 支援鍵盤疊寫與生僻字讀音反查")
+    private var hwSubText: String = AppI18n.t("basic.hw.sub_default", "長按句號 . 開啟 · 支援鍵盤疊寫與生僻字讀音反查")
 
     // Card 6: Basic 4-Language Translation
     private lateinit var card6View: LinearLayout
@@ -1525,7 +1525,7 @@ class BasicSettingsSection(
             when {
                 hw == null -> onStartHandwritingDownload()
                 hw.inFlight -> SettingsFeedbackGuard.showToast(activity, AppI18n.t("basic.hw.toast_dl", "離線手寫模型下載中，請稍候…"), Toast.LENGTH_SHORT)
-                hw.modelDownloaded -> SettingsFeedbackGuard.showToast(activity, AppI18n.t("basic.hw.toast_ready", "繁體草書離線手寫包已就緒，長壓句號 . 即可開啟"), Toast.LENGTH_SHORT)
+                hw.modelDownloaded -> SettingsFeedbackGuard.showToast(activity, AppI18n.t("basic.hw.toast_ready", "繁體草書離線手寫包已就緒，長按句號 . 即可開啟"), Toast.LENGTH_SHORT)
                 else -> onStartHandwritingDownload()
             }
         }
@@ -1772,10 +1772,10 @@ class BasicSettingsSection(
         // Handwriting row
         val hw = dl?.handwriting
         hwSubText = when {
-            hw?.inFlight == true -> AppI18n.t("basic.hw.sub_dl", "長壓句號 . 開啟 · 正在下載離線草書模型 (~18 MB)…")
-            hw?.modelDownloaded == true -> AppI18n.t("basic.hw.sub_ok", "長壓句號 . 開啟 · 已就緒，飛航模式也能離線手寫")
-            !hw?.lastError.isNullOrEmpty() -> AppI18n.tf("basic.hw.sub_err", "長壓句號 . 開啟 · 下載失敗：{err}", "err" to hw?.lastError.orEmpty())
-            else -> AppI18n.t("basic.hw.sub_default", "長壓句號 . 開啟 · 支援鍵盤疊寫與生僻字讀音反查")
+            hw?.inFlight == true -> AppI18n.t("basic.hw.sub_dl", "長按句號 . 開啟 · 正在下載離線草書模型 (~18 MB)…")
+            hw?.modelDownloaded == true -> AppI18n.t("basic.hw.sub_ok", "長按句號 . 開啟 · 已就緒，飛航模式也能離線手寫")
+            !hw?.lastError.isNullOrEmpty() -> AppI18n.tf("basic.hw.sub_err", "長按句號 . 開啟 · 下載失敗：{err}", "err" to hw?.lastError.orEmpty())
+            else -> AppI18n.t("basic.hw.sub_default", "長按句號 . 開啟 · 支援鍵盤疊寫與生僻字讀音反查")
         }
         formatTitleSubtitle(hwRowLabel, AppI18n.t("basic.hw.title", "繁體草書離線手寫包 (~18 MB)"), hwSubText, p)
         hwProgressBar.visibility = if (hw?.inFlight == true) View.VISIBLE else View.GONE
@@ -1878,7 +1878,7 @@ class BasicSettingsSection(
     // -------------------------------------------------------------------------
     private fun buildCard6TranslateFourLangs(parent: LinearLayout) {
         card6View = makeCard()
-        card6View.addView(makeCardHeaderRow(AppI18n.t("basic.c6.title", "離線翻譯包（中・英・日・韓）")))
+        card6View.addView(makeCardHeaderRow(AppI18n.t("basic.c6.title", "離線翻譯包（10 國語言互譯）")))
 
         val descTv = TextView(activity).apply {
             text = AppI18n.t("basic.c6.desc", "下載後可在鍵盤工具列即時雙向翻譯，飛航模式也能使用，文字絕不上傳。")

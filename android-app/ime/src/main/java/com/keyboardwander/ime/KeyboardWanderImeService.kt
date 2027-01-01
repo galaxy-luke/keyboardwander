@@ -1465,7 +1465,7 @@ class KeyboardWanderImeService : InputMethodService() {
                         topToolbar.showStatus(
                             AppI18n.tf(
                                 "kb.status.clear_all_countdown",
-                                "長壓刪除 {sec} 秒後詢問全文清空",
+                                "長按刪除 {sec} 秒後詢問全文清空",
                                 "sec" to secondsRemaining,
                             ),
                         )

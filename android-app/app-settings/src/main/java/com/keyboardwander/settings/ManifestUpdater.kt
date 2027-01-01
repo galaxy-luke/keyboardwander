@@ -267,7 +267,7 @@ object ManifestUpdater {
                     manifestVersion = 0L,
                     announcements = emptyList(),
                     hotfix = null,
-                    message = AppI18n.tf("manifest.err_http", "目前尚無已發佈的遠端清單（HTTP {code}），本機功能 100% 離線正常運作。", "code" to code),
+                    message = AppI18n.tf("manifest.err_http", "目前尚無已發布的遠端清單（HTTP {code}），本機功能 100% 離線正常運作。", "code" to code),
                 )
             }
             val body = readBoundedBody(conn)
