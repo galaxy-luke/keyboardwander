@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2027010205,
-  "published_at": "2027-01-02T09:05:00Z",
+  "manifest_version": 2027010206,
+  "published_at": "2027-01-02T10:35:00Z",
   "app_release": {
-    "android_latest": "1.5.92",
+    "android_latest": "1.5.93",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -11,11 +11,11 @@
   },
   "announcements": [
     {
-      "id": "ann-2027-01-02-v1592",
+      "id": "ann-2027-01-02-v1593",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.92：按鍵預設間隙調整為左右 5 dp／上下 6 dp",
-      "body_zh_hant": "預設按鍵左右間隙調整為 5 dp、上下列距調整為 6 dp，讓視覺與 8 方向智慧邊界感應更寬裕（舊預設 3/5 dp 自動遷移，自訂間隙完整保留，設定頁可隨時調整）。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.93：語音與翻譯模型支援自動依序排隊下載",
+      "body_zh_hant": "下載模型期間不再停用其他下載按鈕！現在可一次連點多個語音包（含 X-ASR、Qwen3-ASR 與 12 個 TinyASR 語言包）或離線翻譯語言，系統將自動依序下載；點擊「排隊中 #N」可隨時單獨移出佇列。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }

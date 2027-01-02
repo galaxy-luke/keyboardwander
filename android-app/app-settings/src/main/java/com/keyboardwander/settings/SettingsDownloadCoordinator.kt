@@ -735,25 +735,34 @@ class DownloadStateMachine(
 
     fun startTranslateBatchDownload(langCodes: List<String>): Boolean {
         val needed: List<String>
+        val appendOnly: Boolean
         synchronized(lock) {
             val tx = state.translate
-            if (!tx.modelsLoaded || tx.isDownloading) {
+            if (!tx.modelsLoaded) {
                 return false
             }
+            appendOnly = tx.isDownloading
             needed = langCodes
                 .distinct()
-                .filter { TranslateLanguageCatalog.isValidCode(it) && it !in tx.downloadedLangs }
+                .filter {
+                    TranslateLanguageCatalog.isValidCode(it) &&
+                        it !in tx.downloadedLangs &&
+                        it != tx.activeLangCode &&
+                        it !in tx.pendingQueue
+                }
         }
 
         if (needed.isEmpty()) {
-            updateState { cur ->
-                cur.copy(
-                    translate = cur.translate.copy(
-                        failedLangCode = null,
-                        failedBatchRemaining = emptyList(),
-                        lastError = null,
-                    ),
-                )
+            if (!appendOnly) {
+                updateState { cur ->
+                    cur.copy(
+                        translate = cur.translate.copy(
+                            failedLangCode = null,
+                            failedBatchRemaining = emptyList(),
+                            lastError = null,
+                        ),
+                    )
+                }
             }
             return false
         }
@@ -776,6 +785,28 @@ class DownloadStateMachine(
                 )
             }
             return false
+        }
+
+        if (appendOnly) {
+            var appended = false
+            updateState { cur ->
+                val tx = cur.translate
+                val fresh = needed.filter {
+                    it !in tx.downloadedLangs && it != tx.activeLangCode && it !in tx.pendingQueue
+                }
+                if (fresh.isEmpty()) {
+                    cur
+                } else {
+                    appended = true
+                    cur.copy(
+                        translate = tx.copy(
+                            pendingQueue = tx.pendingQueue + fresh,
+                            lastError = null,
+                        ),
+                    )
+                }
+            }
+            return appended
         }
 
         val first = needed.first()
@@ -802,6 +833,24 @@ class DownloadStateMachine(
             return false
         }
         return true
+    }
+
+    fun removeQueuedTranslateLanguage(langCode: String): Boolean {
+        var removed = false
+        updateState { cur ->
+            val tx = cur.translate
+            if (langCode !in tx.pendingQueue) {
+                cur
+            } else {
+                removed = true
+                cur.copy(
+                    translate = tx.copy(
+                        pendingQueue = tx.pendingQueue.filter { it != langCode },
+                    ),
+                )
+            }
+        }
+        return removed
     }
 
     fun deleteTranslateLanguage(langCode: String): Boolean {
@@ -1530,6 +1579,9 @@ class SettingsDownloadCoordinator(
 
     fun startTranslateBatchDownload(langCodes: List<String>): Boolean =
         machine.startTranslateBatchDownload(langCodes)
+
+    fun removeQueuedTranslateLanguage(langCode: String): Boolean =
+        machine.removeQueuedTranslateLanguage(langCode)
 
     fun startSingleTranslateDownload(langCode: String): Boolean =
         machine.startSingleTranslateDownload(langCode)

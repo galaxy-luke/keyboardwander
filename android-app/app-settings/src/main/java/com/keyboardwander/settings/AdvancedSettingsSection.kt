@@ -1051,6 +1051,10 @@ class AdvancedSettingsSection(
         zeroPiiSection?.refreshPerfMetricsIfEnabled()
     }
 
+    fun refreshVoiceQueueUi() {
+        offlineAiModelsSection.refreshVoiceQueueUi()
+    }
+
     fun onDestroy() {
         offlineAiModelsSection.onDestroy()
         zeroPiiSection?.shutdown()

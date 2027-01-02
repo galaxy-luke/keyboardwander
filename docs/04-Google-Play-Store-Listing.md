@@ -68,9 +68,9 @@
   > • **金融／密碼框自動裝甲**：進入密碼框、銀行、行動支付、加密錢包與密碼管家 App 自動凍結學詞、隱藏個人自造詞與剪貼紀錄。
   > • **AES-256 本地加密 ＆ 零帳號換機備份**：使用 SQLCipher + 硬體 KeyStore（StrongBox / TEE）加密；匯出 `.keyboardwanderbak` 採 Argon2id + XChaCha20-Poly1305 端對端加密。
   > • **抗量子雙簽章核驗**：離線套件皆經 512-bit BLAKE3 / SHA-512 雜湊與 Ed25519 ＋ NIST FIPS 204 ML-DSA-65 抗量子雙簽章驗證。
-- **What's New（`v1.5.92`，500 字內）**：
-  > • 按鍵預設間隙調整為左右 5 dp、上下 6 dp（舊預設 3/5 dp 自動遷移，自訂間隙完整保留，設定頁可隨時調整）。
-  > • 同步涵蓋近期更新：鍵盤內一屏四階語音切換、設定頁四階卡片化與 TinyASR 12 國語言包可收合分組、八向十字快捷新預設，以及 3 步啟用完自動跳新手引導。
+- **What's New（`v1.5.93`，500 字內）**：
+  > • 設定頁支援「自動依序排隊下載」：下載中不再鎖住其他未安裝的語音包或翻譯語言按鈕，可連點多個模型自動依序完成。
+  > • 統一語音佇列涵蓋 X-ASR、Qwen3-ASR 與 12 個 TinyASR 語言包（離線翻譯 10 語亦同步支援）；點「排隊中 #N」可隨時單獨移出佇列。
 
 ---
 
@@ -96,9 +96,9 @@
   > • **SQLCipher AES-256 个人词典**：支持上限 10,000 条自造词与纯文本外部词库导入（`kw-dict-v1` CSV/TSV/JSON、Rime、Gboard ZIP、Apple plist），硬件 StrongBox / TEE 密钥保护。
   > • **零账号加密备份**：导出 `.keyboardwanderbak` 采用 Argon2id + XChaCha20-Poly1305 端到端加密。
   > • **密码／银行自动装甲与抗量子校验**：输入密码与支付应用自动冻结学习；离线包经 BLAKE3-512 / SHA-512 与 Ed25519 + NIST FIPS 204 ML-DSA-65 双重验签。
-- **What's New（`v1.5.92`，500 字内）**：
-  > • 按键默认间隙调整为左右 5 dp、上下 6 dp（旧默认 3/5 dp 自动迁移，自定义间隙完整保留，设置页可随时调整）。
-  > • 同步涵盖近期更新：键盘内一屏四阶语音切换、设置页四阶卡片化与 TinyASR 12 国语言包可折叠分组、八向十字快捷新默认，以及 3 步启用完自动弹出新手引导。
+- **What's New（`v1.5.93`，500 字内）**：
+  > • 设置页支持“自动依次排队下载”：下载中不再锁住其他未安装的语音包或翻译语言按钮，可连点多个模型自动依次完成。
+  > • 统一语音队列涵盖 X-ASR、Qwen3-ASR 与 12 个 TinyASR 语言包（离线翻译 10 语同步支持）；点“排队中 #N”可随时单独移出队列。
 
 ---
 
@@ -124,9 +124,9 @@
   > • **Air-Gapped `:ime` Process**: Verified at build time with Direct Boot (`BFU`) read-only safety before first unlock.
   > • **SQLCipher AES-256 Dictionary**: Up to 10,000 custom words plus plaintext `kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, and Apple plist import. Backups export as `.keyboardwanderbak` (Argon2id + XChaCha20-Poly1305).
   > • **Auto-Armor & Post-Quantum Signatures**: Freezes learning on password, banking, wallet, and password-manager apps. Downloadable packs verify BLAKE3-512 / SHA-512 plus hybrid **Ed25519 + NIST FIPS 204 ML-DSA-65** signatures.
-- **What's New (`v1.5.92`, <= 500 chars)**:
-  > • Default key spacing updated to 5 dp horizontal / 6 dp vertical (untouched 3/5 dp defaults migrate automatically; custom values stay preserved and editable in Settings).
-  > • Includes recent improvements: 1-screen 4-tier voice switcher, 4-card voice settings with collapsible grouped TinyASR packs, updated 8-way cross-flick defaults, and onboarding auto-prompt after all 3 setup steps.
+- **What's New (`v1.5.93`, <= 500 chars)**:
+  > • Sequential download queueing in Settings: other uninstalled voice and translation download buttons stay enabled while downloading—tap multiple packs to queue them automatically.
+  > • Unified FIFO queue covers X-ASR, Qwen3-ASR, and all 12 TinyASR packs (plus all 10 offline translation languages). Tap "Queued #N" to remove any item without cancelling the active download.
 
 ---
 
@@ -150,9 +150,9 @@
   > **【金融級暗号化と耐量子デュアル署名】**
   > • **SQLCipher AES-256 個人辞書**：最大10,000語登録、`kw-dict-v1` CSV/TSV/JSON・Rime・Gboard ZIP・Apple plist からの平文インポート対応。バックアップは Argon2id + XChaCha20-Poly1305 で暗号化。
   > • **自動保護＆耐量子検証**：パスワード・銀行・決済アプリでは学習を自動停止。追加パックは BLAKE3-512 / SHA-512 と **Ed25519 + NIST FIPS 204 ML-DSA-65** で二重検証します。
-- **What's New（`v1.5.92`、500 文字以内）**：
-  > • キーの既定間隔を左右 5 dp・上下 6 dp に変更（旧既定 3/5 dp は自動移行、カスタム値は保持され設定画面からいつでも調整可能）。
-  > • 直近の改善も収録：1 画面 4 段階の音声切替、4 枚カード設定と折りたたみ式 TinyASR 12 言語パック、8 方向クロス既定変更、3 ステップ完了後のガイド自動表示。
+- **What's New（`v1.5.93`、500 文字以内）**：
+  > • 設定画面で「自動順次ダウンロードキュー」に対応：ダウンロード中も他の未インストール音声パックや翻訳言語ボタンを無効化せず、連続タップで順番にダウンロードします。
+  > • X-ASR／Qwen3-ASR／TinyASR 12 言語パックを統合キューで管理（オフライン翻訳 10 言語も対応）。「待機中 #N」を押すと個別にキューから外せます。
 
 ---
 
@@ -176,9 +176,9 @@
   > **【금고급 암호화 & 양자내성 이중 서명】**
   > • **SQLCipher AES-256 개인 사전**: 최대 10,000단어 등록, `kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist 가져오기 지원. 백업 파일(`.keyboardwanderbak`)은 Argon2id + XChaCha20-Poly1305로 암호화됩니다.
   > • **자동 보안 모드 & 양자내성 검증**: 비밀번호·은행·결제 앱에서 학습 자동 중단. 모든 다운로드 팩은 BLAKE3-512 / SHA-512 및 **Ed25519 + NIST FIPS 204 ML-DSA-65** 이중 서명을 검증합니다.
-- **What's New (`v1.5.92`, 500자 이내)**:
-  > • 키 기본 간격을 가로 5 dp, 세로 6 dp로 조정했습니다(기존 기본값 3/5 dp만 자동 전환, 사용자 지정 값은 유지되며 설정에서 언제든 변경 가능).
-  > • 최근 개선 포함: 한 화면 4단계 음성 전환, 4카드 설정 및 접이식 TinyASR 12개 언어팩, 8방향 크로스 기본값 변경, 3단계 설정 완료 후 가이드 자동 표시.
+- **What's New (`v1.5.93`, 500자 이내)**:
+  > • 설정에서 자동 순차 대기열 다운로드를 지원합니다: 다운로드 중에도 다른 미설치 음성팩/번역 언어 버튼이 비활성화되지 않으며 연속 선택 시 순서대로 자동 다운로드됩니다.
+  > • X-ASR, Qwen3-ASR, TinyASR 12개 언어팩(및 오프라인 번역 10개 언어)에 적용되며 "대기 중 #N"을 눌러 개별 취소할 수 있습니다.
 
 ---
 
@@ -202,9 +202,9 @@
   > **【Mã hóa cấp ngân hàng & Chữ ký kép hậu lượng tử】**
   > • **Từ điển SQLCipher AES-256**: Tối đa 10.000 từ tùy chỉnh, nhập văn bản thuần `kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist. Sao lưu `.keyboardwanderbak` mã hóa Argon2id + XChaCha20-Poly1305.
   > • **Giáp tự động & Xác minh hậu lượng tử**: Tự tạm dừng học từ trong ô mật khẩu/ngân hàng/ví điện tử. Mọi gói tải về đều kiểm tra BLAKE3-512 / SHA-512 và chữ ký lai **Ed25519 + NIST FIPS 204 ML-DSA-65**.
-- **What's New (`v1.5.92`, ≤ 500 ký tự)**:
-  > • Khoảng cách phím mặc định đổi thành ngang 5 dp / dọc 6 dp (mặc định cũ 3/5 dp tự chuyển đổi; giá trị tùy chỉnh được giữ nguyên và chỉnh lại trong Cài đặt).
-  > • Gồm các cải tiến mới: chuyển giọng nói 4 cấp trên 1 màn hình, thẻ cài đặt 4 cấp với gói TinyASR thu gọn theo nhóm, mặc định phím tắt 8 hướng mới và hướng dẫn tự mở sau 3 bước.
+- **What's New (`v1.5.93`, ≤ 500 ký tự)**:
+  > • Hỗ trợ xếp hàng tải lần lượt tự động trong Cài đặt: khi đang tải, các nút tải giọng nói và dịch chưa cài vẫn bấm được để tự động xếp hàng.
+  > • Hàng đợi chung cho X-ASR, Qwen3-ASR và 12 gói TinyASR (cùng 10 ngôn ngữ dịch ngoại tuyến). Chạm "Chờ #N" để bỏ từng mục khỏi hàng đợi.
 
 ---
 
@@ -228,9 +228,9 @@
   > **【การเข้ารหัสระดับธนาคาร & ลายเซ็นคู่ต้านทานควอนตัม】**
   > • **พจนานุกรม SQLCipher AES-256**: บันทึกคำเองได้สูงสุด 10,000 คำ นำเข้าไฟล์ข้อความธรรมดา `kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP และ Apple plist ได้ สำรองข้อมูล `.keyboardwanderbak` เข้ารหัส Argon2id + XChaCha20-Poly1305
   > • **เกราะอัตโนมัติ & ตรวจลายเซ็นควอนตัม**: หยุดเรียนรู้คำอัตโนมัติในช่องรหัสผ่าน ธนาคาร และวอลเล็ต แพ็กเสริมทุกชุดตรวจสอบ BLAKE3-512 / SHA-512 และลายเซ็นผสม **Ed25519 + NIST FIPS 204 ML-DSA-65**
-- **What's New (`v1.5.92`, ไม่เกิน 500 ตัวอักษร)**:
-  > • ปรับระยะห่างปุ่มเริ่มต้นเป็นซ้าย-ขวา 5 dp และบน-ล่าง 6 dp (ค่าเดิม 3/5 dp ย้ายอัตโนมัติ ค่าที่ปรับเองยังอยู่ครบและแก้ได้ในตั้งค่า)
-  > • รวมการปรับปรุงล่าสุด: สลับเสียง 4 ระดับในหน้าเดียว, หน้าตั้งค่าเสียง 4 การ์ดพร้อมรายการ TinyASR แบบพับได้, ค่าเริ่มต้นปุ่มลัด 8 ทิศทางใหม่ และคู่มือเปิดอัตโนมัติหลังตั้งค่าครบ 3 ขั้น
+- **What's New (`v1.5.93`, ไม่เกิน 500 ตัวอักษร)**:
+  > • รองรับคิวดาวน์โหลดตามลำดับอัตโนมัติในตั้งค่า: ขณะดาวน์โหลด ปุ่มแพ็กเสียงและภาษาแปลที่ยังไม่ติดตั้งจะไม่ถูกปิด สามารถกดต่อคิวได้ทันที
+  > • ครอบคลุม X-ASR, Qwen3-ASR และ TinyASR ทั้ง 12 แพ็ก (รวมภาษาแปลออฟไลน์ 10 ภาษา) แตะ "รอคิว #N" เพื่อนำออกทีละรายการได้
 
 ---
 
@@ -254,9 +254,9 @@
   > **【Bank-Standard-Verschlüsselung & Post-Quanten-Signaturen】**
   > • **SQLCipher AES-256 Wörterbuch**: Bis zu 10.000 eigene Wörter sowie Klartext-Import (`kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist). Backup `.keyboardwanderbak` verschlüsselt per Argon2id + XChaCha20-Poly1305.
   > • **Auto-Schutz & hybride Signatur**: Pausiert das Lernen in Passwort-, Banking- und Wallet-Apps. Herunterladbare Pakete prüfen BLAKE3-512 / SHA-512 sowie hybride Signaturen **Ed25519 + NIST FIPS 204 ML-DSA-65**.
-- **What's New (`v1.5.92`, ≤ 500 Zeichen)**:
-  > • Standard-Tastenabstand auf 5 dp horizontal / 6 dp vertikal geändert (alte Standardwerte 3/5 dp migrieren automatisch; eigene Werte bleiben erhalten).
-  > • Enthält aktuelle Verbesserungen: 4-Stufen-Sprachumschalter auf 1 Bildschirm, 4-Karten-Einstellungen mit einklappbaren TinyASR-Paketen, neue 8-Wege-Standardaktionen und Einführung nach 3 Schritten.
+- **What's New (`v1.5.93`, ≤ 500 Zeichen)**:
+  > • Automatische Download-Warteschlange in den Einstellungen: Andere nicht installierte Sprach- und Übersetzungspakete bleiben aktiv und werden nacheinander geladen.
+  > • Einheitliche Warteschlange für X-ASR, Qwen3-ASR und alle 12 TinyASR-Pakete (sowie 10 Offline-Übersetzungssprachen). Tippe auf „Warteschl. #N“, um einzelne Einträge zu entfernen.
 
 ---
 
@@ -280,9 +280,9 @@
   > **【Chiffrement bancaire & double signature post-quantique】**
   > • **Dictionnaire SQLCipher AES-256** : Jusqu’à 10 000 mots personnalisés et import texte brut `kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP et Apple plist. Sauvegarde `.keyboardwanderbak` chiffrée en Argon2id + XChaCha20-Poly1305.
   > • **Bouclier auto & signatures post-quantiques** : Apprentissage figé dans les champs mot de passe, banques et portefeuilles. Paquets vérifiés par BLAKE3-512 / SHA-512 et signature hybride **Ed25519 + NIST FIPS 204 ML-DSA-65**.
-- **What's New (`v1.5.92`, ≤ 500 caractères)** :
-  > • Espacement par défaut des touches passé à 5 dp horizontal / 6 dp vertical (anciens défauts 3/5 dp migrés automatiquement ; valeurs personnalisées conservées).
-  > • Inclut aussi : sélecteur vocal 4 niveaux sur 1 écran, réglages en 4 cartes avec packs TinyASR repliables, nouveaux raccourcis croix 8 directions et guide après 3 étapes.
+- **What's New (`v1.5.93`, ≤ 500 caractères)** :
+  > • File d'attente automatique dans les paramètres : les autres packs vocaux et langues de traduction restent cliquables pendant un téléchargement et se téléchargent dans l'ordre.
+  > • File unifiée pour X-ASR, Qwen3-ASR et les 12 packs TinyASR (plus 10 langues de traduction hors ligne). Touchez « En file #N » pour retirer un élément.
 
 ---
 
@@ -306,9 +306,9 @@
   > **【Cifrado bancario y doble firma poscuántica】**
   > • **Diccionario SQLCipher AES-256**: Hasta 10.000 palabras propias e importación de texto plano (`kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist). Copia `.keyboardwanderbak` cifrada con Argon2id + XChaCha20-Poly1305.
   > • **Escudo automático y firmas poscuánticas**: Congela el aprendizaje en contraseñas, bancos y billeteras. Los paquetes se verifican con BLAKE3-512 / SHA-512 y firma híbrida **Ed25519 + NIST FIPS 204 ML-DSA-65**.
-- **What's New (`v1.5.92`, ≤ 500 caracteres)**:
-  > • Espaciado predeterminado de teclas actualizado a 5 dp horizontal / 6 dp vertical (los valores 3/5 dp migran solos; tus ajustes propios se conservan).
-  > • Incluye mejoras recientes: selector de voz de 4 niveles en 1 pantalla, 4 tarjetas con paquetes TinyASR plegables, nuevos accesos cruzados de 8 direcciones y guía tras 3 pasos.
+- **What's New (`v1.5.93`, ≤ 500 caracteres)**:
+  > • Cola de descarga automática en Ajustes: los demás botones de voz y traducción sin instalar siguen activos para ir poniéndolos en cola.
+  > • Cola unificada para X-ASR, Qwen3-ASR y los 12 paquetes TinyASR (más 10 idiomas de traducción sin conexión). Toca "En cola #N" para quitar un elemento.
 
 ---
 
@@ -332,9 +332,9 @@
   > **【Criptografia bancária e assinatura pós-quântica】**
   > • **Dicionário SQLCipher AES-256**: Até 10.000 palavras próprias e importação em texto puro (`kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist). Backup `.keyboardwanderbak` com Argon2id + XChaCha20-Poly1305.
   > • **Escudo automático e verificação pós-quântica**: Pausa o aprendizado em senhas, bancos e carteiras. Pacotes verificados por BLAKE3-512 / SHA-512 e **Ed25519 + NIST FIPS 204 ML-DSA-65**.
-- **What's New (`v1.5.92`, ≤ 500 caracteres)**:
-  > • Espaçamento padrão das teclas alterado para 5 dp horizontal / 6 dp vertical (padrões 3/5 dp migram automaticamente; ajustes próprios são preservados).
-  > • Inclui melhorias recentes: seletor de voz de 4 níveis em 1 tela, 4 cartões com pacotes TinyASR recolhíveis, novos atalhos de 8 direções e guia após 3 etapas.
+- **What's New (`v1.5.93`, ≤ 500 caracteres)**:
+  > • Fila de download automática nas Configurações: os outros botões de voz e tradução não instalados continuam ativos para enfileirar downloads em sequência.
+  > • Fila unificada para X-ASR, Qwen3-ASR e os 12 pacotes TinyASR (e 10 idiomas de tradução offline). Toque em "Na fila #N" para remover um item.
 
 ---
 
@@ -358,9 +358,9 @@
   > **【Crittografia bancaria e doppia firma post-quantistica】**
   > • **Dizionario SQLCipher AES-256**: Fino a 10.000 parole personalizzate e importazione testo puro (`kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist). Backup `.keyboardwanderbak` Argon2id + XChaCha20-Poly1305.
   > • **Scudo automatico e firma post-quantistica**: Apprendimento sospeso su password, banche e wallet. Pacchetti verificati con BLAKE3-512 / SHA-512 e **Ed25519 + NIST FIPS 204 ML-DSA-65**.
-- **What's New (`v1.5.92`, ≤ 500 caratteri)**:
-  > • Spaziatura predefinita dei tasti aggiornata a 5 dp orizzontale / 6 dp verticale (i vecchi 3/5 dp migrano in automatico; i valori personalizzati restano invariati).
-  > • Include anche: selettore vocale a 4 livelli su 1 schermata, impostazioni a 4 schede con pacchetti TinyASR comprimibili, nuovi scorciatoie a 8 direzioni e guida dopo 3 passaggi.
+- **What's New (`v1.5.93`, ≤ 500 caratteri)**:
+  > • Coda di download automatica nelle Impostazioni: gli altri pulsanti di pacchetti vocali e traduzione non installati restano attivi per scaricare in sequenza.
+  > • Coda unificata per X-ASR, Qwen3-ASR e tutti i 12 pacchetti TinyASR (oltre a 10 lingue offline). Tocca "In coda #N" per rimuovere un elemento.
 
 ---
 
@@ -384,9 +384,9 @@
   > **【Банковское шифрование и постквантовая подпись】**
   > • **Словарь SQLCipher AES-256**: До 10 000 своих слов и импорт текста (`kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist). Резервная копия `.keyboardwanderbak` шифруется Argon2id + XChaCha20-Poly1305.
   > • **Автозащита и двойная подпись**: Обучение отключается в паролях, банках и кошельках. Пакеты проверяются BLAKE3-512 / SHA-512 и гибридной подписью **Ed25519 + NIST FIPS 204 ML-DSA-65**.
-- **What's New (`v1.5.92`, ≤ 500 символов)**:
-  > • Отступы клавиш по умолчанию изменены на 5 dp по горизонтали и 6 dp по вертикали (старые 3/5 dp переносятся автоматически; свои настройки сохраняются).
-  > • Также включено: переключатель голоса на 4 уровня на 1 экране, 4 карточки со сворачиваемыми пакетами TinyASR, новые жесты креста и гид после 3 шагов.
+- **What's New (`v1.5.93`, ≤ 500 символов)**:
+  > • Автоматическая очередь загрузки в настройках: кнопки других неустановленных голосовых пакетов и языков перевода остаются доступными во время загрузки.
+  > • Единая очередь для X-ASR, Qwen3-ASR и 12 пакетов TinyASR (плюс 10 языков офлайн-перевода). Нажмите «В очереди #N», чтобы убрать элемент.
 
 ---
 
@@ -410,9 +410,9 @@
   > **【Enkripsi tingkat bank & tanda tangan pasca-kuantum】**
   > • **Kamus SQLCipher AES-256**: Hingga 10.000 kata pribadi serta impor teks biasa (`kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist). Cadangan `.keyboardwanderbak` memakai Argon2id + XChaCha20-Poly1305.
   > • **Pelindung otomatis & pasca-kuantum**: Menghentikan pembelajaran di sandi, bank, dan dompet. Paket diverifikasi BLAKE3-512 / SHA-512 dan **Ed25519 + NIST FIPS 204 ML-DSA-65**.
-- **What's New (`v1.5.92`, ≤ 500 karakter)**:
-  > • Jarak tombol bawaan diubah menjadi 5 dp horizontal / 6 dp vertikal (bawaan lama 3/5 dp bermigrasi otomatis; pengaturan kustom tetap tersimpan).
-  > • Termasuk pembaruan terbaru: pengalih suara 4 tingkat 1 layar, 4 kartu pengaturan dengan paket TinyASR yang bisa dilipat, pintasan 8 arah baru, dan panduan otomatis setelah 3 langkah.
+- **What's New (`v1.5.93`, ≤ 500 karakter)**:
+  > • Antrean unduhan otomatis di Pengaturan: tombol unduh paket suara dan terjemahan lain tetap aktif saat mengunduh untuk diantrekan berurutan.
+  > • Antrean terpadu untuk X-ASR, Qwen3-ASR, dan 12 paket TinyASR (plus 10 bahasa terjemahan offline). Ketuk "Antre #N" untuk membatalkan item tertentu.
 
 ---
 
@@ -436,9 +436,9 @@
   > **【Penyulitan tahap bank & dwi-tandatangan pasca-kuantum】**
   > • **Kamus SQLCipher AES-256**: Sehingga 10,000 perkataan tersuai dan import teks biasa (`kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist). Sandaran `.keyboardwanderbak` disulitkan Argon2id + XChaCha20-Poly1305.
   > • **Perisai automatik & pasca-kuantum**: Menghentikan pembelajaran dalam kata laluan, bank dan dompet. Pakej disahkan oleh BLAKE3-512 / SHA-512 dan **Ed25519 + NIST FIPS 204 ML-DSA-65**.
-- **What's New (`v1.5.92`, ≤ 500 aksara)**:
-  > • Jarak kekunci lalai ditukar kepada 5 dp mendatar / 6 dp menegak (nilai lalai lama 3/5 dp dipindahkan automatik; tetapan sendiri kekal terpelihara).
-  > • Termasuk kemas kini terkini: penukar suara 4 tahap 1 skrin, 4 kad tetapan dengan pek TinyASR boleh lipat, pintasan 8 arah baharu dan panduan selepas 3 langkah.
+- **What's New (`v1.5.93`, ≤ 500 aksara)**:
+  > • Barisan muat turun automatik dalam Tetapan: butang muat turun suara dan terjemahan lain kekal aktif semasa memuat turun untuk disusun mengikut giliran.
+  > • Barisan bersepadu untuk X-ASR, Qwen3-ASR dan 12 pek TinyASR (serta 10 bahasa terjemahan luar talian). Ketik "Giliran #N" untuk membuang satu item.
 
 ---
 
@@ -462,9 +462,9 @@
   > **【Encryption na antas-bangko at post-quantum】**
   > • **SQLCipher AES-256 diksyunaryo**: Hanggang 10,000 sariling salita at plain text import (`kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist). Backup `.keyboardwanderbak` gamit ang Argon2id + XChaCha20-Poly1305.
   > • **Auto-armor at post-quantum na lagda**: Humihinto ang pagkatuto sa password, bangko, at wallet apps. Lahat ng pakete ay sinusuri ng BLAKE3-512 / SHA-512 at **Ed25519 + NIST FIPS 204 ML-DSA-65**.
-- **What's New (`v1.5.92`, ≤ 500 character)**:
-  > • Na-update ang default na agwat ng key sa 5 dp pahalang / 6 dp patayo (awtomatikong lilipat ang lumang 3/5 dp; mananatili ang sariling setting).
-  > • Kasama rin: 1-screen 4-tier voice switcher, 4-card settings na may natitiklop na TinyASR packs, bagong 8-way cross defaults, at gabay pagkatapos ng 3 hakbang.
+- **What's New (`v1.5.93`, ≤ 500 character)**:
+  > • Awtomatikong pila ng download sa Settings: hindi na naka-disable ang ibang button ng voice at translation habang nagda-download para sunod-sunod na ma-queue.
+  > • Pinag-isang pila para sa X-ASR, Qwen3-ASR, at 12 TinyASR pack (pati 10 offline translation language). I-tap ang "Naka-pila #N" upang alisin ang isang item.
 
 ---
 
@@ -488,9 +488,9 @@
   > **【ဘဏ်အဆင့် ကုဒ်ဝှက်မှုနှင့် ကွမ်တမ်လွန် လက်မှတ်】**
   > • **SQLCipher AES-256 အဘိဓာန်**: ကိုယ်ပိုင်စကားလုံး 10,000 အထိ၊ `kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist တင်သွင်းနိုင်ပြီး `.keyboardwanderbak` ကို Argon2id + XChaCha20-Poly1305 ဖြင့် ကုဒ်ဝှက်ပါသည်။
   > • **အလိုအလျောက် ကာကွယ်မှုနှင့် လက်မှတ်**: စကားဝှက်၊ ဘဏ်နှင့် ပိုက်ဆံအိတ် အက်ပ်များတွင် သင်ယူမှု ရပ်ဆိုင်းပေးပြီး ပက်ကေ့ချ်များကို BLAKE3-512 / SHA-512 နှင့် **Ed25519 + NIST FIPS 204 ML-DSA-65** ဖြင့် စစ်ဆေးပါသည်။
-- **What's New (`v1.5.92`, ≤ 500 စာလုံး)**:
-  > • ခလုတ်မူလအကွာအဝေးကို ဘေးတိုက် 5 dp နှင့် အပေါ်အောက် 6 dp သို့ ပြောင်းလဲပြီး (မူလဟောင်း 3/5 dp အလိုအလျောက်ပြောင်း၊ စိတ်ကြိုက်တန်ဖိုးများ ဆက်လက်သိမ်းဆည်းထားသည်)။
-  > • မကြာသေးမီ ပြင်ဆင်မှုများပါဝင်: 1 မျက်နှာပြင် 4 အဆင့် အသံရွေးချယ်မှု၊ ခေါက်သိမ်းနိုင်သော TinyASR ဘာသာထုပ်များ၊ 8 ဘက် လျင်မြန်ခလုတ် မူလအသစ်နှင့် 3 ဆင့်ပြီး လမ်းညွှန်အလိုအလျောက်ပေါ်ခြင်း။
+- **What's New (`v1.5.93`, ≤ 500 စာလုံး)**:
+  > • ဆက်တင်တွင် အလိုအလျောက် အစဉ်လိုက် ဒေါင်းလုဒ်တန်းစီမှု ပံ့ပိုးပြီး: ဒေါင်းလုဒ်ဆွဲနေစဉ် အခြား အသံ/ဘာသာပြန် ခလုတ်များကို မပိတ်ထားဘဲ ဆက်တိုက် နှိပ်၍ တန်းစီနိုင်သည်။
+  > • X-ASR, Qwen3-ASR နှင့် TinyASR 12 ထုပ်လုံး (အော့ဖ်လိုင်းဘာသာပြန် 10 မျိုးအပါအဝင်) ပါဝင်ပြီး "တန်းစီ #N" ကိုနှိပ်၍ တစ်ခုချင်း ပြန်ဖယ်နိုင်သည်။
 
 ---
 
@@ -514,9 +514,9 @@
   > **【អ៊ិនគ្រីបកម្រិតធនាគារ និងហត្ថលេខាក្រោយក្វាន់តុំ】**
   > • **វចនានុក្រម SQLCipher AES-256**: រហូតដល់ 10,000 ពាក្យផ្ទាល់ខ្លួន និងនាំចូល `kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist។ បម្រុងទុក `.keyboardwanderbak` អ៊ិនគ្រីប Argon2id + XChaCha20-Poly1305។
   > • **ការពារស្វ័យប្រវត្តិ និងហត្ថលេខា**: ឈប់រៀនក្នុងពាក្យសម្ងាត់ ធនាគារ និងកាបូប។ កញ្ចប់ផ្ទៀងផ្ទាត់ BLAKE3-512 / SHA-512 និង **Ed25519 + NIST FIPS 204 ML-DSA-65**។
-- **What's New (`v1.5.92`, ≤ 500 តួអក្សរ)**:
-  > • កែគម្លាតគ្រាប់ចុចលំនាំដើមទៅ 5 dp ផ្ដេក / 6 dp បញ្ឈរ (តម្លៃដើមចាស់ 3/5 dp ប្ដូរដោយស្វ័យប្រវត្តិ តម្លៃផ្ទាល់ខ្លួននៅដដែល)។
-  > • រួមមាន៖ ការប្ដូរសំឡេង 4 កម្រិតលើអេក្រង់តែមួយ កាតកំណត់ 4 ជាមួយកញ្ចប់ TinyASR បត់បាន ផ្លូវកាត់ 8 ទិសថ្មី និងការណែនាំបើកស្វ័យប្រវត្តិក្រោយ 3 ជំហាន។
+- **What's New (`v1.5.93`, ≤ 500 តួអក្សរ)**:
+  > • គាំទ្រជួរទាញយកតាមលំដាប់ស្វ័យប្រវត្តិក្នុងការកំណត់៖ ពេលកំពុងទាញយក ប៊ូតុងកញ្ចប់សំឡេង និងបកប្រែផ្សេងទៀតនៅតែចុចដាក់ជួរបាន។
+  > • ជួររួមសម្រាប់ X-ASR, Qwen3-ASR និង TinyASR ទាំង 12 កញ្ចប់ (រួមទាំង 10 ភាសាបកប្រែក្រៅបណ្ដាញ)។ ចុច "ជួររង់ចាំ #N" ដើម្បីដកចេញ។
 
 ---
 
@@ -540,9 +540,9 @@
   > **【ເຂົ້າລະຫັດລະດັບທະນາຄານ ແລະ ລາຍເຊັນຫຼັງຄວັນຕັມ】**
   > • **ວັດຈະນານຸກົມ SQLCipher AES-256**: ບັນທຶກຄຳເອງ 10,000 ຄຳ ແລະ ນຳເຂົ້າ `kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist. ສຳຮອງ `.keyboardwanderbak` ດ້ວຍ Argon2id + XChaCha20-Poly1305.
   > • **ປ້ອງກັນອັດຕະໂນມັດ ແລະ ລາຍເຊັນ**: ຢຸດຮຽນໃນລະຫັດຜ່ານ, ທະນາຄານ ແລະ ກະເປົາເງິນ. ແພັກເກດກວດສອບ BLAKE3-512 / SHA-512 ແລະ **Ed25519 + NIST FIPS 204 ML-DSA-65**.
-- **What's New (`v1.5.92`, ≤ 500 ຕົວອັກສອນ)**:
-  > • ປັບໄລຍະຫ່າງປຸ່ມເລີ່ມຕົ້ນເປັນຊ້າຍ-ຂວາ 5 dp / ເທິງ-ລຸ່ມ 6 dp (ຄ່າເດີມ 3/5 dp ຍ້າຍອັດຕະໂນມັດ ຄ່າທີ່ປັບເອງຍັງຢູ່ຄົບ).
-  > • ລວມການປັບປຸງຫຼ້າສຸດ: ສະຫຼັບສຽງ 4 ລະດັບໜ້າດຽວ, 4 ກາດຕັ້ງຄ່າພ້ອມແພັກ TinyASR ພັບໄດ້, ທາງລັດ 8 ທິດໃໝ່ ແລະ ຄູ່ມືເປີດອັດຕະໂນມັດຫຼັງ 3 ຂັ້ນຕອນ.
+- **What's New (`v1.5.93`, ≤ 500 ຕົວອັກສອນ)**:
+  > • ຮອງຮັບຄິວດາວໂຫຼດຕາມລຳດັບອັດຕະໂນມັດໃນຕັ້ງຄ່າ: ຂະນະດາວໂຫຼດ ປຸ່ມແພັກສຽງ ແລະ ພາສາແປອື່ນຍັງກົດຕໍ່ຄິວໄດ້ທັນທີ.
+  > • ຄິວລວມສຳລັບ X-ASR, Qwen3-ASR ແລະ TinyASR ທັງ 12 ແພັກ (ລວມ 10 ພາສາແປອອບໄລນ໌). ແຕະ "ລໍຄິວ #N" ເພື່ອນຳອອກເທື່ອລະລາຍການໄດ້.
 
 ---
 
@@ -576,9 +576,9 @@ Play Console → **商店發布 → 自訂商店資訊** 可依「國家／地�
   > • **Air-Gapped `:ime` Process**: Build-verified zero-network isolation with Direct Boot read-only safe typing before unlock.
   > • **SQLCipher AES-256 Dictionary**: Up to 10,000 custom words plus plaintext `kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, and Apple plist import. Backups export as `.keyboardwanderbak` (Argon2id + XChaCha20-Poly1305).
   > • **Auto-Armor & Post-Quantum Signatures**: Freezes learning on password, banking, wallet, and password-manager apps. Packs verify BLAKE3-512 / SHA-512 plus hybrid **Ed25519 + NIST FIPS 204 ML-DSA-65** signatures.
-- **What's New (`v1.5.92`, ≤ 500 chars)**:
-  > • Default key spacing updated to 5 dp horizontal / 6 dp vertical (untouched 3/5 dp defaults migrate automatically; custom values stay preserved and editable in Settings).
-  > • Includes recent improvements: 1-screen 4-tier voice switcher, 4-card voice settings with collapsible grouped TinyASR packs, updated 8-way cross-flick defaults, and onboarding auto-prompt after all 3 setup steps.
+- **What's New (`v1.5.93`, ≤ 500 chars)**:
+  > • Sequential download queueing in Settings: other uninstalled voice and translation download buttons stay enabled while downloading—tap multiple packs to queue them automatically.
+  > • Unified FIFO queue covers X-ASR, Qwen3-ASR, and all 12 TinyASR packs (plus all 10 offline translation languages). Tap "Queued #N" to remove any item without cancelling the active download.
 - **Play Console 多語防回退提醒**：建立 `sea-en` 自訂商店頁時，**務必同步在該自訂頁內新增 `zh-CN`（沿用 §1.2 ＋ `store-assets/i18n/zh-cn/`）、`zh-TW`（沿用 §1.1 ＋ `store-assets/i18n/zh-tw/`）、`ms`（沿用 §1.15 ＋ `store-assets/i18n/ms/`）與 `fil`（沿用 §1.16 ＋ `store-assets/i18n/fil/`）翻譯**，避免新加坡／馬來西亞／菲律賓的中文、馬來文或菲律賓文介面用戶回退看到英文預設頁。
 
 #### 1.20.2 香港／澳門繁體市場（`hk-mo` — HK / MO 或主要商店資訊 `zh-HK`）
@@ -603,9 +603,9 @@ Play Console → **商店發布 → 自訂商店資訊** 可依「國家／地�
   > • **物理零聯網 `:ime` 進程**：編譯期強制檢查零網路庫、零廣告與零追蹤碼，支援開機鎖屏 Direct Boot 唯讀安全輸入。
   > • **SQLCipher AES-256 個人字典與換機備份**：上限 10,000 筆自造詞，支援純文字 `kw-dict-v1` CSV/TSV/JSON、Rime、Gboard ZIP 與 Apple plist 匯入；`.keyboardwanderbak` 備份採 Argon2id + XChaCha20-Poly1305 端對端加密，零雲端帳號。
   > • **密碼／銀行自動裝甲與抗量子驗證**：進入密碼框、銀行、支付與錢包 App 自動凍結學習；離線套件皆經 BLAKE3-512 / SHA-512 與 **Ed25519 + NIST FIPS 204 ML-DSA-65** 雙簽章核驗。
-- **What's New（`v1.5.92`，500 字內）**：
-  > • 按鍵預設間隙調整為左右 5 dp、上下 6 dp（舊預設 3/5 dp 自動遷移，自訂間隙完整保留，設定頁可隨時調整）。
-  > • 同步涵蓋近期更新：鍵盤內一屏四階語音切換、設定頁四階卡片化與 TinyASR 12 國語言包可收合分組、八向十字快捷新預設，以及 3 步啟用完自動彈出新手引導。
+- **What's New（`v1.5.93`，500 字內）**：
+  > • 設定頁支援「自動依序排隊下載」：下載中不再鎖住其他未安裝的語音包或翻譯語言按鈕，可連點多個模型自動依序完成。
+  > • 統一語音佇列涵蓋 X-ASR、Qwen3-ASR 與 12 個 TinyASR 語言包（離線翻譯 10 語亦同步支援）；點「排隊中 #N」可隨時單獨移出佇列。
 - **誠實揭露與多語防回退提醒**：本版 **未內建倉頡、速成與粵拼**（文案與截圖皆據實主打「五筆畫＋全螢幕草書手寫＋離線粵語語音 Qwen3-ASR」）；在 Play Console 建立 `hk-mo` 自訂商店頁時，**務必同步在該自訂頁內新增 `en-US`（沿用 §1.3 ＋ `store-assets/i18n/en/`）翻譯**，避免香港英文介面用戶回退看到中文預設頁。
 
 ---

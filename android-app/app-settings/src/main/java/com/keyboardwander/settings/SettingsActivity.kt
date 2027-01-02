@@ -262,6 +262,15 @@ class SettingsActivity : Activity() {
         }
     }
 
+    private val voiceQueueListener: () -> Unit = {
+        runOnUiThread {
+            if (!isFinishing && !isDestroyed && ::downloadCoordinator.isInitialized) {
+                basicSection?.renderDownloads(downloadCoordinator.currentState)
+                advancedSection?.refreshVoiceQueueUi()
+            }
+        }
+    }
+
     private val density: Float get() = resources.displayMetrics.density
     private val strokePx: Float get() = 1.85f * density
 
@@ -313,6 +322,8 @@ class SettingsActivity : Activity() {
                 mutatePrefsDelta { cur -> cur.copy(voiceEngineMode = newMode) }
             },
         )
+        VoiceDownloadQueue.bindCoordinator(this, downloadCoordinator)
+        VoiceDownloadQueue.addListener(voiceQueueListener)
 
         val padH = dp(20f)
         rootContainer = LinearLayout(this).apply {
@@ -1021,6 +1032,7 @@ class SettingsActivity : Activity() {
             downloadCoordinator.removeListener(downloadListener)
             downloadCoordinator.detach()
         }
+        VoiceDownloadQueue.removeListener(voiceQueueListener)
         advancedSection?.onDestroy()
         sponsorSection?.destroy()
         sponsorSection = null
@@ -1608,14 +1620,48 @@ class SettingsActivity : Activity() {
     // -------------------------------------------------------------------------
     // Voice Pack Background-Download Confirmation (Only for Large Voice Packs)
     // -------------------------------------------------------------------------
+    private fun enqueueMainVoicePack(
+        pack: VoiceModelDownloader.Pack,
+        selectOnComplete: Boolean,
+        notifyBackgroundProgress: Boolean,
+    ) {
+        val res = VoiceDownloadQueue.enqueueMain(
+            context = this,
+            coordinator = downloadCoordinator,
+            pack = pack,
+            selectOnComplete = selectOnComplete,
+            notifyBackgroundProgress = notifyBackgroundProgress,
+        )
+        if (res.outcome == VoiceDownloadQueueState.EnqueueOutcome.QUEUED) {
+            SettingsFeedbackGuard.showToast(
+                this,
+                AppI18n.tf("dl.queue.added", "已加入下載佇列（排隊第 {pos} 項）", "pos" to res.position),
+                Toast.LENGTH_SHORT,
+            )
+        }
+    }
+
     private fun requestVoicePackDownload(pack: VoiceModelDownloader.Pack, selectOnComplete: Boolean) {
-        if (downloadCoordinator.currentState.voice.isBusy) {
-            SettingsFeedbackGuard.showToast(this, AppI18n.t("voice.dl_busy_wait", "目前已有語音包正在下載中，請稍候或先取消"), Toast.LENGTH_SHORT)
+        if (VoiceDownloadQueue.isMainQueued(pack)) {
+            if (VoiceDownloadQueue.removeQueuedMain(pack)) {
+                SettingsFeedbackGuard.showToast(
+                    this,
+                    AppI18n.tf("dl.queue.removed", "已從下載佇列移除：{name}", "name" to pack.localizedDisplayName()),
+                    Toast.LENGTH_SHORT,
+                )
+            }
             return
         }
         val effectiveSelectOnComplete =
             (prefs.voiceEngineMode != KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM) &&
                 (selectOnComplete || !OfflineModelRegistry.isEngineReady(this, prefs.voiceEngineMode))
+        // If another voice pack is already downloading, append straight into the FIFO queue in 1 tap.
+        if (VoiceDownloadQueue.activeKey() != null) {
+            val allowBg = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+            enqueueMainVoicePack(pack, effectiveSelectOnComplete, allowBg)
+            return
+        }
         val sizeHint = "~${pack.approxMb} MB"
         SettingsFeedbackGuard.showDialog(this) {
             AlertDialog.Builder(this)
@@ -1636,27 +1682,15 @@ class SettingsActivity : Activity() {
                         checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
                     ) {
                         pendingVoiceBgDownloadStart = { allowBg ->
-                            downloadCoordinator.startVoiceDownload(
-                                pack = pack,
-                                selectOnComplete = effectiveSelectOnComplete,
-                                notifyBackgroundProgress = allowBg,
-                            )
+                            enqueueMainVoicePack(pack, effectiveSelectOnComplete, allowBg)
                         }
                         requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_VOICE_BG_NOTIFY)
                     } else {
-                        downloadCoordinator.startVoiceDownload(
-                            pack = pack,
-                            selectOnComplete = effectiveSelectOnComplete,
-                            notifyBackgroundProgress = true,
-                        )
+                        enqueueMainVoicePack(pack, effectiveSelectOnComplete, true)
                     }
                 }
                 .setNeutralButton(AppI18n.t("voice.bg_dlg_fg", "僅在前景下載")) { _, _ ->
-                    downloadCoordinator.startVoiceDownload(
-                        pack = pack,
-                        selectOnComplete = effectiveSelectOnComplete,
-                        notifyBackgroundProgress = false,
-                    )
+                    enqueueMainVoicePack(pack, effectiveSelectOnComplete, false)
                 }
                 .setNegativeButton(AppI18n.t("common.cancel", "取消"), null)
                 .create()

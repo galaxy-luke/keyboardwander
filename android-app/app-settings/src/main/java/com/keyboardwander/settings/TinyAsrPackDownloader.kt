@@ -119,7 +119,7 @@ object TinyAsrPackDownloader {
     fun startDownload(
         context: Context,
         pack: TinyAsrCatalog.PackSpec,
-        callback: Callback,
+        callback: Callback? = null,
     ): Boolean {
         val acquired = synchronized(VoiceModelDownloader.downloadStartGuard) {
             if (VoiceModelDownloader.isDownloading()) false else inFlight.compareAndSet(false, true)
@@ -138,7 +138,9 @@ object TinyAsrPackDownloader {
             activeConnection = null
             activeDownloadThread = null
             activePack = pack
-            activeCallback = callback
+            if (callback != null) {
+                activeCallback = callback
+            }
             latestProgress = ProgressSnapshot(
                 pack,
                 0L,
@@ -240,17 +242,21 @@ object TinyAsrPackDownloader {
                 OfflineModelRegistry.invalidateCache()
                 val cb = finish(myId)
                 cb?.onSuccess(pack)
+                VoiceDownloadQueue.pumpNext()
             } catch (_: CancelledException) {
                 val cb = finish(myId)
                 cb?.onCancelled(pack)
+                VoiceDownloadQueue.pumpNext()
             } catch (e: Exception) {
                 val msg = e.message ?: AppI18n.t("voice.dl.err_network", "下載失敗，請確認網路連線")
                 val cb = finish(myId)
                 cb?.onError(pack, msg)
+                VoiceDownloadQueue.pumpNext()
             } finally {
                 stagingDir.deleteRecursively()
                 Thread.interrupted()
                 finish(myId)
+                VoiceDownloadQueue.pumpNext()
             }
         }
         return true

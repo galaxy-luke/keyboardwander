@@ -456,7 +456,16 @@ class OfflineAiModelsSection(
             if (!tx.modelsLoaded) {
                 downloadCoordinator.refreshTranslateModels()
             } else {
-                downloadCoordinator.startTranslateBatchDownload(listOf("zh", "en"))
+                val wasBusy = tx.isDownloading
+                val added = downloadCoordinator.startTranslateBatchDownload(listOf("zh", "en"))
+                if (wasBusy && added) {
+                    val pos = downloadCoordinator.currentState.translate.pendingQueue.size
+                    SettingsFeedbackGuard.showToast(
+                        activity,
+                        AppI18n.tf("dl.queue.added", "已加入下載佇列（排隊第 {pos} 項）", "pos" to pos),
+                        Toast.LENGTH_SHORT,
+                    )
+                }
             }
         }
         parent.addView(translateQuickBtn)
@@ -1576,16 +1585,12 @@ class OfflineAiModelsSection(
         } else if (!OfflineModelRegistry.isEngineReady(activity, mode)) {
             stagedVoiceEngineMode = null
             refreshVoiceConfirmUi()
-            if (!downloadCoordinator.currentState.voice.isBusy) {
-                val pack = if (mode == KeyboardWanderPrefs.VOICE_FIRERED_CTC) {
-                    VoiceModelDownloader.Pack.FIRERED_ASR2_CTC
-                } else {
-                    VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH
-                }
-                handleVoicePackAction(pack)
+            val pack = if (mode == KeyboardWanderPrefs.VOICE_FIRERED_CTC) {
+                VoiceModelDownloader.Pack.FIRERED_ASR2_CTC
             } else {
-                SettingsFeedbackGuard.showToast(activity, AppI18n.t("voice.dl_busy_wait", "目前已有語音包正在下載中，請稍候或先取消"), Toast.LENGTH_SHORT)
+                VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH
             }
+            handleVoicePackAction(pack)
             return
         }
 
@@ -1640,7 +1645,7 @@ class OfflineAiModelsSection(
         tinyAsrCancelBtn.visibility = View.VISIBLE
         val (pct, text) = formatTinyAsrProgress(downloadedBytes, totalBytes, statusLine)
         tinyAsrProgressBar.progress = pct
-        tinyAsrStatusTv.text = text
+        tinyAsrStatusTv.text = VoiceDownloadQueue.appendQueueSummary(text)
         tinyAsrStatusTv.setTextColor(p.accentBg)
         val cancelling = TinyAsrPackDownloader.isCancelling()
         tinyAsrCancelBtn.isEnabled = !cancelling
@@ -1651,7 +1656,9 @@ class OfflineAiModelsSection(
             AppI18n.t("ai.voice.cancel_dl", "取消下載")
         }
         if (!tinyAsrExpanded) {
-            tinyAsrMetaTv.text = String.format(Locale.US, "%s (%d%%)", AppI18n.t("common.downloading", "下載中…"), pct / 10)
+            val qCount = VoiceDownloadQueue.queuedCount()
+            val baseMeta = String.format(Locale.US, "%s (%d%%)", AppI18n.t("common.downloading", "下載中…"), pct / 10)
+            tinyAsrMetaTv.text = if (qCount > 0) "$baseMeta · +$qCount" else baseMeta
         }
     }
 
@@ -1706,7 +1713,7 @@ class OfflineAiModelsSection(
         if (isBusy) {
             val (pct, text) = formatTinyAsrProgress(downloadedBytes, totalBytes, statusLine)
             tinyAsrProgressBar.progress = pct
-            tinyAsrStatusTv.text = text
+            tinyAsrStatusTv.text = VoiceDownloadQueue.appendQueueSummary(text)
             tinyAsrStatusTv.setTextColor(p.accentBg)
         } else if (statusLine.isNotEmpty()) {
             tinyAsrStatusTv.text = statusLine
@@ -1776,6 +1783,8 @@ class OfflineAiModelsSection(
             for ((pIdx, pack) in packs.withIndex()) {
                 val isReady = pack.id in installed
                 val isPackBusy = busyPack?.id == pack.id
+                val queuePos = VoiceDownloadQueue.positionOfTiny(pack)
+                val isQueued = !isReady && !isPackBusy && queuePos > 0
                 val isKbMatched = pack.id in kbMatchedIds
                 val locName = pack.localizedDisplayName()
 
@@ -1836,6 +1845,7 @@ class OfflineAiModelsSection(
                 val btn = TextView(activity).apply {
                     text = when {
                         isPackBusy -> AppI18n.t("common.downloading", "下載中…")
+                        isQueued -> AppI18n.tf("dl.queue.badge", "排隊中 #{pos}", "pos" to queuePos)
                         isReady -> AppI18n.t("common.delete", "刪除")
                         else -> AppI18n.t("common.download", "下載")
                     }
@@ -1848,21 +1858,37 @@ class OfflineAiModelsSection(
                         setColor(
                             when {
                                 isPackBusy -> p.fnKeyBg
+                                isQueued -> p.candPrimaryBg
                                 isReady -> p.warnBg
                                 else -> p.accentBg
                             },
                         )
+                        if (isQueued) {
+                            setStroke(dp(1.2f), p.accentBg)
+                        }
                     }
                     setTextColor(
                         when {
                             isPackBusy -> p.appTextSecondary
+                            isQueued -> p.candPrimaryText
                             isReady -> p.warnText
                             else -> p.accentText
                         },
                     )
-                    isEnabled = !isBusy
-                    alpha = if (!isBusy || isPackBusy) 1.0f else 0.55f
+                    val canTap = !isPackBusy && !(isReady && isBusy)
+                    isEnabled = canTap
+                    alpha = if (canTap || isPackBusy) 1.0f else 0.55f
                     setOnClickListener {
+                        if (isQueued) {
+                            if (VoiceDownloadQueue.removeQueuedTiny(pack)) {
+                                SettingsFeedbackGuard.showToast(
+                                    activity,
+                                    AppI18n.tf("dl.queue.removed", "已從下載佇列移除：{name}", "name" to locName),
+                                    Toast.LENGTH_SHORT,
+                                )
+                            }
+                            return@setOnClickListener
+                        }
                         if (isReady) {
                             SettingsFeedbackGuard.showDialog(activity) {
                                 AlertDialog.Builder(activity)
@@ -1912,6 +1938,16 @@ class OfflineAiModelsSection(
                                     .setNegativeButton(AppI18n.t("common.cancel", "取消"), null)
                                     .create()
                             }
+                        } else if (VoiceDownloadQueue.activeKey() != null) {
+                            val res = VoiceDownloadQueue.enqueueTiny(activity, downloadCoordinator, pack)
+                            if (res.outcome == VoiceDownloadQueueState.EnqueueOutcome.QUEUED) {
+                                SettingsFeedbackGuard.showToast(
+                                    activity,
+                                    AppI18n.tf("dl.queue.added", "已加入下載佇列（排隊第 {pos} 項）", "pos" to res.position),
+                                    Toast.LENGTH_SHORT,
+                                )
+                            }
+                            renderTinyAsrSection()
                         } else {
                             SettingsFeedbackGuard.showDialog(activity) {
                                 AlertDialog.Builder(activity)
@@ -1925,30 +1961,26 @@ class OfflineAiModelsSection(
                                         ),
                                     )
                                     .setPositiveButton(AppI18n.t("ai.voice.dl_dlg_start", "開始下載")) { _, _ ->
-                                        if (downloadCoordinator.currentState.voice.isBusy || VoiceModelDownloader.isDownloading()) {
-                                            SettingsFeedbackGuard.showToast(
-                                                activity,
-                                                AppI18n.t("voice.dl_busy_wait", "目前已有語音包正在下載中，請稍候或先取消"),
-                                                Toast.LENGTH_SHORT,
-                                            )
-                                            return@setPositiveButton
-                                        }
-                                        val cb = tinyAsrListener ?: return@setPositiveButton
-                                        val started = TinyAsrPackDownloader.startDownload(activity, pack, cb)
-                                        if (!started) {
-                                            SettingsFeedbackGuard.showToast(
-                                                activity,
-                                                AppI18n.t("voice.dl_busy_wait", "目前已有語音包正在下載中，請稍候或先取消"),
-                                                Toast.LENGTH_SHORT,
-                                            )
-                                        } else {
-                                            tinyAsrExpanded = true
-                                            renderTinyAsrSection(
-                                                busyPack = pack,
-                                                downloadedBytes = 0L,
-                                                totalBytes = TinyAsrPackDownloader.currentProgress()?.totalBytes ?: pack.asset.expectedGzBytes,
-                                                statusLine = AppI18n.t("voice.dl.status_connecting", "正在建立 HTTPS 加密連線…"),
-                                            )
+                                        val res = VoiceDownloadQueue.enqueueTiny(activity, downloadCoordinator, pack)
+                                        when (res.outcome) {
+                                            VoiceDownloadQueueState.EnqueueOutcome.STARTED -> {
+                                                tinyAsrExpanded = true
+                                                renderTinyAsrSection(
+                                                    busyPack = pack,
+                                                    downloadedBytes = 0L,
+                                                    totalBytes = TinyAsrPackDownloader.currentProgress()?.totalBytes ?: pack.asset.expectedGzBytes,
+                                                    statusLine = AppI18n.t("voice.dl.status_connecting", "正在建立 HTTPS 加密連線…"),
+                                                )
+                                            }
+                                            VoiceDownloadQueueState.EnqueueOutcome.QUEUED -> {
+                                                SettingsFeedbackGuard.showToast(
+                                                    activity,
+                                                    AppI18n.tf("dl.queue.added", "已加入下載佇列（排隊第 {pos} 項）", "pos" to res.position),
+                                                    Toast.LENGTH_SHORT,
+                                                )
+                                                renderTinyAsrSection()
+                                            }
+                                            else -> Unit
                                         }
                                     }
                                     .setNegativeButton(AppI18n.t("common.cancel", "取消"), null)
@@ -1972,6 +2004,11 @@ class OfflineAiModelsSection(
                 LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT),
             )
         }
+    }
+
+    fun refreshVoiceQueueUi() {
+        renderVoiceDownloadState(latestDownloadState.voice)
+        renderTinyAsrSection()
     }
 
     fun onDestroy() {
@@ -2041,35 +2078,84 @@ class OfflineAiModelsSection(
         styleTierCardAndBadge(qwenCardView, qwenBadgePill, KeyboardWanderPrefs.VOICE_FIRERED_CTC, qReady, p)
         styleTierCardAndBadge(googleCardView, googleBadgePill, KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM, googleReady, p)
 
-        val busy = voice.isBusy
+        val busy = voice.isBusy || TinyAsrPackDownloader.isDownloading()
         val activePack = voice.activePack
+        val xActive = activePack == VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH
+        val xQueuePos = VoiceDownloadQueue.positionOfMain(VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH)
+        val xQueued = !xReady && !xActive && xQueuePos > 0
 
-        xAsrActionBtn.isEnabled = !busy
-        xAsrActionBtn.alpha = if (busy) 0.55f else 1.0f
+        val xEnabled = !xActive && !(xReady && busy)
+        xAsrActionBtn.isEnabled = xEnabled
+        xAsrActionBtn.alpha = if (xEnabled || xActive) 1.0f else 0.55f
         xAsrActionBtn.text = when {
-            activePack == VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH -> AppI18n.t("common.downloading", "下載中…")
+            xActive -> AppI18n.t("common.downloading", "下載中…")
+            xQueued -> AppI18n.tf("dl.queue.badge", "排隊中 #{pos}", "pos" to xQueuePos)
             xReady -> AppI18n.t("ai.voice.btn_del_short", "刪除模型")
             else -> AppI18n.t("ai.voice.btn_dl_short", "下載模型")
         }
-        val xWarn = xReady && activePack != VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH
-        xAsrActionBtn.setTextColor(if (xWarn) p.warnText else p.accentText)
+        val xWarn = xReady && !xActive
+        xAsrActionBtn.setTextColor(
+            when {
+                xQueued -> p.candPrimaryText
+                xWarn -> p.warnText
+                else -> p.accentText
+            },
+        )
         (xAsrActionBtn.background as? GradientDrawable)?.apply {
-            setColor(if (xWarn) p.warnBg else p.accentBg)
-            setStroke(if (xWarn) dp(1f) else 0, p.warnText)
+            setColor(
+                when {
+                    xQueued -> p.candPrimaryBg
+                    xWarn -> p.warnBg
+                    else -> p.accentBg
+                },
+            )
+            setStroke(
+                when {
+                    xQueued -> dp(1.2f)
+                    xWarn -> dp(1f)
+                    else -> 0
+                },
+                if (xQueued) p.accentBg else p.warnText,
+            )
         }
 
-        qwenActionBtn.isEnabled = !busy
-        qwenActionBtn.alpha = if (busy) 0.55f else 1.0f
+        val qActive = activePack == VoiceModelDownloader.Pack.FIRERED_ASR2_CTC
+        val qQueuePos = VoiceDownloadQueue.positionOfMain(VoiceModelDownloader.Pack.FIRERED_ASR2_CTC)
+        val qQueued = !qReady && !qActive && qQueuePos > 0
+
+        val qEnabled = !qActive && !(qReady && busy)
+        qwenActionBtn.isEnabled = qEnabled
+        qwenActionBtn.alpha = if (qEnabled || qActive) 1.0f else 0.55f
         qwenActionBtn.text = when {
-            activePack == VoiceModelDownloader.Pack.FIRERED_ASR2_CTC -> AppI18n.t("common.downloading", "下載中…")
+            qActive -> AppI18n.t("common.downloading", "下載中…")
+            qQueued -> AppI18n.tf("dl.queue.badge", "排隊中 #{pos}", "pos" to qQueuePos)
             qReady -> AppI18n.t("ai.voice.btn_del_short", "刪除模型")
             else -> AppI18n.t("ai.voice.btn_dl_short", "下載模型")
         }
-        val qWarn = qReady && activePack != VoiceModelDownloader.Pack.FIRERED_ASR2_CTC
-        qwenActionBtn.setTextColor(if (qWarn) p.warnText else p.accentText)
+        val qWarn = qReady && !qActive
+        qwenActionBtn.setTextColor(
+            when {
+                qQueued -> p.candPrimaryText
+                qWarn -> p.warnText
+                else -> p.accentText
+            },
+        )
         (qwenActionBtn.background as? GradientDrawable)?.apply {
-            setColor(if (qWarn) p.warnBg else p.accentBg)
-            setStroke(if (qWarn) dp(1f) else 0, p.warnText)
+            setColor(
+                when {
+                    qQueued -> p.candPrimaryBg
+                    qWarn -> p.warnBg
+                    else -> p.accentBg
+                },
+            )
+            setStroke(
+                when {
+                    qQueued -> dp(1.2f)
+                    qWarn -> dp(1f)
+                    else -> 0
+                },
+                if (qQueued) p.accentBg else p.warnText,
+            )
         }
     }
 
@@ -2109,7 +2195,9 @@ class OfflineAiModelsSection(
                 0
             }
             val label = voice.statusLine.ifEmpty { AppI18n.t("voice.dl.status_connecting", "正在建立 HTTPS 加密連線…") }
-            voiceDownloadStatusTv.text = String.format(Locale.US, "%s (%.1f / %.1f MB · %d%%)", label, doneMb, totMb, pct)
+            voiceDownloadStatusTv.text = VoiceDownloadQueue.appendQueueSummary(
+                String.format(Locale.US, "%s (%.1f / %.1f MB · %d%%)", label, doneMb, totMb, pct),
+            )
             voiceDownloadStatusTv.setTextColor(p.accentBg)
             return
         }
@@ -2202,17 +2290,30 @@ class OfflineAiModelsSection(
         } else {
             AppI18n.t("ai.tx.btn_quick_base", "一鍵下載 繁中 ＋ 英文 基礎離線翻譯包 (~60 MB)")
         }
-        val quickEnabled = (tx.modelsLoaded || canRetryInit) && !tx.isDownloading
+        val hasUnqueuedBase = listOf("zh", "en").any {
+            it !in tx.downloadedLangs && it != tx.activeLangCode && it !in tx.pendingQueue
+        }
+        val quickEnabled = canRetryInit || (tx.modelsLoaded && hasUnqueuedBase)
         translateQuickBtn.isEnabled = quickEnabled
         translateQuickBtn.alpha = if (quickEnabled) 1.0f else 0.55f
 
         when {
             tx.activeLangCode != null -> {
-                translateStatusDetail.text = AppI18n.tf(
-                    "ai.tx.downloading_lang",
-                    "正在下載離線翻譯語言包：{lang} (~30 MB)…",
-                    "lang" to TranslateLanguageCatalog.localizedDisplayName(tx.activeLangCode),
-                )
+                val activeName = TranslateLanguageCatalog.localizedDisplayName(tx.activeLangCode)
+                translateStatusDetail.text = if (tx.pendingQueue.isNotEmpty()) {
+                    AppI18n.tf(
+                        "basic.c6.dl_queue",
+                        "正在下載 {name}（其餘 {count} 語排隊中）…",
+                        "name" to activeName,
+                        "count" to tx.pendingQueue.size,
+                    )
+                } else {
+                    AppI18n.tf(
+                        "ai.tx.downloading_lang",
+                        "正在下載離線翻譯語言包：{lang} (~30 MB)…",
+                        "lang" to activeName,
+                    )
+                }
                 translateStatusDetail.setTextColor(p.accentBg)
             }
             !tx.lastError.isNullOrEmpty() -> {
@@ -2249,6 +2350,8 @@ class OfflineAiModelsSection(
         for (lang in TranslateLanguageCatalog.SUPPORTED) {
             val isReady = lang.code in tx.downloadedLangs
             val isBusy = tx.activeLangCode == lang.code
+            val queuePos = tx.pendingQueue.indexOf(lang.code) + 1
+            val isQueued = !isReady && !isBusy && queuePos > 0
             val locLangName = TranslateLanguageCatalog.localizedDisplayName(lang.code)
             val row = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -2265,10 +2368,11 @@ class OfflineAiModelsSection(
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                 typeface = if (isReady) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             }
-            val canTap = tx.modelsLoaded && !tx.isDownloading
+            val canTap = tx.modelsLoaded && !isBusy && !(isReady && tx.isDownloading)
             val btn = TextView(activity).apply {
                 text = when {
                     isBusy -> AppI18n.t("common.downloading", "下載中…")
+                    isQueued -> AppI18n.tf("dl.queue.badge", "排隊中 #{pos}", "pos" to queuePos)
                     isReady -> AppI18n.t("ai.tx.btn_del", "刪除檔案")
                     else -> AppI18n.t("common.download", "下載")
                 }
@@ -2281,14 +2385,19 @@ class OfflineAiModelsSection(
                     setColor(
                         when {
                             isBusy -> p.fnKeyBg
+                            isQueued -> p.candPrimaryBg
                             isReady -> p.warnBg
                             else -> p.accentBg
                         },
                     )
+                    if (isQueued) {
+                        setStroke(dp(1.2f), p.accentBg)
+                    }
                 }
                 setTextColor(
                     when {
                         isBusy -> p.appTextSecondary
+                        isQueued -> p.candPrimaryText
                         isReady -> p.warnText
                         else -> p.accentText
                     },
@@ -2296,6 +2405,16 @@ class OfflineAiModelsSection(
                 isEnabled = canTap
                 alpha = if (canTap || isBusy) 1.0f else 0.55f
                 setOnClickListener {
+                    if (isQueued) {
+                        if (downloadCoordinator.removeQueuedTranslateLanguage(lang.code)) {
+                            SettingsFeedbackGuard.showToast(
+                                activity,
+                                AppI18n.tf("dl.queue.removed", "已從下載佇列移除：{name}", "name" to locLangName),
+                                Toast.LENGTH_SHORT,
+                            )
+                        }
+                        return@setOnClickListener
+                    }
                     if (isReady) {
                         SettingsFeedbackGuard.showDialog(activity) {
                             AlertDialog.Builder(activity)
@@ -2315,8 +2434,18 @@ class OfflineAiModelsSection(
                                 .create()
                         }
                     } else {
-                        // Direct foreground start — no redundant POST_NOTIFICATIONS prompt
-                        downloadCoordinator.startSingleTranslateDownload(lang.code)
+                        val wasBusy = downloadCoordinator.currentState.translate.isDownloading
+                        val started = downloadCoordinator.startSingleTranslateDownload(lang.code)
+                        if (wasBusy && started) {
+                            val pos = downloadCoordinator.currentState.translate.pendingQueue.indexOf(lang.code) + 1
+                            if (pos > 0) {
+                                SettingsFeedbackGuard.showToast(
+                                    activity,
+                                    AppI18n.tf("dl.queue.added", "已加入下載佇列（排隊第 {pos} 項）", "pos" to pos),
+                                    Toast.LENGTH_SHORT,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -2328,12 +2457,23 @@ class OfflineAiModelsSection(
 
     private fun handleVoicePackAction(pack: VoiceModelDownloader.Pack) {
         val voiceState = downloadCoordinator.currentState.voice
-        if (voiceState.isBusy || TinyAsrPackDownloader.isDownloading()) {
-            SettingsFeedbackGuard.showToast(activity, AppI18n.t("voice.dl_busy_wait", "目前已有語音包正在下載中，請稍候或先取消"), Toast.LENGTH_SHORT)
+        if (voiceState.isBusy && voiceState.activePack == pack) return
+        if (VoiceDownloadQueue.isMainQueued(pack)) {
+            if (VoiceDownloadQueue.removeQueuedMain(pack)) {
+                SettingsFeedbackGuard.showToast(
+                    activity,
+                    AppI18n.tf("dl.queue.removed", "已從下載佇列移除：{name}", "name" to pack.localizedDisplayName()),
+                    Toast.LENGTH_SHORT,
+                )
+            }
             return
         }
         val locPackName = pack.localizedDisplayName()
         if (voiceState.isPackInstalled(pack)) {
+            if (voiceState.isBusy || TinyAsrPackDownloader.isDownloading()) {
+                SettingsFeedbackGuard.showToast(activity, AppI18n.t("voice.dl_busy_wait", "目前已有語音包正在下載中，請稍候或先取消"), Toast.LENGTH_SHORT)
+                return
+            }
             val sizeMb = (pack.totalBytes / (1024.0 * 1024.0)).toInt()
             SettingsFeedbackGuard.showDialog(activity) {
                 AlertDialog.Builder(activity)
@@ -2362,6 +2502,15 @@ class OfflineAiModelsSection(
         }
         if (onRequestVoiceDownload != null) {
             onRequestVoiceDownload.invoke(pack)
+        } else if (VoiceDownloadQueue.activeKey() != null) {
+            val res = VoiceDownloadQueue.enqueueMain(activity, downloadCoordinator, pack, true, true)
+            if (res.outcome == VoiceDownloadQueueState.EnqueueOutcome.QUEUED) {
+                SettingsFeedbackGuard.showToast(
+                    activity,
+                    AppI18n.tf("dl.queue.added", "已加入下載佇列（排隊第 {pos} 項）", "pos" to res.position),
+                    Toast.LENGTH_SHORT,
+                )
+            }
         } else {
             val sizeMb = String.format(Locale.US, "%.0f", pack.totalBytes / (1024.0 * 1024.0))
             SettingsFeedbackGuard.showDialog(activity) {
@@ -2379,11 +2528,14 @@ class OfflineAiModelsSection(
                         ),
                     )
                     .setPositiveButton(AppI18n.t("ai.voice.dl_dlg_start", "開始下載")) { _, _ ->
-                        downloadCoordinator.startVoiceDownload(
-                            pack = pack,
-                            selectOnComplete = true,
-                            notifyBackgroundProgress = true,
-                        )
+                        val res = VoiceDownloadQueue.enqueueMain(activity, downloadCoordinator, pack, true, true)
+                        if (res.outcome == VoiceDownloadQueueState.EnqueueOutcome.QUEUED) {
+                            SettingsFeedbackGuard.showToast(
+                                activity,
+                                AppI18n.tf("dl.queue.added", "已加入下載佇列（排隊第 {pos} 項）", "pos" to res.position),
+                                Toast.LENGTH_SHORT,
+                            )
+                        }
                     }
                     .setNegativeButton(AppI18n.t("common.cancel", "取消"), null)
                     .create()

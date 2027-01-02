@@ -566,7 +566,7 @@ object VoiceModelDownloader {
         context: Context,
         pack: Pack,
         notifyBackgroundProgress: Boolean = true,
-        callback: Callback,
+        callback: Callback? = null,
     ): Boolean {
         val acquired = synchronized(downloadStartGuard) {
             if (TinyAsrPackDownloader.isDownloading()) false else inFlight.compareAndSet(false, true)
@@ -582,7 +582,9 @@ object VoiceModelDownloader {
             activePack = pack
             notifyProgressInShade = notifyBackgroundProgress
             lastNotifUpdateMs = 0L
-            activeCallback = callback
+            if (callback != null) {
+                activeCallback = callback
+            }
             latestProgress = ProgressSnapshot(
                 pack,
                 0L,
@@ -732,12 +734,14 @@ object VoiceModelDownloader {
                 VoiceModelDownloadService.stopIfRunning(appCtx)
                 val cb = finishDownload(myId)
                 cb?.onSuccess(pack)
+                VoiceDownloadQueue.pumpNext()
             } catch (_: CancelledException) {
                 stagingDir.deleteRecursively()
                 postTerminalNotification(appCtx, "", "", cancelInstead = true)
                 VoiceModelDownloadService.stopIfRunning(appCtx)
                 val cb = finishDownload(myId)
                 cb?.onCancelled(pack)
+                VoiceDownloadQueue.pumpNext()
             } catch (e: SecurityException) {
                 // Fail-closed: wipe staging immediately on any hash/size/HTTPS violation.
                 stagingDir.deleteRecursively()
@@ -750,6 +754,7 @@ object VoiceModelDownloader {
                 VoiceModelDownloadService.stopIfRunning(appCtx)
                 val cb = finishDownload(myId)
                 cb?.onError(pack, msg)
+                VoiceDownloadQueue.pumpNext()
             } catch (e: Exception) {
                 // Preserve compatible .staging_<packId>/ + resume.json so the next attempt resumes via HTTP Range.
                 val msg = e.message ?: AppI18n.t("voice.dl.err_network", "下載失敗，請確認網路連線")
@@ -761,11 +766,13 @@ object VoiceModelDownloader {
                 VoiceModelDownloadService.stopIfRunning(appCtx)
                 val cb = finishDownload(myId)
                 cb?.onError(pack, msg)
+                VoiceDownloadQueue.pumpNext()
             } finally {
                 VoiceModelDownloadService.stopIfRunning(appCtx)
                 // Clear interrupted status left by cancelActiveDownload() before executor reuses this thread.
                 Thread.interrupted()
                 finishDownload(myId)
+                VoiceDownloadQueue.pumpNext()
             }
         }
         return true

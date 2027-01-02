@@ -1428,14 +1428,19 @@ class BasicSettingsSection(
 
         lateinit var zCtcRowRef: LinearLayout
         val (zCtcRow, zCtcLabel, zCtcPill) = buildPackRow {
+            val pack = VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH
             val dl = lastDownloadState?.voice
-            if (dl?.isBusy == true || TinyAsrPackDownloader.isDownloading()) {
-                SettingsFeedbackGuard.showToast(
-                    context = activity,
-                    message = AppI18n.t("voice.dl_busy_wait", "目前已有語音包正在下載中，請稍候或先取消"),
-                    duration = Toast.LENGTH_SHORT,
-                    lockView = zCtcRowRef,
-                )
+            if (dl?.isBusy == true && dl.activePack == pack) {
+                return@buildPackRow
+            }
+            if (VoiceDownloadQueue.isMainQueued(pack)) {
+                if (VoiceDownloadQueue.removeQueuedMain(pack)) {
+                    SettingsFeedbackGuard.showToast(
+                        activity,
+                        AppI18n.tf("dl.queue.removed", "已從下載佇列移除：{name}", "name" to pack.localizedDisplayName()),
+                        Toast.LENGTH_SHORT,
+                    )
+                }
                 return@buildPackRow
             }
             val installed = dl?.zipformerCtcInstalled ?: lastViewState?.voiceAvailability?.zipformerCtcInstalled ?: false
@@ -1445,7 +1450,7 @@ class BasicSettingsSection(
                 stagedVoiceMode = null
                 stagedVoiceAction = null
                 styleCard5Dynamic(currentPalette)
-                onStartVoiceDownload(VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH)
+                onStartVoiceDownload(pack)
             }
         }
         zCtcRowRef = zCtcRow
@@ -1456,14 +1461,19 @@ class BasicSettingsSection(
 
         lateinit var fCtcRowRef: LinearLayout
         val (fCtcRow, fCtcLabel, fCtcPill) = buildPackRow {
+            val pack = VoiceModelDownloader.Pack.FIRERED_ASR2_CTC
             val dl = lastDownloadState?.voice
-            if (dl?.isBusy == true || TinyAsrPackDownloader.isDownloading()) {
-                SettingsFeedbackGuard.showToast(
-                    context = activity,
-                    message = AppI18n.t("voice.dl_busy_wait", "目前已有語音包正在下載中，請稍候或先取消"),
-                    duration = Toast.LENGTH_SHORT,
-                    lockView = fCtcRowRef,
-                )
+            if (dl?.isBusy == true && dl.activePack == pack) {
+                return@buildPackRow
+            }
+            if (VoiceDownloadQueue.isMainQueued(pack)) {
+                if (VoiceDownloadQueue.removeQueuedMain(pack)) {
+                    SettingsFeedbackGuard.showToast(
+                        activity,
+                        AppI18n.tf("dl.queue.removed", "已從下載佇列移除：{name}", "name" to pack.localizedDisplayName()),
+                        Toast.LENGTH_SHORT,
+                    )
+                }
                 return@buildPackRow
             }
             val installed = dl?.fireRedCtcInstalled ?: lastViewState?.voiceAvailability?.fireRedCtcInstalled ?: false
@@ -1473,7 +1483,7 @@ class BasicSettingsSection(
                 stagedVoiceMode = null
                 stagedVoiceAction = null
                 styleCard5Dynamic(currentPalette)
-                onStartVoiceDownload(VoiceModelDownloader.Pack.FIRERED_ASR2_CTC)
+                onStartVoiceDownload(pack)
             }
         }
         fCtcRowRef = fCtcRow
@@ -1726,6 +1736,10 @@ class BasicSettingsSection(
         )
 
         val tinyDownloading = TinyAsrPackDownloader.isDownloading()
+        val tinyFirstQueuePos = com.keyboardwander.ipc.TinyAsrCatalog.PACKS
+            .map { VoiceDownloadQueue.positionOfTiny(it) }
+            .filter { it > 0 }
+            .minOrNull() ?: 0
         if (tinyDownloading) {
             styleVoicePackPill(
                 pill = tinyAsrPill,
@@ -1754,6 +1768,14 @@ class BasicSettingsSection(
                 setColor(p.candPrimaryBg)
                 setStroke(dp(1f), p.appBorder)
             }
+        } else if (tinyFirstQueuePos > 0) {
+            tinyAsrPill.text = AppI18n.tf("dl.queue.badge", "排隊中 #{pos}", "pos" to tinyFirstQueuePos)
+            tinyAsrPill.setTextColor(p.candPrimaryText)
+            (tinyAsrPill.background as? GradientDrawable)?.apply {
+                setColor(p.candPrimaryBg)
+                setStroke(dp(1.2f), p.accentBg)
+            }
+            tinyAsrManageBtn.visibility = View.GONE
         } else {
             tinyAsrPill.text = AppI18n.t("basic.c5.manage_langs", "管理語系 →")
             tinyAsrPill.setTextColor(p.candPrimaryText)
@@ -1771,6 +1793,7 @@ class BasicSettingsSection(
             selected = vs?.zipformerCtcSelected == true,
             pending = pendingMode == KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC,
             p = p,
+            queuePosition = VoiceDownloadQueue.positionOfMain(VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH),
         )
         styleVoicePackPill(
             pill = fireRedCtcPill,
@@ -1780,6 +1803,7 @@ class BasicSettingsSection(
             selected = vs?.fireRedCtcSelected == true,
             pending = pendingMode == KeyboardWanderPrefs.VOICE_FIRERED_CTC,
             p = p,
+            queuePosition = VoiceDownloadQueue.positionOfMain(VoiceModelDownloader.Pack.FIRERED_ASR2_CTC),
         )
 
         if (voiceDl != null && voiceDl.isBusy) {
@@ -1793,13 +1817,9 @@ class BasicSettingsSection(
             voiceProgressBar.progress = pct
             val doneMb = voiceDl.downloadedBytes / (1024.0 * 1024.0)
             val totMb = voiceDl.totalBytes / (1024.0 * 1024.0)
-            voiceDlStatusTv.text = String.format(
-                Locale.US,
-                "%s (%.1f / %.1f MB · %d%%)",
-                voiceDl.statusLine.ifEmpty { AppI18n.t("basic.dl.downloading", "正在下載…") },
-                doneMb,
-                totMb,
-                pct / 10,
+            val baseStatus = voiceDl.statusLine.ifEmpty { AppI18n.t("basic.dl.downloading", "正在下載…") }
+            voiceDlStatusTv.text = VoiceDownloadQueue.appendQueueSummary(
+                String.format(Locale.US, "%s (%.1f / %.1f MB · %d%%)", baseStatus, doneMb, totMb, pct / 10),
             )
             voiceDlStatusTv.setTextColor(p.accentBg)
             voiceCancelBtn.visibility = View.VISIBLE
@@ -1879,6 +1899,7 @@ class BasicSettingsSection(
         selected: Boolean,
         pending: Boolean,
         p: ImeThemePalette,
+        queuePosition: Int = 0,
     ) {
         when {
             downloading -> {
@@ -1891,6 +1912,14 @@ class BasicSettingsSection(
                 (pill.background as? GradientDrawable)?.apply {
                     setColor(p.accentBg)
                     setStroke(0, Color.TRANSPARENT)
+                }
+            }
+            !installed && queuePosition > 0 -> {
+                pill.text = AppI18n.tf("dl.queue.badge", "排隊中 #{pos}", "pos" to queuePosition)
+                pill.setTextColor(p.candPrimaryText)
+                (pill.background as? GradientDrawable)?.apply {
+                    setColor(p.candPrimaryBg)
+                    setStroke(dp(1.2f), p.accentBg)
                 }
             }
             installed && pending -> {
@@ -1960,7 +1989,15 @@ class BasicSettingsSection(
             isEnabled = false
             setOnClickListener {
                 val tx = lastDownloadState?.translate ?: return@setOnClickListener
-                if (tx.isDownloading) return@setOnClickListener
+                if (tx.isDownloading) {
+                    val hasUnqueued = tx.missingBasicFourLangs.any {
+                        it != tx.activeLangCode && it !in tx.pendingQueue
+                    }
+                    if (hasUnqueued) {
+                        onStartBasicFourTranslateDownload()
+                    }
+                    return@setOnClickListener
+                }
                 if (!tx.modelsLoaded) {
                     if (!tx.lastError.isNullOrEmpty()) {
                         onRetryFailedTranslateBatch()
@@ -2091,9 +2128,19 @@ class BasicSettingsSection(
             }
             txStatusTv.setTextColor(p.accentBg)
             txProgressBar.visibility = View.VISIBLE
-            txActionBtn.text = AppI18n.tf("basic.c6.dl_btn", "下載中：{name}…", "name" to shortName)
-            txActionBtn.isEnabled = false
-            txActionBtn.alpha = 0.65f
+            val hasUnqueuedBasic = tx.missingBasicFourLangs.any {
+                it != tx.activeLangCode && it !in tx.pendingQueue
+            }
+            if (hasUnqueuedBasic) {
+                val n = tx.missingBasicFourLangs.count { it != tx.activeLangCode && it !in tx.pendingQueue }
+                txActionBtn.text = AppI18n.tf("basic.c6.dl_btn", "下載中：{name}…", "name" to shortName) + " (+" + n + ")"
+                txActionBtn.isEnabled = true
+                txActionBtn.alpha = 1f
+            } else {
+                txActionBtn.text = AppI18n.tf("basic.c6.dl_btn", "下載中：{name}…", "name" to shortName)
+                txActionBtn.isEnabled = false
+                txActionBtn.alpha = 0.65f
+            }
             txActionBtn.setTextColor(p.accentText)
             (txActionBtn.background as? GradientDrawable)?.apply {
                 setColor(p.accentBg)

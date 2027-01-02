@@ -390,6 +390,41 @@ class SettingsDownloadCoordinatorTest {
         assertEquals("", machine.currentState.voice.statusLine)
     }
 
+    @Test
+    fun translate_enqueueWhileDownloading_appendsDeduplicatesAndRemovesQueued() {
+        val h = Harness()
+        h.space.bytes = 500L * 1024L * 1024L
+        h.tx.currentListener!!.onDownloadedModels(emptySet())
+
+        // Start "zh"
+        assertTrue(h.machine.startSingleTranslateDownload("zh"))
+        assertEquals("zh", h.machine.currentState.translate.activeLangCode)
+        assertEquals(emptyList<String>(), h.machine.currentState.translate.pendingQueue)
+
+        // Append "en", duplicate "zh"/"en", and batch ["en", "ja", "ko"] while "zh" is active
+        assertTrue(h.machine.startSingleTranslateDownload("en"))
+        assertFalse(h.machine.startSingleTranslateDownload("zh"))
+        assertFalse(h.machine.startSingleTranslateDownload("en"))
+        assertTrue(h.machine.startTranslateBatchDownload(listOf("en", "ja", "ko")))
+        assertEquals(listOf("en", "ja", "ko"), h.machine.currentState.translate.pendingQueue)
+        assertEquals(listOf("zh"), h.tx.startedDownloads)
+
+        // Remove queued "ja" without disturbing active "zh"
+        assertTrue(h.machine.removeQueuedTranslateLanguage("ja"))
+        assertFalse(h.machine.removeQueuedTranslateLanguage("ja"))
+        assertEquals(listOf("en", "ko"), h.machine.currentState.translate.pendingQueue)
+        assertEquals("zh", h.machine.currentState.translate.activeLangCode)
+
+        // Completing "zh" starts "en", then "ko"
+        h.tx.currentListener!!.onDownloadStatus("zh", true, "ok")
+        assertEquals("en", h.machine.currentState.translate.activeLangCode)
+        h.tx.currentListener!!.onDownloadStatus("en", true, "ok")
+        assertEquals("ko", h.machine.currentState.translate.activeLangCode)
+        h.tx.currentListener!!.onDownloadStatus("ko", true, "ok")
+        assertNull(h.machine.currentState.translate.activeLangCode)
+        assertEquals(setOf("zh", "en", "ko"), h.machine.currentState.translate.downloadedLangs)
+    }
+
     private var machineRef: DownloadStateMachine? = null
 
     private fun <T> List<T>.distinctConsecutive(): List<T> {

@@ -1,7 +1,7 @@
 # Android 封測期工程基線、版本矩陣、架構內購與防回歸百科
 
 > **文件定位**：本文件為 **鍵盤漫遊（Keyboard-Wander）** 在 **Android Google Play 封閉測試（Closed Testing）** 階段的單一完整參考手冊，涵蓋版本號與依賴矩陣、三行程架構、跨行程契約與 Play Billing 內購（加購／自願贊助）規格、資料資產清冊、已實作功能、工程與資安紅線、專案進度漂移，以及歷史已修 Bug、系統衝突與防復發守則。
-> **使用原則**：凡未來提交任何新功能、修改建置／依賴／IPC／UI，或進行除錯時，必先參照本文件與 [AGENTS.md](../AGENTS.md)，嚴防重複踩雷或破壞物理隔離紅線。（現行基線：`v1.5.92 / versionCode 171 / Prefs schema 38`，已開啟 `kw.multilingual=true` 整合 M0–M4 **15 國亞歐語系 · 18 種版面**離線鍵盤＋**19 國 App 介面**自動跟隨系統語言＋Google `Mozc` `FKDICT01 kind=7` 詞庫＋5 語長按滑選快選膠囊＋**19 語系商店頁與宣傳圖包（另附東南亞／港澳 2 組自訂商店頁圖包）**，含 `ABI v7` / `EncryptedUserDb v3` / 9 層統一權重 `CompositeLanguageModel` / 純文字外部個人字典匯入 [07-External-Dictionary-Format-Spec.md](./07-External-Dictionary-Format-Spec.md) / 新手引導卡片精靈 [09-Post-Install-Onboarding-Card-Wizard.md](./09-Post-Install-Onboarding-Card-Wizard.md) / 光學字心與分排觸控補償 [10-Dev-Touch-Lab-and-Ergonomic-Touch-Bias.md](./10-Dev-Touch-Lab-and-Ergonomic-Touch-Bias.md)，Phase 1–3D 強化詳見 [06-System-Hardening-Architecture-and-Progress.md](./06-System-Hardening-Architecture-and-Progress.md)）
+> **使用原則**：凡未來提交任何新功能、修改建置／依賴／IPC／UI，或進行除錯時，必先參照本文件與 [AGENTS.md](../AGENTS.md)，嚴防重複踩雷或破壞物理隔離紅線。（現行基線：`v1.5.93 / versionCode 172 / Prefs schema 38`，已開啟 `kw.multilingual=true` 整合 M0–M4 **15 國亞歐語系 · 18 種版面**離線鍵盤＋**19 國 App 介面**自動跟隨系統語言＋Google `Mozc` `FKDICT01 kind=7` 詞庫＋5 語長按滑選快選膠囊＋**19 語系商店頁與宣傳圖包（另附東南亞／港澳 2 組自訂商店頁圖包）**，含 `ABI v7` / `EncryptedUserDb v3` / 9 層統一權重 `CompositeLanguageModel` / 純文字外部個人字典匯入 [07-External-Dictionary-Format-Spec.md](./07-External-Dictionary-Format-Spec.md) / 新手引導卡片精靈 [09-Post-Install-Onboarding-Card-Wizard.md](./09-Post-Install-Onboarding-Card-Wizard.md) / 光學字心與分排觸控補償 [10-Dev-Touch-Lab-and-Ergonomic-Touch-Bias.md](./10-Dev-Touch-Lab-and-Ergonomic-Touch-Bias.md)，Phase 1–3D 強化詳見 [06-System-Hardening-Architecture-and-Progress.md](./06-System-Hardening-Architecture-and-Progress.md)）
 
 ---
 
@@ -11,9 +11,9 @@
 | :--- | :--- |
 | **適用階段** | Android Google Play 封閉測試（Closed Testing Baseline） |
 | **快照日期** | `2027-01-02` |
-| **Git 基準版本** | `v1.5.92 / 171`（`v1.4.21 / 78` 以後之 Phase 1–3D 系統強化與審查修復見 [06-System-Hardening-Architecture-and-Progress.md](./06-System-Hardening-Architecture-and-Progress.md)） |
+| **Git 基準版本** | `v1.5.93 / 172`（`v1.4.21 / 78` 以後之 Phase 1–3D 系統強化與審查修復見 [06-System-Hardening-Architecture-and-Progress.md](./06-System-Hardening-Architecture-and-Progress.md)） |
 | **套件識別碼（永久鎖定）** | `com.keyboardwander.ime` |
-| **現行版號** | `versionName = "1.5.92"` ／ `versionCode = 171` |
+| **現行版號** | `versionName = "1.5.93"` ／ `versionCode = 172` |
 | **Store Listing 應用程式名稱** | 繁中 `鍵盤漫遊 Keyboard-Wander 注音輸入法`｜英文 `Keyboard-Wander Keyboard`（共 19 語系商店頁與圖包，另附東南亞／港澳 2 組自訂商店頁圖包） |
 | **Store 類別與分級** | 工具（Tools）｜普遍級（Everyone / IARC 3+） |
 | **官網與更新總機** | `https://keyboardwander.kiliancraft.com`（隱私 `/privacy`、條款 `/terms`、聯絡 `/#contact`、更新清單 `/manifest.json`） |
@@ -27,7 +27,7 @@
 | :--- | :--- | :--- | :--- |
 | **早期開發期** | `FongKey` | `com.fongkey.ime` / `.fongkeybak` | `v0.6.0`（`5380a21`）～ `v1.3.0-android-release-ready`（`c704de7`） |
 | **過渡更名期** | `FengKey`（風之鍵盤） | `com.fengkey.ime` / `feng543-workshop.com` | `v1.3.0-fengkey-launch`（`2b89f09`） |
-| **現行永久鎖定** | **`Keyboard-Wander`（鍵盤漫遊）** | **`com.keyboardwander.ime`** / **`.keyboardwanderbak`** / **`keyboardwander.kiliancraft.com`** | `43373b0` 起至今 **`v1.5.92 (171)`** |
+| **現行永久鎖定** | **`Keyboard-Wander`（鍵盤漫遊）** | **`com.keyboardwander.ime`** / **`.keyboardwanderbak`** / **`keyboardwander.kiliancraft.com`** | `43373b0` 起至今 **`v1.5.93 (172)`** |
 
 ---
 
@@ -150,7 +150,8 @@
 | **新增 TinyASR 輕量離線多語語音引擎（平行並存，零 R2）＋雙軸審查修補** | **`168`** | **`1.5.89`** | 在完全不動既有 `X-ASR` / `Qwen3-ASR` / Google 系統語音核心的前提下，以平行引擎槽位 **`VOICE_TINYASR = 5`**（沿用 `Prefs schema 36` 與 `IVoiceService` v5）整合純 Rust 零外部相依 **`dkaraush/tinyasr`**（`82df8aa`，Apache-2.0；`arm64-v8a` stripped `.so` 僅 `0.88 MiB`）與 12 個 `.tzf.gz` 語言包＋共用 `silero_vad.onnx.gz` v6（覆蓋 **18/19 語系與粵語**，排除 `fil` 與台語）：① **零 R2 供應鏈**：鎖定 HuggingFace 不可變 Commit SHA `688bb321efd4609a4ff1378647faba0a6ce4e48e` 直載，逐檔於 `TinyAsrCatalog` 釘死精確位元組數＋`SHA-512`＋`BLAKE3-512`（經 13 檔 `HEAD Content-Length` 實測核對），防 Zip Bomb 有界解壓；② **物理隔離與 PCM 零殘留**：僅編入 `:offline_ai`（Gate 4C2 禁 `dlopen`，僅核准 Rust `panic_abort` 之單一 `dlsym@LIBC`），`session.rs`／`file.rs`／`model.rs` 補齊 `Drop` 與全暫存緩衝 `write_volatile` 覆零；③ **雙軸 Code Review 修補**：`prewarm()` 與 `startSession()` 嚴格單槽 RAM 互斥釋放 `tinyAsrStore`、`getStatusJson()` 切換 TinyASR 效能欄位、`VoiceSessionController.onError()` 移除 UI 執行緒磁碟 I/O、`VoiceModelDownloader.downloadStartGuard` 根治下載器 TOCTOU 競態、刪除模型與磁碟檢核移至 `ioExecutor`、進度條對齊含共用 VAD 總容量、補齊 `THIRD_PARTY_LICENSES.md` `model.rs`／3 份 `THIRD-PARTY-NOTICES.txt` 與 Gradle `tinyasr.h` 輸入；通過 Rust `44/44 + 2`、5 模組 JVM 單測、衛生／18 語 2,032 鍵檢查與 Debug/Release 雙版本 Gate 4。 |
 | **十字架快捷預設調整（`schema 37`）＋3 步啟用完才跳引導＋常駐醒目「新手引導」卡片** | `169` | `1.5.90` | ① **八向十字快捷預設調整（`Prefs schema 37`）**：`QuickFlickCatalog` 改為 `↖ 隱身` / `↗ 翻譯` / `→ 手寫` / `↓ 剪貼`（其餘 `←` 設定、`↑` 語音、`↘` 尺寸、`↙` 停用不變），同步 18 份 `app_*.json` 語系包；`schema < 37` 僅在 4 槽仍為舊預設時單次遷移，完整保留任何自訂方向；② **自動引導觸發條件修正**：`SettingsActivity` 改為 `wizardStep1Ok && wizardStep2Ok && wizardStep3Ok`（啟用＋預設鍵盤＋麥克風權限三步全部完成）才自動彈出 4 步驟問答精靈，提前手動開啟不吃掉首次自動觸發；③ **常駐醒目入口**：於 `OnboardingCardWizardOverlay.kt` 抽出共用 `buildOnboardingGuideBanner(...)`，同時置頂常駐於「基本」（快速啟用卡正下方）與「進階」最上方，永不隱藏（略過或 `3/3` 完成皆可一鍵重開）。 |
 | **語音切換一屏精簡＋設定頁四階卡片化與 TinyASR 可收合分組＋TTFT 修正＋雙軸審查修補** | `170` | `1.5.91` | ① **鍵盤內一屏免滾動切換**：`VoiceEngineSwitchPanelView` 精簡為單行「階級＋大小」（`輕量（極速）→ 中階（平衡）→ 高階（識別度高）→ Google 線上語音`），220dp 最低高度亦可一次看全免滾動；開啟面板自動隱藏上方殘留候選詞（`syncChromeVisibility`），統一標籤為 `輕量／中階／高階／Google`；② **設定頁 UI/UX 重構**：`OfflineAiModelsSection` 整併原本重複三層狀態列／大按鈕／長單選列為 4 張階梯卡片，**TinyASR 清單預設收合**、點開才顯示並可隨時收合（含下載中收合不強制彈回、於卡片 meta 顯示即時百分比），12 包分為「常用主力／亞洲語系／歐洲語系」並標註 `搭配鍵盤`；「基本」分頁同步新增 `輕量（極速）TinyASR` 列與獨立「語系」跳轉鈕，並補齊與 `TinyAsrPackDownloader` 並發下載鎖；③ **執行期與雙軸審查硬化**：`OfflineAiModelsSection` 消除 UI 執行緒重複磁碟／PackageManager IPC、修補非 CJK 語系名擠壓 `kbChip` 與 `isCancelling()` 取消態並快取 `prefRenderers` 防無謂重建；`OfflineVoiceService` 修正 TinyASR `ttft_ms` 改自開口偵測起算、重設新會話指標並補齊 `<320ms` 尾段 RTF 計算；`ZeroPiiDebugSection` 補 `tinyasr_installed`／`tinyasr_pack_count`；同步更新 18 份 App 語系包與 19 語系官網三階表與「切鍵盤自動換包」規則說明。 |
-| **按鍵預設間隙調整為左右 `5 dp`／上下 `6 dp`（`schema 38`）** | **`171`** | **`1.5.92`** | 依手感調整將 `KeyboardWanderPrefs` 預設 `DEFAULT_KEY_GAP_DP` 由 `3 → 5 dp`、`DEFAULT_ROW_GAP_DP` 由 `5 → 6 dp`（`CURRENT_SCHEMA_VERSION = 38`）；`schema < 38` 且仍停留在舊預設 `(3, 5)` 時自動單次遷移，保留自訂值與 `schema >= 38` 顯式設回 `(3, 5)` 之選擇；同步更新 `ErgonomicsAndGesturesSection`、18 份 `app_*.json`（2,035 鍵）與 `KeyboardWanderIpcUnitTest`（補 3 組遷移與保留斷言）。 |
+| **按鍵預設間隙調整為左右 `5 dp`／上下 `6 dp`（`schema 38`）** | `171` | `1.5.92` | 依手感調整將 `KeyboardWanderPrefs` 預設 `DEFAULT_KEY_GAP_DP` 由 `3 → 5 dp`、`DEFAULT_ROW_GAP_DP` 由 `5 → 6 dp`（`CURRENT_SCHEMA_VERSION = 38`）；`schema < 38` 且仍停留在舊預設 `(3, 5)` 時自動單次遷移，保留自訂值與 `schema >= 38` 顯式設回 `(3, 5)` 之選擇；同步更新 `ErgonomicsAndGesturesSection`、18 份 `app_*.json`（2,035 鍵）與 `KeyboardWanderIpcUnitTest`（補 3 組遷移與保留斷言）。 |
+| **設定頁自動依序排隊下載（解鎖其他下載鈕）** | **`172`** | **`1.5.93`** | 下載進行中不再鎖住其他未安裝模型下載按鈕：① **統一語音跨引擎 FIFO 佇列**（新增 `VoiceDownloadQueue.kt`）：同時協調 `X-ASR`、`Qwen3-ASR` 與 12 個 `TinyASR` 語言包，下載中點其他未安裝包直接排隊（免重複彈窗），完成／失敗／取消後自動 `pumpNext()`（含背景續跑），點 `排隊中 #N` 可單獨移出佇列；已安裝項目刪除鈕維持下載期保護；② **離線翻譯 10 語佇列解鎖**：`SettingsDownloadCoordinator.startTranslateBatchDownload` 支援下載中直接追加至 `pendingQueue`（自動去重）並新增 `removeQueuedTranslateLanguage()`；③ 同步 `OfflineAiModelsSection`、`BasicSettingsSection`、`SettingsActivity`、`AdvancedSettingsSection` 與 18 份 `app_*.json`（新增 4 個佇列鍵，共 `2,039` 鍵），補齊 `VoiceDownloadQueueStateTest` 與翻譯追加／移除單測。 |
 | **VAD 前滾動與CTC修正** | `72` | `1.4.15` | 恢復 `300 ms` pre-roll、移除 CTC 重複裁切並加速 Silero VAD 起音偵測（`5fed1c2`）。 |
 | **快取解耦與效能優化** | `73` | `1.4.16` | 快取已解鎖 DB／KeyStore／IPC 控制碼、解耦執行緒池、修復 `KeyFeedbackPlayer` 與 CTC 標點同音字（`cd4f0b1`）。 |
 | **VAD/ORT 執行緒調優** | `74` | `1.4.17` | 移除永久預覽黑名單、收緊 VAD 切塊、動態縮放 ORT 執行緒並將 `VoiceBarView` 限幀至 `30 FPS`（`df6d297`）。 |
