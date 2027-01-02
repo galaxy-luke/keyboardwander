@@ -11,7 +11,7 @@ import java.io.File
 class PixelBoardCoreTest {
 
     @Test
-    fun starterAssetContainsExactFortyTwoSafeItemsAndMatchesSharedSource() {
+    fun starterAssetContainsExactFortyThreeSafeItemsAndMatchesSharedSource() {
         val asset = File("src/main/assets/${PixelBoardLimits.BUILTIN_ASSET_PATH}")
         assertTrue("Starter safe asset missing at ${asset.absolutePath}", asset.isFile)
         val shared = File("../../shared/pixel-board/packs/safe-v1.kwpixel.json")
@@ -20,9 +20,9 @@ class PixelBoardCoreTest {
         val parsed = PixelPackParser.parse(asset.readText(Charsets.UTF_8))
         assertNull(parsed.error, parsed.error)
         val pack = parsed.pack!!
-        assertEquals(42, pack.items.size)
+        assertEquals(43, pack.items.size)
         assertEquals("safe-v1", pack.packId)
-        assertEquals("1.5.0", pack.version)
+        assertEquals("1.6.0", pack.version)
         val seenTriggers = HashMap<String, String>()
         for (item in pack.items) {
             assertTrue("Too many triggers on ${item.id}: ${item.triggers.size}", item.triggers.size in 1..PixelBoardLimits.MAX_TRIGGERS)
@@ -59,6 +59,22 @@ class PixelBoardCoreTest {
             "မြင်းဖြူ" to "loka_white_horse",
             "សេះស" to "loka_white_horse",
             "ມ້າຂາວ" to "loka_white_horse",
+            "紳士馬" to "gentleman_white_horse",
+            "領結馬" to "gentleman_white_horse",
+            "點點襪馬" to "gentleman_white_horse",
+            "绅士马" to "gentleman_white_horse",
+            "领结马" to "gentleman_white_horse",
+            "bowtie horse" to "gentleman_white_horse",
+            "dapper horse" to "gentleman_white_horse",
+            "しんしうま" to "gentleman_white_horse",
+            "신사말" to "gentleman_white_horse",
+            "ngựa nơ" to "gentleman_white_horse",
+            "ม้าผูกโบว์" to "gentleman_white_horse",
+            "kuda dasi" to "gentleman_white_horse",
+            "kabayong pormal" to "gentleman_white_horse",
+            "လည်စည်းမြင်း" to "gentleman_white_horse",
+            "សេះចងបូ" to "gentleman_white_horse",
+            "ມ້າຜູກໂບ" to "gentleman_white_horse",
         )
         for ((trig, expectedId) in multilingualSamples) {
             val hit = matcher.matchTail("test $trig", blocked = false)
@@ -69,6 +85,11 @@ class PixelBoardCoreTest {
         assertEquals(48, lokaHorse!!.cols)
         assertEquals(74, lokaHorse.rows)
         assertEquals(6, lokaHorse.frames.size)
+        val gentlemanHorse = pack.items.firstOrNull { it.id == "gentleman_white_horse" }
+        assertNotNull("Expected gentleman_white_horse item in safe-v1", gentlemanHorse)
+        assertEquals(46, gentlemanHorse!!.cols)
+        assertEquals(82, gentlemanHorse.rows)
+        assertEquals(6, gentlemanHorse.frames.size)
         val ally = pack.items.firstOrNull { it.id == "helpful_ally" }
         assertNotNull("Expected helpful_ally item in safe-v1", ally)
         assertTrue("Expected 亞修連 trigger on helpful_ally", ally!!.triggers.contains("亞修連"))
@@ -121,6 +142,9 @@ class PixelBoardCoreTest {
         assertEquals("loka_white_horse", matcher.matchTail("可愛小馬", blocked = false)?.id)
         assertEquals("loka_white_horse", matcher.matchTail("這是樂咖馬", blocked = false)?.id)
         assertEquals("loka_white_horse", matcher.matchTail("一隻小白馬", blocked = false)?.id)
+        assertEquals("gentleman_white_horse", matcher.matchTail("可愛紳士馬", blocked = false)?.id)
+        assertEquals("gentleman_white_horse", matcher.matchTail("戴領結馬", blocked = false)?.id)
+        assertEquals("gentleman_white_horse", matcher.matchTail("點點襪馬", blocked = false)?.id)
         assertEquals("running_pony", matcher.matchTail("草原馬兒", blocked = false)?.id)
         assertEquals("running_pony", matcher.matchTail("ride a horse", blocked = false)?.id)
         assertEquals("scooter_tw", matcher.matchTail("騎機車", blocked = false)?.id)

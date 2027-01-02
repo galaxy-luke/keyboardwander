@@ -280,7 +280,7 @@ test("safe-v1.kwpixel.json passes strict POST /api/admin/pixel-pack schema & con
   const raw = fs.readFileSync(packPath, "utf8");
   const parsed = JSON.parse(raw);
   assert.equal(parsed.pack_id, "safe-v1");
-  assert.equal(parsed.items.length, 42);
+  assert.equal(parsed.items.length, 43);
   const forbidden = new Set([
     "lich_helm", "frostmourne", "azure_eyes",
     "nvidia_logo", "amd_logo", "gemini_logo", "claude_logo", "chatgpt_logo", "tsmc_logo",
