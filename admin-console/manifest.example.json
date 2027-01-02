@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2027010204,
-  "published_at": "2027-01-02T08:05:00Z",
+  "manifest_version": 2027010205,
+  "published_at": "2027-01-02T09:05:00Z",
   "app_release": {
-    "android_latest": "1.5.91",
+    "android_latest": "1.5.92",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -11,11 +11,11 @@
   },
   "announcements": [
     {
-      "id": "ann-2027-01-02-v1591",
+      "id": "ann-2027-01-02-v1592",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.91：語音模型一屏切換與設定介面 UI/UX 全面優化",
-      "body_zh_hant": "鍵盤內語音切換改為單行「階級＋大小」四階一屏免滾動（輕量 TinyASR／中階 X-ASR／高階 Qwen3-ASR／Google），開啟時自動隱藏殘留候選詞；設定頁重構為四張直覺模型卡，TinyASR 12 國語言包預設收合、點開才顯示並依「常用主力／亞洲／歐洲」分組標註「搭配鍵盤」，修正 TinyASR 首字延遲計時與雙軸審查發現項。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.92：按鍵預設間隙調整為左右 5 dp／上下 6 dp",
+      "body_zh_hant": "預設按鍵左右間隙調整為 5 dp、上下列距調整為 6 dp，讓視覺與 8 方向智慧邊界感應更寬裕（舊預設 3/5 dp 自動遷移，自訂間隙完整保留，設定頁可隨時調整）。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }

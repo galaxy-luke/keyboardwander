@@ -159,7 +159,7 @@ data class KeyboardWanderPrefs(
         ExtLanguageCatalog.parseQuickCapsuleIds(quickLangCapsuleCsv, effectiveEnabledExtLangs(featureEnabled))
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 37
+        const val CURRENT_SCHEMA_VERSION = 38
         const val DEFAULT_BOTTOM_OFFSET_DP = 0
         private const val LEGACY_DEFAULT_BOTTOM_OFFSET_DP = 46
         const val HEIGHT_MIN_PERCENT = 75
@@ -201,8 +201,10 @@ data class KeyboardWanderPrefs(
         const val FLICK_MODE_UP_SYM_DOWN_ALT = 2
         const val DEFAULT_ENGLISH_FLICK_MODE = FLICK_MODE_UP_ALT_DOWN_SYM
         const val DEFAULT_SUB_LABEL_SCALE_PERCENT = 100
-        const val DEFAULT_KEY_GAP_DP = 3
-        const val DEFAULT_ROW_GAP_DP = 5
+        const val DEFAULT_KEY_GAP_DP = 5
+        const val DEFAULT_ROW_GAP_DP = 6
+        private const val LEGACY_DEFAULT_KEY_GAP_DP = 3
+        private const val LEGACY_DEFAULT_ROW_GAP_DP = 5
         const val DEFAULT_SIDE_EDGE_PADDING_DP = 4
         const val VOICE_ZIPFORMER_CTC = 1
         const val VOICE_FIRERED_CTC = 3
@@ -635,13 +637,22 @@ data class KeyboardWanderPrefs(
             val migratedFlickUpRight = if (isLegacyCrossDefault) QuickFlickCatalog.DEFAULT_UP_RIGHT else rawFlickUpRight
             val migratedFlickRight = if (isLegacyCrossDefault) QuickFlickCatalog.DEFAULT_RIGHT else rawFlickRight
             val migratedFlickDown = if (isLegacyCrossDefault) QuickFlickCatalog.DEFAULT_DOWN else rawFlickDown
+            val rawKeyGap = p.getProperty("keyGapDp")?.toIntOrNull()?.coerceIn(0, 10)
+            val rawRowGap = p.getProperty("rowGapDp")?.toIntOrNull()?.coerceIn(0, 12)
+            // Schema v38 migrates the exact untouched legacy gap defaults (3 dp, 5 dp) to (5 dp, 6 dp)
+            // while preserving custom edits and explicit (3, 5) selections under schema >= 38.
+            val isLegacyGapDefault = schema < 38 &&
+                rawKeyGap == LEGACY_DEFAULT_KEY_GAP_DP &&
+                rawRowGap == LEGACY_DEFAULT_ROW_GAP_DP
+            val migratedKeyGap = if (rawKeyGap == null || isLegacyGapDefault) DEFAULT_KEY_GAP_DP else rawKeyGap
+            val migratedRowGap = if (rawRowGap == null || isLegacyGapDefault) DEFAULT_ROW_GAP_DP else rawRowGap
             return KeyboardWanderPrefs(
                 heightPercent = p.getProperty("heightPercent")?.toIntOrNull()?.coerceIn(75, 140) ?: 100,
                 fontScalePercent = p.getProperty("fontScalePercent")?.toIntOrNull()?.coerceIn(80, 140) ?: 100,
                 subLabelScalePercent = p.getProperty("subLabelScalePercent")?.toIntOrNull()?.coerceIn(70, 160) ?: DEFAULT_SUB_LABEL_SCALE_PERCENT,
                 keyCornerRadiusDp = p.getProperty("keyCornerRadiusDp")?.toIntOrNull()?.coerceIn(0, 14) ?: 5,
-                keyGapDp = p.getProperty("keyGapDp")?.toIntOrNull()?.coerceIn(0, 10) ?: DEFAULT_KEY_GAP_DP,
-                rowGapDp = p.getProperty("rowGapDp")?.toIntOrNull()?.coerceIn(0, 12) ?: DEFAULT_ROW_GAP_DP,
+                keyGapDp = migratedKeyGap,
+                rowGapDp = migratedRowGap,
                 keyGapBoundarySensing = p.getProperty("keyGapBoundarySensing")?.toBooleanStrictOrNull() ?: true,
                 touchBiasLeftXHalfDp = migratedBiasLx,
                 touchBiasLeftYHalfDp = migratedBiasLy,

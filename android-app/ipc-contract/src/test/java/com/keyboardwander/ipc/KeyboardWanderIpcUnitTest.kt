@@ -98,8 +98,40 @@ class KeyboardWanderIpcUnitTest {
     @Test
     fun keyGapAndRowGap_defaultRoundTripAndClampSafely() {
         val def = KeyboardWanderPrefs.fromProperties(Properties())
+        assertEquals(5, def.keyGapDp)
+        assertEquals(6, def.rowGapDp)
         assertEquals(KeyboardWanderPrefs.DEFAULT_KEY_GAP_DP, def.keyGapDp)
         assertEquals(KeyboardWanderPrefs.DEFAULT_ROW_GAP_DP, def.rowGapDp)
+
+        val migratedLegacy = KeyboardWanderPrefs.fromProperties(
+            Properties().apply {
+                setProperty("schemaVersion", "37")
+                setProperty("keyGapDp", "3")
+                setProperty("rowGapDp", "5")
+            },
+        )
+        assertEquals(5, migratedLegacy.keyGapDp)
+        assertEquals(6, migratedLegacy.rowGapDp)
+
+        val preservedCustom = KeyboardWanderPrefs.fromProperties(
+            Properties().apply {
+                setProperty("schemaVersion", "37")
+                setProperty("keyGapDp", "2")
+                setProperty("rowGapDp", "5")
+            },
+        )
+        assertEquals(2, preservedCustom.keyGapDp)
+        assertEquals(5, preservedCustom.rowGapDp)
+
+        val preservedExplicitV38 = KeyboardWanderPrefs.fromProperties(
+            Properties().apply {
+                setProperty("schemaVersion", "38")
+                setProperty("keyGapDp", "3")
+                setProperty("rowGapDp", "5")
+            },
+        )
+        assertEquals(3, preservedExplicitV38.keyGapDp)
+        assertEquals(5, preservedExplicitV38.rowGapDp)
 
         val saved = KeyboardWanderPrefs.toProperties(KeyboardWanderPrefs(keyGapDp = 7, rowGapDp = 9))
         val loaded = KeyboardWanderPrefs.fromProperties(saved)
@@ -843,7 +875,7 @@ class KeyboardWanderIpcUnitTest {
                 KeyboardWanderPrefs.toProperties(KeyboardWanderPrefs(autoLearnDictEnabled = false)),
             ).autoLearnDictEnabled,
         )
-        assertEquals(37, KeyboardWanderPrefs.CURRENT_SCHEMA_VERSION)
+        assertEquals(38, KeyboardWanderPrefs.CURRENT_SCHEMA_VERSION)
         // Schema 36 exact legacy cross-flick defaults migrate to new v37 layout
         val migratedCross = KeyboardWanderPrefs.fromProperties(
             Properties().apply {
