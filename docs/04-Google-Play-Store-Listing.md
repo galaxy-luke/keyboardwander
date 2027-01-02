@@ -68,10 +68,10 @@
   > • **金融／密碼框自動裝甲**：進入密碼框、銀行、行動支付、加密錢包與密碼管家 App 自動凍結學詞、隱藏個人自造詞與剪貼紀錄。
   > • **AES-256 本地加密 ＆ 零帳號換機備份**：使用 SQLCipher + 硬體 KeyStore（StrongBox / TEE）加密；匯出 `.keyboardwanderbak` 採 Argon2id + XChaCha20-Poly1305 端對端加密。
   > • **抗量子雙簽章核驗**：離線套件皆經 512-bit BLAKE3 / SHA-512 雜湊與 Ed25519 ＋ NIST FIPS 204 ML-DSA-65 抗量子雙簽章驗證。
-- **What's New（`v1.5.88`，500 字內）**：
-  > • 修復在其他 App 複製文字後，頂部工具列「快速貼上」小卡有時不再出現：開啟鍵盤時只要仍在歷史效期內且尚未貼過即自動補發，重新複製相同內容也會再顯示。
-  > • 修復離開密碼／金融欄位並收起鍵盤後，在其他 App 複製的文字被誤判為敏感而永久忽略（無痕與鎖屏保護不變）。
-  > • 加強 Email 判定：`mailto:` 或 `<>` 包裹的 Email 不再被誤認為密碼金鑰；真正的密碼、API 金鑰與卡號仍會略過。
+- **What's New（`v1.5.89`，500 字內）**：
+  > • 新增選配 TinyASR 輕量離線多語語音引擎（Apache-2.0，零 R2 儲存）：提供 12 個按需語言包（單包約 29–38 MB），涵蓋 18 國語言與粵語（含日韓越泰寮印馬緬高棉與歐語）。
+  > • 不動既有 X-ASR／Qwen3-ASR 與 Google 系統語音預設體驗，採單槽記憶體互斥防雙倍 RAM 佔用。
+  > • 直載鎖定 HuggingFace 快照，經精確大小、SHA-512 與 BLAKE3-512 雙雜湊驗證與有界解壓，並強化原生音訊緩衝即時清零與下載器互斥保護。
 
 ---
 
@@ -97,10 +97,10 @@
   > • **SQLCipher AES-256 个人词典**：支持上限 10,000 条自造词与纯文本外部词库导入（`kw-dict-v1` CSV/TSV/JSON、Rime、Gboard ZIP、Apple plist），硬件 StrongBox / TEE 密钥保护。
   > • **零账号加密备份**：导出 `.keyboardwanderbak` 采用 Argon2id + XChaCha20-Poly1305 端到端加密。
   > • **密码／银行自动装甲与抗量子校验**：输入密码与支付应用自动冻结学习；离线包经 BLAKE3-512 / SHA-512 与 Ed25519 + NIST FIPS 204 ML-DSA-65 双重验签。
-- **What's New（`v1.5.88`，500 字内）**：
-  > • 修复在其他应用复制文字后，顶部工具栏“快速粘贴”卡片有时不再出现：打开键盘时只要仍在历史有效期内且尚未粘贴即自动补发，重新复制相同内容也会再显示。
-  > • 修复离开密码／金融字段并收起键盘后，在其他应用复制的文字被误判为敏感而永久忽略（无痕与锁屏保护不变）。
-  > • 加强 Email 判定：`mailto:` 或 `<>` 包裹的 Email 不再被误认为密码密钥；真正的密码、API 密钥与卡号仍会略过。
+- **What's New（`v1.5.89`，500 字内）**：
+  > • 新增可选 TinyASR 轻量离线多语语音引擎（Apache-2.0，零 R2 存储）：提供 12 个按需语言包（单包约 29–38 MB），覆盖 18 种语言与粤语。
+  > • 不影响现有 X-ASR／Qwen3-ASR 与 Google 系统语音默认体验，采用单槽内存互斥避免双倍 RAM 占用。
+  > • 直链锁定 HuggingFace 快照，经精确大小、SHA-512 与 BLAKE3-512 双哈希校验及有界解压，并加强原生音频缓冲即时清零与下载器互斥保护。
 
 ---
 
@@ -126,10 +126,10 @@
   > • **Air-Gapped `:ime` Process**: Verified at build time with Direct Boot (`BFU`) read-only safety before first unlock.
   > • **SQLCipher AES-256 Dictionary**: Up to 10,000 custom words plus plaintext `kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, and Apple plist import. Backups export as `.keyboardwanderbak` (Argon2id + XChaCha20-Poly1305).
   > • **Auto-Armor & Post-Quantum Signatures**: Freezes learning on password, banking, wallet, and password-manager apps. Downloadable packs verify BLAKE3-512 / SHA-512 plus hybrid **Ed25519 + NIST FIPS 204 ML-DSA-65** signatures.
-- **What's New (`v1.5.88`, <= 500 chars)**:
-  > • Fixed the Quick-Paste chip sometimes missing after copying from another app: it re-arms when the keyboard opens (if still in history and not yet pasted) and when the same text is copied again.
-  > • Fixed copies from other apps being ignored after leaving a password / financial field and closing the keyboard; incognito and lock-screen protection unchanged.
-  > • Better e-mail detection: `mailto:` or `<>`-wrapped addresses are no longer mistaken for password-like tokens; real secrets stay filtered.
+- **What's New (`v1.5.89`, <= 500 chars)**:
+  > • Added optional TinyASR lightweight offline multilingual voice engine (Apache-2.0, zero R2): 12 on-demand packs (~29–38 MB each) covering 18 languages plus Cantonese.
+  > • Existing X-ASR, Qwen3-ASR, and Google system speech defaults stay untouched with strict single-slot RAM exclusivity.
+  > • Pinned HuggingFace snapshots verified by exact size, SHA-512, and BLAKE3-512 with bounded decompression, stronger PCM buffer zeroing, and download mutual exclusion.
 
 ---
 
@@ -153,10 +153,10 @@
   > **【金融級暗号化と耐量子デュアル署名】**
   > • **SQLCipher AES-256 個人辞書**：最大10,000語登録、`kw-dict-v1` CSV/TSV/JSON・Rime・Gboard ZIP・Apple plist からの平文インポート対応。バックアップは Argon2id + XChaCha20-Poly1305 で暗号化。
   > • **自動保護＆耐量子検証**：パスワード・銀行・決済アプリでは学習を自動停止。追加パックは BLAKE3-512 / SHA-512 と **Ed25519 + NIST FIPS 204 ML-DSA-65** で二重検証します。
-- **What's New（`v1.5.88`、500 文字以内）**：
-  > • 他のアプリでテキストをコピー後、上部ツールバーの「クイック貼り付け」チップが時々表示されない問題を修正。キーボードを開くと履歴有効期限内かつ未貼り付けなら自動で再表示され、同じテキストの再コピーでも再表示されます。
-  > • パスワード／金融フィールドを離れてキーボードを閉じた後、他のアプリでのコピーが機密と誤判定され無視される問題を修正（シークレットモードとロック画面保護は不変）。
-  > • メール判定を強化：`mailto:` や `<>` 付きアドレスをパスワード様トークンと誤判定しなくなりました。実際のパスワード、API キー、カード番号は引き続き除外。
+- **What's New（`v1.5.89`、500 文字以内）**：
+  > • 軽量オフライン多言語音声エンジン TinyASR（Apache-2.0）を任意オプションとして追加：12 個のオンデマンド言語パック（各約 29–38 MB）で 18 言語と広東語に対応。
+  > • 既存の X-ASR／Qwen3-ASR／Google 音声の既定動作は維持し、単一スロット排他制御で二重メモリ消費を防止。
+  > • 固定 HuggingFace スナップショットを厳密サイズ＋SHA-512＋BLAKE3-512 で検証し、有界展開・音声バッファ消去・同時ダウンロード排他を強化。
 
 ---
 
@@ -180,10 +180,10 @@
   > **【금고급 암호화 & 양자내성 이중 서명】**
   > • **SQLCipher AES-256 개인 사전**: 최대 10,000단어 등록, `kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist 가져오기 지원. 백업 파일(`.keyboardwanderbak`)은 Argon2id + XChaCha20-Poly1305로 암호화됩니다.
   > • **자동 보안 모드 & 양자내성 검증**: 비밀번호·은행·결제 앱에서 학습 자동 중단. 모든 다운로드 팩은 BLAKE3-512 / SHA-512 및 **Ed25519 + NIST FIPS 204 ML-DSA-65** 이중 서명을 검증합니다.
-- **What's New (`v1.5.88`, 500자 이내)**:
-  > • 다른 앱에서 텍스트를 복사한 뒤 상단 툴바의 '빠른 붙여넣기' 칩이 가끔 표시되지 않던 문제 수정: 키보드를 열면 기록 유효 기간 내이고 아직 붙여넣지 않은 경우 자동으로 다시 표시되며, 같은 텍스트를 다시 복사해도 다시 나타납니다.
-  > • 비밀번호/금융 입력창을 떠나 키보드를 닫은 후 다른 앱에서 복사한 텍스트가 민감 정보로 오판되어 무시되던 문제 수정(시크릿 모드와 잠금 화면 보호는 그대로).
-  > • 이메일 판별 강화: `mailto:` 또는 `<>`로 감싼 주소를 비밀번호 유사 토큰으로 오판하지 않습니다. 실제 비밀번호, API 키, 카드 번호는 계속 제외됩니다.
+- **What's New (`v1.5.89`, 500자 이내)**:
+  > • 선택형 경량 오프라인 다국어 음성 엔진 TinyASR(Apache-2.0) 추가: 12개 언어팩(각 약 29–38 MB)으로 18개 언어 및 광둥어 지원.
+  > • 기존 X-ASR / Qwen3-ASR / Google 시스템 음성 기본값은 그대로 유지하며, 단일 슬롯 메모리 상호 배타로 이중 RAM 사용 방지.
+  > • 고정 HuggingFace 스냅샷을 정확한 크기, SHA-512, BLAKE3-512로 검증하고 제한된 압축 해제, PCM 버퍼 초기화 및 다운로드 동시성 보호를 강화했습니다.
 
 ---
 
@@ -207,10 +207,10 @@
   > **【Mã hóa cấp ngân hàng & Chữ ký kép hậu lượng tử】**
   > • **Từ điển SQLCipher AES-256**: Tối đa 10.000 từ tùy chỉnh, nhập văn bản thuần `kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist. Sao lưu `.keyboardwanderbak` mã hóa Argon2id + XChaCha20-Poly1305.
   > • **Giáp tự động & Xác minh hậu lượng tử**: Tự tạm dừng học từ trong ô mật khẩu/ngân hàng/ví điện tử. Mọi gói tải về đều kiểm tra BLAKE3-512 / SHA-512 và chữ ký lai **Ed25519 + NIST FIPS 204 ML-DSA-65**.
-- **What's New (`v1.5.88`, ≤ 500 ký tự)**:
-  > • Sửa lỗi chip "Dán nhanh" trên thanh công cụ đôi khi không hiện sau khi sao chép từ ứng dụng khác: tự hiện lại khi mở bàn phím (còn trong lịch sử, chưa dán) hoặc khi sao chép lại cùng nội dung.
-  > • Sửa lỗi văn bản sao chép từ ứng dụng khác bị bỏ qua sau khi rời ô mật khẩu / tài chính và đóng bàn phím; chế độ ẩn danh và bảo vệ màn hình khóa không đổi.
-  > • Nhận diện email tốt hơn: địa chỉ `mailto:` hoặc bọc trong `<>` không còn bị nhầm là mã bí mật; mật khẩu, khóa API và số thẻ thật vẫn bị loại bỏ.
+- **What's New (`v1.5.89`, ≤ 500 ký tự)**:
+  > • Thêm công cụ giọng nói ngoại tuyến đa ngôn ngữ gọn nhẹ TinyASR (Apache-2.0, tùy chọn): 12 gói (~29–38 MB mỗi gói) hỗ trợ 18 ngôn ngữ và tiếng Quảng Đông.
+  > • Giữ nguyên mặc định X-ASR, Qwen3-ASR và giọng nói hệ thống Google; loại trừ bộ nhớ RAM đơn khe để tránh chiếm gấp đôi.
+  > • Tải từ bản chụp HuggingFace cố định, xác minh kích thước chính xác, SHA-512 và BLAKE3-512, giải nén có giới hạn, xóa sạch bộ đệm PCM và khóa tải xuống đồng thời.
 
 ---
 
@@ -234,10 +234,10 @@
   > **【การเข้ารหัสระดับธนาคาร & ลายเซ็นคู่ต้านทานควอนตัม】**
   > • **พจนานุกรม SQLCipher AES-256**: บันทึกคำเองได้สูงสุด 10,000 คำ นำเข้าไฟล์ข้อความธรรมดา `kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP และ Apple plist ได้ สำรองข้อมูล `.keyboardwanderbak` เข้ารหัส Argon2id + XChaCha20-Poly1305
   > • **เกราะอัตโนมัติ & ตรวจลายเซ็นควอนตัม**: หยุดเรียนรู้คำอัตโนมัติในช่องรหัสผ่าน ธนาคาร และวอลเล็ต แพ็กเสริมทุกชุดตรวจสอบ BLAKE3-512 / SHA-512 และลายเซ็นผสม **Ed25519 + NIST FIPS 204 ML-DSA-65**
-- **What's New (`v1.5.88`, ไม่เกิน 500 ตัวอักษร)**:
-  > • แก้ปัญหาชิป "วางด่วน" บนแถบเครื่องมือด้านบนที่บางครั้งไม่แสดงหลังคัดลอกจากแอปอื่น: ตอนนี้จะแสดงใหม่เมื่อเปิดคีย์บอร์ด (ยังอยู่ในประวัติและยังไม่ได้วาง) และเมื่อคัดลอกข้อความเดิมซ้ำ
-  > • แก้ปัญหาข้อความที่คัดลอกจากแอปอื่นถูกละเว้นหลังออกจากช่องรหัสผ่าน / การเงิน และปิดคีย์บอร์ด (โหมดไม่ระบุตัวตนและการป้องกันหน้าจอล็อกไม่เปลี่ยน)
-  > • ตรวจจับอีเมลแม่นยำขึ้น: ที่อยู่ `mailto:` หรือครอบด้วย `<>` จะไม่ถูกเข้าใจผิดว่าเป็นรหัสผ่าน ส่วนรหัสผ่าน คีย์ API และหมายเลขบัตรจริงยังคงถูกกรอง
+- **What's New (`v1.5.89`, ไม่เกิน 500 ตัวอักษร)**:
+  > • เพิ่มเอนจินเสียงออฟไลน์หลายภาษาขนาดเบา TinyASR (Apache-2.0, ตัวเลือกเสริม): 12 แพ็ก (~29–38 MB) รองรับ 18 ภาษาและกวางตุ้ง
+  > • คงค่าเริ่มต้น X-ASR, Qwen3-ASR และเสียงระบบ Google เดิม พร้อมสลับหน่วยความจำแบบช่องเดียวป้องกันใช้ RAM ซ้ำซ้อน
+  > • ตรวจสอบไฟล์จากสแนปช็อต HuggingFace แบบคงที่ด้วยขนาดจริง, SHA-512 และ BLAKE3-512 คลายบีบอัดแบบจำกัดขนาด ล้างบัฟเฟอร์ PCM และกันการดาวน์โหลดชนกัน
 
 ---
 
@@ -261,10 +261,10 @@
   > **【Bank-Standard-Verschlüsselung & Post-Quanten-Signaturen】**
   > • **SQLCipher AES-256 Wörterbuch**: Bis zu 10.000 eigene Wörter sowie Klartext-Import (`kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist). Backup `.keyboardwanderbak` verschlüsselt per Argon2id + XChaCha20-Poly1305.
   > • **Auto-Schutz & hybride Signatur**: Pausiert das Lernen in Passwort-, Banking- und Wallet-Apps. Herunterladbare Pakete prüfen BLAKE3-512 / SHA-512 sowie hybride Signaturen **Ed25519 + NIST FIPS 204 ML-DSA-65**.
-- **What's New (`v1.5.88`, ≤ 500 Zeichen)**:
-  > • Behoben: Der Schnell-Einfügen-Chip oben fehlte manchmal nach dem Kopieren aus einer anderen App. Er erscheint nun beim Öffnen der Tastatur (noch im Verlauf, nicht eingefügt) und beim erneuten Kopieren.
-  > • Behoben: Kopien aus anderen Apps wurden nach Verlassen eines Passwort-/Finanzfelds und Schließen der Tastatur ignoriert (Inkognito- und Sperrschutz bleiben).
-  > • Bessere E-Mail-Erkennung: `mailto:`- oder `<>`-Adressen gelten nicht mehr als Passwort-Tokens; echte Geheimnisse bleiben gefiltert.
+- **What's New (`v1.5.89`, ≤ 500 Zeichen)**:
+  > • Optionales, leichtes Offline-Sprachmodul TinyASR (Apache-2.0) hinzugefügt: 12 Abruf-Sprachpakete (je ca. 29–38 MB) für 18 Sprachen plus Kantonesisch.
+  > • Bestehende X-ASR-, Qwen3-ASR- und Google-Sprachstandards bleiben unverändert; Einzelslot-Exklusivität verhindert doppelten RAM-Verbrauch.
+  > • Fixierte HuggingFace-Snapshots per exakter Größe, SHA-512 und BLAKE3-512 geprüft; begrenztes Entpacken, PCM-Puffer-Nullung und Download-Sperre gehärtet.
 
 ---
 
@@ -288,10 +288,10 @@
   > **【Chiffrement bancaire & double signature post-quantique】**
   > • **Dictionnaire SQLCipher AES-256** : Jusqu’à 10 000 mots personnalisés et import texte brut `kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP et Apple plist. Sauvegarde `.keyboardwanderbak` chiffrée en Argon2id + XChaCha20-Poly1305.
   > • **Bouclier auto & signatures post-quantiques** : Apprentissage figé dans les champs mot de passe, banques et portefeuilles. Paquets vérifiés par BLAKE3-512 / SHA-512 et signature hybride **Ed25519 + NIST FIPS 204 ML-DSA-65**.
-- **What's New (`v1.5.88`, ≤ 500 caractères)** :
-  > • Corrigé : la puce « Coller rapidement » manquait parfois après une copie d'une autre app. Elle revient à l'ouverture du clavier (encore dans l'historique, non collée) ou après une nouvelle copie.
-  > • Corrigé : les copies d'autres apps étaient ignorées après un champ mot de passe / financier fermé (navigation privée et verrouillage inchangés).
-  > • E-mails mieux détectés : les adresses `mailto:` ou entre `<>` ne sont plus prises pour des mots de passe ; secrets réels toujours filtrés.
+- **What's New (`v1.5.89`, ≤ 500 caractères)** :
+  > • Ajout du moteur vocal hors ligne multilingue léger TinyASR (Apache-2.0, en option) : 12 packs (~29–38 Mo) couvrant 18 langues et le cantonais.
+  > • Les réglages par défaut X-ASR, Qwen3-ASR et Google restent inchangés ; slot RAM unique exclusif pour éviter toute double consommation.
+  > • Instantanés HuggingFace figés vérifiés par taille exacte, SHA-512 et BLAKE3-512, décompression bornée, effacement PCM renforcé et exclusion mutuelle des téléchargements.
 
 ---
 
@@ -315,10 +315,10 @@
   > **【Cifrado bancario y doble firma poscuántica】**
   > • **Diccionario SQLCipher AES-256**: Hasta 10.000 palabras propias e importación de texto plano (`kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist). Copia `.keyboardwanderbak` cifrada con Argon2id + XChaCha20-Poly1305.
   > • **Escudo automático y firmas poscuánticas**: Congela el aprendizaje en contraseñas, bancos y billeteras. Los paquetes se verifican con BLAKE3-512 / SHA-512 y firma híbrida **Ed25519 + NIST FIPS 204 ML-DSA-65**.
-- **What's New (`v1.5.88`, ≤ 500 caracteres)**:
-  > • Corregido: el chip de "pegado rápido" a veces no aparecía tras copiar desde otra app. Reaparece al abrir el teclado (si sigue en el historial y no se pegó) y al copiar de nuevo el mismo texto.
-  > • Corregido: las copias de otras apps se ignoraban tras salir de un campo de contraseña / financiero y cerrar el teclado (incógnito y bloqueo sin cambios).
-  > • Mejor detección de e-mail: las direcciones `mailto:` o entre `<>` ya no se confunden con contraseñas; los secretos reales se siguen filtrando.
+- **What's New (`v1.5.89`, ≤ 500 caracteres)**:
+  > • Añadido el motor de voz sin conexión ligero y multilingüe TinyASR (Apache-2.0, opcional): 12 paquetes (~29–38 MB) para 18 idiomas y cantonés.
+  > • Se mantienen intactos X-ASR, Qwen3-ASR y la voz del sistema de Google; exclusividad de ranura única para evitar doble uso de RAM.
+  > • Instantáneas fijas de HuggingFace verificadas por tamaño exacto, SHA-512 y BLAKE3-512, descompresión acotada, borrado PCM reforzado y bloqueo de descargas simultáneas.
 
 ---
 
@@ -342,10 +342,10 @@
   > **【Criptografia bancária e assinatura pós-quântica】**
   > • **Dicionário SQLCipher AES-256**: Até 10.000 palavras próprias e importação em texto puro (`kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist). Backup `.keyboardwanderbak` com Argon2id + XChaCha20-Poly1305.
   > • **Escudo automático e verificação pós-quântica**: Pausa o aprendizado em senhas, bancos e carteiras. Pacotes verificados por BLAKE3-512 / SHA-512 e **Ed25519 + NIST FIPS 204 ML-DSA-65**.
-- **What's New (`v1.5.88`, ≤ 500 caracteres)**:
-  > • Corrigido: o chip de "colar rápido" às vezes não aparecia após copiar de outro app. Reaparece ao abrir o teclado (se ainda no histórico e não colado) e ao copiar o mesmo texto de novo.
-  > • Corrigido: cópias de outros apps eram ignoradas após sair de um campo de senha / financeiro e fechar o teclado (anônimo e tela bloqueada sem mudanças).
-  > • Detecção de e-mail melhorada: endereços `mailto:` ou entre `<>` não são mais confundidos com senhas; segredos reais continuam filtrados.
+- **What's New (`v1.5.89`, ≤ 500 caracteres)**:
+  > • Adicionado o motor de voz offline multilíngue leve TinyASR (Apache-2.0, opcional): 12 pacotes (~29–38 MB) cobrindo 18 idiomas e cantonês.
+  > • Os padrões X-ASR, Qwen3-ASR e voz do sistema Google permanecem intactos, com slot único exclusivo para evitar uso duplo de RAM.
+  > • Snapshots fixos do HuggingFace verificados por tamanho exato, SHA-512 e BLAKE3-512, descompactação limitada, limpeza de buffer PCM e bloqueio de downloads simultâneos.
 
 ---
 
@@ -369,10 +369,10 @@
   > **【Crittografia bancaria e doppia firma post-quantistica】**
   > • **Dizionario SQLCipher AES-256**: Fino a 10.000 parole personalizzate e importazione testo puro (`kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist). Backup `.keyboardwanderbak` Argon2id + XChaCha20-Poly1305.
   > • **Scudo automatico e firma post-quantistica**: Apprendimento sospeso su password, banche e wallet. Pacchetti verificati con BLAKE3-512 / SHA-512 e **Ed25519 + NIST FIPS 204 ML-DSA-65**.
-- **What's New (`v1.5.88`, ≤ 500 caratteri)**:
-  > • Corretto: il chip "Incolla rapidamente" a volte non compariva dopo una copia da un'altra app. Ricompare all'apertura della tastiera (se in cronologia e non incollato) e ricopiando lo stesso testo.
-  > • Corretto: le copie da altre app venivano ignorate dopo aver lasciato un campo password / finanziario e chiuso la tastiera (incognito e blocco invariati).
-  > • Rilevamento e-mail migliorato: gli indirizzi `mailto:` o tra `<>` non sono più scambiati per password; i segreti reali restano filtrati.
+- **What's New (`v1.5.89`, ≤ 500 caratteri)**:
+  > • Aggiunto il motore vocale offline multilingue leggero TinyASR (Apache-2.0, opzionale): 12 pacchetti (~29–38 MB) per 18 lingue più cantonese.
+  > • I valori predefiniti X-ASR, Qwen3-ASR e voce di sistema Google restano invariati; slot RAM singolo esclusivo per evitare doppio consumo.
+  > • Snapshot fissi di HuggingFace verificati per dimensione esatta, SHA-512 e BLAKE3-512, decompressione limitata, azzeramento buffer PCM e mutua esclusione dei download.
 
 ---
 
@@ -396,10 +396,10 @@
   > **【Банковское шифрование и постквантовая подпись】**
   > • **Словарь SQLCipher AES-256**: До 10 000 своих слов и импорт текста (`kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist). Резервная копия `.keyboardwanderbak` шифруется Argon2id + XChaCha20-Poly1305.
   > • **Автозащита и двойная подпись**: Обучение отключается в паролях, банках и кошельках. Пакеты проверяются BLAKE3-512 / SHA-512 и гибридной подписью **Ed25519 + NIST FIPS 204 ML-DSA-65**.
-- **What's New (`v1.5.88`, ≤ 500 символов)**:
-  > • Исправлено: чип «быстрой вставки» сверху иногда пропадал после копирования из другого приложения. Теперь он появляется при открытии клавиатуры (пока запись в истории) и при повторном копировании.
-  > • Исправлено: копии из других приложений игнорировались после выхода из поля пароля / финансового поля и закрытия клавиатуры (инкогнито и блокировка без изменений).
-  > • Улучшено распознавание e-mail: адреса с `mailto:` или в `<>` больше не считаются паролями; настоящие секреты по-прежнему фильтруются.
+- **What's New (`v1.5.89`, ≤ 500 символов)**:
+  > • Добавлен опциональный лёгкий офлайн-движок речи TinyASR (Apache-2.0): 12 языковых пакетов (~29–38 МБ) для 18 языков и кантонского.
+  > • Существующие X-ASR, Qwen3-ASR и системный голос Google не затронуты; один слот памяти исключает двойное потребление ОЗУ.
+  > • Фиксированные снимки HuggingFace проверяются по точному размеру, SHA-512 и BLAKE3-512; усилены ограниченная распаковка, очистка PCM-буферов и блокировка параллельных загрузок.
 
 ---
 
@@ -423,10 +423,10 @@
   > **【Enkripsi tingkat bank & tanda tangan pasca-kuantum】**
   > • **Kamus SQLCipher AES-256**: Hingga 10.000 kata pribadi serta impor teks biasa (`kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist). Cadangan `.keyboardwanderbak` memakai Argon2id + XChaCha20-Poly1305.
   > • **Pelindung otomatis & pasca-kuantum**: Menghentikan pembelajaran di sandi, bank, dan dompet. Paket diverifikasi BLAKE3-512 / SHA-512 dan **Ed25519 + NIST FIPS 204 ML-DSA-65**.
-- **What's New (`v1.5.88`, ≤ 500 karakter)**:
-  > • Perbaikan: chip "Tempel cepat" kadang tidak muncul setelah menyalin dari aplikasi lain. Muncul lagi saat keyboard dibuka (jika masih di riwayat dan belum ditempel) dan saat teks yang sama disalin lagi.
-  > • Perbaikan: salinan dari aplikasi lain diabaikan setelah keluar dari kolom kata sandi / keuangan dan menutup keyboard (penyamaran dan kunci layar tetap).
-  > • Deteksi email lebih baik: alamat `mailto:` atau antara `<>` tak lagi dianggap kata sandi; rahasia sebenarnya tetap disaring.
+- **What's New (`v1.5.89`, ≤ 500 karakter)**:
+  > • Menambahkan mesin suara offline multibahasa ringan TinyASR (Apache-2.0, opsional): 12 paket (~29–38 MB) untuk 18 bahasa dan Kanton.
+  > • Pengaturan bawaan X-ASR, Qwen3-ASR, dan suara sistem Google tetap sama dengan slot RAM tunggal eksklusif agar tidak memakai memori ganda.
+  > • Snapshot tetap HuggingFace diverifikasi ukuran tepat, SHA-512, dan BLAKE3-512, dekompresi terbatas, penghapusan buffer PCM, dan kunci unduhan bersamaan.
 
 ---
 
@@ -450,10 +450,10 @@
   > **【Penyulitan tahap bank & dwi-tandatangan pasca-kuantum】**
   > • **Kamus SQLCipher AES-256**: Sehingga 10,000 perkataan tersuai dan import teks biasa (`kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist). Sandaran `.keyboardwanderbak` disulitkan Argon2id + XChaCha20-Poly1305.
   > • **Perisai automatik & pasca-kuantum**: Menghentikan pembelajaran dalam kata laluan, bank dan dompet. Pakej disahkan oleh BLAKE3-512 / SHA-512 dan **Ed25519 + NIST FIPS 204 ML-DSA-65**.
-- **What's New (`v1.5.88`, ≤ 500 aksara)**:
-  > • Pembaikan: cip "Tampal pantas" kadangkala hilang selepas menyalin dari aplikasi lain. Muncul semula bila papan kekunci dibuka (masih dalam sejarah, belum ditampal) atau teks sama disalin semula.
-  > • Pembaikan: salinan dari aplikasi lain diabaikan selepas keluar dari medan kata laluan / kewangan dan menutup papan kekunci (penyamaran dan kunci skrin kekal).
-  > • Pengesanan e-mel lebih baik: alamat `mailto:` atau antara `<>` tidak lagi dianggap kata laluan; rahsia sebenarnya tetap ditapis.
+- **What's New (`v1.5.89`, ≤ 500 aksara)**:
+  > • Menambah enjin suara luar talian berbilang bahasa ringan TinyASR (Apache-2.0, pilihan): 12 pek (~29–38 MB) meliputi 18 bahasa serta Kantonis.
+  > • Tetapan lalai X-ASR, Qwen3-ASR dan suara sistem Google kekal tidak berubah dengan slot RAM tunggal eksklusif untuk mengelak penggunaan berganda.
+  > • Syot kilat tetap HuggingFace disahkan dengan saiz tepat, SHA-512 dan BLAKE3-512, penyahmampatan terhad, pembersihan penimbal PCM dan kunci muat turun serentak.
 
 ---
 
@@ -477,10 +477,10 @@
   > **【Encryption na antas-bangko at post-quantum】**
   > • **SQLCipher AES-256 diksyunaryo**: Hanggang 10,000 sariling salita at plain text import (`kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist). Backup `.keyboardwanderbak` gamit ang Argon2id + XChaCha20-Poly1305.
   > • **Auto-armor at post-quantum na lagda**: Humihinto ang pagkatuto sa password, bangko, at wallet apps. Lahat ng pakete ay sinusuri ng BLAKE3-512 / SHA-512 at **Ed25519 + NIST FIPS 204 ML-DSA-65**.
-- **What's New (`v1.5.88`, ≤ 500 character)**:
-  > • Naayos: minsang hindi lumalabas ang "Quick Paste" chip pagkatapos mag-copy mula sa ibang app. Lalabas muli pagbukas ng keyboard (nasa history pa, hindi pa na-paste) o kapag kinopya muli ang text.
-  > • Naayos: hindi pinansin ang copy mula sa ibang app pagkatapos iwan ang password / financial field at isara ang keyboard (incognito at lock, walang pagbabago).
-  > • Mas mahusay na pag-detect ng email: hindi na parang password ang `mailto:` o `<>`-wrapped na address; sinusala pa rin ang tunay na secret.
+- **What's New (`v1.5.89`, ≤ 500 character)**:
+  > • Nagdagdag ng opsyonal na magaan at offline na TinyASR voice engine (Apache-2.0): 12 pack (~29–38 MB bawat isa) para sa 18 wika at Cantonese.
+  > • Hindi ginalaw ang default na X-ASR, Qwen3-ASR, at Google system voice; single-slot RAM exclusivity upang maiwasan ang dobleng gamit ng memory.
+  > • Naka-pin na HuggingFace snapshot na sinusuri sa eksaktong laki, SHA-512, at BLAKE3-512, may limitasyong decompression, pag-zero ng PCM buffer, at download lock.
 
 ---
 
@@ -504,10 +504,10 @@
   > **【ဘဏ်အဆင့် ကုဒ်ဝှက်မှုနှင့် ကွမ်တမ်လွန် လက်မှတ်】**
   > • **SQLCipher AES-256 အဘိဓာန်**: ကိုယ်ပိုင်စကားလုံး 10,000 အထိ၊ `kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist တင်သွင်းနိုင်ပြီး `.keyboardwanderbak` ကို Argon2id + XChaCha20-Poly1305 ဖြင့် ကုဒ်ဝှက်ပါသည်။
   > • **အလိုအလျောက် ကာကွယ်မှုနှင့် လက်မှတ်**: စကားဝှက်၊ ဘဏ်နှင့် ပိုက်ဆံအိတ် အက်ပ်များတွင် သင်ယူမှု ရပ်ဆိုင်းပေးပြီး ပက်ကေ့ချ်များကို BLAKE3-512 / SHA-512 နှင့် **Ed25519 + NIST FIPS 204 ML-DSA-65** ဖြင့် စစ်ဆေးပါသည်။
-- **What's New (`v1.5.88`, ≤ 500 စာလုံး)**:
-  > • ပြင်ဆင်ပြီး - အခြားအက်ပ်မှ ကူးပြီးနောက် အပေါ်က "အမြန်ကူးထည့်" ချစ်ပ် မပြသည့်ပြဿနာ ပြင်ဆင်ခဲ့သည်။ ကီးဘုတ်ဖွင့်ချိန် (သမိုင်းထဲ ကျန်ပြီး မကူးထည့်ရသေးပါက) နှင့် ထပ်ကူးချိန် ပြန်ပြသည်။
-  > • ပြင်ဆင်ပြီး - စကားဝှက် / ငွေကြေးအကွက်မှ ထွက်ပြီး ကီးဘုတ်ပိတ်ပြီးနောက် အခြားအက်ပ်မှ ကူးယူမှု လျစ်လျူရှုခံရမှု ပြင်ဆင်ခဲ့သည် (incognito နှင့် လော့ခ် မပြောင်းလဲပါ)။
-  > • အီးမေးလ် သတ်မှတ်မှု ပိုတိကျ - `mailto:` သို့ `<>` ထည့်ထားသော လိပ်စာများကို စကားဝှက်ကဲ့သို့ မမှားယွင်းတော့ပါ။ လျှို့ဝှက်အချက်များ ဆက်စစ်သည်။
+- **What's New (`v1.5.89`, ≤ 500 စာလုံး)**:
+  > • ပေါ့ပါးသော အော့ဖ်လိုင်း ဘာသာစကားစုံ အသံအင်ဂျင် TinyASR (Apache-2.0) ထပ်ထည့်ပြီး (12 ထုပ်၊ တစ်ထုပ် ~29–38 MB၊ ဘာသာစကား 18 မျိုး + ကန်တုံ)။
+  > • လက်ရှိ X-ASR / Qwen3-ASR နှင့် Google စနစ်အသံ မူလသတ်မှတ်ချက် မပြောင်းဘဲ RAM နှစ်ဆ မသုံးစေရန် တစ်ကွက်တည်း စီမံထားသည်။
+  > • HuggingFace ပုံသေ Snapshot ကို အရွယ်အစား၊ SHA-512 နှင့် BLAKE3-512 တို့ဖြင့် စစ်ဆေးပြီး PCM ဘာဖာ ရှင်းလင်းမှုနှင့် ဒေါင်းလုဒ် တစ်ပြိုင်နက်မဖြစ်စေရန် အားဖြည့်ထားသည်။
 
 ---
 
@@ -531,10 +531,10 @@
   > **【អ៊ិនគ្រីបកម្រិតធនាគារ និងហត្ថលេខាក្រោយក្វាន់តុំ】**
   > • **វចនានុក្រម SQLCipher AES-256**: រហូតដល់ 10,000 ពាក្យផ្ទាល់ខ្លួន និងនាំចូល `kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist។ បម្រុងទុក `.keyboardwanderbak` អ៊ិនគ្រីប Argon2id + XChaCha20-Poly1305។
   > • **ការពារស្វ័យប្រវត្តិ និងហត្ថលេខា**: ឈប់រៀនក្នុងពាក្យសម្ងាត់ ធនាគារ និងកាបូប។ កញ្ចប់ផ្ទៀងផ្ទាត់ BLAKE3-512 / SHA-512 និង **Ed25519 + NIST FIPS 204 ML-DSA-65**។
-- **What's New (`v1.5.88`, ≤ 500 តួអក្សរ)**:
-  > • បានកែ៖ ប័ណ្ណ "បិទភ្ជាប់រហ័ស" ខាងលើ ពេលខ្លះមិនបង្ហាញបន្ទាប់ពីចម្លងពីកម្មវិធីផ្សេងទៀត។ ឥឡូវបង្ហាញឡើងវិញពេលបើកក្តារចុច (នៅក្នុងប្រវត្តិ មិនទាន់បិទភ្ជាប់) និងពេលចម្លងអត្ថបទដដែលឡើងវិញ។
-  > • បានកែ៖ ចម្លងពីកម្មវិធីផ្សេងទៀតត្រូវបានមិនអើពើបន្ទាប់ពីចាកចេញពីវាលពាក្យសម្ងាត់ / ហិរញ្ញវត្ថុ និងបិទក្តារចុច (ការលាក់អត្តសញ្ញាណ និងអេក្រង់ចាក់សោមិនផ្លាស់ប្តូរ)។
-  > • ការរកឃើញអ៊ីមែលប្រសើរឡើង៖ អាសយដ្ឋាន `mailto:` ឬក្នុង `<>` លែងត្រូវចាត់ទុកជាពាក្យសម្ងាត់ទៀតហើយ សម្ងាត់ពិតប្រាកដនៅតែត្រូវចម្រាស។
+- **What's New (`v1.5.89`, ≤ 500 តួអក្សរ)**:
+  > • បន្ថែមម៉ាស៊ីនសំឡេងក្រៅបណ្ដាញពហុភាសាស្រាល TinyASR (Apache-2.0, ជម្រើស)៖ 12 កញ្ចប់ (~29–38 MB) គាំទ្រ 18 ភាសា និងកាតាំង។
+  > • រក្សាលំនាំដើម X-ASR, Qwen3-ASR និងសំឡេងប្រព័ន្ធ Google ដដែល ដោយប្រើរន្ធ RAM តែមួយការពារការប្រើអង្គចងចាំទ្វេដង។
+  > • ផ្ទៀងផ្ទាត់ snapshot HuggingFace ថេរតាមទំហំពិត, SHA-512 និង BLAKE3-512 ពន្លាមានដែនកំណត់ លាងសម្អាត PCM buffer និងចាក់សោការទាញយកស្របគ្នា។
 
 ---
 
@@ -558,10 +558,10 @@
   > **【ເຂົ້າລະຫັດລະດັບທະນາຄານ ແລະ ລາຍເຊັນຫຼັງຄວັນຕັມ】**
   > • **ວັດຈະນານຸກົມ SQLCipher AES-256**: ບັນທຶກຄຳເອງ 10,000 ຄຳ ແລະ ນຳເຂົ້າ `kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist. ສຳຮອງ `.keyboardwanderbak` ດ້ວຍ Argon2id + XChaCha20-Poly1305.
   > • **ປ້ອງກັນອັດຕະໂນມັດ ແລະ ລາຍເຊັນ**: ຢຸດຮຽນໃນລະຫັດຜ່ານ, ທະນາຄານ ແລະ ກະເປົາເງິນ. ແພັກເກດກວດສອບ BLAKE3-512 / SHA-512 ແລະ **Ed25519 + NIST FIPS 204 ML-DSA-65**.
-- **What's New (`v1.5.88`, ≤ 500 ຕົວອັກສອນ)**:
-  > • ແກ້ໄຂແລ້ວ: ປ້າຍ "ວາງດ່ວນ" ເທິງແຖບເຄື່ອງມືເທິງ ບາງຄັ້ງບໍ່ສະແດງຫຼັງຈາກສຳເນົາຂໍ້ຄວາມຈາກແອັບອື່ນ. ມັນສະແດງຄືນໃໝ່ເມື່ອເປີດແປ້ນພິມ (ຍັງຢູ່ໃນປະຫວັດ ແລະ ຍັງບໍ່ທັນວາງ) ແລະ ເມື່ອສຳເນົາຂໍ້ຄວາມດຽວກັນອີກຄັ້ງ.
-  > • ແກ້ໄຂແລ້ວ: ການສຳເນົາຈາກແອັບອື່ນຖືກປະຖິ່ນຕໍ່ຫຼັງຈາກອອກຈາກຊ່ອງລະຫັດຜ່ານ / ການເງິນ ແລະ ປິດແປ້ນພິມ (ໂໝດສະແດງຕົວ ແລະ ຫນ້າຈໍລັອກບໍ່ປ່ຽນແປງ).
-  > • ການກວດສອບອີເມວດີຂຶ້ນ: ທີ່ຢູ່ `mailto:` ຫຼື ທີ່ຫໍ່ດ້ວຍ `<>` ບໍ່ຖືກເຂົ້າໃຈຜິດວ່າເປັນລະຫັດຜ່ານອີກຕໍ່ໄປ; ຄວາມລັບທີ່ແທ້ຈິງຍັງຖືກກັ່ນຕອງ.
+- **What's New (`v1.5.89`, ≤ 500 ຕົວອັກສອນ)**:
+  > • ເພີ່ມເຄື່ອງຈັກສຽງອອບໄລນ໌ຫຼາຍພາສາຂະໜາດເບົາ TinyASR (Apache-2.0, ທາງເລືອກ): 12 ແພັກ (~29–38 MB) ຮອງຮັບ 18 ພາສາ ແລະ ກວາງຕຸ້ງ.
+  > • ຄົງຄ່າເລີ່ມຕົ້ນ X-ASR, Qwen3-ASR ແລະ ສຽງລະບົບ Google ເດີມ ດ້ວຍສະລັອດ RAM ດຽວເພື່ອປ້ອງກັນການໃຊ້ໜ່ວຍຄວາມຈຳສອງເທົ່າ.
+  > • ກວດສອບ snapshot HuggingFace ຄົງທີ່ດ້ວຍຂະໜາດຈິງ, SHA-512 ແລະ BLAKE3-512 ແຕກໄຟລ໌ແບບຈຳກັດຂະໜາດ ລ້າງ PCM buffer ແລະ ກັນການດາວໂຫຼດຊ້ອນ.
 
 ---
 
@@ -595,10 +595,10 @@ Play Console → **商店發布 → 自訂商店資訊** 可依「國家／地�
   > • **Air-Gapped `:ime` Process**: Build-verified zero-network isolation with Direct Boot read-only safe typing before unlock.
   > • **SQLCipher AES-256 Dictionary**: Up to 10,000 custom words plus plaintext `kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, and Apple plist import. Backups export as `.keyboardwanderbak` (Argon2id + XChaCha20-Poly1305).
   > • **Auto-Armor & Post-Quantum Signatures**: Freezes learning on password, banking, wallet, and password-manager apps. Packs verify BLAKE3-512 / SHA-512 plus hybrid **Ed25519 + NIST FIPS 204 ML-DSA-65** signatures.
-- **What's New (`v1.5.88`, ≤ 500 chars)**:
-  > • Fixed the Quick-Paste chip sometimes missing after copying from another app: it re-arms when the keyboard opens (if still in history, not yet pasted) and when the same text is copied again.
-  > • Fixed copies from other apps being ignored after leaving a password / financial field and closing the keyboard; incognito and lock-screen protection unchanged.
-  > • Sharper e-mail detection: `mailto:` or `<>`-wrapped addresses are no longer mistaken for password-like tokens; real secrets stay filtered.
+- **What's New (`v1.5.89`, ≤ 500 chars)**:
+  > • Added optional TinyASR lightweight offline multilingual voice engine (Apache-2.0, zero R2): 12 on-demand packs (~29–38 MB each) covering 18 languages plus Cantonese.
+  > • Existing X-ASR, Qwen3-ASR, and Google system speech defaults stay untouched with strict single-slot RAM exclusivity.
+  > • Pinned HuggingFace snapshots verified by exact size, SHA-512, and BLAKE3-512 with bounded decompression, stronger PCM buffer zeroing, and download mutual exclusion.
 - **Play Console 多語防回退提醒**：建立 `sea-en` 自訂商店頁時，**務必同步在該自訂頁內新增 `zh-CN`（沿用 §1.2 ＋ `store-assets/i18n/zh-cn/`）、`zh-TW`（沿用 §1.1 ＋ `store-assets/i18n/zh-tw/`）、`ms`（沿用 §1.15 ＋ `store-assets/i18n/ms/`）與 `fil`（沿用 §1.16 ＋ `store-assets/i18n/fil/`）翻譯**，避免新加坡／馬來西亞／菲律賓的中文、馬來文或菲律賓文介面用戶回退看到英文預設頁。
 
 #### 1.20.2 香港／澳門繁體市場（`hk-mo` — HK / MO 或主要商店資訊 `zh-HK`）
@@ -623,10 +623,10 @@ Play Console → **商店發布 → 自訂商店資訊** 可依「國家／地�
   > • **物理零聯網 `:ime` 進程**：編譯期強制檢查零網路庫、零廣告與零追蹤碼，支援開機鎖屏 Direct Boot 唯讀安全輸入。
   > • **SQLCipher AES-256 個人字典與換機備份**：上限 10,000 筆自造詞，支援純文字 `kw-dict-v1` CSV/TSV/JSON、Rime、Gboard ZIP 與 Apple plist 匯入；`.keyboardwanderbak` 備份採 Argon2id + XChaCha20-Poly1305 端對端加密，零雲端帳號。
   > • **密碼／銀行自動裝甲與抗量子驗證**：進入密碼框、銀行、支付與錢包 App 自動凍結學習；離線套件皆經 BLAKE3-512 / SHA-512 與 **Ed25519 + NIST FIPS 204 ML-DSA-65** 雙簽章核驗。
-- **What's New（`v1.5.88`，500 字內）**：
-  > • 修復在其他 App 複製文字後，頂部工具列「快速貼上」小卡有時不再出現：開啟鍵盤時只要仍在紀錄有效期內且尚未貼上即自動補發，重新複製相同內容也會再顯示。
-  > • 修復離開密碼／金融欄位並收起鍵盤後，在其他 App 複製的文字被誤判為敏感而永久忽略（無痕與鎖屏保護不變）。
-  > • 加強 Email 判定：`mailto:` 或 `<>` 包裹的 Email 不再被誤認為密碼匙；真正的密碼、API 金鑰與卡號仍會略過。
+- **What's New（`v1.5.89`，500 字內）**：
+  > • 新增選配 TinyASR 輕量離線多語語音引擎（Apache-2.0，零 R2 儲存）：提供 12 個按需語言包（單包約 29–38 MB），支援粵語（約 38 MB）及 18 國語言。
+  > • 不影響現有 X-ASR／Qwen3-ASR 與 Google 系統語音預設體驗，採單槽記憶體互斥防雙倍 RAM 佔用。
+  > • 直載鎖定 HuggingFace 快照，經精確大小、SHA-512 與 BLAKE3-512 雙雜湊驗證與有界解壓，並強化原生音訊緩衝即時清零與下載器互斥保護。
 - **誠實揭露與多語防回退提醒**：本版 **未內建倉頡、速成與粵拼**（文案與截圖皆據實主打「五筆畫＋全螢幕草書手寫＋離線粵語語音 Qwen3-ASR」）；在 Play Console 建立 `hk-mo` 自訂商店頁時，**務必同步在該自訂頁內新增 `en-US`（沿用 §1.3 ＋ `store-assets/i18n/en/`）翻譯**，避免香港英文介面用戶回退看到中文預設頁。
 
 ---

@@ -811,6 +811,7 @@ class KeyboardWanderIpcUnitTest {
         for (mode in listOf(
             KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC,
             KeyboardWanderPrefs.VOICE_FIRERED_CTC,
+            KeyboardWanderPrefs.VOICE_TINYASR,
             KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM,
         )) {
             val props = KeyboardWanderPrefs.toProperties(KeyboardWanderPrefs(voiceEngineMode = mode))
@@ -818,11 +819,13 @@ class KeyboardWanderIpcUnitTest {
         }
         assertTrue(KeyboardWanderPrefs.isOfflineVoiceMode(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC))
         assertTrue(KeyboardWanderPrefs.isOfflineVoiceMode(KeyboardWanderPrefs.VOICE_FIRERED_CTC))
+        assertTrue(KeyboardWanderPrefs.isOfflineVoiceMode(KeyboardWanderPrefs.VOICE_TINYASR))
         assertFalse(KeyboardWanderPrefs.isOfflineVoiceMode(KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM))
         assertFalse(KeyboardWanderPrefs.isOfflineVoiceMode(2))
-        assertFalse(KeyboardWanderPrefs.isOfflineVoiceMode(5))
+        assertFalse(KeyboardWanderPrefs.isOfflineVoiceMode(6))
         assertFalse(KeyboardWanderPrefs.isValidVoiceMode(2))
-        assertFalse(KeyboardWanderPrefs.isValidVoiceMode(5))
+        assertTrue(KeyboardWanderPrefs.isValidVoiceMode(KeyboardWanderPrefs.VOICE_TINYASR))
+        assertFalse(KeyboardWanderPrefs.isValidVoiceMode(6))
 
         val low = Properties().apply {
             setProperty("schemaVersion", KeyboardWanderPrefs.CURRENT_SCHEMA_VERSION.toString())

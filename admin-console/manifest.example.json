@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2027010201,
-  "published_at": "2027-01-02T03:10:00Z",
+  "manifest_version": 2027010202,
+  "published_at": "2027-01-02T04:15:00Z",
   "app_release": {
-    "android_latest": "1.5.88",
+    "android_latest": "1.5.89",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -11,11 +11,11 @@
   },
   "announcements": [
     {
-      "id": "ann-2027-01-02-v1588",
+      "id": "ann-2027-01-02-v1589",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.88：剪貼簿快速貼上小卡修復與 Email 貼上強化",
-      "body_zh_hant": "修復在其他 App 複製文字後，頂部工具列的快速貼上小卡有時不再出現：開啟鍵盤時只要該則仍在歷史效期內且尚未貼過即自動補發，重新複製相同內容（含驗證碼）會再次顯示；離開密碼／金融欄位收起鍵盤後，在其他 App 複製的內容不再被誤判為敏感而永久忽略（無痕模式與鎖屏保護不變）；Email 位址（含 mailto: 與 <> 包裹格式）不再被誤判為密碼金鑰而過濾。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.89：新增 TinyASR 輕量離線多語語音引擎",
+      "body_zh_hant": "在不更動既有 X-ASR／Qwen3-ASR 與 Google 系統語音預設體驗的前提下，新增選配 TinyASR 輕量離線多語語音引擎（12 個按需語言包涵蓋 18 國語系與粵語，單包約 29–38 MB，直載鎖定 HuggingFace 快照並經精確大小、SHA-512 與 BLAKE3-512 雙雜湊校驗）。同步完成單槽記憶體互斥、主執行緒零磁碟讀寫、下載器互斥鎖與原生音訊緩衝清零修補。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }

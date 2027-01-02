@@ -194,6 +194,8 @@ object VoiceModelDownloader {
     }
 
     private val executor = Executors.newSingleThreadExecutor()
+    // Serializes startDownload mutual exclusion between VoiceModelDownloader and TinyAsrPackDownloader.
+    internal val downloadStartGuard = Any()
     private val inFlight = AtomicBoolean(false)
     private val downloadIdGen = AtomicLong(0L)
     private val listenerLock = Any()
@@ -566,7 +568,10 @@ object VoiceModelDownloader {
         notifyBackgroundProgress: Boolean = true,
         callback: Callback,
     ): Boolean {
-        if (!inFlight.compareAndSet(false, true)) return false
+        val acquired = synchronized(downloadStartGuard) {
+            if (TinyAsrPackDownloader.isDownloading()) false else inFlight.compareAndSet(false, true)
+        }
+        if (!acquired) return false
         val myId = downloadIdGen.incrementAndGet()
         val myCancel = AtomicBoolean(false)
         synchronized(listenerLock) {

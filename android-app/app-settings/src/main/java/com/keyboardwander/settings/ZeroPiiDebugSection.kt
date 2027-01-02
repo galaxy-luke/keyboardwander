@@ -20,6 +20,7 @@ import com.keyboardwander.ipc.EncryptedUserDb
 import com.keyboardwander.ipc.KeyboardWanderPrefs
 import com.keyboardwander.ipc.ImeThemePalette
 import com.keyboardwander.ipc.OfflineModelRegistry
+import com.keyboardwander.ipc.TinyAsrCatalog
 import org.json.JSONObject
 import java.io.File
 import java.util.Locale
@@ -456,6 +457,16 @@ class ZeroPiiDebugSection(
                         VoiceModelDownloader.Pack.FIRERED_ASR2_CTC.files.forEach { spec ->
                             File(dir, spec.name).takeIf { it.isFile }?.let {
                                 targets.add("${dir.name}/${spec.name}" to it)
+                            }
+                        }
+                    }
+                    OfflineModelRegistry.resolveTinyAsrDir(activity)?.let { dir ->
+                        File(dir, TinyAsrCatalog.VAD_FILE_NAME).takeIf { it.isFile }?.let {
+                            targets.add("${dir.name}/${TinyAsrCatalog.VAD_FILE_NAME}" to it)
+                        }
+                        TinyAsrCatalog.PACKS.forEach { pack ->
+                            File(dir, pack.asset.fileName).takeIf { it.isFile }?.let {
+                                targets.add("${dir.name}/${pack.asset.fileName}" to it)
                             }
                         }
                     }

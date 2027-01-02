@@ -50,6 +50,7 @@ class VoiceEngineSwitchPanelView(context: Context) : LinearLayout(context) {
     private val choices = listOf(
         EngineChoice(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC),
         EngineChoice(KeyboardWanderPrefs.VOICE_FIRERED_CTC),
+        EngineChoice(KeyboardWanderPrefs.VOICE_TINYASR),
         EngineChoice(KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM),
     )
 
@@ -417,6 +418,8 @@ class VoiceEngineSwitchPanelView(context: Context) : LinearLayout(context) {
             AppI18n.t("voice.switch.xasr_title", "中階 · X-ASR 中英主力 (~168 MB)")
         KeyboardWanderPrefs.VOICE_FIRERED_CTC ->
             AppI18n.t("voice.switch.qwen_title", "旗艦 · Qwen3-ASR 多語台語 (~941 MB)")
+        KeyboardWanderPrefs.VOICE_TINYASR ->
+            AppI18n.t("voice.switch.tinyasr_title", "輕量 · TinyASR 多語離線 (~29–38 MB／語)")
         else ->
             AppI18n.t("voice.switch.google_title", "Google 線上系統語音")
     }
@@ -426,6 +429,8 @@ class VoiceEngineSwitchPanelView(context: Context) : LinearLayout(context) {
             AppI18n.t("voice.switch.xasr_sub", "100% 離線 · 中英混說極準、自動標點、零幻覺極速省電（推薦）")
         KeyboardWanderPrefs.VOICE_FIRERED_CTC ->
             AppI18n.t("voice.switch.qwen_sub", "100% 離線 · 中英混說、台語／粵語與多國口音（建議 12 GB RAM 以上）")
+        KeyboardWanderPrefs.VOICE_TINYASR ->
+            AppI18n.t("voice.switch.tinyasr_sub", "100% 離線 · 18 國語系與粵語極速串流，按鍵盤語系自動對應語言包")
         else ->
             AppI18n.t("voice.switch.google_sub", "需連網 · 僅語音串流交由 Google 系統服務處理")
     }

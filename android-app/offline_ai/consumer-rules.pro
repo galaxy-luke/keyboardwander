@@ -4,6 +4,12 @@
     private static native <methods>;
 }
 
+# Keep TinyAsrNative JNI static methods
+-keep class com.keyboardwander.offlineai.TinyAsrNative {
+    native <methods>;
+    private static native <methods>;
+}
+
 # CRITICAL: sherpa-onnx-2.0.4.aar ships an EMPTY proguard.txt!
 # libsherpa-onnx-jni.so uses JNI FindClass / GetFieldID / GetMethodID on these classes.
 -keep class com.k2fsa.sherpa.onnx.** { *; }

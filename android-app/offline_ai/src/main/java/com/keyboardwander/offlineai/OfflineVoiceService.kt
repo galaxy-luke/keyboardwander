@@ -23,6 +23,8 @@ import com.keyboardwander.ipc.IVoiceCallback
 import com.keyboardwander.ipc.IVoiceService
 import com.keyboardwander.ipc.KeyboardWanderPrefs
 import com.keyboardwander.ipc.OfflineModelRegistry
+import com.keyboardwander.ipc.TinyAsrCatalog
+import com.keyboardwander.ipc.TinyAsrEventParser
 import com.keyboardwander.ipc.VoiceAudioMeter
 import com.keyboardwander.ipc.VoiceContract
 import com.keyboardwander.ipc.VoiceErrorClassifier
@@ -163,6 +165,15 @@ class OfflineVoiceService : Service() {
         },
     )
     private val modelLoader = namedSingleWorker("fk-voice-load", Process.THREAD_PRIORITY_DEFAULT)
+    private val tinyAsrQueue = LinkedBlockingQueue<Runnable>()
+    private val tinyAsrWorker = namedSingleWorker(
+        name = "fk-tinyasr-worker",
+        androidPriority = Process.THREAD_PRIORITY_DEFAULT,
+        queue = tinyAsrQueue,
+        rejectedHandler = RejectedExecutionHandler { r, _ ->
+            (r as? CancellableDecodeTask)?.cancelAndScrub()
+        },
+    )
     private val stopSignalWorker = namedSingleWorker("fk-voice-stop", Process.THREAD_PRIORITY_DEFAULT)
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -179,6 +190,7 @@ class OfflineVoiceService : Service() {
     private val serviceDestroyed = AtomicBoolean(false)
 
     private lateinit var modelStore: VoiceModelStore
+    private lateinit var tinyAsrStore: TinyAsrModelStore
     private lateinit var audioCapturer: PcmAudioCapturer
     private lateinit var googleSpeechBridge: GoogleSystemSpeechBridge
 
@@ -204,13 +216,15 @@ class OfflineVoiceService : Service() {
         runCatching {
             val mi = Debug.MemoryInfo()
             Debug.getMemoryInfo(mi)
+            val ttftVal = if (engineMode == KeyboardWanderPrefs.VOICE_TINYASR) tinyAsrStore.lastTtftMs else modelStore.lastTtftMs
+            val rtfVal = if (engineMode == KeyboardWanderPrefs.VOICE_TINYASR) tinyAsrStore.lastRtfX100 else modelStore.lastRtfX100
             val diagJson = JSONObject().apply {
                 put("engine_mode", engineMode)
                 put("error_code", errorCode)
                 put("diag", diagSummary)
                 put("errors", errorCount)
-                put("ttft_ms", modelStore.lastTtftMs)
-                put("rtf_x100", modelStore.lastRtfX100)
+                put("ttft_ms", ttftVal)
+                put("rtf_x100", rtfVal)
                 put("mem_pss_kb", mi.totalPss)
                 put("mem_dirty_kb", mi.totalPrivateDirty)
                 put("unloaded", unloaded)
@@ -233,7 +247,11 @@ class OfflineVoiceService : Service() {
         // Sample :offline_ai memory BEFORE releasing recognizer so OOM/peak diagnostics stay accurate
         persistVoiceDiagSnapshot(engineMode, classified.code, classified.diagSummary)
         if (allowRelease && classified.shouldReleaseRecognizer) {
-            modelStore.releaseOfflineOnly()
+            if (engineMode == KeyboardWanderPrefs.VOICE_TINYASR) {
+                tinyAsrStore.release()
+            } else {
+                modelStore.releaseOfflineOnly()
+            }
         }
         return classified
     }
@@ -243,7 +261,15 @@ class OfflineVoiceService : Service() {
             decodeWorker.execute {
                 if (!recording.get() && activeNonce.get() == 0L) {
                     modelStore.releaseAll()
-                    if (lastDiagEngineMode > 0) {
+                    if (lastDiagEngineMode > 0 && lastDiagEngineMode != KeyboardWanderPrefs.VOICE_TINYASR) {
+                        persistVoiceDiagSnapshot(lastDiagEngineMode, lastErrorCode, lastErrorDiag, unloaded = true)
+                    }
+                }
+            }
+            tinyAsrWorker.execute {
+                if (!recording.get() && activeNonce.get() == 0L) {
+                    tinyAsrStore.release()
+                    if (lastDiagEngineMode == KeyboardWanderPrefs.VOICE_TINYASR) {
                         persistVoiceDiagSnapshot(lastDiagEngineMode, lastErrorCode, lastErrorDiag, unloaded = true)
                     }
                 }
@@ -288,6 +314,13 @@ class OfflineVoiceService : Service() {
         for (r in decodeQueue) {
             if (r is CancellableDecodeTask && r.sessionNonce <= maxNonce) {
                 if (decodeQueue.remove(r)) {
+                    r.cancelAndScrub()
+                }
+            }
+        }
+        for (r in tinyAsrQueue) {
+            if (r is CancellableDecodeTask && r.sessionNonce <= maxNonce) {
+                if (tinyAsrQueue.remove(r)) {
                     r.cancelAndScrub()
                 }
             }
@@ -359,7 +392,8 @@ class OfflineVoiceService : Service() {
         override fun prewarm(engineMode: Int, vadThresholdX100: Int) {
             assertSameUid()
             if (engineMode == KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM ||
-                engineMode == KeyboardWanderPrefs.VOICE_FIRERED_CTC
+                engineMode == KeyboardWanderPrefs.VOICE_FIRERED_CTC ||
+                engineMode == KeyboardWanderPrefs.VOICE_TINYASR
             ) return
             if (serviceDestroyed.get() || activeNonce.get() != 0L || recording.get()) return
             if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
@@ -375,8 +409,11 @@ class OfflineVoiceService : Service() {
                     serviceDestroyed.get() ||
                         (activeNonce.get() != 0L && activeEngineModeHint != engineMode)
                 }
-                if (cancelled()) return@execute
+                if (cancelled() || activeNonce.get() != 0L || recording.get()) return@execute
                 try {
+                    // Strict single-slot RAM exclusivity: release TinyASR before prewarming sherpa-onnx.
+                    tinyAsrStore.release()
+                    if (cancelled() || activeNonce.get() != 0L || recording.get()) return@execute
                     // Never reset or recreate Silero VAD once any recording session has become active.
                     if (activeNonce.get() == 0L && !recording.get()) {
                         modelStore.ensureSileroVad(
@@ -431,8 +468,37 @@ class OfflineVoiceService : Service() {
             }
 
             val useGoogleSystem = (engineMode == KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM)
-            val modelDir = if (!useGoogleSystem) OfflineModelRegistry.resolveDirForEngine(this@OfflineVoiceService, engineMode) else null
-            if (!useGoogleSystem && modelDir == null) {
+            val useTinyAsr = (engineMode == KeyboardWanderPrefs.VOICE_TINYASR)
+            var tinyTarget: Pair<TinyAsrCatalog.PackSpec, String>? = null
+            var tinyVadFile: File? = null
+            var tinyPackFile: File? = null
+            if (useTinyAsr) {
+                val installedIds = OfflineModelRegistry.installedTinyAsrPackIds(this@OfflineVoiceService)
+                tinyTarget = TinyAsrCatalog.resolveTargetForSpeechLocale(speechLocale, installedIds)
+                tinyVadFile = OfflineModelRegistry.resolveTinyAsrVadFile(this@OfflineVoiceService)
+                tinyPackFile = tinyTarget?.let { OfflineModelRegistry.resolveTinyAsrPackFile(this@OfflineVoiceService, it.first.id) }
+                if (tinyTarget == null || tinyVadFile == null || tinyPackFile == null) {
+                    errorCount++
+                    val expectedPack = TinyAsrCatalog.expectedPackForSpeechLocale(speechLocale)
+                    val missingMsg = if (expectedPack == null) {
+                        AppI18n.t("ai.tinyasr.err_lang_unsupported", "TinyASR 尚未支援此鍵盤語言，請切換至 Google 系統語音")
+                    } else {
+                        AppI18n.tf(
+                            "ai.tinyasr.err_pack_missing",
+                            "尚未下載 {pack}（TinyASR），請至設定頁下載",
+                            "pack" to expectedPack.localizedDisplayName(),
+                        )
+                    }
+                    runCatching { callback.onError(sessionNonce, VoiceContract.ERR_MODEL_MISSING, missingMsg) }
+                    return false
+                }
+            }
+            val modelDir = if (!useGoogleSystem && !useTinyAsr) {
+                OfflineModelRegistry.resolveDirForEngine(this@OfflineVoiceService, engineMode)
+            } else {
+                null
+            }
+            if (!useGoogleSystem && !useTinyAsr && modelDir == null) {
                 errorCount++
                 val missingMsg = AppI18n.tf(
                     "ai.voice.engine_not_installed",
@@ -561,14 +627,32 @@ class OfflineVoiceService : Service() {
                 }
                 when {
                     useGoogleSystem -> {
-                        // Release any resident ~350-740 MB offline model (e.g. FireRedASR2-CTC) before
-                        // binding Google RecognitionService to avoid HyperOS / low-RAM binder starvation.
+                        // Release any resident offline model synchronously before binding Google RecognitionService.
                         modelStore.releaseOfflineOnly()
+                        tinyAsrStore.release()
                         if (isSessionKilled(sessionNonce) || activeNonce.get() != sessionNonce) return@execute
                         googleSpeechBridge.startSession(sessionNonce, convertToTaiwanTrad, speechLocale, timeoutMs, callback)
                     }
-                    modelDir != null ->
+                    useTinyAsr && tinyTarget != null && tinyPackFile != null && tinyVadFile != null -> {
+                        // Strict single-slot RAM exclusivity: release sherpa-onnx + v4 VAD before loading TinyASR.
+                        modelStore.releaseAll()
+                        if (isSessionKilled(sessionNonce) || activeNonce.get() != sessionNonce) return@execute
+                        runTinyAsrContinuousSession(
+                            sessionNonce = sessionNonce,
+                            packId = tinyTarget!!.first.id,
+                            tinyAsrLangCode = tinyTarget!!.second,
+                            asrFile = tinyPackFile!!,
+                            vadFile = tinyVadFile!!,
+                            silenceTimeoutMs = timeoutMs,
+                            callback = callback,
+                        )
+                    }
+                    modelDir != null -> {
+                        // Strict single-slot RAM exclusivity: release TinyASR synchronously before modelLoader runs sherpa-onnx.
+                        tinyAsrStore.release()
+                        if (isSessionKilled(sessionNonce) || activeNonce.get() != sessionNonce) return@execute
                         runOfflineContinuousSession(sessionNonce, engineMode, modelDir, timeoutMs, vadThresh, callback)
+                    }
                 }
             }
             return true
@@ -640,9 +724,11 @@ class OfflineVoiceService : Service() {
                 put("protocol", VoiceContract.PROTOCOL_VERSION)
                 put("zipformer_ctc_ready", zipformerCtcReady)
                 put("firered_ctc_ready", fireRedCtcReady)
+                put("tinyasr_ready", OfflineModelRegistry.isTinyAsrReady(this@OfflineVoiceService))
                 put("vad_loaded", vadLoaded)
-                put("last_ttft_ms", modelStore.lastTtftMs)
-                put("last_rtf_x100", modelStore.lastRtfX100)
+                val useTinyDiag = (lastDiagEngineMode == KeyboardWanderPrefs.VOICE_TINYASR)
+                put("last_ttft_ms", if (useTinyDiag) tinyAsrStore.lastTtftMs else modelStore.lastTtftMs)
+                put("last_rtf_x100", if (useTinyDiag) tinyAsrStore.lastRtfX100 else modelStore.lastRtfX100)
                 put("errors", errorCount)
                 if (lastErrorCode.isNotEmpty()) put("last_error_code", lastErrorCode)
                 if (lastErrorDiag.isNotEmpty()) put("last_error_diag", lastErrorDiag)
@@ -655,6 +741,7 @@ class OfflineVoiceService : Service() {
         // Channel name is refreshed after AppI18n.init() inside startSession() as well.
         createNotificationChannel()
         modelStore = VoiceModelStore(assets, ortConfigDir = noBackupFilesDir)
+        tinyAsrStore = TinyAsrModelStore()
         audioCapturer = PcmAudioCapturer(sessionLock, recording)
         googleSpeechBridge = GoogleSystemSpeechBridge(
             context = this,
@@ -717,7 +804,15 @@ class OfflineVoiceService : Service() {
             decodeWorker.execute {
                 if (!recording.get() && activeNonce.get() == 0L && !serviceDestroyed.get()) {
                     modelStore.releaseAll()
-                    if (lastDiagEngineMode > 0) {
+                    if (lastDiagEngineMode > 0 && lastDiagEngineMode != KeyboardWanderPrefs.VOICE_TINYASR) {
+                        persistVoiceDiagSnapshot(lastDiagEngineMode, lastErrorCode, lastErrorDiag, unloaded = true)
+                    }
+                }
+            }
+            tinyAsrWorker.execute {
+                if (!recording.get() && activeNonce.get() == 0L && !serviceDestroyed.get()) {
+                    tinyAsrStore.release()
+                    if (lastDiagEngineMode == KeyboardWanderPrefs.VOICE_TINYASR) {
                         persistVoiceDiagSnapshot(lastDiagEngineMode, lastErrorCode, lastErrorDiag, unloaded = true)
                     }
                 }
@@ -751,21 +846,457 @@ class OfflineVoiceService : Service() {
         val loaderDone = runCatching { modelLoader.awaitTermination(250L, TimeUnit.MILLISECONDS) }.getOrDefault(false)
         decodeWorker.shutdown()
         val decodeDone = runCatching { decodeWorker.awaitTermination(250L, TimeUnit.MILLISECONDS) }.getOrDefault(false)
-        if (::modelStore.isInitialized) {
+        tinyAsrWorker.shutdown()
+        val tinyDone = runCatching { tinyAsrWorker.awaitTermination(250L, TimeUnit.MILLISECONDS) }.getOrDefault(false)
+        if (::modelStore.isInitialized || ::tinyAsrStore.isInitialized) {
             val releaseTask = Runnable {
-                modelStore.releaseAll()
+                if (::modelStore.isInitialized) modelStore.releaseAll()
+                if (::tinyAsrStore.isInitialized) tinyAsrStore.release()
                 if (lastDiagEngineMode > 0) {
                     persistVoiceDiagSnapshot(lastDiagEngineMode, lastErrorCode, lastErrorDiag, unloaded = true)
                 }
             }
-            if (loaderDone && decodeDone) {
+            if (loaderDone && decodeDone && tinyDone) {
                 releaseTask.run()
             } else {
-                // Avoid main-thread ANR if an in-flight native ORT load/decode still holds recognizerLock
+                // Avoid main-thread ANR if an in-flight native ORT/Rust load/decode still holds locks
                 Thread(releaseTask, "fk-voice-destroy-release").apply { isDaemon = true }.start()
             }
         }
         super.onDestroy()
+    }
+
+    private fun runTinyAsrContinuousSession(
+        sessionNonce: Long,
+        packId: String,
+        tinyAsrLangCode: String,
+        asrFile: File,
+        vadFile: File,
+        silenceTimeoutMs: Long,
+        callback: IVoiceCallback,
+    ) {
+        val batchTargetSamples = 5_120 // 320 ms @ 16 kHz (matches tinyasr streaming chunk cadence)
+        val maxPendingChunks = 20 // ~6.4 s bounded buffer (~400 KB) so cold loads keep opening audio
+        val chunkShorts = ShortArray(VAD_WINDOW)
+        val chunkFloats = FloatArray(VAD_WINDOW)
+        val batchBuf = FloatArray(batchTargetSamples)
+        var batchLen = 0
+        var timedOut = false
+        var tailTaskEnqueued = false
+        val pendingChunks = AtomicInteger(0)
+        val interruptGen = AtomicInteger(0)
+        val engineFailed = AtomicBoolean(false)
+        val firstTranscriptRecorded = AtomicBoolean(false)
+        val sessionStartMs = SystemClock.elapsedRealtime()
+        var revCounter = 0
+
+        // Accessed exclusively on tinyAsrWorker. All native pointers remain strictly encapsulated in TinyAsrModelStore.
+        var partialEmittedEpoch = -1
+        var pushAudioMsTotal = 0L
+        var pushWallMsTotal = 0L
+
+        fun emitParsedEvents(jsonBytes: ByteArray?, expectedInterruptGen: Int) {
+            if (jsonBytes == null || jsonBytes.isEmpty()) return
+            if (expectedInterruptGen != interruptGen.get()) return
+            val jsonText = String(jsonBytes, Charsets.UTF_8)
+            val events = TinyAsrEventParser.parseEvents(jsonText)
+            if (events.isEmpty() || !isSessionStillDeliverable(sessionNonce)) return
+            for (ev in events) {
+                if (expectedInterruptGen != interruptGen.get() || !isSessionStillDeliverable(sessionNonce)) return
+                when (ev) {
+                    is TinyAsrEventParser.ParsedEvent.Partial -> {
+                        val cleaned = VoiceTranscriptGuard.sanitizeCtcText(ev.text)
+                        if (cleaned.isNotEmpty() && firstTranscriptRecorded.compareAndSet(false, true)) {
+                            tinyAsrStore.updateMetrics(SystemClock.elapsedRealtime() - sessionStartMs, -1)
+                        }
+                        if (recording.get()) {
+                            val curEpoch = utteranceEpoch.get()
+                            partialEmittedEpoch = curEpoch
+                            runCatching {
+                                callback.onTranscript(
+                                    sessionNonce,
+                                    curEpoch,
+                                    ++revCounter,
+                                    VoiceContract.PHASE_PARTIAL,
+                                    KeyboardWanderPrefs.VOICE_TINYASR,
+                                    cleaned,
+                                    tinyAsrStore.lastTtftMs,
+                                )
+                            }
+                        }
+                    }
+                    is TinyAsrEventParser.ParsedEvent.Commit,
+                    is TinyAsrEventParser.ParsedEvent.Replace,
+                    -> {
+                        val raw = if (ev is TinyAsrEventParser.ParsedEvent.Commit) ev.text else (ev as TinyAsrEventParser.ParsedEvent.Replace).text
+                        val cleaned = VoiceTranscriptGuard.sanitizeCtcText(raw)
+                        if (cleaned.isNotEmpty()) {
+                            if (firstTranscriptRecorded.compareAndSet(false, true)) {
+                                tinyAsrStore.updateMetrics(SystemClock.elapsedRealtime() - sessionStartMs, -1)
+                            }
+                            val commitEpoch = utteranceEpoch.getAndIncrement()
+                            if (partialEmittedEpoch == commitEpoch) {
+                                partialEmittedEpoch = -1
+                            }
+                            runCatching {
+                                callback.onTranscript(
+                                    sessionNonce,
+                                    commitEpoch,
+                                    999,
+                                    VoiceContract.PHASE_FINAL_REPLACE,
+                                    KeyboardWanderPrefs.VOICE_TINYASR,
+                                    cleaned,
+                                    tinyAsrStore.lastTtftMs,
+                                )
+                            }
+                        }
+                    }
+                    is TinyAsrEventParser.ParsedEvent.Eou -> Unit
+                }
+            }
+        }
+
+        try {
+            if (activeNonce.get() != sessionNonce || isSessionKilled(sessionNonce)) return
+            val rec: AudioRecord = audioCapturer.startRecording {
+                activeNonce.get() != sessionNonce || isSessionKilled(sessionNonce)
+            } ?: run {
+                if (activeNonce.get() == sessionNonce && !isSessionKilled(sessionNonce)) {
+                    errorCount++
+                    runCatching { callback.onError(sessionNonce, VoiceContract.ERR_ENGINE_ERR, "AudioRecord init failed") }
+                }
+                return
+            }
+            runCatching { callback.onStateChanged(sessionNonce, VoiceContract.STATE_LISTENING) }
+
+            tinyAsrWorker.execute(
+                CancellableDecodeTask(
+                    sessionNonce = sessionNonce,
+                    isTail = false,
+                    isPreview = false,
+                    onRun = {
+                        if (isSessionKilled(sessionNonce) || activeNonce.get() != sessionNonce || engineFailed.get()) {
+                            return@CancellableDecodeTask
+                        }
+                        try {
+                            val openErr = tinyAsrStore.openSession(
+                                sessionNonce = sessionNonce,
+                                packId = packId,
+                                asrFile = asrFile,
+                                vadFile = vadFile,
+                                langCode = tinyAsrLangCode,
+                                beam = 4,
+                                lowCpu = false,
+                                isCancelled = { isSessionKilled(sessionNonce) || activeNonce.get() != sessionNonce },
+                            )
+                            if (openErr != null) {
+                                if (!isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce && openErr != "cancelled") {
+                                    engineFailed.set(true)
+                                    errorCount++
+                                    runCatching {
+                                        callback.onError(sessionNonce, VoiceContract.ERR_ENGINE_ERR, openErr)
+                                    }
+                                }
+                                return@CancellableDecodeTask
+                            }
+                            persistVoiceDiagSnapshot(KeyboardWanderPrefs.VOICE_TINYASR, "", "")
+                        } catch (t: Throwable) {
+                            engineFailed.set(true)
+                            val classified = recordVoiceFailure(t, KeyboardWanderPrefs.VOICE_TINYASR, stage = "load")
+                            if (!isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce) {
+                                runCatching { callback.onError(sessionNonce, VoiceContract.ERR_ENGINE_ERR, classified.userMessage) }
+                            }
+                        }
+                    },
+                    onCancel = {
+                        tinyAsrStore.closeSession(sessionNonce)
+                    },
+                ),
+            )
+
+            fun enqueueChunk(chunk: FloatArray, chunkGen: Int) {
+                if (pendingChunks.get() >= maxPendingChunks || tinyAsrWorker.isShutdown) {
+                    NativePcmWipe.scrub(chunk)
+                    return
+                }
+                pendingChunks.incrementAndGet()
+                tinyAsrWorker.execute(
+                    CancellableDecodeTask(
+                        sessionNonce = sessionNonce,
+                        isTail = false,
+                        isPreview = false,
+                        onRun = {
+                            try {
+                                if (chunkGen != interruptGen.get() ||
+                                    isSessionKilled(sessionNonce) ||
+                                    activeNonce.get() != sessionNonce ||
+                                    engineFailed.get()
+                                ) {
+                                    return@CancellableDecodeTask
+                                }
+                                val t0 = SystemClock.elapsedRealtime()
+                                val res = tinyAsrStore.pushSession(sessionNonce, chunk, chunk.size)
+                                val wallMs = SystemClock.elapsedRealtime() - t0
+                                pushWallMsTotal += wallMs
+                                pushAudioMsTotal += (chunk.size * 1000L) / SAMPLE_RATE
+                                val rtfX100 = if (pushAudioMsTotal > 0L) ((pushWallMsTotal * 100L) / pushAudioMsTotal).toInt() else 0
+                                tinyAsrStore.updateMetrics(-1L, rtfX100)
+                                emitParsedEvents(res, chunkGen)
+                            } catch (t: Throwable) {
+                                engineFailed.set(true)
+                                val classified = recordVoiceFailure(t, KeyboardWanderPrefs.VOICE_TINYASR, stage = "stream")
+                                if (!isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce) {
+                                    runCatching { callback.onError(sessionNonce, VoiceContract.ERR_ENGINE_ERR, classified.userMessage) }
+                                }
+                            } finally {
+                                pendingChunks.decrementAndGet()
+                                NativePcmWipe.scrub(chunk)
+                            }
+                        },
+                        onCancel = {
+                            pendingChunks.decrementAndGet()
+                            NativePcmWipe.scrub(chunk)
+                        },
+                    ),
+                )
+            }
+
+            var totalNonZero = 0
+            var zeroFramesAtStart = 0
+            var lastHumanSpeechMs = SystemClock.elapsedRealtime()
+            var lastLevelEmitMs = 0L
+            var ambientRms = 0.008f
+
+            while (recording.get() && !finishRequested.get() && !engineFailed.get() &&
+                activeNonce.get() == sessionNonce && !isSessionKilled(sessionNonce)
+            ) {
+                if (interruptRequested.compareAndSet(true, false)) {
+                    NativePcmWipe.scrub(batchBuf, batchLen)
+                    batchLen = 0
+                    val nextGen = interruptGen.incrementAndGet()
+                    utteranceEpoch.incrementAndGet()
+                    if (!tinyAsrWorker.isShutdown) {
+                        tinyAsrWorker.execute(
+                            CancellableDecodeTask(
+                                sessionNonce = sessionNonce,
+                                isTail = false,
+                                isPreview = false,
+                                onRun = {
+                                    if (isSessionKilled(sessionNonce) || activeNonce.get() != sessionNonce ||
+                                        engineFailed.get() || nextGen != interruptGen.get()
+                                    ) {
+                                        return@CancellableDecodeTask
+                                    }
+                                    partialEmittedEpoch = -1
+                                    val err = tinyAsrStore.recreateSession(
+                                        sessionNonce = sessionNonce,
+                                        langCode = tinyAsrLangCode,
+                                        beam = 4,
+                                        lowCpu = false,
+                                    )
+                                    if (err != null && nextGen == interruptGen.get() &&
+                                        !isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce
+                                    ) {
+                                        engineFailed.set(true)
+                                        errorCount++
+                                        runCatching { callback.onError(sessionNonce, VoiceContract.ERR_ENGINE_ERR, err) }
+                                    }
+                                },
+                                onCancel = {},
+                            ),
+                        )
+                    }
+                }
+
+                val read = rec.read(chunkShorts, 0, chunkShorts.size)
+                if (read < 0) {
+                    if (recording.get() && !finishRequested.get() && activeNonce.get() == sessionNonce &&
+                        !isSessionKilled(sessionNonce)
+                    ) {
+                        errorCount++
+                        runCatching {
+                            callback.onError(
+                                sessionNonce,
+                                VoiceContract.ERR_ENGINE_ERR,
+                                AppI18n.tf("ai.voice.mic_read_error", "麥克風讀取異常 ({code})", "code" to read),
+                            )
+                        }
+                    }
+                    break
+                }
+                if (read == 0) break
+
+                val stats = PcmAudioCapturer.pcm16ToFloatsAndRms(chunkShorts, read, chunkFloats)
+                totalNonZero += stats.nonZeroSamples
+                if (totalNonZero == 0) {
+                    zeroFramesAtStart++
+                    if (zeroFramesAtStart >= 32) {
+                        errorCount++
+                        runCatching { callback.onError(sessionNonce, VoiceContract.ERR_AUDIO_ZERO_BLOCKED, "All-zero PCM for 1s") }
+                        return
+                    }
+                }
+
+                val rms = stats.rms
+                val now = SystemClock.elapsedRealtime()
+                val speechDetected = VoiceAudioMeter.isPcmSpeechActive(rms, vadReady = false, vadDetected = false)
+                if (speechDetected) {
+                    lastHumanSpeechMs = now
+                } else if (rms.isFinite() && rms > 0f && rms <= VoiceAudioMeter.PCM_NOISE_FLOOR_RMS) {
+                    ambientRms = (ambientRms * 0.96f + rms * 0.04f).coerceIn(0.004f, 0.020f)
+                }
+                val effectiveLevel = if (speechDetected) {
+                    maxOf(VoiceAudioMeter.computeAdaptivePcmLevel(rms, ambientRms), 38)
+                } else {
+                    VoiceAudioMeter.computeAdaptivePcmLevel(rms, ambientRms)
+                }
+
+                var offset = 0
+                while (offset < read) {
+                    val space = batchTargetSamples - batchLen
+                    val take = minOf(space, read - offset)
+                    System.arraycopy(chunkFloats, offset, batchBuf, batchLen, take)
+                    batchLen += take
+                    offset += take
+                    if (batchLen >= batchTargetSamples) {
+                        val chunk = batchBuf.copyOf(batchLen)
+                        NativePcmWipe.scrub(batchBuf, batchLen)
+                        batchLen = 0
+                        enqueueChunk(chunk, interruptGen.get())
+                    }
+                }
+
+                val silenceElapsed = now - lastHumanSpeechMs
+                val remainingSec = VoiceAudioMeter.computeSilenceRemainingSec(silenceElapsed, silenceTimeoutMs)
+                if (now - lastLevelEmitMs >= VoiceContract.LEVEL_EMIT_INTERVAL_MS) {
+                    lastLevelEmitMs = now
+                    runCatching { callback.onAudioLevel(sessionNonce, effectiveLevel, speechDetected, remainingSec) }
+                }
+                if (silenceElapsed >= silenceTimeoutMs) {
+                    timedOut = true
+                    break
+                }
+            }
+
+            audioCapturer.releaseOnCaptureThread()
+            if (activeNonce.get() == sessionNonce) {
+                requestDemoteForegroundAsync(sessionNonce)
+            }
+
+            val exitState = if (timedOut && !finishRequested.get()) {
+                VoiceContract.STATE_CLOSED_SILENCE_TIMEOUT
+            } else {
+                VoiceContract.STATE_PAUSED_MANUAL
+            }
+            val remainingSamples = if (batchLen > 0) {
+                batchBuf.copyOf(batchLen).also {
+                    NativePcmWipe.scrub(batchBuf, batchLen)
+                    batchLen = 0
+                }
+            } else {
+                null
+            }
+            val finalGen = interruptGen.get()
+            if (!tinyAsrWorker.isShutdown) {
+                tailTaskEnqueued = true
+                tinyAsrWorker.execute(
+                    CancellableDecodeTask(
+                        sessionNonce = sessionNonce,
+                        isTail = true,
+                        isPreview = false,
+                        onRun = {
+                            try {
+                                val alive = !isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce && !engineFailed.get()
+                                if (alive && finalGen == interruptGen.get()) {
+                                    if (remainingSamples != null) {
+                                        val pushRes = tinyAsrStore.pushSession(sessionNonce, remainingSamples, remainingSamples.size)
+                                        emitParsedEvents(pushRes, finalGen)
+                                    }
+                                    val finRes = tinyAsrStore.finishAndCloseSession(sessionNonce)
+                                    emitParsedEvents(finRes, finalGen)
+                                    if (partialEmittedEpoch == utteranceEpoch.get() && isSessionStillDeliverable(sessionNonce)) {
+                                        val clearEpoch = utteranceEpoch.getAndIncrement()
+                                        partialEmittedEpoch = -1
+                                        runCatching {
+                                            callback.onTranscript(
+                                                sessionNonce,
+                                                clearEpoch,
+                                                999,
+                                                VoiceContract.PHASE_FINAL_REPLACE,
+                                                KeyboardWanderPrefs.VOICE_TINYASR,
+                                                "",
+                                                tinyAsrStore.lastTtftMs,
+                                            )
+                                        }
+                                    }
+                                    lastErrorCode = ""
+                                    lastErrorDiag = ""
+                                    persistVoiceDiagSnapshot(KeyboardWanderPrefs.VOICE_TINYASR, "", "")
+                                    runCatching { callback.onStateChanged(sessionNonce, exitState) }
+                                } else {
+                                    tinyAsrStore.closeSession(sessionNonce)
+                                }
+                            } catch (t: Throwable) {
+                                val classified = recordVoiceFailure(t, KeyboardWanderPrefs.VOICE_TINYASR, stage = "tail")
+                                if (!isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce) {
+                                    runCatching { callback.onError(sessionNonce, VoiceContract.ERR_ENGINE_ERR, classified.userMessage) }
+                                }
+                            } finally {
+                                if (remainingSamples != null) NativePcmWipe.scrub(remainingSamples)
+                                tinyAsrStore.closeSession(sessionNonce)
+                                synchronized(sessionLock) {
+                                    if (activeNonce.get() == sessionNonce) {
+                                        activeNonce.set(0L)
+                                        activeEngineModeHint = 0
+                                    }
+                                }
+                                scheduleIdleShutdown()
+                            }
+                        },
+                        onCancel = {
+                            if (remainingSamples != null) NativePcmWipe.scrub(remainingSamples)
+                            tinyAsrStore.closeSession(sessionNonce)
+                            synchronized(sessionLock) {
+                                if (activeNonce.get() == sessionNonce) {
+                                    activeNonce.set(0L)
+                                    activeEngineModeHint = 0
+                                }
+                            }
+                            scheduleIdleShutdown()
+                        },
+                    ),
+                )
+            } else if (remainingSamples != null) {
+                NativePcmWipe.scrub(remainingSamples)
+            }
+        } catch (t: Throwable) {
+            errorCount++
+            if (!isSessionKilled(sessionNonce)) {
+                runCatching { callback.onError(sessionNonce, VoiceContract.ERR_ENGINE_ERR, t.javaClass.simpleName) }
+            }
+        } finally {
+            NativePcmWipe.scrub(chunkShorts)
+            NativePcmWipe.scrub(chunkFloats)
+            NativePcmWipe.scrub(batchBuf)
+            audioCapturer.releaseOnCaptureThread()
+            var shouldDemote = false
+            synchronized(sessionLock) {
+                if (activeNonce.get() == sessionNonce) {
+                    shouldDemote = true
+                    if (!tailTaskEnqueued) {
+                        activeNonce.set(0L)
+                        activeEngineModeHint = 0
+                    }
+                }
+            }
+            if (shouldDemote) {
+                requestDemoteForegroundAsync(if (tailTaskEnqueued) sessionNonce else 0L)
+            }
+            if (!tailTaskEnqueued) {
+                tinyAsrStore.closeSession(sessionNonce)
+                scheduleIdleShutdown()
+            }
+        }
     }
 
     private fun runOfflineContinuousSession(

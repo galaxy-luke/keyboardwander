@@ -207,9 +207,10 @@ data class KeyboardWanderPrefs(
         const val VOICE_ZIPFORMER_CTC = 1
         const val VOICE_FIRERED_CTC = 3
         const val VOICE_GOOGLE_SYSTEM = 4
+        const val VOICE_TINYASR = 5
 
         fun isOfflineVoiceMode(mode: Int): Boolean =
-            mode == VOICE_ZIPFORMER_CTC || mode == VOICE_FIRERED_CTC
+            mode == VOICE_ZIPFORMER_CTC || mode == VOICE_FIRERED_CTC || mode == VOICE_TINYASR
 
         fun isValidVoiceMode(mode: Int): Boolean =
             isOfflineVoiceMode(mode) || mode == VOICE_GOOGLE_SYSTEM

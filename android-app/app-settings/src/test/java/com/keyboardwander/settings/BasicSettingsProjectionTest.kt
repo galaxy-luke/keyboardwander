@@ -578,8 +578,12 @@ class BasicSettingsProjectionTest {
             BasicSettingsProjection.sanitizeOfflineVoiceMode(2),
         )
         assertEquals(
+            KeyboardWanderPrefs.VOICE_TINYASR,
+            BasicSettingsProjection.sanitizeOfflineVoiceMode(KeyboardWanderPrefs.VOICE_TINYASR),
+        )
+        assertEquals(
             KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC,
-            BasicSettingsProjection.sanitizeOfflineVoiceMode(5),
+            BasicSettingsProjection.sanitizeOfflineVoiceMode(6),
         )
         assertEquals(
             KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC,

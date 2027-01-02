@@ -574,6 +574,12 @@ internal class VoiceSessionController(
         }
 
         override fun onError(sessionNonce: Long, errorCode: Int, detail: String?) {
+            // Check TinyASR pack presence on the Binder thread so :ime UI thread never hits disk.
+            val tinyAsrReady = if (errorCode == VoiceContract.ERR_MODEL_MISSING && !detail.isNullOrBlank()) {
+                OfflineModelRegistry.isTinyAsrReady(context)
+            } else {
+                false
+            }
             host.runOnUiThreadSafe {
                 val matchesActive = (sessionNonce == activeNonce)
                 val matchesFailedStart = (sessionNonce > 0L && sessionNonce == failedStartNonce)
@@ -586,6 +592,15 @@ internal class VoiceSessionController(
                 }
                 resetUtteranceTracking()
                 if (errorCode == VoiceContract.ERR_MODEL_MISSING) {
+                    if (activeEngineMode == KeyboardWanderPrefs.VOICE_TINYASR &&
+                        !detail.isNullOrBlank() &&
+                        tinyAsrReady
+                    ) {
+                        state = VoiceContract.STATE_PAUSED_MANUAL
+                        activeNonce = 0L
+                        host.onUpdateVoiceBarState(VoiceContract.STATE_PAUSED_MANUAL, detail)
+                        return@runOnUiThreadSafe
+                    }
                     killSession("model_missing_ipc")
                     host.onVoiceModelMissing()
                     return@runOnUiThreadSafe

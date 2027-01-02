@@ -1044,6 +1044,7 @@ class AdvancedSettingsSection(
     }
 
     fun onDestroy() {
+        offlineAiModelsSection.onDestroy()
         zeroPiiSection?.shutdown()
     }
 

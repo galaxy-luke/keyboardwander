@@ -234,6 +234,7 @@ class OfflineAiModelsSection(
             options = listOf(
                 KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC to AppI18n.t("ai.voice.opt_xasr", "中階 · X-ASR 中英主力（~168 MB｜優勢：中英混說極準、自動標點、零幻覺極速省電）"),
                 KeyboardWanderPrefs.VOICE_FIRERED_CTC to AppI18n.t("ai.voice.opt_qwen", "旗艦 · Qwen3-ASR 多語台語（~941 MB｜優勢：中英混說、台語／多國口音，建議 12 GB RAM 以上）"),
+                KeyboardWanderPrefs.VOICE_TINYASR to AppI18n.t("ai.voice.opt_tinyasr", "輕量 · TinyASR 多語離線（~29–38 MB／語｜支援 18 國語系與粵語，純中／外語極速串流）"),
                 KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM to AppI18n.t("ai.voice.opt_sys", "系統／Google 線上語音（須自主開啟，僅語音串流交由 Google 系統服務處理）"),
             ),
             selectedId = currentPrefs.voiceEngineMode,
@@ -259,6 +260,15 @@ class OfflineAiModelsSection(
                     }
                     return@addVerticalChoiceRows
                 }
+            } else if (mode == KeyboardWanderPrefs.VOICE_TINYASR && !OfflineModelRegistry.isEngineReady(activity, mode)) {
+                stagedVoiceEngineMode = null
+                refreshVoiceConfirmUi()
+                SettingsFeedbackGuard.showToast(
+                    activity,
+                    AppI18n.t("ai.tinyasr.toast_pick_pack", "請先在下方「TinyASR 多國輕量離線語音包」下載至少一個語言包"),
+                    Toast.LENGTH_LONG,
+                )
+                return@addVerticalChoiceRows
             } else if (!OfflineModelRegistry.isEngineReady(activity, mode)) {
                 stagedVoiceEngineMode = null
                 refreshVoiceConfirmUi()
@@ -319,6 +329,9 @@ class OfflineAiModelsSection(
         prefRenderers.add {
             refreshVoiceConfirmUi()
         }
+
+        // ==================== TinyASR Lightweight Multilingual Packs (Zero-R2, HF Commit-SHA Pinned) ====================
+        buildTinyAsrPacksSection(parent)
 
         // Silent clickable rows replacing vertical RadioGroup #2
         val updateCompactRows = AdvancedSectionUi.addVerticalChoiceRows(
@@ -949,6 +962,7 @@ class OfflineAiModelsSection(
     fun refreshVoiceReadiness() {
         downloadCoordinator.refreshAll()
         renderDownloads(downloadCoordinator.currentState)
+        refreshTinyAsrInstalledAsync()
     }
 
     fun renderDownloads(state: DownloadUiState) {
@@ -1237,6 +1251,392 @@ class OfflineAiModelsSection(
         } else {
             OfflineModelRegistry.isEngineReady(activity, mode)
         }
+
+    private lateinit var tinyAsrStatusTv: TextView
+    private lateinit var tinyAsrProgressBar: ProgressBar
+    private lateinit var tinyAsrCancelBtn: TextView
+    private lateinit var tinyAsrListContainer: LinearLayout
+    private var tinyAsrListener: TinyAsrPackDownloader.Callback? = null
+    @Volatile private var cachedTinyAsrInstalledIds: Set<String> = emptySet()
+
+    private fun refreshTinyAsrInstalledAsync(onUpdated: (() -> Unit)? = null) {
+        ioExecutor.execute {
+            val ids = OfflineModelRegistry.installedTinyAsrPackIds(activity)
+            cachedTinyAsrInstalledIds = ids
+            activity.runOnUiThread {
+                if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                renderTinyAsrSection()
+                onUpdated?.invoke()
+            }
+        }
+    }
+
+    private fun buildTinyAsrPacksSection(parent: LinearLayout) {
+        val header = AdvancedSectionUi.makeSectionTitle(
+            context = activity,
+            title = AppI18n.t("ai.tinyasr.section_title", "TinyASR 多國輕量離線語音包（18 國＋粵語）"),
+            icon = SettingsIcon.MIC,
+            themeAppliers = themeAppliers,
+            initialPalette = activePalette,
+        )
+        parent.addView(header)
+
+        val infoTv = TextView(activity).apply {
+            text = AppI18n.t(
+                "ai.tinyasr.section_desc",
+                "• 來源：HuggingFace TelegramMessenger/TinyASR 官方固定快照（Apache-2.0；Silero VAD v6 MIT，零 R2 儲存）。\n• 驗證：HTTPS 直載＋精確位元組長度＋SHA-512 & BLAKE3-512 雙雜湊校驗＋解壓上限防護。菲文／台語仍分別使用 Google 系統語音與 Qwen3-ASR。",
+            )
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setLineSpacing(dp(2f).toFloat(), 1.0f)
+            setPadding(0, dp(2f), 0, dp(6f))
+        }
+        tinyAsrStatusTv = TextView(activity).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(0, dp(2f), 0, dp(4f))
+        }
+        tinyAsrProgressBar = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 1000
+            progress = 0
+            visibility = View.GONE
+        }
+        tinyAsrCancelBtn = TextView(activity).apply {
+            text = AppI18n.t("ai.voice.cancel_dl", "取消下載")
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(12f), dp(6f), dp(12f), dp(6f))
+            visibility = View.GONE
+            background = GradientDrawable().apply { cornerRadius = dp(9f).toFloat() }
+            setOnClickListener { TinyAsrPackDownloader.cancelActiveDownload() }
+        }
+        tinyAsrListContainer = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12f), dp(6f), dp(12f), dp(6f))
+            background = GradientDrawable().apply { cornerRadius = dp(12f).toFloat() }
+        }
+        themeAppliers.add { p ->
+            infoTv.setTextColor(p.appTextSecondary)
+            tinyAsrStatusTv.setTextColor(p.appTextSecondary)
+            tinyAsrProgressBar.progressTintList = ColorStateList.valueOf(p.accentBg)
+            tinyAsrProgressBar.progressBackgroundTintList = ColorStateList.valueOf(p.appBorder)
+            tinyAsrCancelBtn.setTextColor(p.warnText)
+            (tinyAsrCancelBtn.background as? GradientDrawable)?.setColor(p.warnBg)
+            (tinyAsrListContainer.background as? GradientDrawable)?.apply {
+                setColor(p.appSurface)
+                setStroke(dp(1f), p.appBorder)
+            }
+            renderTinyAsrSection()
+        }
+        parent.addView(infoTv)
+        parent.addView(tinyAsrStatusTv)
+        parent.addView(
+            tinyAsrProgressBar,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(8f)).apply {
+                bottomMargin = dp(6f)
+            },
+        )
+        parent.addView(
+            tinyAsrCancelBtn,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(8f)
+            },
+        )
+        parent.addView(
+            tinyAsrListContainer,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(12f)
+            },
+        )
+
+        val cb = object : TinyAsrPackDownloader.Callback {
+            override fun onProgress(
+                pack: com.keyboardwander.ipc.TinyAsrCatalog.PackSpec,
+                downloadedBytes: Long,
+                totalBytes: Long,
+                statusLine: String,
+            ) {
+                activity.runOnUiThread {
+                    if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                    renderTinyAsrProgressOnly(
+                        downloadedBytes = downloadedBytes,
+                        totalBytes = totalBytes,
+                        statusLine = statusLine,
+                    )
+                }
+            }
+
+            override fun onSuccess(pack: com.keyboardwander.ipc.TinyAsrCatalog.PackSpec) {
+                activity.runOnUiThread {
+                    if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                    cachedTinyAsrInstalledIds = cachedTinyAsrInstalledIds + pack.id
+                    renderTinyAsrSection(
+                        statusLine = AppI18n.tf(
+                            "ai.tinyasr.status_done",
+                            "{name} 下載並通過 SHA-512／BLAKE3-512 驗證完成",
+                            "name" to pack.localizedDisplayName(),
+                        ),
+                        successTint = true,
+                    )
+                    refreshVoiceConfirmUi()
+                    downloadCoordinator.refreshAll()
+                    refreshTinyAsrInstalledAsync()
+                }
+            }
+
+            override fun onCancelled(pack: com.keyboardwander.ipc.TinyAsrCatalog.PackSpec) {
+                activity.runOnUiThread {
+                    if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                    renderTinyAsrSection(
+                        statusLine = AppI18n.t("voice.dl.status_cancelled", "已取消下載並清除所有暫存檔案。"),
+                    )
+                }
+            }
+
+            override fun onError(pack: com.keyboardwander.ipc.TinyAsrCatalog.PackSpec, message: String) {
+                activity.runOnUiThread {
+                    if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                    renderTinyAsrSection(
+                        statusLine = AppI18n.tf("ai.voice.dl_aborted", "下載中止：{err}（點擊按鈕即可重新下載）", "err" to message),
+                        errorTint = true,
+                    )
+                }
+            }
+        }
+        tinyAsrListener = cb
+        TinyAsrPackDownloader.setListener(cb)
+        renderTinyAsrSection()
+        refreshTinyAsrInstalledAsync()
+    }
+
+    private fun formatTinyAsrProgress(
+        downloadedBytes: Long,
+        totalBytes: Long,
+        statusLine: String,
+    ): Pair<Int, String> {
+        val pct = if (totalBytes > 0L) ((downloadedBytes * 1000L) / totalBytes).toInt().coerceIn(0, 1000) else 0
+        val doneMb = downloadedBytes / (1024.0 * 1024.0)
+        val totMb = totalBytes / (1024.0 * 1024.0)
+        val text = String.format(
+            Locale.US,
+            "%s (%.1f / %.1f MB · %d%%)",
+            statusLine.ifEmpty { AppI18n.t("voice.dl.status_connecting", "正在建立 HTTPS 加密連線…") },
+            doneMb,
+            totMb,
+            pct / 10,
+        )
+        return pct to text
+    }
+
+    private fun renderTinyAsrProgressOnly(
+        downloadedBytes: Long,
+        totalBytes: Long,
+        statusLine: String,
+    ) {
+        if (!::tinyAsrProgressBar.isInitialized) return
+        val p = activePalette
+        tinyAsrProgressBar.visibility = View.VISIBLE
+        tinyAsrCancelBtn.visibility = View.VISIBLE
+        val (pct, text) = formatTinyAsrProgress(downloadedBytes, totalBytes, statusLine)
+        tinyAsrProgressBar.progress = pct
+        tinyAsrStatusTv.text = text
+        tinyAsrStatusTv.setTextColor(p.accentBg)
+    }
+
+    private fun renderTinyAsrSection(
+        busyPack: com.keyboardwander.ipc.TinyAsrCatalog.PackSpec? = TinyAsrPackDownloader.activeDownloadPack(),
+        downloadedBytes: Long = TinyAsrPackDownloader.currentProgress()?.downloadedBytes ?: 0L,
+        totalBytes: Long = TinyAsrPackDownloader.currentProgress()?.totalBytes ?: 0L,
+        statusLine: String = "",
+        successTint: Boolean = false,
+        errorTint: Boolean = false,
+    ) {
+        if (!::tinyAsrListContainer.isInitialized) return
+        val p = activePalette
+        val installed = cachedTinyAsrInstalledIds
+        val isBusy = busyPack != null || TinyAsrPackDownloader.isDownloading()
+        tinyAsrProgressBar.visibility = if (isBusy) View.VISIBLE else View.GONE
+        tinyAsrCancelBtn.visibility = if (isBusy) View.VISIBLE else View.GONE
+        if (isBusy) {
+            val (pct, text) = formatTinyAsrProgress(downloadedBytes, totalBytes, statusLine)
+            tinyAsrProgressBar.progress = pct
+            tinyAsrStatusTv.text = text
+            tinyAsrStatusTv.setTextColor(p.accentBg)
+        } else if (statusLine.isNotEmpty()) {
+            tinyAsrStatusTv.text = statusLine
+            tinyAsrStatusTv.setTextColor(
+                when {
+                    errorTint -> p.warnText
+                    successTint -> p.candPrimaryText
+                    else -> p.appTextSecondary
+                },
+            )
+        } else {
+            tinyAsrStatusTv.text = if (installed.isEmpty()) {
+                AppI18n.t("ai.tinyasr.empty_hint", "尚未下載 TinyASR 語言包（首次下載將自動一併下載共用 ~1.9 MB Silero VAD v6）。")
+            } else {
+                AppI18n.tf(
+                    "ai.tinyasr.ready_count",
+                    "已就緒 {count}/{total} 個 TinyASR 輕量離線語言包。",
+                    "count" to installed.size,
+                    "total" to com.keyboardwander.ipc.TinyAsrCatalog.PACKS.size,
+                )
+            }
+            tinyAsrStatusTv.setTextColor(if (installed.isNotEmpty()) p.candPrimaryText else p.appTextSecondary)
+        }
+
+        tinyAsrListContainer.removeAllViews()
+        for (pack in com.keyboardwander.ipc.TinyAsrCatalog.PACKS) {
+            val isReady = pack.id in installed
+            val isPackBusy = busyPack?.id == pack.id
+            val locName = pack.localizedDisplayName()
+            val row = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(2f), dp(6f), dp(2f), dp(6f))
+            }
+            val titleTv = TextView(activity).apply {
+                text = if (isReady) {
+                    AppI18n.tf("ai.tx.lang_row_ready", "{lang}  (~{mb} MB)  · 已下載", "lang" to locName, "mb" to pack.approxMb)
+                } else {
+                    AppI18n.tf("ai.tx.lang_row", "{lang}  (~{mb} MB)", "lang" to locName, "mb" to pack.approxMb)
+                }
+                setTextColor(p.appTextPrimary)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                typeface = if (isReady) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            }
+            val btn = TextView(activity).apply {
+                text = when {
+                    isPackBusy -> AppI18n.t("common.downloading", "下載中…")
+                    isReady -> AppI18n.t("ai.tx.btn_del", "刪除檔案")
+                    else -> AppI18n.t("common.download", "下載")
+                }
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(11f), dp(5f), dp(11f), dp(5f))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(8f).toFloat()
+                    setColor(
+                        when {
+                            isPackBusy -> p.fnKeyBg
+                            isReady -> p.warnBg
+                            else -> p.accentBg
+                        },
+                    )
+                }
+                setTextColor(
+                    when {
+                        isPackBusy -> p.appTextSecondary
+                        isReady -> p.warnText
+                        else -> p.accentText
+                    },
+                )
+                isEnabled = !isBusy
+                alpha = if (!isBusy || isPackBusy) 1.0f else 0.55f
+                setOnClickListener {
+                    if (isReady) {
+                        SettingsFeedbackGuard.showDialog(activity) {
+                            AlertDialog.Builder(activity)
+                                .setTitle(AppI18n.t("ai.tinyasr.del_title", "刪除 TinyASR 離線語言包？"))
+                                .setMessage(
+                                    AppI18n.tf(
+                                        "ai.tinyasr.del_msg",
+                                        "即將刪除「{name}」（約 {mb} MB）。若已無其他 TinyASR 語言包，共用 Silero VAD v6 亦將一併移除。",
+                                        "name" to locName,
+                                        "mb" to pack.approxMb,
+                                    ),
+                                )
+                                .setPositiveButton(AppI18n.t("common.confirm_delete", "確定刪除")) { _, _ ->
+                                    if (TinyAsrPackDownloader.isDownloading()) {
+                                        SettingsFeedbackGuard.showToast(
+                                            activity,
+                                            AppI18n.t("voice.dl_busy_wait", "目前已有語音包正在下載中，請稍候或先取消"),
+                                            Toast.LENGTH_SHORT,
+                                        )
+                                        return@setPositiveButton
+                                    }
+                                    ioExecutor.execute {
+                                        TinyAsrPackDownloader.deletePack(activity, pack)
+                                        val remainingIds = OfflineModelRegistry.installedTinyAsrPackIds(activity)
+                                        val stillReady = remainingIds.isNotEmpty()
+                                        val fallbackMode = if (!stillReady) {
+                                            when {
+                                                OfflineModelRegistry.isZipformerCtcReady(activity) -> KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC
+                                                OfflineModelRegistry.isFireRedCtcReady(activity) -> KeyboardWanderPrefs.VOICE_FIRERED_CTC
+                                                else -> KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC
+                                            }
+                                        } else {
+                                            null
+                                        }
+                                        activity.runOnUiThread {
+                                            if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                                            cachedTinyAsrInstalledIds = remainingIds
+                                            if (fallbackMode != null && currentPrefs.voiceEngineMode == KeyboardWanderPrefs.VOICE_TINYASR) {
+                                                onMutatePrefs { it.copy(voiceEngineMode = fallbackMode) }
+                                            }
+                                            renderTinyAsrSection()
+                                            refreshVoiceConfirmUi()
+                                            downloadCoordinator.refreshAll()
+                                        }
+                                    }
+                                }
+                                .setNegativeButton(AppI18n.t("common.cancel", "取消"), null)
+                                .create()
+                        }
+                    } else {
+                        SettingsFeedbackGuard.showDialog(activity) {
+                            AlertDialog.Builder(activity)
+                                .setTitle(AppI18n.t("ai.tinyasr.dl_title", "下載 TinyASR 輕量離線語言包？"))
+                                .setMessage(
+                                    AppI18n.tf(
+                                        "ai.tinyasr.dl_msg",
+                                        "即將下載：{name}（約 {mb} MB，Apache-2.0）\n\n• 來源：HuggingFace TelegramMessenger/TinyASR 固定快照（零 R2 儲存）\n• 驗證：HTTPS ＋ SHA-512 & BLAKE3-512 雙雜湊校驗＋防炸彈解壓（建議 Wi-Fi）",
+                                        "name" to locName,
+                                        "mb" to pack.approxMb,
+                                    ),
+                                )
+                                .setPositiveButton(AppI18n.t("ai.voice.dl_dlg_start", "開始下載")) { _, _ ->
+                                    if (downloadCoordinator.currentState.voice.isBusy || VoiceModelDownloader.isDownloading()) {
+                                        SettingsFeedbackGuard.showToast(
+                                            activity,
+                                            AppI18n.t("voice.dl_busy_wait", "目前已有語音包正在下載中，請稍候或先取消"),
+                                            Toast.LENGTH_SHORT,
+                                        )
+                                        return@setPositiveButton
+                                    }
+                                    val cb = tinyAsrListener ?: return@setPositiveButton
+                                    val started = TinyAsrPackDownloader.startDownload(activity, pack, cb)
+                                    if (!started) {
+                                        SettingsFeedbackGuard.showToast(
+                                            activity,
+                                            AppI18n.t("voice.dl_busy_wait", "目前已有語音包正在下載中，請稍候或先取消"),
+                                            Toast.LENGTH_SHORT,
+                                        )
+                                    } else {
+                                        renderTinyAsrSection(
+                                            busyPack = pack,
+                                            downloadedBytes = 0L,
+                                            totalBytes = TinyAsrPackDownloader.currentProgress()?.totalBytes ?: pack.asset.expectedGzBytes,
+                                            statusLine = AppI18n.t("voice.dl.status_connecting", "正在建立 HTTPS 加密連線…"),
+                                        )
+                                    }
+                                }
+                                .setNegativeButton(AppI18n.t("common.cancel", "取消"), null)
+                                .create()
+                        }
+                    }
+                }
+            }
+            row.addView(titleTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(btn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            tinyAsrListContainer.addView(row)
+        }
+    }
+
+    fun onDestroy() {
+        tinyAsrListener?.let { TinyAsrPackDownloader.clearListener(it) }
+        tinyAsrListener = null
+    }
 
     private fun refreshVoiceConfirmUi(palette: ImeThemePalette = activePalette) {
         if (!::voiceConfirmStrip.isInitialized) return
@@ -1548,7 +1948,7 @@ class OfflineAiModelsSection(
 
     private fun handleVoicePackAction(pack: VoiceModelDownloader.Pack) {
         val voiceState = downloadCoordinator.currentState.voice
-        if (voiceState.isBusy) {
+        if (voiceState.isBusy || TinyAsrPackDownloader.isDownloading()) {
             SettingsFeedbackGuard.showToast(activity, AppI18n.t("voice.dl_busy_wait", "目前已有語音包正在下載中，請稍候或先取消"), Toast.LENGTH_SHORT)
             return
         }

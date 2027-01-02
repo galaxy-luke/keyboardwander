@@ -1,6 +1,6 @@
 KEYBOARD-WANDER (鍵盤漫遊) — THIRD-PARTY SOFTWARE NOTICES AND LICENSES
 Package: com.keyboardwander.ime | Website: https://keyboardwander.kiliancraft.com
-Updated: 2026-12-29
+Updated: 2027-01-02
 
 本軟體整合以下第三方開源專案與軟體開發套件（SDK），其版權歸屬與授權條款全文如下。
 This software incorporates the following third-party open-source components and
@@ -602,9 +602,9 @@ limitations under the License.
 （完整 Apache License 2.0 條款全文詳見本授權檔上方「sherpa-onnx ＆ k2-fsa Zipformer」區段。）
 
 ================================================================================
-Component: Silero VAD
+Component: Silero VAD (v4 & v5/v6)
 License:   MIT License
-Copyright: Copyright (c) 2020-2024 Silero Team
+Copyright: Copyright (c) 2020-2026 Silero Team
 Homepage:  https://github.com/snakers4/silero-vad
 --------------------------------------------------------------------------------
 === Silero VAD ===
@@ -1117,3 +1117,33 @@ Public Domain Dataです。使用・変更・配布に関しては一切の制�
 In Keyboard-Wander (com.keyboardwander.ime), only src/data/dictionary_oss/dictionary00..09.txt
 entries (excluding spell-correction comments and name entries) are compiled into the
 optional read-only lang_ja_kanji.fkdict (FKDICT01 kind=7) offline language pack.
+
+================================================================================
+Component: tinyasr（純 Rust 零相依離線多語語音辨識引擎）
+License:   Apache-2.0 License
+Copyright: Copyright (c) Dmytro Karaush and tinyasr contributors
+Homepage:  https://github.com/dkaraush/tinyasr
+Pinned:    82df8aaa266baacd80f54f80459028dd24e55b31
+--------------------------------------------------------------------------------
+Licensed under the Apache License, Version 2.0 (see full Apache License 2.0 text
+in the "OpenCC" section above).
+
+Apache-2.0 §4(b) Modification Notice:
+Keyboard-Wander modified third_party/tinyasr/src/session.rs,
+third_party/tinyasr/src/file.rs, and third_party/tinyasr/src/model.rs solely to
+add Rust Drop implementations and volatile-zeroing covering full PCM buffer
+capacity (pending, aud, vbuf, finish_here rest, audio, Stream feats/zap_feats,
+and transient frames/x/turn/f buffers).
+
+================================================================================
+Component: TelegramMessenger/TinyASR Pretrained Models (Optional User Download)
+License:   Apache-2.0 License (training corpus YODAS v3: CC BY 3.0)
+Copyright: Copyright (c) TelegramMessenger / tinyasr authors
+Homepage:  https://huggingface.co/TelegramMessenger/TinyASR
+Pinned:    688bb321efd4609a4ff1378647faba0a6ce4e48e
+--------------------------------------------------------------------------------
+Pretrained INT4-quantized .tzf.gz speech recognition models downloaded directly
+over HTTPS at user request and verified via exact byte size, SHA-512, and
+BLAKE3-512. Licensed under Apache-2.0 (full text above).
+Training data attribution: YODAS v3 (espnet/yodas3) licensed under CC BY 3.0
+(commercial use and derivatives permitted with attribution).

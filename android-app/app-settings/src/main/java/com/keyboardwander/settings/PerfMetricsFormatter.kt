@@ -74,6 +74,7 @@ internal object PerfMetricsFormatter {
     fun voiceEngineLabel(mode: Int): String = when (mode) {
         KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC -> AppI18n.t("perf.voice.xasr", "中階 X-ASR 中英")
         KeyboardWanderPrefs.VOICE_FIRERED_CTC -> AppI18n.t("perf.voice.qwen", "旗艦 Qwen3-ASR")
+        KeyboardWanderPrefs.VOICE_TINYASR -> AppI18n.t("perf.voice.tinyasr", "輕量 TinyASR 多語")
         KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM -> AppI18n.t("perf.voice.sys", "Google 系統語音")
         else -> AppI18n.tf("perf.voice.unknown", "未設定 ({mode})", "mode" to mode)
     }

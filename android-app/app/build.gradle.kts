@@ -37,8 +37,8 @@ android {
         applicationId = "com.keyboardwander.ime"
         minSdk = 28
         targetSdk = 37
-        versionCode = 167
-        versionName = "1.5.88"
+        versionCode = 168
+        versionName = "1.5.89"
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }
@@ -314,11 +314,13 @@ fun runGate4Audit(variant: String) {
         "libkeyboard_wander_jni.so",
         "libsqlcipher.so",
         "libkeyboard_wander_pcm_wipe.so",
+        "libkeyboard_wander_tinyasr.so",
     )
     // Documented minimal allowlist for dlopen/dlsym (verified via arm64-v8a Release llvm-nm -D -u on d9ec7b8).
     val allowedDynamicLoad = mapOf(
         "libkeyboard_wander_jni.so" to "OpenCC PluginSegmentation / liboqs / libc++ runtime",
         "libsqlcipher.so" to "SQLite loadable-extension entrypoints",
+        "libkeyboard_wander_tinyasr.so" to "Rust std panic_abort::android::android_set_abort_message (dlsym only; dlopen forbidden)",
     )
     val alignRegex = Regex("""^\s*LOAD\s+.*\s0x([0-9a-fA-F]+)\s*$""")
 
@@ -344,6 +346,9 @@ fun runGate4Audit(variant: String) {
             val dlMatch = dynamicLoadRegex.find(symOut)
             if (dlMatch != null && targetName !in allowedDynamicLoad) {
                 error("GATE 4C2 ($variant) FAIL: Disallowed dynamic-load symbol '${dlMatch.value}' in $abi/$targetName!")
+            }
+            if (targetName == "libkeyboard_wander_tinyasr.so" && Regex("""\bdlopen\b""").containsMatchIn(symOut)) {
+                error("GATE 4C2 ($variant) FAIL: Disallowed dlopen symbol in $abi/$targetName!")
             }
         }
         if (isRelease) {

@@ -13,6 +13,7 @@ object OfflineModelRegistry {
 
     const val ZIPFORMER_CTC_DIR_REL = "models/x-asr-zh-en-punct-int8"
     const val FIRERED_CTC_DIR_REL = "models/qwen3-asr-0.6b-int8"
+    const val TINYASR_DIR_REL = TinyAsrCatalog.TINYASR_DIR_REL
     const val RESUME_SIDECAR_NAME = "resume.json"
     const val RESUME_SIDECAR_MAX_AGE_MS = 7L * 24L * 60L * 60L * 1000L
     private const val RESUME_MAX_FUTURE_SKEW_MS = 24L * 60L * 60L * 1000L
@@ -29,10 +30,13 @@ object OfflineModelRegistry {
 
     private const val DIR_CACHE_TTL_NS = 15_000_000_000L
     private data class DirCacheEntry(val dir: File, val expiresAtNs: Long)
+    private data class PackIdsCacheEntry(val ids: Set<String>, val expiresAtNs: Long)
     private val dirCache = java.util.concurrent.ConcurrentHashMap<String, DirCacheEntry>()
+    private val tinyAsrPackIdsCache = java.util.concurrent.ConcurrentHashMap<String, PackIdsCacheEntry>()
 
     fun invalidateCache() {
         dirCache.clear()
+        tinyAsrPackIdsCache.clear()
     }
 
     private fun isDebuggableBuild(context: Context): Boolean =
@@ -45,6 +49,8 @@ object OfflineModelRegistry {
     fun zipformerCtcInternalDir(context: Context): File = File(context.filesDir, ZIPFORMER_CTC_DIR_REL)
 
     fun fireRedCtcInternalDir(context: Context): File = File(context.filesDir, FIRERED_CTC_DIR_REL)
+
+    fun tinyAsrInternalDir(context: Context): File = File(context.filesDir, TINYASR_DIR_REL)
 
     private fun resolveDir(context: Context, relDir: String, validator: (File) -> Boolean): File? {
         if (!isUserUnlockedSafe(context)) return null
@@ -76,9 +82,13 @@ object OfflineModelRegistry {
     fun resolveFireRedCtcDir(context: Context): File? =
         resolveDir(context, FIRERED_CTC_DIR_REL, ::isValidFireRedCtcDir)
 
+    fun resolveTinyAsrDir(context: Context): File? =
+        resolveDir(context, TINYASR_DIR_REL, ::isValidTinyAsrDir)
+
     fun resolveDirForEngine(context: Context, engineMode: Int): File? = when (engineMode) {
         KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC -> resolveZipformerCtcDir(context)
         KeyboardWanderPrefs.VOICE_FIRERED_CTC -> resolveFireRedCtcDir(context)
+        KeyboardWanderPrefs.VOICE_TINYASR -> resolveTinyAsrDir(context)
         else -> null
     }
 
@@ -110,19 +120,83 @@ object OfflineModelRegistry {
             tokCfg.isFile && tokCfg.length() > 16L
     }
 
+    fun isValidTinyAsrVadFile(file: File): Boolean =
+        file.isFile &&
+            file.length() > 512L * 1024L &&
+            file.length() <= TinyAsrCatalog.VAD_MAX_UNCOMPRESSED_BYTES
+
+    fun isValidTinyAsrTzfFile(file: File): Boolean {
+        if (!file.isFile) return false
+        val len = file.length()
+        if (len <= 1024L || len > TinyAsrCatalog.MODEL_MAX_UNCOMPRESSED_BYTES) return false
+        return runCatching {
+            file.inputStream().use { input ->
+                val magic = ByteArray(3)
+                var got = 0
+                while (got < 3) {
+                    val n = input.read(magic, got, 3 - got)
+                    if (n <= 0) break
+                    got += n
+                }
+                got == 3 &&
+                    magic[0] == 'T'.code.toByte() &&
+                    magic[1] == 'Z'.code.toByte() &&
+                    magic[2] == 'F'.code.toByte()
+            }
+        }.getOrDefault(false)
+    }
+
+    fun isValidTinyAsrDir(dir: File): Boolean {
+        if (!dir.isDirectory) return false
+        if (!isValidTinyAsrVadFile(File(dir, TinyAsrCatalog.VAD_FILE_NAME))) return false
+        return TinyAsrCatalog.PACKS.any { pack -> isValidTinyAsrTzfFile(File(dir, pack.asset.fileName)) }
+    }
+
+    fun installedTinyAsrPackIds(context: Context): Set<String> {
+        if (!isUserUnlockedSafe(context)) return emptySet()
+        val cacheKey = runCatching { context.filesDir.absolutePath }.getOrDefault("default")
+        val nowNs = System.nanoTime()
+        tinyAsrPackIdsCache[cacheKey]?.let { entry ->
+            if (nowNs < entry.expiresAtNs) return entry.ids
+            tinyAsrPackIdsCache.remove(cacheKey)
+        }
+        val dir = resolveTinyAsrDir(context) ?: return emptySet()
+        val ids = TinyAsrCatalog.PACKS.mapNotNull { pack ->
+            if (isValidTinyAsrTzfFile(File(dir, pack.asset.fileName))) pack.id else null
+        }.toSet()
+        if (ids.isNotEmpty()) {
+            tinyAsrPackIdsCache[cacheKey] = PackIdsCacheEntry(ids, nowNs + DIR_CACHE_TTL_NS)
+        }
+        return ids
+    }
+
+    fun resolveTinyAsrVadFile(context: Context): File? {
+        val dir = resolveTinyAsrDir(context) ?: return null
+        return File(dir, TinyAsrCatalog.VAD_FILE_NAME).takeIf(::isValidTinyAsrVadFile)
+    }
+
+    fun resolveTinyAsrPackFile(context: Context, packId: String): File? {
+        val pack = TinyAsrCatalog.packById(packId) ?: return null
+        val dir = resolveTinyAsrDir(context) ?: return null
+        return File(dir, pack.asset.fileName).takeIf(::isValidTinyAsrTzfFile)
+    }
+
     fun isZipformerCtcReady(context: Context): Boolean = resolveZipformerCtcDir(context) != null
 
     fun isFireRedCtcReady(context: Context): Boolean = resolveFireRedCtcDir(context) != null
 
+    fun isTinyAsrReady(context: Context): Boolean = resolveTinyAsrDir(context) != null
+
     fun isEngineReady(context: Context, engineMode: Int): Boolean = when (engineMode) {
         KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC -> isZipformerCtcReady(context)
         KeyboardWanderPrefs.VOICE_FIRERED_CTC -> isFireRedCtcReady(context)
+        KeyboardWanderPrefs.VOICE_TINYASR -> isTinyAsrReady(context)
         KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM -> true
         else -> false
     }
 
     fun isAnyVoiceModelReady(context: Context): Boolean =
-        isZipformerCtcReady(context) || isFireRedCtcReady(context)
+        isZipformerCtcReady(context) || isFireRedCtcReady(context) || isTinyAsrReady(context)
 
     /** Best-effort reclamation of removed legacy v1.4.x voice packs once storage is unlocked. */
     fun purgeLegacyVoiceModels(context: Context) {
@@ -194,7 +268,11 @@ object OfflineModelRegistry {
                 entry.deleteRecursively()
             } else if (name.startsWith(".staging_")) {
                 val suffix = name.removePrefix(".staging_")
-                val keep = suffix in preservePackIds || hasValidFreshResumeSidecar(entry, nowMs)
+                val isFreshTinyAsrStaging = name.startsWith(".staging_tinyasr_") &&
+                    (nowMs - entry.lastModified()) in 0L..(10L * 60L * 1000L)
+                val keep = suffix in preservePackIds ||
+                    isFreshTinyAsrStaging ||
+                    hasValidFreshResumeSidecar(entry, nowMs)
                 if (!keep) {
                     entry.deleteRecursively()
                 }
@@ -205,6 +283,7 @@ object OfflineModelRegistry {
     fun engineDisplayName(engineMode: Int): String = when (engineMode) {
         KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC -> AppI18n.t("voice.engine.mid_full", "X-ASR 中英主力包 (~168 MB)")
         KeyboardWanderPrefs.VOICE_FIRERED_CTC -> AppI18n.t("voice.engine.high_full", "Qwen3-ASR 旗艦多語包 (~941 MB)")
+        KeyboardWanderPrefs.VOICE_TINYASR -> AppI18n.t("voice.engine.tinyasr_full", "TinyASR 輕量多語包 (~29–38 MB／語)")
         KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM -> AppI18n.t("voice.engine.sys_full", "系統／Google 線上語音服務（由用戶自主開啟）")
         else -> AppI18n.t("voice.engine.mid_full", "X-ASR 中英主力包 (~168 MB)")
     }
@@ -213,6 +292,7 @@ object OfflineModelRegistry {
     fun engineShortLabel(engineMode: Int): String = when (engineMode) {
         KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC -> AppI18n.t("voice.engine.mid_short", "離線·中階")
         KeyboardWanderPrefs.VOICE_FIRERED_CTC -> AppI18n.t("voice.engine.high_short", "離線·旗艦")
+        KeyboardWanderPrefs.VOICE_TINYASR -> AppI18n.t("voice.engine.tinyasr_short", "離線·多語")
         KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM -> "Google"
         else -> AppI18n.t("voice.engine.mid_short", "離線·中階")
     }
@@ -221,6 +301,7 @@ object OfflineModelRegistry {
     fun engineBarPillLabel(engineMode: Int): String = when (engineMode) {
         KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC -> AppI18n.t("voice.engine.mid_pill", "中階")
         KeyboardWanderPrefs.VOICE_FIRERED_CTC -> AppI18n.t("voice.engine.high_pill", "旗艦")
+        KeyboardWanderPrefs.VOICE_TINYASR -> AppI18n.t("voice.engine.tinyasr_pill", "多語")
         KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM -> "Google"
         else -> AppI18n.t("voice.engine.mid_pill", "中階")
     }
@@ -229,6 +310,7 @@ object OfflineModelRegistry {
     fun engineConfirmLabel(engineMode: Int): String = when (engineMode) {
         KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC -> AppI18n.t("voice.engine.mid_confirm", "離線語音（X-ASR 中英主力）")
         KeyboardWanderPrefs.VOICE_FIRERED_CTC -> AppI18n.t("voice.engine.high_confirm", "離線語音（Qwen3-ASR 旗艦多語）")
+        KeyboardWanderPrefs.VOICE_TINYASR -> AppI18n.t("voice.engine.tinyasr_confirm", "離線語音（TinyASR 輕量多語）")
         KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM -> AppI18n.t("voice.engine.sys_confirm", "Google 系統語音")
         else -> AppI18n.t("voice.engine.mid_confirm", "離線語音（X-ASR 中英主力）")
     }

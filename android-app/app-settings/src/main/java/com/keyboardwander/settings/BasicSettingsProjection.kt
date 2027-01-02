@@ -13,13 +13,15 @@ data class VoiceAvailability(
     val zipformerCtcInstalled: Boolean,
     val fireRedCtcInstalled: Boolean,
     val speechServiceReady: Boolean,
+    val tinyAsrInstalled: Boolean = false,
 ) {
     val anyOfflineReady: Boolean
-        get() = zipformerCtcInstalled || fireRedCtcInstalled
+        get() = zipformerCtcInstalled || fireRedCtcInstalled || tinyAsrInstalled
 
     fun isModeReady(mode: Int): Boolean = when (mode) {
         KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC -> zipformerCtcInstalled
         KeyboardWanderPrefs.VOICE_FIRERED_CTC -> fireRedCtcInstalled
+        KeyboardWanderPrefs.VOICE_TINYASR -> tinyAsrInstalled
         KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM -> speechServiceReady
         else -> false
     }
@@ -862,6 +864,7 @@ object BasicSettingsProjection {
                     voiceAvailability.isModeReady(currentOfflinePref) -> currentOfflinePref
                     voiceAvailability.zipformerCtcInstalled -> KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC
                     voiceAvailability.fireRedCtcInstalled -> KeyboardWanderPrefs.VOICE_FIRERED_CTC
+                    voiceAvailability.tinyAsrInstalled -> KeyboardWanderPrefs.VOICE_TINYASR
                     else -> currentOfflinePref
                 }
                 ProjectionMutation(

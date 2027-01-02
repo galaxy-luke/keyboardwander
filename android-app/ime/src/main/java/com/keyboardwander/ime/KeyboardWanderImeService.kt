@@ -5187,6 +5187,7 @@ class KeyboardWanderImeService : InputMethodService() {
         val altEngine = listOf(
             KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC,
             KeyboardWanderPrefs.VOICE_FIRERED_CTC,
+            KeyboardWanderPrefs.VOICE_TINYASR,
         ).firstOrNull { it != prefs.voiceEngineMode && OfflineModelRegistry.isEngineReady(this, it) }
         val altName = altEngine?.let { OfflineModelRegistry.engineDisplayName(it) }
         voicePromptOpen = true
@@ -7316,7 +7317,9 @@ class KeyboardWanderImeService : InputMethodService() {
         if (text.isEmpty()) return text
         val sessionLocale = if (::voiceController.isInitialized) voiceController.activeSpeechLocale else "zh-TW"
         if (!sessionLocale.startsWith("zh", ignoreCase = true) &&
-            (engineMode == KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM || !sessionLocale.equals("en-US", ignoreCase = true))
+            (engineMode == KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM ||
+                engineMode == KeyboardWanderPrefs.VOICE_TINYASR ||
+                !sessionLocale.equals("en-US", ignoreCase = true))
         ) {
             return text
         }

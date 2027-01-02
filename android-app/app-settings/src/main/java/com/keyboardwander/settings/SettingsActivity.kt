@@ -1748,6 +1748,7 @@ class SettingsActivity : Activity() {
             zipformerCtcInstalled = OfflineModelRegistry.isZipformerCtcReady(this),
             fireRedCtcInstalled = OfflineModelRegistry.isFireRedCtcReady(this),
             speechServiceReady = cachedSpeechServiceReady,
+            tinyAsrInstalled = OfflineModelRegistry.isTinyAsrReady(this),
         )
     }
 
