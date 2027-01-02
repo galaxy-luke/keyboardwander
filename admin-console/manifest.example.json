@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2027010206,
-  "published_at": "2027-01-02T10:35:00Z",
+  "manifest_version": 2027010301,
+  "published_at": "2027-01-03T00:10:00Z",
   "app_release": {
-    "android_latest": "1.5.93",
+    "android_latest": "1.5.94",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -11,11 +11,11 @@
   },
   "announcements": [
     {
-      "id": "ann-2027-01-02-v1593",
+      "id": "ann-2027-01-03-v1594",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.93：語音與翻譯模型支援自動依序排隊下載",
-      "body_zh_hant": "下載模型期間不再停用其他下載按鈕！現在可一次連點多個語音包（含 X-ASR、Qwen3-ASR 與 12 個 TinyASR 語言包）或離線翻譯語言，系統將自動依序下載；點擊「排隊中 #N」可隨時單獨移出佇列。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.94：內建安全像素白板新增「樂咖小白馬」多語點陣動畫",
+      "body_zh_hant": "內建安全像素圖包 safe-v1 升級至 v1.5.0（共 42 款），全新收錄原創手繪「樂咖小白馬」奶油白 6 幀微動畫與空白鍵特寫運鏡，輸入「小馬 / 樂咖馬 / 小白馬」或各國語系對應詞彙皆可觸發。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }

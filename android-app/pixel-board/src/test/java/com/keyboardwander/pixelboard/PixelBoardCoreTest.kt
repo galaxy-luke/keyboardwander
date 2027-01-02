@@ -11,7 +11,7 @@ import java.io.File
 class PixelBoardCoreTest {
 
     @Test
-    fun starterAssetContainsExactFortyOneSafeItemsAndMatchesSharedSource() {
+    fun starterAssetContainsExactFortyTwoSafeItemsAndMatchesSharedSource() {
         val asset = File("src/main/assets/${PixelBoardLimits.BUILTIN_ASSET_PATH}")
         assertTrue("Starter safe asset missing at ${asset.absolutePath}", asset.isFile)
         val shared = File("../../shared/pixel-board/packs/safe-v1.kwpixel.json")
@@ -20,13 +20,16 @@ class PixelBoardCoreTest {
         val parsed = PixelPackParser.parse(asset.readText(Charsets.UTF_8))
         assertNull(parsed.error, parsed.error)
         val pack = parsed.pack!!
-        assertEquals(41, pack.items.size)
+        assertEquals(42, pack.items.size)
         assertEquals("safe-v1", pack.packId)
-        assertEquals("1.4.0", pack.version)
+        assertEquals("1.5.0", pack.version)
+        val seenTriggers = HashMap<String, String>()
         for (item in pack.items) {
             assertTrue("Too many triggers on ${item.id}: ${item.triggers.size}", item.triggers.size in 1..PixelBoardLimits.MAX_TRIGGERS)
             for (t in item.triggers) {
                 assertTrue("Trigger too long on ${item.id}: '$t'", t.length in 1..PixelBoardLimits.MAX_TRIGGER_LEN)
+                val prev = seenTriggers.put(t.lowercase(), item.id)
+                assertNull("Duplicate trigger '$t' across $prev and ${item.id}", prev)
             }
         }
         val matcher = PixelTriggerMatcher(pack.items)
@@ -40,11 +43,32 @@ class PixelBoardCoreTest {
             "ချစ်တယ်" to "beating_heart",
             "ស្រឡាញ់" to "beating_heart",
             "ເບຍ" to "taiwan_beer",
+            "小馬" to "loka_white_horse",
+            "樂咖馬" to "loka_white_horse",
+            "小白馬" to "loka_white_horse",
+            "小马" to "loka_white_horse",
+            "小白马" to "loka_white_horse",
+            "pony" to "loka_white_horse",
+            "white horse" to "loka_white_horse",
+            "ポニー" to "loka_white_horse",
+            "백마" to "loka_white_horse",
+            "ngựa trắng" to "loka_white_horse",
+            "ม้าขาว" to "loka_white_horse",
+            "kuda putih" to "loka_white_horse",
+            "puting kabayo" to "loka_white_horse",
+            "မြင်းဖြူ" to "loka_white_horse",
+            "សេះស" to "loka_white_horse",
+            "ມ້າຂາວ" to "loka_white_horse",
         )
         for ((trig, expectedId) in multilingualSamples) {
             val hit = matcher.matchTail("test $trig", blocked = false)
             assertEquals("Failed multilingual pixel match for '$trig'", expectedId, hit?.id)
         }
+        val lokaHorse = pack.items.firstOrNull { it.id == "loka_white_horse" }
+        assertNotNull("Expected loka_white_horse item in safe-v1", lokaHorse)
+        assertEquals(48, lokaHorse!!.cols)
+        assertEquals(74, lokaHorse.rows)
+        assertEquals(6, lokaHorse.frames.size)
         val ally = pack.items.firstOrNull { it.id == "helpful_ally" }
         assertNotNull("Expected helpful_ally item in safe-v1", ally)
         assertTrue("Expected 亞修連 trigger on helpful_ally", ally!!.triggers.contains("亞修連"))
@@ -94,7 +118,11 @@ class PixelBoardCoreTest {
 
         assertEquals("taiwan_island", matcher.matchTail("我愛台灣", blocked = false)?.id)
         assertEquals("christmas_tree", matcher.matchTail("今年聖誕樹", blocked = false)?.id)
-        assertEquals("running_pony", matcher.matchTail("可愛小馬", blocked = false)?.id)
+        assertEquals("loka_white_horse", matcher.matchTail("可愛小馬", blocked = false)?.id)
+        assertEquals("loka_white_horse", matcher.matchTail("這是樂咖馬", blocked = false)?.id)
+        assertEquals("loka_white_horse", matcher.matchTail("一隻小白馬", blocked = false)?.id)
+        assertEquals("running_pony", matcher.matchTail("草原馬兒", blocked = false)?.id)
+        assertEquals("running_pony", matcher.matchTail("ride a horse", blocked = false)?.id)
         assertEquals("scooter_tw", matcher.matchTail("騎機車", blocked = false)?.id)
         assertEquals("shiba_dog", matcher.matchTail("可愛柴犬", blocked = false)?.id)
         assertEquals("calico_cat", matcher.matchTail("招財三花貓", blocked = false)?.id)

@@ -503,7 +503,7 @@
         taiwan_beer: "台灣特色", fried_chicken: "台灣特色", bubble_tea: "台灣特色",
         christmas_tree: "節慶祝福", firecrackers: "節慶祝福", happy_cny: "節慶祝福",
         year_2027: "節慶祝福", happy_new_year: "節慶祝福",
-        running_pony: "萌寵鳥類", taiwan_dog: "萌寵鳥類", border_collie: "萌寵鳥類",
+        running_pony: "萌寵鳥類", loka_white_horse: "萌寵鳥類", taiwan_dog: "萌寵鳥類", border_collie: "萌寵鳥類",
         husky_dog: "萌寵鳥類", spitz_dog: "萌寵鳥類", chihuahua_dog: "萌寵鳥類",
         poodle_dog: "萌寵鳥類", orange_cat: "萌寵鳥類", persian_cat: "萌寵鳥類",
         parrot_bird: "萌寵鳥類", taiwan_bulbul: "萌寵鳥類",

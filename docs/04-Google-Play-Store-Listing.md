@@ -68,9 +68,9 @@
   > • **金融／密碼框自動裝甲**：進入密碼框、銀行、行動支付、加密錢包與密碼管家 App 自動凍結學詞、隱藏個人自造詞與剪貼紀錄。
   > • **AES-256 本地加密 ＆ 零帳號換機備份**：使用 SQLCipher + 硬體 KeyStore（StrongBox / TEE）加密；匯出 `.keyboardwanderbak` 採 Argon2id + XChaCha20-Poly1305 端對端加密。
   > • **抗量子雙簽章核驗**：離線套件皆經 512-bit BLAKE3 / SHA-512 雜湊與 Ed25519 ＋ NIST FIPS 204 ML-DSA-65 抗量子雙簽章驗證。
-- **What's New（`v1.5.93`，500 字內）**：
-  > • 設定頁支援「自動依序排隊下載」：下載中不再鎖住其他未安裝的語音包或翻譯語言按鈕，可連點多個模型自動依序完成。
-  > • 統一語音佇列涵蓋 X-ASR、Qwen3-ASR 與 12 個 TinyASR 語言包（離線翻譯 10 語亦同步支援）；點「排隊中 #N」可隨時單獨移出佇列。
+- **What's New（`v1.5.94`，500 字內）**：
+  > • 內建安全像素圖包升級至 safe-v1 v1.5.0（共 42 款），新增原創手繪「樂咖小白馬」奶油白 6 幀微動畫與空白鍵由上而下特寫運鏡。
+  > • 支援 16 組多語觸發詞（小馬／樂咖馬／小白馬／pony／white horse／ポニー／백마／ngựa trắng／ม้าขาว／kuda putih／puting kabayo 等），並與既有奔跑小馬去重零衝突。
 
 ---
 
@@ -96,9 +96,9 @@
   > • **SQLCipher AES-256 个人词典**：支持上限 10,000 条自造词与纯文本外部词库导入（`kw-dict-v1` CSV/TSV/JSON、Rime、Gboard ZIP、Apple plist），硬件 StrongBox / TEE 密钥保护。
   > • **零账号加密备份**：导出 `.keyboardwanderbak` 采用 Argon2id + XChaCha20-Poly1305 端到端加密。
   > • **密码／银行自动装甲与抗量子校验**：输入密码与支付应用自动冻结学习；离线包经 BLAKE3-512 / SHA-512 与 Ed25519 + NIST FIPS 204 ML-DSA-65 双重验签。
-- **What's New（`v1.5.93`，500 字内）**：
-  > • 设置页支持“自动依次排队下载”：下载中不再锁住其他未安装的语音包或翻译语言按钮，可连点多个模型自动依次完成。
-  > • 统一语音队列涵盖 X-ASR、Qwen3-ASR 与 12 个 TinyASR 语言包（离线翻译 10 语同步支持）；点“排队中 #N”可随时单独移出队列。
+- **What's New（`v1.5.94`，500 字内）**：
+  > • 内置安全像素图包升级至 safe-v1 v1.5.0（共 42 款），新增原创手绘「乐咖小白马」奶油白 6 帧微动画与空格键由上而下特写运镜。
+  > • 支持 16 组多语触发词（小马／小白马／小馬／樂咖馬／pony／white horse／ポニー／백마 等），并与既有奔跑小马去重零冲突。
 
 ---
 
@@ -124,9 +124,9 @@
   > • **Air-Gapped `:ime` Process**: Verified at build time with Direct Boot (`BFU`) read-only safety before first unlock.
   > • **SQLCipher AES-256 Dictionary**: Up to 10,000 custom words plus plaintext `kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, and Apple plist import. Backups export as `.keyboardwanderbak` (Argon2id + XChaCha20-Poly1305).
   > • **Auto-Armor & Post-Quantum Signatures**: Freezes learning on password, banking, wallet, and password-manager apps. Downloadable packs verify BLAKE3-512 / SHA-512 plus hybrid **Ed25519 + NIST FIPS 204 ML-DSA-65** signatures.
-- **What's New (`v1.5.93`, <= 500 chars)**:
-  > • Sequential download queueing in Settings: other uninstalled voice and translation download buttons stay enabled while downloading—tap multiple packs to queue them automatically.
-  > • Unified FIFO queue covers X-ASR, Qwen3-ASR, and all 12 TinyASR packs (plus all 10 offline translation languages). Tap "Queued #N" to remove any item without cancelling the active download.
+- **What's New (`v1.5.94`, <= 500 chars)**:
+  > • Upgraded the bundled offline safe pixel pack (safe-v1 v1.5.0, now 42 original items) with the new hand-drawn "Loka White Horse" 6-frame cream-cartoon animation and top-to-bottom Spacebar LCD camera pan.
+  > • Added 16 localized triggers across languages (pony, white horse, 小馬, 樂咖馬, 小白馬, ポニー, 백마, ngựa trắng, ม้าขาว, kuda putih, puting kabayo, မြင်းဖြူ, សេះស, ມ້າຂາວ) with zero conflicts.
 
 ---
 
@@ -150,9 +150,9 @@
   > **【金融級暗号化と耐量子デュアル署名】**
   > • **SQLCipher AES-256 個人辞書**：最大10,000語登録、`kw-dict-v1` CSV/TSV/JSON・Rime・Gboard ZIP・Apple plist からの平文インポート対応。バックアップは Argon2id + XChaCha20-Poly1305 で暗号化。
   > • **自動保護＆耐量子検証**：パスワード・銀行・決済アプリでは学習を自動停止。追加パックは BLAKE3-512 / SHA-512 と **Ed25519 + NIST FIPS 204 ML-DSA-65** で二重検証します。
-- **What's New（`v1.5.93`、500 文字以内）**：
-  > • 設定画面で「自動順次ダウンロードキュー」に対応：ダウンロード中も他の未インストール音声パックや翻訳言語ボタンを無効化せず、連続タップで順番にダウンロードします。
-  > • X-ASR／Qwen3-ASR／TinyASR 12 言語パックを統合キューで管理（オフライン翻訳 10 言語も対応）。「待機中 #N」を押すと個別にキューから外せます。
+- **What's New（`v1.5.94`、500 文字以内）**：
+  > • 内蔵セーフピクセルパックを safe-v1 v1.5.0（全 42 種）に更新し、オリジナル手描き「ロカ白馬」の 6 コマ微アニメーションとスペースキー LCD の縦パン演出を追加しました。
+  > • 「ポニー」をはじめ多言語 16 種のトリガー語に対応し、既存の走る馬アニメーションとの重複を解消しました。
 
 ---
 
@@ -176,9 +176,9 @@
   > **【금고급 암호화 & 양자내성 이중 서명】**
   > • **SQLCipher AES-256 개인 사전**: 최대 10,000단어 등록, `kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist 가져오기 지원. 백업 파일(`.keyboardwanderbak`)은 Argon2id + XChaCha20-Poly1305로 암호화됩니다.
   > • **자동 보안 모드 & 양자내성 검증**: 비밀번호·은행·결제 앱에서 학습 자동 중단. 모든 다운로드 팩은 BLAKE3-512 / SHA-512 및 **Ed25519 + NIST FIPS 204 ML-DSA-65** 이중 서명을 검증합니다.
-- **What's New (`v1.5.93`, 500자 이내)**:
-  > • 설정에서 자동 순차 대기열 다운로드를 지원합니다: 다운로드 중에도 다른 미설치 음성팩/번역 언어 버튼이 비활성화되지 않으며 연속 선택 시 순서대로 자동 다운로드됩니다.
-  > • X-ASR, Qwen3-ASR, TinyASR 12개 언어팩(및 오프라인 번역 10개 언어)에 적용되며 "대기 중 #N"을 눌러 개별 취소할 수 있습니다.
+- **What's New (`v1.5.94`, 500자 이내)**:
+  > • 기본 안전 픽셀 팩을 safe-v1 v1.5.0(총 42종)으로 업데이트하고, 직접 그린 "로카 백마" 6프레임 애니메이션과 스페이스바 LCD 상하 클로즈업 카메라 연출을 추가했습니다.
+  > • "백마"를 포함한 16개 다국어 트리거(小馬, pony, white horse, ポニー 등)를 지원하며 기존 애니메이션과 중복 충돌이 없습니다.
 
 ---
 
@@ -202,9 +202,9 @@
   > **【Mã hóa cấp ngân hàng & Chữ ký kép hậu lượng tử】**
   > • **Từ điển SQLCipher AES-256**: Tối đa 10.000 từ tùy chỉnh, nhập văn bản thuần `kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist. Sao lưu `.keyboardwanderbak` mã hóa Argon2id + XChaCha20-Poly1305.
   > • **Giáp tự động & Xác minh hậu lượng tử**: Tự tạm dừng học từ trong ô mật khẩu/ngân hàng/ví điện tử. Mọi gói tải về đều kiểm tra BLAKE3-512 / SHA-512 và chữ ký lai **Ed25519 + NIST FIPS 204 ML-DSA-65**.
-- **What's New (`v1.5.93`, ≤ 500 ký tự)**:
-  > • Hỗ trợ xếp hàng tải lần lượt tự động trong Cài đặt: khi đang tải, các nút tải giọng nói và dịch chưa cài vẫn bấm được để tự động xếp hàng.
-  > • Hàng đợi chung cho X-ASR, Qwen3-ASR và 12 gói TinyASR (cùng 10 ngôn ngữ dịch ngoại tuyến). Chạm "Chờ #N" để bỏ từng mục khỏi hàng đợi.
+- **What's New (`v1.5.94`, ≤ 500 ký tự)**:
+  > • Nâng cấp gói pixel an toàn tích hợp lên safe-v1 v1.5.0 (42 mẫu gốc), thêm hoạt ảnh vẽ tay "Ngựa Trắng Loka" 6 khung hình kèm hiệu ứng lia camera LCD từ trên xuống trên phím cách.
+  > • Hỗ trợ 16 từ khóa đa ngôn ngữ (ngựa trắng, pony, white horse, 小馬, ポニー, 백마...) và đã loại bỏ trùng lặp với hoạt ảnh ngựa chạy có sẵn.
 
 ---
 
@@ -228,9 +228,9 @@
   > **【การเข้ารหัสระดับธนาคาร & ลายเซ็นคู่ต้านทานควอนตัม】**
   > • **พจนานุกรม SQLCipher AES-256**: บันทึกคำเองได้สูงสุด 10,000 คำ นำเข้าไฟล์ข้อความธรรมดา `kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP และ Apple plist ได้ สำรองข้อมูล `.keyboardwanderbak` เข้ารหัส Argon2id + XChaCha20-Poly1305
   > • **เกราะอัตโนมัติ & ตรวจลายเซ็นควอนตัม**: หยุดเรียนรู้คำอัตโนมัติในช่องรหัสผ่าน ธนาคาร และวอลเล็ต แพ็กเสริมทุกชุดตรวจสอบ BLAKE3-512 / SHA-512 และลายเซ็นผสม **Ed25519 + NIST FIPS 204 ML-DSA-65**
-- **What's New (`v1.5.93`, ไม่เกิน 500 ตัวอักษร)**:
-  > • รองรับคิวดาวน์โหลดตามลำดับอัตโนมัติในตั้งค่า: ขณะดาวน์โหลด ปุ่มแพ็กเสียงและภาษาแปลที่ยังไม่ติดตั้งจะไม่ถูกปิด สามารถกดต่อคิวได้ทันที
-  > • ครอบคลุม X-ASR, Qwen3-ASR และ TinyASR ทั้ง 12 แพ็ก (รวมภาษาแปลออฟไลน์ 10 ภาษา) แตะ "รอคิว #N" เพื่อนำออกทีละรายการได้
+- **What's New (`v1.5.94`, ไม่เกิน 500 ตัวอักษร)**:
+  > • อัปเดตชุดพิกเซลปลอดภัยในตัวเป็น safe-v1 v1.5.0 (ครบ 42 แบบ) เพิ่มแอนิเมชันวาดมือ "ม้าขาวโลคา" 6 เฟรม พร้อมกล้องแพนซูมบนหน้าจอ LCD ปุ่มเว้นวรรคจากบนลงล่าง
+  > • รองรับคำทริกเกอร์ 16 คำหลายภาษา (ม้าขาว, pony, white horse, 小馬, ポニー, 백마 ฯลฯ) โดยไม่ซ้ำกับแอนิเมชันเดิม
 
 ---
 
@@ -254,9 +254,9 @@
   > **【Bank-Standard-Verschlüsselung & Post-Quanten-Signaturen】**
   > • **SQLCipher AES-256 Wörterbuch**: Bis zu 10.000 eigene Wörter sowie Klartext-Import (`kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist). Backup `.keyboardwanderbak` verschlüsselt per Argon2id + XChaCha20-Poly1305.
   > • **Auto-Schutz & hybride Signatur**: Pausiert das Lernen in Passwort-, Banking- und Wallet-Apps. Herunterladbare Pakete prüfen BLAKE3-512 / SHA-512 sowie hybride Signaturen **Ed25519 + NIST FIPS 204 ML-DSA-65**.
-- **What's New (`v1.5.93`, ≤ 500 Zeichen)**:
-  > • Automatische Download-Warteschlange in den Einstellungen: Andere nicht installierte Sprach- und Übersetzungspakete bleiben aktiv und werden nacheinander geladen.
-  > • Einheitliche Warteschlange für X-ASR, Qwen3-ASR und alle 12 TinyASR-Pakete (sowie 10 Offline-Übersetzungssprachen). Tippe auf „Warteschl. #N“, um einzelne Einträge zu entfernen.
+- **What's New (`v1.5.94`, ≤ 500 Zeichen)**:
+  > • Integriertes sicheres Pixel-Paket auf safe-v1 v1.5.0 (jetzt 42 Originale) aktualisiert: neue handgezeichnete 6-Frame-Animation „Loka White Horse“ mit vertikalem LCD-Kameraschwenk auf der Leertaste.
+  > • 16 mehrsprachige Auslöser (z. B. pony, white horse, 小馬, ポニー, 백마, ngựa trắng, ม้าขาว, kuda putih) ohne Konflikte mit bestehenden Animationen.
 
 ---
 
@@ -280,9 +280,9 @@
   > **【Chiffrement bancaire & double signature post-quantique】**
   > • **Dictionnaire SQLCipher AES-256** : Jusqu’à 10 000 mots personnalisés et import texte brut `kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP et Apple plist. Sauvegarde `.keyboardwanderbak` chiffrée en Argon2id + XChaCha20-Poly1305.
   > • **Bouclier auto & signatures post-quantiques** : Apprentissage figé dans les champs mot de passe, banques et portefeuilles. Paquets vérifiés par BLAKE3-512 / SHA-512 et signature hybride **Ed25519 + NIST FIPS 204 ML-DSA-65**.
-- **What's New (`v1.5.93`, ≤ 500 caractères)** :
-  > • File d'attente automatique dans les paramètres : les autres packs vocaux et langues de traduction restent cliquables pendant un téléchargement et se téléchargent dans l'ordre.
-  > • File unifiée pour X-ASR, Qwen3-ASR et les 12 packs TinyASR (plus 10 langues de traduction hors ligne). Touchez « En file #N » pour retirer un élément.
+- **What's New (`v1.5.94`, ≤ 500 caractères)** :
+  > • Pack pixel sûr intégré mis à jour en safe-v1 v1.5.0 (42 animations originales) : ajout de « Loka White Horse », animation dessinée à la main en 6 images avec travelling LCD vertical sur la barre espace.
+  > • 16 mots-clés multilingues pris en charge (pony, white horse, 小馬, ポニー, 백마, ngựa trắng, ม้าขาว, kuda putih…) sans conflit avec les animations existantes.
 
 ---
 
@@ -306,9 +306,9 @@
   > **【Cifrado bancario y doble firma poscuántica】**
   > • **Diccionario SQLCipher AES-256**: Hasta 10.000 palabras propias e importación de texto plano (`kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist). Copia `.keyboardwanderbak` cifrada con Argon2id + XChaCha20-Poly1305.
   > • **Escudo automático y firmas poscuánticas**: Congela el aprendizaje en contraseñas, bancos y billeteras. Los paquetes se verifican con BLAKE3-512 / SHA-512 y firma híbrida **Ed25519 + NIST FIPS 204 ML-DSA-65**.
-- **What's New (`v1.5.93`, ≤ 500 caracteres)**:
-  > • Cola de descarga automática en Ajustes: los demás botones de voz y traducción sin instalar siguen activos para ir poniéndolos en cola.
-  > • Cola unificada para X-ASR, Qwen3-ASR y los 12 paquetes TinyASR (más 10 idiomas de traducción sin conexión). Toca "En cola #N" para quitar un elemento.
+- **What's New (`v1.5.94`, ≤ 500 caracteres)**:
+  > • Paquete píxel seguro integrado actualizado a safe-v1 v1.5.0 (42 diseños originales): nueva animación dibujada a mano «Loka White Horse» de 6 fotogramas con paneo LCD vertical en la barra espaciadora.
+  > • Admite 16 palabras clave multilingües (pony, white horse, 小馬, ポニー, 백마, ngựa trắng, ม้าขาว, kuda putih…) sin conflictos con las animaciones existentes.
 
 ---
 
@@ -332,9 +332,9 @@
   > **【Criptografia bancária e assinatura pós-quântica】**
   > • **Dicionário SQLCipher AES-256**: Até 10.000 palavras próprias e importação em texto puro (`kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist). Backup `.keyboardwanderbak` com Argon2id + XChaCha20-Poly1305.
   > • **Escudo automático e verificação pós-quântica**: Pausa o aprendizado em senhas, bancos e carteiras. Pacotes verificados por BLAKE3-512 / SHA-512 e **Ed25519 + NIST FIPS 204 ML-DSA-65**.
-- **What's New (`v1.5.93`, ≤ 500 caracteres)**:
-  > • Fila de download automática nas Configurações: os outros botões de voz e tradução não instalados continuam ativos para enfileirar downloads em sequência.
-  > • Fila unificada para X-ASR, Qwen3-ASR e os 12 pacotes TinyASR (e 10 idiomas de tradução offline). Toque em "Na fila #N" para remover um item.
+- **What's New (`v1.5.94`, ≤ 500 caracteres)**:
+  > • Pacote pixel seguro integrado atualizado para safe-v1 v1.5.0 (42 artes originais): nova animação desenhada à mão "Loka White Horse" de 6 quadros com câmera LCD vertical na barra de espaço.
+  > • Suporta 16 gatilhos multilíngues (pony, white horse, 小馬, ポニー, 백마, ngựa trắng, ม้าขาว, kuda putih…) sem conflito com animações existentes.
 
 ---
 
@@ -358,9 +358,9 @@
   > **【Crittografia bancaria e doppia firma post-quantistica】**
   > • **Dizionario SQLCipher AES-256**: Fino a 10.000 parole personalizzate e importazione testo puro (`kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist). Backup `.keyboardwanderbak` Argon2id + XChaCha20-Poly1305.
   > • **Scudo automatico e firma post-quantistica**: Apprendimento sospeso su password, banche e wallet. Pacchetti verificati con BLAKE3-512 / SHA-512 e **Ed25519 + NIST FIPS 204 ML-DSA-65**.
-- **What's New (`v1.5.93`, ≤ 500 caratteri)**:
-  > • Coda di download automatica nelle Impostazioni: gli altri pulsanti di pacchetti vocali e traduzione non installati restano attivi per scaricare in sequenza.
-  > • Coda unificata per X-ASR, Qwen3-ASR e tutti i 12 pacchetti TinyASR (oltre a 10 lingue offline). Tocca "In coda #N" per rimuovere un elemento.
+- **What's New (`v1.5.94`, ≤ 500 caratteri)**:
+  > • Pacchetto pixel sicuro integrato aggiornato a safe-v1 v1.5.0 (42 animazioni originali): aggiunta l'animazione disegnata a mano "Loka White Horse" a 6 fotogrammi con panoramica LCD verticale sulla barra spaziatrice.
+  > • 16 parole chiave multilingue supportate (pony, white horse, 小馬, ポニー, 백마, ngựa trắng, ม้าขาว, kuda putih…) senza conflitti.
 
 ---
 
@@ -384,9 +384,9 @@
   > **【Банковское шифрование и постквантовая подпись】**
   > • **Словарь SQLCipher AES-256**: До 10 000 своих слов и импорт текста (`kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist). Резервная копия `.keyboardwanderbak` шифруется Argon2id + XChaCha20-Poly1305.
   > • **Автозащита и двойная подпись**: Обучение отключается в паролях, банках и кошельках. Пакеты проверяются BLAKE3-512 / SHA-512 и гибридной подписью **Ed25519 + NIST FIPS 204 ML-DSA-65**.
-- **What's New (`v1.5.93`, ≤ 500 символов)**:
-  > • Автоматическая очередь загрузки в настройках: кнопки других неустановленных голосовых пакетов и языков перевода остаются доступными во время загрузки.
-  > • Единая очередь для X-ASR, Qwen3-ASR и 12 пакетов TinyASR (плюс 10 языков офлайн-перевода). Нажмите «В очереди #N», чтобы убрать элемент.
+- **What's New (`v1.5.94`, ≤ 500 символов)**:
+  > • Встроенный безопасный пиксельный набор обновлён до safe-v1 v1.5.0 (42 оригинала): добавлена нарисованная от руки 6-кадровая анимация «Loka White Horse» с вертикальной камерой LCD на пробеле.
+  > • Поддержка 16 многоязычных триггеров (pony, white horse, 小馬, ポニー, 백마, ngựa trắng, ม้าขาว, kuda putih…) без конфликтов с прежними анимациями.
 
 ---
 
@@ -410,9 +410,9 @@
   > **【Enkripsi tingkat bank & tanda tangan pasca-kuantum】**
   > • **Kamus SQLCipher AES-256**: Hingga 10.000 kata pribadi serta impor teks biasa (`kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist). Cadangan `.keyboardwanderbak` memakai Argon2id + XChaCha20-Poly1305.
   > • **Pelindung otomatis & pasca-kuantum**: Menghentikan pembelajaran di sandi, bank, dan dompet. Paket diverifikasi BLAKE3-512 / SHA-512 dan **Ed25519 + NIST FIPS 204 ML-DSA-65**.
-- **What's New (`v1.5.93`, ≤ 500 karakter)**:
-  > • Antrean unduhan otomatis di Pengaturan: tombol unduh paket suara dan terjemahan lain tetap aktif saat mengunduh untuk diantrekan berurutan.
-  > • Antrean terpadu untuk X-ASR, Qwen3-ASR, dan 12 paket TinyASR (plus 10 bahasa terjemahan offline). Ketuk "Antre #N" untuk membatalkan item tertentu.
+- **What's New (`v1.5.94`, ≤ 500 karakter)**:
+  > • Paket piksel aman bawaan diperbarui ke safe-v1 v1.5.0 (42 item orisinal): menambahkan animasi gambar tangan "Loka White Horse" 6 frame dengan sorotan kamera LCD vertikal di tombol spasi.
+  > • Mendukung 16 kata pemicu multibahasa (kuda putih, pony, white horse, 小馬, ポニー, 백마, ngựa trắng, ม้าขาว...) tanpa bentrok dengan animasi lain.
 
 ---
 
@@ -436,9 +436,9 @@
   > **【Penyulitan tahap bank & dwi-tandatangan pasca-kuantum】**
   > • **Kamus SQLCipher AES-256**: Sehingga 10,000 perkataan tersuai dan import teks biasa (`kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist). Sandaran `.keyboardwanderbak` disulitkan Argon2id + XChaCha20-Poly1305.
   > • **Perisai automatik & pasca-kuantum**: Menghentikan pembelajaran dalam kata laluan, bank dan dompet. Pakej disahkan oleh BLAKE3-512 / SHA-512 dan **Ed25519 + NIST FIPS 204 ML-DSA-65**.
-- **What's New (`v1.5.93`, ≤ 500 aksara)**:
-  > • Barisan muat turun automatik dalam Tetapan: butang muat turun suara dan terjemahan lain kekal aktif semasa memuat turun untuk disusun mengikut giliran.
-  > • Barisan bersepadu untuk X-ASR, Qwen3-ASR dan 12 pek TinyASR (serta 10 bahasa terjemahan luar talian). Ketik "Giliran #N" untuk membuang satu item.
+- **What's New (`v1.5.94`, ≤ 500 aksara)**:
+  > • Pek piksel selamat terbina dalam dikemas kini ke safe-v1 v1.5.0 (42 item asli): menambah animasi lukisan tangan "Loka White Horse" 6 bingkai dengan sorotan kamera LCD menegak pada bar ruang.
+  > • Menyokong 16 kata pencetus pelbagai bahasa (kuda putih, pony, white horse, 小馬, ポニー, 백마, ngựa trắng, ม้าขาว...) tanpa pertindihan.
 
 ---
 
@@ -462,9 +462,9 @@
   > **【Encryption na antas-bangko at post-quantum】**
   > • **SQLCipher AES-256 diksyunaryo**: Hanggang 10,000 sariling salita at plain text import (`kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist). Backup `.keyboardwanderbak` gamit ang Argon2id + XChaCha20-Poly1305.
   > • **Auto-armor at post-quantum na lagda**: Humihinto ang pagkatuto sa password, bangko, at wallet apps. Lahat ng pakete ay sinusuri ng BLAKE3-512 / SHA-512 at **Ed25519 + NIST FIPS 204 ML-DSA-65**.
-- **What's New (`v1.5.93`, ≤ 500 character)**:
-  > • Awtomatikong pila ng download sa Settings: hindi na naka-disable ang ibang button ng voice at translation habang nagda-download para sunod-sunod na ma-queue.
-  > • Pinag-isang pila para sa X-ASR, Qwen3-ASR, at 12 TinyASR pack (pati 10 offline translation language). I-tap ang "Naka-pila #N" upang alisin ang isang item.
+- **What's New (`v1.5.94`, ≤ 500 character)**:
+  > • Na-update ang built-in safe pixel pack sa safe-v1 v1.5.0 (42 orihinal): idinagdag ang hand-drawn na "Loka White Horse" 6-frame animation na may top-to-bottom LCD camera pan sa spacebar.
+  > • May 16 multilingual trigger (puting kabayo, pony, white horse, 小馬, ポニー, 백마, ngựa trắng, ม้าขาว, kuda putih...) na walang conflict.
 
 ---
 
@@ -488,9 +488,9 @@
   > **【ဘဏ်အဆင့် ကုဒ်ဝှက်မှုနှင့် ကွမ်တမ်လွန် လက်မှတ်】**
   > • **SQLCipher AES-256 အဘိဓာန်**: ကိုယ်ပိုင်စကားလုံး 10,000 အထိ၊ `kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist တင်သွင်းနိုင်ပြီး `.keyboardwanderbak` ကို Argon2id + XChaCha20-Poly1305 ဖြင့် ကုဒ်ဝှက်ပါသည်။
   > • **အလိုအလျောက် ကာကွယ်မှုနှင့် လက်မှတ်**: စကားဝှက်၊ ဘဏ်နှင့် ပိုက်ဆံအိတ် အက်ပ်များတွင် သင်ယူမှု ရပ်ဆိုင်းပေးပြီး ပက်ကေ့ချ်များကို BLAKE3-512 / SHA-512 နှင့် **Ed25519 + NIST FIPS 204 ML-DSA-65** ဖြင့် စစ်ဆေးပါသည်။
-- **What's New (`v1.5.93`, ≤ 500 စာလုံး)**:
-  > • ဆက်တင်တွင် အလိုအလျောက် အစဉ်လိုက် ဒေါင်းလုဒ်တန်းစီမှု ပံ့ပိုးပြီး: ဒေါင်းလုဒ်ဆွဲနေစဉ် အခြား အသံ/ဘာသာပြန် ခလုတ်များကို မပိတ်ထားဘဲ ဆက်တိုက် နှိပ်၍ တန်းစီနိုင်သည်။
-  > • X-ASR, Qwen3-ASR နှင့် TinyASR 12 ထုပ်လုံး (အော့ဖ်လိုင်းဘာသာပြန် 10 မျိုးအပါအဝင်) ပါဝင်ပြီး "တန်းစီ #N" ကိုနှိပ်၍ တစ်ခုချင်း ပြန်ဖယ်နိုင်သည်။
+- **What's New (`v1.5.94`, ≤ 500 စာလုံး)**:
+  > • တပ်ဆင်ပြီး လုံခြုံသော pixel pack ကို safe-v1 v1.5.0 (စုစုပေါင်း ၄၂ ခု) သို့ မြှင့်တင်ပြီး လက်ရေးဆွဲ "Loka White Horse" ၆ ဖရိန် အန်နီမေးရှင်းနှင့် Spacebar LCD အပေါ်မှအောက် ကင်မရာလှည့်ကွက် ထည့်သွင်းထားသည်။
+  > • ဘာသာစုံ စကားလုံး ၁၆ ခု (မြင်းဖြူ, pony, white horse, 小馬, ポニー, 백마 စသည်) ကို ပံ့ပိုးပြီး အဟောင်းများနှင့် ထပ်တူမဖြစ်အောင် ရှင်းလင်းထားသည်။
 
 ---
 
@@ -514,9 +514,9 @@
   > **【អ៊ិនគ្រីបកម្រិតធនាគារ និងហត្ថលេខាក្រោយក្វាន់តុំ】**
   > • **វចនានុក្រម SQLCipher AES-256**: រហូតដល់ 10,000 ពាក្យផ្ទាល់ខ្លួន និងនាំចូល `kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist។ បម្រុងទុក `.keyboardwanderbak` អ៊ិនគ្រីប Argon2id + XChaCha20-Poly1305។
   > • **ការពារស្វ័យប្រវត្តិ និងហត្ថលេខា**: ឈប់រៀនក្នុងពាក្យសម្ងាត់ ធនាគារ និងកាបូប។ កញ្ចប់ផ្ទៀងផ្ទាត់ BLAKE3-512 / SHA-512 និង **Ed25519 + NIST FIPS 204 ML-DSA-65**។
-- **What's New (`v1.5.93`, ≤ 500 តួអក្សរ)**:
-  > • គាំទ្រជួរទាញយកតាមលំដាប់ស្វ័យប្រវត្តិក្នុងការកំណត់៖ ពេលកំពុងទាញយក ប៊ូតុងកញ្ចប់សំឡេង និងបកប្រែផ្សេងទៀតនៅតែចុចដាក់ជួរបាន។
-  > • ជួររួមសម្រាប់ X-ASR, Qwen3-ASR និង TinyASR ទាំង 12 កញ្ចប់ (រួមទាំង 10 ភាសាបកប្រែក្រៅបណ្ដាញ)។ ចុច "ជួររង់ចាំ #N" ដើម្បីដកចេញ។
+- **What's New (`v1.5.94`, ≤ 500 តួអក្សរ)**:
+  > • បានដំឡើងកញ្ចប់ភីកសែលសុវត្ថិភាពជា safe-v1 v1.5.0 (៤២ ម៉ូត) ដោយបន្ថែមចលនាគូរដៃ "Loka White Horse" ៦ ស៊ុម និងកាមេរ៉ារំកិលលើក្រោមលើ LCD គ្រាប់ចុចដកឃ្លា។
+  > • គាំទ្រពាក្យគន្លឹះ ១៦ ពាក្យច្រើនភាសា (សេះស, pony, white horse, 小馬, ポニー, 백마...) ដោយគ្មានការជាន់គ្នាជាមួយចលនាចាស់។
 
 ---
 
@@ -540,9 +540,9 @@
   > **【ເຂົ້າລະຫັດລະດັບທະນາຄານ ແລະ ລາຍເຊັນຫຼັງຄວັນຕັມ】**
   > • **ວັດຈະນານຸກົມ SQLCipher AES-256**: ບັນທຶກຄຳເອງ 10,000 ຄຳ ແລະ ນຳເຂົ້າ `kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist. ສຳຮອງ `.keyboardwanderbak` ດ້ວຍ Argon2id + XChaCha20-Poly1305.
   > • **ປ້ອງກັນອັດຕະໂນມັດ ແລະ ລາຍເຊັນ**: ຢຸດຮຽນໃນລະຫັດຜ່ານ, ທະນາຄານ ແລະ ກະເປົາເງິນ. ແພັກເກດກວດສອບ BLAKE3-512 / SHA-512 ແລະ **Ed25519 + NIST FIPS 204 ML-DSA-65**.
-- **What's New (`v1.5.93`, ≤ 500 ຕົວອັກສອນ)**:
-  > • ຮອງຮັບຄິວດາວໂຫຼດຕາມລຳດັບອັດຕະໂນມັດໃນຕັ້ງຄ່າ: ຂະນະດາວໂຫຼດ ປຸ່ມແພັກສຽງ ແລະ ພາສາແປອື່ນຍັງກົດຕໍ່ຄິວໄດ້ທັນທີ.
-  > • ຄິວລວມສຳລັບ X-ASR, Qwen3-ASR ແລະ TinyASR ທັງ 12 ແພັກ (ລວມ 10 ພາສາແປອອບໄລນ໌). ແຕະ "ລໍຄິວ #N" ເພື່ອນຳອອກເທື່ອລະລາຍການໄດ້.
+- **What's New (`v1.5.94`, ≤ 500 ຕົວອັກສອນ)**:
+  > • ອັບເດດແພັກພິກເຊວປອດໄພໃນຕົວເປັນ safe-v1 v1.5.0 (42 ແບບ) ເພີ່ມແອນິເມຊັນແຕ້ມມື "Loka White Horse" 6 ເຟຣມ ພ້ອມກ້ອງເລື່ອນເທິງລົງລຸ່ມເທິງ LCD ປຸ່ມຍະຫວ່າງ.
+  > • ຮອງຮັບຄຳກະຕຸ້ນ 16 ຄຳຫຼາຍພາສາ (ມ້າຂາວ, pony, white horse, 小馬, ポニー, 백마...) ໂດຍບໍ່ຊ້ຳກັບແອນິເມຊັນເດີມ.
 
 ---
 
@@ -576,9 +576,9 @@ Play Console → **商店發布 → 自訂商店資訊** 可依「國家／地�
   > • **Air-Gapped `:ime` Process**: Build-verified zero-network isolation with Direct Boot read-only safe typing before unlock.
   > • **SQLCipher AES-256 Dictionary**: Up to 10,000 custom words plus plaintext `kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, and Apple plist import. Backups export as `.keyboardwanderbak` (Argon2id + XChaCha20-Poly1305).
   > • **Auto-Armor & Post-Quantum Signatures**: Freezes learning on password, banking, wallet, and password-manager apps. Packs verify BLAKE3-512 / SHA-512 plus hybrid **Ed25519 + NIST FIPS 204 ML-DSA-65** signatures.
-- **What's New (`v1.5.93`, ≤ 500 chars)**:
-  > • Sequential download queueing in Settings: other uninstalled voice and translation download buttons stay enabled while downloading—tap multiple packs to queue them automatically.
-  > • Unified FIFO queue covers X-ASR, Qwen3-ASR, and all 12 TinyASR packs (plus all 10 offline translation languages). Tap "Queued #N" to remove any item without cancelling the active download.
+- **What's New (`v1.5.94`, ≤ 500 chars)**:
+  > • Upgraded the bundled offline safe pixel pack (safe-v1 v1.5.0, now 42 original items) with the new hand-drawn "Loka White Horse" 6-frame cream-cartoon animation and top-to-bottom Spacebar LCD camera pan.
+  > • Added 16 localized triggers across languages (pony, white horse, 小馬, 樂咖馬, 小白馬, ポニー, 백마, ngựa trắng, ม้าขาว, kuda putih, puting kabayo, မြင်းဖြူ, សេះស, ມ້າຂາວ) with zero conflicts.
 - **Play Console 多語防回退提醒**：建立 `sea-en` 自訂商店頁時，**務必同步在該自訂頁內新增 `zh-CN`（沿用 §1.2 ＋ `store-assets/i18n/zh-cn/`）、`zh-TW`（沿用 §1.1 ＋ `store-assets/i18n/zh-tw/`）、`ms`（沿用 §1.15 ＋ `store-assets/i18n/ms/`）與 `fil`（沿用 §1.16 ＋ `store-assets/i18n/fil/`）翻譯**，避免新加坡／馬來西亞／菲律賓的中文、馬來文或菲律賓文介面用戶回退看到英文預設頁。
 
 #### 1.20.2 香港／澳門繁體市場（`hk-mo` — HK / MO 或主要商店資訊 `zh-HK`）
@@ -603,9 +603,9 @@ Play Console → **商店發布 → 自訂商店資訊** 可依「國家／地�
   > • **物理零聯網 `:ime` 進程**：編譯期強制檢查零網路庫、零廣告與零追蹤碼，支援開機鎖屏 Direct Boot 唯讀安全輸入。
   > • **SQLCipher AES-256 個人字典與換機備份**：上限 10,000 筆自造詞，支援純文字 `kw-dict-v1` CSV/TSV/JSON、Rime、Gboard ZIP 與 Apple plist 匯入；`.keyboardwanderbak` 備份採 Argon2id + XChaCha20-Poly1305 端對端加密，零雲端帳號。
   > • **密碼／銀行自動裝甲與抗量子驗證**：進入密碼框、銀行、支付與錢包 App 自動凍結學習；離線套件皆經 BLAKE3-512 / SHA-512 與 **Ed25519 + NIST FIPS 204 ML-DSA-65** 雙簽章核驗。
-- **What's New（`v1.5.93`，500 字內）**：
-  > • 設定頁支援「自動依序排隊下載」：下載中不再鎖住其他未安裝的語音包或翻譯語言按鈕，可連點多個模型自動依序完成。
-  > • 統一語音佇列涵蓋 X-ASR、Qwen3-ASR 與 12 個 TinyASR 語言包（離線翻譯 10 語亦同步支援）；點「排隊中 #N」可隨時單獨移出佇列。
+- **What's New（`v1.5.94`，500 字內）**：
+  > • 內建安全像素圖包升級至 safe-v1 v1.5.0（共 42 款），新增原創手繪「樂咖小白馬」奶油白 6 幀微動畫與空白鍵由上而下特寫運鏡。
+  > • 支援 16 組多語觸發詞（小馬／樂咖馬／小白馬／pony／white horse／ポニー／백마／ngựa trắng／ม้าขาว／kuda putih／puting kabayo 等），並與既有奔跑小馬去重零衝突。
 - **誠實揭露與多語防回退提醒**：本版 **未內建倉頡、速成與粵拼**（文案與截圖皆據實主打「五筆畫＋全螢幕草書手寫＋離線粵語語音 Qwen3-ASR」）；在 Play Console 建立 `hk-mo` 自訂商店頁時，**務必同步在該自訂頁內新增 `en-US`（沿用 §1.3 ＋ `store-assets/i18n/en/`）翻譯**，避免香港英文介面用戶回退看到中文預設頁。
 
 ---
