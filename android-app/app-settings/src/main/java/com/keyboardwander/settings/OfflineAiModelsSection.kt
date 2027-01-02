@@ -18,10 +18,12 @@ import android.widget.TextView
 import android.widget.Toast
 import com.keyboardwander.ipc.AppI18n
 import com.keyboardwander.ipc.EncryptedUserDb
+import com.keyboardwander.ipc.ExtLanguageCatalog
 import com.keyboardwander.ipc.ImeThemePalette
 import com.keyboardwander.ipc.KeyboardWanderPrefs
 import com.keyboardwander.ipc.OfflineModelRegistry
 import com.keyboardwander.ipc.SystemVoiceImeHelper
+import com.keyboardwander.ipc.TinyAsrCatalog
 import com.keyboardwander.ipc.TranslateLanguageCatalog
 import com.keyboardwander.ipc.VoiceSpokenPunctuationEngine
 import java.util.Locale
@@ -57,10 +59,11 @@ class OfflineAiModelsSection(
     private var activePalette: ImeThemePalette = initialPalette
     private var currentPrefs: KeyboardWanderPrefs = initialPrefs
     private var stagedVoiceEngineMode: Int? = null
-    private var syncVoiceEngineRows: ((Int) -> Unit)? = null
     private var latestDownloadState: DownloadUiState = downloadCoordinator.currentState
     private var lastRenderedTranslateState: TranslateDownloadState? = null
     private var lastRenderedTranslatePalette: ImeThemePalette? = null
+    private var lastTinyAsrKbKey: String = "${initialPrefs.enabledExtLangsCsv}|${initialPrefs.appUiLang}"
+    @Volatile private var cachedGoogleSpeechReady: Boolean = SystemVoiceImeHelper.isSpeechServiceReady(activity)
 
     private lateinit var voiceSectionView: View
     private lateinit var voicePunctSectionView: View
@@ -73,14 +76,29 @@ class OfflineAiModelsSection(
     private lateinit var translateSectionView: View
     private lateinit var voiceConfirmStrip: VoiceSwitchConfirmStrip
 
-    private lateinit var zipformerCtcStatusPill: TextView
-    private lateinit var fireRedCtcStatusPill: TextView
+    // Unified 4-tier voice model cards (Light TinyASR -> Mid X-ASR -> High Qwen3-ASR -> Google Online)
+    private lateinit var tinyAsrCardView: LinearLayout
+    private lateinit var tinyAsrBadgePill: TextView
+    private lateinit var tinyAsrMetaTv: TextView
+    private lateinit var tinyAsrExpandBtn: TextView
+    private lateinit var tinyAsrDrawerContainer: LinearLayout
+    private var tinyAsrExpanded: Boolean = false
+
+    private lateinit var xAsrCardView: LinearLayout
+    private lateinit var xAsrBadgePill: TextView
+    private lateinit var xAsrActionBtn: TextView
+
+    private lateinit var qwenCardView: LinearLayout
+    private lateinit var qwenBadgePill: TextView
+    private lateinit var qwenActionBtn: TextView
+
+    private lateinit var googleCardView: LinearLayout
+    private lateinit var googleBadgePill: TextView
+
     private lateinit var hwStatusPill: TextView
     private lateinit var voiceDownloadStatusTv: TextView
     private lateinit var voiceProgressBar: ProgressBar
     private lateinit var voiceCancelBtn: TextView
-    private lateinit var zipformerCtcActionBtn: TextView
-    private lateinit var fireRedCtcActionBtn: TextView
 
     private lateinit var hwStatusDetail: TextView
     private lateinit var hwProgressBar: ProgressBar
@@ -117,7 +135,7 @@ class OfflineAiModelsSection(
         val trustDetails = TextView(activity).apply {
             text = AppI18n.t(
                 "ai.voice.trust_body",
-                "• 資料安全第一性原則（預設完全離線）：App 預設不進行任何線上語音傳輸，您可以選擇下方 100% 完全離線語音，飛航模式也能隨時語音輸入。\n• 連線服務僅限 Google 系統語音：除您手動點擊下載離線模型包外，語音辨識連線服務僅限於您依個人需求「自主開啟系統／Google 線上語音辨識」時由 Google 系統服務處理，未開啟前絕不觸發連線。\n• 官方開源來源＋512-bit 驗證：提供兩款 Apache-2.0 官方開源離線語音包（HuggingFace k2-fsa / sherpa-onnx：中階 X-ASR-zh-en ~168 MB ／ 旗艦 Qwen3-ASR-0.6B ~941 MB），強制 HTTPS ＋ SHA-512 雜湊驗證，竄改 1 bit 即拒收。\n• 鍵盤實體斷網＋記憶體即時歸零：鍵盤進程 (:ime) 實體 0 網路權限，離線音訊辨識完立即原生 C++ 歸零抹除不落盤；密碼欄與金融裝甲自動停用所有語音。",
+                "• 預設 100% 離線不連網：提供三階 Apache-2.0 開源離線模型（輕量 TinyASR／中階 X-ASR／高階 Qwen3-ASR），強制 HTTPS ＋ 512-bit 雜湊校驗，飛航模式也能語音輸入。\n• 連線僅限自主切換 Google：未手動切換至 Google 系統語音前絕不觸發連線；鍵盤進程 (:ime) 實體 0 網路權限，音訊辨識完立即原生 C++ 歸零，密碼／金融欄自動停用。",
             )
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setLineSpacing(dp(2.5f).toFloat(), 1.0f)
@@ -146,28 +164,13 @@ class OfflineAiModelsSection(
             },
         )
 
-        zipformerCtcStatusPill = addModelStatusRow(
-            parent = parent,
-            title = AppI18n.t("ai.voice.row_xasr_title", "中階 · X-ASR 中英主力 (~168 MB)"),
-            subtitle = AppI18n.t("ai.voice.row_xasr_sub", "Apache-2.0 · 優勢：中英混說極準、自動標點大小寫、零幻覺極速省電（全機型預設推薦）"),
-        ) { handleVoicePackAction(VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH) }
-
-        fireRedCtcStatusPill = addModelStatusRow(
-            parent = parent,
-            title = AppI18n.t("ai.voice.row_qwen_title", "旗艦 · Qwen3-ASR 多語台語 (~941 MB)"),
-            subtitle = AppI18n.t("ai.voice.row_qwen_sub", "Apache-2.0 · 優勢：中英混說、台語／粵語與多國口音、精準英文格式（建議 12 GB RAM 以上）"),
-        ) { handleVoicePackAction(VoiceModelDownloader.Pack.FIRERED_ASR2_CTC) }
-
-        hwStatusPill = addModelStatusRow(
-            parent = parent,
-            title = AppI18n.t("ai.hw.row_title", "繁體草書離線手寫模型 (~18 MB)"),
-            subtitle = AppI18n.t("ai.hw.row_sub", "zh-Hant-TW · 長按句號啟用（點擊下載／管理）"),
-        ) { handleHandwritingPackAction() }
+        // Unified 4-tier Voice Model Cards: Light (TinyASR) -> Mid (X-ASR) -> High (Qwen3-ASR) -> Google Online
+        buildVoiceTierCards(parent)
 
         voiceDownloadStatusTv = TextView(activity).apply {
             text = AppI18n.t("ai.voice.default_offline_hint", "預設採用完全離線語音；未下載離線語音包前將禁止本機錄音，亦可自主依需求開啟系統／Google 語音服務。")
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            setPadding(0, dp(6f), 0, dp(4f))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(0, dp(4f), 0, dp(4f))
         }
         voiceProgressBar = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 1000
@@ -177,7 +180,7 @@ class OfflineAiModelsSection(
         voiceCancelBtn = TextView(activity).apply {
             text = AppI18n.t("ai.voice.cancel_dl", "取消下載")
             gravity = Gravity.CENTER
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(12f), dp(6f), dp(12f), dp(6f))
             visibility = View.GONE
@@ -207,94 +210,6 @@ class OfflineAiModelsSection(
             },
         )
 
-        zipformerCtcActionBtn = AdvancedSectionUi.makePrimaryButton(
-            context = activity,
-            label = AppI18n.t("ai.voice.btn_dl_xasr", "安全下載 X-ASR 中英主力包 (~168 MB)"),
-            themeAppliers = themeAppliers,
-        ) {
-            handleVoicePackAction(VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH)
-        }
-        fireRedCtcActionBtn = AdvancedSectionUi.makeSecondaryButton(
-            context = activity,
-            label = AppI18n.t("ai.voice.btn_dl_qwen", "安全下載 Qwen3-ASR 旗艦多語包 (~941 MB)"),
-            icon = null,
-            themeAppliers = themeAppliers,
-            initialPalette = activePalette,
-        ) {
-            handleVoicePackAction(VoiceModelDownloader.Pack.FIRERED_ASR2_CTC)
-        }
-        parent.addView(zipformerCtcActionBtn)
-        parent.addView(fireRedCtcActionBtn)
-
-        // Silent clickable rows replacing vertical RadioGroup #1 (zero re-entrant side effects!)
-        lateinit var updateVoiceEngineRows: (Int) -> Unit
-        updateVoiceEngineRows = AdvancedSectionUi.addVerticalChoiceRows(
-            context = activity,
-            parent = parent,
-            options = listOf(
-                KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC to AppI18n.t("ai.voice.opt_xasr", "中階 · X-ASR 中英主力（~168 MB｜優勢：中英混說極準、自動標點、零幻覺極速省電）"),
-                KeyboardWanderPrefs.VOICE_FIRERED_CTC to AppI18n.t("ai.voice.opt_qwen", "旗艦 · Qwen3-ASR 多語台語（~941 MB｜優勢：中英混說、台語／多國口音，建議 12 GB RAM 以上）"),
-                KeyboardWanderPrefs.VOICE_TINYASR to AppI18n.t("ai.voice.opt_tinyasr", "輕量 · TinyASR 多語離線（~29–38 MB／語｜支援 18 國語系與粵語，純中／外語極速串流）"),
-                KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM to AppI18n.t("ai.voice.opt_sys", "系統／Google 線上語音（須自主開啟，僅語音串流交由 Google 系統服務處理）"),
-            ),
-            selectedId = currentPrefs.voiceEngineMode,
-            allowReselect = true,
-            themeAppliers = themeAppliers,
-            paletteProvider = { activePalette },
-        ) { mode ->
-            if (mode == KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM) {
-                if (!SystemVoiceImeHelper.isSpeechServiceReady(activity)) {
-                    stagedVoiceEngineMode = null
-                    refreshVoiceConfirmUi()
-                    SettingsFeedbackGuard.showDialog(activity) {
-                        AlertDialog.Builder(activity)
-                            .setTitle(AppI18n.t("ai.voice.missing_sys_title", "此裝置缺少系統／Google 語音辨識服務"))
-                            .setMessage(
-                                AppI18n.t(
-                                    "ai.voice.missing_sys_msg",
-                                    "本機目前未偵測到可用的 Android RecognitionService（例如未安裝 Google App 或系統未內建語音辨識服務）。\n\n建議使用本 App 內建的 2 款 100% 離線語音包（X-ASR-zh-en / Qwen3-ASR-0.6B），飛航模式也能隨時語音轉文字；或先於系統安裝 Google App 並開啟語音服務。",
-                                ),
-                            )
-                            .setPositiveButton(AppI18n.t("common.got_it", "知道了"), null)
-                            .create()
-                    }
-                    return@addVerticalChoiceRows
-                }
-            } else if (mode == KeyboardWanderPrefs.VOICE_TINYASR && !OfflineModelRegistry.isEngineReady(activity, mode)) {
-                stagedVoiceEngineMode = null
-                refreshVoiceConfirmUi()
-                SettingsFeedbackGuard.showToast(
-                    activity,
-                    AppI18n.t("ai.tinyasr.toast_pick_pack", "請先在下方「TinyASR 多國輕量離線語音包」下載至少一個語言包"),
-                    Toast.LENGTH_LONG,
-                )
-                return@addVerticalChoiceRows
-            } else if (!OfflineModelRegistry.isEngineReady(activity, mode)) {
-                stagedVoiceEngineMode = null
-                refreshVoiceConfirmUi()
-                if (!downloadCoordinator.currentState.voice.isBusy) {
-                    val pack = if (mode == KeyboardWanderPrefs.VOICE_FIRERED_CTC) {
-                        VoiceModelDownloader.Pack.FIRERED_ASR2_CTC
-                    } else {
-                        VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH
-                    }
-                    handleVoicePackAction(pack)
-                } else {
-                    SettingsFeedbackGuard.showToast(activity, AppI18n.t("voice.dl_busy_wait", "目前已有語音包正在下載中，請稍候或先取消"), Toast.LENGTH_SHORT)
-                }
-                return@addVerticalChoiceRows
-            }
-
-            if (mode == currentPrefs.voiceEngineMode) {
-                stagedVoiceEngineMode = null
-                VoiceSwitchConfirmStrip.showAlreadyActiveToast(activity, mode)
-            } else {
-                stagedVoiceEngineMode = mode
-            }
-            refreshVoiceConfirmUi()
-        }
-        syncVoiceEngineRows = updateVoiceEngineRows
-
         voiceConfirmStrip = VoiceSwitchConfirmStrip(
             context = activity,
             onCancel = {
@@ -321,17 +236,19 @@ class OfflineAiModelsSection(
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { topMargin = dp(4f); bottomMargin = dp(8f) },
+            ).apply { topMargin = dp(4f); bottomMargin = dp(10f) },
         )
         themeAppliers.add { p ->
             refreshVoiceConfirmUi(p)
         }
-        prefRenderers.add {
+        prefRenderers.add { p ->
             refreshVoiceConfirmUi()
+            val kbKey = "${p.enabledExtLangsCsv}|${p.appUiLang}"
+            if (kbKey != lastTinyAsrKbKey) {
+                lastTinyAsrKbKey = kbKey
+                renderTinyAsrSection()
+            }
         }
-
-        // ==================== TinyASR Lightweight Multilingual Packs (Zero-R2, HF Commit-SHA Pinned) ====================
-        buildTinyAsrPacksSection(parent)
 
         // Silent clickable rows replacing vertical RadioGroup #2
         val updateCompactRows = AdvancedSectionUi.addVerticalChoiceRows(
@@ -396,6 +313,12 @@ class OfflineAiModelsSection(
             initialPalette = activePalette,
         )
         parent.addView(hwSectionView)
+
+        hwStatusPill = addModelStatusRow(
+            parent = parent,
+            title = AppI18n.t("ai.hw.row_title", "繁體草書離線手寫模型 (~18 MB)"),
+            subtitle = AppI18n.t("ai.hw.row_sub", "zh-Hant-TW · 長按句號啟用（點擊下載／管理）"),
+        ) { handleHandwritingPackAction() }
 
         hwStatusDetail = TextView(activity).apply {
             text = AppI18n.t("hw.status.checking", "正在檢查離線手寫模型狀態…")
@@ -963,6 +886,14 @@ class OfflineAiModelsSection(
         downloadCoordinator.refreshAll()
         renderDownloads(downloadCoordinator.currentState)
         refreshTinyAsrInstalledAsync()
+        ioExecutor.execute {
+            val googleReady = SystemVoiceImeHelper.isSpeechServiceReady(activity)
+            cachedGoogleSpeechReady = googleReady
+            activity.runOnUiThread {
+                if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                refreshVoiceConfirmUi()
+            }
+        }
     }
 
     fun renderDownloads(state: DownloadUiState) {
@@ -974,6 +905,17 @@ class OfflineAiModelsSection(
 
     fun getAnchorView(sectionHint: String?): View? = when (sectionHint) {
         "voice" -> if (::voiceSectionView.isInitialized) voiceSectionView else null
+        "tinyasr" -> {
+            if (::tinyAsrCardView.isInitialized) {
+                tinyAsrExpanded = true
+                renderTinyAsrSection()
+                tinyAsrCardView
+            } else if (::voiceSectionView.isInitialized) {
+                voiceSectionView
+            } else {
+                null
+            }
+        }
         "voice_punct" -> if (::voicePunctSectionView.isInitialized) voicePunctSectionView else null
         "voice_capsule_color" -> voiceCapsuleColorView ?: if (::voiceSectionView.isInitialized) voiceSectionView else null
         "handwriting" -> if (::hwSectionView.isInitialized) hwSectionView else null
@@ -1245,12 +1187,13 @@ class OfflineAiModelsSection(
         }
     }
 
-    private fun isVoiceModeReadyNow(mode: Int): Boolean =
-        if (mode == KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM) {
-            SystemVoiceImeHelper.isSpeechServiceReady(activity)
-        } else {
-            OfflineModelRegistry.isEngineReady(activity, mode)
-        }
+    private fun isVoiceModeReadyNow(mode: Int): Boolean = when (mode) {
+        KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM -> cachedGoogleSpeechReady
+        KeyboardWanderPrefs.VOICE_TINYASR -> cachedTinyAsrInstalledIds.isNotEmpty()
+        KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC -> latestDownloadState.voice.zipformerCtcInstalled
+        KeyboardWanderPrefs.VOICE_FIRERED_CTC -> latestDownloadState.voice.fireRedCtcInstalled
+        else -> OfflineModelRegistry.isEngineReady(activity, mode)
+    }
 
     private lateinit var tinyAsrStatusTv: TextView
     private lateinit var tinyAsrProgressBar: ProgressBar
@@ -1271,28 +1214,122 @@ class OfflineAiModelsSection(
         }
     }
 
-    private fun buildTinyAsrPacksSection(parent: LinearLayout) {
-        val header = AdvancedSectionUi.makeSectionTitle(
-            context = activity,
-            title = AppI18n.t("ai.tinyasr.section_title", "TinyASR 多國輕量離線語音包（18 國＋粵語）"),
-            icon = SettingsIcon.MIC,
-            themeAppliers = themeAppliers,
-            initialPalette = activePalette,
-        )
-        parent.addView(header)
+    private fun buildVoiceTierCards(parent: LinearLayout) {
+        fun makeTierCardBase(onCardClick: () -> Unit): LinearLayout = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+            background = GradientDrawable().apply { cornerRadius = dp(12f).toFloat() }
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onCardClick() }
+        }
 
-        val infoTv = TextView(activity).apply {
-            text = AppI18n.t(
-                "ai.tinyasr.section_desc",
-                "• 來源：HuggingFace TelegramMessenger/TinyASR 官方固定快照（Apache-2.0；Silero VAD v6 MIT，零 R2 儲存）。\n• 驗證：HTTPS 直載＋精確位元組長度＋SHA-512 & BLAKE3-512 雙雜湊校驗＋解壓上限防護。菲文／台語仍分別使用 Google 系統語音與 Qwen3-ASR。",
-            )
+        fun makeBadgePill(): TextView = TextView(activity).apply {
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(9f), dp(3.5f), dp(9f), dp(3.5f))
+            background = GradientDrawable().apply { cornerRadius = dp(999f).toFloat() }
+        }
+
+        fun makeTierHeader(title: String, sizeText: String, badge: TextView): Triple<LinearLayout, TextView, TextView> {
+            val row = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val titleWrap = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val titleTv = TextView(activity).apply {
+                text = title
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                typeface = Typeface.DEFAULT_BOLD
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            }
+            val sizeTv = TextView(activity).apply {
+                text = sizeText
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                setPadding(dp(6f), 0, 0, 0)
+            }
+            titleWrap.addView(titleTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            titleWrap.addView(sizeTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(titleWrap, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8f) })
+            row.addView(badge, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            return Triple(row, titleTv, sizeTv)
+        }
+
+        fun makeSmallCardButton(label: String, onClick: () -> Unit): TextView = TextView(activity).apply {
+            text = label
+            gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(11f), dp(5f), dp(11f), dp(5f))
+            background = GradientDrawable().apply { cornerRadius = dp(8f).toFloat() }
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+        }
+
+        val cardMarginParams = {
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(8f)
+            }
+        }
+
+        // ---- Card 1: Light (Fast) — TinyASR with collapsible categorized drawer ----
+        tinyAsrBadgePill = makeBadgePill()
+        tinyAsrCardView = makeTierCardBase { handleVoiceTierCardTap(KeyboardWanderPrefs.VOICE_TINYASR) }
+        val (tinyHeader, tinyTitleTv, tinySizeTv) = makeTierHeader(
+            AppI18n.t("voice.switch.tinyasr_title", "輕量（極速）"),
+            AppI18n.t("voice.switch.tinyasr_size", "~29–38 MB／語"),
+            tinyAsrBadgePill,
+        )
+        val tinyDescTv = TextView(activity).apply {
+            text = AppI18n.t("ai.voice.card_tinyasr_desc", "TinyASR · 18 國語系＋粵語，切換鍵盤語系自動載入對應包，極速省電")
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setLineSpacing(dp(1.5f).toFloat(), 1f)
+            setPadding(0, dp(4f), 0, dp(7f))
+        }
+        val tinyFootRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        tinyAsrMetaTv = TextView(activity).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        tinyAsrExpandBtn = makeSmallCardButton(AppI18n.t("ai.tinyasr.btn_expand", "點開管理語系 ▾")) {
+            tinyAsrExpanded = !tinyAsrExpanded
+            renderTinyAsrSection()
+        }
+        tinyFootRow.addView(tinyAsrMetaTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8f) })
+        tinyFootRow.addView(tinyAsrExpandBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+
+        // Collapsible drawer inside TinyASR card (collapsed by default)
+        tinyAsrDrawerContainer = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            setPadding(0, dp(10f), 0, dp(2f))
+        }
+        val tinyTipBox = TextView(activity).apply {
+            text = AppI18n.t(
+                "ai.tinyasr.drawer_tip",
+                "自動對應鍵盤語系，不須全載：一次僅載入 1 個語系包進記憶體以維持極速省電，只下載會開口說的語系即可（首次下載自動附帶共用 Silero VAD ~1.9 MB；HTTPS ＋ SHA-512／BLAKE3-512 雙校驗）。",
+            )
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             setLineSpacing(dp(2f).toFloat(), 1.0f)
-            setPadding(0, dp(2f), 0, dp(6f))
+            setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
+            background = GradientDrawable().apply { cornerRadius = dp(9f).toFloat() }
         }
         tinyAsrStatusTv = TextView(activity).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setPadding(0, dp(2f), 0, dp(4f))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setPadding(0, dp(6f), 0, dp(4f))
         }
         tinyAsrProgressBar = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 1000
@@ -1304,53 +1341,148 @@ class OfflineAiModelsSection(
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(dp(12f), dp(6f), dp(12f), dp(6f))
+            setPadding(dp(12f), dp(5f), dp(12f), dp(5f))
             visibility = View.GONE
-            background = GradientDrawable().apply { cornerRadius = dp(9f).toFloat() }
-            setOnClickListener { TinyAsrPackDownloader.cancelActiveDownload() }
+            background = GradientDrawable().apply { cornerRadius = dp(8f).toFloat() }
+            setOnClickListener {
+                TinyAsrPackDownloader.cancelActiveDownload()
+                isEnabled = false
+                alpha = 0.6f
+                text = AppI18n.t("ai.voice.cancelling", "正在取消中…")
+            }
         }
         tinyAsrListContainer = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12f), dp(6f), dp(12f), dp(6f))
-            background = GradientDrawable().apply { cornerRadius = dp(12f).toFloat() }
         }
+        tinyAsrDrawerContainer.addView(
+            tinyTipBox,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT),
+        )
+        tinyAsrDrawerContainer.addView(tinyAsrStatusTv)
+        tinyAsrDrawerContainer.addView(
+            tinyAsrProgressBar,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(7f)).apply { bottomMargin = dp(6f) },
+        )
+        tinyAsrDrawerContainer.addView(
+            tinyAsrCancelBtn,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6f) },
+        )
+        tinyAsrDrawerContainer.addView(
+            tinyAsrListContainer,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT),
+        )
+
+        tinyAsrCardView.addView(tinyHeader)
+        tinyAsrCardView.addView(tinyDescTv)
+        tinyAsrCardView.addView(tinyFootRow)
+        tinyAsrCardView.addView(tinyAsrDrawerContainer)
+        parent.addView(tinyAsrCardView, cardMarginParams())
+
+        // ---- Card 2: Mid (Balanced) — X-ASR ----
+        xAsrBadgePill = makeBadgePill()
+        xAsrCardView = makeTierCardBase { handleVoiceTierCardTap(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC) }
+        val (xHeader, xTitleTv, xSizeTv) = makeTierHeader(
+            AppI18n.t("voice.switch.xasr_title", "中階（平衡）"),
+            "~168 MB",
+            xAsrBadgePill,
+        )
+        val xDescTv = TextView(activity).apply {
+            text = AppI18n.t("ai.voice.card_xasr_desc", "X-ASR · 中英混說極準、自動標點、零幻覺省電（僅支援中英，全機型推薦）")
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setLineSpacing(dp(1.5f).toFloat(), 1f)
+            setPadding(0, dp(4f), 0, dp(7f))
+        }
+        val xFootRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val xMetaTv = TextView(activity).apply {
+            text = AppI18n.t("ai.voice.card_xasr_meta", "離線單檔 · 免分語系")
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        xAsrActionBtn = makeSmallCardButton(AppI18n.t("ai.voice.btn_dl_short", "下載模型")) {
+            handleVoicePackAction(VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH)
+        }
+        xFootRow.addView(xMetaTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8f) })
+        xFootRow.addView(xAsrActionBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        xAsrCardView.addView(xHeader)
+        xAsrCardView.addView(xDescTv)
+        xAsrCardView.addView(xFootRow)
+        parent.addView(xAsrCardView, cardMarginParams())
+
+        // ---- Card 3: High (Accuracy) — Qwen3-ASR ----
+        qwenBadgePill = makeBadgePill()
+        qwenCardView = makeTierCardBase { handleVoiceTierCardTap(KeyboardWanderPrefs.VOICE_FIRERED_CTC) }
+        val (qHeader, qTitleTv, qSizeTv) = makeTierHeader(
+            AppI18n.t("voice.switch.qwen_title", "高階（識別度高）"),
+            "~941 MB",
+            qwenBadgePill,
+        )
+        val qDescTv = TextView(activity).apply {
+            text = AppI18n.t("ai.voice.card_qwen_desc", "Qwen3-ASR · 多國語系、台語／粵語與中英混說（建議 12 GB RAM 以上）")
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setLineSpacing(dp(1.5f).toFloat(), 1f)
+            setPadding(0, dp(4f), 0, dp(7f))
+        }
+        val qFootRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val qMetaTv = TextView(activity).apply {
+            text = AppI18n.t("ai.voice.card_qwen_meta", "離線旗艦 · 單檔多語")
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        qwenActionBtn = makeSmallCardButton(AppI18n.t("ai.voice.btn_dl_short", "下載模型")) {
+            handleVoicePackAction(VoiceModelDownloader.Pack.FIRERED_ASR2_CTC)
+        }
+        qFootRow.addView(qMetaTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8f) })
+        qFootRow.addView(qwenActionBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        qwenCardView.addView(qHeader)
+        qwenCardView.addView(qDescTv)
+        qwenCardView.addView(qFootRow)
+        parent.addView(qwenCardView, cardMarginParams())
+
+        // ---- Card 4: Google Online System Voice ----
+        googleBadgePill = makeBadgePill()
+        googleCardView = makeTierCardBase { handleVoiceTierCardTap(KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM) }
+        val (gHeader, gTitleTv, gSizeTv) = makeTierHeader(
+            AppI18n.t("voice.switch.google_title", "Google 線上語音"),
+            AppI18n.t("voice.switch.google_size", "需連網"),
+            googleBadgePill,
+        )
+        val gDescTv = TextView(activity).apply {
+            text = AppI18n.t("ai.voice.card_google_desc", "系統語音服務 · 僅於手動切換後交由 Google 處理")
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setLineSpacing(dp(1.5f).toFloat(), 1f)
+            setPadding(0, dp(4f), 0, 0)
+        }
+        googleCardView.addView(gHeader)
+        googleCardView.addView(gDescTv)
+        parent.addView(googleCardView, cardMarginParams())
+
         themeAppliers.add { p ->
-            infoTv.setTextColor(p.appTextSecondary)
+            listOf(tinyTitleTv, xTitleTv, qTitleTv, gTitleTv).forEach { it.setTextColor(p.appTextPrimary) }
+            listOf(tinySizeTv, xSizeTv, qSizeTv, gSizeTv, tinyDescTv, xDescTv, qDescTv, gDescTv).forEach { it.setTextColor(p.appTextSecondary) }
+            listOf(tinyAsrMetaTv, xMetaTv, qMetaTv).forEach { it.setTextColor(p.candPrimaryText) }
+            tinyTipBox.setTextColor(p.appTextPrimary)
+            (tinyTipBox.background as? GradientDrawable)?.apply {
+                setColor(p.appBg)
+                setStroke(dp(1f), p.appBorder)
+            }
             tinyAsrStatusTv.setTextColor(p.appTextSecondary)
             tinyAsrProgressBar.progressTintList = ColorStateList.valueOf(p.accentBg)
             tinyAsrProgressBar.progressBackgroundTintList = ColorStateList.valueOf(p.appBorder)
             tinyAsrCancelBtn.setTextColor(p.warnText)
             (tinyAsrCancelBtn.background as? GradientDrawable)?.setColor(p.warnBg)
-            (tinyAsrListContainer.background as? GradientDrawable)?.apply {
-                setColor(p.appSurface)
-                setStroke(dp(1f), p.appBorder)
-            }
             renderTinyAsrSection()
+            renderVoiceTierCardsState(latestDownloadState.voice, p)
         }
-        parent.addView(infoTv)
-        parent.addView(tinyAsrStatusTv)
-        parent.addView(
-            tinyAsrProgressBar,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(8f)).apply {
-                bottomMargin = dp(6f)
-            },
-        )
-        parent.addView(
-            tinyAsrCancelBtn,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(8f)
-            },
-        )
-        parent.addView(
-            tinyAsrListContainer,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(12f)
-            },
-        )
 
         val cb = object : TinyAsrPackDownloader.Callback {
             override fun onProgress(
-                pack: com.keyboardwander.ipc.TinyAsrCatalog.PackSpec,
+                pack: TinyAsrCatalog.PackSpec,
                 downloadedBytes: Long,
                 totalBytes: Long,
                 statusLine: String,
@@ -1365,7 +1497,7 @@ class OfflineAiModelsSection(
                 }
             }
 
-            override fun onSuccess(pack: com.keyboardwander.ipc.TinyAsrCatalog.PackSpec) {
+            override fun onSuccess(pack: TinyAsrCatalog.PackSpec) {
                 activity.runOnUiThread {
                     if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                     cachedTinyAsrInstalledIds = cachedTinyAsrInstalledIds + pack.id
@@ -1383,7 +1515,7 @@ class OfflineAiModelsSection(
                 }
             }
 
-            override fun onCancelled(pack: com.keyboardwander.ipc.TinyAsrCatalog.PackSpec) {
+            override fun onCancelled(pack: TinyAsrCatalog.PackSpec) {
                 activity.runOnUiThread {
                     if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                     renderTinyAsrSection(
@@ -1392,7 +1524,7 @@ class OfflineAiModelsSection(
                 }
             }
 
-            override fun onError(pack: com.keyboardwander.ipc.TinyAsrCatalog.PackSpec, message: String) {
+            override fun onError(pack: TinyAsrCatalog.PackSpec, message: String) {
                 activity.runOnUiThread {
                     if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                     renderTinyAsrSection(
@@ -1404,8 +1536,78 @@ class OfflineAiModelsSection(
         }
         tinyAsrListener = cb
         TinyAsrPackDownloader.setListener(cb)
+        if (TinyAsrPackDownloader.isDownloading()) {
+            tinyAsrExpanded = true
+        }
         renderTinyAsrSection()
         refreshTinyAsrInstalledAsync()
+    }
+
+    private fun handleVoiceTierCardTap(mode: Int) {
+        if (mode == KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM) {
+            if (!SystemVoiceImeHelper.isSpeechServiceReady(activity)) {
+                stagedVoiceEngineMode = null
+                refreshVoiceConfirmUi()
+                SettingsFeedbackGuard.showDialog(activity) {
+                    AlertDialog.Builder(activity)
+                        .setTitle(AppI18n.t("ai.voice.missing_sys_title", "此裝置缺少系統／Google 語音辨識服務"))
+                        .setMessage(
+                            AppI18n.t(
+                                "ai.voice.missing_sys_msg",
+                                "本機目前未偵測到可用的 Android RecognitionService（例如未安裝 Google App 或系統未內建語音辨識服務）。\n\n建議使用本 App 內建的離線語音包（輕量 TinyASR／中階 X-ASR／高階 Qwen3-ASR），飛航模式也能隨時語音轉文字；或先於系統安裝 Google App 並開啟語音服務。",
+                            ),
+                        )
+                        .setPositiveButton(AppI18n.t("common.got_it", "知道了"), null)
+                        .create()
+                }
+                return
+            }
+        } else if (mode == KeyboardWanderPrefs.VOICE_TINYASR && !OfflineModelRegistry.isEngineReady(activity, mode)) {
+            stagedVoiceEngineMode = null
+            tinyAsrExpanded = true
+            renderTinyAsrSection()
+            refreshVoiceConfirmUi()
+            SettingsFeedbackGuard.showToast(
+                activity,
+                AppI18n.t("ai.tinyasr.toast_pick_pack", "請先在展開的清單中下載至少一個語言包"),
+                Toast.LENGTH_LONG,
+            )
+            return
+        } else if (!OfflineModelRegistry.isEngineReady(activity, mode)) {
+            stagedVoiceEngineMode = null
+            refreshVoiceConfirmUi()
+            if (!downloadCoordinator.currentState.voice.isBusy) {
+                val pack = if (mode == KeyboardWanderPrefs.VOICE_FIRERED_CTC) {
+                    VoiceModelDownloader.Pack.FIRERED_ASR2_CTC
+                } else {
+                    VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH
+                }
+                handleVoicePackAction(pack)
+            } else {
+                SettingsFeedbackGuard.showToast(activity, AppI18n.t("voice.dl_busy_wait", "目前已有語音包正在下載中，請稍候或先取消"), Toast.LENGTH_SHORT)
+            }
+            return
+        }
+
+        if (mode == currentPrefs.voiceEngineMode) {
+            stagedVoiceEngineMode = null
+            VoiceSwitchConfirmStrip.showAlreadyActiveToast(activity, mode)
+        } else {
+            stagedVoiceEngineMode = mode
+        }
+        refreshVoiceConfirmUi()
+    }
+
+    private fun computeKeyboardMatchedTinyAsrPackIds(): Set<String> {
+        val matched = LinkedHashSet<String>()
+        matched.add("zh")
+        matched.add("en_ru_uk")
+        val enabledExt = ExtLanguageCatalog.parseEnabledIds(currentPrefs.enabledExtLangsCsv)
+        for (extId in enabledExt) {
+            val locale = ExtLanguageCatalog.resolveSpeechLocale(extId, currentPrefs.appUiLang)
+            TinyAsrCatalog.expectedPackForSpeechLocale(locale)?.let { matched.add(it.id) }
+        }
+        return matched
     }
 
     private fun formatTinyAsrProgress(
@@ -1440,10 +1642,21 @@ class OfflineAiModelsSection(
         tinyAsrProgressBar.progress = pct
         tinyAsrStatusTv.text = text
         tinyAsrStatusTv.setTextColor(p.accentBg)
+        val cancelling = TinyAsrPackDownloader.isCancelling()
+        tinyAsrCancelBtn.isEnabled = !cancelling
+        tinyAsrCancelBtn.alpha = if (cancelling) 0.6f else 1.0f
+        tinyAsrCancelBtn.text = if (cancelling) {
+            AppI18n.t("ai.voice.cancelling", "正在取消中…")
+        } else {
+            AppI18n.t("ai.voice.cancel_dl", "取消下載")
+        }
+        if (!tinyAsrExpanded) {
+            tinyAsrMetaTv.text = String.format(Locale.US, "%s (%d%%)", AppI18n.t("common.downloading", "下載中…"), pct / 10)
+        }
     }
 
     private fun renderTinyAsrSection(
-        busyPack: com.keyboardwander.ipc.TinyAsrCatalog.PackSpec? = TinyAsrPackDownloader.activeDownloadPack(),
+        busyPack: TinyAsrCatalog.PackSpec? = TinyAsrPackDownloader.activeDownloadPack(),
         downloadedBytes: Long = TinyAsrPackDownloader.currentProgress()?.downloadedBytes ?: 0L,
         totalBytes: Long = TinyAsrPackDownloader.currentProgress()?.totalBytes ?: 0L,
         statusLine: String = "",
@@ -1454,8 +1667,42 @@ class OfflineAiModelsSection(
         val p = activePalette
         val installed = cachedTinyAsrInstalledIds
         val isBusy = busyPack != null || TinyAsrPackDownloader.isDownloading()
+        val cancelling = TinyAsrPackDownloader.isCancelling()
+
+        tinyAsrMetaTv.text = when {
+            isBusy && !tinyAsrExpanded -> {
+                val pct = if (totalBytes > 0L) ((downloadedBytes * 100L) / totalBytes).toInt().coerceIn(0, 100) else 0
+                String.format(Locale.US, "%s (%d%%)", AppI18n.t("common.downloading", "下載中…"), pct)
+            }
+            installed.isEmpty() -> AppI18n.t("ai.tinyasr.meta_empty", "尚未下載語言包（0 / 12）")
+            else -> AppI18n.tf(
+                "ai.tinyasr.meta_count",
+                "已安裝 {count} / {total} 語系",
+                "count" to installed.size,
+                "total" to TinyAsrCatalog.PACKS.size,
+            )
+        }
+        tinyAsrExpandBtn.text = if (tinyAsrExpanded) {
+            AppI18n.t("ai.tinyasr.btn_collapse", "收合語系清單 ▴")
+        } else {
+            AppI18n.t("ai.tinyasr.btn_expand", "點開管理語系 ▾")
+        }
+        tinyAsrExpandBtn.setTextColor(p.candPrimaryText)
+        (tinyAsrExpandBtn.background as? GradientDrawable)?.apply {
+            setColor(p.candPrimaryBg)
+            setStroke(dp(1f), p.appBorder)
+        }
+        tinyAsrDrawerContainer.visibility = if (tinyAsrExpanded) View.VISIBLE else View.GONE
+
         tinyAsrProgressBar.visibility = if (isBusy) View.VISIBLE else View.GONE
         tinyAsrCancelBtn.visibility = if (isBusy) View.VISIBLE else View.GONE
+        tinyAsrCancelBtn.isEnabled = !cancelling
+        tinyAsrCancelBtn.alpha = if (cancelling) 0.6f else 1.0f
+        tinyAsrCancelBtn.text = if (cancelling) {
+            AppI18n.t("ai.voice.cancelling", "正在取消中…")
+        } else {
+            AppI18n.t("ai.voice.cancel_dl", "取消下載")
+        }
         if (isBusy) {
             val (pct, text) = formatTinyAsrProgress(downloadedBytes, totalBytes, statusLine)
             tinyAsrProgressBar.progress = pct
@@ -1478,158 +1725,252 @@ class OfflineAiModelsSection(
                     "ai.tinyasr.ready_count",
                     "已就緒 {count}/{total} 個 TinyASR 輕量離線語言包。",
                     "count" to installed.size,
-                    "total" to com.keyboardwander.ipc.TinyAsrCatalog.PACKS.size,
+                    "total" to TinyAsrCatalog.PACKS.size,
                 )
             }
             tinyAsrStatusTv.setTextColor(if (installed.isNotEmpty()) p.candPrimaryText else p.appTextSecondary)
         }
 
+        if (!tinyAsrExpanded) return
+
+        val kbMatchedIds = computeKeyboardMatchedTinyAsrPackIds()
+        val categories = listOf(
+            AppI18n.t("ai.tinyasr.cat_common", "常用主力") to listOf("zh", "en_ru_uk", "yue"),
+            AppI18n.t("ai.tinyasr.cat_asia", "亞洲語系") to listOf("ja", "ko", "vi", "th_lo", "id_ms", "my", "en_km"),
+            AppI18n.t("ai.tinyasr.cat_europe", "歐洲語系") to listOf("fr_de", "en_es_it_pt"),
+        )
+        val assignedIds = categories.flatMap { it.second }.toSet()
+        val extraPacks = TinyAsrCatalog.PACKS.filter { it.id !in assignedIds }
+
         tinyAsrListContainer.removeAllViews()
-        for (pack in com.keyboardwander.ipc.TinyAsrCatalog.PACKS) {
-            val isReady = pack.id in installed
-            val isPackBusy = busyPack?.id == pack.id
-            val locName = pack.localizedDisplayName()
-            val row = LinearLayout(activity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(2f), dp(6f), dp(2f), dp(6f))
+        val groupedPacks: List<Pair<String, List<TinyAsrCatalog.PackSpec>>> = buildList {
+            for ((catTitle, ids) in categories) {
+                val specs = ids.mapNotNull { TinyAsrCatalog.packById(it) }
+                if (specs.isNotEmpty()) add(catTitle to specs)
             }
-            val titleTv = TextView(activity).apply {
-                text = if (isReady) {
-                    AppI18n.tf("ai.tx.lang_row_ready", "{lang}  (~{mb} MB)  · 已下載", "lang" to locName, "mb" to pack.approxMb)
-                } else {
-                    AppI18n.tf("ai.tx.lang_row", "{lang}  (~{mb} MB)", "lang" to locName, "mb" to pack.approxMb)
-                }
-                setTextColor(p.appTextPrimary)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                typeface = if (isReady) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            if (extraPacks.isNotEmpty()) {
+                add(AppI18n.t("ai.tinyasr.cat_other", "其他語系") to extraPacks)
             }
-            val btn = TextView(activity).apply {
-                text = when {
-                    isPackBusy -> AppI18n.t("common.downloading", "下載中…")
-                    isReady -> AppI18n.t("ai.tx.btn_del", "刪除檔案")
-                    else -> AppI18n.t("common.download", "下載")
-                }
-                gravity = Gravity.CENTER
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        }
+
+        for ((catIdx, group) in groupedPacks.withIndex()) {
+            val (catTitle, packs) = group
+            val catHeader = TextView(activity).apply {
+                text = "$catTitle (${packs.size})"
+                setTextColor(p.candPrimaryText)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 typeface = Typeface.DEFAULT_BOLD
-                setPadding(dp(11f), dp(5f), dp(11f), dp(5f))
+                setPadding(dp(2f), if (catIdx == 0) dp(4f) else dp(10f), dp(2f), dp(4f))
+            }
+            tinyAsrListContainer.addView(catHeader)
+
+            val groupBox = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(10f), dp(4f), dp(10f), dp(4f))
                 background = GradientDrawable().apply {
-                    cornerRadius = dp(8f).toFloat()
-                    setColor(
-                        when {
-                            isPackBusy -> p.fnKeyBg
-                            isReady -> p.warnBg
-                            else -> p.accentBg
+                    cornerRadius = dp(10f).toFloat()
+                    setColor(p.appBg)
+                    setStroke(dp(1f), p.appBorder)
+                }
+            }
+            for ((pIdx, pack) in packs.withIndex()) {
+                val isReady = pack.id in installed
+                val isPackBusy = busyPack?.id == pack.id
+                val isKbMatched = pack.id in kbMatchedIds
+                val locName = pack.localizedDisplayName()
+
+                val row = LinearLayout(activity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, dp(6f), 0, dp(6f))
+                }
+                val infoCol = LinearLayout(activity).apply {
+                    orientation = LinearLayout.VERTICAL
+                }
+                val nameLine = LinearLayout(activity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                val nameTv = TextView(activity).apply {
+                    text = locName
+                    setTextColor(p.appTextPrimary)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                    typeface = if (isReady) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                }
+                nameLine.addView(nameTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                if (isKbMatched) {
+                    val kbChip = TextView(activity).apply {
+                        text = AppI18n.t("ai.tinyasr.badge_kb", "搭配鍵盤")
+                        setTextColor(p.candPrimaryText)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+                        typeface = Typeface.DEFAULT_BOLD
+                        maxLines = 1
+                        setPadding(dp(6f), dp(1.5f), dp(6f), dp(1.5f))
+                        background = GradientDrawable().apply {
+                            cornerRadius = dp(999f).toFloat()
+                            setColor(p.candPrimaryBg)
+                            setStroke(dp(0.8f), p.appBorder)
+                        }
+                    }
+                    nameLine.addView(
+                        kbChip,
+                        LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                            marginStart = dp(6f)
                         },
                     )
                 }
-                setTextColor(
-                    when {
-                        isPackBusy -> p.appTextSecondary
-                        isReady -> p.warnText
-                        else -> p.accentText
-                    },
-                )
-                isEnabled = !isBusy
-                alpha = if (!isBusy || isPackBusy) 1.0f else 0.55f
-                setOnClickListener {
-                    if (isReady) {
-                        SettingsFeedbackGuard.showDialog(activity) {
-                            AlertDialog.Builder(activity)
-                                .setTitle(AppI18n.t("ai.tinyasr.del_title", "刪除 TinyASR 離線語言包？"))
-                                .setMessage(
-                                    AppI18n.tf(
-                                        "ai.tinyasr.del_msg",
-                                        "即將刪除「{name}」（約 {mb} MB）。若已無其他 TinyASR 語言包，共用 Silero VAD v6 亦將一併移除。",
-                                        "name" to locName,
-                                        "mb" to pack.approxMb,
-                                    ),
-                                )
-                                .setPositiveButton(AppI18n.t("common.confirm_delete", "確定刪除")) { _, _ ->
-                                    if (TinyAsrPackDownloader.isDownloading()) {
-                                        SettingsFeedbackGuard.showToast(
-                                            activity,
-                                            AppI18n.t("voice.dl_busy_wait", "目前已有語音包正在下載中，請稍候或先取消"),
-                                            Toast.LENGTH_SHORT,
-                                        )
-                                        return@setPositiveButton
-                                    }
-                                    ioExecutor.execute {
-                                        TinyAsrPackDownloader.deletePack(activity, pack)
-                                        val remainingIds = OfflineModelRegistry.installedTinyAsrPackIds(activity)
-                                        val stillReady = remainingIds.isNotEmpty()
-                                        val fallbackMode = if (!stillReady) {
-                                            when {
-                                                OfflineModelRegistry.isZipformerCtcReady(activity) -> KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC
-                                                OfflineModelRegistry.isFireRedCtcReady(activity) -> KeyboardWanderPrefs.VOICE_FIRERED_CTC
-                                                else -> KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC
-                                            }
-                                        } else {
-                                            null
-                                        }
-                                        activity.runOnUiThread {
-                                            if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
-                                            cachedTinyAsrInstalledIds = remainingIds
-                                            if (fallbackMode != null && currentPrefs.voiceEngineMode == KeyboardWanderPrefs.VOICE_TINYASR) {
-                                                onMutatePrefs { it.copy(voiceEngineMode = fallbackMode) }
-                                            }
-                                            renderTinyAsrSection()
-                                            refreshVoiceConfirmUi()
-                                            downloadCoordinator.refreshAll()
-                                        }
-                                    }
-                                }
-                                .setNegativeButton(AppI18n.t("common.cancel", "取消"), null)
-                                .create()
-                        }
+                val metaTv = TextView(activity).apply {
+                    text = if (isReady) {
+                        AppI18n.tf("ai.tinyasr.pack_meta_ready", "~{mb} MB · 已下載", "mb" to pack.approxMb)
                     } else {
-                        SettingsFeedbackGuard.showDialog(activity) {
-                            AlertDialog.Builder(activity)
-                                .setTitle(AppI18n.t("ai.tinyasr.dl_title", "下載 TinyASR 輕量離線語言包？"))
-                                .setMessage(
-                                    AppI18n.tf(
-                                        "ai.tinyasr.dl_msg",
-                                        "即將下載：{name}（約 {mb} MB，Apache-2.0）\n\n• 來源：HuggingFace TelegramMessenger/TinyASR 固定快照（零 R2 儲存）\n• 驗證：HTTPS ＋ SHA-512 & BLAKE3-512 雙雜湊校驗＋防炸彈解壓（建議 Wi-Fi）",
-                                        "name" to locName,
-                                        "mb" to pack.approxMb,
-                                    ),
-                                )
-                                .setPositiveButton(AppI18n.t("ai.voice.dl_dlg_start", "開始下載")) { _, _ ->
-                                    if (downloadCoordinator.currentState.voice.isBusy || VoiceModelDownloader.isDownloading()) {
-                                        SettingsFeedbackGuard.showToast(
-                                            activity,
-                                            AppI18n.t("voice.dl_busy_wait", "目前已有語音包正在下載中，請稍候或先取消"),
-                                            Toast.LENGTH_SHORT,
-                                        )
-                                        return@setPositiveButton
+                        "~${pack.approxMb} MB"
+                    }
+                    setTextColor(if (isReady) p.candPrimaryText else p.appTextSecondary)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                }
+                infoCol.addView(nameLine)
+                infoCol.addView(metaTv)
+
+                val btn = TextView(activity).apply {
+                    text = when {
+                        isPackBusy -> AppI18n.t("common.downloading", "下載中…")
+                        isReady -> AppI18n.t("common.delete", "刪除")
+                        else -> AppI18n.t("common.download", "下載")
+                    }
+                    gravity = Gravity.CENTER
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                    typeface = Typeface.DEFAULT_BOLD
+                    setPadding(dp(11f), dp(5f), dp(11f), dp(5f))
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(8f).toFloat()
+                        setColor(
+                            when {
+                                isPackBusy -> p.fnKeyBg
+                                isReady -> p.warnBg
+                                else -> p.accentBg
+                            },
+                        )
+                    }
+                    setTextColor(
+                        when {
+                            isPackBusy -> p.appTextSecondary
+                            isReady -> p.warnText
+                            else -> p.accentText
+                        },
+                    )
+                    isEnabled = !isBusy
+                    alpha = if (!isBusy || isPackBusy) 1.0f else 0.55f
+                    setOnClickListener {
+                        if (isReady) {
+                            SettingsFeedbackGuard.showDialog(activity) {
+                                AlertDialog.Builder(activity)
+                                    .setTitle(AppI18n.t("ai.tinyasr.del_title", "刪除 TinyASR 離線語言包？"))
+                                    .setMessage(
+                                        AppI18n.tf(
+                                            "ai.tinyasr.del_msg",
+                                            "即將刪除「{name}」（約 {mb} MB）。若已無其他 TinyASR 語言包，共用 Silero VAD v6 亦將一併移除。",
+                                            "name" to locName,
+                                            "mb" to pack.approxMb,
+                                        ),
+                                    )
+                                    .setPositiveButton(AppI18n.t("common.confirm_delete", "確定刪除")) { _, _ ->
+                                        if (TinyAsrPackDownloader.isDownloading()) {
+                                            SettingsFeedbackGuard.showToast(
+                                                activity,
+                                                AppI18n.t("voice.dl_busy_wait", "目前已有語音包正在下載中，請稍候或先取消"),
+                                                Toast.LENGTH_SHORT,
+                                            )
+                                            return@setPositiveButton
+                                        }
+                                        ioExecutor.execute {
+                                            TinyAsrPackDownloader.deletePack(activity, pack)
+                                            val remainingIds = OfflineModelRegistry.installedTinyAsrPackIds(activity)
+                                            val stillReady = remainingIds.isNotEmpty()
+                                            val fallbackMode = if (!stillReady) {
+                                                when {
+                                                    OfflineModelRegistry.isZipformerCtcReady(activity) -> KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC
+                                                    OfflineModelRegistry.isFireRedCtcReady(activity) -> KeyboardWanderPrefs.VOICE_FIRERED_CTC
+                                                    else -> KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC
+                                                }
+                                            } else {
+                                                null
+                                            }
+                                            activity.runOnUiThread {
+                                                if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                                                cachedTinyAsrInstalledIds = remainingIds
+                                                if (fallbackMode != null && currentPrefs.voiceEngineMode == KeyboardWanderPrefs.VOICE_TINYASR) {
+                                                    onMutatePrefs { it.copy(voiceEngineMode = fallbackMode) }
+                                                }
+                                                renderTinyAsrSection()
+                                                refreshVoiceConfirmUi()
+                                                downloadCoordinator.refreshAll()
+                                            }
+                                        }
                                     }
-                                    val cb = tinyAsrListener ?: return@setPositiveButton
-                                    val started = TinyAsrPackDownloader.startDownload(activity, pack, cb)
-                                    if (!started) {
-                                        SettingsFeedbackGuard.showToast(
-                                            activity,
-                                            AppI18n.t("voice.dl_busy_wait", "目前已有語音包正在下載中，請稍候或先取消"),
-                                            Toast.LENGTH_SHORT,
-                                        )
-                                    } else {
-                                        renderTinyAsrSection(
-                                            busyPack = pack,
-                                            downloadedBytes = 0L,
-                                            totalBytes = TinyAsrPackDownloader.currentProgress()?.totalBytes ?: pack.asset.expectedGzBytes,
-                                            statusLine = AppI18n.t("voice.dl.status_connecting", "正在建立 HTTPS 加密連線…"),
-                                        )
+                                    .setNegativeButton(AppI18n.t("common.cancel", "取消"), null)
+                                    .create()
+                            }
+                        } else {
+                            SettingsFeedbackGuard.showDialog(activity) {
+                                AlertDialog.Builder(activity)
+                                    .setTitle(AppI18n.t("ai.tinyasr.dl_title", "下載 TinyASR 輕量離線語言包？"))
+                                    .setMessage(
+                                        AppI18n.tf(
+                                            "ai.tinyasr.dl_msg",
+                                            "即將下載：{name}（約 {mb} MB，Apache-2.0）\n\n• 來源：HuggingFace TelegramMessenger/TinyASR 固定快照（零 R2 儲存）\n• 驗證：HTTPS ＋ SHA-512 & BLAKE3-512 雙雜湊校驗＋防炸彈解壓（建議 Wi-Fi）",
+                                            "name" to locName,
+                                            "mb" to pack.approxMb,
+                                        ),
+                                    )
+                                    .setPositiveButton(AppI18n.t("ai.voice.dl_dlg_start", "開始下載")) { _, _ ->
+                                        if (downloadCoordinator.currentState.voice.isBusy || VoiceModelDownloader.isDownloading()) {
+                                            SettingsFeedbackGuard.showToast(
+                                                activity,
+                                                AppI18n.t("voice.dl_busy_wait", "目前已有語音包正在下載中，請稍候或先取消"),
+                                                Toast.LENGTH_SHORT,
+                                            )
+                                            return@setPositiveButton
+                                        }
+                                        val cb = tinyAsrListener ?: return@setPositiveButton
+                                        val started = TinyAsrPackDownloader.startDownload(activity, pack, cb)
+                                        if (!started) {
+                                            SettingsFeedbackGuard.showToast(
+                                                activity,
+                                                AppI18n.t("voice.dl_busy_wait", "目前已有語音包正在下載中，請稍候或先取消"),
+                                                Toast.LENGTH_SHORT,
+                                            )
+                                        } else {
+                                            tinyAsrExpanded = true
+                                            renderTinyAsrSection(
+                                                busyPack = pack,
+                                                downloadedBytes = 0L,
+                                                totalBytes = TinyAsrPackDownloader.currentProgress()?.totalBytes ?: pack.asset.expectedGzBytes,
+                                                statusLine = AppI18n.t("voice.dl.status_connecting", "正在建立 HTTPS 加密連線…"),
+                                            )
+                                        }
                                     }
-                                }
-                                .setNegativeButton(AppI18n.t("common.cancel", "取消"), null)
-                                .create()
+                                    .setNegativeButton(AppI18n.t("common.cancel", "取消"), null)
+                                    .create()
+                            }
                         }
                     }
                 }
+                row.addView(infoCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8f) })
+                row.addView(btn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+                groupBox.addView(row)
+                if (pIdx < packs.lastIndex) {
+                    groupBox.addView(
+                        View(activity).apply { setBackgroundColor(p.appBorder) },
+                        LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(0.75f).coerceAtLeast(1)),
+                    )
+                }
             }
-            row.addView(titleTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            row.addView(btn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-            tinyAsrListContainer.addView(row)
+            tinyAsrListContainer.addView(
+                groupBox,
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT),
+            )
         }
     }
 
@@ -1645,61 +1986,99 @@ class OfflineAiModelsSection(
         if (staged != null && (staged == active || !isVoiceModeReadyNow(staged))) {
             stagedVoiceEngineMode = null
         }
-        syncVoiceEngineRows?.invoke(stagedVoiceEngineMode ?: active)
+        renderVoiceTierCardsState(latestDownloadState.voice, palette)
         voiceConfirmStrip.render(active, isVoiceModeReadyNow(active), stagedVoiceEngineMode, palette)
     }
 
+    private fun styleTierCardAndBadge(
+        card: LinearLayout,
+        badge: TextView,
+        mode: Int,
+        ready: Boolean,
+        p: ImeThemePalette,
+    ) {
+        val active = currentPrefs.voiceEngineMode
+        val selected = stagedVoiceEngineMode ?: active
+        val isCurrent = mode == active
+        val isSelected = mode == selected
+        (card.background as? GradientDrawable)?.apply {
+            setColor(if (isSelected) p.candPrimaryBg else p.appSurface)
+            setStroke(dp(if (isSelected) 1.6f else 1f), if (isSelected) p.accentBg else p.appBorder)
+        }
+        badge.text = when {
+            !ready && mode == KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM ->
+                AppI18n.t("voice.switch.badge_not_detected", "未偵測")
+            !ready -> AppI18n.t("common.not_downloaded", "未下載")
+            isCurrent -> AppI18n.t("voice.switch.badge_active", "使用中 ✓")
+            isSelected -> AppI18n.t("voice.switch.badge_pending", "待啟用")
+            else -> AppI18n.t("voice.switch.badge_ready", "已就緒")
+        }
+        when {
+            isSelected && ready -> {
+                badge.setTextColor(p.accentText)
+                (badge.background as? GradientDrawable)?.setColor(p.accentBg)
+            }
+            ready -> {
+                badge.setTextColor(p.candPrimaryText)
+                (badge.background as? GradientDrawable)?.setColor(p.candPrimaryBg)
+            }
+            else -> {
+                badge.setTextColor(p.warnText)
+                (badge.background as? GradientDrawable)?.setColor(p.warnBg)
+            }
+        }
+    }
+
+    private fun renderVoiceTierCardsState(voice: VoiceDownloadState, p: ImeThemePalette = activePalette) {
+        if (!::tinyAsrCardView.isInitialized) return
+        val tinyReady = cachedTinyAsrInstalledIds.isNotEmpty()
+        val xReady = voice.zipformerCtcInstalled
+        val qReady = voice.fireRedCtcInstalled
+        val googleReady = cachedGoogleSpeechReady
+
+        styleTierCardAndBadge(tinyAsrCardView, tinyAsrBadgePill, KeyboardWanderPrefs.VOICE_TINYASR, tinyReady, p)
+        styleTierCardAndBadge(xAsrCardView, xAsrBadgePill, KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC, xReady, p)
+        styleTierCardAndBadge(qwenCardView, qwenBadgePill, KeyboardWanderPrefs.VOICE_FIRERED_CTC, qReady, p)
+        styleTierCardAndBadge(googleCardView, googleBadgePill, KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM, googleReady, p)
+
+        val busy = voice.isBusy
+        val activePack = voice.activePack
+
+        xAsrActionBtn.isEnabled = !busy
+        xAsrActionBtn.alpha = if (busy) 0.55f else 1.0f
+        xAsrActionBtn.text = when {
+            activePack == VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH -> AppI18n.t("common.downloading", "下載中…")
+            xReady -> AppI18n.t("ai.voice.btn_del_short", "刪除模型")
+            else -> AppI18n.t("ai.voice.btn_dl_short", "下載模型")
+        }
+        val xWarn = xReady && activePack != VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH
+        xAsrActionBtn.setTextColor(if (xWarn) p.warnText else p.accentText)
+        (xAsrActionBtn.background as? GradientDrawable)?.apply {
+            setColor(if (xWarn) p.warnBg else p.accentBg)
+            setStroke(if (xWarn) dp(1f) else 0, p.warnText)
+        }
+
+        qwenActionBtn.isEnabled = !busy
+        qwenActionBtn.alpha = if (busy) 0.55f else 1.0f
+        qwenActionBtn.text = when {
+            activePack == VoiceModelDownloader.Pack.FIRERED_ASR2_CTC -> AppI18n.t("common.downloading", "下載中…")
+            qReady -> AppI18n.t("ai.voice.btn_del_short", "刪除模型")
+            else -> AppI18n.t("ai.voice.btn_dl_short", "下載模型")
+        }
+        val qWarn = qReady && activePack != VoiceModelDownloader.Pack.FIRERED_ASR2_CTC
+        qwenActionBtn.setTextColor(if (qWarn) p.warnText else p.accentText)
+        (qwenActionBtn.background as? GradientDrawable)?.apply {
+            setColor(if (qWarn) p.warnBg else p.accentBg)
+            setStroke(if (qWarn) dp(1f) else 0, p.warnText)
+        }
+    }
+
     private fun renderVoiceDownloadState(voice: VoiceDownloadState) {
-        if (!::zipformerCtcStatusPill.isInitialized) return
+        if (!::tinyAsrCardView.isInitialized) return
         refreshVoiceConfirmUi()
-        val p = activePalette
-        val zCtcReady = voice.zipformerCtcInstalled
-        val fCtcReady = voice.fireRedCtcInstalled
-        styleStatusPill(
-            zipformerCtcStatusPill,
-            zCtcReady,
-            AppI18n.t("ai.status.verified_ready", "已驗證就緒"),
-            AppI18n.t("common.not_downloaded", "未下載"),
-        )
-        styleStatusPill(
-            fireRedCtcStatusPill,
-            fCtcReady,
-            AppI18n.t("ai.status.verified_ready", "已驗證就緒"),
-            AppI18n.t("common.not_downloaded", "未下載"),
-        )
 
         val busy = voice.isBusy
         val cancelling = voice.isCancelling
-        val activePack = voice.activePack
-
-        zipformerCtcActionBtn.isEnabled = !busy
-        zipformerCtcActionBtn.alpha = if (busy) 0.55f else 1.0f
-        zipformerCtcActionBtn.text = when {
-            activePack == VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH -> AppI18n.t("ai.voice.btn_dlin_xasr", "正在 HTTPS 下載並校驗 X-ASR…")
-            zCtcReady -> AppI18n.t("ai.voice.btn_del_xasr", "刪除 X-ASR 已下載檔案 (~168 MB)")
-            else -> AppI18n.t("ai.voice.btn_dl_xasr", "安全下載 X-ASR 中英主力包 (~168 MB)")
-        }
-        val zCtcWarn = zCtcReady && activePack != VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH
-        zipformerCtcActionBtn.setTextColor(if (zCtcWarn) p.warnText else p.accentText)
-        (zipformerCtcActionBtn.background as? GradientDrawable)?.apply {
-            setColor(if (zCtcWarn) p.warnBg else p.accentBg)
-            setStroke(if (zCtcWarn) dp(1f) else 0, p.warnText)
-        }
-
-        fireRedCtcActionBtn.isEnabled = !busy
-        fireRedCtcActionBtn.alpha = if (busy) 0.55f else 1.0f
-        fireRedCtcActionBtn.text = when {
-            activePack == VoiceModelDownloader.Pack.FIRERED_ASR2_CTC -> AppI18n.t("ai.voice.btn_dlin_qwen", "正在 HTTPS 下載並校驗 Qwen3-ASR…")
-            fCtcReady -> AppI18n.t("ai.voice.btn_del_qwen", "刪除 Qwen3-ASR 已下載檔案 (~941 MB)")
-            else -> AppI18n.t("ai.voice.btn_dl_qwen", "安全下載 Qwen3-ASR 旗艦多語包 (~941 MB)")
-        }
-        val fCtcWarn = fCtcReady && activePack != VoiceModelDownloader.Pack.FIRERED_ASR2_CTC
-        fireRedCtcActionBtn.setTextColor(if (fCtcWarn) p.warnText else p.appTextPrimary)
-        (fireRedCtcActionBtn.background as? GradientDrawable)?.apply {
-            setColor(if (fCtcWarn) p.warnBg else p.appSurface)
-            setStroke(dp(1f), if (fCtcWarn) p.warnText else p.appBorder)
-        }
-
         voiceCancelBtn.visibility = if (busy) View.VISIBLE else View.GONE
         voiceCancelBtn.isEnabled = !cancelling
         voiceCancelBtn.alpha = if (cancelling) 0.6f else 1.0f
@@ -1721,6 +2100,7 @@ class OfflineAiModelsSection(
         if (!::voiceDownloadStatusTv.isInitialized) return
         val p = activePalette
         if (voice.isBusy) {
+            voiceDownloadStatusTv.visibility = View.VISIBLE
             val doneMb = voice.downloadedBytes / (1024.0 * 1024.0)
             val totMb = voice.totalBytes / (1024.0 * 1024.0)
             val pct = if (voice.totalBytes > 0L) {
@@ -1736,6 +2116,7 @@ class OfflineAiModelsSection(
 
         val err = voice.lastError
         if (!err.isNullOrEmpty()) {
+            voiceDownloadStatusTv.visibility = View.VISIBLE
             voiceDownloadStatusTv.text = AppI18n.tf("ai.voice.dl_aborted", "下載中止：{err}（點擊按鈕即可重新下載）", "err" to err)
             voiceDownloadStatusTv.setTextColor(p.warnText)
             return
@@ -1745,23 +2126,22 @@ class OfflineAiModelsSection(
             currentPrefs.voiceEngineMode != KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM &&
                 voice.statusLine.isNotEmpty() &&
                 voice.lastSuccessPack != null
-        voiceDownloadStatusTv.text = when {
-            currentPrefs.voiceEngineMode == KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM ->
-                SystemVoiceImeHelper.describeAvailability(activity)
-            voice.statusLine.isNotEmpty() && voice.lastSuccessPack != null ->
-                voice.statusLine
-            voice.installedCount > 0 ->
-                AppI18n.tf(
-                    "ai.voice.ready_count",
-                    "已就緒 {count}/2 款離線語音包（均已通過 SHA-512 驗證），飛航模式也能隨時離線語音輸入。",
-                    "count" to voice.installedCount,
-                )
-            else ->
-                AppI18n.t("ai.voice.default_offline_hint", "預設採用完全離線語音；未下載離線語音包前將禁止本機錄音，亦可自主依需求開啟系統／Google 語音服務。")
+        val anyOffline = voice.installedCount > 0 || cachedTinyAsrInstalledIds.isNotEmpty()
+        when {
+            showSuccessTint -> {
+                voiceDownloadStatusTv.visibility = View.VISIBLE
+                voiceDownloadStatusTv.text = voice.statusLine
+                voiceDownloadStatusTv.setTextColor(p.candPrimaryText)
+            }
+            !anyOffline -> {
+                voiceDownloadStatusTv.visibility = View.VISIBLE
+                voiceDownloadStatusTv.text = AppI18n.t("ai.voice.default_offline_hint", "預設採用完全離線語音；未下載離線語音包前將禁止本機錄音，亦可自主依需求開啟系統／Google 語音服務。")
+                voiceDownloadStatusTv.setTextColor(p.appTextSecondary)
+            }
+            else -> {
+                voiceDownloadStatusTv.visibility = View.GONE
+            }
         }
-        voiceDownloadStatusTv.setTextColor(
-            if (showSuccessTint) p.candPrimaryText else p.appTextSecondary,
-        )
     }
 
     private fun renderHandwritingDownloadState(hw: HandwritingDownloadState) {

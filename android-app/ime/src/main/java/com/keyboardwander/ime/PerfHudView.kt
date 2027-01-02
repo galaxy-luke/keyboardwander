@@ -76,8 +76,8 @@ class PerfHudView(context: Context) : TextView(context) {
 
         internal fun voiceEngineShortLabel(mode: Int): String = when (mode) {
             KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC -> AppI18n.t("hud.voice.eng_mid", "中階")
-            KeyboardWanderPrefs.VOICE_FIRERED_CTC -> AppI18n.t("hud.voice.eng_flagship", "旗艦")
-            KeyboardWanderPrefs.VOICE_TINYASR -> AppI18n.t("hud.voice.eng_tinyasr", "多語")
+            KeyboardWanderPrefs.VOICE_FIRERED_CTC -> AppI18n.t("hud.voice.eng_flagship", "高階")
+            KeyboardWanderPrefs.VOICE_TINYASR -> AppI18n.t("hud.voice.eng_tinyasr", "輕量")
             KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM -> "Google"
             else -> AppI18n.t("hud.voice.eng_default", "語音")
         }

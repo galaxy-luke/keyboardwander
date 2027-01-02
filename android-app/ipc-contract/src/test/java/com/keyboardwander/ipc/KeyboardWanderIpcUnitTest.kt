@@ -1166,16 +1166,20 @@ class KeyboardWanderIpcUnitTest {
         assertEquals(KeyboardWanderPrefs.FLICK_MODE_UP_SYM_DOWN_ALT, clampedQuick.zhuyinFlickMode)
         assertEquals(KeyboardWanderPrefs.FLICK_MODE_OFF, clampedQuick.englishFlickMode)
 
+        assertEquals("離線·輕量", OfflineModelRegistry.engineShortLabel(KeyboardWanderPrefs.VOICE_TINYASR))
         assertEquals("離線·中階", OfflineModelRegistry.engineShortLabel(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC))
-        assertEquals("離線·旗艦", OfflineModelRegistry.engineShortLabel(KeyboardWanderPrefs.VOICE_FIRERED_CTC))
+        assertEquals("離線·高階", OfflineModelRegistry.engineShortLabel(KeyboardWanderPrefs.VOICE_FIRERED_CTC))
         assertEquals("Google", OfflineModelRegistry.engineShortLabel(KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM))
 
+        assertEquals("輕量", OfflineModelRegistry.engineBarPillLabel(KeyboardWanderPrefs.VOICE_TINYASR))
         assertEquals("中階", OfflineModelRegistry.engineBarPillLabel(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC))
-        assertEquals("旗艦", OfflineModelRegistry.engineBarPillLabel(KeyboardWanderPrefs.VOICE_FIRERED_CTC))
+        assertEquals("高階", OfflineModelRegistry.engineBarPillLabel(KeyboardWanderPrefs.VOICE_FIRERED_CTC))
         assertEquals("Google", OfflineModelRegistry.engineBarPillLabel(KeyboardWanderPrefs.VOICE_GOOGLE_SYSTEM))
 
+        assertTrue(OfflineModelRegistry.engineConfirmLabel(KeyboardWanderPrefs.VOICE_TINYASR).contains("TinyASR"))
         assertTrue(OfflineModelRegistry.engineConfirmLabel(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC).contains("X-ASR"))
         assertTrue(OfflineModelRegistry.engineConfirmLabel(KeyboardWanderPrefs.VOICE_FIRERED_CTC).contains("Qwen3-ASR"))
+        assertTrue(OfflineModelRegistry.engineDisplayName(KeyboardWanderPrefs.VOICE_TINYASR).contains("29–38 MB"))
         assertTrue(OfflineModelRegistry.engineDisplayName(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC).contains("168 MB"))
         assertTrue(OfflineModelRegistry.engineDisplayName(KeyboardWanderPrefs.VOICE_FIRERED_CTC).contains("941 MB"))
 

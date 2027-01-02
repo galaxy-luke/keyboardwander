@@ -887,8 +887,19 @@ class OfflineVoiceService : Service() {
         val interruptGen = AtomicInteger(0)
         val engineFailed = AtomicBoolean(false)
         val firstTranscriptRecorded = AtomicBoolean(false)
+        val firstSpeechMs = AtomicLong(0L)
+        val firstAudioPushedMs = AtomicLong(0L)
         val sessionStartMs = SystemClock.elapsedRealtime()
+        tinyAsrStore.updateMetrics(0L, 0)
         var revCounter = 0
+
+        fun recordFirstTinyAsrTtft() {
+            val nowMs = SystemClock.elapsedRealtime()
+            val refStartMs = firstSpeechMs.get().takeIf { it > 0L }
+                ?: firstAudioPushedMs.get().takeIf { it > 0L }
+                ?: sessionStartMs
+            tinyAsrStore.updateMetrics((nowMs - refStartMs).coerceAtLeast(0L), -1)
+        }
 
         // Accessed exclusively on tinyAsrWorker. All native pointers remain strictly encapsulated in TinyAsrModelStore.
         var partialEmittedEpoch = -1
@@ -907,7 +918,7 @@ class OfflineVoiceService : Service() {
                     is TinyAsrEventParser.ParsedEvent.Partial -> {
                         val cleaned = VoiceTranscriptGuard.sanitizeCtcText(ev.text)
                         if (cleaned.isNotEmpty() && firstTranscriptRecorded.compareAndSet(false, true)) {
-                            tinyAsrStore.updateMetrics(SystemClock.elapsedRealtime() - sessionStartMs, -1)
+                            recordFirstTinyAsrTtft()
                         }
                         if (recording.get()) {
                             val curEpoch = utteranceEpoch.get()
@@ -932,7 +943,7 @@ class OfflineVoiceService : Service() {
                         val cleaned = VoiceTranscriptGuard.sanitizeCtcText(raw)
                         if (cleaned.isNotEmpty()) {
                             if (firstTranscriptRecorded.compareAndSet(false, true)) {
-                                tinyAsrStore.updateMetrics(SystemClock.elapsedRealtime() - sessionStartMs, -1)
+                                recordFirstTinyAsrTtft()
                             }
                             val commitEpoch = utteranceEpoch.getAndIncrement()
                             if (partialEmittedEpoch == commitEpoch) {
@@ -1019,6 +1030,7 @@ class OfflineVoiceService : Service() {
                     NativePcmWipe.scrub(chunk)
                     return
                 }
+                firstAudioPushedMs.compareAndSet(0L, SystemClock.elapsedRealtime())
                 pendingChunks.incrementAndGet()
                 tinyAsrWorker.execute(
                     CancellableDecodeTask(
@@ -1141,6 +1153,7 @@ class OfflineVoiceService : Service() {
                 val now = SystemClock.elapsedRealtime()
                 val speechDetected = VoiceAudioMeter.isPcmSpeechActive(rms, vadReady = false, vadDetected = false)
                 if (speechDetected) {
+                    firstSpeechMs.compareAndSet(0L, now)
                     lastHumanSpeechMs = now
                 } else if (rms.isFinite() && rms > 0f && rms <= VoiceAudioMeter.PCM_NOISE_FLOOR_RMS) {
                     ambientRms = (ambientRms * 0.96f + rms * 0.04f).coerceIn(0.004f, 0.020f)
@@ -1209,10 +1222,19 @@ class OfflineVoiceService : Service() {
                                 val alive = !isSessionKilled(sessionNonce) && activeNonce.get() == sessionNonce && !engineFailed.get()
                                 if (alive && finalGen == interruptGen.get()) {
                                     if (remainingSamples != null) {
+                                        val tTail0 = SystemClock.elapsedRealtime()
                                         val pushRes = tinyAsrStore.pushSession(sessionNonce, remainingSamples, remainingSamples.size)
+                                        pushWallMsTotal += SystemClock.elapsedRealtime() - tTail0
+                                        pushAudioMsTotal += (remainingSamples.size * 1000L) / SAMPLE_RATE
                                         emitParsedEvents(pushRes, finalGen)
                                     }
+                                    val tFin0 = SystemClock.elapsedRealtime()
                                     val finRes = tinyAsrStore.finishAndCloseSession(sessionNonce)
+                                    pushWallMsTotal += SystemClock.elapsedRealtime() - tFin0
+                                    if (pushAudioMsTotal > 0L) {
+                                        val rtfX100 = ((pushWallMsTotal * 100L) / pushAudioMsTotal).toInt()
+                                        tinyAsrStore.updateMetrics(-1L, rtfX100)
+                                    }
                                     emitParsedEvents(finRes, finalGen)
                                     if (partialEmittedEpoch == utteranceEpoch.get() && isSessionStillDeliverable(sessionNonce)) {
                                         val clearEpoch = utteranceEpoch.getAndIncrement()

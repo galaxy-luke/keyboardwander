@@ -158,6 +158,9 @@ class BasicSettingsSection(
     private lateinit var voiceSourceHintTv: TextView
     private lateinit var voiceConfirmStrip: VoiceSwitchConfirmStrip
     private lateinit var voicePacksContainer: LinearLayout
+    private lateinit var tinyAsrRowLabel: TextView
+    private lateinit var tinyAsrPill: TextView
+    private lateinit var tinyAsrManageBtn: TextView
     private lateinit var zipformerCtcRowLabel: TextView
     private lateinit var zipformerCtcPill: TextView
     private lateinit var fireRedCtcRowLabel: TextView
@@ -1380,15 +1383,53 @@ class BasicSettingsSection(
         }
         card5View.addView(voiceSourceHintTv)
 
-        // 2 offline voice packs container (Zipformer-CTC ~350 MB Mid / FireRedASR2-CTC ~740 MB High): NEVER hidden in Google mode
+        // 3 offline voice tiers container (Light TinyASR / Mid X-ASR / High Qwen3-ASR): NEVER hidden in Google mode
         voicePacksContainer = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
         }
 
+        val (tinyRow, tinyLabel, tinyPill) = buildPackRow {
+            if (TinyAsrPackDownloader.isDownloading()) {
+                onJumpToAdvanced("offline_ai", "tinyasr")
+                return@buildPackRow
+            }
+            val installed = lastViewState?.voiceAvailability?.tinyAsrInstalled
+                ?: OfflineModelRegistry.isTinyAsrReady(activity)
+            if (installed) {
+                stageVoiceAction(BasicAction.SelectOfflineVoicePack(KeyboardWanderPrefs.VOICE_TINYASR))
+            } else {
+                stagedVoiceMode = null
+                stagedVoiceAction = null
+                styleCard5Dynamic(currentPalette)
+                onJumpToAdvanced("offline_ai", "tinyasr")
+            }
+        }
+        tinyAsrRowLabel = tinyLabel
+        tinyAsrPill = tinyPill
+        tinyAsrManageBtn = TextView(activity).apply {
+            text = AppI18n.t("basic.c5.manage_short", "語系")
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(8f), dp(5f), dp(8f), dp(5f))
+            background = GradientDrawable().apply { cornerRadius = dp(999f).toFloat() }
+            visibility = View.GONE
+            setOnClickListener { onJumpToAdvanced("offline_ai", "tinyasr") }
+        }
+        tinyRow.addView(
+            tinyAsrManageBtn,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { marginStart = dp(6f) },
+        )
+        voicePacksContainer.addView(tinyRow)
+        voicePacksContainer.addView(makeHairline())
+
         lateinit var zCtcRowRef: LinearLayout
         val (zCtcRow, zCtcLabel, zCtcPill) = buildPackRow {
             val dl = lastDownloadState?.voice
-            if (dl?.isBusy == true) {
+            if (dl?.isBusy == true || TinyAsrPackDownloader.isDownloading()) {
                 SettingsFeedbackGuard.showToast(
                     context = activity,
                     message = AppI18n.t("voice.dl_busy_wait", "目前已有語音包正在下載中，請稍候或先取消"),
@@ -1416,7 +1457,7 @@ class BasicSettingsSection(
         lateinit var fCtcRowRef: LinearLayout
         val (fCtcRow, fCtcLabel, fCtcPill) = buildPackRow {
             val dl = lastDownloadState?.voice
-            if (dl?.isBusy == true) {
+            if (dl?.isBusy == true || TinyAsrPackDownloader.isDownloading()) {
                 SettingsFeedbackGuard.showToast(
                     context = activity,
                     message = AppI18n.t("voice.dl_busy_wait", "目前已有語音包正在下載中，請稍候或先取消"),
@@ -1659,24 +1700,69 @@ class BasicSettingsSection(
             else -> AppI18n.t("basic.c5.hint_ready", "100% 本機離線語音運作中；點選已安裝包並按「確定啟用」即可切換")
         }
 
+        val tinyInstalled = vs?.voiceAvailability?.tinyAsrInstalled ?: false
         val zCtcInstalled = voiceDl?.zipformerCtcInstalled ?: vs?.voiceAvailability?.zipformerCtcInstalled ?: false
         val fCtcInstalled = voiceDl?.fireRedCtcInstalled ?: vs?.voiceAvailability?.fireRedCtcInstalled ?: false
         val zCtcDownloading = voiceDl?.isBusy == true && voiceDl.activePack == VoiceModelDownloader.Pack.ZIPFORMER_CTC_ZH
         val fCtcDownloading = voiceDl?.isBusy == true && voiceDl.activePack == VoiceModelDownloader.Pack.FIRERED_ASR2_CTC
 
         formatTitleSubtitle(
+            tinyAsrRowLabel,
+            AppI18n.t("basic.c5.light_t", "輕量（極速）· TinyASR (~29–38 MB／語)"),
+            AppI18n.t("basic.c5.light_s", "18 國語系＋粵語 · 切換鍵盤語系自動載入對應包，極速省電"),
+            p,
+        )
+        formatTitleSubtitle(
             zipformerCtcRowLabel,
-            AppI18n.t("basic.c5.mid_t", "中階 · X-ASR 極速中英版 (~168 MB)"),
-            AppI18n.t("basic.c5.mid_s", "Apache-2.0 · X-ASR-zh-en｜中英混說極準、自動標點大小寫、零幻覺極速省電（全機型推薦）"),
+            AppI18n.t("basic.c5.mid_t", "中階（平衡）· X-ASR (~168 MB)"),
+            AppI18n.t("basic.c5.mid_s", "中英混說極準、自動標點、零幻覺省電（僅中英，全機型推薦）"),
             p,
         )
         formatTitleSubtitle(
             fireRedCtcRowLabel,
-            AppI18n.t("basic.c5.high_t", "旗艦 · Qwen3-ASR 多語台語版 (~941 MB)"),
-            AppI18n.t("basic.c5.high_s", "Apache-2.0 · Qwen3-ASR-0.6B｜支援中英混說、台語／粵語與多國口音（建議 12 GB RAM 以上安裝）"),
+            AppI18n.t("basic.c5.high_t", "高階（識別度高）· Qwen3-ASR (~941 MB)"),
+            AppI18n.t("basic.c5.high_s", "多國語系、台語／粵語與中英混說（建議 12 GB RAM 以上）"),
             p,
         )
 
+        val tinyDownloading = TinyAsrPackDownloader.isDownloading()
+        if (tinyDownloading) {
+            styleVoicePackPill(
+                pill = tinyAsrPill,
+                downloading = true,
+                cancelling = TinyAsrPackDownloader.isCancelling(),
+                installed = tinyInstalled,
+                selected = vs?.tinyAsrSelected == true,
+                pending = false,
+                p = p,
+            )
+            tinyAsrManageBtn.visibility = View.GONE
+        } else if (tinyInstalled) {
+            styleVoicePackPill(
+                pill = tinyAsrPill,
+                downloading = false,
+                cancelling = false,
+                installed = true,
+                selected = vs?.tinyAsrSelected == true,
+                pending = pendingMode == KeyboardWanderPrefs.VOICE_TINYASR,
+                p = p,
+            )
+            tinyAsrManageBtn.visibility = View.VISIBLE
+            tinyAsrManageBtn.text = AppI18n.t("basic.c5.manage_short", "語系")
+            tinyAsrManageBtn.setTextColor(p.candPrimaryText)
+            (tinyAsrManageBtn.background as? GradientDrawable)?.apply {
+                setColor(p.candPrimaryBg)
+                setStroke(dp(1f), p.appBorder)
+            }
+        } else {
+            tinyAsrPill.text = AppI18n.t("basic.c5.manage_langs", "管理語系 →")
+            tinyAsrPill.setTextColor(p.candPrimaryText)
+            (tinyAsrPill.background as? GradientDrawable)?.apply {
+                setColor(p.candPrimaryBg)
+                setStroke(dp(1f), p.appBorder)
+            }
+            tinyAsrManageBtn.visibility = View.GONE
+        }
         styleVoicePackPill(
             pill = zipformerCtcPill,
             downloading = zCtcDownloading,

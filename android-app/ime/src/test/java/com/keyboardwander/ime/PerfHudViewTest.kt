@@ -26,7 +26,7 @@ class PerfHudViewTest {
         val lines = text.split('\n')
         assertEquals(2, lines.size)
         assertEquals(":ime Dirty 87.6M (Gfx 17.9M · PSS 102.9M) │ CPU 16.1%", lines[0])
-        assertEquals(":ai 旗艦·聆聽中 │ PSS 980M(D 850M) │ 1716ms 0.20×", lines[1])
+        assertEquals(":ai 高階·聆聽中 │ PSS 980M(D 850M) │ 1716ms 0.20×", lines[1])
     }
 
     @Test
@@ -46,7 +46,9 @@ class PerfHudViewTest {
             hasVoiceDiag = false,
         )
         assertTrue(empty.contains(":ai 語音:待機 │ 尚無離線語音數據"))
+        assertEquals("輕量", PerfHudView.voiceEngineShortLabel(KeyboardWanderPrefs.VOICE_TINYASR))
         assertEquals("中階", PerfHudView.voiceEngineShortLabel(KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC))
+        assertEquals("高階", PerfHudView.voiceEngineShortLabel(KeyboardWanderPrefs.VOICE_FIRERED_CTC))
 
         val err = PerfHudView.formatTwoLineHud(
             dirtyMb = 81.0,
@@ -80,7 +82,7 @@ class PerfHudViewTest {
             voiceUnloaded = true,
             voiceProcessAlive = false,
         )
-        assertTrue(reclaimed.contains(":ai 旗艦·已釋放 │ 0M"))
+        assertTrue(reclaimed.contains(":ai 高階·已釋放 │ 0M"))
 
         val withPixel = PerfHudView.formatTwoLineHud(
             dirtyMb = 44.0,

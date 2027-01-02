@@ -143,6 +143,7 @@ data class BasicViewState(
     val activeOfflineVoiceMode: Int?,
     val zipformerCtcSelected: Boolean,
     val fireRedCtcSelected: Boolean,
+    val tinyAsrSelected: Boolean = false,
     val preferredOfflineVoiceMode: Int,
     val voiceAvailability: VoiceAvailability,
 )
@@ -401,6 +402,7 @@ object BasicSettingsProjection {
             activeOfflineVoiceMode = activeOfflineVoiceMode,
             zipformerCtcSelected = prefs.voiceEngineMode == KeyboardWanderPrefs.VOICE_ZIPFORMER_CTC,
             fireRedCtcSelected = prefs.voiceEngineMode == KeyboardWanderPrefs.VOICE_FIRERED_CTC,
+            tinyAsrSelected = prefs.voiceEngineMode == KeyboardWanderPrefs.VOICE_TINYASR,
             preferredOfflineVoiceMode = safePreferredOffline,
             voiceAvailability = voiceAvailability,
         )

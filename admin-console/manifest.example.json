@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2027010203,
-  "published_at": "2027-01-02T05:30:00Z",
+  "manifest_version": 2027010204,
+  "published_at": "2027-01-02T08:05:00Z",
   "app_release": {
-    "android_latest": "1.5.90",
+    "android_latest": "1.5.91",
     "android_min_recommended": "1.4.0",
     "ios_latest": "1.0.0",
     "store_urls": {
@@ -11,11 +11,11 @@
   },
   "announcements": [
     {
-      "id": "ann-2027-01-02-v1590",
+      "id": "ann-2027-01-02-v1591",
       "level": "info",
       "target_platforms": ["android"],
-      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.90：十字架快捷預設調整與新手引導動線優化",
-      "body_zh_hant": "調整 [123] 八向十字快捷預設配置（↖ 隱身、↗ 翻譯、→ 手寫、↓ 剪貼，schema 37 保留自訂配置）；首次安裝自動彈出新手引導改為必須完成全部 3 步快速啟用（啟用輸入法、設為預設與離線語音權限）後才觸發，並於「基本」與「進階」最上方常駐醒目「新手引導」卡片隨時重開；延續 v1.5.89 TinyASR 輕量離線多語語音引擎。",
+      "title_zh_hant": "Keyboard-Wander 鍵盤漫遊 v1.5.91：語音模型一屏切換與設定介面 UI/UX 全面優化",
+      "body_zh_hant": "鍵盤內語音切換改為單行「階級＋大小」四階一屏免滾動（輕量 TinyASR／中階 X-ASR／高階 Qwen3-ASR／Google），開啟時自動隱藏殘留候選詞；設定頁重構為四張直覺模型卡，TinyASR 12 國語言包預設收合、點開才顯示並依「常用主力／亞洲／歐洲」分組標註「搭配鍵盤」，修正 TinyASR 首字延遲計時與雙軸審查發現項。",
       "action_url": "https://github.com/galaxy-luke/keyboardwander/releases",
       "expires_at": "2027-06-30T00:00:00Z"
     }

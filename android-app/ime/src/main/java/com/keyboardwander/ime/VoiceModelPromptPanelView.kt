@@ -101,7 +101,7 @@ class VoiceModelPromptPanelView(context: Context) : LinearLayout(context) {
         trustBodyTv = TextView(context).apply {
             text = AppI18n.t(
                 "voice.prompt.trust_body",
-                "資料安全第一性原則（App 預設完全離線）：\n• 提供兩款 100% 離線語音包：中階「X-ASR 中英主力 (~168 MB)」（Apache-2.0，中英混說極準、自動標點大小寫、零幻覺極速省電，全機型優先推薦）與旗艦「Qwen3-ASR 多語台語 (~941 MB)」（Apache-2.0，支援中英混說、台語／粵語與多國口音，建議 12 GB RAM 以上安裝）。\n• 來源為 HuggingFace k2-fsa / sherpa-onnx 官方開源庫，強制 HTTPS ＋ 512-bit SHA-512 驗證，下載後鍵盤進程實體 0 網路權限。\n• 即時抹除＋硬體加密：音訊辨識完立即原生 C++ 歸零抹除不落盤，密碼欄自動停用語音。\n• 連線服務邊界：若您沒有下載離線包，或有特殊需求，亦可自主點擊下方改用系統內建「Google 線上語音辨識」（僅此項目由 Google 系統語音服務處理）。",
+                "資料安全第一性原則（App 預設完全離線）：\n• 提供三階 100% 離線語音包：輕量（極速）「TinyASR (~29–38 MB／語)」（18 國語系＋粵語，切鍵盤自動換包）、中階（平衡）「X-ASR (~168 MB)」（中英混說極準、自動標點、全機型推薦）與高階（識別度高）「Qwen3-ASR (~941 MB)」（30 國多語、台語／粵語與中英混說，建議 12 GB RAM 以上）。\n• 強制 HTTPS ＋ 512-bit 雜湊校驗，下載後鍵盤進程實體 0 網路權限；音訊辨識完立即原生 C++ 歸零抹除不落盤，密碼欄自動停用語音。\n• 連線服務邊界：亦可自主點擊下方改用系統內建「Google 線上語音」（僅此項目由 Google 系統語音服務處理）。",
             )
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setLineSpacing(dp(2f).toFloat(), 1.0f)
@@ -241,7 +241,7 @@ class VoiceModelPromptPanelView(context: Context) : LinearLayout(context) {
         titleTv.text = AppI18n.t("voice.prompt.title", "尚未下載離線語音包，已禁止啟動錄音")
         trustBodyTv.text = AppI18n.t(
             "voice.prompt.trust_body",
-            "資料安全第一性原則（App 預設完全離線）：\n• 提供兩款 100% 離線語音包：中階「X-ASR 中英主力 (~168 MB)」（Apache-2.0，中英混說極準、自動標點大小寫、零幻覺極速省電，全機型優先推薦）與旗艦「Qwen3-ASR 多語台語 (~941 MB)」（Apache-2.0，支援中英混說、台語／粵語與多國口音，建議 12 GB RAM 以上安裝）。\n• 來源為 HuggingFace k2-fsa / sherpa-onnx 官方開源庫，強制 HTTPS ＋ 512-bit SHA-512 驗證，下載後鍵盤進程實體 0 網路權限。\n• 即時抹除＋硬體加密：音訊辨識完立即原生 C++ 歸零抹除不落盤，密碼欄自動停用語音。\n• 連線服務邊界：若您沒有下載離線包，或有特殊需求，亦可自主點擊下方改用系統內建「Google 線上語音辨識」（僅此項目由 Google 系統語音服務處理）。",
+            "資料安全第一性原則（App 預設完全離線）：\n• 提供三階 100% 離線語音包：輕量（極速）「TinyASR (~29–38 MB／語)」（18 國語系＋粵語，切鍵盤自動換包）、中階（平衡）「X-ASR (~168 MB)」（中英混說極準、自動標點、全機型推薦）與高階（識別度高）「Qwen3-ASR (~941 MB)」（30 國多語、台語／粵語與中英混說，建議 12 GB RAM 以上）。\n• 強制 HTTPS ＋ 512-bit 雜湊校驗，下載後鍵盤進程實體 0 網路權限；音訊辨識完立即原生 C++ 歸零抹除不落盤，密碼欄自動停用語音。\n• 連線服務邊界：亦可自主點擊下方改用系統內建「Google 線上語音」（僅此項目由 Google 系統語音服務處理）。",
         )
         dismissBtn.text = AppI18n.t("voice.prompt.btn_dismiss", "暫時不用（返回鍵盤）")
         downloadBtn.text = AppI18n.t("voice.prompt.btn_download", "前往安全下載語音包")

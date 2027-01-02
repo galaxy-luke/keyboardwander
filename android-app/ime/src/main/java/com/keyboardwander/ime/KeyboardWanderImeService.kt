@@ -3685,6 +3685,7 @@ class KeyboardWanderImeService : InputMethodService() {
             updateBopomofoReading("")
         }
         val showCandidatesNow = when {
+            voiceEngineSwitchOpen -> false
             !prefs.showCandidateBar -> false
             useCompactVoice -> true
             !prefs.candidateAutoCollapse -> true
@@ -5255,6 +5256,8 @@ class KeyboardWanderImeService : InputMethodService() {
             (::voiceBar.isInitialized && voiceBar.visibility == View.VISIBLE))
         if (voiceOpenNow) {
             applyVoiceLayoutMode(true)
+        } else {
+            syncChromeVisibility()
         }
     }
 

@@ -778,7 +778,7 @@ internal object SettingsSearchCatalog {
                         SearchLeaf(
                             id = "leaf_voice_engine",
                             label = AppI18n.t("search.leaf.v_eng.label", "下載或換語音模型"),
-                            hint = AppI18n.t("search.leaf.v_eng.hint", "挑選中階省空間或旗艦高準度"),
+                            hint = AppI18n.t("search.leaf.v_eng.hint", "挑選輕量極速、中階平衡或高階多語"),
                             target = SettingsSearchTarget.AdvancedItem("offline_ai", sectionHint = "voice"),
                             liveBadge = ::voiceEngineBadge,
                         ),
