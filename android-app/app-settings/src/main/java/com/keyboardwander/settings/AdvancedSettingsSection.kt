@@ -547,6 +547,7 @@ class AdvancedSettingsSection(
     private val onLivePreview: (KeyboardWanderPrefs) -> Unit = {},
     private val onPreviewOverlayChanged: (enabled: Boolean, alpha: Float) -> Unit = { _, _ -> },
     private val onLaunchLiveResize: () -> Unit = {},
+    private val onLaunchOnboardingCards: () -> Unit = {},
     private val onPaletteSelected: (ImeThemePalette) -> Unit = {},
     private val onBackupRestored: () -> Unit = {},
     private val onRequestVoiceDownload: ((VoiceModelDownloader.Pack) -> Unit)? = null,
@@ -649,6 +650,13 @@ class AdvancedSettingsSection(
     }
 
     private fun buildLayout() {
+        rootView.addView(
+            buildOnboardingGuideBanner(
+                context = activity,
+                themeAppliers = themeAppliers,
+                onClick = onLaunchOnboardingCards,
+            ),
+        )
         buildCategoryQuickControls(rootView)
 
         // ==================== Group 1: 輸入與快捷 ====================

@@ -1192,3 +1192,82 @@ internal class OnboardingCardWizardOverlay(
         }
     }
 }
+
+/**
+ * Shared prominent, always-visible banner card launching the 4-step post-install onboarding
+ * card wizard from both Basic (`基本`) and Advanced (`進階`) tabs so users who skip the
+ * initial wizard always have an unmistakable entry point to re-run it.
+ */
+internal fun buildOnboardingGuideBanner(
+    context: Context,
+    themeAppliers: MutableList<(ImeThemePalette) -> Unit>,
+    onClick: () -> Unit,
+): LinearLayout {
+    fun dp(v: Float): Int =
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, context.resources.displayMetrics).toInt()
+    val strokePx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 1.85f, context.resources.displayMetrics)
+
+    val iconDrawable = SettingsIconDrawable(SettingsIcon.SLIDERS, dp(18f), 0, strokePx)
+    val iconBadge = ImageView(context).apply {
+        setImageDrawable(iconDrawable)
+        scaleType = ImageView.ScaleType.CENTER
+        background = GradientDrawable().apply { shape = GradientDrawable.OVAL }
+    }
+    val titleTv = TextView(context).apply {
+        text = AppI18n.t("basic.wiz.guide_btn", "新手引導")
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+        typeface = Typeface.DEFAULT_BOLD
+    }
+    val subTv = TextView(context).apply {
+        text = AppI18n.t("search.leaf.onboard.hint", "用 4 張問答卡快速重新設定")
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        setLineSpacing(dp(1.5f).toFloat(), 1f)
+    }
+    val textCol = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(11f), 0, dp(10f), 0)
+        addView(titleTv)
+        addView(subTv)
+    }
+    val actionPill = TextView(context).apply {
+        text = "→"
+        gravity = Gravity.CENTER
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+        typeface = Typeface.DEFAULT_BOLD
+        setPadding(dp(12f), dp(6f), dp(12f), dp(6f))
+        background = GradientDrawable().apply { cornerRadius = dp(999f).toFloat() }
+    }
+
+    val card = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        minimumHeight = dp(58f)
+        setPadding(dp(13f), dp(11f), dp(13f), dp(11f))
+        background = GradientDrawable().apply { cornerRadius = dp(14f).toFloat() }
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).apply { bottomMargin = dp(12f) }
+        setOnClickListener { onClick() }
+        addView(iconBadge, LinearLayout.LayoutParams(dp(36f), dp(36f)))
+        addView(textCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        addView(
+            actionPill,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT),
+        )
+    }
+
+    themeAppliers.add { p ->
+        (card.background as? GradientDrawable)?.apply {
+            setColor(p.candPrimaryBg)
+            setStroke(dp(1.4f), p.accentBg)
+        }
+        (iconBadge.background as? GradientDrawable)?.setColor(p.accentBg)
+        iconDrawable.setIconColor(p.accentText)
+        titleTv.setTextColor(p.candPrimaryText)
+        subTv.setTextColor(p.appTextSecondary)
+        (actionPill.background as? GradientDrawable)?.setColor(p.accentBg)
+        actionPill.setTextColor(p.accentText)
+    }
+    return card
+}

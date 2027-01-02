@@ -31,12 +31,12 @@ object QuickFlickCatalog {
     const val ACTION_NONE = "none"
 
     const val DEFAULT_LEFT = ACTION_SETTINGS
-    const val DEFAULT_UP_LEFT = ACTION_TRANSLATE
+    const val DEFAULT_UP_LEFT = ACTION_INCOGNITO
     const val DEFAULT_UP = ACTION_VOICE
-    const val DEFAULT_UP_RIGHT = ACTION_HANDWRITING
-    const val DEFAULT_RIGHT = ACTION_CLIPBOARD
+    const val DEFAULT_UP_RIGHT = ACTION_TRANSLATE
+    const val DEFAULT_RIGHT = ACTION_HANDWRITING
     const val DEFAULT_DOWN_RIGHT = ACTION_RESIZE
-    const val DEFAULT_DOWN = ACTION_INCOGNITO
+    const val DEFAULT_DOWN = ACTION_CLIPBOARD
     const val DEFAULT_DOWN_LEFT = ACTION_NONE
 
     val ALL: List<QuickFlickOption> = listOf(

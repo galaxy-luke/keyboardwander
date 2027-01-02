@@ -159,7 +159,7 @@ data class KeyboardWanderPrefs(
         ExtLanguageCatalog.parseQuickCapsuleIds(quickLangCapsuleCsv, effectiveEnabledExtLangs(featureEnabled))
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 36
+        const val CURRENT_SCHEMA_VERSION = 37
         const val DEFAULT_BOTTOM_OFFSET_DP = 0
         private const val LEGACY_DEFAULT_BOTTOM_OFFSET_DP = 46
         const val HEIGHT_MIN_PERCENT = 75
@@ -619,6 +619,22 @@ data class KeyboardWanderPrefs(
                 p.getProperty("quickLangCapsuleCsv"),
                 sanitizedExtIds,
             )
+            val rawFlickUpLeft = loadFlick("flickUpLeft", QuickFlickCatalog.DEFAULT_UP_LEFT)
+            val rawFlickUpRight = loadFlick("flickUpRight", QuickFlickCatalog.DEFAULT_UP_RIGHT)
+            val rawFlickRight = loadFlick("flickRight", QuickFlickCatalog.DEFAULT_RIGHT)
+            val rawFlickDown = loadFlick("flickDown", QuickFlickCatalog.DEFAULT_DOWN)
+            // Schema v37 migrates the exact legacy 4-slot default cross layout
+            // (↖=translate, ↗=handwriting, →=clipboard, ↓=incognito) to
+            // (↖=incognito, ↗=translate, →=handwriting, ↓=clipboard) while preserving custom edits.
+            val isLegacyCrossDefault = schema < 37 &&
+                rawFlickUpLeft == QuickFlickCatalog.ACTION_TRANSLATE &&
+                rawFlickUpRight == QuickFlickCatalog.ACTION_HANDWRITING &&
+                rawFlickRight == QuickFlickCatalog.ACTION_CLIPBOARD &&
+                rawFlickDown == QuickFlickCatalog.ACTION_INCOGNITO
+            val migratedFlickUpLeft = if (isLegacyCrossDefault) QuickFlickCatalog.DEFAULT_UP_LEFT else rawFlickUpLeft
+            val migratedFlickUpRight = if (isLegacyCrossDefault) QuickFlickCatalog.DEFAULT_UP_RIGHT else rawFlickUpRight
+            val migratedFlickRight = if (isLegacyCrossDefault) QuickFlickCatalog.DEFAULT_RIGHT else rawFlickRight
+            val migratedFlickDown = if (isLegacyCrossDefault) QuickFlickCatalog.DEFAULT_DOWN else rawFlickDown
             return KeyboardWanderPrefs(
                 heightPercent = p.getProperty("heightPercent")?.toIntOrNull()?.coerceIn(75, 140) ?: 100,
                 fontScalePercent = p.getProperty("fontScalePercent")?.toIntOrNull()?.coerceIn(80, 140) ?: 100,
@@ -755,12 +771,12 @@ data class KeyboardWanderPrefs(
                 themeId = p.getProperty("themeId")?.takeIf { ThemeCatalog.isValidThemeSelection(it) }
                     ?: ThemeCatalog.SYSTEM_AUTO_ID,
                 flickLeft = loadFlick("flickLeft", QuickFlickCatalog.DEFAULT_LEFT),
-                flickUpLeft = loadFlick("flickUpLeft", QuickFlickCatalog.DEFAULT_UP_LEFT),
+                flickUpLeft = migratedFlickUpLeft,
                 flickUp = loadFlick("flickUp", QuickFlickCatalog.DEFAULT_UP),
-                flickUpRight = loadFlick("flickUpRight", QuickFlickCatalog.DEFAULT_UP_RIGHT),
-                flickRight = loadFlick("flickRight", QuickFlickCatalog.DEFAULT_RIGHT),
+                flickUpRight = migratedFlickUpRight,
+                flickRight = migratedFlickRight,
                 flickDownRight = loadFlick("flickDownRight", QuickFlickCatalog.DEFAULT_DOWN_RIGHT),
-                flickDown = loadFlick("flickDown", QuickFlickCatalog.DEFAULT_DOWN),
+                flickDown = migratedFlickDown,
                 flickDownLeft = loadFlick("flickDownLeft", QuickFlickCatalog.DEFAULT_DOWN_LEFT),
             )
         }

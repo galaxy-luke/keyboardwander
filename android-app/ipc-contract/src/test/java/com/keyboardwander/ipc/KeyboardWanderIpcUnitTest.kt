@@ -843,7 +843,49 @@ class KeyboardWanderIpcUnitTest {
                 KeyboardWanderPrefs.toProperties(KeyboardWanderPrefs(autoLearnDictEnabled = false)),
             ).autoLearnDictEnabled,
         )
-        assertEquals(36, KeyboardWanderPrefs.CURRENT_SCHEMA_VERSION)
+        assertEquals(37, KeyboardWanderPrefs.CURRENT_SCHEMA_VERSION)
+        // Schema 36 exact legacy cross-flick defaults migrate to new v37 layout
+        val migratedCross = KeyboardWanderPrefs.fromProperties(
+            Properties().apply {
+                setProperty("schemaVersion", "36")
+                setProperty("flickUpLeft", QuickFlickCatalog.ACTION_TRANSLATE)
+                setProperty("flickUpRight", QuickFlickCatalog.ACTION_HANDWRITING)
+                setProperty("flickRight", QuickFlickCatalog.ACTION_CLIPBOARD)
+                setProperty("flickDown", QuickFlickCatalog.ACTION_INCOGNITO)
+            },
+        )
+        assertEquals(QuickFlickCatalog.ACTION_INCOGNITO, migratedCross.flickUpLeft)
+        assertEquals(QuickFlickCatalog.ACTION_TRANSLATE, migratedCross.flickUpRight)
+        assertEquals(QuickFlickCatalog.ACTION_HANDWRITING, migratedCross.flickRight)
+        assertEquals(QuickFlickCatalog.ACTION_CLIPBOARD, migratedCross.flickDown)
+        // Customized cross-flick layout from schema 36 is preserved untouched
+        val customCross = KeyboardWanderPrefs.fromProperties(
+            Properties().apply {
+                setProperty("schemaVersion", "36")
+                setProperty("flickUpLeft", QuickFlickCatalog.ACTION_EMOJI)
+                setProperty("flickUpRight", QuickFlickCatalog.ACTION_HANDWRITING)
+                setProperty("flickRight", QuickFlickCatalog.ACTION_CLIPBOARD)
+                setProperty("flickDown", QuickFlickCatalog.ACTION_INCOGNITO)
+            },
+        )
+        assertEquals(QuickFlickCatalog.ACTION_EMOJI, customCross.flickUpLeft)
+        assertEquals(QuickFlickCatalog.ACTION_HANDWRITING, customCross.flickUpRight)
+        assertEquals(QuickFlickCatalog.ACTION_CLIPBOARD, customCross.flickRight)
+        assertEquals(QuickFlickCatalog.ACTION_INCOGNITO, customCross.flickDown)
+        // Schema 37 keeps user choice even if matching the old default values
+        val explicitLegacy37 = KeyboardWanderPrefs.fromProperties(
+            Properties().apply {
+                setProperty("schemaVersion", "37")
+                setProperty("flickUpLeft", QuickFlickCatalog.ACTION_TRANSLATE)
+                setProperty("flickUpRight", QuickFlickCatalog.ACTION_HANDWRITING)
+                setProperty("flickRight", QuickFlickCatalog.ACTION_CLIPBOARD)
+                setProperty("flickDown", QuickFlickCatalog.ACTION_INCOGNITO)
+            },
+        )
+        assertEquals(QuickFlickCatalog.ACTION_TRANSLATE, explicitLegacy37.flickUpLeft)
+        assertEquals(QuickFlickCatalog.ACTION_HANDWRITING, explicitLegacy37.flickUpRight)
+        assertEquals(QuickFlickCatalog.ACTION_CLIPBOARD, explicitLegacy37.flickRight)
+        assertEquals(QuickFlickCatalog.ACTION_INCOGNITO, explicitLegacy37.flickDown)
         assertTrue(KeyboardWanderPrefs().hideZhuyinPeriodKey)
         // Schema 35 missing hideZhuyinPeriodKey migrates to default ON (true)
         assertTrue(

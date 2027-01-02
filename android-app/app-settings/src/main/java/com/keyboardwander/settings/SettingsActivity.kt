@@ -692,19 +692,19 @@ class SettingsActivity : Activity() {
 
     private fun scheduleFirstTimeTouchBiasPromptIfReady() {
         if (touchBiasFirstPromptChecked || !prefsLoadedInResume) return
-        // Never interrupt fresh-install users before they finish enabling & selecting
-        // Keyboard-Wander as their default keyboard in the quick-setup wizard.
-        if (!wizardStep1Ok || !wizardStep2Ok) return
+        // Never interrupt fresh-install users before they finish ALL 3 quick-setup steps
+        // (1: enable IME, 2: select default IME, 3: grant offline voice microphone permission).
+        if (!wizardStep1Ok || !wizardStep2Ok || !wizardStep3Ok) return
         mainHandler.removeCallbacks(touchBiasPromptRunnable)
         mainHandler.postDelayed(touchBiasPromptRunnable, 320L)
     }
 
     private fun maybeShowFirstTimeTouchBiasPrompt(loaded: KeyboardWanderPrefs) {
         if (touchBiasFirstPromptChecked || !prefsLoadedInResume) return
-        // Wait until the user has enabled Keyboard-Wander and selected it as default IME.
+        // Wait until the user has completed all 3 quick-setup steps (enabled, default IME, voice perm).
         // Do NOT set touchBiasFirstPromptChecked = true here so the one-shot card wizard appears
         // right after they complete quick setup.
-        if (!wizardStep1Ok || !wizardStep2Ok) return
+        if (!wizardStep1Ok || !wizardStep2Ok || !wizardStep3Ok) return
         if (!TouchBiasMath.shouldShowFirstTimeCalibrationPrompt(loaded, imeEnabledAndSelected = true)) {
             touchBiasFirstPromptChecked = true
             return
@@ -889,7 +889,7 @@ class SettingsActivity : Activity() {
         overlay.open()
         registerOnboardingBackCallback()
         refreshPreviewOverlayVisibility()
-        if (isAutoFirstTime || (wizardStep1Ok && wizardStep2Ok)) {
+        if (isAutoFirstTime || (wizardStep1Ok && wizardStep2Ok && wizardStep3Ok)) {
             markOnboardingPromptDismissedImmediate()
         }
     }
@@ -1302,6 +1302,7 @@ class SettingsActivity : Activity() {
                             updateUndoBannerInsets()
                         },
                         onLaunchLiveResize = { launchLiveKeyboardResize() },
+                        onLaunchOnboardingCards = { launchOnboardingCardWizard(isAutoFirstTime = false) },
                         onPaletteSelected = { palette ->
                             if (palette != activePalette) {
                                 applyThemeToActivity(palette)

@@ -66,12 +66,12 @@ class FlickCustomizerSection(
         data class SlotDef(val key: String, val arrow: String, val name: String, val warnNote: String = "")
         val slots = listOf(
             SlotDef("left", "←", AppI18n.t("flick.slot.left", "左撥（預設：設定）")),
-            SlotDef("up_left", "↖", AppI18n.t("flick.slot.up_left", "左上撥（預設：離線翻譯）")),
+            SlotDef("up_left", "↖", AppI18n.t("flick.slot.up_left", "左上撥（預設：隱身無痕模式）")),
             SlotDef("up", "↑", AppI18n.t("flick.slot.up", "上撥（預設：離線語音）")),
-            SlotDef("up_right", "↗", AppI18n.t("flick.slot.up_right", "右上撥（預設：離線手寫）")),
-            SlotDef("right", "→", AppI18n.t("flick.slot.right", "右撥（預設：裝甲剪貼簿）")),
+            SlotDef("up_right", "↗", AppI18n.t("flick.slot.up_right", "右上撥（預設：離線翻譯）")),
+            SlotDef("right", "→", AppI18n.t("flick.slot.right", "右撥（預設：離線手寫）")),
             SlotDef("down_right", "↘", AppI18n.t("flick.slot.down_right", "右下撥（預設：調整鍵盤尺寸）")),
-            SlotDef("down", "↓", AppI18n.t("flick.slot.down", "下撥（預設：隱身無痕模式）")),
+            SlotDef("down", "↓", AppI18n.t("flick.slot.down", "下撥（預設：裝甲剪貼簿）")),
             SlotDef("down_left", "↙", AppI18n.t("flick.slot.down_left", "左下撥（預設：停用）"), AppI18n.t("flick.slot.down_left_warn", "不建議設定：靠螢幕左下邊緣易被手掌遮擋，但仍可自由指定")),
         )
 
