@@ -289,9 +289,9 @@
   > • **Dictionnaire SQLCipher AES-256** : Jusqu’à 10 000 mots personnalisés et import texte brut `kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP et Apple plist. Sauvegarde `.keyboardwanderbak` chiffrée en Argon2id + XChaCha20-Poly1305.
   > • **Bouclier auto & signatures post-quantiques** : Apprentissage figé dans les champs mot de passe, banques et portefeuilles. Paquets vérifiés par BLAKE3-512 / SHA-512 et signature hybride **Ed25519 + NIST FIPS 204 ML-DSA-65**.
 - **What's New (`v1.5.88`, ≤ 500 caractères)** :
-  > • Corrigé : la puce « Coller rapidement » manquait parfois après une copie d'une autre app. Elle revient à l'ouverture du clavier (encore dans l'historique, non collée) et après une nouvelle copie.
-  > • Corrigé : les copies d'autres apps étaient ignorées après un champ mot de passe / financier et fermeture du clavier (navigation privée et verrouillage inchangés).
-  > • E-mails mieux détectés : les adresses `mailto:` ou entre `<>` ne sont plus prises pour des mots de passe ; les vrais secrets restent filtrés.
+  > • Corrigé : la puce « Coller rapidement » manquait parfois après une copie d'une autre app. Elle revient à l'ouverture du clavier (encore dans l'historique, non collée) ou après une nouvelle copie.
+  > • Corrigé : les copies d'autres apps étaient ignorées après un champ mot de passe / financier fermé (navigation privée et verrouillage inchangés).
+  > • E-mails mieux détectés : les adresses `mailto:` ou entre `<>` ne sont plus prises pour des mots de passe ; secrets réels toujours filtrés.
 
 ---
 
@@ -370,7 +370,7 @@
   > • **Dizionario SQLCipher AES-256**: Fino a 10.000 parole personalizzate e importazione testo puro (`kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist). Backup `.keyboardwanderbak` Argon2id + XChaCha20-Poly1305.
   > • **Scudo automatico e firma post-quantistica**: Apprendimento sospeso su password, banche e wallet. Pacchetti verificati con BLAKE3-512 / SHA-512 e **Ed25519 + NIST FIPS 204 ML-DSA-65**.
 - **What's New (`v1.5.88`, ≤ 500 caratteri)**:
-  > • Corretto: il chip "Incolla rapidamente" a volte non compariva dopo una copia da un'altra app. Ricompare all'apertura della tastiera (se in cronologia e non incollato) e quando si ricopia lo stesso testo.
+  > • Corretto: il chip "Incolla rapidamente" a volte non compariva dopo una copia da un'altra app. Ricompare all'apertura della tastiera (se in cronologia e non incollato) e ricopiando lo stesso testo.
   > • Corretto: le copie da altre app venivano ignorate dopo aver lasciato un campo password / finanziario e chiuso la tastiera (incognito e blocco invariati).
   > • Rilevamento e-mail migliorato: gli indirizzi `mailto:` o tra `<>` non sono più scambiati per password; i segreti reali restano filtrati.
 
@@ -424,9 +424,9 @@
   > • **Kamus SQLCipher AES-256**: Hingga 10.000 kata pribadi serta impor teks biasa (`kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist). Cadangan `.keyboardwanderbak` memakai Argon2id + XChaCha20-Poly1305.
   > • **Pelindung otomatis & pasca-kuantum**: Menghentikan pembelajaran di sandi, bank, dan dompet. Paket diverifikasi BLAKE3-512 / SHA-512 dan **Ed25519 + NIST FIPS 204 ML-DSA-65**.
 - **What's New (`v1.5.88`, ≤ 500 karakter)**:
-  > • Perbaikan: chip "Tempel cepat" kadang tidak muncul setelah menyalin dari aplikasi lain. Kini muncul lagi saat keyboard dibuka (jika masih di riwayat dan belum ditempel) dan saat teks yang sama disalin lagi.
-  > • Perbaikan: salinan dari aplikasi lain diabaikan setelah keluar dari kolom kata sandi / keuangan dan menutup keyboard (penyamaran dan kunci layar tak berubah).
-  > • Deteksi email lebih baik: alamat `mailto:` atau antara `<>` tidak lagi dianggap sebagai kata sandi; rahasia sebenarnya tetap disaring.
+  > • Perbaikan: chip "Tempel cepat" kadang tidak muncul setelah menyalin dari aplikasi lain. Muncul lagi saat keyboard dibuka (jika masih di riwayat dan belum ditempel) dan saat teks yang sama disalin lagi.
+  > • Perbaikan: salinan dari aplikasi lain diabaikan setelah keluar dari kolom kata sandi / keuangan dan menutup keyboard (penyamaran dan kunci layar tetap).
+  > • Deteksi email lebih baik: alamat `mailto:` atau antara `<>` tak lagi dianggap kata sandi; rahasia sebenarnya tetap disaring.
 
 ---
 
@@ -505,9 +505,9 @@
   > • **SQLCipher AES-256 အဘိဓာန်**: ကိုယ်ပိုင်စကားလုံး 10,000 အထိ၊ `kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, Apple plist တင်သွင်းနိုင်ပြီး `.keyboardwanderbak` ကို Argon2id + XChaCha20-Poly1305 ဖြင့် ကုဒ်ဝှက်ပါသည်။
   > • **အလိုအလျောက် ကာကွယ်မှုနှင့် လက်မှတ်**: စကားဝှက်၊ ဘဏ်နှင့် ပိုက်ဆံအိတ် အက်ပ်များတွင် သင်ယူမှု ရပ်ဆိုင်းပေးပြီး ပက်ကေ့ချ်များကို BLAKE3-512 / SHA-512 နှင့် **Ed25519 + NIST FIPS 204 ML-DSA-65** ဖြင့် စစ်ဆေးပါသည်။
 - **What's New (`v1.5.88`, ≤ 500 စာလုံး)**:
-  > • ပြင်ဆင်ပြီး - အခြားအက်ပ်မှ ကူးပြီးနောက် အပေါ်က "အမြန်ကူးထည့်" ချစ်ပ် တစ်ခါတစ်ရံ မပြသည့်ပြဿနာ ပြင်ဆင်ခဲ့သည်။ ကီးဘုတ်ဖွင့်ချိန် (သမိုင်းထဲ ကျန်ပြီး မကူးထည့်ရသေးပါက) နှင့် ထပ်ကူးချိန် ပြန်ပြသည်။
+  > • ပြင်ဆင်ပြီး - အခြားအက်ပ်မှ ကူးပြီးနောက် အပေါ်က "အမြန်ကူးထည့်" ချစ်ပ် မပြသည့်ပြဿနာ ပြင်ဆင်ခဲ့သည်။ ကီးဘုတ်ဖွင့်ချိန် (သမိုင်းထဲ ကျန်ပြီး မကူးထည့်ရသေးပါက) နှင့် ထပ်ကူးချိန် ပြန်ပြသည်။
   > • ပြင်ဆင်ပြီး - စကားဝှက် / ငွေကြေးအကွက်မှ ထွက်ပြီး ကီးဘုတ်ပိတ်ပြီးနောက် အခြားအက်ပ်မှ ကူးယူမှု လျစ်လျူရှုခံရမှု ပြင်ဆင်ခဲ့သည် (incognito နှင့် လော့ခ် မပြောင်းလဲပါ)။
-  > • အီးမေးလ် သတ်မှတ်မှု ပိုတိကျ - `mailto:` သို့ `<>` ထည့်ထားသော လိပ်စာများကို စကားဝှက်ကဲ့သို့ မမှားယွင်းတော့ပါ။ လျှို့ဝှက်အချက်များ ဆက်စစ်ထုတ်သည်။
+  > • အီးမေးလ် သတ်မှတ်မှု ပိုတိကျ - `mailto:` သို့ `<>` ထည့်ထားသော လိပ်စာများကို စကားဝှက်ကဲ့သို့ မမှားယွင်းတော့ပါ။ လျှို့ဝှက်အချက်များ ဆက်စစ်သည်။
 
 ---
 
@@ -596,7 +596,7 @@ Play Console → **商店發布 → 自訂商店資訊** 可依「國家／地�
   > • **SQLCipher AES-256 Dictionary**: Up to 10,000 custom words plus plaintext `kw-dict-v1` CSV/TSV/JSON, Rime, Gboard ZIP, and Apple plist import. Backups export as `.keyboardwanderbak` (Argon2id + XChaCha20-Poly1305).
   > • **Auto-Armor & Post-Quantum Signatures**: Freezes learning on password, banking, wallet, and password-manager apps. Packs verify BLAKE3-512 / SHA-512 plus hybrid **Ed25519 + NIST FIPS 204 ML-DSA-65** signatures.
 - **What's New (`v1.5.88`, ≤ 500 chars)**:
-  > • Fixed the top-toolbar Quick-Paste chip sometimes missing after copying from another app: it re-arms when the keyboard opens (if still in history, not yet pasted) and when the same text is copied again.
+  > • Fixed the Quick-Paste chip sometimes missing after copying from another app: it re-arms when the keyboard opens (if still in history, not yet pasted) and when the same text is copied again.
   > • Fixed copies from other apps being ignored after leaving a password / financial field and closing the keyboard; incognito and lock-screen protection unchanged.
   > • Sharper e-mail detection: `mailto:` or `<>`-wrapped addresses are no longer mistaken for password-like tokens; real secrets stay filtered.
 - **Play Console 多語防回退提醒**：建立 `sea-en` 自訂商店頁時，**務必同步在該自訂頁內新增 `zh-CN`（沿用 §1.2 ＋ `store-assets/i18n/zh-cn/`）、`zh-TW`（沿用 §1.1 ＋ `store-assets/i18n/zh-tw/`）、`ms`（沿用 §1.15 ＋ `store-assets/i18n/ms/`）與 `fil`（沿用 §1.16 ＋ `store-assets/i18n/fil/`）翻譯**，避免新加坡／馬來西亞／菲律賓的中文、馬來文或菲律賓文介面用戶回退看到英文預設頁。
