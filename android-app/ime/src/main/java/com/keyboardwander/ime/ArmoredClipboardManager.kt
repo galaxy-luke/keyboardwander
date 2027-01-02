@@ -56,6 +56,8 @@ class ArmoredClipboardManager(private val context: Context) {
 
     private val history = ArrayDeque<ClipEntry>(MAX_ITEMS)
     private var quickPill: ClipEntry? = null
+    private var lastEntry: ClipEntry? = null
+    private var consumedFingerprint: String = ""
 
     private val expiryTicker = Runnable {
         if (pruneExpired()) {
@@ -69,7 +71,9 @@ class ArmoredClipboardManager(private val context: Context) {
         internal const val MAX_TEXT_LEN = 12_288
         private const val QUICK_PILL_TTL_MS = 120_000L
         private const val OTP_PILL_TTL_MS = 60_000L
-        private val EMAIL_REGEX = Regex("""^[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9.\-]+\.[A-Za-z]{2,16}$""")
+        // Lenient on purpose: anything shaped like an e-mail (also `mailto:`, `<a@b.co>`, `a@b.co,`) must never be
+        // dropped by the password-token heuristic — users copy & paste e-mail addresses constantly.
+        private val EMAIL_LIKE_REGEX = Regex("""[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}""")
         private val OTP_REGEX = Regex("""^(?:[A-Za-z]{1,2}-)?\d{4,8}$|^\d{3}[-\s]\d{3}$""")
         private val HEX_TOKEN_REGEX = Regex("""^[0-9a-fA-F]{32,}$""")
 
@@ -88,6 +92,79 @@ class ArmoredClipboardManager(private val context: Context) {
             val ageMs = wallNowMs - clipTimestampMs
             return if (ageMs >= maxAgeMs) null else (maxAgeMs - ageMs)
         }
+
+        /**
+         * TTL for re-arming the quick-paste pill of an already-ingested clip, or `null` when it must stay hidden.
+         *  - Keyboard re-open (`freshCopy = false`): regular clips re-arm only while still alive in history and
+         *    not already pasted by the user; OTP never (60s single-use counted from the copy itself).
+         *  - Identical text copied again (`freshCopy = true`): regular clips and OTP both re-arm with a full
+         *    pill TTL, even if the previous pill was already pasted.
+         */
+        internal fun resolveRearmTtlMs(
+            isOtp: Boolean,
+            freshCopy: Boolean,
+            alreadyConsumed: Boolean,
+            historyExpiresAtMs: Long?,
+            nowMs: Long,
+        ): Long? {
+            if (isOtp) return if (freshCopy) OTP_PILL_TTL_MS else null
+            val remaining = (historyExpiresAtMs ?: return null) - nowMs
+            if (remaining <= 0L) return null
+            if (!freshCopy && alreadyConsumed) return null
+            return minOf(QUICK_PILL_TTL_MS, remaining)
+        }
+
+        internal fun looksLikeOtp(s: String): Boolean = OTP_REGEX.matches(s)
+
+        internal fun looksLikeEmailAddress(s: String): Boolean = EMAIL_LIKE_REGEX.containsMatchIn(s)
+
+        internal fun looksLikeCreditCard(s: String): Boolean {
+            val digits = buildString {
+                for (c in s) {
+                    if (c.isDigit()) append(c)
+                    else if (c != ' ' && c != '-') return false
+                }
+            }
+            if (digits.length !in 13..19) return false
+            var sum = 0
+            var dbl = false
+            for (i in digits.length - 1 downTo 0) {
+                var d = digits[i] - '0'
+                if (dbl) {
+                    d *= 2
+                    if (d > 9) d -= 9
+                }
+                sum += d
+                dbl = !dbl
+            }
+            return sum % 10 == 0
+        }
+
+        internal fun looksLikePasswordToken(s: String): Boolean {
+            if (s.length < 8) return false
+            if (s.any { it.isWhitespace() }) return false
+            val lower = s.lowercase()
+            if (lower.startsWith("http://") || lower.startsWith("https://")) return false
+            if (looksLikeEmailAddress(s)) return false
+            // Must be pure printable ASCII token to apply secret-token heuristics
+            if (s.any { it.code < 33 || it.code > 126 }) return false
+
+            // JWT (xxx.yyy.zzz), Bearer/API keys, or >=32-char hex/base64 secrets
+            if (s.startsWith("eyJ") && s.count { it == '.' } == 2 && s.length >= 24) return true
+            if (s.startsWith("sk-") || s.startsWith("pk_") || s.startsWith("ghp_") || s.startsWith("AIza")) return true
+            if (HEX_TOKEN_REGEX.matches(s)) return true
+
+            var classes = 0
+            if (s.any { it in 'a'..'z' }) classes++
+            if (s.any { it in 'A'..'Z' }) classes++
+            if (s.any { it in '0'..'9' }) classes++
+            if (s.any { !it.isLetterOrDigit() }) classes++
+
+            // 3+ character classes (including mixed Upper+Lower+Digit like MyBankPass2026) OR long high-entropy token
+            if (s.length <= 128 && classes >= 3) return true
+            if (s.length >= 32 && classes >= 2 && !s.contains('/')) return true
+            return false
+        }
     }
 
     private val clipListener = ClipboardManager.OnPrimaryClipChangedListener {
@@ -95,7 +172,7 @@ class ArmoredClipboardManager(private val context: Context) {
         if (armorPaused) {
             recordSuppressedCurrentClip()
         } else {
-            ingestCurrentPrimaryClip()
+            ingestCurrentPrimaryClip(freshCopy = true)
         }
     }
 
@@ -136,11 +213,14 @@ class ArmoredClipboardManager(private val context: Context) {
         armorPaused = paused
     }
 
-    /** Called on onStartInputView so newly copied clips while IME was inactive are picked up safely. */
+    /**
+     * Called on onStartInputView so newly copied clips while IME was inactive are picked up safely, and an
+     * already-ingested clip whose 120s pill expired while the keyboard was closed re-arms its pill.
+     */
     fun pollOnInputStart() {
         if (!enabled || armorPaused) return
         val pruned = pruneExpired()
-        ingestCurrentPrimaryClip()
+        ingestCurrentPrimaryClip(freshCopy = false)
         if (pruned) listener?.onClipboardUpdated()
         rescheduleExpiryTimer()
     }
@@ -154,6 +234,7 @@ class ArmoredClipboardManager(private val context: Context) {
     fun consumeQuickPastePill(): String? {
         val pill = getQuickPastePill() ?: return null
         quickPill = null
+        consumedFingerprint = sha256Hex(pill.text)
         rescheduleExpiryTimer()
         listener?.onClipboardUpdated()
         return pill.text
@@ -212,6 +293,8 @@ class ArmoredClipboardManager(private val context: Context) {
         mainHandler.removeCallbacks(expiryTicker)
         history.clear()
         quickPill = null
+        lastEntry = null
+        consumedFingerprint = ""
         if (clearSystemAndSuppress) {
             suppressAndClearPrimaryClip(clearSystemClip = true)
         } else {
@@ -292,7 +375,7 @@ class ArmoredClipboardManager(private val context: Context) {
         }
     }
 
-    private fun ingestCurrentPrimaryClip() {
+    private fun ingestCurrentPrimaryClip(freshCopy: Boolean) {
         val clip = runCatching { cm?.primaryClip }.getOrNull() ?: return
         if (clip.itemCount <= 0) return
 
@@ -319,7 +402,12 @@ class ArmoredClipboardManager(private val context: Context) {
 
         val raw = extractSafePlainText(clip) ?: return
         val fp = sha256Hex(raw)
-        if (fp == lastSeenFingerprint) return
+        if (fp == lastSeenFingerprint) {
+            // Same text as before: the keyboard re-opened after the 120s pill expired, or the user re-copied
+            // identical text. Re-arm the pill instead of silently leaving the toolbar empty.
+            rearmQuickPill(raw, fp, freshCopy)
+            return
+        }
         lastSeenFingerprint = fp
 
         val clipTsMs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -354,6 +442,7 @@ class ArmoredClipboardManager(private val context: Context) {
                 expiresAtMs = now + minOf(OTP_PILL_TTL_MS, remainingTtlMs),
                 isOtp = true,
             )
+            lastEntry = quickPill
             rescheduleExpiryTimer()
             listener?.onClipboardUpdated()
             return
@@ -366,6 +455,7 @@ class ArmoredClipboardManager(private val context: Context) {
             expiresAtMs = now + remainingTtlMs,
             isOtp = false,
         )
+        lastEntry = entry
         history.removeAll { it.text == raw }
         history.addFirst(entry)
         while (history.size > MAX_ITEMS) {
@@ -376,53 +466,25 @@ class ArmoredClipboardManager(private val context: Context) {
         listener?.onClipboardUpdated()
     }
 
-    internal fun looksLikeOtp(s: String): Boolean = OTP_REGEX.matches(s)
-
-    internal fun looksLikeCreditCard(s: String): Boolean {
-        val digits = buildString {
-            for (c in s) {
-                if (c.isDigit()) append(c)
-                else if (c != ' ' && c != '-') return false
-            }
-        }
-        if (digits.length !in 13..19) return false
-        var sum = 0
-        var dbl = false
-        for (i in digits.length - 1 downTo 0) {
-            var d = digits[i] - '0'
-            if (dbl) {
-                d *= 2
-                if (d > 9) d -= 9
-            }
-            sum += d
-            dbl = !dbl
-        }
-        return sum % 10 == 0
-    }
-
-    internal fun looksLikePasswordToken(s: String): Boolean {
-        if (s.length < 8) return false
-        if (s.any { it.isWhitespace() }) return false
-        val lower = s.lowercase()
-        if (lower.startsWith("http://") || lower.startsWith("https://")) return false
-        if (EMAIL_REGEX.matches(s)) return false
-        // Must be pure printable ASCII token to apply secret-token heuristics
-        if (s.any { it.code < 33 || it.code > 126 }) return false
-
-        // JWT (xxx.yyy.zzz), Bearer/API keys, or >=32-char hex/base64 secrets
-        if (s.startsWith("eyJ") && s.count { it == '.' } == 2 && s.length >= 24) return true
-        if (s.startsWith("sk-") || s.startsWith("pk_") || s.startsWith("ghp_") || s.startsWith("AIza")) return true
-        if (HEX_TOKEN_REGEX.matches(s)) return true
-
-        var classes = 0
-        if (s.any { it in 'a'..'z' }) classes++
-        if (s.any { it in 'A'..'Z' }) classes++
-        if (s.any { it in '0'..'9' }) classes++
-        if (s.any { !it.isLetterOrDigit() }) classes++
-
-        // 3+ character classes (including mixed Upper+Lower+Digit like MyBankPass2026) OR long high-entropy token
-        if (s.length <= 128 && classes >= 3) return true
-        if (s.length >= 32 && classes >= 2 && !s.contains('/')) return true
-        return false
+    /**
+     * Re-arms the quick-paste pill for an already-ingested clip (same text as [lastEntry]): on keyboard re-open
+     * while the entry is still alive in history (unless the user already pasted it), or whenever the identical
+     * text is copied again (always, including OTP).
+     */
+    private fun rearmQuickPill(raw: String, fp: String, freshCopy: Boolean) {
+        val last = lastEntry?.takeIf { it.text == raw } ?: return
+        val now = SystemClock.elapsedRealtime()
+        val historyExpiresAtMs = history.firstOrNull { it.id == last.id }?.expiresAtMs
+        val ttlMs = resolveRearmTtlMs(
+            isOtp = last.isOtp,
+            freshCopy = freshCopy,
+            alreadyConsumed = (fp == consumedFingerprint),
+            historyExpiresAtMs = historyExpiresAtMs,
+            nowMs = now,
+        ) ?: return
+        quickPill = last.copy(expiresAtMs = now + ttlMs)
+        consumedFingerprint = ""
+        rescheduleExpiryTimer()
+        listener?.onClipboardUpdated()
     }
 }

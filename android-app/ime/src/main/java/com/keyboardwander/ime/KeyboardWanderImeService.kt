@@ -3414,6 +3414,12 @@ class KeyboardWanderImeService : InputMethodService() {
         closeExtLangPicker()
         maybeRecordEmailBeforeCursor()
         super.onFinishInputView(finishingInput)
+        // Keyboard closed: field-scoped Armor (password / OTP / financial app) no longer applies, so clips copied
+        // in other apps from here on are not recorded as "suppressed during Armor Mode". Incognito and
+        // locked / BFU states stay paused until the next onStartInput() re-evaluates the new field.
+        if (::clipboardMgr.isInitialized) {
+            clipboardMgr.setArmorPaused(manualIncognito || !isUserUnlockedSafe() || isDeviceLockedSafe())
+        }
         resetComposition()
         closeClipboardPanel()
         mainHandler.removeCallbacks(boostFlushRunnable)
